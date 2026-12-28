@@ -33,6 +33,10 @@ pub enum Target {
     More(ItemRow),
     /// Moves to a row of the review, or comments on it if the cursor is already there.
     Row(usize),
+    /// Moves the border of a side pane, as long as the button is pressed.
+    Border(Pane),
+    /// Hides or shows a side pane.
+    Toggle(Pane),
 }
 
 /// What the wheel moves.

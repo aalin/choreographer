@@ -24,6 +24,7 @@ use ratatui::layout::Position;
 use std::cell::{Cell, RefCell};
 use std::collections::BTreeMap;
 use std::path::PathBuf;
+use std::time::Instant;
 
 /// Older lines are dropped, so that a long session does not use more and more memory.
 const LOG_LENGTH: usize = 1000;
@@ -393,6 +394,17 @@ impl App {
             KeyCode::BackTab => self.panes.next(false),
             KeyCode::Char('<') => self.panes.toggle(Pane::Tasks),
             KeyCode::Char('>') => self.panes.toggle(Pane::Planner),
+            KeyCode::Char('+') => {
+                if !self.panes.widen(true) {
+                    self.notice = Some("This pane cannot get wider here".into());
+                }
+            }
+            KeyCode::Char('-') => {
+                if !self.panes.widen(false) {
+                    self.notice = Some("This pane cannot get narrower here".into());
+                }
+            }
+            KeyCode::Char('=') => self.panes.reset(),
             KeyCode::Char('o') => {
                 let decisions = self.decisions();
                 if let Some(decision) = decisions.iter().find(|decision| !decision.is_open) {
@@ -873,7 +885,20 @@ impl App {
             MouseEventKind::Down(MouseButton::Left) => {
                 self.dragged = position;
                 self.selects_text = false;
+                self.panes.release();
                 let target = self.hits.borrow().target(position);
+                match target {
+                    // This is about the panes and nothing in them, so everything else stays.
+                    Some(Target::Border(pane)) => {
+                        self.panes.grab(pane, position.x, Instant::now());
+                        return Vec::new();
+                    }
+                    Some(Target::Toggle(pane)) if self.confirming.is_none() => {
+                        self.toggle_pane(pane);
+                        return Vec::new();
+                    }
+                    _ => {}
+                }
                 let is_text = matches!(area, Some(Area::Form | Area::Draft));
                 if is_text && self.confirming.is_none() {
                     if area == Some(Area::Draft) {
@@ -887,6 +912,10 @@ impl App {
                     return Vec::new();
                 }
                 return self.click(area, target);
+            }
+            MouseEventKind::Up(MouseButton::Left) => self.panes.release(),
+            MouseEventKind::Drag(MouseButton::Left) if self.panes.grabbed().is_some() => {
+                self.panes.drag_to(position.x);
             }
             MouseEventKind::Drag(MouseButton::Left) => {
                 let from = std::mem::replace(&mut self.dragged, position);
@@ -913,6 +942,16 @@ impl App {
             _ => {}
         }
         Vec::new()
+    }
+
+    /// Hides or shows a side pane with the mouse. Only a text box that would be hidden is left.
+    fn toggle_pane(&mut self, pane: Pane) {
+        self.notice = None;
+        let written = self.form.as_ref().map(|form| &form.purpose);
+        if pane == Pane::Planner && written == Some(&Purpose::Message) {
+            self.leave();
+        }
+        self.panes.toggle(pane);
     }
 
     fn click(&mut self, area: Option<Area>, target: Option<Target>) -> Vec<Action> {
@@ -950,11 +989,16 @@ impl App {
             | Target::Select(_)
             | Target::Column(_)
             | Target::More(_)
-            | Target::Row(_) => {}
+            | Target::Row(_)
+            | Target::Border(_)
+            | Target::Toggle(_) => {}
         }
         match target {
             Target::Key(key) | Target::Typed(key) => return self.key(key),
             Target::Pane(pane) => self.panes.focus(pane),
+            Target::Toggle(pane) => self.toggle_pane(pane),
+            // The mouse holds it, which is no click.
+            Target::Border(_) => {}
             Target::View(view) => self.show_view(view),
             Target::Proposal(id) => {
                 self.open_proposal = Some(id);
