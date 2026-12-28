@@ -6,6 +6,7 @@ mod codex;
 
 use crate::Result;
 use crate::config::{Claude, Codex, Provider};
+use choreographer_core::limits::Limits;
 use serde_json::Value;
 use std::path::Path;
 use std::process::Command;
@@ -195,6 +196,8 @@ pub enum AgentEvent {
     Session(String),
     Message(String),
     ToolUse(String),
+    /// How much of the subscription is used. When it was reported is not part of it.
+    Limits(Limits),
     /// The turn ended.
     Finished {
         error: Option<String>,
@@ -247,7 +250,7 @@ impl AgentEvent {
     /// The line that users see while they follow a worker, if it tells them anything.
     pub fn line(&self) -> Option<String> {
         Some(match self {
-            AgentEvent::Session(_) => return None,
+            AgentEvent::Session(_) | AgentEvent::Limits(_) => return None,
             AgentEvent::Message(text) => text.clone(),
             AgentEvent::ToolUse(text) => format!("> {text}"),
             AgentEvent::Finished {

@@ -3,12 +3,15 @@
 //! [`app`] holds the state and decides what happens, [`view`] draws it, and this file
 //! connects both to the terminal and the daemon.
 
+mod activity;
 mod app;
 mod form;
 mod graph;
 mod mouse;
 mod panes;
 mod review;
+mod rows;
+mod scroll;
 mod view;
 
 use app::{Action, App, Message};
@@ -21,11 +24,13 @@ use ratatui::crossterm::event::{
 use ratatui::crossterm::execute;
 use std::io;
 use std::path::PathBuf;
-use std::sync::mpsc::{Sender as Outbox, channel};
+use std::sync::mpsc::{RecvTimeoutError, Sender as Outbox, channel};
 use std::thread;
 use std::time::Duration;
 
 const RETRY: Duration = Duration::from_millis(500);
+/// The screen says how old some values are, which changes without any input.
+const REDRAW: Duration = Duration::from_secs(30);
 
 /// Shows the project at `path` until the user leaves.
 pub fn run(paths: &Paths, client: Client, path: PathBuf) -> io::Result<()> {
@@ -66,7 +71,10 @@ fn run_in(
 
     loop {
         terminal.draw(|frame| view::draw(frame, &app))?;
-        let input = inputs.recv().map_err(io::Error::other)?;
+        let input = match inputs.recv_timeout(REDRAW) {
+            Err(RecvTimeoutError::Timeout) => Input::Redraw,
+            other => other.map_err(io::Error::other)?,
+        };
         let actions = match input {
             Input::Redraw => Vec::new(),
             Input::Connected(connected) => {

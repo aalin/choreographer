@@ -1,13 +1,14 @@
 //! The middle pane: the selected task and its work, a proposal, the graph or the log.
 
+use super::state::{self, State};
 use super::{
-    assignment_state, cut, draw_form, draw_lines, form_height, from_newest, graph, help, plan,
-    question_lines, review, usage, wrap,
+    cut, draw_form, draw_growing, draw_lines, form_height, graph, help, plan, question_lines,
+    review, style, usage, wrap,
 };
 use crate::app::{App, Selection, View};
 use crate::form::Purpose;
 use crate::mouse::Target;
-use choreographer_core::assignment::Assignment;
+use choreographer_core::assignment::{Assignment, AssignmentState};
 use choreographer_core::graph::Author;
 use choreographer_core::protocol::LogEntry;
 use jiff::{Timestamp, tz::TimeZone};
@@ -35,14 +36,18 @@ pub fn draw_details(frame: &mut Frame<'_>, app: &App, area: Rect) -> Option<&'st
         area.width as usize,
         if area.height < 12 { 1 } else { 2 },
     );
-    let [top, tabs, area] = Layout::vertical([
+    let tabs = tabs(app, area.width);
+    // In a low pane the current text matters more than all switches.
+    let rows = tabs.last().map_or(1, |(place, _, _)| place.y + 1);
+    let rows = if area.height < 12 { 1 } else { rows };
+    let [top, place, area] = Layout::vertical([
         Constraint::Length(heading.len() as u16),
-        Constraint::Length(1),
+        Constraint::Length(rows),
         Constraint::Fill(1),
     ])
     .areas(area);
     frame.render_widget(Paragraph::new(heading), top);
-    draw_tabs(frame, app, tabs);
+    draw_tabs(frame, app, tabs, place);
     match app.view() {
         View::Log => draw_log(frame, app, area),
         View::Output => {
@@ -75,7 +80,9 @@ pub fn draw_details(frame: &mut Frame<'_>, app: &App, area: Rect) -> Option<&'st
 
 /// What the pane is about, in at most `rows` lines.
 fn heading(app: &App, width: usize, rows: usize) -> Vec<Line<'static>> {
-    let state = |label: &'static str, color, title: String| {
+    let state = |state: Option<State>, title: String| {
+        let label = state.as_ref().map_or(String::new(), State::text);
+        let color = state.map_or(Color::Reset, |state| state.color());
         let mut lines = wrap(&format!("{label}  {title}"), width);
         if lines.len() > rows {
             let last = lines.split_off(rows - 1).concat();
@@ -84,7 +91,7 @@ fn heading(app: &App, width: usize, rows: usize) -> Vec<Line<'static>> {
         let mut lines = lines.into_iter();
         let first = lines.next().unwrap_or_default();
         // A very narrow pane can break the state, too.
-        let title = first.strip_prefix(label).map(ToOwned::to_owned);
+        let title = first.strip_prefix(&label).map(ToOwned::to_owned);
         let first = match title {
             Some(title) => Line::from(vec![Span::from(label).fg(color), title.bold()]),
             None => first.bold().into(),
@@ -114,45 +121,67 @@ fn heading(app: &App, width: usize, rows: usize) -> Vec<Line<'static>> {
         Some(Selection::Task(id)) => {
             let title = app.selected_task().map_or("", |task| &task.title);
             let mut states = app.plan.states.iter();
-            let label = states.find(|state| state.task == id);
-            let (label, color) = label.map_or(("", Color::Reset), |state| plan::label(app, state));
-            state(label, color, format!("{} {title}", id.0))
+            let found = states.find(|state| state.task == id);
+            // The plan has what the task depends on now, also while a proposal is shown.
+            let found = found.zip(app.plan.graph.task(id));
+            let found = found.map(|(state, task)| state::of_task(app, task, state));
+            state(found, format!("{} {title}", id.0))
         }
         Some(Selection::Work(_)) => {
             let work = app.work();
-            let (label, color) = work.map_or(("", Color::Reset), assignment_state);
-            state(label, color, work.map_or("", |work| &work.title).into())
+            let found = work.map(|work| state::of_work(app, work));
+            state(found, work.map_or("", |work| &work.title).into())
+        }
+        None if rows > 1 && !app.plan.graph.tasks.is_empty() => {
+            let hint = "Select a task with \u{2191} \u{2193} or a click to see its details.";
+            vec![
+                cut("Activity of the project", width).bold().into(),
+                cut(hint, width).dark_gray().into(),
+            ]
         }
         None => vec![cut("Activity of the project", width).bold().into()],
     }
 }
 
-fn draw_tabs(frame: &mut Frame<'_>, app: &App, area: Rect) {
-    let mut line = Line::default();
+type Tab = (Rect, View, Vec<Span<'static>>);
+
+/// The switches between the views, where they are in the pane. They take a second line if they
+/// need it.
+fn tabs(app: &App, width: u16) -> Vec<Tab> {
+    let mut tabs: Vec<Tab> = Vec::new();
+    let (mut x, mut y) = (0, 0);
     for view in app.views() {
-        let is_shown = view == app.view();
-        let name = if is_shown {
-            format!("[{view:?}]")
-        } else {
-            format!(" {view:?} ")
-        };
-        let x = area.x.saturating_add(line.width() as u16);
-        let tab = Rect::new(x, area.y, name.len() as u16, 1);
-        let target = Target::View(view);
-        app.hits.borrow_mut().add(tab.intersection(area), target);
-        line.push_span(if is_shown { name.bold() } else { name.into() });
+        let key = (view == View::Graph).then_some("g");
+        let button = style::switch(key, &format!("{view:?}"), view == app.view());
+        let size = style::width(&button);
+        if x > 0 && x + size > width {
+            (x, y) = (0, y + 1);
+        }
+        tabs.push((Rect::new(x, y, size, 1), view, button));
+        x += size + 1;
     }
-    frame.render_widget(line, area);
+    tabs
+}
+
+fn draw_tabs(frame: &mut Frame<'_>, app: &App, tabs: Vec<Tab>, area: Rect) {
+    for (place, view, button) in tabs {
+        let place = place.offset(ratatui::layout::Offset {
+            x: area.x.into(),
+            y: area.y.into(),
+        });
+        let place = place.intersection(area);
+        if !place.is_empty() {
+            app.hits.borrow_mut().add(place, Target::View(view));
+            frame.render_widget(Line::from(button), place);
+        }
+    }
 }
 
 fn draw_log(frame: &mut Frame<'_>, app: &App, area: Rect) -> Option<&'static str> {
     let area = help::draw_start(frame, app, area);
     let entries = app.log.iter();
-    let lines: Vec<_> = entries
-        .flat_map(|entry| log_lines(entry, area.width as usize))
-        .collect();
-    let first = from_newest(lines.len(), &app.details_scroll, area);
-    draw_lines(frame, lines, first, area)
+    let entries = entries.map(|entry| (entry.id, log_lines(entry, area.width as usize)));
+    draw_growing(frame, entries.collect(), &app.details_follow, area)
 }
 
 fn log_lines(entry: &LogEntry, width: usize) -> Vec<Line<'static>> {
@@ -181,7 +210,7 @@ fn draw_output(
         result.extend(question_lines(question, width));
     }
     if let Some(summary) = &assignment.summary {
-        let (_, color) = assignment_state(assignment);
+        let color = state::of_work(app, assignment).color();
         let lines = wrap(summary, width).into_iter();
         result.extend(lines.map(|line| Line::from(line.fg(color))));
     }
@@ -189,29 +218,42 @@ fn draw_output(
         let lines = wrap(problem, width).into_iter();
         result.extend(lines.map(|line| Line::from(line.red())));
     }
-    let mut lines: Vec<Line<'_>> = Vec::new();
-    for text in &app.activity {
+    let start = app.activity_dropped as i64;
+    let activity = (start..).zip(&app.activity).map(|(number, text)| {
         let color = if text.starts_with("> ") {
             Color::DarkGray
         } else {
             Color::Reset
         };
         let text = wrap(text, width).into_iter();
-        lines.extend(text.map(|line| Line::from(line.fg(color))));
+        (
+            number,
+            text.map(|line| Line::from(line.fg(color))).collect(),
+        )
+    });
+    let mut entries: Vec<(i64, Vec<Line<'_>>)> = activity.collect();
+    if !result.is_empty() && !entries.is_empty() {
+        result.insert(0, Line::default());
     }
-    if !result.is_empty() && !lines.is_empty() {
-        lines.push(Line::default());
-    }
-    lines.extend(result);
-    if let Some(usage) = usage(assignment) {
+    if let Some(usage) = usage(app, assignment) {
         let usage = wrap(&format!("Usage: {usage}"), width).into_iter();
-        lines.extend(usage.map(|line| Line::from(line.dark_gray())));
+        result.extend(usage.map(|line| Line::from(line.dark_gray())));
     }
-    if lines.is_empty() {
-        lines.push("There is no output.".dark_gray().into());
+    if entries.is_empty() && result.is_empty() {
+        let mut hint = String::from(match assignment.state {
+            AssignmentState::Queued => "There is no output yet, because no worker has started.",
+            state if state.is_finished() => "There is no output.",
+            _ => "There is no output yet. It appears here as soon as the agent does something.",
+        });
+        if app.views().contains(&View::Instructions) {
+            hint += " Press v to read the instructions.";
+        }
+        let hint = wrap(&hint, width).into_iter();
+        let hint = hint.map(|line| Line::from(line.dark_gray())).collect();
+        return draw_lines(frame, hint, 0, area);
     }
-    let first = from_newest(lines.len(), &app.details_scroll, area);
-    draw_lines(frame, lines, first, area)
+    entries.push((i64::MAX, result));
+    draw_growing(frame, entries, &app.details_follow, area)
 }
 
 /// Shows the graph, and the selected task below it.

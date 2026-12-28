@@ -1,8 +1,10 @@
 //! How to use this.
 
+use super::state::State;
 use super::{draw_hint, draw_lines, from_top, wrap};
 use crate::app::App;
 use crate::mouse::Area;
+use choreographer_core::graph::TaskId;
 use choreographer_core::protocol::Speaker;
 use ratatui::Frame;
 use ratatui::layout::{Constraint, Layout, Rect};
@@ -18,7 +20,102 @@ const STEPS: [&str; 5] = [
     "Run `choreographer promote` in a shell to move your main branch to the approved work.",
 ];
 
-const KEYS: [(&str, &[(&str, &str)]); 8] = [
+/// Shown before the keys, because it explains what is always visible.
+const SCREEN: (&str, &[(&str, &str)]) = (
+    "The top of the screen",
+    &[
+        (
+            "NEEDS YOU",
+            "every decision that waits for you. Click one, or press o for the first",
+        ),
+        (
+            "NOW",
+            "what every agent does at this moment. Click one to see its task",
+        ),
+        (
+            "+2 more",
+            "click to see the others. The list of tasks has them, too",
+        ),
+    ],
+);
+
+const USAGE: (&str, &[(&str, &str)]) = (
+    "Usage",
+    &[
+        (
+            "$1.20",
+            "what the agents report, not what you pay by subscription",
+        ),
+        (
+            "$1.20+",
+            "at least this, because some runs reported nothing",
+        ),
+    ],
+);
+
+const LIMITS: (&str, &[(&str, &str)]) = (
+    "Limits of your subscription",
+    &[
+        ("5h: 61% left", "what is left of the limit for five hours"),
+        ("7d: 63% left", "the same for seven days"),
+        (
+            "was reset",
+            "the limit is new, and no agent has reported it yet",
+        ),
+        (
+            "2 h ago",
+            "the last report from Claude. Your other programs use the same limits, so less can be \
+             left by now",
+        ),
+    ],
+);
+
+/// All states of a task or other work, with what they mean.
+fn states() -> Vec<(State, &'static str)> {
+    let task = TaskId;
+    vec![
+        (State::NeedsAnswer, "an agent asked you something"),
+        (State::NeedsReview, "finished, and you decide about it"),
+        (State::Failed, "it goes on when you press r, or ends with c"),
+        (State::Working, "a worker is on it"),
+        (
+            State::AsksPlanner,
+            "the planner looks at a question first, but you can answer too",
+        ),
+        (State::AgentReviews, "another agent reads the changes"),
+        (
+            State::Merging,
+            "it becomes part of choreographer/integration",
+        ),
+        (
+            State::Blocked(vec![task(2), task(3)]),
+            "it needs their results",
+        ),
+        (State::HeldBack(task(4)), "both would change the same files"),
+        (
+            State::NeedsInstructions,
+            "the planner writes them shortly before the task starts",
+        ),
+        (State::WaitsForWorker, "it starts when a worker is free"),
+        (
+            State::WaitsForReviewer,
+            "an agent reviews it when one is free",
+        ),
+        (
+            State::WaitsForMerge,
+            "approved. Work is merged one after the other",
+        ),
+        (State::Paused, "nothing new starts until you press p"),
+        (
+            State::CannotStart,
+            "a problem or commands of the project need you first",
+        ),
+        (State::Done, "merged, or finished without changes"),
+        (State::Cancelled, "you or the planner stopped it"),
+    ]
+}
+
+const KEYS: [(&str, &[(&str, &str)]); 6] = [
     (
         "Everywhere",
         &[
@@ -31,6 +128,10 @@ const KEYS: [(&str, &[(&str, &str)]); 8] = [
             ),
             ("q", "leave: running work finishes in the background"),
             ("S", "stop all work and leave"),
+            (
+                "t",
+                "allow the commands of the project, after you have seen all of them",
+            ),
         ],
     ),
     (
@@ -87,7 +188,7 @@ const KEYS: [(&str, &[(&str, &str)]); 8] = [
         &[
             (
                 "click",
-                "panes, tasks, views, lines of a review and the keys at the bottom",
+                "panes, tasks, lines of a review, and everything with a colored background",
             ),
             ("click again", "open what is selected"),
             ("wheel", "scroll, or move in a list"),
@@ -98,34 +199,6 @@ const KEYS: [(&str, &[(&str, &str)]); 8] = [
             (
                 "select text",
                 "hold shift, or option or fn in some terminals",
-            ),
-        ],
-    ),
-    (
-        "States of a task",
-        &[
-            ("open", "waits for other tasks or for its specification"),
-            ("ready", "starts when a worker is free"),
-            ("working", "a worker is on it"),
-            (
-                "asks planner",
-                "the planner looks at a question first, but you can answer too",
-            ),
-            ("needs answer", "the worker asked you something"),
-            ("to review", "finished, and you decide"),
-            ("done", "merged into choreographer/integration"),
-        ],
-    ),
-    (
-        "Usage",
-        &[
-            (
-                "$1.20",
-                "what the agents report, not what you pay by subscription",
-            ),
-            (
-                "$1.20+",
-                "at least this, because some runs reported nothing",
             ),
         ],
     ),
@@ -141,7 +214,7 @@ pub fn draw_help(frame: &mut Frame<'_>, app: &App, area: Rect) {
         let text = wrap(&format!("{} {step}", index + 1), width.saturating_sub(2));
         lines.extend(text.into_iter().map(|line| Line::from(format!("  {line}"))));
     }
-    for (heading, keys) in KEYS {
+    let mut add = |heading: &str, keys: &[(&str, &str)]| {
         lines.push(Line::default());
         lines.push(format!(" {heading}").bold().into());
         for (key, text) in keys {
@@ -152,6 +225,39 @@ pub fn draw_help(frame: &mut Frame<'_>, app: &App, area: Rect) {
                 let key = std::mem::replace(&mut key, empty);
                 lines.push(Line::from(vec![key.cyan(), line.into()]));
             }
+        }
+    };
+    add(SCREEN.0, SCREEN.1);
+    // An amount would look like a bill to somebody with a subscription.
+    let numbers = if app.limits.are_known() {
+        LIMITS
+    } else {
+        USAGE
+    };
+    add(numbers.0, numbers.1);
+    for (heading, keys) in KEYS {
+        add(heading, keys);
+    }
+    lines.push(Line::default());
+    lines.push(" States of a task".bold().into());
+    let symbols = "? \u{25c6} \u{2717} need you, \u{25cf} goes on by itself, \u{25cb} waits";
+    let symbols = wrap(symbols, width.saturating_sub(2)).into_iter();
+    lines.extend(symbols.map(|line| Line::from(format!("  {line}"))));
+    for (state, text) in states() {
+        const COLUMN: usize = 32;
+        let name = format!("  {:<COLUMN$}", state.text());
+        let room = width.saturating_sub(COLUMN + 2);
+        if room >= 20 {
+            let mut name = name;
+            for line in wrap(text, room) {
+                let empty = " ".repeat(COLUMN + 2);
+                let name = std::mem::replace(&mut name, empty);
+                lines.push(Line::from(vec![name.fg(state.color()), line.into()]));
+            }
+        } else {
+            lines.push(name.trim_end().to_owned().fg(state.color()).into());
+            let text = wrap(text, width.saturating_sub(4)).into_iter();
+            lines.extend(text.map(|line| Line::from(format!("    {line}"))));
         }
     }
     let first = from_top(lines.len(), &app.help_scroll, inner);

@@ -1,0 +1,304 @@
+//! What the states of tasks and of other work are called. Everything that shows a state uses this.
+
+use crate::app::{App, is_with_planner};
+use choreographer_core::assignment::{Assignment, AssignmentState};
+use choreographer_core::graph::{Progress, Readiness, Task, TaskId};
+use choreographer_core::project::ProjectState;
+use choreographer_core::protocol::TaskState;
+use choreographer_core::usage::{Cost, RunKind};
+use ratatui::style::Color;
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum State {
+    /// These tasks have to be done first.
+    Blocked(Vec<TaskId>),
+    NeedsInstructions,
+    /// This task changes the same code.
+    HeldBack(TaskId),
+    WaitsForWorker,
+    Paused,
+    /// The project has a problem, or commands that the user has not allowed.
+    CannotStart,
+    Working,
+    WaitsForReviewer,
+    AgentReviews,
+    AsksPlanner,
+    NeedsAnswer,
+    NeedsReview,
+    WaitsForMerge,
+    Merging,
+    Done,
+    Failed,
+    Cancelled,
+}
+
+impl State {
+    /// Tells apart what needs the user, what goes on by itself, and what is over.
+    pub fn symbol(&self) -> &'static str {
+        match self {
+            Self::NeedsAnswer => "?",
+            Self::NeedsReview => "\u{25c6}",
+            Self::Failed => "\u{2717}",
+            Self::Working | Self::AgentReviews | Self::AsksPlanner | Self::Merging => "\u{25cf}",
+            Self::Blocked(_)
+            | Self::NeedsInstructions
+            | Self::HeldBack(_)
+            | Self::WaitsForWorker
+            | Self::Paused
+            | Self::CannotStart
+            | Self::WaitsForReviewer
+            | Self::WaitsForMerge => "\u{25cb}",
+            Self::Done => "\u{2713}",
+            Self::Cancelled => "\u{2013}",
+        }
+    }
+
+    pub fn words(&self) -> String {
+        match self {
+            Self::Blocked(tasks) => {
+                let numbers: Vec<_> = tasks.iter().map(|task| task.0.to_string()).collect();
+                let word = if tasks.len() == 1 { "task" } else { "tasks" };
+                return format!("waits for {word} {}", numbers.join(", "));
+            }
+            Self::HeldBack(task) => return format!("waits for task {}, same code", task.0),
+            Self::NeedsInstructions => "needs instructions",
+            Self::WaitsForWorker => "waits for a free worker",
+            Self::Paused => "project is paused",
+            Self::CannotStart => "cannot start, see NEEDS YOU",
+            Self::Working => "working",
+            Self::WaitsForReviewer => "waits for a free reviewer",
+            Self::AgentReviews => "an agent reviews it",
+            Self::AsksPlanner => "asks the planner",
+            Self::NeedsAnswer => "needs your answer",
+            Self::NeedsReview => "needs your review",
+            Self::WaitsForMerge => "waits its turn to merge",
+            Self::Merging => "being merged",
+            Self::Done => "done",
+            Self::Failed => "failed: retry or cancel",
+            Self::Cancelled => "cancelled",
+        }
+        .into()
+    }
+
+    pub fn color(&self) -> Color {
+        match self.symbol() {
+            "\u{25cf}" => Color::Cyan,
+            "\u{2713}" => Color::Green,
+            "\u{2717}" => Color::Red,
+            "?" | "\u{25c6}" => Color::Yellow,
+            _ => Color::DarkGray,
+        }
+    }
+
+    /// The symbol with the words.
+    pub fn text(&self) -> String {
+        format!("{} {}", self.symbol(), self.words())
+    }
+
+    pub fn is_over(&self) -> bool {
+        matches!(self, Self::Done | Self::Cancelled)
+    }
+}
+
+pub fn of_task(app: &App, task: &Task, state: &TaskState) -> State {
+    match (state.progress, state.readiness) {
+        (Progress::Satisfied, _) => State::Done,
+        // The daemon announces work before the plan that mentions it. Only if starting it fails
+        // right after a worker was chosen have we not heard of it, and then it is in the queue.
+        (Progress::Assigned, _) => app
+            .work_on(state.task)
+            .map_or_else(|| waiting(app), |work| of_work(app, work)),
+        // This work was announced at the latest when it started, so it is always known. If it were
+        // not, then this much would be true.
+        (Progress::Finished, _) => app
+            .work_on(state.task)
+            .map_or(State::WaitsForMerge, |work| of_work(app, work)),
+        (Progress::Open, Readiness::Blocked) => {
+            let is_done = |id: &TaskId| {
+                let mut states = app.plan.states.iter();
+                states.any(|state| state.task == *id && state.progress == Progress::Satisfied)
+            };
+            let needs = task.depends_on.iter().filter(|id| !is_done(id));
+            State::Blocked(needs.copied().collect())
+        }
+        (Progress::Open, Readiness::NeedsSpecification) => State::NeedsInstructions,
+        (Progress::Open, Readiness::Ready | Readiness::Taken) => state
+            .held_back_by
+            .map_or_else(|| waiting(app), State::HeldBack),
+    }
+}
+
+pub fn of_work(app: &App, work: &Assignment) -> State {
+    match work.state {
+        AssignmentState::Queued => waiting(app),
+        AssignmentState::Running => State::Working,
+        AssignmentState::NeedsInput if is_with_planner(work) => State::AsksPlanner,
+        AssignmentState::NeedsInput => State::NeedsAnswer,
+        AssignmentState::Reviewing if is_running(work, RunKind::Review) => State::AgentReviews,
+        AssignmentState::Reviewing => State::WaitsForReviewer,
+        AssignmentState::InReview => State::NeedsReview,
+        AssignmentState::Approved if is_running(work, RunKind::Merge) => State::Merging,
+        AssignmentState::Approved => State::WaitsForMerge,
+        AssignmentState::Done => State::Done,
+        AssignmentState::Failed => State::Failed,
+        AssignmentState::Cancelled => State::Cancelled,
+    }
+}
+
+/// Why work that could start has not started.
+fn waiting(app: &App) -> State {
+    let project = app.project.as_ref();
+    if project.is_some_and(|p| matches!(p.state, ProjectState::Paused | ProjectState::Stopped)) {
+        State::Paused
+    } else if project.is_some_and(|p| p.problem.is_some() || !p.untrusted.is_empty()) {
+        State::CannotStart
+    } else {
+        State::WaitsForWorker
+    }
+}
+
+/// Finished work keeps its state while a run reviews or merges it.
+fn is_running(work: &Assignment, kind: RunKind) -> bool {
+    let last = work.runs.last();
+    last.is_some_and(|run| run.kind == kind && run.cost == Cost::Running)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::app::tests::{assignment, opened, planned_work, project};
+    use crate::view::tests::sized;
+    use choreographer_core::assignment::{Question, Respondent};
+    use choreographer_core::usage::RunUsage;
+
+    fn running(mut work: Assignment, kind: RunKind) -> Assignment {
+        let cost = Cost::Running;
+        work.runs.push(RunUsage { kind, cost });
+        work
+    }
+
+    fn asking(waits_for: Respondent) -> Assignment {
+        let mut work = assignment(11, AssignmentState::NeedsInput);
+        work.question = Some(Question {
+            question: "Which?".into(),
+            options: Vec::new(),
+            waits_for,
+            recommendation: None,
+        });
+        work
+    }
+
+    #[test]
+    fn work_has_the_same_state_in_and_outside_of_the_plan() {
+        use AssignmentState::{
+            Approved, Cancelled, Done, Failed, InReview, Queued, Reviewing, Running,
+        };
+        let work = |state| assignment(11, state);
+        for (work, expected) in [
+            (work(Queued), "\u{25cb} waits for a free worker"),
+            (work(Running), "\u{25cf} working"),
+            (
+                running(work(Reviewing), RunKind::Review),
+                "\u{25cf} an agent reviews it",
+            ),
+            (work(Reviewing), "\u{25cb} waits for a free reviewer"),
+            (asking(Respondent::Planner), "\u{25cf} asks the planner"),
+            (asking(Respondent::User), "? needs your answer"),
+            (work(InReview), "\u{25c6} needs your review"),
+            (
+                running(work(Approved), RunKind::Merge),
+                "\u{25cf} being merged",
+            ),
+            (work(Approved), "\u{25cb} waits its turn to merge"),
+            (work(Done), "\u{2713} done"),
+            (work(Failed), "\u{2717} failed: retry or cancel"),
+            (work(Cancelled), "\u{2013} cancelled"),
+        ] {
+            let mut app = planned_work(&[work.state]);
+            app.assignments = vec![work.clone()];
+            let (task, state) = (&app.plan.graph.tasks[0], &app.plan.states[0]);
+            assert_eq!(of_task(&app, task, state).text(), expected);
+            let mut other = opened(ProjectState::Active, &[]);
+            other.assignments = vec![work.clone()];
+            assert_eq!(of_work(&other, &work).text(), expected);
+        }
+    }
+
+    /// Three tasks, of which the last one needs the others.
+    fn planned() -> App {
+        let mut app = planned_work(&[AssignmentState::Queued; 3]);
+        app.assignments.clear();
+        app.plan.graph.tasks[2].depends_on = [TaskId(1), TaskId(2)].into();
+        for state in &mut app.plan.states {
+            state.progress = Progress::Open;
+            state.assignment = None;
+        }
+        app
+    }
+
+    fn state(app: &App, index: usize) -> String {
+        let (task, state) = (&app.plan.graph.tasks[index], &app.plan.states[index]);
+        of_task(app, task, state).text()
+    }
+
+    #[test]
+    fn a_task_says_what_it_waits_for() {
+        let mut app = planned();
+        app.plan.states[2].readiness = Readiness::Blocked;
+        assert_eq!(state(&app, 2), "\u{25cb} waits for tasks 1, 2");
+        app.plan.states[0].progress = Progress::Satisfied;
+        assert_eq!(state(&app, 2), "\u{25cb} waits for task 2");
+        app.plan.states[1].readiness = Readiness::NeedsSpecification;
+        assert_eq!(state(&app, 1), "\u{25cb} needs instructions");
+        app.plan.states[1].readiness = Readiness::Ready;
+        assert_eq!(state(&app, 1), "\u{25cb} waits for a free worker");
+        let mut now = project(ProjectState::Paused);
+        app.project = Some(now.clone());
+        assert_eq!(state(&app, 1), "\u{25cb} project is paused");
+        (now.state, now.untrusted) = (ProjectState::Active, vec!["setup: a".into()]);
+        app.project = Some(now);
+        assert_eq!(state(&app, 1), "\u{25cb} cannot start, see NEEDS YOU");
+        app.plan.states[1].held_back_by = Some(TaskId(4));
+        assert_eq!(state(&app, 1), "\u{25cb} waits for task 4, same code");
+        // Starting it failed before its work was announced.
+        app.project = Some(project(ProjectState::Active));
+        app.plan.states[1].progress = Progress::Assigned;
+        app.plan.states[1].assignment = Some(choreographer_core::assignment::AssignmentId(99));
+        assert_eq!(state(&app, 1), "\u{25cb} waits for a free worker");
+    }
+
+    #[test]
+    fn symbols_that_need_the_user_are_used_for_nothing_else() {
+        let needs_user = [State::NeedsAnswer, State::NeedsReview, State::Failed];
+        let others = [
+            State::Working,
+            State::AsksPlanner,
+            State::AgentReviews,
+            State::Merging,
+            State::Paused,
+            State::WaitsForWorker,
+            State::Done,
+            State::Cancelled,
+        ];
+        for state in &needs_user {
+            assert!(others.iter().all(|other| other.symbol() != state.symbol()));
+        }
+    }
+
+    #[test]
+    fn the_list_the_heading_and_the_graph_agree() {
+        use crate::app::tests::press;
+        let mut app = planned_work(&[AssignmentState::InReview]);
+        press(&mut app, 'j');
+        let shown = sized(&app, 120, 30);
+        assert!(shown.contains("\u{25c6} 1 InReview"), "{shown}");
+        assert!(
+            shown.contains("\u{25c6} needs your review  1 InReview"),
+            "{shown}"
+        );
+        assert_eq!(shown.matches("needs your review").count(), 2, "{shown}");
+        press(&mut app, 'g');
+        let shown = sized(&app, 120, 30);
+        assert!(shown.contains("1 \u{25c6} needs your review"), "{shown}");
+    }
+}

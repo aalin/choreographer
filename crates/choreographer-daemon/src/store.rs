@@ -1,5 +1,6 @@
 //! The SQLite database. Only the daemon opens it.
 
+mod limits;
 mod plan;
 mod planner;
 mod usage;
@@ -215,6 +216,13 @@ const MIGRATIONS: &[&str] = &[
     -- The program that the session belongs to. No other one can continue it.
     ALTER TABLE assignments ADD COLUMN session_provider TEXT NOT NULL DEFAULT 'claude';
     ALTER TABLE planners ADD COLUMN session_provider TEXT NOT NULL DEFAULT 'claude';
+",
+    "
+    -- The newest report about the limits of the user's subscription, as JSON.
+    CREATE TABLE limits (
+        provider TEXT PRIMARY KEY,
+        report TEXT NOT NULL
+    ) STRICT;
 ",
 ];
 

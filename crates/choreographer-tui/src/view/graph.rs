@@ -1,6 +1,7 @@
 //! The plan as boxes and lines.
 
-use super::{SELECTED, cut, plan};
+use super::style::CURRENT;
+use super::{cut, state};
 use crate::app::{App, Selection};
 use crate::graph::{BOX_HEIGHT, BOX_WIDTH, Layout, Node};
 use crate::mouse::{Area, Target};
@@ -150,8 +151,8 @@ fn node_lines(app: &App, node: &Node, task: &Task) -> Vec<Line<'static>> {
         Style::new().fg(color)
     };
     let inside = BOX_WIDTH - 2;
-    let mark = if is_selected { SELECTED } else { " " };
-    let heading = format!("{mark}{} {label} ", task.id.0);
+    let mark = if is_selected { CURRENT } else { " " };
+    let heading = cut(&format!("{mark}{} {label} ", task.id.0), inside);
     let line = "\u{2500}".repeat(inside.saturating_sub(Span::raw(&heading).width()));
     let title = fit(&task.title, inside - 2);
     let side = || Span::styled("\u{2502}", border);
@@ -175,15 +176,18 @@ fn node_lines(app: &App, node: &Node, task: &Task) -> Vec<Line<'static>> {
 }
 
 /// The state of a task, or what a proposal does to it.
-fn label(app: &App, task: &Task) -> (&'static str, Color) {
-    match app.plan.graph.task(task.id) {
-        None => return ("new", Color::Green),
-        Some(before) if before != task => return ("changed", Color::Yellow),
-        Some(_) => {}
-    }
+fn label(app: &App, task: &Task) -> (String, Color) {
+    let before = match app.plan.graph.task(task.id) {
+        None => return ("+ new".into(), Color::Green),
+        Some(before) if before != task => return ("~ changed".into(), Color::Yellow),
+        Some(before) => before,
+    };
     let mut states = app.plan.states.iter();
     let state = states.find(|state| state.task == task.id);
-    state.map_or(("", Color::DarkGray), |state| plan::label(app, state))
+    state.map_or((String::new(), Color::DarkGray), |state| {
+        let state = state::of_task(app, before, state);
+        (state.text(), state.color())
+    })
 }
 
 /// Cuts or fills a text so that it has exactly `width` columns.

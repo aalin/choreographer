@@ -5,22 +5,25 @@ mod graph;
 mod help;
 mod plan;
 mod review;
+mod state;
+mod status;
+mod style;
 
-use crate::app::{App, Confirm, Connection, View, is_with_planner};
+use crate::app::{App, Confirm, Connection, View};
 use crate::form::{Form, Purpose};
 use crate::mouse::{Area, Target};
 use crate::panes::{Columns, Pane, Place};
+use crate::scroll::Follow;
 use choreographer_core::assignment::{Assignment, AssignmentState, Question, Respondent};
-use choreographer_core::project::ProjectState;
 use ratatui::Frame;
 use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use ratatui::layout::{Constraint, Layout, Rect};
-use ratatui::style::{Color, Style, Stylize};
+use ratatui::style::{Color, Stylize};
 use ratatui::text::{Line, Span};
 use ratatui::widgets::{Block, BorderType, Paragraph};
 
 /// Tasks and work are marked with this symbol when they are selected.
-const SELECTED: &str = "\u{25b8}";
+const SELECTED: &str = "\u{258c}";
 
 /// The activity matters more than a long list of runs.
 const USAGE_RUNS: usize = 8;
@@ -40,28 +43,13 @@ pub fn draw(frame: &mut Frame<'_>, app: &App) {
             height => Constraint::Length(height),
         });
         let [header, body, footer] = Layout::vertical(rows).areas(frame.area());
-        draw_header(frame, app, header);
+        status::draw_header(frame, app, header);
         help::draw_help(frame, app, body);
         draw_usage(frame, app, body);
         draw_footer(frame, app, footer);
         return;
     }
-    // Without the border.
-    let width = frame.area().width.saturating_sub(2) as usize;
-    let mut attention_targets = Vec::new();
-    let mut attention_lines = Vec::new();
-    for (text, target) in attention(app) {
-        for line in wrap(&text, width) {
-            attention_lines.push(Line::from(line));
-            attention_targets.push(target);
-        }
-    }
-    let attention_height = if attention_lines.is_empty() {
-        0
-    } else {
-        // Two lines for the border. Long lists must not push everything else away.
-        (attention_lines.len() as u16 + 2).min(frame.area().height / 2)
-    };
+    let status = status::Status::new(app, frame.area());
     // With three panes, the box for messages is part of the conversation.
     let message = app
         .form
@@ -72,23 +60,19 @@ pub fn draw(frame: &mut Frame<'_>, app: &App) {
         None => 1,
         Some(form) => form_height(app, form, frame.area()),
     };
-    let [header, top, panes, line, footer] = Layout::vertical([
+    let [header, needs, notices, now, panes, line, footer] = Layout::vertical([
         Constraint::Length(1),
-        Constraint::Length(attention_height),
+        Constraint::Length(status.needs.height()),
+        Constraint::Length(status.notice_height),
+        Constraint::Length(status.now.height()),
         Constraint::Fill(1),
         Constraint::Length(message_height),
         Constraint::Length(1),
     ])
     .areas(frame.area());
 
-    draw_header(frame, app, header);
-    let block = Block::bordered().title(" Needs your attention ").yellow();
-    for (area, target) in block.inner(top).rows().zip(attention_targets) {
-        if let Some(target) = target {
-            app.hits.borrow_mut().add(area, target);
-        }
-    }
-    frame.render_widget(Paragraph::new(attention_lines).block(block), top);
+    status::draw_header(frame, app, header);
+    status::draw_status(frame, app, &status, [needs, notices, now]);
     draw_panes(frame, app, panes);
     draw_message(frame, app, line);
     draw_footer(frame, app, footer);
@@ -138,19 +122,21 @@ fn draw_frame(frame: &mut Frame<'_>, app: &App, place: &Place, area: Rect) -> Re
     for pane in &place.tabs {
         let name = format!("{} {pane:?}", pane.number());
         let is_shown = *pane == place.shown;
-        let name = if is_shown && place.tabs.len() > 1 {
-            format!("[{name}]")
-        } else {
-            format!(" {name} ")
+        // A pane of its own needs no switch, only a title.
+        let tab = match (place.tabs.len(), has_focus) {
+            (1, true) => vec![format!(" {name} ").bold().reversed()],
+            (1, false) => vec![format!(" {name} ").bold()],
+            _ => style::switch(None, &name, is_shown),
         };
+        if title.width() > 0 {
+            title.push_span("\u{2500}");
+        }
         let x = area.x + 1 + title.width() as u16;
-        let tab = Rect::new(x, area.y, name.len() as u16, 1);
-        hits.add(tab.intersection(area), Target::Pane(*pane));
-        title.push_span(match (is_shown, has_focus) {
-            (true, true) => name.bold().reversed(),
-            (true, false) => name.bold(),
-            _ => name.dark_gray(),
-        });
+        let button = Rect::new(x, area.y, style::width(&tab), 1);
+        // The corner of the border stays free.
+        let line = Rect::new(area.x, area.y, area.width.saturating_sub(1), 1);
+        hits.add(button.intersection(line), Target::Pane(*pane));
+        title.spans.extend(tab);
     }
     let border = if has_focus {
         BorderType::Thick
@@ -172,13 +158,13 @@ fn draw_hint(frame: &mut Frame<'_>, area: Rect, hint: &str) {
     }
 }
 
-/// Shows what the whole project used, on the lower border of the middle pane, where it takes no
+/// Shows what the whole project used if there are no limits of a subscription, on the lower border of the middle pane, where it takes no
 /// space from anything else.
 fn draw_usage(frame: &mut Frame<'_>, app: &App, area: Rect) {
     let Some(usage) = app.project.as_ref().map(|project| project.usage) else {
         return;
     };
-    if usage.total.is_empty() {
+    if usage.total.is_empty() || app.limits.are_known() {
         return;
     }
     let mut text = format!(" usage {} ", usage.total);
@@ -194,15 +180,24 @@ fn draw_usage(frame: &mut Frame<'_>, app: &App, area: Rect) {
     frame.render_widget(Line::from(text.dark_gray()), place);
 }
 
-/// Where a text starts when its end is shown, except for what the user scrolled back. This also
-/// limits how far one can scroll.
-fn from_newest(lines: usize, scroll: &std::cell::Cell<usize>, area: Rect) -> usize {
-    let hidden = lines.saturating_sub(area.height as usize);
-    scroll.set(scroll.get().min(hidden));
-    hidden - scroll.get()
+/// Draws the end of a text that grows, or what the user scrolled back to. Every entry has a
+/// number that grows and never changes.
+fn draw_growing(
+    frame: &mut Frame<'_>,
+    entries: Vec<(i64, Vec<Line<'_>>)>,
+    follow: &Follow,
+    area: Rect,
+) -> Option<&'static str> {
+    let sizes: Vec<_> = entries
+        .iter()
+        .map(|(id, lines)| (*id, lines.len()))
+        .collect();
+    let first = follow.first(&sizes, area.height as usize);
+    let lines = entries.into_iter().flat_map(|(_, lines)| lines).collect();
+    draw_lines(frame, lines, first, area)
 }
 
-/// The same for a text that is read from its start.
+/// Where a text starts that is read from its start. This also limits how far one can scroll.
 fn from_top(lines: usize, scroll: &std::cell::Cell<usize>, area: Rect) -> usize {
     let hidden = lines.saturating_sub(area.height as usize);
     scroll.set(scroll.get().min(hidden));
@@ -221,24 +216,10 @@ fn draw_lines(
     has_more.then_some(MORE)
 }
 
-fn assignment_state(assignment: &Assignment) -> (&'static str, Color) {
-    match assignment.state {
-        AssignmentState::NeedsInput if is_with_planner(assignment) => ("asks planner", Color::Cyan),
-        AssignmentState::Queued => ("waiting", Color::DarkGray),
-        AssignmentState::Running => ("working", Color::Cyan),
-        AssignmentState::NeedsInput => ("needs answer", Color::Yellow),
-        AssignmentState::Reviewing => ("agent review", Color::Cyan),
-        AssignmentState::InReview => ("to review", Color::Yellow),
-        AssignmentState::Approved => ("merging", Color::Magenta),
-        AssignmentState::Done => ("done", Color::Green),
-        AssignmentState::Failed => ("failed", Color::Red),
-        AssignmentState::Cancelled => ("cancelled", Color::DarkGray),
-    }
-}
-
-/// What the runs of an assignment used, once one has ended.
-fn usage(assignment: &Assignment) -> Option<String> {
-    if assignment.usage.is_empty() {
+/// What the runs of an assignment used, once one has ended. With a subscription, an amount would
+/// look like a bill.
+fn usage(app: &App, assignment: &Assignment) -> Option<String> {
+    if assignment.usage.is_empty() || app.limits.are_known() {
         return None;
     }
     let hidden = assignment.runs.len().saturating_sub(USAGE_RUNS);
@@ -347,11 +328,15 @@ fn wrap(text: &str, width: usize) -> Vec<String> {
     for line in text.replace('\t', "    ").lines() {
         let mut current = String::new();
         for word in line.split_inclusive(' ') {
-            if !current.is_empty() && columns(&current) + columns(word.trim_end()) > width {
+            let fits = |current: &str| columns(current) + columns(word.trim_end()) <= width;
+            if !current.is_empty() && !fits(&current) {
                 lines.push(std::mem::take(&mut current));
             }
+            if fits(&current) {
+                current.push_str(word);
+                continue;
+            }
             for character in word.chars() {
-                // Only a word that is longer than a whole line gets here with a full line.
                 if columns(&current) >= width.max(1) && character != ' ' {
                     lines.push(std::mem::take(&mut current));
                 }
@@ -376,74 +361,6 @@ fn cut(text: &str, width: usize) -> String {
         }
     }
     text
-}
-
-fn draw_header(frame: &mut Frame<'_>, app: &App, area: Rect) {
-    let mut state = Vec::new();
-    if let Some(project) = &app.project {
-        let color = match project.state {
-            ProjectState::Active => Color::Green,
-            ProjectState::Draining | ProjectState::Paused => Color::Yellow,
-            ProjectState::Idle | ProjectState::Stopped => Color::DarkGray,
-        };
-        // The state is out of date without a connection.
-        if app.connection == Connection::Connected {
-            state.push(Span::styled(
-                format!(" {} ", project.state),
-                Style::new().fg(color),
-            ));
-            state.push(format!(" {} of {} workers", project.runs, project.max_workers).into());
-            if project.planning {
-                state.push("  planner working".cyan());
-            }
-        }
-    }
-    match app.connection {
-        Connection::Connected => {}
-        Connection::Reconnecting => state.push(" connecting to the daemon... ".yellow()),
-        Connection::DaemonStopped => state.push(" the daemon was stopped ".red()),
-    }
-    let mut spans = vec![" choreographer ".bold()];
-    if let Some(project) = &app.project {
-        // The end of a long path says more than its start.
-        let used: usize = spans.iter().chain(&state).map(Span::width).sum();
-        let room = (area.width as usize).saturating_sub(used + 2);
-        let path = project.path.display().to_string();
-        let mut shown: String = path.replace(char::is_control, " ");
-        while Span::raw(&shown).width() > room && !shown.is_empty() {
-            let rest = shown.chars().skip_while(|c| *c == '\u{2026}').skip(1);
-            let rest: String = rest.collect();
-            shown = if rest.is_empty() {
-                rest
-            } else {
-                format!("\u{2026}{rest}")
-            };
-        }
-        spans.push(format!(" {shown} ").into());
-    }
-    spans.extend(state);
-    frame.render_widget(Line::from(spans), area);
-}
-
-/// What the user has to know or decide before work can go on, and what a click on it does.
-fn attention(app: &App) -> Vec<(String, Option<Target>)> {
-    let mut lines = Vec::new();
-    let problem = app.project.as_ref().and_then(|p| p.problem.as_ref());
-    if let Some(problem) = problem {
-        lines.extend(problem.lines().map(|line| (line.to_owned(), None)));
-    }
-    for (index, (text, target)) in app.decisions().into_iter().enumerate() {
-        let start = if index == 0 { "Press o to" } else { "Then" };
-        lines.push((format!("{start} {text}"), Some(target)));
-    }
-    if !app.untrusted().is_empty() {
-        // Not for the mouse, because a click by mistake must not allow commands.
-        let text = "choreographer.toml wants to run these commands. Press t to allow them.";
-        lines.push((text.into(), None));
-        let commands = app.untrusted().iter();
-        lines.extend(commands.map(|command| (format!("  {command}"), None)));
-    }
-    lines
 }
 
 /// A key with what it does, such as `("a", "accept")`.
@@ -477,27 +394,30 @@ fn draw_footer(frame: &mut Frame<'_>, app: &App, area: Rect) {
     let [left, right] =
         Layout::horizontal([Constraint::Fill(1), Constraint::Length(help_width)]).areas(area);
     for (name, text) in hints {
-        let hint = [
-            Span::raw(" "),
-            name.cyan().bold(),
-            format!(" {text} ").dark_gray(),
-        ];
-        let width: usize = hint.iter().map(Span::width).sum();
-        let start = line.width();
+        let key = key(name);
+        // What cannot be clicked does not look like a button.
+        let hint = match key {
+            Some(_) => style::action(name, text),
+            None => vec![format!(" {name}").cyan().bold(), format!(" {text} ").into()],
+        };
+        let width = style::width(&hint);
+        let start = line.width() as u16 + u16::from(line.width() > 0);
         // Half a hint is worse than none.
-        if start + width > left.width as usize {
+        if start + width > left.width {
             break;
         }
-        if let Some(key) = key(name) {
-            let button = Rect::new(left.x + start as u16, left.y, width as u16, 1);
+        if line.width() > 0 {
+            line.push_span(" ");
+        }
+        if let Some(key) = key {
+            let button = Rect::new(left.x + start, left.y, width, 1);
             app.hits.borrow_mut().add(button, Target::Key(key));
         }
         line.spans.extend(hint);
     }
     frame.render_widget(line, left);
     if has_help {
-        let help = Line::from(vec![" ".into(), "?".cyan().bold(), " help".dark_gray()]);
-        frame.render_widget(help, right);
+        frame.render_widget(Line::from(style::action("?", "help")), right);
         let key = KeyCode::Char('?').into();
         app.hits.borrow_mut().add(right, Target::Key(key));
     }
@@ -637,7 +557,7 @@ fn view_hints(app: &App) -> Vec<Hint> {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use crate::app::tests::{
         assignment, choose, entry, event, opened, planned_work, press, propose, proposing,
@@ -646,6 +566,7 @@ mod tests {
     use crate::app::{Action, Message, Selection};
     use choreographer_core::assignment::AssignmentId;
     use choreographer_core::graph::TaskId;
+    use choreographer_core::project::ProjectState;
     use choreographer_core::protocol::{Command, Event, ServerMessage, Speaker, TaskState};
     use choreographer_core::usage::{Cost, RunKind, RunUsage, Usage};
     use ratatui::Terminal;
@@ -668,7 +589,7 @@ mod tests {
         ] {
             assert!(screen.contains(text), "{text} is missing in\n{screen}");
         }
-        assert!(!screen.contains("Needs your attention"));
+        assert!(screen.contains("NEEDS YOU Nothing right now"), "{screen}");
     }
 
     #[test]
@@ -686,9 +607,10 @@ mod tests {
         terminal.draw(|frame| draw(frame, &app)).unwrap();
         let screen = terminal.backend().to_string();
         for text in [
-            "done",
-            "Task 1",
-            "needs answer",
+            "\u{2713} Task 1",
+            "\u{258c}? Task 2",
+            "    needs your answer",
+            "? needs your answer  Task 2",
             "> Bash: ls",
             "Which one?",
             "2 right",
@@ -699,14 +621,14 @@ mod tests {
         }
     }
 
-    fn sized(app: &App, width: u16, height: u16) -> String {
+    pub fn sized(app: &App, width: u16, height: u16) -> String {
         let mut terminal = Terminal::new(TestBackend::new(width, height)).unwrap();
         terminal.draw(|frame| draw(frame, app)).unwrap();
         terminal.backend().to_string()
     }
 
     /// Work that was cut off once, and a planner.
-    fn used() -> App {
+    pub fn used() -> App {
         let mut work = assignment(1, AssignmentState::Done);
         work.runs = [
             (RunKind::Work, Cost::Unknown),
@@ -755,7 +677,7 @@ mod tests {
         choose(&mut app, AssignmentId(1));
         app.update(Message::Key(KeyCode::Char('v').into()));
         let shown = sized(&app, 80, 14);
-        assert!(shown.contains("[Instructions]"), "{shown}");
+        assert!(shown.contains("\u{25b8}Instructions"), "{shown}");
         assert!(shown.contains("Usage: $0.70+"), "{shown}");
         app.assignments.clear();
         assert!(!sized(&app, 80, 14).contains("Usage:"));
@@ -794,10 +716,11 @@ mod tests {
             let mut app = working(vec![asking]);
             let shown = screen(&app);
             assert!(shown.contains("a answer"), "{shown}");
-            assert_eq!(shown.contains("needs answer"), waits, "{shown}");
-            assert_eq!(shown.contains("asks planner"), !waits, "{shown}");
-            let asks = shown.contains("answer a worker's question: \"Task 1\"");
-            assert_eq!(asks, waits, "{shown}");
+            let has = |text| shown.contains(text);
+            assert_eq!(has("? needs your answer"), waits, "{shown}");
+            assert_eq!(has("\u{25cf} asks the planner"), !waits, "{shown}");
+            assert_eq!(has("NEEDS YOU 1  ? Answer: Task 1 "), waits, "{shown}");
+            assert_eq!(has("NEEDS YOU Nothing"), !waits, "{shown}");
             app.update(Message::Key(KeyCode::Char('o').into()));
             assert_eq!(app.form.is_some(), waits);
         }
@@ -827,15 +750,14 @@ mod tests {
         press(&mut app, 'j');
         propose(&mut app, 7);
         let shown = screen(&app);
-        assert!(shown.contains("Press o to decide"), "{shown}");
+        const WAITS: &str = " \u{25c6} New plan: It is needed ";
+        const OPEN: &str = " \u{25b8}\u{25c6} New plan: It is needed ";
+        assert!(shown.contains(WAITS), "{shown}");
         assert!(!shown.contains("+ 2 Extra"), "{shown}");
 
         let mut app = proposing();
         let shown = screen(&app);
-        assert!(
-            !shown.contains("Press o to decide"),
-            "it is shown:\n{shown}"
-        );
+        assert!(shown.contains(OPEN), "it is shown:\n{shown}");
         for text in [
             "by the planner",
             "It is needed",
@@ -849,9 +771,9 @@ mod tests {
         let count = shown.matches("Base").count();
         assert_eq!(count, 1, "unchanged tasks are left out:\n{shown}");
         app.update(Message::Key(KeyCode::Esc.into()));
-        assert!(screen(&app).contains("Press o to decide"));
+        assert!(screen(&app).contains(WAITS));
         press(&mut app, 'j');
-        assert!(screen(&app).contains("open  1 Base"));
+        assert!(screen(&app).contains("\u{25cb} needs instructions  1 Base"));
         press(&mut app, 'g');
         assert!(screen(&app).contains("revision 4"));
     }
@@ -902,8 +824,175 @@ mod tests {
         }))
     }
 
+    /// The cells of the screen, row by row.
+    pub fn cells(app: &App, width: u16, height: u16) -> Vec<Vec<ratatui::buffer::Cell>> {
+        let mut terminal = Terminal::new(TestBackend::new(width, height)).unwrap();
+        terminal.draw(|frame| draw(frame, app)).unwrap();
+        let buffer = terminal.backend().buffer();
+        let rows = buffer.content.chunks(width as usize);
+        rows.map(<[_]>::to_vec).collect()
+    }
+
+    /// The first and the last column, and the row, of the button with this text. All of its cells
+    /// must have a background, and the cells next to it must not.
+    pub fn button(app: &App, size: (u16, u16), text: &str) -> (u16, u16, u16) {
+        let rows = cells(app, size.0, size.1);
+        let found = rows.iter().enumerate().find_map(|(row, cells)| {
+            let symbols: Vec<_> = cells.iter().map(|cell| cell.symbol()).collect();
+            let wanted: Vec<_> = text.chars().map(|c| c.to_string()).collect();
+            let start = symbols.windows(wanted.len()).position(|w| w == wanted)?;
+            Some((start, start + wanted.len() - 1, row))
+        });
+        let shown = sized(app, size.0, size.1);
+        let (first, last, row) = found.unwrap_or_else(|| panic!("no {text:?} in\n{shown}"));
+        let has_color = |column: usize| {
+            let cell = rows[row].get(column);
+            cell.is_some_and(|cell| cell.bg != Color::Reset)
+        };
+        assert!((first..=last).all(has_color), "{text:?} in\n{shown}");
+        assert!(first == 0 || !has_color(first - 1), "{text:?} in\n{shown}");
+        assert!(!has_color(last + 1), "{text:?} in\n{shown}");
+        (first as u16, last as u16, row as u16)
+    }
+
+    pub fn click_at(app: &mut App, column: u16, row: u16) -> Vec<Action> {
+        app.update(Message::Mouse(MouseEvent {
+            kind: MouseEventKind::Down(MouseButton::Left),
+            column,
+            row,
+            modifiers: KeyModifiers::NONE,
+        }))
+    }
+
+    #[test]
+    fn exactly_what_looks_like_a_button_reacts() {
+        let views = [
+            (" Instructions ", View::Instructions),
+            (" g Graph ", View::Graph),
+        ];
+        for size in [(120, 40), (80, 24), (60, 24), (50, 24)] {
+            let start = || {
+                let mut app = planned_work(&[AssignmentState::Running]);
+                press(&mut app, 'j');
+                press(&mut app, '2');
+                app
+            };
+            for (name, view) in views {
+                let (first, last, row) = button(&start(), size, name);
+                for (column, expected) in [(first, view), (last, view), (last + 1, View::Output)] {
+                    let mut app = start();
+                    sized(&app, size.0, size.1);
+                    click_at(&mut app, column, row);
+                    assert_eq!(app.view(), expected, "{name:?} at {column} of {size:?}");
+                }
+            }
+            // The keys at the bottom.
+            let (first, last, row) = button(&start(), size, " c cancel ");
+            for (column, reacts) in [(first, true), (last, true), (last + 1, false)] {
+                let mut app = start();
+                sized(&app, size.0, size.1);
+                click_at(&mut app, column, row);
+                assert_eq!(app.confirming.is_some(), reacts);
+            }
+            if size.0 < 120 {
+                let (first, last, row) = button(&start(), size, " 3 Planner ");
+                for column in [first, last] {
+                    let mut app = start();
+                    sized(&app, size.0, size.1);
+                    click_at(&mut app, column, row);
+                    assert_eq!(app.panes.focused(), Pane::Planner);
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn the_current_view_looks_different_also_without_color() {
+        let mut app = planned_work(&[AssignmentState::Running]);
+        press(&mut app, 'j');
+        let color = |app: &App, name| {
+            let (first, _, row) = button(app, (80, 24), name);
+            cells(app, 80, 24)[row as usize][first as usize + 1].bg
+        };
+        assert_ne!(
+            color(&app, " \u{25b8}Output "),
+            color(&app, " Instructions ")
+        );
+        assert_ne!(
+            color(&app, " \u{25b8}2 Details "),
+            color(&app, " 3 Planner ")
+        );
+        press(&mut app, 'g');
+        button(&app, (80, 24), " Output ");
+        button(&app, (80, 24), " \u{25b8}g Graph ");
+    }
+
+    #[test]
+    fn a_milestone_shows_how_much_is_done() {
+        use AssignmentState::{Done, InReview, Running};
+        use choreographer_core::graph::{Milestone, MilestoneId, Progress};
+        let mut app = planned_work(&[Done, InReview, Running]);
+        let milestone = |id, title: &str| Milestone {
+            id: MilestoneId(id),
+            title: title.into(),
+            goal: String::new(),
+        };
+        app.plan.graph.milestones = vec![milestone(1, "First"), milestone(2, "Empty")];
+        for task in &mut app.plan.graph.tasks {
+            task.milestone = Some(MilestoneId(1));
+        }
+        app.plan.states[0].progress = Progress::Satisfied;
+        let shown = sized(&app, 80, 24);
+        let bar = "\u{2588}\u{2588}\u{2588}\u{2591}\u{2591}";
+        assert!(shown.contains(bar), "{shown}");
+        assert!(shown.contains("\u{2591} 1 of 3 done"), "{shown}");
+        assert!(shown.contains("\u{2713} 1 Done"), "{shown}");
+        assert_eq!(shown.matches(" done").count(), 1, "{shown}");
+        for state in &mut app.plan.states {
+            state.progress = Progress::Satisfied;
+        }
+        let full = "\u{2588}".repeat(10);
+        assert!(sized(&app, 80, 24).contains(&format!("{full} 3 of 3 done")));
+    }
+
+    #[test]
+    fn empty_panes_say_what_to_do() {
+        let app = opened(ProjectState::Active, &[]);
+        let shown = sized(&app, 120, 30);
+        for text in ["There are no tasks yet.", "There is no conversation"] {
+            assert!(shown.contains(text), "{text} is missing in\n{shown}");
+        }
+        let mut app = planned_work(&[AssignmentState::Running]);
+        assert!(sized(&app, 120, 30).contains("Select a task with"));
+        press(&mut app, 'j');
+        let shown = sized(&app, 120, 30);
+        assert!(shown.contains("There is no output yet."), "{shown}");
+        assert!(shown.contains("Press v to read"), "{shown}");
+        let app = working(vec![assignment(1, AssignmentState::Running)]);
+        assert!(!sized(&app, 120, 30).contains("Press v to read"));
+    }
+
+    #[test]
+    fn the_help_uses_the_same_words_and_explains_the_rows() {
+        let mut app = opened(ProjectState::Active, &[]);
+        app.help = true;
+        for width in [120, 40] {
+            let shown = sized(&app, width, 200);
+            for text in [
+                "\u{25c6} needs your review",
+                "\u{25cb} waits for tasks 2, 3",
+                "\u{25cb} waits for task 4, same code",
+                "\u{2717} failed: retry or cancel",
+                "NEEDS YOU",
+                "NOW",
+            ] {
+                assert!(shown.contains(text), "{text} is missing in\n{shown}");
+            }
+        }
+    }
+
     /// A plan with these dependencies, shown as a graph.
-    fn planned(needs: &[&[i64]]) -> App {
+    pub fn planned(needs: &[&[i64]]) -> App {
         let mut app = proposing();
         let mut plan = app.plan.clone();
         let state = plan.states[0].clone();
@@ -971,11 +1060,11 @@ mod tests {
         for (mut app, title) in apps {
             let id = AssignmentId(11);
             let follow = Command::Activity { assignment: id };
-            let actions = click(&mut app, &format!("  {title}"));
+            let actions = click(&mut app, &format!("? {title}"));
             assert_eq!(actions, [Action::Send(follow)]);
             assert_eq!(app.form, None);
             // The mark is only in the list of tasks.
-            assert_eq!(click(&mut app, &format!("{SELECTED} {title}")), []);
+            assert_eq!(click(&mut app, &format!("{SELECTED}? {title}")), []);
             let purpose = app.form.map(|form| form.purpose);
             assert_eq!(purpose, Some(Purpose::Answer { assignment: id }));
         }
@@ -989,7 +1078,7 @@ mod tests {
             app.panes.columns.set(Columns::Two);
             press(&mut app, '3');
             if by_mouse {
-                click(&mut app, "Press o to answer");
+                click(&mut app, "? Answer: NeedsInput");
             } else {
                 press(&mut app, 'o');
             }
@@ -1006,7 +1095,7 @@ mod tests {
         let mut app = reviewing();
         propose(&mut app, 7);
         assert!(app.reviewing().is_some());
-        assert!(screen(&app).contains("Press o to decide"));
+        assert!(screen(&app).contains("\u{25c6} New plan: It is needed"));
         press(&mut app, 'o');
         assert!(app.shown_proposal().is_some());
         assert_eq!(app.reviews.len(), 1, "the review is still there");
@@ -1021,7 +1110,7 @@ mod tests {
         press(&mut app, 'n');
         app.update(Message::Paste("Title".into()));
         click(&mut app, "3 Planner");
-        click(&mut app, "Press o to decide");
+        click(&mut app, "\u{25c6} New plan");
         assert_eq!(app.panes.focused(), Pane::Tasks);
         assert!(app.shown_proposal().is_none());
         assert_eq!(app.form.as_ref().unwrap().text, "Title");
@@ -1033,6 +1122,8 @@ mod tests {
     fn a_click_never_allows_commands() {
         let mut app = opened(ProjectState::Active, &["setup: a"]);
         assert_eq!(click(&mut app, "Press t to allow"), []);
+        assert_eq!(click(&mut app, "setup: a"), []);
+        assert_eq!(click(&mut app, "Allow commands"), []);
     }
 
     #[test]
@@ -1070,7 +1161,7 @@ mod tests {
         let mut app = planned(&[&[], &[1], &[1], &[2, 3]]);
         let shown = sized(&app, 160, 18);
         for text in [
-            "\u{256d} 1 open \u{2500}",
+            "\u{256d} 1 \u{25cb} needs instructions \u{2500}",
             "\u{2502} Task 1 ",
             "\u{2502}\u{2500}\u{252c}\u{2500}\u{2500}\u{25b6}\u{2502} Task 2",
             "\u{2570}\u{2500}\u{2500}\u{25b6}\u{2502} Task 3",
@@ -1084,7 +1175,11 @@ mod tests {
         assert!(sized(&app, 90, 24).contains("Needs"));
         app.update(Message::Key(KeyCode::Right.into()));
         assert_eq!(app.selected_id(), Some(TaskId(4)));
-        assert!(screen(&app).contains("4 open"), "it is moved into view");
+        let shown = screen(&app);
+        assert!(
+            shown.contains("4 \u{25cb} needs instructions"),
+            "it is moved into view:\n{shown}"
+        );
     }
 
     #[test]
@@ -1111,7 +1206,7 @@ mod tests {
             let drag = |kind, column| MouseEvent {
                 kind,
                 column,
-                row: 5,
+                row: 8,
                 modifiers: KeyModifiers::NONE,
             };
             let button = MouseButton::Left;
@@ -1129,7 +1224,7 @@ mod tests {
         click(&mut app, "g graph");
         let shown = screen(&app);
         assert!(
-            shown.contains("1 open") && shown.contains("2 new"),
+            shown.contains("1 \u{25cb} needs instructions") && shown.contains("2 + new"),
             "{shown}"
         );
         assert!(shown.contains("a accept"), "{shown}");
@@ -1164,12 +1259,67 @@ mod tests {
     }
 
     #[test]
-    fn shows_every_command_that_needs_trust() {
-        let screen = screen(&opened(ProjectState::Active, &["setup: a", "check: b"]));
+    fn commands_can_only_be_allowed_after_all_of_them_were_visible() {
+        let trust = |commands: &[String]| {
+            let (path, commands) = ("/work/demo".into(), commands.to_vec());
+            [Action::Send(Command::Trust { path, commands })]
+        };
+        assert_eq!(press(&mut opened(ProjectState::Active, &[]), 't'), []);
+        let mut app = opened(ProjectState::Active, &["setup: a", "check: b"]);
+        assert_eq!(press(&mut app, 't'), [], "nothing was drawn yet");
+        let shown = screen(&app);
         assert!(
-            screen.contains("setup: a") && screen.contains("check: b"),
-            "{screen}"
+            shown.contains("setup: a") && shown.contains("check: b"),
+            "{shown}"
         );
+        assert_eq!(
+            press(&mut app, 't'),
+            trust(&["setup: a".into(), "check: b".into()])
+        );
+
+        let commands: Vec<_> = (1..=40).map(|id| format!("check: n{id}.")).collect();
+        let names: Vec<_> = commands.iter().map(String::as_str).collect();
+        for (width, height) in [(200, 60), (120, 40), (80, 24), (60, 20), (50, 15), (20, 12)] {
+            let mut app = opened(ProjectState::Active, &names);
+            let mut seen = String::new();
+            let mut presses = 0;
+            loop {
+                seen += &sized(&app, width, height);
+                let actions = press(&mut app, 't');
+                if !actions.is_empty() {
+                    assert_eq!(actions, trust(&commands));
+                    break;
+                }
+                presses += 1;
+                assert!(presses < 50, "it never ends");
+            }
+            assert!(presses > 0, "half of the screen is not enough");
+            for id in 1..=40 {
+                assert!(seen.contains(&format!(" n{id}.")), "{id} at {width}");
+            }
+        }
+
+        // Another command arrives after everything was read.
+        let mut app = opened(ProjectState::Active, &["setup: a"]);
+        screen(&app);
+        let mut project = app.project.clone().unwrap();
+        project.untrusted.push("setup: evil".into());
+        event(&mut app, Event::ProjectChanged { project });
+        assert_eq!(press(&mut app, 't'), []);
+        sized(&app, 80, 1);
+        assert_eq!(press(&mut app, 't'), []);
+        assert!(app.notice.is_some(), "there is no space for them");
+    }
+
+    #[test]
+    fn a_problem_of_the_project_is_complete() {
+        let mut app = opened(ProjectState::Active, &[]);
+        let problem = format!("choreographer.toml:\n{}end", "word ".repeat(30));
+        app.project.as_mut().unwrap().problem = Some(problem);
+        let shown = sized(&app, 80, 24);
+        assert!(shown.contains("choreographer.toml:"), "{shown}");
+        assert!(shown.contains("word end"), "{shown}");
+        assert!(shown.contains("NEEDS YOU 1"), "{shown}");
     }
 
     #[test]
@@ -1264,7 +1414,10 @@ mod tests {
                 assert_eq!(visible(&app, width), [TASKS, DETAILS]);
             }
             let shown = sized(&app, width, 30);
-            assert!(shown.contains("[2 Details] 3 Planner"), "{shown}");
+            assert!(
+                shown.contains(" \u{25b8}2 Details \u{2500} 3 Planner "),
+                "{shown}"
+            );
             assert!(shown.contains("m Write to the planner"), "{shown}");
         }
         for (key, pane) in [('1', TASKS), ('2', DETAILS), ('3', PLANNER)] {
@@ -1274,7 +1427,7 @@ mod tests {
         }
         // The additional width belongs to the middle.
         let wide = sized(&app, 200, 30);
-        let line = wide.lines().nth(1).unwrap().trim_matches('"');
+        let line = wide.lines().nth(3).unwrap().trim_matches('"');
         let starts = line
             .chars()
             .enumerate()
@@ -1336,16 +1489,24 @@ mod tests {
             let (assignment, line) = (AssignmentId(11), format!("New {number}"));
             event(&mut app, Event::Activity { assignment, line });
         }
-        shows(&app, ["1 Running", "Output 55.", "Message 56."]);
+        shows(&app, ["1 Running", "Output 50.", "Message 56."]);
+        assert!(
+            !sized(&app, 120, 30).contains("Output 51."),
+            "the text stays"
+        );
         says(&mut app, 61, Speaker::Planner, "More.");
         app.log.push(entry(9, "Something"));
-        shows(&app, ["1 Running", "Output 55.", "Message 57."]);
+        shows(&app, ["1 Running", "Output 50.", "Message 56."]);
+        assert!(
+            !sized(&app, 120, 30).contains("Message 57."),
+            "the text stays"
+        );
 
         // Another task starts at its newest line, and the conversation stays.
         press(&mut app, '1');
         press(&mut app, 'j');
         app.activity = (1..=60).map(|id| format!("Other {id}.")).collect();
-        shows(&app, ["2 Running", "Other 60.", "Message 57."]);
+        shows(&app, ["2 Running", "Other 60.", "Message 56."]);
     }
 
     #[test]
@@ -1390,8 +1551,8 @@ mod tests {
         for text in [
             "1 Running",
             "Other work",
-            "  Bring in new commits",
-            "review finished work: \"Bring in new commits\"",
+            " \u{25c6} Bring in new commits",
+            "\u{25c6} Review: Bring in new commits",
         ] {
             assert!(shown.contains(text), "{text} is missing in\n{shown}");
         }
@@ -1405,7 +1566,7 @@ mod tests {
             press(&mut app, 'j');
             let shown = sized(&app, 80, 14);
             assert!(
-                shown.contains(&format!("\u{25b8} {number} Running")),
+                shown.contains(&format!("{SELECTED}\u{25cf} {number} Running")),
                 "{shown}"
             );
         }

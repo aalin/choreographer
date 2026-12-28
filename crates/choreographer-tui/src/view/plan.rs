@@ -1,19 +1,19 @@
 //! The plan, proposals to change it, and the conversation with the planner.
 
+use super::state::{self, State};
 use super::{
-    SELECTED, assignment_state, cut, draw_lines, draw_message, form_height, from_newest, from_top,
-    usage, wrap,
+    SELECTED, cut, draw_growing, draw_lines, draw_message, form_height, from_top, usage, wrap,
 };
 use crate::app::{App, Selection};
 use crate::form::Purpose;
 use crate::mouse::Target;
 use crate::panes::Columns;
-use choreographer_core::graph::{Kind, MilestoneId, Progress, Proposal, Readiness, Task};
+use choreographer_core::graph::{Kind, MilestoneId, Progress, Proposal, Task};
 use choreographer_core::protocol::{ChatMessage, Speaker, TaskState};
 use ratatui::Frame;
 use ratatui::layout::{Constraint, Layout, Rect};
 use ratatui::style::{Color, Stylize};
-use ratatui::text::{Line, Span};
+use ratatui::text::Line;
 use ratatui::widgets::Paragraph;
 
 /// A longer message, such as an imported document, is cut.
@@ -41,12 +41,14 @@ pub fn draw_tasks(frame: &mut Frame<'_>, app: &App, area: Rect) -> Option<&'stat
             continue;
         }
         add_heading(&mut rows, title, width);
+        if id.is_some() && !tasks.is_empty() {
+            rows.push((progress(&tasks, width), None));
+        }
         for (task, state) in tasks {
-            let (label, color) = label(app, state);
             let title = format!("{} {}", task.id.0, task.title);
             let selection = Selection::Task(task.id);
-            let state = (label, color, open_needs(app, task, state));
-            add_item(&mut rows, app, selection, &title, state, width);
+            let state = state::of_task(app, task, state);
+            add_item(&mut rows, app, selection, &title, &state, width);
         }
     }
     let mut other = app.other_work().peekable();
@@ -54,13 +56,16 @@ pub fn draw_tasks(frame: &mut Frame<'_>, app: &App, area: Rect) -> Option<&'stat
         add_heading(&mut rows, "Other work", width);
     }
     for work in other {
-        let (label, color) = assignment_state(work);
-        let state = (label, color, String::new());
+        let state = state::of_work(app, work);
         let selection = Selection::Work(work.id);
-        add_item(&mut rows, app, selection, &work.title, state, width);
+        add_item(&mut rows, app, selection, &work.title, &state, width);
     }
     if rows.is_empty() {
-        let hint = "There is no plan yet. Press m and tell the planner what you want.";
+        let hint = if app.plan.proposals.is_empty() {
+            "There are no tasks yet. Press m and tell the planner what you want."
+        } else {
+            "The planner proposes tasks. Press o to read the proposal, then a to accept it."
+        };
         let hint = wrap(hint, width).into_iter();
         rows.extend(hint.map(|line| (line.dark_gray().into(), None)));
     }
@@ -68,7 +73,7 @@ pub fn draw_tasks(frame: &mut Frame<'_>, app: &App, area: Rect) -> Option<&'stat
     let is_selected = |row: &Row| row.1.is_some() && row.1 == app.selection;
     let start = rows.iter().position(is_selected);
     // The heading above the first task is worth more than a gap below the last one.
-    let start = start.map_or(0, |start| if start == 1 { 0 } else { start });
+    let start = start.map_or(0, |start| if start <= 2 { 0 } else { start });
     let end = rows.iter().rposition(is_selected).unwrap_or(start);
     let visible = area.height as usize;
     let first = first_visible(app.tasks_top.get(), start, end, rows.len(), visible);
@@ -92,34 +97,64 @@ fn add_heading(rows: &mut Vec<Row>, title: &str, width: usize) {
     rows.push((cut(title, width).bold().into(), None));
 }
 
-/// Adds a title, and below it the state with what it waits for. What is over takes one line.
+/// How much of a milestone is done.
+fn progress(tasks: &[(&Task, &TaskState)], width: usize) -> Line<'static> {
+    const BAR: usize = 10;
+    let is_done = |(_, state): &&(&Task, &TaskState)| state.progress == Progress::Satisfied;
+    let (done, count) = (tasks.iter().filter(is_done).count(), tasks.len());
+    // The first step is visible, and only a complete milestone has a full bar.
+    let filled = (done * BAR / count).max(usize::from(done > 0));
+    let text = cut(
+        &format!(" {done} of {count} done"),
+        width.saturating_sub(BAR),
+    );
+    Line::from(vec![
+        "\u{2588}".repeat(filled).green(),
+        "\u{2591}".repeat(BAR - filled).dark_gray(),
+        text.into(),
+    ])
+}
+
+/// Adds a title with the symbol of the state, and below it what the state means. For what is over,
+/// the symbol is enough.
 fn add_item(
     rows: &mut Vec<Row>,
     app: &App,
     selection: Selection,
     title: &str,
-    (label, color, needs): (&'static str, Color, String),
+    state: &State,
     width: usize,
 ) {
+    /// The words start below the title.
+    const INDENT: usize = 5;
     let is_selected = app.selection == Some(selection);
     let mark = if is_selected { SELECTED } else { " " };
-    let is_over = matches!(label, "done" | "cancelled");
-    let room = width.saturating_sub(if is_over { label.len() + 3 } else { 2 });
-    let title = cut(title, room);
-    let missing = room.saturating_sub(Span::raw(&title).width());
-    let mut line = Line::from(vec![format!("{mark} ").into(), title.into()]);
+    let title = cut(title, width.saturating_sub(3));
+    let title = if state.is_over() {
+        title.dark_gray()
+    } else {
+        title.into()
+    };
     let mut add = |line: Line<'static>| {
         let line = if is_selected { line.bold() } else { line };
         rows.push((line, Some(selection)));
     };
-    if is_over {
-        line.push_span(" ".repeat(missing + 1));
-        line.push_span(label.fg(color));
-        return add(line);
+    add(Line::from(vec![
+        mark.cyan(),
+        state.symbol().fg(state.color()),
+        " ".into(),
+        title,
+    ]));
+    if state.is_over() {
+        return;
     }
-    add(line);
-    let needs = cut(&needs, width.saturating_sub(label.len() + 4));
-    add(vec![format!("    {label}").fg(color), needs.dark_gray()].into());
+    for words in wrap(&state.words(), width.saturating_sub(INDENT)) {
+        add(Line::from(vec![
+            mark.cyan(),
+            " ".repeat(INDENT - 1).into(),
+            words.fg(state.color()),
+        ]));
+    }
 }
 
 /// The first visible line of a list. It only changes when the selection would be hidden, so that
@@ -134,35 +169,6 @@ fn tasks(app: &App, milestone: Option<MilestoneId>) -> impl Iterator<Item = (&Ta
     tasks.filter(move |(task, _)| task.milestone == milestone)
 }
 
-/// The tasks that a task still waits for.
-fn open_needs(app: &App, task: &Task, state: &TaskState) -> String {
-    if state.readiness != Readiness::Blocked {
-        return String::new();
-    }
-    let open = task.depends_on.iter().filter(|id| {
-        let mut states = app.plan.states.iter();
-        !states.any(|state| state.task == **id && state.progress == Progress::Satisfied)
-    });
-    let open: Vec<_> = open.map(|id| id.0.to_string()).collect();
-    format!("  after {}", open.join(", "))
-}
-
-pub fn label(app: &App, state: &TaskState) -> (&'static str, Color) {
-    match (state.progress, state.readiness) {
-        (Progress::Satisfied, _) => ("done", Color::Green),
-        (Progress::Finished, _) => {
-            let work = app.work_on(state.task);
-            work.map_or(("to be merged", Color::Magenta), assignment_state)
-        }
-        (Progress::Assigned, _) => {
-            let work = app.work_on(state.task);
-            work.map_or(("working", Color::Cyan), assignment_state)
-        }
-        (Progress::Open, Readiness::Ready) => ("ready", Color::Cyan),
-        (Progress::Open, _) => ("open", Color::DarkGray),
-    }
-}
-
 pub fn draw_task(
     frame: &mut Frame<'_>,
     app: &App,
@@ -171,7 +177,7 @@ pub fn draw_task(
 ) -> Option<&'static str> {
     let width = area.width as usize;
     let mut lines: Vec<Line<'_>> = Vec::new();
-    if let Some(usage) = app.work_on(task.id).and_then(usage) {
+    if let Some(usage) = app.work_on(task.id).and_then(|work| usage(app, work)) {
         let usage = wrap(&format!("Usage: {usage}"), width).into_iter();
         lines.extend(usage.map(|line| line.dark_gray().into()));
         lines.push(Line::default());
@@ -203,9 +209,9 @@ pub fn draw_task(
         add("Likely changes", &paths.join("\n"));
     }
     match &task.specification {
-        Some(specification) => add("Specification", specification),
+        Some(specification) => add("Instructions", specification),
         None => add(
-            "Specification",
+            "Instructions",
             "The planner writes it shortly before the task starts.",
         ),
     }
@@ -273,22 +279,25 @@ pub fn draw_planner(frame: &mut Frame<'_>, app: &App, area: Rect) -> Option<&'st
         draw_message(frame, app, bottom);
     }
     let width = area.width as usize;
-    let mut lines = Vec::new();
-    for message in &app.chat {
-        lines.extend(message_lines(message, width));
-        lines.push(Line::default());
-    }
     if app.chat.is_empty() {
-        let hint = "Press m and tell the planner what you want to build.";
-        let hint = wrap(hint, width).into_iter();
-        lines.extend(hint.map(|line| Line::from(line.dark_gray())));
-    } else if app.project.as_ref().is_some_and(|project| project.planning) {
-        lines.push("The planner is working...".cyan().into());
-    } else {
+        let hint = "There is no conversation yet. Press m and tell the planner what you want to \
+                    build.";
+        let lines = wrap(hint, width).into_iter();
+        let lines = lines.map(|line| Line::from(line.dark_gray())).collect();
+        return draw_lines(frame, lines, 0, area);
+    }
+    let messages = app.chat.iter().map(|message| {
+        let mut lines = message_lines(message, width);
+        lines.push(Line::default());
+        (message.id, lines)
+    });
+    let mut entries: Vec<_> = messages.collect();
+    if app.project.as_ref().is_some_and(|project| project.planning) {
+        entries.push((i64::MAX, vec!["The planner is working...".cyan().into()]));
+    } else if let Some((_, lines)) = entries.last_mut() {
         lines.pop();
     }
-    let first = from_newest(lines.len(), &app.chat_scroll, area);
-    draw_lines(frame, lines, first, area)
+    draw_growing(frame, entries, &app.chat_follow, area)
 }
 
 fn message_lines(message: &ChatMessage, width: usize) -> Vec<Line<'static>> {
