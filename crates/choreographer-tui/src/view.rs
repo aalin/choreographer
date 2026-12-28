@@ -1,28 +1,52 @@
 //! Drawing the TUI.
 
+mod graph;
+mod help;
 mod plan;
 mod review;
 
 use crate::app::{App, Confirm, Connection, Screen};
 use crate::form::{Form, Purpose};
+use crate::mouse::{Pane, Target};
 use choreographer_core::assignment::{Assignment, AssignmentState};
 use choreographer_core::project::ProjectState;
 use choreographer_core::protocol::LogEntry;
 use jiff::{Timestamp, tz::TimeZone};
 use ratatui::Frame;
+use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use ratatui::layout::{Constraint, Layout, Rect};
 use ratatui::style::{Color, Style, Stylize};
 use ratatui::text::{Line, Span};
 use ratatui::widgets::{Block, Paragraph};
 
+/// Tasks and work are marked with this symbol when they are selected.
+const SELECTED: &str = "\u{25b8}";
+
 pub fn draw(frame: &mut Frame<'_>, app: &App) {
+    app.hits.borrow_mut().clear();
+    if app.help {
+        let [header, body, footer] = Layout::vertical([
+            Constraint::Length(1),
+            Constraint::Fill(1),
+            Constraint::Length(1),
+        ])
+        .areas(frame.area());
+        draw_header(frame, app, header);
+        help::draw_help(frame, app, body);
+        draw_footer(frame, app, footer);
+        return;
+    }
     // Without the border.
     let width = frame.area().width.saturating_sub(2) as usize;
-    let attention: Vec<_> = attention(app)
-        .iter()
-        .flat_map(|line| wrap(line, width))
-        .map(Line::from)
-        .collect();
+    let mut attention_targets = Vec::new();
+    let mut attention_lines = Vec::new();
+    for (text, target) in attention(app) {
+        for line in wrap(&text, width) {
+            attention_lines.push(Line::from(line));
+            attention_targets.push(target);
+        }
+    }
+    let attention = attention_lines;
     let attention_height = if attention.is_empty() {
         0
     } else {
@@ -43,8 +67,13 @@ pub fn draw(frame: &mut Frame<'_>, app: &App) {
     ])
     .areas(frame.area());
 
-    frame.render_widget(header_line(app), header);
+    draw_header(frame, app, header);
     let block = Block::bordered().title(" Needs your attention ").yellow();
+    for (area, target) in block.inner(top).rows().zip(attention_targets) {
+        if let Some(target) = target {
+            app.hits.borrow_mut().add(area, target);
+        }
+    }
     frame.render_widget(Paragraph::new(attention).block(block), top);
 
     draw_work(frame, app, work);
@@ -63,21 +92,22 @@ pub fn draw(frame: &mut Frame<'_>, app: &App) {
     } else if app.screen == Screen::Planner {
         plan::draw_chat(frame, app, body);
     } else if let Some(reviewing) = &app.reviewing {
-        let title = app.selected().map(|a| format!("#{} {}", a.id.0, a.title));
-        review::draw_review(frame, reviewing, &title.unwrap_or_default(), body);
+        review::draw_review(frame, app, reviewing, body);
     } else if let Some(form) = &app.form {
         draw_form(frame, app, form, activity);
     } else if let Some(assignment) = app.selected() {
         draw_details(frame, app, assignment, activity);
     } else {
+        let log = help::draw_start(frame, app, activity);
         let lines = app.log.iter().map(log_line).collect();
-        draw_newest(frame, app, " Activity ".into(), lines, activity);
+        draw_newest(frame, app, " Activity ".into(), lines, log);
     }
-    frame.render_widget(footer_line(app), footer);
+    draw_footer(frame, app, footer);
 }
 
 /// Shows the end of a list that is longer than the area, or what the user scrolled back to.
 fn draw_newest(frame: &mut Frame<'_>, app: &App, title: String, lines: Vec<Line<'_>>, area: Rect) {
+    app.hits.borrow_mut().add_pane(area, Pane::Newest);
     let hidden = hidden(&lines, area);
     app.scroll.set(app.scroll.get().min(hidden));
     draw_lines(frame, title, lines, area, hidden - app.scroll.get());
@@ -91,6 +121,7 @@ fn draw_from_top(
     lines: Vec<Line<'_>>,
     area: Rect,
 ) {
+    app.hits.borrow_mut().add_pane(area, Pane::Text);
     app.scroll.set(app.scroll.get().min(hidden(&lines, area)));
     draw_lines(frame, title, lines, area, app.scroll.get());
 }
@@ -127,24 +158,37 @@ fn draw_work(frame: &mut Frame<'_>, app: &App, area: Rect) {
         .iter()
         .position(|a| Some(a.id) == app.selected);
     // Without a selection, the newest work is the most interesting.
-    let first = selected.unwrap_or(count).min(count.saturating_sub(visible));
+    let shown = selected.unwrap_or(count.saturating_sub(1));
+    let first = first_visible(app.work_top.get(), shown, count, visible);
+    app.work_top.set(first);
+    let mut hits = app.hits.borrow_mut();
+    hits.add_pane(area, Pane::List);
+    for (area, assignment) in block.inner(area).rows().zip(&app.assignments[first..]) {
+        hits.add(area, Target::Work(assignment.id));
+    }
     let lines = app.assignments[first..]
         .iter()
         .take(visible)
         .map(|assignment| {
             let (state, color) = assignment_state(assignment.state);
+            let is_selected = Some(assignment.id) == app.selected;
+            let mark = if is_selected { SELECTED } else { " " };
             let line = Line::from(vec![
-                format!(" {:<13}", state).fg(color),
+                format!("{mark}{state:<13}").fg(color),
                 format!("#{} {}", assignment.id.0, assignment.title).into(),
             ]);
-            if Some(assignment.id) == app.selected {
-                line.reversed()
-            } else {
-                line
-            }
+            if is_selected { line.bold() } else { line }
         });
     let lines: Vec<_> = lines.collect();
     frame.render_widget(Paragraph::new(lines).block(block), area);
+}
+
+/// The first visible line of a list. It only changes when the selection would be hidden, so that
+/// lines do not move away under the mouse.
+fn first_visible(first: usize, selected: usize, count: usize, visible: usize) -> usize {
+    let first = first.min(selected);
+    let first = first.max((selected + 1).saturating_sub(visible));
+    first.min(count.saturating_sub(visible))
 }
 
 fn assignment_state(state: AssignmentState) -> (&'static str, Color) {
@@ -266,15 +310,19 @@ fn wrap(text: &str, width: usize) -> Vec<String> {
     lines
 }
 
-fn header_line(app: &App) -> Line<'static> {
+fn draw_header(frame: &mut Frame<'_>, app: &App, area: Rect) {
     let mut spans = vec![" choreographer ".bold()];
-    for screen in Screen::ALL {
-        let name = format!(" {screen:?} ");
-        let is_shown = screen == app.screen;
-        spans.push(if is_shown {
+    let mut x = area.x + spans[0].width() as u16;
+    for (index, screen) in Screen::ALL.into_iter().enumerate() {
+        let name = format!(" {} {screen:?} ", index + 1);
+        let tab = Rect::new(x, area.y, name.len() as u16, 1);
+        x = tab.right();
+        let tab = tab.intersection(area);
+        app.hits.borrow_mut().add(tab, Target::Screen(screen));
+        spans.push(if screen == app.screen {
             name.reversed()
         } else {
-            name.dark_gray()
+            name.into()
         });
     }
     if let Some(project) = &app.project {
@@ -301,46 +349,26 @@ fn header_line(app: &App) -> Line<'static> {
         Connection::Reconnecting => spans.push(" connecting to the daemon... ".yellow()),
         Connection::DaemonStopped => spans.push(" the daemon was stopped ".red()),
     }
-    Line::from(spans)
+    frame.render_widget(Line::from(spans), area);
 }
 
-/// What the user has to know or decide before work can go on.
-fn attention(app: &App) -> Vec<String> {
+/// What the user has to know or decide before work can go on, and what a click on it does.
+fn attention(app: &App) -> Vec<(String, Option<Target>)> {
     let mut lines = Vec::new();
-    if let Some(problem) = app
-        .project
-        .as_ref()
-        .and_then(|project| project.problem.as_ref())
-    {
-        lines.extend(problem.lines().map(str::to_owned));
+    let problem = app.project.as_ref().and_then(|p| p.problem.as_ref());
+    if let Some(problem) = problem {
+        lines.extend(problem.lines().map(|line| (line.to_owned(), None)));
     }
-    let is_shown = app.screen == Screen::Plan && app.shown_proposal().is_some();
-    if let Some(proposal) = app.plan.proposals.first().filter(|_| !is_shown) {
-        let reason = proposal.reason.lines().next().unwrap_or_default();
-        lines.push(format!(
-            "Press o to decide about a change of the plan: {reason}"
-        ));
-    }
-    let waiting = app.assignments.iter();
-    let waiting = waiting.filter(|a| a.state == AssignmentState::InReview);
-    let waiting: Vec<_> = waiting.map(|a| format!("#{}", a.id.0)).collect();
-    if !waiting.is_empty() && app.reviewing.is_none() {
-        lines.push(format!(
-            "Finished work needs your review: {}",
-            waiting.join(", ")
-        ));
-    }
-    let asking = app
-        .assignments
-        .iter()
-        .filter(|a| a.state == AssignmentState::NeedsInput);
-    let asking: Vec<_> = asking.map(|a| format!("#{}", a.id.0)).collect();
-    if !asking.is_empty() && app.screen != Screen::Work {
-        lines.push(format!("Work needs an answer: {}", asking.join(", ")));
+    for (index, (text, target)) in app.decisions().into_iter().enumerate() {
+        let start = if index == 0 { "Press o to" } else { "Then" };
+        lines.push((format!("{start} {text}"), Some(target)));
     }
     if !app.untrusted().is_empty() {
-        lines.push("choreographer.toml wants to run these commands. Press t to allow them.".into());
-        lines.extend(app.untrusted().iter().map(|command| format!("  {command}")));
+        // Not for the mouse, because a click by mistake must not allow commands.
+        let text = "choreographer.toml wants to run these commands. Press t to allow them.";
+        lines.push((text.into(), None));
+        let commands = app.untrusted().iter();
+        lines.extend(commands.map(|command| (format!("  {command}"), None)));
     }
     lines
 }
@@ -354,106 +382,188 @@ fn log_line(entry: &LogEntry) -> Line<'static> {
     ])
 }
 
-fn footer_line(app: &App) -> Line<'static> {
-    match app.confirming {
-        Some(Confirm::Stop) => {
-            return " Stop all work in this project and leave? y/n".red().into();
+/// A key with what it does, such as `("a", "accept")`.
+type Hint = (&'static str, &'static str);
+
+/// The key that a click on a hint presses. Hints for several keys have none.
+fn key(name: &str) -> Option<KeyEvent> {
+    let mut characters = name.chars();
+    if let (Some(character), None) = (characters.next(), characters.next()) {
+        return Some(KeyCode::Char(character).into());
+    }
+    match name {
+        "enter" => Some(KeyCode::Enter.into()),
+        "alt+enter" => Some(KeyEvent::new(KeyCode::Enter, KeyModifiers::ALT)),
+        "esc" => Some(KeyCode::Esc.into()),
+        "tab" => Some(KeyCode::Tab.into()),
+        _ => None,
+    }
+}
+
+/// Shows a message and the keys that can be used. The keys are buttons, too.
+fn draw_footer(frame: &mut Frame<'_>, app: &App, area: Rect) {
+    let (message, hints) = footer(app);
+    let mut line = Line::default();
+    if let Some(message) = message {
+        line.push_span(message);
+    }
+    // The help explains all other keys, so it is always there.
+    let has_help = app.form.is_none() && app.confirming.is_none() && !app.help;
+    let help_width = if has_help { 8 } else { 0 };
+    let [left, right] =
+        Layout::horizontal([Constraint::Fill(1), Constraint::Length(help_width)]).areas(area);
+    for (name, text) in hints {
+        let hint = [
+            Span::raw(" "),
+            name.cyan().bold(),
+            format!(" {text} ").dark_gray(),
+        ];
+        let width: usize = hint.iter().map(Span::width).sum();
+        let start = line.width();
+        // Half a hint is worse than none.
+        if start + width > left.width as usize {
+            break;
         }
-        Some(Confirm::Cancel(id)) => {
-            return format!(" Cancel #{}? Its branch is kept. y/n", id.0)
-                .red()
-                .into();
+        if let Some(key) = key(name) {
+            let button = Rect::new(left.x + start as u16, left.y, width as u16, 1);
+            app.hits.borrow_mut().add(button, Target::Key(key));
         }
-        Some(Confirm::Accept(id, _)) => {
-            return format!(" Accept proposal {}? y/n", id.0).yellow().into();
-        }
-        Some(Confirm::Approve) => {
-            let failed = app.reviewing.as_ref().map_or(0, |r| r.failed_checks());
-            return match failed {
-                0 => " Approve and merge this work? y/n".yellow().into(),
-                _ => " Approve and merge this work although checks failed? y/n"
-                    .red()
-                    .into(),
-            };
-        }
-        Some(Confirm::LeaveReview) => {
-            return " Leave the review and drop your comments? y/n".red().into();
-        }
-        None => {}
+        line.spans.extend(hint);
+    }
+    frame.render_widget(line, left);
+    if has_help {
+        let help = Line::from(vec![" ".into(), "?".cyan().bold(), " help".dark_gray()]);
+        frame.render_widget(help, right);
+        let key = KeyCode::Char('?').into();
+        app.hits.borrow_mut().add(right, Target::Key(key));
+    }
+}
+
+fn footer(app: &App) -> (Option<Span<'static>>, Vec<Hint>) {
+    if let Some(confirm) = app.confirming {
+        let failed = app.reviewing.as_ref().map_or(0, |r| r.failed_checks());
+        let question = match confirm {
+            Confirm::Stop => " Stop all work in this project and leave?".red(),
+            Confirm::Cancel(id) => format!(" Cancel #{}? Its branch is kept.", id.0).red(),
+            Confirm::Accept(id, _) => format!(" Accept proposal {}?", id.0).yellow(),
+            Confirm::Approve if failed == 0 => " Approve and merge this work?".yellow(),
+            Confirm::Approve => " Approve and merge this work although checks failed?".red(),
+            Confirm::LeaveReview => " Leave the review and drop your comments?".red(),
+        };
+        return (Some(question), vec![("y", "yes"), ("n", "no")]);
     }
     if let Some(notice) = &app.notice {
-        return format!(" {notice}").red().into();
+        return (Some(format!(" {notice}").red()), Vec::new());
     }
     if app.stop_request.is_some() {
-        return " Stopping...".yellow().into();
+        return (Some(" Stopping...".yellow()), Vec::new());
     }
+    (None, hints(app))
+}
+
+fn hints(app: &App) -> Vec<Hint> {
     if let Some(form) = &app.form {
-        let keys = match form.purpose {
-            Purpose::Title => " enter continue   esc discard",
-            _ => " enter send   alt+enter new line   esc discard",
+        return match form.purpose {
+            Purpose::Title => vec![("enter", "continue"), ("esc", "discard")],
+            _ => vec![
+                ("enter", "send"),
+                ("alt+enter", "new line"),
+                ("esc", "discard"),
+            ],
         };
-        return keys.dark_gray().into();
+    }
+    if app.help {
+        return vec![("esc", "close the help"), ("\u{2191}\u{2193}", "scroll")];
     }
     if app.reviewing.is_some() && app.screen == Screen::Work {
-        let keys = " a approve   r request changes   c comment   \u{2191}\u{2193} line   \u{2190}\u{2192} file   esc back";
-        return keys.dark_gray().into();
+        return vec![
+            ("a", "approve"),
+            ("r", "request changes"),
+            ("c", "comment"),
+            ("\u{2191}\u{2193}", "line"),
+            ("\u{2190}\u{2192}", "file"),
+            ("esc", "back"),
+        ];
     }
-    let mut keys = Vec::new();
+    let mut hints = Vec::new();
     if app.connection == Connection::Connected {
-        let selected = app.selected().filter(|_| app.screen == Screen::Work);
-        if app.screen == Screen::Plan
-            && let Some(proposal) = app.shown_proposal()
-        {
-            if proposal.result.is_ok() {
-                keys.push("a accept");
-            }
-            keys.extend(["x reject", "esc show the plan"]);
+        match app.screen {
+            Screen::Work => hints.extend(work_hints(app)),
+            Screen::Plan => hints.extend(plan_hints(app)),
+            Screen::Planner => {}
         }
-        match selected.map(|assignment| assignment.state) {
-            Some(AssignmentState::NeedsInput) => keys.extend(["a answer", "c cancel"]),
-            Some(AssignmentState::InReview) => keys.extend(["enter review", "c reject"]),
-            Some(AssignmentState::Failed) => keys.extend(["r retry", "c cancel"]),
-            Some(
-                AssignmentState::Queued
-                | AssignmentState::Running
-                | AssignmentState::Reviewing
-                | AssignmentState::Approved,
-            ) => keys.push("c cancel"),
-            _ => {}
-        }
-        keys.extend(["tab screen", "m planner", "n new task"]);
-        let is_list = match app.screen {
-            Screen::Work => !app.assignments.is_empty(),
-            Screen::Plan => app.shown_proposal().is_none() && !app.plan.graph.tasks.is_empty(),
-            Screen::Planner => false,
-        };
-        if is_list {
-            keys.push("\u{2191}\u{2193} select");
-        }
+        hints.extend([("m", "write to planner"), ("n", "new task")]);
     }
     match app.connection {
-        Connection::Connected if app.is_running() => keys.push("p pause"),
-        Connection::Connected => keys.push("p resume"),
-        Connection::DaemonStopped => keys.push("r start the daemon"),
+        Connection::Connected if app.is_running() => hints.push(("p", "pause")),
+        Connection::Connected => hints.push(("p", "resume")),
+        Connection::DaemonStopped => hints.push(("r", "start the daemon")),
         Connection::Reconnecting => {}
     }
+    hints.extend([("q", "leave"), ("tab", "screen")]);
     if app.connection == Connection::Connected {
-        keys.push("S stop");
+        hints.push(("S", "stop"));
     }
-    keys.push("q leave");
-    format!(" {}", keys.join("   ")).dark_gray().into()
+    hints
+}
+
+fn work_hints(app: &App) -> Vec<Hint> {
+    let Some(assignment) = app.selected() else {
+        return match app.assignments.is_empty() {
+            true => Vec::new(),
+            false => vec![("\u{2191}\u{2193}", "select")],
+        };
+    };
+    let mut hints = match assignment.state {
+        AssignmentState::NeedsInput => vec![("a", "answer"), ("c", "cancel")],
+        AssignmentState::InReview => vec![("enter", "review"), ("c", "reject")],
+        AssignmentState::Failed => vec![("r", "retry"), ("c", "cancel")],
+        AssignmentState::Queued
+        | AssignmentState::Running
+        | AssignmentState::Reviewing
+        | AssignmentState::Approved => vec![("c", "cancel")],
+        AssignmentState::Done | AssignmentState::Cancelled => Vec::new(),
+    };
+    hints.push(("esc", "close"));
+    hints
+}
+
+fn plan_hints(app: &App) -> Vec<Hint> {
+    let mut hints = Vec::new();
+    let proposal = app.shown_proposal();
+    if let Some(proposal) = proposal {
+        if proposal.result.is_ok() {
+            hints.push(("a", "accept"));
+        }
+        hints.extend([("x", "reject"), ("esc", "show the plan")]);
+    }
+    if !app.shown_graph().tasks.is_empty() {
+        hints.push(match (app.as_graph, proposal) {
+            (false, _) => ("g", "graph"),
+            (true, None) => ("g", "list"),
+            (true, Some(_)) => ("g", "differences"),
+        });
+    }
+    if proposal.is_none() && app.selected_task().is_some() {
+        if app.task.is_some_and(|task| app.work_on(task).is_some()) {
+            hints.push(("enter", "go to work"));
+        }
+        hints.push(("esc", "close"));
+    }
+    hints
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::app::Message;
     use crate::app::tests::{assignment, entry, opened, proposing, reviewing, says, working};
-    use choreographer_core::assignment::Question;
-    use choreographer_core::protocol::Speaker;
+    use crate::app::{Action, Message};
+    use choreographer_core::assignment::{AssignmentId, Question};
+    use choreographer_core::graph::TaskId;
+    use choreographer_core::protocol::{Command, Event, ServerMessage, Speaker, TaskState};
     use ratatui::Terminal;
     use ratatui::backend::TestBackend;
-    use ratatui::crossterm::event::KeyCode;
+    use ratatui::crossterm::event::{MouseButton, MouseEvent, MouseEventKind};
 
     fn screen(app: &App) -> String {
         let mut terminal = Terminal::new(TestBackend::new(90, 12)).unwrap();
@@ -568,6 +678,221 @@ mod tests {
             !screen(&app).contains("Message 1."),
             "one page back is enough"
         );
+    }
+
+    /// Clicks in the middle of a text on the screen.
+    fn click(app: &mut App, text: &str) -> Vec<Action> {
+        mouse(app, text, MouseEventKind::Down(MouseButton::Left))
+    }
+
+    fn mouse(app: &mut App, text: &str, kind: MouseEventKind) -> Vec<Action> {
+        let mut terminal = Terminal::new(TestBackend::new(90, 24)).unwrap();
+        terminal.draw(|frame| draw(frame, app)).unwrap();
+        let buffer = terminal.backend().buffer();
+        let rows = buffer.content.chunks(90).enumerate();
+        let found = rows.into_iter().find_map(|(row, cells)| {
+            let line: String = cells.iter().map(ratatui::buffer::Cell::symbol).collect();
+            let start = line.find(text)?;
+            let column = line[..start].chars().count() + text.chars().count() / 2;
+            Some((column as u16, row as u16))
+        });
+        let shown = terminal.backend().to_string();
+        let (column, row) = found.unwrap_or_else(|| panic!("{text} is missing in\n{shown}"));
+        app.update(Message::Mouse(MouseEvent {
+            kind,
+            column,
+            row,
+            modifiers: KeyModifiers::NONE,
+        }))
+    }
+
+    /// A plan with these dependencies, shown as a graph.
+    fn planned(needs: &[&[i64]]) -> App {
+        let mut app = proposing();
+        let mut plan = app.plan.clone();
+        let state = plan.states[0].clone();
+        plan.proposals.clear();
+        plan.graph = crate::graph::tests::graph(needs);
+        let ids = plan.graph.tasks.iter().map(|task| task.id);
+        plan.states = ids.map(|task| TaskState { task, ..state }).collect();
+        app.plan = plan;
+        app.screen = Screen::Plan;
+        app.update(Message::Key(KeyCode::Char('g').into()));
+        app
+    }
+
+    #[test]
+    fn tabs_and_keys_are_buttons() {
+        let mut app = working(vec![assignment(1, AssignmentState::Running)]);
+        click(&mut app, "2 Plan");
+        assert_eq!(app.screen, Screen::Plan);
+        click(&mut app, "1 Work");
+        click(&mut app, "c cancel");
+        click(&mut app, "n no");
+        assert_eq!(app.confirming, None);
+        click(&mut app, "c cancel");
+        let cancel = Command::Cancel {
+            assignment: AssignmentId(1),
+        };
+        assert_eq!(click(&mut app, "y yes"), [Action::Send(cancel)]);
+    }
+
+    #[test]
+    fn a_click_selects_work_and_another_one_opens_it() {
+        let states = [AssignmentState::InReview, AssignmentState::Running];
+        let work = (1..).zip(states).map(|(id, state)| assignment(id, state));
+        let mut app = working(work.collect());
+        let id = AssignmentId(1);
+        let follow = Command::Activity { assignment: id };
+        assert_eq!(click(&mut app, "#1 Task 1"), [Action::Send(follow)]);
+        let read = Command::ReadReview { assignment: id };
+        assert_eq!(click(&mut app, "#1 Task 1"), [Action::Send(read)]);
+    }
+
+    #[test]
+    fn what_needs_attention_can_be_opened_from_anywhere() {
+        let states = [AssignmentState::NeedsInput, AssignmentState::Running];
+        let work = (1..).zip(states).map(|(id, state)| assignment(id, state));
+        for by_mouse in [true, false] {
+            let mut app = working(work.clone().collect());
+            app.screen = Screen::Planner;
+            if by_mouse {
+                click(&mut app, "Press o to answer");
+            } else {
+                app.update(Message::Key(KeyCode::Char('o').into()));
+            }
+            assert_eq!(app.screen, Screen::Work);
+            let purpose = app.form.map(|form| form.purpose);
+            let assignment = AssignmentId(1);
+            assert_eq!(purpose, Some(Purpose::Answer { assignment }));
+        }
+    }
+
+    #[test]
+    fn a_proposal_can_be_opened_during_a_review() {
+        let mut app = reviewing();
+        app.plan = proposing().plan;
+        assert!(screen(&app).contains("Press o to decide"));
+        app.update(Message::Key(KeyCode::Char('o').into()));
+        assert_eq!(app.screen, Screen::Plan);
+        assert!(app.reviewing.is_some(), "the review is still there");
+    }
+
+    #[test]
+    fn a_click_does_not_lose_or_change_text() {
+        let mut app = proposing();
+        app.update(Message::Key(KeyCode::Char('n').into()));
+        app.update(Message::Paste("Title".into()));
+        click(&mut app, "2 Plan");
+        click(&mut app, "Press o to decide");
+        assert_eq!(app.screen, Screen::Work);
+        assert_eq!(app.form.as_ref().unwrap().text, "Title");
+        click(&mut app, "esc discard");
+        assert_eq!(app.form, None);
+    }
+
+    #[test]
+    fn a_click_never_allows_commands() {
+        let mut app = opened(ProjectState::Active, &["setup: a"]);
+        assert_eq!(click(&mut app, "Press t to allow"), []);
+    }
+
+    #[test]
+    fn a_line_of_a_review_stays_in_place_when_it_is_clicked() {
+        let mut app = reviewing();
+        click(&mut app, "11 + -- new");
+        assert!(app.form.is_none());
+        let cursor = app.reviewing.as_ref().unwrap().cursor;
+        click(&mut app, "11 + -- new");
+        let purpose = app.form.map(|form| form.purpose);
+        assert_eq!(purpose, Some(Purpose::Comment { row: cursor }));
+    }
+
+    #[test]
+    fn the_wheel_scrolls_what_is_under_it() {
+        let mut app = opened(ProjectState::Active, &[]);
+        for id in 1..=30 {
+            says(&mut app, id, Speaker::Planner, &format!("Message {id}."));
+        }
+        app.screen = Screen::Planner;
+        mouse(&mut app, "Message 29.", MouseEventKind::ScrollUp);
+        mouse(&mut app, "Message 29.", MouseEventKind::ScrollUp);
+        assert!(!screen(&app).contains("Message 30."));
+    }
+
+    #[test]
+    fn the_plan_is_drawn_as_a_graph() {
+        let mut app = planned(&[&[], &[1], &[1], &[2, 3]]);
+        let mut terminal = Terminal::new(TestBackend::new(120, 14)).unwrap();
+        terminal.draw(|frame| draw(frame, &app)).unwrap();
+        let shown = terminal.backend().to_string();
+        for text in [
+            "\u{256d} 1 open \u{2500}",
+            "\u{2502} Task 1 ",
+            "\u{2502}\u{2500}\u{252c}\u{2500}\u{2500}\u{25b6}\u{2502} Task 2",
+            "\u{2570}\u{2500}\u{2500}\u{25b6}\u{2502} Task 3",
+        ] {
+            assert!(shown.contains(text), "{text} is missing in\n{shown}");
+        }
+
+        click(&mut app, "Task 2");
+        assert_eq!(app.task, Some(TaskId(2)));
+        assert!(screen(&app).contains("Needs"));
+        app.update(Message::Key(KeyCode::Right.into()));
+        assert_eq!(app.task, Some(TaskId(4)));
+        assert!(screen(&app).contains("4 open"), "it is moved into view");
+    }
+
+    #[test]
+    fn a_graph_can_be_dragged() {
+        let mut app = planned(&[&[], &[1], &[2], &[3]]);
+        assert!(!screen(&app).contains("Task 4"));
+        for _ in 0..3 {
+            let drag = |kind, column| MouseEvent {
+                kind,
+                column,
+                row: 5,
+                modifiers: KeyModifiers::NONE,
+            };
+            let button = MouseButton::Left;
+            app.update(Message::Mouse(drag(MouseEventKind::Down(button), 80)));
+            app.update(Message::Mouse(drag(MouseEventKind::Drag(button), 20)));
+            screen(&app);
+        }
+        assert!(screen(&app).contains("Task 4"));
+        assert!(!screen(&app).contains("Task 1 "));
+    }
+
+    #[test]
+    fn a_proposal_can_be_shown_as_a_graph() {
+        let mut app = proposing();
+        app.screen = Screen::Plan;
+        click(&mut app, "g graph");
+        let shown = screen(&app);
+        assert!(
+            shown.contains("1 open") && shown.contains("2 new"),
+            "{shown}"
+        );
+        assert!(shown.contains("a accept"), "{shown}");
+    }
+
+    #[test]
+    fn a_new_user_is_told_what_to_do() {
+        let mut app = opened(ProjectState::Active, &[]);
+        assert!(screen(&app).contains("\u{25b8} 1 Press m and tell"));
+        app.update(Message::Server(ServerMessage::Event(Event::PlanChanged {
+            plan: proposing().plan,
+        })));
+        let mut terminal = Terminal::new(TestBackend::new(90, 24)).unwrap();
+        terminal.draw(|frame| draw(frame, &app)).unwrap();
+        let shown = terminal.backend().to_string();
+        assert!(shown.contains("How to start"), "{shown}");
+
+        click(&mut app, "? help");
+        assert!(screen(&app).contains("How it works"));
+        // Keys only scroll or close the help.
+        app.update(Message::Key(KeyCode::Char('n').into()));
+        assert!(!app.help && app.form.is_none());
     }
 
     #[test]

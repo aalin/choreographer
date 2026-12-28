@@ -1,6 +1,8 @@
 //! Finished work, and the user's comments on it.
 
 use super::wrap;
+use crate::app::App;
+use crate::mouse::{Pane, Target};
 use crate::review::{Kind, Reviewing};
 use ratatui::Frame;
 use ratatui::layout::Rect;
@@ -11,7 +13,9 @@ use ratatui::widgets::{Block, Paragraph};
 /// The columns for a line number and the sign of a change.
 const MARGIN: usize = 8;
 
-pub fn draw_review(frame: &mut Frame<'_>, reviewing: &Reviewing, title: &str, area: Rect) {
+pub fn draw_review(frame: &mut Frame<'_>, app: &App, reviewing: &Reviewing, area: Rect) {
+    let title = app.selected().map(|a| format!("#{} {}", a.id.0, a.title));
+    let title = title.unwrap_or_default();
     let file = reviewing.file(reviewing.cursor);
     let title = match file {
         Some(file) => format!(" {title}: {file} "),
@@ -21,34 +25,58 @@ pub fn draw_review(frame: &mut Frame<'_>, reviewing: &Reviewing, title: &str, ar
     let inner = block.inner(area);
     let (width, height) = (inner.width as usize, inner.height as usize);
 
-    // Only what can be visible, because a diff can be very long.
-    let start = reviewing.cursor.saturating_sub(height);
-    let end = (reviewing.cursor + height + 1).min(reviewing.rows.len());
-    let mut lines = Vec::new();
-    let mut cursor = 0;
-    for index in start..end {
-        if index == reviewing.cursor {
-            cursor = lines.len();
-        }
-        let row = row_lines(reviewing, index, width);
-        let row = row.into_iter();
-        if index == reviewing.cursor {
-            lines.extend(row.map(Line::reversed));
-        } else {
-            lines.extend(row);
-        }
-        if let Some(comment) = reviewing.comments.get(&index) {
-            let comment = wrap(comment, width.saturating_sub(MARGIN + 2)).into_iter();
-            lines.extend(comment.map(|line| {
-                let bar = "\u{2503}";
-                Line::from(format!("{:MARGIN$}{bar} {line}", "")).yellow()
-            }));
+    // Only what can be visible is wrapped, because a diff can be very long.
+    let cursor = reviewing.cursor;
+    let mut top = reviewing.top.get().min(cursor);
+    let mut used = 0;
+    for index in (top..=cursor).rev() {
+        used += row_with_comment(reviewing, index, width).len();
+        if used > height && index < cursor {
+            top = index + 1;
+            break;
         }
     }
-    let first = cursor.saturating_sub(height / 2);
-    let first = first.min(lines.len().saturating_sub(height));
-    let lines = lines.split_off(first);
+    // Do not leave space below the last row if there is something above.
+    let mut lines = Vec::new();
+    for index in top..reviewing.rows.len() {
+        if lines.len() >= height {
+            break;
+        }
+        let row = row_with_comment(reviewing, index, width);
+        lines.extend(row.into_iter().map(|line| (index, line)));
+    }
+    while top > 0 && lines.len() < height {
+        let row = row_with_comment(reviewing, top - 1, width);
+        if row.len() + lines.len() > height {
+            break;
+        }
+        top -= 1;
+        lines.splice(0..0, row.into_iter().map(|line| (top, line)));
+    }
+    reviewing.top.set(top);
+
+    let mut hits = app.hits.borrow_mut();
+    hits.add_pane(area, Pane::Review);
+    for (area, (index, _)) in inner.rows().zip(&lines) {
+        hits.add(area, Target::Row(*index));
+    }
+    let lines: Vec<_> = lines.into_iter().map(|(_, line)| line).collect();
     frame.render_widget(Paragraph::new(lines).block(block), area);
+}
+
+fn row_with_comment(reviewing: &Reviewing, index: usize, width: usize) -> Vec<Line<'static>> {
+    let mut lines = row_lines(reviewing, index, width);
+    if index == reviewing.cursor {
+        lines = lines.into_iter().map(Line::reversed).collect();
+    }
+    if let Some(comment) = reviewing.comments.get(&index) {
+        let comment = wrap(comment, width.saturating_sub(MARGIN + 2)).into_iter();
+        lines.extend(comment.map(|line| {
+            let bar = "\u{2503}";
+            Line::from(format!("{:MARGIN$}{bar} {line}", "")).yellow()
+        }));
+    }
+    lines
 }
 
 fn row_lines(reviewing: &Reviewing, index: usize, width: usize) -> Vec<Line<'static>> {

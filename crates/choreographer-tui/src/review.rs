@@ -1,6 +1,7 @@
 //! Reading finished work and collecting comments on it.
 
 use choreographer_core::assignment::Review;
+use std::cell::Cell;
 use std::collections::BTreeMap;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -31,6 +32,8 @@ pub struct Reviewing {
     pub review: Review,
     pub rows: Vec<Row>,
     pub cursor: usize,
+    /// The first visible row. Drawing moves it so that the cursor is visible.
+    pub top: Cell<usize>,
     /// Comments by row.
     pub comments: BTreeMap<usize, String>,
 }
@@ -68,6 +71,7 @@ impl Reviewing {
             review,
             rows,
             cursor: 0,
+            top: Cell::new(0),
             comments: BTreeMap::new(),
         }
     }
@@ -75,6 +79,12 @@ impl Reviewing {
     pub fn move_by(&mut self, step: isize) {
         let last = self.rows.len().saturating_sub(1);
         self.cursor = self.cursor.saturating_add_signed(step).min(last);
+    }
+
+    /// Moves the text below the cursor, which stays at the same place of the screen.
+    pub fn scroll_by(&mut self, step: isize) {
+        self.top.set(self.top.get().saturating_add_signed(step));
+        self.move_by(step);
     }
 
     /// Moves to the next or previous file. Before the first file is the text about the work.
@@ -86,6 +96,7 @@ impl Reviewing {
         } else {
             (0..self.cursor).rev().find(is_file).unwrap_or(0)
         };
+        self.top.set(self.cursor);
     }
 
     /// The file that a row belongs to.
