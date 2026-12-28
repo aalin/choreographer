@@ -26,8 +26,13 @@ pub struct Slot<'a> {
 /// Creates the integration branch from the current commit if it does not exist.
 pub fn ensure_integration(project: &Path) -> Result<()> {
     let reference = format!("refs/heads/{INTEGRATION}");
-    if git(project, &["rev-parse", "--verify", "--quiet", &reference])?.is_none() {
-        run(project, &["branch", "--no-track", INTEGRATION, "HEAD"])?;
+    let exists = || git(project, &["rev-parse", "--verify", "--quiet", &reference]);
+    if exists()?.is_none()
+        && let Err(error) = run(project, &["branch", "--no-track", INTEGRATION, "HEAD"])
+        // Another worker may have created it at the same moment.
+        && exists()?.is_none()
+    {
+        return Err(error);
     }
     Ok(())
 }
@@ -59,9 +64,18 @@ impl Slot<'_> {
         self.copy_files(workspace)
     }
 
-    /// Commits everything in the slot, so that another assignment can use it.
-    pub fn save(&self) -> Result<()> {
-        self.commit("Work in progress")
+    /// Commits everything in the slot and lets go of its branch, so that another assignment
+    /// can use the slot and another slot can use the branch.
+    pub fn release(&self) -> Result<()> {
+        if !self.directory.join(".git").exists() {
+            return Ok(());
+        }
+        // Without a branch there is nothing to keep: the slot was already released.
+        if git(&self.directory, &["symbolic-ref", "--quiet", "HEAD"])?.is_some() {
+            self.commit("Work in progress")?;
+            run(&self.directory, &["checkout", "--quiet", "--detach"])?;
+        }
+        Ok(())
     }
 
     /// Turns all work since `base` into one commit. Returns whether there was any.
@@ -94,7 +108,8 @@ impl Slot<'_> {
         if !self.directory.join(".git").exists() {
             return self.create(workspace);
         }
-        // The previous assignment was saved, so what is left here has no value.
+        // Normally this was done before. It matters after a crash or a failed commit.
+        self.release()?;
         run(&self.directory, &["reset", "--quiet", "--hard"])?;
         run(&self.directory, &["clean", "--quiet", "-ffd"])?;
         let cloned = || workspace.clone.iter().map(|name| self.directory.join(name));
@@ -109,8 +124,14 @@ impl Slot<'_> {
     }
 
     fn create(&self, workspace: &Workspace) -> Result<()> {
-        if self.directory.exists() {
+        if self.directory.join(".git").exists() {
+            // It was released before, so all work is in commits.
             fs::remove_dir_all(&self.directory)?;
+        } else if self.directory.exists() {
+            // Git does not know this directory any more, and it may hold unsaved work.
+            let mut aside = self.directory.clone().into_os_string();
+            aside.push(format!(".damaged-{}", uuid::Uuid::new_v4()));
+            fs::rename(&self.directory, aside)?;
         }
         run(self.project, &["worktree", "prune"])?;
         let directory = text(&self.directory)?;
@@ -320,7 +341,7 @@ mod tests {
         setup.start(ONE);
         setup.write("code", "first");
         setup.write("new", "first");
-        setup.slot().save().unwrap();
+        setup.slot().release().unwrap();
 
         setup.start(TWO);
         assert_eq!(
@@ -328,7 +349,7 @@ mod tests {
             ("original".into(), "missing".into())
         );
         setup.write("deps/library", "v2");
-        setup.slot().save().unwrap();
+        setup.slot().release().unwrap();
 
         setup
             .slot()
@@ -350,7 +371,11 @@ mod tests {
         let setup = Setup::new();
         let base = setup.start(ONE);
         setup.write("code", "half");
-        setup.slot().save().unwrap();
+        setup.slot().release().unwrap();
+        setup
+            .slot()
+            .resume(ONE, &setup.workspace, u64::MAX)
+            .unwrap();
         setup.write("code", "done");
         assert!(setup.slot().finish(&base, "Add the feature").unwrap());
 
@@ -390,7 +415,7 @@ mod tests {
         let setup = Setup::new();
         setup.start(ONE);
         setup.write("deps/junk", "x");
-        setup.slot().save().unwrap();
+        setup.slot().release().unwrap();
         setup.slot().start(TWO, &setup.workspace, 0).unwrap();
         assert_eq!(
             (setup.read("deps/library"), setup.read("deps/junk")),
@@ -403,7 +428,7 @@ mod tests {
     fn a_damaged_slot_is_created_again() {
         let setup = Setup::new();
         setup.start(ONE);
-        setup.slot().save().unwrap();
+        setup.slot().release().unwrap();
         fs::remove_file(setup.slot.join(".git")).unwrap();
         setup.start(TWO);
         assert_eq!(setup.read("code"), "original");

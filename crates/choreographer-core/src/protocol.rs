@@ -4,6 +4,7 @@
 //! readable by every version, because they are how a version mismatch is discovered. After
 //! that the client sends [`Request`]s and the daemon sends [`ServerMessage`]s.
 
+use crate::assignment::{Assignment, AssignmentId, Outcome};
 use crate::project::{Project, ProjectId};
 use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
@@ -63,8 +64,49 @@ pub enum Command {
         from: PathBuf,
         to: PathBuf,
     },
+    /// Give a worker a task that the user wrote.
+    AddTask {
+        path: PathBuf,
+        title: String,
+        description: String,
+    },
+    Answer {
+        assignment: AssignmentId,
+        answer: String,
+    },
+    Cancel {
+        assignment: AssignmentId,
+    },
+    /// Continue an assignment that failed.
+    Retry {
+        assignment: AssignmentId,
+    },
+    /// Read what the worker did in its latest run.
+    Activity {
+        assignment: AssignmentId,
+    },
+    /// A call from an agent, through its MCP server.
+    Worker {
+        token: String,
+        call: WorkerCall,
+    },
     /// Stop all projects and exit.
     Shutdown,
+}
+
+/// What a worker reports. Each of these ends its turn.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "tool", rename_all = "snake_case")]
+pub enum WorkerCall {
+    SubmitWork {
+        outcome: Outcome,
+        summary: String,
+    },
+    AskQuestion {
+        question: String,
+        #[serde(default)]
+        options: Vec<String>,
+    },
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -83,7 +125,11 @@ pub enum Reply {
     },
     Opened {
         project: Project,
+        assignments: Vec<Assignment>,
         history: Vec<LogEntry>,
+    },
+    Activity {
+        lines: Vec<String>,
     },
     Error {
         message: String,
@@ -98,6 +144,14 @@ pub enum Event {
     },
     Logged {
         entry: LogEntry,
+    },
+    AssignmentChanged {
+        assignment: Assignment,
+    },
+    /// Something that a worker just did.
+    Activity {
+        assignment: AssignmentId,
+        line: String,
     },
     /// The daemon ends because a user asked for it, so clients must not start it again.
     ShuttingDown,

@@ -1,0 +1,61 @@
+#!/bin/sh
+# Stands in for Claude Code. The description of a task is the script that it plays, once per
+# turn. `$turn` is the number of the turn, and `$message` is what the agent was told.
+
+sessions=$(dirname "$0")/sessions
+while [ $# -gt 0 ]; do
+	case $1 in
+	--mcp-config) config=$2 ;;
+	--session-id | --resume) session=$sessions/$2 ;;
+	esac
+	case $1 in
+	--resume) [ -d "$session" ] || {
+		echo "No conversation found with session ID" >&2
+		exit 1
+	} ;;
+	esac
+	shift
+done
+message=$(cat)
+if [ ! -d "$session" ]; then
+	mkdir -p "$session"
+	# The first line is the title.
+	printf '%s\n' "$message" | tail -n +3 >"$session/script"
+fi
+echo "$message" >>"$session/messages"
+echo >>"$session/turns"
+# shellcheck disable=SC2034
+turn=$(wc -l <"$session/turns" | tr -d ' ')
+
+setting() {
+	sed "s/.*\"$1\":\"\([^\"]*\)\".*/\1/" "$config"
+}
+
+call() {
+	echo "{\"id\":1,\"method\":\"tools/call\",\"params\":{\"name\":\"$1\",\"arguments\":$2}}" |
+		CHOREOGRAPHER_RUN_TOKEN=$(setting CHOREOGRAPHER_RUN_TOKEN) "$(setting command)" mcp
+}
+
+say() {
+	echo "{\"type\":\"assistant\",\"message\":{\"content\":[{\"type\":\"text\",\"text\":\"$1\"}]}}"
+}
+
+submit() {
+	call submit_work "{\"outcome\":\"$1\",\"summary\":\"$2\"}" >/dev/null
+}
+
+ask() {
+	call ask_question "{\"question\":\"$1\",\"options\":[\"yes\",\"no\"]}" >/dev/null
+}
+
+# Waits until a signal arrives.
+hang() {
+	sleep 60 &
+	wait
+}
+
+trap 'exit 0' INT
+say "turn $turn"
+# shellcheck disable=SC1091
+. "$session/script"
+echo '{"type":"result","subtype":"success","is_error":false,"total_cost_usd":0.25}'

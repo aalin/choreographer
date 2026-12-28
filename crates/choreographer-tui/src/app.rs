@@ -154,6 +154,7 @@ impl App {
                 let excess = self.log.len().saturating_sub(LOG_LENGTH);
                 self.log.drain(..excess);
             }
+            Event::AssignmentChanged { .. } | Event::Activity { .. } => {}
             Event::ShuttingDown => self.connection = Connection::DaemonStopped,
         }
     }
@@ -165,12 +166,14 @@ impl App {
             .is_some();
         match result {
             Reply::Error { message } => self.notice = Some(message),
-            Reply::Opened { project, history } => {
+            Reply::Opened {
+                project, history, ..
+            } => {
                 self.project = Some(project);
                 self.log = history;
             }
             Reply::Done if stopping => return vec![Action::Quit],
-            Reply::Done | Reply::Projects { .. } => {}
+            Reply::Done | Reply::Projects { .. } | Reply::Activity { .. } => {}
         }
         Vec::new()
     }
@@ -213,6 +216,7 @@ pub mod tests {
             1,
             Reply::Opened {
                 project,
+                assignments: Vec::new(),
                 history: vec![entry(1, "Added /work/demo")],
             },
         );

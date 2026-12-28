@@ -107,20 +107,20 @@ Goal: `choreographer` opens a TUI connected to a daemon that behaves correctly w
   - [x] Resolve the project to the repository root and canonical path
   - [x] Give a clear error for a directory without git or without commits
   - [x] Let a moved project be linked to its existing data
-- [ ] Project states
+- [x] Project states
   - [x] Active: a client is connected and new runs may start
-  - [ ] Draining: the last client left, and current runs are finishing
+  - [x] Draining: the last client left, and current runs are finishing
   - [x] Paused: chosen by you, and it stays until you resume
-  - [ ] Stopped: every process for the project is terminated and its work is kept
-- [ ] Commands
+  - [x] Stopped: every process for the project is terminated and its work is kept
+- [x] Commands
   - [x] `choreographer` opens the TUI
   - [x] `choreographer status`, `pause`, `resume` and `stop` work without the TUI
-  - [ ] `choreographer daemon stop` stops everything in all projects
-- [ ] Configuration
+  - [x] `choreographer daemon stop` stops everything in all projects
+- [x] Configuration
   - [x] Read project settings from `choreographer.toml` and global settings from `~/.config/choreographer/config.toml`
   - [x] Support `max_workers` in both files
-  - [ ] Always read project settings from your checkout, never from a worker's worktree
-  - [ ] Ask for trust before running commands from a new or changed `choreographer.toml`
+  - [x] Always read project settings from your checkout, never from a worker's worktree
+  - [x] Ask for trust before running commands from a new or changed `choreographer.toml`
 - [x] TUI shell
   - [x] Show project state, connection state and an event list
   - [x] Offer two ways to leave: detach, or stop the project
@@ -128,43 +128,42 @@ Goal: `choreographer` opens a TUI connected to a daemon that behaves correctly w
 
 **Done when:** automated tests cover two clients, a lost client, a killed daemon, a stale socket and a full project stop.
 
-The open items need running workers, so Milestone 2 completes and tests them.
-
 ## Milestone 2: One worker, start to finish
 
 Goal: a task that you write by hand becomes a commit on its own branch.
 
-- [ ] Agent adapter
-  - [ ] Define one interface: start, resume, interrupt, event stream and usage
-  - [ ] Build a fake agent that plays scripted events, questions, failures and hangs
-  - [ ] Build the Claude adapter from the spike
-  - [ ] Convert agent output to common events: message, tool use, file change, usage, result and error
-- [ ] Processes
-  - [ ] Put each run in its own process group, and also track its descendants, because agents start commands in separate sessions
-  - [ ] Save the run and its session ID before starting the process
-  - [ ] Interrupt first, then terminate after a grace period
-  - [ ] Prevent workers from pushing, without relying on command patterns
-  - [ ] Store raw agent output in files, with references in the database
-  - [ ] Add assignment and run IDs to the logs
-  - [ ] Detect runs with no activity, and enforce optional time and cost limits
-- [ ] Worktrees
-  - [ ] Create `choreographer/integration` from the default branch
-  - [ ] Keep a pool of worktree slots outside the project directory, at most one per worker
-  - [ ] Create a branch `choreographer/work/<id>` for each assignment and check it out in a free slot
-  - [ ] Prepare a slot from `choreographer.toml`: files to copy, directories to clone, environment variables and setup commands
-  - [ ] Clone directories before checking out files, because Cargo otherwise runs outdated builds
-  - [ ] Save all work as a commit before a slot is freed, including work from interrupted runs
-  - [ ] Clean a slot between assignments, but keep its dependencies and build output
-  - [ ] Clear a slot's build output when it exceeds a size limit
-  - [ ] Start no worker when free disk space is below a limit
-- [ ] Worker tools
-  - [ ] `submit_work` with a summary and a result: changed, no change needed, or research report
-  - [ ] `ask_question` with the question and possible answers
-  - [ ] Treat a run that ends without either tool as incomplete, and ask it to finish once
-- [ ] Recovery
-  - [ ] At daemon start, find leftover processes by process ID and start time, and stop them
-  - [ ] Mark their runs interrupted and resume the sessions when the project is active
-  - [ ] Stop retrying after a set number of attempts and ask you
+- [x] Agent adapter
+  - [x] Keep everything that is specific to Claude in one module. Codex shapes the shared interface in Milestone 7
+  - [x] Build a fake agent that plays scripted messages, questions, failures and hangs
+  - [x] Build the Claude adapter from the spike
+  - [x] Convert agent output to common events: message, tool use, and the end of a turn with cost, error and denied actions
+- [x] Processes
+  - [x] Put each run in its own process group, and also track its descendants, because agents start commands in separate sessions
+  - [x] Save the run and its session ID before starting the process
+  - [x] Interrupt first, then terminate after a grace period
+  - [x] Prevent workers from pushing, without relying on command patterns
+  - [x] Store raw agent output in files, with references in the database
+  - [x] Add assignment and run IDs to the logs
+  - [x] Detect runs with no activity, and enforce optional time and cost limits
+  - [ ] Find processes that detached between two looks at the process tree, by the run ID in their environment
+- [x] Worktrees
+  - [x] Create `choreographer/integration` from the default branch
+  - [x] Keep a pool of worktree slots outside the project directory, at most one per worker
+  - [x] Create a branch `choreographer/work/<id>` for each assignment and check it out in a free slot
+  - [x] Prepare a slot from `choreographer.toml`: files to copy, directories to clone, environment variables and setup commands
+  - [x] Clone directories before checking out files, because Cargo otherwise runs outdated builds
+  - [x] Save all work as a commit before a slot is freed, including work from interrupted runs
+  - [x] Clean a slot between assignments, but keep its dependencies and build output
+  - [x] Clear a slot's build output when it exceeds a size limit
+  - [x] Start no worker when free disk space is below a limit
+- [x] Worker tools
+  - [x] `submit_work` with a summary and a result: changed, no change needed, or research report
+  - [x] `ask_question` with the question and possible answers
+  - [x] Treat a run that ends without either tool as incomplete, and ask it to finish once
+- [x] Recovery
+  - [x] At daemon start, find leftover processes by process ID and start time, and stop them
+  - [x] Mark their runs interrupted and resume the sessions when the project is active
+  - [x] Stop retrying after a set number of attempts and ask you
 - [ ] TUI
   - [ ] Create a task by hand
   - [ ] Follow a worker's activity live

@@ -23,6 +23,22 @@ pub enum AssignmentState {
     Cancelled,
 }
 
+impl Outcome {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Changed => "changed",
+            Self::NoChange => "no_change",
+            Self::Research => "research",
+        }
+    }
+
+    pub fn parse(text: &str) -> Option<Self> {
+        [Self::Changed, Self::NoChange, Self::Research]
+            .into_iter()
+            .find(|outcome| outcome.as_str() == text)
+    }
+}
+
 impl AssignmentState {
     const ALL: [(Self, &str); 6] = [
         (Self::Queued, "queued"),
@@ -46,6 +62,24 @@ impl AssignmentState {
     pub fn is_finished(self) -> bool {
         matches!(self, Self::Done | Self::Cancelled)
     }
+}
+
+/// An assignment as clients see it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Assignment {
+    pub id: AssignmentId,
+    pub title: String,
+    pub state: AssignmentState,
+    pub outcome: Option<Outcome>,
+    /// The worker's summary, or the reason for a failure.
+    pub summary: Option<String>,
+    pub question: Option<Question>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Question {
+    pub question: String,
+    pub options: Vec<String>,
 }
 
 /// What a worker says it achieved.

@@ -1,8 +1,12 @@
 //! The SQLite database. Only the daemon opens it.
 
+use crate::process::Process;
 use crate::{Error, Result};
+use choreographer_core::assignment::{
+    Assignment, AssignmentId, AssignmentState, CONTINUE, Outcome, Question, RunEnd, after_run,
+};
 use choreographer_core::project::{Intent, ProjectId};
-use choreographer_core::protocol::LogEntry;
+use choreographer_core::protocol::{LogEntry, WorkerCall};
 use rusqlite::{Connection, OptionalExtension, Row, params};
 use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
@@ -91,6 +95,20 @@ pub struct StoredProject {
     pub intent: Intent,
     /// The commands from `choreographer.toml` that the user has agreed to run.
     pub trusted_commands: Vec<String>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct RunId(pub i64);
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct StoredAssignment {
+    pub shown: Assignment,
+    pub project: ProjectId,
+    pub description: String,
+    /// What the agent is told when its session continues.
+    pub prompt: String,
+    pub session: Option<String>,
+    pub base: Option<String>,
 }
 
 impl Store {
@@ -188,6 +206,249 @@ impl Store {
         entries.reverse();
         Ok(entries)
     }
+
+    // Assignments, their tasks, runs and questions.
+
+    /// Adds a task that forms an assignment of its own.
+    pub fn add_task(
+        &mut self,
+        project: ProjectId,
+        title: &str,
+        description: &str,
+    ) -> Result<AssignmentId> {
+        let transaction = self.db.transaction()?;
+        transaction.execute(
+            "INSERT INTO assignments (project_id, prompt, created_at) VALUES (?1, '', ?2)",
+            params![project.0, now()],
+        )?;
+        let id = transaction.last_insert_rowid();
+        transaction.execute(
+            "INSERT INTO tasks (project_id, assignment_id, title, description, created_at)
+             VALUES (?1, ?2, ?3, ?4, ?5)",
+            params![project.0, id, title, description, now()],
+        )?;
+        transaction.commit()?;
+        Ok(AssignmentId(id))
+    }
+
+    pub fn assignment(&self, id: AssignmentId) -> Result<StoredAssignment> {
+        let sql = format!("{SELECT_ASSIGNMENT} WHERE a.id = ?1");
+        let found = self
+            .db
+            .query_row(&sql, [id.0], read_assignment)
+            .optional()?;
+        found.ok_or_else(|| Error(format!("there is no assignment {}", id.0)))
+    }
+
+    pub fn assignments(&self, project: ProjectId) -> Result<Vec<StoredAssignment>> {
+        let sql = format!("{SELECT_ASSIGNMENT} WHERE a.project_id = ?1 ORDER BY a.id");
+        let mut query = self.db.prepare(&sql)?;
+        let rows = query.query_map([project.0], read_assignment)?;
+        Ok(rows.collect::<rusqlite::Result<_>>()?)
+    }
+
+    /// Records a run before its process exists, so that a crash cannot lose it.
+    pub fn start_run(&mut self, id: AssignmentId) -> Result<RunId> {
+        let transaction = self.db.transaction()?;
+        transaction.execute(
+            "UPDATE assignments SET state = 'running' WHERE id = ?1",
+            [id.0],
+        )?;
+        transaction.execute(
+            "INSERT INTO runs (assignment_id, started_at) VALUES (?1, ?2)",
+            params![id.0, now()],
+        )?;
+        let run = transaction.last_insert_rowid();
+        transaction.commit()?;
+        Ok(RunId(run))
+    }
+
+    pub fn set_process(&mut self, run: RunId, process: &Process) -> Result<()> {
+        let sql = "UPDATE runs SET pid = ?2, pid_started = ?3 WHERE id = ?1";
+        self.db
+            .execute(sql, params![run.0, process.pid, process.started])?;
+        Ok(())
+    }
+
+    pub fn set_session(&mut self, id: AssignmentId, session: &str) -> Result<()> {
+        let sql = "UPDATE assignments SET session = ?2 WHERE id = ?1";
+        self.db.execute(sql, params![id.0, session])?;
+        Ok(())
+    }
+
+    pub fn clear_session(&mut self, id: AssignmentId) -> Result<()> {
+        let sql = "UPDATE assignments SET session = NULL WHERE id = ?1";
+        self.db.execute(sql, [id.0])?;
+        Ok(())
+    }
+
+    pub fn set_base(&mut self, id: AssignmentId, base: &str) -> Result<()> {
+        let sql = "UPDATE assignments SET base = ?2 WHERE id = ?1";
+        self.db.execute(sql, params![id.0, base])?;
+        Ok(())
+    }
+
+    /// Ends a run and moves its assignment to the next state, in one step.
+    pub fn end_run(
+        &mut self,
+        run: RunId,
+        end: &RunEnd,
+        report: Option<&WorkerCall>,
+        cost_usd: Option<f64>,
+    ) -> Result<AssignmentId> {
+        let transaction = self.db.transaction()?;
+        let sql = "SELECT assignment_id FROM runs WHERE id = ?1 AND ended_at IS NULL";
+        let id: i64 = transaction.query_row(sql, [run.0], |row| row.get(0))?;
+        let sql = "SELECT reminded, crashes FROM assignments WHERE id = ?1";
+        let (reminded, crashes) =
+            transaction.query_row(sql, [id], |row| Ok((row.get(0)?, row.get(1)?)))?;
+        let next = after_run(end.clone(), reminded, crashes);
+
+        transaction.execute(
+            "UPDATE runs SET ended_at = ?2, ending = ?3, cost_usd = ?4 WHERE id = ?1",
+            params![run.0, now(), format!("{end:?}"), cost_usd],
+        )?;
+        transaction.execute(
+            "UPDATE assignments SET state = ?2, prompt = coalesce(?3, prompt), summary = ?4,
+                 reminded = ?5, crashes = ?6 WHERE id = ?1",
+            params![
+                id,
+                next.state.as_str(),
+                next.prompt,
+                next.problem,
+                *end == RunEnd::Incomplete,
+                // An interruption says nothing about whether the worker is stable.
+                match end {
+                    RunEnd::Crashed => crashes + 1,
+                    RunEnd::Interrupted => crashes,
+                    _ => 0,
+                },
+            ],
+        )?;
+        match (end, report) {
+            (RunEnd::Submitted, Some(WorkerCall::SubmitWork { outcome, summary })) => {
+                transaction.execute(
+                    "UPDATE assignments SET outcome = ?2, summary = ?3 WHERE id = ?1",
+                    params![id, outcome.as_str(), summary],
+                )?;
+            }
+            (RunEnd::Asked, Some(WorkerCall::AskQuestion { question, options })) => {
+                let options = serde_json::to_string(options).expect("strings are valid JSON");
+                transaction.execute(
+                    "INSERT INTO questions (assignment_id, question, options, asked_at)
+                     VALUES (?1, ?2, ?3, ?4)",
+                    params![id, question, options, now()],
+                )?;
+            }
+            _ => {}
+        }
+        transaction.commit()?;
+        Ok(AssignmentId(id))
+    }
+
+    /// Runs that were active when the daemon ended without cleaning up.
+    pub fn unfinished_runs(&self) -> Result<Vec<(RunId, Option<Process>)>> {
+        let sql = "SELECT id, pid, pid_started FROM runs WHERE ended_at IS NULL";
+        let mut query = self.db.prepare(sql)?;
+        let rows = query.query_map([], |row| {
+            let pid: Option<i32> = row.get(1)?;
+            let started: Option<String> = row.get(2)?;
+            let process = pid
+                .zip(started)
+                .map(|(pid, started)| Process { pid, started });
+            Ok((RunId(row.get(0)?), process))
+        })?;
+        Ok(rows.collect::<rusqlite::Result<_>>()?)
+    }
+
+    pub fn latest_run(&self, id: AssignmentId) -> Result<Option<RunId>> {
+        let sql = "SELECT max(id) FROM runs WHERE assignment_id = ?1";
+        let run: Option<i64> = self.db.query_row(sql, [id.0], |row| row.get(0))?;
+        Ok(run.map(RunId))
+    }
+
+    /// The answered questions of an assignment, oldest first.
+    pub fn answers(&self, id: AssignmentId) -> Result<Vec<(String, String)>> {
+        let sql = "SELECT question, answer FROM questions
+                   WHERE assignment_id = ?1 AND answer IS NOT NULL ORDER BY id";
+        let mut query = self.db.prepare(sql)?;
+        let rows = query.query_map([id.0], |row| Ok((row.get(0)?, row.get(1)?)))?;
+        Ok(rows.collect::<rusqlite::Result<_>>()?)
+    }
+
+    pub fn answer(&mut self, id: AssignmentId, answer: &str) -> Result<()> {
+        let transaction = self.db.transaction()?;
+        let answered = transaction.execute(
+            "UPDATE questions SET answer = ?2 WHERE assignment_id = ?1 AND answer IS NULL",
+            params![id.0, answer],
+        )?;
+        if answered == 0 {
+            return Err(Error("this question was already answered".into()));
+        }
+        transaction.execute(
+            "UPDATE assignments SET state = 'queued', prompt = ?2 WHERE id = ?1",
+            params![id.0, format!("The answer to your question: {answer}")],
+        )?;
+        transaction.commit()?;
+        Ok(())
+    }
+
+    /// Queues a failed assignment again.
+    pub fn retry(&mut self, id: AssignmentId) -> Result<()> {
+        let changed = self.db.execute(
+            "UPDATE assignments SET state = 'queued', prompt = ?2, reminded = 0, crashes = 0
+             WHERE id = ?1 AND state = 'failed'",
+            params![id.0, CONTINUE],
+        )?;
+        if changed == 0 {
+            return Err(Error("only failed work can be retried".into()));
+        }
+        Ok(())
+    }
+
+    /// Cancels an assignment that is not running.
+    pub fn cancel(&mut self, id: AssignmentId) -> Result<()> {
+        let transaction = self.db.transaction()?;
+        let sql = "UPDATE assignments SET state = 'cancelled'
+                   WHERE id = ?1 AND state IN ('queued', 'needs_input', 'failed')";
+        if transaction.execute(sql, [id.0])? == 0 {
+            return Err(Error("this work has already ended".into()));
+        }
+        let sql = "UPDATE questions SET answer = '' WHERE assignment_id = ?1 AND answer IS NULL";
+        transaction.execute(sql, [id.0])?;
+        transaction.commit()?;
+        Ok(())
+    }
+}
+
+const SELECT_ASSIGNMENT: &str = "
+    SELECT a.*, t.title, t.description, q.question, q.options FROM assignments a
+    JOIN tasks t ON t.assignment_id = a.id
+    LEFT JOIN questions q ON q.assignment_id = a.id AND q.answer IS NULL";
+
+fn read_assignment(row: &Row<'_>) -> rusqlite::Result<StoredAssignment> {
+    let state: String = row.get("state")?;
+    let outcome: Option<String> = row.get("outcome")?;
+    let question: Option<String> = row.get("question")?;
+    let options: Option<String> = row.get("options")?;
+    Ok(StoredAssignment {
+        project: ProjectId(row.get("project_id")?),
+        description: row.get("description")?,
+        prompt: row.get("prompt")?,
+        session: row.get("session")?,
+        base: row.get("base")?,
+        shown: Assignment {
+            id: AssignmentId(row.get("id")?),
+            title: row.get("title")?,
+            state: AssignmentState::parse(&state).expect("the schema only allows known states"),
+            outcome: outcome.as_deref().and_then(Outcome::parse),
+            summary: row.get("summary")?,
+            question: question.zip(options).map(|(question, options)| Question {
+                question,
+                options: serde_json::from_str(&options).unwrap_or_default(),
+            }),
+        },
+    })
 }
 
 fn migrate(db: &mut Connection, migrations: &[&str]) -> Result<()> {

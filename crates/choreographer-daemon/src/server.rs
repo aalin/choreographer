@@ -3,21 +3,26 @@
 //! Each connection has a reading and a writing thread. All state sits behind one lock, so
 //! commands are handled one at a time.
 
+use crate::agent;
 use crate::config::{GlobalConfig, ProjectConfig};
+use crate::process::{self, Process};
 use crate::repository;
-use crate::store::{Store, StoredProject};
+use crate::runs::{Active, Job, OUTPUT, Stop};
+use crate::store::{Store, StoredAssignment, StoredProject};
+use crate::worktree::Slot;
 use crate::{Error, Result};
 use choreographer_client::Paths;
+use choreographer_core::assignment::{Assignment, AssignmentId, AssignmentState, RunEnd};
 use choreographer_core::project::{Intent, Project, ProjectId, ProjectState};
 use choreographer_core::protocol::{
-    Command, Event, Hello, PROTOCOL, Reply, Request, ServerMessage, Welcome,
+    Command, Event, Hello, PROTOCOL, Reply, Request, ServerMessage, Welcome, WorkerCall,
 };
 use std::collections::HashMap;
 use std::fs::{self, File, OpenOptions, Permissions, TryLockError};
 use std::io::{BufRead, BufReader, ErrorKind, Write};
 use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
 use std::os::unix::net::{UnixListener, UnixStream};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::mpsc::{Receiver, Sender, channel};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::thread::{self, JoinHandle};
@@ -25,6 +30,9 @@ use std::time::Duration;
 use tracing::{info, warn};
 
 const HISTORY_LENGTH: usize = 200;
+const ACTIVITY_LENGTH: usize = 500;
+/// How often settings, disk space and waiting work are checked without being asked.
+const TICK: Duration = Duration::from_secs(5);
 const GREETING_TIMEOUT: Duration = Duration::from_secs(5);
 /// A client that does not read its messages for this long is disconnected.
 const WRITE_TIMEOUT: Duration = Duration::from_secs(5);
@@ -40,8 +48,14 @@ pub fn run(paths: &Paths) -> Result<()> {
     // This fails when a shell runs the daemon in the foreground, where it is not wanted.
     let _ = rustix::process::setsid();
 
+    let mut store = Store::open(&paths.database())?;
+    recover(&mut store, paths)?;
     let state = State {
-        store: Store::open(&paths.database())?,
+        store,
+        home: paths.home().to_owned(),
+        runs: HashMap::new(),
+        announced: HashMap::new(),
+        closing: false,
         global: GlobalConfig::load(paths.config())?,
         connections: HashMap::new(),
         writers: Vec::new(),
@@ -50,6 +64,7 @@ pub fn run(paths: &Paths) -> Result<()> {
     let (stop, stopped) = channel();
     let server = Server {
         state: Arc::new(Mutex::new(state)),
+        paths: Arc::new(paths.clone()),
         stop,
     };
 
@@ -65,10 +80,59 @@ pub fn run(paths: &Paths) -> Result<()> {
 
     let accepting = server.clone();
     thread::spawn(move || accepting.accept(&listener));
+    let ticking = server.clone();
+    thread::spawn(move || {
+        loop {
+            thread::sleep(TICK);
+            ticking.state().announce_changes();
+            ticking.reconcile();
+        }
+    });
+    let mut signals = signal_hook::iterator::Signals::new([
+        signal_hook::consts::SIGTERM,
+        signal_hook::consts::SIGINT,
+    ])?;
+    let ending = server.stop.clone();
+    thread::spawn(move || {
+        for _ in signals.forever() {
+            let _ = ending.send(());
+        }
+    });
     let _ = stopped.recv();
+    // New clients must not reach a daemon that is about to end.
     fs::remove_file(&socket)?;
+    server.stop_all();
     server.disconnect_all();
     info!("daemon stopped");
+    Ok(())
+}
+
+/// Cleans up after a daemon that was killed: ends its agents and saves their work.
+fn recover(store: &mut Store, paths: &Paths) -> Result<()> {
+    for (run, process) in store.unfinished_runs()? {
+        if let Some(process) = process {
+            // There is no connection to these agents any more, so they cannot go on.
+            process::terminate(&process::tree(&process)?)?;
+        }
+        let id = store.end_run(run, &RunEnd::Crashed, None, None)?;
+        warn!(
+            run = run.0,
+            assignment = id.0,
+            "recovered an interrupted run"
+        );
+    }
+    for project in store.projects()? {
+        let slots = fs::read_dir(paths.worktrees().join(project.id.0.to_string()));
+        for slot in slots.into_iter().flatten().flatten() {
+            let slot = Slot {
+                project: &project.path,
+                directory: slot.path(),
+            };
+            if let Err(error) = slot.release() {
+                warn!(%error, slot = %slot.directory.display(), "could not save the work in a slot");
+            }
+        }
+    }
     Ok(())
 }
 
@@ -88,13 +152,20 @@ fn lock(path: &Path) -> Result<Option<File>> {
 }
 
 #[derive(Clone)]
-struct Server {
+pub(crate) struct Server {
     state: Arc<Mutex<State>>,
+    pub(crate) paths: Arc<Paths>,
     stop: Sender<()>,
 }
 
-struct State {
-    store: Store,
+pub(crate) struct State {
+    pub(crate) store: Store,
+    home: PathBuf,
+    pub(crate) runs: HashMap<AssignmentId, Active>,
+    /// What clients were told last, to notice changes.
+    announced: HashMap<ProjectId, Project>,
+    /// The daemon is about to end, so nothing may start.
+    pub(crate) closing: bool,
     global: GlobalConfig,
     connections: HashMap<u64, Connection>,
     writers: Vec<JoinHandle<()>>,
@@ -108,7 +179,7 @@ struct Connection {
 }
 
 impl Server {
-    fn state(&self) -> MutexGuard<'_, State> {
+    pub(crate) fn state(&self) -> MutexGuard<'_, State> {
         self.state.lock().expect("a command handler panicked")
     }
 
@@ -157,6 +228,7 @@ impl Server {
             Ok(())
         });
         self.state().disconnect(connection);
+        self.reconcile();
         result
     }
 
@@ -168,8 +240,11 @@ impl Server {
             .unwrap_or_else(|error| Reply::Error { message: error.0 });
         let id = request.id;
         state.send(connection, ServerMessage::Response { id, result });
+        drop(state);
         if shutdown {
             let _ = self.stop.send(());
+        } else {
+            self.reconcile();
         }
     }
 
@@ -255,6 +330,46 @@ impl State {
                 self.announce(project.id)?;
                 Ok(Reply::Done)
             }
+            Command::AddTask {
+                path,
+                title,
+                description,
+            } => {
+                let title = title.trim();
+                if title.is_empty() || title.contains('\n') {
+                    return Err(Error("a task needs a title of one line".into()));
+                }
+                let project = self.locate(&path)?;
+                let id = self.store.add_task(project.id, title, description.trim())?;
+                self.assignment_changed(id, &format!("Added {title}"))?;
+                Ok(Reply::Done)
+            }
+            Command::Answer { assignment, answer } => {
+                if answer.trim().is_empty() {
+                    return Err(Error("the answer is empty".into()));
+                }
+                self.store.answer(assignment, answer.trim())?;
+                self.assignment_changed(assignment, "Answered")?;
+                Ok(Reply::Done)
+            }
+            Command::Cancel { assignment } => {
+                if let Some(active) = self.runs.get_mut(&assignment) {
+                    // The next reconciliation ends the process, and the run then ends as
+                    // cancelled.
+                    active.stop = Some(Stop::Cancel);
+                } else {
+                    self.store.cancel(assignment)?;
+                    self.assignment_changed(assignment, "Cancelled")?;
+                }
+                Ok(Reply::Done)
+            }
+            Command::Retry { assignment } => {
+                self.store.retry(assignment)?;
+                self.assignment_changed(assignment, "Trying again")?;
+                Ok(Reply::Done)
+            }
+            Command::Activity { assignment } => self.read_activity(assignment),
+            Command::Worker { token, call } => self.report(&token, call),
             Command::Shutdown => {
                 info!("shutdown requested");
                 Ok(Reply::Done)
@@ -287,6 +402,7 @@ impl State {
         let project = self.store.project(project.id)?;
         Ok(Reply::Opened {
             project: self.view(&project),
+            assignments: self.shown_assignments(project.id)?,
             history: self.store.history(project.id, HISTORY_LENGTH)?,
         })
     }
@@ -311,7 +427,11 @@ impl State {
     fn view(&self, project: &StoredProject) -> Project {
         let clients = self.connections.values();
         let clients = clients.filter(|c| c.project == Some(project.id)).count();
-        let runs = 0;
+        let runs = self
+            .runs
+            .values()
+            .filter(|run| run.project == project.id)
+            .count();
         let (config, problem) = match ProjectConfig::load(&project.path) {
             _ if !project.path.is_dir() => (
                 ProjectConfig::default(),
@@ -320,6 +440,7 @@ impl State {
             Ok(config) => (config, None),
             Err(error) => (ProjectConfig::default(), Some(error.0)),
         };
+        let problem = problem.or_else(|| self.disk_problem());
         let mut untrusted = config.commands();
         if untrusted == project.trusted_commands {
             untrusted.clear();
@@ -345,11 +466,206 @@ impl State {
 
     fn announce(&mut self, id: ProjectId) -> Result<()> {
         let project = self.view(&self.store.project(id)?);
+        self.announced.insert(id, project.clone());
         self.publish(id, Event::ProjectChanged { project });
         Ok(())
     }
 
-    fn publish(&self, project: ProjectId, event: Event) {
+    /// Tells clients about changes that nobody asked for, such as an edited settings file.
+    fn announce_changes(&mut self) {
+        for id in self.open_projects() {
+            let Ok(project) = self.store.project(id) else {
+                continue;
+            };
+            if self.announced.get(&id) != Some(&self.view(&project))
+                && let Err(error) = self.announce(id)
+            {
+                warn!(%error, "could not announce a change");
+            }
+        }
+    }
+
+    fn open_projects(&self) -> Vec<ProjectId> {
+        let projects = self.connections.values().filter_map(|c| c.project);
+        let mut projects: Vec<_> = projects.collect();
+        projects.sort();
+        projects.dedup();
+        projects
+    }
+
+    fn disk_problem(&self) -> Option<String> {
+        let space = rustix::fs::statvfs(&self.home).ok()?;
+        let free = space.f_bavail * space.f_frsize / 1_000_000_000;
+        let min = self.global.min_free_disk_gb;
+        (free < min).then(|| {
+            format!("Only {free} GB of disk space is free. New work starts when it is {min} GB.")
+        })
+    }
+
+    fn shown_assignments(&self, project: ProjectId) -> Result<Vec<Assignment>> {
+        let assignments = self.store.assignments(project)?.into_iter();
+        Ok(assignments.map(|assignment| assignment.shown).collect())
+    }
+
+    /// Records what happened to an assignment and tells the clients.
+    fn assignment_changed(&mut self, id: AssignmentId, what: &str) -> Result<()> {
+        let assignment = self.store.assignment(id)?;
+        self.log(assignment.project, &format!("#{} {what}", id.0))?;
+        self.publish(
+            assignment.project,
+            Event::AssignmentChanged {
+                assignment: assignment.shown,
+            },
+        );
+        self.announce(assignment.project)
+    }
+
+    pub(crate) fn set_process(&mut self, id: AssignmentId, process: &Process) -> Result<()> {
+        let active = self.runs.get_mut(&id).expect("the run has not ended");
+        active.process = Some(process.clone());
+        // A run can have several processes: first the setup commands, then the agent.
+        active.stopping = false;
+        self.store.set_process(active.run, process)
+    }
+
+    pub(crate) fn end_run(
+        &mut self,
+        id: AssignmentId,
+        end: &RunEnd,
+        report: Option<&WorkerCall>,
+        cost_usd: Option<f64>,
+    ) -> Result<()> {
+        let Some(active) = self.runs.remove(&id) else {
+            return Ok(());
+        };
+        self.store.end_run(active.run, end, report, cost_usd)?;
+        let message = match end {
+            RunEnd::Submitted => "Finished".into(),
+            RunEnd::Asked => "Asked a question".into(),
+            RunEnd::Incomplete => "Stopped without a result".into(),
+            RunEnd::Interrupted => "Interrupted".into(),
+            RunEnd::Crashed => "Crashed".into(),
+            RunEnd::Failed(problem) => format!("Failed: {problem}"),
+            RunEnd::Cancelled => "Cancelled".into(),
+        };
+        self.assignment_changed(id, &message)
+    }
+
+    /// Marks and returns the agents that have to end now.
+    pub(crate) fn runs_to_stop(&mut self) -> Result<Vec<Process>> {
+        let mut processes = Vec::new();
+        for active in self.runs.values_mut() {
+            if self.store.project(active.project)?.intent == Intent::Stop {
+                active.stop.get_or_insert(Stop::Interrupt);
+            }
+            if active.stop.is_some()
+                && !active.stopping
+                && let Some(process) = &active.process
+            {
+                active.stopping = true;
+                processes.push(process.clone());
+            }
+        }
+        Ok(processes)
+    }
+
+    /// Reserves a slot for the next assignment, if one may start now.
+    pub(crate) fn start_next(&mut self, paths: &Paths) -> Result<Option<Job>> {
+        if self.closing || self.runs.len() >= self.global.max_workers {
+            return Ok(None);
+        }
+        let mut choice = None;
+        for id in self.open_projects() {
+            let project = self.store.project(id)?;
+            let view = self.view(&project);
+            let ready = view.state.may_start_runs()
+                && view.problem.is_none()
+                && view.untrusted.is_empty()
+                && view.runs < view.max_workers;
+            let fewer = choice.as_ref().is_none_or(|(_, runs, _)| view.runs < *runs);
+            if ready && fewer {
+                let queued = |a: &StoredAssignment| a.shown.state == AssignmentState::Queued;
+                if let Some(next) = self.store.assignments(id)?.into_iter().find(queued) {
+                    choice = Some((project, view.runs, next));
+                }
+            }
+        }
+        let Some((project, _, assignment)) = choice else {
+            return Ok(None);
+        };
+        let id = assignment.shown.id;
+        let used = |slot| {
+            self.runs
+                .values()
+                .any(|r| r.project == project.id && r.slot == slot)
+        };
+        let slot = (1..)
+            .find(|slot| !used(*slot))
+            .expect("there are fewer runs than numbers");
+        let directory = paths
+            .worktrees()
+            .join(project.id.0.to_string())
+            .join(slot.to_string());
+        let config = ProjectConfig::load(&project.path)?;
+        let run = self.store.start_run(id)?;
+        let token = uuid::Uuid::new_v4().to_string();
+        let active = Active {
+            run,
+            project: project.id,
+            slot,
+            token: token.clone(),
+            process: None,
+            stop: None,
+            stopping: false,
+            report: None,
+        };
+        self.runs.insert(id, active);
+        self.assignment_changed(id, "Started")?;
+        Ok(Some(Job {
+            run,
+            assignment,
+            project: project.path,
+            config,
+            claude: self.global.claude.clone(),
+            max_build_output: self.global.max_build_output_gb * 1_000_000_000,
+            slot: directory,
+            token,
+        }))
+    }
+
+    /// Accepts a worker's result or question. The run ends when its process does.
+    fn report(&mut self, token: &str, call: WorkerCall) -> Result<Reply> {
+        let active = self.runs.values_mut().find(|active| active.token == token);
+        let active = active.ok_or_else(|| Error("this run has ended".into()))?;
+        let text = match &call {
+            WorkerCall::SubmitWork { summary, .. } => summary,
+            WorkerCall::AskQuestion { question, .. } => question,
+        };
+        if text.trim().is_empty() {
+            return Err(Error("the text is empty".into()));
+        }
+        if active.report.is_some() {
+            return Err(Error(
+                "you already reported in this turn. End your turn now.".into(),
+            ));
+        }
+        active.report = Some(call);
+        Ok(Reply::Done)
+    }
+
+    fn read_activity(&self, id: AssignmentId) -> Result<Reply> {
+        let mut lines = Vec::new();
+        if let Some(run) = self.store.latest_run(id)? {
+            let file = self.home.join("runs").join(run.0.to_string()).join(OUTPUT);
+            let output = fs::read_to_string(file).unwrap_or_default();
+            let events = output.lines().flat_map(agent::parse);
+            lines = events.map(|event| event.line()).collect();
+            lines.drain(..lines.len().saturating_sub(ACTIVITY_LENGTH));
+        }
+        Ok(Reply::Activity { lines })
+    }
+
+    pub(crate) fn publish(&self, project: ProjectId, event: Event) {
         for connection in self.connections.values() {
             if connection.project == Some(project) {
                 let _ = connection.outbox.send(ServerMessage::Event(event.clone()));

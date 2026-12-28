@@ -8,25 +8,74 @@ use std::path::{Component, Path};
 
 pub const PROJECT_FILE: &str = "choreographer.toml";
 
-#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct GlobalConfig {
     /// Workers and reviewers that may run at the same time in all projects together.
     pub max_workers: usize,
+    /// No new work starts when less space is free.
+    pub min_free_disk_gb: u64,
+    /// The build output of a worktree is cleared when it is larger.
+    pub max_build_output_gb: u64,
+    pub claude: Claude,
+}
+
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct Claude {
+    pub program: String,
+    /// The model for workers. Claude's own default if this is not set.
+    pub model: Option<String>,
+}
+
+impl Default for Claude {
+    fn default() -> Self {
+        Self {
+            program: "claude".into(),
+            model: None,
+        }
+    }
 }
 
 impl Default for GlobalConfig {
     fn default() -> Self {
-        Self { max_workers: 4 }
+        Self {
+            max_workers: 4,
+            min_free_disk_gb: 5,
+            max_build_output_gb: 10,
+            claude: Claude::default(),
+        }
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct ProjectConfig {
     pub max_workers: usize,
     pub workspace: Workspace,
     pub checks: Checks,
+    pub limits: Limits,
+}
+
+/// When a run is stopped. The user can retry it.
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct Limits {
+    /// Minutes without any output from the agent. A long test run counts as no output.
+    pub idle_minutes: f64,
+    /// Minutes for a whole run.
+    pub run_minutes: Option<f64>,
+    pub cost_usd: Option<f64>,
+}
+
+impl Default for Limits {
+    fn default() -> Self {
+        Self {
+            idle_minutes: 60.0,
+            run_minutes: None,
+            cost_usd: None,
+        }
+    }
 }
 
 impl Default for ProjectConfig {
@@ -35,6 +84,7 @@ impl Default for ProjectConfig {
             max_workers: 3,
             workspace: Workspace::default(),
             checks: Checks::default(),
+            limits: Limits::default(),
         }
     }
 }

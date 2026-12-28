@@ -6,7 +6,7 @@ use std::os::unix::fs::DirBuilderExt;
 use std::path::{Path, PathBuf};
 
 /// Overrides the directory for all files. Used for tests and for separate installations.
-pub(crate) const HOME_VARIABLE: &str = "CHOREOGRAPHER_HOME";
+pub const HOME_VARIABLE: &str = "CHOREOGRAPHER_HOME";
 
 /// The size of `sun_path` on macOS, including the closing zero. Linux allows 108.
 const SOCKET_PATH_LIMIT: usize = 104;
@@ -49,7 +49,7 @@ impl Paths {
 
     /// The variable that makes a child process use the same files, if they are not in the
     /// default place.
-    pub(crate) fn override_variable(&self) -> Option<(&'static str, &Path)> {
+    pub fn override_variable(&self) -> Option<(&'static str, &Path)> {
         let custom = self.config.starts_with(&self.home);
         custom.then_some((HOME_VARIABLE, self.home.as_path()))
     }

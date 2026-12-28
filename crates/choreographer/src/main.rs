@@ -1,3 +1,5 @@
+mod mcp;
+
 use choreographer_client::{Client, ConnectError, Paths, terminate_daemon};
 use choreographer_core::project::Project;
 use choreographer_core::protocol::{Command, Reply};
@@ -19,6 +21,13 @@ struct Cli {
 
 #[derive(Subcommand)]
 enum Action {
+    /// Give a worker a task
+    Add {
+        title: String,
+        /// What has to be done, in as much detail as the worker needs
+        #[arg(default_value = "")]
+        description: String,
+    },
     /// Show the state of all projects
     Status,
     /// Start no new work in this project, but let current work finish
@@ -34,6 +43,9 @@ enum Action {
         /// Where the project was before
         from: PathBuf,
     },
+    /// Connect an agent to Choreographer over standard input and output
+    #[command(hide = true)]
+    Mcp,
     /// Control the background process
     Daemon {
         #[command(subcommand)]
@@ -70,6 +82,18 @@ fn run(cli: Cli) -> Result<()> {
             }
             Ok(choreographer_tui::run(&paths, connect(&paths)?, path()?)?)
         }
+        Some(Action::Add { title, description }) => {
+            let path = path()?;
+            command(
+                &paths,
+                Command::AddTask {
+                    path,
+                    title,
+                    description,
+                },
+            )
+        }
+        Some(Action::Mcp) => mcp::serve(&paths),
         Some(Action::Status) => status(&paths),
         Some(Action::Pause) => command(&paths, Command::Pause { path: path()? }),
         Some(Action::Resume) => command(&paths, Command::Resume { path: path()? }),
@@ -172,7 +196,10 @@ fn stop_daemon(paths: &Paths) -> Result<()> {
         Err(ConnectError::NotRunning) => println!("The daemon is not running."),
         Err(ConnectError::Incompatible(daemon)) => terminate_daemon(paths, &daemon)?,
         other => {
-            other?.request(Command::Shutdown)?;
+            let mut client = other?;
+            client.request(Command::Shutdown)?;
+            // The daemon closes the connection when all work has ended.
+            while client.next_event().is_ok() {}
         }
     }
     Ok(())

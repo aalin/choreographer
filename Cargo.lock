@@ -225,10 +225,11 @@ dependencies = [
  "rustix",
  "serde",
  "serde_json",
+ "signal-hook",
  "tempfile",
  "toml",
  "tracing",
- "tracing-subscriber",
+ "uuid",
 ]
 
 [[package]]

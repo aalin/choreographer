@@ -4,6 +4,9 @@ mod paths;
 
 pub use paths::Paths;
 
+/// Holds the token that identifies a run when its agent calls us.
+pub const TOKEN_VARIABLE: &str = "CHOREOGRAPHER_RUN_TOKEN";
+
 use choreographer_core::protocol::{
     Command, Event, Hello, PROTOCOL, Reply, Request, ServerMessage, Welcome,
 };
