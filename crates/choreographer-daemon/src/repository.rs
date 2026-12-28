@@ -1,0 +1,94 @@
+//! Finding the git repository that a project lives in.
+
+use crate::{Error, Result};
+use std::path::{Path, PathBuf};
+use std::process::Command;
+
+/// Returns the canonical root of the repository that contains `path`.
+pub fn resolve(path: &Path) -> Result<PathBuf> {
+    let shown = path.display();
+    if !path.is_dir() {
+        return Err(Error(format!("{shown} is not a directory")));
+    }
+    let root = git(path, &["rev-parse", "--show-toplevel"])?.ok_or_else(|| {
+        Error(format!(
+            "{shown} is not in a git repository. Run `git init` and make a first commit."
+        ))
+    })?;
+    if git(path, &["rev-parse", "--verify", "--quiet", "HEAD"])?.is_none() {
+        return Err(Error(format!(
+            "{root} has no commits yet. Workers need a commit to start from."
+        )));
+    }
+    Ok(Path::new(&root).canonicalize()?)
+}
+
+/// Runs git and returns its output, or `None` if it reports a failure.
+fn git(directory: &Path, args: &[&str]) -> Result<Option<String>> {
+    let output = Command::new("git")
+        .arg("-C")
+        .arg(directory)
+        .args(args)
+        .output()
+        .map_err(|error| Error(format!("could not run git: {error}")))?;
+    let text = String::from_utf8_lossy(&output.stdout)
+        .trim_end()
+        .to_owned();
+    Ok(output.status.success().then_some(text))
+}
+
+#[cfg(test)]
+pub(crate) mod tests {
+    use super::*;
+
+    pub(crate) fn run_git(directory: &Path, args: &[&str]) {
+        let identity = [
+            "-c",
+            "user.name=Test",
+            "-c",
+            "user.email=test@example.invalid",
+        ];
+        let status = Command::new("git")
+            .arg("-C")
+            .arg(directory)
+            .args(identity)
+            .args(args)
+            .status();
+        assert!(status.unwrap().success(), "git {args:?} failed");
+    }
+
+    /// Creates a repository with one empty commit.
+    pub(crate) fn repository(directory: &Path) {
+        run_git(directory, &["init", "--quiet"]);
+        run_git(
+            directory,
+            &["commit", "--quiet", "--allow-empty", "--message", "start"],
+        );
+    }
+
+    #[test]
+    fn a_subdirectory_and_a_link_resolve_to_the_same_root() {
+        let temp = tempfile::tempdir().unwrap();
+        let project = temp.path().join("project");
+        let nested = project.join("a/b");
+        std::fs::create_dir_all(&nested).unwrap();
+        repository(&project);
+        let link = temp.path().join("link");
+        std::os::unix::fs::symlink(&project, &link).unwrap();
+
+        let root = project.canonicalize().unwrap();
+        assert_eq!(resolve(&nested).unwrap(), root);
+        assert_eq!(resolve(&link).unwrap(), root);
+    }
+
+    #[test]
+    fn unusable_directories_give_clear_errors() {
+        let temp = tempfile::tempdir().unwrap();
+        let message = |path: &Path| resolve(path).unwrap_err().to_string();
+
+        assert!(message(&temp.path().join("missing")).contains("is not a directory"));
+        assert!(message(temp.path()).contains("not in a git repository"));
+        run_git(temp.path(), &["init", "--quiet"]);
+        assert!(message(temp.path()).contains("has no commits yet"));
+    }
+}
