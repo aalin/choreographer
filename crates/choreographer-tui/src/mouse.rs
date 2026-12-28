@@ -12,8 +12,10 @@ use ratatui::layout::{Position, Rect};
 /// What a click does.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Target {
-    /// The same as a key.
+    /// The same as a key outside of a text box.
     Key(KeyEvent),
+    /// A key for the text box in which the user writes.
+    Typed(KeyEvent),
     Pane(Pane),
     /// Something else in the middle pane.
     View(View),
@@ -42,6 +44,10 @@ pub enum Area {
     /// A column of the board.
     Column(Column),
     Help,
+    /// The text box in which the user writes.
+    Form,
+    /// The unsent message to the planner, while the user does something else.
+    Draft,
     /// Problems of the project, and commands that the user has to allow.
     Notice,
 }

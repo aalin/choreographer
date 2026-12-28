@@ -6,6 +6,7 @@
 mod activity;
 mod app;
 mod board;
+mod editor;
 mod form;
 mod graph;
 mod mouse;
@@ -21,7 +22,9 @@ use choreographer_client::{Client, ConnectError, Paths, Receiver, Sender};
 use choreographer_core::protocol::Command;
 use ratatui::crossterm::event::{
     self, DisableBracketedPaste, DisableMouseCapture, EnableBracketedPaste, EnableMouseCapture,
-    Event as TerminalEvent, KeyEventKind, MouseEventKind,
+    Event as TerminalEvent, KeyCode, KeyEvent, KeyEventKind, KeyModifiers,
+    KeyboardEnhancementFlags, MouseEventKind, PopKeyboardEnhancementFlags,
+    PushKeyboardEnhancementFlags,
 };
 use ratatui::crossterm::execute;
 use ratatui::crossterm::style::{Attribute, ResetColor, SetAttribute};
@@ -40,7 +43,14 @@ const REDRAW: Duration = Duration::from_secs(30);
 pub fn run(paths: &Paths, client: Client, path: PathBuf) -> io::Result<()> {
     let mut terminal = ratatui::try_init()?;
     // Without this, every line break in pasted text looks like the enter key.
-    let _ = execute!(io::stdout(), EnableBracketedPaste, EnableMouseCapture);
+    let _ = execute!(
+        io::stdout(),
+        EnableBracketedPaste,
+        EnableMouseCapture,
+        // It tells shift+enter from enter. Terminals that do not know it ignore it, so there is no
+        // need to ask, which could delay the start or swallow keys.
+        PushKeyboardEnhancementFlags(KeyboardEnhancementFlags::DISAMBIGUATE_ESCAPE_CODES)
+    );
     // Otherwise a crash leaves a shell that prints something for every movement of the mouse.
     let hook = std::panic::take_hook();
     std::panic::set_hook(Box::new(move |info| {
@@ -60,6 +70,7 @@ fn leave() -> io::Result<()> {
         ResetColor,
         SetAttribute(Attribute::Reset),
         EndSynchronizedUpdate,
+        PopKeyboardEnhancementFlags,
         DisableMouseCapture,
         DisableBracketedPaste
     )
@@ -129,9 +140,10 @@ fn run_in(
 fn read_terminal(outbox: &Outbox<Input>) {
     while let Ok(event) = event::read() {
         let input = match event {
-            TerminalEvent::Key(key) if key.kind != KeyEventKind::Release => {
-                Input::Message(Message::Key(key))
-            }
+            TerminalEvent::Key(key) if key.kind != KeyEventKind::Release => match as_before(key) {
+                Some(key) => Input::Message(Message::Key(key)),
+                None => continue,
+            },
             // Movements without a button are frequent and mean nothing here.
             TerminalEvent::Mouse(mouse) if mouse.kind != MouseEventKind::Moved => {
                 Input::Message(Message::Mouse(mouse))
@@ -144,6 +156,25 @@ fn read_terminal(outbox: &Outbox<Input>) {
             return;
         }
     }
+}
+
+/// Terminals that report more keys tell apart some that were always the same. They also report
+/// combinations with the command key, which are no text.
+fn as_before(mut key: KeyEvent) -> Option<KeyEvent> {
+    let others = KeyModifiers::SUPER | KeyModifiers::HYPER | KeyModifiers::META;
+    if matches!(key.code, KeyCode::Char(_)) && key.modifiers.intersects(others) {
+        return None;
+    }
+    let same = match key.code {
+        KeyCode::Char('[') => KeyCode::Esc,
+        KeyCode::Char('i') => KeyCode::Tab,
+        KeyCode::Char('m') => KeyCode::Enter,
+        _ => return Some(key),
+    };
+    if key.modifiers == KeyModifiers::CONTROL {
+        (key.code, key.modifiers) = (same, KeyModifiers::NONE);
+    }
+    Some(key)
 }
 
 /// Forwards everything from the daemon until the connection ends.
@@ -190,4 +221,27 @@ fn reconnect(paths: Paths, start: bool, outbox: Outbox<Input>) {
             thread::sleep(RETRY);
         }
     });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn keys_mean_the_same_in_terminals_that_report_more() {
+        let key = |code, modifiers| as_before(KeyEvent::new(code, modifiers));
+        let (control, none) = (KeyModifiers::CONTROL, KeyModifiers::NONE);
+        for (character, code) in [
+            ('[', KeyCode::Esc),
+            ('i', KeyCode::Tab),
+            ('m', KeyCode::Enter),
+        ] {
+            assert_eq!(key(KeyCode::Char(character), control), Some(code.into()));
+            let plain = KeyCode::Char(character);
+            assert_eq!(key(plain, none), Some(plain.into()));
+        }
+        let new_line = KeyEvent::new(KeyCode::Char('j'), control);
+        assert_eq!(as_before(new_line), Some(new_line));
+        assert_eq!(key(KeyCode::Char('q'), KeyModifiers::SUPER), None);
+    }
 }

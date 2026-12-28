@@ -106,6 +106,13 @@ impl Reviewing {
         Some(&file.text)
     }
 
+    /// What the user calls a row, such as `src/a.rs:12`.
+    pub fn place(&self, row: usize) -> String {
+        let file = self.file(row).unwrap_or_default();
+        let number = self.rows[row].number;
+        number.map_or_else(|| file.into(), |number| format!("{file}:{number}"))
+    }
+
     pub fn failed_checks(&self) -> usize {
         let checks = self.review.checks.iter();
         checks.filter(|check| !check.passed).count()

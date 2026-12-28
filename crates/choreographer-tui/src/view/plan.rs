@@ -2,11 +2,10 @@
 
 use super::state::{self, State};
 use super::{
-    SELECTED, cut, draw_growing, draw_lines, draw_message, draw_rows, draw_scrollbar, form_height,
-    from_edge, from_top, usage, wrap,
+    SELECTED, UNSENT, cut, draw_growing, draw_lines, draw_message, draw_rows, draw_scrollbar,
+    form_height, from_edge, from_top, is_unsent, message_form, usage, wrap,
 };
 use crate::app::{App, Selection};
-use crate::form::Purpose;
 use crate::mouse::Target;
 use crate::panes::Columns;
 use crate::theme;
@@ -74,7 +73,12 @@ pub fn draw_tasks(frame: &mut Frame<'_>, app: &App, area: Rect) -> Option<&'stat
     let start = start.map_or(0, |start| if start <= 2 { 0 } else { start });
     let end = rows.iter().rposition(is_selected).unwrap_or(start);
     let visible = area.height as usize;
-    let first = first_visible(app.tasks_top.get(), start, end, rows.len(), visible);
+    let first = if app.writes_beside_details() {
+        // The wheel moves the list without selecting anything.
+        app.tasks_top.get().min(rows.len().saturating_sub(visible))
+    } else {
+        first_visible(app.tasks_top.get(), start, end, rows.len(), visible)
+    };
     app.tasks_top.set(first);
     let count = rows.len();
     let rows = rows.split_off(first);
@@ -179,6 +183,17 @@ fn add_item(
             mark.fg(theme::ACCENT),
             " ".repeat(INDENT - 1).into(),
             words.fg(state.color()),
+        ]));
+    }
+    if is_unsent(app, selection) {
+        add(Line::from(vec![
+            mark.fg(theme::ACCENT),
+            " ".repeat(INDENT - 1).into(),
+            cut(
+                &format!("{UNSENT} unsent text"),
+                width.saturating_sub(INDENT),
+            )
+            .fg(theme::NEEDS_YOU),
         ]));
     }
 }
@@ -297,9 +312,9 @@ pub fn draw_proposal(
 
 /// The conversation. With three panes, the box for messages is below it.
 pub fn draw_planner(frame: &mut Frame<'_>, app: &App, area: Rect) -> Option<&'static str> {
-    let height = match &app.form {
+    let height = match message_form(app) {
         _ if app.panes.columns.get() != Columns::Three => 0,
-        Some(form) if form.purpose == Purpose::Message => form_height(app, form, area),
+        Some((form, has_focus)) => form_height(app, form, has_focus, area),
         _ if area.height < 8 => 1,
         _ => 3,
     };

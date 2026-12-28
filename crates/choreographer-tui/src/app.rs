@@ -68,7 +68,7 @@ pub enum Connection {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Confirm {
     Stop,
-    /// Close the TUI and lose the comments on finished work.
+    /// Close the TUI and lose what was not sent.
     Quit,
     Cancel(AssignmentId),
     /// Accept what the user saw, even if something newer has arrived since.
@@ -140,7 +140,10 @@ pub struct App {
     /// The same for the planner.
     pub planner_activity: Option<String>,
     pub limits: Limits,
+    /// What the user writes now. It gets all keys.
     pub form: Option<Form>,
+    /// Texts that the user has left without sending them, at most one about the same thing.
+    pub drafts: Vec<Form>,
     pub panes: Panes,
     /// Covers the panes when it is open.
     pub board: Board,
@@ -178,6 +181,8 @@ pub struct App {
     pub hits: RefCell<Hits>,
     /// Where the mouse was when it last moved with a pressed button.
     dragged: Position,
+    /// The button was pressed in the text box, so the mouse selects text.
+    selects_text: bool,
     /// Finished work that was read. Comments stay here while the user looks at something else.
     pub reviews: BTreeMap<AssignmentId, Reviewing>,
     /// The review that was requested last.
@@ -205,6 +210,7 @@ impl App {
             planner_activity: None,
             limits: Limits::default(),
             form: None,
+            drafts: Vec::new(),
             panes: Panes::default(),
             board: Board::default(),
             chosen: None,
@@ -226,6 +232,7 @@ impl App {
             help: false,
             hits: RefCell::default(),
             dragged: Position::ORIGIN,
+            selects_text: false,
             reviews: BTreeMap::new(),
             requested: None,
             notice: None,
@@ -242,6 +249,7 @@ impl App {
 
     /// Asks for what the middle pane shows now, and starts new content at its beginning.
     fn settle(&mut self) -> Vec<Action> {
+        self.check_texts();
         let proposal = self.shown_proposal().map(|proposal| proposal.id);
         let shown = (self.view(), self.selection, proposal);
         if shown != self.shown {
@@ -315,21 +323,28 @@ impl App {
         if key.modifiers.contains(KeyModifiers::CONTROL) && key.code == KeyCode::Char('c') {
             return vec![Action::Quit];
         }
+        if self.form.is_some() && matches!(key.code, KeyCode::PageUp | KeyCode::PageDown) {
+            self.scroll_beside(page(key.code));
+            return Vec::new();
+        }
+        let outcome = self.form.as_mut().map(|form| form.key(key));
+        if outcome == Some(Outcome::Editing) {
+            // A notice stays, because it could be missed while writing.
+            return Vec::new();
+        }
         self.notice = None;
+        match outcome {
+            Some(Outcome::Submitted) => return self.submit(),
+            Some(_) => {
+                self.leave();
+                return Vec::new();
+            }
+            None => {}
+        }
         if let Some(confirm) = self.confirming.take() {
             return match key.code {
                 KeyCode::Char('y') => self.confirmed(confirm),
                 _ => Vec::new(),
-            };
-        }
-        if let Some(form) = &mut self.form {
-            return match form.key(key) {
-                Outcome::Editing => Vec::new(),
-                Outcome::Closed => {
-                    self.form = None;
-                    Vec::new()
-                }
-                Outcome::Submitted => self.submit(),
             };
         }
         if self.help {
@@ -365,7 +380,7 @@ impl App {
                 self.help = true;
                 self.help_scroll.set(0);
             }
-            KeyCode::Char('q') if self.has_comments() => self.confirming = Some(Confirm::Quit),
+            KeyCode::Char('q') if self.has_unsent() => self.confirming = Some(Confirm::Quit),
             KeyCode::Char('q') => return vec![Action::Quit],
             KeyCode::Char('S') => self.confirming = Some(Confirm::Stop),
             KeyCode::Char('1') => self.panes.focus(Pane::Tasks),
@@ -544,7 +559,7 @@ impl App {
         let (assignment, state) = (work.id, work.state);
         match key {
             KeyCode::Char('a') if state == AssignmentState::NeedsInput => {
-                self.open_form(Purpose::Answer { assignment });
+                self.open_form(answer(work));
             }
             KeyCode::Char('c') if !state.is_finished() => {
                 self.confirming = Some(Confirm::Cancel(assignment));
@@ -563,6 +578,7 @@ impl App {
             return false;
         };
         let has_focus = self.panes.focused() == Pane::Details;
+        let has_draft = self.unsent_about(work).next().is_some();
         let Some(reviewing) = self.reviews.get_mut(&work) else {
             return false;
         };
@@ -577,15 +593,29 @@ impl App {
                     self.notice = Some("Move to a line of a file to comment on it".into());
                     return true;
                 }
-                let assignment = work;
-                let mut form = Form::new(Purpose::Comment { assignment, row });
-                form.text = reviewing.comments.get(&row).cloned().unwrap_or_default();
-                self.form = Some(form);
+                let commit = reviewing.review.commit.clone();
+                let place = reviewing.place(row);
+                self.open_form(Purpose::Comment {
+                    assignment: work,
+                    commit,
+                    row,
+                    place,
+                });
             }
-            KeyCode::Char('r') => self.open_form(Purpose::Changes { assignment: work }),
+            KeyCode::Char('r') => {
+                let commit = reviewing.review.commit.clone();
+                self.open_form(Purpose::Changes {
+                    assignment: work,
+                    commit,
+                });
+            }
             // An approval would drop the comments.
             KeyCode::Char('a') if !reviewing.comments.is_empty() => {
                 self.notice = Some("Send your comments with r, or drop them with esc".into());
+            }
+            KeyCode::Char('a') if has_draft => {
+                let text = "You have unsent text about this work. Send it, or empty it with ctrl+u";
+                self.notice = Some(text.into());
             }
             KeyCode::Char('a') => {
                 let commit = reviewing.review.commit.clone();
@@ -605,11 +635,7 @@ impl App {
             KeyCode::Right | KeyCode::Char('l') => (1, 0),
             KeyCode::Left | KeyCode::Char('h') => (-1, 0),
             KeyCode::PageDown | KeyCode::PageUp => {
-                let step = if key == KeyCode::PageDown {
-                    PAGE
-                } else {
-                    -PAGE
-                };
+                let step = page(key);
                 match pane {
                     Pane::Planner => self.chat_follow.move_by(step),
                     // The arrows move through the tasks, and these keys through the text beside.
@@ -653,15 +679,144 @@ impl App {
         }
     }
 
-    /// Opens a form next to what it is about.
+    /// Scrolls the text next to the box in which the user writes.
+    fn scroll_beside(&mut self, step: isize) {
+        let is_message = self.form.as_ref().map(|form| &form.purpose) == Some(&Purpose::Message);
+        let area = if self.board.is_open() {
+            Area::Column(self.board.current(&Cards::of(self), self.selection))
+        } else if is_message && self.panes.is_visible(Pane::Planner) {
+            Area::Pane(Pane::Planner)
+        } else {
+            Area::Pane(Pane::Details)
+        };
+        self.wheel(Some(area), 0, step);
+    }
+
+    /// Opens a form next to what it is about, with the text that the user has left there.
     fn open_form(&mut self, purpose: Purpose) {
+        self.leave();
         match purpose {
             // It has a place for them of its own.
             _ if self.board.is_open() => {}
             Purpose::Message => self.panes.focus(Pane::Planner),
+            Purpose::Answer { .. } => {
+                self.as_graph = false;
+                self.details_follow.reset();
+                self.panes.show(Pane::Details);
+            }
             _ => self.panes.show(Pane::Details),
         }
-        self.form = Some(Form::new(purpose));
+        let mut drafts = self.drafts.iter();
+        let draft = drafts.position(|draft| draft.purpose.is_same(&purpose));
+        self.form = Some(match draft {
+            Some(index) => self.drafts.remove(index),
+            None => {
+                let text = self.comment(&purpose).unwrap_or_default().to_owned();
+                Form::new(purpose, &text)
+            }
+        });
+    }
+
+    /// Does something else, and keeps the text as a draft.
+    fn leave(&mut self) {
+        let Some(mut form) = self.form.take() else {
+            return;
+        };
+        if form.over.is_some() {
+            self.notice = dropped(&[form]);
+            return;
+        }
+        if let Purpose::Description { title } = &form.purpose
+            && form.is_empty()
+        {
+            // The title is what is left of the text.
+            form = Form::new(Purpose::Title, &title.clone());
+        }
+        let text = form.text();
+        let earlier = self.comment(&form.purpose).unwrap_or_default();
+        if !form.is_empty() && text.trim() != earlier.trim() {
+            self.drafts.push(form);
+        }
+    }
+
+    /// The comment that this text would replace.
+    fn comment(&self, purpose: &Purpose) -> Option<&str> {
+        let Purpose::Comment {
+            assignment, row, ..
+        } = purpose
+        else {
+            return None;
+        };
+        let comment = self.reviews.get(assignment)?.comments.get(row)?;
+        Some(comment)
+    }
+
+    /// The unsent texts about this work, without the one that the user writes now.
+    pub fn unsent_about(&self, work: AssignmentId) -> impl Iterator<Item = &Form> {
+        let drafts = self.drafts.iter();
+        drafts.filter(move |draft| draft.purpose.assignment() == Some(work))
+    }
+
+    /// Why a text cannot be sent any more, if what it is about is gone.
+    fn over(&self, purpose: &Purpose) -> Option<&'static str> {
+        let work = |id: &AssignmentId| self.assignments.iter().find(|work| work.id == *id);
+        match purpose {
+            Purpose::Title | Purpose::Description { .. } | Purpose::Message => None,
+            Purpose::Answer { assignment, .. } => {
+                let work = work(assignment);
+                let asks = work.filter(|work| work.state == AssignmentState::NeedsInput);
+                let is_same = asks.is_some_and(|work| answer(work) == *purpose);
+                (!is_same).then_some("This question does not wait for an answer any more")
+            }
+            Purpose::Comment {
+                assignment, commit, ..
+            }
+            | Purpose::Changes { assignment, commit } => {
+                let work = work(assignment);
+                if work.is_none_or(|work| work.state != AssignmentState::InReview) {
+                    return Some(DECIDED);
+                }
+                let known = self.reviews.get(assignment);
+                let is_same = known.is_none_or(|known| {
+                    let is_there = match purpose {
+                        Purpose::Comment { row, place, .. } => {
+                            *row < known.rows.len() && known.place(*row) == *place
+                        }
+                        _ => true,
+                    };
+                    known.review.commit == *commit && is_there
+                });
+                (!is_same).then_some("There is a newer version of this work")
+            }
+            Purpose::Rejection { proposal } => {
+                let mut proposals = self.plan.proposals.iter();
+                let waits = proposals.any(|waiting| waiting.id == *proposal);
+                (!waits).then_some("This proposal does not wait for you any more")
+            }
+        }
+    }
+
+    /// Makes sure that no text is sent to anything but what it was written for.
+    fn check_texts(&mut self) {
+        let form = self.form.as_ref().filter(|form| form.over.is_none());
+        if let Some(reason) = form.and_then(|form| self.over(&form.purpose)) {
+            self.notice = Some(reason.into());
+            self.form
+                .iter_mut()
+                .for_each(|form| form.over = Some(reason));
+        }
+        let mut gone = Vec::new();
+        for mut draft in std::mem::take(&mut self.drafts) {
+            draft.over = self.over(&draft.purpose);
+            if draft.over.is_some() {
+                gone.push(draft);
+            } else {
+                self.drafts.push(draft);
+            }
+        }
+        if let Some(notice) = dropped(&gone) {
+            self.notice = Some(notice);
+        }
     }
 
     fn mouse(&mut self, mouse: MouseEvent) -> Vec<Action> {
@@ -670,12 +825,29 @@ impl App {
         match mouse.kind {
             MouseEventKind::Down(MouseButton::Left) => {
                 self.dragged = position;
+                self.selects_text = false;
                 let target = self.hits.borrow().target(position);
+                let is_text = matches!(area, Some(Area::Form | Area::Draft));
+                if is_text && self.confirming.is_none() {
+                    if area == Some(Area::Draft) {
+                        self.notice = None;
+                        self.open_form(Purpose::Message);
+                    }
+                    if let Some(form) = &mut self.form {
+                        form.editor.click(position, false);
+                        self.selects_text = true;
+                    }
+                    return Vec::new();
+                }
                 return self.click(area, target);
             }
             MouseEventKind::Drag(MouseButton::Left) => {
                 let from = std::mem::replace(&mut self.dragged, position);
-                if area == Some(Area::Graph) {
+                if self.selects_text {
+                    if let Some(form) = &mut self.form {
+                        form.editor.click(position, true);
+                    }
+                } else if area == Some(Area::Graph) {
                     let moved = |from: u16, to: u16| from as isize - to as isize;
                     self.pan_by(moved(from.x, position.x), moved(from.y, position.y));
                 }
@@ -705,20 +877,16 @@ impl App {
             self.confirming = None;
             return Vec::new();
         }
-        if self.form.is_some() {
-            // Other keys would be typed into the form, and leaving it would lose the text.
-            return match target {
-                Some(Target::Key(key)) if matches!(key.code, KeyCode::Enter | KeyCode::Esc) => {
-                    self.key(key)
-                }
-                _ => Vec::new(),
-            };
+        if let Some(Target::Typed(key)) = target {
+            return self.key(key);
         }
         self.notice = None;
+        self.leave();
         match area {
             Some(Area::Pane(pane)) => self.panes.focus(pane),
             Some(Area::Graph) => self.panes.focus(Pane::Details),
-            Some(Area::Column(_) | Area::Help | Area::Notice) | None => {}
+            Some(Area::Column(_) | Area::Help | Area::Notice | Area::Form | Area::Draft) | None => {
+            }
         }
         target.map_or(Vec::new(), |target| self.activate(target))
     }
@@ -731,13 +899,14 @@ impl App {
             | Target::Decide(_)
             | Target::Show(_) => self.board.close(),
             Target::Key(_)
+            | Target::Typed(_)
             | Target::Select(_)
             | Target::Column(_)
             | Target::More(_)
             | Target::Row(_) => {}
         }
         match target {
-            Target::Key(key) => return self.key(key),
+            Target::Key(key) | Target::Typed(key) => return self.key(key),
             Target::Pane(pane) => self.panes.focus(pane),
             Target::View(view) => self.show_view(view),
             Target::Proposal(id) => {
@@ -804,9 +973,16 @@ impl App {
             Some(Area::Notice) => self.notices.move_by(y),
             Some(Area::Graph) => self.pan_by(x * 2, y),
             Some(Area::Column(column)) => self.board.scroll(column, y),
-            Some(Area::Pane(Pane::Tasks)) if y != 0 && self.form.is_none() => {
-                self.select_next(y.signum());
+            Some(Area::Form) => self.form.iter().for_each(|form| form.editor.scroll(y)),
+            Some(Area::Draft) => {
+                let draft = self.draft(&Purpose::Message);
+                draft.iter().for_each(|draft| draft.editor.scroll(y));
             }
+            // The middle must go on showing what the user writes about.
+            Some(Area::Pane(Pane::Tasks)) if self.writes_beside_details() => {
+                scroll(&self.tasks_top, y);
+            }
+            Some(Area::Pane(Pane::Tasks)) if y != 0 => self.select_next(y.signum()),
             Some(Area::Pane(Pane::Planner)) => self.chat_follow.move_by(y),
             Some(Area::Pane(Pane::Details)) if self.view() == View::Review => {
                 let work = self.work().map(|work| work.id);
@@ -817,6 +993,18 @@ impl App {
             Some(Area::Pane(Pane::Details)) => self.scroll_details(y),
             Some(Area::Pane(Pane::Tasks)) | None => {}
         }
+    }
+
+    /// Whether the user writes about something in the middle pane.
+    pub fn writes_beside_details(&self) -> bool {
+        let form = self.form.as_ref();
+        form.is_some_and(|form| form.purpose != Purpose::Message)
+    }
+
+    /// The text that the user has left there.
+    pub fn draft(&self, purpose: &Purpose) -> Option<&Form> {
+        let mut drafts = self.drafts.iter();
+        drafts.find(|draft| draft.purpose.is_same(purpose))
     }
 
     fn pan_by(&mut self, x: isize, y: isize) {
@@ -893,9 +1081,8 @@ impl App {
         let Some(work) = self.work() else {
             return;
         };
-        let assignment = work.id;
         match work.state {
-            AssignmentState::NeedsInput => self.open_form(Purpose::Answer { assignment }),
+            AssignmentState::NeedsInput => self.open_form(answer(work)),
             AssignmentState::InReview => {
                 self.chosen = Some(View::Review);
                 // An earlier request may have failed.
@@ -992,6 +1179,13 @@ impl App {
         let Some(selection) = self.selection else {
             return View::Log;
         };
+        let written = self.form.as_ref().map(|form| &form.purpose);
+        if let (Some(Purpose::Answer { assignment, .. }), Some(work)) = (written, self.work())
+            && work.id == *assignment
+        {
+            // The output ends with the question.
+            return View::Output;
+        }
         if let Some(chosen) = self.chosen.filter(|view| self.views().contains(view)) {
             return chosen;
         }
@@ -1039,6 +1233,11 @@ impl App {
     pub fn has_comments(&self) -> bool {
         let mut reviews = self.reviews.values();
         reviews.any(|reviewing| !reviewing.comments.is_empty())
+    }
+
+    /// Whether something would be lost with the TUI.
+    pub fn has_unsent(&self) -> bool {
+        self.has_comments() || !self.drafts.is_empty()
     }
 
     /// The work on the selected task, or the work that is selected itself.
@@ -1192,14 +1391,20 @@ impl App {
         if self.connection != Connection::Connected {
             return self.send(|path| Command::Pause { path });
         }
-        let Some(Form { purpose, text }) = self.form.take() else {
+        let Some(form) = self.form.take() else {
             return Vec::new();
         };
-        let text = text.trim().to_owned();
+        if let Some(problem) = self.problem(&form) {
+            self.notice = Some(problem);
+            self.form = Some(form);
+            return Vec::new();
+        }
+        let text = form.text().trim().to_owned();
+        let purpose = form.purpose;
         match purpose {
             Purpose::Title if text.is_empty() => Vec::new(),
             Purpose::Title => {
-                self.form = Some(Form::new(Purpose::Description { title: text }));
+                self.form = Some(Form::new(Purpose::Description { title: text }, ""));
                 Vec::new()
             }
             Purpose::Description { title } => self.send(|path| Command::AddTask {
@@ -1212,7 +1417,9 @@ impl App {
                 self.chat_follow.reset();
                 self.send(|path| Command::Tell { path, text })
             }
-            Purpose::Comment { assignment, row } => {
+            Purpose::Comment {
+                assignment, row, ..
+            } => {
                 let Some(reviewing) = self.reviews.get_mut(&assignment) else {
                     self.notice = Some(DECIDED.into());
                     return Vec::new();
@@ -1224,7 +1431,7 @@ impl App {
                 }
                 Vec::new()
             }
-            Purpose::Changes { assignment } => {
+            Purpose::Changes { assignment, commit } => {
                 let Some(reviewing) = self.reviews.get(&assignment) else {
                     self.notice = Some(DECIDED.into());
                     return Vec::new();
@@ -1234,7 +1441,6 @@ impl App {
                     self.notice = Some("Say what has to change".into());
                     return Vec::new();
                 }
-                let commit = reviewing.review.commit.clone();
                 // The comments stay until the daemon confirms the new state.
                 self.send(|_| Command::RequestChanges {
                     assignment,
@@ -1246,19 +1452,43 @@ impl App {
                 proposal,
                 comment: text,
             }),
-            Purpose::Answer { assignment } => {
-                let answer = self.option(assignment, &text).unwrap_or(text);
+            Purpose::Answer {
+                assignment,
+                options,
+                ..
+            } => {
+                let answer = option(&options, &text).unwrap_or(text);
                 self.send(|_| Command::Answer { assignment, answer })
             }
         }
     }
 
-    /// The option that a number stands for.
-    fn option(&self, assignment: AssignmentId, text: &str) -> Option<String> {
-        let assignment = self.assignments.iter().find(|a| a.id == assignment)?;
-        let options = &assignment.question.as_ref()?.options;
-        let number: usize = text.parse().ok()?;
-        options.get(number.checked_sub(1)?).cloned()
+    /// Why this text cannot be sent now. It stays where it is.
+    fn problem(&mut self, form: &Form) -> Option<String> {
+        if let Some(reason) = form.over {
+            return Some(reason.into());
+        }
+        let work = match &form.purpose {
+            Purpose::Comment { assignment, .. } | Purpose::Changes { assignment, .. } => assignment,
+            _ => return None,
+        };
+        if !self.reviews.contains_key(work) {
+            return Some("The changes are still being read. Try again in a moment".into());
+        }
+        if !matches!(form.purpose, Purpose::Changes { .. }) {
+            return None;
+        }
+        // It would be lost, because the work goes on without it.
+        let row = self
+            .unsent_about(*work)
+            .find_map(|draft| match draft.purpose {
+                Purpose::Comment { row, .. } => Some(row),
+                _ => None,
+            })?;
+        let reviewing = self.reviews.get_mut(work)?;
+        reviewing.cursor = row;
+        let place = reviewing.place(row);
+        Some(format!("First finish your comment on {place}: esc, then c"))
     }
 
     /// Commands from `choreographer.toml` that need the user's consent.
@@ -1408,6 +1638,42 @@ impl App {
     }
 }
 
+/// What an answer to the question of this work is about.
+fn answer(work: &Assignment) -> Purpose {
+    let question = work.question.as_ref();
+    Purpose::Answer {
+        assignment: work.id,
+        question: question.map_or_else(String::new, |asked| asked.question.clone()),
+        options: question.map_or_else(Vec::new, |asked| asked.options.clone()),
+    }
+}
+
+/// The option that a number stands for.
+fn option(options: &[String], text: &str) -> Option<String> {
+    let number: usize = text.parse().ok()?;
+    options.get(number.checked_sub(1)?).cloned()
+}
+
+/// Says which texts are lost, and why.
+fn dropped(forms: &[Form]) -> Option<String> {
+    let texts = forms.iter().filter(|form| !form.is_empty()).map(|form| {
+        let text = form.text();
+        format!("\"{}\"", text.trim().lines().next().unwrap_or_default())
+    });
+    let texts: Vec<_> = texts.collect();
+    let reason = forms.iter().find_map(|form| form.over)?;
+    (!texts.is_empty()).then(|| format!("{reason}. Dropped: {}", texts.join(", ")))
+}
+
+/// How far a page key scrolls.
+fn page(key: KeyCode) -> isize {
+    if key == KeyCode::PageDown {
+        PAGE
+    } else {
+        -PAGE
+    }
+}
+
 /// Whether the planner still looks at the question of this work. The user can answer it, but does
 /// not have to.
 pub fn is_with_planner(assignment: &Assignment) -> bool {
@@ -1430,6 +1696,7 @@ fn scroll(position: &Cell<usize>, step: isize) {
 #[cfg(test)]
 pub mod tests {
     use super::*;
+    use crate::view::tests::sized;
     use choreographer_core::graph::{Author, Graph, Progress, Readiness};
     use choreographer_core::project::ProjectId;
     use choreographer_core::protocol::{Opened, Speaker, TaskState};
@@ -1662,7 +1929,250 @@ pub mod tests {
         press(&mut app, 'n');
         app.update(Message::Disconnected);
         assert_eq!(enter(&mut app, "Title"), []);
-        assert_eq!(app.form.unwrap().text, "Title");
+        assert_eq!(app.form.unwrap().text(), "Title");
+    }
+
+    fn key(app: &mut App, code: KeyCode) -> Vec<Action> {
+        app.update(Message::Key(code.into()))
+    }
+
+    fn paste(app: &mut App, text: &str) {
+        app.update(Message::Paste(text.into()));
+    }
+
+    #[test]
+    fn a_message_waits_until_there_is_a_connection() {
+        let mut app = opened(ProjectState::Active, &[]);
+        press(&mut app, 'm');
+        app.update(Message::Disconnected);
+        assert_eq!(enter(&mut app, "Hi"), []);
+        assert!(app.notice.is_some());
+        app.update(Message::Connected);
+        let tell = Command::Tell {
+            path: "/work/demo".into(),
+            text: "Hi".into(),
+        };
+        assert_eq!(key(&mut app, KeyCode::Enter), [Action::Send(tell)]);
+        assert!(!app.has_unsent());
+    }
+
+    #[test]
+    fn leaving_asks_first_if_text_would_be_lost() {
+        let mut app = opened(ProjectState::Active, &[]);
+        press(&mut app, 'm');
+        press(&mut app, 'q');
+        assert_eq!(key(&mut app, KeyCode::Esc), []);
+        assert_eq!(press(&mut app, 'q'), []);
+        assert_eq!(app.confirming, Some(Confirm::Quit));
+        press(&mut app, 'n');
+        assert_eq!(app.draft(&Purpose::Message).unwrap().text(), "q");
+        press(&mut app, 'q');
+        assert_eq!(press(&mut app, 'y'), [Action::Quit]);
+        // An empty box is no draft.
+        press(&mut app, 'm');
+        let control = |key| KeyEvent::new(KeyCode::Char(key), KeyModifiers::CONTROL);
+        app.update(Message::Key(control('u')));
+        key(&mut app, KeyCode::Esc);
+        assert_eq!(press(&mut app, 'q'), [Action::Quit]);
+        press(&mut app, 'm');
+        assert_eq!(app.update(Message::Key(control('c'))), [Action::Quit]);
+    }
+
+    #[test]
+    fn a_new_task_is_one_draft_with_its_title() {
+        let mut app = opened(ProjectState::Active, &[]);
+        press(&mut app, 'n');
+        enter(&mut app, "Title");
+        paste(&mut app, "Text");
+        key(&mut app, KeyCode::Esc);
+        press(&mut app, 'n');
+        let title = "Title".to_owned();
+        let form = app.form.as_mut().unwrap();
+        assert_eq!(form.purpose, Purpose::Description { title });
+        assert_eq!(form.text(), "Text");
+        form.key(KeyEvent::new(KeyCode::Char('u'), KeyModifiers::CONTROL));
+        key(&mut app, KeyCode::Esc);
+        press(&mut app, 'n');
+        let form = app.form.as_ref().unwrap();
+        assert_eq!(
+            (&form.purpose, form.text()),
+            (&Purpose::Title, "Title".into())
+        );
+        key(&mut app, KeyCode::Esc);
+        assert_eq!(app.drafts.len(), 1);
+    }
+
+    fn asking(id: i64, question: &str) -> Assignment {
+        let mut asking = assignment(id, AssignmentState::NeedsInput);
+        asking.question = Some(choreographer_core::assignment::Question {
+            question: question.into(),
+            options: vec!["left".into(), "right".into()],
+            waits_for: Default::default(),
+            recommendation: None,
+        });
+        asking
+    }
+
+    #[test]
+    fn an_answer_is_only_sent_to_its_question() {
+        let mut app = working(vec![asking(1, "One?"), asking(2, "Two?")]);
+        press(&mut app, 'a');
+        paste(&mut app, "about two");
+        key(&mut app, KeyCode::Esc);
+        choose(&mut app, AssignmentId(1));
+        press(&mut app, 'a');
+        assert_eq!(
+            app.form.as_ref().unwrap().text(),
+            "",
+            "it is another question"
+        );
+        key(&mut app, KeyCode::Esc);
+        // A recommendation does not change what is asked.
+        let mut same = asking(2, "Two?");
+        same.question.as_mut().unwrap().recommendation = Some("left".into());
+        event(&mut app, Event::AssignmentChanged { assignment: same });
+        assert_eq!(app.drafts.len(), 1);
+
+        // The same work asks something else.
+        let assignment = asking(2, "Three?");
+        event(&mut app, Event::AssignmentChanged { assignment });
+        assert!(app.drafts.is_empty());
+        let notice = app.notice.clone().unwrap();
+        assert!(notice.contains("\"about two\""), "{notice}");
+        // The notice can be read while the user writes something else.
+        press(&mut app, 'm');
+        choose(&mut app, AssignmentId(2));
+        press(&mut app, 'x');
+        key(&mut app, KeyCode::Esc);
+        press(&mut app, 'a');
+        assert_eq!(app.form.as_ref().unwrap().text(), "");
+    }
+
+    #[test]
+    fn a_box_whose_question_is_gone_still_takes_the_keys_but_sends_nothing() {
+        let mut app = working(vec![asking(1, "One?")]);
+        press(&mut app, 'a');
+        paste(&mut app, "right");
+        let answered = assignment(1, AssignmentState::Running);
+        event(
+            &mut app,
+            Event::AssignmentChanged {
+                assignment: answered,
+            },
+        );
+        assert!(app.notice.is_some());
+        press(&mut app, 'S');
+        press(&mut app, 'y');
+        assert_eq!(app.confirming, None);
+        assert_eq!(key(&mut app, KeyCode::Enter), []);
+        assert_eq!(app.form.as_ref().unwrap().text(), "rightSy");
+        // Not even if the work asks again.
+        let assignment = asking(1, "One?");
+        event(&mut app, Event::AssignmentChanged { assignment });
+        assert_eq!(key(&mut app, KeyCode::Enter), []);
+        key(&mut app, KeyCode::Esc);
+        assert!(app.notice.clone().unwrap().contains("rightSy"));
+        assert!(app.form.is_none() && app.drafts.is_empty());
+    }
+
+    #[test]
+    fn text_about_a_review_is_only_for_the_version_that_was_shown() {
+        for start in ['c', 'r'] {
+            let mut app = reviewing();
+            press(&mut app, ']');
+            press(&mut app, start);
+            paste(&mut app, "Split this");
+            key(&mut app, KeyCode::Esc);
+            // The connection was lost, and the same version is read again.
+            let same = crate::review::tests::review();
+            respond(&mut app, 9, Reply::Review(Box::new(same)));
+            assert_eq!(app.drafts.len(), 1);
+            let mut newer = crate::review::tests::review();
+            if start == 'c' {
+                // The same commit, but there is nothing at this row any more.
+                newer.diff.clear();
+            } else {
+                newer.commit = "def".into();
+            }
+            respond(&mut app, 9, Reply::Review(Box::new(newer)));
+            sized(&app, 120, 40);
+            assert!(app.drafts.is_empty() && app.notice.is_some());
+        }
+    }
+
+    #[test]
+    fn unfinished_text_about_a_review_prevents_an_approval() {
+        let mut app = reviewing();
+        press(&mut app, ']');
+        press(&mut app, 'c');
+        paste(&mut app, "Split this");
+        // It only leaves the box.
+        key(&mut app, KeyCode::Esc);
+        assert_eq!((&app.confirming, app.view()), (&None, View::Review));
+        press(&mut app, 'a');
+        assert_eq!(app.confirming, None);
+        // The worker would never get the comment.
+        press(&mut app, 'r');
+        assert_eq!(enter(&mut app, "Almost"), []);
+        assert_eq!(app.form.as_ref().unwrap().text(), "Almost");
+        key(&mut app, KeyCode::Esc);
+        press(&mut app, 'c');
+        key(&mut app, KeyCode::Enter);
+        press(&mut app, 'r');
+        let sent = key(&mut app, KeyCode::Enter);
+        let [Action::Send(Command::RequestChanges { comment, .. })] = &sent[..] else {
+            panic!("{sent:?}");
+        };
+        assert_eq!(comment, "Almost\n\nsrc/a.rs:\nSplit this");
+    }
+
+    #[test]
+    fn an_earlier_comment_can_be_changed_and_removed() {
+        let mut app = reviewing();
+        press(&mut app, ']');
+        press(&mut app, 'c');
+        enter(&mut app, "Split this");
+        press(&mut app, 'c');
+        assert_eq!(app.form.as_ref().unwrap().text(), "Split this");
+        key(&mut app, KeyCode::Esc);
+        assert!(app.drafts.is_empty(), "nothing was changed");
+        press(&mut app, 'c');
+        paste(&mut app, "!");
+        key(&mut app, KeyCode::Esc);
+        let comments = |app: &App| {
+            let comments = app.reviewing().unwrap().comments.values();
+            comments.cloned().collect::<Vec<_>>()
+        };
+        assert_eq!(comments(&app), ["Split this"]);
+        press(&mut app, 'c');
+        let empty = KeyEvent::new(KeyCode::Char('u'), KeyModifiers::CONTROL);
+        app.update(Message::Key(empty));
+        key(&mut app, KeyCode::Enter);
+        assert!(!app.has_unsent());
+    }
+
+    #[test]
+    fn a_reason_is_only_sent_to_its_proposal() {
+        let mut app = proposing();
+        press(&mut app, 'x');
+        paste(&mut app, "Too much");
+        key(&mut app, KeyCode::Esc);
+        assert!(app.shown_proposal().is_some(), "esc only leaves the box");
+        event(&mut app, Event::PlanChanged { plan: plan(8) });
+        assert!(app.notice.clone().unwrap().contains("Too much"));
+        press(&mut app, 'x');
+        assert_eq!(app.form.unwrap().text(), "");
+    }
+
+    #[test]
+    fn text_goes_nowhere_without_a_box() {
+        let mut app = opened(ProjectState::Active, &[]);
+        press(&mut app, 'm');
+        paste(&mut app, "Hi");
+        key(&mut app, KeyCode::Esc);
+        paste(&mut app, "lost");
+        press(&mut app, 'g');
+        assert_eq!(app.drafts[0].text(), "Hi");
     }
 
     #[test]
