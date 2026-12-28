@@ -1,5 +1,9 @@
 //! The SQLite database. Only the daemon opens it.
 
+mod plan;
+
+pub use plan::{Change, Decision};
+
 use crate::process::Process;
 use crate::{Error, Result};
 use choreographer_core::assignment::{
@@ -81,6 +85,42 @@ const MIGRATIONS: &[&str] = &[
         asked_at INTEGER NOT NULL
     ) STRICT;
     CREATE UNIQUE INDEX one_open_question ON questions (assignment_id) WHERE answer IS NULL;
+",
+    "
+    CREATE TABLE milestones (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        project_id INTEGER NOT NULL REFERENCES projects (id),
+        created_at INTEGER NOT NULL
+    ) STRICT;
+
+    -- Holds the graph itself. `tasks` and `milestones` only provide permanent numbers, and
+    -- `tasks` repeats the newest text for workers.
+    CREATE TABLE revisions (
+        project_id INTEGER NOT NULL REFERENCES projects (id),
+        number INTEGER NOT NULL,
+        author TEXT NOT NULL CHECK (author IN ('user', 'planner', 'mcp')),
+        run_id INTEGER REFERENCES runs (id),
+        reason TEXT NOT NULL,
+        edits TEXT NOT NULL,
+        graph TEXT NOT NULL,
+        created_at INTEGER NOT NULL,
+        PRIMARY KEY (project_id, number)
+    ) STRICT;
+
+    CREATE TABLE proposals (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        project_id INTEGER NOT NULL REFERENCES projects (id),
+        state TEXT NOT NULL DEFAULT 'open' CHECK (state IN ('open', 'accepted', 'rejected')),
+        author TEXT NOT NULL CHECK (author IN ('user', 'planner', 'mcp')),
+        run_id INTEGER REFERENCES runs (id),
+        reason TEXT NOT NULL,
+        edits TEXT NOT NULL,
+        -- The user's comment on a rejection.
+        comment TEXT,
+        -- The revision that it became.
+        revision INTEGER,
+        created_at INTEGER NOT NULL
+    ) STRICT;
 ",
 ];
 
@@ -209,28 +249,6 @@ impl Store {
 
     // Assignments, their tasks, runs and questions.
 
-    /// Adds a task that forms an assignment of its own.
-    pub fn add_task(
-        &mut self,
-        project: ProjectId,
-        title: &str,
-        description: &str,
-    ) -> Result<AssignmentId> {
-        let transaction = self.db.transaction()?;
-        transaction.execute(
-            "INSERT INTO assignments (project_id, prompt, created_at) VALUES (?1, '', ?2)",
-            params![project.0, now()],
-        )?;
-        let id = transaction.last_insert_rowid();
-        transaction.execute(
-            "INSERT INTO tasks (project_id, assignment_id, title, description, created_at)
-             VALUES (?1, ?2, ?3, ?4, ?5)",
-            params![project.0, id, title, description, now()],
-        )?;
-        transaction.commit()?;
-        Ok(AssignmentId(id))
-    }
-
     pub fn assignment(&self, id: AssignmentId) -> Result<StoredAssignment> {
         let sql = format!("{SELECT_ASSIGNMENT} WHERE a.id = ?1");
         let found = self
@@ -340,6 +358,7 @@ impl Store {
                     params![id, question, options, now()],
                 )?;
             }
+            (RunEnd::Cancelled, _) => plan::reopen(&transaction, AssignmentId(id))?,
             _ => {}
         }
         transaction.commit()?;
@@ -416,6 +435,7 @@ impl Store {
         }
         let sql = "UPDATE questions SET answer = '' WHERE assignment_id = ?1 AND answer IS NULL";
         transaction.execute(sql, [id.0])?;
+        plan::reopen(&transaction, id)?;
         transaction.commit()?;
         Ok(())
     }

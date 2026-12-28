@@ -1,0 +1,556 @@
+//! The graph of a project, its history, and changes that wait for the user.
+
+use super::{RunId, Store, now};
+use crate::{Error, Result};
+use choreographer_core::assignment::{AssignmentId, AssignmentState, Outcome};
+use choreographer_core::graph::{
+    Author, Edit, Graph, MilestoneId, Numbers, Progress, Proposal, ProposalId, Revision, TaskId,
+};
+use choreographer_core::project::ProjectId;
+use rusqlite::{Connection, OptionalExtension, Row, Transaction, params};
+use std::collections::HashMap;
+
+/// A change to a graph, with everything that the history needs to explain it.
+pub struct Change<'a> {
+    pub project: ProjectId,
+    /// The revision that the author looked at.
+    pub base: i64,
+    pub edits: &'a [Edit],
+    pub reason: &'a str,
+    pub author: Author,
+    pub run: Option<RunId>,
+}
+
+/// What became of a change.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Decision {
+    Applied(i64),
+    NeedsApproval(ProposalId),
+}
+
+impl Store {
+    /// The newest graph. A project without a plan has an empty one, with revision 0.
+    pub fn graph(&self, project: ProjectId) -> Result<(i64, Graph)> {
+        newest(&self.db, project)
+    }
+
+    pub fn graph_at(&self, project: ProjectId, revision: i64) -> Result<Graph> {
+        let sql = "SELECT graph FROM revisions WHERE project_id = ?1 AND number = ?2";
+        let graph: Option<String> = self
+            .db
+            .query_row(sql, [project.0, revision], |row| row.get(0))
+            .optional()?;
+        let graph = graph.ok_or_else(|| Error(format!("there is no revision {revision}")))?;
+        from_json(&graph)
+    }
+
+    /// The history of the graph, oldest first.
+    pub fn revisions(&self, project: ProjectId) -> Result<Vec<Revision>> {
+        let sql = "SELECT number, author, reason, edits, created_at FROM revisions
+                   WHERE project_id = ?1 ORDER BY number";
+        let mut query = self.db.prepare(sql)?;
+        let mut rows = query.query([project.0])?;
+        let mut revisions = Vec::new();
+        while let Some(row) = rows.next()? {
+            revisions.push(Revision {
+                number: row.get("number")?,
+                author: author(row)?,
+                reason: row.get("reason")?,
+                edits: from_json(&row.get::<_, String>("edits")?)?,
+                at: row.get("created_at")?,
+            });
+        }
+        Ok(revisions)
+    }
+
+    pub fn progress(&self, project: ProjectId) -> Result<HashMap<TaskId, Progress>> {
+        progress(&self.db, project)
+    }
+
+    /// Applies a change, or keeps it for the user if it needs approval.
+    pub fn change(&mut self, change: &Change<'_>) -> Result<Decision> {
+        let transaction = self.db.transaction()?;
+        let (revision, graph) = newest(&transaction, change.project)?;
+        if change.base != revision {
+            return Err(Error(format!(
+                "the graph has changed since revision {}. Read revision {revision} first",
+                change.base
+            )));
+        }
+        let next = apply(&transaction, change.project, &graph, change.edits)?;
+        if change.author == Author::User || !change.edits.iter().any(Edit::needs_approval) {
+            let revision = add_revision(&transaction, change, &next)?;
+            transaction.commit()?;
+            return Ok(Decision::Applied(revision));
+        }
+        // It would work, but the user decides. Undo it, which also frees the new numbers.
+        transaction.rollback()?;
+        self.db.execute(
+            "INSERT INTO proposals (project_id, author, run_id, reason, edits, created_at)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+            params![
+                change.project.0,
+                change.author.as_str(),
+                change.run.map(|run| run.0),
+                change.reason,
+                to_json(change.edits),
+                now()
+            ],
+        )?;
+        let id = ProposalId(self.db.last_insert_rowid());
+        Ok(Decision::NeedsApproval(id))
+    }
+
+    /// Changes that wait for the user, oldest first. Each comes with the graph that it would
+    /// lead to now, or the reason why it does not fit any more.
+    pub fn proposals(&mut self, project: ProjectId) -> Result<Vec<Proposal>> {
+        let transaction = self.db.transaction()?;
+        let (revision, graph) = newest(&transaction, project)?;
+        let mut proposals = Vec::new();
+        {
+            let sql =
+                "SELECT * FROM proposals WHERE project_id = ?1 AND state = 'open' ORDER BY id";
+            let mut query = transaction.prepare(sql)?;
+            let mut rows = query.query([project.0])?;
+            while let Some(row) = rows.next()? {
+                let edits: Vec<Edit> = from_json(&row.get::<_, String>("edits")?)?;
+                proposals.push(Proposal {
+                    id: ProposalId(row.get("id")?),
+                    author: author(row)?,
+                    reason: row.get("reason")?,
+                    revision,
+                    result: Err(String::new()),
+                    edits,
+                });
+            }
+        }
+        for proposal in &mut proposals {
+            let result = apply(&transaction, project, &graph, &proposal.edits);
+            proposal.result = result.map_err(|error| error.0);
+        }
+        transaction.rollback()?;
+        Ok(proposals)
+    }
+
+    /// Applies a proposal that the user saw on top of `revision`.
+    pub fn accept(&mut self, id: ProposalId, revision: i64) -> Result<(ProjectId, i64)> {
+        let transaction = self.db.transaction()?;
+        let sql = "SELECT * FROM proposals WHERE id = ?1 AND state = 'open'";
+        let found = transaction.query_row(sql, [id.0], |row| {
+            Ok((
+                ProjectId(row.get("project_id")?),
+                row.get::<_, String>("author")?,
+                row.get::<_, Option<i64>>("run_id")?,
+                row.get::<_, String>("reason")?,
+                row.get::<_, String>("edits")?,
+            ))
+        });
+        let (project, author, run, reason, edits) = found.optional()?.ok_or_else(decided)?;
+        let edits: Vec<Edit> = from_json(&edits)?;
+        let (current, graph) = newest(&transaction, project)?;
+        if current != revision {
+            return Err(Error(
+                "the graph has changed. Look at the proposal again".into(),
+            ));
+        }
+        let next = apply(&transaction, project, &graph, &edits)?;
+        let change = Change {
+            project,
+            base: revision,
+            edits: &edits,
+            reason: &reason,
+            author: known_author(&author)?,
+            run: run.map(RunId),
+        };
+        let number = add_revision(&transaction, &change, &next)?;
+        let sql = "UPDATE proposals SET state = 'accepted', revision = ?2 WHERE id = ?1";
+        transaction.execute(sql, [id.0, number])?;
+        transaction.commit()?;
+        Ok((project, number))
+    }
+
+    pub fn reject(&mut self, id: ProposalId, comment: &str) -> Result<ProjectId> {
+        let sql = "UPDATE proposals SET state = 'rejected', comment = ?2
+                   WHERE id = ?1 AND state = 'open' RETURNING project_id";
+        let row = self
+            .db
+            .query_row(sql, params![id.0, comment], |row| row.get(0));
+        row.optional()?.map(ProjectId).ok_or_else(decided)
+    }
+
+    /// Adds a task that the user wrote and gives it to a worker.
+    pub fn add_task(
+        &mut self,
+        project: ProjectId,
+        title: &str,
+        description: &str,
+    ) -> Result<AssignmentId> {
+        let transaction = self.db.transaction()?;
+        let (base, graph) = newest(&transaction, project)?;
+        let edits = [Edit::AddTask {
+            key: "task".into(),
+            milestone: None,
+            title: title.into(),
+            description: description.into(),
+            depends_on: Vec::new(),
+        }];
+        let next = apply(&transaction, project, &graph, &edits)?;
+        let task = next.tasks.last().expect("a task was added").id;
+        let change = Change {
+            project,
+            base,
+            edits: &edits,
+            reason: "Written by hand",
+            author: Author::User,
+            run: None,
+        };
+        add_revision(&transaction, &change, &next)?;
+        let id = assign(&transaction, project, task)?;
+        transaction.commit()?;
+        Ok(id)
+    }
+
+    /// Creates an assignment for a task that is ready.
+    pub fn assign(&mut self, project: ProjectId, task: TaskId) -> Result<AssignmentId> {
+        let transaction = self.db.transaction()?;
+        let id = assign(&transaction, project, task)?;
+        transaction.commit()?;
+        Ok(id)
+    }
+}
+
+/// Makes the task of a cancelled assignment available again. It loses its specification,
+/// because the daemon would otherwise start it again at once.
+pub(super) fn reopen(transaction: &Transaction<'_>, assignment: AssignmentId) -> Result<()> {
+    let sql = "SELECT project_id, id FROM tasks WHERE assignment_id = ?1";
+    let (project, task) = transaction.query_row(sql, [assignment.0], |row| {
+        Ok((ProjectId(row.get(0)?), TaskId(row.get(1)?)))
+    })?;
+    let (base, mut graph) = newest(transaction, project)?;
+    let found = graph.tasks.iter_mut().find(|found| found.id == task);
+    let Some(specification) = found.and_then(|task| task.specification.take()) else {
+        return Ok(());
+    };
+    drop(specification);
+    let change = Change {
+        project,
+        base,
+        edits: &[],
+        reason: &format!("Work on task {} was cancelled", task.0),
+        author: Author::User,
+        run: None,
+    };
+    add_revision(transaction, &change, &graph)?;
+    Ok(())
+}
+
+fn assign(transaction: &Transaction<'_>, project: ProjectId, task: TaskId) -> Result<AssignmentId> {
+    transaction.execute(
+        "INSERT INTO assignments (project_id, prompt, created_at) VALUES (?1, '', ?2)",
+        params![project.0, now()],
+    )?;
+    let id = transaction.last_insert_rowid();
+    let sql = "UPDATE tasks SET assignment_id = ?2 WHERE id = ?1";
+    transaction.execute(sql, [task.0, id])?;
+    Ok(AssignmentId(id))
+}
+
+fn newest(db: &Connection, project: ProjectId) -> Result<(i64, Graph)> {
+    let sql = "SELECT number, graph FROM revisions WHERE project_id = ?1
+               ORDER BY number DESC LIMIT 1";
+    let row = db.query_row(sql, [project.0], |row| {
+        Ok((row.get(0)?, row.get::<_, String>(1)?))
+    });
+    match row.optional()? {
+        Some((number, graph)) => Ok((number, from_json(&graph)?)),
+        None => Ok((0, Graph::default())),
+    }
+}
+
+fn progress(db: &Connection, project: ProjectId) -> Result<HashMap<TaskId, Progress>> {
+    let sql = "SELECT t.id, a.state, a.outcome FROM tasks t
+               JOIN assignments a ON a.id = t.assignment_id WHERE t.project_id = ?1";
+    let mut query = db.prepare(sql)?;
+    let rows = query.query_map([project.0], |row| {
+        let state: String = row.get(1)?;
+        let outcome: Option<String> = row.get(2)?;
+        let outcome = outcome.as_deref().and_then(Outcome::parse);
+        let progress = match (AssignmentState::parse(&state), outcome) {
+            (Some(AssignmentState::Cancelled), _) => Progress::Open,
+            (Some(AssignmentState::Done), Some(Outcome::Changed)) => Progress::Finished,
+            (Some(AssignmentState::Done), _) => Progress::Satisfied,
+            _ => Progress::Assigned,
+        };
+        Ok((TaskId(row.get(0)?), progress))
+    })?;
+    Ok(rows.collect::<rusqlite::Result<_>>()?)
+}
+
+fn apply(
+    transaction: &Transaction<'_>,
+    project: ProjectId,
+    graph: &Graph,
+    edits: &[Edit],
+) -> Result<Graph> {
+    let progress = progress(transaction, project)?;
+    let progress = |id| progress.get(&id).copied().unwrap_or(Progress::Open);
+    let mut numbers = Rows {
+        transaction,
+        project,
+        error: None,
+    };
+    let result = graph.apply(edits, &progress, &mut numbers);
+    match numbers.error {
+        Some(error) => Err(error.into()),
+        None => result.map_err(Error),
+    }
+}
+
+/// New tasks and milestones get their number from the database, so that it is never used twice.
+struct Rows<'a> {
+    transaction: &'a Transaction<'a>,
+    project: ProjectId,
+    error: Option<rusqlite::Error>,
+}
+
+impl Rows<'_> {
+    fn insert(&mut self, sql: &str) -> i64 {
+        if let Err(error) = self.transaction.execute(sql, [self.project.0, now()]) {
+            self.error = Some(error);
+        }
+        self.transaction.last_insert_rowid()
+    }
+}
+
+impl Numbers for Rows<'_> {
+    fn task(&mut self) -> TaskId {
+        // The title follows in `add_revision`.
+        let sql = "INSERT INTO tasks (project_id, title, description, created_at)
+                   VALUES (?1, '-', '', ?2)";
+        TaskId(self.insert(sql))
+    }
+
+    fn milestone(&mut self) -> MilestoneId {
+        let sql = "INSERT INTO milestones (project_id, created_at) VALUES (?1, ?2)";
+        MilestoneId(self.insert(sql))
+    }
+}
+
+fn add_revision(transaction: &Transaction<'_>, change: &Change<'_>, graph: &Graph) -> Result<i64> {
+    let number = change.base + 1;
+    transaction.execute(
+        "INSERT INTO revisions (project_id, number, author, run_id, reason, edits, graph, created_at)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
+        params![
+            change.project.0,
+            number,
+            change.author.as_str(),
+            change.run.map(|run| run.0),
+            change.reason,
+            to_json(change.edits),
+            to_json(graph),
+            now()
+        ],
+    )?;
+    let sql = "UPDATE tasks SET title = ?2, description = ?3 WHERE id = ?1";
+    let mut update = transaction.prepare(sql)?;
+    for task in &graph.tasks {
+        // The specification is what a worker gets. It includes the description.
+        let text = task.specification.as_ref().unwrap_or(&task.description);
+        update.execute(params![task.id.0, task.title, text])?;
+    }
+    Ok(number)
+}
+
+fn author(row: &Row<'_>) -> Result<Author> {
+    known_author(&row.get::<_, String>("author")?)
+}
+
+fn known_author(name: &str) -> Result<Author> {
+    Author::parse(name).ok_or_else(|| Error(format!("unknown author {name}")))
+}
+
+fn decided() -> Error {
+    Error("this proposal was already decided".into())
+}
+
+fn to_json(value: &(impl serde::Serialize + ?Sized)) -> String {
+    serde_json::to_string(value).expect("a graph is valid JSON")
+}
+
+fn from_json<T: serde::de::DeserializeOwned>(text: &str) -> Result<T> {
+    serde_json::from_str(text)
+        .map_err(|error| Error(format!("the stored plan is damaged: {error}")))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use choreographer_core::graph::Reference;
+    use std::path::Path;
+
+    struct Plan {
+        _temp: tempfile::TempDir,
+        store: Store,
+        project: ProjectId,
+    }
+
+    impl Plan {
+        fn new() -> Self {
+            let temp = tempfile::tempdir().unwrap();
+            let mut store = Store::open(&temp.path().join("test.db")).unwrap();
+            let project = store.project_at(Path::new("/project")).unwrap().id;
+            Self {
+                _temp: temp,
+                store,
+                project,
+            }
+        }
+
+        fn change(&mut self, author: Author, base: i64, edits: &[Edit]) -> Result<Decision> {
+            let project = self.project;
+            let reason = "because";
+            self.store.change(&Change {
+                project,
+                base,
+                edits,
+                reason,
+                author,
+                run: None,
+            })
+        }
+
+        fn titles(&self) -> Vec<String> {
+            let (_, graph) = self.store.graph(self.project).unwrap();
+            graph.tasks.into_iter().map(|task| task.title).collect()
+        }
+    }
+
+    fn add(title: &str) -> Edit {
+        Edit::AddTask {
+            key: title.into(),
+            milestone: None,
+            title: title.into(),
+            description: "What".into(),
+            depends_on: Vec::new(),
+        }
+    }
+
+    fn specify(task: i64) -> Edit {
+        Edit::SetSpecification {
+            task: Reference::Id(task),
+            specification: "How".into(),
+        }
+    }
+
+    #[test]
+    fn a_plan_by_an_agent_waits_for_the_user() {
+        let mut plan = Plan::new();
+        let decision = plan
+            .change(Author::Planner, 0, &[add("a"), add("b")])
+            .unwrap();
+        let Decision::NeedsApproval(id) = decision else {
+            panic!("{decision:?}");
+        };
+        assert!(plan.titles().is_empty());
+        let proposals = plan.store.proposals(plan.project).unwrap();
+        assert_eq!(proposals[0].result.as_ref().unwrap().tasks.len(), 2);
+
+        plan.store.accept(id, 0).unwrap();
+        assert_eq!(plan.titles(), ["a", "b"]);
+        assert!(plan.store.accept(id, 1).is_err());
+        assert!(plan.store.proposals(plan.project).unwrap().is_empty());
+        // The author stays known, although the user accepted it.
+        assert_eq!(
+            plan.store.revisions(plan.project).unwrap()[0].author,
+            Author::Planner
+        );
+    }
+
+    #[test]
+    fn a_specification_is_applied_at_once() {
+        let mut plan = Plan::new();
+        plan.change(Author::User, 0, &[add("a")]).unwrap();
+        let decision = plan.change(Author::Planner, 1, &[specify(1)]).unwrap();
+        assert_eq!(decision, Decision::Applied(2));
+    }
+
+    #[test]
+    fn changes_to_an_old_revision_are_refused() {
+        let mut plan = Plan::new();
+        plan.change(Author::User, 0, &[add("a")]).unwrap();
+        assert!(plan.change(Author::User, 0, &[add("b")]).is_err());
+        let decision = plan.change(Author::Mcp, 1, &[add("c")]).unwrap();
+        let Decision::NeedsApproval(id) = decision else {
+            panic!("{decision:?}");
+        };
+        plan.change(Author::User, 1, &[add("d")]).unwrap();
+        assert!(
+            plan.store.accept(id, 1).is_err(),
+            "the user saw another graph"
+        );
+        plan.store.accept(id, 2).unwrap();
+        assert_eq!(plan.titles(), ["a", "d", "c"]);
+    }
+
+    #[test]
+    fn a_proposal_that_does_not_fit_any_more_says_why() {
+        let mut plan = Plan::new();
+        plan.change(Author::User, 0, &[add("a")]).unwrap();
+        let remove = Edit::RemoveTask {
+            task: Reference::Id(1),
+        };
+        plan.change(Author::Planner, 1, std::slice::from_ref(&remove))
+            .unwrap();
+        plan.change(Author::User, 1, &[remove]).unwrap();
+        let proposals = plan.store.proposals(plan.project).unwrap();
+        assert_eq!(
+            proposals[0].result,
+            Err("edit 1: there is no task 1".into())
+        );
+        plan.store.reject(proposals[0].id, "outdated").unwrap();
+        assert!(plan.store.proposals(plan.project).unwrap().is_empty());
+    }
+
+    #[test]
+    fn numbers_are_never_reused_and_old_revisions_stay() {
+        let mut plan = Plan::new();
+        plan.change(Author::User, 0, &[add("a")]).unwrap();
+        let remove = Edit::RemoveTask {
+            task: Reference::Id(1),
+        };
+        plan.change(Author::User, 1, &[remove, add("b")]).unwrap();
+        let (_, graph) = plan.store.graph(plan.project).unwrap();
+        assert_eq!(graph.tasks[0].id, TaskId(2));
+        let first = plan.store.graph_at(plan.project, 1).unwrap();
+        assert_eq!(first.tasks[0].title, "a");
+        assert!(plan.store.graph_at(plan.project, 3).is_err());
+    }
+
+    #[test]
+    fn cancelled_work_can_be_planned_again_but_does_not_restart() {
+        let mut plan = Plan::new();
+        plan.change(Author::User, 0, &[add("a")]).unwrap();
+        plan.change(Author::Planner, 1, &[specify(1)]).unwrap();
+        let id = plan.store.assign(plan.project, TaskId(1)).unwrap();
+        assert_eq!(plan.store.assignment(id).unwrap().description, "How");
+        assert!(plan.change(Author::Planner, 2, &[specify(1)]).is_err());
+
+        plan.store.cancel(id).unwrap();
+        let (revision, graph) = plan.store.graph(plan.project).unwrap();
+        assert_eq!(graph.tasks[0].specification, None);
+        plan.change(Author::Planner, revision, &[specify(1)])
+            .unwrap();
+    }
+
+    #[test]
+    fn a_task_by_hand_is_part_of_the_graph() {
+        let mut plan = Plan::new();
+        plan.store
+            .add_task(plan.project, "By hand", "Details")
+            .unwrap();
+        assert_eq!(plan.titles(), ["By hand"]);
+        let progress = plan.store.progress(plan.project).unwrap();
+        assert_eq!(progress[&TaskId(1)], Progress::Assigned);
+    }
+}

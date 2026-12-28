@@ -116,6 +116,61 @@ impl Edit {
     }
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(transparent)]
+pub struct ProposalId(pub i64);
+
+/// Who wanted a change.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Author {
+    User,
+    Planner,
+    /// An agent that the user connected.
+    Mcp,
+}
+
+impl Author {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::User => "user",
+            Self::Planner => "planner",
+            Self::Mcp => "mcp",
+        }
+    }
+
+    pub fn parse(text: &str) -> Option<Self> {
+        [Self::User, Self::Planner, Self::Mcp]
+            .into_iter()
+            .find(|author| author.as_str() == text)
+    }
+}
+
+/// One step in the history of a graph.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Revision {
+    pub number: i64,
+    pub author: Author,
+    pub reason: String,
+    pub edits: Vec<Edit>,
+    /// Milliseconds since 1970.
+    pub at: i64,
+}
+
+/// A change that waits for the user.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Proposal {
+    pub id: ProposalId,
+    pub author: Author,
+    pub reason: String,
+    pub edits: Vec<Edit>,
+    /// The revision that `result` builds on.
+    pub revision: i64,
+    /// The graph after this change, or why it does not fit any more. New tasks get their final
+    /// number when the change is accepted.
+    pub result: Result<Graph, String>,
+}
+
 /// What is known about the work on a task.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]

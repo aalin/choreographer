@@ -193,11 +193,11 @@ Goal: you talk to the planner and get a graph that you can inspect and approve.
   - [x] Reject cycles, unknown dependencies and empty tasks
   - [x] Compute readiness from dependencies instead of storing it
   - [x] Lock tasks that have been assigned. The planner can cancel the run or add a follow-up task, but not rewrite them
-- [ ] Graph history
-  - [ ] Apply each change as one revision in one transaction
-  - [ ] Store the author, the reason and the run that caused it
-  - [ ] Reject a change that is based on an old revision
-  - [ ] Soft-delete removed tasks, and show the graph at any earlier revision
+- [x] Graph history
+  - [x] Apply each change as one revision in one transaction
+  - [x] Store the author, the reason and the run that caused it
+  - [x] Reject a change that is based on an old revision
+  - [x] Soft-delete removed tasks, and show the graph at any earlier revision
 - [ ] Planner session
   - [ ] Give it read access to the code and no edit tools
   - [ ] Keep one planner session per project, with at most one turn at a time
