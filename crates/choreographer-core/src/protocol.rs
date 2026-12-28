@@ -146,6 +146,18 @@ pub enum AgentCall {
 pub enum ConnectedCall {
     Plan(PlanCall),
     Talk(TalkCall),
+    Control(ControlCall),
+}
+
+/// Controlling a project and its work, like the user does with the commands of the same names.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "tool", rename_all = "snake_case")]
+pub enum ControlCall {
+    PauseProject,
+    ResumeProject,
+    StopProject,
+    CancelWork { assignment: AssignmentId },
+    RetryWork { assignment: AssignmentId },
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

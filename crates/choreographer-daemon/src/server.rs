@@ -19,7 +19,7 @@ use choreographer_core::assignment::{
 use choreographer_core::graph::Author;
 use choreographer_core::project::{Intent, Project, ProjectId, ProjectState};
 use choreographer_core::protocol::{
-    AgentCall, Command, ConnectedCall, Event, Hello, Opened, PROTOCOL, Reply, Request,
+    AgentCall, Command, ConnectedCall, ControlCall, Event, Hello, Opened, PROTOCOL, Reply, Request,
     ServerMessage, Speaker, Welcome, WorkerCall,
 };
 use choreographer_core::scheduler::{self, Candidate, Slots, Work};
@@ -374,8 +374,7 @@ impl State {
                 Ok(Reply::Done)
             }
             Command::Retry { assignment } => {
-                self.store.retry(assignment)?;
-                self.assignment_changed(assignment, "Trying again")?;
+                self.retry(assignment, "Trying again")?;
                 Ok(Reply::Done)
             }
             Command::ReadReview { assignment } => {
@@ -446,6 +445,7 @@ impl State {
                         self.plan_call(project, Author::Mcp, None, call)?
                     }
                     ConnectedCall::Talk(call) => self.talk_call(project, call)?,
+                    ConnectedCall::Control(call) => self.control_call(&path, project, call)?,
                 };
                 Ok(Reply::Text { text })
             }
@@ -488,6 +488,84 @@ impl State {
         self.store.cancel(id)?;
         self.assignment_changed(id, "Cancelled")?;
         self.work_ended(id, &RunEnd::Cancelled)
+    }
+
+    fn retry(&mut self, id: AssignmentId, what: &str) -> Result<()> {
+        self.store.retry(id)?;
+        self.assignment_changed(id, what)
+    }
+
+    /// Does what a connected agent asked for, and tells it the effect.
+    fn control_call(
+        &mut self,
+        path: &Path,
+        project: ProjectId,
+        call: ControlCall,
+    ) -> Result<String> {
+        match call {
+            ControlCall::PauseProject => {
+                let what = "A connected agent paused the project";
+                self.change_intent(path, Intent::Pause, what)?;
+                Ok(
+                    "The project is paused: current runs finish, and no new ones start until it \
+                    is resumed."
+                        .into(),
+                )
+            }
+            ControlCall::ResumeProject => {
+                let what = "A connected agent resumed the project";
+                self.change_intent(path, Intent::Run, what)?;
+                let project = self.view(&self.store.project(project)?);
+                Ok(if project.clients == 0 {
+                    "The project is resumed, but nothing starts until the user opens it in the \
+                     TUI, because no client is connected."
+                } else {
+                    "The project is resumed, and new runs may start."
+                }
+                .into())
+            }
+            ControlCall::StopProject => {
+                let what = "A connected agent stopped the project";
+                self.change_intent(path, Intent::Stop, what)?;
+                Ok(
+                    "The project is stopped: its running processes are being ended and their \
+                    work is kept, until a client opens the project or it is resumed."
+                        .into(),
+                )
+            }
+            ControlCall::CancelWork { assignment } => {
+                self.assignment_of(project, assignment)?;
+                let is_running = self.runs.contains_key(&Owner::Assignment(assignment));
+                self.cancel(assignment)?;
+                let id = assignment.0;
+                self.log(project, &format!("A connected agent cancelled #{id}"))?;
+                Ok(if is_running {
+                    format!(
+                        "Assignment {id} is being stopped, and its task is open again without a \
+                         specification when the run has ended."
+                    )
+                } else {
+                    format!(
+                        "Assignment {id} is cancelled, and its task is open again without a \
+                         specification."
+                    )
+                })
+            }
+            ControlCall::RetryWork { assignment } => {
+                self.assignment_of(project, assignment)?;
+                self.retry(assignment, "Trying again for a connected agent")?;
+                let state = self.view(&self.store.project(project)?).state;
+                let when = if state.may_start_runs() {
+                    "when a worker is free".into()
+                } else {
+                    format!("when the project is active again (it is {state} now)")
+                };
+                Ok(format!(
+                    "Assignment {} is queued and continues {when}.",
+                    assignment.0
+                ))
+            }
+        }
     }
 
     fn open(&mut self, connection: u64, path: &Path) -> Result<Reply> {

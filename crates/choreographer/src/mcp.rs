@@ -1,5 +1,5 @@
 //! The MCP server: agents that the daemon runs report through it, and agents that the user
-//! connected can read and change plans.
+//! connected can read and change plans, and control projects and their work.
 
 use choreographer_client::{Client, Paths, RUN_VARIABLE, TOKEN_VARIABLE};
 use choreographer_core::protocol::{AgentCall, Command, ConnectedCall, Reply};
@@ -133,6 +133,9 @@ fn read_call(params: &Value, role: Role) -> Result<Call, String> {
                 "tell_planner" | "read_conversation" | "read_work" => {
                     from_value(call).map(ConnectedCall::Talk)
                 }
+                // The planner's tool of the same name takes a task instead.
+                "pause_project" | "resume_project" | "stop_project" | "cancel_work"
+                | "retry_work" => from_value(call).map(ConnectedCall::Control),
                 _ => from_value(call).map(ConnectedCall::Plan),
             };
             call.map(|call| Call::Connected { project, call })
@@ -182,6 +185,10 @@ fn tools(role: Role) -> Value {
 fn user_tools() -> Value {
     let mut tools = planning_tools();
     let list = tools.as_array_mut().expect("the tools are a list");
+    let assignment = json!({
+        "type": "integer",
+        "description": "The number of the assignment, not of the task. read_task shows it as the id in work; read_plan does not show it."
+    });
     let more = json!([
         {
             "name": "tell_planner",
@@ -203,6 +210,39 @@ fn user_tools() -> Value {
             "inputSchema": {
                 "type": "object",
                 "properties": { "assignment": { "type": "integer" } },
+                "required": ["assignment"]
+            }
+        },
+        {
+            "name": "pause_project",
+            "description": "Start no new work in the project. Current runs finish. The pause stays until the project is resumed.",
+            "inputSchema": { "type": "object", "properties": {} }
+        },
+        {
+            "name": "resume_project",
+            "description": "Allow new work again after a pause or a stop. Work only starts while the user has the project open in the TUI.",
+            "inputSchema": { "type": "object", "properties": {} }
+        },
+        {
+            "name": "stop_project",
+            "description": "Stop the project now. This interrupts running work: it ends the processes of all workers and of the planner. Their work is kept and continues when the user opens the project again or it is resumed. Use pause_project to let current runs finish.",
+            "inputSchema": { "type": "object", "properties": {} }
+        },
+        {
+            "name": "cancel_work",
+            "description": "Give up a worker's assignment. This interrupts the worker if it is running. The task is open again afterwards, without a specification. Finished or cancelled work cannot be cancelled.",
+            "inputSchema": {
+                "type": "object",
+                "properties": { "assignment": assignment },
+                "required": ["assignment"]
+            }
+        },
+        {
+            "name": "retry_work",
+            "description": "Continue a worker's assignment that failed, in the same session. Only failed work can be retried.",
+            "inputSchema": {
+                "type": "object",
+                "properties": { "assignment": assignment },
                 "required": ["assignment"]
             }
         }
@@ -408,8 +448,9 @@ fn worker_tools() -> Value {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use choreographer_core::assignment::AssignmentId;
     use choreographer_core::assignment::Outcome;
-    use choreographer_core::protocol::{PlanCall, WorkerCall};
+    use choreographer_core::protocol::{ControlCall, PlanCall, WorkerCall};
     use std::cell::RefCell;
 
     fn call(role: Role, name: &str, arguments: Value) -> (Value, Option<Call>) {
@@ -510,6 +551,50 @@ mod tests {
             let (result, call) = call(Role::User, name, arguments);
             assert!(call.is_some(), "{name}: {result}");
         }
+    }
+
+    #[test]
+    fn a_connected_agent_controls_projects_and_work() {
+        let assignment = AssignmentId(7);
+        for (name, arguments, expected) in [
+            ("pause_project", json!({}), ControlCall::PauseProject),
+            ("resume_project", json!({}), ControlCall::ResumeProject),
+            ("stop_project", json!({}), ControlCall::StopProject),
+            (
+                "cancel_work",
+                json!({"assignment": 7}),
+                ControlCall::CancelWork { assignment },
+            ),
+            (
+                "retry_work",
+                json!({"assignment": 7}),
+                ControlCall::RetryWork { assignment },
+            ),
+        ] {
+            let tools = user_tools();
+            let mut tools = tools.as_array().unwrap().iter();
+            assert!(tools.any(|tool| tool["name"] == name), "{name}");
+            let (_, received) = call(Role::User, name, arguments.clone());
+            let expected = Call::Connected {
+                project: None,
+                call: ConnectedCall::Control(expected),
+            };
+            assert_eq!(received, Some(expected));
+            let (_, received) = call(Role::Planner, name, arguments);
+            assert_eq!(received, None, "{name} is not for the planner");
+        }
+    }
+
+    #[test]
+    fn only_the_planner_cancels_work_by_its_task() {
+        let arguments = json!({"task": 1, "reason": "x"});
+        let (_, received) = call(Role::User, "cancel_work", arguments.clone());
+        assert_eq!(received, None);
+        let (_, received) = call(Role::Planner, "cancel_work", arguments);
+        assert!(matches!(
+            received,
+            Some(Call::Agent(AgentCall::Plan(PlanCall::CancelWork { .. })))
+        ));
     }
 
     #[test]
