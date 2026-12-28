@@ -6,7 +6,7 @@ use crate::process::{self, Process};
 use crate::server::{Server, State};
 use crate::store::{Owner, RunId};
 use crate::{Error, Result};
-use choreographer_client::Paths;
+use choreographer_client::{Paths, start};
 use choreographer_core::assignment::{AssignmentId, RunEnd};
 use choreographer_core::project::ProjectId;
 use choreographer_core::protocol::{Event, Speaker, Verdict, WorkerCall};
@@ -246,8 +246,7 @@ impl Server {
             return Ok(None);
         }
         let program = command.get_program().to_string_lossy().into_owned();
-        let mut child = command
-            .spawn()
+        let mut child = start::spawn(&mut command)
             .map_err(|error| Error(format!("could not start `{program}`: {error}")))?;
         let process = process::identify(child.id())?;
         if let Some(process) = &process {

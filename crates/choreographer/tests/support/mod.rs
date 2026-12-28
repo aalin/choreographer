@@ -1,7 +1,7 @@
 //! What the integration tests share.
 #![allow(dead_code, reason = "each test program uses a part of this")]
 
-use choreographer_client::{Client, Paths};
+use choreographer_client::{Client, Paths, start};
 use choreographer_core::project::{Project, ProjectState};
 use choreographer_core::protocol::{Command, PROTOCOL, Reply, Welcome};
 use rustix::process::{Pid, Signal, kill_process};
@@ -34,7 +34,7 @@ impl Setup {
         let git = |args: &[&str]| {
             let mut git = Process::new("git");
             git.arg("-C").arg(&path).args(args);
-            assert!(git.status().unwrap().success());
+            assert!(start::spawn(&mut git).unwrap().wait().unwrap().success());
         };
         git(&["init", "--quiet"]);
         git(&["config", "user.name", "Test"]);
@@ -57,7 +57,7 @@ impl Setup {
     }
 
     pub fn run(&self, args: &[&str]) -> Output {
-        self.command(&self.project(), args).output().unwrap()
+        start::output(&mut self.command(&self.project(), args)).unwrap()
     }
 
     /// Connects, and starts the daemon if necessary.

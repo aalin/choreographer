@@ -4,6 +4,7 @@ use crate::config::ProjectConfig;
 use crate::repository::{self, git};
 use crate::worktree::{self, INTEGRATION};
 use crate::{Error, Result};
+use choreographer_client::start;
 use std::path::Path;
 use std::process::Command;
 
@@ -54,11 +55,7 @@ pub fn promote(path: &Path) -> Result<String> {
 }
 
 fn run(directory: &Path, args: &[&str]) -> Result<()> {
-    let output = Command::new("git")
-        .arg("-C")
-        .arg(directory)
-        .args(args)
-        .output()?;
+    let output = start::output(Command::new("git").arg("-C").arg(directory).args(args))?;
     if !output.status.success() {
         let reason = String::from_utf8_lossy(&output.stderr);
         return Err(Error(reason.trim().to_owned()));

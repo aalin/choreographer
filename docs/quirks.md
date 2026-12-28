@@ -16,6 +16,7 @@ What a contributor can trip over. The linked records and code comments have the 
 - **A signal to an agent's process group does not reach its commands.** They run in sessions of their own. See [decision 3](decisions/0003-stopping-agents.md).
 - **macOS hides the environment of its own programs.** The mark that identifies a run's processes therefore does not find all of them, and `process.rs` also follows the process tree.
 - **Agents inside a run cannot use the tools for connected agents.** `choreographer mcp` refuses to start when `CHOREOGRAPHER_RUN` is set. Codex does not pass this variable on to the user's MCP servers, so `agent/codex.rs` switches them off. The integration tests remove this variable, because a worker may run them.
+- **Start every program with `choreographer_client::start`**, also in tests. macOS cannot create a pipe that other programs do not inherit. The standard library marks it in a second step, and a program that another thread starts in between keeps the pipe open. Reading git's output then waited for an agent, while the agent waited for the daemon. `start.rs` therefore starts one program at a time, and Clippy rejects `spawn`, `output` and `status` of `Command`.
 
 ## Git and worktrees
 

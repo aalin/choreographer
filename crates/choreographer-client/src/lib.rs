@@ -1,6 +1,7 @@
 //! Connecting to the daemon and starting it, shared by all clients.
 
 mod paths;
+pub mod start;
 
 pub use paths::Paths;
 
@@ -230,10 +231,10 @@ fn start_daemon(paths: &Paths, program: &Path) -> io::Result<Child> {
         .current_dir("/")
         .stdin(Stdio::null())
         .stdout(Stdio::null())
-        .stderr(log)
-        // No process group here: a group leader cannot start the new session that the daemon
-        // needs to outlive the terminal.
-        .spawn()
+        .stderr(log);
+    // No process group here: a group leader cannot start the new session that the daemon needs
+    // to outlive the terminal.
+    start::spawn(&mut command)
 }
 
 /// Ends a daemon that this program cannot talk to, and waits until it is gone.

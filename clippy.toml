@@ -1,0 +1,5 @@
+disallowed-methods = [
+    { path = "std::process::Command::spawn", reason = "another program can inherit its pipes", replacement = "choreographer_client::start::spawn" },
+    { path = "std::process::Command::output", reason = "another program can inherit its pipes", replacement = "choreographer_client::start::output" },
+    { path = "std::process::Command::status", reason = "it can inherit the pipes of another program. Wait for the child instead", replacement = "choreographer_client::start::spawn" },
+]

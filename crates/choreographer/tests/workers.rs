@@ -3,7 +3,7 @@
 
 mod support;
 
-use choreographer_client::Client;
+use choreographer_client::{Client, start};
 use choreographer_core::assignment::{
     Assignment, AssignmentId, AssignmentState, Outcome, Question, Respondent, Review,
 };
@@ -69,7 +69,7 @@ impl Workers {
 
     fn git(&self, args: &[&str]) -> String {
         let mut git = Process::new("git");
-        let output = git.arg("-C").arg(self.setup.project()).args(args).output();
+        let output = start::output(git.arg("-C").arg(self.setup.project()).args(args));
         let output = output.unwrap();
         let errors = String::from_utf8_lossy(&output.stderr);
         assert!(output.status.success(), "git {args:?}: {errors}");
@@ -795,7 +795,7 @@ fn connected(workers: &Workers, tool: &str, arguments: &str) -> String {
     );
     let mut mcp = workers.setup.command(&workers.setup.project(), &["mcp"]);
     mcp.stdin(Stdio::piped()).stdout(Stdio::piped());
-    let mut mcp = mcp.spawn().unwrap();
+    let mut mcp = start::spawn(&mut mcp).unwrap();
     writeln!(mcp.stdin.take().unwrap(), "{request}").unwrap();
     let output = mcp.wait_with_output().unwrap();
     String::from_utf8(output.stdout).unwrap()

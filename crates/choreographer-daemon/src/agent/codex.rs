@@ -3,7 +3,7 @@
 use super::{AgentEvent, Launch, Role, describe};
 use crate::config::Codex;
 use crate::{Error, Result};
-use choreographer_client::{RUN_VARIABLE, TOKEN_VARIABLE};
+use choreographer_client::{RUN_VARIABLE, TOKEN_VARIABLE, start};
 use serde_json::Value;
 use std::process::Command;
 use toml::{Table, Value as Setting};
@@ -104,11 +104,11 @@ fn table<'a>(entries: impl IntoIterator<Item = (&'a str, Setting)>) -> Setting {
 fn configured_servers(codex: &Codex, launch: &Launch<'_>) -> Result<Vec<String>> {
     let failed =
         |reason: String| Error(format!("could not list the MCP servers of Codex: {reason}"));
-    let output = Command::new(&codex.program)
-        .args(["mcp", "list", "--json"])
+    let mut list = Command::new(&codex.program);
+    list.args(["mcp", "list", "--json"])
         .args(WITHOUT)
-        .current_dir(launch.directory)
-        .output()
+        .current_dir(launch.directory);
+    let output = start::output(&mut list)
         .map_err(|error| failed(format!("could not start `{}`: {error}", codex.program)))?;
     if !output.status.success() {
         let errors = String::from_utf8_lossy(&output.stderr);

@@ -1,7 +1,7 @@
 //! Brings the sample project of `bin/try-tui` into as many different states as possible. It
 //! makes the decisions that only a user can make, so do not run it on a real project.
 
-use choreographer_client::{Client, Paths};
+use choreographer_client::{Client, Paths, start};
 use choreographer_core::assignment::{Assignment, AssignmentState, Respondent};
 use choreographer_core::protocol::{Command, Opened, Reply};
 use std::error::Error;
@@ -143,7 +143,8 @@ fn is(opened: &Opened, title: &str, state: AssignmentState) -> bool {
 
 fn git(path: &PathBuf, arguments: &[&str]) -> Result<()> {
     let mut git = Process::new("git");
-    if !git.arg("-C").arg(path).args(arguments).status()?.success() {
+    git.arg("-C").arg(path).args(arguments);
+    if !start::spawn(&mut git)?.wait()?.success() {
         return Err(format!("git {arguments:?} failed").into());
     }
     Ok(())

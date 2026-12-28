@@ -2,7 +2,7 @@
 
 mod support;
 
-use choreographer_client::{Client, ConnectError};
+use choreographer_client::{Client, ConnectError, start};
 use choreographer_core::project::ProjectState;
 use choreographer_core::protocol::{Command, Event, PROTOCOL, Reply};
 use rustix::process::{Pid, Signal};
@@ -38,7 +38,7 @@ fn clients_that_start_together_share_one_daemon() {
     let setup = Setup::new();
     let project = setup.project();
     let children: Vec<_> = (0..5)
-        .map(|_| setup.command(&project, &["resume"]).spawn().unwrap())
+        .map(|_| start::spawn(&mut setup.command(&project, &["resume"])).unwrap())
         .collect();
     for mut child in children {
         child.wait().unwrap();
@@ -214,17 +214,12 @@ fn a_moved_project_can_keep_its_data() {
     let from = old.to_str().unwrap();
 
     let other = setup.repository("other");
-    let refused = setup.command(&other, &["move", from]).output().unwrap();
+    let refused = start::output(&mut setup.command(&other, &["move", from])).unwrap();
     assert!(!refused.status.success(), "the old directory still exists");
 
     fs::rename(&old, &new).unwrap();
-    assert!(
-        setup
-            .command(&new, &["move", from])
-            .status()
-            .unwrap()
-            .success()
-    );
+    let moved = start::spawn(&mut setup.command(&new, &["move", from]));
+    assert!(moved.unwrap().wait().unwrap().success());
     let mut client = Client::connect(&setup.paths).unwrap();
     assert_eq!(open(&mut client, &new).0.id, id);
     fs::create_dir(&old).unwrap();

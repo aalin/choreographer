@@ -5,6 +5,11 @@
 //! Uses the normal Claude login and costs a small amount of usage. The same binary doubles
 //! as the MCP server that the sessions report to (`mcp <log-file>`).
 
+#![allow(
+    clippy::disallowed_methods,
+    reason = "this experiment is not part of the daemon"
+)]
+
 use serde_json::{Value, json};
 use std::fs::{self, OpenOptions};
 use std::io::{BufRead, BufReader, Write};

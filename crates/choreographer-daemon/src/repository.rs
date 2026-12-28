@@ -1,6 +1,7 @@
 //! Finding the git repository that a project lives in.
 
 use crate::{Error, Result};
+use choreographer_client::start;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
@@ -50,11 +51,7 @@ pub fn main_branch(project: &Path, configured: Option<&str>) -> Result<Option<St
 
 /// Runs git and returns its output, or `None` if it reports a failure.
 pub(crate) fn git(directory: &Path, args: &[&str]) -> Result<Option<String>> {
-    let output = Command::new("git")
-        .arg("-C")
-        .arg(directory)
-        .args(args)
-        .output()
+    let output = start::output(Command::new("git").arg("-C").arg(directory).args(args))
         .map_err(|error| Error(format!("could not run git: {error}")))?;
     let text = String::from_utf8_lossy(&output.stdout)
         .trim_end()
@@ -73,12 +70,9 @@ pub(crate) mod tests {
             "-c",
             "user.email=test@example.invalid",
         ];
-        let status = Command::new("git")
-            .arg("-C")
-            .arg(directory)
-            .args(identity)
-            .args(args)
-            .status();
+        let mut git = Command::new("git");
+        git.arg("-C").arg(directory).args(identity).args(args);
+        let status = start::spawn(&mut git).unwrap().wait();
         assert!(status.unwrap().success(), "git {args:?} failed");
     }
 

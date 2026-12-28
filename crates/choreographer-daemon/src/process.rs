@@ -4,6 +4,7 @@
 //! signal to a process group is not enough.
 
 use crate::Result;
+use choreographer_client::start;
 use rustix::process::{Pid, Signal, kill_process};
 use std::collections::HashSet;
 use std::process::Command;
@@ -24,10 +25,11 @@ struct Row {
 
 /// All processes that are alive.
 fn table() -> Result<Vec<Row>> {
-    let output = Command::new("ps")
-        .args(["-axo", "pid=,ppid=,stat=,lstart="])
-        .env("LC_ALL", "C")
-        .output()?;
+    let output = start::output(
+        Command::new("ps")
+            .args(["-axo", "pid=,ppid=,stat=,lstart="])
+            .env("LC_ALL", "C"),
+    )?;
     Ok(String::from_utf8_lossy(&output.stdout)
         .lines()
         .filter_map(parse)
@@ -79,9 +81,7 @@ pub const MARK: &str = choreographer_client::RUN_VARIABLE;
 /// Processes with this mark, also if they detached from the agent. macOS hides the environment
 /// of its own programs, so this adds to [`tree`] but cannot replace it.
 pub fn marked(mark: &str) -> Result<Vec<Process>> {
-    let output = Command::new("ps")
-        .args(["-axEww", "-o", "pid=,command="])
-        .output()?;
+    let output = start::output(Command::new("ps").args(["-axEww", "-o", "pid=,command="]))?;
     let mark = format!("{MARK}={mark}");
     let text = String::from_utf8_lossy(&output.stdout);
     let pids: HashSet<i32> = text
@@ -142,13 +142,13 @@ fn signal(process: &Process, signal: Signal) {
 mod tests {
     use super::*;
     use std::process::{Child, Stdio};
+    use std::sync::atomic::{AtomicBool, Ordering};
+    use std::thread;
 
     fn shell(script: &str) -> (Child, Process) {
-        let child = Command::new("sh")
-            .args(["-c", script])
-            .stdout(Stdio::null())
-            .spawn();
-        let child = child.unwrap();
+        let mut command = Command::new("sh");
+        command.args(["-c", script]).stdout(Stdio::null());
+        let child = start::spawn(&mut command).unwrap();
         let process = identify(child.id()).unwrap().unwrap();
         (child, process)
     }
@@ -163,6 +163,37 @@ mod tests {
             }
             sleep(Duration::from_millis(20));
         }
+    }
+
+    /// A program that inherits a pipe of another one keeps it open, and whoever reads that pipe
+    /// waits for the wrong program. This looks at what is inherited, so it cannot hang itself.
+    #[test]
+    fn programs_that_start_together_do_not_inherit_each_others_pipes() {
+        let open_files = || {
+            let output = start::output(Command::new("ls").arg("/dev/fd")).unwrap();
+            String::from_utf8(output.stdout).unwrap()
+        };
+        let expected = open_files();
+        let done = AtomicBool::new(false);
+        let unexpected = thread::scope(|scope| {
+            // A program that is missing gets its pipes too, but fails so fast that others start
+            // while the pipes are being created much more often than with a real program.
+            scope.spawn(|| {
+                while !done.load(Ordering::Relaxed) {
+                    start::output(&mut Command::new("/missing")).unwrap_err();
+                }
+            });
+            let look = || {
+                (0..100)
+                    .map(|_| open_files())
+                    .find(|open| *open != expected)
+            };
+            let looking: Vec<_> = (0..4).map(|_| scope.spawn(look)).collect();
+            let found: Vec<_> = looking.into_iter().map(|look| look.join()).collect();
+            done.store(true, Ordering::Relaxed);
+            found.into_iter().find_map(std::result::Result::unwrap)
+        });
+        assert_eq!(unexpected, None, "expected {expected:?}");
     }
 
     #[test]

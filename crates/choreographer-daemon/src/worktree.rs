@@ -5,6 +5,7 @@
 use crate::config::Workspace;
 use crate::repository::git;
 use crate::{Error, Result};
+use choreographer_client::start;
 use choreographer_core::assignment::AssignmentId;
 use std::fs;
 use std::os::unix::fs::MetadataExt;
@@ -377,7 +378,7 @@ fn clone_directory(source: &Path, target: &Path) -> Result<()> {
     } else {
         copy.args(["-a", "--reflink=auto"]);
     }
-    let output = copy.arg(source).arg(target).output()?;
+    let output = start::output(copy.arg(source).arg(target))?;
     if !output.status.success() {
         let reason = String::from_utf8_lossy(&output.stderr);
         return Err(Error(format!(
@@ -408,11 +409,7 @@ fn size(path: &Path) -> u64 {
 
 /// Runs git and turns a failure into an error with git's explanation.
 fn run(directory: &Path, args: &[&str]) -> Result<String> {
-    let output = Command::new("git")
-        .arg("-C")
-        .arg(directory)
-        .args(args)
-        .output()?;
+    let output = start::output(Command::new("git").arg("-C").arg(directory).args(args))?;
     if !output.status.success() {
         let reason = String::from_utf8_lossy(&output.stderr);
         return Err(Error(format!(
