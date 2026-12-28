@@ -1,11 +1,12 @@
 //! How to use this.
 
-use super::{draw_from_top, wrap};
+use super::{draw_hint, draw_lines, from_top, wrap};
 use crate::app::App;
+use crate::mouse::Area;
 use choreographer_core::protocol::Speaker;
 use ratatui::Frame;
 use ratatui::layout::{Constraint, Layout, Rect};
-use ratatui::style::Stylize;
+use ratatui::style::{Style, Stylize};
 use ratatui::text::Line;
 use ratatui::widgets::{Block, Paragraph};
 
@@ -17,11 +18,10 @@ const STEPS: [&str; 5] = [
     "Run `choreographer promote` in a shell to move your main branch to the approved work.",
 ];
 
-const KEYS: [(&str, &[(&str, &str)]); 7] = [
+const KEYS: [(&str, &[(&str, &str)]); 8] = [
     (
         "Everywhere",
         &[
-            ("1 2 3, tab", "switch between Work, Plan and Planner"),
             ("o", "go to what needs a decision"),
             ("m", "write to the planner"),
             ("n", "add a task yourself, without the planner"),
@@ -31,41 +31,55 @@ const KEYS: [(&str, &[(&str, &str)]); 7] = [
             ),
             ("q", "leave: running work finishes in the background"),
             ("S", "stop all work and leave"),
-            ("page up/down", "scroll"),
         ],
     ),
     (
-        "Work: what the workers do",
+        "Panes",
         &[
+            ("1 2 3, tab", "focus the tasks, the details or the planner"),
             (
                 "\u{2191} \u{2193}",
-                "select work and see what its worker did",
+                "select a task, or scroll the other panes",
             ),
-            ("enter", "answer the question, or review finished work"),
-            ("r", "retry failed work"),
-            ("c", "cancel, or reject finished work"),
-            ("esc", "back to the activity of the project"),
+            ("page up/down", "scroll the details, or the conversation"),
+            ("< >", "hide or show the tasks, or the conversation"),
         ],
     ),
     (
-        "Plan: the tasks and what they depend on",
+        "Details: the selected task, in the middle",
         &[
-            ("g", "switch between the list and the graph"),
-            ("arrows", "select a task"),
-            ("enter", "go to the work on the task"),
-            ("a, x", "accept or reject a proposal"),
+            ("v", "next view: output, instructions, review, graph"),
+            ("g", "graph of all tasks, or back to the details"),
+            ("arrows", "in the graph, select a task"),
+            ("enter", "answer the question, or review finished work"),
+            ("a", "answer the question"),
+            ("r", "retry failed work"),
+            ("c", "cancel, or reject finished work"),
+            ("esc", "back, and at last to the activity of the project"),
+        ],
+    ),
+    (
+        "Proposal to change the plan",
+        &[
+            ("a, x", "accept or reject it"),
+            ("esc", "put it aside. o shows it again"),
         ],
     ),
     (
         "Review of finished work",
         &[
             (
-                "\u{2191} \u{2193} \u{2190} \u{2192}",
-                "move by line, or by file",
+                "\u{2191} \u{2193}",
+                "move by line, when the details have the focus",
             ),
+            ("[ ], \u{2190} \u{2192}", "move by file"),
             ("c", "comment on the line"),
             ("r", "send your comments and request changes"),
             ("a", "approve and merge"),
+            (
+                "esc",
+                "leave. Comments are only kept if you do something else",
+            ),
         ],
     ),
     (
@@ -73,7 +87,7 @@ const KEYS: [(&str, &[(&str, &str)]); 7] = [
         &[
             (
                 "click",
-                "tabs, tasks, work, lines of a review and the keys at the bottom",
+                "panes, tasks, views, lines of a review and the keys at the bottom",
             ),
             ("click again", "open what is selected"),
             ("wheel", "scroll, or move in a list"),
@@ -118,7 +132,10 @@ const KEYS: [(&str, &[(&str, &str)]); 7] = [
 ];
 
 pub fn draw_help(frame: &mut Frame<'_>, app: &App, area: Rect) {
-    let width = area.width.saturating_sub(2) as usize;
+    let block = Block::bordered().title(" Help ");
+    let inner = block.inner(area);
+    app.hits.borrow_mut().add_area(area, Area::Help);
+    let width = inner.width as usize;
     let mut lines: Vec<Line<'_>> = vec![" How it works".bold().into()];
     for (index, step) in STEPS.iter().enumerate() {
         let text = wrap(&format!("{} {step}", index + 1), width.saturating_sub(2));
@@ -128,20 +145,26 @@ pub fn draw_help(frame: &mut Frame<'_>, app: &App, area: Rect) {
         lines.push(Line::default());
         lines.push(format!(" {heading}").bold().into());
         for (key, text) in keys {
-            lines.push(Line::from(vec![
-                format!("  {key:<14}").cyan(),
-                (*text).into(),
-            ]));
+            let mut key = format!("  {key:<14}");
+            let text = wrap(text, width.saturating_sub(key.chars().count()));
+            for line in text {
+                let empty = " ".repeat(key.chars().count());
+                let key = std::mem::replace(&mut key, empty);
+                lines.push(Line::from(vec![key.cyan(), line.into()]));
+            }
         }
     }
-    draw_from_top(frame, app, " Help ".into(), lines, area);
+    let first = from_top(lines.len(), &app.help_scroll, inner);
+    let hint = draw_lines(frame, lines, first, inner);
+    frame.render_widget(block, area);
+    if let Some(hint) = hint {
+        draw_hint(frame, area, hint);
+    }
 }
 
 /// Shows the first steps until there is work, and returns the area that is left.
 pub fn draw_start(frame: &mut Frame<'_>, app: &App, area: Rect) -> Rect {
-    let height = STEPS.len() as u16 + 2;
-    // The newest activity must stay visible.
-    if !app.assignments.is_empty() || area.height < height + 3 {
+    if !app.assignments.is_empty() {
         return area;
     }
     let has_asked = app.chat.iter().any(|m| m.speaker == Speaker::User);
@@ -151,17 +174,27 @@ pub fn draw_start(frame: &mut Frame<'_>, app: &App, area: Rect) -> Rect {
         () if has_asked || !app.plan.proposals.is_empty() => 1,
         () => 0,
     };
-    let lines = STEPS.iter().enumerate().map(|(index, text)| {
-        let line = |mark: &str| Line::from(format!(" {mark} {} {text}", index + 1));
-        match index.cmp(&step) {
-            std::cmp::Ordering::Less => line("\u{2713}").green(),
-            std::cmp::Ordering::Equal => line("\u{25b8}").bold(),
-            std::cmp::Ordering::Greater => line(" ").dark_gray(),
+    let mut lines = vec![Line::from("How to start".bold())];
+    for (index, text) in STEPS.iter().enumerate() {
+        let (mark, color) = match index.cmp(&step) {
+            std::cmp::Ordering::Less => ("\u{2713}", Style::new().green()),
+            std::cmp::Ordering::Equal => ("\u{25b8}", Style::new().bold()),
+            std::cmp::Ordering::Greater => (" ", Style::new().dark_gray()),
+        };
+        let mut start = format!("{mark} {} ", index + 1);
+        for line in wrap(text, (area.width as usize).saturating_sub(4)) {
+            let start = std::mem::replace(&mut start, "    ".into());
+            lines.push(Line::styled(format!("{start}{line}"), color));
         }
-    });
+    }
+    lines.push(Line::default());
+    let height = lines.len() as u16;
+    // The newest activity must stay visible.
+    if area.height < height + 2 {
+        return area;
+    }
     let [top, rest] =
         Layout::vertical([Constraint::Length(height), Constraint::Fill(1)]).areas(area);
-    let block = Block::bordered().title(" How to start ");
-    frame.render_widget(Paragraph::new(lines.collect::<Vec<_>>()).block(block), top);
+    frame.render_widget(Paragraph::new(lines), top);
     rest
 }

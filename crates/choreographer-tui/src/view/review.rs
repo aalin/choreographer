@@ -1,28 +1,25 @@
 //! Finished work, and the user's comments on it.
 
-use super::wrap;
+use super::{cut, wrap};
 use crate::app::App;
-use crate::mouse::{Pane, Target};
+use crate::mouse::Target;
 use crate::review::{Kind, Reviewing};
 use ratatui::Frame;
-use ratatui::layout::Rect;
+use ratatui::layout::{Constraint, Layout, Rect};
 use ratatui::style::{Color, Style, Stylize};
 use ratatui::text::Line;
-use ratatui::widgets::{Block, Paragraph};
+use ratatui::widgets::Paragraph;
 
 /// The columns for a line number and the sign of a change.
 const MARGIN: usize = 8;
 
 pub fn draw_review(frame: &mut Frame<'_>, app: &App, reviewing: &Reviewing, area: Rect) {
-    let title = app.selected().map(|a| format!("#{} {}", a.id.0, a.title));
-    let title = title.unwrap_or_default();
-    let file = reviewing.file(reviewing.cursor);
-    let title = match file {
-        Some(file) => format!(" {title}: {file} "),
-        None => format!(" {title} "),
-    };
-    let block = Block::bordered().title(title);
-    let inner = block.inner(area);
+    // The file of the cursor stays visible, also in the middle of a long change.
+    let [top, inner] = Layout::vertical([Constraint::Length(1), Constraint::Fill(1)]).areas(area);
+    if let Some(file) = reviewing.file(reviewing.cursor) {
+        let file = cut(file, area.width as usize);
+        frame.render_widget(Line::from(file.dark_gray()), top);
+    }
     let (width, height) = (inner.width as usize, inner.height as usize);
 
     // Only what can be visible is wrapped, because a diff can be very long.
@@ -56,12 +53,11 @@ pub fn draw_review(frame: &mut Frame<'_>, app: &App, reviewing: &Reviewing, area
     reviewing.top.set(top);
 
     let mut hits = app.hits.borrow_mut();
-    hits.add_pane(area, Pane::Review);
     for (area, (index, _)) in inner.rows().zip(&lines) {
         hits.add(area, Target::Row(*index));
     }
     let lines: Vec<_> = lines.into_iter().map(|(_, line)| line).collect();
-    frame.render_widget(Paragraph::new(lines).block(block), area);
+    frame.render_widget(Paragraph::new(lines), inner);
 }
 
 fn row_with_comment(reviewing: &Reviewing, index: usize, width: usize) -> Vec<Line<'static>> {

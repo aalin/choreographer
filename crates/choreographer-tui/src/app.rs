@@ -2,7 +2,8 @@
 
 use crate::form::{Form, Outcome, Purpose};
 use crate::graph::{Direction, Layout};
-use crate::mouse::{Hits, Pane, Target};
+use crate::mouse::{Area, Hits, Target};
+use crate::panes::{Columns, Pane, Panes};
 use crate::review::Reviewing;
 use choreographer_core::assignment::{Assignment, AssignmentId, AssignmentState, Respondent};
 use choreographer_core::graph::{Graph, Proposal, ProposalId, Task, TaskId};
@@ -15,14 +16,16 @@ use ratatui::crossterm::event::{
 };
 use ratatui::layout::Position;
 use std::cell::{Cell, RefCell};
+use std::collections::BTreeMap;
 use std::path::PathBuf;
 
 /// Older lines are dropped, so that a long session does not use more and more memory.
 const LOG_LENGTH: usize = 1000;
 /// How many lines a page key moves.
-const PAGE: usize = 10;
+const PAGE: isize = 10;
 /// How many lines one step of the mouse wheel moves.
-const WHEEL: usize = 3;
+const WHEEL: isize = 3;
+const DECIDED: &str = "This work does not wait for a review any more";
 
 #[derive(Debug)]
 pub enum Message {
@@ -55,32 +58,42 @@ pub enum Connection {
 }
 
 /// Something that needs a second key press.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Confirm {
     Stop,
+    /// Close the TUI and lose the comments on finished work.
+    Quit,
     Cancel(AssignmentId),
     /// Accept what the user saw, even if something newer has arrived since.
     Accept(ProposalId, i64),
-    /// Approve the work that is shown.
-    Approve,
-    /// Leave the review and lose the comments.
-    LeaveReview,
+    /// Approve the commit that was shown.
+    Approve(AssignmentId, String),
+    /// Leave the review and lose its comments.
+    LeaveReview(AssignmentId),
 }
 
+/// What the user looks at. The work on a task follows from the task.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Screen {
-    Work,
-    Plan,
-    Planner,
+pub enum Selection {
+    Task(TaskId),
+    /// Work that is not in the plan.
+    Work(AssignmentId),
 }
 
-impl Screen {
-    pub const ALL: [Self; 3] = [Self::Work, Self::Plan, Self::Planner];
-
-    fn next(self, step: usize) -> Self {
-        let index = Self::ALL.iter().position(|screen| *screen == self);
-        Self::ALL[(index.unwrap_or(0) + step) % Self::ALL.len()]
-    }
+/// What the middle pane shows.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum View {
+    /// What happened in the project.
+    Log,
+    /// What a proposal changes.
+    Changes,
+    /// What the worker did.
+    Output,
+    /// What the worker has to do.
+    Instructions,
+    Review,
+    /// The plan, or what a proposal would make of it.
+    Graph,
 }
 
 pub struct App {
@@ -89,29 +102,34 @@ pub struct App {
     pub project: Option<Project>,
     pub log: Vec<LogEntry>,
     pub assignments: Vec<Assignment>,
-    /// The assignment whose details are shown. Without one, the project's log is shown.
-    pub selected: Option<AssignmentId>,
-    /// What the worker of the selected assignment did.
+    /// Without a selection, the project's log is shown.
+    pub selection: Option<Selection>,
+    /// The work whose activity was requested.
+    followed: Option<AssignmentId>,
+    /// What the worker of the followed work did.
     pub activity: Vec<String>,
     pub form: Option<Form>,
-    pub screen: Screen,
+    pub panes: Panes,
+    /// The view that the user chose for the selection. Otherwise its state decides.
+    chosen: Option<View>,
+    /// The middle pane shows a graph instead of details.
+    as_graph: bool,
+    /// The middle pane shows the first proposal instead of the selection.
+    proposal_open: bool,
     pub plan: Plan,
-    /// The task whose details are shown on the plan screen.
-    pub task: Option<TaskId>,
-    /// The user wants to see the plan although a proposal waits.
-    proposal_hidden: bool,
     pub chat: Vec<ChatMessage>,
     /// How many lines the user scrolled away from the start of a text, or from the newest line
-    /// of a list that grows. Drawing limits it to what exists.
-    pub scroll: Cell<usize>,
-    /// The first visible line of the list of work, and of the list of tasks.
-    pub work_top: Cell<usize>,
+    /// of a text that grows. Drawing limits it to what exists.
+    pub details_scroll: Cell<usize>,
+    pub chat_scroll: Cell<usize>,
+    pub help_scroll: Cell<usize>,
+    /// The first visible line of the list of tasks.
     pub tasks_top: Cell<usize>,
-    /// The plan is drawn as a graph instead of a list.
-    pub as_graph: bool,
+    /// What `details_scroll` belongs to.
+    shown: (View, Option<Selection>, Option<ProposalId>),
     /// The column and row of the graph in the upper left corner. Drawing limits it.
     pub pan: Cell<(usize, usize)>,
-    /// The selected task has to be moved into view with the next drawing.
+    /// The selected task has to be moved into view with the next drawing of the graph.
     pub reveal: Cell<bool>,
     /// The help covers the screen.
     pub help: bool,
@@ -119,8 +137,10 @@ pub struct App {
     pub hits: RefCell<Hits>,
     /// Where the mouse was when it last moved with a pressed button.
     dragged: Position,
-    /// The finished work that the user reads.
-    pub reviewing: Option<Reviewing>,
+    /// Finished work that was read. Comments stay here while the user looks at something else.
+    pub reviews: BTreeMap<AssignmentId, Reviewing>,
+    /// The review that was requested last.
+    requested: Option<AssignmentId>,
     /// Something went wrong with the last action.
     pub notice: Option<String>,
     pub confirming: Option<Confirm>,
@@ -136,24 +156,28 @@ impl App {
             project: None,
             log: Vec::new(),
             assignments: Vec::new(),
-            selected: None,
+            selection: None,
+            followed: None,
             activity: Vec::new(),
             form: None,
-            screen: Screen::Work,
-            plan: Plan::default(),
-            task: None,
-            proposal_hidden: false,
-            chat: Vec::new(),
-            scroll: Cell::new(0),
-            work_top: Cell::new(0),
-            tasks_top: Cell::new(0),
+            panes: Panes::default(),
+            chosen: None,
             as_graph: false,
+            proposal_open: false,
+            plan: Plan::default(),
+            chat: Vec::new(),
+            details_scroll: Cell::new(0),
+            chat_scroll: Cell::new(0),
+            help_scroll: Cell::new(0),
+            tasks_top: Cell::new(0),
+            shown: (View::Log, None, None),
             pan: Cell::new((0, 0)),
             reveal: Cell::new(false),
             help: false,
             hits: RefCell::default(),
             dragged: Position::ORIGIN,
-            reviewing: None,
+            reviews: BTreeMap::new(),
+            requested: None,
             notice: None,
             confirming: None,
             stop_request: None,
@@ -161,6 +185,40 @@ impl App {
     }
 
     pub fn update(&mut self, message: Message) -> Vec<Action> {
+        let mut actions = self.react(message);
+        actions.extend(self.settle());
+        actions
+    }
+
+    /// Asks for what the middle pane shows now, and starts new content at its beginning.
+    fn settle(&mut self) -> Vec<Action> {
+        let proposal = self.shown_proposal().map(|proposal| proposal.id);
+        let shown = (self.view(), self.selection, proposal);
+        if shown != self.shown {
+            self.shown = shown;
+            self.details_scroll.set(0);
+        }
+        let work = self.work().map(|work| work.id);
+        let mut commands = Vec::new();
+        if work != self.followed {
+            self.followed = work;
+            self.activity.clear();
+            commands.extend(work.map(|assignment| Command::Activity { assignment }));
+        }
+        if self.view() != View::Review {
+            self.requested = None;
+        } else if self.reviewing().is_none() && work != self.requested {
+            self.requested = work;
+            commands.extend(work.map(|assignment| Command::ReadReview { assignment }));
+        }
+        if self.connection != Connection::Connected {
+            // The answer to `Open` asks again.
+            return Vec::new();
+        }
+        commands.into_iter().map(Action::Send).collect()
+    }
+
+    fn react(&mut self, message: Message) -> Vec<Action> {
         match message {
             Message::Key(key) => self.key(key),
             Message::Mouse(mouse) => self.mouse(mouse),
@@ -204,26 +262,8 @@ impl App {
         }
         self.notice = None;
         if let Some(confirm) = self.confirming.take() {
-            return match (key.code, confirm) {
-                (KeyCode::Char('y'), Confirm::Stop) => self.send(|path| Command::Stop { path }),
-                (KeyCode::Char('y'), Confirm::Cancel(assignment)) => {
-                    self.send(|_| Command::Cancel { assignment })
-                }
-                (KeyCode::Char('y'), Confirm::Accept(proposal, revision)) => {
-                    self.send(|_| Command::Accept { proposal, revision })
-                }
-                (KeyCode::Char('y'), Confirm::Approve) => {
-                    let Some(reviewing) = &self.reviewing else {
-                        return Vec::new();
-                    };
-                    let assignment = reviewing.review.assignment;
-                    let commit = reviewing.review.commit.clone();
-                    self.send(|_| Command::Approve { assignment, commit })
-                }
-                (KeyCode::Char('y'), Confirm::LeaveReview) => {
-                    self.reviewing = None;
-                    Vec::new()
-                }
+            return match key.code {
+                KeyCode::Char('y') => self.confirmed(confirm),
                 _ => Vec::new(),
             };
         }
@@ -239,210 +279,265 @@ impl App {
         }
         if self.help {
             match key.code {
-                KeyCode::Down | KeyCode::Char('j') => self.scroll_by(Pane::Text, 1),
-                KeyCode::Up | KeyCode::Char('k') => self.scroll_by(Pane::Text, -1),
-                KeyCode::PageDown => self.scroll_by(Pane::Text, PAGE as isize),
-                KeyCode::PageUp => self.scroll_by(Pane::Text, -(PAGE as isize)),
-                _ => self.show_help(false),
+                KeyCode::Down | KeyCode::Char('j') => scroll(&self.help_scroll, 1),
+                KeyCode::Up | KeyCode::Char('k') => scroll(&self.help_scroll, -1),
+                KeyCode::PageDown => scroll(&self.help_scroll, PAGE),
+                KeyCode::PageUp => scroll(&self.help_scroll, -PAGE),
+                _ => self.help = false,
             }
             return Vec::new();
         }
-        if key.code == KeyCode::Char('?') {
-            self.show_help(true);
-            return Vec::new();
+        // Nothing else can be done without the daemon.
+        if key.code == KeyCode::Char('r') && self.connection == Connection::DaemonStopped {
+            self.connection = Connection::Reconnecting;
+            return vec![Action::Reconnect { start: true }];
         }
-        if self.screen == Screen::Plan
-            && let Some(proposal) = self.shown_proposal()
+        // These keys decide about something, so it must be visible.
+        if self.panes.is_visible(Pane::Details)
+            && let Some(actions) = self.decide(key.code)
         {
-            let (id, revision, fits) = (proposal.id, proposal.revision, proposal.result.is_ok());
-            match key.code {
-                KeyCode::Char('a') if fits => {
-                    self.confirming = Some(Confirm::Accept(id, revision));
-                    return Vec::new();
-                }
-                KeyCode::Char('x') => {
-                    self.form = Some(Form::new(Purpose::Rejection { proposal: id }));
-                    return Vec::new();
-                }
-                KeyCode::Esc => {
-                    self.proposal_hidden = true;
-                    self.scroll.set(0);
-                    self.reveal.set(true);
-                    return Vec::new();
-                }
-                // The differences are a text without a selection.
-                KeyCode::Down | KeyCode::Char('j') if !self.as_graph => {
-                    self.scroll_by(Pane::Text, 1);
-                    return Vec::new();
-                }
-                KeyCode::Up | KeyCode::Char('k') if !self.as_graph => {
-                    self.scroll_by(Pane::Text, -1);
-                    return Vec::new();
-                }
-                _ => {}
-            }
+            return actions;
         }
-        if self.screen == Screen::Work
-            && self.reviewing.is_some()
-            && !matches!(
-                key.code,
-                KeyCode::Tab | KeyCode::BackTab | KeyCode::Char('1'..='3' | 'o')
-            )
-        {
-            self.review_key(key.code);
-            return Vec::new();
-        }
-        // Keys for an assignment only work where it can be seen.
-        let selected = self.selected().filter(|_| self.screen == Screen::Work);
-        let state = selected.map(|assignment| assignment.state);
         match key.code {
-            KeyCode::Char('q') => vec![Action::Quit],
-            KeyCode::Char('S') => {
-                self.confirming = Some(Confirm::Stop);
-                Vec::new()
+            KeyCode::Char('?') => {
+                self.help = true;
+                self.help_scroll.set(0);
             }
-            KeyCode::Tab => self.show(self.screen.next(1)),
-            KeyCode::BackTab => self.show(self.screen.next(Screen::ALL.len() - 1)),
-            KeyCode::Char('1') => self.show(Screen::Work),
-            KeyCode::Char('2') => self.show(Screen::Plan),
-            KeyCode::Char('3') => self.show(Screen::Planner),
-            KeyCode::Char('o') => match self.decisions().first() {
-                Some((_, target)) => self.activate(*target),
-                None => Vec::new(),
-            },
-            KeyCode::Char('g') if self.screen == Screen::Plan => {
-                self.as_graph = !self.as_graph;
-                self.scroll.set(0);
-                self.reveal.set(true);
-                Vec::new()
-            }
-            KeyCode::Enter if self.screen == Screen::Plan => {
-                let work = self.task.and_then(|task| self.work_on(task));
-                work.map_or(Vec::new(), |id| self.go_to_work(id))
-            }
-            KeyCode::Enter if self.screen == Screen::Planner => self.write_message(),
-            KeyCode::Char('m') => self.write_message(),
-            KeyCode::PageUp | KeyCode::PageDown => {
-                let pane = match self.screen {
-                    Screen::Plan => Pane::Text,
-                    Screen::Work | Screen::Planner => Pane::Newest,
-                };
-                let is_down = key.code == KeyCode::PageDown;
-                let step = PAGE as isize;
-                self.scroll_by(pane, if is_down { step } else { -step });
-                Vec::new()
-            }
-            KeyCode::Down | KeyCode::Char('j') if self.shows_graph() => {
-                self.select_neighbor(Direction::Down)
-            }
-            KeyCode::Up | KeyCode::Char('k') if self.shows_graph() => {
-                self.select_neighbor(Direction::Up)
-            }
-            KeyCode::Left | KeyCode::Char('h') if self.shows_graph() => {
-                self.select_neighbor(Direction::Left)
-            }
-            KeyCode::Right | KeyCode::Char('l') if self.shows_graph() => {
-                self.select_neighbor(Direction::Right)
-            }
-            KeyCode::Char('n') => {
-                self.form = Some(Form::new(Purpose::Title));
-                Vec::new()
-            }
-            KeyCode::Down | KeyCode::Char('j') => self.select(1),
-            KeyCode::Up | KeyCode::Char('k') => self.select(-1),
-            KeyCode::Esc => {
-                self.scroll.set(0);
-                if self.screen == Screen::Plan {
-                    self.task = None;
-                } else {
-                    self.selected = None;
+            KeyCode::Char('q') if self.has_comments() => self.confirming = Some(Confirm::Quit),
+            KeyCode::Char('q') => return vec![Action::Quit],
+            KeyCode::Char('S') => self.confirming = Some(Confirm::Stop),
+            KeyCode::Char('1') => self.panes.focus(Pane::Tasks),
+            KeyCode::Char('2') => self.panes.focus(Pane::Details),
+            KeyCode::Char('3') => self.panes.focus(Pane::Planner),
+            KeyCode::Tab => self.panes.next(true),
+            KeyCode::BackTab => self.panes.next(false),
+            KeyCode::Char('<') => self.panes.toggle(Pane::Tasks),
+            KeyCode::Char('>') => self.panes.toggle(Pane::Planner),
+            KeyCode::Char('o') => {
+                if let Some((_, target)) = self.decisions().first() {
+                    return self.activate(*target);
                 }
-                Vec::new()
             }
-            KeyCode::Char('a') if state == Some(AssignmentState::NeedsInput) => {
-                let assignment = self.selected.expect("a state means there is a selection");
-                self.form = Some(Form::new(Purpose::Answer { assignment }));
-                Vec::new()
+            KeyCode::Char('g') => self.toggle_graph(),
+            KeyCode::Char('v') => {
+                let views = self.views();
+                let current = views.iter().position(|view| *view == self.view());
+                self.show_view(views[current.map_or(0, |index| (index + 1) % views.len())]);
             }
-            KeyCode::Enter if state.is_some() => {
-                let assignment = self.selected.expect("a state means there is a selection");
-                self.open(assignment)
+            KeyCode::Char('m') => self.open_form(Purpose::Message),
+            KeyCode::Char('n') => self.open_form(Purpose::Title),
+            KeyCode::Enter if self.panes.focused() == Pane::Planner => {
+                self.open_form(Purpose::Message);
             }
-            KeyCode::Char('c') if state.is_some_and(|state| !state.is_finished()) => {
-                self.confirming = self.selected.map(Confirm::Cancel);
-                Vec::new()
+            KeyCode::Enter => self.open(),
+            KeyCode::Esc => self.back(),
+            KeyCode::Char('p') if self.is_running() => {
+                return self.send(|path| Command::Pause { path });
             }
-            KeyCode::Char('r') if state == Some(AssignmentState::Failed) => {
-                let assignment = self.selected.expect("a state means there is a selection");
-                self.send(|_| Command::Retry { assignment })
-            }
-            KeyCode::Char('p') if self.is_running() => self.send(|path| Command::Pause { path }),
-            KeyCode::Char('p') => self.send(|path| Command::Resume { path }),
+            KeyCode::Char('p') => return self.send(|path| Command::Resume { path }),
             KeyCode::Char('t') if !self.untrusted().is_empty() => {
                 let commands = self.untrusted().to_vec();
-                self.send(|path| Command::Trust { path, commands })
+                return self.send(|path| Command::Trust { path, commands });
             }
-            KeyCode::Char('r') if self.connection == Connection::DaemonStopped => {
-                self.connection = Connection::Reconnecting;
-                vec![Action::Reconnect { start: true }]
-            }
-            _ => Vec::new(),
+            code => self.move_by_key(code),
         }
-    }
-
-    fn write_message(&mut self) -> Vec<Action> {
-        self.show(Screen::Planner);
-        self.form = Some(Form::new(Purpose::Message));
         Vec::new()
     }
 
-    fn show_help(&mut self, help: bool) {
-        self.help = help;
-        self.scroll.set(0);
+    fn confirmed(&mut self, confirm: Confirm) -> Vec<Action> {
+        match confirm {
+            Confirm::Stop => self.send(|path| Command::Stop { path }),
+            Confirm::Quit => vec![Action::Quit],
+            Confirm::Cancel(assignment) => self.send(|_| Command::Cancel { assignment }),
+            Confirm::Accept(proposal, revision) => {
+                self.send(|_| Command::Accept { proposal, revision })
+            }
+            Confirm::Approve(assignment, commit) => {
+                self.send(|_| Command::Approve { assignment, commit })
+            }
+            Confirm::LeaveReview(assignment) => {
+                self.reviews.remove(&assignment);
+                self.requested = None;
+                self.chosen = Some(View::Output);
+                Vec::new()
+            }
+        }
     }
 
-    /// Scrolls a text. A positive step shows what is further down.
-    fn scroll_by(&mut self, pane: Pane, step: isize) {
-        // Texts are read from the start, and lists that grow from the end.
-        let step = if pane == Pane::Newest { -step } else { step };
-        self.scroll
-            .set(self.scroll.get().saturating_add_signed(step));
+    /// Handles the keys that act on what the middle pane shows.
+    fn decide(&mut self, key: KeyCode) -> Option<Vec<Action>> {
+        if let Some(proposal) = self.shown_proposal() {
+            let (id, revision, fits) = (proposal.id, proposal.revision, proposal.result.is_ok());
+            match key {
+                KeyCode::Char('a') if fits => {
+                    self.confirming = Some(Confirm::Accept(id, revision));
+                }
+                KeyCode::Char('x') => self.open_form(Purpose::Rejection { proposal: id }),
+                _ => return None,
+            }
+            return Some(Vec::new());
+        }
+        let view = self.view();
+        if view == View::Review {
+            return self.review_key(key).then(Vec::new);
+        }
+        // The graph and the log do not show the work of one task.
+        let shows_work = matches!(view, View::Output | View::Instructions);
+        let work = self.work().filter(|_| shows_work)?;
+        let (assignment, state) = (work.id, work.state);
+        match key {
+            KeyCode::Char('a') if state == AssignmentState::NeedsInput => {
+                self.open_form(Purpose::Answer { assignment });
+            }
+            KeyCode::Char('c') if !state.is_finished() => {
+                self.confirming = Some(Confirm::Cancel(assignment));
+            }
+            KeyCode::Char('r') if state == AssignmentState::Failed => {
+                return Some(self.send(|_| Command::Retry { assignment }));
+            }
+            _ => return None,
+        }
+        Some(Vec::new())
+    }
+
+    /// Whether the key means something for a review.
+    fn review_key(&mut self, key: KeyCode) -> bool {
+        let Some(work) = self.work().map(|work| work.id) else {
+            return false;
+        };
+        let has_focus = self.panes.focused() == Pane::Details;
+        let Some(reviewing) = self.reviews.get_mut(&work) else {
+            return false;
+        };
+        match key {
+            KeyCode::Char(']') => reviewing.move_to_file(true),
+            KeyCode::Char('[') => reviewing.move_to_file(false),
+            KeyCode::Right | KeyCode::Char('l') if has_focus => reviewing.move_to_file(true),
+            KeyCode::Left | KeyCode::Char('h') if has_focus => reviewing.move_to_file(false),
+            KeyCode::Char('c') => {
+                let row = reviewing.cursor;
+                if reviewing.file(row).is_none() {
+                    self.notice = Some("Move to a line of a file to comment on it".into());
+                    return true;
+                }
+                let assignment = work;
+                let mut form = Form::new(Purpose::Comment { assignment, row });
+                form.text = reviewing.comments.get(&row).cloned().unwrap_or_default();
+                self.form = Some(form);
+            }
+            KeyCode::Char('r') => self.open_form(Purpose::Changes { assignment: work }),
+            // An approval would drop the comments.
+            KeyCode::Char('a') if !reviewing.comments.is_empty() => {
+                self.notice = Some("Send your comments with r, or drop them with esc".into());
+            }
+            KeyCode::Char('a') => {
+                let commit = reviewing.review.commit.clone();
+                self.confirming = Some(Confirm::Approve(work, commit));
+            }
+            _ => return false,
+        }
+        true
+    }
+
+    /// Handles the keys that move something in the pane with the focus.
+    fn move_by_key(&mut self, key: KeyCode) {
+        let pane = self.panes.focused();
+        let (x, y) = match key {
+            KeyCode::Down | KeyCode::Char('j') => (0, 1),
+            KeyCode::Up | KeyCode::Char('k') => (0, -1),
+            KeyCode::Right | KeyCode::Char('l') => (1, 0),
+            KeyCode::Left | KeyCode::Char('h') => (-1, 0),
+            KeyCode::PageDown | KeyCode::PageUp => {
+                let step = if key == KeyCode::PageDown {
+                    PAGE
+                } else {
+                    -PAGE
+                };
+                match pane {
+                    Pane::Planner => scroll(&self.chat_scroll, -step),
+                    // The arrows move through the tasks, and these keys through the text beside.
+                    _ if self.panes.is_visible(Pane::Details) => self.scroll_details(step),
+                    _ => self.select_next(step),
+                }
+                return;
+            }
+            _ => return,
+        };
+        match pane {
+            Pane::Tasks => self.select_next(y),
+            Pane::Details if self.view() == View::Graph => {
+                self.select_neighbor(match (x, y) {
+                    (0, 1) => Direction::Down,
+                    (0, _) => Direction::Up,
+                    (1, _) => Direction::Right,
+                    _ => Direction::Left,
+                });
+            }
+            Pane::Details => self.scroll_details(y),
+            Pane::Planner => scroll(&self.chat_scroll, -y),
+        }
+    }
+
+    /// A positive step shows what is further down.
+    fn scroll_details(&mut self, step: isize) {
+        match self.view() {
+            View::Review => {
+                let work = self.work().map(|work| work.id);
+                let reviewing = work.and_then(|id| self.reviews.get_mut(&id));
+                if let Some(reviewing) = reviewing {
+                    reviewing.move_by(step);
+                }
+            }
+            // Texts are read from the start, and those that grow from the end.
+            View::Output | View::Log => scroll(&self.details_scroll, -step),
+            View::Changes | View::Instructions | View::Graph => {
+                scroll(&self.details_scroll, step);
+            }
+        }
+    }
+
+    /// Opens a form next to what it is about.
+    fn open_form(&mut self, purpose: Purpose) {
+        match purpose {
+            Purpose::Message => self.panes.focus(Pane::Planner),
+            _ => self.panes.show(Pane::Details),
+        }
+        self.form = Some(Form::new(purpose));
     }
 
     fn mouse(&mut self, mouse: MouseEvent) -> Vec<Action> {
         let position = Position::new(mouse.column, mouse.row);
-        let pane = self.hits.borrow().pane(position);
-        let step = WHEEL as isize;
+        let area = self.hits.borrow().area(position);
         match mouse.kind {
             MouseEventKind::Down(MouseButton::Left) => {
                 self.dragged = position;
                 let target = self.hits.borrow().target(position);
-                return self.click(target);
+                return self.click(area, target);
             }
             MouseEventKind::Drag(MouseButton::Left) => {
                 let from = std::mem::replace(&mut self.dragged, position);
-                if pane == Some(Pane::Graph) {
+                if area == Some(Area::Graph) {
                     let moved = |from: u16, to: u16| from as isize - to as isize;
                     self.pan_by(moved(from.x, position.x), moved(from.y, position.y));
                 }
             }
             // Terminals without a horizontal wheel can use shift.
             MouseEventKind::ScrollDown if mouse.modifiers.contains(KeyModifiers::SHIFT) => {
-                return self.wheel(pane, step, 0);
+                self.wheel(area, WHEEL, 0);
             }
             MouseEventKind::ScrollUp if mouse.modifiers.contains(KeyModifiers::SHIFT) => {
-                return self.wheel(pane, -step, 0);
+                self.wheel(area, -WHEEL, 0);
             }
-            MouseEventKind::ScrollDown => return self.wheel(pane, 0, step),
-            MouseEventKind::ScrollUp => return self.wheel(pane, 0, -step),
-            MouseEventKind::ScrollRight => return self.wheel(pane, step, 0),
-            MouseEventKind::ScrollLeft => return self.wheel(pane, -step, 0),
+            MouseEventKind::ScrollDown => self.wheel(area, 0, WHEEL),
+            MouseEventKind::ScrollUp => self.wheel(area, 0, -WHEEL),
+            MouseEventKind::ScrollRight => self.wheel(area, WHEEL, 0),
+            MouseEventKind::ScrollLeft => self.wheel(area, -WHEEL, 0),
             _ => {}
         }
         Vec::new()
     }
 
-    fn click(&mut self, target: Option<Target>) -> Vec<Action> {
+    fn click(&mut self, area: Option<Area>, target: Option<Target>) -> Vec<Action> {
         if self.confirming.is_some() {
             // Like a key, a click on anything else means no.
             if let Some(Target::Key(key)) = target {
@@ -461,60 +556,78 @@ impl App {
             };
         }
         self.notice = None;
+        match area {
+            Some(Area::Pane(pane)) => self.panes.focus(pane),
+            Some(Area::Graph) => self.panes.focus(Pane::Details),
+            Some(Area::Help) | None => {}
+        }
         target.map_or(Vec::new(), |target| self.activate(target))
     }
 
     fn activate(&mut self, target: Target) -> Vec<Action> {
         match target {
-            Target::Key(key) => self.key(key),
-            Target::Screen(screen) => {
-                self.help = false;
-                self.show(screen)
+            Target::Key(key) => return self.key(key),
+            Target::Pane(pane) => self.panes.focus(pane),
+            Target::View(view) => self.show_view(view),
+            Target::Proposal => {
+                self.proposal_open = true;
+                self.as_graph = false;
+                self.panes.focus(Pane::Details);
             }
-            Target::Work(id) if self.selected == Some(id) => self.open(id),
-            Target::Work(id) => self.select_assignment(id),
             Target::Decide(id) => {
-                let mut actions = self.go_to_work(id);
-                if self.reviewing.is_none() {
-                    actions.extend(self.open(id));
-                }
-                actions
+                self.close_proposal();
+                self.as_graph = false;
+                self.chosen = None;
+                self.select(self.selection_of(id));
+                self.panes.focus(Pane::Details);
+                self.open();
             }
-            Target::Task(id) if self.task == Some(id) => self
-                .work_on(id)
-                .map_or(Vec::new(), |id| self.go_to_work(id)),
-            Target::Task(id) => {
-                self.task = Some(id);
-                self.scroll.set(0);
-                self.reveal.set(true);
-                Vec::new()
+            Target::Select(selection) => {
+                let was_selected = self.selection == Some(selection);
+                if self.panes.focused() == Pane::Tasks {
+                    self.close_proposal();
+                }
+                if was_selected {
+                    self.open();
+                } else if self.panes.focused() == Pane::Tasks {
+                    self.select_in_list(selection);
+                } else {
+                    self.select(selection);
+                }
             }
             Target::Row(row) => {
-                match &mut self.reviewing {
+                let work = self.work().map(|work| work.id);
+                match work.and_then(|id| self.reviews.get_mut(&id)) {
                     Some(reviewing) if reviewing.cursor != row => reviewing.cursor = row,
-                    _ => self.review_key(KeyCode::Char('c')),
+                    _ => {
+                        self.review_key(KeyCode::Char('c'));
+                    }
                 }
-                Vec::new()
             }
         }
+        Vec::new()
     }
 
-    fn wheel(&mut self, pane: Option<Pane>, x: isize, y: isize) -> Vec<Action> {
+    fn wheel(&mut self, area: Option<Area>, x: isize, y: isize) {
         if self.confirming.is_some() {
-            return Vec::new();
+            return;
         }
-        match pane {
-            Some(pane @ (Pane::Text | Pane::Newest)) => self.scroll_by(pane, y),
-            Some(Pane::List) if y != 0 && self.form.is_none() => return self.select(y.signum()),
-            Some(Pane::Graph) => self.pan_by(x * 2, y),
-            Some(Pane::Review) => {
-                if let Some(reviewing) = &mut self.reviewing {
+        match area {
+            Some(Area::Help) => scroll(&self.help_scroll, y),
+            Some(Area::Graph) => self.pan_by(x * 2, y),
+            Some(Area::Pane(Pane::Tasks)) if y != 0 && self.form.is_none() => {
+                self.select_next(y.signum());
+            }
+            Some(Area::Pane(Pane::Planner)) => scroll(&self.chat_scroll, -y),
+            Some(Area::Pane(Pane::Details)) if self.view() == View::Review => {
+                let work = self.work().map(|work| work.id);
+                if let Some(reviewing) = work.and_then(|id| self.reviews.get_mut(&id)) {
                     reviewing.scroll_by(y);
                 }
             }
-            Some(Pane::List) | None => {}
+            Some(Area::Pane(Pane::Details)) => self.scroll_details(y),
+            Some(Area::Pane(Pane::Tasks)) | None => {}
         }
-        Vec::new()
     }
 
     fn pan_by(&mut self, x: isize, y: isize) {
@@ -528,76 +641,179 @@ impl App {
     /// What waits for the user, most important first, and how to get there.
     pub fn decisions(&self) -> Vec<(String, Target)> {
         let mut decisions = Vec::new();
-        let is_shown = self.screen == Screen::Plan && self.shown_proposal().is_some();
+        let is_visible = self.panes.is_visible(Pane::Details);
+        let is_shown = is_visible && self.shown_proposal().is_some();
         if let Some(proposal) = self.plan.proposals.first().filter(|_| !is_shown) {
             let reason = proposal.reason.lines().next().unwrap_or_default();
             let text = format!("decide about a change of the plan: {reason}");
-            decisions.push((text, Target::Screen(Screen::Plan)));
+            decisions.push((text, Target::Proposal));
         }
-        let is_reading = self.reviewing.is_some();
+        let read = self.reviewing().filter(|_| is_visible);
+        let read = read.map(|reviewing| reviewing.review.assignment);
         let mut add = |text: &str, state| {
             let waiting = self.assignments.iter();
             let waiting = waiting.filter(|a| a.state == state && !is_with_planner(a));
-            let waiting: Vec<_> = waiting.map(|a| a.id).collect();
+            let waiting: Vec<_> = waiting
+                .map(|a| a.id)
+                .filter(|id| Some(*id) != read)
+                .collect();
             if let Some(first) = waiting.first() {
-                let ids: Vec<_> = waiting.iter().map(|id| format!("#{}", id.0)).collect();
-                let text = format!("{text}: {}", ids.join(", "));
+                let names: Vec<_> = waiting.iter().map(|id| self.name(*id)).collect();
+                let text = format!("{text}: {}", names.join(", "));
                 decisions.push((text, Target::Decide(*first)));
             }
         };
-        if !is_reading || self.screen != Screen::Work {
-            add("answer a worker's question", AssignmentState::NeedsInput);
-        }
-        if !is_reading {
-            add("review finished work", AssignmentState::InReview);
-        }
+        add("answer a worker's question", AssignmentState::NeedsInput);
+        add("review finished work", AssignmentState::InReview);
         decisions
     }
 
-    /// Asks for the decision that work needs, if any.
-    fn open(&mut self, id: AssignmentId) -> Vec<Action> {
+    /// What the user calls this work. Only tasks have numbers.
+    pub fn name(&self, id: AssignmentId) -> String {
+        if let Some(task) = self.task_of(id) {
+            return format!("task {}", task.0);
+        }
         let mut assignments = self.assignments.iter();
-        match assignments.find(|a| a.id == id).map(|a| a.state) {
-            Some(AssignmentState::NeedsInput) => {
-                self.form = Some(Form::new(Purpose::Answer { assignment: id }));
-                Vec::new()
+        let found = assignments.find(|a| a.id == id);
+        found.map_or("this work".into(), |a| format!("\"{}\"", a.title))
+    }
+
+    /// Shows the selection in detail, and asks for the decision that it needs, if any.
+    fn open(&mut self) {
+        let was_visible = self.panes.is_visible(Pane::Details);
+        self.panes.focus(Pane::Details);
+        // The user has to see first what this is about.
+        if !was_visible || self.proposal_open || self.selection.is_none() {
+            return;
+        }
+        if self.as_graph {
+            self.as_graph = false;
+            return;
+        }
+        let Some(work) = self.work() else {
+            return;
+        };
+        let assignment = work.id;
+        match work.state {
+            AssignmentState::NeedsInput => self.open_form(Purpose::Answer { assignment }),
+            AssignmentState::InReview => {
+                self.chosen = Some(View::Review);
+                // An earlier request may have failed.
+                self.requested = None;
             }
-            Some(AssignmentState::InReview) => {
-                self.send(|_| Command::ReadReview { assignment: id })
-            }
-            _ => Vec::new(),
+            _ => {}
         }
     }
 
-    /// Shows work, unless that would lose comments on other work.
-    fn go_to_work(&mut self, id: AssignmentId) -> Vec<Action> {
-        self.show(Screen::Work);
-        if let Some(reviewing) = &self.reviewing {
-            if reviewing.review.assignment == id {
-                return Vec::new();
+    /// Leaves what the middle pane shows, step by step until the log of the project.
+    fn back(&mut self) {
+        if !self.panes.is_visible(Pane::Details) {
+            self.panes.show(Pane::Details);
+        } else if self.proposal_open {
+            self.close_proposal();
+        } else if self.as_graph {
+            self.as_graph = false;
+        } else if self.view() == View::Review {
+            match self.reviewing() {
+                Some(reviewing) if !reviewing.comments.is_empty() => {
+                    let assignment = reviewing.review.assignment;
+                    self.confirming = Some(Confirm::LeaveReview(assignment));
+                }
+                _ => self.chosen = Some(View::Output),
             }
-            if !reviewing.comments.is_empty() {
-                self.notice = Some("Finish this review first, or leave it with esc".into());
-                return Vec::new();
-            }
-            self.reviewing = None;
+        } else {
+            self.selection = None;
+            self.chosen = None;
         }
-        self.select_assignment(id)
     }
 
-    /// The work on a task, if it has started.
-    pub fn work_on(&self, task: TaskId) -> Option<AssignmentId> {
-        let state = self.plan.states.iter().find(|state| state.task == task)?;
-        let id = state.assignment?;
-        let mut assignments = self.assignments.iter();
-        assignments.any(|a| a.id == id).then_some(id)
+    /// Puts the proposal aside. It still waits.
+    fn close_proposal(&mut self) {
+        if self.proposal_open {
+            self.proposal_open = false;
+            self.as_graph = false;
+            self.keep_selection();
+        }
     }
 
-    fn shows_graph(&self) -> bool {
-        self.screen == Screen::Plan && self.as_graph
+    fn toggle_graph(&mut self) {
+        let is_shown = self.panes.is_visible(Pane::Details) && self.view() == View::Graph;
+        if is_shown {
+            self.as_graph = false;
+        } else if self.has_graph() {
+            self.show_view(View::Graph);
+            self.panes.focus(Pane::Details);
+        } else {
+            self.notice = Some("There are no tasks yet".into());
+        }
     }
 
-    /// The graph on the plan screen: the plan, or what a proposal would make of it.
+    fn show_view(&mut self, view: View) {
+        self.panes.show(Pane::Details);
+        self.as_graph = view == View::Graph;
+        self.reveal.set(true);
+        if matches!(view, View::Output | View::Instructions | View::Review) {
+            self.chosen = Some(view);
+        }
+    }
+
+    /// What the middle pane can show now.
+    pub fn views(&self) -> Vec<View> {
+        let mut views = Vec::new();
+        if self.shown_proposal().is_some() {
+            views.push(View::Changes);
+        } else if let Some(selection) = self.selection {
+            let work = self.work();
+            if work.is_some() {
+                views.push(View::Output);
+            }
+            if matches!(selection, Selection::Task(_)) {
+                views.push(View::Instructions);
+            }
+            if work.is_some_and(|work| work.state == AssignmentState::InReview) {
+                views.push(View::Review);
+            }
+        } else {
+            views.push(View::Log);
+        }
+        if self.has_graph() {
+            views.push(View::Graph);
+        }
+        views
+    }
+
+    /// What the middle pane shows.
+    pub fn view(&self) -> View {
+        if self.as_graph && self.has_graph() {
+            return View::Graph;
+        }
+        if self.shown_proposal().is_some() {
+            return View::Changes;
+        }
+        let Some(selection) = self.selection else {
+            return View::Log;
+        };
+        if let Some(chosen) = self.chosen.filter(|view| self.views().contains(view)) {
+            return chosen;
+        }
+        match (selection, self.work().map(|work| work.state)) {
+            (_, Some(AssignmentState::InReview)) => View::Review,
+            // Nobody works on it, so there is nothing newer than the instructions.
+            (
+                Selection::Task(_),
+                None | Some(AssignmentState::Queued | AssignmentState::Cancelled),
+            ) => View::Instructions,
+            _ => View::Output,
+        }
+    }
+
+    /// A proposal that does not fit has no graph, only a problem.
+    fn has_graph(&self) -> bool {
+        let fits = self.shown_proposal().is_none_or(|p| p.result.is_ok());
+        fits && !self.shown_graph().tasks.is_empty()
+    }
+
+    /// The plan, or what the shown proposal would make of it.
     pub fn shown_graph(&self) -> &Graph {
         match self.shown_proposal().map(|proposal| &proposal.result) {
             Some(Ok(graph)) => graph,
@@ -605,145 +821,163 @@ impl App {
         }
     }
 
-    fn select_neighbor(&mut self, direction: Direction) -> Vec<Action> {
-        let next = Layout::new(self.shown_graph()).next(self.task, direction);
-        if next.is_some() {
-            self.task = next;
-            self.scroll.set(0);
-        }
-        self.reveal.set(true);
-        Vec::new()
-    }
-
-    fn review_key(&mut self, key: KeyCode) {
-        let Some(reviewing) = &mut self.reviewing else {
-            return;
-        };
-        match key {
-            KeyCode::Down | KeyCode::Char('j') => reviewing.move_by(1),
-            KeyCode::Up | KeyCode::Char('k') => reviewing.move_by(-1),
-            KeyCode::PageDown => reviewing.move_by(PAGE as isize),
-            KeyCode::PageUp => reviewing.move_by(-(PAGE as isize)),
-            KeyCode::Right | KeyCode::Char(']') => reviewing.move_to_file(true),
-            KeyCode::Left | KeyCode::Char('[') => reviewing.move_to_file(false),
-            KeyCode::Char('c') => {
-                let row = reviewing.cursor;
-                if reviewing.file(row).is_none() {
-                    self.notice = Some("Move to a line of a file to comment on it".into());
-                    return;
-                }
-                let mut form = Form::new(Purpose::Comment { row });
-                form.text = reviewing.comments.get(&row).cloned().unwrap_or_default();
-                self.form = Some(form);
-            }
-            KeyCode::Char('r') => self.form = Some(Form::new(Purpose::Changes)),
-            // An approval would drop the comments.
-            KeyCode::Char('a') if !reviewing.comments.is_empty() => {
-                self.notice = Some("Send your comments with r, or leave to drop them".into());
-            }
-            KeyCode::Char('a') => self.confirming = Some(Confirm::Approve),
-            KeyCode::Esc | KeyCode::Char('q') if reviewing.comments.is_empty() => {
-                self.reviewing = None;
-            }
-            KeyCode::Esc | KeyCode::Char('q') => self.confirming = Some(Confirm::LeaveReview),
-            _ => {}
-        }
-    }
-
-    /// Closes the review when a decision was made, here or in another client.
-    fn check_review(&mut self) {
-        let waiting = |id| {
-            let mut assignments = self.assignments.iter();
-            assignments.any(|a| a.id == id && a.state == AssignmentState::InReview)
-        };
-        let shown = self.reviewing.as_ref().map(|r| r.review.assignment);
-        if shown.is_some_and(|id| !waiting(id)) {
-            self.reviewing = None;
-        }
-    }
-
-    pub fn selected(&self) -> Option<&Assignment> {
-        let selected = self.selected?;
-        self.assignments.iter().find(|a| a.id == selected)
-    }
-
-    fn show(&mut self, screen: Screen) -> Vec<Action> {
-        self.screen = screen;
-        self.proposal_hidden = false;
-        self.reveal.set(true);
-        self.scroll.set(0);
-        Vec::new()
-    }
-
-    /// The proposal that covers the plan until the user decides or puts it aside.
+    /// The proposal that covers the selection until the user decides or puts it aside.
     pub fn shown_proposal(&self) -> Option<&Proposal> {
-        self.plan
-            .proposals
-            .first()
-            .filter(|_| !self.proposal_hidden)
+        self.plan.proposals.first().filter(|_| self.proposal_open)
     }
 
+    /// The review that the middle pane shows.
+    pub fn reviewing(&self) -> Option<&Reviewing> {
+        let work = self.work().filter(|_| self.view() == View::Review)?;
+        self.reviews.get(&work.id)
+    }
+
+    /// Whether the user has written comments that were not sent yet.
+    pub fn has_comments(&self) -> bool {
+        let mut reviews = self.reviews.values();
+        reviews.any(|reviewing| !reviewing.comments.is_empty())
+    }
+
+    /// The work on the selected task, or the work that is selected itself.
+    pub fn work(&self) -> Option<&Assignment> {
+        let id = match self.selection? {
+            Selection::Task(task) => return self.work_on(task),
+            Selection::Work(id) => id,
+        };
+        self.assignments.iter().find(|a| a.id == id)
+    }
+
+    /// The work on a task, if it has started.
+    pub fn work_on(&self, task: TaskId) -> Option<&Assignment> {
+        let state = self.plan.states.iter().find(|state| state.task == task)?;
+        let id = state.assignment?;
+        self.assignments.iter().find(|a| a.id == id)
+    }
+
+    fn task_of(&self, id: AssignmentId) -> Option<TaskId> {
+        let mut states = self.plan.states.iter();
+        let state = states.find(|state| state.assignment == Some(id))?;
+        Some(state.task)
+    }
+
+    fn selection_of(&self, id: AssignmentId) -> Selection {
+        self.task_of(id)
+            .map_or(Selection::Work(id), Selection::Task)
+    }
+
+    /// The selected task, if it is in the plan or in the proposal that is shown.
     pub fn selected_task(&self) -> Option<&Task> {
-        self.shown_graph().task(self.task?)
+        self.shown_graph().task(self.selected_id()?)
     }
 
-    /// Moves through the tasks in the order in which they are shown: by milestone.
-    fn select_task(&mut self, step: isize) {
+    pub fn selected_id(&self) -> Option<TaskId> {
+        match self.selection? {
+            Selection::Task(task) => Some(task),
+            Selection::Work(_) => None,
+        }
+    }
+
+    /// Work that belongs to no task of the plan, such as bringing in new commits.
+    pub fn other_work(&self) -> impl Iterator<Item = &Assignment> {
+        let assignments = self.assignments.iter();
+        assignments.filter(|assignment| self.task_of(assignment.id).is_none())
+    }
+
+    fn select_neighbor(&mut self, direction: Direction) {
+        let next = Layout::new(self.shown_graph()).next(self.selected_id(), direction);
+        if let Some(task) = next {
+            self.select(Selection::Task(task));
+        }
+        self.reveal.set(true);
+    }
+
+    /// Moves through the tasks in the order in which they are shown, by milestone, and then
+    /// through the other work.
+    fn select_next(&mut self, step: isize) {
         let graph = &self.plan.graph;
         let milestones = graph.milestones.iter().map(|milestone| Some(milestone.id));
         let mut shown = Vec::new();
         for milestone in milestones.chain([None]) {
-            let tasks = graph
-                .tasks
-                .iter()
-                .filter(|task| task.milestone == milestone);
-            shown.extend(tasks.map(|task| task.id));
+            let tasks = graph.tasks.iter();
+            let tasks = tasks.filter(|task| task.milestone == milestone);
+            shown.extend(tasks.map(|task| Selection::Task(task.id)));
         }
+        shown.extend(self.other_work().map(|work| Selection::Work(work.id)));
         let Some(last) = shown.len().checked_sub(1) else {
             return;
         };
-        let current = shown.iter().position(|id| Some(*id) == self.task);
+        let current = shown.iter().position(|one| Some(*one) == self.selection);
         let next = current.map_or(0, |index| index.saturating_add_signed(step).min(last));
-        self.task = Some(shown[next]);
+        self.select_in_list(shown[next]);
     }
 
-    /// Moves the selection. The first press selects the newest assignment.
-    fn select(&mut self, step: isize) -> Vec<Action> {
-        self.scroll.set(0);
-        match self.screen {
-            Screen::Work => {}
-            Screen::Plan => {
-                self.select_task(step);
-                return Vec::new();
+    /// Selects something in the list of tasks, and shows it next to the list.
+    fn select_in_list(&mut self, selection: Selection) {
+        self.close_proposal();
+        self.select(selection);
+        if self.panes.columns.get() != Columns::One {
+            self.panes.show(Pane::Details);
+        }
+    }
+
+    fn select(&mut self, selection: Selection) {
+        if self.selection != Some(selection) {
+            self.selection = Some(selection);
+            self.chosen = None;
+        }
+        self.reveal.set(true);
+    }
+
+    /// Follows the selection when the plan has changed.
+    fn keep_selection(&mut self) {
+        let is_known = match self.selection {
+            None => return,
+            Some(Selection::Task(task)) => self.shown_graph().task(task).is_some(),
+            Some(Selection::Work(id)) => {
+                if let Some(task) = self.task_of(id) {
+                    self.selection = Some(Selection::Task(task));
+                }
+                self.work().is_some()
             }
-            Screen::Planner => return Vec::new(),
-        }
-        let Some(last) = self.assignments.len().checked_sub(1) else {
-            return Vec::new();
         };
-        let current = self
-            .assignments
-            .iter()
-            .position(|a| Some(a.id) == self.selected);
-        let next = current.map_or(last, |index| index.saturating_add_signed(step).min(last));
-        self.select_assignment(self.assignments[next].id)
-    }
-
-    fn select_assignment(&mut self, id: AssignmentId) -> Vec<Action> {
-        if self.selected == Some(id) {
-            return Vec::new();
+        if !is_known {
+            self.selection = None;
+            self.chosen = None;
         }
-        self.scroll.set(0);
-        self.selected = Some(id);
-        self.activity.clear();
-        self.follow()
     }
 
-    /// Asks what the selected worker did so far. Events report what follows.
-    fn follow(&mut self) -> Vec<Action> {
-        match self.selected {
-            Some(assignment) => self.send(|_| Command::Activity { assignment }),
-            None => Vec::new(),
+    fn set_plan(&mut self, plan: Plan) {
+        let first = |plan: &Plan| plan.proposals.first().map(|proposal| proposal.id);
+        let is_new = first(&plan) != first(&self.plan);
+        let before = std::mem::replace(&mut self.plan, plan);
+        // A cancelled attempt is history when the task gets new work.
+        for old in &before.states {
+            let mut states = self.plan.states.iter();
+            let now = states.find(|state| state.task == old.task);
+            if now.is_some_and(|now| now.assignment != old.assignment) {
+                self.assignments.retain(|a| Some(a.id) != old.assignment);
+            }
+        }
+        if self.plan.proposals.is_empty() {
+            self.proposal_open = false;
+        } else if is_new && self.view() == View::Log {
+            // Nothing else is shown that it could cover.
+            self.proposal_open = true;
+        }
+        self.as_graph &= self.has_graph();
+        self.keep_selection();
+    }
+
+    /// Forgets a review when a decision was made, here or in another client.
+    fn check_reviews(&mut self) {
+        let assignments = &self.assignments;
+        let is_waiting = |id: AssignmentId| {
+            let mut assignments = assignments.iter();
+            assignments.any(|a| a.id == id && a.state == AssignmentState::InReview)
+        };
+        self.reviews.retain(|id, _| is_waiting(*id));
+        if self.requested.is_some_and(|id| !is_waiting(id)) {
+            self.requested = None;
         }
     }
 
@@ -769,21 +1003,24 @@ impl App {
             }),
             Purpose::Answer { .. } | Purpose::Message if text.is_empty() => Vec::new(),
             Purpose::Message => {
-                self.scroll.set(0);
+                self.chat_scroll.set(0);
                 self.send(|path| Command::Tell { path, text })
             }
-            Purpose::Comment { row } => {
-                if let Some(reviewing) = &mut self.reviewing {
-                    if text.is_empty() {
-                        reviewing.comments.remove(&row);
-                    } else {
-                        reviewing.comments.insert(row, text);
-                    }
+            Purpose::Comment { assignment, row } => {
+                let Some(reviewing) = self.reviews.get_mut(&assignment) else {
+                    self.notice = Some(DECIDED.into());
+                    return Vec::new();
+                };
+                if text.is_empty() {
+                    reviewing.comments.remove(&row);
+                } else {
+                    reviewing.comments.insert(row, text);
                 }
                 Vec::new()
             }
-            Purpose::Changes => {
-                let Some(reviewing) = &self.reviewing else {
+            Purpose::Changes { assignment } => {
+                let Some(reviewing) = self.reviews.get(&assignment) else {
+                    self.notice = Some(DECIDED.into());
                     return Vec::new();
                 };
                 let comment = reviewing.message(&text);
@@ -791,7 +1028,6 @@ impl App {
                     self.notice = Some("Say what has to change".into());
                     return Vec::new();
                 }
-                let assignment = reviewing.review.assignment;
                 let commit = reviewing.review.commit.clone();
                 // The comments stay until the daemon confirms the new state.
                 self.send(|_| Command::RequestChanges {
@@ -855,23 +1091,16 @@ impl App {
                     Some(known) => *known = assignment,
                     None => self.assignments.push(assignment),
                 }
-                self.check_review();
+                self.check_reviews();
             }
             Event::Activity { assignment, line } => {
-                if self.selected == Some(assignment) {
+                if self.followed == Some(assignment) {
                     self.activity.push(line);
                     let excess = self.activity.len().saturating_sub(LOG_LENGTH);
                     self.activity.drain(..excess);
                 }
             }
-            Event::PlanChanged { plan } => {
-                let shown = |plan: &Plan| plan.proposals.first().map(|proposal| proposal.id);
-                if shown(&plan) != shown(&self.plan) {
-                    self.proposal_hidden = false;
-                    self.scroll.set(0);
-                }
-                self.plan = plan;
-            }
+            Event::PlanChanged { plan } => self.set_plan(plan),
             Event::Chat { message } => {
                 if self.chat.last().is_none_or(|last| last.id < message.id) {
                     self.chat.push(message);
@@ -893,24 +1122,33 @@ impl App {
             Reply::Opened(opened) => {
                 self.project = Some(opened.project);
                 self.assignments = opened.assignments;
-                self.check_review();
+                // Other work may be ready now, so only comments are worth keeping.
+                self.reviews.retain(|_, r| !r.comments.is_empty());
+                self.requested = None;
+                self.check_reviews();
                 self.log = opened.history;
-                self.plan = opened.plan;
                 self.chat = opened.chat;
-                return self.follow();
+                self.set_plan(opened.plan);
+                self.followed = None;
             }
             Reply::Done if stopping => return vec![Action::Quit],
             Reply::Activity { assignment, lines } => {
                 // The selection may have moved on.
-                if self.selected == Some(assignment) {
+                if self.followed == Some(assignment) {
                     self.activity = lines;
                 }
             }
             Reply::Review(review) => {
-                let found = self.selected().filter(|a| a.id == review.assignment);
-                if let Some(assignment) = found {
+                let id = review.assignment;
+                let mut waiting = self.assignments.iter();
+                let waiting = waiting.find(|a| a.id == id && a.state == AssignmentState::InReview);
+                let has_comments = self
+                    .reviews
+                    .get(&id)
+                    .is_some_and(|r| !r.comments.is_empty());
+                if let Some(assignment) = waiting.filter(|_| !has_comments) {
                     let summary = assignment.summary.clone().unwrap_or_default();
-                    self.reviewing = Some(Reviewing::new(*review, &summary));
+                    self.reviews.insert(id, Reviewing::new(*review, &summary));
                 }
             }
             Reply::Done | Reply::Projects { .. } | Reply::Plan(_) | Reply::Text { .. } => {}
@@ -924,6 +1162,11 @@ impl App {
 pub fn is_with_planner(assignment: &Assignment) -> bool {
     let question = assignment.question.as_ref();
     question.is_some_and(|question| question.waits_for == Respondent::Planner)
+}
+
+/// Drawing limits the result to what exists.
+fn scroll(position: &Cell<usize>, step: isize) {
+    position.set(position.get().saturating_add_signed(step));
 }
 
 #[cfg(test)]
@@ -977,15 +1220,15 @@ pub mod tests {
         app
     }
 
-    fn respond(app: &mut App, id: u64, result: Reply) -> Vec<Action> {
+    pub fn respond(app: &mut App, id: u64, result: Reply) -> Vec<Action> {
         app.update(Message::Server(ServerMessage::Response { id, result }))
     }
 
-    fn event(app: &mut App, event: Event) {
+    pub fn event(app: &mut App, event: Event) {
         app.update(Message::Server(ServerMessage::Event(event)));
     }
 
-    fn press(app: &mut App, key: char) -> Vec<Action> {
+    pub fn press(app: &mut App, key: char) -> Vec<Action> {
         app.update(Message::Key(KeyCode::Char(key).into()))
     }
 
@@ -1096,8 +1339,52 @@ pub mod tests {
         for assignment in assignments {
             event(&mut app, Event::AssignmentChanged { assignment });
         }
-        press(&mut app, 'j');
+        if let Some(last) = app.assignments.last() {
+            let id = last.id;
+            choose(&mut app, id);
+        }
         app
+    }
+
+    /// Selects work like a click in the list of tasks.
+    pub fn choose(app: &mut App, id: AssignmentId) -> Vec<Action> {
+        app.select_in_list(app.selection_of(id));
+        app.settle()
+    }
+
+    /// An app with a plan in which the tasks 1, 2, ... belong to the assignments 11, 12, ...
+    pub fn planned_work(states: &[AssignmentState]) -> App {
+        let mut app = opened(ProjectState::Active, &[]);
+        let titles: Vec<_> = states.iter().map(|state| format!("{state:?}")).collect();
+        let titles: Vec<_> = titles.iter().map(String::as_str).collect();
+        let graph = graph(&titles);
+        for (task, state) in graph.tasks.iter().zip(states) {
+            let mut assignment = assignment(task.id.0 + 10, *state);
+            assignment.title.clone_from(&task.title);
+            event(&mut app, Event::AssignmentChanged { assignment });
+        }
+        let task_state = |task: &Task| TaskState {
+            task: task.id,
+            progress: Progress::Assigned,
+            readiness: Readiness::Ready,
+            held_back_by: None,
+            assignment: Some(AssignmentId(task.id.0 + 10)),
+        };
+        let plan = Plan {
+            revision: 4,
+            states: graph.tasks.iter().map(task_state).collect(),
+            graph,
+            proposals: Vec::new(),
+        };
+        event(&mut app, Event::PlanChanged { plan });
+        app
+    }
+
+    /// Adds this proposal to the plan.
+    pub fn propose(app: &mut App, proposal: i64) {
+        let mut next = app.plan.clone();
+        next.proposals = plan(proposal).proposals;
+        event(app, Event::PlanChanged { plan: next });
     }
 
     fn enter(app: &mut App, text: &str) -> Vec<Action> {
@@ -1296,7 +1583,7 @@ pub mod tests {
     fn m_writes_to_the_planner_from_anywhere() {
         let mut app = opened(ProjectState::Active, &[]);
         press(&mut app, 'm');
-        assert_eq!(app.screen, Screen::Planner);
+        assert_eq!(app.panes.focused(), Pane::Planner);
         let tell = Command::Tell {
             path: "/work/demo".into(),
             text: "Hi".into(),
@@ -1305,44 +1592,95 @@ pub mod tests {
     }
 
     #[test]
-    fn keys_for_work_do_nothing_on_other_screens() {
-        let mut app = working(vec![assignment(1, AssignmentState::Running)]);
-        app.update(Message::Key(KeyCode::Tab.into()));
-        assert_eq!(app.screen, Screen::Plan);
-        press(&mut app, 'c');
-        assert_eq!(app.confirming, None);
+    fn keys_never_decide_about_something_that_is_hidden() {
+        use AssignmentState::{Failed, InReview, NeedsInput, Running};
+        let keys = ['a', 'x', 'r', 'c', '\n'];
+        let hide: [fn(&mut App); 4] = [
+            |app| {
+                app.panes.columns.set(Columns::Two);
+                press(app, '3');
+                press(app, '1');
+            },
+            |app| {
+                app.panes.columns.set(Columns::One);
+                press(app, '1');
+            },
+            |app| {
+                press(app, 'g');
+                press(app, '1');
+            },
+            |app| app.help = true,
+        ];
+        for (index, hide) in hide.into_iter().enumerate() {
+            for key in keys {
+                for state in [Failed, InReview, NeedsInput, Running] {
+                    let mut app = reviewed(planned_work(&[state]), 11);
+                    hide(&mut app);
+                    let code = match key {
+                        '\n' => KeyCode::Enter,
+                        key => KeyCode::Char(key),
+                    };
+                    let actions = app.update(Message::Key(code.into()));
+                    assert_eq!(actions, [], "{key:?} with {state:?} in case {index}");
+                    assert_eq!((&app.form, &app.confirming), (&None, &None));
+                }
+                if index != 2 {
+                    let mut app = proposing();
+                    hide(&mut app);
+                    press(&mut app, key);
+                    assert_eq!((&app.form, &app.confirming), (&None, &None));
+                }
+            }
+        }
+    }
+
+    /// Selects this work, and answers the request for its review.
+    fn reviewed(mut app: App, id: i64) -> App {
+        choose(&mut app, AssignmentId(id));
+        let mut review = crate::review::tests::review();
+        review.assignment = AssignmentId(id);
+        respond(&mut app, 9, Reply::Review(Box::new(review)));
+        app
     }
 
     pub fn reviewing() -> App {
-        let mut app = working(vec![assignment(1, AssignmentState::InReview)]);
-        app.update(Message::Key(KeyCode::Enter.into()));
-        let result = Reply::Review(Box::new(crate::review::tests::review()));
-        app.update(Message::Server(ServerMessage::Response { id: 9, result }));
+        let mut app = reviewed(working(vec![assignment(1, AssignmentState::InReview)]), 1);
+        press(&mut app, '2');
         app
     }
 
     #[test]
     fn finished_work_is_opened_and_approved() {
         let mut app = working(vec![assignment(1, AssignmentState::InReview)]);
-        let read = Command::ReadReview {
-            assignment: AssignmentId(1),
-        };
+        app.update(Message::Key(KeyCode::Esc.into()));
+        app.update(Message::Key(KeyCode::Esc.into()));
+        assert_eq!(app.view(), View::Log);
+        let id = AssignmentId(1);
+        let requests = [
+            Action::Send(Command::Activity { assignment: id }),
+            Action::Send(Command::ReadReview { assignment: id }),
+        ];
+        assert_eq!(press(&mut app, 'j'), requests);
+        let message = "disk full".into();
+        assert_eq!(respond(&mut app, 9, Reply::Error { message }), []);
+        // The request can be repeated.
         assert_eq!(
             app.update(Message::Key(KeyCode::Enter.into())),
-            [Action::Send(read)]
+            requests[1..]
         );
 
         let mut app = reviewing();
         press(&mut app, 'a');
-        let (assignment_id, commit) = (AssignmentId(1), "abc".to_owned());
+        let commit = "abc".to_owned();
         let approve = Command::Approve {
-            assignment: assignment_id,
+            assignment: id,
             commit,
         };
         assert_eq!(press(&mut app, 'y'), [Action::Send(approve)]);
         let assignment = assignment(1, AssignmentState::Approved);
         event(&mut app, Event::AssignmentChanged { assignment });
-        assert!(app.reviewing.is_none());
+        assert!(app.reviews.is_empty());
+        assert_eq!(app.view(), View::Output);
     }
 
     #[test]
@@ -1355,8 +1693,12 @@ pub mod tests {
         enter(&mut app, "Split this");
         press(&mut app, 'a');
         assert_eq!(app.confirming, None);
-        press(&mut app, 'q');
-        assert_eq!(app.confirming, Some(Confirm::LeaveReview));
+        assert_eq!(press(&mut app, 'q'), []);
+        assert_eq!(app.confirming, Some(Confirm::Quit));
+        press(&mut app, 'n');
+        app.update(Message::Key(KeyCode::Esc.into()));
+        let leave = Confirm::LeaveReview(AssignmentId(1));
+        assert_eq!(app.confirming, Some(leave));
         press(&mut app, 'n');
 
         press(&mut app, 'r');
@@ -1366,6 +1708,178 @@ pub mod tests {
             comment: "Almost\n\nsrc/a.rs:\nSplit this".into(),
         };
         assert_eq!(enter(&mut app, "Almost"), [Action::Send(request)]);
-        assert!(app.reviewing.is_some(), "the daemon may refuse it");
+        assert!(app.reviewing().is_some(), "the daemon may refuse it");
+
+        app.update(Message::Key(KeyCode::Esc.into()));
+        press(&mut app, 'y');
+        assert!(!app.has_comments());
+        assert_eq!(app.view(), View::Output);
+    }
+
+    #[test]
+    fn comments_stay_while_the_user_looks_at_something_else() {
+        let states = [AssignmentState::InReview, AssignmentState::Running];
+        let mut app = reviewed(planned_work(&states), 11);
+        press(&mut app, ']');
+        press(&mut app, 'c');
+        enter(&mut app, "Split this");
+        press(&mut app, 'j');
+        assert_eq!(app.selection, Some(Selection::Task(TaskId(2))));
+        propose(&mut app, 7);
+        press(&mut app, 'o');
+        press(&mut app, 'g');
+        press(&mut app, 'o');
+        press(&mut app, '1');
+        let first = Selection::Task(TaskId(1));
+        app.activate(Target::Select(first));
+        // An answer that comes late does not replace them either.
+        let mut app = reviewed(app, 11);
+        assert_eq!(app.reviewing().unwrap().comments.len(), 1);
+
+        app.update(Message::Disconnected);
+        app.update(Message::Connected);
+        assert!(app.has_comments());
+    }
+
+    #[test]
+    fn a_form_about_work_that_was_decided_elsewhere_changes_nothing() {
+        for key in ['c', 'r'] {
+            let mut app = reviewing();
+            press(&mut app, ']');
+            press(&mut app, key);
+            let assignment = assignment(1, AssignmentState::Approved);
+            event(&mut app, Event::AssignmentChanged { assignment });
+            assert_eq!(enter(&mut app, "Wrong"), []);
+            assert_eq!(app.notice.as_deref(), Some(DECIDED));
+        }
+    }
+
+    #[test]
+    fn an_approval_is_for_the_commit_that_was_shown() {
+        let mut app = reviewing();
+        press(&mut app, 'a');
+        let mut newer = crate::review::tests::review();
+        newer.commit = "def".into();
+        respond(&mut app, 10, Reply::Review(Box::new(newer)));
+        let approve = Command::Approve {
+            assignment: AssignmentId(1),
+            commit: "abc".into(),
+        };
+        assert_eq!(press(&mut app, 'y'), [Action::Send(approve)]);
+    }
+
+    #[test]
+    fn a_task_and_its_work_are_one_selection() {
+        use AssignmentState::{Done, Failed, InReview, NeedsInput, Queued, Running};
+        let states = [Queued, Running, NeedsInput, InReview, Failed, Done];
+        let mut app = planned_work(&states);
+        let views = [
+            View::Instructions,
+            View::Output,
+            View::Output,
+            View::Review,
+            View::Output,
+            View::Output,
+        ];
+        for (index, view) in (1..).zip(views) {
+            let assignment = AssignmentId(index + 10);
+            let follow = Action::Send(Command::Activity { assignment });
+            assert_eq!(press(&mut app, 'j')[0], follow);
+            assert_eq!(app.selection, Some(Selection::Task(TaskId(index))));
+            assert_eq!(app.view(), view);
+        }
+        assert_eq!(app.other_work().count(), 0);
+
+        // A view that the user chose stays until something else is selected.
+        press(&mut app, 'v');
+        assert_eq!(app.view(), View::Instructions);
+        press(&mut app, 'k');
+        press(&mut app, 'j');
+        assert_eq!(app.view(), View::Output);
+    }
+
+    #[test]
+    fn other_work_is_selected_after_the_tasks_and_can_be_decided() {
+        let mut app = planned_work(&[AssignmentState::Running]);
+        let mut other = assignment(5, AssignmentState::NeedsInput);
+        event(
+            &mut app,
+            Event::AssignmentChanged {
+                assignment: other.clone(),
+            },
+        );
+        press(&mut app, 'j');
+        press(&mut app, 'j');
+        assert_eq!(app.selection, Some(Selection::Work(AssignmentId(5))));
+        press(&mut app, 'a');
+        let answer = Command::Answer {
+            assignment: AssignmentId(5),
+            answer: "yes".into(),
+        };
+        assert_eq!(enter(&mut app, "yes"), [Action::Send(answer)]);
+        press(&mut app, 'c');
+        let cancel = Command::Cancel {
+            assignment: AssignmentId(5),
+        };
+        assert_eq!(press(&mut app, 'y'), [Action::Send(cancel)]);
+        other.state = AssignmentState::InReview;
+        event(&mut app, Event::AssignmentChanged { assignment: other });
+        let mut app = reviewed(app, 5);
+        press(&mut app, 'a');
+        assert!(matches!(
+            app.confirming,
+            Some(Confirm::Approve(AssignmentId(5), _))
+        ));
+    }
+
+    #[test]
+    fn the_selection_follows_the_plan() {
+        // New work is known before the plan says which task it belongs to.
+        let mut app = working(vec![assignment(11, AssignmentState::Running)]);
+        assert_eq!(app.selection, Some(Selection::Work(AssignmentId(11))));
+        let plan = planned_work(&[AssignmentState::Running]).plan;
+        event(&mut app, Event::PlanChanged { plan: plan.clone() });
+        assert_eq!(app.selection, Some(Selection::Task(TaskId(1))));
+
+        // The task gets new work after the old one was cancelled.
+        let mut again = plan;
+        again.states[0].assignment = Some(AssignmentId(12));
+        let assignment = assignment(12, AssignmentState::Running);
+        event(&mut app, Event::AssignmentChanged { assignment });
+        event(&mut app, Event::PlanChanged { plan: again });
+        assert_eq!(app.work().map(|work| work.id), Some(AssignmentId(12)));
+        assert_eq!(app.other_work().count(), 0);
+
+        event(
+            &mut app,
+            Event::PlanChanged {
+                plan: Plan::default(),
+            },
+        );
+        assert_eq!(app.selection, None);
+    }
+
+    #[test]
+    fn a_proposal_does_not_cover_what_the_user_reads() {
+        let mut app = planned_work(&[AssignmentState::NeedsInput]);
+        press(&mut app, 'j');
+        press(&mut app, 'v');
+        propose(&mut app, 7);
+        assert_eq!(app.view(), View::Instructions);
+        assert_eq!(app.decisions()[0].1, Target::Proposal);
+        press(&mut app, 'a');
+        assert_eq!(app.confirming, None, "the key was for the question");
+        app.update(Message::Key(KeyCode::Esc.into()));
+
+        press(&mut app, 'o');
+        assert_eq!(app.view(), View::Changes);
+        app.update(Message::Key(KeyCode::Esc.into()));
+        assert_eq!(app.view(), View::Instructions);
+        // Selecting a task puts it aside, too.
+        press(&mut app, 'o');
+        press(&mut app, '1');
+        press(&mut app, 'j');
+        assert_eq!(app.view(), View::Instructions);
+        assert_eq!(app.decisions()[0].1, Target::Proposal);
     }
 }

@@ -7,6 +7,7 @@ mod app;
 mod form;
 mod graph;
 mod mouse;
+mod panes;
 mod review;
 mod view;
 

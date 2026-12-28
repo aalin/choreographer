@@ -908,7 +908,10 @@ fn a_connected_agent_can_cancel_running_work() {
     let progress = opened(&mut client, &workers).plan.states[0].progress;
     assert_eq!(progress, Progress::Open);
     let log = history(&mut client, &workers);
-    assert!(log.contains("A connected agent cancelled #1"), "{log}");
+    assert!(
+        log.contains("Task 1: Cancelled by a connected agent"),
+        "{log}"
+    );
 
     let answer = connected(&workers, "cancel_work", r#"{"assignment":1}"#);
     assert!(answer.contains("already ended"), "{answer}");
@@ -942,7 +945,7 @@ fn a_connected_agent_can_retry_failed_work_of_the_same_project() {
     assert_eq!(workers.messages().len(), 1, "it was the same session");
     let log = history(&mut client, &workers);
     assert!(
-        log.contains("#1 Trying again for a connected agent"),
+        log.contains("Task 1: Trying again for a connected agent"),
         "{log}"
     );
     let answer = connected(&workers, "retry_work", r#"{"assignment":1}"#);
@@ -1679,6 +1682,14 @@ fn merged_work_reaches_the_main_branch_only_through_promote() {
         workers.git(&["show", &format!("{INTEGRATION}:mine")]),
         "original"
     );
+    let log = history(&mut client, &workers);
+    assert!(log.contains("Task 1: Added \"Work\""), "{log}");
+    assert!(log.contains("Task 1: Merged"), "{log}");
+    let mut lines = log.lines();
+    let is_sync =
+        |line: &str| line.starts_with("Bring in new commits") && line.ends_with(": Merged");
+    assert!(lines.any(is_sync), "{log}");
+    assert!(!log.contains('#'), "assignments have no names here: {log}");
 
     let mine = workers.setup.project().join("mine");
     fs::write(&mine, "unfinished").unwrap();

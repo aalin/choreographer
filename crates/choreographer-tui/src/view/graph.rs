@@ -1,15 +1,15 @@
 //! The plan as boxes and lines.
 
-use super::{SELECTED, plan};
-use crate::app::App;
+use super::{SELECTED, cut, plan};
+use crate::app::{App, Selection};
 use crate::graph::{BOX_HEIGHT, BOX_WIDTH, Layout, Node};
-use crate::mouse::{Pane, Target};
+use crate::mouse::{Area, Target};
 use choreographer_core::graph::{Task, TaskId};
 use ratatui::Frame;
 use ratatui::layout::Rect;
 use ratatui::style::{Color, Style, Stylize};
 use ratatui::text::{Line, Span};
-use ratatui::widgets::{Block, Paragraph};
+use ratatui::widgets::Paragraph;
 use std::collections::BTreeMap;
 
 /// The sides of a cell that a line touches.
@@ -21,24 +21,15 @@ const RIGHT: u8 = 8;
 /// The sides of a cell that lines touch, and whether one of them belongs to the selected task.
 type Cells = BTreeMap<(usize, usize), (u8, bool)>;
 
-pub fn draw_graph(frame: &mut Frame<'_>, app: &App, area: Rect) {
+/// Returns how to see the rest, if the graph does not fit.
+pub fn draw_graph(frame: &mut Frame<'_>, app: &App, inner: Rect) -> Option<&'static str> {
     let graph = app.shown_graph();
     let layout = Layout::new(graph);
-    let title = match app.shown_proposal() {
-        Some(proposal) => format!(" Proposal {} as a graph ", proposal.id.0),
-        None => format!(" Plan, revision {} ", app.plan.revision),
-    };
-    let mut block = Block::bordered().title(title);
-    let inner = block.inner(area);
     let (width, height) = (inner.width as usize, inner.height as usize);
-    if layout.width > width || layout.height > height {
-        block = block.title_bottom(" drag or scroll to move ".dark_gray());
-    }
-    frame.render_widget(block, area);
-    app.hits.borrow_mut().add_pane(area, Pane::Graph);
+    app.hits.borrow_mut().add_area(inner, Area::Graph);
 
     let (mut left, mut top) = app.pan.get();
-    let selected = app.task.and_then(|task| layout.node(task));
+    let selected = app.selected_id().and_then(|task| layout.node(task));
     if let Some(node) = selected.filter(|_| app.reveal.take()) {
         left = reveal(left, node.x, BOX_WIDTH, width);
         top = reveal(top, node.y, BOX_HEIGHT, height);
@@ -47,7 +38,7 @@ pub fn draw_graph(frame: &mut Frame<'_>, app: &App, area: Rect) {
     top = top.min(layout.height.saturating_sub(height));
     app.pan.set((left, top));
 
-    for ((x, y), (sides, is_related)) in cells(&layout, app.task) {
+    for ((x, y), (sides, is_related)) in cells(&layout, app.selected_id()) {
         if (left..left + width).contains(&x) && (top..top + height).contains(&y) {
             let position = (inner.x + (x - left) as u16, inner.y + (y - top) as u16);
             let color = if is_related {
@@ -84,8 +75,12 @@ pub fn draw_graph(frame: &mut Frame<'_>, app: &App, area: Rect) {
         let hidden = ((y1 - node.y) as u16, (x1 - node.x) as u16);
         let text = Paragraph::new(node_lines(app, node, task)).scroll(hidden);
         frame.render_widget(text, visible);
-        app.hits.borrow_mut().add(visible, Target::Task(node.task));
+        app.hits
+            .borrow_mut()
+            .add(visible, Target::Select(Selection::Task(node.task)));
     }
+    let is_cut = layout.width > width || layout.height > height;
+    is_cut.then_some(" drag to move ")
 }
 
 /// Moves the visible part as little as possible to show something. If it is larger than the
@@ -148,7 +143,7 @@ fn symbol(sides: u8) -> char {
 /// A box with the state in its border and the title inside.
 fn node_lines(app: &App, node: &Node, task: &Task) -> Vec<Line<'static>> {
     let (label, color) = label(app, task);
-    let is_selected = app.task == Some(node.task);
+    let is_selected = app.selected_id() == Some(node.task);
     let border = if is_selected {
         Style::new().fg(Color::Cyan).bold()
     } else {
@@ -193,15 +188,8 @@ fn label(app: &App, task: &Task) -> (&'static str, Color) {
 
 /// Cuts or fills a text so that it has exactly `width` columns.
 fn fit(text: &str, width: usize) -> String {
-    let columns = |text: &str| Span::raw(text).width();
-    let mut text = text.replace(char::is_control, " ");
-    if columns(&text) > width {
-        while columns(&text) >= width.max(1) {
-            text.pop();
-        }
-        text.push('\u{2026}');
-    }
-    let missing = width.saturating_sub(columns(&text));
+    let text = cut(text, width);
+    let missing = width.saturating_sub(Span::raw(&text).width());
     text + &" ".repeat(missing)
 }
 

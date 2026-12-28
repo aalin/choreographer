@@ -15,10 +15,14 @@ choreographer
 ```
 
 - `m` writes to the planner. It proposes a plan. `o` shows the proposal, and `a` accepts it.
-- Tasks then start by themselves. `o` also takes you to work that needs an answer or a review.
-- `g` on the Plan screen (`2`) switches between a list and a graph of the tasks.
+- Tasks then start by themselves. `o` also takes you to a question of a worker, or to finished work that needs a review.
+- The tasks are on the left, the details of the selected task in the middle, and the conversation with the planner on the right. `1`, `2`, `3` or `tab` moves the focus, and the arrows act on the pane with the thick border. `<` and `>` hide or show the sides.
+- A narrower terminal shows the tasks and one other pane, and `3` or `m` shows the conversation in place of the details. Below 60 columns you see one pane.
+- `v` switches the details between the worker's output, its instructions and the review. `g` shows the graph of all tasks.
+- `a`, `x`, `r`, `c` and `enter` decide about what the middle shows. The last line names the keys that work now.
+- `esc` goes back. A proposal that you put aside like this still waits, and `o` shows it again.
 - `?` explains the steps, all keys and the states of a task.
-- The mouse works too: click tabs, tasks, work, lines of a review and the keys at the bottom. Click again to open what is selected. Drag the graph to move it. To select text, hold shift, or option or fn in some terminals.
+- The mouse works too: click panes, tasks, views, lines of a review and the keys at the bottom. Click again to open what is selected. Drag the graph to move it. To select text, hold shift, or option or fn in some terminals.
 - Usage, such as `$1.20`, is what the agents report for their runs. With a subscription it is not what you pay. `$1.20+` means at least this much, because some runs ended without a report. Codex never reports a cost, so its usage is `unknown`. `choreographer status` shows it for each project.
 - `q` leaves. Work that has started finishes in the background, but nothing new starts until you come back.
 - `choreographer promote` moves your main branch forward to the merged work. Nothing else touches your branches, and nothing is ever pushed.
@@ -78,3 +82,5 @@ With Codex, workers have no network access, so they cannot download dependencies
 ## Development
 
 `bin/check` runs all checks. The tests use a scripted agent and cost nothing.
+
+`bin/try-tui` starts the TUI with the same agent and a sample project in many different states. It uses a temporary directory, which it removes when you leave, and never your own installation.

@@ -16,7 +16,7 @@ use choreographer_client::Paths;
 use choreographer_core::assignment::{
     Assignment, AssignmentId, AssignmentState, Outcome, Review, RunEnd,
 };
-use choreographer_core::graph::Author;
+use choreographer_core::graph::{Author, TaskId};
 use choreographer_core::project::{Intent, Project, ProjectId, ProjectState};
 use choreographer_core::protocol::{
     AgentCall, Command, ConnectedCall, ControlCall, Event, Hello, Opened, PROTOCOL, Reply, Request,
@@ -362,7 +362,7 @@ impl State {
                 }
                 let project = self.locate(&path)?;
                 let id = self.store.add_task(project.id, title, description.trim())?;
-                self.assignment_changed(id, &format!("New task: {title}"))?;
+                self.assignment_changed(id, &format!("Added \"{title}\""))?;
                 Ok(Reply::Done)
             }
             Command::Answer { assignment, answer } => {
@@ -465,7 +465,7 @@ impl State {
             return Ok(());
         }
         let id = self.store.sync(project, main, commit)?;
-        self.assignment_changed(id, &format!("New commits on {main}"))
+        self.assignment_changed(id, "New commits were found")
     }
 
     /// Finished work with everything that a reviewer needs.
@@ -542,7 +542,8 @@ impl State {
                 let is_running = self.runs.contains_key(&Owner::Assignment(assignment));
                 self.cancel(assignment)?;
                 let id = assignment.0;
-                self.log(project, &format!("A connected agent cancelled #{id}"))?;
+                let name = self.work_name(assignment)?;
+                self.log(project, &format!("{name}: Cancelled by a connected agent"))?;
                 Ok(if is_running {
                     format!(
                         "Assignment {id} is being stopped, and its task is open again without a \
@@ -714,7 +715,8 @@ impl State {
     /// Records what happened to an assignment and tells the clients.
     pub(crate) fn assignment_changed(&mut self, id: AssignmentId, what: &str) -> Result<()> {
         let assignment = self.store.assignment(id)?;
-        self.log(assignment.project, &format!("#{} {what}", id.0))?;
+        let name = self.work_name(id)?;
+        self.log(assignment.project, &format!("{name}: {what}"))?;
         self.publish(
             assignment.project,
             Event::AssignmentChanged {
@@ -724,6 +726,23 @@ impl State {
         // The state of its task may have changed too.
         self.plan_changed(assignment.project)?;
         self.announce(assignment.project)
+    }
+
+    /// The task in the plan that an assignment belongs to.
+    fn task_of(&self, project: ProjectId, id: AssignmentId) -> Result<Option<TaskId>> {
+        let mut tasks = self.store.task_assignments(project)?.into_iter();
+        let (_, graph) = self.store.graph(project)?;
+        let task = tasks.find(|(_, assigned)| *assigned == id);
+        // New commits on the main branch are not part of the plan.
+        let task = task.filter(|(task, _)| graph.task(*task).is_some());
+        Ok(task.map(|(task, _)| task))
+    }
+
+    /// What the log calls an assignment. The user knows tasks, not the numbers of assignments.
+    fn work_name(&self, id: AssignmentId) -> Result<String> {
+        let assignment = self.store.assignment(id)?;
+        let task = self.task_of(assignment.project, id)?;
+        Ok(task.map_or(assignment.shown.title, |task| format!("Task {}", task.0)))
     }
 
     /// Tells the planner how work ended.
@@ -744,11 +763,7 @@ impl State {
             }
             _ => return Ok(()),
         };
-        let mut tasks = self.store.task_assignments(assignment.project)?.into_iter();
-        let (_, graph) = self.store.graph(assignment.project)?;
-        let task = tasks.find(|(_, assigned)| *assigned == id);
-        // New commits on the main branch are not part of the plan.
-        let Some((task, _)) = task.filter(|(task, _)| graph.task(*task).is_some()) else {
+        let Some(task) = self.task_of(assignment.project, id)? else {
             return Ok(());
         };
         let text = format!("Task {} ({}) {what}", task.0, assignment.shown.title);

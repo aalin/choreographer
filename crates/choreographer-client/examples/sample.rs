@@ -1,0 +1,150 @@
+//! Brings the sample project of `bin/try-tui` into as many different states as possible. It
+//! makes the decisions that only a user can make, so do not run it on a real project.
+
+use choreographer_client::{Client, Paths};
+use choreographer_core::assignment::{Assignment, AssignmentState, Respondent};
+use choreographer_core::protocol::{Command, Opened, Reply};
+use std::error::Error;
+use std::path::PathBuf;
+use std::process::Command as Process;
+use std::thread::sleep;
+use std::time::{Duration, Instant};
+
+const TIMEOUT: Duration = Duration::from_secs(60);
+
+type Result<T> = std::result::Result<T, Box<dyn Error>>;
+
+struct Sample {
+    client: Client,
+    path: PathBuf,
+}
+
+fn main() -> Result<()> {
+    let mut arguments = std::env::args_os().skip(1);
+    let (Some(program), Some(path)) = (arguments.next(), arguments.next()) else {
+        return Err("usage: sample PROGRAM PROJECT".into());
+    };
+    if std::env::var_os("CHOREOGRAPHER_HOME").is_none_or(|home| home.is_empty()) {
+        return Err("CHOREOGRAPHER_HOME must be set, to protect your real installation".into());
+    }
+    let client = Client::connect_or_start_with(&Paths::from_environment()?, program)?;
+    let mut sample = Sample {
+        client,
+        path: path.into(),
+    };
+    let path = sample.path.clone();
+    let commands = sample.open()?.project.untrusted;
+    sample.send(Command::Trust {
+        path: path.clone(),
+        commands,
+    })?;
+
+    sample.tell("Build a small shop with accounts.")?;
+    let opened = sample.wait("a plan", |opened| !opened.plan.proposals.is_empty())?;
+    let proposal = &opened.plan.proposals[0];
+    sample.send(Command::Accept {
+        proposal: proposal.id,
+        revision: proposal.revision,
+    })?;
+
+    // Everything else depends on the first task.
+    let database = "Set up the database";
+    let is_finished = |opened: &Opened| is(opened, database, AssignmentState::InReview);
+    let opened = sample.wait("the first task", is_finished)?;
+    let assignment = work(&opened, database).expect("it was found before").id;
+    let commit = match sample.client.request(Command::ReadReview { assignment })? {
+        Reply::Review(review) => review.commit,
+        other => return Err(format!("unexpected reply: {other:?}").into()),
+    };
+    sample.send(Command::Approve { assignment, commit })?;
+    sample.wait("the other tasks", |opened| {
+        let question = work(opened, "Log in with a password").and_then(|w| w.question.as_ref());
+        question.is_some_and(|question| question.waits_for == Respondent::User)
+            && is(opened, database, AssignmentState::Done)
+            && is(
+                opened,
+                "Store orders in the database",
+                AssignmentState::InReview,
+            )
+            && is(opened, "Edit the profile", AssignmentState::Failed)
+            && is(
+                opened,
+                "Send a receipt by mail after the payment",
+                AssignmentState::Running,
+            )
+    })?;
+
+    // Work that is not in the plan.
+    std::fs::write(path.join("README.md"), "# Shop\n")?;
+    git(&path, &["add", "README.md"])?;
+    let commit = "commit --quiet --no-verify --message README";
+    let commit: Vec<_> = commit.split(' ').collect();
+    git(
+        &path,
+        &[&["-c", "commit.gpgsign=false"], commit.as_slice()].concat(),
+    )?;
+    // The project looks for new commits when something happens.
+    sample.tell("We also want coupons.")?;
+    sample.wait("the new commit and another proposal", |opened| {
+        let mut work = opened.assignments.iter();
+        !opened.plan.proposals.is_empty()
+            && !opened.project.planning
+            && work.any(|w| w.title.starts_with("Bring in") && w.state == AssignmentState::Done)
+    })?;
+    Ok(())
+}
+
+impl Sample {
+    fn send(&mut self, command: Command) -> Result<()> {
+        match self.client.request(command)? {
+            Reply::Error { message } => Err(message.into()),
+            _ => Ok(()),
+        }
+    }
+
+    fn tell(&mut self, text: &str) -> Result<()> {
+        let (path, text) = (self.path.clone(), text.into());
+        self.send(Command::Tell { path, text })
+    }
+
+    fn open(&mut self) -> Result<Opened> {
+        let path = self.path.clone();
+        match self.client.request(Command::Open { path })? {
+            Reply::Opened(opened) => Ok(*opened),
+            Reply::Error { message } => Err(message.into()),
+            other => Err(format!("unexpected reply: {other:?}").into()),
+        }
+    }
+
+    fn wait(&mut self, what: &str, check: impl Fn(&Opened) -> bool) -> Result<Opened> {
+        let deadline = Instant::now() + TIMEOUT;
+        loop {
+            let opened = self.open()?;
+            if check(&opened) {
+                return Ok(opened);
+            }
+            if Instant::now() > deadline {
+                let log = opened.history.iter().map(|entry| entry.message.as_str());
+                let log: Vec<_> = log.collect();
+                return Err(format!("timed out: {what}\n{}", log.join("\n")).into());
+            }
+            sleep(Duration::from_millis(100));
+        }
+    }
+}
+
+fn work<'a>(opened: &'a Opened, title: &str) -> Option<&'a Assignment> {
+    opened.assignments.iter().find(|work| work.title == title)
+}
+
+fn is(opened: &Opened, title: &str, state: AssignmentState) -> bool {
+    work(opened, title).is_some_and(|work| work.state == state)
+}
+
+fn git(path: &PathBuf, arguments: &[&str]) -> Result<()> {
+    let mut git = Process::new("git");
+    if !git.arg("-C").arg(path).args(arguments).status()?.success() {
+        return Err(format!("git {arguments:?} failed").into());
+    }
+    Ok(())
+}

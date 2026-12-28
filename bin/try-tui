@@ -1,0 +1,200 @@
+#!/bin/sh
+# Try the TUI with a sample plan and a scripted agent. It costs nothing and touches neither your
+# projects nor your real installation: everything is in a temporary directory, which is removed
+# when you leave the TUI. Ends with an error if the sample cannot be prepared.
+set -eu
+
+root=$(cd "$(dirname "$0")/.." && pwd)
+cargo build --quiet --locked --manifest-path "$root/Cargo.toml" \
+	--package choreographer --bin choreographer --package choreographer-client --example sample
+target=$(cargo metadata --format-version 1 --no-deps --offline --manifest-path "$root/Cargo.toml" |
+	sed 's/.*"target_directory":"\([^"]*\)".*/\1/')
+program=$target/debug/choreographer
+
+# The path must be short, because it contains a socket.
+temp=$(mktemp -d "${TMPDIR:-/tmp}/try-tui.XXXXXX")
+export CHOREOGRAPHER_HOME="$temp/home"
+# This may be run by an agent of Choreographer.
+unset CHOREOGRAPHER_RUN CHOREOGRAPHER_RUN_TOKEN
+
+# shellcheck disable=SC2329 # The trap calls it.
+cleanup() {
+	status=$?
+	trap - EXIT
+	trap '' HUP INT TERM
+	if ! "$program" daemon stop >"$temp/stop" 2>&1; then
+		cat "$temp/stop" >&2
+		echo "try-tui: the daemon may still run, so $temp was kept" >&2
+		exit 1
+	fi
+	rm -rf "$temp"
+	exit "$status"
+}
+trap cleanup EXIT
+trap 'exit 129' HUP
+trap 'exit 130' INT
+trap 'exit 143' TERM
+
+mkdir "$CHOREOGRAPHER_HOME" "$temp/shop"
+support=$root/crates/choreographer/tests/support
+cp "$support/fake-claude" "$support/fake-agent" "$temp"
+cat >"$CHOREOGRAPHER_HOME/config.toml" <<END
+max_workers = 6
+min_free_disk_gb = 0
+provider = "claude"
+[claude]
+program = "$temp/fake-claude"
+END
+
+cd "$temp/shop"
+git init --quiet
+git config user.name "Sample"
+git config user.email "sample@example.invalid"
+mkdir src
+cat >src/orders.rs <<'END'
+pub struct Order {
+    pub id: u64,
+    pub total: u64,
+}
+
+pub fn save(order: &Order) {
+    todo!()
+}
+END
+cat >check <<'END'
+#!/bin/sh
+echo "3 tests passed"
+END
+chmod +x check
+cat >choreographer.toml <<'END'
+max_workers = 6
+[checks]
+commands = ["./check"]
+END
+git add .
+git -c commit.gpgsign=false commit --quiet --no-verify --message "Start"
+
+# What the workers do. Each task names one of these files.
+mkdir "$temp/work"
+cat >"$temp/work/database" <<'END'
+say "I add the database."
+echo "create table orders (id integer primary key, total integer);" > schema.sql
+submit changed "The database has a table for orders."
+END
+cat >"$temp/work/orders" <<'END'
+say "I read src/orders.rs first."
+if [ "$turn" = 1 ]; then
+	cat > src/orders.rs <<'CODE'
+use crate::database::Database;
+
+pub struct Order {
+    pub id: u64,
+    pub total: u64,
+}
+
+pub fn save(database: &Database, order: &Order) {
+    database.insert("orders", order.id, order.total);
+}
+
+pub fn load(database: &Database, id: u64) -> Option<Order> {
+    let total = database.find("orders", id)?;
+    Some(Order { id, total })
+}
+CODE
+else
+	echo "// Changed after your review, turn $turn" >> src/orders.rs
+fi
+say "The orders are saved now. I run the tests."
+submit changed "Orders are stored in SQLite and survive a restart."
+END
+cat >"$temp/work/receipt" <<'END'
+say "I look for a way to send mail."
+number=1
+while [ "$number" -le 600 ]; do
+	say "Step $number: I try the next template."
+	number=$((number + 1))
+	sleep 3 &
+	wait $!
+done
+submit no_change "Nothing to do."
+END
+cat >"$temp/work/login" <<'END'
+if [ "$turn" = 1 ]; then
+	say "I compared two ways to store passwords."
+	ask "Passwords can be hashed with argon2, which needs a new dependency, or with bcrypt, which is already there. May I add argon2?"
+else
+	echo "argon2" > passwords.txt
+	submit changed "Passwords are hashed."
+fi
+END
+cat >"$temp/work/profile" <<'END'
+if [ "$turn" -lt 3 ]; then
+	say "I am not sure how to continue."
+else
+	echo "profile" > profile.txt
+	submit changed "Customers can edit their profile."
+fi
+END
+
+# What the user reads as the instructions.
+echo "Add SQLite, and a table for orders with an id and a total." >"$temp/work/database.txt"
+echo "Implement save and load in src/orders.rs with the table from task 1. An order that does not exist is no error." >"$temp/work/orders.txt"
+echo "Send a mail with all items and the total after the payment. Try it with a local mail server." >"$temp/work/receipt.txt"
+echo "Store passwords safely, and never write them to a log. Ask before you add a dependency." >"$temp/work/login.txt"
+echo "Customers can change their name and address." >"$temp/work/profile.txt"
+
+# The planner proposes the plan, writes the specifications that are asked for, and proposes one
+# more change at the end.
+cat >"$temp/planner" <<END
+work=$temp/work
+END
+cat >>"$temp/planner" <<'END'
+asked=$(printf '%s\n' "$message" | sed -n 's/.*need a specification: \([0-9, ]*\).*/\1/p' | tail -n 1 | tr ',' ' ')
+revision() {
+	call read_plan '{}' | sed 's/.*\\"revision\\":\([0-9]*\).*/\1/'
+}
+for task in $asked; do
+	case $task in
+	1) name=database ;;
+	2) name=orders ;;
+	3) name=receipt ;;
+	5) name=login ;;
+	6) name=profile ;;
+	*) continue ;;
+	esac
+	# The first line plays the script. \u000a is a line break and \u0022 a quote, which reach the
+	# daemon unchanged.
+	text=". \u0022\$sessions/../work/$name\u0022; return\u000a\u000a$(cat "$work/$name.txt")"
+	plan "$(revision)" "Task $task can start" "{\"edit\":\"set_specification\",\"task\":$task,\"specification\":\"$text\"}" >/dev/null
+done
+case $message in
+*"Build a small shop"*)
+	plan 0 "Two milestones: checkout first, then accounts" '
+		{"edit":"add_milestone","key":"checkout","title":"Checkout","goal":"Customers can buy something."},
+		{"edit":"add_milestone","key":"accounts","title":"Accounts","goal":"Customers have an account."},
+		{"edit":"add_task","key":"database","milestone":"checkout","title":"Set up the database","description":"Add SQLite and a table for orders."},
+		{"edit":"add_task","key":"orders","milestone":"checkout","title":"Store orders in the database","description":"Orders have to survive a restart.","depends_on":["database"]},
+		{"edit":"add_task","key":"receipt","milestone":"checkout","title":"Send a receipt by mail after the payment","description":"The customer gets a mail with all items.","depends_on":["database"]},
+		{"edit":"add_task","key":"refund","milestone":"checkout","title":"Refund an order","description":"A refund needs the stored order.","depends_on":["orders","receipt"]},
+		{"edit":"add_task","key":"login","milestone":"accounts","title":"Log in with a password","description":"Passwords must be stored safely.","depends_on":["database"]},
+		{"edit":"add_task","key":"profile","milestone":"accounts","title":"Edit the profile","description":"Name and address can be changed.","depends_on":["database"]},
+		{"edit":"add_task","key":"history","milestone":"accounts","title":"Show earlier orders","description":"A list of all orders of the customer.","depends_on":["orders","login"]}' >/dev/null
+	say "I propose two milestones: checkout first, then accounts." ;;
+*"also want coupons"*)
+	plan "$(revision)" "Coupons need a task of their own, and refunds have to consider them" '
+		{"edit":"add_task","key":"coupons","milestone":1,"title":"Accept coupons","description":"A coupon lowers the total of an order.","depends_on":[2]},
+		{"edit":"update_task","task":4,"title":"Refund an order without its coupon","description":"A refund needs the stored order. The value of a coupon is not paid out."}' >/dev/null
+	say "I propose one more task for coupons, and a small change to the refund." ;;
+*"asks:"*) call pass_on_question '{"task":5,"recommendation":"yes, argon2 is the safer choice"}' >/dev/null ;;
+*"specification"*) say "The next tasks have instructions." ;;
+*) say "Noted." ;;
+esac
+END
+
+echo "Preparing the sample project..."
+# The shell reads this at once, so the script can change while the TUI runs.
+{
+	"$target/debug/examples/sample" "$program" "$temp/shop"
+	"$program"
+	exit
+}

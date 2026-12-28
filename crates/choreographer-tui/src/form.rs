@@ -17,10 +17,13 @@ pub enum Purpose {
     Message,
     /// About the row of a review.
     Comment {
+        assignment: AssignmentId,
         row: usize,
     },
     /// What the worker has to change in general.
-    Changes,
+    Changes {
+        assignment: AssignmentId,
+    },
     /// Why the user rejects a proposal.
     Rejection {
         proposal: ProposalId,

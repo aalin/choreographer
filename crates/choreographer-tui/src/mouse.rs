@@ -1,8 +1,8 @@
 //! What the mouse can reach. Drawing records it, so that a click always means what is visible.
 
-use crate::app::Screen;
+use crate::app::{Selection, View};
+use crate::panes::Pane;
 use choreographer_core::assignment::AssignmentId;
-use choreographer_core::graph::TaskId;
 use ratatui::crossterm::event::KeyEvent;
 use ratatui::layout::{Position, Rect};
 
@@ -11,61 +11,60 @@ use ratatui::layout::{Position, Rect};
 pub enum Target {
     /// The same as a key.
     Key(KeyEvent),
-    Screen(Screen),
-    /// Selects work, or opens it if it is selected already.
-    Work(AssignmentId),
+    Pane(Pane),
+    /// Something else in the middle pane.
+    View(View),
+    /// Shows the proposal that waits.
+    Proposal,
     /// Goes to work that needs a decision, and asks for it.
     Decide(AssignmentId),
-    /// Selects a task, or goes to its work if it is selected already.
-    Task(TaskId),
+    /// Selects a task or work, or opens it if it is selected already.
+    Select(Selection),
     /// Moves to a row of the review, or comments on it if the cursor is already there.
     Row(usize),
 }
 
 /// What the wheel moves.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Pane {
-    /// A text that is read from its start.
-    Text,
-    /// A text that grows, of which the end is shown.
-    Newest,
-    /// A list with a selection.
-    List,
+pub enum Area {
+    Pane(Pane),
+    /// The part of the middle pane with the graph.
     Graph,
-    Review,
+    Help,
 }
 
 #[derive(Debug, Default)]
 pub struct Hits {
     targets: Vec<(Rect, Target)>,
-    panes: Vec<(Rect, Pane)>,
+    areas: Vec<(Rect, Area)>,
 }
 
 impl Hits {
     pub fn clear(&mut self) {
         self.targets.clear();
-        self.panes.clear();
+        self.areas.clear();
     }
 
     pub fn add(&mut self, area: Rect, target: Target) {
         self.targets.push((area, target));
     }
 
-    pub fn add_pane(&mut self, area: Rect, pane: Pane) {
-        self.panes.push((area, pane));
+    pub fn add_area(&mut self, place: Rect, area: Area) {
+        self.areas.push((place, area));
     }
 
     pub fn target(&self, position: Position) -> Option<Target> {
         find(&self.targets, position)
     }
 
-    pub fn pane(&self, position: Position) -> Option<Pane> {
-        find(&self.panes, position)
+    pub fn area(&self, position: Position) -> Option<Area> {
+        find(&self.areas, position)
     }
 }
 
+/// What was drawn last is on top.
 fn find<T: Copy>(areas: &[(Rect, T)], position: Position) -> Option<T> {
-    let mut areas = areas.iter();
+    let mut areas = areas.iter().rev();
     let found = areas.find(|(area, _)| area.contains(position));
     found.map(|(_, value)| *value)
 }
