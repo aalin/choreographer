@@ -154,15 +154,39 @@ fn tools(role: Role) -> Value {
         Role::Planner => {
             let mut tools = planning_tools();
             let list = tools.as_array_mut().expect("the tools are a list");
-            list.push(json!({
-                "name": "cancel_work",
-                "description": "Stop the work on a task. The task is open again afterwards and can be changed.",
-                "inputSchema": {
-                    "type": "object",
-                    "properties": { "task": { "type": "integer" }, "reason": { "type": "string" } },
-                    "required": ["task", "reason"]
+            let more = json!([
+                {
+                    "name": "cancel_work",
+                    "description": "Stop the work on a task. The task is open again afterwards and can be changed.",
+                    "inputSchema": {
+                        "type": "object",
+                        "properties": { "task": { "type": "integer" }, "reason": { "type": "string" } },
+                        "required": ["task", "reason"]
+                    }
+                },
+                {
+                    "name": "answer_question",
+                    "description": "Answer the open question of a task's worker, which then continues. Only for what follows from the plan, the code or what the user has said. Never grant a permission.",
+                    "inputSchema": {
+                        "type": "object",
+                        "properties": { "task": { "type": "integer" }, "answer": { "type": "string" } },
+                        "required": ["task", "answer"]
+                    }
+                },
+                {
+                    "name": "pass_on_question",
+                    "description": "Leave the open question of a task's worker to the user.",
+                    "inputSchema": {
+                        "type": "object",
+                        "properties": {
+                            "task": { "type": "integer" },
+                            "recommendation": { "type": "string", "description": "What you would answer, and why. The user reads it." }
+                        },
+                        "required": ["task", "recommendation"]
+                    }
                 }
-            }));
+            ]);
+            list.extend(more.as_array().into_iter().flatten().cloned());
             tools
         }
         Role::Reviewer => json!([{
@@ -582,6 +606,24 @@ mod tests {
             assert_eq!(received, Some(expected));
             let (_, received) = call(Role::Planner, name, arguments);
             assert_eq!(received, None, "{name} is not for the planner");
+        }
+    }
+
+    #[test]
+    fn only_the_planner_sees_the_tools_for_questions() {
+        for (name, text) in [
+            ("answer_question", "answer"),
+            ("pass_on_question", "recommendation"),
+        ] {
+            let mut arguments = json!({ "task": 1 });
+            arguments[text] = json!("x");
+            let (result, call) = call(Role::Planner, name, arguments);
+            assert!(call.is_some(), "{name}: {result}");
+            for role in [Role::Worker, Role::Planner, Role::Reviewer, Role::User] {
+                let tools = tools(role);
+                let is_listed = tools.as_array().unwrap().iter().any(|t| t["name"] == name);
+                assert_eq!(is_listed, role == Role::Planner, "{name} for {role:?}");
+            }
         }
     }
 

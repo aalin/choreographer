@@ -266,7 +266,7 @@ fn assign(transaction: &Transaction<'_>, project: ProjectId, task: TaskId) -> Re
     Ok(AssignmentId(id))
 }
 
-fn newest(db: &Connection, project: ProjectId) -> Result<(i64, Graph)> {
+pub(super) fn newest(db: &Connection, project: ProjectId) -> Result<(i64, Graph)> {
     let sql = "SELECT number, graph FROM revisions WHERE project_id = ?1
                ORDER BY number DESC LIMIT 1";
     let row = db.query_row(sql, [project.0], |row| {

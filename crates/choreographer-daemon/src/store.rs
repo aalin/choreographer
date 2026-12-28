@@ -4,17 +4,17 @@ mod plan;
 mod planner;
 
 pub use plan::{Change, Decision};
-pub use planner::StoredPlanner;
+pub use planner::{PlannerEnd, StoredPlanner};
 
 use crate::process::Process;
 use crate::{Error, Result};
 use choreographer_core::assignment::{
-    Assignment, AssignmentId, AssignmentState, CONTINUE, Check, Outcome, Question, RunEnd,
-    after_merge, after_review, after_run, changes as changes_prompt,
+    Assignment, AssignmentId, AssignmentState, CONTINUE, Check, Outcome, Question, Respondent,
+    RunEnd, after_merge, after_review, after_run, changes as changes_prompt,
 };
 use choreographer_core::graph::TaskId;
 use choreographer_core::project::{Intent, ProjectId};
-use choreographer_core::protocol::{LogEntry, Verdict, WorkerCall};
+use choreographer_core::protocol::{ChatMessage, LogEntry, Verdict, WorkerCall};
 use rusqlite::{Connection, OptionalExtension, Row, params};
 use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
@@ -169,7 +169,17 @@ const MIGRATIONS: &[&str] = &[
     ) STRICT;
     CREATE INDEX messages_by_project ON messages (project_id, id);
 ",
+    "
+    ALTER TABLE questions ADD COLUMN waits_for TEXT NOT NULL DEFAULT 'user'
+        CHECK (waits_for IN ('planner', 'user'));
+    -- What the planner would answer, if it passed the question on.
+    ALTER TABLE questions ADD COLUMN recommendation TEXT;
+    -- The message that brought the question to the planner.
+    ALTER TABLE questions ADD COLUMN message_id INTEGER REFERENCES messages (id);
+",
 ];
+
+const ALREADY_ANSWERED: &str = "this question was already answered";
 
 pub struct Store {
     db: Connection,
@@ -434,14 +444,15 @@ impl Store {
         Ok(())
     }
 
-    /// Ends a run and moves its assignment to the next state, in one step.
+    /// Ends a run and moves its assignment to the next state, in one step. If the worker asked
+    /// something that the planner gets first, returns the message to the planner.
     pub fn end_run(
         &mut self,
         run: RunId,
         end: &RunEnd,
         report: Option<&WorkerCall>,
         cost_usd: Option<f64>,
-    ) -> Result<AssignmentId> {
+    ) -> Result<Option<ChatMessage>> {
         let transaction = self.db.transaction()?;
         let sql = "SELECT assignment_id FROM runs WHERE id = ?1 AND ended_at IS NULL";
         let id: i64 = transaction.query_row(sql, [run.0], |row| row.get(0))?;
@@ -487,6 +498,7 @@ impl Store {
                 matches!(end, RunEnd::Outdated(_)),
             ],
         )?;
+        let mut message = None;
         match (end, report) {
             (
                 RunEnd::Submitted | RunEnd::ForReview { .. },
@@ -498,18 +510,31 @@ impl Store {
                 )?;
             }
             (RunEnd::Asked, Some(WorkerCall::AskQuestion { question, options })) => {
+                message =
+                    planner::send_question(&transaction, AssignmentId(id), question, options)?;
+                let waits_for = match message {
+                    Some(_) => Respondent::Planner,
+                    None => Respondent::User,
+                };
                 let options = serde_json::to_string(options).expect("strings are valid JSON");
                 transaction.execute(
-                    "INSERT INTO questions (assignment_id, question, options, asked_at)
-                     VALUES (?1, ?2, ?3, ?4)",
-                    params![id, question, options, now()],
+                    "INSERT INTO questions (assignment_id, question, options, waits_for,
+                         message_id, asked_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+                    params![
+                        id,
+                        question,
+                        options,
+                        waits_for.as_str(),
+                        message.as_ref().map(|message| message.id),
+                        now()
+                    ],
                 )?;
             }
             (RunEnd::Cancelled, _) => plan::reopen(&transaction, AssignmentId(id))?,
             _ => {}
         }
         transaction.commit()?;
-        Ok(AssignmentId(id))
+        Ok(message)
     }
 
     /// Records what a reviewing agent decided.
@@ -581,7 +606,7 @@ impl Store {
             params![id.0, answer],
         )?;
         if answered == 0 {
-            return Err(Error("this question was already answered".into()));
+            return Err(Error(ALREADY_ANSWERED.into()));
         }
         transaction.execute(
             "UPDATE assignments SET state = 'queued', prompt = ?2 WHERE id = ?1",
@@ -631,7 +656,8 @@ fn continued(prompt: &str) -> String {
 }
 
 const SELECT_ASSIGNMENT: &str = "
-    SELECT a.*, t.id AS task_id, t.title, t.description, q.question, q.options FROM assignments a
+    SELECT a.*, t.id AS task_id, t.title, t.description, q.question, q.options, q.waits_for,
+        q.recommendation FROM assignments a
     JOIN tasks t ON t.assignment_id = a.id
     LEFT JOIN questions q ON q.assignment_id = a.id AND q.answer IS NULL";
 
@@ -641,6 +667,8 @@ fn read_assignment(row: &Row<'_>) -> rusqlite::Result<StoredAssignment> {
     let checks: String = row.get("checks")?;
     let question: Option<String> = row.get("question")?;
     let options: Option<String> = row.get("options")?;
+    let waits_for: Option<String> = row.get("waits_for")?;
+    let recommendation = row.get("recommendation")?;
     Ok(StoredAssignment {
         project: ProjectId(row.get("project_id")?),
         description: row.get("description")?,
@@ -662,6 +690,11 @@ fn read_assignment(row: &Row<'_>) -> rusqlite::Result<StoredAssignment> {
             question: question.zip(options).map(|(question, options)| Question {
                 question,
                 options: serde_json::from_str(&options).unwrap_or_default(),
+                waits_for: waits_for
+                    .as_deref()
+                    .and_then(Respondent::parse)
+                    .expect("the schema only allows known respondents"),
+                recommendation,
             }),
         },
     })
@@ -765,6 +798,24 @@ mod tests {
         let broken = ["CREATE TABLE a (x)", "CREATE TABLE b (x); nonsense"];
         assert!(migrate(&mut db, &broken).is_err());
         migrate(&mut db, &["CREATE TABLE a (x)", "CREATE TABLE b (x)"]).unwrap();
+    }
+
+    #[test]
+    fn questions_from_before_the_planner_got_them_belong_to_the_user() {
+        let mut db = Connection::open_in_memory().unwrap();
+        migrate(&mut db, &MIGRATIONS[..3]).unwrap();
+        db.execute_batch(
+            "INSERT INTO projects (id, path, created_at) VALUES (1, '/a', 0);
+             INSERT INTO assignments (id, project_id, state, prompt, created_at)
+                 VALUES (1, 1, 'needs_input', '', 0);
+             INSERT INTO questions (assignment_id, question, options, asked_at)
+                 VALUES (1, 'Which one?', '[]', 0);",
+        )
+        .unwrap();
+        migrate(&mut db, MIGRATIONS).unwrap();
+        let sql = "SELECT waits_for FROM questions";
+        let waits_for: String = db.query_row(sql, [], |row| row.get(0)).unwrap();
+        assert_eq!(waits_for, "user");
     }
 
     #[test]

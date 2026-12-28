@@ -93,6 +93,10 @@ const KEYS: [(&str, &[(&str, &str)]); 6] = [
             ("open", "waits for other tasks or for its specification"),
             ("ready", "starts when a worker is free"),
             ("working", "a worker is on it"),
+            (
+                "asks planner",
+                "the planner looks at a question first, but you can answer too",
+            ),
             ("needs answer", "the worker asked you something"),
             ("to review", "finished, and you decide"),
             ("done", "merged into choreographer/integration"),

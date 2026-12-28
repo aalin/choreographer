@@ -196,6 +196,16 @@ pub enum PlanCall {
         task: TaskId,
         reason: String,
     },
+    /// Answer the open question of a task's worker. Only for the planner.
+    AnswerQuestion {
+        task: TaskId,
+        answer: String,
+    },
+    /// Leave the open question of a task's worker to the user. Only for the planner.
+    PassOnQuestion {
+        task: TaskId,
+        recommendation: String,
+    },
 }
 
 /// What a reviewing agent decided. This ends its turn.

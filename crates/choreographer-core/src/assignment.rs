@@ -91,6 +91,35 @@ pub struct Assignment {
 pub struct Question {
     pub question: String,
     pub options: Vec<String>,
+    #[serde(default)]
+    pub waits_for: Respondent,
+    /// What the planner would answer, if it left the decision to the user.
+    #[serde(default)]
+    pub recommendation: Option<String>,
+}
+
+/// Who should answer a question. The user can always do it.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Respondent {
+    Planner,
+    #[default]
+    User,
+}
+
+impl Respondent {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Planner => "planner",
+            Self::User => "user",
+        }
+    }
+
+    pub fn parse(text: &str) -> Option<Self> {
+        [Self::Planner, Self::User]
+            .into_iter()
+            .find(|respondent| respondent.as_str() == text)
+    }
 }
 
 /// Work that is ready for a decision. Any later change gives it another commit.

@@ -1,12 +1,12 @@
 //! The planner of a project: its session, and the messages from and to it.
 
-use super::{Owner, RunId, Store, now};
-use crate::Result;
-use choreographer_core::assignment::RunEnd;
+use super::{ALREADY_ANSWERED, Owner, RunId, Store, now, plan};
+use crate::{Error, Result};
+use choreographer_core::assignment::{AssignmentId, RunEnd};
 use choreographer_core::graph::TaskId;
 use choreographer_core::project::ProjectId;
 use choreographer_core::protocol::{ChatMessage, Speaker};
-use rusqlite::{OptionalExtension, Row, params};
+use rusqlite::{Connection, OptionalExtension, Row, Transaction, params};
 
 /// How often a turn may crash before the planner waits for the user.
 const MAX_CRASHES: u32 = 3;
@@ -16,6 +16,15 @@ pub struct StoredPlanner {
     pub session: Option<String>,
     /// The planner failed, and waits for a message from the user.
     pub stuck: bool,
+}
+
+/// What follows from the end of a planner's turn.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlannerEnd {
+    /// The planner now waits for the user.
+    pub stuck: bool,
+    /// Work whose question the planner did not deal with, so that the user has to.
+    pub left_to_user: Vec<AssignmentId>,
 }
 
 impl Store {
@@ -42,26 +51,9 @@ impl Store {
                 [project.0],
             )?;
         }
-        let at = now();
-        transaction.execute(
-            "INSERT INTO messages (project_id, speaker, text, delivered, created_at)
-             VALUES (?1, ?2, ?3, ?4, ?5)",
-            params![
-                project.0,
-                speaker.as_str(),
-                text,
-                speaker == Speaker::Planner,
-                at
-            ],
-        )?;
-        let id = transaction.last_insert_rowid();
+        let message = add_message(&transaction, project, speaker, text)?;
         transaction.commit()?;
-        Ok(ChatMessage {
-            id,
-            speaker,
-            text: text.to_owned(),
-            at,
-        })
+        Ok(message)
     }
 
     /// The newest messages, oldest first.
@@ -104,7 +96,7 @@ impl Store {
     }
 
     /// Ends a turn of the planner, which got the messages up to `last`. Unless it completed,
-    /// the next turn gets them again. Returns whether the planner now waits for the user.
+    /// the next turn gets them again. Questions that it leaves open go to the user.
     pub fn end_planner_run(
         &mut self,
         run: RunId,
@@ -112,7 +104,7 @@ impl Store {
         end: &RunEnd,
         last: Option<i64>,
         cost_usd: Option<f64>,
-    ) -> Result<bool> {
+    ) -> Result<PlannerEnd> {
         let transaction = self.db.transaction()?;
         transaction.execute(
             "UPDATE runs SET ended_at = ?2, ending = ?3, cost_usd = ?4 WHERE id = ?1",
@@ -134,8 +126,77 @@ impl Store {
             let sql = "UPDATE messages SET delivered = 1 WHERE project_id = ?1 AND id <= ?2";
             transaction.execute(sql, params![project.0, last])?;
         }
+        // The questions up to this message are not the planner's any more.
+        let given_up = match end {
+            _ if stuck => Some(i64::MAX),
+            RunEnd::Incomplete => last,
+            _ => None,
+        };
+        let left_to_user = {
+            let mut query = transaction.prepare(
+                "UPDATE questions SET waits_for = 'user'
+                 WHERE answer IS NULL AND waits_for = 'planner' AND message_id <= ?2
+                     AND assignment_id IN (SELECT id FROM assignments WHERE project_id = ?1)
+                 RETURNING assignment_id",
+            )?;
+            let rows = query.query_map(params![project.0, given_up], |row| {
+                Ok(AssignmentId(row.get(0)?))
+            })?;
+            rows.collect::<rusqlite::Result<_>>()?
+        };
         transaction.commit()?;
-        Ok(stuck)
+        Ok(PlannerEnd {
+            stuck,
+            left_to_user,
+        })
+    }
+
+    /// The work whose open question the planner means. `read` is the newest message that its
+    /// turn began with, because an answer must not reach a question that it has not seen.
+    pub fn question_of(
+        &self,
+        project: ProjectId,
+        task: TaskId,
+        read: Option<i64>,
+    ) -> Result<AssignmentId> {
+        let (_, graph) = self.graph(project)?;
+        if graph.task(task).is_none() {
+            return Err(Error(format!("there is no task {}", task.0)));
+        }
+        let none = || Error(format!("task {} has no open question", task.0));
+        let assignment = self.task_assignments(project)?.remove(&task);
+        let assignment = assignment.ok_or_else(none)?;
+        let sql = "SELECT q.answer IS NOT NULL, coalesce(m.delivered = 0 AND m.id > ?2, 0)
+                   FROM questions q LEFT JOIN messages m ON m.id = q.message_id
+                   WHERE q.assignment_id = ?1 ORDER BY q.id DESC LIMIT 1";
+        let newest = self
+            .db
+            .query_row(sql, params![assignment.0, read.unwrap_or(0)], |row| {
+                Ok((row.get(0)?, row.get(1)?))
+            })
+            .optional()?;
+        match newest.ok_or_else(none)? {
+            (true, _) => Err(Error(ALREADY_ANSWERED.into())),
+            (false, true) => Err(Error(format!(
+                "task {} has a new question, which you get in your next turn. Its earlier \
+                 questions were already answered",
+                task.0
+            ))),
+            (false, false) => Ok(assignment),
+        }
+    }
+
+    /// Leaves an open question to the user.
+    pub fn pass_on(&mut self, id: AssignmentId, recommendation: &str) -> Result<()> {
+        let changed = self.db.execute(
+            "UPDATE questions SET waits_for = 'user', recommendation = ?2
+             WHERE assignment_id = ?1 AND answer IS NULL",
+            params![id.0, recommendation],
+        )?;
+        if changed == 0 {
+            return Err(Error(ALREADY_ANSWERED.into()));
+        }
+        Ok(())
     }
 
     /// Remembers the agent's session, so that the next run can continue it.
@@ -152,6 +213,71 @@ impl Store {
     }
 }
 
+fn add_message(
+    db: &Connection,
+    project: ProjectId,
+    speaker: Speaker,
+    text: &str,
+) -> Result<ChatMessage> {
+    let at = now();
+    db.execute(
+        "INSERT INTO messages (project_id, speaker, text, delivered, created_at)
+         VALUES (?1, ?2, ?3, ?4, ?5)",
+        params![
+            project.0,
+            speaker.as_str(),
+            text,
+            speaker == Speaker::Planner,
+            at
+        ],
+    )?;
+    Ok(ChatMessage {
+        id: db.last_insert_rowid(),
+        speaker,
+        text: text.to_owned(),
+        at,
+    })
+}
+
+/// Sends a worker's question to the planner, unless the planner cannot deal with it.
+pub(super) fn send_question(
+    transaction: &Transaction<'_>,
+    assignment: AssignmentId,
+    question: &str,
+    options: &[String],
+) -> Result<Option<ChatMessage>> {
+    let sql = "SELECT t.project_id, t.id, t.title FROM tasks t
+               JOIN planners p ON p.project_id = t.project_id
+               WHERE t.assignment_id = ?1 AND NOT p.stuck";
+    let read = |row: &Row<'_>| {
+        let title: String = row.get(2)?;
+        Ok((ProjectId(row.get(0)?), TaskId(row.get(1)?), title))
+    };
+    let found = transaction
+        .query_row(sql, [assignment.0], read)
+        .optional()?;
+    let Some((project, task, title)) = found else {
+        return Ok(None);
+    };
+    // Bringing in commits from the main branch is not part of the plan.
+    let (_, graph) = plan::newest(transaction, project)?;
+    if graph.task(task).is_none() {
+        return Ok(None);
+    }
+    let mut text = format!(
+        "The worker on task {} ({title}) asks:\n\n{question}",
+        task.0
+    );
+    if !options.is_empty() {
+        text += "\n\nPossible answers:";
+        for option in options {
+            text += &format!("\n- {option}");
+        }
+    }
+    text += "\n\nUse answer_question or pass_on_question in this turn.";
+    add_message(transaction, project, Speaker::Event, &text).map(Some)
+}
+
 fn read_message(row: &Row<'_>) -> rusqlite::Result<ChatMessage> {
     let speaker: String = row.get("speaker")?;
     Ok(ChatMessage {
@@ -165,6 +291,8 @@ fn read_message(row: &Row<'_>) -> rusqlite::Result<ChatMessage> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use choreographer_core::assignment::Respondent;
+    use choreographer_core::protocol::WorkerCall;
     use std::path::Path;
 
     fn setup() -> (tempfile::TempDir, Store, ProjectId) {
@@ -187,6 +315,7 @@ mod tests {
         store
             .end_planner_run(run, project, &end, last, None)
             .unwrap()
+            .stuck
     }
 
     fn unread(store: &Store, project: ProjectId) -> Vec<String> {
@@ -216,5 +345,129 @@ mod tests {
         assert!(store.planner(project).unwrap().unwrap().stuck);
         store.say(project, Speaker::User, "Try again").unwrap();
         assert!(!store.planner(project).unwrap().unwrap().stuck);
+    }
+
+    /// Lets a worker ask something, for a new task or for work that goes on.
+    fn ask(store: &mut Store, project: ProjectId, work: Option<AssignmentId>) -> AssignmentId {
+        let id = work.unwrap_or_else(|| store.add_task(project, "Task", "x").unwrap());
+        let run = store.start_run(id).unwrap();
+        let call = WorkerCall::AskQuestion {
+            question: "Which one?".into(),
+            options: vec!["left".into()],
+        };
+        store
+            .end_run(run, &RunEnd::Asked, Some(&call), None)
+            .unwrap();
+        id
+    }
+
+    fn waits_for(store: &Store, id: AssignmentId) -> Respondent {
+        let question = store.assignment(id).unwrap().shown.question;
+        question.unwrap().waits_for
+    }
+
+    #[test]
+    fn a_question_goes_to_the_planner_and_survives_reopening() {
+        let (temp, mut store, project) = setup();
+        let id = ask(&mut store, project, None);
+        drop(store);
+        let store = Store::open(&temp.path().join("test.db")).unwrap();
+        assert_eq!(waits_for(&store, id), Respondent::Planner);
+        let text = unread(&store, project).pop().unwrap();
+        assert!(
+            text.contains("task 1 (Task) asks:\n\nWhich one?") && text.contains("- left"),
+            "{text}"
+        );
+    }
+
+    #[test]
+    fn a_question_outside_of_the_graph_goes_to_the_user() {
+        let (_temp, mut store, project) = setup();
+        let work = store.sync(project, "main", "abc").unwrap();
+        // The user's commits do not fit, so a worker has to look at them.
+        let run = store.start_run(work).unwrap();
+        let end = RunEnd::Outdated("Conflict".into());
+        store.end_run(run, &end, None, None).unwrap();
+        ask(&mut store, project, Some(work));
+        assert_eq!(waits_for(&store, work), Respondent::User);
+        assert_eq!(unread(&store, project), ["Hello"]);
+        let task = store.assignment(work).unwrap().task;
+        assert!(store.question_of(project, task, None).is_err());
+    }
+
+    #[test]
+    fn only_a_turn_that_ended_for_good_leaves_its_questions_to_the_user() {
+        for (end, expected) in [
+            (RunEnd::Incomplete, Respondent::User),
+            (RunEnd::Failed("x".into()), Respondent::User),
+            (RunEnd::Interrupted, Respondent::Planner),
+            (RunEnd::Crashed, Respondent::Planner),
+        ] {
+            let (_temp, mut store, project) = setup();
+            let id = ask(&mut store, project, None);
+            turn(&mut store, project, end);
+            assert_eq!(waits_for(&store, id), expected);
+        }
+    }
+
+    #[test]
+    fn a_question_during_a_turn_stays_with_the_planner_unless_it_gets_stuck() {
+        for (end, left) in [
+            (RunEnd::Incomplete, false),
+            (RunEnd::Failed("x".into()), true),
+        ] {
+            let (_temp, mut store, project) = setup();
+            let last = store.unread(project).unwrap().last().map(|m| m.id);
+            let run = store.start_planner_run(project, &[]).unwrap();
+            let id = ask(&mut store, project, None);
+            let end = store
+                .end_planner_run(run, project, &end, last, None)
+                .unwrap();
+            assert_eq!(end.left_to_user.contains(&id), left);
+            assert_eq!(waits_for(&store, id) == Respondent::User, left);
+        }
+    }
+
+    #[test]
+    fn a_late_answer_cannot_reach_a_newer_question() {
+        let (_temp, mut store, project) = setup();
+        let id = ask(&mut store, project, None);
+        let task = store.assignment(id).unwrap().task;
+        let read = store.unread(project).unwrap().last().map(|m| m.id);
+        assert_eq!(store.question_of(project, task, read).unwrap(), id);
+
+        store.answer(id, "left").unwrap();
+        let error = store.question_of(project, task, read).unwrap_err();
+        assert_eq!(error.0, ALREADY_ANSWERED);
+
+        ask(&mut store, project, Some(id));
+        let error = store.question_of(project, task, read).unwrap_err();
+        assert!(error.0.contains("next turn"), "{error}");
+        let read = store.unread(project).unwrap().last().map(|m| m.id);
+        assert_eq!(store.question_of(project, task, read).unwrap(), id);
+    }
+
+    #[test]
+    fn a_question_that_was_passed_on_can_still_be_answered() {
+        let (_temp, mut store, project) = setup();
+        let id = ask(&mut store, project, None);
+        store.pass_on(id, "Take left").unwrap();
+        turn(&mut store, project, RunEnd::Incomplete);
+        let work = store.assignment(id).unwrap();
+        let question = work.shown.question.unwrap();
+        assert_eq!(question.waits_for, Respondent::User);
+        assert_eq!(question.recommendation.as_deref(), Some("Take left"));
+        assert_eq!(store.question_of(project, work.task, None).unwrap(), id);
+    }
+
+    #[test]
+    fn a_task_without_a_question_is_named_in_the_error() {
+        let (_temp, mut store, project) = setup();
+        let id = store.add_task(project, "Task", "x").unwrap();
+        let task = store.assignment(id).unwrap().task;
+        let error = store.question_of(project, task, None).unwrap_err();
+        assert_eq!(error.0, "task 1 has no open question");
+        let error = store.question_of(project, TaskId(9), None).unwrap_err();
+        assert_eq!(error.0, "there is no task 9");
     }
 }

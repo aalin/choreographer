@@ -118,7 +118,7 @@ pub fn label(app: &App, state: &TaskState) -> (&'static str, Color) {
         (Progress::Assigned, _) => {
             let mut assignments = app.assignments.iter();
             let found = assignments.find(|a| Some(a.id) == state.assignment);
-            found.map_or(("working", Color::Cyan), |a| assignment_state(a.state))
+            found.map_or(("working", Color::Cyan), assignment_state)
         }
         (Progress::Open, Readiness::Ready) => ("ready", Color::Cyan),
         (Progress::Open, _) => ("open", Color::DarkGray),

@@ -706,7 +706,7 @@ impl State {
     }
 
     /// Records what happened to an assignment and tells the clients.
-    fn assignment_changed(&mut self, id: AssignmentId, what: &str) -> Result<()> {
+    pub(crate) fn assignment_changed(&mut self, id: AssignmentId, what: &str) -> Result<()> {
         let assignment = self.store.assignment(id)?;
         self.log(assignment.project, &format!("#{} {what}", id.0))?;
         self.publish(
@@ -767,7 +767,10 @@ impl State {
         let Some(active) = self.runs.remove(&Owner::Assignment(id)) else {
             return Ok(());
         };
-        self.store.end_run(active.run, end, report, cost_usd)?;
+        let question = self.store.end_run(active.run, end, report, cost_usd)?;
+        if let Some(message) = question {
+            self.publish(active.project, Event::Chat { message });
+        }
         let message = match end {
             RunEnd::Submitted => "Finished".into(),
             RunEnd::ForReview { by_agent: true } => "Finished, and an agent reviews it".into(),
