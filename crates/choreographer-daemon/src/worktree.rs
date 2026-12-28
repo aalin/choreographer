@@ -64,6 +64,17 @@ impl Slot<'_> {
         self.copy_files(workspace)
     }
 
+    /// Shows the integrated work, for an agent that only reads.
+    pub fn show_integration(&self) -> Result<()> {
+        ensure_integration(self.project)?;
+        self.prepare(&Workspace::default(), u64::MAX)?;
+        run(
+            &self.directory,
+            &["checkout", "--quiet", "--detach", INTEGRATION],
+        )?;
+        Ok(())
+    }
+
     /// Commits everything in the slot and lets go of its branch, so that another assignment
     /// can use the slot and another slot can use the branch.
     pub fn release(&self) -> Result<()> {

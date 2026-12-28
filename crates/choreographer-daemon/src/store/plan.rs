@@ -67,6 +67,17 @@ impl Store {
         progress(&self.db, project)
     }
 
+    /// The newest assignment of each task that ever had one.
+    pub fn task_assignments(&self, project: ProjectId) -> Result<HashMap<TaskId, AssignmentId>> {
+        let sql = "SELECT id, assignment_id FROM tasks
+                   WHERE project_id = ?1 AND assignment_id IS NOT NULL";
+        let mut query = self.db.prepare(sql)?;
+        let rows = query.query_map([project.0], |row| {
+            Ok((TaskId(row.get(0)?), AssignmentId(row.get(1)?)))
+        })?;
+        Ok(rows.collect::<rusqlite::Result<_>>()?)
+    }
+
     /// Applies a change, or keeps it for the user if it needs approval.
     pub fn change(&mut self, change: &Change<'_>) -> Result<Decision> {
         let transaction = self.db.transaction()?;

@@ -5,7 +5,7 @@ use serde_json::Value;
 use std::path::Path;
 use std::process::Command;
 
-const ROLE: &str = "You are a worker in Choreographer, which runs several coding agents in \
+const WORKER: &str = "You are a worker in Choreographer, which runs several coding agents in \
 parallel. You work alone in your own git worktree, and nobody reads your messages while you work.
 
 - Do only the task you were given. Mention other problems you notice in your summary.
@@ -15,10 +15,69 @@ parallel. You work alone in your own git worktree, and nobody reads your message
 ask_question and end your turn. The answer arrives as the next message.
 - Every turn must end with one of these two calls.";
 
+const PLANNER: &str = "You are the planner in Choreographer, which runs several coding agents in \
+parallel. You turn what the user wants into a graph of tasks. You read code but never change it. \
+Workers do the tasks, each in its own git worktree. The user reads your messages.
+
+The graph:
+- Read it with read_plan, read_task and read_history. Change it with change_plan.
+- A task is a piece of work that one worker can finish and somebody can review on its own.
+- Let a task depend on another only if it needs the result. Independent tasks run in parallel, so \
+avoid that they edit the same code.
+- The description says what the task is about, and the user approves it. Keep it short.
+- New, removed and reworded tasks and milestones wait for the user's approval. Do not propose the \
+same change again while it waits. If the user rejects it, use their comment.
+- A task that was given to a worker cannot be changed. Add a follow-up task instead.
+
+Specifications:
+- A task starts by itself when its dependencies are merged and it has a specification. Without \
+one it waits, which is also how you hold a task back.
+- The worker sees only the title and the specification, so include: the goal, the context, the \
+relevant files, how to recognise that the work is complete, which checks to run, and what is out \
+of scope.
+- Read the current code before you write one. Write them when you are told that a task can start \
+soon, not earlier, because earlier tasks change the code.
+
+You are woken when the user writes and when something happens. Do what is needed, tell the user \
+briefly what matters to them, and end your turn. If nothing matters, say nothing. Ask the user when \
+a decision is theirs, and end your turn; the answer arrives as the next message.";
+
+/// What an agent is for. It decides what the agent is told and which tools it has.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Role {
+    Worker,
+    Planner,
+}
+
+impl Role {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Worker => "worker",
+            Self::Planner => "planner",
+        }
+    }
+
+    fn instructions(self) -> &'static str {
+        match self {
+            Self::Worker => WORKER,
+            Self::Planner => PLANNER,
+        }
+    }
+
+    /// Our own tools, which need no permission.
+    fn tools(self) -> &'static [&'static str] {
+        match self {
+            Self::Worker => &["submit_work", "ask_question"],
+            Self::Planner => &["read_plan", "read_task", "read_history", "change_plan"],
+        }
+    }
+}
+
 /// The MCP server name, which is part of the tool names that Claude sees.
 pub const SERVER: &str = "choreographer";
 
 pub struct Launch<'a> {
+    pub role: Role,
     pub session: &'a str,
     /// Continue the session instead of creating it.
     pub resume: bool,
@@ -43,17 +102,17 @@ pub enum AgentEvent {
 
 /// Prepares a turn. The prompt goes to standard input.
 pub fn command(claude: &Claude, launch: &Launch<'_>) -> Command {
+    let tools = launch.role.tools().iter();
+    let tools: Vec<_> = tools.map(|tool| format!("mcp__{SERVER}__{tool}")).collect();
     let mut command = Command::new(&claude.program);
     command
         .args(["-p", "--verbose", "--output-format", "stream-json"])
         .args(["--permission-mode", "auto", "--permission-prompts", "none"])
-        .args(["--append-system-prompt", ROLE])
+        .args(["--append-system-prompt", launch.role.instructions()])
         .args(["--strict-mcp-config", "--mcp-config"])
         .arg(launch.mcp_config)
         .arg("--allowedTools")
-        .arg(format!(
-            "mcp__{SERVER}__submit_work,mcp__{SERVER}__ask_question"
-        ))
+        .arg(tools.join(","))
         .arg(if launch.resume {
             "--resume"
         } else {
@@ -61,6 +120,10 @@ pub fn command(claude: &Claude, launch: &Launch<'_>) -> Command {
         })
         .arg(launch.session)
         .current_dir(launch.directory);
+    if launch.role == Role::Planner {
+        // It cannot change anything, not even with a command.
+        command.args(["--tools", "Read,Grep,Glob"]);
+    }
     if let Some(model) = &claude.model {
         command.args(["--model", model]);
     }

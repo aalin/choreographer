@@ -93,6 +93,8 @@ pub struct Project {
     pub clients: usize,
     pub runs: usize,
     pub max_workers: usize,
+    /// The planner is working. It does not count as a worker.
+    pub planning: bool,
     /// Why new work cannot start, such as a mistake in `choreographer.toml`.
     pub problem: Option<String>,
     /// Commands from `choreographer.toml` that the user has not agreed to run.

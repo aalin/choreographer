@@ -94,11 +94,9 @@ impl Drop for Setup {
 
 pub fn open(client: &mut Client, path: &Path) -> (Project, Vec<String>) {
     match client.request(Command::Open { path: path.into() }).unwrap() {
-        Reply::Opened {
-            project, history, ..
-        } => {
-            let history = history.into_iter().map(|entry| entry.message).collect();
-            (project, history)
+        Reply::Opened(opened) => {
+            let history = opened.history.into_iter().map(|entry| entry.message);
+            (opened.project, history.collect())
         }
         other => panic!("{other:?}"),
     }

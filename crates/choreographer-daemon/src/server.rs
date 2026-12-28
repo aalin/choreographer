@@ -7,15 +7,18 @@ use crate::agent;
 use crate::config::{GlobalConfig, ProjectConfig};
 use crate::process::{self, Process};
 use crate::repository;
-use crate::runs::{Active, Job, OUTPUT, Stop, mark};
-use crate::store::{Store, StoredAssignment, StoredProject};
+use crate::runs::Job;
+use crate::store::{Owner, Store, StoredAssignment, StoredProject};
+use crate::supervise::{Active, Context, OUTPUT, Stop, mark};
 use crate::worktree::Slot;
 use crate::{Error, Result};
 use choreographer_client::Paths;
-use choreographer_core::assignment::{Assignment, AssignmentId, AssignmentState, RunEnd};
+use choreographer_core::assignment::{Assignment, AssignmentId, AssignmentState, Outcome, RunEnd};
+use choreographer_core::graph::{Author, TaskId};
 use choreographer_core::project::{Intent, Project, ProjectId, ProjectState};
 use choreographer_core::protocol::{
-    Command, Event, Hello, PROTOCOL, Reply, Request, ServerMessage, Welcome, WorkerCall,
+    AgentCall, Command, Event, Hello, Opened, PROTOCOL, Reply, Request, ServerMessage, Speaker,
+    Welcome, WorkerCall,
 };
 use std::collections::HashMap;
 use std::fs::{self, File, OpenOptions, Permissions, TryLockError};
@@ -109,18 +112,21 @@ pub fn run(paths: &Paths) -> Result<()> {
 
 /// Cleans up after a daemon that was killed: ends its agents and saves their work.
 fn recover(store: &mut Store, paths: &Paths) -> Result<()> {
-    for (run, process) in store.unfinished_runs()? {
+    for (run, owner, process) in store.unfinished_runs()? {
         if let Some(process) = process {
             // There is no connection to these agents any more, so they cannot go on.
             process::terminate(&process::tree(&process)?)?;
         }
         process::terminate(&process::marked(&mark(paths, run))?)?;
-        let id = store.end_run(run, &RunEnd::Crashed, None, None)?;
-        warn!(
-            run = run.0,
-            assignment = id.0,
-            "recovered an interrupted run"
-        );
+        match owner {
+            Owner::Assignment(_) => {
+                store.end_run(run, &RunEnd::Crashed, None, None)?;
+            }
+            Owner::Planner(project) => {
+                store.end_planner_run(run, project, &RunEnd::Crashed, None, None)?;
+            }
+        }
+        warn!(run = run.0, ?owner, "recovered an interrupted run");
     }
     for project in store.projects()? {
         let slots = fs::read_dir(paths.worktrees().join(project.id.0.to_string()));
@@ -162,12 +168,12 @@ pub(crate) struct Server {
 pub(crate) struct State {
     pub(crate) store: Store,
     home: PathBuf,
-    pub(crate) runs: HashMap<AssignmentId, Active>,
+    pub(crate) runs: HashMap<Owner, Active>,
     /// What clients were told last, to notice changes.
     announced: HashMap<ProjectId, Project>,
     /// The daemon is about to end, so nothing may start.
     pub(crate) closing: bool,
-    global: GlobalConfig,
+    pub(crate) global: GlobalConfig,
     connections: HashMap<u64, Connection>,
     writers: Vec<JoinHandle<()>>,
     next_connection: u64,
@@ -354,13 +360,14 @@ impl State {
                 Ok(Reply::Done)
             }
             Command::Cancel { assignment } => {
-                if let Some(active) = self.runs.get_mut(&assignment) {
+                if let Some(active) = self.runs.get_mut(&Owner::Assignment(assignment)) {
                     // The next reconciliation ends the process, and the run then ends as
                     // cancelled.
                     active.stop = Some(Stop::Cancel);
                 } else {
                     self.store.cancel(assignment)?;
                     self.assignment_changed(assignment, "Cancelled")?;
+                    self.work_ended(assignment, &RunEnd::Cancelled)?;
                 }
                 Ok(Reply::Done)
             }
@@ -370,7 +377,37 @@ impl State {
                 Ok(Reply::Done)
             }
             Command::Activity { assignment } => self.read_activity(assignment),
-            Command::Worker { token, call } => self.report(&token, call),
+            Command::Tell { path, text } => {
+                let text = text.trim();
+                if text.is_empty() {
+                    return Err(Error("the message is empty".into()));
+                }
+                let project = self.locate(&path)?;
+                self.say(project.id, Speaker::User, text)?;
+                Ok(Reply::Done)
+            }
+            Command::Accept { proposal, revision } => {
+                let (project, revision) = self.store.accept(proposal, revision)?;
+                let what = format!("accepted proposal {}", proposal.0);
+                self.log(project, &format!("You {what}"))?;
+                let text = format!("The user {what}. The graph is now at revision {revision}.");
+                self.tell_planner(project, &text)?;
+                self.plan_changed(project)?;
+                Ok(Reply::Done)
+            }
+            Command::Reject { proposal, comment } => {
+                let project = self.store.reject(proposal, comment.trim())?;
+                let what = format!("rejected proposal {}", proposal.0);
+                self.log(project, &format!("You {what}"))?;
+                let comment = match comment.trim() {
+                    "" => "They gave no reason.".into(),
+                    comment => format!("Their comment: {comment}"),
+                };
+                self.tell_planner(project, &format!("The user {what}. {comment}"))?;
+                self.plan_changed(project)?;
+                Ok(Reply::Done)
+            }
+            Command::Agent { token, call } => self.agent_call(&token, call),
             Command::Shutdown => {
                 info!("shutdown requested");
                 Ok(Reply::Done)
@@ -401,11 +438,13 @@ impl State {
         self.announce(project.id)?;
 
         let project = self.store.project(project.id)?;
-        Ok(Reply::Opened {
+        Ok(Reply::Opened(Box::new(Opened {
             project: self.view(&project),
             assignments: self.shown_assignments(project.id)?,
             history: self.store.history(project.id, HISTORY_LENGTH)?,
-        })
+            plan: self.plan(project.id)?,
+            chat: self.store.chat(project.id, HISTORY_LENGTH)?,
+        })))
     }
 
     fn change_intent(&mut self, path: &Path, intent: Intent, message: &str) -> Result<Reply> {
@@ -425,14 +464,15 @@ impl State {
         self.store.find_project(&root)?.ok_or_else(|| unknown(path))
     }
 
-    fn view(&self, project: &StoredProject) -> Project {
+    pub(crate) fn view(&self, project: &StoredProject) -> Project {
         let clients = self.connections.values();
         let clients = clients.filter(|c| c.project == Some(project.id)).count();
         let runs = self
             .runs
             .values()
-            .filter(|run| run.project == project.id)
+            .filter(|run| run.project == project.id && run.slot.is_some())
             .count();
+        let planning = self.runs.contains_key(&Owner::Planner(project.id));
         let (config, problem) = match ProjectConfig::load(&project.path) {
             _ if !project.path.is_dir() => (
                 ProjectConfig::default(),
@@ -449,23 +489,24 @@ impl State {
         Project {
             id: project.id,
             path: project.path.clone(),
-            state: ProjectState::new(project.intent, clients, runs),
+            state: ProjectState::new(project.intent, clients, runs + usize::from(planning)),
             clients,
             runs,
+            planning,
             max_workers: config.max_workers.min(self.global.max_workers),
             problem,
             untrusted,
         }
     }
 
-    fn log(&mut self, project: ProjectId, message: &str) -> Result<()> {
+    pub(crate) fn log(&mut self, project: ProjectId, message: &str) -> Result<()> {
         info!(project = project.0, message);
         let entry = self.store.log(project, message)?;
         self.publish(project, Event::Logged { entry });
         Ok(())
     }
 
-    fn announce(&mut self, id: ProjectId) -> Result<()> {
+    pub(crate) fn announce(&mut self, id: ProjectId) -> Result<()> {
         let project = self.view(&self.store.project(id)?);
         self.announced.insert(id, project.clone());
         self.publish(id, Event::ProjectChanged { project });
@@ -486,7 +527,7 @@ impl State {
         }
     }
 
-    fn open_projects(&self) -> Vec<ProjectId> {
+    pub(crate) fn open_projects(&self) -> Vec<ProjectId> {
         let projects = self.connections.values().filter_map(|c| c.project);
         let mut projects: Vec<_> = projects.collect();
         projects.sort();
@@ -518,11 +559,41 @@ impl State {
                 assignment: assignment.shown,
             },
         );
+        // The state of its task may have changed too.
+        self.plan_changed(assignment.project)?;
         self.announce(assignment.project)
     }
 
-    pub(crate) fn set_process(&mut self, id: AssignmentId, process: &Process) -> Result<()> {
-        let active = self.runs.get_mut(&id).expect("the run has not ended");
+    /// Tells the planner how work ended.
+    fn work_ended(&mut self, id: AssignmentId, end: &RunEnd) -> Result<()> {
+        let assignment = self.store.assignment(id)?;
+        let summary = assignment.shown.summary.unwrap_or_default();
+        let what = match (end, assignment.shown.state, assignment.shown.outcome) {
+            (RunEnd::Submitted, _, Some(Outcome::Changed)) => {
+                format!("is finished and waits to be merged. The worker reports: {summary}")
+            }
+            (RunEnd::Submitted, _, Some(Outcome::NoChange)) => {
+                format!("needed no change. The worker reports: {summary}")
+            }
+            (RunEnd::Submitted, ..) => format!("is finished. The result: {summary}"),
+            (RunEnd::Cancelled, ..) => {
+                "was cancelled by the user. It is open again and has no specification".into()
+            }
+            (_, AssignmentState::Failed, _) => {
+                format!("failed, and the user has to retry or cancel it: {summary}")
+            }
+            _ => return Ok(()),
+        };
+        let mut tasks = self.store.task_assignments(assignment.project)?.into_iter();
+        let Some((task, _)) = tasks.find(|(_, assigned)| *assigned == id) else {
+            return Ok(());
+        };
+        let text = format!("Task {} ({}) {what}", task.0, assignment.shown.title);
+        self.tell_planner(assignment.project, &text)
+    }
+
+    pub(crate) fn set_process(&mut self, owner: Owner, process: &Process) -> Result<()> {
+        let active = self.runs.get_mut(&owner).expect("the run has not ended");
         active.process = Some(process.clone());
         // A run can have several processes: first the setup commands, then the agent.
         active.stopping = false;
@@ -536,7 +607,7 @@ impl State {
         report: Option<&WorkerCall>,
         cost_usd: Option<f64>,
     ) -> Result<()> {
-        let Some(active) = self.runs.remove(&id) else {
+        let Some(active) = self.runs.remove(&Owner::Assignment(id)) else {
             return Ok(());
         };
         self.store.end_run(active.run, end, report, cost_usd)?;
@@ -549,7 +620,8 @@ impl State {
             RunEnd::Failed(problem) => format!("Failed: {problem}"),
             RunEnd::Cancelled => "Cancelled".into(),
         };
-        self.assignment_changed(id, &message)
+        self.assignment_changed(id, &message)?;
+        self.work_ended(id, end)
     }
 
     /// Marks and returns the agents that have to end now.
@@ -572,7 +644,8 @@ impl State {
 
     /// Reserves a slot for the next assignment, if one may start now.
     pub(crate) fn start_next(&mut self, paths: &Paths) -> Result<Option<Job>> {
-        if self.closing || self.runs.len() >= self.global.max_workers {
+        let workers = self.runs.values().filter(|run| run.slot.is_some());
+        if self.closing || workers.count() >= self.global.max_workers {
             return Ok(None);
         }
         let mut choice = None;
@@ -587,18 +660,27 @@ impl State {
             if ready && fewer {
                 let queued = |a: &StoredAssignment| a.shown.state == AssignmentState::Queued;
                 if let Some(next) = self.store.assignments(id)?.into_iter().find(queued) {
-                    choice = Some((project, view.runs, next));
+                    choice = Some((project, view.runs, Next::Queued(Box::new(next))));
+                } else if let Some(task) = self.ready_task(id)? {
+                    choice = Some((project, view.runs, Next::Ready(task)));
                 }
             }
         }
-        let Some((project, _, assignment)) = choice else {
+        let Some((project, _, next)) = choice else {
             return Ok(None);
+        };
+        let assignment = match next {
+            Next::Queued(assignment) => *assignment,
+            Next::Ready(task) => {
+                let id = self.store.assign(project.id, task)?;
+                self.store.assignment(id)?
+            }
         };
         let id = assignment.shown.id;
         let used = |slot| {
             self.runs
                 .values()
-                .any(|r| r.project == project.id && r.slot == slot)
+                .any(|r| r.project == project.id && r.slot == Some(slot))
         };
         let slot = (1..)
             .find(|slot| !used(*slot))
@@ -610,34 +692,47 @@ impl State {
         let config = ProjectConfig::load(&project.path)?;
         let run = self.store.start_run(id)?;
         let token = uuid::Uuid::new_v4().to_string();
-        let active = Active {
-            run,
-            project: project.id,
-            slot,
-            token: token.clone(),
-            process: None,
-            stop: None,
-            stopping: false,
-            report: None,
-        };
-        self.runs.insert(id, active);
+        let owner = Owner::Assignment(id);
+        let active = Active::new(run, project.id, Some(slot), token.clone());
+        self.runs.insert(owner, active);
         self.assignment_changed(id, "Started")?;
         Ok(Some(Job {
-            run,
+            context: Context {
+                owner,
+                role: agent::Role::Worker,
+                run,
+                project: project.id,
+                path: project.path,
+                config,
+                claude: self.global.claude.clone(),
+                mark: mark(paths, run),
+                token,
+            },
             assignment,
-            project: project.path,
-            config,
-            claude: self.global.claude.clone(),
             max_build_output: self.global.max_build_output_gb * 1_000_000_000,
             slot: directory,
-            token,
         }))
     }
 
+    /// Answers an agent. Its token says who it is, and so what it may do.
+    fn agent_call(&mut self, token: &str, call: AgentCall) -> Result<Reply> {
+        let mut runs = self.runs.iter();
+        let found = runs.find(|(_, active)| active.token == token);
+        let (&owner, active) = found.ok_or_else(|| Error("this run has ended".into()))?;
+        let run = active.run;
+        match (owner, call) {
+            (Owner::Assignment(_), AgentCall::Worker(call)) => self.report(owner, call),
+            (Owner::Planner(project), AgentCall::Plan(call)) => {
+                let text = self.plan_call(project, Author::Planner, Some(run), call)?;
+                Ok(Reply::Text { text })
+            }
+            _ => Err(Error("this tool is not for you".into())),
+        }
+    }
+
     /// Accepts a worker's result or question. The run ends when its process does.
-    fn report(&mut self, token: &str, call: WorkerCall) -> Result<Reply> {
-        let active = self.runs.values_mut().find(|active| active.token == token);
-        let active = active.ok_or_else(|| Error("this run has ended".into()))?;
+    fn report(&mut self, owner: Owner, call: WorkerCall) -> Result<Reply> {
+        let active = self.runs.get_mut(&owner).expect("the run was just found");
         let text = match &call {
             WorkerCall::SubmitWork { summary, .. } => summary,
             WorkerCall::AskQuestion { question, .. } => question,
@@ -682,6 +777,12 @@ impl State {
             let _ = connection.outbox.send(message);
         }
     }
+}
+
+/// What a worker can do next.
+enum Next {
+    Queued(Box<StoredAssignment>),
+    Ready(TaskId),
 }
 
 fn unknown(path: &Path) -> Error {

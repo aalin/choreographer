@@ -1,0 +1,368 @@
+//! Turns of the planner. The daemon wakes it when somebody wrote to it, when something happened
+//! to the work, or when a task will soon need a specification.
+
+use crate::agent::Role;
+use crate::config::ProjectConfig;
+use crate::server::{Server, State};
+use crate::store::{Change, Decision, Owner, StoredProject};
+use crate::supervise::{Active, Context, mark};
+use crate::worktree::Slot;
+use crate::{Error, Result};
+use choreographer_client::Paths;
+use choreographer_core::assignment::RunEnd;
+use choreographer_core::graph::{Author, Graph, Progress, Readiness, TaskId};
+use choreographer_core::project::ProjectId;
+use choreographer_core::protocol::{Event, Plan, PlanCall, Speaker, TaskState};
+use serde_json::json;
+use std::collections::HashMap;
+use tracing::{info, warn};
+
+/// How much of the conversation a new session is told.
+const REMEMBERED: usize = 30;
+
+pub struct PlannerJob {
+    pub context: Context,
+    session: Option<String>,
+    prompt: String,
+    /// The newest message that the prompt contains.
+    last: Option<i64>,
+}
+
+impl Server {
+    pub(crate) fn run_planner(&self, job: &PlannerJob) {
+        let (project, run) = (job.context.project, job.context.run);
+        info!(project = project.0, run = run.0, "planner turn started");
+        let slot = Slot {
+            project: &job.context.path,
+            directory: self
+                .paths
+                .worktrees()
+                .join(project.0.to_string())
+                .join("planner"),
+        };
+        let mut cost = None;
+        let end = slot.show_integration().and_then(|()| {
+            let session = job.session.as_deref();
+            self.converse(
+                &job.context,
+                session,
+                &slot.directory,
+                &job.prompt,
+                &mut cost,
+            )
+        });
+        let end = end.unwrap_or_else(|error| RunEnd::Failed(error.0));
+        let end = self.stopped(&job.context).unwrap_or(end);
+        info!(project = project.0, run = run.0, ?end, "planner turn ended");
+        if let Err(error) = self.state().end_planner(job, &end, cost) {
+            warn!(%error, project = project.0, "could not record the end of a planner turn");
+        }
+        self.reconcile();
+    }
+}
+
+impl State {
+    /// Prepares the planner's next turn, if there is a reason for one.
+    pub(crate) fn start_planner(&mut self, paths: &Paths) -> Result<Option<PlannerJob>> {
+        if self.closing {
+            return Ok(None);
+        }
+        for id in self.open_projects() {
+            let owner = Owner::Planner(id);
+            let Some(planner) = self.store.planner(id)? else {
+                continue;
+            };
+            let project = self.store.project(id)?;
+            let view = self.view(&project);
+            if planner.stuck
+                || self.runs.contains_key(&owner)
+                || !view.state.may_start_runs()
+                || view.problem.is_some()
+            {
+                continue;
+            }
+            let unread = self.store.unread(id)?;
+            let wanted = self.wanted_specifications(id, view.max_workers)?;
+            let mut asked = Vec::new();
+            for task in &wanted {
+                if !self.store.specification_requested(*task)? {
+                    asked.push(*task);
+                }
+            }
+            if unread.is_empty() && asked.is_empty() {
+                continue;
+            }
+            return self.prepare_turn(paths, project, planner.session, &wanted, &asked);
+        }
+        Ok(None)
+    }
+
+    fn prepare_turn(
+        &mut self,
+        paths: &Paths,
+        project: StoredProject,
+        session: Option<String>,
+        wanted: &[TaskId],
+        asked: &[TaskId],
+    ) -> Result<Option<PlannerJob>> {
+        let id = project.id;
+        let unread = self.store.unread(id)?;
+        let mut parts = Vec::new();
+        if session.is_none() {
+            let first = unread.first().map_or(i64::MAX, |message| message.id);
+            let chat = self.store.chat(id, REMEMBERED + unread.len())?;
+            let earlier: Vec<_> = chat
+                .iter()
+                .filter(|message| message.id < first && message.speaker != Speaker::Event)
+                .map(|message| format!("{}: {}", message.speaker.as_str(), message.text))
+                .collect();
+            if !earlier.is_empty() {
+                let earlier = earlier.join("\n\n");
+                parts.push(format!(
+                    "The conversation so far:\n\n{earlier}\n\nEnd of the earlier conversation."
+                ));
+            }
+        }
+        for message in &unread {
+            let from = match message.speaker {
+                Speaker::User => "The user writes",
+                Speaker::Mcp => "An agent that the user connected writes",
+                Speaker::Event | Speaker::Planner => "Event",
+            };
+            parts.push(format!("{from}:\n\n{}", message.text));
+        }
+        let view = self.view(&project);
+        let (revision, _) = self.store.graph(id)?;
+        let free = view.max_workers.saturating_sub(view.runs);
+        let mut status = format!(
+            "Status: the graph is at revision {revision}. {free} of {} workers are free.",
+            view.max_workers
+        );
+        if !wanted.is_empty() {
+            let numbers: Vec<_> = wanted.iter().map(|task| task.0.to_string()).collect();
+            let numbers = numbers.join(", ");
+            status += &format!(" These tasks can start soon and need a specification: {numbers}.");
+        }
+        parts.push(status);
+
+        let config = ProjectConfig::load(&project.path)?;
+        let run = self.store.start_planner_run(id, asked)?;
+        let token = uuid::Uuid::new_v4().to_string();
+        let owner = Owner::Planner(id);
+        self.runs
+            .insert(owner, Active::new(run, id, None, token.clone()));
+        self.announce(id)?;
+        Ok(Some(PlannerJob {
+            context: Context {
+                owner,
+                role: Role::Planner,
+                run,
+                project: id,
+                path: project.path,
+                config,
+                claude: self.global.claude.clone(),
+                mark: mark(paths, run),
+                token,
+            },
+            session,
+            prompt: parts.join("\n\n"),
+            last: unread.last().map(|message| message.id),
+        }))
+    }
+
+    /// Tasks that the planner should specify now: only as many as can start soon, so that
+    /// specifications reflect the work that was done before them.
+    fn wanted_specifications(&self, project: ProjectId, workers: usize) -> Result<Vec<TaskId>> {
+        let (_, graph) = self.store.graph(project)?;
+        let progress = self.store.progress(project)?;
+        let of = |id: TaskId| progress.get(&id).copied().unwrap_or(Progress::Open);
+        let open = || {
+            graph
+                .tasks
+                .iter()
+                .filter(|task| of(task.id) == Progress::Open)
+        };
+        let prepared = open().filter(|task| task.specification.is_some()).count();
+        let soon = open().filter(|task| {
+            let started = |id: &TaskId| of(*id) != Progress::Open;
+            task.specification.is_none() && task.depends_on.iter().all(started)
+        });
+        let wanted = soon.map(|task| task.id);
+        Ok(wanted.take(workers.saturating_sub(prepared)).collect())
+    }
+
+    /// The first task that a worker can take.
+    pub(crate) fn ready_task(&self, project: ProjectId) -> Result<Option<TaskId>> {
+        let (_, graph) = self.store.graph(project)?;
+        let progress = self.store.progress(project)?;
+        let of = |id: TaskId| progress.get(&id).copied().unwrap_or(Progress::Open);
+        let ready = |task: &&_| graph.readiness(task, &of) == Readiness::Ready;
+        Ok(graph.tasks.iter().find(ready).map(|task| task.id))
+    }
+
+    fn end_planner(&mut self, job: &PlannerJob, end: &RunEnd, cost: Option<f64>) -> Result<()> {
+        let project = job.context.project;
+        self.runs.remove(&job.context.owner);
+        let run = job.context.run;
+        let stuck = self
+            .store
+            .end_planner_run(run, project, end, job.last, cost)?;
+        if stuck {
+            let reason = match end {
+                RunEnd::Failed(reason) => reason.as_str(),
+                _ => "it crashed several times",
+            };
+            self.log(
+                project,
+                &format!("The planner stopped: {reason}. Write to it to try again."),
+            )?;
+        }
+        self.announce(project)
+    }
+
+    /// Adds a message to the conversation with the planner.
+    pub(crate) fn say(&mut self, project: ProjectId, speaker: Speaker, text: &str) -> Result<()> {
+        let message = self.store.say(project, speaker, text)?;
+        self.publish(project, Event::Chat { message });
+        Ok(())
+    }
+
+    /// Tells the planner about something that happened. Without a planner, nobody listens.
+    pub(crate) fn tell_planner(&mut self, project: ProjectId, text: &str) -> Result<()> {
+        if self.store.planner(project)?.is_some() {
+            self.say(project, Speaker::Event, text)?;
+        }
+        Ok(())
+    }
+
+    pub(crate) fn plan(&mut self, project: ProjectId) -> Result<Plan> {
+        let (revision, graph) = self.store.graph(project)?;
+        let states = self.task_states(project, &graph)?;
+        Ok(Plan {
+            revision,
+            graph,
+            states,
+            proposals: self.store.proposals(project)?,
+        })
+    }
+
+    fn task_states(&self, project: ProjectId, graph: &Graph) -> Result<Vec<TaskState>> {
+        let progress = self.store.progress(project)?;
+        let of = |id: TaskId| progress.get(&id).copied().unwrap_or(Progress::Open);
+        let assignments: HashMap<_, _> = self.store.task_assignments(project)?;
+        let states = graph.tasks.iter().map(|task| TaskState {
+            task: task.id,
+            progress: of(task.id),
+            readiness: graph.readiness(task, &of),
+            assignment: assignments.get(&task.id).copied(),
+        });
+        Ok(states.collect())
+    }
+
+    pub(crate) fn plan_changed(&mut self, project: ProjectId) -> Result<()> {
+        let plan = self.plan(project)?;
+        self.publish(project, Event::PlanChanged { plan });
+        Ok(())
+    }
+
+    /// Answers a call to one of the planning tools.
+    pub(crate) fn plan_call(
+        &mut self,
+        project: ProjectId,
+        author: Author,
+        run: Option<crate::store::RunId>,
+        call: PlanCall,
+    ) -> Result<String> {
+        match call {
+            PlanCall::ReadPlan { revision: None } => {
+                let plan = self.plan(project)?;
+                let tasks: Vec<_> = plan
+                    .graph
+                    .tasks
+                    .iter()
+                    .zip(&plan.states)
+                    .map(|(task, state)| {
+                        json!({
+                            "id": task.id,
+                            "title": task.title,
+                            "milestone": task.milestone,
+                            "depends_on": task.depends_on,
+                            "has_specification": task.specification.is_some(),
+                            "progress": state.progress,
+                            "readiness": state.readiness,
+                        })
+                    })
+                    .collect();
+                let open: Vec<_> = plan
+                    .proposals
+                    .iter()
+                    .map(|p| json!({ "id": p.id, "reason": p.reason, "edits": p.edits }))
+                    .collect();
+                Ok(json!({
+                    "revision": plan.revision,
+                    "milestones": plan.graph.milestones,
+                    "tasks": tasks,
+                    "proposals_waiting_for_the_user": open,
+                })
+                .to_string())
+            }
+            PlanCall::ReadPlan {
+                revision: Some(revision),
+            } => {
+                let graph = self.store.graph_at(project, revision)?;
+                Ok(json!({ "revision": revision, "graph": graph }).to_string())
+            }
+            PlanCall::ReadTask { task } => {
+                let (_, graph) = self.store.graph(project)?;
+                let found = graph.task(task);
+                let found = found.ok_or_else(|| Error(format!("there is no task {}", task.0)))?;
+                let assignment = self.store.task_assignments(project)?.remove(&task);
+                let work = assignment.map(|id| self.store.assignment(id)).transpose()?;
+                Ok(json!({ "task": found, "work": work.map(|work| work.shown) }).to_string())
+            }
+            PlanCall::ReadHistory => {
+                let revisions = self.store.revisions(project)?;
+                Ok(json!({ "revisions": revisions }).to_string())
+            }
+            PlanCall::ChangePlan {
+                revision,
+                reason,
+                edits,
+            } => {
+                let reason = reason.trim();
+                if reason.is_empty() {
+                    return Err(Error("the reason is empty".into()));
+                }
+                let decision = self.store.change(&Change {
+                    project,
+                    base: revision,
+                    edits: &edits,
+                    reason,
+                    author,
+                    run,
+                })?;
+                let who = match author {
+                    Author::User => "You",
+                    Author::Planner => "The planner",
+                    Author::Mcp => "A connected agent",
+                };
+                let answer = match decision {
+                    Decision::Applied(revision) => {
+                        self.log(project, &format!("{who} changed the plan: {reason}"))?;
+                        format!("Applied. The graph is now at revision {revision}.")
+                    }
+                    Decision::NeedsApproval(id) => {
+                        self.log(project, &format!("{who} proposed a change: {reason}"))?;
+                        format!(
+                            "This needs the user's approval and is now proposal {}. It has no \
+                             effect until then, and you will be told about the decision.",
+                            id.0
+                        )
+                    }
+                };
+                self.plan_changed(project)?;
+                Ok(answer)
+            }
+        }
+    }
+}

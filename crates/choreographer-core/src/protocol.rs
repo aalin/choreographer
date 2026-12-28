@@ -5,6 +5,7 @@
 //! that the client sends [`Request`]s and the daemon sends [`ServerMessage`]s.
 
 use crate::assignment::{Assignment, AssignmentId, Outcome};
+use crate::graph::{Edit, Graph, Progress, Proposal, ProposalId, Readiness, TaskId};
 use crate::project::{Project, ProjectId};
 use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
@@ -85,13 +86,54 @@ pub enum Command {
     Activity {
         assignment: AssignmentId,
     },
+    /// Write to the planner.
+    Tell {
+        path: PathBuf,
+        text: String,
+    },
+    /// Agree to a proposal that was shown on top of `revision`.
+    Accept {
+        proposal: ProposalId,
+        revision: i64,
+    },
+    Reject {
+        proposal: ProposalId,
+        comment: String,
+    },
     /// A call from an agent, through its MCP server.
-    Worker {
+    Agent {
         token: String,
-        call: WorkerCall,
+        call: AgentCall,
     },
     /// Stop all projects and exit.
     Shutdown,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum AgentCall {
+    Worker(WorkerCall),
+    Plan(PlanCall),
+}
+
+/// Reading and changing the graph.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "tool", rename_all = "snake_case")]
+pub enum PlanCall {
+    /// The newest graph without the long texts, or a whole earlier one.
+    ReadPlan {
+        revision: Option<i64>,
+    },
+    ReadTask {
+        task: TaskId,
+    },
+    ReadHistory,
+    ChangePlan {
+        /// The revision that the author looked at.
+        revision: i64,
+        reason: String,
+        edits: Vec<Edit>,
+    },
 }
 
 /// What a worker reports. Each of these ends its turn.
@@ -123,14 +165,14 @@ pub enum Reply {
     Projects {
         projects: Vec<Project>,
     },
-    Opened {
-        project: Project,
-        assignments: Vec<Assignment>,
-        history: Vec<LogEntry>,
-    },
+    Opened(Box<Opened>),
     Activity {
         assignment: AssignmentId,
         lines: Vec<String>,
+    },
+    /// The answer to an agent's call.
+    Text {
+        text: String,
     },
     Error {
         message: String,
@@ -154,8 +196,81 @@ pub enum Event {
         assignment: AssignmentId,
         line: String,
     },
+    PlanChanged {
+        plan: Plan,
+    },
+    /// A new message in the conversation with the planner.
+    Chat {
+        message: ChatMessage,
+    },
     /// The daemon ends because a user asked for it, so clients must not start it again.
     ShuttingDown,
+}
+
+/// Everything that a client needs to show a project. Events report what changes later.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Opened {
+    pub project: Project,
+    pub assignments: Vec<Assignment>,
+    pub history: Vec<LogEntry>,
+    pub plan: Plan,
+    pub chat: Vec<ChatMessage>,
+}
+
+/// The newest graph, and what waits for a decision about it.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Plan {
+    pub revision: i64,
+    pub graph: Graph,
+    /// One entry for each task, in the same order.
+    pub states: Vec<TaskState>,
+    pub proposals: Vec<Proposal>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TaskState {
+    pub task: TaskId,
+    pub progress: Progress,
+    pub readiness: Readiness,
+    pub assignment: Option<AssignmentId>,
+}
+
+/// Who wrote a message in the conversation with the planner.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Speaker {
+    User,
+    Planner,
+    /// The daemon reports that something happened.
+    Event,
+    /// An agent that the user connected.
+    Mcp,
+}
+
+impl Speaker {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::User => "user",
+            Self::Planner => "planner",
+            Self::Event => "event",
+            Self::Mcp => "mcp",
+        }
+    }
+
+    pub fn parse(text: &str) -> Option<Self> {
+        [Self::User, Self::Planner, Self::Event, Self::Mcp]
+            .into_iter()
+            .find(|speaker| speaker.as_str() == text)
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ChatMessage {
+    pub id: i64,
+    pub speaker: Speaker,
+    pub text: String,
+    /// Milliseconds since the Unix epoch.
+    pub at: i64,
 }
 
 /// A line in a project's history.

@@ -198,20 +198,20 @@ Goal: you talk to the planner and get a graph that you can inspect and approve.
   - [x] Store the author, the reason and the run that caused it
   - [x] Reject a change that is based on an old revision
   - [x] Soft-delete removed tasks, and show the graph at any earlier revision
-- [ ] Planner session
-  - [ ] Give it read access to the code and no edit tools
-  - [ ] Keep one planner session per project, with at most one turn at a time
-  - [ ] Rebuild its context from the database if the session is lost
-  - [ ] Wake it when work is merged, when a task will soon be ready without a specification, and when a worker asks something
-  - [ ] Tell it what changed, which tasks are unblocked and how many slots are free
-  - [ ] Combine events that arrive while it is busy into one turn
-  - [ ] Add tools to read the graph, propose a change, write a specification and ask you
-- [ ] Approval rules, decided by the daemon and not by the planner
-  - [ ] Needs approval: the first plan, new or removed tasks, and milestone changes
-  - [ ] Applied directly: specifications, dependencies, and splitting a task without changing its scope
-- [ ] Specifications
-  - [ ] Include the goal, context, relevant files, acceptance criteria, checks and what is out of scope
-  - [ ] Write them shortly before a task can start, so that they reflect merged work
+- [x] Planner session
+  - [x] Give it read access to the code and no edit tools
+  - [x] Keep one planner session per project, with at most one turn at a time
+  - [x] Rebuild its context from the database if the session is lost
+  - [x] Wake it when work ended, when a task will soon be ready without a specification, and when a proposal was decided
+  - [x] Tell it what changed, which tasks are unblocked and how many slots are free
+  - [x] Combine events that arrive while it is busy into one turn
+  - [x] Add tools to read the graph and to change it. The planner asks you in the conversation
+- [x] Approval rules, decided by the daemon and not by the planner
+  - [x] Needs approval: the first plan, new or removed tasks, and milestone changes
+  - [x] Applied directly: specifications, dependencies, and splitting a task without changing its scope
+- [x] Specifications
+  - [x] Include the goal, context, relevant files, acceptance criteria, checks and what is out of scope
+  - [x] Write them shortly before a task can start, so that they reflect merged work
 - [ ] Import an existing `PLAN.md` as a proposed graph, and export the graph as Markdown
 - [ ] TUI
   - [ ] Chat with the planner

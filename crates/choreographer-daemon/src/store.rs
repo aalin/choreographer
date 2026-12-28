@@ -1,8 +1,10 @@
 //! The SQLite database. Only the daemon opens it.
 
 mod plan;
+mod planner;
 
 pub use plan::{Change, Decision};
+pub use planner::StoredPlanner;
 
 use crate::process::Process;
 use crate::{Error, Result};
@@ -60,19 +62,23 @@ const MIGRATIONS: &[&str] = &[
         assignment_id INTEGER REFERENCES assignments (id),
         title TEXT NOT NULL CHECK (title <> ''),
         description TEXT NOT NULL,
+        specification_requested INTEGER NOT NULL DEFAULT 0,
         created_at INTEGER NOT NULL
     ) STRICT;
 
     CREATE TABLE runs (
         id INTEGER PRIMARY KEY AUTOINCREMENT,
-        assignment_id INTEGER NOT NULL REFERENCES assignments (id),
+        assignment_id INTEGER REFERENCES assignments (id),
+        -- Set instead when the run is a turn of the planner.
+        planner_of INTEGER REFERENCES projects (id),
         pid INTEGER,
         -- Tells the process apart from a later one with the same ID.
         pid_started TEXT,
         started_at INTEGER NOT NULL,
         ended_at INTEGER,
         ending TEXT,
-        cost_usd REAL
+        cost_usd REAL,
+        CHECK ((assignment_id IS NULL) <> (planner_of IS NULL))
     ) STRICT;
     CREATE UNIQUE INDEX one_run_per_assignment ON runs (assignment_id) WHERE ended_at IS NULL;
 
@@ -121,6 +127,25 @@ const MIGRATIONS: &[&str] = &[
         revision INTEGER,
         created_at INTEGER NOT NULL
     ) STRICT;
+
+    -- Exists once the user has talked to the planner.
+    CREATE TABLE planners (
+        project_id INTEGER PRIMARY KEY REFERENCES projects (id),
+        session TEXT,
+        crashes INTEGER NOT NULL DEFAULT 0,
+        stuck INTEGER NOT NULL DEFAULT 0
+    ) STRICT;
+
+    CREATE TABLE messages (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        project_id INTEGER NOT NULL REFERENCES projects (id),
+        speaker TEXT NOT NULL CHECK (speaker IN ('user', 'planner', 'event', 'mcp')),
+        text TEXT NOT NULL,
+        -- Whether a completed turn of the planner has included it.
+        delivered INTEGER NOT NULL,
+        created_at INTEGER NOT NULL
+    ) STRICT;
+    CREATE INDEX messages_by_project ON messages (project_id, id);
 ",
 ];
 
@@ -139,6 +164,13 @@ pub struct StoredProject {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct RunId(pub i64);
+
+/// Whose agent runs. Each has at most one run at a time.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum Owner {
+    Assignment(AssignmentId),
+    Planner(ProjectId),
+}
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct StoredAssignment {
@@ -288,18 +320,6 @@ impl Store {
         Ok(())
     }
 
-    pub fn set_session(&mut self, id: AssignmentId, session: &str) -> Result<()> {
-        let sql = "UPDATE assignments SET session = ?2 WHERE id = ?1";
-        self.db.execute(sql, params![id.0, session])?;
-        Ok(())
-    }
-
-    pub fn clear_session(&mut self, id: AssignmentId) -> Result<()> {
-        let sql = "UPDATE assignments SET session = NULL WHERE id = ?1";
-        self.db.execute(sql, [id.0])?;
-        Ok(())
-    }
-
     pub fn set_base(&mut self, id: AssignmentId, base: &str) -> Result<()> {
         let sql = "UPDATE assignments SET base = ?2 WHERE id = ?1";
         self.db.execute(sql, params![id.0, base])?;
@@ -366,8 +386,8 @@ impl Store {
     }
 
     /// Runs that were active when the daemon ended without cleaning up.
-    pub fn unfinished_runs(&self) -> Result<Vec<(RunId, Option<Process>)>> {
-        let sql = "SELECT id, pid, pid_started FROM runs WHERE ended_at IS NULL";
+    pub fn unfinished_runs(&self) -> Result<Vec<(RunId, Owner, Option<Process>)>> {
+        let sql = "SELECT id, pid, pid_started, assignment_id, planner_of FROM runs WHERE ended_at IS NULL";
         let mut query = self.db.prepare(sql)?;
         let rows = query.query_map([], |row| {
             let pid: Option<i32> = row.get(1)?;
@@ -375,7 +395,12 @@ impl Store {
             let process = pid
                 .zip(started)
                 .map(|(pid, started)| Process { pid, started });
-            Ok((RunId(row.get(0)?), process))
+            let assignment: Option<i64> = row.get(3)?;
+            let owner = match assignment {
+                Some(id) => Owner::Assignment(AssignmentId(id)),
+                None => Owner::Planner(ProjectId(row.get(4)?)),
+            };
+            Ok((RunId(row.get(0)?), owner, process))
         })?;
         Ok(rows.collect::<rusqlite::Result<_>>()?)
     }

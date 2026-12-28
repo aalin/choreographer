@@ -297,6 +297,7 @@ impl App {
                     self.activity.drain(..excess);
                 }
             }
+            Event::PlanChanged { .. } | Event::Chat { .. } => {}
             Event::ShuttingDown => self.connection = Connection::DaemonStopped,
         }
     }
@@ -308,14 +309,10 @@ impl App {
             .is_some();
         match result {
             Reply::Error { message } => self.notice = Some(message),
-            Reply::Opened {
-                project,
-                assignments,
-                history,
-            } => {
-                self.project = Some(project);
-                self.assignments = assignments;
-                self.log = history;
+            Reply::Opened(opened) => {
+                self.project = Some(opened.project);
+                self.assignments = opened.assignments;
+                self.log = opened.history;
                 return self.follow();
             }
             Reply::Done if stopping => return vec![Action::Quit],
@@ -325,7 +322,7 @@ impl App {
                     self.activity = lines;
                 }
             }
-            Reply::Done | Reply::Projects { .. } => {}
+            Reply::Done | Reply::Projects { .. } | Reply::Text { .. } => {}
         }
         Vec::new()
     }
@@ -335,6 +332,7 @@ impl App {
 pub mod tests {
     use super::*;
     use choreographer_core::project::ProjectId;
+    use choreographer_core::protocol::{Opened, Plan};
 
     pub fn project(state: ProjectState) -> Project {
         Project {
@@ -344,6 +342,7 @@ pub mod tests {
             clients: 1,
             runs: 0,
             max_workers: 3,
+            planning: false,
             problem: None,
             untrusted: Vec::new(),
         }
@@ -366,11 +365,13 @@ pub mod tests {
         respond(
             &mut app,
             1,
-            Reply::Opened {
+            Reply::Opened(Box::new(Opened {
                 project,
                 assignments: Vec::new(),
                 history: vec![entry(1, "Added /work/demo")],
-            },
+                plan: Plan::default(),
+                chat: Vec::new(),
+            })),
         );
         app
     }

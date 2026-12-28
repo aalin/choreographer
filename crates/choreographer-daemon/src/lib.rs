@@ -2,11 +2,13 @@
 
 pub mod agent;
 pub mod config;
+mod planner;
 pub mod process;
 pub mod repository;
 mod runs;
 pub mod server;
 pub mod store;
+mod supervise;
 pub mod worktree;
 
 /// An error that is shown to the user as it is.

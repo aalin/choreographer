@@ -1,6 +1,7 @@
 #!/bin/sh
 # Stands in for Claude Code. The description of a task is the script that it plays, once per
-# turn. `$turn` is the number of the turn, and `$message` is what the agent was told.
+# turn. `$turn` is the number of the turn, and `$message` is what the agent was told. The planner
+# plays the file `planner` instead.
 
 sessions=$(dirname "$0")/sessions
 while [ $# -gt 0 ]; do
@@ -17,6 +18,7 @@ while [ $# -gt 0 ]; do
 	shift
 done
 message=$(cat)
+role=$(sed 's/.*"args":\["mcp","\([a-z]*\)"\].*/\1/' "$config")
 if [ ! -d "$session" ]; then
 	mkdir -p "$session"
 	# The first line is the title.
@@ -33,7 +35,7 @@ setting() {
 
 call() {
 	echo "{\"id\":1,\"method\":\"tools/call\",\"params\":{\"name\":\"$1\",\"arguments\":$2}}" |
-		CHOREOGRAPHER_RUN_TOKEN=$(setting CHOREOGRAPHER_RUN_TOKEN) "$(setting command)" mcp
+		CHOREOGRAPHER_RUN_TOKEN=$(setting CHOREOGRAPHER_RUN_TOKEN) "$(setting command)" mcp "$role"
 }
 
 say() {
@@ -54,8 +56,15 @@ hang() {
 	wait
 }
 
+# Changes the plan, and shows the answer.
+plan() {
+	call change_plan "{\"revision\":$1,\"reason\":\"$2\",\"edits\":[$(printf %s "$3" | tr -d '\n')]}"
+}
+
 trap 'exit 0' INT
-say "turn $turn"
-# shellcheck disable=SC1091
-. "$session/script"
+[ "$role" = planner ] || say "turn $turn"
+script=$session/script
+[ "$role" = worker ] || script=$(dirname "$0")/planner
+# shellcheck disable=SC1090
+. "$script"
 echo '{"type":"result","subtype":"success","is_error":false,"total_cost_usd":0.25}'

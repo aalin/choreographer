@@ -45,7 +45,7 @@ enum Action {
     },
     /// Connect an agent to Choreographer over standard input and output
     #[command(hide = true)]
-    Mcp,
+    Mcp { role: mcp::Role },
     /// Control the background process
     Daemon {
         #[command(subcommand)]
@@ -93,7 +93,7 @@ fn run(cli: Cli) -> Result<()> {
                 },
             )
         }
-        Some(Action::Mcp) => mcp::serve(&paths),
+        Some(Action::Mcp { role }) => mcp::serve(&paths, role),
         Some(Action::Status) => status(&paths),
         Some(Action::Pause) => command(&paths, Command::Pause { path: path()? }),
         Some(Action::Resume) => command(&paths, Command::Resume { path: path()? }),

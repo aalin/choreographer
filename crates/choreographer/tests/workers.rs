@@ -5,8 +5,9 @@ mod support;
 
 use choreographer_client::Client;
 use choreographer_core::assignment::{Assignment, AssignmentState, Outcome};
+use choreographer_core::graph::Progress;
 use choreographer_core::project::ProjectState;
-use choreographer_core::protocol::{Command, Reply};
+use choreographer_core::protocol::{Command, Opened, Reply, Speaker};
 use rustix::process::{Pid, Signal, test_kill_process};
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -76,7 +77,7 @@ fn done(client: &mut Client, command: Command) {
 fn assignments(client: &mut Client, workers: &Workers) -> Vec<Assignment> {
     let path = workers.setup.project();
     match client.request(Command::Open { path }).unwrap() {
-        Reply::Opened { assignments, .. } => assignments,
+        Reply::Opened(opened) => opened.assignments,
         other => panic!("{other:?}"),
     }
 }
@@ -476,7 +477,7 @@ fn a_process_that_detached_from_its_worker_is_stopped() {
     // own program because macOS hides the environment of the programs that come with it.
     let script = format!(
         "mkfifo '{fifo}'
-        (CHOREOGRAPHER_RUN_TOKEN=x '{program}' mcp <> '{fifo}' > /dev/null 2>&1 & echo $! > '{pid}')
+        (CHOREOGRAPHER_RUN_TOKEN=x '{program}' mcp worker <> '{fifo}' > /dev/null 2>&1 & echo $! > '{pid}')
         submit no_change Done",
         program = env!("CARGO_BIN_EXE_choreographer"),
         fifo = workers.file("fifo").display(),
@@ -485,4 +486,185 @@ fn a_process_that_detached_from_its_worker_is_stopped() {
     add(&mut client, &workers, "Leaves a server", &script);
     wait(&mut client, &workers, AssignmentState::Done);
     wait_until_gone(read_pid(&pid));
+}
+
+impl Workers {
+    /// Sets what the planner does in every turn.
+    fn planner(&self, script: &str) {
+        fs::write(self.file("planner"), script).unwrap();
+    }
+}
+
+fn opened(client: &mut Client, workers: &Workers) -> Opened {
+    let path = workers.setup.project();
+    match client.request(Command::Open { path }).unwrap() {
+        Reply::Opened(opened) => *opened,
+        other => panic!("{other:?}"),
+    }
+}
+
+fn tell(client: &mut Client, workers: &Workers, text: &str) {
+    let path = workers.setup.project();
+    done(
+        client,
+        Command::Tell {
+            path,
+            text: text.into(),
+        },
+    );
+}
+
+fn chat(client: &mut Client, workers: &Workers, speaker: Speaker) -> Vec<String> {
+    let chat = opened(client, workers).chat.into_iter();
+    let chat = chat.filter(|message| message.speaker == speaker);
+    chat.map(|message| message.text).collect()
+}
+
+/// Waits until the planner is not working and has nothing to read.
+fn wait_for_planner(client: &mut Client, workers: &Workers, replies: usize) {
+    eventually("the planner is done", || {
+        let planning = workers.setup.status(client).planning;
+        !planning && chat(client, workers, Speaker::Planner).len() >= replies
+    });
+}
+
+/// Plans two tasks, where the second needs the first, and specifies what is asked for.
+const PLANNER: &str = r#"
+    case $message in
+    *"Build it"*)
+        plan 0 'First plan' '{"edit":"add_task","key":"a","title":"Base","description":"x"},
+            {"edit":"add_task","key":"b","title":"Top","description":"y","depends_on":["a"]}' > /dev/null
+        say 'I have a plan.' ;;
+    *"need a specification: 1."*)
+        plan 1 'It can start' '{"edit":"set_specification","task":1,"specification":"submit research Base-is-done"}' > /dev/null
+        say 'Specified 1.' ;;
+    *"need a specification: 2."*)
+        plan 2 'It can start' '{"edit":"set_specification","task":2,"specification":"echo top > top; submit changed Top-is-done"}' > /dev/null
+        say 'Specified 2.' ;;
+    *) say 'Noted.' ;;
+    esac"#;
+
+#[test]
+fn a_conversation_becomes_a_plan_that_runs_after_approval() {
+    let workers = Workers::new();
+    workers.planner(PLANNER);
+    let mut client = workers.setup.open();
+    tell(&mut client, &workers, "Build it");
+    wait_for_planner(&mut client, &workers, 1);
+    let plan = opened(&mut client, &workers).plan;
+    assert_eq!((plan.revision, plan.proposals.len()), (0, 1));
+    assert!(assignments(&mut client, &workers).is_empty());
+
+    let accept = Command::Accept {
+        proposal: plan.proposals[0].id,
+        revision: 0,
+    };
+    done(&mut client, accept);
+    eventually("both tasks are done", || {
+        let assignments = assignments(&mut client, &workers);
+        assignments.len() == 2 && assignments.iter().all(|a| a.state == AssignmentState::Done)
+    });
+    eventually("the planner heard about both", || {
+        let events = chat(&mut client, &workers, Speaker::Event).join("\n");
+        events.contains("Base-is-done") && events.contains("Top-is-done")
+    });
+    let plan = opened(&mut client, &workers).plan;
+    let progress: Vec<_> = plan.states.iter().map(|state| state.progress).collect();
+    // The changes of the second one are not merged yet.
+    assert_eq!(progress, [Progress::Satisfied, Progress::Finished]);
+}
+
+#[test]
+fn the_planner_gets_the_comment_on_a_rejected_proposal() {
+    let workers = Workers::new();
+    workers.planner(PLANNER);
+    let mut client = workers.setup.open();
+    tell(&mut client, &workers, "Build it");
+    wait_for_planner(&mut client, &workers, 1);
+    let proposal = opened(&mut client, &workers).plan.proposals[0].id;
+    let comment = "Too small".into();
+    done(&mut client, Command::Reject { proposal, comment });
+    wait_for_planner(&mut client, &workers, 2);
+    assert!(workers.messages()[0].contains("Their comment: Too small"));
+    assert!(opened(&mut client, &workers).plan.proposals.is_empty());
+}
+
+#[test]
+fn messages_during_a_turn_are_combined_into_the_next() {
+    let workers = Workers::new();
+    let (started, go) = (workers.file("started"), workers.file("go"));
+    workers.planner(&format!(
+        "touch '{}'; while [ ! -e '{}' ]; do sleep 0.05; done; say Hello",
+        started.display(),
+        go.display()
+    ));
+    let mut client = workers.setup.open();
+    tell(&mut client, &workers, "One");
+    eventually("the planner works", || started.exists());
+    tell(&mut client, &workers, "Two");
+    tell(&mut client, &workers, "Three");
+    fs::write(go, "").unwrap();
+    wait_for_planner(&mut client, &workers, 2);
+    assert_eq!(chat(&mut client, &workers, Speaker::Planner).len(), 2);
+    let messages = &workers.messages()[0];
+    assert_eq!(messages.matches("Status:").count(), 2, "{messages}");
+    assert!(
+        messages.contains("Two\n\nThe user writes:\n\nThree"),
+        "{messages}"
+    );
+}
+
+#[test]
+fn a_lost_planner_session_is_rebuilt_from_the_conversation() {
+    let workers = Workers::new();
+    workers.planner("say \"Reply $turn\"");
+    let mut client = workers.setup.open();
+    tell(&mut client, &workers, "Remember the milk");
+    wait_for_planner(&mut client, &workers, 1);
+    fs::remove_dir_all(workers.file("sessions")).unwrap();
+    tell(&mut client, &workers, "What was it?");
+    wait_for_planner(&mut client, &workers, 2);
+    let messages = &workers.messages()[0];
+    assert!(messages.contains("user: Remember the milk"), "{messages}");
+    assert!(messages.contains("planner: Reply 1"), "{messages}");
+    assert!(
+        messages.contains("The user writes:\n\nWhat was it?"),
+        "{messages}"
+    );
+}
+
+#[test]
+fn a_planner_turn_continues_after_the_daemon_was_killed() {
+    let workers = Workers::new();
+    let pid = workers.file("pid");
+    workers.planner(&format!(
+        "if [ $turn = 1 ]; then echo $$ > '{}'; hang; fi; say Done",
+        pid.display()
+    ));
+    let mut client = workers.setup.open();
+    tell(&mut client, &workers, "Plan something");
+    let process = read_pid(&pid);
+    kill(workers.setup.pid(), Signal::KILL);
+    while client.next_event().is_ok() {}
+    let mut client = workers.setup.open();
+    wait_until_gone(process);
+    wait_for_planner(&mut client, &workers, 1);
+    assert_eq!(workers.messages()[0].matches("Plan something").count(), 2);
+}
+
+#[test]
+fn a_failing_planner_waits_for_the_user() {
+    let workers = Workers::new();
+    workers.planner("[ $turn = 2 ] || { echo 'not logged in' >&2; exit 1; }; say Hello");
+    let mut client = workers.setup.open();
+    tell(&mut client, &workers, "One");
+    eventually("the failure is reported", || {
+        let history = opened(&mut client, &workers).history;
+        history
+            .iter()
+            .any(|entry| entry.message.contains("not logged in"))
+    });
+    assert_eq!(workers.messages()[0].matches("Status:").count(), 1);
+    tell(&mut client, &workers, "Two");
+    wait_for_planner(&mut client, &workers, 1);
 }
