@@ -3,7 +3,7 @@
 
 use choreographer_client::{Client, Paths};
 use choreographer_core::project::{Project, ProjectState};
-use choreographer_core::protocol::{Command, Reply, Welcome};
+use choreographer_core::protocol::{Command, PROTOCOL, Reply, Welcome};
 use rustix::process::{Pid, Signal, kill_process};
 use std::fs;
 use std::io::{BufRead, BufReader, Write};
@@ -72,7 +72,7 @@ impl Setup {
     }
 
     pub fn pid(&self) -> u32 {
-        greet(&self.paths, 1).pid
+        greet(&self.paths, PROTOCOL).pid
     }
 
     pub fn state(&self, client: &mut Client) -> ProjectState {

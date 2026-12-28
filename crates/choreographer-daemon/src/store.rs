@@ -2,6 +2,7 @@
 
 mod plan;
 mod planner;
+mod usage;
 
 pub use plan::{Change, Decision};
 pub use planner::{PlannerEnd, StoredPlanner};
@@ -15,6 +16,7 @@ use choreographer_core::assignment::{
 use choreographer_core::graph::TaskId;
 use choreographer_core::project::{Intent, ProjectId};
 use choreographer_core::protocol::{ChatMessage, LogEntry, Verdict, WorkerCall};
+use choreographer_core::usage::{RunKind, RunUsage, Usage};
 use rusqlite::{Connection, OptionalExtension, Row, params};
 use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
@@ -177,6 +179,38 @@ const MIGRATIONS: &[&str] = &[
     -- The message that brought the question to the planner.
     ALTER TABLE questions ADD COLUMN message_id INTEGER REFERENCES messages (id);
 ",
+    "
+    -- Empty for a turn of the planner.
+    ALTER TABLE runs ADD COLUMN kind TEXT CHECK (kind IN ('work', 'review', 'merge'));
+    -- The session of the agent. Empty if no agent started. `cost_usd` is what the agent
+    -- reported, which includes all earlier runs of the same session.
+    ALTER TABLE runs ADD COLUMN session TEXT;
+
+    -- Find out what earlier runs were. If a run was cut off, the run before it tells what had
+    -- to follow. In doubt it was work.
+    UPDATE runs SET kind = CASE
+        WHEN ending = 'Merged' OR ending LIKE 'Outdated%' THEN 'merge'
+        WHEN ending = 'Accepted' OR ending LIKE 'ChangesRequested%' THEN 'review'
+        ELSE 'work' END
+    WHERE assignment_id IS NOT NULL;
+    UPDATE runs SET kind = coalesce((
+        SELECT CASE
+            WHEN before.ending = 'Accepted' THEN 'merge'
+            WHEN before.ending = 'ForReview { by_agent: true }' THEN 'review' END
+        FROM runs before
+        WHERE before.assignment_id = runs.assignment_id AND before.id < runs.id
+            AND before.ending NOT IN ('Crashed', 'Interrupted')
+        ORDER BY before.id DESC LIMIT 1), kind)
+    WHERE kind = 'work' AND (ended_at IS NULL OR ending IN ('Crashed', 'Interrupted', 'Cancelled')
+        OR ending LIKE 'Failed%');
+    UPDATE runs SET session = CASE
+        WHEN planner_of IS NOT NULL THEN coalesce(
+            (SELECT session FROM planners WHERE project_id = planner_of), 'planner ' || planner_of)
+        WHEN kind = 'work' THEN coalesce(
+            (SELECT session FROM assignments WHERE id = assignment_id),
+            'assignment ' || assignment_id)
+        WHEN kind = 'review' THEN 'review ' || id END;
+",
 ];
 
 const ALREADY_ANSWERED: &str = "this question was already answered";
@@ -220,6 +254,15 @@ pub struct StoredAssignment {
     pub commit: Option<String>,
     pub checks: Vec<Check>,
     pub outdated: bool,
+}
+
+impl StoredAssignment {
+    fn set_runs(&mut self, runs: Vec<RunUsage>) {
+        let mut usage = Usage::default();
+        runs.iter().for_each(|run| usage.add(run.cost));
+        self.shown.usage = usage;
+        self.shown.runs = runs;
+    }
 }
 
 impl Store {
@@ -326,19 +369,27 @@ impl Store {
             .db
             .query_row(&sql, [id.0], read_assignment)
             .optional()?;
-        found.ok_or_else(|| Error(format!("there is no assignment {}", id.0)))
+        let mut found = found.ok_or_else(|| Error(format!("there is no assignment {}", id.0)))?;
+        found.set_runs(self.runs_of(id)?);
+        Ok(found)
     }
 
     pub fn assignments(&self, project: ProjectId) -> Result<Vec<StoredAssignment>> {
         let sql = format!("{SELECT_ASSIGNMENT} WHERE a.project_id = ?1 ORDER BY a.id");
         let mut query = self.db.prepare(&sql)?;
         let rows = query.query_map([project.0], read_assignment)?;
-        Ok(rows.collect::<rusqlite::Result<_>>()?)
+        let mut assignments: Vec<_> = rows.collect::<rusqlite::Result<_>>()?;
+        let mut runs = self.runs_by_assignment(project)?;
+        for assignment in &mut assignments {
+            let runs = runs.remove(&assignment.shown.id);
+            assignment.set_runs(runs.unwrap_or_default());
+        }
+        Ok(assignments)
     }
 
     /// Records a run before its process exists, so that a crash cannot lose it. Finished work
     /// keeps its state, because the run only reviews or merges it.
-    pub fn start_run(&mut self, id: AssignmentId) -> Result<RunId> {
+    pub fn start_run(&mut self, id: AssignmentId, kind: RunKind) -> Result<RunId> {
         let transaction = self.db.transaction()?;
         transaction.execute(
             "UPDATE assignments SET state = 'running' WHERE id = ?1 
@@ -346,8 +397,8 @@ impl Store {
             [id.0],
         )?;
         transaction.execute(
-            "INSERT INTO runs (assignment_id, started_at) VALUES (?1, ?2)",
-            params![id.0, now()],
+            "INSERT INTO runs (assignment_id, kind, started_at) VALUES (?1, ?2, ?3)",
+            params![id.0, kind.as_str(), now()],
         )?;
         let run = transaction.last_insert_rowid();
         transaction.commit()?;
@@ -696,6 +747,9 @@ fn read_assignment(row: &Row<'_>) -> rusqlite::Result<StoredAssignment> {
                     .expect("the schema only allows known respondents"),
                 recommendation,
             }),
+            // These come from other rows.
+            usage: Usage::default(),
+            runs: Vec::new(),
         },
     })
 }

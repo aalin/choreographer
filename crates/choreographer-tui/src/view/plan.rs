@@ -1,6 +1,8 @@
 //! The plan, proposals to change it, and the conversation with the planner.
 
-use super::{SELECTED, assignment_state, draw_from_top, draw_newest, first_visible, graph, wrap};
+use super::{
+    SELECTED, assignment_state, draw_from_top, draw_newest, first_visible, graph, usage, wrap,
+};
 use crate::app::App;
 use crate::mouse::{Pane, Target};
 use choreographer_core::graph::{Author, Kind, MilestoneId, Progress, Proposal, Readiness, Task};
@@ -128,6 +130,13 @@ pub fn label(app: &App, state: &TaskState) -> (&'static str, Color) {
 fn draw_task(frame: &mut Frame<'_>, app: &App, task: &Task, area: Rect) {
     let width = area.width.saturating_sub(2) as usize;
     let mut lines: Vec<Line<'_>> = Vec::new();
+    let work = app.work_on(task.id);
+    let work = app.assignments.iter().find(|a| Some(a.id) == work);
+    if let Some(usage) = work.and_then(usage) {
+        let usage = wrap(&format!("Usage: {usage}"), width).into_iter();
+        lines.extend(usage.map(|line| line.dark_gray().into()));
+        lines.push(Line::default());
+    }
     let mut add = |heading: &'static str, text: &str| {
         lines.push(heading.bold().into());
         lines.extend(wrap(text, width).into_iter().map(Line::from));

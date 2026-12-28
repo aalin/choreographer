@@ -23,6 +23,7 @@ use choreographer_core::protocol::{
     ServerMessage, Speaker, Welcome, WorkerCall,
 };
 use choreographer_core::scheduler::{self, Candidate, Slots, Work};
+use choreographer_core::usage::RunKind;
 use std::collections::HashMap;
 use std::fs::{self, File, OpenOptions, Permissions, TryLockError};
 use std::io::{BufRead, BufReader, ErrorKind, Write};
@@ -315,7 +316,8 @@ impl State {
                     Some(path) => vec![self.locate(&path)?],
                     None => self.store.projects()?,
                 };
-                let projects = projects.iter().map(|project| self.view(project)).collect();
+                let projects = projects.iter().map(|project| self.view(project));
+                let projects = projects.collect::<Result<_>>()?;
                 Ok(Reply::Projects { projects })
             }
             Command::Pause { path } => self.change_intent(&path, Intent::Pause, "Paused"),
@@ -515,7 +517,7 @@ impl State {
             ControlCall::ResumeProject => {
                 let what = "A connected agent resumed the project";
                 self.change_intent(path, Intent::Run, what)?;
-                let project = self.view(&self.store.project(project)?);
+                let project = self.view(&self.store.project(project)?)?;
                 Ok(if project.clients == 0 {
                     "The project is resumed, but nothing starts until the user opens it in the \
                      TUI, because no client is connected."
@@ -554,7 +556,7 @@ impl State {
             ControlCall::RetryWork { assignment } => {
                 self.assignment_of(project, assignment)?;
                 self.retry(assignment, "Trying again for a connected agent")?;
-                let state = self.view(&self.store.project(project)?).state;
+                let state = self.view(&self.store.project(project)?)?.state;
                 let when = if state.may_start_runs() {
                     "when a worker is free".into()
                 } else {
@@ -592,7 +594,7 @@ impl State {
 
         let project = self.store.project(project.id)?;
         Ok(Reply::Opened(Box::new(Opened {
-            project: self.view(&project),
+            project: self.view(&project)?,
             assignments: self.shown_assignments(project.id)?,
             history: self.store.history(project.id, HISTORY_LENGTH)?,
             plan: self.plan(project.id)?,
@@ -617,7 +619,7 @@ impl State {
         self.store.find_project(&root)?.ok_or_else(|| unknown(path))
     }
 
-    pub(crate) fn view(&self, project: &StoredProject) -> Project {
+    pub(crate) fn view(&self, project: &StoredProject) -> Result<Project> {
         let clients = self.connections.values();
         let clients = clients.filter(|c| c.project == Some(project.id)).count();
         let runs = self
@@ -642,17 +644,18 @@ impl State {
         };
         let problem = problem.or_else(|| self.disk_problem());
         let untrusted = config.untrusted(&project.trusted_commands);
-        Project {
+        Ok(Project {
             id: project.id,
             path: project.path.clone(),
             state: ProjectState::new(project.intent, clients, busy),
             clients,
             runs,
             planning,
+            usage: self.store.project_usage(project.id)?,
             max_workers: config.max_workers.min(self.global.max_workers),
             problem,
             untrusted,
-        }
+        })
     }
 
     pub(crate) fn log(&mut self, project: ProjectId, message: &str) -> Result<()> {
@@ -663,7 +666,7 @@ impl State {
     }
 
     pub(crate) fn announce(&mut self, id: ProjectId) -> Result<()> {
-        let project = self.view(&self.store.project(id)?);
+        let project = self.view(&self.store.project(id)?)?;
         self.announced.insert(id, project.clone());
         self.publish(id, Event::ProjectChanged { project });
         Ok(())
@@ -672,10 +675,11 @@ impl State {
     /// Tells clients about changes that nobody asked for, such as an edited settings file.
     fn announce_changes(&mut self) {
         for id in self.open_projects() {
-            let Ok(project) = self.store.project(id) else {
+            let project = self.store.project(id);
+            let Ok(project) = project.and_then(|project| self.view(&project)) else {
                 continue;
             };
-            if self.announced.get(&id) != Some(&self.view(&project))
+            if self.announced.get(&id) != Some(&project)
                 && let Err(error) = self.announce(id)
             {
                 warn!(%error, "could not announce a change");
@@ -845,7 +849,7 @@ impl State {
 
     /// Collects what the scheduler has to know about a project.
     fn candidate(&self, id: ProjectId) -> Result<Candidate> {
-        let view = self.view(&self.store.project(id)?);
+        let view = self.view(&self.store.project(id)?)?;
         let mut candidate = Candidate {
             project: id,
             may_start: view.state.may_start_runs()
@@ -882,7 +886,7 @@ impl State {
         }
         for id in self.open_projects() {
             let project = self.store.project(id)?;
-            let view = self.view(&project);
+            let view = self.view(&project)?;
             let merging = |run: &Active| run.merging && run.project == id;
             if !view.state.may_start_runs()
                 || view.problem.is_some()
@@ -908,10 +912,10 @@ impl State {
         slot: Option<usize>,
     ) -> Result<Job> {
         let id = assignment.shown.id;
-        let (role, what) = match (slot, assignment.shown.state) {
-            (None, _) => (Role::Worker, "Merging"),
-            (_, AssignmentState::Reviewing) => (Role::Reviewer, "Being reviewed"),
-            _ => (Role::Worker, "Started"),
+        let (role, kind, what) = match (slot, assignment.shown.state) {
+            (None, _) => (Role::Worker, RunKind::Merge, "Merging"),
+            (_, AssignmentState::Reviewing) => (Role::Reviewer, RunKind::Review, "Being reviewed"),
+            _ => (Role::Worker, RunKind::Work, "Started"),
         };
         let name = slot.map_or("merge".into(), |slot| slot.to_string());
         let directory = paths.worktrees().join(project.id.0.to_string()).join(name);
@@ -922,7 +926,7 @@ impl State {
                 "choreographer.toml has changed and needs trust".into(),
             ));
         }
-        let run = self.store.start_run(id)?;
+        let run = self.store.start_run(id, kind)?;
         let token = uuid::Uuid::new_v4().to_string();
         let owner = Owner::Assignment(id);
         let mut active = Active::new(run, project.id, slot, token.clone());

@@ -932,6 +932,7 @@ pub mod tests {
     use choreographer_core::graph::{Author, Graph, Progress, Readiness};
     use choreographer_core::project::ProjectId;
     use choreographer_core::protocol::{Opened, Speaker, TaskState};
+    use choreographer_core::usage::{ProjectUsage, Usage};
 
     pub fn project(state: ProjectState) -> Project {
         Project {
@@ -942,6 +943,7 @@ pub mod tests {
             runs: 0,
             max_workers: 3,
             planning: false,
+            usage: ProjectUsage::default(),
             problem: None,
             untrusted: Vec::new(),
         }
@@ -1083,6 +1085,8 @@ pub mod tests {
             summary: None,
             problem: None,
             question: None,
+            usage: Usage::default(),
+            runs: Vec::new(),
         }
     }
 

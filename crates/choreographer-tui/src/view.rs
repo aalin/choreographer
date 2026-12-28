@@ -22,6 +22,9 @@ use ratatui::widgets::{Block, Paragraph};
 /// Tasks and work are marked with this symbol when they are selected.
 const SELECTED: &str = "\u{25b8}";
 
+/// The activity matters more than a long list of runs.
+const USAGE_RUNS: usize = 8;
+
 pub fn draw(frame: &mut Frame<'_>, app: &App) {
     app.hits.borrow_mut().clear();
     if app.help {
@@ -33,6 +36,7 @@ pub fn draw(frame: &mut Frame<'_>, app: &App) {
         .areas(frame.area());
         draw_header(frame, app, header);
         help::draw_help(frame, app, body);
+        draw_usage(frame, app, body);
         draw_footer(frame, app, footer);
         return;
     }
@@ -102,7 +106,30 @@ pub fn draw(frame: &mut Frame<'_>, app: &App) {
         let lines = app.log.iter().map(log_line).collect();
         draw_newest(frame, app, " Activity ".into(), lines, log);
     }
+    draw_usage(frame, app, activity);
     draw_footer(frame, app, footer);
+}
+
+/// Shows what the whole project used, on the lower border of the last pane. All screens have it,
+/// and there it takes no space from anything else.
+fn draw_usage(frame: &mut Frame<'_>, app: &App, area: Rect) {
+    let Some(usage) = app.project.as_ref().map(|project| project.usage) else {
+        return;
+    };
+    if usage.total.is_empty() {
+        return;
+    }
+    let mut text = format!(" usage {} ", usage.total);
+    if !usage.planner.is_empty() {
+        text = format!(" usage {}, planner {} ", usage.total, usage.planner);
+    }
+    let width = text.len() as u16;
+    // The left side can show how to scroll.
+    if area.height < 2 || area.width < width + 28 {
+        return;
+    }
+    let place = Rect::new(area.right() - width - 1, area.bottom() - 1, width, 1);
+    frame.render_widget(Line::from(text.dark_gray()), place);
 }
 
 /// Shows the end of a list that is longer than the area, or what the user scrolled back to.
@@ -245,6 +272,10 @@ fn draw_details(frame: &mut Frame<'_>, app: &App, assignment: &Assignment, area:
         lines.push(Line::default());
     }
     lines.extend(result);
+    if let Some(usage) = usage(assignment) {
+        let usage = wrap(&format!("Usage: {usage}"), width).into_iter();
+        lines.extend(usage.map(|line| line.dark_gray().into()));
+    }
     draw_newest(
         frame,
         app,
@@ -252,6 +283,20 @@ fn draw_details(frame: &mut Frame<'_>, app: &App, assignment: &Assignment, area:
         lines,
         area,
     );
+}
+
+/// What the runs of an assignment used, once one has ended.
+fn usage(assignment: &Assignment) -> Option<String> {
+    if assignment.usage.is_empty() {
+        return None;
+    }
+    let hidden = assignment.runs.len().saturating_sub(USAGE_RUNS);
+    let runs = assignment.runs[hidden..].iter().map(ToString::to_string);
+    let mut runs: Vec<_> = runs.collect();
+    if hidden > 0 {
+        runs.insert(0, format!("{hidden} earlier"));
+    }
+    Some(format!("{} ({})", assignment.usage, runs.join(", ")))
 }
 
 fn question_lines(question: &Question, width: usize) -> Vec<Line<'static>> {
@@ -575,6 +620,7 @@ mod tests {
     use choreographer_core::assignment::AssignmentId;
     use choreographer_core::graph::TaskId;
     use choreographer_core::protocol::{Command, Event, ServerMessage, Speaker, TaskState};
+    use choreographer_core::usage::{Cost, RunKind, RunUsage, Usage};
     use ratatui::Terminal;
     use ratatui::backend::TestBackend;
     use ratatui::crossterm::event::{MouseButton, MouseEvent, MouseEventKind};
@@ -626,6 +672,86 @@ mod tests {
         ] {
             assert!(screen.contains(text), "{text} is missing in\n{screen}");
         }
+    }
+
+    fn sized(app: &App, width: u16, height: u16) -> String {
+        let mut terminal = Terminal::new(TestBackend::new(width, height)).unwrap();
+        terminal.draw(|frame| draw(frame, app)).unwrap();
+        terminal.backend().to_string()
+    }
+
+    /// Work that was cut off once, and a planner.
+    fn used() -> App {
+        let mut work = assignment(1, AssignmentState::Done);
+        work.runs = [
+            (RunKind::Work, Cost::Unknown),
+            (RunKind::Work, Cost::Reported { micro_usd: 500_000 }),
+            (RunKind::Review, Cost::Reported { micro_usd: 200_000 }),
+            (RunKind::Merge, Cost::NoAgent),
+        ]
+        .map(|(kind, cost)| RunUsage { kind, cost })
+        .to_vec();
+        work.runs.iter().for_each(|run| work.usage.add(run.cost));
+        let mut app = working(vec![work]);
+        let usage = &mut app.project.as_mut().unwrap().usage;
+        let amount = |micro_usd, is_minimum| Usage {
+            micro_usd,
+            is_minimum,
+        };
+        usage.total = amount(12_700_000, true);
+        usage.planner = amount(3_000_000, false);
+        app
+    }
+
+    #[test]
+    fn selected_work_shows_its_usage_and_single_runs() {
+        let mut app = used();
+        app.activity = vec!["some text".into()];
+        let line = "Usage: $0.70+ (work unknown, work $0.50, review $0.20, merge)";
+        let shown = sized(&app, 80, 12);
+        assert!(shown.contains(line), "{shown}");
+        assert!(shown.contains("some text"), "{shown}");
+
+        let runs = &mut app.assignments[0].runs;
+        *runs = vec![runs[1]; USAGE_RUNS + 3];
+        let shown = sized(&app, 80, 12);
+        assert!(shown.contains("(3 earlier, work $0.50,"), "{shown}");
+
+        app.assignments[0] = assignment(1, AssignmentState::Running);
+        assert!(!sized(&app, 80, 12).contains("Usage:"));
+    }
+
+    #[test]
+    fn a_task_shows_the_usage_of_its_work() {
+        let mut app = used();
+        app.plan = proposing().plan;
+        app.plan.proposals.clear();
+        app.plan.states[0].assignment = Some(AssignmentId(1));
+        app.screen = Screen::Plan;
+        app.update(Message::Key(KeyCode::Char('j').into()));
+        let shown = sized(&app, 80, 14);
+        assert!(shown.contains("Usage: $0.70+"), "{shown}");
+        app.assignments.clear();
+        assert!(!sized(&app, 80, 14).contains("Usage:"));
+    }
+
+    #[test]
+    fn the_usage_of_the_project_is_on_every_screen_and_hides_nothing() {
+        let mut app = used();
+        app.plan = proposing().plan;
+        for screen in Screen::ALL {
+            app.screen = screen;
+            for help in [false, true] {
+                app.help = help;
+                let shown = sized(&app, 80, 12);
+                assert!(shown.contains(" usage $12.70+, planner $3.00 "), "{shown}");
+                assert!(shown.contains("0 of 3 workers"), "{shown}");
+            }
+        }
+        // It does not fit next to how to scroll.
+        assert!(!sized(&app, 40, 12).contains("usage $12.70"));
+        let unused = opened(ProjectState::Active, &[]);
+        assert!(!sized(&unused, 80, 12).contains("usage"));
     }
 
     #[test]

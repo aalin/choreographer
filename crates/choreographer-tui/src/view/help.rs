@@ -17,7 +17,7 @@ const STEPS: [&str; 5] = [
     "Run `choreographer promote` in a shell to move your main branch to the approved work.",
 ];
 
-const KEYS: [(&str, &[(&str, &str)]); 6] = [
+const KEYS: [(&str, &[(&str, &str)]); 7] = [
     (
         "Everywhere",
         &[
@@ -100,6 +100,19 @@ const KEYS: [(&str, &[(&str, &str)]); 6] = [
             ("needs answer", "the worker asked you something"),
             ("to review", "finished, and you decide"),
             ("done", "merged into choreographer/integration"),
+        ],
+    ),
+    (
+        "Usage",
+        &[
+            (
+                "$1.20",
+                "what the agents report, not what you pay by subscription",
+            ),
+            (
+                "$1.20+",
+                "at least this, because some runs reported nothing",
+            ),
         ],
     ),
 ];

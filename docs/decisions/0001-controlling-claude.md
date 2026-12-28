@@ -33,6 +33,7 @@ claude -p --verbose --input-format stream-json --output-format stream-json \
   Exit code 0 does not mean success. Only a `result` with subtype `success` does. The control message is what the Agent SDK uses, but the CLI documentation does not describe it, so SIGINT is the fallback.
 - **Auto mode works unattended.** It wrote files and ran commands without prompts.
 - **Denied actions are listed** in `permission_denials` on the `result` event, with the tool and its input. The agent also sees the denial and carries on, so the turn still ends with `success`.
+- **`total_cost_usd` covers the whole session**, not only the run. In 14 resumed runs of one session it only grew, up to $3.07, while `usage` covered the single run. The [documentation](https://code.claude.com/docs/en/agent-sdk/cost-tracking) confirms this since version 2.1.277. Before that, each run started at zero. The totals are saved when the process exits normally, so the cost of a killed run is probably lost. `--max-budget-usd` still counts only the current run.
 - **`rate_limit_event`** reports the use of each limit window and when it resets. The scheduler does not use this yet.
 - **Your hooks and settings apply** to workers, because they run with your normal configuration.
 
@@ -40,4 +41,5 @@ claude -p --verbose --input-format stream-json --output-format stream-json \
 
 - **Deny rules are not a safety boundary.** A rule for `git push` blocked `git push`, but not `git -C <dir> push`, which the agent chose by itself. Pushing must be prevented in another way, for example with a git configuration for workers in which push URLs are invalid.
 - The process must be able to write to `~/.claude`. Without that a session runs normally, but cannot be resumed.
+- The cost of a run is the difference to the previous total of its session. The daemon stores the session of each run for this. A total that is lower than the previous one counts from zero.
 - Remove `CLAUDE*` variables from the environment, so that a daemon started from a Claude session does not pass them on.

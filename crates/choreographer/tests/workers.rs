@@ -9,7 +9,8 @@ use choreographer_core::assignment::{
 };
 use choreographer_core::graph::{Author, Progress};
 use choreographer_core::project::ProjectState;
-use choreographer_core::protocol::{Command, Opened, Reply, Speaker};
+use choreographer_core::protocol::{Command, Event, Opened, Reply, Speaker};
+use choreographer_core::usage::RunKind;
 use rustix::process::{Pid, Signal, test_kill_process};
 use std::fs;
 use std::io::Write;
@@ -268,6 +269,43 @@ fn an_answer_continues_the_same_session() {
 }
 
 #[test]
+fn usage_adds_up_all_runs_and_updates_when_one_ends() {
+    let workers = Workers::new();
+    workers.planner("say Noted");
+    let mut client = workers.setup.open();
+    let script = "if [ $turn = 1 ]; then ask 'Continue?'; else submit no_change Done; fi";
+    add(&mut client, &workers, "Two turns", script);
+    let assignment = wait(&mut client, &workers, AssignmentState::NeedsInput);
+    assert_eq!(assignment.usage.to_string(), "$0.25");
+
+    let mut watching = workers.setup.open();
+    let (assignment, answer) = (assignment.id, "yes".into());
+    done(&mut client, Command::Answer { assignment, answer });
+    let finished = loop {
+        if let Event::AssignmentChanged { assignment } = watching.next_event().unwrap()
+            && assignment.state == AssignmentState::Done
+        {
+            break assignment;
+        }
+    };
+    assert_eq!(finished.usage.to_string(), "$0.50");
+    let runs: Vec<_> = finished.runs.iter().map(ToString::to_string).collect();
+    assert_eq!(runs, ["work $0.25", "work $0.25"]);
+    let changed = loop {
+        if let Event::ProjectChanged { project } = watching.next_event().unwrap() {
+            break project;
+        }
+    };
+    assert_eq!(changed.usage.total, finished.usage);
+
+    tell(&mut client, &workers, "Hello");
+    wait_for_planner(&mut client, &workers, 1);
+    let status = workers.setup.run(&["status"]);
+    let status = String::from_utf8(status.stdout).unwrap();
+    assert!(status.contains("usage $0.75 (planner $0.25)"), "{status}");
+}
+
+#[test]
 fn a_worker_without_a_result_is_reminded_once_and_can_be_retried() {
     let workers = Workers::new();
     let mut client = workers.setup.open();
@@ -294,6 +332,7 @@ fn a_crashing_worker_is_given_up_after_three_attempts() {
         failed.summary.as_deref(),
         Some("The worker crashed 3 times")
     );
+    assert_eq!(failed.usage.to_string(), "unknown");
 }
 
 #[test]
@@ -483,6 +522,7 @@ fn a_failing_setup_command_is_reported() {
         "submit no_change Done",
     );
     let failed = wait(&mut client, &workers, AssignmentState::Failed);
+    assert!(failed.usage.is_empty(), "no agent started");
     assert!(failed.summary.unwrap().contains("broken"));
 }
 
@@ -1410,6 +1450,10 @@ fn an_agent_can_review_and_the_worker_never_judges_itself() {
     agent_reviewed(&mut client, &workers, script);
     let finished = wait(&mut client, &workers, AssignmentState::Done);
     assert_eq!(finished.summary.as_deref(), Some("Turn 2"));
+    assert_eq!(finished.usage.to_string(), "$1.00");
+    let runs: Vec<_> = finished.runs.iter().map(|run| run.kind).collect();
+    let (work, review, merge) = (RunKind::Work, RunKind::Review, RunKind::Merge);
+    assert_eq!(runs, [work, review, work, review, merge]);
     assert_eq!(workers.git(&["show", &format!("{INTEGRATION}:new")]), "2");
     let messages = workers.messages().join("\n");
     assert!(messages.contains("needs changes:\n\nUse 2"), "{messages}");

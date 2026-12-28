@@ -19,6 +19,7 @@ choreographer
 - `g` on the Plan screen (`2`) switches between a list and a graph of the tasks.
 - `?` explains the steps, all keys and the states of a task.
 - The mouse works too: click tabs, tasks, work, lines of a review and the keys at the bottom. Click again to open what is selected. Drag the graph to move it. To select text, hold shift, or option or fn in some terminals.
+- Usage, such as `$1.20`, is what the agents report for their runs. With a subscription it is not what you pay. `$1.20+` means at least this much, because some runs ended without a report. `choreographer status` shows it for each project.
 - `q` leaves. Work that has started finishes in the background, but nothing new starts until you come back.
 - `choreographer promote` moves your main branch forward to the merged work. Nothing else touches your branches, and nothing is ever pushed.
 

@@ -293,6 +293,7 @@ mod tests {
     use super::*;
     use choreographer_core::assignment::Respondent;
     use choreographer_core::protocol::WorkerCall;
+    use choreographer_core::usage::RunKind;
     use std::path::Path;
 
     fn setup() -> (tempfile::TempDir, Store, ProjectId) {
@@ -350,7 +351,7 @@ mod tests {
     /// Lets a worker ask something, for a new task or for work that goes on.
     fn ask(store: &mut Store, project: ProjectId, work: Option<AssignmentId>) -> AssignmentId {
         let id = work.unwrap_or_else(|| store.add_task(project, "Task", "x").unwrap());
-        let run = store.start_run(id).unwrap();
+        let run = store.start_run(id, RunKind::Work).unwrap();
         let call = WorkerCall::AskQuestion {
             question: "Which one?".into(),
             options: vec!["left".into()],
@@ -385,7 +386,7 @@ mod tests {
         let (_temp, mut store, project) = setup();
         let work = store.sync(project, "main", "abc").unwrap();
         // The user's commits do not fit, so a worker has to look at them.
-        let run = store.start_run(work).unwrap();
+        let run = store.start_run(work, RunKind::Merge).unwrap();
         let end = RunEnd::Outdated("Conflict".into());
         store.end_run(run, &end, None, None).unwrap();
         ask(&mut store, project, Some(work));

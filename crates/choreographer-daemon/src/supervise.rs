@@ -132,8 +132,16 @@ impl Server {
             store.set_session(owner, Some(launch.session))?;
         }
         let mut turn = Turn::default();
+        let mut has_agent = false;
         let command = agent::command(&context.claude, &launch);
         let status = self.supervise(context, command, prompt, OUTPUT, |line| {
+            if !has_agent {
+                has_agent = true;
+                let session = Some(launch.session);
+                if let Err(error) = self.state().store.set_run_session(context.run, session) {
+                    warn!(%error, run = context.run.0, "could not record the agent of a run");
+                }
+            }
             for event in agent::parse(line) {
                 self.state().happened(context, &event);
                 if let AgentEvent::Finished {
@@ -159,7 +167,9 @@ impl Server {
                 .as_ref()
                 .is_some_and(|e| e.contains("No conversation found"))
         {
-            self.state().store.set_session(owner, None)?;
+            let store = &mut self.state().store;
+            store.set_session(owner, None)?;
+            store.set_run_session(context.run, None)?;
             return Ok(RunEnd::Crashed);
         }
         Ok(match &turn.error {

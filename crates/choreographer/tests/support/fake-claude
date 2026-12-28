@@ -72,4 +72,6 @@ script=$session/script
 [ "$role" = worker ] || script=$(dirname "$0")/$role
 # shellcheck disable=SC1090
 . "$script"
-echo '{"type":"result","subtype":"success","is_error":false,"total_cost_usd":0.25}'
+# Like Claude Code, it reports the cost of the whole session. Each turn costs 0.25.
+printf '{"type":"result","subtype":"success","is_error":false,"total_cost_usd":%d.%02d}\n' \
+	$((turn / 4)) $((turn % 4 * 25))

@@ -224,7 +224,15 @@ fn status(paths: &Paths) -> Result<()> {
 fn print_project(project: &Project) {
     let path = project.path.display();
     let (state, runs, max) = (project.state, project.runs, project.max_workers);
-    println!("{path}: {state}, {runs} of {max} workers");
+    let usage = &project.usage;
+    let mut line = format!("{path}: {state}, {runs} of {max} workers");
+    if !usage.total.is_empty() {
+        line += &format!(", usage {}", usage.total);
+    }
+    if !usage.planner.is_empty() {
+        line += &format!(" (planner {})", usage.planner);
+    }
+    println!("{line}");
     if let Some(problem) = &project.problem {
         println!("  {problem}");
     }

@@ -4,7 +4,7 @@ mod support;
 
 use choreographer_client::{Client, ConnectError};
 use choreographer_core::project::ProjectState;
-use choreographer_core::protocol::{Command, Event, Reply};
+use choreographer_core::protocol::{Command, Event, PROTOCOL, Reply};
 use rustix::process::{Pid, Signal};
 use std::fs;
 use std::io::{BufRead, BufReader, Write};
@@ -149,7 +149,7 @@ fn a_client_with_another_protocol_is_told_and_disconnected() {
     let setup = Setup::new();
     setup.start();
     let welcome = greet(&setup.paths, 999);
-    assert_eq!(welcome.protocol, 1);
+    assert_eq!(welcome.protocol, PROTOCOL);
 }
 
 #[test]
@@ -162,7 +162,7 @@ fn an_incompatible_daemon_is_not_restarted_without_consent() {
             let mut stream = stream.unwrap();
             let mut hello = String::new();
             BufReader::new(&stream).read_line(&mut hello).unwrap();
-            writeln!(stream, r#"{{"protocol":2,"version":"9.9","pid":0}}"#).unwrap();
+            writeln!(stream, r#"{{"protocol":999,"version":"9.9","pid":0}}"#).unwrap();
         }
     });
     let output = setup.run(&["pause"]);

@@ -1,5 +1,6 @@
 //! What happens to an assignment when one of its runs ends.
 
+use crate::usage::{RunUsage, Usage};
 use serde::{Deserialize, Serialize};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
@@ -85,6 +86,10 @@ pub struct Assignment {
     /// Why finished work came back to the user.
     pub problem: Option<String>,
     pub question: Option<Question>,
+    /// The sum of the runs.
+    pub usage: Usage,
+    /// Oldest first.
+    pub runs: Vec<RunUsage>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

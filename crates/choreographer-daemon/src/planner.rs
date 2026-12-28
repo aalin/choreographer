@@ -78,7 +78,7 @@ impl State {
                 continue;
             };
             let project = self.store.project(id)?;
-            let view = self.view(&project);
+            let view = self.view(&project)?;
             if planner.stuck
                 || self.runs.contains_key(&owner)
                 || !view.state.may_start_runs()
@@ -136,7 +136,7 @@ impl State {
             };
             parts.push(format!("{from}:\n\n{}", message.text));
         }
-        let view = self.view(&project);
+        let view = self.view(&project)?;
         let (revision, _) = self.store.graph(id)?;
         let free = view.max_workers.saturating_sub(view.runs);
         let mut status = format!(
@@ -298,7 +298,7 @@ impl State {
                 }
                 self.say(project, Speaker::Mcp, text)?;
                 let project = self.store.project(project)?;
-                let when = if self.view(&project).state.may_start_runs() {
+                let when = if self.view(&project)?.state.may_start_runs() {
                     "The planner answers in the conversation, which can take a minute."
                 } else {
                     "The planner reads it when the user has opened the project in the TUI."

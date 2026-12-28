@@ -1,0 +1,288 @@
+//! What the runs of agents cost.
+
+use super::{RunId, Store};
+use crate::Result;
+use choreographer_core::assignment::AssignmentId;
+use choreographer_core::project::ProjectId;
+use choreographer_core::usage::{Cost, ProjectUsage, RunKind, RunUsage};
+use rusqlite::params;
+use std::collections::HashMap;
+
+/// A run, and its assignment unless it is a turn of the planner.
+type OwnedRun = (Option<AssignmentId>, RunUsage);
+
+impl Store {
+    /// Records that the agent of a run has started, or that it had none after all. The cost
+    /// that it reports covers all runs of the session so far.
+    pub fn set_run_session(&mut self, run: RunId, session: Option<&str>) -> Result<()> {
+        let sql = "UPDATE runs SET session = ?2 WHERE id = ?1";
+        self.db.execute(sql, params![run.0, session])?;
+        Ok(())
+    }
+
+    /// The sum of everything that ever ran in a project.
+    pub fn project_usage(&self, project: ProjectId) -> Result<ProjectUsage> {
+        let mut usage = ProjectUsage::default();
+        for (assignment, run) in self.project_runs(project)? {
+            usage.total.add(run.cost);
+            if assignment.is_none() {
+                usage.planner.add(run.cost);
+            }
+        }
+        Ok(usage)
+    }
+
+    /// The runs of each assignment, oldest first.
+    pub(super) fn runs_by_assignment(
+        &self,
+        project: ProjectId,
+    ) -> Result<HashMap<AssignmentId, Vec<RunUsage>>> {
+        let mut runs: HashMap<_, Vec<_>> = HashMap::new();
+        for (assignment, run) in self.project_runs(project)? {
+            if let Some(assignment) = assignment {
+                runs.entry(assignment).or_default().push(run);
+            }
+        }
+        Ok(runs)
+    }
+
+    pub(super) fn runs_of(&self, id: AssignmentId) -> Result<Vec<RunUsage>> {
+        let runs = self.costs("r.assignment_id = ?1", id.0)?.into_iter();
+        Ok(runs.map(|(_, run)| run).collect())
+    }
+
+    fn project_runs(&self, project: ProjectId) -> Result<Vec<OwnedRun>> {
+        self.costs("a.project_id = ?1 OR r.planner_of = ?1", project.0)
+    }
+
+    /// Reads runs with their own cost, oldest first. `condition` must select whole sessions.
+    fn costs(&self, condition: &str, id: i64) -> Result<Vec<OwnedRun>> {
+        let sql = format!(
+            "SELECT r.assignment_id, r.kind, r.session, r.cost_usd, r.ended_at IS NOT NULL
+             FROM runs r LEFT JOIN assignments a ON a.id = r.assignment_id
+             WHERE {condition} ORDER BY r.id"
+        );
+        let mut query = self.db.prepare(&sql)?;
+        let mut rows = query.query([id])?;
+        let mut sessions = HashMap::new();
+        let mut runs = Vec::new();
+        while let Some(row) = rows.next()? {
+            let kind: Option<String> = row.get(1)?;
+            let session: Option<String> = row.get(2)?;
+            // An agent that crashes can report zero, which only means that it does not know.
+            let reported = row.get::<_, Option<f64>>(3)?.filter(|cost| *cost > 0.0);
+            let has_ended: bool = row.get(4)?;
+            let cost = match (session, reported) {
+                _ if !has_ended => Cost::Running,
+                (None, _) => Cost::NoAgent,
+                (Some(_), None) => Cost::Unknown,
+                (Some(session), Some(reported)) => {
+                    let total = (reported * 1e6).round() as u64;
+                    let before = sessions.insert(session, total).unwrap_or(0);
+                    // A smaller total means that the agent started to count from zero.
+                    let micro_usd = total.checked_sub(before).unwrap_or(total);
+                    Cost::Reported { micro_usd }
+                }
+            };
+            let kind = kind.as_deref().and_then(RunKind::parse);
+            let kind = kind.unwrap_or(RunKind::Work);
+            let assignment = row.get::<_, Option<i64>>(0)?.map(AssignmentId);
+            runs.push((assignment, RunUsage { kind, cost }));
+        }
+        Ok(runs)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::super::{MIGRATIONS, migrate};
+    use super::*;
+    use choreographer_core::assignment::RunEnd;
+    use choreographer_core::protocol::Speaker;
+    use choreographer_core::usage::Usage;
+    use rusqlite::Connection;
+    use std::path::Path;
+
+    struct Runs {
+        _temp: tempfile::TempDir,
+        store: Store,
+        project: ProjectId,
+    }
+
+    impl Runs {
+        fn new() -> Self {
+            let temp = tempfile::tempdir().unwrap();
+            let mut store = Store::open(&temp.path().join("test.db")).unwrap();
+            let project = store.project_at(Path::new("/project")).unwrap().id;
+            store.say(project, Speaker::User, "Hello").unwrap();
+            Self {
+                _temp: temp,
+                store,
+                project,
+            }
+        }
+
+        fn add(&mut self) -> AssignmentId {
+            self.store.add_task(self.project, "Task", "").unwrap()
+        }
+
+        fn run(
+            &mut self,
+            id: AssignmentId,
+            kind: RunKind,
+            session: Option<&str>,
+            cost: Option<f64>,
+        ) {
+            let run = self.store.start_run(id, kind).unwrap();
+            self.store.set_run_session(run, session).unwrap();
+            let end = RunEnd::Interrupted;
+            self.store.end_run(run, &end, None, cost).unwrap();
+        }
+
+        fn plan(&mut self, session: &str, cost: Option<f64>) {
+            let run = self.store.start_planner_run(self.project, &[]).unwrap();
+            self.store.set_run_session(run, Some(session)).unwrap();
+            self.store
+                .end_planner_run(run, self.project, &RunEnd::Incomplete, None, cost)
+                .unwrap();
+        }
+
+        /// The sum of an assignment, and its runs.
+        fn of(&self, id: AssignmentId) -> (String, Vec<String>) {
+            let shown = self.store.assignment(id).unwrap().shown;
+            let all = self.store.assignments(self.project).unwrap().into_iter();
+            let listed = all.map(|a| a.shown).find(|a| a.id == id);
+            assert!(listed.is_none_or(|listed| listed == shown));
+            let runs = shown.runs.iter().map(ToString::to_string);
+            (shown.usage.to_string(), runs.collect())
+        }
+
+        fn project(&self) -> (String, String) {
+            let usage = self.store.project_usage(self.project).unwrap();
+            (usage.total.to_string(), usage.planner.to_string())
+        }
+    }
+
+    #[test]
+    fn a_session_reports_its_whole_cost_each_time() {
+        let mut runs = Runs::new();
+        let id = runs.add();
+        runs.run(id, RunKind::Work, Some("worker"), Some(1.0));
+        runs.run(id, RunKind::Review, Some("reviewer"), Some(0.2));
+        runs.run(id, RunKind::Work, Some("worker"), Some(1.5));
+        runs.run(id, RunKind::Merge, None, None);
+        let (sum, single) = runs.of(id);
+        assert_eq!(sum, "$1.70");
+        assert_eq!(
+            single,
+            ["work $1.00", "review $0.20", "work $0.50", "merge"]
+        );
+    }
+
+    #[test]
+    fn a_session_that_counts_from_zero_again_is_added() {
+        let mut runs = Runs::new();
+        let id = runs.add();
+        for cost in [1.0, 0.25, 0.75] {
+            runs.run(id, RunKind::Work, Some("a"), Some(cost));
+        }
+        let (sum, single) = runs.of(id);
+        assert_eq!(sum, "$1.75");
+        assert_eq!(single, ["work $1.00", "work $0.25", "work $0.50"]);
+    }
+
+    #[test]
+    fn a_missing_cost_makes_the_sum_a_minimum() {
+        let mut runs = Runs::new();
+        let id = runs.add();
+        runs.run(id, RunKind::Work, Some("a"), None);
+        assert_eq!(runs.of(id).0, "unknown");
+        runs.run(id, RunKind::Work, Some("a"), Some(0.0));
+        runs.run(id, RunKind::Work, Some("a"), Some(1.2));
+        let (sum, single) = runs.of(id);
+        assert_eq!(sum, "$1.20+");
+        assert_eq!(single, ["work unknown", "work unknown", "work $1.20"]);
+        assert_eq!(runs.project(), ("$1.20+".into(), "$0.00".into()));
+    }
+
+    #[test]
+    fn a_run_without_an_agent_or_an_end_is_not_missing() {
+        let mut runs = Runs::new();
+        let id = runs.add();
+        // Its setup failed.
+        runs.run(id, RunKind::Work, None, None);
+        let run = runs.store.start_run(id, RunKind::Work).unwrap();
+        runs.store.set_run_session(run, Some("a")).unwrap();
+        let (sum, single) = runs.of(id);
+        assert_eq!(sum, "$0.00");
+        assert_eq!(single, ["work", "work running"]);
+        assert!(runs.store.assignment(id).unwrap().shown.usage.is_empty());
+    }
+
+    #[test]
+    fn a_project_includes_its_planner_and_cancelled_work_but_no_other_project() {
+        let mut runs = Runs::new();
+        let first = runs.add();
+        runs.run(first, RunKind::Work, Some("a"), Some(1.0));
+        runs.store.cancel(first).unwrap();
+        // The task now belongs to other work.
+        let task = runs.store.assignment(first).unwrap().task;
+        let second = runs.store.assign(runs.project, task).unwrap();
+        runs.run(second, RunKind::Work, Some("b"), Some(0.5));
+        runs.plan("planner", Some(0.1));
+        runs.plan("planner", Some(0.3));
+        assert_eq!(runs.project(), ("$1.80".into(), "$0.30".into()));
+
+        let other = runs.store.project_at(Path::new("/other")).unwrap().id;
+        assert!(runs.store.project_usage(other).unwrap().total.is_empty());
+    }
+
+    #[test]
+    fn runs_from_before_sessions_were_recorded_are_added_correctly() {
+        let mut db = Connection::open_in_memory().unwrap();
+        migrate(&mut db, &MIGRATIONS[..4]).unwrap();
+        db.execute_batch(
+            "INSERT INTO projects (id, path, created_at) VALUES (1, '/a', 0);
+             INSERT INTO planners (project_id, session) VALUES (1, 'planner');
+             INSERT INTO assignments (id, project_id, prompt, session, created_at)
+                 VALUES (1, 1, '', 'worker', 0);
+             INSERT INTO runs (assignment_id, planner_of, started_at, ended_at, ending, cost_usd)
+             VALUES
+                 (NULL, 1, 0, 1, 'Incomplete', 0.5),
+                 (1, NULL, 0, 1, 'Asked', 1.0),
+                 (1, NULL, 0, 1, 'ForReview { by_agent: true }', 1.5),
+                 (1, NULL, 0, 1, 'ChangesRequested(\"x\")', 0.2),
+                 (1, NULL, 0, 1, 'ForReview { by_agent: true }', 1.75),
+                 (1, NULL, 0, 1, 'Crashed', NULL),
+                 (1, NULL, 0, 1, 'Accepted', 0.3),
+                 (1, NULL, 0, 1, 'Interrupted', NULL),
+                 (1, NULL, 0, 1, 'Merged', NULL),
+                 (NULL, 1, 0, 1, 'Incomplete', 0.75);",
+        )
+        .unwrap();
+        migrate(&mut db, MIGRATIONS).unwrap();
+        let store = Store { db };
+        let runs = store.runs_of(AssignmentId(1)).unwrap();
+        let runs: Vec<_> = runs.iter().map(ToString::to_string).collect();
+        assert_eq!(
+            runs,
+            [
+                "work $1.00",
+                "work $0.50",
+                "review $0.20",
+                "work $0.25",
+                "review unknown",
+                "review $0.30",
+                "merge",
+                "merge",
+            ]
+        );
+        let usage = store.project_usage(ProjectId(1)).unwrap();
+        let planner = Usage {
+            micro_usd: 750_000,
+            is_minimum: false,
+        };
+        assert_eq!(usage.planner, planner);
+        assert_eq!(usage.total.to_string(), "$3.00+");
+    }
+}
