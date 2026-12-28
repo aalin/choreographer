@@ -738,3 +738,28 @@ fn a_worker_cannot_use_the_tools_for_connected_agents() {
     wait(&mut client, &workers, AssignmentState::Done);
     assert!(fs::read_to_string(log).unwrap().contains("not available"));
 }
+
+#[test]
+fn the_planner_can_cancel_work_and_hears_when_it_ended() {
+    let workers = Workers::new();
+    let pid = workers.file("pid");
+    workers.planner(
+        r#"case $message in
+        *"Stop it"*) call cancel_work '{"task":1,"reason":"Pointless"}' > /dev/null ;;
+        esac
+        say Noted"#,
+    );
+    let mut client = workers.setup.open();
+    add(&mut client, &workers, "Long", &long_task(&pid));
+    let process = read_pid(&pid);
+    tell(&mut client, &workers, "Stop it");
+    wait(&mut client, &workers, AssignmentState::Cancelled);
+    wait_until_gone(process);
+    eventually("the planner was told", || {
+        chat(&mut client, &workers, Speaker::Event)
+            .join("\n")
+            .contains("was cancelled")
+    });
+    let progress = opened(&mut client, &workers).plan.states[0].progress;
+    assert_eq!(progress, Progress::Open);
+}

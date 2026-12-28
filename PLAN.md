@@ -30,7 +30,7 @@ You run `choreographer` in a project directory and get a TUI. A background daemo
 - **One daemon per user, not per project.** Global limits and fairness between projects need one scheduler.
 - **One SQLite database**, in WAL mode, written only by the daemon. Clients talk to the daemon over a Unix socket and never open the database.
 - **The daemon schedules; the planner advises.** Whether a task is ready, and whether a slot is free, is decided by plain code. The planner decides dependencies, specifications and which tasks belong together.
-- **The daemon wakes the planner when a decision is needed**: work was merged, a task will soon be ready without a specification, or a worker asked something. The planner writes specifications, groups tasks, holds a task back or changes the plan. The daemon then starts workers as slots become free. A task with an up-to-date specification starts without a planner turn.
+- **The daemon wakes the planner when a decision is needed**: work ended, a task could start but has no specification, or a worker asked something. The planner writes specifications, groups tasks, holds a task back or changes the plan. The daemon then starts workers as slots become free. A task with an up-to-date specification starts without a planner turn.
 - **Worktrees are reusable slots.** A project has at most `max_workers` worktrees, and workers switch branches in them. Finished work is a commit on a branch, so it needs no worktree while it waits for review. Disk use depends on the number of workers, not tasks.
 - **Agents report through MCP tools.** `choreographer mcp` is a small stdio server that forwards calls to the daemon with a per-run token. The daemon validates every call. We do not parse prose output.
 - **The same MCP server is open to your own agents.** Outside a run, `choreographer mcp` offers tools to read and control projects, so you can ask Claude about a plan or have it make changes. These calls follow the same graph and approval rules as the planner.
@@ -212,19 +212,19 @@ Goal: you talk to the planner and get a graph that you can inspect and approve.
 - [x] Specifications
   - [x] Include the goal, context, relevant files, acceptance criteria, checks and what is out of scope
   - [x] Write them shortly before a task can start, so that they reflect merged work
-- [ ] Import an existing `PLAN.md` as a proposed graph, and export the graph as Markdown
+- [x] Import an existing `PLAN.md` as a proposed graph, and export the graph as Markdown
 - [x] TUI
   - [x] Chat with the planner
   - [x] Show tasks by milestone, with state and dependencies
   - [x] Show a proposal as added, changed and removed tasks, then accept or reject it with a comment
-- [ ] MCP access for your own agents, part 1: the plan
-  - [ ] Add tools to list projects and read the graph, tasks, specifications, runs and history
-  - [ ] Add tools to propose a graph change and to send a message to the planner
-  - [ ] Use the current directory as the default project, and accept another project by path
-  - [ ] Record in the history that a change came through MCP
-  - [ ] Keep approval in the TUI, because the daemon cannot tell your decision from the agent's
-  - [ ] Block these tools inside Choreographer's own runs, so that a worker cannot control the orchestrator through your global MCP settings
-  - [ ] Document the setup for Claude Code and Codex
+- [x] MCP access for your own agents, part 1: the plan
+  - [x] Add tools to list projects and read the graph, tasks, specifications, runs and history
+  - [x] Add tools to propose a graph change and to send a message to the planner
+  - [x] Use the current directory as the default project, and accept another project by path
+  - [x] Record in the history that a change came through MCP
+  - [x] Keep approval in the TUI, because the daemon cannot tell your decision from the agent's
+  - [x] Block these tools inside Choreographer's own runs, so that a worker cannot control the orchestrator through your global MCP settings
+  - [x] Document the setup for Claude Code and Codex
 
 **Done when:** this `PLAN.md` can be imported, corrected in conversation, approved, and traced through its revisions. A separate Claude session can explain the plan and propose a change to it.
 

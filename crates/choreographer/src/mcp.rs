@@ -143,7 +143,20 @@ fn failure(id: &Value, code: i32, message: &str) -> Value {
 fn tools(role: Role) -> Value {
     match role {
         Role::Worker => worker_tools(),
-        Role::Planner => planning_tools(),
+        Role::Planner => {
+            let mut tools = planning_tools();
+            let list = tools.as_array_mut().expect("the tools are a list");
+            list.push(json!({
+                "name": "cancel_work",
+                "description": "Stop the work on a task. The task is open again afterwards and can be changed.",
+                "inputSchema": {
+                    "type": "object",
+                    "properties": { "task": { "type": "integer" }, "reason": { "type": "string" } },
+                    "required": ["task", "reason"]
+                }
+            }));
+            tools
+        }
         Role::User => user_tools(),
     }
 }

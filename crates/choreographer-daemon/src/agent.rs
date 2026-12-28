@@ -27,7 +27,8 @@ avoid that they edit the same code.
 - The description says what the task is about, and the user approves it. Keep it short.
 - New, removed and reworded tasks and milestones wait for the user's approval. Do not propose the \
 same change again while it waits. If the user rejects it, use their comment.
-- A task that was given to a worker cannot be changed. Add a follow-up task instead.
+- A task that was given to a worker cannot be changed. Add a follow-up task instead. Only if the \
+work has become pointless or wrong, stop it with cancel_work.
 
 Specifications:
 - A task starts by itself when its dependencies are merged and it has a specification. Without \
@@ -68,7 +69,13 @@ impl Role {
     fn tools(self) -> &'static [&'static str] {
         match self {
             Self::Worker => &["submit_work", "ask_question"],
-            Self::Planner => &["read_plan", "read_task", "read_history", "change_plan"],
+            Self::Planner => &[
+                "read_plan",
+                "read_task",
+                "read_history",
+                "change_plan",
+                "cancel_work",
+            ],
         }
     }
 }

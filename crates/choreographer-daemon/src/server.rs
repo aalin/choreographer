@@ -360,15 +360,7 @@ impl State {
                 Ok(Reply::Done)
             }
             Command::Cancel { assignment } => {
-                if let Some(active) = self.runs.get_mut(&Owner::Assignment(assignment)) {
-                    // The next reconciliation ends the process, and the run then ends as
-                    // cancelled.
-                    active.stop = Some(Stop::Cancel);
-                } else {
-                    self.store.cancel(assignment)?;
-                    self.assignment_changed(assignment, "Cancelled")?;
-                    self.work_ended(assignment, &RunEnd::Cancelled)?;
-                }
+                self.cancel(assignment)?;
                 Ok(Reply::Done)
             }
             Command::Retry { assignment } => {
@@ -430,6 +422,17 @@ impl State {
                 Ok(Reply::Done)
             }
         }
+    }
+
+    pub(crate) fn cancel(&mut self, id: AssignmentId) -> Result<()> {
+        if let Some(active) = self.runs.get_mut(&Owner::Assignment(id)) {
+            // The next reconciliation ends the process, and the run then ends as cancelled.
+            active.stop = Some(Stop::Cancel);
+            return Ok(());
+        }
+        self.store.cancel(id)?;
+        self.assignment_changed(id, "Cancelled")?;
+        self.work_ended(id, &RunEnd::Cancelled)
     }
 
     fn open(&mut self, connection: u64, path: &Path) -> Result<Reply> {
@@ -594,7 +597,7 @@ impl State {
             }
             (RunEnd::Submitted, ..) => format!("is finished. The result: {summary}"),
             (RunEnd::Cancelled, ..) => {
-                "was cancelled by the user. It is open again and has no specification".into()
+                "was cancelled. It is open again and has no specification".into()
             }
             (_, AssignmentState::Failed, _) => {
                 format!("failed, and the user has to retry or cancel it: {summary}")

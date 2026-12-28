@@ -359,6 +359,23 @@ impl State {
                 let revisions = self.store.revisions(project)?;
                 Ok(json!({ "revisions": revisions }).to_string())
             }
+            PlanCall::CancelWork { task, reason } => {
+                if author != Author::Planner {
+                    return Err(Error(
+                        "only the planner and the user can cancel work".into(),
+                    ));
+                }
+                let assignment = self.store.task_assignments(project)?.remove(&task);
+                let assignment =
+                    assignment.ok_or_else(|| Error(format!("nobody works on task {}", task.0)))?;
+                self.cancel(assignment)?;
+                let reason = reason.trim();
+                self.log(
+                    project,
+                    &format!("The planner cancelled task {}: {reason}", task.0),
+                )?;
+                Ok("The work is being stopped. You are woken when the task is open again.".into())
+            }
             PlanCall::ChangePlan {
                 revision,
                 reason,

@@ -163,6 +163,11 @@ pub enum PlanCall {
         reason: String,
         edits: Vec<Edit>,
     },
+    /// Stop the work on a task, so that the task can be changed. Only for the planner.
+    CancelWork {
+        task: TaskId,
+        reason: String,
+    },
 }
 
 /// What a worker reports. Each of these ends its turn.

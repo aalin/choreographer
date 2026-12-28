@@ -389,10 +389,8 @@ impl Graph {
         };
         let describe = |milestone: &Milestone| {
             let goal = Some(milestone.goal.clone()).filter(|goal| !goal.is_empty());
-            [milestone.title.clone()]
-                .into_iter()
-                .chain(goal)
-                .collect::<Vec<_>>()
+            let title = format!("Title: {}", milestone.title);
+            goal.into_iter().chain([title]).collect::<Vec<_>>()
         };
         for new in &next.milestones {
             let old = self.milestones.iter().find(|old| old.id == new.id);
