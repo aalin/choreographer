@@ -168,7 +168,7 @@ impl Server {
                         };
                         *cost = cost_usd;
                     }
-                    AgentEvent::Message(_) | AgentEvent::ToolUse(_) => {}
+                    AgentEvent::Message(_) | AgentEvent::ToolUse(_) | AgentEvent::Limits(_) => {}
                 }
             }
             turn.finished
@@ -335,6 +335,11 @@ impl State {
     /// Shows what an agent did.
     fn happened(&mut self, context: &Context, event: &AgentEvent) {
         match (context.owner, event) {
+            (_, AgentEvent::Limits(report)) => {
+                if let Err(error) = self.limits_reported(context.agent.provider(), report) {
+                    warn!(%error, "could not store the limits of the provider");
+                }
+            }
             (Owner::Assignment(id), event) => {
                 if let Some(line) = event.line() {
                     self.activity(id, line);
@@ -344,6 +349,11 @@ impl State {
             (Owner::Planner(project), AgentEvent::Message(text)) => {
                 if let Err(error) = self.say(project, Speaker::Planner, text) {
                     warn!(%error, "could not store a message of the planner");
+                }
+            }
+            (Owner::Planner(project), AgentEvent::ToolUse(_)) => {
+                if let Some(line) = event.line() {
+                    self.publish(project, Event::PlannerActivity { line });
                 }
             }
             (Owner::Planner(_), _) => {}

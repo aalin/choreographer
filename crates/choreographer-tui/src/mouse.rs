@@ -2,7 +2,9 @@
 
 use crate::app::{Selection, View};
 use crate::panes::Pane;
+use crate::rows::Row as ItemRow;
 use choreographer_core::assignment::AssignmentId;
+use choreographer_core::graph::ProposalId;
 use ratatui::crossterm::event::KeyEvent;
 use ratatui::layout::{Position, Rect};
 
@@ -14,12 +16,16 @@ pub enum Target {
     Pane(Pane),
     /// Something else in the middle pane.
     View(View),
-    /// Shows the proposal that waits.
-    Proposal,
+    /// Shows a proposal that waits.
+    Proposal(ProposalId),
     /// Goes to work that needs a decision, and asks for it.
     Decide(AssignmentId),
     /// Selects a task or work, or opens it if it is selected already.
     Select(Selection),
+    /// Shows a task or work, from anywhere.
+    Show(Selection),
+    /// Shows the items that did not fit into a row at the top.
+    More(ItemRow),
     /// Moves to a row of the review, or comments on it if the cursor is already there.
     Row(usize),
 }
@@ -31,6 +37,8 @@ pub enum Area {
     /// The part of the middle pane with the graph.
     Graph,
     Help,
+    /// Problems of the project, and commands that the user has to allow.
+    Notice,
 }
 
 #[derive(Debug, Default)]

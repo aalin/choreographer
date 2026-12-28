@@ -4,7 +4,8 @@
 # and reviewers play the files `planner` and `reviewer` instead.
 #
 # Before they read this file, they set `$session`, the directory of the session, and `$role`, and
-# define `say`, which shows a message, and `serve`, which runs our MCP server.
+# define `say`, which shows a message, and `serve`, which runs our MCP server. `fake-claude` also
+# has `use_tool` and `limits`.
 
 message=$(cat)
 if [ ! -d "$session" ]; then
@@ -38,6 +39,12 @@ ask() {
 hang() {
 	sleep 60 &
 	wait
+}
+
+# Waits for some seconds. A signal ends it at once.
+pause() {
+	sleep "$1" &
+	wait $!
 }
 
 # Changes the plan, and shows the answer.

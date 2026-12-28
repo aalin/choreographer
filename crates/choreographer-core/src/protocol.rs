@@ -6,12 +6,13 @@
 
 use crate::assignment::{Assignment, AssignmentId, Outcome, Review};
 use crate::graph::{Edit, Graph, Progress, Proposal, ProposalId, Readiness, TaskId};
+use crate::limits::Limits;
 use crate::project::{Project, ProjectId};
 use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
 
 /// Increase this whenever a message changes in a way that older programs cannot read.
-pub const PROTOCOL: u32 = 2;
+pub const PROTOCOL: u32 = 3;
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Hello {
@@ -278,6 +279,14 @@ pub enum Event {
         assignment: AssignmentId,
         line: String,
     },
+    /// Something that the planner just did, apart from what it wrote in the conversation.
+    PlannerActivity {
+        line: String,
+    },
+    /// An agent reported how much of the provider's limits is used. All projects share them.
+    LimitsChanged {
+        limits: Limits,
+    },
     PlanChanged {
         plan: Plan,
     },
@@ -297,6 +306,9 @@ pub struct Opened {
     pub history: Vec<LogEntry>,
     pub plan: Plan,
     pub chat: Vec<ChatMessage>,
+    /// What the planner did last in its current turn.
+    pub planner_activity: Option<String>,
+    pub limits: Limits,
 }
 
 /// The newest graph, and what waits for a decision about it.

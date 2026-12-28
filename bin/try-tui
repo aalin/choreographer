@@ -111,10 +111,28 @@ cat >"$temp/work/receipt" <<'END'
 say "I look for a way to send mail."
 number=1
 while [ "$number" -le 600 ]; do
+	limits $((39 + number / 30)) 37
 	say "Step $number: I try the next template."
+	pause 3
+	use_tool Write file_path "$PWD/src/receipt.rs"
+	pause 3
+	use_tool Bash command "cargo test receipt"
+	pause 3
 	number=$((number + 1))
-	sleep 3 &
-	wait $!
+done
+submit no_change "Nothing to do."
+END
+cat >"$temp/work/search" <<'END'
+say "I add a search for products."
+number=1
+while [ "$number" -le 450 ]; do
+	use_tool Grep pattern "fn search"
+	pause 4
+	use_tool Edit file_path "$PWD/src/search.rs"
+	pause 4
+	use_tool Bash command "cargo clippy --all-targets -- -D warnings"
+	pause 4
+	number=$((number + 1))
 done
 submit no_change "Nothing to do."
 END
@@ -142,6 +160,7 @@ echo "Implement save and load in src/orders.rs with the table from task 1. An or
 echo "Send a mail with all items and the total after the payment. Try it with a local mail server." >"$temp/work/receipt.txt"
 echo "Store passwords safely, and never write them to a log. Ask before you add a dependency." >"$temp/work/login.txt"
 echo "Customers can change their name and address." >"$temp/work/profile.txt"
+echo "Find products by a part of their name. The best result comes first." >"$temp/work/search.txt"
 
 # The planner proposes the plan, writes the specifications that are asked for, and proposes one
 # more change at the end.
@@ -160,6 +179,7 @@ for task in $asked; do
 	3) name=receipt ;;
 	5) name=login ;;
 	6) name=profile ;;
+	8) name=search ;;
 	*) continue ;;
 	esac
 	# The first line plays the script. \u000a is a line break and \u0022 a quote, which reach the
@@ -178,13 +198,27 @@ case $message in
 		{"edit":"add_task","key":"refund","milestone":"checkout","title":"Refund an order","description":"A refund needs the stored order.","depends_on":["orders","receipt"]},
 		{"edit":"add_task","key":"login","milestone":"accounts","title":"Log in with a password","description":"Passwords must be stored safely.","depends_on":["database"]},
 		{"edit":"add_task","key":"profile","milestone":"accounts","title":"Edit the profile","description":"Name and address can be changed.","depends_on":["database"]},
-		{"edit":"add_task","key":"history","milestone":"accounts","title":"Show earlier orders","description":"A list of all orders of the customer.","depends_on":["orders","login"]}' >/dev/null
+		{"edit":"add_task","key":"history","milestone":"accounts","title":"Show earlier orders","description":"A list of all orders of the customer.","depends_on":["orders","login"]},
+		{"edit":"add_task","key":"search","milestone":"checkout","title":"Search for products","description":"Customers find a product by its name.","depends_on":["database"]}' >/dev/null
 	say "I propose two milestones: checkout first, then accounts." ;;
 *"also want coupons"*)
 	plan "$(revision)" "Coupons need a task of their own, and refunds have to consider them" '
 		{"edit":"add_task","key":"coupons","milestone":1,"title":"Accept coupons","description":"A coupon lowers the total of an order.","depends_on":[2]},
 		{"edit":"update_task","task":4,"title":"Refund an order without its coupon","description":"A refund needs the stored order. The value of a coupon is not paid out."}' >/dev/null
 	say "I propose one more task for coupons, and a small change to the refund." ;;
+*"send mail"*)
+	# It takes a while, so that you see what the planner does.
+	round=1
+	while [ "$round" -le 5 ]; do
+		use_tool Read file_path "$PWD/src/orders.rs"
+		pause 4
+		use_tool Grep pattern "smtp"
+		pause 4
+		use_tool Glob pattern "templates/*.html"
+		pause 4
+		round=$((round + 1))
+	done
+	say "A local mail server is enough for now. The task for the receipt says so already." ;;
 *"asks:"*) call pass_on_question '{"task":5,"recommendation":"yes, argon2 is the safer choice"}' >/dev/null ;;
 *"specification"*) say "The next tasks have instructions." ;;
 *) say "Noted." ;;

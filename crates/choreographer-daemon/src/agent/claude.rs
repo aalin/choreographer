@@ -3,6 +3,7 @@
 use super::{AgentEvent, Launch, Role, describe};
 use crate::Result;
 use crate::config::Claude;
+use choreographer_core::limits::{Limits, Window};
 use serde_json::{Value, json};
 use std::fs::OpenOptions;
 use std::io::Write;
@@ -79,6 +80,7 @@ pub fn events(event: &Value) -> Vec<AgentEvent> {
             blocks.into_iter().flatten().filter_map(block).collect()
         }
         Some("result") => vec![finished(event)],
+        Some("rate_limit_event") => limits(&event["rate_limit_info"]).into_iter().collect(),
         _ => Vec::new(),
     }
 }
@@ -93,6 +95,33 @@ fn block(block: &Value) -> Option<AgentEvent> {
             &block["input"],
         ))),
         _ => None,
+    }
+}
+
+/// How much of the subscription is used. Anything can be missing, and there can be windows that we
+/// do not know, which are kept under their names.
+fn limits(info: &Value) -> Option<AgentEvent> {
+    let windows = info["unifiedWindows"].as_object();
+    let windows = windows.into_iter().flatten();
+    let mut limits: Limits = Limits(windows.map(|(n, w)| (n.clone(), window(w))).collect());
+    // The event is about this window, which is not always among the others.
+    let name = info["rateLimitType"].as_str().unwrap_or("other");
+    let named = window(info);
+    let known = limits.0.entry(name.to_owned()).or_default();
+    known.used_percent = known.used_percent.or(named.used_percent);
+    known.resets_at = known.resets_at.or(named.resets_at);
+    known.status = known.status.take().or(named.status);
+    limits.0.retain(|_, window| *window != Window::default());
+    (!limits.0.is_empty()).then_some(AgentEvent::Limits(limits))
+}
+
+fn window(window: &Value) -> Window {
+    let used = window["utilization"].as_f64();
+    Window {
+        used_percent: used.map(|used| (used * 100.0).round().clamp(0.0, 100.0) as u8),
+        resets_at: window["resetsAt"].as_i64(),
+        status: window["status"].as_str().map(str::to_owned),
+        reported_at: 0,
     }
 }
 
@@ -168,6 +197,74 @@ mod tests {
         assert_eq!(
             lines,
             ["Writing.", "> Write: /w/a.txt", "> submit_work: Done"]
+        );
+    }
+
+    /// The name, used part, reset and status of a window.
+    type Reported = (String, Option<u8>, Option<i64>, Option<String>);
+
+    /// The windows of an event.
+    fn windows(info: &str) -> Vec<Reported> {
+        let line = format!(r#"{{"type":"rate_limit_event","rate_limit_info":{info}}}"#);
+        assert_eq!(shown(&line), Vec::<String>::new(), "it is no activity");
+        let events = read(&line).into_iter();
+        let limits = events.flat_map(|event| match event {
+            AgentEvent::Limits(limits) => limits.0,
+            other => panic!("{other:?}"),
+        });
+        limits
+            .map(|(name, w)| (name, w.used_percent, w.resets_at, w.status))
+            .collect()
+    }
+
+    #[test]
+    fn reads_limits() {
+        let info = r#"{"status":"allowed","resetsAt":1798492800,"rateLimitType":"five_hour","unifiedWindows":{"five_hour":{"utilization":0.39,"resetsAt":1798492800,"status":"allowed"},"seven_day":{"utilization":0.37,"resetsAt":1798495200,"status":"allowed_warning"}}}"#;
+        let status = |status: &str| Some(status.to_owned());
+        assert_eq!(
+            windows(info),
+            [
+                (
+                    "five_hour".into(),
+                    Some(39),
+                    Some(1_798_492_800),
+                    status("allowed")
+                ),
+                (
+                    "seven_day".into(),
+                    Some(37),
+                    Some(1_798_495_200),
+                    status("allowed_warning")
+                ),
+            ]
+        );
+    }
+
+    #[test]
+    fn incomplete_or_unknown_limits_are_no_problem() {
+        for nothing in [
+            "null",
+            "{}",
+            "3",
+            r#"{"unifiedWindows":[1]}"#,
+            r#"{"unifiedWindows":{"five_hour":{}}}"#,
+            r#"{"unifiedWindows":{"five_hour":null},"resetsAt":"soon"}"#,
+        ] {
+            assert_eq!(windows(nothing), [], "{nothing}");
+        }
+        let line = r#"{"type":"rate_limit_event"}"#;
+        assert_eq!(read(line), []);
+
+        let old = r#"{"status":"rejected","resetsAt":5,"rateLimitType":"five_hour"}"#;
+        let status = Some("rejected".to_owned());
+        assert_eq!(windows(old), [("five_hour".into(), None, Some(5), status)]);
+        let new = r#"{"unifiedWindows":{"monthly":{"utilization":1.7},"seven_day":{"utilization":"x","resetsAt":9}}}"#;
+        assert_eq!(
+            windows(new),
+            [
+                ("monthly".into(), Some(100), None, None),
+                ("seven_day".into(), None, Some(9), None)
+            ]
         );
     }
 

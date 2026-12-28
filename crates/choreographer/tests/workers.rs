@@ -8,6 +8,7 @@ use choreographer_core::assignment::{
     Assignment, AssignmentId, AssignmentState, Outcome, Question, Respondent, Review,
 };
 use choreographer_core::graph::{Author, Progress};
+use choreographer_core::limits::{FIVE_HOUR, Limits, SEVEN_DAY};
 use choreographer_core::project::ProjectState;
 use choreographer_core::protocol::{Command, Event, Opened, Reply, Speaker};
 use choreographer_core::usage::RunKind;
@@ -1775,6 +1776,68 @@ fn states(client: &mut Client, project: &Path) -> Vec<AssignmentState> {
 fn after(file: &Path, script: &str) -> String {
     let file = file.display();
     format!("while [ ! -e '{file}' ]; do sleep 0.05; done; {script}")
+}
+
+#[test]
+fn what_the_planner_does_is_shown_but_is_no_message() {
+    let workers = Workers::new();
+    let go = workers.file("go");
+    let script = format!("use_tool Read file_path a.rs; {}", after(&go, "say Noted"));
+    workers.planner(&script);
+    let mut client = workers.setup.open();
+    let mut watching = workers.setup.open();
+    tell(&mut client, &workers, "Hello");
+    let mut messages = 0;
+    let line = loop {
+        match watching.next_event().unwrap() {
+            Event::PlannerActivity { line } => break line,
+            Event::Chat { .. } => messages += 1,
+            _ => {}
+        }
+    };
+    assert_eq!((line.as_str(), messages), ("> Read: a.rs", 1));
+    // Somebody who connects later sees it, too.
+    let now = opened(&mut client, &workers);
+    assert_eq!(now.planner_activity.as_deref(), Some("> Read: a.rs"));
+    assert_eq!(now.chat.len(), 1);
+
+    fs::write(go, "").unwrap();
+    wait_for_planner(&mut client, &workers, 1);
+    let now = opened(&mut client, &workers);
+    assert_eq!((now.planner_activity, now.chat.len()), (None, 2));
+}
+
+#[test]
+fn limits_reach_the_clients_of_all_projects_and_survive_a_restart() {
+    let used = |limits: &Limits| {
+        let used = [FIVE_HOUR, SEVEN_DAY].map(|name| limits.0.get(name)?.used_percent);
+        (used[0], used[1])
+    };
+    let workers = Workers::new();
+    let mut client = workers.setup.open();
+    assert!(!opened(&mut client, &workers).limits.are_known());
+    let (mut other, _) = another_project(&workers);
+    // Reports that we do not understand do not disturb the work.
+    let script = r#"echo '{"type":"rate_limit_event"}'
+        echo '{"type":"rate_limit_event","rate_limit_info":{"unifiedWindows":[1]}}'
+        limits 39 37; submit no_change Done"#;
+    add(&mut client, &workers, "Reports limits", script);
+    let limits = loop {
+        if let Event::LimitsChanged { limits } = other.next_event().unwrap() {
+            break limits;
+        }
+    };
+    assert_eq!(used(&limits), (Some(39), Some(37)));
+    wait(&mut client, &workers, AssignmentState::Done);
+    let status = workers.setup.run(&["status"]);
+    let status = String::from_utf8(status.stdout).unwrap();
+    assert!(status.contains("usage $0.25"), "{status}");
+
+    drop((client, other));
+    assert!(workers.setup.run(&["daemon", "stop"]).status.success());
+    let mut client = workers.setup.open();
+    let limits = opened(&mut client, &workers).limits;
+    assert_eq!(used(&limits), (Some(39), Some(37)));
 }
 
 #[test]

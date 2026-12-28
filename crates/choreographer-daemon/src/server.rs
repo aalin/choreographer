@@ -3,12 +3,12 @@
 //! Each connection has a reading and a writing thread. All state sits behind one lock, so
 //! commands are handled one at a time.
 
-use crate::agent::{Reader, Role};
-use crate::config::{GlobalConfig, ProjectConfig};
+use crate::agent::{AgentEvent, Reader, Role};
+use crate::config::{GlobalConfig, ProjectConfig, Provider};
 use crate::process::{self, Process};
 use crate::repository;
 use crate::runs::Job;
-use crate::store::{Owner, Store, StoredAssignment, StoredProject};
+use crate::store::{Owner, RunId, Store, StoredAssignment, StoredProject};
 use crate::supervise::{Active, Context, OUTPUT, Stop, mark};
 use crate::worktree::{self, Slot};
 use crate::{Error, Result};
@@ -17,6 +17,7 @@ use choreographer_core::assignment::{
     Assignment, AssignmentId, AssignmentState, Outcome, Review, RunEnd,
 };
 use choreographer_core::graph::{Author, TaskId};
+use choreographer_core::limits::Limits;
 use choreographer_core::project::{Intent, Project, ProjectId, ProjectState};
 use choreographer_core::protocol::{
     AgentCall, Command, ConnectedCall, ControlCall, Event, Hello, Opened, PROTOCOL, Reply, Request,
@@ -602,6 +603,8 @@ impl State {
             history: self.store.history(project.id, HISTORY_LENGTH)?,
             plan: self.plan(project.id)?,
             chat: self.store.chat(project.id, HISTORY_LENGTH)?,
+            planner_activity: self.planner_activity(project.id),
+            limits: self.store.limits(self.global.provider)?,
         })))
     }
 
@@ -1018,18 +1021,43 @@ impl State {
     pub(crate) fn activity_lines(&self, id: AssignmentId) -> Result<Vec<String>> {
         let mut lines = Vec::new();
         // A run that only merged has no output, so show the one before it.
-        let runs = self.store.runs(id)?.into_iter();
-        let mut outputs = runs.filter_map(|run| {
-            let file = self.home.join("runs").join(run.0.to_string()).join(OUTPUT);
-            fs::read_to_string(file).ok()
-        });
-        if let Some(output) = outputs.next() {
-            let mut reader = Reader::default();
-            let events = output.lines().flat_map(|line| reader.read(line));
-            lines = events.filter_map(|event| event.line()).collect();
+        let mut runs = self.store.runs(id)?.into_iter();
+        if let Some(events) = runs.find_map(|run| self.events(run)) {
+            lines = events.iter().filter_map(AgentEvent::line).collect();
             lines.drain(..lines.len().saturating_sub(ACTIVITY_LENGTH));
         }
         Ok(lines)
+    }
+
+    /// What the agent of a run did so far, if it has an output.
+    fn events(&self, run: RunId) -> Option<Vec<AgentEvent>> {
+        let file = self.home.join("runs").join(run.0.to_string()).join(OUTPUT);
+        let output = fs::read_to_string(file).ok()?;
+        let mut reader = Reader::default();
+        let events = output.lines().flat_map(|line| reader.read(line));
+        Some(events.collect())
+    }
+
+    /// What the planner did last, if it is working.
+    fn planner_activity(&self, project: ProjectId) -> Option<String> {
+        let run = self.runs.get(&Owner::Planner(project))?.run;
+        let events = self.events(run)?.into_iter().rev();
+        let mut lines = events
+            .filter(|event| matches!(event, AgentEvent::ToolUse(_) | AgentEvent::Message(_)))
+            .filter_map(|event| event.line());
+        lines.next()
+    }
+
+    /// Keeps what an agent reported about the limits, and tells the clients of all projects.
+    pub(crate) fn limits_reported(&mut self, provider: Provider, report: &Limits) -> Result<()> {
+        if let Some(limits) = self.store.update_limits(provider, report)? {
+            for connection in self.connections.values().filter(|c| c.project.is_some()) {
+                let limits = limits.clone();
+                let event = ServerMessage::Event(Event::LimitsChanged { limits });
+                let _ = connection.outbox.send(event);
+            }
+        }
+        Ok(())
     }
 
     pub(crate) fn publish(&self, project: ProjectId, event: Event) {
