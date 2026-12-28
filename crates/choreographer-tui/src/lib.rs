@@ -4,12 +4,16 @@
 //! connects both to the terminal and the daemon.
 
 mod app;
+mod form;
 mod view;
 
 use app::{Action, App, Message};
 use choreographer_client::{Client, ConnectError, Paths, Receiver, Sender};
 use choreographer_core::protocol::Command;
-use ratatui::crossterm::event::{self, Event as TerminalEvent, KeyEventKind};
+use ratatui::crossterm::event::{
+    self, DisableBracketedPaste, EnableBracketedPaste, Event as TerminalEvent, KeyEventKind,
+};
+use ratatui::crossterm::execute;
 use std::io;
 use std::path::PathBuf;
 use std::sync::mpsc::{Sender as Outbox, channel};
@@ -21,7 +25,10 @@ const RETRY: Duration = Duration::from_millis(500);
 /// Shows the project at `path` until the user leaves.
 pub fn run(paths: &Paths, client: Client, path: PathBuf) -> io::Result<()> {
     let mut terminal = ratatui::try_init()?;
+    // Without this, every line break in pasted text looks like the enter key.
+    let _ = execute!(io::stdout(), EnableBracketedPaste);
     let result = run_in(&mut terminal, paths, client, path);
+    let _ = execute!(io::stdout(), DisableBracketedPaste);
     ratatui::restore();
     result
 }
@@ -83,6 +90,7 @@ fn read_terminal(outbox: &Outbox<Input>) {
             TerminalEvent::Key(key) if key.kind != KeyEventKind::Release => {
                 Input::Message(Message::Key(key))
             }
+            TerminalEvent::Paste(text) => Input::Message(Message::Paste(text)),
             TerminalEvent::Resize(..) => Input::Redraw,
             _ => continue,
         };

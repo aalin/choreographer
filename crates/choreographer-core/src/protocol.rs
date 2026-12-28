@@ -129,6 +129,7 @@ pub enum Reply {
         history: Vec<LogEntry>,
     },
     Activity {
+        assignment: AssignmentId,
         lines: Vec<String>,
     },
     Error {

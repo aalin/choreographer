@@ -341,7 +341,7 @@ impl State {
                 }
                 let project = self.locate(&path)?;
                 let id = self.store.add_task(project.id, title, description.trim())?;
-                self.assignment_changed(id, &format!("Added {title}"))?;
+                self.assignment_changed(id, &format!("New task: {title}"))?;
                 Ok(Reply::Done)
             }
             Command::Answer { assignment, answer } => {
@@ -662,7 +662,10 @@ impl State {
             lines = events.map(|event| event.line()).collect();
             lines.drain(..lines.len().saturating_sub(ACTIVITY_LENGTH));
         }
-        Ok(Reply::Activity { lines })
+        Ok(Reply::Activity {
+            assignment: id,
+            lines,
+        })
     }
 
     pub(crate) fn publish(&self, project: ProjectId, event: Event) {

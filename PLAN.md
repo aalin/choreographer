@@ -164,10 +164,10 @@ Goal: a task that you write by hand becomes a commit on its own branch.
   - [x] At daemon start, find leftover processes by process ID and start time, and stop them
   - [x] Mark their runs interrupted and resume the sessions when the project is active
   - [x] Stop retrying after a set number of attempts and ask you
-- [ ] TUI
-  - [ ] Create a task by hand
-  - [ ] Follow a worker's activity live
-  - [ ] Answer a question, cancel a run and retry a run
+- [x] TUI
+  - [x] Create a task by hand
+  - [x] Follow a worker's activity live
+  - [x] Answer a question, cancel a run and retry a run
 
 **Done when:** a real Claude worker completes a small task, and it still completes when the daemon is killed halfway.
 

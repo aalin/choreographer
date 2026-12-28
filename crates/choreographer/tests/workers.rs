@@ -156,7 +156,13 @@ fn a_task_becomes_one_commit_on_its_own_branch() {
         .request(Command::Activity { assignment: id })
         .unwrap();
     let lines = vec!["turn 1".into(), "Turn ended".into()];
-    assert_eq!(activity, Reply::Activity { lines });
+    assert_eq!(
+        activity,
+        Reply::Activity {
+            assignment: id,
+            lines
+        }
+    );
 }
 
 #[test]
