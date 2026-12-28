@@ -1,0 +1,103 @@
+//! Where Choreographer keeps its files.
+
+use std::fs::DirBuilder;
+use std::io;
+use std::os::unix::fs::DirBuilderExt;
+use std::path::{Path, PathBuf};
+
+/// Overrides the directory for all files. Used for tests and for separate installations.
+pub(crate) const HOME_VARIABLE: &str = "CHOREOGRAPHER_HOME";
+
+/// The size of `sun_path` on macOS, including the closing zero. Linux allows 108.
+const SOCKET_PATH_LIMIT: usize = 104;
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Paths {
+    home: PathBuf,
+    config: PathBuf,
+}
+
+impl Paths {
+    pub fn from_environment() -> io::Result<Self> {
+        if let Some(home) = std::env::var_os(HOME_VARIABLE).filter(|home| !home.is_empty()) {
+            return Self::in_directory(PathBuf::from(home));
+        }
+        let user = std::env::home_dir()
+            .ok_or_else(|| io::Error::other("could not find your home directory"))?;
+        let data = if cfg!(target_os = "macos") {
+            "Library/Application Support/choreographer"
+        } else {
+            ".local/share/choreographer"
+        };
+        let mut paths = Self::in_directory(user.join(data))?;
+        paths.config = user.join(".config/choreographer/config.toml");
+        Ok(paths)
+    }
+
+    pub fn in_directory(home: PathBuf) -> io::Result<Self> {
+        let home = std::path::absolute(home)?;
+        let paths = Self {
+            config: home.join("config.toml"),
+            home,
+        };
+        let socket = paths.socket();
+        if socket.as_os_str().len() >= SOCKET_PATH_LIMIT {
+            return Err(io::Error::other(format!(
+                "{} is too long for a socket. Set {HOME_VARIABLE} to a shorter directory.",
+                socket.display()
+            )));
+        }
+        Ok(paths)
+    }
+
+    /// The variable that makes a child process use the same files, if they are not in the
+    /// default place.
+    pub(crate) fn override_variable(&self) -> Option<(&'static str, &Path)> {
+        let custom = self.config.starts_with(&self.home);
+        custom.then_some((HOME_VARIABLE, self.home.as_path()))
+    }
+
+    /// Creates the data directory, readable only by the user.
+    pub fn create(&self) -> io::Result<()> {
+        DirBuilder::new()
+            .recursive(true)
+            .mode(0o700)
+            .create(&self.home)
+    }
+
+    pub fn home(&self) -> &Path {
+        &self.home
+    }
+
+    pub fn config(&self) -> &Path {
+        &self.config
+    }
+
+    pub fn socket(&self) -> PathBuf {
+        self.home.join("daemon.sock")
+    }
+
+    pub fn lock(&self) -> PathBuf {
+        self.home.join("daemon.lock")
+    }
+
+    pub fn log(&self) -> PathBuf {
+        self.home.join("daemon.log")
+    }
+
+    pub fn database(&self) -> PathBuf {
+        self.home.join("choreographer.db")
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_directory_that_is_too_long_for_a_socket_is_refused() {
+        assert!(Paths::in_directory("/tmp/short".into()).is_ok());
+        let error = Paths::in_directory(format!("/tmp/{}", "x".repeat(100)).into()).unwrap_err();
+        assert!(error.to_string().contains(HOME_VARIABLE));
+    }
+}

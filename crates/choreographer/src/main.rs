@@ -1,12 +1,161 @@
-use clap::Parser;
+use choreographer_client::{Client, ConnectError, Paths, terminate_daemon};
+use choreographer_core::project::Project;
+use choreographer_core::protocol::{Command, Reply};
+use clap::{Parser, Subcommand};
+use std::error::Error;
+use std::io::{IsTerminal, Write, stdin, stdout};
+use std::path::PathBuf;
+use std::process::ExitCode;
+
+type Result<T> = std::result::Result<T, Box<dyn Error>>;
 
 /// Run coding agents in parallel on the project in the current directory.
 #[derive(Parser)]
 #[command(version)]
-struct Cli {}
+struct Cli {
+    #[command(subcommand)]
+    action: Option<Action>,
+}
 
-fn main() {
-    Cli::parse();
+#[derive(Subcommand)]
+enum Action {
+    /// Show the state of all projects
+    Status,
+    /// Start no new work in this project, but let current work finish
+    Pause,
+    /// Allow new work in this project again
+    Resume,
+    /// Stop all work in this project
+    Stop,
+    /// Allow the commands in choreographer.toml to run
+    Trust,
+    /// Continue here with the data of a project that was moved
+    Move {
+        /// Where the project was before
+        from: PathBuf,
+    },
+    /// Control the background process
+    Daemon {
+        #[command(subcommand)]
+        action: DaemonAction,
+    },
+}
+
+#[derive(Subcommand)]
+enum DaemonAction {
+    /// Stop all work in all projects and end the daemon
+    Stop,
+    /// Run the daemon in the foreground
+    #[command(hide = true)]
+    Run,
+}
+
+fn main() -> ExitCode {
+    match run(Cli::parse()) {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(error) => {
+            eprintln!("choreographer: {error}");
+            ExitCode::FAILURE
+        }
+    }
+}
+
+fn run(cli: Cli) -> Result<()> {
+    let paths = Paths::from_environment()?;
+    let path = || std::env::current_dir();
+    match cli.action {
+        None => Err("the TUI is not built yet. See `choreographer --help`.".into()),
+        Some(Action::Status) => status(&paths),
+        Some(Action::Pause) => command(&paths, Command::Pause { path: path()? }),
+        Some(Action::Resume) => command(&paths, Command::Resume { path: path()? }),
+        Some(Action::Stop) => command(&paths, Command::Stop { path: path()? }),
+        Some(Action::Trust) => command(&paths, Command::Trust { path: path()? }),
+        Some(Action::Move { from }) => {
+            let from = std::path::absolute(from)?;
+            command(&paths, Command::Move { from, to: path()? })
+        }
+        Some(Action::Daemon { action }) => match action {
+            DaemonAction::Run => run_daemon(&paths),
+            DaemonAction::Stop => stop_daemon(&paths),
+        },
+    }
+}
+
+fn command(paths: &Paths, command: Command) -> Result<()> {
+    match connect(paths)?.request(command)? {
+        Reply::Error { message } => Err(message.into()),
+        _ => Ok(()),
+    }
+}
+
+/// Connects to the daemon. If it does not match this program, offers to restart it.
+fn connect(paths: &Paths) -> Result<Client> {
+    match Client::connect_or_start(paths) {
+        Err(ConnectError::Incompatible(daemon)) => {
+            println!("The running daemon is version {}.", daemon.version);
+            println!("It does not match this program. A restart interrupts current work.");
+            if !stdin().is_terminal() || !confirm("Restart it?")? {
+                return Err(ConnectError::Incompatible(daemon).into());
+            }
+            terminate_daemon(paths, &daemon)?;
+            Ok(Client::connect_or_start(paths)?)
+        }
+        other => Ok(other?),
+    }
+}
+
+fn confirm(question: &str) -> Result<bool> {
+    print!("{question} [y/N] ");
+    stdout().flush()?;
+    let mut answer = String::new();
+    stdin().read_line(&mut answer)?;
+    Ok(matches!(answer.trim(), "y" | "Y" | "yes"))
+}
+
+fn status(paths: &Paths) -> Result<()> {
+    let mut client = match Client::connect(paths) {
+        Err(ConnectError::NotRunning) => {
+            println!("The daemon is not running.");
+            return Ok(());
+        }
+        other => other?,
+    };
+    match client.request(Command::Status { path: None })? {
+        Reply::Projects { projects } if projects.is_empty() => println!("No projects yet."),
+        Reply::Projects { projects } => projects.iter().for_each(print_project),
+        Reply::Error { message } => return Err(message.into()),
+        other => return Err(format!("unexpected reply: {other:?}").into()),
+    }
+    Ok(())
+}
+
+fn print_project(project: &Project) {
+    let path = project.path.display();
+    let (state, runs, max) = (project.state, project.runs, project.max_workers);
+    println!("{path}: {state}, {runs} of {max} workers");
+    if let Some(problem) = &project.problem {
+        println!("  {problem}");
+    }
+}
+
+fn stop_daemon(paths: &Paths) -> Result<()> {
+    match Client::connect(paths) {
+        Err(ConnectError::NotRunning) => println!("The daemon is not running."),
+        Err(ConnectError::Incompatible(daemon)) => terminate_daemon(paths, &daemon)?,
+        other => {
+            other?.request(Command::Shutdown)?;
+        }
+    }
+    Ok(())
+}
+
+fn run_daemon(paths: &Paths) -> Result<()> {
+    // Standard error goes to the log file when a client starts the daemon.
+    tracing_subscriber::fmt()
+        .json()
+        .with_writer(std::io::stderr)
+        .init();
+    Ok(choreographer_daemon::server::run(paths)?)
 }
 
 #[cfg(test)]

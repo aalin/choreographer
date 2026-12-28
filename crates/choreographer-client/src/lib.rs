@@ -1,0 +1,231 @@
+//! Connecting to the daemon and starting it, shared by all clients.
+
+mod paths;
+
+pub use paths::Paths;
+
+use choreographer_core::protocol::{
+    Command, Event, Hello, PROTOCOL, Reply, Request, ServerMessage, Welcome,
+};
+use rustix::process::{Pid, Signal, kill_process};
+use serde::Serialize;
+use serde::de::DeserializeOwned;
+use std::collections::VecDeque;
+use std::fmt;
+use std::fs::OpenOptions;
+use std::io::{self, BufRead, BufReader, ErrorKind, Write};
+use std::os::unix::fs::OpenOptionsExt;
+use std::os::unix::net::UnixStream;
+use std::path::Path;
+use std::process::{Child, Stdio};
+use std::thread::sleep;
+use std::time::{Duration, Instant};
+
+const GREETING_TIMEOUT: Duration = Duration::from_secs(5);
+const START_TIMEOUT: Duration = Duration::from_secs(10);
+
+#[derive(Debug)]
+pub enum ConnectError {
+    NotRunning,
+    /// The running daemon speaks another protocol version.
+    Incompatible(Welcome),
+    Io(io::Error),
+}
+
+impl fmt::Display for ConnectError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            ConnectError::NotRunning => f.write_str("the daemon is not running"),
+            ConnectError::Incompatible(daemon) => write!(
+                f,
+                "the running daemon (version {}, process {}) does not match this program",
+                daemon.version, daemon.pid
+            ),
+            ConnectError::Io(error) => write!(f, "could not talk to the daemon: {error}"),
+        }
+    }
+}
+
+impl std::error::Error for ConnectError {}
+
+impl From<io::Error> for ConnectError {
+    fn from(error: io::Error) -> Self {
+        ConnectError::Io(error)
+    }
+}
+
+pub struct Client {
+    sender: Sender,
+    receiver: Receiver,
+    /// Events that arrived while waiting for a reply.
+    events: VecDeque<Event>,
+}
+
+pub struct Sender {
+    stream: UnixStream,
+    next_id: u64,
+}
+
+pub struct Receiver(BufReader<UnixStream>);
+
+impl Client {
+    pub fn connect(paths: &Paths) -> Result<Self, ConnectError> {
+        let mut stream =
+            UnixStream::connect(paths.socket()).map_err(|error| match error.kind() {
+                // A socket without a listener is left behind when the daemon is killed.
+                ErrorKind::NotFound | ErrorKind::ConnectionRefused => ConnectError::NotRunning,
+                _ => ConnectError::Io(error),
+            })?;
+        stream.set_read_timeout(Some(GREETING_TIMEOUT))?;
+        send(&mut stream, &Hello { protocol: PROTOCOL })?;
+        let mut receiver = Receiver(BufReader::new(stream.try_clone()?));
+        let welcome: Welcome = receiver.read()?;
+        if welcome.protocol != PROTOCOL {
+            return Err(ConnectError::Incompatible(welcome));
+        }
+        stream.set_read_timeout(None)?;
+        Ok(Self {
+            sender: Sender { stream, next_id: 1 },
+            receiver,
+            events: VecDeque::new(),
+        })
+    }
+
+    /// Connects, and starts this program as the daemon first if none is running.
+    pub fn connect_or_start(paths: &Paths) -> Result<Self, ConnectError> {
+        Self::connect_or_start_with(paths, std::env::current_exe()?)
+    }
+
+    /// Like [`Self::connect_or_start`], for programs that do not contain the daemon.
+    pub fn connect_or_start_with(
+        paths: &Paths,
+        program: impl AsRef<Path>,
+    ) -> Result<Self, ConnectError> {
+        let mut daemon = match Self::connect(paths) {
+            Err(ConnectError::NotRunning) => start_daemon(paths, program.as_ref())?,
+            other => return other,
+        };
+        // Another client may start a daemon at the same time. Only one of them gets the lock,
+        // so it does not matter whose daemon answers.
+        let deadline = Instant::now() + START_TIMEOUT;
+        loop {
+            let failed = matches!(daemon.try_wait()?, Some(status) if !status.success());
+            match Self::connect(paths) {
+                Err(ConnectError::NotRunning) if !failed && Instant::now() < deadline => {
+                    sleep(Duration::from_millis(20));
+                }
+                Err(ConnectError::NotRunning) => {
+                    let log = paths.log();
+                    return Err(ConnectError::Io(io::Error::other(format!(
+                        "it did not start. See {}",
+                        log.display()
+                    ))));
+                }
+                other => return other,
+            }
+        }
+    }
+
+    /// Sends a command and waits for its reply.
+    pub fn request(&mut self, command: Command) -> io::Result<Reply> {
+        let sent = self.sender.send(command)?;
+        loop {
+            match self.receiver.next()? {
+                ServerMessage::Response { id, result } if id == sent => return Ok(result),
+                ServerMessage::Response { .. } => {}
+                ServerMessage::Event(event) => self.events.push_back(event),
+            }
+        }
+    }
+
+    /// Waits for the next event.
+    pub fn next_event(&mut self) -> io::Result<Event> {
+        if let Some(event) = self.events.pop_front() {
+            return Ok(event);
+        }
+        loop {
+            if let ServerMessage::Event(event) = self.receiver.next()? {
+                return Ok(event);
+            }
+        }
+    }
+
+    /// Separates sending from receiving, for clients that do both at the same time.
+    pub fn split(self) -> (Sender, Receiver) {
+        (self.sender, self.receiver)
+    }
+}
+
+impl Sender {
+    /// Sends a command and returns the ID that its response will carry.
+    pub fn send(&mut self, command: Command) -> io::Result<u64> {
+        let id = self.next_id;
+        self.next_id += 1;
+        send(&mut self.stream, &Request { id, command })?;
+        Ok(id)
+    }
+}
+
+impl Receiver {
+    /// Waits for the next message. A closed connection is an error.
+    #[allow(clippy::should_implement_trait)]
+    pub fn next(&mut self) -> io::Result<ServerMessage> {
+        self.read()
+    }
+
+    fn read<T: DeserializeOwned>(&mut self) -> io::Result<T> {
+        let mut line = String::new();
+        if self.0.read_line(&mut line)? == 0 {
+            return Err(io::Error::new(
+                ErrorKind::UnexpectedEof,
+                "the daemon closed the connection",
+            ));
+        }
+        Ok(serde_json::from_str(&line)?)
+    }
+}
+
+fn send<T: Serialize>(stream: &mut UnixStream, message: &T) -> io::Result<()> {
+    let mut line = serde_json::to_vec(message)?;
+    line.push(b'\n');
+    stream.write_all(&line)
+}
+
+/// Starts a daemon that outlives the terminal.
+fn start_daemon(paths: &Paths, program: &Path) -> io::Result<Child> {
+    paths.create()?;
+    let log = OpenOptions::new()
+        .create(true)
+        .append(true)
+        .mode(0o600)
+        .open(paths.log())?;
+    let mut command = std::process::Command::new(program);
+    if let Some((name, value)) = paths.override_variable() {
+        command.env(name, value);
+    }
+    command
+        .args(["daemon", "run"])
+        // The daemon must not keep a project directory or a mounted volume in use.
+        .current_dir("/")
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(log)
+        // No process group here: a group leader cannot start the new session that the daemon
+        // needs to outlive the terminal.
+        .spawn()
+}
+
+/// Ends a daemon that this program cannot talk to, and waits until it is gone.
+pub fn terminate_daemon(paths: &Paths, daemon: &Welcome) -> io::Result<()> {
+    let pid = i32::try_from(daemon.pid).ok().and_then(Pid::from_raw);
+    let pid = pid.ok_or_else(|| io::Error::other("the daemon reported an invalid process ID"))?;
+    kill_process(pid, Signal::TERM)?;
+    let deadline = Instant::now() + START_TIMEOUT;
+    while UnixStream::connect(paths.socket()).is_ok() {
+        if Instant::now() > deadline {
+            return Err(io::Error::other("the old daemon did not stop"));
+        }
+        sleep(Duration::from_millis(20));
+    }
+    Ok(())
+}

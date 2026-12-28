@@ -2,6 +2,7 @@
 
 pub mod config;
 pub mod repository;
+pub mod server;
 pub mod store;
 
 /// An error that is shown to the user as it is.

@@ -59,6 +59,7 @@ Goal: a compiling workspace, and answers to the questions that could change the 
   - [x] Create the Cargo workspace
     - [x] `choreographer-core`: domain types, graph rules, scheduler and client protocol, with no I/O
     - [x] `choreographer-daemon`: storage, processes, git and agent adapters
+    - [x] `choreographer-client`: connecting to the daemon, shared by the TUI, the commands and the GUI
     - [x] `choreographer-tui`: the ratatui client
     - [x] `choreographer`: the binary, with `clap` subcommands
   - [x] Add formatting, clippy and test commands (`bin/check`), and run them in CI
@@ -93,20 +94,19 @@ Goal: a compiling workspace, and answers to the questions that could change the 
 
 Goal: `choreographer` opens a TUI connected to a daemon that behaves correctly when things start, stop or crash.
 
-- [ ] Daemon lifecycle
-  - [ ] Start the daemon from the first client, detached from the terminal
-  - [ ] Use a file lock so that only one daemon runs
-  - [ ] Put the socket at a short path with user-only permissions, and clean up a stale one
-  - [ ] Exchange protocol versions on connect, and offer a restart when they differ
-  - [ ] Write structured logs with project, assignment and run IDs
-- [ ] Storage
-  - [ ] Add migrations and foreign keys
-  - [ ] Create tables for projects, milestones, tasks, dependencies, graph revisions, assignments, runs, reviews, questions and events
-  - [ ] Store raw agent output in files, with references in the database
-- [ ] Project handling
-  - [ ] Resolve the project to the repository root and canonical path
-  - [ ] Give a clear error for a directory without git or without commits
-  - [ ] Let a moved project be linked to its existing data
+- [x] Daemon lifecycle
+  - [x] Start the daemon from the first client, detached from the terminal
+  - [x] Use a file lock so that only one daemon runs
+  - [x] Put the socket at a short path with user-only permissions, and clean up a stale one
+  - [x] Exchange protocol versions on connect, and offer a restart when they differ
+  - [x] Write structured logs with project IDs
+- [x] Storage
+  - [x] Add migrations and foreign keys
+  - [x] Create tables for projects and events. Later milestones add their own tables
+- [x] Project handling
+  - [x] Resolve the project to the repository root and canonical path
+  - [x] Give a clear error for a directory without git or without commits
+  - [x] Let a moved project be linked to its existing data
 - [ ] Project states
   - [ ] Active: a client is connected and new runs may start
   - [ ] Draining: the last client left, and current runs are finishing
@@ -114,11 +114,11 @@ Goal: `choreographer` opens a TUI connected to a daemon that behaves correctly w
   - [ ] Stopped: every process for the project is terminated and its work is kept
 - [ ] Commands
   - [ ] `choreographer` opens the TUI
-  - [ ] `choreographer status`, `pause`, `resume` and `stop` work without the TUI
+  - [x] `choreographer status`, `pause`, `resume` and `stop` work without the TUI
   - [ ] `choreographer daemon stop` stops everything in all projects
-- [ ] Configuration
-  - [ ] Read project settings from `choreographer.toml` and global settings from `~/.config/choreographer/config.toml`
-  - [ ] Support `max_workers` in both files
+- [x] Configuration
+  - [x] Read project settings from `choreographer.toml` and global settings from `~/.config/choreographer/config.toml`
+  - [x] Support `max_workers` in both files
   - [ ] Always read project settings from your checkout, never from a worker's worktree
   - [ ] Ask for trust before running commands from a new or changed `choreographer.toml`
 - [ ] TUI shell
@@ -142,6 +142,8 @@ Goal: a task that you write by hand becomes a commit on its own branch.
   - [ ] Save the run and its session ID before starting the process
   - [ ] Interrupt first, then terminate after a grace period
   - [ ] Prevent workers from pushing, without relying on command patterns
+  - [ ] Store raw agent output in files, with references in the database
+  - [ ] Add assignment and run IDs to the logs
   - [ ] Detect runs with no activity, and enforce optional time and cost limits
 - [ ] Worktrees
   - [ ] Create `choreographer/integration` from the default branch

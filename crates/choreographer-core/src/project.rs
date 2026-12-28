@@ -93,6 +93,8 @@ pub struct Project {
     pub clients: usize,
     pub runs: usize,
     pub max_workers: usize,
+    /// Why new work cannot start, such as a mistake in `choreographer.toml`.
+    pub problem: Option<String>,
 }
 
 #[cfg(test)]
