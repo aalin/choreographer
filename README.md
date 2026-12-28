@@ -19,15 +19,16 @@ choreographer
 - The symbol of a task says whether it needs you: `?` a question, `◆` a review and `✗` a failure do. `●` goes on by itself, `○` waits and `✓` is done. The words next to it say what for.
 - If a project wants to run commands, they are listed below NEEDS YOU. `t` allows them, but only after you have seen all of them.
 - Tasks then start by themselves. `o` also takes you to a question of a worker, or to finished work that needs a review.
-- The tasks are on the left, the details of the selected task in the middle, and the conversation with the planner on the right. `1`, `2`, `3` or `tab` moves the focus, and the arrows act on the pane with the thick border. `<` and `>` hide or show the sides.
+- The tasks are on the left, the details of the selected task in the middle, and the conversation with the planner on the right. `1`, `2`, `3` or `tab` moves the focus, and the arrows act on the pane that is brighter and has a blue title. A bar at the right edge of a pane shows that it can be scrolled. `<` and `>` hide or show the sides.
 - A narrower terminal shows the tasks and one other pane, and `3` or `m` shows the conversation in place of the details. Below 60 columns you see one pane.
 - `v` switches the details between the worker's output, its instructions and the review. `g` shows the graph of all tasks.
 - `a`, `x`, `r`, `c` and `enter` decide about what the middle shows. The last line names the keys that work now.
 - `esc` goes back. A proposal that you put aside like this still waits, and `o` shows it again.
 - `?` explains the steps, all keys and the states of a task.
-- The mouse works too: click panes, tasks, views, lines of a review and everything with a colored background. `▸` marks what is open. Click again to open what is selected. Drag the graph to move it. To select text, hold shift, or option or fn in some terminals.
+- The mouse works too: click panes, tasks, views, lines of a review, boxes of the graph and every button. `▸` marks what is open. Click again to open what is selected. Drag the graph to move it. To select text, hold shift, or option or fn in some terminals.
 - With a Claude subscription, the first line shows what is left of its limits for five hours and seven days, and when they reset. This is the last report from Claude, which comes while agents work. Your other programs use the same limits, so less can be left by now. An old report shows its age.
 - Without known limits you see the usage instead, such as `$1.20`. It is what the agents report for their runs, and with a subscription not what you pay. `$1.20+` means at least this much, because some runs ended without a report. Codex never reports a cost, so its usage is `unknown`. `choreographer status` always shows the usage of each project.
+- The colors need a terminal with 24-bit colors, such as kitty or Ghostty (`COLORTERM=truecolor`). Others get the 16 terminal colors on their own background, and `NO_COLOR=1` turns all colors off.
 - `q` leaves. Work that has started finishes in the background, but nothing new starts until you come back.
 - `choreographer promote` moves your main branch forward to the merged work. Nothing else touches your branches, and nothing is ever pushed.
 

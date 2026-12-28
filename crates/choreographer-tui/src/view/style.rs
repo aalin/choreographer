@@ -1,24 +1,22 @@
-//! The styles of everything that looks like a button, with the 16 colors of the terminal.
+//! The styles of everything that looks like a button.
 
-use ratatui::style::{Color, Modifier, Style};
+use crate::theme::{self, Color};
+use ratatui::style::{Modifier, Style, Stylize};
 use ratatui::text::Span;
 
 /// Marks what is current, so that it can be recognised without color, too.
 pub const CURRENT: &str = "\u{25b8}";
 
 /// The current one of several switches.
-const ACCENT: Style = Style::new()
-    .fg(Color::Black)
-    .bg(Color::Cyan)
-    .add_modifier(Modifier::BOLD);
-const PLAIN: Style = Style::new().fg(Color::White).bg(Color::DarkGray);
-/// The name of a key in a button.
-const KEY: Style = Style::new()
-    .fg(Color::Black)
-    .bg(Color::Gray)
-    .add_modifier(Modifier::BOLD);
-/// Something that waits for the user.
-const URGENT: Style = Style::new().fg(Color::Black).bg(Color::Yellow);
+const ACCENT: Style = strong(theme::ACCENT);
+const PLAIN: Style = Style::new().fg(theme::TEXT).bg(theme::BUTTON);
+
+const fn strong(color: Color) -> Style {
+    Style::new()
+        .fg(theme::INVERSE)
+        .bg(color)
+        .add_modifier(Modifier::BOLD)
+}
 
 /// A button that switches to something. It can show its key.
 pub fn switch(key: Option<&str>, name: &str, is_current: bool) -> Vec<Span<'static>> {
@@ -30,20 +28,32 @@ pub fn switch(key: Option<&str>, name: &str, is_current: bool) -> Vec<Span<'stat
     }
 }
 
+/// The title of the pane with the focus, if it has no switches.
+pub fn focused_title(name: &str) -> Span<'static> {
+    Span::styled(format!(" {name} "), ACCENT)
+}
+
+/// The name of a key. It is only a button together with a background.
+pub fn key(name: &str) -> Span<'static> {
+    let style = Style::new().fg(theme::KEY).add_modifier(Modifier::BOLD);
+    Span::styled(format!(" {name} "), style)
+}
+
 /// A button that does the same as a key.
-pub fn action(key: &str, name: &str) -> Vec<Span<'static>> {
+pub fn action(name: &str, text: &str) -> Vec<Span<'static>> {
     vec![
-        Span::styled(format!(" {key} "), KEY),
-        Span::styled(format!("{name} "), PLAIN),
+        key(name).bg(theme::BUTTON),
+        Span::styled(format!("{text} "), PLAIN),
     ]
 }
 
-/// A button for something that waits for the user. `text` is cut already.
-pub fn decision(text: &str, is_current: bool) -> Span<'static> {
+/// A button for something that waits for the user. `text` is cut already, and `color` is the one
+/// of its state.
+pub fn decision(text: &str, color: Color, is_current: bool) -> Span<'static> {
     if is_current {
         Span::styled(format!(" {CURRENT}{text} "), ACCENT)
     } else {
-        Span::styled(format!(" {text} "), URGENT)
+        Span::styled(format!(" {text} "), strong(color))
     }
 }
 

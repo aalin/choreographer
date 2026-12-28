@@ -37,6 +37,26 @@ impl Columns {
     }
 }
 
+/// The columns between two panes.
+pub const GAP: u16 = 1;
+
+/// The widths of the tasks and of the conversation. With three panes, all of them grow with the
+/// terminal. The middle gets the rest.
+pub fn side_widths(columns: Columns, width: u16) -> (u16, u16) {
+    /// The middle does not get narrower than this.
+    const DETAILS: u16 = 50;
+    let percent = |part: u16| (u32::from(width) * u32::from(part) / 100) as u16;
+    match columns {
+        Columns::One => (0, 0),
+        Columns::Two => (percent(35).clamp(22, 30), 0),
+        Columns::Three => {
+            let planner = percent(32).clamp(38, 90);
+            let rest = width.saturating_sub(planner + 2 * GAP + DETAILS);
+            (percent(26).min(rest).clamp(30, 60), planner)
+        }
+    }
+}
+
 /// A place on the screen: the pane that it shows, and the ones that can be reached from there.
 #[derive(Debug, PartialEq, Eq)]
 pub struct Place {
@@ -203,6 +223,23 @@ mod tests {
         let columns = [200, 120, 119, 60, 59, 0].map(Columns::of);
         use Columns::{One, Three, Two};
         assert_eq!(columns, [Three, Three, Two, Two, One, One]);
+    }
+
+    #[test]
+    fn the_sides_grow_with_the_terminal() {
+        let widths = [120, 160, 200, 300].map(|width| {
+            let (tasks, planner) = side_widths(Columns::Three, width);
+            (tasks, width - tasks - planner - 2 * GAP, planner)
+        });
+        assert_eq!(
+            widths,
+            [(30, 50, 38), (41, 66, 51), (52, 82, 64), (60, 148, 90)]
+        );
+        for width in 120..400 {
+            let (tasks, planner) = side_widths(Columns::Three, width);
+            assert!(width - tasks - planner - 2 * GAP >= 50, "{width}");
+        }
+        assert_eq!(side_widths(Columns::Two, 80).0, 28);
     }
 
     #[test]

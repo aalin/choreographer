@@ -1,16 +1,17 @@
 //! How to use this.
 
 use super::state::State;
-use super::{draw_hint, draw_lines, from_top, wrap};
+use super::{draw_background, draw_hint, draw_lines, from_top, style, wrap};
 use crate::app::App;
 use crate::mouse::Area;
+use crate::theme;
 use choreographer_core::graph::TaskId;
 use choreographer_core::protocol::Speaker;
 use ratatui::Frame;
 use ratatui::layout::{Constraint, Layout, Rect};
 use ratatui::style::{Style, Stylize};
 use ratatui::text::Line;
-use ratatui::widgets::{Block, Paragraph};
+use ratatui::widgets::Paragraph;
 
 const STEPS: [&str; 5] = [
     "Press m and tell the planner what you want to build.",
@@ -188,7 +189,8 @@ const KEYS: [(&str, &[(&str, &str)]); 6] = [
         &[
             (
                 "click",
-                "panes, tasks, lines of a review, and everything with a colored background",
+                "panes, tasks, lines of a review, boxes of the graph, and every button. \u{25b8} marks what \
+                 is open",
             ),
             ("click again", "open what is selected"),
             ("wheel", "scroll, or move in a list"),
@@ -205,25 +207,29 @@ const KEYS: [(&str, &[(&str, &str)]); 6] = [
 ];
 
 pub fn draw_help(frame: &mut Frame<'_>, app: &App, area: Rect) {
-    let block = Block::bordered().title(" Help ");
-    let inner = block.inner(area);
+    let inner = draw_background(frame, area, true);
+    let title = Rect::new(area.x + 1, area.y, area.width, area.height.min(1));
+    frame.render_widget(
+        Line::from(style::focused_title("Help")),
+        title.intersection(area),
+    );
     app.hits.borrow_mut().add_area(area, Area::Help);
     let width = inner.width as usize;
-    let mut lines: Vec<Line<'_>> = vec![" How it works".bold().into()];
+    let mut lines: Vec<Line<'_>> = vec![" How it works".fg(theme::HEADING).bold().into()];
     for (index, step) in STEPS.iter().enumerate() {
         let text = wrap(&format!("{} {step}", index + 1), width.saturating_sub(2));
         lines.extend(text.into_iter().map(|line| Line::from(format!("  {line}"))));
     }
     let mut add = |heading: &str, keys: &[(&str, &str)]| {
         lines.push(Line::default());
-        lines.push(format!(" {heading}").bold().into());
+        lines.push(format!(" {heading}").fg(theme::HEADING).bold().into());
         for (key, text) in keys {
             let mut key = format!("  {key:<14}");
             let text = wrap(text, width.saturating_sub(key.chars().count()));
             for line in text {
                 let empty = " ".repeat(key.chars().count());
                 let key = std::mem::replace(&mut key, empty);
-                lines.push(Line::from(vec![key.cyan(), line.into()]));
+                lines.push(Line::from(vec![key.fg(theme::KEY), line.into()]));
             }
         }
     };
@@ -239,7 +245,7 @@ pub fn draw_help(frame: &mut Frame<'_>, app: &App, area: Rect) {
         add(heading, keys);
     }
     lines.push(Line::default());
-    lines.push(" States of a task".bold().into());
+    lines.push(" States of a task".fg(theme::HEADING).bold().into());
     let symbols = "? \u{25c6} \u{2717} need you, \u{25cf} goes on by itself, \u{25cb} waits";
     let symbols = wrap(symbols, width.saturating_sub(2)).into_iter();
     lines.extend(symbols.map(|line| Line::from(format!("  {line}"))));
@@ -262,7 +268,6 @@ pub fn draw_help(frame: &mut Frame<'_>, app: &App, area: Rect) {
     }
     let first = from_top(lines.len(), &app.help_scroll, inner);
     let hint = draw_lines(frame, lines, first, inner);
-    frame.render_widget(block, area);
     if let Some(hint) = hint {
         draw_hint(frame, area, hint);
     }
@@ -280,12 +285,12 @@ pub fn draw_start(frame: &mut Frame<'_>, app: &App, area: Rect) -> Rect {
         () if has_asked || !app.plan.proposals.is_empty() => 1,
         () => 0,
     };
-    let mut lines = vec![Line::from("How to start".bold())];
+    let mut lines = vec![Line::from("How to start".fg(theme::HEADING).bold())];
     for (index, text) in STEPS.iter().enumerate() {
         let (mark, color) = match index.cmp(&step) {
-            std::cmp::Ordering::Less => ("\u{2713}", Style::new().green()),
+            std::cmp::Ordering::Less => ("\u{2713}", Style::new().fg(theme::DONE)),
             std::cmp::Ordering::Equal => ("\u{25b8}", Style::new().bold()),
-            std::cmp::Ordering::Greater => (" ", Style::new().dark_gray()),
+            std::cmp::Ordering::Greater => (" ", Style::new().fg(theme::SECONDARY)),
         };
         let mut start = format!("{mark} {} ", index + 1);
         for line in wrap(text, (area.width as usize).saturating_sub(4)) {

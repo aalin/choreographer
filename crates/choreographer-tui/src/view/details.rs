@@ -2,19 +2,20 @@
 
 use super::state::{self, State};
 use super::{
-    cut, draw_form, draw_growing, draw_lines, form_height, graph, help, plan, question_lines,
-    review, style, usage, wrap,
+    cut, draw_form, draw_growing, draw_lines, draw_rows, form_height, from_edge, graph, help, plan,
+    question_lines, review, style, usage, wrap,
 };
 use crate::app::{App, Selection, View};
 use crate::form::Purpose;
 use crate::mouse::Target;
+use crate::theme;
 use choreographer_core::assignment::{Assignment, AssignmentState};
 use choreographer_core::graph::Author;
 use choreographer_core::protocol::LogEntry;
 use jiff::{Timestamp, tz::TimeZone};
 use ratatui::Frame;
 use ratatui::layout::{Constraint, Layout, Rect};
-use ratatui::style::{Color, Stylize};
+use ratatui::style::Stylize;
 use ratatui::text::{Line, Span};
 use ratatui::widgets::Paragraph;
 
@@ -70,7 +71,9 @@ pub fn draw_details(frame: &mut Frame<'_>, app: &App, area: Rect) -> Option<&'st
             None => {
                 let text = "Reading the changes... If this takes long, press enter to try again.";
                 let lines = wrap(text, area.width as usize).into_iter();
-                let lines: Vec<_> = lines.map(|line| Line::from(line.dark_gray())).collect();
+                let lines: Vec<_> = lines
+                    .map(|line| Line::from(line.fg(theme::SECONDARY)))
+                    .collect();
                 draw_lines(frame, lines, 0, area)
             }
         },
@@ -82,7 +85,7 @@ pub fn draw_details(frame: &mut Frame<'_>, app: &App, area: Rect) -> Option<&'st
 fn heading(app: &App, width: usize, rows: usize) -> Vec<Line<'static>> {
     let state = |state: Option<State>, title: String| {
         let label = state.as_ref().map_or(String::new(), State::text);
-        let color = state.map_or(Color::Reset, |state| state.color());
+        let color = state.map_or(theme::TEXT, |state| state.color());
         let mut lines = wrap(&format!("{label}  {title}"), width);
         if lines.len() > rows {
             let last = lines.split_off(rows - 1).concat();
@@ -136,7 +139,7 @@ fn heading(app: &App, width: usize, rows: usize) -> Vec<Line<'static>> {
             let hint = "Select a task with \u{2191} \u{2193} or a click to see its details.";
             vec![
                 cut("Activity of the project", width).bold().into(),
-                cut(hint, width).dark_gray().into(),
+                cut(hint, width).fg(theme::SECONDARY).into(),
             ]
         }
         None => vec![cut("Activity of the project", width).bold().into()],
@@ -192,7 +195,7 @@ fn log_lines(entry: &LogEntry, width: usize) -> Vec<Line<'static>> {
     let text = wrap(&entry.message, width.saturating_sub(time.len()));
     let text = text.into_iter().map(|line| {
         let time = std::mem::replace(&mut time, empty.clone());
-        Line::from(vec![time.dark_gray(), line.into()])
+        Line::from(vec![time.fg(theme::QUIET), line.into()])
     });
     text.collect()
 }
@@ -216,14 +219,14 @@ fn draw_output(
     }
     if let Some(problem) = &assignment.problem {
         let lines = wrap(problem, width).into_iter();
-        result.extend(lines.map(|line| Line::from(line.red())));
+        result.extend(lines.map(|line| Line::from(line.fg(theme::FAILED))));
     }
     let start = app.activity_dropped as i64;
     let activity = (start..).zip(&app.activity).map(|(number, text)| {
         let color = if text.starts_with("> ") {
-            Color::DarkGray
+            theme::QUIET
         } else {
-            Color::Reset
+            theme::TEXT
         };
         let text = wrap(text, width).into_iter();
         (
@@ -237,7 +240,7 @@ fn draw_output(
     }
     if let Some(usage) = usage(app, assignment) {
         let usage = wrap(&format!("Usage: {usage}"), width).into_iter();
-        result.extend(usage.map(|line| Line::from(line.dark_gray())));
+        result.extend(usage.map(|line| Line::from(line.fg(theme::SECONDARY))));
     }
     if entries.is_empty() && result.is_empty() {
         let mut hint = String::from(match assignment.state {
@@ -249,7 +252,9 @@ fn draw_output(
             hint += " Press v to read the instructions.";
         }
         let hint = wrap(&hint, width).into_iter();
-        let hint = hint.map(|line| Line::from(line.dark_gray())).collect();
+        let hint = hint
+            .map(|line| Line::from(line.fg(theme::SECONDARY)))
+            .collect();
         return draw_lines(frame, hint, 0, area);
     }
     entries.push((i64::MAX, result));
@@ -272,7 +277,9 @@ fn draw_graph(frame: &mut Frame<'_>, app: &App, area: Rect) -> Option<&'static s
         &format!("{} {}", task.id.0, task.title),
         area.width as usize,
     );
-    frame.render_widget(Line::from(title.bold()), line);
+    let title = Line::from(vec![" ".into(), title.fg(theme::HEADING).bold()]);
+    let title = title.bg(theme::SECTION);
+    draw_rows(frame, vec![title], from_edge(line));
     let more = plan::draw_task(frame, app, task, bottom);
     graph::draw_graph(frame, app, top).or(more)
 }

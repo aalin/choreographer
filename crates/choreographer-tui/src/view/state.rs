@@ -1,12 +1,12 @@
 //! What the states of tasks and of other work are called. Everything that shows a state uses this.
 
 use crate::app::{App, is_with_planner};
+use crate::theme::{self, Color};
 use choreographer_core::assignment::{Assignment, AssignmentState};
 use choreographer_core::graph::{Progress, Readiness, Task, TaskId};
 use choreographer_core::project::ProjectState;
 use choreographer_core::protocol::TaskState;
 use choreographer_core::usage::{Cost, RunKind};
-use ratatui::style::Color;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum State {
@@ -82,11 +82,12 @@ impl State {
 
     pub fn color(&self) -> Color {
         match self.symbol() {
-            "\u{25cf}" => Color::Cyan,
-            "\u{2713}" => Color::Green,
-            "\u{2717}" => Color::Red,
-            "?" | "\u{25c6}" => Color::Yellow,
-            _ => Color::DarkGray,
+            "\u{25cf}" => theme::WORKING,
+            "\u{2713}" => theme::DONE,
+            "\u{2717}" => theme::FAILED,
+            "?" | "\u{25c6}" => theme::NEEDS_YOU,
+            "\u{25cb}" => theme::WAITING,
+            _ => theme::SECONDARY,
         }
     }
 

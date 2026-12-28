@@ -1,14 +1,15 @@
 //! The plan as boxes and lines.
 
 use super::style::CURRENT;
-use super::{cut, state};
+use super::{cut, draw_scrollbar, state};
 use crate::app::{App, Selection};
 use crate::graph::{BOX_HEIGHT, BOX_WIDTH, Layout, Node};
 use crate::mouse::{Area, Target};
+use crate::theme::{self, Color};
 use choreographer_core::graph::{Task, TaskId};
 use ratatui::Frame;
 use ratatui::layout::Rect;
-use ratatui::style::{Color, Style, Stylize};
+use ratatui::style::{Style, Stylize};
 use ratatui::text::{Line, Span};
 use ratatui::widgets::Paragraph;
 use std::collections::BTreeMap;
@@ -43,9 +44,9 @@ pub fn draw_graph(frame: &mut Frame<'_>, app: &App, inner: Rect) -> Option<&'sta
         if (left..left + width).contains(&x) && (top..top + height).contains(&y) {
             let position = (inner.x + (x - left) as u16, inner.y + (y - top) as u16);
             let color = if is_related {
-                Color::Cyan
+                theme::ACCENT
             } else {
-                Color::DarkGray
+                theme::LINE
             };
             frame.buffer_mut()[position]
                 .set_char(symbol(sides))
@@ -74,12 +75,19 @@ pub fn draw_graph(frame: &mut Frame<'_>, app: &App, inner: Rect) -> Option<&'sta
             (y2 - y1) as u16,
         );
         let hidden = ((y1 - node.y) as u16, (x1 - node.x) as u16);
+        let background = if app.selected_id() == Some(node.task) {
+            theme::SELECTED
+        } else {
+            theme::CARD
+        };
         let text = Paragraph::new(node_lines(app, node, task)).scroll(hidden);
+        let text = text.style(Style::new().fg(theme::TEXT).bg(background));
         frame.render_widget(text, visible);
         app.hits
             .borrow_mut()
             .add(visible, Target::Select(Selection::Task(node.task)));
     }
+    draw_scrollbar(frame, inner, top, height, layout.height);
     let is_cut = layout.width > width || layout.height > height;
     is_cut.then_some(" drag to move ")
 }
@@ -146,7 +154,7 @@ fn node_lines(app: &App, node: &Node, task: &Task) -> Vec<Line<'static>> {
     let (label, color) = label(app, task);
     let is_selected = app.selected_id() == Some(node.task);
     let border = if is_selected {
-        Style::new().fg(Color::Cyan).bold()
+        Style::new().fg(color).bold()
     } else {
         Style::new().fg(color)
     };
@@ -164,7 +172,7 @@ fn node_lines(app: &App, node: &Node, task: &Task) -> Vec<Line<'static>> {
     vec![
         Line::from(vec![
             Span::styled("\u{256d}", border),
-            heading.fg(color),
+            heading.fg(color).bold(),
             Span::styled(format!("{line}\u{256e}"), border),
         ]),
         Line::from(vec![side(), " ".into(), title, " ".into(), side()]),
@@ -178,13 +186,13 @@ fn node_lines(app: &App, node: &Node, task: &Task) -> Vec<Line<'static>> {
 /// The state of a task, or what a proposal does to it.
 fn label(app: &App, task: &Task) -> (String, Color) {
     let before = match app.plan.graph.task(task.id) {
-        None => return ("+ new".into(), Color::Green),
-        Some(before) if before != task => return ("~ changed".into(), Color::Yellow),
+        None => return ("+ new".into(), theme::ADDED),
+        Some(before) if before != task => return ("~ changed".into(), theme::CHANGED),
         Some(before) => before,
     };
     let mut states = app.plan.states.iter();
     let state = states.find(|state| state.task == task.id);
-    state.map_or((String::new(), Color::DarkGray), |state| {
+    state.map_or((String::new(), theme::QUIET), |state| {
         let state = state::of_task(app, before, state);
         (state.text(), state.color())
     })
