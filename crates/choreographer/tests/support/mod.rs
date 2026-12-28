@@ -120,6 +120,8 @@ pub fn eventually(what: &str, mut check: impl FnMut() -> bool) {
     let deadline = Instant::now() + Duration::from_secs(30);
     while !check() {
         assert!(Instant::now() < deadline, "timed out: {what}");
-        thread::sleep(Duration::from_millis(10));
+        // Most checks ask the daemon, which starts git each time. Asking more often slows down
+        // all tests that run at the same time.
+        thread::sleep(Duration::from_millis(100));
     }
 }
