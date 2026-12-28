@@ -53,6 +53,23 @@ impl Follow {
     }
 }
 
+/// Where the thumb of a scrollbar with `height` cells starts, and how long it is. Nothing if
+/// everything is visible. It only touches an end if there is nothing more in that direction.
+pub fn thumb(first: usize, visible: usize, count: usize, height: usize) -> Option<(usize, usize)> {
+    if height == 0 || visible >= count {
+        return None;
+    }
+    let hidden = count - visible;
+    let size = (visible * height / count).clamp(1, height.saturating_sub(1).max(1));
+    let free = height - size;
+    let first = first.min(hidden);
+    let mut start = first * free / hidden;
+    if free >= 2 && first > 0 && first < hidden {
+        start = start.clamp(1, free - 1);
+    }
+    Some((start, size))
+}
+
 /// A text that the user has to see completely before deciding about it.
 #[derive(Debug, Default)]
 pub struct Reading {
@@ -139,6 +156,26 @@ mod tests {
         follow.move_by(isize::MIN);
         assert_eq!(follow.first(&entries(9, 31), 4), 0);
         assert_eq!(follow.first(&[], 4), 0);
+    }
+
+    #[test]
+    fn the_thumb_shows_the_position() {
+        assert_eq!(thumb(0, 10, 10, 10), None);
+        assert_eq!(thumb(0, 10, 0, 10), None);
+        assert_eq!(thumb(0, 10, 40, 10), Some((0, 2)));
+        assert_eq!(thumb(15, 10, 40, 10), Some((4, 2)));
+        assert_eq!(thumb(30, 10, 40, 10), Some((8, 2)));
+        assert_eq!(thumb(0, 10, 11, 10), Some((0, 9)));
+        assert_eq!(thumb(1, 10, 11, 10), Some((1, 9)));
+        assert_eq!(thumb(1, 10, 9000, 10), Some((1, 1)), "not at the start");
+        assert_eq!(thumb(8989, 10, 9000, 10), Some((8, 1)), "not at the end");
+        for (height, count) in (0..12).flat_map(|h| (0..40).map(move |c| (h, c))) {
+            for first in 0..count + 2 {
+                if let Some((start, size)) = thumb(first, height, count, height) {
+                    assert!(size > 0 && start + size <= height);
+                }
+            }
+        }
     }
 
     #[test]

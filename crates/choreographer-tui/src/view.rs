@@ -12,15 +12,16 @@ mod style;
 use crate::app::{App, Confirm, Connection, View};
 use crate::form::{Form, Purpose};
 use crate::mouse::{Area, Target};
-use crate::panes::{Columns, Pane, Place};
-use crate::scroll::Follow;
+use crate::panes::{self, Columns, Pane, Place};
+use crate::scroll::{Follow, thumb};
+use crate::theme;
 use choreographer_core::assignment::{Assignment, AssignmentState, Question, Respondent};
 use ratatui::Frame;
 use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
-use ratatui::layout::{Constraint, Layout, Rect};
-use ratatui::style::{Color, Stylize};
+use ratatui::layout::{Constraint, Layout, Margin, Rect};
+use ratatui::style::{Style, Stylize};
 use ratatui::text::{Line, Span};
-use ratatui::widgets::{Block, BorderType, Paragraph};
+use ratatui::widgets::Paragraph;
 
 /// Tasks and work are marked with this symbol when they are selected.
 const SELECTED: &str = "\u{258c}";
@@ -28,14 +29,13 @@ const SELECTED: &str = "\u{258c}";
 /// The activity matters more than a long list of runs.
 const USAGE_RUNS: usize = 8;
 
-/// The width of the side panes. Everything else belongs to the middle.
-const TASKS_WIDTH: u16 = 30;
-const PLANNER_WIDTH: u16 = 38;
-
 const MORE: &str = " page up/down ";
 
 pub fn draw(frame: &mut Frame<'_>, app: &App) {
     app.hits.borrow_mut().clear();
+    let base = Style::new().fg(theme::TEXT).bg(theme::BACKGROUND);
+    let area = frame.area();
+    frame.buffer_mut().set_style(area, base);
     app.panes.columns.set(Columns::of(frame.area().width));
     if app.help {
         let rows = [1, 0, 1].map(|height| match height {
@@ -80,17 +80,14 @@ pub fn draw(frame: &mut Frame<'_>, app: &App) {
 
 fn draw_panes(frame: &mut Frame<'_>, app: &App, area: Rect) {
     let places = app.panes.places();
-    let widths = places
-        .iter()
-        .map(|place| match (place.shown, app.panes.columns.get()) {
-            (Pane::Tasks, Columns::Three) => Constraint::Length(TASKS_WIDTH),
-            (Pane::Tasks, Columns::Two) => {
-                Constraint::Length((area.width * 7 / 20).clamp(22, TASKS_WIDTH))
-            }
-            (Pane::Planner, Columns::Three) => Constraint::Length(PLANNER_WIDTH),
-            _ => Constraint::Fill(1),
-        });
-    let areas = Layout::horizontal(widths).split(area);
+    let columns = app.panes.columns.get();
+    let (tasks, planner) = panes::side_widths(columns, area.width);
+    let widths = places.iter().map(|place| match (place.shown, columns) {
+        (Pane::Tasks, Columns::Two | Columns::Three) => Constraint::Length(tasks),
+        (Pane::Planner, Columns::Three) => Constraint::Length(planner),
+        _ => Constraint::Fill(1),
+    });
+    let areas = Layout::horizontal(widths).spacing(panes::GAP).split(area);
     for (place, area) in places.iter().zip(areas.iter()) {
         let inner = draw_frame(frame, app, place, *area);
         let hint = match place.shown {
@@ -107,7 +104,7 @@ fn draw_panes(frame: &mut Frame<'_>, app: &App, area: Rect) {
     }
 }
 
-/// Draws the border of a pane and returns what is inside.
+/// Draws the background and the title of a pane, and returns what is inside.
 fn draw_frame(frame: &mut Frame<'_>, app: &App, place: &Place, area: Rect) -> Rect {
     // A form gets all keys, so its pane has the focus.
     let focused = match app.form.as_ref().map(|form| &form.purpose) {
@@ -116,50 +113,100 @@ fn draw_frame(frame: &mut Frame<'_>, app: &App, place: &Place, area: Rect) -> Re
         None => app.panes.focused(),
     };
     let has_focus = focused == place.shown;
+    let inner = draw_background(frame, area, has_focus);
     let mut hits = app.hits.borrow_mut();
     hits.add_area(area, Area::Pane(place.shown));
-    let mut title = Line::default();
+    // The last column stays free.
+    let line = Rect::new(area.x, area.y, area.width.saturating_sub(1), 1);
+    let mut x = area.x + 1;
     for pane in &place.tabs {
         let name = format!("{} {pane:?}", pane.number());
         let is_shown = *pane == place.shown;
         // A pane of its own needs no switch, only a title.
         let tab = match (place.tabs.len(), has_focus) {
-            (1, true) => vec![format!(" {name} ").bold().reversed()],
-            (1, false) => vec![format!(" {name} ").bold()],
+            (1, true) => vec![style::focused_title(&name)],
+            (1, false) => vec![format!(" {name} ").fg(theme::TEXT).bold()],
             _ => style::switch(None, &name, is_shown),
         };
-        if title.width() > 0 {
-            title.push_span("\u{2500}");
+        let button = Rect::new(x, area.y, style::width(&tab), 1).intersection(line);
+        x += style::width(&tab) + 1;
+        if !button.is_empty() {
+            hits.add(button, Target::Pane(*pane));
+            frame.render_widget(Line::from(tab), button);
         }
-        let x = area.x + 1 + title.width() as u16;
-        let button = Rect::new(x, area.y, style::width(&tab), 1);
-        // The corner of the border stays free.
-        let line = Rect::new(area.x, area.y, area.width.saturating_sub(1), 1);
-        hits.add(button.intersection(line), Target::Pane(*pane));
-        title.spans.extend(tab);
     }
-    let border = if has_focus {
-        BorderType::Thick
-    } else {
-        BorderType::Plain
-    };
-    let block = Block::bordered().border_type(border).title(title);
-    let inner = block.inner(area);
-    frame.render_widget(block, area);
     inner
 }
 
-/// Shows how to see the rest of a pane, on its lower border.
+/// Paints a pane with a band for its title, and returns the area for its content. The column on
+/// the left and the one for the scrollbar on the right stay free, and a line below for hints.
+fn draw_background(frame: &mut Frame<'_>, area: Rect, has_focus: bool) -> Rect {
+    let (pane, title, line) = if has_focus {
+        (theme::PANE_FOCUSED, theme::TITLE_FOCUSED, "\u{2501}")
+    } else {
+        (theme::PANE, theme::TITLE, "\u{2500}")
+    };
+    frame
+        .buffer_mut()
+        .set_style(area, Style::new().bg(pane).fg(theme::TEXT));
+    // The line has the color of the band, so it is only visible in a terminal without shades.
+    let band = Rect::new(area.x, area.y, area.width, area.height.min(1));
+    let line = line.repeat(area.width.into());
+    frame.render_widget(Line::styled(line, Style::new().fg(title).bg(title)), band);
+    area.inner(Margin::new(1, 1))
+}
+
+/// An area with the free column on its left, for lines that fill the whole width of a pane.
+fn from_edge(area: Rect) -> Rect {
+    let left = area.x.min(1);
+    Rect::new(area.x - left, area.y, area.width + left, area.height)
+}
+
+/// Draws lines. The background of a line also fills the rest of its row, up to the edge of the
+/// pane.
+fn draw_rows(frame: &mut Frame<'_>, lines: Vec<Line<'_>>, area: Rect) {
+    let wide = Rect::new(area.x, area.y, area.width + 1, area.height);
+    let wide = wide.intersection(frame.area());
+    for (row, line) in wide.rows().zip(&lines) {
+        if let Some(background) = line.style.bg {
+            frame
+                .buffer_mut()
+                .set_style(row, Style::new().bg(background));
+        }
+    }
+    frame.render_widget(Paragraph::new(lines), area);
+}
+
+/// Shows which part of `count` lines is visible, in the free column next to an area. Draws
+/// nothing if everything is.
+fn draw_scrollbar(frame: &mut Frame<'_>, area: Rect, first: usize, visible: usize, count: usize) {
+    let bar = Rect::new(area.right(), area.y, 1, area.height).intersection(frame.area());
+    let Some((start, size)) = thumb(first, visible, count, bar.height.into()) else {
+        return;
+    };
+    for (index, position) in bar.positions().enumerate() {
+        let (symbol, color) = if (start..start + size).contains(&index) {
+            ("\u{2590}", theme::SCROLLBAR)
+        } else {
+            ("\u{2595}", theme::LINE)
+        };
+        frame.buffer_mut()[position]
+            .set_symbol(symbol)
+            .set_fg(color);
+    }
+}
+
+/// Shows how to see the rest of a pane, in its last line.
 fn draw_hint(frame: &mut Frame<'_>, area: Rect, hint: &str) {
     let width = hint.len() as u16;
     if area.height >= 2 && area.width >= width + 2 {
         let place = Rect::new(area.x + 1, area.bottom() - 1, width, 1);
-        frame.render_widget(Line::from(hint.dark_gray()), place);
+        frame.render_widget(Line::from(hint.fg(theme::SECONDARY)), place);
     }
 }
 
-/// Shows what the whole project used if there are no limits of a subscription, on the lower border of the middle pane, where it takes no
-/// space from anything else.
+/// Shows what the whole project used if there are no limits of a subscription, in the last line of
+/// the middle pane, where it takes no space from anything else.
 fn draw_usage(frame: &mut Frame<'_>, app: &App, area: Rect) {
     let Some(usage) = app.project.as_ref().map(|project| project.usage) else {
         return;
@@ -177,7 +224,7 @@ fn draw_usage(frame: &mut Frame<'_>, app: &App, area: Rect) {
         return;
     }
     let place = Rect::new(area.right() - width - 1, area.bottom() - 1, width, 1);
-    frame.render_widget(Line::from(text.dark_gray()), place);
+    frame.render_widget(Line::from(text.fg(theme::SECONDARY)), place);
 }
 
 /// Draws the end of a text that grows, or what the user scrolled back to. Every entry has a
@@ -211,9 +258,10 @@ fn draw_lines(
     first: usize,
     area: Rect,
 ) -> Option<&'static str> {
-    let has_more = lines.len() > area.height as usize;
-    frame.render_widget(Paragraph::new(lines.split_off(first)), area);
-    has_more.then_some(MORE)
+    let (count, visible) = (lines.len(), area.height as usize);
+    draw_rows(frame, lines.split_off(first), area);
+    draw_scrollbar(frame, area, first, visible, count);
+    (count > visible).then_some(MORE)
 }
 
 /// What the runs of an assignment used, once one has ended. With a subscription, an amount would
@@ -241,11 +289,11 @@ fn question_lines(question: &Question, width: usize) -> Vec<Line<'static>> {
         lines.extend(wrap(&text, width));
     }
     let color = match question.waits_for {
-        Respondent::User => Color::Yellow,
+        Respondent::User => theme::NEEDS_YOU,
         Respondent::Planner => {
             let text = "The planner looks at this first, but you can answer too.";
             lines.extend(wrap(text, width));
-            Color::Cyan
+            theme::WORKING
         }
     };
     let lines = lines.into_iter();
@@ -293,11 +341,15 @@ fn form_height(app: &App, form: &Form, area: Rect) -> u16 {
 }
 
 fn draw_form(frame: &mut Frame<'_>, app: &App, form: &Form, area: Rect) {
-    let block = Block::bordered().title(form_title(form));
-    let inner = block.inner(area);
+    frame
+        .buffer_mut()
+        .set_style(area, Style::new().bg(theme::INPUT));
+    let title = Line::from(form_title(form).fg(theme::HEADING).bold());
+    frame.render_widget(title, area);
+    let inner = area.inner(Margin::new(1, 1));
     let mut lines = form_lines(app, form, inner.width as usize);
     let first = lines.len().saturating_sub(inner.height as usize);
-    frame.render_widget(Paragraph::new(lines.split_off(first)).block(block), area);
+    frame.render_widget(Paragraph::new(lines.split_off(first)), inner);
 }
 
 /// The place for messages to the planner: a line, or a box if there is room.
@@ -309,16 +361,19 @@ fn draw_message(frame: &mut Frame<'_>, app: &App, area: Rect) {
     }
     let key = KeyCode::Char('m').into();
     app.hits.borrow_mut().add(area, Target::Key(key));
-    let block = if area.height >= 3 {
-        Block::bordered()
-    } else {
-        Block::new()
-    };
+    frame
+        .buffer_mut()
+        .set_style(area, Style::new().bg(theme::INPUT));
     let text = Line::from(vec![
-        " m ".cyan().bold(),
-        "Write to the planner\u{2026}".dark_gray(),
+        style::key("m"),
+        "Write to the planner\u{2026}".fg(theme::SECONDARY),
     ]);
-    frame.render_widget(Paragraph::new(text).block(block), area);
+    let place = if area.height >= 3 {
+        area.inner(Margin::new(1, 1))
+    } else {
+        area
+    };
+    frame.render_widget(text, place);
 }
 
 /// Breaks text into lines of at most `width` columns, between words if possible.
@@ -398,7 +453,7 @@ fn draw_footer(frame: &mut Frame<'_>, app: &App, area: Rect) {
         // What cannot be clicked does not look like a button.
         let hint = match key {
             Some(_) => style::action(name, text),
-            None => vec![format!(" {name}").cyan().bold(), format!(" {text} ").into()],
+            None => vec![style::key(name), format!("{text} ").fg(theme::SECONDARY)],
         };
         let width = style::width(&hint);
         let start = line.width() as u16 + u16::from(line.width() > 0);
@@ -426,33 +481,50 @@ fn draw_footer(frame: &mut Frame<'_>, app: &App, area: Rect) {
 fn footer(app: &App) -> (Option<Span<'static>>, Vec<Hint>) {
     if let Some(confirm) = &app.confirming {
         let question = match confirm {
-            Confirm::Stop if app.has_comments() => {
-                " Stop all work, leave, and drop your comments?".red()
-            }
-            Confirm::Stop => " Stop all work in this project and leave?".red(),
-            Confirm::Quit => " Leave and drop your comments on finished work?".red(),
+            Confirm::Stop if app.has_comments() => " Stop all work, leave, and drop your comments?"
+                .fg(theme::FAILED)
+                .bold(),
+            Confirm::Stop => " Stop all work in this project and leave?"
+                .fg(theme::FAILED)
+                .bold(),
+            Confirm::Quit => " Leave and drop your comments on finished work?"
+                .fg(theme::FAILED)
+                .bold(),
             Confirm::Cancel(id) => {
-                format!(" Cancel {}? Its branch is kept.", cut(&app.name(*id), 40)).red()
+                format!(" Cancel {}? Its branch is kept.", cut(&app.name(*id), 40))
+                    .fg(theme::FAILED)
+                    .bold()
             }
-            Confirm::Accept(id, _) => format!(" Accept proposal {}?", id.0).yellow(),
+            Confirm::Accept(id, _) => format!(" Accept proposal {}?", id.0)
+                .fg(theme::NEEDS_YOU)
+                .bold(),
             Confirm::Approve(id, _) => {
                 let failed = app.reviews.get(id).map_or(0, |r| r.failed_checks());
                 let name = cut(&app.name(*id), 30);
                 if failed == 0 {
-                    format!(" Approve and merge {name}?").yellow()
+                    format!(" Approve and merge {name}?")
+                        .fg(theme::NEEDS_YOU)
+                        .bold()
                 } else {
-                    format!(" Approve and merge {name} although checks failed?").red()
+                    format!(" Approve and merge {name} although checks failed?")
+                        .fg(theme::FAILED)
+                        .bold()
                 }
             }
-            Confirm::LeaveReview(_) => " Leave the review and drop your comments?".red(),
+            Confirm::LeaveReview(_) => " Leave the review and drop your comments?"
+                .fg(theme::FAILED)
+                .bold(),
         };
         return (Some(question), vec![("y", "yes"), ("n", "no")]);
     }
     if let Some(notice) = &app.notice {
-        return (Some(format!(" {notice}").red()), Vec::new());
+        return (
+            Some(format!(" {notice}").fg(theme::FAILED).bold()),
+            Vec::new(),
+        );
     }
     if app.stop_request.is_some() {
-        return (Some(" Stopping...".yellow()), Vec::new());
+        return (Some(" Stopping...".fg(theme::NEEDS_YOU).bold()), Vec::new());
     }
     (None, hints(app))
 }
@@ -834,7 +906,7 @@ pub(crate) mod tests {
     }
 
     /// The first and the last column, and the row, of the button with this text. All of its cells
-    /// must have a background, and the cells next to it must not.
+    /// must look like a button, and the cells next to it must not.
     pub fn button(app: &App, size: (u16, u16), text: &str) -> (u16, u16, u16) {
         let rows = cells(app, size.0, size.1);
         let found = rows.iter().enumerate().find_map(|(row, cells)| {
@@ -847,7 +919,7 @@ pub(crate) mod tests {
         let (first, last, row) = found.unwrap_or_else(|| panic!("no {text:?} in\n{shown}"));
         let has_color = |column: usize| {
             let cell = rows[row].get(column);
-            cell.is_some_and(|cell| cell.bg != Color::Reset)
+            cell.is_some_and(|cell| theme::BUTTONS.contains(&cell.bg))
         };
         assert!((first..=last).all(has_color), "{text:?} in\n{shown}");
         assert!(first == 0 || !has_color(first - 1), "{text:?} in\n{shown}");
@@ -1043,7 +1115,15 @@ pub(crate) mod tests {
             }));
             assert_eq!(app.panes.focused(), pane);
             let shown = sized(&app, 120, 30);
-            assert_eq!(shown.matches('\u{250f}').count(), 1, "{shown}");
+            let title = &cells(&app, 120, 30)[3];
+            let focused = |column: usize| title[column].bg == theme::TITLE_FOCUSED;
+            // The first column of each title.
+            assert_eq!([0, 31, 82].map(focused), {
+                [Pane::Tasks, Pane::Details, Pane::Planner].map(|p| p == pane)
+            });
+            // Without colors, the line in the title says it.
+            let title = format!("\u{2501} {} ", pane.number());
+            assert_eq!(shown.matches(&title).count(), 1, "{shown}");
         }
         click(&mut app, "m Write to the planner");
         assert_eq!(app.form.map(|form| form.purpose), Some(Purpose::Message));
@@ -1415,7 +1495,7 @@ pub(crate) mod tests {
             }
             let shown = sized(&app, width, 30);
             assert!(
-                shown.contains(" \u{25b8}2 Details \u{2500} 3 Planner "),
+                shown.contains(" \u{25b8}2 Details \u{2501} 3 Planner "),
                 "{shown}"
             );
             assert!(shown.contains("m Write to the planner"), "{shown}");
@@ -1425,15 +1505,22 @@ pub(crate) mod tests {
             assert_eq!(visible(&app, 50), [pane]);
             assert!(sized(&app, 50, 30).contains("m Write to the planner"));
         }
-        // The additional width belongs to the middle.
-        let wide = sized(&app, 200, 30);
-        let line = wide.lines().nth(3).unwrap().trim_matches('"');
-        let starts = line
-            .chars()
-            .enumerate()
-            .filter(|(_, c)| "\u{250c}\u{250f}".contains(*c));
-        let starts: Vec<_> = starts.map(|(index, _)| index).collect();
-        assert_eq!(starts, [0, 30, 162]);
+    }
+
+    #[test]
+    fn the_panes_at_the_sides_grow_with_the_terminal() {
+        let app = everything();
+        for (width, expected) in [
+            (120, [30, 50, 38]),
+            (160, [41, 66, 51]),
+            (200, [52, 82, 64]),
+            (300, [60, 148, 90]),
+        ] {
+            let row = &cells(&app, width, 30)[3];
+            // Only the background is between the panes.
+            let panes = row.split(|cell| cell.bg == theme::BACKGROUND);
+            assert_eq!(panes.map(<[_]>::len).collect::<Vec<_>>(), expected);
+        }
     }
 
     #[test]
@@ -1569,6 +1656,274 @@ pub(crate) mod tests {
                 shown.contains(&format!("{SELECTED}\u{25cf} {number} Running")),
                 "{shown}"
             );
+        }
+    }
+
+    /// Many different screens.
+    fn screens() -> Vec<App> {
+        use AssignmentState::{Cancelled, Done, Failed, InReview, NeedsInput, Queued, Running};
+        let states = [
+            Queued, Running, NeedsInput, InReview, Done, Failed, Cancelled,
+        ];
+        let mut apps = Vec::new();
+        for steps in 0..=states.len() {
+            let mut app = planned_work(&states);
+            (0..steps).for_each(|_| drop(press(&mut app, 'j')));
+            app.activity = vec!["> Bash: ls".into(), "Some text".into()];
+            for (id, speaker) in [
+                (1, Speaker::User),
+                (2, Speaker::Planner),
+                (3, Speaker::Mcp),
+                (4, Speaker::Event),
+            ] {
+                says(&mut app, id, speaker, &"word ".repeat(40));
+            }
+            apps.push(app);
+        }
+        let mut graph = planned_work(&states);
+        press(&mut graph, 'j');
+        press(&mut graph, 'g');
+        let mut asking = planned_work(&[NeedsInput]);
+        press(&mut asking, 'o');
+        let mut writing = opened(ProjectState::Paused, &["setup: a"]);
+        press(&mut writing, 'm');
+        let mut helped = used();
+        helped.help = true;
+        apps.extend([graph, asking, writing, helped, proposing(), used()]);
+        for steps in (0..18).step_by(2) {
+            let mut review = reviewing();
+            press(&mut review, '2');
+            (0..steps).for_each(|_| drop(press(&mut review, 'j')));
+            press(&mut review, 'c');
+            review.update(Message::Paste("Split this".into()));
+            review.update(Message::Key(KeyCode::Enter.into()));
+            apps.push(review);
+        }
+        apps
+    }
+
+    #[test]
+    fn everything_has_a_background_and_all_text_is_readable() {
+        // Most cells look the same, so each combination is only checked once.
+        let mut seen = std::collections::HashSet::new();
+        for app in screens() {
+            for (width, height) in [(200, 60), (120, 40), (80, 24), (50, 24)] {
+                for cell in cells(&app, width, height).iter().flatten() {
+                    let symbol = cell.symbol().chars().next().unwrap();
+                    seen.insert((symbol, cell.fg, cell.bg));
+                }
+            }
+        }
+        for (symbol, text, background) in seen {
+            assert!(theme::tests::is_exact(background), "{symbol:?}");
+            // Lines, bars and arrows are no text.
+            let is_line = ('\u{2500}'..'\u{25a0}').contains(&symbol) || symbol == '\u{25b6}';
+            if symbol != ' ' && !is_line {
+                let contrast = theme::tests::contrast(text, background);
+                assert!(
+                    contrast >= 4.5,
+                    "{symbol:?}: {text} on {background} has {contrast:.2}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn terminals_with_fewer_colors_keep_their_background() {
+        use ratatui::style::Modifier;
+        use theme::Mode;
+        use theme::tests::{DEFAULT, is_exact};
+        for app in screens() {
+            let drawn = |mode: Mode| {
+                let mut terminal = Terminal::new(TestBackend::new(120, 40)).unwrap();
+                let frame = terminal.draw(|frame| {
+                    draw(frame, &app);
+                    mode.apply(frame.buffer_mut());
+                });
+                frame.unwrap().buffer.content.clone()
+            };
+            let [full, basic, none] = [Mode::Full, Mode::Basic, Mode::None].map(drawn);
+            for ((full, basic), none) in full.iter().zip(&basic).zip(&none) {
+                assert_eq!(full.symbol(), basic.symbol());
+                assert_eq!(full.symbol(), none.symbol());
+                assert!(is_exact(full.fg) && is_exact(full.bg));
+                assert!(!is_exact(basic.fg) && !is_exact(basic.bg));
+                let is_button = theme::BUTTONS.contains(&full.bg);
+                assert_eq!(basic.bg != DEFAULT, is_button);
+                assert_eq!((none.fg, none.bg), (DEFAULT, DEFAULT));
+                let is_reversed = none.modifier.contains(Modifier::REVERSED);
+                assert_eq!(is_reversed, is_button || full.bg == theme::CURSOR);
+            }
+        }
+    }
+
+    #[test]
+    fn every_line_of_a_message_shows_who_said_it() {
+        let speakers = [
+            (Speaker::User, "You", theme::USER_MESSAGE),
+            (Speaker::Planner, "Planner", theme::PLANNER_MESSAGE),
+            (Speaker::Mcp, "Connected agent", theme::AGENT_MESSAGE),
+        ];
+        for (width, height) in [(200, 60), (120, 40), (80, 24), (50, 24)] {
+            let mut bars = std::collections::BTreeSet::new();
+            for (speaker, name, background) in speakers {
+                let mut app = opened(ProjectState::Active, &[]);
+                says(&mut app, 1, speaker, &"word ".repeat(100));
+                press(&mut app, '3');
+                let rows = cells(&app, width, height);
+                let text = |row: &[ratatui::buffer::Cell]| -> String {
+                    row.iter().map(ratatui::buffer::Cell::symbol).collect()
+                };
+                let lines = rows.iter().filter(|row| text(row).contains("word word"));
+                let title = format!("\u{258e}{name}");
+                let lines = lines.chain(rows.iter().filter(|row| text(row).contains(&title)));
+                let lines: Vec<_> = lines.collect();
+                assert!(lines.len() > 2, "{name} at {width}");
+                for row in lines {
+                    let start = row.iter().position(|cell| cell.symbol() == "\u{258e}");
+                    let start = start.unwrap();
+                    bars.insert(row[start].fg.to_string());
+                    // It fills the pane, which ends at the edge of the screen.
+                    assert!(row[start..].iter().all(|cell| cell.bg == background));
+                }
+            }
+            assert_eq!(bars.len(), 3, "every speaker has a bar of its own");
+
+            let mut app = opened(ProjectState::Active, &[]);
+            says(&mut app, 1, Speaker::Event, "Task 44 is merged");
+            press(&mut app, '3');
+            let shown = sized(&app, width, height);
+            assert!(shown.contains(" * Task 44 is merged"), "{shown}");
+            assert!(!shown.contains('\u{258e}'), "{shown}");
+            let found = cells(&app, width, height).concat();
+            assert!(speakers.iter().all(|s| found.iter().all(|c| c.bg != s.2)));
+        }
+    }
+
+    /// The cells of the scrollbar in a column: whether each of them is a part of the thumb.
+    fn scrollbar(app: &App, size: (u16, u16), column: usize) -> Vec<bool> {
+        let rows = cells(app, size.0, size.1);
+        let symbols = rows.iter().map(|row| row[column].symbol().to_owned());
+        let parts = symbols.filter_map(|symbol| match symbol.as_str() {
+            "\u{2590}" => Some(true),
+            "\u{2595}" => Some(false),
+            _ => None,
+        });
+        parts.collect()
+    }
+
+    #[test]
+    fn a_pane_with_more_than_fits_has_a_scrollbar() {
+        const SIZE: (u16, u16) = (120, 30);
+        const COLUMNS: [usize; 3] = [29, 80, 119];
+        let app = planned_work(&[AssignmentState::Running; 2]);
+        for column in COLUMNS {
+            assert!(scrollbar(&app, SIZE, column).is_empty(), "everything fits");
+        }
+
+        let mut app = planned_work(&[AssignmentState::Running; 30]);
+        for id in 1..=60 {
+            says(&mut app, id, Speaker::Planner, &format!("Message {id}."));
+        }
+        press(&mut app, 'j');
+        app.activity = (1..=60).map(|id| format!("Output {id}.")).collect();
+        let ends = |app: &App, column| {
+            let bar = scrollbar(app, SIZE, column);
+            assert!(bar.contains(&true) && bar.contains(&false), "{bar:?}");
+            (bar[0], bar[bar.len() - 1])
+        };
+        // The list starts at its first line, and the texts at their last.
+        let all = |app: &App| COLUMNS.map(|column| ends(app, column));
+        assert_eq!(all(&app), [(true, false), (false, true), (false, true)]);
+        assert!(sized(&app, SIZE.0, SIZE.1).contains(" more: \u{2191}\u{2193} "));
+        (0..15).for_each(|_| drop(press(&mut app, 'j')));
+        app.activity = (1..=60).map(|id| format!("Output {id}.")).collect();
+        press(&mut app, '2');
+        app.update(Message::Key(KeyCode::PageUp.into()));
+        press(&mut app, '3');
+        app.update(Message::Key(KeyCode::PageUp.into()));
+        assert_eq!(all(&app), [(false, false); 3]);
+        for key in ['2', '3'] {
+            press(&mut app, key);
+            for _ in 0..30 {
+                app.update(Message::Key(KeyCode::PageUp.into()));
+                sized(&app, SIZE.0, SIZE.1);
+            }
+        }
+        press(&mut app, '1');
+        (0..30).for_each(|_| drop(press(&mut app, 'j')));
+        app.activity = (1..=60).map(|id| format!("Output {id}.")).collect();
+        sized(&app, SIZE.0, SIZE.1);
+        assert_eq!(ends(&app, COLUMNS[0]), (false, true));
+        assert_eq!(ends(&app, COLUMNS[2]), (true, false));
+
+        app.help = true;
+        assert_eq!(ends(&app, 119), (true, false));
+        let mut app = reviewing();
+        press(&mut app, '2');
+        let size = (90, 12);
+        let bar = scrollbar(&app, size, 89);
+        assert!(bar[0] && !bar[bar.len() - 1], "{bar:?}");
+        (0..30).for_each(|_| drop(press(&mut app, 'j')));
+        let bar = scrollbar(&app, size, 89);
+        assert!(!bar[0] && bar[bar.len() - 1], "{bar:?}");
+    }
+
+    #[test]
+    fn a_selected_row_is_colored_and_reacts_up_to_the_edges_of_its_pane() {
+        let mut app = planned_work(&[AssignmentState::Running; 3]);
+        press(&mut app, 'j');
+        let rows = cells(&app, 120, 30);
+        let is_selected = |row: &Vec<ratatui::buffer::Cell>| row[0].bg == theme::SELECTED;
+        let row = rows.iter().position(is_selected).unwrap();
+        assert!(rows[row][..30].iter().all(|c| c.bg == theme::SELECTED));
+        assert_ne!(rows[row][30].bg, theme::SELECTED);
+        for column in [0, 15, 29] {
+            let mut app = planned_work(&[AssignmentState::Running; 3]);
+            sized(&app, 120, 30);
+            click_at(&mut app, column, row as u16);
+            assert_eq!(app.selected_id(), Some(TaskId(1)), "at {column}");
+        }
+
+        // Every line of a review.
+        let mut app = reviewing();
+        press(&mut app, '2');
+        let shown = cells(&app, 120, 40);
+        let is_added = |row: &Vec<ratatui::buffer::Cell>| row[31].bg == theme::ADDED_LINE;
+        let row = shown.iter().position(is_added).unwrap();
+        assert!(shown[row][31..81].iter().all(|c| c.bg == theme::ADDED_LINE));
+        for column in [31, 80] {
+            let mut app = reviewing();
+            press(&mut app, '2');
+            sized(&app, 120, 40);
+            click_at(&mut app, column, row as u16);
+            let reviewing = app.reviewing().unwrap();
+            assert_eq!(reviewing.rows[reviewing.cursor].text, "-- new comment");
+        }
+    }
+
+    #[test]
+    fn exactly_the_box_of_a_task_reacts() {
+        let start = || planned(&[&[], &[1]]);
+        let rows = cells(&start(), 160, 30);
+        let found = rows.iter().enumerate().find_map(|(row, cells)| {
+            let column = cells.iter().position(|cell| cell.bg == theme::CARD)?;
+            Some((column as u16, row as u16))
+        });
+        let (left, top) = found.unwrap();
+        let (right, bottom) = (left + 31, top + 2);
+        for (column, row, task) in [
+            (left, top, Some(TaskId(1))),
+            (right, bottom, Some(TaskId(1))),
+            (right + 1, top, None),
+            (left, bottom + 1, None),
+        ] {
+            let mut app = start();
+            sized(&app, 160, 30);
+            click_at(&mut app, column, row);
+            assert_eq!(app.selected_id(), task, "at {column}, {row}");
+            let is_card = rows[row as usize][column as usize].bg == theme::CARD;
+            assert_eq!(is_card, task.is_some());
         }
     }
 }

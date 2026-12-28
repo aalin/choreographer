@@ -1,0 +1,271 @@
+//! All colors, named by what they mean. No other file mentions a concrete color.
+//!
+//! Everything is drawn with 24-bit colors. [`Mode::apply`] then changes the finished frame for
+//! terminals with fewer colors.
+
+use ratatui::buffer::Buffer;
+pub use ratatui::style::Color;
+use ratatui::style::Modifier;
+
+/// Behind and between the panes.
+pub const BACKGROUND: Color = Color::from_u32(0x0010_1118);
+/// The first line of the screen.
+pub const HEADER: Color = Color::from_u32(0x001d_2030);
+pub const PANE: Color = Color::from_u32(0x001a_1b26);
+pub const PANE_FOCUSED: Color = Color::from_u32(0x0022_263a);
+/// The first line of a pane.
+pub const TITLE: Color = Color::from_u32(0x0029_2e42);
+pub const TITLE_FOCUSED: Color = Color::from_u32(0x003b_579e);
+/// The headings between the tasks, such as milestones.
+pub const SECTION: Color = Color::from_u32(0x002f_2b4a);
+/// The selected row of a list, and the selected box.
+pub const SELECTED: Color = Color::from_u32(0x002b_3860);
+/// The current line of a review.
+pub const CURSOR: Color = Color::from_u32(0x002b_3862);
+/// A box of the graph.
+pub const CARD: Color = Color::from_u32(0x0016_161e);
+/// Where the user writes.
+pub const INPUT: Color = Color::from_u32(0x0030_3654);
+/// A button that is not the current one of several.
+pub const BUTTON: Color = Color::from_u32(0x0031_457a);
+/// The rows about what needs the user.
+pub const NEEDS_YOU_ROW: Color = Color::from_u32(0x0040_2a1c);
+pub const USER_MESSAGE: Color = Color::from_u32(0x0015_3a3a);
+pub const PLANNER_MESSAGE: Color = Color::from_u32(0x0033_2850);
+pub const AGENT_MESSAGE: Color = Color::from_u32(0x0045_2540);
+pub const ADDED_LINE: Color = Color::from_u32(0x001d_3b2a);
+pub const REMOVED_LINE: Color = Color::from_u32(0x0045_202d);
+
+pub const TEXT: Color = Color::from_u32(0x00c8_d3f5);
+/// Hints and details that matter less than the text next to them.
+pub const SECONDARY: Color = Color::from_u32(0x00a0_a9d0);
+/// What is only read when it is looked for, such as events and calls of tools.
+pub const QUIET: Color = Color::from_u32(0x0089_92bf);
+/// Text on a strong color, such as [`ACCENT`].
+pub const INVERSE: Color = Color::from_u32(0x0016_161e);
+pub const HEADING: Color = Color::from_u32(0x00ff_c777);
+/// What is current, and the focus. Buttons are a darker shade of it.
+pub const ACCENT: Color = Color::from_u32(0x007a_a2f7);
+/// The name of a key.
+pub const KEY: Color = Color::from_u32(0x008f_c1ff);
+
+pub const USER: Color = Color::from_u32(0x004f_d6be);
+pub const PLANNER: Color = Color::from_u32(0x00bb_9af7);
+/// An agent of the user that is connected from outside.
+pub const AGENT: Color = Color::from_u32(0x00ff_8ad8);
+
+pub const WORKING: Color = Color::from_u32(0x0056_ccff);
+pub const NEEDS_YOU: Color = Color::from_u32(0x00ff_9e64);
+pub const DONE: Color = Color::from_u32(0x009e_ce6a);
+pub const FAILED: Color = Color::from_u32(0x00ff_7a93);
+pub const WAITING: Color = Color::from_u32(0x0097_a6e8);
+/// Something that gets scarce or is not as usual, but needs no decision.
+pub const WARNING: Color = Color::from_u32(0x00e0_af68);
+
+pub const ADDED: Color = DONE;
+pub const CHANGED: Color = WARNING;
+pub const REMOVED: Color = FAILED;
+/// The place in the code that lines of a review belong to.
+pub const LOCATION: Color = Color::from_u32(0x007d_cfff);
+
+/// Lines between boxes, and the part of a bar that is empty. Never for text.
+pub const LINE: Color = Color::from_u32(0x0056_5f89);
+pub const SCROLLBAR: Color = Color::from_u32(0x008f_a8e8);
+
+/// The backgrounds of everything that looks like a button.
+pub const BUTTONS: [Color; 4] = [ACCENT, NEEDS_YOU, FAILED, BUTTON];
+
+/// Which colors the terminal can show.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Mode {
+    /// 24-bit colors.
+    Full,
+    /// The 16 colors of the terminal, on its own background.
+    Basic,
+    /// Only bold, reversed and the symbols.
+    None,
+}
+
+impl Mode {
+    /// Finds out what the terminal can do. `variable` reads the environment.
+    pub fn detect(variable: impl Fn(&str) -> Option<String>) -> Self {
+        let value = |name| variable(name).unwrap_or_default();
+        let term = value("TERM");
+        if !value("NO_COLOR").is_empty() {
+            Self::None
+        } else if ["truecolor", "24bit"].contains(&value("COLORTERM").as_str())
+            || ["kitty", "ghostty"].iter().any(|name| term.contains(name))
+        {
+            Self::Full
+        } else {
+            Self::Basic
+        }
+    }
+
+    /// Replaces the colors of a finished frame by what the terminal can show.
+    pub fn apply(self, buffer: &mut Buffer) {
+        if self == Self::Full {
+            return;
+        }
+        for cell in &mut buffer.content {
+            let is_button = BUTTONS.contains(&cell.bg);
+            if cell.bg == CURSOR || (self == Self::None && is_button) {
+                cell.modifier.insert(Modifier::REVERSED);
+            }
+            (cell.fg, cell.bg) = match self {
+                Self::Basic => basic(cell.fg, cell.bg),
+                _ => (Color::Reset, Color::Reset),
+            };
+        }
+    }
+}
+
+/// The closest of the 16 colors. Only buttons keep a background, because the shades of the panes
+/// do not exist there.
+fn basic(text: Color, background: Color) -> (Color, Color) {
+    match background {
+        ACCENT => return (Color::Black, Color::Cyan),
+        NEEDS_YOU => return (Color::Black, Color::Yellow),
+        FAILED => return (Color::Black, Color::Red),
+        BUTTON if text == KEY => return (Color::Cyan, Color::DarkGray),
+        BUTTON => return (Color::White, Color::DarkGray),
+        ADDED_LINE => return (Color::Green, Color::Reset),
+        REMOVED_LINE => return (Color::Red, Color::Reset),
+        _ => {}
+    }
+    let text = match text {
+        ACCENT | KEY | WORKING | LOCATION | TITLE_FOCUSED | SCROLLBAR => Color::Cyan,
+        USER | DONE => Color::Green,
+        PLANNER => Color::Magenta,
+        AGENT => Color::Blue,
+        NEEDS_YOU | WARNING => Color::Yellow,
+        FAILED => Color::Red,
+        SECONDARY | QUIET | WAITING | LINE | TITLE => Color::DarkGray,
+        _ => Color::Reset,
+    };
+    (text, Color::Reset)
+}
+
+#[cfg(test)]
+pub mod tests {
+    use super::*;
+    use std::path::Path;
+
+    #[test]
+    fn the_environment_decides_about_the_colors() {
+        let detect = |variables: &[(&str, &str)]| {
+            let find = |name: &str| variables.iter().find(|(key, _)| *key == name);
+            Mode::detect(|name| find(name).map(|(_, value)| (*value).to_owned()))
+        };
+        for (variables, mode) in [
+            (vec![("COLORTERM", "truecolor")], Mode::Full),
+            (vec![("COLORTERM", "24bit"), ("TERM", "xterm")], Mode::Full),
+            (vec![("TERM", "xterm-kitty")], Mode::Full),
+            (vec![("TERM", "xterm-ghostty")], Mode::Full),
+            (vec![("TERM", "xterm-256color")], Mode::Basic),
+            (vec![("COLORTERM", "yes")], Mode::Basic),
+            (vec![], Mode::Basic),
+            (vec![("NO_COLOR", "1"), ("TERM", "xterm-kitty")], Mode::None),
+            // An empty value does not count, see https://no-color.org.
+            (vec![("NO_COLOR", ""), ("TERM", "xterm-kitty")], Mode::Full),
+        ] {
+            assert_eq!(detect(&variables), mode, "{variables:?}");
+        }
+    }
+
+    /// The color that the terminal uses by itself.
+    pub const DEFAULT: Color = Color::Reset;
+
+    /// Whether it is a 24-bit color.
+    pub fn is_exact(color: Color) -> bool {
+        matches!(color, Color::Rgb(..))
+    }
+
+    /// The contrast of the Web Content Accessibility Guidelines, from 1 to 21.
+    pub fn contrast(one: Color, other: Color) -> f64 {
+        let luminance = |color| {
+            let Color::Rgb(red, green, blue) = color else {
+                panic!("{color:?} is not a 24-bit color");
+            };
+            let part = |value: u8| {
+                let value = f64::from(value) / 255.0;
+                if value <= 0.04045 {
+                    value / 12.92
+                } else {
+                    ((value + 0.055) / 1.055).powf(2.4)
+                }
+            };
+            0.2126 * part(red) + 0.7152 * part(green) + 0.0722 * part(blue)
+        };
+        let (one, other) = (luminance(one) + 0.05, luminance(other) + 0.05);
+        one.max(other) / one.min(other)
+    }
+
+    #[test]
+    fn text_is_readable_on_its_background() {
+        let states = [WORKING, NEEDS_YOU, DONE, FAILED, WAITING, WARNING];
+        let mut pairs = Vec::new();
+        let mut add = |backgrounds: &[Color], texts: &[Color]| {
+            let all = backgrounds
+                .iter()
+                .flat_map(|b| texts.iter().map(|t| (*t, *b)));
+            pairs.extend(all);
+        };
+        let panes = [BACKGROUND, HEADER, PANE, PANE_FOCUSED];
+        add(&panes, &states);
+        add(
+            &panes,
+            &[TEXT, SECONDARY, QUIET, HEADING, KEY, PLANNER, LOCATION],
+        );
+        add(&[SELECTED, CARD, CURSOR], &states);
+        add(&[SELECTED, CARD], &[TEXT, SECONDARY]);
+        add(&[CURSOR], &[TEXT, SECONDARY, HEADING, LOCATION]);
+        add(&[TITLE, TITLE_FOCUSED], &[TEXT]);
+        add(&[SECTION], &[TEXT, HEADING]);
+        add(
+            &[INPUT],
+            &[TEXT, SECONDARY, HEADING, KEY, NEEDS_YOU, WORKING],
+        );
+        add(&[NEEDS_YOU_ROW], &[TEXT, NEEDS_YOU]);
+        add(&[USER_MESSAGE], &[TEXT, USER]);
+        add(&[PLANNER_MESSAGE], &[TEXT, PLANNER]);
+        add(&[AGENT_MESSAGE], &[TEXT, AGENT]);
+        add(&[ADDED_LINE], &[TEXT, SECONDARY, ADDED]);
+        add(&[REMOVED_LINE], &[TEXT, SECONDARY, REMOVED]);
+        add(&[BUTTON], &[TEXT, KEY]);
+        add(&[ACCENT, NEEDS_YOU, FAILED], &[INVERSE]);
+        for (text, background) in pairs {
+            let contrast = contrast(text, background);
+            assert!(contrast >= 4.5, "{text} on {background}: {contrast:.2}");
+        }
+    }
+
+    #[test]
+    fn no_other_file_mentions_a_concrete_color() {
+        fn check(directory: &Path, count: &mut usize) {
+            for entry in std::fs::read_dir(directory).unwrap() {
+                let path = entry.unwrap().path();
+                if path.is_dir() {
+                    check(&path, count);
+                } else if !path.ends_with("theme.rs") {
+                    *count += 1;
+                    let text = std::fs::read_to_string(&path).unwrap();
+                    let names = ["black", "red", "green", "yellow", "blue", "magenta", "cyan"];
+                    let names = names.iter().chain(&["gray", "white"]);
+                    let methods = names.flat_map(|name| {
+                        ["", "on_", "light_", "dark_"].map(|kind| format!(".{kind}{name}()"))
+                    });
+                    for word in methods.chain(["Color::".into()]) {
+                        assert!(!text.contains(&word), "{word} in {}", path.display());
+                    }
+                }
+            }
+        }
+        let mut count = 0;
+        check(
+            &Path::new(env!("CARGO_MANIFEST_DIR")).join("src"),
+            &mut count,
+        );
+        assert!(count > 10, "the files were not found");
+    }
+}

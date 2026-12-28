@@ -2,19 +2,20 @@
 
 use super::state::{self, State};
 use super::{
-    SELECTED, cut, draw_growing, draw_lines, draw_message, form_height, from_top, usage, wrap,
+    SELECTED, cut, draw_growing, draw_lines, draw_message, draw_rows, draw_scrollbar, form_height,
+    from_edge, from_top, usage, wrap,
 };
 use crate::app::{App, Selection};
 use crate::form::Purpose;
 use crate::mouse::Target;
 use crate::panes::Columns;
+use crate::theme;
 use choreographer_core::graph::{Kind, MilestoneId, Progress, Proposal, Task};
 use choreographer_core::protocol::{ChatMessage, Speaker, TaskState};
 use ratatui::Frame;
 use ratatui::layout::{Constraint, Layout, Rect};
-use ratatui::style::{Color, Stylize};
-use ratatui::text::Line;
-use ratatui::widgets::Paragraph;
+use ratatui::style::{Style, Stylize};
+use ratatui::text::{Line, Span};
 
 /// A longer message, such as an imported document, is cut.
 const MESSAGE_LINES: usize = 40;
@@ -25,6 +26,8 @@ const EVENT_LENGTH: usize = 90;
 type Row = (Line<'static>, Option<Selection>);
 
 pub fn draw_tasks(frame: &mut Frame<'_>, app: &App, area: Rect) -> Option<&'static str> {
+    let inner = area;
+    let area = from_edge(area);
     let width = area.width as usize;
     let mut rows: Vec<Row> = Vec::new();
     let milestones = app.plan.graph.milestones.iter();
@@ -66,8 +69,10 @@ pub fn draw_tasks(frame: &mut Frame<'_>, app: &App, area: Rect) -> Option<&'stat
         } else {
             "The planner proposes tasks. Press o to read the proposal, then a to accept it."
         };
-        let hint = wrap(hint, width).into_iter();
-        rows.extend(hint.map(|line| (line.dark_gray().into(), None)));
+        let hint = wrap(hint, inner.width as usize).into_iter();
+        let hint = hint.map(|line| line.fg(theme::SECONDARY).into());
+        app.tasks_top.set(0);
+        return draw_lines(frame, hint.collect(), 0, inner);
     }
 
     let is_selected = |row: &Row| row.1.is_some() && row.1 == app.selection;
@@ -78,23 +83,35 @@ pub fn draw_tasks(frame: &mut Frame<'_>, app: &App, area: Rect) -> Option<&'stat
     let visible = area.height as usize;
     let first = first_visible(app.tasks_top.get(), start, end, rows.len(), visible);
     app.tasks_top.set(first);
+    let count = rows.len();
     let rows = rows.split_off(first);
-    for (area, (_, selection)) in area.rows().zip(&rows) {
+    for (row, (_, selection)) in area.rows().zip(&rows) {
         if let Some(selection) = selection {
-            app.hits.borrow_mut().add(area, Target::Select(*selection));
+            // The background of the selection reaches the edge of the pane.
+            let row = Rect::new(row.x, row.y, row.width + 1, 1);
+            app.hits.borrow_mut().add(row, Target::Select(*selection));
         }
     }
-    let lines = rows.into_iter().map(|(line, _)| line).collect::<Vec<_>>();
-    let has_more = first > 0 || lines.len() > visible;
-    frame.render_widget(Paragraph::new(lines), area);
-    has_more.then_some(" more: \u{2191}\u{2193} ")
+    draw_rows(
+        frame,
+        rows.into_iter().map(|(line, _)| line).collect(),
+        area,
+    );
+    draw_scrollbar(frame, area, first, visible, count);
+    (count > visible).then_some(" more: \u{2191}\u{2193} ")
 }
 
 fn add_heading(rows: &mut Vec<Row>, title: &str, width: usize) {
     if !rows.is_empty() {
         rows.push((Line::default(), None));
     }
-    rows.push((cut(title, width).bold().into(), None));
+    let title = cut(&format!(" {title}"), width).fg(theme::HEADING).bold();
+    rows.push((section(title.into()), None));
+}
+
+/// A line of a heading, with its own background.
+fn section(line: Line<'static>) -> Line<'static> {
+    line.bg(theme::SECTION)
 }
 
 /// How much of a milestone is done.
@@ -106,13 +123,14 @@ fn progress(tasks: &[(&Task, &TaskState)], width: usize) -> Line<'static> {
     let filled = (done * BAR / count).max(usize::from(done > 0));
     let text = cut(
         &format!(" {done} of {count} done"),
-        width.saturating_sub(BAR),
+        width.saturating_sub(BAR + 1),
     );
-    Line::from(vec![
-        "\u{2588}".repeat(filled).green(),
-        "\u{2591}".repeat(BAR - filled).dark_gray(),
+    section(Line::from(vec![
+        " ".into(),
+        "\u{2588}".repeat(filled).fg(theme::DONE),
+        "\u{2591}".repeat(BAR - filled).fg(theme::LINE),
         text.into(),
-    ])
+    ]))
 }
 
 /// Adds a title with the symbol of the state, and below it what the state means. For what is over,
@@ -131,16 +149,20 @@ fn add_item(
     let mark = if is_selected { SELECTED } else { " " };
     let title = cut(title, width.saturating_sub(3));
     let title = if state.is_over() {
-        title.dark_gray()
+        title.fg(theme::SECONDARY)
     } else {
         title.into()
     };
     let mut add = |line: Line<'static>| {
-        let line = if is_selected { line.bold() } else { line };
+        let line = if is_selected {
+            line.bold().bg(theme::SELECTED)
+        } else {
+            line
+        };
         rows.push((line, Some(selection)));
     };
     add(Line::from(vec![
-        mark.cyan(),
+        mark.fg(theme::ACCENT),
         state.symbol().fg(state.color()),
         " ".into(),
         title,
@@ -150,7 +172,7 @@ fn add_item(
     }
     for words in wrap(&state.words(), width.saturating_sub(INDENT)) {
         add(Line::from(vec![
-            mark.cyan(),
+            mark.fg(theme::ACCENT),
             " ".repeat(INDENT - 1).into(),
             words.fg(state.color()),
         ]));
@@ -179,11 +201,11 @@ pub fn draw_task(
     let mut lines: Vec<Line<'_>> = Vec::new();
     if let Some(usage) = app.work_on(task.id).and_then(|work| usage(app, work)) {
         let usage = wrap(&format!("Usage: {usage}"), width).into_iter();
-        lines.extend(usage.map(|line| line.dark_gray().into()));
+        lines.extend(usage.map(|line| line.fg(theme::SECONDARY).into()));
         lines.push(Line::default());
     }
     let mut add = |heading: &'static str, text: &str| {
-        lines.push(heading.bold().into());
+        lines.push(heading.fg(theme::HEADING).bold().into());
         lines.extend(wrap(text, width).into_iter().map(Line::from));
         lines.push(Line::default());
     };
@@ -235,20 +257,24 @@ pub fn draw_proposal(
     match &proposal.result {
         Err(problem) => {
             let text = format!("It does not fit the plan any more: {problem}");
-            lines.extend(wrap(&text, width).into_iter().map(|line| line.red().into()));
+            lines.extend(
+                wrap(&text, width)
+                    .into_iter()
+                    .map(|line| line.fg(theme::FAILED).into()),
+            );
         }
         Ok(next) => {
             for difference in app.plan.graph.differences(next) {
                 let (mark, color) = match difference.kind {
-                    Kind::Added => ("+", Color::Green),
-                    Kind::Changed => ("~", Color::Yellow),
-                    Kind::Removed => ("-", Color::Red),
+                    Kind::Added => ("+", theme::ADDED),
+                    Kind::Changed => ("~", theme::CHANGED),
+                    Kind::Removed => ("-", theme::REMOVED),
                 };
                 let title = format!("{mark} {}", difference.title);
                 lines.extend(
                     wrap(&title, width)
                         .into_iter()
-                        .map(|line| line.fg(color).into()),
+                        .map(|line| line.fg(color).bold().into()),
                 );
                 for detail in &difference.details {
                     // The heading already shows the title.
@@ -283,7 +309,9 @@ pub fn draw_planner(frame: &mut Frame<'_>, app: &App, area: Rect) -> Option<&'st
         let hint = "There is no conversation yet. Press m and tell the planner what you want to \
                     build.";
         let lines = wrap(hint, width).into_iter();
-        let lines = lines.map(|line| Line::from(line.dark_gray())).collect();
+        let lines = lines
+            .map(|line| Line::from(line.fg(theme::SECONDARY)))
+            .collect();
         return draw_lines(frame, lines, 0, area);
     }
     let messages = app.chat.iter().map(|message| {
@@ -293,24 +321,31 @@ pub fn draw_planner(frame: &mut Frame<'_>, app: &App, area: Rect) -> Option<&'st
     });
     let mut entries: Vec<_> = messages.collect();
     if app.project.as_ref().is_some_and(|project| project.planning) {
-        entries.push((i64::MAX, vec!["The planner is working...".cyan().into()]));
+        entries.push((
+            i64::MAX,
+            vec![" The planner is working...".fg(theme::PLANNER).into()],
+        ));
     } else if let Some((_, lines)) = entries.last_mut() {
         lines.pop();
     }
-    draw_growing(frame, entries, &app.chat_follow, area)
+    draw_growing(frame, entries, &app.chat_follow, from_edge(area))
 }
 
+/// A message has a bar and a background in the colors of its speaker on every line. `width` is
+/// what is left for the text.
 fn message_lines(message: &ChatMessage, width: usize) -> Vec<Line<'static>> {
-    let (name, color) = match message.speaker {
-        Speaker::User => ("You", Color::Green),
-        Speaker::Planner => ("Planner", Color::Cyan),
-        Speaker::Mcp => ("Connected agent", Color::Magenta),
+    let (name, color, background) = match message.speaker {
+        Speaker::User => ("You", theme::USER, theme::USER_MESSAGE),
+        Speaker::Planner => ("Planner", theme::PLANNER, theme::PLANNER_MESSAGE),
+        Speaker::Mcp => ("Connected agent", theme::AGENT, theme::AGENT_MESSAGE),
         Speaker::Event => {
             // The work itself shows the whole report.
             let first = message.text.lines().next().unwrap_or_default();
             let text = wrap(&cut(&format!("* {first}"), EVENT_LENGTH), width);
             let lines = text.into_iter();
-            return lines.map(|line| line.dark_gray().into()).collect();
+            return lines
+                .map(|line| format!(" {line}").fg(theme::QUIET).into())
+                .collect();
         }
     };
     let mut text = wrap(&message.text, width);
@@ -319,9 +354,12 @@ fn message_lines(message: &ChatMessage, width: usize) -> Vec<Line<'static>> {
         text.truncate(MESSAGE_LINES);
         text.push(format!("... {excess} more lines"));
     }
-    let name = Line::from(name.fg(color).bold());
-    [name]
-        .into_iter()
-        .chain(text.into_iter().map(Line::from))
+    let name = [name.fg(color).bold()].into_iter();
+    let lines = name.chain(text.into_iter().map(Span::raw));
+    lines
+        .map(|text| {
+            let bar = "\u{258e}".fg(color);
+            Line::from(vec![bar, text]).style(Style::new().bg(background))
+        })
         .collect()
 }

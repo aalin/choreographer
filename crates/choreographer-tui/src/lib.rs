@@ -12,6 +12,7 @@ mod panes;
 mod review;
 mod rows;
 mod scroll;
+mod theme;
 mod view;
 
 use app::{Action, App, Message};
@@ -22,6 +23,8 @@ use ratatui::crossterm::event::{
     Event as TerminalEvent, KeyEventKind, MouseEventKind,
 };
 use ratatui::crossterm::execute;
+use ratatui::crossterm::style::{Attribute, ResetColor, SetAttribute};
+use ratatui::crossterm::terminal::{BeginSynchronizedUpdate, EndSynchronizedUpdate};
 use std::io;
 use std::path::PathBuf;
 use std::sync::mpsc::{RecvTimeoutError, Sender as Outbox, channel};
@@ -40,13 +43,25 @@ pub fn run(paths: &Paths, client: Client, path: PathBuf) -> io::Result<()> {
     // Otherwise a crash leaves a shell that prints something for every movement of the mouse.
     let hook = std::panic::take_hook();
     std::panic::set_hook(Box::new(move |info| {
-        let _ = execute!(io::stdout(), DisableMouseCapture);
+        let _ = leave();
         hook(info);
     }));
     let result = run_in(&mut terminal, paths, client, path);
-    let _ = execute!(io::stdout(), DisableMouseCapture, DisableBracketedPaste);
+    let _ = leave();
     ratatui::restore();
     result
+}
+
+/// Ends everything that [`run`] and drawing have started, at any point of a frame.
+fn leave() -> io::Result<()> {
+    execute!(
+        io::stdout(),
+        ResetColor,
+        SetAttribute(Attribute::Reset),
+        EndSynchronizedUpdate,
+        DisableMouseCapture,
+        DisableBracketedPaste
+    )
 }
 
 enum Input {
@@ -65,12 +80,19 @@ fn run_in(
     let keys = outbox.clone();
     thread::spawn(move || read_terminal(&keys));
 
+    let mode = theme::Mode::detect(|name| std::env::var(name).ok());
     let mut app = App::new(path);
     let mut sender = None;
     let _ = outbox.send(Input::Connected(listen(client, &outbox)));
 
     loop {
-        terminal.draw(|frame| view::draw(frame, &app))?;
+        // The terminal shows the frame only when it is complete, so that it does not flicker.
+        execute!(io::stdout(), BeginSynchronizedUpdate)?;
+        terminal.draw(|frame| {
+            view::draw(frame, &app);
+            mode.apply(frame.buffer_mut());
+        })?;
+        execute!(io::stdout(), EndSynchronizedUpdate)?;
         let input = match inputs.recv_timeout(REDRAW) {
             Err(RecvTimeoutError::Timeout) => Input::Redraw,
             other => other.map_err(io::Error::other)?,

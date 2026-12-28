@@ -6,6 +6,7 @@ use crate::app::{App, Connection, Kind, is_running};
 use crate::mouse::{Area, Target};
 use crate::panes::Pane;
 use crate::rows::{Packed, Row, pack};
+use crate::theme::{self, Color};
 use choreographer_core::assignment::{Assignment, AssignmentState};
 use choreographer_core::graph::{Progress, Readiness};
 use choreographer_core::limits::{FIVE_HOUR, Limits, SEVEN_DAY, Window};
@@ -14,7 +15,7 @@ use choreographer_core::protocol::TaskState;
 use jiff::{Timestamp, Zoned};
 use ratatui::Frame;
 use ratatui::layout::Rect;
-use ratatui::style::{Color, Style, Stylize};
+use ratatui::style::{Style, Stylize};
 use ratatui::text::{Line, Span};
 use ratatui::widgets::Paragraph;
 
@@ -27,6 +28,7 @@ const OLD: i64 = 30 * 60;
 
 struct Item {
     text: String,
+    color: Color,
     target: Option<Target>,
     is_open: bool,
 }
@@ -75,14 +77,15 @@ impl Status {
 
 fn needs(app: &App, width: usize, lines: usize) -> Labelled {
     let decisions = app.decisions().into_iter().map(|decision| {
-        let what = match decision.kind {
-            Kind::Proposal => "\u{25c6} New plan",
-            Kind::Question => "? Answer",
-            Kind::Review => "\u{25c6} Review",
-            Kind::Failure => "\u{2717} Failed",
+        let (what, color) = match decision.kind {
+            Kind::Proposal => ("\u{25c6} New plan", theme::NEEDS_YOU),
+            Kind::Question => ("? Answer", theme::NEEDS_YOU),
+            Kind::Review => ("\u{25c6} Review", theme::NEEDS_YOU),
+            Kind::Failure => ("\u{2717} Failed", theme::FAILED),
         };
         Item {
             text: format!("{what}: {}", decision.title),
+            color,
             target: Some(decision.target),
             is_open: decision.is_open,
         }
@@ -95,6 +98,7 @@ fn needs(app: &App, width: usize, lines: usize) -> Labelled {
             0,
             Item {
                 text,
+                color: theme::NEEDS_YOU,
                 target: None,
                 is_open: false,
             },
@@ -134,6 +138,7 @@ fn now(app: &App, width: usize, lines: usize) -> Labelled {
         let running = app.assignments.iter().filter(|work| is_running(work));
         items.extend(running.map(|work| Item {
             text: format!("\u{25cf} {}", agent(app, work)),
+            color: theme::TEXT,
             target: Some(Target::Show(app.selection_of(work.id))),
             is_open: false,
         }));
@@ -142,6 +147,7 @@ fn now(app: &App, width: usize, lines: usize) -> Labelled {
             let does = line.map_or("thinks".into(), |line| short(line, &project.path));
             items.push(Item {
                 text: format!("\u{25cf} Planner: {does}"),
+                color: theme::PLANNER,
                 target: Some(Target::Pane(Pane::Planner)),
                 is_open: false,
             });
@@ -223,14 +229,18 @@ pub fn draw_status(frame: &mut Frame<'_>, app: &App, status: &Status, areas: [Re
     let [needs, notices, now] = areas;
     let is_urgent = !status.needs.items.is_empty();
     let color = if is_urgent {
-        Color::Yellow
+        for area in [needs, notices] {
+            let background = Style::new().bg(theme::NEEDS_YOU_ROW);
+            frame.buffer_mut().set_style(area, background);
+        }
+        theme::NEEDS_YOU
     } else {
-        Color::DarkGray
+        theme::SECONDARY
     };
     let label = Style::new().fg(color).bold();
     draw_row(frame, app, &status.needs, label, needs, Row::Needs);
     draw_notices(frame, app, &status.notices, notices);
-    let label = Style::new().bold();
+    let label = Style::new().fg(theme::WORKING).bold();
     draw_row(frame, app, &status.now, label, now, Row::Now);
 }
 
@@ -243,7 +253,10 @@ fn draw_row(frame: &mut Frame<'_>, app: &App, row: &Labelled, label: Style, area
     };
     frame.render_widget(Line::styled(row.label.clone(), label), area);
     if row.items.is_empty() {
-        let lines = row.empty.iter().map(|line| line.clone().dark_gray().into());
+        let lines = row
+            .empty
+            .iter()
+            .map(|line| line.clone().fg(theme::SECONDARY).into());
         frame.render_widget(Paragraph::new(lines.collect::<Vec<Line<'_>>>()), inner);
         return;
     }
@@ -269,12 +282,21 @@ fn draw_row(frame: &mut Frame<'_>, app: &App, row: &Labelled, label: Style, area
             (Row::Now, _) => {
                 let text = cut(&item.text, place.width);
                 let (symbol, rest) = text.split_at(text.chars().next().map_or(0, char::len_utf8));
-                vec![symbol.to_owned().cyan(), rest.to_owned().into()]
+                let (name, does) = rest.split_at(rest.find(": ").map_or(rest.len(), |at| at + 1));
+                vec![
+                    symbol.to_owned().fg(theme::WORKING),
+                    name.to_owned().fg(item.color).bold(),
+                    does.to_owned().fg(theme::SECONDARY),
+                ]
             }
-            (Row::Needs, None) => vec![cut(&item.text, place.width).yellow()],
+            (Row::Needs, None) => vec![cut(&item.text, place.width).fg(item.color)],
             (Row::Needs, Some(_)) => {
                 let room = place.width.saturating_sub(2 + usize::from(item.is_open));
-                vec![style::decision(&cut(&item.text, room), item.is_open)]
+                vec![style::decision(
+                    &cut(&item.text, room),
+                    item.color,
+                    item.is_open,
+                )]
             }
         };
         draw(place.line, place.x, button, item.target);
@@ -298,7 +320,9 @@ fn draw_notices(frame: &mut Frame<'_>, app: &App, lines: &[String], area: Rect) 
     let (visible, count) = (height as usize, lines.len());
     let first = app.notices.show(&text, width as usize, count, visible);
     let shown = lines.iter().skip(first).take(visible);
-    let shown: Vec<Line<'_>> = shown.map(|line| line.clone().yellow().into()).collect();
+    let shown: Vec<Line<'_>> = shown
+        .map(|line| line.clone().fg(theme::TEXT).into())
+        .collect();
     let place = Rect::new(area.x + area.width.min(2), area.y, width, height);
     frame.render_widget(Paragraph::new(shown), place);
 
@@ -318,10 +342,12 @@ fn draw_notices(frame: &mut Frame<'_>, app: &App, lines: &[String], area: Rect) 
     };
     let place = Rect::new(place.x, area.y + height, width, area.height - height);
     let hint = cut(&hint, width as usize);
-    frame.render_widget(Line::from(hint.yellow().bold()), place);
+    frame.render_widget(Line::from(hint.fg(theme::NEEDS_YOU).bold()), place);
 }
 
 pub fn draw_header(frame: &mut Frame<'_>, app: &App, area: Rect) {
+    let background = Style::new().bg(theme::HEADER);
+    frame.buffer_mut().set_style(area, background);
     let width = area.width as usize;
     let mut state = Vec::new();
     let mut workers = None;
@@ -330,10 +356,10 @@ pub fn draw_header(frame: &mut Frame<'_>, app: &App, area: Rect) {
         && app.connection == Connection::Connected
     {
         let (symbol, color) = match project.state {
-            ProjectState::Active => ("\u{25cf}", Color::Green),
-            ProjectState::Draining => ("\u{25cf}", Color::Yellow),
-            ProjectState::Paused => ("\u{25cb}", Color::Yellow),
-            ProjectState::Idle | ProjectState::Stopped => ("\u{25cb}", Color::DarkGray),
+            ProjectState::Active => ("\u{25cf}", theme::DONE),
+            ProjectState::Draining => ("\u{25cf}", theme::WARNING),
+            ProjectState::Paused => ("\u{25cb}", theme::WARNING),
+            ProjectState::Idle | ProjectState::Stopped => ("\u{25cb}", theme::SECONDARY),
         };
         state.push(format!(" {symbol} {} ", project.state).fg(color));
         workers = Some(format!(
@@ -343,8 +369,8 @@ pub fn draw_header(frame: &mut Frame<'_>, app: &App, area: Rect) {
     }
     match app.connection {
         Connection::Connected => {}
-        Connection::Reconnecting => state.push(" connecting to the daemon... ".yellow()),
-        Connection::DaemonStopped => state.push(" the daemon was stopped ".red()),
+        Connection::Reconnecting => state.push(" connecting to the daemon... ".fg(theme::WARNING)),
+        Connection::DaemonStopped => state.push(" the daemon was stopped ".fg(theme::FAILED)),
     }
     let columns = |spans: &[Span<'_>]| spans.iter().map(Span::width).sum::<usize>();
     let path = app.project.as_ref().map(|p| p.path.display().to_string());
@@ -356,9 +382,9 @@ pub fn draw_header(frame: &mut Frame<'_>, app: &App, area: Rect) {
 
     // The longest text that fits.
     let limits = limits(&app.limits, &Zoned::now()).into_iter();
-    let mut limits = limits.filter(|text| Span::raw(text).width() < free);
+    let mut limits = limits.filter(|line| line.width() < free);
     let limits = limits.next().unwrap_or_default();
-    free = free.saturating_sub(Span::raw(&limits).width());
+    free = free.saturating_sub(limits.width());
     let workers = workers
         .filter(|text| text.len() <= free)
         .unwrap_or_default();
@@ -368,17 +394,22 @@ pub fn draw_header(frame: &mut Frame<'_>, app: &App, area: Rect) {
     let directory = if is_short { directory } else { "" }.to_owned();
 
     let name = cut(&name, width.saturating_sub(2));
-    let mut spans = vec![" ".into(), directory.dark_gray(), name.bold(), " ".into()];
+    let mut spans = vec![
+        " ".into(),
+        directory.fg(theme::SECONDARY),
+        name.fg(theme::HEADING).bold(),
+        " ".into(),
+    ];
     spans.extend(state);
-    spans.push(workers.into());
+    spans.push(workers.fg(theme::SECONDARY));
     frame.render_widget(Line::from(spans), area);
-    let size = (Span::raw(&limits).width() as u16).min(area.width);
+    let size = (limits.width() as u16).min(area.width);
     let place = Rect::new(area.right() - size, area.y, size, area.height);
-    frame.render_widget(Line::from(limits), place);
+    frame.render_widget(limits, place);
 }
 
 /// What is left of the limits, from the longest text to the shortest. Empty if nothing is known.
-fn limits(limits: &Limits, now: &Zoned) -> Vec<String> {
+fn limits(limits: &Limits, now: &Zoned) -> Vec<Line<'static>> {
     let known = [("5h", FIVE_HOUR), ("7d", SEVEN_DAY)];
     let known = known.iter().filter_map(|(name, key)| {
         let window = limits.0.get(*key)?;
@@ -396,41 +427,66 @@ fn limits(limits: &Limits, now: &Zoned) -> Vec<String> {
         7200..172_800 => format!("{} h ago", age / 3600),
         _ => format!("{} days ago", age / 86_400),
     };
-    let text = |describe: &dyn Fn(&Window) -> String, start: &str| {
-        let parts = known.iter();
-        let mut parts: Vec<_> = parts
-            .map(|(name, window)| format!("{name}: {}", describe(window)))
-            .collect();
-        if !age.is_empty() {
-            parts.push(format!("{start}{age}"));
-        }
-        format!("{} ", parts.join("   "))
-    };
     let left = |window: &Window| {
         if window.has_reset(seconds) {
             // The next report brings the new number.
-            return "was reset".into();
+            return ("was reset".into(), theme::DONE);
         }
         match window.used_percent {
-            _ if window.status.as_deref() == Some("rejected") => "limit reached".into(),
-            Some(used) => format!("{}% left", 100_u8.saturating_sub(used)),
-            None => "in use".to_owned(),
+            _ if window.status.as_deref() == Some("rejected") => {
+                ("limit reached".into(), theme::FAILED)
+            }
+            Some(used) => {
+                let left = 100_u8.saturating_sub(used);
+                (format!("{left}% left"), color_of_limit(left))
+            }
+            None => ("in use".to_owned(), theme::SECONDARY),
         }
     };
-    let with_reset = |window: &Window| match window.resets_at {
-        Some(at) if window.has_reset(seconds) => format!("was reset {}", time(at, now)),
-        Some(at) => format!("{}, resets {}", left(window), time(at, now)),
-        None => left(window),
+    let reset = |window: &Window| match window.resets_at {
+        Some(at) if window.has_reset(seconds) => format!(" {}", time(at, now)),
+        Some(at) => format!(", resets {}", time(at, now)),
+        None => String::new(),
     };
+    let line = |has_reset: bool, start: &str| {
+        let mut spans = Vec::new();
+        for (name, window) in &known {
+            let (left, color) = left(window);
+            spans.push(format!("{name}: ").fg(theme::SECONDARY));
+            spans.push(left.fg(color).bold());
+            if has_reset {
+                spans.push(reset(window).fg(theme::SECONDARY));
+            }
+            spans.push("   ".into());
+        }
+        if age.is_empty() {
+            spans.pop();
+        } else {
+            spans.push(format!("{start}{age}").fg(theme::SECONDARY));
+        }
+        spans.push(" ".into());
+        Line::from(spans)
+    };
+    let mut short = line(false, "");
+    for span in &mut short.spans {
+        let text = span.content.replace(':', "").replace(" left", "");
+        span.content = text.replace("   ", "  ").into();
+    }
     vec![
-        text(&with_reset, "reported "),
-        text(&left, "reported "),
-        text(&left, ""),
-        text(&left, "")
-            .replace(':', "")
-            .replace(" left", "")
-            .replace("   ", "  "),
+        line(true, "reported "),
+        line(false, "reported "),
+        line(false, ""),
+        short,
     ]
+}
+
+/// How much is left of a limit, in percent.
+fn color_of_limit(left: u8) -> Color {
+    match left {
+        0..15 => theme::FAILED,
+        15..40 => theme::WARNING,
+        _ => theme::DONE,
+    }
 }
 
 /// A time in seconds, as short as it is clear.
@@ -466,7 +522,7 @@ mod tests {
     fn top(app: &App, size: (u16, u16)) -> Vec<String> {
         let shown = sized(app, size.0, size.1);
         let lines = shown.lines().map(|line| line.trim_matches('"').to_owned());
-        let is_pane = |line: &String| line.starts_with(['\u{250c}', '\u{250f}']);
+        let is_pane = |line: &String| line.starts_with(['\u{2500}', '\u{2501}']);
         lines.skip(1).take_while(|line| !is_pane(line)).collect()
     }
 
@@ -689,7 +745,10 @@ mod tests {
 
     #[test]
     fn limits_say_what_is_left_and_when_they_reset() {
-        let texts = |known: &Limits| limits(known, &monday());
+        let texts = |known: &Limits| -> Vec<String> {
+            let lines = limits(known, &monday());
+            lines.iter().map(ToString::to_string).collect()
+        };
         assert_eq!(
             texts(&known(1, 2, 72)),
             [

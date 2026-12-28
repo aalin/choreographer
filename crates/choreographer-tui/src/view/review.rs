@@ -1,14 +1,14 @@
 //! Finished work, and the user's comments on it.
 
-use super::{cut, wrap};
+use super::{cut, draw_rows, draw_scrollbar, from_edge, wrap};
 use crate::app::App;
 use crate::mouse::Target;
 use crate::review::{Kind, Reviewing};
+use crate::theme;
 use ratatui::Frame;
 use ratatui::layout::{Constraint, Layout, Rect};
-use ratatui::style::{Color, Style, Stylize};
+use ratatui::style::{Style, Stylize};
 use ratatui::text::Line;
-use ratatui::widgets::Paragraph;
 
 /// The columns for a line number and the sign of a change.
 const MARGIN: usize = 8;
@@ -18,7 +18,7 @@ pub fn draw_review(frame: &mut Frame<'_>, app: &App, reviewing: &Reviewing, area
     let [top, inner] = Layout::vertical([Constraint::Length(1), Constraint::Fill(1)]).areas(area);
     if let Some(file) = reviewing.file(reviewing.cursor) {
         let file = cut(file, area.width as usize);
-        frame.render_widget(Line::from(file.dark_gray()), top);
+        frame.render_widget(Line::from(file.fg(theme::HEADING)), top);
     }
     let (width, height) = (inner.width as usize, inner.height as usize);
 
@@ -52,24 +52,39 @@ pub fn draw_review(frame: &mut Frame<'_>, app: &App, reviewing: &Reviewing, area
     }
     reviewing.top.set(top);
 
-    let mut hits = app.hits.borrow_mut();
-    for (area, (index, _)) in inner.rows().zip(&lines) {
-        hits.add(area, Target::Row(*index));
+    let wide = from_edge(inner);
+    for (row, (index, _)) in wide.rows().zip(&lines) {
+        let row = Rect::new(row.x, row.y, row.width + 1, 1);
+        app.hits.borrow_mut().add(row, Target::Row(*index));
     }
-    let lines: Vec<_> = lines.into_iter().map(|(_, line)| line).collect();
-    frame.render_widget(Paragraph::new(lines), inner);
+    // A row can be too long to be visible completely.
+    let cut = lines.get(height).map(|(index, _)| *index);
+    let end = cut.or_else(|| lines.last().map(|(index, _)| index + 1));
+    let end = end.unwrap_or(reviewing.rows.len());
+    let visible = (end - top).max(1);
+    let lines = lines.into_iter().map(|(_, line)| {
+        let mut line = line;
+        line.spans.insert(0, " ".into());
+        line
+    });
+    draw_rows(frame, lines.collect(), wide);
+    draw_scrollbar(frame, inner, top, visible, reviewing.rows.len());
 }
 
 fn row_with_comment(reviewing: &Reviewing, index: usize, width: usize) -> Vec<Line<'static>> {
     let mut lines = row_lines(reviewing, index, width);
     if index == reviewing.cursor {
-        lines = lines.into_iter().map(Line::reversed).collect();
+        lines = lines
+            .into_iter()
+            .map(|line| line.bg(theme::CURSOR))
+            .collect();
     }
     if let Some(comment) = reviewing.comments.get(&index) {
         let comment = wrap(comment, width.saturating_sub(MARGIN + 2)).into_iter();
         lines.extend(comment.map(|line| {
             let bar = "\u{2503}";
-            Line::from(format!("{:MARGIN$}{bar} {line}", "")).yellow()
+            let style = Style::new().fg(theme::USER).bg(theme::USER_MESSAGE);
+            Line::from(format!("{:MARGIN$}{bar} {line}", "")).style(style)
         }));
     }
     lines
@@ -77,29 +92,35 @@ fn row_with_comment(reviewing: &Reviewing, index: usize, width: usize) -> Vec<Li
 
 fn row_lines(reviewing: &Reviewing, index: usize, width: usize) -> Vec<Line<'static>> {
     let row = &reviewing.rows[index];
-    let (sign, style) = match row.kind {
+    let (sign, color, style) = match row.kind {
         Kind::Text => return plain(&row.text, width, Style::new()),
-        Kind::Passed => return plain(&row.text, width, Style::new().fg(Color::Green)),
-        Kind::Failed => return plain(&row.text, width, Style::new().fg(Color::Red)),
+        Kind::Passed => return plain(&row.text, width, Style::new().fg(theme::DONE)),
+        Kind::Failed => return plain(&row.text, width, Style::new().fg(theme::FAILED)),
         Kind::File => {
-            let mut lines = plain(&row.text, width, Style::new().bold());
+            let style = Style::new().fg(theme::HEADING).bg(theme::SECTION).bold();
+            let mut lines = plain(&row.text, width, style);
             lines.insert(0, Line::default());
             return lines;
         }
-        Kind::Hunk => return plain(&row.text, width, Style::new().fg(Color::Cyan)),
-        Kind::Note => return plain(&row.text, width, Style::new().fg(Color::DarkGray)),
-        Kind::Added => ('+', Style::new().fg(Color::Green)),
-        Kind::Removed => ('-', Style::new().fg(Color::Red)),
-        Kind::Context => (' ', Style::new()),
+        Kind::Hunk => return plain(&row.text, width, Style::new().fg(theme::LOCATION)),
+        Kind::Note => return plain(&row.text, width, Style::new().fg(theme::SECONDARY)),
+        Kind::Added => ('+', theme::ADDED, Style::new().bg(theme::ADDED_LINE)),
+        Kind::Removed => ('-', theme::REMOVED, Style::new().bg(theme::REMOVED_LINE)),
+        Kind::Context => (' ', theme::TEXT, Style::new()),
     };
     let number = row.number.map(|number| number.to_string());
-    let mut margin = format!("{:>5} {sign} ", number.unwrap_or_default());
+    let mut number = format!("{:>5} ", number.unwrap_or_default());
+    let mut sign = format!("{sign} ");
     let text = plain(&row.text, width.saturating_sub(MARGIN), style);
     let text = text.into_iter().map(|line| {
         let mut line = line;
-        let empty = " ".repeat(MARGIN);
-        let margin = std::mem::replace(&mut margin, empty);
-        line.spans.insert(0, margin.dark_gray());
+        let margin = |text: &mut String| {
+            let empty = " ".repeat(text.len());
+            std::mem::replace(text, empty)
+        };
+        let number = margin(&mut number).fg(theme::SECONDARY);
+        let sign = margin(&mut sign).fg(color).bold();
+        line.spans.splice(0..0, [number, sign]);
         line
     });
     text.collect()
