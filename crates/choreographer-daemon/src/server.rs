@@ -10,10 +10,12 @@ use crate::repository;
 use crate::runs::Job;
 use crate::store::{Owner, Store, StoredAssignment, StoredProject};
 use crate::supervise::{Active, Context, OUTPUT, Stop, mark};
-use crate::worktree::Slot;
+use crate::worktree::{self, Slot};
 use crate::{Error, Result};
 use choreographer_client::Paths;
-use choreographer_core::assignment::{Assignment, AssignmentId, AssignmentState, Outcome, RunEnd};
+use choreographer_core::assignment::{
+    Assignment, AssignmentId, AssignmentState, Outcome, Review, RunEnd,
+};
 use choreographer_core::graph::{Author, TaskId};
 use choreographer_core::project::{Intent, Project, ProjectId, ProjectState};
 use choreographer_core::protocol::{
@@ -368,6 +370,28 @@ impl State {
                 self.assignment_changed(assignment, "Trying again")?;
                 Ok(Reply::Done)
             }
+            Command::ReadReview { assignment } => {
+                let review = self.review(assignment)?;
+                Ok(Reply::Review(Box::new(review)))
+            }
+            Command::Approve { assignment, commit } => {
+                self.store.review(assignment, &commit, None)?;
+                self.assignment_changed(assignment, "Approved")?;
+                Ok(Reply::Done)
+            }
+            Command::RequestChanges {
+                assignment,
+                commit,
+                comment,
+            } => {
+                let comment = comment.trim();
+                if comment.is_empty() {
+                    return Err(Error("say what has to change".into()));
+                }
+                self.store.review(assignment, &commit, Some(comment))?;
+                self.assignment_changed(assignment, "Needs changes")?;
+                Ok(Reply::Done)
+            }
             Command::Activity { assignment } => Ok(Reply::Activity {
                 assignment,
                 lines: self.activity_lines(assignment)?,
@@ -422,6 +446,21 @@ impl State {
                 Ok(Reply::Done)
             }
         }
+    }
+
+    /// Finished work with everything that a reviewer needs.
+    fn review(&self, id: AssignmentId) -> Result<Review> {
+        let work = self.store.assignment(id)?;
+        let (Some(base), Some(commit)) = (work.base, work.commit) else {
+            return Err(Error("this work has no changes yet".into()));
+        };
+        let project = self.store.project(work.project)?;
+        Ok(Review {
+            assignment: id,
+            diff: worktree::diff(&project.path, &base, &commit)?,
+            commit,
+            checks: work.checks,
+        })
     }
 
     pub(crate) fn cancel(&mut self, id: AssignmentId) -> Result<()> {
@@ -492,6 +531,12 @@ impl State {
             .values()
             .filter(|run| run.project == project.id && run.slot.is_some())
             .count();
+        // Merging and planning also have to end before the project is idle.
+        let busy = self
+            .runs
+            .values()
+            .filter(|run| run.project == project.id)
+            .count();
         let planning = self.runs.contains_key(&Owner::Planner(project.id));
         let (config, problem) = match ProjectConfig::load(&project.path) {
             _ if !project.path.is_dir() => (
@@ -509,7 +554,7 @@ impl State {
         Project {
             id: project.id,
             path: project.path.clone(),
-            state: ProjectState::new(project.intent, clients, runs + usize::from(planning)),
+            state: ProjectState::new(project.intent, clients, busy),
             clients,
             runs,
             planning,
@@ -589,9 +634,7 @@ impl State {
         let assignment = self.store.assignment(id)?;
         let summary = assignment.shown.summary.unwrap_or_default();
         let what = match (end, assignment.shown.state, assignment.shown.outcome) {
-            (RunEnd::Submitted, _, Some(Outcome::Changed)) => {
-                format!("is finished and waits to be merged. The worker reports: {summary}")
-            }
+            (RunEnd::Merged, ..) => format!("is merged. The worker reports: {summary}"),
             (RunEnd::Submitted, _, Some(Outcome::NoChange)) => {
                 format!("needed no change. The worker reports: {summary}")
             }
@@ -633,6 +676,11 @@ impl State {
         self.store.end_run(active.run, end, report, cost_usd)?;
         let message = match end {
             RunEnd::Submitted => "Finished".into(),
+            RunEnd::ForReview => "Finished and waits for a review".into(),
+            RunEnd::Merged => "Merged".into(),
+            RunEnd::Outdated(_) => {
+                "Does not fit the merged work and goes back to its worker".into()
+            }
             RunEnd::Asked => "Asked a question".into(),
             RunEnd::Incomplete => "Stopped without a result".into(),
             RunEnd::Interrupted => "Interrupted".into(),
@@ -696,7 +744,6 @@ impl State {
                 self.store.assignment(id)?
             }
         };
-        let id = assignment.shown.id;
         let used = |slot| {
             self.runs
                 .values()
@@ -705,18 +752,56 @@ impl State {
         let slot = (1..)
             .find(|slot| !used(*slot))
             .expect("there are fewer runs than numbers");
-        let directory = paths
-            .worktrees()
-            .join(project.id.0.to_string())
-            .join(slot.to_string());
+        let job = self.job(paths, project, assignment, Some(slot))?;
+        Ok(Some(job))
+    }
+
+    /// Prepares merging the next approved work. Each project merges one at a time, because every
+    /// merge changes what the next one has to fit.
+    pub(crate) fn start_merge(&mut self, paths: &Paths) -> Result<Option<Job>> {
+        if self.closing {
+            return Ok(None);
+        }
+        for id in self.open_projects() {
+            let project = self.store.project(id)?;
+            let view = self.view(&project);
+            let merging = |run: &Active| run.merging && run.project == id;
+            if !view.state.may_start_runs()
+                || view.problem.is_some()
+                || !view.untrusted.is_empty()
+                || self.runs.values().any(merging)
+            {
+                continue;
+            }
+            let approved = |a: &StoredAssignment| a.shown.state == AssignmentState::Approved;
+            if let Some(next) = self.store.assignments(id)?.into_iter().find(approved) {
+                return Ok(Some(self.job(paths, project, next, None)?));
+            }
+        }
+        Ok(None)
+    }
+
+    /// Records a run of an assignment. Without a slot it merges the work.
+    fn job(
+        &mut self,
+        paths: &Paths,
+        project: StoredProject,
+        assignment: StoredAssignment,
+        slot: Option<usize>,
+    ) -> Result<Job> {
+        let id = assignment.shown.id;
+        let name = slot.map_or("merge".into(), |slot| slot.to_string());
+        let directory = paths.worktrees().join(project.id.0.to_string()).join(name);
         let config = ProjectConfig::load(&project.path)?;
         let run = self.store.start_run(id)?;
         let token = uuid::Uuid::new_v4().to_string();
         let owner = Owner::Assignment(id);
-        let active = Active::new(run, project.id, Some(slot), token.clone());
+        let mut active = Active::new(run, project.id, slot, token.clone());
+        active.merging = slot.is_none();
         self.runs.insert(owner, active);
-        self.assignment_changed(id, "Started")?;
-        Ok(Some(Job {
+        let what = if slot.is_some() { "Started" } else { "Merging" };
+        self.assignment_changed(id, what)?;
+        Ok(Job {
             context: Context {
                 owner,
                 role: agent::Role::Worker,
@@ -731,7 +816,7 @@ impl State {
             assignment,
             max_build_output: self.global.max_build_output_gb * 1_000_000_000,
             slot: directory,
-        }))
+        })
     }
 
     /// Answers an agent. Its token says who it is, and so what it may do.

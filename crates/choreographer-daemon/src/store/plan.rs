@@ -2,7 +2,7 @@
 
 use super::{RunId, Store, now};
 use crate::{Error, Result};
-use choreographer_core::assignment::{AssignmentId, AssignmentState, Outcome};
+use choreographer_core::assignment::{AssignmentId, AssignmentState};
 use choreographer_core::graph::{
     Author, Edit, Graph, MilestoneId, Numbers, Progress, Proposal, ProposalId, Revision, TaskId,
 };
@@ -279,17 +279,15 @@ fn newest(db: &Connection, project: ProjectId) -> Result<(i64, Graph)> {
 }
 
 fn progress(db: &Connection, project: ProjectId) -> Result<HashMap<TaskId, Progress>> {
-    let sql = "SELECT t.id, a.state, a.outcome FROM tasks t
+    let sql = "SELECT t.id, a.state FROM tasks t
                JOIN assignments a ON a.id = t.assignment_id WHERE t.project_id = ?1";
     let mut query = db.prepare(sql)?;
     let rows = query.query_map([project.0], |row| {
         let state: String = row.get(1)?;
-        let outcome: Option<String> = row.get(2)?;
-        let outcome = outcome.as_deref().and_then(Outcome::parse);
-        let progress = match (AssignmentState::parse(&state), outcome) {
-            (Some(AssignmentState::Cancelled), _) => Progress::Open,
-            (Some(AssignmentState::Done), Some(Outcome::Changed)) => Progress::Finished,
-            (Some(AssignmentState::Done), _) => Progress::Satisfied,
+        let progress = match AssignmentState::parse(&state) {
+            Some(AssignmentState::Cancelled) => Progress::Open,
+            Some(AssignmentState::InReview | AssignmentState::Approved) => Progress::Finished,
+            Some(AssignmentState::Done) => Progress::Satisfied,
             _ => Progress::Assigned,
         };
         Ok((TaskId(row.get(0)?), progress))

@@ -232,10 +232,10 @@ Goal: you talk to the planner and get a graph that you can inspect and approve.
 
 Goal: the complete loop works for one worker at a time. This is the first version worth using daily.
 
-- [ ] Changes for review
-  - [ ] Commit the worker's changes with the task ID and summary
-  - [ ] Run the configured checks and attach the results
-  - [ ] Freeze the reviewed commit, so that later edits need a new review
+- [x] Changes for review
+  - [x] Commit the worker's changes with the task ID and summary
+  - [x] Run the configured checks and attach the results
+  - [x] Freeze the reviewed commit, so that later edits need a new review
 - [ ] Review policy
   - [ ] Let the planner suggest human or agent review for each task
   - [ ] Let `choreographer.toml` require human review for everything or for certain paths
@@ -247,12 +247,12 @@ Goal: the complete loop works for one worker at a time. This is the first versio
   - [ ] Start a separate read-only session with the specification and the diff
   - [ ] Require a structured verdict with findings
   - [ ] Hand over to you after three rounds without approval
-- [ ] Send requested changes back to the same worker session
-- [ ] Integration
-  - [ ] Merge one assignment at a time in a worktree owned by the daemon
-  - [ ] Run the checks on the merged result before moving the integration branch
-  - [ ] Move the branch only if it still points to the expected commit, so that a crash cannot lose or repeat a merge
-  - [ ] Send conflicts to a worker, and review the result again
+- [x] Send requested changes back to the same worker session
+- [x] Integration
+  - [x] Merge one assignment at a time in a worktree owned by the daemon
+  - [x] Run the checks on the merged result before moving the integration branch
+  - [x] Move the branch only if it still points to the expected commit, so that a crash cannot lose or repeat a merge
+  - [x] Send conflicts to a worker, and review the result again
 - [ ] Main branch
   - [ ] Bring new commits from main into the integration branch
   - [ ] Add `choreographer promote`, which refuses to touch a dirty checkout

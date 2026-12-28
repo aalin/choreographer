@@ -17,6 +17,10 @@ pub enum AssignmentState {
     Running,
     /// The worker asked a question.
     NeedsInput,
+    /// The work is complete and waits for a decision about it.
+    InReview,
+    /// Waiting to be merged, or being merged.
+    Approved,
     Done,
     /// Waiting for the user to retry or cancel.
     Failed,
@@ -40,10 +44,12 @@ impl Outcome {
 }
 
 impl AssignmentState {
-    const ALL: [(Self, &str); 6] = [
+    const ALL: [(Self, &str); 8] = [
         (Self::Queued, "queued"),
         (Self::Running, "running"),
         (Self::NeedsInput, "needs_input"),
+        (Self::InReview, "in_review"),
+        (Self::Approved, "approved"),
         (Self::Done, "done"),
         (Self::Failed, "failed"),
         (Self::Cancelled, "cancelled"),
@@ -73,6 +79,8 @@ pub struct Assignment {
     pub outcome: Option<Outcome>,
     /// The worker's summary, or the reason for a failure.
     pub summary: Option<String>,
+    /// Why approved work could not be merged.
+    pub problem: Option<String>,
     pub question: Option<Question>,
 }
 
@@ -80,6 +88,24 @@ pub struct Assignment {
 pub struct Question {
     pub question: String,
     pub options: Vec<String>,
+}
+
+/// Work that is ready for a decision. Any later change gives it another commit.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Review {
+    pub assignment: AssignmentId,
+    pub commit: String,
+    pub checks: Vec<Check>,
+    pub diff: String,
+}
+
+/// The result of a command from `[checks]`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Check {
+    pub command: String,
+    pub passed: bool,
+    /// The last lines.
+    pub output: String,
 }
 
 /// What a worker says it achieved.
@@ -96,8 +122,14 @@ pub enum Outcome {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum RunEnd {
-    /// The worker called `submit_work`.
+    /// The worker called `submit_work`, and there is nothing to merge.
     Submitted,
+    /// The worker called `submit_work`, and its changes need a review.
+    ForReview,
+    /// The approved work is part of the integration branch.
+    Merged,
+    /// The approved work does not fit the integration branch. The worker is told why.
+    Outdated(String),
     /// The worker called `ask_question`.
     Asked,
     /// The turn ended normally, but without either of the calls above.
@@ -115,7 +147,7 @@ pub enum RunEnd {
 pub struct Next {
     pub state: AssignmentState,
     /// What to tell the agent when its session continues.
-    pub prompt: Option<&'static str>,
+    pub prompt: Option<String>,
     /// Why the user has to act.
     pub problem: Option<String>,
 }
@@ -135,8 +167,8 @@ pub fn after_run(end: RunEnd, reminded: bool, crashes: u32) -> Next {
         prompt: None,
         problem: None,
     };
-    let queued = |prompt| Next {
-        prompt: Some(prompt),
+    let queued = |prompt: &str| Next {
+        prompt: Some(prompt.into()),
         ..state(AssignmentState::Queued)
     };
     let failed = |problem: String| Next {
@@ -144,7 +176,9 @@ pub fn after_run(end: RunEnd, reminded: bool, crashes: u32) -> Next {
         ..state(AssignmentState::Failed)
     };
     match end {
-        RunEnd::Submitted => state(AssignmentState::Done),
+        RunEnd::Submitted | RunEnd::Merged => state(AssignmentState::Done),
+        RunEnd::ForReview => state(AssignmentState::InReview),
+        RunEnd::Outdated(prompt) => queued(&prompt),
         RunEnd::Asked => state(AssignmentState::NeedsInput),
         RunEnd::Cancelled => state(AssignmentState::Cancelled),
         RunEnd::Interrupted => queued(CONTINUE),
@@ -153,6 +187,26 @@ pub fn after_run(end: RunEnd, reminded: bool, crashes: u32) -> Next {
         RunEnd::Crashed if crashes + 1 < MAX_CRASHES => queued(CONTINUE),
         RunEnd::Crashed => failed(format!("The worker crashed {MAX_CRASHES} times")),
         RunEnd::Failed(problem) => failed(problem),
+    }
+}
+
+/// The same for a run that merges approved work. No agent takes part in it, so if it fails, the
+/// user decides again.
+pub fn after_merge(end: RunEnd, crashes: u32) -> Next {
+    let state = |state, problem| Next {
+        state,
+        prompt: None,
+        problem,
+    };
+    match end {
+        RunEnd::Interrupted => state(AssignmentState::Approved, None),
+        RunEnd::Crashed if crashes + 1 < MAX_CRASHES => state(AssignmentState::Approved, None),
+        RunEnd::Crashed => {
+            let problem = format!("Merging was cut off {MAX_CRASHES} times");
+            state(AssignmentState::InReview, Some(problem))
+        }
+        RunEnd::Failed(problem) => state(AssignmentState::InReview, Some(problem)),
+        end => after_run(end, false, crashes),
     }
 }
 
@@ -165,7 +219,7 @@ mod tests {
         let first = after_run(RunEnd::Incomplete, false, 0);
         assert_eq!(
             (first.state, first.prompt),
-            (AssignmentState::Queued, Some(REMINDER))
+            (AssignmentState::Queued, Some(REMINDER.into()))
         );
         let second = after_run(RunEnd::Incomplete, true, 0);
         assert_eq!(second.state, AssignmentState::Failed);
@@ -184,8 +238,20 @@ mod tests {
         let next = after_run(RunEnd::Interrupted, true, 99);
         assert_eq!(
             (next.state, next.prompt),
-            (AssignmentState::Queued, Some(CONTINUE))
+            (AssignmentState::Queued, Some(CONTINUE.into()))
         );
+    }
+
+    #[test]
+    fn a_failed_merge_needs_a_new_decision_but_an_interrupted_one_goes_on() {
+        let state = |end| after_merge(end, 0).state;
+        assert_eq!(state(RunEnd::Interrupted), AssignmentState::Approved);
+        assert_eq!(state(RunEnd::Crashed), AssignmentState::Approved);
+        assert_eq!(state(RunEnd::Failed("x".into())), AssignmentState::InReview);
+        assert_eq!(state(RunEnd::Merged), AssignmentState::Done);
+        let outdated = after_merge(RunEnd::Outdated("Conflict".into()), 0);
+        assert_eq!(outdated.state, AssignmentState::Queued);
+        assert_eq!(outdated.prompt.as_deref(), Some("Conflict"));
     }
 
     #[test]

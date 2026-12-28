@@ -4,15 +4,22 @@ use crate::process;
 use crate::server::Server;
 use crate::store::StoredAssignment;
 use crate::supervise::{Context, ERRORS, GRACE, Stop, tail};
-use crate::worktree::Slot;
+use crate::worktree::{self, Merge, Slot};
 use crate::{Error, Result};
-use choreographer_core::assignment::{AssignmentId, Outcome, RunEnd};
+use choreographer_core::assignment::{AssignmentId, Check, Outcome, RunEnd};
 use choreographer_core::protocol::WorkerCall;
+use std::collections::VecDeque;
 use std::path::PathBuf;
 use std::process::Command;
 use std::thread;
 use std::time::{Duration, Instant};
 use tracing::{info, warn};
+
+/// How much of a check's output is kept.
+const CHECK_LINES: usize = 60;
+
+const OUTDATED: &str = "Your work was approved, but other work was merged in the meantime and yours \
+    does not fit it any more. Your changes were applied again on top of the new state.";
 
 /// Everything that the work needs, so that it does not have to ask the shared state.
 pub struct Job {
@@ -45,14 +52,15 @@ impl Server {
         let mut report = self.state().runs[&job.context.owner].report.clone();
         let mut end = match (stopped, &report, worked) {
             (Some(RunEnd::Cancelled), ..) => RunEnd::Cancelled,
-            // A result counts, even if the process had to be stopped afterwards.
+            // A result counts, even if the process had to be stopped afterwards. Saving it finds
+            // out whether it needs a review.
             (_, Some(WorkerCall::SubmitWork { .. }), _) => RunEnd::Submitted,
             (_, Some(WorkerCall::AskQuestion { .. }), _) => RunEnd::Asked,
             (Some(stopped), ..) => stopped,
             (None, None, Ok(end)) => end,
             (None, None, Err(error)) => RunEnd::Failed(error.0),
         };
-        if let Err(error) = self.save(job, &end, &mut report) {
+        if let Err(error) = self.save(job, &mut end, &mut report) {
             end = RunEnd::Failed(format!("The work could not be saved: {error}"));
         }
         info!(
@@ -67,33 +75,156 @@ impl Server {
         self.reconcile();
     }
 
-    /// Commits the work and frees the slot.
-    fn save(&self, job: &Job, end: &RunEnd, report: &mut Option<WorkerCall>) -> Result<()> {
+    /// Commits the work, checks it and frees the slot.
+    fn save(&self, job: &Job, end: &mut RunEnd, report: &mut Option<WorkerCall>) -> Result<()> {
+        let saved = match (&*end, report) {
+            (RunEnd::Submitted, Some(WorkerCall::SubmitWork { outcome, summary })) => self
+                .freeze(job, outcome, summary)
+                .map(|changed| *end = changed),
+            _ => Ok(()),
+        };
+        job.slot().release()?;
+        saved
+    }
+
+    /// Turns the work into the commit that is reviewed, and returns how the run ended.
+    fn freeze(&self, job: &Job, outcome: &mut Outcome, summary: &str) -> Result<RunEnd> {
         let slot = job.slot();
-        if let (RunEnd::Submitted, Some(WorkerCall::SubmitWork { outcome, summary })) =
-            (end, report)
-        {
-            let title = &job.assignment.shown.title;
-            let message = format!(
-                "{title}\n\n{summary}\n\nChoreographer-Assignment: {}",
-                job.id().0
-            );
-            let base = self.state().store.assignment(job.id())?.base;
-            let base = base.ok_or_else(|| Error("the work has no starting point".into()))?;
-            // Trust the files more than the report.
-            if slot.finish(&base, &message)? {
-                *outcome = Outcome::Changed;
-            } else if *outcome == Outcome::Changed {
+        let title = &job.assignment.shown.title;
+        let message = format!(
+            "{title}\n\n{summary}\n\nChoreographer-Task: {}",
+            job.assignment.task.0
+        );
+        let base = self.state().store.assignment(job.id())?.base;
+        let base = base.ok_or_else(|| Error("the work has no starting point".into()))?;
+        // Trust the files more than the report.
+        let Some(commit) = slot.finish(&base, &message)? else {
+            if *outcome == Outcome::Changed {
                 *outcome = Outcome::NoChange;
             }
+            return Ok(RunEnd::Submitted);
+        };
+        *outcome = Outcome::Changed;
+        let checks = self.check(job)?;
+        // What the checks left behind was not made by the worker.
+        slot.discard()?;
+        let Some(checks) = checks else {
+            return Ok(self.stopped(&job.context).unwrap_or(RunEnd::Interrupted));
+        };
+        self.state().store.set_work(job.id(), &commit, &checks)?;
+        Ok(RunEnd::ForReview)
+    }
+
+    /// Runs the project's checks in the slot. Returns nothing if the run was stopped.
+    fn check(&self, job: &Job) -> Result<Option<Vec<Check>>> {
+        let mut checks = Vec::new();
+        for text in &job.context.config.checks.commands {
+            self.state().activity(job.id(), format!("$ {text}"));
+            let mut command = Command::new("sh");
+            let script = format!("exec 2>&1\n{text}");
+            command.args(["-c", &script]).current_dir(&job.slot);
+            let mut output = VecDeque::new();
+            let keep = |line: &str| {
+                output.push_back(line.to_owned());
+                if output.len() > CHECK_LINES {
+                    output.pop_front();
+                }
+                false
+            };
+            let status = self.supervise(&job.context, command, "", "checks.log", keep)?;
+            let Some(status) = status.filter(|_| self.stopped(&job.context).is_none()) else {
+                return Ok(None);
+            };
+            checks.push(Check {
+                command: text.clone(),
+                passed: status.success(),
+                output: Vec::from(output).join("\n"),
+            });
         }
-        slot.release()
+        Ok(Some(checks))
+    }
+
+    pub(crate) fn run_merge(&self, job: &Job) {
+        let id = job.id();
+        let merged = self.merge(job);
+        let end = match (merged, self.stopped(&job.context)) {
+            // It cannot be taken back any more.
+            (Ok(RunEnd::Merged), _) => RunEnd::Merged,
+            (_, Some(stopped)) => stopped,
+            (Ok(end), None) => end,
+            (Err(error), None) => RunEnd::Failed(error.0),
+        };
+        info!(assignment = id.0, ?end, "merge ended");
+        if end == RunEnd::Merged
+            && let Err(error) = worktree::delete_work_branch(&job.context.path, id)
+        {
+            warn!(%error, "could not delete a merged branch");
+        }
+        if let Err(error) = self.state().end_run(id, &end, None, None) {
+            warn!(%error, assignment = id.0, "could not record the end of a merge");
+        }
+        self.reconcile();
+    }
+
+    /// Brings approved work into the integration branch. Safe to repeat after a crash.
+    fn merge(&self, job: &Job) -> Result<RunEnd> {
+        let (slot, context) = (job.slot(), &job.context);
+        let work = &job.assignment;
+        let commit = work.commit.as_deref();
+        let commit = commit.ok_or_else(|| Error("there is no finished work".into()))?;
+        let workspace = &context.config.workspace;
+        let tip = slot.show_integration(workspace, job.max_build_output)?;
+        if slot.contains(commit)? {
+            return Ok(RunEnd::Merged);
+        }
+        let message = format!(
+            "Merge \"{}\"\n\nChoreographer-Task: {}",
+            work.shown.title, work.task.0
+        );
+        let merged = match slot.merge(commit, &message)? {
+            Merge::Commit(merged) => merged,
+            Merge::Conflict(files) => {
+                return Ok(RunEnd::Outdated(format!(
+                    "{OUTDATED}\n\nThese files have conflict markers now: {}\n\nResolve the \
+                     conflicts so that both changes keep their purpose. Then check the result \
+                     and call submit_work again.",
+                    files.join(", ")
+                )));
+            }
+        };
+        // Without other work in between, this is what was checked before the review.
+        if merged != commit && !context.config.checks.commands.is_empty() {
+            self.setup(job)?;
+            let Some(checks) = self.check(job)? else {
+                return Ok(RunEnd::Interrupted);
+            };
+            // The reviewer accepted what had already failed.
+            let accepted = |check: &Check| {
+                (work.checks.iter()).any(|c| !c.passed && c.command == check.command)
+            };
+            if let Some(check) = checks
+                .iter()
+                .find(|check| !check.passed && !accepted(check))
+            {
+                return Ok(RunEnd::Outdated(format!(
+                    "{OUTDATED}\n\nThere are no conflicts, but `{}` fails now:\n\n{}\n\nFix \
+                     this, and call submit_work again.",
+                    check.command, check.output
+                )));
+            }
+        }
+        worktree::move_integration(&context.path, &tip, &merged)?;
+        Ok(RunEnd::Merged)
     }
 
     fn work(&self, job: &Job, cost: &mut Option<f64>) -> Result<RunEnd> {
         let id = job.id();
         let (workspace, limit) = (&job.context.config.workspace, job.max_build_output);
-        if job.assignment.base.is_some() {
+        let commit = job.assignment.commit.as_deref();
+        if let Some(commit) = commit.filter(|_| job.assignment.outdated) {
+            let base = job.slot().replay(id, commit, workspace, limit)?;
+            self.state().store.set_base(id, &base)?;
+        } else if job.assignment.base.is_some() {
             job.slot().resume(id, workspace, limit)?;
         } else {
             let base = job.slot().start(id, workspace, limit)?;
@@ -159,6 +290,19 @@ impl Server {
                 Ok(None) => break,
                 Err(error) => {
                     warn!(%error, "could not start a planner");
+                    break;
+                }
+            }
+        }
+        loop {
+            match state.start_merge(&self.paths) {
+                Ok(Some(job)) => {
+                    let server = self.clone();
+                    thread::spawn(move || server.run_merge(&job));
+                }
+                Ok(None) => break,
+                Err(error) => {
+                    warn!(%error, "could not start a merge");
                     break;
                 }
             }

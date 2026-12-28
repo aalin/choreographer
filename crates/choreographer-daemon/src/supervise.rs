@@ -36,6 +36,8 @@ pub struct Active {
     pub project: ProjectId,
     /// The worktree that a worker uses.
     pub slot: Option<usize>,
+    /// The run merges approved work.
+    pub merging: bool,
     /// Proves that a call comes from this run's agent.
     pub token: String,
     pub process: Option<Process>,
@@ -51,6 +53,7 @@ impl Active {
             run,
             project,
             slot,
+            merging: false,
             token,
             process: None,
             stop: None,

@@ -148,6 +148,8 @@ fn assignment_state(state: AssignmentState) -> (&'static str, Color) {
         AssignmentState::Queued => ("waiting", Color::DarkGray),
         AssignmentState::Running => ("working", Color::Cyan),
         AssignmentState::NeedsInput => ("needs answer", Color::Yellow),
+        AssignmentState::InReview => ("to review", Color::Yellow),
+        AssignmentState::Approved => ("merging", Color::Magenta),
         AssignmentState::Done => ("done", Color::Green),
         AssignmentState::Failed => ("failed", Color::Red),
         AssignmentState::Cancelled => ("cancelled", Color::DarkGray),

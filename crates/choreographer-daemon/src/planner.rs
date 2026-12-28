@@ -3,6 +3,7 @@
 
 use crate::agent::Role;
 use crate::config::ProjectConfig;
+use crate::config::Workspace;
 use crate::server::{Server, State};
 use crate::store::{Change, Decision, Owner, StoredProject};
 use crate::supervise::{Active, Context, mark};
@@ -41,16 +42,18 @@ impl Server {
                 .join("planner"),
         };
         let mut cost = None;
-        let end = slot.show_integration().and_then(|()| {
-            let session = job.session.as_deref();
-            self.converse(
-                &job.context,
-                session,
-                &slot.directory,
-                &job.prompt,
-                &mut cost,
-            )
-        });
+        let end = slot
+            .show_integration(&Workspace::default(), u64::MAX)
+            .and_then(|_| {
+                let session = job.session.as_deref();
+                self.converse(
+                    &job.context,
+                    session,
+                    &slot.directory,
+                    &job.prompt,
+                    &mut cost,
+                )
+            });
         let end = end.unwrap_or_else(|error| RunEnd::Failed(error.0));
         let end = self.stopped(&job.context).unwrap_or(end);
         info!(project = project.0, run = run.0, ?end, "planner turn ended");

@@ -13,6 +13,22 @@ use std::process::Command;
 
 pub const INTEGRATION: &str = "choreographer/integration";
 
+/// Hooks and signing are made for people: they can ask questions or refuse unfinished work.
+const UNATTENDED: [&str; 4] = [
+    "-c",
+    "core.hooksPath=/dev/null",
+    "-c",
+    "commit.gpgSign=false",
+];
+
+/// What happened when approved work was merged in a slot.
+pub enum Merge {
+    /// The integration branch would be at this commit.
+    Commit(String),
+    /// These files have conflicts.
+    Conflict(Vec<String>),
+}
+
 pub fn work_branch(id: AssignmentId) -> String {
     format!("choreographer/work/{}", id.0)
 }
@@ -37,6 +53,34 @@ pub fn ensure_integration(project: &Path) -> Result<()> {
     Ok(())
 }
 
+/// Moves the integration branch, unless it changed since it was at `from`.
+pub fn move_integration(project: &Path, from: &str, to: &str) -> Result<()> {
+    let reference = format!("refs/heads/{INTEGRATION}");
+    let list = run(project, &["worktree", "list", "--porcelain"])?;
+    if list
+        .lines()
+        .any(|line| line == format!("branch {reference}"))
+    {
+        // Its files would silently stay behind.
+        return Err(Error(format!(
+            "{INTEGRATION} is checked out in a worktree of yours. Switch to another branch there."
+        )));
+    }
+    run(project, &["update-ref", &reference, to, from])?;
+    Ok(())
+}
+
+pub fn delete_work_branch(project: &Path, id: AssignmentId) -> Result<()> {
+    run(project, &["branch", "--quiet", "-D", &work_branch(id)])?;
+    Ok(())
+}
+
+pub fn diff(project: &Path, base: &str, commit: &str) -> Result<String> {
+    // The user's settings could add colours or start another program.
+    let args = ["diff", "--no-color", "--no-ext-diff", base, commit];
+    run(project, &args)
+}
+
 impl Slot<'_> {
     /// Puts the slot on a new branch for the assignment, and returns the commit it starts from.
     pub fn start(&self, id: AssignmentId, workspace: &Workspace, max_bytes: u64) -> Result<String> {
@@ -54,6 +98,67 @@ impl Slot<'_> {
             ],
         )?;
         self.copy_files(workspace)?;
+        self.head()
+    }
+
+    /// Applies finished work again on top of the integration branch, and returns the commit it
+    /// starts from now. Conflicts stay in the files for the worker.
+    pub fn replay(
+        &self,
+        id: AssignmentId,
+        commit: &str,
+        workspace: &Workspace,
+        max_bytes: u64,
+    ) -> Result<String> {
+        let base = self.start(id, workspace, max_bytes)?;
+        let applied = run(
+            &self.directory,
+            &["cherry-pick", "--no-commit", "--allow-empty", commit],
+        );
+        if let Err(error) = applied
+            && self.conflicts()?.is_empty()
+        {
+            return Err(error);
+        }
+        // Git refuses to commit or reset while it knows about conflicts. The files keep them.
+        run(&self.directory, &["reset", "--quiet"])?;
+        Ok(base)
+    }
+
+    /// Merges a commit into the integrated work, without moving the integration branch.
+    pub fn merge(&self, commit: &str, message: &str) -> Result<Merge> {
+        let mut args = UNATTENDED.to_vec();
+        args.extend(["merge", "--quiet", "--message", message, commit]);
+        if let Err(error) = run(&self.directory, &args) {
+            let conflicts = self.conflicts()?;
+            self.discard()?;
+            if conflicts.is_empty() {
+                return Err(error);
+            }
+            return Ok(Merge::Conflict(conflicts));
+        }
+        Ok(Merge::Commit(self.head()?))
+    }
+
+    /// Removes everything that is not in a commit, except files that git ignores.
+    pub fn discard(&self) -> Result<()> {
+        run(&self.directory, &["reset", "--quiet", "--hard"])?;
+        run(&self.directory, &["clean", "--quiet", "-ffd"])?;
+        Ok(())
+    }
+
+    pub fn contains(&self, commit: &str) -> Result<bool> {
+        let args = ["merge-base", "--is-ancestor", commit, "HEAD"];
+        Ok(git(&self.directory, &args)?.is_some())
+    }
+
+    fn conflicts(&self) -> Result<Vec<String>> {
+        let args = ["diff", "--name-only", "--diff-filter=U"];
+        let files = run(&self.directory, &args)?;
+        Ok(files.lines().map(str::to_owned).collect())
+    }
+
+    fn head(&self) -> Result<String> {
         run(&self.directory, &["rev-parse", "HEAD"])
     }
 
@@ -64,15 +169,16 @@ impl Slot<'_> {
         self.copy_files(workspace)
     }
 
-    /// Shows the integrated work, for an agent that only reads.
-    pub fn show_integration(&self) -> Result<()> {
+    /// Shows the integrated work without a branch, and returns its commit.
+    pub fn show_integration(&self, workspace: &Workspace, max_bytes: u64) -> Result<String> {
         ensure_integration(self.project)?;
-        self.prepare(&Workspace::default(), u64::MAX)?;
+        self.prepare(workspace, max_bytes)?;
         run(
             &self.directory,
             &["checkout", "--quiet", "--detach", INTEGRATION],
         )?;
-        Ok(())
+        self.copy_files(workspace)?;
+        self.head()
     }
 
     /// Commits everything in the slot and lets go of its branch, so that another assignment
@@ -89,11 +195,12 @@ impl Slot<'_> {
         Ok(())
     }
 
-    /// Turns all work since `base` into one commit. Returns whether there was any.
-    pub fn finish(&self, base: &str, message: &str) -> Result<bool> {
+    /// Turns all work since `base` into one commit, and returns it if there was any.
+    pub fn finish(&self, base: &str, message: &str) -> Result<Option<String>> {
         run(&self.directory, &["reset", "--quiet", "--soft", base])?;
         self.commit(message)?;
-        Ok(run(&self.directory, &["rev-parse", "HEAD"])? != base)
+        let commit = self.head()?;
+        Ok((commit != base).then_some(commit))
     }
 
     fn commit(&self, message: &str) -> Result<()> {
@@ -101,15 +208,7 @@ impl Slot<'_> {
         if git(&self.directory, &["diff", "--cached", "--quiet"])?.is_some() {
             return Ok(());
         }
-        // Hooks and signing are made for people: they can ask questions or refuse unfinished
-        // work.
-        let settings = [
-            "-c",
-            "core.hooksPath=/dev/null",
-            "-c",
-            "commit.gpgSign=false",
-        ];
-        let mut args = settings.to_vec();
+        let mut args = UNATTENDED.to_vec();
         args.extend(["commit", "--quiet", "--message", message]);
         run(&self.directory, &args)?;
         Ok(())
@@ -121,8 +220,7 @@ impl Slot<'_> {
         }
         // Normally this was done before. It matters after a crash or a failed commit.
         self.release()?;
-        run(&self.directory, &["reset", "--quiet", "--hard"])?;
-        run(&self.directory, &["clean", "--quiet", "-ffd"])?;
+        self.discard()?;
         let cloned = || workspace.clone.iter().map(|name| self.directory.join(name));
         if cloned().map(|path| size(&path)).sum::<u64>() > max_bytes {
             for path in cloned().filter(|path| path.exists()) {
@@ -388,7 +486,13 @@ mod tests {
             .resume(ONE, &setup.workspace, u64::MAX)
             .unwrap();
         setup.write("code", "done");
-        assert!(setup.slot().finish(&base, "Add the feature").unwrap());
+        assert!(
+            setup
+                .slot()
+                .finish(&base, "Add the feature")
+                .unwrap()
+                .is_some()
+        );
 
         let log = run(&setup.project, &["log", "--format=%s", &work_branch(ONE)]).unwrap();
         assert_eq!(log, "Add the feature\nstart");
@@ -401,7 +505,7 @@ mod tests {
     fn finishing_without_changes_makes_no_commit() {
         let setup = Setup::new();
         let base = setup.start(ONE);
-        assert!(!setup.slot().finish(&base, "Nothing").unwrap());
+        assert!(setup.slot().finish(&base, "Nothing").unwrap().is_none());
     }
 
     #[test]
@@ -413,7 +517,7 @@ mod tests {
         let branch = run(&setup.project, &["branch", "--show-current"]).unwrap();
         let base = setup.start(ONE);
         setup.write("code", "done");
-        assert!(setup.slot().finish(&base, "Work").unwrap());
+        assert!(setup.slot().finish(&base, "Work").unwrap().is_some());
         assert_eq!(
             run(&setup.project, &["branch", "--show-current"]).unwrap(),
             branch

@@ -4,7 +4,7 @@
 mod support;
 
 use choreographer_client::Client;
-use choreographer_core::assignment::{Assignment, AssignmentState, Outcome};
+use choreographer_core::assignment::{Assignment, AssignmentState, Outcome, Review};
 use choreographer_core::graph::{Author, Progress};
 use choreographer_core::project::ProjectState;
 use choreographer_core::protocol::{Command, Opened, Reply, Speaker};
@@ -75,6 +75,12 @@ fn done(client: &mut Client, command: Command) {
     assert_eq!(client.request(command).unwrap(), Reply::Done);
 }
 
+fn trust(client: &mut Client, workers: &Workers) {
+    let (project, _) = open(client, &workers.setup.project());
+    let (path, commands) = (project.path, project.untrusted);
+    done(client, Command::Trust { path, commands });
+}
+
 fn assignments(client: &mut Client, workers: &Workers) -> Vec<Assignment> {
     let path = workers.setup.project();
     match client.request(Command::Open { path }).unwrap() {
@@ -112,6 +118,31 @@ fn wait_for(
     last.unwrap()
 }
 
+/// Waits until the assignment is ready for a review, and returns what the reviewer sees.
+fn review(client: &mut Client, workers: &Workers, index: usize) -> Review {
+    let assignment = wait_for(client, workers, index, AssignmentState::InReview).id;
+    match client.request(Command::ReadReview { assignment }).unwrap() {
+        Reply::Review(review) => *review,
+        other => panic!("{other:?}"),
+    }
+}
+
+fn approve(client: &mut Client, review: &Review) {
+    let (assignment, commit) = (review.assignment, review.commit.clone());
+    done(client, Command::Approve { assignment, commit });
+}
+
+fn request_changes(client: &mut Client, review: &Review, comment: &str) {
+    let command = Command::RequestChanges {
+        assignment: review.assignment,
+        commit: review.commit.clone(),
+        comment: comment.into(),
+    };
+    done(client, command);
+}
+
+const INTEGRATION: &str = "choreographer/integration";
+
 fn read_pid(file: &Path) -> Pid {
     let mut pid = None;
     eventually("the script wrote its process ID", || {
@@ -136,12 +167,12 @@ fn a_task_becomes_one_commit_on_its_own_branch() {
         "Add a file",
         "echo hello > new; submit changed 'Added it.'",
     );
-    let assignment = wait(&mut client, &workers, AssignmentState::Done);
+    let assignment = wait(&mut client, &workers, AssignmentState::InReview);
     assert_eq!(assignment.outcome, Some(Outcome::Changed));
     assert_eq!(assignment.summary.as_deref(), Some("Added it."));
 
     let branch = "choreographer/work/1";
-    let message = "Add a file\n\nAdded it.\n\nChoreographer-Assignment: 1";
+    let message = "Add a file\n\nAdded it.\n\nChoreographer-Task: 1";
     assert_eq!(workers.git(&["log", "-1", "--format=%B", branch]), message);
     assert_eq!(workers.git(&["show", &format!("{branch}:new")]), "hello");
     let count = [
@@ -184,7 +215,7 @@ fn the_files_decide_whether_something_changed() {
         "echo x > new; submit no_change 'Nothing.'",
     );
     let claimed = wait_for(&mut client, &workers, 0, AssignmentState::Done);
-    let hidden = wait_for(&mut client, &workers, 1, AssignmentState::Done);
+    let hidden = wait_for(&mut client, &workers, 1, AssignmentState::InReview);
     assert_eq!(claimed.outcome, Some(Outcome::NoChange));
     assert_eq!(hidden.outcome, Some(Outcome::Changed));
 }
@@ -212,7 +243,7 @@ fn an_answer_continues_the_same_session() {
         client.request(answer).unwrap(),
         Reply::Error { .. }
     ));
-    let assignment = wait(&mut client, &workers, AssignmentState::Done);
+    let assignment = wait(&mut client, &workers, AssignmentState::InReview);
     assert_eq!(assignment.question, None);
     let content = workers.git(&["show", "choreographer/work/1:new"]);
     assert_eq!(content, "half\nThe answer to your question: yes");
@@ -320,7 +351,7 @@ fn long_task(pid: &Path) -> String {
 }
 
 fn assert_continued(client: &mut Client, workers: &Workers) {
-    wait(client, workers, AssignmentState::Done);
+    wait(client, workers, AssignmentState::InReview);
     let content = workers.git(&["show", "choreographer/work/1:new"]);
     assert_eq!(content, "unfinished\nfinished");
     assert_eq!(workers.messages().len(), 1, "it was the same session");
@@ -411,18 +442,13 @@ fn setup_commands_need_trust_and_come_from_the_users_checkout() {
         submit changed Done";
     add(&mut client, &workers, "First", script);
     add(&mut client, &workers, "Second", "submit no_change Done");
-    let (project, _) = open(&mut client, &workers.setup.project());
     assert_eq!(
         assignments(&mut client, &workers)[0].state,
         AssignmentState::Queued
     );
-    let trust = Command::Trust {
-        path: project.path,
-        commands: project.untrusted,
-    };
-    done(&mut client, trust);
+    trust(&mut client, &workers);
     for index in [0, 1] {
-        wait_for(&mut client, &workers, index, AssignmentState::Done);
+        wait_for(&mut client, &workers, index, AssignmentState::InReview);
         let file = format!("choreographer/work/{}:setup.log", index + 1);
         assert_eq!(workers.git(&["show", &file]), "user");
     }
@@ -432,12 +458,7 @@ fn setup_commands_need_trust_and_come_from_the_users_checkout() {
 fn a_failing_setup_command_is_reported() {
     let workers = Workers::with_settings("[workspace]\nsetup = [\"echo broken >&2; exit 3\"]");
     let mut client = workers.setup.open();
-    let (project, _) = open(&mut client, &workers.setup.project());
-    let trust = Command::Trust {
-        path: project.path,
-        commands: project.untrusted,
-    };
-    done(&mut client, trust);
+    trust(&mut client, &workers);
     add(
         &mut client,
         &workers,
@@ -561,18 +582,19 @@ fn a_conversation_becomes_a_plan_that_runs_after_approval() {
         revision: 0,
     };
     done(&mut client, accept);
-    eventually("both tasks are done", || {
-        let assignments = assignments(&mut client, &workers);
-        assignments.len() == 2 && assignments.iter().all(|a| a.state == AssignmentState::Done)
+    eventually("the second task started", || {
+        assignments(&mut client, &workers).len() == 2
     });
+    let work = review(&mut client, &workers, 1);
+    approve(&mut client, &work);
+    wait_for(&mut client, &workers, 1, AssignmentState::Done);
     eventually("the planner heard about both", || {
         let events = chat(&mut client, &workers, Speaker::Event).join("\n");
         events.contains("Base-is-done") && events.contains("Top-is-done")
     });
     let plan = opened(&mut client, &workers).plan;
     let progress: Vec<_> = plan.states.iter().map(|state| state.progress).collect();
-    // The changes of the second one are not merged yet.
-    assert_eq!(progress, [Progress::Satisfied, Progress::Finished]);
+    assert_eq!(progress, [Progress::Satisfied; 2]);
 }
 
 #[test]
@@ -762,4 +784,240 @@ fn the_planner_can_cancel_work_and_hears_when_it_ended() {
     });
     let progress = opened(&mut client, &workers).plan.states[0].progress;
     assert_eq!(progress, Progress::Open);
+}
+
+#[test]
+fn approved_work_is_merged_and_starts_what_depends_on_it() {
+    let workers = Workers::with_settings("[checks]\ncommands = [\"cat new\", \"test -e other\"]");
+    let mut client = workers.setup.open();
+    trust(&mut client, &workers);
+    add(
+        &mut client,
+        &workers,
+        "Add",
+        "echo hello > new; submit changed Added",
+    );
+    let review = review(&mut client, &workers, 0);
+    assert!(review.diff.contains("+hello"), "{}", review.diff);
+    let checks: Vec<_> = review
+        .checks
+        .iter()
+        .map(|c| (c.passed, c.output.as_str()))
+        .collect();
+    assert_eq!(checks, [(true, "hello"), (false, "")]);
+    let progress = opened(&mut client, &workers).plan.states[0].progress;
+    assert_eq!(progress, Progress::Finished);
+
+    // A decision about another commit does not count.
+    let assignment = review.assignment;
+    let commit = workers.git(&["rev-parse", "HEAD"]);
+    let old = client
+        .request(Command::Approve { assignment, commit })
+        .unwrap();
+    assert!(matches!(old, Reply::Error { .. }));
+
+    approve(&mut client, &review);
+    wait(&mut client, &workers, AssignmentState::Done);
+    assert_eq!(workers.git(&["rev-parse", INTEGRATION]), review.commit);
+    assert_eq!(
+        workers.git(&["branch", "--list", "choreographer/work/*"]),
+        ""
+    );
+    let progress = opened(&mut client, &workers).plan.states[0].progress;
+    assert_eq!(progress, Progress::Satisfied);
+}
+
+#[test]
+fn requested_changes_go_to_the_same_session_and_need_a_new_review() {
+    let workers = Workers::new();
+    let mut client = workers.setup.open();
+    let script = "echo $turn > new; submit changed \"Turn $turn\"";
+    add(&mut client, &workers, "Improve", script);
+    let first = review(&mut client, &workers, 0);
+    request_changes(&mut client, &first, "Use a better number");
+    let mut second = None;
+    eventually("the work was changed", || {
+        let state = assignments(&mut client, &workers)[0].state;
+        second = (state == AssignmentState::InReview).then(|| review(&mut client, &workers, 0));
+        second.is_some()
+    });
+    let second = second.unwrap();
+    assert_ne!(second.commit, first.commit);
+    assert!(
+        second.diff.contains("+2") && !second.diff.contains("+1\n"),
+        "{}",
+        second.diff
+    );
+    let messages = workers.messages();
+    assert_eq!(messages.len(), 1);
+    assert!(messages[0].contains("Use a better number"));
+    approve(&mut client, &second);
+    wait(&mut client, &workers, AssignmentState::Done);
+    assert_eq!(workers.git(&["rev-list", "--count", INTEGRATION]), "2");
+}
+
+#[test]
+fn a_conflict_goes_back_to_the_worker_and_is_reviewed_again() {
+    let workers = Workers::new();
+    let mut client = workers.setup.open();
+    let gate = workers.file("both");
+    let script = |name: &str| {
+        format!(
+            "if [ $turn = 1 ]; then echo {name} > file
+            echo {name} >> '{gate}'; while [ $(wc -l < '{gate}') -lt 2 ]; do sleep 0.05; done
+            else printf 'one\\ntwo\\n' > file; fi
+            submit changed Done",
+            gate = gate.display()
+        )
+    };
+    add(&mut client, &workers, "One", &script("one"));
+    add(&mut client, &workers, "Two", &script("two"));
+    let one = review(&mut client, &workers, 0);
+    let two = review(&mut client, &workers, 1);
+    approve(&mut client, &one);
+    wait_for(&mut client, &workers, 0, AssignmentState::Done);
+    approve(&mut client, &two);
+    let mut again = None;
+    eventually("the conflict is resolved", || {
+        let state = assignments(&mut client, &workers)[1].state;
+        again = (state == AssignmentState::InReview).then(|| review(&mut client, &workers, 1));
+        again
+            .as_ref()
+            .is_some_and(|again| again.commit != two.commit)
+    });
+    let again = again.unwrap();
+    assert!(
+        again.diff.contains("+two") && !again.diff.contains("+one"),
+        "{}",
+        again.diff
+    );
+    let messages = workers.messages();
+    assert!(
+        messages
+            .iter()
+            .any(|m| m.contains("conflict markers now: file"))
+    );
+    approve(&mut client, &again);
+    wait_for(&mut client, &workers, 1, AssignmentState::Done);
+    assert_eq!(
+        workers.git(&["show", &format!("{INTEGRATION}:file")]),
+        "one\ntwo"
+    );
+}
+
+#[test]
+fn work_that_breaks_the_checks_together_with_other_work_goes_back() {
+    let settings = "[checks]\ncommands = [\"[ ! -e a ] || [ ! -e b ] || test -e both\"]";
+    let workers = Workers::with_settings(settings);
+    let mut client = workers.setup.open();
+    trust(&mut client, &workers);
+    let gate = workers.file("both");
+    let script = |name: &str| {
+        format!(
+            "if [ $turn = 1 ]; then touch {name}
+            echo {name} >> '{gate}'; while [ $(wc -l < '{gate}') -lt 2 ]; do sleep 0.05; done
+            else touch both; fi
+            echo {name} > {name}; submit changed Done",
+            gate = gate.display()
+        )
+    };
+    add(&mut client, &workers, "One", &script("a"));
+    add(&mut client, &workers, "Two", &script("b"));
+    let (one, two) = (
+        review(&mut client, &workers, 0),
+        review(&mut client, &workers, 1),
+    );
+    approve(&mut client, &one);
+    wait_for(&mut client, &workers, 0, AssignmentState::Done);
+    approve(&mut client, &two);
+    eventually("the worker was told", || {
+        workers
+            .messages()
+            .iter()
+            .any(|m| m.contains("There are no conflicts, but"))
+    });
+    assert_eq!(
+        workers.git(&["rev-parse", INTEGRATION]),
+        one.commit,
+        "nothing broken is merged"
+    );
+    let mut again = None;
+    eventually("the work is fixed", || {
+        let state = assignments(&mut client, &workers)[1].state;
+        again = (state == AssignmentState::InReview).then(|| review(&mut client, &workers, 1));
+        again.is_some()
+    });
+    approve(&mut client, &again.unwrap());
+    wait_for(&mut client, &workers, 1, AssignmentState::Done);
+    workers.git(&["cat-file", "-e", &format!("{INTEGRATION}:both")]);
+}
+
+#[test]
+fn a_merge_continues_after_the_daemon_was_killed() {
+    let (started, go) = ("../../../../started", "../../../../go");
+    let settings = format!(
+        "[checks]\ncommands = [\"[ ! -e a ] || [ ! -e b ] || {{ touch {started}; \
+         while [ ! -e {go} ]; do sleep 0.05; done; }}\"]"
+    );
+    let workers = Workers::with_settings(&settings);
+    let mut client = workers.setup.open();
+    trust(&mut client, &workers);
+    let gate = workers.file("both");
+    for name in ["a", "b"] {
+        let script = format!(
+            "echo x > {name}; echo {name} >> '{gate}'
+            while [ $(wc -l < '{gate}') -lt 2 ]; do sleep 0.05; done; submit changed Done",
+            gate = gate.display()
+        );
+        add(&mut client, &workers, name, &script);
+    }
+    let (one, two) = (
+        review(&mut client, &workers, 0),
+        review(&mut client, &workers, 1),
+    );
+    approve(&mut client, &one);
+    wait_for(&mut client, &workers, 0, AssignmentState::Done);
+    approve(&mut client, &two);
+    eventually("the merged work is checked", || {
+        workers.file("started").exists()
+    });
+    kill(workers.setup.pid(), Signal::KILL);
+    eventually("the connection is closed", || {
+        client.request(Command::Status { path: None }).is_err()
+    });
+    assert_eq!(workers.git(&["rev-parse", INTEGRATION]), one.commit);
+    fs::write(workers.file("go"), "").unwrap();
+    let mut client = workers.setup.open();
+    wait_for(&mut client, &workers, 1, AssignmentState::Done);
+    assert_eq!(
+        workers.git(&["rev-parse", &format!("{INTEGRATION}^2")]),
+        two.commit
+    );
+}
+
+#[test]
+fn finished_work_can_be_rejected() {
+    let workers = Workers::new();
+    let mut client = workers.setup.open();
+    add(
+        &mut client,
+        &workers,
+        "Unwanted",
+        "echo x > new; submit changed Done",
+    );
+    let review = review(&mut client, &workers, 0);
+    done(
+        &mut client,
+        Command::Cancel {
+            assignment: review.assignment,
+        },
+    );
+    wait(&mut client, &workers, AssignmentState::Cancelled);
+    let progress = opened(&mut client, &workers).plan.states[0].progress;
+    assert_eq!(progress, Progress::Open);
+    // The work itself is kept.
+    assert_eq!(
+        workers.git(&["rev-parse", "choreographer/work/1"]),
+        review.commit
+    );
 }

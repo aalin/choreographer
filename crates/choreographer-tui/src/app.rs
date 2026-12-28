@@ -484,7 +484,11 @@ impl App {
                     self.activity = lines;
                 }
             }
-            Reply::Done | Reply::Projects { .. } | Reply::Plan(_) | Reply::Text { .. } => {}
+            Reply::Done
+            | Reply::Projects { .. }
+            | Reply::Plan(_)
+            | Reply::Review(_)
+            | Reply::Text { .. } => {}
         }
         Vec::new()
     }
@@ -645,6 +649,7 @@ pub mod tests {
             state,
             outcome: None,
             summary: None,
+            problem: None,
             question: None,
         }
     }

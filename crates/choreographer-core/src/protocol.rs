@@ -4,7 +4,7 @@
 //! readable by every version, because they are how a version mismatch is discovered. After
 //! that the client sends [`Request`]s and the daemon sends [`ServerMessage`]s.
 
-use crate::assignment::{Assignment, AssignmentId, Outcome};
+use crate::assignment::{Assignment, AssignmentId, Outcome, Review};
 use crate::graph::{Edit, Graph, Progress, Proposal, ProposalId, Readiness, TaskId};
 use crate::project::{Project, ProjectId};
 use serde::{Deserialize, Serialize};
@@ -81,6 +81,21 @@ pub enum Command {
     /// Continue an assignment that failed.
     Retry {
         assignment: AssignmentId,
+    },
+    /// Read the changes that wait for a review.
+    ReadReview {
+        assignment: AssignmentId,
+    },
+    /// Merge the work, exactly as it is in `commit`.
+    Approve {
+        assignment: AssignmentId,
+        commit: String,
+    },
+    /// Send the work back to its worker.
+    RequestChanges {
+        assignment: AssignmentId,
+        commit: String,
+        comment: String,
     },
     /// Read what the worker did in its latest run.
     Activity {
@@ -205,6 +220,7 @@ pub enum Reply {
         lines: Vec<String>,
     },
     Plan(Box<Plan>),
+    Review(Box<Review>),
     /// The answer to an agent's call.
     Text {
         text: String,
