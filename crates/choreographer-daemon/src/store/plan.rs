@@ -2,9 +2,10 @@
 
 use super::{RunId, Store, now};
 use crate::{Error, Result};
-use choreographer_core::assignment::{AssignmentId, AssignmentState};
+use choreographer_core::assignment::{AssignmentId, AssignmentState, RunEnd};
 use choreographer_core::graph::{
-    Author, Edit, Graph, MilestoneId, Numbers, Progress, Proposal, ProposalId, Revision, TaskId,
+    Author, Edit, Graph, MilestoneId, Numbers, Progress, Proposal, ProposalId, Reference, Revision,
+    TaskId,
 };
 use choreographer_core::project::ProjectId;
 use choreographer_core::scheduler::WorkStates;
@@ -226,6 +227,73 @@ impl Store {
         Ok(id)
     }
 
+    /// Moves a task for the user, on top of the newest graph. Returns what was moved in words, or
+    /// nothing if the task was already there.
+    pub fn move_task(
+        &mut self,
+        project: ProjectId,
+        task: TaskId,
+        before: Option<TaskId>,
+    ) -> Result<Option<String>> {
+        let transaction = self.db.transaction()?;
+        let (base, graph) = newest(&transaction, project)?;
+        let edits = [Edit::MoveTask {
+            task: Reference::Id(task.0),
+            before: before.map(|before| Reference::Id(before.0)),
+        }];
+        let next = apply(&transaction, project, &graph, &edits).map_err(|error| {
+            // The user made no list of edits.
+            Error(error.0.trim_start_matches("edit 1: ").into())
+        })?;
+        if next == graph {
+            return Ok(None);
+        }
+        let name = |id: TaskId| {
+            let title = next.task(id).map_or("", |task| &task.title);
+            format!("task {} ({title})", id.0)
+        };
+        let moved = match before {
+            Some(before) => format!("{} before {}", name(task), name(before)),
+            None => format!("{} to the end", name(task)),
+        };
+        let change = Change {
+            project,
+            base,
+            edits: &edits,
+            reason: &format!("Moved {moved}"),
+            author: Author::User,
+            run: None,
+        };
+        add_revision(&transaction, &change, &next)?;
+        transaction.commit()?;
+        Ok(Some(moved))
+    }
+
+    /// The reasons of the revisions in which the user moved a task and which the planner does not
+    /// know yet, oldest first. Like messages, they count as known once a turn that began after
+    /// them has completed.
+    pub fn unread_moves(&self, project: ProjectId) -> Result<Vec<String>> {
+        let sql = "SELECT reason, edits FROM revisions
+                   WHERE project_id = ?1 AND author = 'user' AND created_at >= coalesce(
+                       (SELECT started_at FROM runs WHERE planner_of = ?1 AND ending = ?2
+                        ORDER BY id DESC LIMIT 1), 0)
+                   ORDER BY number";
+        let mut query = self.db.prepare(sql)?;
+        let completed = format!("{:?}", RunEnd::Incomplete);
+        let mut rows = query.query(params![project.0, completed])?;
+        let mut moves = Vec::new();
+        while let Some(row) = rows.next()? {
+            let edits: Vec<Edit> = from_json(&row.get::<_, String>("edits")?)?;
+            if edits
+                .iter()
+                .any(|edit| matches!(edit, Edit::MoveTask { .. }))
+            {
+                moves.push(row.get("reason")?);
+            }
+        }
+        Ok(moves)
+    }
+
     /// Creates an assignment for a task that is ready.
     pub fn assign(&mut self, project: ProjectId, task: TaskId) -> Result<AssignmentId> {
         let transaction = self.db.transaction()?;
@@ -402,7 +470,7 @@ fn from_json<T: serde::de::DeserializeOwned>(text: &str) -> Result<T> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use choreographer_core::graph::Reference;
+    use choreographer_core::protocol::Speaker;
     use std::path::Path;
 
     struct Plan {
@@ -560,6 +628,73 @@ mod tests {
         assert!(graph.tasks[0].paths.is_empty());
         plan.change(Author::Planner, revision, &[specify(1)])
             .unwrap();
+    }
+
+    #[test]
+    fn a_move_by_the_user_becomes_a_revision_that_survives_reopening() {
+        let mut plan = Plan::new();
+        let project = plan.project;
+        plan.change(Author::User, 0, &[add("a"), add("b"), add("c")])
+            .unwrap();
+        let mut moved = |task, before: Option<i64>| {
+            let store = &mut plan.store;
+            store.move_task(project, TaskId(task), before.map(TaskId))
+        };
+        let up = moved(3, Some(1)).unwrap();
+        assert_eq!(up.as_deref(), Some("task 3 (c) before task 1 (a)"));
+        // It is already there.
+        assert_eq!(moved(3, Some(1)).unwrap(), None);
+        assert_eq!(moved(2, None).unwrap(), None);
+        let down = moved(1, None).unwrap();
+        assert_eq!(down.as_deref(), Some("task 1 (a) to the end"));
+        let error = moved(1, Some(1)).unwrap_err();
+        assert_eq!(error.0, "task 1 cannot be placed before itself");
+        assert!(moved(1, Some(9)).is_err());
+
+        plan.store = Store::open(&plan._temp.path().join("test.db")).unwrap();
+        assert_eq!(plan.titles(), ["c", "b", "a"]);
+        let revisions = plan.store.revisions(project).unwrap();
+        let moves: Vec<_> = revisions[1..]
+            .iter()
+            .map(|revision| (revision.number, revision.author, &*revision.reason))
+            .collect();
+        let expected = [
+            (2, Author::User, "Moved task 3 (c) before task 1 (a)"),
+            (3, Author::User, "Moved task 1 (a) to the end"),
+        ];
+        assert_eq!(moves, expected);
+    }
+
+    #[test]
+    fn a_move_is_unread_until_a_later_turn_completed() {
+        let mut plan = Plan::new();
+        let project = plan.project;
+        plan.store.say(project, Speaker::User, "Hello").unwrap();
+        plan.change(Author::User, 0, &[add("a"), add("b")]).unwrap();
+        // The times of a move and a turn are compared, so they must differ.
+        let pause = || std::thread::sleep(std::time::Duration::from_millis(5));
+        let turn = |store: &mut Store, end: RunEnd| {
+            pause();
+            let run = store.start_planner_run(project, &[]).unwrap();
+            pause();
+            // This happens while the planner is busy.
+            let (_, graph) = store.graph(project).unwrap();
+            let last = graph.tasks[1].id;
+            let first = graph.tasks[0].id;
+            store.move_task(project, last, Some(first)).unwrap();
+            store
+                .end_planner_run(run, project, &end, None, None)
+                .unwrap();
+        };
+        assert!(plan.store.unread_moves(project).unwrap().is_empty());
+        plan.store.move_task(project, TaskId(1), None).unwrap();
+        let moves = plan.store.unread_moves(project).unwrap();
+        assert_eq!(moves, ["Moved task 1 (a) to the end"]);
+        turn(&mut plan.store, RunEnd::Interrupted);
+        assert_eq!(plan.store.unread_moves(project).unwrap().len(), 2);
+        turn(&mut plan.store, RunEnd::Incomplete);
+        let moves = plan.store.unread_moves(project).unwrap();
+        assert_eq!(moves, ["Moved task 2 (b) before task 1 (a)"]);
     }
 
     #[test]

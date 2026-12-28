@@ -269,6 +269,27 @@ mod tests {
     }
 
     #[test]
+    fn a_task_that_was_moved_up_starts_first_unless_something_holds_it_back() {
+        let move_to_front = |graph: &mut Graph, index: usize| {
+            let task = graph.tasks.remove(index);
+            graph.tasks.insert(0, task);
+        };
+        let mut plan = graph(&[&["src"], &["docs"], &["src/app"]]);
+        move_to_front(&mut plan, 2);
+        // It now comes before the first task, which changes the same code.
+        assert_eq!(startable_ids(&plan, &WorkStates::new()), [3, 2]);
+        let work = WorkStates::from([(TaskId(1), AssignmentState::Running)]);
+        assert_eq!(startable_ids(&plan, &work), [2]);
+
+        let mut plan = graph(&[&[], &[], &[]]);
+        plan.tasks[2].depends_on.insert(TaskId(1));
+        move_to_front(&mut plan, 2);
+        assert_eq!(startable_ids(&plan, &WorkStates::new()), [1, 2]);
+        let work = WorkStates::from([(TaskId(1), AssignmentState::Done)]);
+        assert_eq!(startable_ids(&plan, &work), [3, 2]);
+    }
+
+    #[test]
     fn an_assignment_is_never_held_back() {
         let graph = graph(&[&["src"], &["src"], &["src"]]);
         let work = WorkStates::from([

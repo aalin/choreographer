@@ -7,7 +7,7 @@ use choreographer_client::{Client, start};
 use choreographer_core::assignment::{
     Assignment, AssignmentId, AssignmentState, Outcome, Question, Respondent, Review,
 };
-use choreographer_core::graph::{Author, Progress};
+use choreographer_core::graph::{Author, Progress, TaskId};
 use choreographer_core::limits::{FIVE_HOUR, Limits, SEVEN_DAY};
 use choreographer_core::project::ProjectState;
 use choreographer_core::protocol::{Command, Event, Opened, Reply, Speaker};
@@ -1633,6 +1633,94 @@ fn a_task_that_waits_for_an_overlap_does_not_keep_the_planner_from_preparing_oth
     });
     let messages = workers.messages().join("\n");
     assert_eq!(messages.matches("need a specification").count(), 2);
+}
+
+fn move_task(client: &mut Client, workers: &Workers, task: i64, before: Option<i64>) {
+    let command = Command::MoveTask {
+        path: workers.setup.project(),
+        task: TaskId(task),
+        before: before.map(TaskId),
+    };
+    done(client, command);
+}
+
+#[test]
+fn a_task_that_the_user_moved_up_starts_first() {
+    let workers = Workers::with_settings("max_workers = 1");
+    let mut client = workers.setup.open();
+    plan_tasks(&mut client, &workers, 3);
+    let specify = |task, script: &str| {
+        format!(r#"{{"edit":"set_specification","task":{task},"specification":"{script}"}}"#)
+    };
+    let first = format!("{}; submit research Done", wait_for_go(&workers));
+    let edits = [
+        specify(1, &first),
+        specify(2, "submit research Done"),
+        specify(3, "submit research Done"),
+    ];
+    let change = format!(
+        r#"{{"revision":1,"reason":"Specify","edits":[{}]}}"#,
+        edits.join(",")
+    );
+    connected(&workers, "change_plan", &change);
+    eventually("the first task runs", || workers.file("started").exists());
+
+    move_task(&mut client, &workers, 3, Some(2));
+    // It is there already.
+    move_task(&mut client, &workers, 3, Some(2));
+    let plan = opened(&mut client, &workers).plan;
+    let order: Vec<_> = plan.graph.tasks.iter().map(|task| task.id.0).collect();
+    assert_eq!((plan.revision, order), (3, vec![1, 3, 2]));
+    let history = history(&mut client, &workers);
+    let moved = "You moved task 3 (Task 3) before task 2 (Task 2)";
+    assert_eq!(history.matches(moved).count(), 1, "{history}");
+
+    fs::write(workers.file("go"), "").unwrap();
+    wait_for_progress(&mut client, &workers, 3);
+    let work = assignments(&mut client, &workers).into_iter();
+    let started: Vec<_> = work.map(|work| work.title).collect();
+    assert_eq!(started, ["Task 1", "Task 3", "Task 2"]);
+}
+
+/// Waits until so many tasks are done.
+fn wait_for_progress(client: &mut Client, workers: &Workers, count: usize) {
+    eventually(&format!("{count} tasks are done"), || {
+        let states = opened(client, workers).plan.states.into_iter();
+        states.filter(|s| s.progress == Progress::Satisfied).count() == count
+    });
+}
+
+#[test]
+fn the_planner_hears_about_moved_tasks_in_its_next_turn_but_is_not_woken() {
+    let workers = Workers::with_settings("max_workers = 1");
+    workers.planner("say Noted");
+    let mut client = workers.setup.open();
+    tell(&mut client, &workers, "Hello");
+    wait_for_planner(&mut client, &workers, 1);
+    plan_tasks(&mut client, &workers, 3);
+    wait_for_planner(&mut client, &workers, 2);
+
+    // The daemon starts a turn before it answers the next request of the same client.
+    move_task(&mut client, &workers, 3, Some(2));
+    assert!(!workers.setup.status(&mut client).planning);
+    move_task(&mut client, &workers, 2, Some(3));
+    assert!(!workers.setup.status(&mut client).planning);
+
+    tell(&mut client, &workers, "Go on");
+    wait_for_planner(&mut client, &workers, 3);
+    let hint =
+        "Moved task 3 (Task 3) before task 2 (Task 2)\n- Moved task 2 (Task 2) before task 3";
+    let messages = &workers.messages()[0];
+    let (_, turn) = messages.split_once("Go on").unwrap();
+    assert!(turn.contains(hint), "{messages}");
+    assert_eq!(messages.matches("Status:").count(), 3, "{messages}");
+
+    // Now a task can start that nobody has asked the planner to specify.
+    move_task(&mut client, &workers, 3, Some(1));
+    wait_for_planner(&mut client, &workers, 4);
+    let messages = &workers.messages()[0];
+    assert!(messages.contains("need a specification: 3."), "{messages}");
+    assert_eq!(messages.matches(hint).count(), 1, "{messages}");
 }
 
 /// Makes a commit in the user's own checkout.

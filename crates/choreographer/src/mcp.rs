@@ -365,7 +365,7 @@ fn planning_tools() -> Value {
         ),
         edit(
             "split_task",
-            "Replaces a task by at least two parts that together have the same scope.",
+            "Replaces a task by at least two parts that together have the same scope. They take its place in the order.",
             json!({
                 "task": reference,
                 "into": {
@@ -389,11 +389,17 @@ fn planning_tools() -> Value {
             }),
             &["task", "into"]
         ),
+        edit(
+            "move_task",
+            "Changes the order in which tasks start. Places the task in front of the task before, or at the end if before is left out. It keeps its specification, and still waits for its dependencies.",
+            json!({ "task": reference, "before": reference }),
+            &["task"]
+        ),
     ]);
     json!([
         {
             "name": "read_plan",
-            "description": "Read the graph: milestones, tasks, dependencies, progress, the paths that tasks will probably change, and proposals that wait for the user. held_back_by is the task that a ready task waits for because their paths overlap.",
+            "description": "Read the graph: milestones, tasks, dependencies, progress, the paths that tasks will probably change, and proposals that wait for the user. The order of tasks is the order in which they start, as soon as each can. held_back_by is the task that a ready task waits for because their paths overlap.",
             "inputSchema": {
                 "type": "object",
                 "properties": {
@@ -417,7 +423,7 @@ fn planning_tools() -> Value {
         },
         {
             "name": "change_plan",
-            "description": "Change the graph. All edits are applied together or not at all. If one of them needs approval, the whole change waits for the user, so keep edits that need none in a separate call.",
+            "description": "Change the graph. All edits are applied one after the other, together or not at all. The order of tasks in read_plan is the order in which they start: new tasks go to the end, and move_task moves a task. If one of them needs approval, the whole change waits for the user, so keep edits that need none in a separate call.",
             "inputSchema": {
                 "type": "object",
                 "properties": {
@@ -529,7 +535,7 @@ mod tests {
             "edit" => unreachable!(),
             "depends_on" => json!([1, "key"]),
             "into" => json!([{"key": "a", "title": "A", "description": "", "depends_on": ["b"]}]),
-            "task" | "milestone" => json!(1),
+            "task" | "milestone" | "before" => json!(1),
             "agent_review" => json!(true),
             "paths" => json!(["src/app", "docs/mcp.md"]),
             _ => json!("text"),

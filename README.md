@@ -18,7 +18,7 @@ choreographer
 - The top of the screen says what goes on. **NEEDS YOU** has a button for every decision that waits for you, and **NOW** says what each running agent does, or why nothing runs. Click an item to go there. If not all fit, `+2 more` shows the others.
 - The symbol of a task says whether it needs you: `?` a question, `◆` a review and `✗` a failure do. `●` goes on by itself, `○` waits and `✓` is done. The words next to it say what for.
 - If a project wants to run commands, they are listed below NEEDS YOU. `t` allows them, but only after you have seen all of them.
-- Tasks then start by themselves. `o` also takes you to a question of a worker, or to finished work that needs a review.
+- Tasks then start by themselves, in the order of the plan. A task that has to wait, for another task or because a worker changes the same files, lets the next one go first. New tasks are at the end. To change the order, tell the planner. `o` also takes you to a question of a worker, or to finished work that needs a review.
 - The tasks are on the left, the details of the selected task in the middle, and the conversation with the planner on the right. `1`, `2`, `3` or `tab` moves the focus, and the arrows act on the pane that is brighter and has a blue title. A bar at the right edge of a pane shows that it can be scrolled. `<` and `>` hide or show the sides.
 - A narrower terminal shows the tasks and one other pane, and `3` or `m` shows the conversation in place of the details. Below 60 columns you see one pane.
 - `v` switches the details between the worker's output, its instructions and the review. `g` shows the graph of all tasks.

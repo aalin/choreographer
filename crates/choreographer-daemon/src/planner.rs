@@ -137,6 +137,13 @@ impl State {
             };
             parts.push(format!("{from}:\n\n{}", message.text));
         }
+        let moves = self.store.unread_moves(id)?;
+        if !moves.is_empty() {
+            let moves = moves.join("\n- ");
+            parts.push(format!(
+                "The user changed the order in which tasks start. Keep it:\n\n- {moves}"
+            ));
+        }
         let view = self.view(&project)?;
         let (revision, _) = self.store.graph(id)?;
         let free = view.max_workers.saturating_sub(view.runs);
@@ -182,7 +189,7 @@ impl State {
         }))
     }
 
-    /// Tasks that the planner should specify now: only those that can start, and only as many as
+    /// Tasks that the planner should specify now, in the order of the graph: only those that can start, and only as many as
     /// there are workers, so that specifications reflect the work that was done before them.
     /// Specified tasks that still have to wait do not count, because they fill no slot.
     fn wanted_specifications(&self, project: ProjectId, workers: usize) -> Result<Vec<TaskId>> {

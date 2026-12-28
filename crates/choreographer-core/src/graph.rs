@@ -71,6 +71,7 @@ fn path_parts(path: &str) -> impl Iterator<Item = &str> {
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Graph {
     pub milestones: Vec<Milestone>,
+    /// In the order in which they start, as far as their dependencies and paths allow it.
     pub tasks: Vec<Task>,
 }
 
@@ -139,9 +140,14 @@ pub enum Edit {
         #[serde(default)]
         agent_review: bool,
     },
-    /// Replaces a task by parts with the same scope. The parts inherit its dependencies, and
-    /// what depended on the task depends on all parts.
+    /// Replaces a task by parts with the same scope. The parts inherit its place and its
+    /// dependencies, and what depended on the task depends on all parts.
     SplitTask { task: Reference, into: Vec<Part> },
+    /// Changes when a task starts. It is placed in front of `before`, or at the end.
+    MoveTask {
+        task: Reference,
+        before: Option<Reference>,
+    },
 }
 
 impl Edit {
@@ -150,7 +156,10 @@ impl Edit {
     pub fn needs_approval(&self) -> bool {
         !matches!(
             self,
-            Self::SetDependencies { .. } | Self::SetSpecification { .. } | Self::SplitTask { .. }
+            Self::SetDependencies { .. }
+                | Self::SetSpecification { .. }
+                | Self::SplitTask { .. }
+                | Self::MoveTask { .. }
         )
     }
 }
@@ -425,16 +434,20 @@ impl Graph {
     /// What changes when `next` replaces this graph.
     pub fn differences(&self, next: &Graph) -> Vec<Difference> {
         let mut found = Vec::new();
-        let mut note = |old: Option<Vec<String>>, new: Option<Vec<String>>, title: String| {
-            let (kind, details) = match (old, new) {
+        let mut note = |old: Option<Vec<String>>,
+                        new: Option<Vec<String>>,
+                        title: String,
+                        place: Option<String>| {
+            let (kind, mut details) = match (old, new) {
                 (None, Some(new)) => (Kind::Added, new),
                 (Some(_), None) => (Kind::Removed, Vec::new()),
-                (Some(old), Some(new)) if old != new => {
+                (Some(old), Some(new)) if old != new || place.is_some() => {
                     let changed = new.into_iter().filter(|line| !old.contains(line));
                     (Kind::Changed, changed.collect())
                 }
                 _ => return,
             };
+            details.extend(place);
             found.push(Difference {
                 kind,
                 title,
@@ -449,19 +462,30 @@ impl Graph {
         for new in &next.milestones {
             let old = self.milestones.iter().find(|old| old.id == new.id);
             let title = format!("Milestone: {}", new.title);
-            note(old.map(describe), Some(describe(new)), title);
+            note(old.map(describe), Some(describe(new)), title, None);
         }
         for old in &self.milestones {
             if !next.milestones.iter().any(|new| new.id == old.id) {
-                note(Some(Vec::new()), None, format!("Milestone: {}", old.title));
+                let title = format!("Milestone: {}", old.title);
+                note(Some(Vec::new()), None, title, None);
             }
         }
-        for new in &next.tasks {
+        let moved = self.moved(next);
+        for (index, new) in next.tasks.iter().enumerate() {
             let old = self.task(new.id).map(|old| self.describe(old));
+            let place = moved.contains(&new.id).then(|| {
+                let verb = if old.is_some() { "Moved" } else { "Placed" };
+                match next.tasks.get(index + 1) {
+                    Some(after) => format!("{verb} before {} {}", after.id.0, after.title),
+                    None if old.is_some() => "Moved to the end".into(),
+                    None => "Placed at the end".into(),
+                }
+            });
             note(
                 old,
                 Some(next.describe(new)),
                 format!("{} {}", new.id.0, new.title),
+                place,
             );
         }
         for old in &self.tasks {
@@ -470,10 +494,44 @@ impl Graph {
                     Some(Vec::new()),
                     None,
                     format!("{} {}", old.id.0, old.title),
+                    None,
                 );
             }
         }
         found
+    }
+
+    /// The tasks of `next` that are not where they would be if nobody had moved a task: first
+    /// those of this graph, then the new ones by their numbers. As few as possible, so a task
+    /// whose position only shifted is not among them. If two neighbours changed places, it is the
+    /// one that is now first.
+    fn moved(&self, next: &Graph) -> BTreeSet<TaskId> {
+        let rank = |task: &Task| {
+            let old = self.tasks.iter().position(|old| old.id == task.id);
+            (old.unwrap_or(self.tasks.len()), task.id)
+        };
+        let ranks: Vec<_> = next.tasks.iter().map(rank).collect();
+        // Find the longest list of tasks that kept their order. For each task: how many old and
+        // new tasks the longest list that ends with it has, and the task before it in that list.
+        // Old tasks count more, because the parts of a split task are new but were not moved.
+        let mut lists: Vec<((usize, usize), Option<usize>)> = Vec::new();
+        for (index, rank) in ranks.iter().enumerate() {
+            let earlier = (0..index).filter(|earlier| ranks[*earlier] < *rank);
+            let before = earlier.max_by_key(|earlier| (lists[*earlier].0, *earlier));
+            let (old, new) = before.map_or((0, 0), |before| lists[before].0);
+            let length = match rank.0 < self.tasks.len() {
+                true => (old + 1, new),
+                false => (old, new + 1),
+            };
+            lists.push((length, before));
+        }
+        let mut moved: BTreeSet<_> = next.tasks.iter().map(|task| task.id).collect();
+        let mut kept = (0..lists.len()).max_by_key(|index| (lists[*index].0, *index));
+        while let Some(index) = kept {
+            moved.remove(&next.tasks[index].id);
+            kept = lists[index].1;
+        }
+        moved
     }
 
     fn describe(&self, task: &Task) -> Vec<String> {
@@ -640,6 +698,19 @@ impl Change<'_> {
                 task.agent_review = *agent_review;
             }
             Edit::SplitTask { task, into } => self.split(task, into)?,
+            Edit::MoveTask { task, before } => {
+                let index = self.open_task(task)?;
+                let before = before.as_ref().map(|before| self.position(before));
+                let place = before.transpose()?.unwrap_or(self.graph.tasks.len());
+                if place == index {
+                    let id = self.graph.tasks[index].id.0;
+                    return Err(format!("task {id} cannot be placed before itself"));
+                }
+                let task = self.graph.tasks.remove(index);
+                // Without the task, everything behind it is one place further to the front.
+                let place = if index < place { place - 1 } else { place };
+                self.graph.tasks.insert(place, task);
+            }
         }
         Ok(())
     }
@@ -656,13 +727,14 @@ impl Change<'_> {
                 task.depends_on.extend(&ids);
             }
         }
+        let mut parts = Vec::new();
         for part in into {
             let mut depends_on = whole.depends_on.clone();
             for key in &part.depends_on {
                 let id = self.tasks.get(key).filter(|id| ids.contains(id));
                 depends_on.insert(*id.ok_or_else(|| format!("there is no part {key:?}"))?);
             }
-            self.graph.tasks.push(Task {
+            parts.push(Task {
                 id: self.tasks[&part.key],
                 milestone: whole.milestone,
                 title: filled(&part.title)?,
@@ -673,6 +745,7 @@ impl Change<'_> {
                 depends_on,
             });
         }
+        self.graph.tasks.splice(index..index, parts);
         Ok(())
     }
 
@@ -693,11 +766,21 @@ impl Change<'_> {
             .collect()
     }
 
-    /// The position of a task that may still be changed.
-    fn open_task(&self, reference: &Reference) -> Result<usize, String> {
+    fn position(&self, reference: &Reference) -> Result<usize, String> {
         let id = self.task_id(reference)?;
         let index = self.graph.tasks.iter().position(|task| task.id == id);
-        let index = index.ok_or_else(|| format!("there is no task {}", id.0))?;
+        index.ok_or_else(|| match reference {
+            Reference::Id(id) => format!("there is no task {id}"),
+            Reference::Key(key) => format!(
+                "there is no task {key:?} at this point. Put the edit that adds it before this one"
+            ),
+        })
+    }
+
+    /// The position of a task that may still be changed.
+    fn open_task(&self, reference: &Reference) -> Result<usize, String> {
+        let index = self.position(reference)?;
+        let id = self.graph.tasks[index].id;
         if (self.progress)(id) != Progress::Open {
             return Err(format!(
                 "task {} was already given to a worker. Add a follow-up task instead",
@@ -950,6 +1033,83 @@ mod tests {
         assert_eq!(dependencies(&graph, 3), [4, 5]);
         assert_eq!(dependencies(&graph, 4), [1]);
         assert_eq!(dependencies(&graph, 5), [1, 4]);
+        assert_eq!(order(&graph), [1, 4, 5, 3]);
+        let graph = apply(&graph, &[add("new", &[])]).unwrap();
+        assert_eq!(order(&graph), [1, 4, 5, 3, 6]);
+    }
+
+    fn order(graph: &Graph) -> Vec<i64> {
+        graph.tasks.iter().map(|task| task.id.0).collect()
+    }
+
+    fn place(task: i64, before: Option<i64>) -> Edit {
+        Edit::MoveTask {
+            task: Reference::Id(task),
+            before: before.map(Reference::Id),
+        }
+    }
+
+    #[test]
+    fn a_task_can_be_moved_up_down_and_to_the_end() {
+        for (task, before, expected) in [
+            (3, Some(1), [3, 1, 2]),
+            (3, Some(2), [1, 3, 2]),
+            (1, Some(3), [2, 1, 3]),
+            (1, None, [2, 3, 1]),
+            // It is there already.
+            (1, Some(2), [1, 2, 3]),
+            (3, None, [1, 2, 3]),
+        ] {
+            let edit = place(task, before);
+            assert!(!edit.needs_approval());
+            let graph = apply(&chain(), &[edit]).unwrap();
+            assert_eq!(order(&graph), expected, "{task} before {before:?}");
+        }
+    }
+
+    #[test]
+    fn a_moved_task_stays_the_same() {
+        let specified = Edit::SetSpecification {
+            task: Reference::Id(3),
+            specification: "Do it".into(),
+            paths: vec!["src".into()],
+            agent_review: true,
+        };
+        let old = apply(&chain(), &[specified]).unwrap();
+        let next = apply(&old, &[place(3, Some(1))]).unwrap();
+        assert_eq!(next.tasks[0], old.tasks[2]);
+    }
+
+    #[test]
+    fn a_move_can_use_keys_of_the_same_change() {
+        let keys = |task: &str, before: &str| Edit::MoveTask {
+            task: key(task),
+            before: Some(key(before)),
+        };
+        let edits = [add("d", &[]), add("e", &[]), keys("e", "d")];
+        assert_eq!(order(&apply(&chain(), &edits).unwrap()), [1, 2, 3, 5, 4]);
+        let error = apply(&chain(), &[keys("d", "d"), add("d", &[])]).unwrap_err();
+        assert!(error.contains("\"d\" at this point"), "{error}");
+    }
+
+    #[test]
+    fn a_move_that_makes_no_sense_is_refused() {
+        let assigned = |id| match id {
+            TaskId(1) => Progress::Assigned,
+            _ => Progress::Open,
+        };
+        for (task, before, problem) in [
+            (2, Some(2), "task 2 cannot be placed before itself"),
+            (2, Some(9), "there is no task 9"),
+            (9, None, "there is no task 9"),
+            (1, None, "task 1 was already given to a worker"),
+        ] {
+            let error = apply_with(&chain(), &[place(task, before)], &assigned).unwrap_err();
+            assert!(error.contains(problem), "{error}");
+        }
+        // Another task may still be placed before the one that a worker has.
+        let graph = apply_with(&chain(), &[place(3, Some(1))], &assigned).unwrap();
+        assert_eq!(order(&graph), [3, 1, 2]);
     }
 
     #[test]
@@ -1032,6 +1192,79 @@ mod tests {
         let added = &old.differences(&next)[2];
         assert_eq!(added.details, ["Needs: 5 e", "Title: d"]);
         assert!(old.differences(&old).is_empty());
+    }
+
+    #[test]
+    fn differences_name_only_the_task_that_was_moved() {
+        let edits = ["a", "b", "c", "d"].map(|name| add(name, &[]));
+        let old = apply(&Graph::default(), &edits).unwrap();
+        let split = Edit::SplitTask {
+            task: Reference::Id(2),
+            into: ["x", "y"]
+                .map(|name| Part {
+                    key: name.into(),
+                    title: name.into(),
+                    description: String::new(),
+                    depends_on: Vec::new(),
+                })
+                .into(),
+        };
+        let new_first = Edit::MoveTask {
+            task: key("e"),
+            before: Some(Reference::Id(1)),
+        };
+        use Kind::{Added, Changed, Removed};
+        for (edits, expected) in [
+            (
+                vec![place(4, Some(1))],
+                vec![(Changed, "4 d", "Moved before 1 a")],
+            ),
+            (
+                vec![place(1, Some(4))],
+                vec![(Changed, "1 a", "Moved before 4 d")],
+            ),
+            (
+                vec![place(1, None)],
+                vec![(Changed, "1 a", "Moved to the end")],
+            ),
+            // Both could have been moved.
+            (
+                vec![place(2, Some(1))],
+                vec![(Changed, "2 b", "Moved before 1 a")],
+            ),
+            (vec![place(4, Some(1)), place(4, None)], vec![]),
+            (
+                vec![add("e", &[]), new_first],
+                vec![(Added, "5 e", "Title: e; Placed before 1 a")],
+            ),
+            // The new task was not moved, although an old one is behind it now.
+            (
+                vec![add("e", &[]), place(1, None)],
+                vec![
+                    (Added, "5 e", "Title: e"),
+                    (Changed, "1 a", "Moved to the end"),
+                ],
+            ),
+            (
+                vec![split],
+                vec![
+                    (Added, "5 x", "Title: x; Placed before 6 y"),
+                    (Added, "6 y", "Title: y; Placed before 3 c"),
+                    (Removed, "2 b", ""),
+                ],
+            ),
+        ] {
+            let next = apply(&old, &edits).unwrap();
+            let found = old.differences(&next).into_iter();
+            let found: Vec<_> = found
+                .map(|d| (d.kind, d.title, d.details.join("; ")))
+                .collect();
+            let expected: Vec<_> = expected
+                .into_iter()
+                .map(|(kind, title, details)| (kind, title.to_owned(), details.to_owned()))
+                .collect();
+            assert_eq!(found, expected, "{edits:?}");
+        }
     }
 
     #[test]
@@ -1126,5 +1359,8 @@ mod tests {
         let expected = vec![Reference::Id(1), key("b")];
         assert!(matches!(&edits[0], Edit::AddTask { depends_on, .. } if *depends_on == expected));
         assert!(serde_json::from_str::<Vec<Edit>>(r#"[{"edit":"remove_task","id":1}]"#).is_err());
+        let json = r#"[{"edit":"move_task","task":3,"before":1},{"edit":"move_task","task":3}]"#;
+        let edits: Vec<Edit> = serde_json::from_str(json).unwrap();
+        assert_eq!(edits, [place(3, Some(1)), place(3, None)]);
     }
 }

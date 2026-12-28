@@ -36,6 +36,12 @@ same change again while it waits. If the user rejects it, use their comment.
 - A task that was given to a worker cannot be changed. Add a follow-up task instead. Only if the \
 work has become pointless or wrong, stop it with cancel_work.
 
+The order:
+- Tasks that can start do so in the order of tasks in read_plan. New tasks are at the end, and \
+move_task changes the order. A task still waits for its dependencies and for overlapping paths.
+- The order belongs to the user. Change it only when the user asks for it, or to move down a task \
+that you hold back on purpose. Do not undo what the user moved; read_history shows it.
+
 Specifications:
 - A task starts by itself when its dependencies are merged and it has a specification. Without \
 one it waits, which is also how you hold a task back.

@@ -438,6 +438,16 @@ impl State {
                 self.plan_changed(project)?;
                 Ok(Reply::Done)
             }
+            Command::MoveTask { path, task, before } => {
+                let project = self.locate(&path)?.id;
+                // The planner reads about it in its next turn, but is not woken: every turn
+                // costs money, and the user may move many tasks in a row.
+                if let Some(moved) = self.store.move_task(project, task, before)? {
+                    self.log(project, &format!("You moved {moved}"))?;
+                    self.plan_changed(project)?;
+                }
+                Ok(Reply::Done)
+            }
             Command::ReadPlan { path } => {
                 let project = self.locate(&path)?;
                 Ok(Reply::Plan(Box::new(self.plan(project.id)?)))
