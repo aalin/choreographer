@@ -189,10 +189,10 @@ commands = ["npm test"]
 
 Goal: you talk to the planner and get a graph that you can inspect and approve.
 
-- [ ] Graph rules in `choreographer-core`
-  - [ ] Reject cycles, unknown dependencies and empty tasks
-  - [ ] Compute readiness from dependencies instead of storing it
-  - [ ] Lock tasks that have been assigned. The planner can cancel the run or add a follow-up task, but not rewrite them
+- [x] Graph rules in `choreographer-core`
+  - [x] Reject cycles, unknown dependencies and empty tasks
+  - [x] Compute readiness from dependencies instead of storing it
+  - [x] Lock tasks that have been assigned. The planner can cancel the run or add a follow-up task, but not rewrite them
 - [ ] Graph history
   - [ ] Apply each change as one revision in one transaction
   - [ ] Store the author, the reason and the run that caused it

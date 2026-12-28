@@ -1,0 +1,713 @@
+//! The plan of a project: milestones, tasks and what they depend on.
+//!
+//! A graph never changes in place. [`Graph::apply`] turns a list of edits into the next graph,
+//! or explains why that is not possible.
+
+use serde::{Deserialize, Serialize};
+use std::collections::{BTreeMap, BTreeSet};
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(transparent)]
+pub struct TaskId(pub i64);
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(transparent)]
+pub struct MilestoneId(pub i64);
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Milestone {
+    pub id: MilestoneId,
+    pub title: String,
+    pub goal: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Task {
+    pub id: TaskId,
+    pub milestone: Option<MilestoneId>,
+    pub title: String,
+    /// What the task is about. This is what the user approves.
+    pub description: String,
+    /// What a worker needs to know. Written shortly before the task can start.
+    pub specification: Option<String>,
+    pub depends_on: BTreeSet<TaskId>,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Graph {
+    pub milestones: Vec<Milestone>,
+    pub tasks: Vec<Task>,
+}
+
+/// Points to something that exists, or to something that the same change adds.
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(untagged)]
+pub enum Reference {
+    Id(i64),
+    Key(String),
+}
+
+/// A part of a task that is split.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Part {
+    pub key: String,
+    pub title: String,
+    pub description: String,
+    /// Other parts that have to be done first.
+    #[serde(default)]
+    pub depends_on: Vec<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "edit", rename_all = "snake_case", deny_unknown_fields)]
+pub enum Edit {
+    AddMilestone {
+        key: String,
+        title: String,
+        #[serde(default)]
+        goal: String,
+    },
+    UpdateMilestone {
+        milestone: Reference,
+        title: Option<String>,
+        goal: Option<String>,
+    },
+    /// Only possible when the milestone has no tasks.
+    RemoveMilestone { milestone: Reference },
+    AddTask {
+        key: String,
+        milestone: Option<Reference>,
+        title: String,
+        #[serde(default)]
+        description: String,
+        #[serde(default)]
+        depends_on: Vec<Reference>,
+    },
+    UpdateTask {
+        task: Reference,
+        title: Option<String>,
+        description: Option<String>,
+        milestone: Option<Reference>,
+    },
+    /// Other tasks stop depending on it.
+    RemoveTask { task: Reference },
+    SetDependencies {
+        task: Reference,
+        depends_on: Vec<Reference>,
+    },
+    SetSpecification {
+        task: Reference,
+        specification: String,
+    },
+    /// Replaces a task by parts with the same scope. The parts inherit its dependencies, and
+    /// what depended on the task depends on all parts.
+    SplitTask { task: Reference, into: Vec<Part> },
+}
+
+impl Edit {
+    /// Whether the user has to agree. This is decided by the kind of the edit, because an
+    /// agent's own judgement of its change would not protect anybody.
+    pub fn needs_approval(&self) -> bool {
+        !matches!(
+            self,
+            Self::SetDependencies { .. } | Self::SetSpecification { .. } | Self::SplitTask { .. }
+        )
+    }
+}
+
+/// What is known about the work on a task.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Progress {
+    /// Nobody works on it.
+    Open,
+    /// A worker has it, or had it and did not finish.
+    Assigned,
+    /// It is finished, but its changes are not in the integration branch yet.
+    Finished,
+    /// Other tasks can build on it.
+    Satisfied,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Readiness {
+    /// It waits for other tasks.
+    Blocked,
+    /// It could start if it had a specification.
+    NeedsSpecification,
+    Ready,
+    /// It is assigned or finished.
+    Taken,
+}
+
+pub type ProgressOf<'a> = dyn Fn(TaskId) -> Progress + 'a;
+
+/// Hands out permanent numbers for new tasks and milestones.
+pub trait Numbers {
+    fn task(&mut self) -> TaskId;
+    fn milestone(&mut self) -> MilestoneId;
+}
+
+impl Graph {
+    pub fn task(&self, id: TaskId) -> Option<&Task> {
+        self.tasks.iter().find(|task| task.id == id)
+    }
+
+    pub fn readiness(&self, task: &Task, progress: &ProgressOf<'_>) -> Readiness {
+        let satisfied = |id: &TaskId| progress(*id) == Progress::Satisfied;
+        if progress(task.id) != Progress::Open {
+            Readiness::Taken
+        } else if !task.depends_on.iter().all(satisfied) {
+            Readiness::Blocked
+        } else if task.specification.is_none() {
+            Readiness::NeedsSpecification
+        } else {
+            Readiness::Ready
+        }
+    }
+
+    /// Makes all edits, or none. A task that is not open cannot be changed any more.
+    pub fn apply(
+        &self,
+        edits: &[Edit],
+        progress: &ProgressOf<'_>,
+        numbers: &mut dyn Numbers,
+    ) -> Result<Graph, String> {
+        if edits.is_empty() {
+            return Err("the change is empty".into());
+        }
+        let mut change = Change {
+            graph: self.clone(),
+            tasks: BTreeMap::new(),
+            milestones: BTreeMap::new(),
+            progress,
+        };
+        // First give everything new a number, so that edits can refer to it in any order.
+        for edit in edits {
+            change.number(edit, numbers)?;
+        }
+        for (index, edit) in edits.iter().enumerate() {
+            let problem = |problem| format!("edit {}: {problem}", index + 1);
+            change.make(edit).map_err(problem)?;
+        }
+        change.graph.check()?;
+        Ok(change.graph)
+    }
+
+    fn check(&self) -> Result<(), String> {
+        for task in &self.tasks {
+            for dependency in &task.depends_on {
+                if self.task(*dependency).is_none() {
+                    let (task, dependency) = (task.id.0, dependency.0);
+                    return Err(format!(
+                        "task {task} depends on task {dependency}, which does not exist"
+                    ));
+                }
+            }
+        }
+        match self.cycle() {
+            Some(cycle) => {
+                let names: Vec<_> = cycle.iter().map(|id| id.0.to_string()).collect();
+                Err(format!(
+                    "these tasks depend on each other: {}",
+                    names.join(" -> ")
+                ))
+            }
+            None => Ok(()),
+        }
+    }
+
+    /// Tasks that depend on each other in a circle, starting and ending with the same one.
+    fn cycle(&self) -> Option<Vec<TaskId>> {
+        let mut open: BTreeMap<TaskId, &BTreeSet<TaskId>> = self
+            .tasks
+            .iter()
+            .map(|task| (task.id, &task.depends_on))
+            .collect();
+        loop {
+            let before = open.len();
+            let free = |needs: &BTreeSet<TaskId>| !needs.iter().any(|id| open.contains_key(id));
+            let done: Vec<_> = open
+                .iter()
+                .filter(|(_, needs)| free(needs))
+                .map(|(id, _)| *id)
+                .collect();
+            for id in done {
+                open.remove(&id);
+            }
+            if open.len() == before {
+                break;
+            }
+        }
+        // Everything that is left has a dependency that is left too, so following them must
+        // come back to a task that was seen before.
+        let mut path = vec![*open.keys().next()?];
+        loop {
+            let last = path[path.len() - 1];
+            let next = *open[&last].iter().find(|id| open.contains_key(id))?;
+            let seen = path.iter().position(|id| *id == next);
+            path.push(next);
+            if let Some(start) = seen {
+                return Some(path.split_off(start));
+            }
+        }
+    }
+}
+
+struct Change<'a> {
+    graph: Graph,
+    /// The numbers of what this change adds, by the key that the author chose.
+    tasks: BTreeMap<String, TaskId>,
+    milestones: BTreeMap<String, MilestoneId>,
+    progress: &'a ProgressOf<'a>,
+}
+
+impl Change<'_> {
+    fn number(&mut self, edit: &Edit, numbers: &mut dyn Numbers) -> Result<(), String> {
+        let taken = |key: &str| format!("the key {key:?} is used twice");
+        let keys: Vec<&String> = match edit {
+            Edit::AddMilestone { key, .. } => {
+                let id = numbers.milestone();
+                let old = self.milestones.insert(key.clone(), id);
+                return old.map_or(Ok(()), |_| Err(taken(key)));
+            }
+            Edit::AddTask { key, .. } => vec![key],
+            Edit::SplitTask { into, .. } => into.iter().map(|part| &part.key).collect(),
+            _ => Vec::new(),
+        };
+        for key in keys {
+            if self.tasks.insert(key.clone(), numbers.task()).is_some() {
+                return Err(taken(key));
+            }
+        }
+        Ok(())
+    }
+
+    fn make(&mut self, edit: &Edit) -> Result<(), String> {
+        match edit {
+            Edit::AddMilestone { key, title, goal } => {
+                let milestone = Milestone {
+                    id: self.milestones[key],
+                    title: filled(title)?,
+                    goal: goal.trim().into(),
+                };
+                self.graph.milestones.push(milestone);
+            }
+            Edit::UpdateMilestone {
+                milestone,
+                title,
+                goal,
+            } => {
+                let index = self.milestone(milestone)?;
+                let milestone = &mut self.graph.milestones[index];
+                if let Some(title) = title {
+                    milestone.title = filled(title)?;
+                }
+                if let Some(goal) = goal {
+                    milestone.goal = goal.trim().into();
+                }
+            }
+            Edit::RemoveMilestone { milestone } => {
+                let index = self.milestone(milestone)?;
+                let id = self.graph.milestones[index].id;
+                if self
+                    .graph
+                    .tasks
+                    .iter()
+                    .any(|task| task.milestone == Some(id))
+                {
+                    return Err(format!("milestone {} still has tasks", id.0));
+                }
+                self.graph.milestones.remove(index);
+            }
+            Edit::AddTask {
+                key,
+                milestone,
+                title,
+                description,
+                depends_on,
+            } => {
+                let task = Task {
+                    id: self.tasks[key],
+                    milestone: self.milestone_id(milestone.as_ref())?,
+                    title: filled(title)?,
+                    description: description.trim().into(),
+                    specification: None,
+                    depends_on: self.ids(depends_on)?,
+                };
+                self.graph.tasks.push(task);
+            }
+            Edit::UpdateTask {
+                task,
+                title,
+                description,
+                milestone,
+            } => {
+                let index = self.open_task(task)?;
+                let milestone = self.milestone_id(milestone.as_ref())?;
+                let task = &mut self.graph.tasks[index];
+                if let Some(title) = title {
+                    task.title = filled(title)?;
+                }
+                if let Some(description) = description {
+                    task.description = description.trim().into();
+                }
+                if title.is_some() || description.is_some() {
+                    // It was written for something else.
+                    task.specification = None;
+                }
+                task.milestone = milestone.or(task.milestone);
+            }
+            Edit::RemoveTask { task } => {
+                let index = self.open_task(task)?;
+                let id = self.graph.tasks.remove(index).id;
+                for task in &mut self.graph.tasks {
+                    task.depends_on.remove(&id);
+                }
+            }
+            Edit::SetDependencies { task, depends_on } => {
+                let index = self.open_task(task)?;
+                self.graph.tasks[index].depends_on = self.ids(depends_on)?;
+            }
+            Edit::SetSpecification {
+                task,
+                specification,
+            } => {
+                let index = self.open_task(task)?;
+                self.graph.tasks[index].specification = Some(filled(specification)?);
+            }
+            Edit::SplitTask { task, into } => self.split(task, into)?,
+        }
+        Ok(())
+    }
+
+    fn split(&mut self, task: &Reference, into: &[Part]) -> Result<(), String> {
+        if into.len() < 2 {
+            return Err("a task has to be split into at least two parts".into());
+        }
+        let index = self.open_task(task)?;
+        let whole = self.graph.tasks.remove(index);
+        let ids: BTreeSet<_> = into.iter().map(|part| self.tasks[&part.key]).collect();
+        for task in &mut self.graph.tasks {
+            if task.depends_on.remove(&whole.id) {
+                task.depends_on.extend(&ids);
+            }
+        }
+        for part in into {
+            let mut depends_on = whole.depends_on.clone();
+            for key in &part.depends_on {
+                let id = self.tasks.get(key).filter(|id| ids.contains(id));
+                depends_on.insert(*id.ok_or_else(|| format!("there is no part {key:?}"))?);
+            }
+            self.graph.tasks.push(Task {
+                id: self.tasks[&part.key],
+                milestone: whole.milestone,
+                title: filled(&part.title)?,
+                description: part.description.trim().into(),
+                specification: None,
+                depends_on,
+            });
+        }
+        Ok(())
+    }
+
+    fn task_id(&self, reference: &Reference) -> Result<TaskId, String> {
+        match reference {
+            Reference::Id(id) => Ok(TaskId(*id)),
+            Reference::Key(key) => {
+                let id = self.tasks.get(key).copied();
+                id.ok_or_else(|| format!("this change adds no task {key:?}"))
+            }
+        }
+    }
+
+    fn ids(&self, references: &[Reference]) -> Result<BTreeSet<TaskId>, String> {
+        references
+            .iter()
+            .map(|reference| self.task_id(reference))
+            .collect()
+    }
+
+    /// The position of a task that may still be changed.
+    fn open_task(&self, reference: &Reference) -> Result<usize, String> {
+        let id = self.task_id(reference)?;
+        let index = self.graph.tasks.iter().position(|task| task.id == id);
+        let index = index.ok_or_else(|| format!("there is no task {}", id.0))?;
+        if (self.progress)(id) != Progress::Open {
+            return Err(format!(
+                "task {} was already given to a worker. Add a follow-up task instead",
+                id.0
+            ));
+        }
+        Ok(index)
+    }
+
+    fn milestone(&self, reference: &Reference) -> Result<usize, String> {
+        let id = match reference {
+            Reference::Id(id) => MilestoneId(*id),
+            Reference::Key(key) => *self
+                .milestones
+                .get(key)
+                .ok_or_else(|| format!("this change adds no milestone {key:?}"))?,
+        };
+        let index = self
+            .graph
+            .milestones
+            .iter()
+            .position(|milestone| milestone.id == id);
+        index.ok_or_else(|| format!("there is no milestone {}", id.0))
+    }
+
+    fn milestone_id(&self, reference: Option<&Reference>) -> Result<Option<MilestoneId>, String> {
+        let index = reference
+            .map(|reference| self.milestone(reference))
+            .transpose()?;
+        Ok(index.map(|index| self.graph.milestones[index].id))
+    }
+}
+
+fn filled(text: &str) -> Result<String, String> {
+    let text = text.trim();
+    if text.is_empty() {
+        return Err("a title or text is empty".into());
+    }
+    Ok(text.into())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[derive(Default)]
+    struct Counter(i64);
+
+    impl Numbers for Counter {
+        fn task(&mut self) -> TaskId {
+            self.0 += 1;
+            TaskId(self.0)
+        }
+        fn milestone(&mut self) -> MilestoneId {
+            self.0 += 1;
+            MilestoneId(self.0)
+        }
+    }
+
+    fn key(key: &str) -> Reference {
+        Reference::Key(key.into())
+    }
+
+    fn add(name: &str, depends_on: &[&str]) -> Edit {
+        Edit::AddTask {
+            key: name.into(),
+            milestone: None,
+            title: name.into(),
+            description: String::new(),
+            depends_on: depends_on.iter().map(|name| key(name)).collect(),
+        }
+    }
+
+    fn needs(task: i64, depends_on: &[i64]) -> Edit {
+        Edit::SetDependencies {
+            task: Reference::Id(task),
+            depends_on: depends_on.iter().copied().map(Reference::Id).collect(),
+        }
+    }
+
+    fn apply(graph: &Graph, edits: &[Edit]) -> Result<Graph, String> {
+        apply_with(graph, edits, &|_| Progress::Open)
+    }
+
+    fn apply_with(
+        graph: &Graph,
+        edits: &[Edit],
+        progress: &ProgressOf<'_>,
+    ) -> Result<Graph, String> {
+        let highest = graph.tasks.iter().map(|task| task.id.0).max();
+        graph.apply(edits, progress, &mut Counter(highest.unwrap_or(0)))
+    }
+
+    /// Tasks 1 <- 2 <- 3.
+    fn chain() -> Graph {
+        let edits = [add("a", &[]), add("b", &["a"]), add("c", &["b"])];
+        apply(&Graph::default(), &edits).unwrap()
+    }
+
+    fn dependencies(graph: &Graph, id: i64) -> Vec<i64> {
+        graph
+            .task(TaskId(id))
+            .unwrap()
+            .depends_on
+            .iter()
+            .map(|id| id.0)
+            .collect()
+    }
+
+    #[test]
+    fn edits_can_refer_to_something_that_is_added_later() {
+        let graph = apply(&Graph::default(), &[add("a", &["b"]), add("b", &[])]).unwrap();
+        assert_eq!(dependencies(&graph, 1), [2]);
+    }
+
+    #[test]
+    fn cycles_are_rejected_and_named() {
+        let error = apply(&chain(), &[needs(1, &[3])]).unwrap_err();
+        assert_eq!(error, "these tasks depend on each other: 1 -> 3 -> 2 -> 1");
+        assert!(apply(&chain(), &[needs(1, &[1])]).is_err());
+    }
+
+    #[test]
+    fn unknown_and_empty_things_are_rejected() {
+        let mut empty = add("x", &[]);
+        if let Edit::AddTask { title, .. } = &mut empty {
+            *title = "  ".into();
+        }
+        let unknown = Edit::RemoveTask {
+            task: Reference::Id(9),
+        };
+        for edits in [
+            vec![],
+            vec![empty],
+            vec![unknown],
+            vec![needs(1, &[9])],
+            vec![add("x", &["y"])],
+            vec![add("x", &[]), add("x", &[])],
+        ] {
+            assert!(apply(&chain(), &edits).is_err(), "{edits:?}");
+        }
+    }
+
+    #[test]
+    fn a_task_waits_for_its_dependencies_and_a_specification() {
+        let specification = "Do it".into();
+        let edit = Edit::SetSpecification {
+            task: Reference::Id(2),
+            specification,
+        };
+        let graph = apply(&chain(), &[edit]).unwrap();
+        let readiness = |first| {
+            let progress = move |id| {
+                if id == TaskId(1) {
+                    first
+                } else {
+                    Progress::Open
+                }
+            };
+            [1, 2, 3].map(|id| graph.readiness(graph.task(TaskId(id)).unwrap(), &progress))
+        };
+        use Readiness::{Blocked, NeedsSpecification, Ready, Taken};
+        assert_eq!(
+            readiness(Progress::Open),
+            [NeedsSpecification, Blocked, Blocked]
+        );
+        // Finished is not enough: the changes are not where the next worker starts.
+        assert_eq!(readiness(Progress::Finished), [Taken, Blocked, Blocked]);
+        assert_eq!(readiness(Progress::Satisfied), [Taken, Ready, Blocked]);
+    }
+
+    #[test]
+    fn assigned_tasks_are_locked_but_can_get_followers() {
+        let assigned = |id| {
+            if id == TaskId(1) {
+                Progress::Assigned
+            } else {
+                Progress::Open
+            }
+        };
+        let task = Reference::Id(1);
+        for edit in [
+            Edit::RemoveTask { task: task.clone() },
+            Edit::SetSpecification {
+                task,
+                specification: "New".into(),
+            },
+            needs(1, &[]),
+        ] {
+            let error = apply_with(&chain(), &[edit], &assigned).unwrap_err();
+            assert!(error.contains("already given"), "{error}");
+        }
+        let follower = [
+            add("d", &[]),
+            Edit::SetDependencies {
+                task: key("d"),
+                depends_on: vec![Reference::Id(1)],
+            },
+        ];
+        assert!(apply_with(&chain(), &follower, &assigned).is_ok());
+    }
+
+    #[test]
+    fn a_split_keeps_the_place_in_the_graph() {
+        let part = |name: &str, depends_on: &[&str]| Part {
+            key: name.into(),
+            title: name.into(),
+            description: String::new(),
+            depends_on: depends_on.iter().map(|&name| name.into()).collect(),
+        };
+        let into = vec![part("x", &[]), part("y", &["x"])];
+        let split = Edit::SplitTask {
+            task: Reference::Id(2),
+            into,
+        };
+        assert!(!split.needs_approval());
+        let graph = apply(&chain(), &[split]).unwrap();
+        assert!(graph.task(TaskId(2)).is_none());
+        assert_eq!(dependencies(&graph, 3), [4, 5]);
+        assert_eq!(dependencies(&graph, 4), [1]);
+        assert_eq!(dependencies(&graph, 5), [1, 4]);
+    }
+
+    #[test]
+    fn a_new_description_makes_the_specification_outdated() {
+        let task = || Reference::Id(1);
+        let specified = Edit::SetSpecification {
+            task: task(),
+            specification: "Old".into(),
+        };
+        let update = Edit::UpdateTask {
+            task: task(),
+            title: None,
+            description: Some("Something else".into()),
+            milestone: None,
+        };
+        let graph = apply(&chain(), &[specified, update]).unwrap();
+        assert_eq!(graph.task(TaskId(1)).unwrap().specification, None);
+    }
+
+    #[test]
+    fn a_milestone_with_tasks_stays() {
+        let milestone = Edit::AddMilestone {
+            key: "m".into(),
+            title: "First".into(),
+            goal: String::new(),
+        };
+        let mut task = add("a", &[]);
+        if let Edit::AddTask { milestone, .. } = &mut task {
+            *milestone = Some(key("m"));
+        }
+        let graph = apply(&Graph::default(), &[milestone, task]).unwrap();
+        let remove = Edit::RemoveMilestone {
+            milestone: Reference::Id(graph.milestones[0].id.0),
+        };
+        assert!(apply(&graph, std::slice::from_ref(&remove)).is_err());
+        let first = Edit::RemoveTask {
+            task: Reference::Id(graph.tasks[0].id.0),
+        };
+        assert!(
+            apply(&graph, &[first, remove])
+                .unwrap()
+                .milestones
+                .is_empty()
+        );
+    }
+
+    #[test]
+    fn edits_can_be_written_as_json() {
+        let json = r#"[{"edit":"add_task","key":"a","title":"A","depends_on":[1,"b"]}]"#;
+        let edits: Vec<Edit> = serde_json::from_str(json).unwrap();
+        let expected = vec![Reference::Id(1), key("b")];
+        assert!(matches!(&edits[0], Edit::AddTask { depends_on, .. } if *depends_on == expected));
+        assert!(serde_json::from_str::<Vec<Edit>>(r#"[{"edit":"remove_task","id":1}]"#).is_err());
+    }
+}
