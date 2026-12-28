@@ -4,17 +4,18 @@ What a contributor can trip over. The linked records and code comments have the 
 
 ## Agents
 
-- **Exit code 0 does not mean success.** Only a `result` event with subtype `success` does. See [decision 1](decisions/0001-controlling-claude.md).
+- **Exit code 0 does not mean success.** With Claude only a `result` event with subtype `success` does, and with Codex only `turn.completed`. See decisions [1](decisions/0001-controlling-claude.md) and [2](decisions/0002-controlling-codex.md).
 - **Deny rules do not stop a push.** `supervise.rs` makes every push URL invalid through git's environment variables instead. This applies to everything in a run, also to setup commands and checks.
-- **Your own Claude hooks and settings apply** to all agents.
-- **A lost session is recognised by Claude's error text**, `No conversation found`. The next run then starts a new session with everything that is known about the task.
+- **Your own hooks and settings apply** to all agents. MCP servers do not, and with Codex neither do plugins and apps.
+- **A resumed Codex session forgets its sandbox**, so every turn passes all settings again.
+- **A lost session is recognised by the agent's error text**, `No conversation found` for Claude and `no rollout found` for Codex. The next run then starts a new session with everything that is known about the task.
 - **Silence counts as inactivity.** A long test run gives no output, so `idle_minutes` must be longer than that.
 
 ## Processes
 
 - **A signal to an agent's process group does not reach its commands.** They run in sessions of their own. See [decision 3](decisions/0003-stopping-agents.md).
 - **macOS hides the environment of its own programs.** The mark that identifies a run's processes therefore does not find all of them, and `process.rs` also follows the process tree.
-- **Agents inside a run cannot use the tools for connected agents.** `choreographer mcp` refuses to start when `CHOREOGRAPHER_RUN` is set. The integration tests remove this variable, because a worker may run them.
+- **Agents inside a run cannot use the tools for connected agents.** `choreographer mcp` refuses to start when `CHOREOGRAPHER_RUN` is set. Codex does not pass this variable on to the user's MCP servers, so `agent/codex.rs` switches them off. The integration tests remove this variable, because a worker may run them.
 
 ## Git and worktrees
 
@@ -39,4 +40,4 @@ What a contributor can trip over. The linked records and code comments have the 
 
 ## Tests
 
-- **The description of a task is the script** that the [fake agent](../crates/choreographer/tests/support/fake-claude) plays. The planner and reviewers play files instead.
+- **The description of a task is the script** that the [fake agents](../crates/choreographer/tests/support/fake-agent) play. The planner and reviewers play files instead.

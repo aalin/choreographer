@@ -7,12 +7,20 @@ Tested on 2026-12-28 with codex-cli 0.180.0 on macOS, logged in with ChatGPT.
 Build the first Codex adapter on `codex exec --json` and `codex exec resume`. It supports the same loop as Claude. We don't need interrupting without exit or steering, which are the main advantages of `codex app-server`, and the CLI still labels that command experimental.
 
 ```sh
-codex exec --json -s workspace-write -C <worktree> \
-  -c 'mcp_servers.choreographer={command="...",args=["..."],default_tools_approval_mode="approve"}' \
-  '<prompt>' < /dev/null
+# Both run in the worktree and read the prompt from standard input
+codex exec --json --disable plugins --disable apps <settings> -
+codex exec resume --json --disable plugins --disable apps <settings> <thread-id> -
+```
 
-# Run in the worktree
-codex exec resume --json -c '<same MCP setting>' <thread-id> '<prompt>' < /dev/null
+The settings are the same for both, because a resumed session does not keep them:
+
+```sh
+-c 'sandbox_mode="workspace-write"'     # read-only and --ignore-rules for reviewers and the planner
+-c 'approval_policy="never"'
+-c 'developer_instructions="..."'
+-c 'mcp_servers={choreographer_run={command="...",args=["mcp","worker"],env_vars=["CHOREOGRAPHER_RUN_TOKEN","CHOREOGRAPHER_RUN"],default_tools_approval_mode="approve",required=true},<other>={enabled=false}}'
+-c 'shell_environment_policy.set={...}'
+-c 'shell_environment_policy.include_only=[]'
 ```
 
 ## Findings
@@ -20,14 +28,43 @@ codex exec resume --json -c '<same MCP setting>' <thread-id> '<prompt>' < /dev/n
 - **MCP servers can be set for a single run** with `-c`. With `default_tools_approval_mode="approve"`, our tools ran without a prompt.
 - **A question can end the turn**, and the answer reaches the resumed session.
 - **We cannot choose the session ID.** Codex reports it in the first event, `thread.started`. A crash before that event means starting over.
-- **The `workspace-write` sandbox allowed everything we tried in a worktree**: editing, running a test script, and `git add` and `git commit`, although the worktree's git metadata lies outside the worktree.
+- **The `workspace-write` sandbox allowed editing and running a test script in a worktree.** `git add` and `git commit` worked too in this test, but see below.
 - **SIGINT and SIGTERM** both ended the process with exit code 1 and without a closing `turn.*` event. Both sessions could be resumed and still knew what came before.
 - **Your own Codex configuration applies**, including MCP servers. One of them was still starting and was left out of the turn, with a warning on stderr.
 - The help text calls `-c` deprecated for legacy configuration keys. We must watch this.
 
+## Findings from building the adapter
+
+Also with codex-cli 0.180.0, on the same day. Most of these tests used the real CLI with a temporary `CODEX_HOME` and a local server in place of the model, so they cost nothing. One real task ran through the daemon.
+
+Sandbox:
+
+- **A resumed session falls back to `read-only`**, even if it started with `workspace-write`. `resume` has no `-s`, so we pass `sandbox_mode` as a setting in every turn.
+- **There is no network** in `workspace-write` or `read-only`. A command fails with an ordinary error such as `Could not resolve host`, and nothing in the events says that the sandbox is the reason.
+- **`git add` fails in our worktrees**, because the git metadata is outside the worktree. It only works if the repository is in a temporary directory, which the sandbox allows. Workers do not need it, because the daemon makes the commits.
+- **MCP servers run outside the sandbox.** Ours can reach the daemon and write files with `read-only` too.
+- **The user's `.rules` files can lift the sandbox.** A rule that allows `touch` let a `read-only` session create a file. Reviewers and the planner therefore ignore rules. For workers they apply, like Claude's own settings do.
+
+Blocked actions in the events:
+
+- **A blocked command** ends with the status `failed` and the output `Command denied by sandbox`. We report it as denied. The output of the rest of the script is lost.
+- **A request to leave the sandbox, and an edit outside the project**, are refused without any event. They only appear on stderr, so we do not report them. The agent sees the refusal.
+- **The worker asks.** In the real task it called `ask_question` after a blocked command and ended its turn. The answer reached the same session.
+
+Tools and environment:
+
+- **Codex passes only the variables in `env_vars` to an MCP server.** The run's token can therefore stay out of the command line. But `choreographer mcp` from the user's own settings would not see `CHOREOGRAPHER_RUN`, and would give a worker the tools for connected agents.
+- **So we switch all other MCP servers off.** `codex mcp list --json` names them before each turn. Servers of plugins cannot be switched off this way (`invalid transport`), so plugins and apps are off as a whole.
+- **Settings for a server are merged** with an entry of the same name. Ours has a name of its own, `choreographer_run`.
+- **With `required=true` a turn does not start without our tools.** It fails with a clear message instead.
+- **`shell_environment_policy` can remove variables from commands**, and with them the protection against pushing. `set` restores them, unless `include_only` is used, so we empty that list. By default commands get everything, so we also blank the token there.
+
+Turns:
+
+- **An `error` event is not the end.** Codex sends it while it reconnects. Only `turn.completed` and `turn.failed` end a turn.
+- **An unknown session** ends with exit code 1 and `no rollout found for thread id` on stderr.
+- **There is no cost**, only tokens. `cost_usd` in `[limits]` has no effect, and the usage of these runs is shown as unknown.
+
 ## Not tested
 
 - `codex app-server` itself. We only confirmed that it can generate a schema of its protocol.
-- Network access inside the sandbox, and what a blocked action looks like in the events.
-
-Both have to be checked when the Codex adapter is built.

@@ -1,6 +1,11 @@
-//! Running Claude Code. See `docs/decisions/0001-controlling-claude.md`.
+//! What agents are told, and what the daemon needs from the program that runs them. Everything
+//! that is specific to one program is in its own module.
 
-use crate::config::Claude;
+mod claude;
+mod codex;
+
+use crate::Result;
+use crate::config::{Claude, Codex, Provider};
 use serde_json::Value;
 use std::path::Path;
 use std::process::Command;
@@ -111,22 +116,80 @@ impl Role {
     }
 }
 
-/// The MCP server name, which is part of the tool names that Claude sees.
-pub const SERVER: &str = "choreographer";
+/// The program that runs the agents, with its settings.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Agent {
+    Claude(Claude),
+    Codex(Codex),
+}
 
 pub struct Launch<'a> {
     pub role: Role,
-    pub session: &'a str,
+    /// Missing if the agent chooses the ID of a new session itself.
+    pub session: Option<&'a str>,
     /// Continue the session instead of creating it.
     pub resume: bool,
     pub directory: &'a Path,
-    pub mcp_config: &'a Path,
+    /// Where files for this run can be written. Only the user can read them.
+    pub files: &'a Path,
+    /// The program that serves our tools.
+    pub server: &'a Path,
+    /// Proves to us that a call comes from this run. Other programs must not see it.
+    pub token: &'a str,
+    /// Makes the server use the same files as we do, if they are not in the default place.
+    pub home: Option<(&'static str, &'a Path)>,
+    /// Variables that every command of the agent must have. They are also set for the agent.
+    pub variables: &'a [(&'a str, &'a str)],
     pub cost_usd: Option<f64>,
+}
+
+impl Agent {
+    pub fn provider(&self) -> Provider {
+        match self {
+            Self::Claude(_) => Provider::Claude,
+            Self::Codex(_) => Provider::Codex,
+        }
+    }
+
+    /// The ID for a new session, if we can choose it. Otherwise the agent reports it with
+    /// [`AgentEvent::Session`].
+    pub fn new_session(&self) -> Option<String> {
+        match self {
+            Self::Claude(_) => Some(uuid::Uuid::new_v4().to_string()),
+            Self::Codex(_) => None,
+        }
+    }
+
+    /// Prepares a turn. The prompt goes to standard input.
+    pub fn command(&self, launch: &Launch<'_>) -> Result<Command> {
+        let mut command = match self {
+            Self::Claude(settings) => claude::command(settings, launch)?,
+            Self::Codex(settings) => codex::command(settings, launch)?,
+        };
+        command.current_dir(launch.directory);
+        // The daemon may have been started from a Claude session.
+        for (name, _) in std::env::vars_os() {
+            if name.to_string_lossy().starts_with("CLAUDE") {
+                command.env_remove(name);
+            }
+        }
+        Ok(command)
+    }
+
+    /// Whether the agent could not continue a session because it does not know it.
+    pub fn lost_session(&self, errors: &str) -> bool {
+        errors.contains(match self {
+            Self::Claude(_) => claude::LOST_SESSION,
+            Self::Codex(_) => codex::LOST_SESSION,
+        })
+    }
 }
 
 /// Something that an agent did, in a form that does not depend on the agent.
 #[derive(Debug, Clone, PartialEq)]
 pub enum AgentEvent {
+    /// The agent chose this ID for its session.
+    Session(String),
     Message(String),
     ToolUse(String),
     /// The turn ended.
@@ -138,92 +201,23 @@ pub enum AgentEvent {
     },
 }
 
-/// Prepares a turn. The prompt goes to standard input.
-pub fn command(claude: &Claude, launch: &Launch<'_>) -> Command {
-    let tools = launch.role.tools().iter();
-    let tools: Vec<_> = tools.map(|tool| format!("mcp__{SERVER}__{tool}")).collect();
-    let mut command = Command::new(&claude.program);
-    command
-        .args(["-p", "--verbose", "--output-format", "stream-json"])
-        .args(["--permission-mode", "auto", "--permission-prompts", "none"])
-        .args(["--append-system-prompt", launch.role.instructions()])
-        .args(["--strict-mcp-config", "--mcp-config"])
-        .arg(launch.mcp_config)
-        .arg("--allowedTools")
-        .arg(tools.join(","))
-        .arg(if launch.resume {
-            "--resume"
-        } else {
-            "--session-id"
-        })
-        .arg(launch.session)
-        .current_dir(launch.directory);
-    if launch.role != Role::Worker {
-        // It cannot change anything, not even with a command.
-        command.args(["--tools", "Read,Grep,Glob"]);
-    }
-    if let Some(model) = &claude.model {
-        command.args(["--model", model]);
-    }
-    if let Some(cost) = launch.cost_usd {
-        command.args(["--max-budget-usd", &cost.to_string()]);
-    }
-    // The daemon may have been started from a Claude session.
-    for (name, _) in std::env::vars_os() {
-        if name.to_string_lossy().starts_with("CLAUDE") {
-            command.env_remove(name);
-        }
-    }
-    command
+/// Reads the output of one turn. It understands every provider, because the output of earlier
+/// runs stays readable when the user changes the provider. Their events have different names.
+#[derive(Default)]
+pub struct Reader {
+    /// Codex reports blocked actions one by one, and not at the end.
+    denied: Vec<String>,
 }
 
-/// Reads one line of output. Lines that do not matter to us give no events.
-pub fn parse(line: &str) -> Vec<AgentEvent> {
-    let Ok(event) = serde_json::from_str::<Value>(line) else {
-        return Vec::new();
-    };
-    match event["type"].as_str() {
-        Some("assistant") => {
-            let blocks = event["message"]["content"].as_array();
-            blocks.into_iter().flatten().filter_map(block).collect()
-        }
-        Some("result") => vec![finished(&event)],
-        _ => Vec::new(),
-    }
-}
-
-fn block(block: &Value) -> Option<AgentEvent> {
-    match block["type"].as_str()? {
-        "text" => Some(AgentEvent::Message(
-            block["text"].as_str()?.trim().to_owned(),
-        )),
-        "tool_use" => Some(AgentEvent::ToolUse(describe(
-            block["name"].as_str()?,
-            &block["input"],
-        ))),
-        _ => None,
-    }
-}
-
-fn finished(event: &Value) -> AgentEvent {
-    let failed = event["is_error"] == true || event["subtype"] != "success";
-    let error = failed.then(|| {
-        let errors = event["errors"].as_array().into_iter().flatten();
-        let errors: Vec<_> = errors.filter_map(Value::as_str).collect();
-        let text = event["result"].as_str().map(str::to_owned);
-        let text = text.filter(|text| !text.is_empty());
-        text.or_else(|| (!errors.is_empty()).then(|| errors.join("\n")))
-            .unwrap_or_else(|| event["subtype"].as_str().unwrap_or("unknown error").into())
-    });
-    let denials = event["permission_denials"].as_array();
-    AgentEvent::Finished {
-        error,
-        cost_usd: event["total_cost_usd"].as_f64(),
-        denied: denials
-            .into_iter()
-            .flatten()
-            .filter_map(|d| Some(describe(d["tool_name"].as_str()?, &d["tool_input"])))
-            .collect(),
+impl Reader {
+    /// Reads one line. Lines that do not matter to us give no events.
+    pub fn read(&mut self, line: &str) -> Vec<AgentEvent> {
+        let Ok(event) = serde_json::from_str::<Value>(line) else {
+            return Vec::new();
+        };
+        let mut events = claude::events(&event);
+        events.extend(codex::event(&event, &mut self.denied));
+        events
     }
 }
 
@@ -247,9 +241,10 @@ fn describe(name: &str, input: &Value) -> String {
 }
 
 impl AgentEvent {
-    /// The line that users see while they follow a worker.
-    pub fn line(&self) -> String {
-        match self {
+    /// The line that users see while they follow a worker, if it tells them anything.
+    pub fn line(&self) -> Option<String> {
+        Some(match self {
+            AgentEvent::Session(_) => return None,
             AgentEvent::Message(text) => text.clone(),
             AgentEvent::ToolUse(text) => format!("> {text}"),
             AgentEvent::Finished {
@@ -259,7 +254,7 @@ impl AgentEvent {
                 format!("Turn ended. Not allowed: {}", denied.join(", "))
             }
             AgentEvent::Finished { .. } => "Turn ended".into(),
-        }
+        })
     }
 }
 
@@ -267,46 +262,40 @@ impl AgentEvent {
 mod tests {
     use super::*;
 
-    // Shortened from the output of Claude Code 2.1.358.
-    #[test]
-    fn reads_messages_and_tool_calls() {
-        let line = r#"{"type":"assistant","message":{"content":[
-            {"type":"text","text":"Writing."},
-            {"type":"tool_use","name":"Write","input":{"file_path":"/w/a.txt","content":"hi"}},
-            {"type":"tool_use","name":"mcp__choreographer__submit_work","input":{"outcome":"changed","summary":"Done\nmore"}}]}}"#
-            .replace('\n', "");
-        let lines: Vec<_> = parse(&line.replace("Donemore", "Done\\nmore"))
-            .iter()
-            .map(AgentEvent::line)
-            .collect();
-        assert_eq!(
-            lines,
-            ["Writing.", "> Write: /w/a.txt", "> submit_work: Done"]
-        );
+    /// A launch without a session. The tests change what they are about.
+    pub(super) fn launch(role: Role, files: &Path) -> Launch<'_> {
+        Launch {
+            role,
+            session: None,
+            resume: false,
+            directory: files,
+            files,
+            server: Path::new("/bin/choreographer"),
+            token: "secret-token",
+            home: Some(("CHOREOGRAPHER_HOME", Path::new("/h"))),
+            variables: &[("MARK", "run 1")],
+            cost_usd: None,
+        }
     }
 
-    #[test]
-    fn reads_results_with_denials_and_errors() {
-        let line = r#"{"type":"result","subtype":"success","is_error":false,"total_cost_usd":0.5,"permission_denials":[{"tool_name":"Bash","tool_input":{"command":"git push"}}]}"#;
-        let denied = vec!["Bash: git push".to_owned()];
-        let (error, cost_usd) = (None, Some(0.5));
-        assert_eq!(
-            parse(line),
-            [AgentEvent::Finished {
-                error,
-                cost_usd,
-                denied
-            }]
-        );
+    pub(super) fn arguments(command: &Command) -> Vec<String> {
+        let arguments = command.get_args().map(|a| a.to_str().unwrap().to_owned());
+        arguments.collect()
+    }
 
-        let line = r#"{"type":"result","subtype":"error_max_budget_usd","is_error":true}"#;
-        assert_eq!(parse(line)[0].line(), "Turn failed: error_max_budget_usd");
+    pub(super) fn read(lines: &str) -> Vec<AgentEvent> {
+        let mut reader = Reader::default();
+        lines.lines().flat_map(|line| reader.read(line)).collect()
+    }
+
+    pub(super) fn shown(lines: &str) -> Vec<String> {
+        read(lines).iter().filter_map(AgentEvent::line).collect()
     }
 
     #[test]
     fn ignores_everything_else() {
-        for line in ["", "not json", r#"{"type":"system","subtype":"init"}"#] {
-            assert_eq!(parse(line), []);
+        for line in ["", "not json", "3", r#"{"type":"system","subtype":"init"}"#] {
+            assert_eq!(read(line), []);
         }
     }
 }

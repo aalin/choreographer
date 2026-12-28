@@ -211,6 +211,11 @@ const MIGRATIONS: &[&str] = &[
             'assignment ' || assignment_id)
         WHEN kind = 'review' THEN 'review ' || id END;
 ",
+    "
+    -- The program that the session belongs to. No other one can continue it.
+    ALTER TABLE assignments ADD COLUMN session_provider TEXT NOT NULL DEFAULT 'claude';
+    ALTER TABLE planners ADD COLUMN session_provider TEXT NOT NULL DEFAULT 'claude';
+",
 ];
 
 const ALREADY_ANSWERED: &str = "this question was already answered";
@@ -797,6 +802,7 @@ fn now() -> i64 {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::config::Provider;
 
     fn temporary() -> (tempfile::TempDir, Store) {
         let temp = tempfile::tempdir().unwrap();
@@ -870,6 +876,41 @@ mod tests {
         let sql = "SELECT waits_for FROM questions";
         let waits_for: String = db.query_row(sql, [], |row| row.get(0)).unwrap();
         assert_eq!(waits_for, "user");
+    }
+
+    #[test]
+    fn only_sessions_of_the_same_provider_are_kept() {
+        let (_temp, mut store) = temporary();
+        let project = store.project_at(Path::new("/a")).unwrap().id;
+        let id = store.sync(project, "main", "c").unwrap();
+        let owner = Owner::Assignment(id);
+        let session = |store: &Store| store.assignment(id).unwrap().session;
+
+        store
+            .set_session(owner, Provider::Codex, Some("t"))
+            .unwrap();
+        store.forget_other_sessions(Provider::Codex).unwrap();
+        assert_eq!(session(&store).as_deref(), Some("t"));
+        store.forget_other_sessions(Provider::Claude).unwrap();
+        assert_eq!(session(&store), None);
+    }
+
+    #[test]
+    fn sessions_from_before_there_was_a_choice_belong_to_claude() {
+        let mut db = Connection::open_in_memory().unwrap();
+        migrate(&mut db, &MIGRATIONS[..5]).unwrap();
+        db.execute_batch(
+            "INSERT INTO projects (id, path, created_at) VALUES (1, '/a', 0);
+             INSERT INTO assignments (id, project_id, state, prompt, session, created_at)
+                 VALUES (1, 1, 'needs_input', '', 's', 0);",
+        )
+        .unwrap();
+        migrate(&mut db, MIGRATIONS).unwrap();
+        let mut store = Store { db };
+        store.forget_other_sessions(Provider::Claude).unwrap();
+        let sql = "SELECT session FROM assignments";
+        let session: Option<String> = store.db.query_row(sql, [], |row| row.get(0)).unwrap();
+        assert_eq!(session.as_deref(), Some("s"));
     }
 
     #[test]

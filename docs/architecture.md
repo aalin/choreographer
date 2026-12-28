@@ -12,9 +12,9 @@ You describe what you want to a planner, which maintains a graph of tasks. Worke
 ## Terms
 
 - **Project**: a git repository, identified by its canonical path.
-- **Planner**: an agent that maintains the graph and writes specifications. It has no tools to edit files or run commands. A project gets one when you first write to it.
+- **Planner**: an agent that maintains the graph and writes specifications. It cannot change files: Claude gets no tools for it, and Codex runs in a `read-only` sandbox. A project gets one when you first write to it.
 - **Worker**: an agent that does coding or research.
-- **Reviewer**: an agent that reviews a worker's changes. It has the same read-only tools as the planner.
+- **Reviewer**: an agent that reviews a worker's changes. It is as restricted as the planner.
 - **Milestone**: a group of tasks with a goal.
 - **Task**: a node in the graph. It can belong to a milestone and depend on other tasks.
 - **Specification**: what a worker needs to know about a task. The planner writes it when the task can start.
@@ -30,7 +30,7 @@ You describe what you want to a planner, which maintains a graph of tasks. Worke
 | Crate | Responsibility |
 |---|---|
 | `choreographer-core` | Domain types, graph rules, what follows when a run ends, and the client protocol. No I/O |
-| `choreographer-daemon` | Scheduling, storage, processes, git, worktrees, settings and the Claude adapter |
+| `choreographer-daemon` | Scheduling, storage, processes, git, worktrees, settings and the adapters for Claude Code and Codex |
 | `choreographer-client` | Connects to the daemon, starts it if necessary, and knows where files are |
 | `choreographer-tui` | The terminal client |
 | `choreographer` | The binary: commands, the MCP server and the daemon's entry point |
@@ -41,7 +41,7 @@ Good places to start reading:
 - `assignment.rs` in the core: the states of an assignment and how it moves between them.
 - `server.rs` in the daemon: commands from clients, and what starts next.
 - `runs.rs` in the daemon: working, checking, reviewing and merging.
-- `agent.rs` in the daemon: everything that is specific to Claude Code.
+- `agent.rs` in the daemon: what agents are told, and what the daemon needs from the program that runs them. `agent/claude.rs` and `agent/codex.rs` hold everything that is specific to one program.
 
 ## From the plan to the integration branch
 
@@ -58,7 +58,7 @@ Good places to start reading:
 
 - **Approved work goes to `choreographer/integration`, not to main.** New work can build on it, and you decide when it reaches main.
 - **You approve scope, the planner handles the rest.** Adding, removing and rewording tasks or milestones needs your approval. Specifications, dependencies and splitting a task apply directly. The kind of edit decides this, because an agent's own judgement of its change would protect nobody. All changes are in the history.
-- **Workers run with guarded autonomy**, in Claude's `auto` permission mode. A worker is told to ask when an action that it needs is denied. The planner is told to pass such questions on to you and never to grant a permission. The daemon does not turn denials into questions itself.
+- **Workers run with guarded autonomy**, in Claude's `auto` permission mode or Codex's `workspace-write` sandbox. A worker is told to ask when an action that it needs is denied. The planner is told to pass such questions on to you and never to grant a permission. The daemon does not turn denials into questions itself.
 - **Without a client, nothing new starts.** Current runs finish, their results are saved, and everything else waits.
 
 ## Architecture decisions
@@ -74,10 +74,11 @@ Good places to start reading:
 - **No question depends on the planner.** You can answer at any time. If there is no planner, if it fails, or if it ends a turn without dealing with the question, the question is yours.
 - **The daemon makes the commits.** They are consistent and do not depend on how an agent is configured.
 - **We call the `git` binary**, not a library, so your configuration and merge drivers work.
+- **One provider for all roles**, chosen in the global settings. The database remembers which provider a session belongs to. When the daemon starts with another one, it forgets the session, and the work continues like after a lost session.
 - **No general "executor" layer in advance.** The worktree code stays in one module, `worktree.rs`. A second environment, such as a container, can shape the interface when we add it.
 
 ## Not built yet
 
-- **Codex.** Only Claude Code can be used. [Decision 2](decisions/0002-controlling-codex.md) describes how Codex would fit, with its `workspace-write` sandbox as the counterpart of `auto` mode.
+- **A provider or model for each role or task.**
 - **Assignments with several related tasks.**
 - **The desktop app.** The TUI, with a simple graph and diff view, came first. The plan is to use gpui, in a crate outside `default-members` so that normal builds never compile it. gpui is not at 1.0 yet, so its version has to be pinned. The documentation of gpui-kit lists no graph or diff view, so we would have to build both.

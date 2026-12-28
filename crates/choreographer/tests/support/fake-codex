@@ -1,0 +1,64 @@
+#!/bin/sh
+# Stands in for Codex. See `fake-agent` for what it does.
+# shellcheck disable=SC2034 # The scripts and `fake-agent` use the variables.
+
+if [ "$1" = mcp ]; then
+	echo '[{"name":"choreographer"}]'
+	exit
+fi
+sessions=$(dirname "$0")/sessions
+[ "$1 $2" != "exec resume" ] || resumed=yes
+while [ $# -gt 1 ]; do
+	case $1 in
+	-c)
+		case $2 in
+		mcp_servers=*) servers=$2 ;;
+		sandbox_mode=*) sandbox=$2 ;;
+		esac
+		shift
+		;;
+	esac
+	thread=$1
+	shift
+done
+if [ -n "$resumed" ]; then
+	[ -d "$sessions/$thread" ] || {
+		echo "Error: thread/resume: thread/resume failed: no rollout found for thread id $thread" >&2
+		exit 1
+	}
+else
+	thread=thread-$$-$(date +%s)
+fi
+session=$sessions/$thread
+
+setting() {
+	echo "$servers" | sed "s/.*choreographer_run = {.* $1 = $2.*/\1/"
+}
+
+role=$(setting args '\["mcp", "\([a-z]*\)"\]')
+program=$(setting command '"\([^"]*\)"')
+token=$CHOREOGRAPHER_RUN_TOKEN
+# Commands do not get it.
+CHOREOGRAPHER_RUN_TOKEN=
+
+# Like Codex, passes on only the variables that the settings name.
+serve() {
+	set --
+	case $(setting env_vars '\(\[[^]]*\]\)') in
+	*'"CHOREOGRAPHER_RUN_TOKEN"'*) set -- "CHOREOGRAPHER_RUN_TOKEN=$token" ;;
+	esac
+	env -i "CHOREOGRAPHER_HOME=$(setting CHOREOGRAPHER_HOME '"\([^"]*\)"')" "$@" \
+		"$program" mcp "$role"
+}
+
+say() {
+	echo "{\"type\":\"item.completed\",\"item\":{\"id\":\"i\",\"type\":\"agent_message\",\"text\":\"$1\"}}"
+}
+
+# An interrupted turn has no closing event.
+trap 'exit 1' INT
+[ ! -e "$(dirname "$0")/crash" ] || kill -9 $$
+echo "{\"type\":\"thread.started\",\"thread_id\":\"$thread\"}"
+# shellcheck source=crates/choreographer/tests/support/fake-agent
+. "$(dirname "$0")/fake-agent"
+echo '{"type":"turn.completed","usage":{"input_tokens":1,"output_tokens":1}}'

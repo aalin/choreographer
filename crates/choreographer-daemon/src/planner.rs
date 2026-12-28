@@ -171,7 +171,7 @@ impl State {
                 project: id,
                 path: project.path,
                 config,
-                claude: self.global.claude.clone(),
+                agent: self.global.agent(),
                 mark: mark(paths, run),
                 token,
             },
