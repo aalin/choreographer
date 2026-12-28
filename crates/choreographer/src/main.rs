@@ -64,12 +64,17 @@ fn run(cli: Cli) -> Result<()> {
     let paths = Paths::from_environment()?;
     let path = || std::env::current_dir();
     match cli.action {
-        None => Err("the TUI is not built yet. See `choreographer --help`.".into()),
+        None => {
+            if !stdin().is_terminal() || !stdout().is_terminal() {
+                return Err("the TUI needs a terminal. See `choreographer --help`.".into());
+            }
+            Ok(choreographer_tui::run(&paths, connect(&paths)?, path()?)?)
+        }
         Some(Action::Status) => status(&paths),
         Some(Action::Pause) => command(&paths, Command::Pause { path: path()? }),
         Some(Action::Resume) => command(&paths, Command::Resume { path: path()? }),
         Some(Action::Stop) => command(&paths, Command::Stop { path: path()? }),
-        Some(Action::Trust) => command(&paths, Command::Trust { path: path()? }),
+        Some(Action::Trust) => trust(&paths, path()?),
         Some(Action::Move { from }) => {
             let from = std::path::absolute(from)?;
             command(&paths, Command::Move { from, to: path()? })
@@ -86,6 +91,27 @@ fn command(paths: &Paths, command: Command) -> Result<()> {
         Reply::Error { message } => Err(message.into()),
         _ => Ok(()),
     }
+}
+
+/// Shows the commands in `choreographer.toml` and asks before allowing them.
+fn trust(paths: &Paths, path: PathBuf) -> Result<()> {
+    let status = Command::Status {
+        path: Some(path.clone()),
+    };
+    let commands = match connect(paths)?.request(status)? {
+        Reply::Projects { mut projects } => projects.remove(0).untrusted,
+        Reply::Error { message } => return Err(message.into()),
+        other => return Err(format!("unexpected reply: {other:?}").into()),
+    };
+    if commands.is_empty() {
+        println!("Nothing needs your trust.");
+        return Ok(());
+    }
+    commands.iter().for_each(|command| println!("{command}"));
+    if !stdin().is_terminal() || !confirm("Allow Choreographer to run these?")? {
+        return Err("the commands were not trusted".into());
+    }
+    command(paths, Command::Trust { path, commands })
 }
 
 /// Connects to the daemon. If it does not match this program, offers to restart it.
@@ -135,6 +161,9 @@ fn print_project(project: &Project) {
     println!("{path}: {state}, {runs} of {max} workers");
     if let Some(problem) = &project.problem {
         println!("  {problem}");
+    }
+    if !project.untrusted.is_empty() {
+        println!("  choreographer.toml has new commands. Run `choreographer trust` there.");
     }
 }
 

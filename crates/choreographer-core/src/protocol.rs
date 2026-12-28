@@ -52,9 +52,11 @@ pub enum Command {
     Stop {
         path: PathBuf,
     },
-    /// Allow the commands in the current `choreographer.toml` to run.
+    /// Allow these commands from `choreographer.toml` to run. They must be the ones that the
+    /// user saw, so this fails if the file has changed since then.
     Trust {
         path: PathBuf,
+        commands: Vec<String>,
     },
     /// Use the data of a project that was moved from `from` to `to`.
     Move {
@@ -81,8 +83,6 @@ pub enum Reply {
     },
     Opened {
         project: Project,
-        /// Commands from `choreographer.toml` that wait for the user's trust.
-        untrusted: Vec<String>,
         history: Vec<LogEntry>,
     },
     Error {
@@ -93,8 +93,14 @@ pub enum Reply {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "event", rename_all = "snake_case")]
 pub enum Event {
-    ProjectChanged { project: Project },
-    Logged { entry: LogEntry },
+    ProjectChanged {
+        project: Project,
+    },
+    Logged {
+        entry: LogEntry,
+    },
+    /// The daemon ends because a user asked for it, so clients must not start it again.
+    ShuttingDown,
 }
 
 /// A line in a project's history.

@@ -88,15 +88,11 @@ impl Drop for Setup {
     }
 }
 
-fn open(client: &mut Client, path: &Path) -> (Project, Vec<String>, Vec<String>) {
+fn open(client: &mut Client, path: &Path) -> (Project, Vec<String>) {
     match client.request(Command::Open { path: path.into() }).unwrap() {
-        Reply::Opened {
-            project,
-            untrusted,
-            history,
-        } => {
+        Reply::Opened { project, history } => {
             let history = history.into_iter().map(|entry| entry.message).collect();
-            (project, untrusted, history)
+            (project, history)
         }
         other => panic!("{other:?}"),
     }
@@ -207,7 +203,8 @@ fn a_pause_survives_a_restart_and_a_stop_ends_when_a_client_opens() {
         .request(Command::Pause { path: path.clone() })
         .unwrap();
     assert!(setup.run(&["daemon", "stop"]).status.success());
-    while client.next_event().is_ok() {}
+    let last = std::iter::from_fn(|| client.next_event().ok()).last();
+    assert_eq!(last, Some(Event::ShuttingDown));
     assert!(!setup.paths.socket().exists());
 
     let mut client = setup.start();
@@ -217,7 +214,7 @@ fn a_pause_survives_a_restart_and_a_stop_ends_when_a_client_opens() {
         .request(Command::Stop { path: path.clone() })
         .unwrap();
     assert_eq!(setup.state(&mut client), ProjectState::Stopped);
-    let (project, _, history) = open(&mut client, &path);
+    let (project, history) = open(&mut client, &path);
     assert_eq!(project.state, ProjectState::Active);
     assert!(history.contains(&"Stopped".to_owned()), "{history:?}");
 }
@@ -286,14 +283,21 @@ fn commands_need_trust_again_after_they_change() {
     fs::write(&file, "[checks]\ncommands = [\"true\"]").unwrap();
 
     let mut client = setup.open();
-    assert_eq!(open(&mut client, &path).1, ["check: true"]);
-    client
-        .request(Command::Trust { path: path.clone() })
-        .unwrap();
-    assert!(open(&mut client, &path).1.is_empty());
+    let untrusted = |client: &mut Client| open(client, &path).0.untrusted;
+    let trust = |commands: &[String]| Command::Trust {
+        path: setup.project(),
+        commands: commands.to_vec(),
+    };
+    let seen = untrusted(&mut client);
+    assert_eq!(seen, ["check: true"]);
+    assert_eq!(client.request(trust(&seen)).unwrap(), Reply::Done);
+    assert!(untrusted(&mut client).is_empty());
 
     fs::write(&file, "[checks]\ncommands = [\"false\"]").unwrap();
-    assert_eq!(open(&mut client, &path).1, ["check: false"]);
+    assert_eq!(untrusted(&mut client), ["check: false"]);
+    let outdated = client.request(trust(&seen)).unwrap();
+    assert!(matches!(outdated, Reply::Error { .. }), "{outdated:?}");
+    assert_eq!(untrusted(&mut client), ["check: false"]);
 }
 
 #[test]

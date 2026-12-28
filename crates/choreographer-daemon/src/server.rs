@@ -176,6 +176,11 @@ impl Server {
     /// Delivers what is still in the outboxes, and closes all connections.
     fn disconnect_all(&self) {
         let mut state = self.state();
+        for connection in state.connections.values() {
+            let _ = connection
+                .outbox
+                .send(ServerMessage::Event(Event::ShuttingDown));
+        }
         state.connections.clear();
         let writers = std::mem::take(&mut state.writers);
         drop(state);
@@ -224,11 +229,16 @@ impl State {
             Command::Pause { path } => self.change_intent(&path, Intent::Pause, "Paused"),
             Command::Resume { path } => self.change_intent(&path, Intent::Run, "Resumed"),
             Command::Stop { path } => self.change_intent(&path, Intent::Stop, "Stopped"),
-            Command::Trust { path } => {
+            Command::Trust { path, commands } => {
                 let project = self.locate(&path)?;
-                let commands = ProjectConfig::load(&project.path)?.commands();
+                if commands != ProjectConfig::load(&project.path)?.commands() {
+                    self.announce(project.id)?;
+                    let message = "choreographer.toml has changed. Look at its commands again.";
+                    return Err(Error(message.into()));
+                }
                 self.store.trust(project.id, &commands)?;
                 self.log(project.id, "Trusted the commands in choreographer.toml")?;
+                self.announce(project.id)?;
                 Ok(Reply::Done)
             }
             Command::Move { from, to } => {
@@ -274,16 +284,9 @@ impl State {
         info!(project = project.id.0, "client opened a project");
         self.announce(project.id)?;
 
-        // A mistake in the file is reported as the project's `problem`.
-        let commands = ProjectConfig::load(&root).map(|config| config.commands());
-        let mut untrusted = commands.unwrap_or_default();
-        if untrusted == project.trusted_commands {
-            untrusted.clear();
-        }
         let project = self.store.project(project.id)?;
         Ok(Reply::Opened {
             project: self.view(&project),
-            untrusted,
             history: self.store.history(project.id, HISTORY_LENGTH)?,
         })
     }
@@ -317,6 +320,10 @@ impl State {
             Ok(config) => (config, None),
             Err(error) => (ProjectConfig::default(), Some(error.0)),
         };
+        let mut untrusted = config.commands();
+        if untrusted == project.trusted_commands {
+            untrusted.clear();
+        }
         Project {
             id: project.id,
             path: project.path.clone(),
@@ -325,6 +332,7 @@ impl State {
             runs,
             max_workers: config.max_workers.min(self.global.max_workers),
             problem,
+            untrusted,
         }
     }
 

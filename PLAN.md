@@ -108,25 +108,27 @@ Goal: `choreographer` opens a TUI connected to a daemon that behaves correctly w
   - [x] Give a clear error for a directory without git or without commits
   - [x] Let a moved project be linked to its existing data
 - [ ] Project states
-  - [ ] Active: a client is connected and new runs may start
+  - [x] Active: a client is connected and new runs may start
   - [ ] Draining: the last client left, and current runs are finishing
-  - [ ] Paused: chosen by you, and it stays until you resume
+  - [x] Paused: chosen by you, and it stays until you resume
   - [ ] Stopped: every process for the project is terminated and its work is kept
 - [ ] Commands
-  - [ ] `choreographer` opens the TUI
+  - [x] `choreographer` opens the TUI
   - [x] `choreographer status`, `pause`, `resume` and `stop` work without the TUI
   - [ ] `choreographer daemon stop` stops everything in all projects
-- [x] Configuration
+- [ ] Configuration
   - [x] Read project settings from `choreographer.toml` and global settings from `~/.config/choreographer/config.toml`
   - [x] Support `max_workers` in both files
   - [ ] Always read project settings from your checkout, never from a worker's worktree
   - [ ] Ask for trust before running commands from a new or changed `choreographer.toml`
-- [ ] TUI shell
-  - [ ] Show project state, connection state and an event list
-  - [ ] Offer two ways to leave: detach, or stop the project
-  - [ ] Reconnect after a daemon restart
+- [x] TUI shell
+  - [x] Show project state, connection state and an event list
+  - [x] Offer two ways to leave: detach, or stop the project
+  - [x] Reconnect after a daemon restart
 
 **Done when:** automated tests cover two clients, a lost client, a killed daemon, a stale socket and a full project stop.
+
+The open items need running workers, so Milestone 2 completes and tests them.
 
 ## Milestone 2: One worker, start to finish
 

@@ -22,6 +22,8 @@ choreographer-core = { path = "crates/choreographer-core" }
 choreographer-daemon = { path = "crates/choreographer-daemon" }
 choreographer-tui = { path = "crates/choreographer-tui" }
 clap = { version = "4", features = ["derive"] }
+jiff = "0.2"
+ratatui = "0.30"
 rusqlite = { version = "0.37", features = ["bundled"] }
 rustix = { version = "1", features = ["process"] }
 serde = { version = "1", features = ["derive"] }
