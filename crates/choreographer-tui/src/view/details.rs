@@ -7,6 +7,7 @@ use super::{
 };
 use crate::app::{App, Selection, View};
 use crate::mouse::Target;
+use crate::queue::Queue;
 use crate::theme;
 use choreographer_core::assignment::{Assignment, AssignmentState};
 use choreographer_core::graph::Author;
@@ -130,7 +131,8 @@ fn heading(app: &App, width: usize, rows: usize) -> Vec<Line<'static>> {
             let found = states.find(|state| state.task == id);
             // The plan has what the task depends on now, also while a proposal is shown.
             let found = found.zip(app.plan.graph.task(id));
-            let found = found.map(|(state, task)| state::of_task(app, task, state));
+            let queue = Queue::new(app);
+            let found = found.map(|(state, task)| state::of_task(app, &queue, task, state));
             state(found, format!("{} {title}", id.0))
         }
         Some(Selection::Work(_)) => {

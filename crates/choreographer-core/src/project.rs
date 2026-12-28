@@ -94,6 +94,10 @@ pub struct Project {
     pub clients: usize,
     pub runs: usize,
     pub max_workers: usize,
+    /// All projects together use as many workers as the global settings allow, so nothing can
+    /// start here, even if this project uses fewer than it may.
+    #[serde(default)]
+    pub all_busy: bool,
     /// The planner is working. It does not count as a worker.
     pub planning: bool,
     pub usage: ProjectUsage,

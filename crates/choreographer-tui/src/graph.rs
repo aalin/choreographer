@@ -340,6 +340,7 @@ pub mod tests {
             paths: Default::default(),
             agent_review: false,
             depends_on: needs.iter().copied().map(TaskId).collect(),
+            on_hold: None,
         };
         Graph {
             milestones: Vec::new(),

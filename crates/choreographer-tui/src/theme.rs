@@ -27,7 +27,7 @@ pub const CARD: Color = Color::from_u32(0x0016_161e);
 /// A card of the board, on [`PANE`].
 pub const RAISED: Color = Color::from_u32(0x0029_2d42);
 /// The bands with the titles of the columns of the board.
-pub const WAITING_BAND: Color = Color::from_u32(0x002c_3150);
+pub const ON_HOLD_BAND: Color = Color::from_u32(0x002c_3150);
 pub const NEXT_BAND: Color = Color::from_u32(0x003d_2f62);
 pub const WORKING_BAND: Color = Color::from_u32(0x0014_3f58);
 pub const NEEDS_YOU_BAND: Color = Color::from_u32(0x0055_331c);
@@ -69,7 +69,12 @@ pub const NEEDS_YOU: Color = Color::from_u32(0x00ff_9e64);
 pub const NEXT: Color = Color::from_u32(0x00bb_9af7);
 pub const DONE: Color = Color::from_u32(0x009e_ce6a);
 pub const FAILED: Color = Color::from_u32(0x00ff_7a93);
+/// Somebody wants it to wait, so it is quieter than [`WAITING`].
+pub const ON_HOLD: Color = SECONDARY;
 pub const WAITING: Color = Color::from_u32(0x0097_a6e8);
+/// The place of a task that starts soon, and what is behind it.
+pub const PLACE: Color = Color::from_u32(0x00e4_d8ff);
+pub const PLACE_BAND: Color = Color::from_u32(0x0058_4394);
 /// Something that gets scarce or is not as usual, but needs no decision.
 pub const WARNING: Color = Color::from_u32(0x00e0_af68);
 
@@ -175,7 +180,7 @@ fn basic(text: Color, background: Color) -> (Color, Color) {
     let text = match text {
         ACCENT | KEY | WORKING | LOCATION | TITLE_FOCUSED | SCROLLBAR | LINK => Color::Cyan,
         USER | DONE | CODE => Color::Green,
-        PLANNER => Color::Magenta,
+        PLANNER | PLACE => Color::Magenta,
         AGENT => Color::Blue,
         NEEDS_YOU | WARNING => Color::Yellow,
         FAILED => Color::Red,
@@ -261,7 +266,8 @@ pub mod tests {
         add(&[RAISED], &states);
         add(&[RAISED], &[TEXT, SECONDARY, HEADING, KEY]);
         add(&[SELECTED_TEXT], &[TEXT]);
-        add(&[WAITING_BAND], &[SECONDARY]);
+        add(&[ON_HOLD_BAND], &[ON_HOLD]);
+        add(&[PLACE_BAND], &[PLACE]);
         add(&[NEXT_BAND], &[NEXT]);
         add(&[WORKING_BAND], &[WORKING]);
         add(&[NEEDS_YOU_BAND], &[NEEDS_YOU]);

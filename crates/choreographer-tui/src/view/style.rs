@@ -1,5 +1,6 @@
 //! The styles of everything that looks like a button.
 
+use crate::queue::ordinal;
 use crate::theme::{self, Color};
 use ratatui::style::{Modifier, Style, Stylize};
 use ratatui::text::Span;
@@ -55,6 +56,12 @@ pub fn decision(text: &str, color: Color, is_current: bool) -> Span<'static> {
     } else {
         Span::styled(format!(" {text} "), strong(color))
     }
+}
+
+/// The place of a task that starts soon, such as "2nd". It does nothing, and has a color of its own.
+pub fn place(place: usize) -> Span<'static> {
+    let style = Style::new().fg(theme::PLACE).bg(theme::PLACE_BAND);
+    Span::styled(format!(" {} ", ordinal(place)), style).bold()
 }
 
 pub fn width(button: &[Span<'_>]) -> u16 {

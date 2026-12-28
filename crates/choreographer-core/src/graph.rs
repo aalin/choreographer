@@ -39,6 +39,9 @@ pub struct Task {
     #[serde(default)]
     pub agent_review: bool,
     pub depends_on: BTreeSet<TaskId>,
+    /// The task does not start until it is released. The text says why, and may be empty.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub on_hold: Option<String>,
 }
 
 impl Task {
@@ -140,14 +143,22 @@ pub enum Edit {
         #[serde(default)]
         agent_review: bool,
     },
-    /// Replaces a task by parts with the same scope. The parts inherit its place and its
-    /// dependencies, and what depended on the task depends on all parts.
+    /// Replaces a task by parts with the same scope. The parts inherit its place, its
+    /// dependencies and that it is on hold. What depended on the task depends on all parts.
     SplitTask { task: Reference, into: Vec<Part> },
     /// Changes when a task starts. It is placed in front of `before`, or at the end.
     MoveTask {
         task: Reference,
         before: Option<Reference>,
     },
+    /// Keeps a task from starting. Only the reason changes if it is on hold already.
+    HoldTask {
+        task: Reference,
+        #[serde(default)]
+        reason: String,
+    },
+    /// Lets a task that is on hold start again.
+    ReleaseTask { task: Reference },
 }
 
 impl Edit {
@@ -160,6 +171,8 @@ impl Edit {
                 | Self::SetSpecification { .. }
                 | Self::SplitTask { .. }
                 | Self::MoveTask { .. }
+                | Self::HoldTask { .. }
+                | Self::ReleaseTask { .. }
         )
     }
 }
@@ -251,6 +264,8 @@ impl Progress {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Readiness {
+    /// Somebody put it on hold. It can wait for other tasks, too.
+    OnHold,
     /// It waits for other tasks.
     Blocked,
     /// It could start if it had a specification.
@@ -277,6 +292,8 @@ impl Graph {
         let satisfied = |id: &TaskId| progress(*id) == Progress::Satisfied;
         if progress(task.id) != Progress::Open {
             Readiness::Taken
+        } else if task.on_hold.is_some() {
+            Readiness::OnHold
         } else if !task.depends_on.iter().all(satisfied) {
             Readiness::Blocked
         } else if task.specification.is_none() {
@@ -404,6 +421,9 @@ impl Graph {
                     let needs = task.depends_on.iter().map(|id| id.0.to_string());
                     text += &format!(" (after {})", needs.collect::<Vec<_>>().join(", "));
                 }
+                if let Some(reason) = &task.on_hold {
+                    text += &format!(" ({})", on_hold(reason));
+                }
                 text += "\n";
                 for line in task.description.lines() {
                     text += format!("  {line}").trim_end();
@@ -437,17 +457,17 @@ impl Graph {
         let mut note = |old: Option<Vec<String>>,
                         new: Option<Vec<String>>,
                         title: String,
-                        place: Option<String>| {
+                        more: Vec<String>| {
             let (kind, mut details) = match (old, new) {
                 (None, Some(new)) => (Kind::Added, new),
                 (Some(_), None) => (Kind::Removed, Vec::new()),
-                (Some(old), Some(new)) if old != new || place.is_some() => {
+                (Some(old), Some(new)) if old != new || !more.is_empty() => {
                     let changed = new.into_iter().filter(|line| !old.contains(line));
                     (Kind::Changed, changed.collect())
                 }
                 _ => return,
             };
-            details.extend(place);
+            details.extend(more);
             found.push(Difference {
                 kind,
                 title,
@@ -462,17 +482,20 @@ impl Graph {
         for new in &next.milestones {
             let old = self.milestones.iter().find(|old| old.id == new.id);
             let title = format!("Milestone: {}", new.title);
-            note(old.map(describe), Some(describe(new)), title, None);
+            note(old.map(describe), Some(describe(new)), title, Vec::new());
         }
         for old in &self.milestones {
             if !next.milestones.iter().any(|new| new.id == old.id) {
                 let title = format!("Milestone: {}", old.title);
-                note(Some(Vec::new()), None, title, None);
+                note(Some(Vec::new()), None, title, Vec::new());
             }
         }
         let moved = self.moved(next);
         for (index, new) in next.tasks.iter().enumerate() {
-            let old = self.task(new.id).map(|old| self.describe(old));
+            let before = self.task(new.id);
+            let was_on_hold = before.is_some_and(|old| old.on_hold.is_some());
+            let released = was_on_hold && new.on_hold.is_none();
+            let old = before.map(|old| self.describe(old));
             let place = moved.contains(&new.id).then(|| {
                 let verb = if old.is_some() { "Moved" } else { "Placed" };
                 match next.tasks.get(index + 1) {
@@ -485,7 +508,11 @@ impl Graph {
                 old,
                 Some(next.describe(new)),
                 format!("{} {}", new.id.0, new.title),
-                place,
+                released
+                    .then(|| "Not on hold any more".into())
+                    .into_iter()
+                    .chain(place)
+                    .collect(),
             );
         }
         for old in &self.tasks {
@@ -494,7 +521,7 @@ impl Graph {
                     Some(Vec::new()),
                     None,
                     format!("{} {}", old.id.0, old.title),
-                    None,
+                    Vec::new(),
                 );
             }
         }
@@ -550,6 +577,11 @@ impl Graph {
             });
             lines.push(format!("Needs: {}", needs.collect::<Vec<_>>().join(", ")));
         }
+        if let Some(reason) = &task.on_hold {
+            let mut text = on_hold(reason);
+            text.replace_range(..1, "O");
+            lines.push(text);
+        }
         lines.extend(task.description.lines().map(str::to_owned));
         if let Some(specification) = &task.specification {
             lines.push("Specification:".into());
@@ -562,6 +594,14 @@ impl Graph {
         // A title that changed has to show up, although the heading has it too.
         lines.push(format!("Title: {}", task.title));
         lines
+    }
+}
+
+/// Says that a task is on hold, and why if there is a reason.
+pub fn on_hold(reason: &str) -> String {
+    match reason {
+        "" => "on hold".into(),
+        reason => format!("on hold: {reason}"),
     }
 }
 
@@ -647,6 +687,7 @@ impl Change<'_> {
                     paths: BTreeSet::new(),
                     agent_review: false,
                     depends_on: self.ids(depends_on)?,
+                    on_hold: None,
                 };
                 self.graph.tasks.push(task);
             }
@@ -711,6 +752,17 @@ impl Change<'_> {
                 let place = if index < place { place - 1 } else { place };
                 self.graph.tasks.insert(place, task);
             }
+            Edit::HoldTask { task, reason } => {
+                let index = self.open_task(task)?;
+                // It is shown in one line.
+                let words: Vec<_> = reason.split_whitespace().collect();
+                self.graph.tasks[index].on_hold = Some(words.join(" "));
+            }
+            Edit::ReleaseTask { task } => {
+                // Only an open task can be on hold, and a task that is not can stay as it is.
+                let index = self.position(task)?;
+                self.graph.tasks[index].on_hold = None;
+            }
         }
         Ok(())
     }
@@ -743,6 +795,7 @@ impl Change<'_> {
                 paths: BTreeSet::new(),
                 agent_review: false,
                 depends_on,
+                on_hold: whole.on_hold.clone(),
             });
         }
         self.graph.tasks.splice(index..index, parts);
@@ -1036,6 +1089,15 @@ mod tests {
         assert_eq!(order(&graph), [1, 4, 5, 3]);
         let graph = apply(&graph, &[add("new", &[])]).unwrap();
         assert_eq!(order(&graph), [1, 4, 5, 3, 6]);
+        assert!(graph.tasks.iter().all(|task| task.on_hold.is_none()));
+
+        let into = vec![part("x", &[]), part("y", &["x"])];
+        let task = Reference::Id(2);
+        let edits = [hold(2, "later"), Edit::SplitTask { task, into }];
+        let graph = apply(&chain(), &edits).unwrap();
+        let reasons = graph.tasks.iter().map(|task| task.on_hold.as_deref());
+        let expected = [None, Some("later"), Some("later"), None];
+        assert_eq!(reasons.collect::<Vec<_>>(), expected);
     }
 
     fn order(graph: &Graph) -> Vec<i64> {
@@ -1110,6 +1172,85 @@ mod tests {
         // Another task may still be placed before the one that a worker has.
         let graph = apply_with(&chain(), &[place(3, Some(1))], &assigned).unwrap();
         assert_eq!(order(&graph), [3, 1, 2]);
+    }
+
+    fn hold(task: i64, reason: &str) -> Edit {
+        Edit::HoldTask {
+            task: Reference::Id(task),
+            reason: reason.into(),
+        }
+    }
+
+    fn release(task: i64) -> Edit {
+        Edit::ReleaseTask {
+            task: Reference::Id(task),
+        }
+    }
+
+    #[test]
+    fn a_task_on_hold_keeps_everything_else() {
+        let specified = Edit::SetSpecification {
+            task: Reference::Id(2),
+            specification: "Do it".into(),
+            paths: vec!["src".into()],
+            agent_review: true,
+        };
+        let old = apply(&chain(), &[specified]).unwrap();
+        for edit in [hold(2, ""), release(2)] {
+            assert!(!edit.needs_approval());
+        }
+        let held = apply(&old, &[hold(2, " until\nMonday ")]).unwrap();
+        assert_eq!(held.tasks[1].on_hold.as_deref(), Some("until Monday"));
+        assert_eq!(apply(&held, &[release(2)]).unwrap(), old);
+        let no_reason = apply(&held, &[hold(2, " ")]).unwrap();
+        assert_eq!(no_reason.tasks[1].on_hold.as_deref(), Some(""));
+
+        let readiness = |first| {
+            let progress = move |id| match id {
+                TaskId(1) => first,
+                _ => Progress::Open,
+            };
+            [&held, &old].map(|graph| graph.readiness(&graph.tasks[1], &progress))
+        };
+        use Readiness::{Blocked, OnHold, Ready};
+        assert_eq!(readiness(Progress::Open), [OnHold, Blocked]);
+        assert_eq!(readiness(Progress::Satisfied), [OnHold, Ready]);
+    }
+
+    #[test]
+    fn only_an_open_task_can_be_put_on_hold() {
+        for progress in [Progress::Assigned, Progress::Finished, Progress::Satisfied] {
+            let error = apply_with(&chain(), &[hold(1, "")], &|_| progress).unwrap_err();
+            assert!(error.contains("already given to a worker"), "{error}");
+        }
+        assert!(apply(&chain(), &[hold(9, "")]).is_err());
+        // Releasing it twice does no harm, although it can have started after the first time.
+        let again = apply_with(&chain(), &[release(1)], &|_| Progress::Assigned);
+        assert_eq!(again.unwrap(), chain());
+        assert!(apply(&chain(), &[release(9)]).is_err());
+    }
+
+    #[test]
+    fn differences_and_the_document_say_what_is_on_hold() {
+        let details = |old: &Graph, next: &Graph| -> Vec<_> {
+            let found = old.differences(next).into_iter();
+            found.map(|d| (d.kind, d.title, d.details)).collect()
+        };
+        let changed = |title: &str, detail: &str| {
+            vec![(Kind::Changed, title.to_owned(), vec![detail.to_owned()])]
+        };
+        let old = chain();
+        let held = apply(&old, &[hold(2, "until Monday")]).unwrap();
+        let expected = changed("2 b", "On hold: until Monday");
+        assert_eq!(details(&old, &held), expected);
+        assert_eq!(details(&held, &old), changed("2 b", "Not on hold any more"));
+        let no_reason = apply(&held, &[hold(2, "")]).unwrap();
+        assert_eq!(details(&held, &no_reason), changed("2 b", "On hold"));
+
+        let text = held.to_markdown(&|_| Progress::Open);
+        assert!(text.contains("2. b (after 1) (on hold: until Monday)\n"));
+        let text = no_reason.to_markdown(&|_| Progress::Open);
+        assert!(text.contains("2. b (after 1) (on hold)\n"));
     }
 
     #[test]
@@ -1342,11 +1483,12 @@ mod tests {
     }
 
     #[test]
-    fn a_graph_from_before_there_were_paths_can_be_read() {
+    fn a_graph_from_before_there_were_paths_and_holds_can_be_read() {
         let json = r#"{"milestones":[],"tasks":[{"id":1,"milestone":null,"title":"Old",
             "description":"","specification":"Do it","agent_review":true,"depends_on":[]}]}"#;
         let graph: Graph = serde_json::from_str(json).unwrap();
         assert!(graph.tasks[0].paths.is_empty());
+        assert_eq!(graph.tasks[0].on_hold, None);
         let json = r#"{"edit":"set_specification","task":1,"specification":"Do it"}"#;
         let edit: Edit = serde_json::from_str(json).unwrap();
         assert!(matches!(edit, Edit::SetSpecification { paths, .. } if paths.is_empty()));
@@ -1362,5 +1504,9 @@ mod tests {
         let json = r#"[{"edit":"move_task","task":3,"before":1},{"edit":"move_task","task":3}]"#;
         let edits: Vec<Edit> = serde_json::from_str(json).unwrap();
         assert_eq!(edits, [place(3, Some(1)), place(3, None)]);
+        let json = r#"[{"edit":"hold_task","task":3,"reason":"later"},
+            {"edit":"hold_task","task":3},{"edit":"release_task","task":3}]"#;
+        let edits: Vec<Edit> = serde_json::from_str(json).unwrap();
+        assert_eq!(edits, [hold(3, "later"), hold(3, ""), release(3)]);
     }
 }

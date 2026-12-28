@@ -7,7 +7,7 @@ use choreographer_client::{Client, start};
 use choreographer_core::assignment::{
     Assignment, AssignmentId, AssignmentState, Outcome, Question, Respondent, Review,
 };
-use choreographer_core::graph::{Author, Progress, TaskId};
+use choreographer_core::graph::{Author, Progress, Readiness, TaskId};
 use choreographer_core::limits::{FIVE_HOUR, Limits, SEVEN_DAY};
 use choreographer_core::project::ProjectState;
 use choreographer_core::protocol::{Command, Event, Opened, Reply, Speaker};
@@ -1759,6 +1759,111 @@ fn the_planner_hears_about_moved_tasks_in_its_next_turn_but_is_not_woken() {
     let messages = &workers.messages()[0];
     assert!(messages.contains("need a specification: 3."), "{messages}");
     assert_eq!(messages.matches(hint).count(), 1, "{messages}");
+}
+
+fn hold_task(client: &mut Client, workers: &Workers, task: i64, reason: &str) {
+    let command = Command::HoldTask {
+        path: workers.setup.project(),
+        task: TaskId(task),
+        reason: reason.into(),
+    };
+    done(client, command);
+}
+
+fn release_task(client: &mut Client, workers: &Workers, task: i64) {
+    let command = Command::ReleaseTask {
+        path: workers.setup.project(),
+        task: TaskId(task),
+    };
+    done(client, command);
+}
+
+#[test]
+fn a_task_on_hold_does_not_start_until_it_is_released() {
+    let workers = Workers::with_settings("max_workers = 3");
+    let mut client = workers.setup.open();
+    plan_tasks(&mut client, &workers, 3);
+    // The second one waits for the first.
+    let specify = |task| {
+        format!(
+            r#"{{"edit":"set_specification","task":{task},"specification":"submit research Done"}}"#
+        )
+    };
+    let edits = [
+        r#"{"edit":"hold_task","task":1,"reason":"until Monday"}"#.to_owned(),
+        r#"{"edit":"set_dependencies","task":2,"depends_on":[1]}"#.to_owned(),
+        specify(1),
+        specify(2),
+        specify(3),
+    ];
+    let change = format!(
+        r#"{{"revision":1,"reason":"Specify","edits":[{}]}}"#,
+        edits.join(",")
+    );
+    let answer = connected(&workers, "change_plan", &change);
+    assert!(answer.contains("Applied"), "{answer}");
+
+    // Two workers stay free although the first task is ready otherwise.
+    wait_for_progress(&mut client, &workers, 1);
+    // The daemon starts work before it answers the next request.
+    hold_task(&mut client, &workers, 1, "after the holidays");
+    let plan = opened(&mut client, &workers).plan;
+    let progress: Vec<_> = plan.states.iter().map(|state| state.progress).collect();
+    let expected = [Progress::Open, Progress::Open, Progress::Satisfied];
+    assert_eq!(progress, expected);
+    assert_eq!(plan.states[0].readiness, Readiness::OnHold);
+    let answer = connected(&workers, "read_plan", "{}");
+    let shown = r#"\"on_hold\":\"after the holidays\""#;
+    assert!(answer.contains(shown), "{answer}");
+
+    release_task(&mut client, &workers, 1);
+    // Nothing happens the second time.
+    release_task(&mut client, &workers, 1);
+    wait_for_progress(&mut client, &workers, 3);
+    let history = history(&mut client, &workers);
+    for text in [
+        "You put task 1 (Task 1) on hold: after the holidays",
+        "You released task 1 (Task 1)",
+    ] {
+        assert_eq!(history.matches(text).count(), 1, "{history}");
+    }
+}
+
+#[test]
+fn the_planner_is_only_asked_about_a_task_on_hold_after_its_release() {
+    let workers = Workers::with_settings("max_workers = 1");
+    workers.planner("say Noted");
+    let mut client = workers.setup.open();
+    tell(&mut client, &workers, "Hello");
+    wait_for_planner(&mut client, &workers, 1);
+    plan_tasks(&mut client, &workers, 2);
+    // It was asked about the first task, and did nothing.
+    wait_for_planner(&mut client, &workers, 2);
+
+    // The second one takes its place, so there is something to ask about.
+    hold_task(&mut client, &workers, 1, "too early");
+    wait_for_planner(&mut client, &workers, 3);
+    let turns = |workers: &Workers| -> Vec<String> {
+        let messages = workers.messages()[0].clone();
+        messages.split("Status:").map(ToOwned::to_owned).collect()
+    };
+    let (before, status) = (&turns(&workers)[2], &turns(&workers)[3]);
+    assert!(
+        before.contains("- Put task 1 (Task 1) on hold: too early"),
+        "{before}"
+    );
+    assert!(status.contains("need a specification: 2."), "{status}");
+
+    // Putting a task on hold wakes nobody by itself.
+    hold_task(&mut client, &workers, 2, "");
+    assert!(!workers.setup.status(&mut client).planning);
+    // It was asked about this one before, but has to know that it can start now.
+    release_task(&mut client, &workers, 1);
+    wait_for_planner(&mut client, &workers, 4);
+    let (before, status) = (&turns(&workers)[3], &turns(&workers)[4]);
+    let hint = "- Put task 2 (Task 2) on hold\n- Released task 1 (Task 1)";
+    assert!(before.contains(hint), "{before}");
+    assert!(status.contains("need a specification: 1."), "{status}");
 }
 
 /// Makes a commit in the user's own checkout.

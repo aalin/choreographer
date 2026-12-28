@@ -395,11 +395,26 @@ fn planning_tools() -> Value {
             json!({ "task": reference, "before": reference }),
             &["task"]
         ),
+        edit(
+            "hold_task",
+            "Keeps a task from starting until it is released, and what depends on it, too. It keeps its specification and its place. Only possible as long as no worker has it.",
+            json!({
+                "task": reference,
+                "reason": { "type": "string", "description": "Why, in a few words that the user understands." }
+            }),
+            &["task"]
+        ),
+        edit(
+            "release_task",
+            "Lets a task that is on hold start again. Do not release what the user put on hold, unless the user asks for it.",
+            json!({ "task": reference }),
+            &["task"]
+        ),
     ]);
     json!([
         {
             "name": "read_plan",
-            "description": "Read the graph: milestones, tasks, dependencies, progress, the paths that tasks will probably change, and proposals that wait for the user. The order of tasks is the order in which they start, as soon as each can. held_back_by is the task that a ready task waits for because their paths overlap.",
+            "description": "Read the graph: milestones, tasks, dependencies, progress, the paths that tasks will probably change, and proposals that wait for the user. The order of tasks is the order in which they start, as soon as each can. held_back_by is the task that a ready task waits for because their paths overlap. on_hold is the reason why somebody keeps a task from starting, which can be empty, or null if the task is not on hold.",
             "inputSchema": {
                 "type": "object",
                 "properties": {
@@ -423,7 +438,7 @@ fn planning_tools() -> Value {
         },
         {
             "name": "change_plan",
-            "description": "Change the graph. All edits are applied one after the other, together or not at all. The order of tasks in read_plan is the order in which they start: new tasks go to the end, and move_task moves a task. If one of them needs approval, the whole change waits for the user, so keep edits that need none in a separate call.",
+            "description": "Change the graph. All edits are applied one after the other, together or not at all. The order of tasks in read_plan is the order in which they start: new tasks go to the end, and move_task moves a task. A task on hold does not start. If one of them needs approval, the whole change waits for the user, so keep edits that need none in a separate call.",
             "inputSchema": {
                 "type": "object",
                 "properties": {

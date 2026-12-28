@@ -443,7 +443,23 @@ impl State {
                 // The planner reads about it in its next turn, but is not woken: every turn
                 // costs money, and the user may move many tasks in a row.
                 if let Some(moved) = self.store.move_task(project, task, before)? {
-                    self.log(project, &format!("You moved {moved}"))?;
+                    self.log(project, &format!("You {moved}"))?;
+                    self.plan_changed(project)?;
+                }
+                Ok(Reply::Done)
+            }
+            Command::HoldTask { path, task, reason } => {
+                let project = self.locate(&path)?.id;
+                if let Some(held) = self.store.hold_task(project, task, &reason)? {
+                    self.log(project, &format!("You {held}"))?;
+                    self.plan_changed(project)?;
+                }
+                Ok(Reply::Done)
+            }
+            Command::ReleaseTask { path, task } => {
+                let project = self.locate(&path)?.id;
+                if let Some(released) = self.store.release_task(project, task)? {
+                    self.log(project, &format!("You {released}"))?;
                     self.plan_changed(project)?;
                 }
                 Ok(Reply::Done)
@@ -669,6 +685,7 @@ impl State {
             planning,
             usage: self.store.project_usage(project.id)?,
             max_workers: config.max_workers.min(self.global.max_workers),
+            all_busy: self.used_slots() >= self.global.max_workers,
             problem,
             untrusted,
         })
@@ -844,9 +861,14 @@ impl State {
         Ok(processes)
     }
 
+    /// How many workers and reviewers run in all projects.
+    fn used_slots(&self) -> usize {
+        self.runs.values().filter(|run| run.slot.is_some()).count()
+    }
+
     /// Reserves a slot for the next assignment, if one may start now.
     pub(crate) fn start_next(&mut self, paths: &Paths) -> Result<Option<Job>> {
-        let used = self.runs.values().filter(|run| run.slot.is_some()).count();
+        let used = self.used_slots();
         let max = self.global.max_workers;
         if self.closing || used >= max {
             return Ok(None);

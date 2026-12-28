@@ -1,18 +1,25 @@
 //! What the states of tasks and of other work are called. Everything that shows a state uses this.
 
 use crate::app::{App, is_with_planner};
+use crate::queue::Queue;
 use crate::theme::{self, Color};
 use choreographer_core::assignment::{Assignment, AssignmentState};
-use choreographer_core::graph::{Progress, Readiness, Task, TaskId};
+use choreographer_core::graph::{Progress, Readiness, Task, TaskId, on_hold};
 use choreographer_core::project::ProjectState;
 use choreographer_core::protocol::TaskState;
 use choreographer_core::usage::{Cost, RunKind};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum State {
+    /// Somebody put it on hold for this reason.
+    OnHold(String),
+    /// It waits for these tasks, which are on hold.
+    BehindHold(Vec<TaskId>),
     /// These tasks have to be done first.
     Blocked(Vec<TaskId>),
     NeedsInstructions,
+    /// The planner writes its instructions in this turn.
+    PlannerPrepares,
     /// This task changes the same code.
     HeldBack(TaskId),
     WaitsForWorker,
@@ -40,8 +47,11 @@ impl State {
             Self::NeedsReview => "\u{25c6}",
             Self::Failed => "\u{2717}",
             Self::Working | Self::AgentReviews | Self::AsksPlanner | Self::Merging => "\u{25cf}",
+            Self::OnHold(_) => "\u{25a0}",
             Self::Blocked(_)
+            | Self::BehindHold(_)
             | Self::NeedsInstructions
+            | Self::PlannerPrepares
             | Self::HeldBack(_)
             | Self::WaitsForWorker
             | Self::Paused
@@ -55,13 +65,15 @@ impl State {
 
     pub fn words(&self) -> String {
         match self {
-            Self::Blocked(tasks) => {
-                let numbers: Vec<_> = tasks.iter().map(|task| task.0.to_string()).collect();
-                let word = if tasks.len() == 1 { "task" } else { "tasks" };
-                return format!("waits for {word} {}", numbers.join(", "));
+            Self::OnHold(reason) => return on_hold(reason),
+            Self::BehindHold(tasks) => {
+                let are = if tasks.len() == 1 { "is" } else { "are" };
+                return format!("waits for {}, which {are} on hold", numbers(tasks));
             }
-            Self::HeldBack(task) => return format!("waits for task {}, same code", task.0),
+            Self::Blocked(tasks) => return format!("after {}", numbers(tasks)),
+            Self::HeldBack(task) => return format!("same code as {}", task.0),
             Self::NeedsInstructions => "needs instructions",
+            Self::PlannerPrepares => "the planner prepares it",
             Self::WaitsForWorker => "waits for a free worker",
             Self::Paused => "project is paused",
             Self::CannotStart => "cannot start, see NEEDS YOU",
@@ -87,6 +99,7 @@ impl State {
             "\u{2717}" => theme::FAILED,
             "?" | "\u{25c6}" => theme::NEEDS_YOU,
             "\u{25cb}" => theme::WAITING,
+            "\u{25a0}" => theme::ON_HOLD,
             _ => theme::SECONDARY,
         }
     }
@@ -101,7 +114,12 @@ impl State {
     }
 }
 
-pub fn of_task(app: &App, task: &Task, state: &TaskState) -> State {
+fn numbers(tasks: &[TaskId]) -> String {
+    let numbers: Vec<_> = tasks.iter().map(|task| task.0.to_string()).collect();
+    numbers.join(", ")
+}
+
+pub fn of_task(app: &App, queue: &Queue, task: &Task, state: &TaskState) -> State {
     match (state.progress, state.readiness) {
         (Progress::Satisfied, _) => State::Done,
         // The daemon announces work before the plan that mentions it. Only if starting it fails
@@ -114,7 +132,14 @@ pub fn of_task(app: &App, task: &Task, state: &TaskState) -> State {
         (Progress::Finished, _) => app
             .work_on(state.task)
             .map_or(State::WaitsForMerge, |work| of_work(app, work)),
+        (Progress::Open, Readiness::OnHold) => {
+            State::OnHold(task.on_hold.clone().unwrap_or_default())
+        }
         (Progress::Open, Readiness::Blocked) => {
+            let held = queue.held(app, task);
+            if !held.is_empty() {
+                return State::BehindHold(held.into_iter().collect());
+            }
             let is_done = |id: &TaskId| {
                 let mut states = app.plan.states.iter();
                 states.any(|state| state.task == *id && state.progress == Progress::Satisfied)
@@ -122,9 +147,17 @@ pub fn of_task(app: &App, task: &Task, state: &TaskState) -> State {
             let needs = task.depends_on.iter().filter(|id| !is_done(id));
             State::Blocked(needs.copied().collect())
         }
-        (Progress::Open, Readiness::NeedsSpecification) => State::NeedsInstructions,
+        (Progress::Open, Readiness::NeedsSpecification) => {
+            let is_planning = app.project.as_ref().is_some_and(|p| p.planning);
+            if is_planning && queue.wanted.contains(&task.id) {
+                State::PlannerPrepares
+            } else {
+                State::NeedsInstructions
+            }
+        }
         (Progress::Open, Readiness::Ready | Readiness::Taken) => state
             .held_back_by
+            .or_else(|| queue.comes_after(app, task))
             .map_or_else(|| waiting(app), State::HeldBack),
     }
 }
@@ -218,7 +251,8 @@ mod tests {
             let mut app = planned_work(&[work.state]);
             app.assignments = vec![work.clone()];
             let (task, state) = (&app.plan.graph.tasks[0], &app.plan.states[0]);
-            assert_eq!(of_task(&app, task, state).text(), expected);
+            let queue = Queue::new(&app);
+            assert_eq!(of_task(&app, &queue, task, state).text(), expected);
             let mut other = opened(ProjectState::Active, &[]);
             other.assignments = vec![work.clone()];
             assert_eq!(of_work(&other, &work).text(), expected);
@@ -239,16 +273,16 @@ mod tests {
 
     fn state(app: &App, index: usize) -> String {
         let (task, state) = (&app.plan.graph.tasks[index], &app.plan.states[index]);
-        of_task(app, task, state).text()
+        of_task(app, &Queue::new(app), task, state).text()
     }
 
     #[test]
     fn a_task_says_what_it_waits_for() {
         let mut app = planned();
         app.plan.states[2].readiness = Readiness::Blocked;
-        assert_eq!(state(&app, 2), "\u{25cb} waits for tasks 1, 2");
+        assert_eq!(state(&app, 2), "\u{25cb} after 1, 2");
         app.plan.states[0].progress = Progress::Satisfied;
-        assert_eq!(state(&app, 2), "\u{25cb} waits for task 2");
+        assert_eq!(state(&app, 2), "\u{25cb} after 2");
         app.plan.states[1].readiness = Readiness::NeedsSpecification;
         assert_eq!(state(&app, 1), "\u{25cb} needs instructions");
         app.plan.states[1].readiness = Readiness::Ready;
@@ -260,12 +294,46 @@ mod tests {
         app.project = Some(now);
         assert_eq!(state(&app, 1), "\u{25cb} cannot start, see NEEDS YOU");
         app.plan.states[1].held_back_by = Some(TaskId(4));
-        assert_eq!(state(&app, 1), "\u{25cb} waits for task 4, same code");
-        // Starting it failed before its work was announced.
+        assert_eq!(state(&app, 1), "\u{25cb} same code as 4");
+        app.plan.states[1].held_back_by = None;
         app.project = Some(project(ProjectState::Active));
+        // The planner is asked for as many as there are workers.
+        for index in [0, 1] {
+            app.plan.states[index].progress = Progress::Open;
+            app.plan.states[index].readiness = Readiness::NeedsSpecification;
+        }
+        assert_eq!(state(&app, 1), "\u{25cb} needs instructions");
+        let project = app.project.as_mut().unwrap();
+        project.planning = true;
+        assert_eq!(state(&app, 1), "\u{25cb} the planner prepares it");
+        app.project.as_mut().unwrap().max_workers = 1;
+        assert_eq!(state(&app, 1), "\u{25cb} needs instructions");
+        // Neither has started, but the first one comes first.
+        for index in [0, 1] {
+            app.plan.states[index].readiness = Readiness::Ready;
+            app.plan.graph.tasks[index].specification = Some("Do it".into());
+            app.plan.graph.tasks[index].paths = ["src".to_owned()].into();
+        }
+        assert_eq!(state(&app, 0), "\u{25cb} waits for a free worker");
+        assert_eq!(state(&app, 1), "\u{25cb} same code as 1");
+        // Starting it failed before its work was announced.
         app.plan.states[1].progress = Progress::Assigned;
         app.plan.states[1].assignment = Some(choreographer_core::assignment::AssignmentId(99));
         assert_eq!(state(&app, 1), "\u{25cb} waits for a free worker");
+    }
+
+    #[test]
+    fn a_task_says_that_it_or_what_it_needs_is_on_hold() {
+        use crate::board::tests::{hold, planned};
+        // 2 needs 1, and 3 needs 2 and 4.
+        let mut app = planned(&[&[], &[1], &[2, 4], &[]]);
+        hold(&mut app, 1, "until Monday");
+        assert_eq!(state(&app, 0), "\u{25a0} on hold: until Monday");
+        let behind = "\u{25cb} waits for 1, which is on hold";
+        assert_eq!([state(&app, 1), state(&app, 2)], [behind, behind]);
+        hold(&mut app, 4, "");
+        assert_eq!(state(&app, 3), "\u{25a0} on hold");
+        assert_eq!(state(&app, 2), "\u{25cb} waits for 1, 4, which are on hold");
     }
 
     #[test]
@@ -280,6 +348,7 @@ mod tests {
             State::WaitsForWorker,
             State::Done,
             State::Cancelled,
+            State::OnHold(String::new()),
         ];
         for state in &needs_user {
             assert!(others.iter().all(|other| other.symbol() != state.symbol()));

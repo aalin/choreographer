@@ -6,7 +6,7 @@
 use crate::assignment::{AssignmentId, AssignmentState};
 use crate::graph::{Graph, Progress, Readiness, Task, TaskId};
 use crate::project::ProjectId;
-use std::collections::HashMap;
+use std::collections::{BTreeSet, HashMap};
 
 /// How the slots of all projects are used.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -102,6 +102,56 @@ pub fn startable(graph: &Graph, work: &WorkStates) -> Vec<TaskId> {
         }
     }
     found.into_iter().map(|task| task.id).collect()
+}
+
+/// The tasks on hold that an open task waits for, directly or through other tasks.
+pub fn waits_for_held(graph: &Graph, task: &Task, work: &WorkStates) -> BTreeSet<TaskId> {
+    let is_open = |id: &TaskId| Progress::of(work.get(id).copied()) == Progress::Open;
+    let mut held = BTreeSet::new();
+    let mut seen = BTreeSet::new();
+    let mut next: Vec<TaskId> = task.depends_on.iter().copied().collect();
+    while let Some(id) = next.pop() {
+        // What a worker has or had does not wait for anything any more.
+        if !is_open(&id) || !seen.insert(id) {
+            continue;
+        }
+        let Some(needed) = graph.task(id) else {
+            continue;
+        };
+        if needed.on_hold.is_some() {
+            held.insert(id);
+        }
+        next.extend(&needed.depends_on);
+    }
+    held
+}
+
+/// All open tasks in the order in which they will probably start, without those that are on hold
+/// or wait for one that is.
+///
+/// First come the tasks that can start now. After them it is always the first one in the order of
+/// the graph that needs only tasks which are done, being worked on, or in the list already. That
+/// is what the scheduler would do if all work took the same time. Nobody knows how long work
+/// takes, so this is an estimate.
+pub fn expected_order(graph: &Graph, work: &WorkStates) -> Vec<TaskId> {
+    let is_open = |id: TaskId| Progress::of(work.get(&id).copied()) == Progress::Open;
+    let mut order = startable(graph, work);
+    let mut rest: Vec<&Task> = graph
+        .tasks
+        .iter()
+        .filter(|task| is_open(task.id) && task.on_hold.is_none() && !order.contains(&task.id))
+        .filter(|task| waits_for_held(graph, task, work).is_empty())
+        .collect();
+    loop {
+        let is_there = |id: &TaskId| !is_open(*id) || order.contains(id);
+        let next = rest
+            .iter()
+            .position(|task| task.depends_on.iter().all(is_there));
+        let Some(index) = next else {
+            return order;
+        };
+        order.push(rest.remove(index).id);
+    }
 }
 
 #[cfg(test)]
@@ -208,6 +258,7 @@ mod tests {
             paths: paths.iter().map(|&path| path.into()).collect(),
             agent_review: false,
             depends_on: Default::default(),
+            on_hold: None,
         };
         Graph {
             milestones: Vec::new(),
@@ -287,6 +338,77 @@ mod tests {
         assert_eq!(startable_ids(&plan, &WorkStates::new()), [1, 2]);
         let work = WorkStates::from([(TaskId(1), AssignmentState::Done)]);
         assert_eq!(startable_ids(&plan, &work), [3, 2]);
+    }
+
+    fn expected(graph: &Graph, work: &WorkStates) -> Vec<i64> {
+        let order = expected_order(graph, work).into_iter();
+        order.map(|id| id.0).collect()
+    }
+
+    /// Lets a task depend on others.
+    fn needs(graph: &mut Graph, task: usize, others: &[i64]) {
+        graph.tasks[task - 1].depends_on = others.iter().copied().map(TaskId).collect();
+    }
+
+    #[test]
+    fn a_task_on_hold_does_not_start_and_holds_nothing_back() {
+        let mut graph = graph(&[&["src"], &["src"]]);
+        graph.tasks[0].on_hold = Some("later".into());
+        assert_eq!(startable_ids(&graph, &WorkStates::new()), [2]);
+        graph.tasks[0].on_hold = None;
+        assert_eq!(startable_ids(&graph, &WorkStates::new()), [1]);
+    }
+
+    #[test]
+    fn coming_tasks_are_listed_in_the_order_in_which_they_can_start() {
+        // 2 has no specification, 3 changes the same code as 1, and 4 comes after 5.
+        let mut graph = graph(&[&["src"], &[], &["src"], &[], &["docs"], &[]]);
+        graph.tasks[1].specification = None;
+        needs(&mut graph, 4, &[5]);
+        assert_eq!(expected(&graph, &WorkStates::new()), [1, 5, 6, 2, 3, 4]);
+
+        // What is being worked on or done is not coming any more.
+        let work = WorkStates::from([
+            (TaskId(1), AssignmentState::Running),
+            (TaskId(5), AssignmentState::InReview),
+            (TaskId(6), AssignmentState::Done),
+        ]);
+        assert_eq!(expected(&graph, &work), [2, 3, 4]);
+        // A cancelled task is open again.
+        let work = WorkStates::from([(TaskId(1), AssignmentState::Cancelled)]);
+        assert_eq!(expected(&graph, &work), [1, 5, 6, 2, 3, 4]);
+    }
+
+    #[test]
+    fn a_task_comes_after_everything_that_it_needs() {
+        // 1 needs 2 and 3, and 2 needs 4.
+        let mut graph = graph(&[&[], &[], &[], &[]]);
+        needs(&mut graph, 1, &[2, 3]);
+        needs(&mut graph, 2, &[4]);
+        assert_eq!(expected(&graph, &WorkStates::new()), [3, 4, 2, 1]);
+        let work = WorkStates::from([(TaskId(4), AssignmentState::Running)]);
+        assert_eq!(expected(&graph, &work), [3, 2, 1]);
+    }
+
+    #[test]
+    fn tasks_on_hold_and_those_behind_them_are_not_coming() {
+        // 2 needs 1, 3 needs 2, and 4 needs nothing. 5 needs 4 and 6.
+        let mut graph = graph(&[&[], &[], &[], &[], &[], &[]]);
+        needs(&mut graph, 2, &[1]);
+        needs(&mut graph, 3, &[2]);
+        needs(&mut graph, 5, &[4, 6]);
+        graph.tasks[0].on_hold = Some(String::new());
+        graph.tasks[5].on_hold = Some("later".into());
+        let work = WorkStates::new();
+        assert_eq!(expected(&graph, &work), [4]);
+        let held = |task: usize| -> Vec<i64> {
+            let held = waits_for_held(&graph, &graph.tasks[task - 1], &work);
+            held.into_iter().map(|id| id.0).collect()
+        };
+        assert_eq!([held(2), held(3), held(5)], [vec![1], vec![1], vec![6]]);
+        assert!(held(1).is_empty() && held(4).is_empty());
+        graph.tasks[0].on_hold = None;
+        assert_eq!(expected(&graph, &work), [1, 4, 2, 3]);
     }
 
     #[test]

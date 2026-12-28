@@ -2,7 +2,7 @@
 
 use crate::editor::Editor;
 use choreographer_core::assignment::AssignmentId;
-use choreographer_core::graph::ProposalId;
+use choreographer_core::graph::{ProposalId, TaskId};
 use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 
 /// It says exactly what a text is about, so that it is never sent to anything else.
@@ -37,6 +37,10 @@ pub enum Purpose {
     Rejection {
         proposal: ProposalId,
     },
+    /// Why the user puts a task on hold.
+    Hold {
+        task: TaskId,
+    },
 }
 
 impl Purpose {
@@ -49,13 +53,21 @@ impl Purpose {
         matches!(self, Self::Title | Self::Description { .. })
     }
 
+    fn is_one_line(&self) -> bool {
+        matches!(self, Self::Title | Self::Hold { .. })
+    }
+
     /// The work that it is about.
     pub fn assignment(&self) -> Option<AssignmentId> {
         match self {
             Self::Answer { assignment, .. }
             | Self::Comment { assignment, .. }
             | Self::Changes { assignment, .. } => Some(*assignment),
-            Self::Title | Self::Description { .. } | Self::Message | Self::Rejection { .. } => None,
+            Self::Title
+            | Self::Description { .. }
+            | Self::Message
+            | Self::Rejection { .. }
+            | Self::Hold { .. } => None,
         }
     }
 }
@@ -109,7 +121,7 @@ impl Form {
     }
 
     fn new_line(&mut self) {
-        if self.purpose != Purpose::Title {
+        if !self.purpose.is_one_line() {
             self.editor.insert("\n");
         }
     }
@@ -117,7 +129,7 @@ impl Form {
     /// Adds pasted text, which can have several lines.
     pub fn insert(&mut self, text: &str) {
         let mut text = text.replace("\r\n", "\n").replace('\r', "\n");
-        if self.purpose == Purpose::Title {
+        if self.purpose.is_one_line() {
             text = text.replace('\n', " ");
         }
         self.editor.insert(&text);
@@ -141,12 +153,14 @@ mod tests {
     }
 
     #[test]
-    fn a_title_stays_on_one_line() {
-        let mut form = typed(Purpose::Title, "a\r\nb");
-        for (code, modifiers) in NEW_LINE {
-            assert_eq!(form.key(KeyEvent::new(code, modifiers)), Outcome::Editing);
+    fn a_title_and_a_reason_stay_on_one_line() {
+        for purpose in [Purpose::Title, Purpose::Hold { task: TaskId(1) }] {
+            let mut form = typed(purpose, "a\r\nb");
+            for (code, modifiers) in NEW_LINE {
+                assert_eq!(form.key(KeyEvent::new(code, modifiers)), Outcome::Editing);
+            }
+            assert_eq!(form.text(), "a b");
         }
-        assert_eq!(form.text(), "a b");
         let title = "t".into();
         let description = typed(Purpose::Description { title }, "a\r\nb\rc");
         assert_eq!(description.text(), "a\nb\nc");

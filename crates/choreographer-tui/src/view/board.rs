@@ -4,7 +4,7 @@ use super::plan::first_step;
 use super::state::State;
 use super::status::latest;
 use super::style::{self, CURRENT};
-use super::{Hint, SELECTED, UNSENT, cut, draw_scrollbar, help, is_unsent, wrap};
+use super::{Hint, SELECTED, UNSENT, cut, draw_scrollbar, help, hold_hint, is_unsent, wrap};
 use crate::app::{App, Selection};
 use crate::board::{Card, Cards, Column, GAP, Place, Shape};
 use crate::mouse::{Area, Target};
@@ -129,7 +129,7 @@ fn draw_switches(
 /// The color of a title, and of the band behind it.
 fn colors(column: Column) -> (Color, Color) {
     match column {
-        Column::Waiting => (theme::SECONDARY, theme::WAITING_BAND),
+        Column::OnHold => (theme::ON_HOLD, theme::ON_HOLD_BAND),
         Column::Next => (theme::NEXT, theme::NEXT_BAND),
         Column::Working => (theme::WORKING, theme::WORKING_BAND),
         Column::NeedsYou => (theme::NEEDS_YOU, theme::NEEDS_YOU_BAND),
@@ -171,8 +171,8 @@ fn draw_column(frame: &mut Frame<'_>, app: &App, cards: &Cards, place: &Place, a
         Shape::Empty => quiet(
             frame,
             match column {
-                Column::Waiting => "Nothing waits.",
-                Column::Next => "Nothing is ready.",
+                Column::OnHold => "Nothing is on hold.",
+                Column::Next => "Nothing is planned.",
                 Column::Working => "Nobody works.",
                 Column::NeedsYou => "Nothing right now.",
                 Column::Done => "Nothing yet.",
@@ -280,16 +280,26 @@ fn card_lines(app: &App, card: &Card, width: usize) -> Vec<Line<'static>> {
     let (edge, mark) = edge(card, is_selected);
     // The edge, the mark and a free column on the right.
     let width = width.saturating_sub(3);
-    let mut texts = Vec::new();
-    for line in wrap_at_most(&title(app, card.selection), width, TITLE_LINES) {
-        texts.push(if is_selected {
-            line.bold()
-        } else {
-            line.into()
+    let mut texts: Vec<Line<'static>> = Vec::new();
+    // The badge is in front of the title and takes its space from it.
+    let badge = card.place.map(style::place);
+    let badge = badge.filter(|badge| badge.width() + 1 < width / 2);
+    let filler = badge.as_ref().map_or(0, |badge| badge.width() + 1);
+    let title = format!("{}{}", "x".repeat(filler), title(app, card.selection));
+    for (index, line) in wrap_at_most(&title, width, TITLE_LINES)
+        .into_iter()
+        .enumerate()
+    {
+        let start = if index == 0 { filler } else { 0 };
+        let line: Span<'_> = line[start..].to_owned().into();
+        let line = if is_selected { line.bold() } else { line };
+        texts.push(match &badge {
+            Some(badge) if index == 0 => vec![badge.clone(), " ".into(), line].into(),
+            _ => line.into(),
         });
     }
     if let Some(about) = about(app, card.selection) {
-        texts.push(cut(&about, width).fg(theme::SECONDARY));
+        texts.push(cut(&about, width).fg(theme::SECONDARY).into());
     }
     let state = format!("{} {}", card.state.symbol(), says(app, card));
     // What an agent does changes all the time, and must not move the cards below.
@@ -299,15 +309,16 @@ fn card_lines(app: &App, card: &Card, width: usize) -> Vec<Line<'static>> {
         2
     };
     for line in wrap_at_most(&state, width, most) {
-        texts.push(line.fg(card.state.color()));
+        texts.push(line.fg(card.state.color()).into());
     }
     if is_unsent(app, card.selection) {
         let text = cut(&format!("{UNSENT} unsent text"), width);
-        texts.push(text.fg(theme::NEEDS_YOU));
+        texts.push(text.fg(theme::NEEDS_YOU).into());
     }
     let lines = texts.into_iter().enumerate().map(|(index, text)| {
         let mark = if index == 0 { mark.clone() } else { " ".into() };
-        Line::from(vec![edge.clone(), mark, text])
+        let start = [edge.clone(), mark].into_iter();
+        Line::from_iter(start.chain(text.spans))
     });
     lines.collect()
 }
@@ -353,6 +364,7 @@ pub fn hints(app: &App) -> Vec<Hint> {
     let mut hints = Vec::new();
     if cards.find(app.selection).is_some() {
         hints.push(("enter", "open"));
+        hints.extend(hold_hint(app));
     }
     hints.push(("b", "close board"));
     if !cards.is_empty() {
@@ -371,7 +383,7 @@ mod tests {
         activity, assignment, event, opened, planned_work, press, propose, proposing, reviewed,
     };
     use crate::app::{Action, Message, View};
-    use crate::board::tests::{planned, work};
+    use crate::board::tests::{hold, planned, work};
     use crate::panes::Pane;
     use crate::view::tests::{answers, button, cells, click_at, sized};
     use choreographer_core::assignment::{AssignmentId, AssignmentState};
@@ -393,9 +405,10 @@ mod tests {
     fn many() -> App {
         use AssignmentState::{Done, Failed, InReview, NeedsInput, Running};
         let needs: Vec<&[i64]> = (0..60)
-            .map(|index| if index < 40 { &[][..] } else { &[1][..] })
+            .map(|index| if index < 41 { &[][..] } else { &[41][..] })
             .collect();
         let mut app = planned(&needs);
+        hold(&mut app, 41, "");
         for (first, state) in [
             (1, Running),
             (9, NeedsInput),
@@ -446,7 +459,8 @@ mod tests {
 
     #[test]
     fn a_card_says_what_matters_in_its_column() {
-        let mut app = planned(&[&[], &[1], &[], &[], &[]]);
+        let mut app = planned(&[&[], &[1], &[], &[], &[], &[], &[6]]);
+        hold(&mut app, 6, "until Monday");
         work(&mut app, 1, AssignmentState::Running);
         event(&mut app, activity(11, "> Bash: cargo test"));
         work(&mut app, 3, AssignmentState::InReview);
@@ -457,12 +471,16 @@ mod tests {
         press(&mut app, 'b');
         let shown = sized(&app, 200, 60);
         for text in [
-            "Waiting 1 ",
-            "Next 1 ",
+            "On hold 2 ",
+            "Next 2 ",
             "Working 1 ",
             "Needs you 2 ",
             "Done 1 ",
-            "\u{25cb} waits for task 1",
+            "\u{25cb} after 1",
+            "\u{258e}  1st  5 Task 5",
+            "\u{258e}  2nd  2 Task 2",
+            "\u{25a0} on hold: until Monday",
+            "\u{25cb} waits for 6, which is on hold",
             "\u{25cf} runs cargo test",
             "\u{25c6} needs your review",
             "\u{258e} Bring in commits",
@@ -726,17 +744,17 @@ mod tests {
         }
         assert!(sized(&app, 200, 40).contains("\u{25b8}20 Task 20"));
         assert!(app.board.top(Column::NeedsYou).get() > 0);
-        assert_eq!(app.board.top(Column::Waiting).get(), 0);
+        assert_eq!(app.board.top(Column::OnHold).get(), 0);
     }
 
     #[test]
     fn hidden_columns_can_be_opened() {
         for (size, text) in [
-            ((120, 40), "Waiting 20"),
+            ((120, 40), "On hold 20"),
             ((120, 40), "Done 4"),
-            ((80, 24), " \u{2190} Waiting 20 "),
+            ((80, 24), " \u{2190} On hold 20 "),
             ((80, 24), " Done 4 \u{2192} "),
-            ((50, 24), " Waiting 20 "),
+            ((50, 24), " On hold 20 "),
             ((50, 24), " Done 4 "),
         ] {
             let mut app = many();

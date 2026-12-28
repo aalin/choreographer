@@ -34,6 +34,10 @@ const SCREEN: (&str, &[(&str, &str)]) = (
             "what every agent does at this moment. Click one to see its task",
         ),
         (
+            "1 worker free",
+            "why no other work starts, although tasks are left",
+        ),
+        (
             "+2 more",
             "click to see the others. The list of tasks has them, too",
         ),
@@ -89,6 +93,14 @@ fn states() -> Vec<(State, &'static str)> {
             "it becomes part of choreographer/integration",
         ),
         (
+            State::OnHold("later".into()),
+            "it starts only after somebody releases it with H",
+        ),
+        (
+            State::BehindHold(vec![task(2)]),
+            "it cannot start before that one is released and done",
+        ),
+        (
             State::Blocked(vec![task(2), task(3)]),
             "it needs their results",
         ),
@@ -96,6 +108,10 @@ fn states() -> Vec<(State, &'static str)> {
         (
             State::NeedsInstructions,
             "the planner writes them shortly before the task starts",
+        ),
+        (
+            State::PlannerPrepares,
+            "the planner writes the instructions now",
         ),
         (State::WaitsForWorker, "it starts when a worker is free"),
         (
@@ -124,6 +140,11 @@ const KEYS: [(&str, &[(&str, &str)]); 8] = [
             ("b", "show all tasks as a board, or go back to the panes"),
             ("m", "write to the planner"),
             ("n", "add a task yourself, without the planner"),
+            (
+                "H",
+                "put the selected task on hold, or release it. It asks for a reason, which may \
+                 stay empty",
+            ),
             (
                 "p",
                 "pause or resume: running work goes on, nothing new starts",
@@ -174,13 +195,17 @@ const KEYS: [(&str, &[(&str, &str)]); 8] = [
         "Board: every task as a card in the column of its stage",
         &[
             (
-                "Waiting",
-                "waits for other tasks. What can start soonest is at the top",
+                "On hold",
+                "does not start until it is released with H. Below are the tasks that wait for it",
             ),
             (
                 "Next",
-                "starts when a worker is free, from top to bottom. Tasks without instructions \
-                 come last",
+                "all coming tasks in the order in which they will probably start, and what each \
+                 one waits for. Work that was interrupted comes first",
+            ),
+            (
+                "1st, 2nd",
+                "the place of a task in this order. The number after it is that of the task",
             ),
             ("Working", "agents work on it, review it or merge it"),
             ("Needs you", "a question, a review or a failure"),
@@ -307,7 +332,8 @@ pub fn draw_help(frame: &mut Frame<'_>, app: &App, area: Rect) {
     }
     lines.push(Line::default());
     lines.push(" States of a task".fg(theme::HEADING).bold().into());
-    let symbols = "? \u{25c6} \u{2717} need you, \u{25cf} goes on by itself, \u{25cb} waits";
+    let symbols = "? \u{25c6} \u{2717} need you, \u{25cf} goes on by itself, \u{25cb} waits, \
+                   \u{25a0} is on hold";
     let symbols = wrap(symbols, width.saturating_sub(2)).into_iter();
     lines.extend(symbols.map(|line| Line::from(format!("  {line}"))));
     for (state, text) in states() {

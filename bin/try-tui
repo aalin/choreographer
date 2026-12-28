@@ -161,6 +161,8 @@ echo "Send a mail with all items and the total after the payment. Try it with a 
 echo "Store passwords safely, and never write them to a log. Ask before you add a dependency." >"$temp/work/login.txt"
 echo "Customers can change their name and address." >"$temp/work/profile.txt"
 echo "Find products by a part of their name. The best result comes first." >"$temp/work/search.txt"
+echo "Limit the search to a range of prices, with two fields above the results." >"$temp/work/filter.txt"
+echo 'submit no_change "Nothing to do."' >"$temp/work/filter"
 
 # An answer with everything that the conversation can format, as a part of JSON. See below for
 # \u000a and \u0022.
@@ -213,12 +215,17 @@ for task in $asked; do
 	5) name=login ;;
 	6) name=profile ;;
 	8) name=search ;;
+	12) name=filter ;;
+	# It never gets to the others.
 	*) continue ;;
 	esac
+	# These change the same code, so they run one after the other.
+	paths=
+	case $name in search | filter) paths='"paths":["src/search.rs"],' ;; esac
 	# The first line plays the script. \u000a is a line break and \u0022 a quote, which reach the
 	# daemon unchanged.
 	text=". \u0022\$sessions/../work/$name\u0022; return\u000a\u000a$(cat "$work/$name.txt")"
-	plan "$(revision)" "Task $task can start" "{\"edit\":\"set_specification\",\"task\":$task,\"specification\":\"$text\"}" >/dev/null
+	plan "$(revision)" "Task $task can start" "{\"edit\":\"set_specification\",\"task\":$task,$paths\"specification\":\"$text\"}" >/dev/null
 done
 case $message in
 *"Build a small shop"*)
@@ -232,7 +239,15 @@ case $message in
 		{"edit":"add_task","key":"login","milestone":"accounts","title":"Log in with a password","description":"Passwords must be stored safely.","depends_on":["database"]},
 		{"edit":"add_task","key":"profile","milestone":"accounts","title":"Edit the profile","description":"Name and address can be changed.","depends_on":["database"]},
 		{"edit":"add_task","key":"history","milestone":"accounts","title":"Show earlier orders","description":"A list of all orders of the customer.","depends_on":["orders","login"]},
-		{"edit":"add_task","key":"search","milestone":"checkout","title":"Search for products","description":"Customers find a product by its name.","depends_on":["database"]}' >/dev/null
+		{"edit":"add_task","key":"search","milestone":"checkout","title":"Search for products","description":"Customers find a product by its name.","depends_on":["database"]},
+		{"edit":"add_task","key":"gifts","milestone":"checkout","title":"Sell gift cards","description":"A gift card pays for an order."},
+		{"edit":"hold_task","task":"gifts","reason":"until you have chosen a payment provider"},
+		{"edit":"add_task","key":"print","milestone":"checkout","title":"Print gift cards","description":"A gift card as a PDF.","depends_on":["gifts"]},
+		{"edit":"add_task","key":"newsletter","milestone":"accounts","title":"Send a newsletter","description":"Customers can subscribe to it."},
+		{"edit":"hold_task","task":"newsletter"},
+		{"edit":"add_task","key":"filter","milestone":"checkout","title":"Filter the search by price","description":"Two fields limit the price.","depends_on":["database"]},
+		{"edit":"add_task","key":"sort","milestone":"checkout","title":"Sort the results of the search","description":"By price or by name.","depends_on":["filter"]},
+		{"edit":"add_task","key":"map","milestone":"accounts","title":"Show the nearest shop on a map","description":"The address of the customer is the center.","depends_on":["database"]}' >/dev/null
 	say "I propose two milestones: checkout first, then accounts." ;;
 *"also want coupons"*)
 	plan "$(revision)" "Coupons need a task of their own, and refunds have to consider them" '

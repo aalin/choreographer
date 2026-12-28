@@ -3,13 +3,14 @@
 use super::state::{self, State};
 use super::{
     SELECTED, UNSENT, cut, draw_growing, draw_lines, draw_message, draw_rows, draw_scrollbar,
-    form_height, from_edge, from_top, is_unsent, message_form, usage, wrap,
+    form_height, from_edge, from_top, is_unsent, message_form, style, usage, wrap,
 };
 use crate::app::{App, Selection};
 use crate::mouse::Target;
 use crate::panes::Columns;
+use crate::queue::{Queue, ordinal};
 use crate::theme;
-use choreographer_core::graph::{Kind, MilestoneId, Progress, Proposal, Task};
+use choreographer_core::graph::{Kind, MilestoneId, Progress, Proposal, Task, TaskId};
 use choreographer_core::protocol::{ChatMessage, Speaker, TaskState};
 use ratatui::Frame;
 use ratatui::layout::{Constraint, Layout, Rect};
@@ -29,6 +30,7 @@ pub fn draw_tasks(frame: &mut Frame<'_>, app: &App, area: Rect) -> Option<&'stat
     let area = from_edge(area);
     let width = area.width as usize;
     let mut rows: Vec<Row> = Vec::new();
+    let queue = Queue::new(app);
     let milestones = app.plan.graph.milestones.iter();
     let headings = milestones.map(|m| (Some(m.id), m.title.as_str()));
     let has_milestones = !app.plan.graph.milestones.is_empty();
@@ -48,9 +50,13 @@ pub fn draw_tasks(frame: &mut Frame<'_>, app: &App, area: Rect) -> Option<&'stat
         }
         for (task, state) in tasks {
             let title = format!("{} {}", task.id.0, task.title);
-            let selection = Selection::Task(task.id);
-            let state = state::of_task(app, task, state);
-            add_item(&mut rows, app, selection, &title, &state, width);
+            let item = Item {
+                selection: Selection::Task(task.id),
+                title,
+                state: state::of_task(app, &queue, task, state),
+                place: queue.place(task.id),
+            };
+            add_item(&mut rows, app, item, width);
         }
     }
     let mut other = app.other_work().peekable();
@@ -58,9 +64,13 @@ pub fn draw_tasks(frame: &mut Frame<'_>, app: &App, area: Rect) -> Option<&'stat
         add_heading(&mut rows, "Other work", width);
     }
     for work in other {
-        let state = state::of_work(app, work);
-        let selection = Selection::Work(work.id);
-        add_item(&mut rows, app, selection, &work.title, &state, width);
+        let item = Item {
+            selection: Selection::Work(work.id),
+            title: work.title.clone(),
+            state: state::of_work(app, work),
+            place: None,
+        };
+        add_item(&mut rows, app, item, width);
     }
     if rows.is_empty() {
         app.tasks_top.set(0);
@@ -141,22 +151,29 @@ fn progress(tasks: &[(&Task, &TaskState)], width: usize) -> Line<'static> {
     ]))
 }
 
+struct Item {
+    selection: Selection,
+    title: String,
+    state: State,
+    /// The place among the coming tasks.
+    place: Option<usize>,
+}
+
 /// Adds a title with the symbol of the state, and below it what the state means. For what is over,
 /// the symbol is enough.
-fn add_item(
-    rows: &mut Vec<Row>,
-    app: &App,
-    selection: Selection,
-    title: &str,
-    state: &State,
-    width: usize,
-) {
+fn add_item(rows: &mut Vec<Row>, app: &App, item: Item, width: usize) {
     /// The words start below the title.
     const INDENT: usize = 5;
+    let Item {
+        selection,
+        title,
+        state,
+        place,
+    } = item;
     let is_selected = app.selection == Some(selection);
     let mark = if is_selected { SELECTED } else { " " };
-    let title = cut(title, width.saturating_sub(3));
-    let title = if state.is_over() {
+    let title = cut(&title, width.saturating_sub(3));
+    let title = if state.is_over() || matches!(state, State::OnHold(_)) {
         title.fg(theme::SECONDARY)
     } else {
         title.into()
@@ -178,12 +195,19 @@ fn add_item(
     if state.is_over() {
         return;
     }
-    for words in wrap(&state.words(), width.saturating_sub(INDENT)) {
-        add(Line::from(vec![
-            mark.fg(theme::ACCENT),
-            " ".repeat(INDENT - 1).into(),
-            words.fg(state.color()),
-        ]));
+    // The words follow the place in the same line.
+    let place = place.map(style::place);
+    let place_width = place.as_ref().map_or(0, |place| place.width() + 1);
+    let room = width.saturating_sub(INDENT + place_width);
+    for (index, words) in wrap(&state.words(), room).into_iter().enumerate() {
+        let start = match &place {
+            Some(place) if index == 0 => vec![place.clone(), " ".into()],
+            _ => vec![" ".repeat(place_width).into()],
+        };
+        let mut spans = vec![mark.fg(theme::ACCENT), " ".repeat(INDENT - 1).into()];
+        spans.extend(start);
+        spans.push(words.fg(state.color()));
+        add(Line::from(spans));
     }
     if is_unsent(app, selection) {
         add(Line::from(vec![
@@ -228,21 +252,50 @@ pub fn draw_task(
         lines.extend(wrap(text, width).into_iter().map(Line::from));
         lines.push(Line::default());
     };
+    let queue = Queue::new(app);
+    let mut states = app.plan.states.iter();
+    let now = states.find(|state| state.task == task.id);
+    // Without the changes of a proposal, because this is about what happens now.
+    let known = now.zip(app.plan.graph.task(task.id));
+    let state = known.map(|(now, task)| state::of_task(app, &queue, task, now));
+    let named = |id: &TaskId| {
+        let title = app.shown_graph().task(*id).map_or("", |task| &task.title);
+        format!("{} {title}", id.0)
+    };
+    match &state {
+        Some(State::OnHold(reason)) => {
+            let reason = match reason.as_str() {
+                "" => "Nobody gave a reason.",
+                reason => reason,
+            };
+            let release = "It starts only after it is released with H.";
+            add("On hold", &format!("{reason}\n{release}"));
+        }
+        Some(State::BehindHold(held)) => {
+            let held: Vec<_> = held.iter().map(named).collect();
+            add("Waits for what is on hold", &held.join("\n"));
+        }
+        Some(state) => {
+            if let Some(place) = queue.place(task.id) {
+                let (place, count) = (ordinal(place), queue.order.len());
+                let words = state.words();
+                add(
+                    "Starts",
+                    &format!("{place} of {count} coming tasks: {words}"),
+                );
+            }
+        }
+        None => {}
+    }
     if !task.description.is_empty() {
         add("Description", &task.description);
     }
     if !task.depends_on.is_empty() {
-        let needs = task.depends_on.iter().map(|id| {
-            let title = app.shown_graph().task(*id).map_or("", |task| &task.title);
-            format!("{} {title}", id.0)
-        });
+        let needs = task.depends_on.iter().map(named);
         add("Needs", &needs.collect::<Vec<_>>().join("\n"));
     }
-    let mut states = app.plan.states.iter();
-    let state = states.find(|state| state.task == task.id);
-    if let Some(other) = state.and_then(|state| state.held_back_by) {
-        let title = app.shown_graph().task(other).map_or("", |task| &task.title);
-        let text = format!("{} {title}\nBoth change the same code.", other.0);
+    if let Some(State::HeldBack(other)) = &state {
+        let text = format!("{}\nBoth change the same code.", named(other));
         add("Waits for", &text);
     }
     if !task.paths.is_empty() {

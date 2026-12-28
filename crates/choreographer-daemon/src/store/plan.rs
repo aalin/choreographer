@@ -5,7 +5,7 @@ use crate::{Error, Result};
 use choreographer_core::assignment::{AssignmentId, AssignmentState, RunEnd};
 use choreographer_core::graph::{
     Author, Edit, Graph, MilestoneId, Numbers, Progress, Proposal, ProposalId, Reference, Revision,
-    TaskId,
+    Task, TaskId, on_hold,
 };
 use choreographer_core::project::ProjectId;
 use choreographer_core::scheduler::WorkStates;
@@ -227,20 +227,63 @@ impl Store {
         Ok(id)
     }
 
-    /// Moves a task for the user, on top of the newest graph. Returns what was moved in words, or
-    /// nothing if the task was already there.
+    /// Moves a task for the user. Returns what was done in words, or nothing if the task was
+    /// already there.
     pub fn move_task(
         &mut self,
         project: ProjectId,
         task: TaskId,
         before: Option<TaskId>,
     ) -> Result<Option<String>> {
-        let transaction = self.db.transaction()?;
-        let (base, graph) = newest(&transaction, project)?;
-        let edits = [Edit::MoveTask {
+        let edit = Edit::MoveTask {
             task: Reference::Id(task.0),
             before: before.map(|before| Reference::Id(before.0)),
-        }];
+        };
+        self.choose(project, edit, |graph| match before {
+            Some(before) => format!("moved {} before {}", name(graph, task), name(graph, before)),
+            None => format!("moved {} to the end", name(graph, task)),
+        })
+    }
+
+    /// Puts a task on hold for the user, or changes the reason.
+    pub fn hold_task(
+        &mut self,
+        project: ProjectId,
+        task: TaskId,
+        reason: &str,
+    ) -> Result<Option<String>> {
+        let edit = Edit::HoldTask {
+            task: Reference::Id(task.0),
+            reason: reason.into(),
+        };
+        self.choose(project, edit, |graph| {
+            let reason = graph.task(task).and_then(|task| task.on_hold.as_deref());
+            let on_hold = on_hold(reason.unwrap_or_default());
+            format!("put {} {on_hold}", name(graph, task))
+        })
+    }
+
+    pub fn release_task(&mut self, project: ProjectId, task: TaskId) -> Result<Option<String>> {
+        let edit = Edit::ReleaseTask {
+            task: Reference::Id(task.0),
+        };
+        self.choose(project, edit, |graph| {
+            format!("released {}", name(graph, task))
+        })
+    }
+
+    /// Makes an edit for the user on top of the newest graph, whatever changed since they saw it.
+    /// `describe` says what was done, given the new graph. Returns that text, or nothing if the
+    /// edit changes nothing.
+    fn choose(
+        &mut self,
+        project: ProjectId,
+        edit: Edit,
+        describe: impl FnOnce(&Graph) -> String,
+    ) -> Result<Option<String>> {
+        let transaction = self.db.transaction()?;
+        let (base, graph) = newest(&transaction, project)?;
+        let edits = [edit];
         let next = apply(&transaction, project, &graph, &edits).map_err(|error| {
             // The user made no list of edits.
             Error(error.0.trim_start_matches("edit 1: ").into())
@@ -248,31 +291,26 @@ impl Store {
         if next == graph {
             return Ok(None);
         }
-        let name = |id: TaskId| {
-            let title = next.task(id).map_or("", |task| &task.title);
-            format!("task {} ({title})", id.0)
-        };
-        let moved = match before {
-            Some(before) => format!("{} before {}", name(task), name(before)),
-            None => format!("{} to the end", name(task)),
-        };
+        let done = describe(&next);
+        let mut reason = done.clone();
+        reason[..1].make_ascii_uppercase();
         let change = Change {
             project,
             base,
             edits: &edits,
-            reason: &format!("Moved {moved}"),
+            reason: &reason,
             author: Author::User,
             run: None,
         };
         add_revision(&transaction, &change, &next)?;
         transaction.commit()?;
-        Ok(Some(moved))
+        Ok(Some(done))
     }
 
-    /// The reasons of the revisions in which the user moved a task and which the planner does not
-    /// know yet, oldest first. Like messages, they count as known once a turn that began after
+    /// The reasons of the revisions in which the user moved a task, put it on hold or released it,
+    /// and which the planner does not know yet, oldest first. Like messages, they count as known once a turn that began after
     /// them has completed.
-    pub fn unread_moves(&self, project: ProjectId) -> Result<Vec<String>> {
+    pub fn unread_choices(&self, project: ProjectId) -> Result<Vec<String>> {
         let sql = "SELECT reason, edits FROM revisions
                    WHERE project_id = ?1 AND author = 'user' AND created_at >= coalesce(
                        (SELECT started_at FROM runs WHERE planner_of = ?1 AND ending = ?2
@@ -281,17 +319,18 @@ impl Store {
         let mut query = self.db.prepare(sql)?;
         let completed = format!("{:?}", RunEnd::Incomplete);
         let mut rows = query.query(params![project.0, completed])?;
-        let mut moves = Vec::new();
+        let mut choices = Vec::new();
         while let Some(row) = rows.next()? {
             let edits: Vec<Edit> = from_json(&row.get::<_, String>("edits")?)?;
-            if edits
-                .iter()
-                .any(|edit| matches!(edit, Edit::MoveTask { .. }))
-            {
-                moves.push(row.get("reason")?);
+            let is_choice = |edit: &Edit| {
+                use Edit::{HoldTask, MoveTask, ReleaseTask};
+                matches!(edit, MoveTask { .. } | HoldTask { .. } | ReleaseTask { .. })
+            };
+            if edits.iter().any(is_choice) {
+                choices.push(row.get("reason")?);
             }
         }
-        Ok(moves)
+        Ok(choices)
     }
 
     /// Creates an assignment for a task that is ready.
@@ -421,6 +460,15 @@ impl Numbers for Rows<'_> {
 }
 
 fn add_revision(transaction: &Transaction<'_>, change: &Change<'_>, graph: &Graph) -> Result<i64> {
+    // The planner may have been asked for a specification before the task was put on hold, and
+    // then has to be asked again.
+    let (_, before) = newest(transaction, change.project)?;
+    let was_on_hold = |id| before.task(id).is_some_and(|task| task.on_hold.is_some());
+    let released = |task: &&Task| task.on_hold.is_none() && was_on_hold(task.id);
+    for task in graph.tasks.iter().filter(released) {
+        let sql = "UPDATE tasks SET specification_requested = 0 WHERE id = ?1";
+        transaction.execute(sql, [task.id.0])?;
+    }
     let number = change.base + 1;
     transaction.execute(
         "INSERT INTO revisions (project_id, number, author, run_id, reason, edits, graph, created_at)
@@ -444,6 +492,11 @@ fn add_revision(transaction: &Transaction<'_>, change: &Change<'_>, graph: &Grap
         update.execute(params![task.id.0, task.title, text])?;
     }
     Ok(number)
+}
+
+fn name(graph: &Graph, id: TaskId) -> String {
+    let title = graph.task(id).map_or("", |task| &task.title);
+    format!("task {} ({title})", id.0)
 }
 
 fn author(row: &Row<'_>) -> Result<Author> {
@@ -641,12 +694,12 @@ mod tests {
             store.move_task(project, TaskId(task), before.map(TaskId))
         };
         let up = moved(3, Some(1)).unwrap();
-        assert_eq!(up.as_deref(), Some("task 3 (c) before task 1 (a)"));
+        assert_eq!(up.as_deref(), Some("moved task 3 (c) before task 1 (a)"));
         // It is already there.
         assert_eq!(moved(3, Some(1)).unwrap(), None);
         assert_eq!(moved(2, None).unwrap(), None);
         let down = moved(1, None).unwrap();
-        assert_eq!(down.as_deref(), Some("task 1 (a) to the end"));
+        assert_eq!(down.as_deref(), Some("moved task 1 (a) to the end"));
         let error = moved(1, Some(1)).unwrap_err();
         assert_eq!(error.0, "task 1 cannot be placed before itself");
         assert!(moved(1, Some(9)).is_err());
@@ -686,15 +739,93 @@ mod tests {
                 .end_planner_run(run, project, &end, None, None)
                 .unwrap();
         };
-        assert!(plan.store.unread_moves(project).unwrap().is_empty());
+        assert!(plan.store.unread_choices(project).unwrap().is_empty());
         plan.store.move_task(project, TaskId(1), None).unwrap();
-        let moves = plan.store.unread_moves(project).unwrap();
+        let moves = plan.store.unread_choices(project).unwrap();
         assert_eq!(moves, ["Moved task 1 (a) to the end"]);
         turn(&mut plan.store, RunEnd::Interrupted);
-        assert_eq!(plan.store.unread_moves(project).unwrap().len(), 2);
+        assert_eq!(plan.store.unread_choices(project).unwrap().len(), 2);
         turn(&mut plan.store, RunEnd::Incomplete);
-        let moves = plan.store.unread_moves(project).unwrap();
+        let moves = plan.store.unread_choices(project).unwrap();
         assert_eq!(moves, ["Moved task 2 (b) before task 1 (a)"]);
+    }
+
+    #[test]
+    fn the_user_puts_tasks_on_hold_and_releases_them() {
+        let mut plan = Plan::new();
+        let project = plan.project;
+        plan.change(Author::User, 0, &[add("a"), add("b")]).unwrap();
+        plan.change(Author::Planner, 1, &[specify(1)]).unwrap();
+        let old = plan.store.graph(project).unwrap().1;
+        let store = &mut plan.store;
+        let held = store.hold_task(project, TaskId(1), " later ").unwrap();
+        assert_eq!(held.as_deref(), Some("put task 1 (a) on hold: later"));
+        // Nothing changes.
+        let task = TaskId(1);
+        assert_eq!(store.hold_task(project, task, "later").unwrap(), None);
+        assert_eq!(store.release_task(project, TaskId(2)).unwrap(), None);
+        let held = store.hold_task(project, TaskId(2), "").unwrap();
+        assert_eq!(held.as_deref(), Some("put task 2 (b) on hold"));
+
+        plan.store = Store::open(&plan._temp.path().join("test.db")).unwrap();
+        let store = &mut plan.store;
+        let graph = store.graph(project).unwrap().1;
+        assert_eq!(graph.tasks[0].on_hold.as_deref(), Some("later"));
+        for task in [1, 2] {
+            store.release_task(project, TaskId(task)).unwrap();
+        }
+        assert_eq!(store.graph(project).unwrap().1, old);
+        let expected = [
+            "Put task 1 (a) on hold: later",
+            "Put task 2 (b) on hold",
+            "Released task 1 (a)",
+            "Released task 2 (b)",
+        ];
+        let revisions = store.revisions(project).unwrap();
+        let revisions = revisions[2..].iter();
+        assert!(revisions.clone().all(|r| r.author == Author::User));
+        let reasons: Vec<_> = revisions.map(|r| (r.number, &*r.reason)).collect();
+        assert!(reasons.iter().copied().eq((3..).zip(expected)));
+        assert_eq!(store.unread_choices(project).unwrap(), expected);
+
+        store.assign(project, TaskId(1)).unwrap();
+        let error = store.hold_task(project, TaskId(1), "").unwrap_err();
+        assert!(error.0.starts_with("task 1 was already given"), "{error}");
+    }
+
+    #[test]
+    fn a_released_task_can_be_specified_again() {
+        let mut plan = Plan::new();
+        let project = plan.project;
+        plan.change(Author::User, 0, &[add("a"), add("b")]).unwrap();
+        let both = [TaskId(1), TaskId(2)];
+        plan.store.start_planner_run(project, &both).unwrap();
+        plan.store.hold_task(project, TaskId(1), "").unwrap();
+        let requested =
+            |plan: &Plan| both.map(|id| plan.store.specification_requested(id).unwrap());
+        assert_eq!(requested(&plan), [true, true]);
+        let task = Reference::Id(1);
+        let release = [Edit::ReleaseTask { task }];
+        plan.change(Author::Planner, 2, &release).unwrap();
+        assert_eq!(requested(&plan), [false, true]);
+    }
+
+    #[test]
+    fn an_old_plan_without_holds_can_still_be_used() {
+        let mut plan = Plan::new();
+        let project = plan.project;
+        plan.change(Author::User, 0, &[add("a")]).unwrap();
+        let graph = r#"{"milestones":[],"tasks":[{"id":1,"milestone":null,"title":"a",
+            "description":"","specification":null,"depends_on":[]}]}"#;
+        plan.store
+            .db
+            .execute("UPDATE revisions SET graph = ?1", [graph])
+            .unwrap();
+        assert_eq!(plan.store.revisions(project).unwrap().len(), 1);
+        assert_eq!(plan.store.graph(project).unwrap().1.tasks[0].on_hold, None);
+        plan.store.hold_task(project, TaskId(1), "later").unwrap();
+        let graph = plan.store.graph(project).unwrap().1;
+        assert_eq!(graph.tasks[0].on_hold.as_deref(), Some("later"));
     }
 
     #[test]

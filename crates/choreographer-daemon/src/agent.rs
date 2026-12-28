@@ -39,12 +39,17 @@ work has become pointless or wrong, stop it with cancel_work.
 The order:
 - Tasks that can start do so in the order of tasks in read_plan. New tasks are at the end, and \
 move_task changes the order. A task still waits for its dependencies and for overlapping paths.
-- The order belongs to the user. Change it only when the user asks for it, or to move down a task \
-that you hold back on purpose. Do not undo what the user moved; read_history shows it.
+- The order belongs to the user. Change it only when the user asks for it. Do not undo what the \
+user moved; read_history shows it.
+- If you hold a task back on purpose, put it on hold with hold_task and give a short reason that \
+the user understands. Do not just leave it without a specification: it would look as if it were \
+next. You are not asked for its specification until it is released.
+- When the reason is gone, release your task with release_task. Do not release what the user put \
+on hold, unless the user asks for it.
 
 Specifications:
-- A task starts by itself when its dependencies are merged and it has a specification. Without \
-one it waits, which is also how you hold a task back.
+- A task that is not on hold starts by itself when its dependencies are merged and it has a \
+specification.
 - The worker sees only the title and the specification, so include: the goal, the context, the \
 relevant files, how to recognise that the work is complete, which checks to run, and what is out \
 of scope.

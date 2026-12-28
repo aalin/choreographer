@@ -18,6 +18,7 @@ You describe what you want to a planner, which maintains a graph of tasks. Worke
 - **Milestone**: a group of tasks with a goal.
 - **Task**: a node in the graph. It can belong to a milestone and depend on other tasks.
 - **Order**: the position of a task in the graph. Tasks start in this order, as far as their dependencies, specifications and paths allow it.
+- **On hold**: a task that must not start until somebody releases it, with an optional reason. Only a task without work can be put on hold.
 - **Specification**: what a worker needs to know about a task. The planner writes it when the task can start. It can list the files and directories that the work will probably change.
 - **Proposal**: a change to the graph that waits for your approval.
 - **Revision**: one applied change to the graph, with its author and reason.
@@ -48,8 +49,8 @@ Good places to start reading:
 ## From the plan to the integration branch
 
 1. **Plan.** The planner proposes tasks, and you accept or reject the proposal. You can also write a task by hand, which goes straight to a worker.
-2. **Specify.** When everything that a task depends on is done, the daemon wakes the planner to write the specification. It asks for only as many as there are workers, in the order of the graph. Specified tasks that still have to wait do not count.
-3. **Assign.** A task with a specification is ready. When a slot is free, reviews and work that was already started come first, and then the first ready task in the order of the graph. The daemon creates the branch `choreographer/work/<id>` from `choreographer/integration` and starts a worker. A task whose paths overlap with those of active work in the same project waits until that is merged, and the next ready task starts instead.
+2. **Specify.** When everything that a task depends on is done, the daemon wakes the planner to write the specification. It asks for only as many as there are workers, in the order of the graph. Specified tasks that still have to wait do not count. It never asks about a task on hold.
+3. **Assign.** A task with a specification is ready, unless it is on hold. When a slot is free, reviews and work that was already started come first, and then the first ready task in the order of the graph. The daemon creates the branch `choreographer/work/<id>` from `choreographer/integration` and starts a worker. A task whose paths overlap with those of active work in the same project waits until that is merged, and the next ready task starts instead.
 4. **Work.** The worker ends its turn with `submit_work` or `ask_question`. If it does neither, it is reminded once. After that the assignment fails and waits for you. A question goes to the planner first, which answers it or passes it on to you with a recommendation.
 5. **Freeze.** The daemon turns the work into one commit and runs the project's checks. If no file changed, the task is done here.
 6. **Review.** You review the commit. An agent does it instead if the planner suggested that, the settings allow it and the diff is not too large. After three rounds without its approval, the decision is yours. Requested changes go back to the same worker session, and the new commit needs a new review.
@@ -59,8 +60,8 @@ Good places to start reading:
 ## Product decisions
 
 - **Approved work goes to `choreographer/integration`, not to main.** New work can build on it, and you decide when it reaches main.
-- **You approve scope, the planner handles the rest.** Adding, removing and rewording tasks or milestones needs your approval. Specifications, dependencies, the order and splitting a task apply directly. The kind of edit decides this, because an agent's own judgement of its change would protect nobody. All changes are in the history.
-- **The order of tasks belongs to you.** The planner changes it only when you ask, or to move down a task that it holds back. A client moves a task with the command `move_task`, which needs no revision, so a change by the planner a moment earlier does not get in the way.
+- **You approve scope, the planner handles the rest.** Adding, removing and rewording tasks or milestones needs your approval. Specifications, dependencies, the order, putting on hold, releasing and splitting a task apply directly. The kind of edit decides this, because an agent's own judgement of its change would protect nobody. All changes are in the history.
+- **The order of tasks belongs to you.** The planner changes it only when you ask, and it releases a task that you put on hold only when you ask. Clients use the commands `move_task`, `hold_task` and `release_task`, which need no revision, so a change by the planner a moment earlier does not get in the way.
 - **Workers run with guarded autonomy**, in Claude's `auto` permission mode or Codex's `workspace-write` sandbox. A worker is told to ask when an action that it needs is denied. The planner is told to pass such questions on to you and never to grant a permission. The daemon does not turn denials into questions itself.
 - **Without a client, nothing new starts.** Current runs finish, their results are saved, and everything else waits.
 
@@ -68,10 +69,11 @@ Good places to start reading:
 
 - **One daemon per user, not per project.** A global limit and fairness between projects need one scheduler.
 - **One SQLite database**, in WAL mode, which only the daemon opens. Clients use a Unix socket.
-- **The daemon schedules, the planner advises.** Plain code decides whether a task is ready and a slot is free. The planner decides on tasks, dependencies and specifications. It holds a task back by not writing a specification.
+- **The daemon schedules, the planner advises.** Plain code decides whether a task is ready and a slot is free. The planner decides on tasks, dependencies and specifications. To hold a task back, it puts it on hold with a reason that you can read, instead of leaving it without a specification.
 - **The order is the position in the graph**, not a separate priority. New tasks go to the end, and the parts of a split task take its place. It is part of every revision, so it survives a restart and shows in the history.
+- **The expected order is a forecast.** `expected_order` in `scheduler.rs` lists the tasks that can start now, and then those that follow when the work before them is done. It leaves out tasks on hold and all that wait for one. Clients show it, but the scheduler does not use it, because work can end in another order.
 - **Overlapping tasks run one after the other.** This avoids conflicts without invented dependencies. It relies on the paths that the planner lists, and a task without paths overlaps with nothing. Work that waits for a person (a question, your review or a failure) holds nothing back, because that could stop the project for hours. A conflict is then handled at the merge. Work that was already started always continues.
-- **The daemon wakes the planner when there is something to do**: you or a connected agent wrote to it, you decided about a proposal, work ended, a worker asked a question, or a task needs a specification. What arrives during a turn is combined into the next one. Moving a task does not wake it, because you may move many in a row and every turn costs money. Its next turn begins with what you moved.
+- **The daemon wakes the planner when there is something to do**: you or a connected agent wrote to it, you decided about a proposal, work ended, a worker asked a question, or a task needs a specification. What arrives during a turn is combined into the next one. Moving a task, putting it on hold or releasing it does not wake it, because you may do many in a row and every turn costs money. Its next turn begins with what you changed. Only a released task that needs a specification wakes it, like any other.
 - **Worktrees are reusable slots.** Finished work is a commit, so it needs no worktree while it waits for review. Disk use depends on the number of workers, not tasks. Planning and merging have one more worktree each. See [decision 4](decisions/0004-worktrees-and-build-output.md).
 - **Agents report through MCP tools.** `choreographer mcp` is a small stdio server that forwards calls to the daemon with a token for each run. The daemon checks every call. We do not parse prose.
 - **The same MCP server is open to your own agents**, with other tools. Their changes follow the same rules as the planner's. See [MCP access](mcp.md).

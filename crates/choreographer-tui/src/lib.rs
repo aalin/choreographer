@@ -14,6 +14,7 @@ mod markdown;
 mod mouse;
 mod notify;
 mod panes;
+mod queue;
 mod review;
 mod rows;
 mod scroll;

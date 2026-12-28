@@ -76,6 +76,11 @@ impl Hits {
         find(&self.targets, position)
     }
 
+    /// Whether the last drawing showed something that does this.
+    pub fn shows(&self, target: Target) -> bool {
+        self.targets.iter().any(|(_, shown)| *shown == target)
+    }
+
     pub fn area(&self, position: Position) -> Option<Area> {
         find(&self.areas, position)
     }

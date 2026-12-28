@@ -12,7 +12,7 @@ use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
 
 /// Increase this whenever a message changes in a way that older programs cannot read.
-pub const PROTOCOL: u32 = 4;
+pub const PROTOCOL: u32 = 5;
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Hello {
@@ -122,6 +122,18 @@ pub enum Command {
         path: PathBuf,
         task: TaskId,
         before: Option<TaskId>,
+    },
+    /// Keep a task of the plan from starting. The reason may be empty. Like a move, this applies
+    /// to the newest plan.
+    HoldTask {
+        path: PathBuf,
+        task: TaskId,
+        reason: String,
+    },
+    /// Let a task that is on hold start again.
+    ReleaseTask {
+        path: PathBuf,
+        task: TaskId,
     },
     /// Read the newest plan.
     ReadPlan {

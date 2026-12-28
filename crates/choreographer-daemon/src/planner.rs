@@ -137,11 +137,12 @@ impl State {
             };
             parts.push(format!("{from}:\n\n{}", message.text));
         }
-        let moves = self.store.unread_moves(id)?;
-        if !moves.is_empty() {
-            let moves = moves.join("\n- ");
+        let choices = self.store.unread_choices(id)?;
+        if !choices.is_empty() {
+            let choices = choices.join("\n- ");
             parts.push(format!(
-                "The user changed the order in which tasks start. Keep it:\n\n- {moves}"
+                "The user changed which tasks may start, or in which order. Keep it like this:\n\n\
+                 - {choices}"
             ));
         }
         let view = self.view(&project)?;
@@ -359,6 +360,7 @@ impl State {
                             "progress": state.progress,
                             "readiness": state.readiness,
                             "held_back_by": state.held_back_by,
+                            "on_hold": task.on_hold,
                         })
                     })
                     .collect();

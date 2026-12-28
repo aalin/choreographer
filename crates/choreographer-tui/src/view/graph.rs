@@ -5,6 +5,7 @@ use super::{cut, draw_scrollbar, state};
 use crate::app::{App, Selection};
 use crate::graph::{BOX_HEIGHT, BOX_WIDTH, Layout, Node};
 use crate::mouse::{Area, Target};
+use crate::queue::Queue;
 use crate::theme::{self, Color};
 use choreographer_core::graph::{Task, TaskId};
 use ratatui::Frame;
@@ -61,6 +62,7 @@ pub fn draw_graph(frame: &mut Frame<'_>, app: &App, inner: Rect) -> Option<&'sta
         }
     }
 
+    let queue = Queue::new(app);
     for node in &layout.nodes {
         // The part of the box that is visible.
         let (x1, x2) = (node.x.max(left), (node.x + BOX_WIDTH).min(left + width));
@@ -80,7 +82,7 @@ pub fn draw_graph(frame: &mut Frame<'_>, app: &App, inner: Rect) -> Option<&'sta
         } else {
             theme::CARD
         };
-        let text = Paragraph::new(node_lines(app, node, task)).scroll(hidden);
+        let text = Paragraph::new(node_lines(app, &queue, node, task)).scroll(hidden);
         let text = text.style(Style::new().fg(theme::TEXT).bg(background));
         frame.render_widget(text, visible);
         app.hits
@@ -150,8 +152,8 @@ fn symbol(sides: u8) -> char {
 }
 
 /// A box with the state in its border and the title inside.
-fn node_lines(app: &App, node: &Node, task: &Task) -> Vec<Line<'static>> {
-    let (label, color) = label(app, task);
+fn node_lines(app: &App, queue: &Queue, node: &Node, task: &Task) -> Vec<Line<'static>> {
+    let (label, color) = label(app, queue, task);
     let is_selected = app.selected_id() == Some(node.task);
     let border = if is_selected {
         Style::new().fg(color).bold()
@@ -184,7 +186,7 @@ fn node_lines(app: &App, node: &Node, task: &Task) -> Vec<Line<'static>> {
 }
 
 /// The state of a task, or what a proposal does to it.
-fn label(app: &App, task: &Task) -> (String, Color) {
+fn label(app: &App, queue: &Queue, task: &Task) -> (String, Color) {
     let before = match app.plan.graph.task(task.id) {
         None => return ("+ new".into(), theme::ADDED),
         Some(before) if before != task => return ("~ changed".into(), theme::CHANGED),
@@ -193,7 +195,7 @@ fn label(app: &App, task: &Task) -> (String, Color) {
     let mut states = app.plan.states.iter();
     let state = states.find(|state| state.task == task.id);
     state.map_or((String::new(), theme::QUIET), |state| {
-        let state = state::of_task(app, before, state);
+        let state = state::of_task(app, queue, before, state);
         (state.text(), state.color())
     })
 }

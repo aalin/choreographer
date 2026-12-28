@@ -4,6 +4,7 @@ mod board;
 mod details;
 mod graph;
 mod help;
+mod idle;
 mod plan;
 mod review;
 pub mod state;
@@ -344,6 +345,9 @@ fn form_title(app: &App, form: &Form) -> String {
         }
         Purpose::Changes { .. } => " What has to change? Comments are sent too ".into(),
         Purpose::Rejection { .. } => " Why not? The planner reads your comment ".into(),
+        Purpose::Hold { task } => {
+            format!(" Why put task {} on hold? This may stay empty ", task.0)
+        }
         Purpose::Title => " New task: title ".into(),
         Purpose::Description { title } => format!(" {title}: what has to be done? "),
         Purpose::Answer {
@@ -491,12 +495,15 @@ fn notes(app: &App) -> Vec<Note> {
             let proposal = proposal.id;
             let form = app.draft(&Purpose::Rejection { proposal });
             notes.extend(form.map(|form| note("reason to reject", form, 'x')));
-        } else if matches!(app.view(), View::Output | View::Instructions)
-            && let Some(work) = app.work()
-        {
-            let mut forms = app.unsent_about(work.id);
-            let form = forms.find(|form| matches!(form.purpose, Purpose::Answer { .. }));
-            notes.extend(form.map(|form| note("answer", form, 'a')));
+        } else if matches!(app.view(), View::Output | View::Instructions) {
+            if let Some(work) = app.work() {
+                let mut forms = app.unsent_about(work.id);
+                let form = forms.find(|form| matches!(form.purpose, Purpose::Answer { .. }));
+                notes.extend(form.map(|form| note("answer", form, 'a')));
+            }
+            let hold = app.selected_id().map(|task| Purpose::Hold { task });
+            let form = hold.and_then(|purpose| app.draft(&purpose));
+            notes.extend(form.map(|form| note("reason to hold", form, 'H')));
         }
     }
     let task = app.draft(&Purpose::Title);
@@ -522,6 +529,7 @@ fn draw_notes(frame: &mut Frame<'_>, app: &App, notes: Vec<Note>, area: Rect) {
 /// Whether the user has left a text about this without sending it.
 fn is_unsent(app: &App, selection: Selection) -> bool {
     let work = match selection {
+        Selection::Task(task) if app.draft(&Purpose::Hold { task }).is_some() => return true,
         Selection::Task(task) => app.work_on(task).map(|work| work.id),
         Selection::Work(work) => Some(work),
     };
@@ -692,6 +700,11 @@ fn hints(app: &App) -> Vec<Hint> {
                 ("esc", "leave, keep text"),
                 ("ctrl+u", "empty"),
             ],
+            Purpose::Hold { .. } => vec![
+                ("enter", "put on hold"),
+                ("esc", "leave, keep text"),
+                ("ctrl+u", "empty"),
+            ],
             _ => vec![
                 match form.purpose {
                     Purpose::Comment { .. } => ("enter", "add"),
@@ -715,12 +728,15 @@ fn hints(app: &App) -> Vec<Hint> {
         hints.extend(board::hints(app));
     } else if app.panes.is_visible(Pane::Details) {
         hints.extend(decision_hints(app));
+        hints.extend(hold_hint(app));
         hints.extend(view_hints(app));
         hints.push(("b", "board"));
     } else if app.panes.focused() == Pane::Tasks && app.selection.is_some() {
         hints.push(("enter", "details"));
+        hints.extend(hold_hint(app));
         hints.push(("b", "board"));
     } else {
+        hints.extend(hold_hint(app));
         hints.push(("b", "board"));
     }
     hints.push(("q", "leave"));
@@ -747,6 +763,14 @@ fn hints(app: &App) -> Vec<Hint> {
         hints.push(("S", "stop"));
     }
     hints
+}
+
+/// The key that puts the selected task on hold or releases it, if that is possible. This has to
+/// be called after everything else was drawn, because it depends on what is visible.
+fn hold_hint(app: &App) -> Option<Hint> {
+    let (_, is_on_hold) = app.holdable()?;
+    let text = if is_on_hold { "release" } else { "hold" };
+    Some(("H", text))
 }
 
 /// The keys that decide about what the middle pane shows.
@@ -814,6 +838,7 @@ pub(crate) mod tests {
         reviewing, says, working,
     };
     use crate::app::{Action, Message};
+    use crate::board::tests::{hold, planned as with_needs};
     use choreographer_core::assignment::AssignmentId;
     use choreographer_core::graph::TaskId;
     use choreographer_core::project::ProjectState;
@@ -1250,8 +1275,8 @@ pub(crate) mod tests {
             let shown = sized(&app, width, 260);
             for text in [
                 "\u{25c6} needs your review",
-                "\u{25cb} waits for tasks 2, 3",
-                "\u{25cb} waits for task 4, same code",
+                "\u{25cb} after 2, 3",
+                "\u{25cb} same code as 4",
                 "\u{2717} failed: retry or cancel",
                 "NEEDS YOU",
                 "NOW",
@@ -1605,11 +1630,186 @@ pub(crate) mod tests {
         let mut app = planned(&[&[], &[]]);
         app.plan.graph.tasks[1].paths = ["src/app".into()].into();
         app.plan.states[1].held_back_by = Some(TaskId(1));
+        app.plan.states[1].readiness = choreographer_core::graph::Readiness::Ready;
         app.selection = Some(Selection::Task(TaskId(2)));
         press(&mut app, 'g');
         assert_eq!(app.view(), View::Instructions);
         let shown = sized(&app, 90, 40);
         for text in ["Waits for", "1 Task 1", "Likely changes", "src/app"] {
+            assert!(shown.contains(text), "{text} is missing in\n{shown}");
+        }
+    }
+
+    const EVERY_SIZE: [(u16, u16); 4] = [(200, 60), (120, 40), (80, 24), (50, 24)];
+
+    fn on_hold(task: i64, reason: &str) -> Action {
+        Action::Send(Command::HoldTask {
+            path: "/work/demo".into(),
+            task: TaskId(task),
+            reason: reason.into(),
+        })
+    }
+
+    fn released(task: i64) -> Action {
+        let task = TaskId(task);
+        let path = "/work/demo".into();
+        Action::Send(Command::ReleaseTask { path, task })
+    }
+
+    #[test]
+    fn a_task_is_put_on_hold_and_released_by_key_and_by_button() {
+        let enter = || Message::Key(KeyCode::Enter.into());
+        for size in EVERY_SIZE {
+            for on_board in [false, true] {
+                let mut app = with_needs(&[&[], &[]]);
+                sized(&app, size.0, size.1);
+                if on_board {
+                    press(&mut app, 'b');
+                }
+                press(&mut app, 'j');
+                sized(&app, size.0, size.1);
+                assert_eq!(press(&mut app, 'H'), []);
+                let shown = sized(&app, size.0, size.1);
+                assert!(shown.contains("Why put task 1 on hold?"), "{shown}");
+                assert_eq!(app.board.is_open(), on_board);
+                app.update(Message::Paste("until\nMonday".into()));
+                assert_eq!(app.update(enter()), [on_hold(1, "until Monday")]);
+
+                // The reason may stay empty.
+                let (column, _, row) = button(&app, size, " H hold ");
+                assert_eq!(click_at(&mut app, column, row), []);
+                sized(&app, size.0, size.1);
+                assert_eq!(app.update(enter()), [on_hold(1, "")]);
+
+                hold(&mut app, 1, "");
+                let (column, _, row) = button(&app, size, " H release ");
+                assert_eq!(click_at(&mut app, column, row), [released(1)]);
+                assert_eq!(press(&mut app, 'H'), [released(1)]);
+                assert_eq!(app.form, None);
+            }
+        }
+    }
+
+    #[test]
+    fn only_a_task_that_is_visibly_selected_can_be_put_on_hold() {
+        let refused = |app: &mut App, size: (u16, u16)| {
+            let shown = sized(app, size.0, size.1);
+            assert!(!shown.contains("H hold"), "{shown}");
+            assert_eq!(press(app, 'H'), []);
+            assert_eq!(app.form, None, "{shown}");
+            assert!(
+                app.notice
+                    .as_ref()
+                    .is_some_and(|n| n.contains("Select a task"))
+            );
+        };
+        // Nothing is selected.
+        refused(&mut with_needs(&[&[]]), (120, 40));
+        // A single pane shows something else.
+        let mut app = with_needs(&[&[]]);
+        sized(&app, 50, 24);
+        press(&mut app, 'j');
+        press(&mut app, '3');
+        refused(&mut app, (50, 24));
+        // The proposal covers the details.
+        let mut app = with_needs(&[&[]]);
+        press(&mut app, 'j');
+        propose(&mut app, 7);
+        press(&mut app, 'o');
+        refused(&mut app, (120, 40));
+        // The card is in a column that is not visible, or above the visible part.
+        let mut app = with_needs(&[&[][..]; 30]);
+        press(&mut app, 'b');
+        press(&mut app, 'j');
+        sized(&app, 50, 24);
+        app.board.scroll(crate::board::Column::Next, 40);
+        refused(&mut app, (50, 24));
+        app.board.choose(crate::board::Column::Done);
+        refused(&mut app, (50, 24));
+        // A worker has it.
+        let mut app = planned_work(&[AssignmentState::Running]);
+        press(&mut app, 'j');
+        refused(&mut app, (120, 40));
+        let mut app = planned_work(&[AssignmentState::Running]);
+        press(&mut app, 'b');
+        press(&mut app, 'j');
+        refused(&mut app, (120, 40));
+    }
+
+    #[test]
+    fn a_reason_is_kept_as_a_draft_until_the_task_has_started() {
+        for on_board in [false, true] {
+            let mut app = with_needs(&[&[], &[]]);
+            if on_board {
+                press(&mut app, 'b');
+            }
+            press(&mut app, 'j');
+            sized(&app, 120, 40);
+            press(&mut app, 'H');
+            app.update(Message::Paste("until Monday".into()));
+            app.update(Message::Key(KeyCode::Esc.into()));
+            let shown = sized(&app, 120, 40);
+            assert!(shown.contains("\u{270e} unsent text"), "{shown}");
+            let note = "Unsent reason to hold: until";
+            assert_eq!(shown.contains(note), !on_board, "{shown}");
+            press(&mut app, 'H');
+            assert_eq!(app.form.as_ref().unwrap().text(), "until Monday");
+            // Another client was faster, so the text must not reach anything.
+            hold(&mut app, 1, "");
+            assert_eq!(app.update(Message::Key(KeyCode::Enter.into())), []);
+            app.update(Message::Key(KeyCode::Esc.into()));
+            let notice = app.notice.as_ref().unwrap();
+            assert!(notice.contains("on hold already. Dropped"), "{notice}");
+            assert!(app.drafts.is_empty());
+        }
+        let mut app = with_needs(&[&[]]);
+        press(&mut app, 'j');
+        sized(&app, 120, 40);
+        press(&mut app, 'H');
+        app.update(Message::Paste("Later".into()));
+        app.update(Message::Key(KeyCode::Esc.into()));
+        crate::board::tests::work(&mut app, 1, AssignmentState::Running);
+        assert!(app.notice.as_ref().unwrap().contains("has started"));
+    }
+
+    #[test]
+    fn the_list_and_the_details_say_when_a_task_starts() {
+        // 2 needs 1, and 4 needs 3.
+        let mut app = with_needs(&[&[], &[1], &[], &[3]]);
+        hold(&mut app, 3, "until Monday");
+        for size in EVERY_SIZE {
+            app.selection = None;
+            app.panes = Default::default();
+            let shown = sized(&app, size.0, size.1);
+            for text in [
+                " 1st  waits for a free",
+                " 2nd  after 1",
+                "\u{25a0} 3 Task 3",
+                "on hold: until",
+                "waits for 3",
+            ] {
+                assert!(shown.contains(text), "{text} is missing in\n{shown}");
+            }
+        }
+        for (task, text) in [
+            (2, "2nd of 2 coming tasks: after 1"),
+            (3, "until Monday"),
+            (3, "only after it is released"),
+            (4, "Waits for what is on hold"),
+        ] {
+            app.selection = Some(Selection::Task(TaskId(task)));
+            for size in [(200, 60), (120, 40), (80, 24)] {
+                let shown = sized(&app, size.0, size.1);
+                assert!(shown.contains(text), "{text} is missing in\n{shown}");
+            }
+        }
+        press(&mut app, 'g');
+        let shown = sized(&app, 200, 60);
+        for text in [
+            "2 \u{25cb} after 1",
+            "3 \u{25a0} on hold",
+            "4 \u{25cb} waits for 3",
+        ] {
             assert!(shown.contains(text), "{text} is missing in\n{shown}");
         }
     }
@@ -2022,6 +2222,12 @@ pub(crate) mod tests {
             let mut app = opened(ProjectState::Active, &[]);
             says(&mut app, 1, speaker, MARKDOWN);
             press(&mut app, '3');
+            apps.push(app);
+        }
+        for keys in ["", "j", "jjj", "jjjj", "b", "bj", "bh"] {
+            let mut app = with_needs(&[&[], &[1], &[], &[3]]);
+            hold(&mut app, 3, "until Monday");
+            keys.chars().for_each(|key| drop(press(&mut app, key)));
             apps.push(app);
         }
         let mut graph = planned_work(&states);

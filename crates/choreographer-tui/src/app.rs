@@ -10,7 +10,7 @@ use crate::review::Reviewing;
 use crate::rows::{Pages, Row};
 use crate::scroll::{Follow, Reading};
 use choreographer_core::assignment::{Assignment, AssignmentId, AssignmentState, Respondent};
-use choreographer_core::graph::{Graph, Proposal, ProposalId, Task, TaskId};
+use choreographer_core::graph::{Graph, Progress, Proposal, ProposalId, Readiness, Task, TaskId};
 use choreographer_core::limits::Limits;
 use choreographer_core::project::{Project, ProjectState};
 use choreographer_core::protocol::{
@@ -406,6 +406,7 @@ impl App {
                 let current = views.iter().position(|view| *view == self.view());
                 self.show_view(views[current.map_or(0, |index| (index + 1) % views.len())]);
             }
+            KeyCode::Char('H') => return self.toggle_hold(),
             KeyCode::Char('m') => self.open_form(Purpose::Message),
             KeyCode::Char('n') => self.open_form(Purpose::Title),
             KeyCode::Enter if self.panes.focused() == Pane::Planner => {
@@ -455,7 +456,7 @@ impl App {
                 self.board.close();
                 return false;
             }
-            KeyCode::Char('?' | 'q' | 'S' | 'o' | 'm' | 'n' | 'p' | 'g') => return false,
+            KeyCode::Char('?' | 'q' | 'S' | 'o' | 'm' | 'n' | 'p' | 'g' | 'H') => return false,
             _ => {}
         }
         true
@@ -517,6 +518,36 @@ impl App {
             lines.extend(commands.map(|command| format!("  {command}")));
         }
         lines.join("\n")
+    }
+
+    /// The task that can be put on hold or released now, and whether it is on hold. The user has
+    /// to see that it is selected.
+    pub fn holdable(&self) -> Option<(TaskId, bool)> {
+        let task = self.selected_id()?;
+        if self.shows_details() && self.shown_proposal().is_some() {
+            return None;
+        }
+        let views = [View::Output, View::Instructions, View::Review];
+        let has_details = self.shows_details() && views.contains(&self.view());
+        let target = Target::Select(Selection::Task(task));
+        if !has_details && !self.hits.borrow().shows(target) {
+            return None;
+        }
+        let mut states = self.plan.states.iter();
+        let now = states.find(|now| now.task == task && now.progress == Progress::Open)?;
+        Some((task, now.readiness == Readiness::OnHold))
+    }
+
+    fn toggle_hold(&mut self) -> Vec<Action> {
+        match self.holdable() {
+            Some((task, true)) => return self.send(|path| Command::ReleaseTask { path, task }),
+            Some((task, false)) => self.open_form(Purpose::Hold { task }),
+            None => {
+                let text = "Select a task that has not started, to put it on hold or release it";
+                self.notice = Some(text.into());
+            }
+        }
+        Vec::new()
     }
 
     fn confirmed(&mut self, confirm: Confirm) -> Vec<Action> {
@@ -790,6 +821,19 @@ impl App {
                     known.review.commit == *commit && is_there
                 });
                 (!is_same).then_some("There is a newer version of this work")
+            }
+            Purpose::Hold { task } => {
+                let mut states = self.plan.states.iter();
+                match states.find(|now| now.task == *task) {
+                    None => Some("This task is not in the plan any more"),
+                    Some(now) if now.progress != Progress::Open => {
+                        Some("This task has started, so it cannot be put on hold any more")
+                    }
+                    Some(now) if now.readiness == Readiness::OnHold => {
+                        Some("This task is on hold already")
+                    }
+                    Some(_) => None,
+                }
             }
             Purpose::Rejection { proposal } => {
                 let mut proposals = self.plan.proposals.iter();
@@ -1455,6 +1499,11 @@ impl App {
                 proposal,
                 comment: text,
             }),
+            Purpose::Hold { task } => self.send(|path| Command::HoldTask {
+                path,
+                task,
+                reason: text,
+            }),
             Purpose::Answer {
                 assignment,
                 options,
@@ -1700,7 +1749,7 @@ fn scroll(position: &Cell<usize>, step: isize) {
 pub mod tests {
     use super::*;
     use crate::view::tests::sized;
-    use choreographer_core::graph::{Author, Graph, Progress, Readiness};
+    use choreographer_core::graph::{Author, Graph};
     use choreographer_core::project::ProjectId;
     use choreographer_core::protocol::{Opened, Speaker, TaskState};
     use choreographer_core::usage::{ProjectUsage, Usage};
@@ -1713,6 +1762,7 @@ pub mod tests {
             clients: 1,
             runs: 0,
             max_workers: 3,
+            all_busy: false,
             planning: false,
             usage: ProjectUsage::default(),
             problem: None,
@@ -2380,6 +2430,7 @@ pub mod tests {
             paths: Default::default(),
             agent_review: false,
             depends_on: Default::default(),
+            on_hold: None,
         };
         Graph {
             milestones: Vec::new(),

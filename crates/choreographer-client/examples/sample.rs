@@ -73,6 +73,8 @@ fn main() -> Result<()> {
                 AssignmentState::Running,
             )
             && is(opened, "Search for products", AssignmentState::Running)
+            // It changes the same code as the search.
+            && opened.plan.states.iter().any(|state| state.held_back_by.is_some())
     })?;
 
     // Work that is not in the plan.

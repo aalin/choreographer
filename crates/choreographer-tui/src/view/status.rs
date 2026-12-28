@@ -1,6 +1,6 @@
 //! The top of the screen: the project with its limits, what needs the user, and what happens now.
 
-use super::{cut, style, wrap};
+use super::{cut, idle, style, wrap};
 use crate::activity::short;
 use crate::app::{App, Connection, Kind, is_running};
 use crate::mouse::{Area, Target};
@@ -8,10 +8,8 @@ use crate::panes::Pane;
 use crate::rows::{Packed, Row, pack};
 use crate::theme::{self, Color};
 use choreographer_core::assignment::{Assignment, AssignmentState};
-use choreographer_core::graph::{Progress, Readiness};
 use choreographer_core::limits::{FIVE_HOUR, Limits, SEVEN_DAY, Window};
 use choreographer_core::project::ProjectState;
-use choreographer_core::protocol::TaskState;
 use jiff::{Timestamp, Zoned};
 use ratatui::Frame;
 use ratatui::layout::Rect;
@@ -40,11 +38,13 @@ pub struct Labelled {
     packed: Packed,
     /// What to say if there are no items.
     empty: Vec<String>,
+    /// A line below the items: what it is about, and what it says.
+    note: Option<(String, String)>,
 }
 
 impl Labelled {
     pub fn height(&self) -> u16 {
-        self.packed.lines.max(self.empty.len()) as u16
+        (self.packed.lines.max(self.empty.len()) + usize::from(self.note.is_some())) as u16
     }
 }
 
@@ -126,6 +126,7 @@ fn needs(app: &App, width: usize, lines: usize) -> Labelled {
         items,
         packed,
         empty: vec![cut("Nothing right now.", room)],
+        note: None,
     }
 }
 
@@ -154,7 +155,7 @@ fn now(app: &App, width: usize, lines: usize) -> Labelled {
         }
     }
     let reason = if is_connected {
-        idle(app)
+        idle::nothing_runs(app)
     } else {
         "Unknown without the daemon.".into()
     };
@@ -167,6 +168,8 @@ fn now(app: &App, width: usize, lines: usize) -> Labelled {
         label: LABEL.into(),
         packed: pack(&vec![AGENT_WIDTH; items.len()], room, lines, &app.now_pages),
         empty: if items.is_empty() { empty } else { Vec::new() },
+        // If nothing runs, the text above says why.
+        note: idle::free_workers(app).filter(|_| !items.is_empty()),
         items,
     }
 }
@@ -188,45 +191,6 @@ fn agent(app: &App, work: &Assignment) -> String {
 pub fn latest(app: &App, work: &Assignment) -> Option<String> {
     let line = app.latest.get(&work.id)?;
     Some(short(line, &app.project.as_ref()?.path))
-}
-
-/// Why nothing runs. What helps most comes first.
-fn idle(app: &App) -> String {
-    let Some(project) = &app.project else {
-        return String::new();
-    };
-    let tasks = &app.plan.states;
-    let mut open = tasks.iter().filter(|s| s.progress != Progress::Satisfied);
-    let mut other = app.other_work().filter(|work| !work.state.is_finished());
-    let has_work = open.next().is_some() || other.next().is_some();
-    let can_start = |state: &AssignmentState| {
-        use AssignmentState::{Approved, Queued, Reviewing};
-        matches!(state, Queued | Reviewing | Approved)
-    };
-    let is_ready =
-        |state: &TaskState| state.progress == Progress::Open && state.readiness == Readiness::Ready;
-    let is_waiting =
-        app.assignments.iter().any(|work| can_start(&work.state)) || tasks.iter().any(is_ready);
-    let is_blocked = project.problem.is_some() || !project.untrusted.is_empty();
-    let needs_user = is_blocked || !app.decisions().is_empty();
-    let needs_instructions = |state: &TaskState| state.readiness == Readiness::NeedsSpecification;
-    match () {
-        () if matches!(project.state, ProjectState::Paused | ProjectState::Stopped) => {
-            "Nothing runs: the project is paused. Press p to resume it."
-        }
-        () if is_blocked => "Nothing runs: everything waits for you.",
-        () if is_waiting => "Nothing runs yet. The next work waits for a free worker.",
-        () if needs_user => "Nothing runs: everything waits for you. Press o.",
-        () if tasks.iter().any(needs_instructions) => {
-            "Nothing runs: no task has instructions yet. The planner writes them."
-        }
-        () if has_work => "Nothing runs. Press m and ask the planner how to go on.",
-        () if tasks.is_empty() => {
-            "Nothing runs: there is no work yet. Press m and say what you want."
-        }
-        () => "Nothing runs: all tasks are done. Press m to plan more.",
-    }
-    .into()
 }
 
 pub fn draw_status(frame: &mut Frame<'_>, app: &App, status: &Status, areas: [Rect; 3]) {
@@ -263,6 +227,19 @@ fn draw_row(frame: &mut Frame<'_>, app: &App, row: &Labelled, label: Style, area
             .map(|line| line.clone().fg(theme::SECONDARY).into());
         frame.render_widget(Paragraph::new(lines.collect::<Vec<Line<'_>>>()), inner);
         return;
+    }
+    if let Some((what, why)) = &row.note {
+        let y = inner.y + row.packed.lines as u16;
+        let place = Rect::new(inner.x, y, inner.width, 1).intersection(inner);
+        let room = usize::from(place.width).saturating_sub(what.len() + 1);
+        let line = vec![
+            what.clone().fg(theme::WARNING).bold(),
+            " ".into(),
+            cut(why, room).fg(theme::SECONDARY),
+        ];
+        if !place.is_empty() {
+            frame.render_widget(Line::from(line), place);
+        }
     }
     let mut draw = |line: usize, x: usize, button: Vec<Span<'static>>, target| {
         let place = Rect::new(
@@ -698,31 +675,6 @@ mod tests {
         let column = line.windows(4).position(|w| w == ["P", "l", "a", "n"]);
         click_at(&mut app, column.unwrap() as u16, 2);
         assert_eq!(app.panes.focused(), Pane::Planner);
-    }
-
-    #[test]
-    fn the_most_useful_reason_comes_first() {
-        use AssignmentState::{Done, InReview, Queued};
-        let mut app = planned_work(&[InReview, Queued]);
-        app.project.as_mut().unwrap().state = ProjectState::Paused;
-        assert!(idle(&app).contains("paused"));
-        app.project.as_mut().unwrap().state = ProjectState::Active;
-        assert!(idle(&app).contains("free worker"));
-        app.assignments.pop();
-        app.plan.states[1].progress = Progress::Open;
-        app.plan.states[1].readiness = Readiness::NeedsSpecification;
-        assert!(idle(&app).contains("waits for you"));
-        app.assignments[0] = assignment(11, Done);
-        assert!(idle(&app).contains("no task has instructions"));
-        for state in &mut app.plan.states {
-            state.progress = Progress::Satisfied;
-            state.readiness = Readiness::Taken;
-        }
-        assert!(idle(&app).contains("all tasks are done"));
-        assert!(idle(&opened(ProjectState::Active, &[])).contains("no work yet"));
-        assert!(idle(&opened(ProjectState::Active, &["setup: a"])).contains("waits for you"));
-        app.connection = Connection::Reconnecting;
-        assert!(sized(&app, 80, 24).contains("NOW Unknown"));
     }
 
     /// 14:00 on a Monday.

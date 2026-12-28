@@ -2,13 +2,12 @@
 //! gets, and how the user moves around. Nothing here draws.
 
 use crate::app::{App, Selection};
+use crate::queue::Queue;
 use crate::view::state::{self, State};
 use choreographer_core::assignment::{Assignment, AssignmentState};
-use choreographer_core::graph::{Progress, Readiness, Task, TaskId};
+use choreographer_core::graph::{Progress, Task};
 use choreographer_core::protocol::TaskState;
-use choreographer_core::scheduler::{self, WorkStates};
 use std::cell::Cell;
-use std::collections::BTreeMap;
 
 /// The space between two columns.
 pub const GAP: u16 = 1;
@@ -22,7 +21,7 @@ const WIDE: u16 = 72;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Column {
-    Waiting,
+    OnHold,
     Next,
     Working,
     NeedsYou,
@@ -32,7 +31,7 @@ pub enum Column {
 impl Column {
     /// From left to right, in the order in which a task goes through them.
     pub const ALL: [Self; 5] = [
-        Self::Waiting,
+        Self::OnHold,
         Self::Next,
         Self::Working,
         Self::NeedsYou,
@@ -43,13 +42,13 @@ impl Column {
         Self::NeedsYou,
         Self::Working,
         Self::Next,
-        Self::Waiting,
+        Self::OnHold,
         Self::Done,
     ];
 
     pub fn name(self) -> &'static str {
         match self {
-            Self::Waiting => "Waiting",
+            Self::OnHold => "On hold",
             Self::Next => "Next",
             Self::Working => "Working",
             Self::NeedsYou => "Needs you",
@@ -60,8 +59,11 @@ impl Column {
     /// Nothing for cancelled work, which is not shown.
     pub fn of(state: &State) -> Option<Self> {
         Some(match state {
-            State::Blocked(_) | State::HeldBack(_) => Self::Waiting,
-            State::NeedsInstructions
+            State::OnHold(_) | State::BehindHold(_) => Self::OnHold,
+            State::Blocked(_)
+            | State::HeldBack(_)
+            | State::NeedsInstructions
+            | State::PlannerPrepares
             | State::WaitsForWorker
             | State::Paused
             | State::CannotStart => Self::Next,
@@ -82,6 +84,8 @@ impl Column {
 pub struct Card {
     pub selection: Selection,
     pub state: State,
+    /// Its place among the coming tasks. 1 starts next.
+    pub place: Option<usize>,
 }
 
 /// The cards of all columns, in the order in which they are shown.
@@ -93,25 +97,29 @@ type Rank = (usize, i64);
 
 impl Cards {
     pub fn of(app: &App) -> Self {
-        let order = Order::new(app);
+        let queue = Queue::new(app);
         let mut columns: [Vec<(Rank, Card)>; 5] = Default::default();
-        let mut add = |selection, state: State, rank: &dyn Fn(Column) -> Rank| {
-            if let Some(column) = Column::of(&state) {
-                let card = Card { selection, state };
-                columns[column as usize].push((rank(column), card));
-            }
-        };
         let tasks = app.plan.graph.tasks.iter().zip(&app.plan.states);
         for (index, (task, now)) in tasks.enumerate() {
-            let state = state::of_task(app, task, now);
-            let rank = |column| order.of_task(app, column, index, task, now);
-            add(Selection::Task(task.id), state, &rank);
+            let card = Card {
+                selection: Selection::Task(task.id),
+                state: state::of_task(app, &queue, task, now),
+                place: queue.place(task.id),
+            };
+            if let Some(column) = Column::of(&card.state) {
+                let rank = of_task(app, &card, column, index, task, now);
+                columns[column as usize].push((rank, card));
+            }
         }
         for work in app.other_work() {
-            let state = state::of_work(app, work);
-            add(Selection::Work(work.id), state, &|column| {
-                of_work(column, work)
-            });
+            let card = Card {
+                selection: Selection::Work(work.id),
+                state: state::of_work(app, work),
+                place: None,
+            };
+            if let Some(column) = Column::of(&card.state) {
+                columns[column as usize].push((of_work(column, work), card));
+            }
         }
         Self(columns.map(|mut cards| {
             cards.sort_by_key(|(rank, _)| *rank);
@@ -148,60 +156,32 @@ impl Cards {
     }
 }
 
-/// What the order of the tasks depends on.
-struct Order {
-    /// The tasks that could start now, in the order in which the daemon starts them.
-    startable: Vec<TaskId>,
-    steps: BTreeMap<TaskId, usize>,
-}
-
-impl Order {
-    fn new(app: &App) -> Self {
-        let graph = &app.plan.graph;
-        let states = app.plan.states.iter();
-        let work: WorkStates = states
-            .filter_map(|now| {
-                let known = app.work_on(now.task).map(|work| work.state);
-                // Starting it failed before its work was announced.
-                let unknown = (now.progress != Progress::Open).then_some(AssignmentState::Queued);
-                Some((now.task, known.or(unknown)?))
-            })
-            .collect();
-        let mut steps = BTreeMap::new();
-        for task in &graph.tasks {
-            count_steps(app, task.id, &mut steps);
+/// The rank of a task. `index` is its position in the plan.
+fn of_task(
+    app: &App,
+    card: &Card,
+    column: Column,
+    index: usize,
+    task: &Task,
+    now: &TaskState,
+) -> Rank {
+    let index = index as i64;
+    match (column, app.work_on(task.id)) {
+        (Column::OnHold, _) => {
+            let is_behind = matches!(card.state, State::BehindHold(_));
+            (usize::from(is_behind), index)
         }
-        Self {
-            startable: scheduler::startable(graph, &work),
-            steps,
-        }
-    }
-
-    fn of_task(
-        &self,
-        app: &App,
-        column: Column,
-        index: usize,
-        task: &Task,
-        now: &TaskState,
-    ) -> Rank {
-        let index = index as i64;
-        match (column, app.work_on(task.id)) {
-            (Column::Waiting, _) => (self.steps.get(&task.id).copied().unwrap_or(0), index),
-            // The daemon continues work that exists before it starts a new task.
-            (Column::Next, Some(work)) if now.progress != Progress::Open => of_work(column, work),
-            (Column::Next, _) => match now.readiness {
-                _ if self.startable.contains(&task.id) => (1, index),
-                // It has to wait for a task before it that changes the same code.
-                Readiness::Ready | Readiness::Taken => (2, index),
-                Readiness::NeedsSpecification | Readiness::Blocked => (3, index),
-            },
-            // Nobody records when work was finished.
-            (Column::Done, _) => (0, -task.id.0),
-            (Column::Working | Column::NeedsYou, Some(work)) => of_work(column, work),
-            // Such work is always known. If it were not, it would be the newest.
-            (Column::Working | Column::NeedsYou, None) => (usize::MAX, index),
-        }
+        // The daemon continues work that exists before it starts a new task.
+        (Column::Next, Some(work)) if now.progress != Progress::Open => of_work(column, work),
+        (Column::Next, _) => match card.place {
+            Some(place) => (1, place as i64),
+            None => (2, index),
+        },
+        // Nobody records when work was finished.
+        (Column::Done, _) => (0, -task.id.0),
+        (Column::Working | Column::NeedsYou, Some(work)) => of_work(column, work),
+        // Such work is always known. If it were not, it would be the newest.
+        (Column::Working | Column::NeedsYou, None) => (usize::MAX, index),
     }
 }
 
@@ -219,31 +199,8 @@ fn of_work(column: Column, work: &Assignment) -> Rank {
         }
         // It has no number that could be compared with those of the tasks.
         Column::Done => (1, -work.id.0),
-        Column::Waiting | Column::Next | Column::Working => (0, work.id.0),
+        Column::OnHold | Column::Next | Column::Working => (0, work.id.0),
     }
-}
-
-/// How many tasks have to be finished one after the other before this one can start.
-fn count_steps(app: &App, id: TaskId, known: &mut BTreeMap<TaskId, usize>) -> usize {
-    if let Some(steps) = known.get(&id) {
-        return *steps;
-    }
-    // A graph has no cycles, but this must end in any case.
-    known.insert(id, 0);
-    let mut tasks = app.plan.graph.tasks.iter().zip(&app.plan.states);
-    let Some((task, now)) = tasks.find(|(task, _)| task.id == id) else {
-        return 0;
-    };
-    let steps = match state::of_task(app, task, now) {
-        State::Blocked(needs) => {
-            let needs = needs.into_iter().map(|need| count_steps(app, need, known));
-            needs.max().map_or(0, |steps| steps + 1)
-        }
-        State::HeldBack(_) => 1,
-        _ => 0,
-    };
-    known.insert(id, steps);
-    steps
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -269,7 +226,7 @@ pub fn places(width: u16, counts: [usize; 5], kept: Column) -> Vec<Place> {
         // Three neighbors. Those that matter most are in the middle.
         60..110 => {
             let first = match kept {
-                Column::Waiting => 0,
+                Column::OnHold => 0,
                 Column::Next | Column::Working | Column::NeedsYou => 1,
                 Column::Done => 2,
             };
@@ -291,7 +248,8 @@ pub fn places(width: u16, counts: [usize; 5], kept: Column) -> Vec<Place> {
     let gaps = (places.len() as u16 - 1) * GAP;
     let width = width.saturating_sub(gaps);
     if places.len() == Column::ALL.len() {
-        for column in [Column::Done, Column::Waiting] {
+        // Nothing happens to what is on hold, so it goes first.
+        for column in [Column::OnHold, Column::Done] {
             let (room, count) = room(width, &places);
             let place = &mut places[column as usize];
             if room < NARROW * count && place.shape == Shape::Cards && column != kept {
@@ -313,7 +271,7 @@ pub fn places(width: u16, counts: [usize; 5], kept: Column) -> Vec<Place> {
     // Work that goes on and what needs the user say the most.
     let weight = |column| match column {
         Column::Working | Column::NeedsYou => 2,
-        Column::Waiting | Column::Next | Column::Done => 1,
+        Column::OnHold | Column::Next | Column::Done => 1,
     };
     let is_open = |place: &&mut Place| place.shape == Shape::Cards;
     let mut weights: u16 = places
@@ -509,6 +467,7 @@ pub mod tests {
     use crate::app::tests::{assignment, event, opened, planned_work, press, proposing};
     use crate::view::tests::sized;
     use choreographer_core::assignment::AssignmentId;
+    use choreographer_core::graph::{Readiness, TaskId};
     use choreographer_core::project::ProjectState;
     use choreographer_core::protocol::Event;
     use ratatui::crossterm::event::KeyCode;
@@ -534,6 +493,15 @@ pub mod tests {
         }
         event(&mut app, Event::PlanChanged { plan });
         app
+    }
+
+    /// Puts a task on hold.
+    pub fn hold(app: &mut App, task: i64, reason: &str) {
+        let mut plan = app.plan.clone();
+        let index = task as usize - 1;
+        plan.graph.tasks[index].on_hold = Some(reason.into());
+        plan.states[index].readiness = Readiness::OnHold;
+        event(app, Event::PlanChanged { plan });
     }
 
     /// Gives a task work in this state. Its number is 10 higher.
@@ -568,10 +536,13 @@ pub mod tests {
 
     #[test]
     fn every_state_has_a_column() {
-        use Column::{Done, NeedsYou, Next, Waiting, Working};
+        use Column::{Done, NeedsYou, Next, OnHold, Working};
         for (state, column) in [
-            (State::Blocked(vec![TaskId(1)]), Some(Waiting)),
-            (State::HeldBack(TaskId(1)), Some(Waiting)),
+            (State::OnHold("later".into()), Some(OnHold)),
+            (State::BehindHold(vec![TaskId(1)]), Some(OnHold)),
+            (State::Blocked(vec![TaskId(1)]), Some(Next)),
+            (State::HeldBack(TaskId(1)), Some(Next)),
+            (State::PlannerPrepares, Some(Next)),
             (State::NeedsInstructions, Some(Next)),
             (State::WaitsForWorker, Some(Next)),
             (State::Paused, Some(Next)),
@@ -603,29 +574,54 @@ pub mod tests {
         for task in [2, 3] {
             app.plan.graph.tasks[task - 1].paths = ["src/".to_owned()].into();
         }
-        assert_eq!(shown(&app, Column::Next), [2, 4, 6, 7, 3, 1, 5]);
+        assert_eq!(shown(&app, Column::Next), [2, 4, 6, 7, 1, 3, 5]);
         // Work that was interrupted, the oldest first.
         work(&mut app, 7, AssignmentState::Queued);
         work(&mut app, 6, AssignmentState::Queued);
-        assert_eq!(shown(&app, Column::Next), [6, 7, 2, 4, 3, 1, 5]);
+        assert_eq!(shown(&app, Column::Next), [6, 7, 2, 4, 1, 3, 5]);
         // A cancelled task is open again.
         work(&mut app, 6, AssignmentState::Cancelled);
-        assert_eq!(shown(&app, Column::Next), [7, 2, 4, 6, 3, 1, 5]);
+        assert_eq!(shown(&app, Column::Next), [7, 2, 4, 6, 1, 3, 5]);
         app.project.as_mut().unwrap().state = ProjectState::Paused;
-        assert_eq!(shown(&app, Column::Next), [7, 2, 4, 6, 3, 1, 5]);
+        assert_eq!(shown(&app, Column::Next), [7, 2, 4, 6, 1, 3, 5]);
+    }
+
+    fn coming(app: &App) -> Vec<(i64, Option<usize>)> {
+        let cards = Cards::of(app);
+        let cards = cards.column(Column::Next).iter().map(|card| card.place);
+        shown(app, Column::Next).into_iter().zip(cards).collect()
     }
 
     #[test]
-    fn what_can_start_sooner_waits_at_the_top() {
-        // 5 needs three tasks one after the other, 2 needs two, and 3, 6 and 7 one.
+    fn next_has_all_coming_tasks_with_their_place() {
+        // 5 needs 2 and 4, 2 needs 1 and 3, 3 needs 1, 6 needs 4, and 7 needs nothing.
         let mut app = planned(&[&[], &[1, 3], &[1], &[], &[2, 4], &[4], &[]]);
-        app.plan.states[6].held_back_by = Some(TaskId(4));
-        assert_eq!(shown(&app, Column::Waiting), [3, 6, 7, 2, 5]);
-        // What is done does not count any more.
-        work(&mut app, 1, AssignmentState::Done);
-        app.plan.states[2].readiness = Readiness::Ready;
-        assert_eq!(shown(&app, Column::Waiting), [2, 6, 7, 5]);
-        assert_eq!(shown(&app, Column::Next), [3, 4]);
+        assert_eq!(shown(&app, Column::Next), [1, 4, 7, 3, 2, 5, 6]);
+        work(&mut app, 1, AssignmentState::Running);
+        work(&mut app, 4, AssignmentState::Queued);
+        // What exists already comes first, and has no place.
+        let first = |task, place| (task, Some(place));
+        let expected = [
+            (4, None),
+            first(7, 1),
+            first(3, 2),
+            first(2, 3),
+            first(5, 4),
+            first(6, 5),
+        ];
+        assert_eq!(coming(&app), expected);
+        assert!(shown(&app, Column::OnHold).is_empty());
+    }
+
+    #[test]
+    fn what_waits_for_a_task_on_hold_is_on_hold_too() {
+        // 1 needs 3, 2 needs 1, and 5 needs 4.
+        let mut app = planned(&[&[3], &[1], &[], &[], &[4], &[]]);
+        for task in [6, 3] {
+            hold(&mut app, task, "later");
+        }
+        assert_eq!(shown(&app, Column::OnHold), [3, 6, 1, 2]);
+        assert_eq!(coming(&app), [(4, Some(1)), (5, Some(2))]);
     }
 
     #[test]
@@ -654,8 +650,9 @@ pub mod tests {
 
     #[test]
     fn arrows_move_between_cards_and_skip_empty_columns() {
-        // Waiting: 4, 5. Next: 1, 2, 3. Done: 6.
-        let mut app = planned(&[&[], &[], &[], &[1], &[1], &[]]);
+        // On hold: 4, 5. Next: 1, 2, 3. Done: 6.
+        let mut app = planned(&[&[], &[], &[], &[], &[4], &[]]);
+        hold(&mut app, 4, "");
         work(&mut app, 6, AssignmentState::Done);
         press(&mut app, 'b');
         assert_eq!(selected(&app), 0, "opening it selects nothing");
@@ -755,6 +752,10 @@ pub mod tests {
         assert_eq!(count(150, Shape::Cards, all), 5);
         assert_eq!(count(120, Shape::Cards, all), 3);
         assert_eq!(count(120, Shape::Closed, all), 2);
+        // The tasks on hold are the first to go.
+        let wide = shapes(130, all, Column::Working);
+        assert_eq!(count(130, Shape::Closed, all), 1);
+        assert_eq!(wide[0], (Column::OnHold, Shape::Closed));
         assert_eq!(count(120, Shape::Closed, [3, 0, 0, 3, 3]), 0);
         assert_eq!(count(80, Shape::Cards, all), 3);
         assert_eq!(count(80, Shape::Empty, [3, 0, 3, 3, 3]), 1);
