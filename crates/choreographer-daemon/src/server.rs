@@ -16,12 +16,13 @@ use choreographer_client::Paths;
 use choreographer_core::assignment::{
     Assignment, AssignmentId, AssignmentState, Outcome, Review, RunEnd,
 };
-use choreographer_core::graph::{Author, TaskId};
+use choreographer_core::graph::Author;
 use choreographer_core::project::{Intent, Project, ProjectId, ProjectState};
 use choreographer_core::protocol::{
     AgentCall, Command, ConnectedCall, Event, Hello, Opened, PROTOCOL, Reply, Request,
     ServerMessage, Speaker, Welcome, WorkerCall,
 };
+use choreographer_core::scheduler::{self, Candidate, Slots, Work};
 use std::collections::HashMap;
 use std::fs::{self, File, OpenOptions, Permissions, TryLockError};
 use std::io::{BufRead, BufReader, ErrorKind, Write};
@@ -59,6 +60,8 @@ pub fn run(paths: &Paths) -> Result<()> {
         store,
         home: paths.home().to_owned(),
         runs: HashMap::new(),
+        starts: 0,
+        last_starts: HashMap::new(),
         announced: HashMap::new(),
         closing: false,
         global: GlobalConfig::load(paths.config())?,
@@ -172,6 +175,10 @@ pub(crate) struct State {
     pub(crate) store: Store,
     home: PathBuf,
     pub(crate) runs: HashMap<Owner, Active>,
+    /// How many workers and reviewers this daemon has started.
+    starts: u64,
+    /// The value of `starts` at each project's last start, to share slots fairly.
+    last_starts: HashMap<ProjectId, u64>,
     /// What clients were told last, to notice changes.
     announced: HashMap<ProjectId, Project>,
     /// The daemon is about to end, so nothing may start.
@@ -727,46 +734,23 @@ impl State {
 
     /// Reserves a slot for the next assignment, if one may start now.
     pub(crate) fn start_next(&mut self, paths: &Paths) -> Result<Option<Job>> {
-        let workers = self.runs.values().filter(|run| run.slot.is_some());
-        if self.closing || workers.count() >= self.global.max_workers {
+        let used = self.runs.values().filter(|run| run.slot.is_some()).count();
+        let max = self.global.max_workers;
+        if self.closing || used >= max {
             return Ok(None);
         }
-        let mut choice = None;
-        for id in self.open_projects() {
-            let project = self.store.project(id)?;
-            let view = self.view(&project);
-            let ready = view.state.may_start_runs()
-                && view.problem.is_none()
-                && view.untrusted.is_empty()
-                && view.runs < view.max_workers;
-            let fewer = choice.as_ref().is_none_or(|(_, runs, _)| view.runs < *runs);
-            if ready && fewer {
-                let mut assignments = self.store.assignments(id)?;
-                // Finish what was started before starting something new.
-                assignments.sort_by_key(|a| a.shown.state != AssignmentState::Reviewing);
-                let next = assignments.into_iter().find(|a| {
-                    let state = a.shown.state;
-                    let is_busy = self.runs.contains_key(&Owner::Assignment(a.shown.id));
-                    state == AssignmentState::Queued
-                        || (state == AssignmentState::Reviewing && !is_busy)
-                });
-                if let Some(next) = next {
-                    choice = Some((project, view.runs, Next::Queued(Box::new(next))));
-                } else if let Some(task) = self.ready_task(id)? {
-                    choice = Some((project, view.runs, Next::Ready(task)));
-                }
-            }
-        }
-        let Some((project, _, next)) = choice else {
+        let projects = self.open_projects().into_iter();
+        let candidates = projects.map(|id| self.candidate(id));
+        let candidates = candidates.collect::<Result<Vec<_>>>()?;
+        let Some((project, work)) = scheduler::next(Slots { max, used }, &candidates) else {
             return Ok(None);
         };
-        let assignment = match next {
-            Next::Queued(assignment) => *assignment,
-            Next::Ready(task) => {
-                let id = self.store.assign(project.id, task)?;
-                self.store.assignment(id)?
-            }
+        let project = self.store.project(project)?;
+        let id = match work {
+            Work::Assignment(id) => id,
+            Work::Task(task) => self.store.assign(project.id, task)?,
         };
+        let assignment = self.store.assignment(id)?;
         let used = |slot| {
             self.runs
                 .values()
@@ -776,7 +760,40 @@ impl State {
             .find(|slot| !used(*slot))
             .expect("there are fewer runs than numbers");
         let job = self.job(paths, project, assignment, Some(slot))?;
+        self.starts += 1;
+        self.last_starts.insert(job.context.project, self.starts);
         Ok(Some(job))
+    }
+
+    /// Collects what the scheduler has to know about a project.
+    fn candidate(&self, id: ProjectId) -> Result<Candidate> {
+        let view = self.view(&self.store.project(id)?);
+        let mut candidate = Candidate {
+            project: id,
+            may_start: view.state.may_start_runs()
+                && view.problem.is_none()
+                && view.untrusted.is_empty(),
+            runs: view.runs,
+            max_workers: view.max_workers,
+            last_start: self.last_starts.get(&id).copied(),
+            review: None,
+            queued: None,
+            ready: None,
+        };
+        // Do not read the work of a project that cannot get a slot.
+        if candidate.may_start && candidate.runs < candidate.max_workers {
+            let assignments = self.store.assignments(id)?;
+            let in_state = |state| {
+                let assignments = assignments.iter().map(|a| &a.shown);
+                assignments.filter(move |a| a.state == state).map(|a| a.id)
+            };
+            // An assignment stays in this state while an agent reviews it.
+            candidate.review = in_state(AssignmentState::Reviewing)
+                .find(|id| !self.runs.contains_key(&Owner::Assignment(*id)));
+            candidate.queued = in_state(AssignmentState::Queued).next();
+            candidate.ready = self.ready_task(id)?;
+        }
+        Ok(candidate)
     }
 
     /// Prepares merging the next approved work. Each project merges one at a time, because every
@@ -922,12 +939,6 @@ impl State {
             let _ = connection.outbox.send(message);
         }
     }
-}
-
-/// What a worker can do next.
-enum Next {
-    Queued(Box<StoredAssignment>),
-    Ready(TaskId),
 }
 
 fn unknown(path: &Path) -> Error {

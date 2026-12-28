@@ -4,3 +4,4 @@ pub mod assignment;
 pub mod graph;
 pub mod project;
 pub mod protocol;
+pub mod scheduler;
