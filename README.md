@@ -39,6 +39,21 @@ choreographer
 
 **Workers are not isolated from your computer.** They run with Claude Code's `auto` permission mode, which is a check and not a container, or in Codex's `workspace-write` sandbox, which still lets them read your files. Use Choreographer only on projects that you trust.
 
+## Notifications
+
+While the TUI is open and you look at something else, the terminal tells you when something starts to wait for you: a new plan, a question, a review, failed work, a problem of the project, or commands that need your consent. Several within two seconds become one, such as "3 things need you". The title of the terminal shows how many things wait, such as "(2) choreographer".
+
+- **Rex** marks the tab until nothing waits any more. It also shows a macOS notification while Rex is in the background. Choose what it does under Settings > Notifications > Program Activity > Blocked.
+- **kitty, Ghostty and others that know OSC 9** show a desktop notification. macOS must allow notifications for the terminal.
+- **tmux** marks the window with the bell. Add this to `~/.tmux.conf` for notifications, and for silence while you look at the TUI:
+
+  ```
+  set -s focus-events on
+  set -g allow-passthrough all
+  ```
+
+Turn notifications off with `notifications = false` in `~/.config/choreographer/config.toml`, and start the TUI again. The title stays.
+
 ## Settings
 
 `choreographer.toml` in the project. All settings are optional, and you are asked before new commands run.
@@ -73,6 +88,7 @@ cost_usd = 5.0                  # per run, has no effect with Codex
 max_workers = 4
 min_free_disk_gb = 5
 max_build_output_gb = 10
+notifications = true            # the terminal tells you when something needs you
 provider = "claude"             # or "codex", for workers, reviewers and the planner
 
 [claude]
@@ -84,7 +100,7 @@ program = "codex"
 model = "..."                   # otherwise from your Codex settings
 ```
 
-The daemon reads this file when it starts. Run `choreographer daemon stop` after a change. This interrupts current work, which continues afterwards. If the provider changed, open work continues in a new session that is told everything about the task.
+The TUI reads `notifications` when it starts. Everything else is for the daemon, which reads this file when it starts. Run `choreographer daemon stop` after a change. This interrupts current work, which continues afterwards. If the provider changed, open work continues in a new session that is told everything about the task.
 
 With Codex, workers have no network access, so they cannot download dependencies. You can allow it with `network_access = true` under `[sandbox_workspace_write]` in your Codex settings. Your MCP servers, plugins and apps for Codex are off in Choreographer.
 

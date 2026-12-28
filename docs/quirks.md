@@ -40,6 +40,23 @@ What a contributor can trip over. The linked records and code comments have the 
 - **Data is in `~/.local/share/choreographer`**, not in `~/Library/Application Support`, because some build tools cannot handle a space in the path.
 - **`CHOREOGRAPHER_HOME` gives you a separate installation**, with its own daemon and `config.toml`. The path must be short, because macOS limits socket paths to 104 bytes.
 
+## Terminals
+
+`notify.rs` decides how each terminal is told that something needs the user. "Tried" means with Rex 1.0.1 and tmux 3.6a, without a window of Rex. The rest is from the documentation in December 2026.
+
+| Terminal | Understands | We send |
+| --- | --- | --- |
+| Rex | [OSC 7501](https://www.superlogical.com/rex/docs/build/program-status), a status that lasts until it is cleared. OSC 9 and 777, and it also accepted 99. (Tried) | OSC 7501, `blocked` |
+| kitty | [OSC 99](https://sw.kovidgoyal.net/kitty/desktop-notifications/), and OSC 9 as an older form | OSC 99 with `o=unfocused` |
+| Ghostty | [OSC 9](https://ghostty.org/docs/vt/osc/9) and 777 | OSC 9 |
+| tmux | The bell. It drops the others, unless they are wrapped and `allow-passthrough` is on, which it is not by default. (Tried) | OSC 9, wrapped, and the bell |
+
+- **Rex gets no OSC 9**, because it could then notify twice. The status also marks the tab, and no `rex` command is needed.
+- **Text for OSC 9 must not begin with a number and a semicolon.** That means something else, such as progress.
+- **The focus is only reported when it changes** in Rex and tmux, not when we ask for the reports. Until the first change nobody knows whether the user looks, so we notify. Rex and kitty then decide themselves. Both Rex and tmux report the focus of a single pane, but tmux only with `focus-events on`, which is not the default.
+- **Rex does not restore a saved title**, but tmux does. The title is therefore first set to the project's name, without the number.
+- **`TERM_PROGRAM` decides, not `REX_BLOCK`.** Programs inherit `REX_BLOCK`, also in a tmux that runs in Rex.
+
 ## Tests
 
 - **The description of a task is the script** that the [fake agents](../crates/choreographer/tests/support/fake-agent) play. The planner and reviewers play files instead.

@@ -4,6 +4,7 @@ use choreographer_client::{Client, ConnectError, Paths, terminate_daemon};
 use choreographer_core::graph::Progress;
 use choreographer_core::project::Project;
 use choreographer_core::protocol::{Command, Reply};
+use choreographer_daemon::config::GlobalConfig;
 use clap::{Parser, Subcommand};
 use std::error::Error;
 use std::io::{IsTerminal, Write, stdin, stdout};
@@ -90,7 +91,14 @@ fn run(cli: Cli) -> Result<()> {
             if !stdin().is_terminal() || !stdout().is_terminal() {
                 return Err("the TUI needs a terminal. See `choreographer --help`.".into());
             }
-            Ok(choreographer_tui::run(&paths, connect(&paths)?, path()?)?)
+            let notifications = GlobalConfig::load(paths.config())?.notifications;
+            let client = connect(&paths)?;
+            Ok(choreographer_tui::run(
+                &paths,
+                client,
+                path()?,
+                notifications,
+            )?)
         }
         Some(Action::Add { title, description }) => {
             let path = path()?;

@@ -10,6 +10,7 @@ mod editor;
 mod form;
 mod graph;
 mod mouse;
+mod notify;
 mod panes;
 mod review;
 mod rows;
@@ -19,58 +20,67 @@ mod view;
 
 use app::{Action, App, Message};
 use choreographer_client::{Client, ConnectError, Paths, Receiver, Sender};
-use choreographer_core::protocol::Command;
+use choreographer_core::protocol::{Command, Reply, ServerMessage};
+use notify::Notifier;
 use ratatui::crossterm::event::{
-    self, DisableBracketedPaste, DisableMouseCapture, EnableBracketedPaste, EnableMouseCapture,
-    Event as TerminalEvent, KeyCode, KeyEvent, KeyEventKind, KeyModifiers,
-    KeyboardEnhancementFlags, MouseEventKind, PopKeyboardEnhancementFlags,
+    self, DisableBracketedPaste, DisableFocusChange, DisableMouseCapture, EnableBracketedPaste,
+    EnableFocusChange, EnableMouseCapture, Event as TerminalEvent, KeyCode, KeyEvent, KeyEventKind,
+    KeyModifiers, KeyboardEnhancementFlags, MouseEventKind, PopKeyboardEnhancementFlags,
     PushKeyboardEnhancementFlags,
 };
 use ratatui::crossterm::execute;
-use ratatui::crossterm::style::{Attribute, ResetColor, SetAttribute};
+use ratatui::crossterm::style::{Attribute, Print, ResetColor, SetAttribute};
 use ratatui::crossterm::terminal::{BeginSynchronizedUpdate, EndSynchronizedUpdate};
 use std::io;
 use std::path::PathBuf;
 use std::sync::mpsc::{RecvTimeoutError, Sender as Outbox, channel};
 use std::thread;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 const RETRY: Duration = Duration::from_millis(500);
 /// The screen says how old some values are, which changes without any input.
 const REDRAW: Duration = Duration::from_secs(30);
 
-/// Shows the project at `path` until the user leaves.
-pub fn run(paths: &Paths, client: Client, path: PathBuf) -> io::Result<()> {
+/// Shows the project at `path` until the user leaves. The terminal tells the user when something
+/// needs them, if `notifications` is set.
+pub fn run(paths: &Paths, client: Client, path: PathBuf, notifications: bool) -> io::Result<()> {
+    let mut notifier = Notifier::new(&path, notifications, |name| std::env::var(name).ok());
     let mut terminal = ratatui::try_init()?;
     // Without this, every line break in pasted text looks like the enter key.
     let _ = execute!(
         io::stdout(),
         EnableBracketedPaste,
         EnableMouseCapture,
+        EnableFocusChange,
+        Print(notifier.start()),
         // It tells shift+enter from enter. Terminals that do not know it ignore it, so there is no
         // need to ask, which could delay the start or swallow keys.
         PushKeyboardEnhancementFlags(KeyboardEnhancementFlags::DISAMBIGUATE_ESCAPE_CODES)
     );
     // Otherwise a crash leaves a shell that prints something for every movement of the mouse.
     let hook = std::panic::take_hook();
+    let end = notifier.end();
     std::panic::set_hook(Box::new(move |info| {
-        let _ = leave();
+        let _ = leave(&end);
         hook(info);
     }));
-    let result = run_in(&mut terminal, paths, client, path);
-    let _ = leave();
+    let result = run_in(&mut terminal, paths, client, path, &mut notifier);
+    let _ = leave(&notifier.end());
     ratatui::restore();
     result
 }
 
-/// Ends everything that [`run`] and drawing have started, at any point of a frame.
-fn leave() -> io::Result<()> {
+/// Ends everything that [`run`] and drawing have started, at any point of a frame. `end` is
+/// what [`Notifier::end`] returns.
+fn leave(end: &str) -> io::Result<()> {
     execute!(
         io::stdout(),
         ResetColor,
         SetAttribute(Attribute::Reset),
         EndSynchronizedUpdate,
         PopKeyboardEnhancementFlags,
+        Print(end),
+        DisableFocusChange,
         DisableMouseCapture,
         DisableBracketedPaste
     )
@@ -79,6 +89,7 @@ fn leave() -> io::Result<()> {
 enum Input {
     Message(Message),
     Connected(Sender),
+    Focus(bool),
     Redraw,
 }
 
@@ -87,6 +98,7 @@ fn run_in(
     paths: &Paths,
     client: Client,
     path: PathBuf,
+    notifier: &mut Notifier,
 ) -> io::Result<()> {
     let (outbox, inputs) = channel();
     let keys = outbox.clone();
@@ -105,17 +117,35 @@ fn run_in(
             mode.apply(frame.buffer_mut());
         })?;
         execute!(io::stdout(), EndSynchronizedUpdate)?;
-        let input = match inputs.recv_timeout(REDRAW) {
+        let now = Instant::now();
+        execute!(io::stdout(), Print(notifier.update(&app, now)))?;
+        let idle = notifier.idle(now).unwrap_or(REDRAW);
+        let input = match inputs.recv_timeout(idle.min(REDRAW)) {
             Err(RecvTimeoutError::Timeout) => Input::Redraw,
             other => other.map_err(io::Error::other)?,
         };
         let actions = match input {
             Input::Redraw => Vec::new(),
+            Input::Focus(is_focused) => {
+                notifier.focus(is_focused);
+                Vec::new()
+            }
             Input::Connected(connected) => {
                 sender = Some(connected);
                 app.update(Message::Connected)
             }
-            Input::Message(message) => app.update(message),
+            Input::Message(message) => {
+                let result = match &message {
+                    Message::Server(ServerMessage::Response { result, .. }) => Some(result),
+                    _ => None,
+                };
+                let has_opened = matches!(result, Some(Reply::Opened(_)));
+                let actions = app.update(message);
+                if has_opened {
+                    notifier.opened(&app);
+                }
+                actions
+            }
         };
         for action in actions {
             match action {
@@ -150,6 +180,8 @@ fn read_terminal(outbox: &Outbox<Input>) {
             }
             TerminalEvent::Paste(text) => Input::Message(Message::Paste(text)),
             TerminalEvent::Resize(..) => Input::Redraw,
+            TerminalEvent::FocusGained => Input::Focus(true),
+            TerminalEvent::FocusLost => Input::Focus(false),
             _ => continue,
         };
         if outbox.send(input).is_err() {

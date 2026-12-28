@@ -18,6 +18,8 @@ pub struct GlobalConfig {
     pub min_free_disk_gb: u64,
     /// The build output of a worktree is cleared when it is larger.
     pub max_build_output_gb: u64,
+    /// The terminal tells the user when something needs them. Only the TUI uses this.
+    pub notifications: bool,
     /// Runs the workers, the reviewers and the planner.
     pub provider: Provider,
     pub claude: Claude,
@@ -82,6 +84,7 @@ impl Default for GlobalConfig {
             max_workers: 4,
             min_free_disk_gb: 5,
             max_build_output_gb: 10,
+            notifications: true,
             provider: Provider::default(),
             claude: Claude::default(),
             codex: Codex::default(),
@@ -270,6 +273,16 @@ mod tests {
         );
         let global = GlobalConfig::load(&temp.path().join("config.toml")).unwrap();
         assert_eq!(global, GlobalConfig::default());
+    }
+
+    #[test]
+    fn notifications_can_be_turned_off() {
+        let temp = tempfile::tempdir().unwrap();
+        let file = temp.path().join("config.toml");
+        for (text, expected) in [("", true), ("notifications = false", false)] {
+            std::fs::write(&file, text).unwrap();
+            assert_eq!(GlobalConfig::load(&file).unwrap().notifications, expected);
+        }
     }
 
     #[test]
