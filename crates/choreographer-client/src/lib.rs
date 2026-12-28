@@ -4,6 +4,9 @@ mod paths;
 
 pub use paths::Paths;
 
+/// Is set for everything that runs inside a run.
+pub const RUN_VARIABLE: &str = "CHOREOGRAPHER_RUN";
+
 /// Holds the token that identifies a run when its agent calls us.
 pub const TOKEN_VARIABLE: &str = "CHOREOGRAPHER_RUN_TOKEN";
 

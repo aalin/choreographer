@@ -484,7 +484,7 @@ impl App {
                     self.activity = lines;
                 }
             }
-            Reply::Done | Reply::Projects { .. } | Reply::Text { .. } => {}
+            Reply::Done | Reply::Projects { .. } | Reply::Plan(_) | Reply::Text { .. } => {}
         }
         Vec::new()
     }

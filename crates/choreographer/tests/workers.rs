@@ -5,13 +5,14 @@ mod support;
 
 use choreographer_client::Client;
 use choreographer_core::assignment::{Assignment, AssignmentState, Outcome};
-use choreographer_core::graph::Progress;
+use choreographer_core::graph::{Author, Progress};
 use choreographer_core::project::ProjectState;
 use choreographer_core::protocol::{Command, Opened, Reply, Speaker};
 use rustix::process::{Pid, Signal, test_kill_process};
 use std::fs;
+use std::io::Write;
 use std::path::{Path, PathBuf};
-use std::process::Command as Process;
+use std::process::{Command as Process, Stdio};
 use support::{Setup, eventually, kill, open};
 
 struct Workers {
@@ -667,4 +668,73 @@ fn a_failing_planner_waits_for_the_user() {
     assert_eq!(workers.messages()[0].matches("Status:").count(), 1);
     tell(&mut client, &workers, "Two");
     wait_for_planner(&mut client, &workers, 1);
+}
+
+/// Calls a tool like an agent that the user connected.
+fn connected(workers: &Workers, tool: &str, arguments: &str) -> String {
+    let request = format!(
+        r#"{{"id":1,"method":"tools/call","params":{{"name":"{tool}","arguments":{arguments}}}}}"#
+    );
+    let mut mcp = workers.setup.command(&workers.setup.project(), &["mcp"]);
+    mcp.stdin(Stdio::piped()).stdout(Stdio::piped());
+    let mut mcp = mcp.spawn().unwrap();
+    writeln!(mcp.stdin.take().unwrap(), "{request}").unwrap();
+    let output = mcp.wait_with_output().unwrap();
+    String::from_utf8(output.stdout).unwrap()
+}
+
+#[test]
+fn a_connected_agent_can_read_and_propose_but_not_decide() {
+    let workers = Workers::new();
+    let mut client = workers.setup.open();
+    let task = r#"{"edit":"add_task","key":"a","title":"New","description":"x"}"#;
+    let change = format!(r#"{{"revision":0,"reason":"Useful","edits":[{task}]}}"#);
+    let answer = connected(&workers, "change_plan", &change);
+    assert!(answer.contains("needs the user's approval"), "{answer}");
+    let proposals = opened(&mut client, &workers).plan.proposals;
+    assert_eq!(proposals[0].author, Author::Mcp);
+
+    let (proposal, revision) = (proposals[0].id, 0);
+    done(&mut client, Command::Accept { proposal, revision });
+    let history = connected(&workers, "read_history", "{}");
+    assert!(history.contains(r#"\"author\":\"mcp\""#), "{history}");
+    let markdown = workers.setup.run(&["plan"]).stdout;
+    assert!(
+        String::from_utf8(markdown)
+            .unwrap()
+            .contains("- [ ] 1. New\n  x\n")
+    );
+    // There is nobody to talk to until the user has started the conversation.
+    let answer = connected(&workers, "tell_planner", r#"{"text":"Hi"}"#);
+    assert!(answer.contains("no planner yet"), "{answer}");
+}
+
+#[test]
+fn a_connected_agent_can_talk_to_the_planner() {
+    let workers = Workers::new();
+    workers.planner("say \"Reply $turn\"");
+    let mut client = workers.setup.open();
+    tell(&mut client, &workers, "Hello");
+    wait_for_planner(&mut client, &workers, 1);
+    connected(&workers, "tell_planner", r#"{"text":"From outside"}"#);
+    wait_for_planner(&mut client, &workers, 2);
+    assert!(
+        workers.messages()[0].contains("An agent that the user connected writes:\n\nFrom outside")
+    );
+    assert!(connected(&workers, "read_conversation", "{}").contains("Reply 2"));
+}
+
+#[test]
+fn a_worker_cannot_use_the_tools_for_connected_agents() {
+    let workers = Workers::new();
+    let mut client = workers.setup.open();
+    let log = workers.file("log");
+    let script = format!(
+        "'{}' mcp < /dev/null 2> '{}' || submit research refused",
+        env!("CARGO_BIN_EXE_choreographer"),
+        log.display()
+    );
+    add(&mut client, &workers, "Tries", &script);
+    wait(&mut client, &workers, AssignmentState::Done);
+    assert!(fs::read_to_string(log).unwrap().contains("not available"));
 }

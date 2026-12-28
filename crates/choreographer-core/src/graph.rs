@@ -311,6 +311,47 @@ impl Graph {
     }
 }
 
+impl Graph {
+    /// The plan as a document with checkboxes.
+    pub fn to_markdown(&self, progress: &ProgressOf<'_>) -> String {
+        let mut text = String::from("# Plan\n");
+        let headings = self
+            .milestones
+            .iter()
+            .map(|m| (Some(m.id), &*m.title, &*m.goal));
+        for (id, title, goal) in headings.chain([(None, "Without a milestone", "")]) {
+            let tasks: Vec<_> = self
+                .tasks
+                .iter()
+                .filter(|task| task.milestone == id)
+                .collect();
+            if id.is_none() && tasks.is_empty() {
+                continue;
+            }
+            text += &format!("\n## {title}\n");
+            if !goal.is_empty() {
+                text += &format!("\n{goal}\n");
+            }
+            text += "\n";
+            for task in tasks {
+                let done = matches!(progress(task.id), Progress::Finished | Progress::Satisfied);
+                let mark = if done { "x" } else { " " };
+                text += &format!("- [{mark}] {}. {}", task.id.0, task.title);
+                if !task.depends_on.is_empty() {
+                    let needs = task.depends_on.iter().map(|id| id.0.to_string());
+                    text += &format!(" (after {})", needs.collect::<Vec<_>>().join(", "));
+                }
+                text += "\n";
+                for line in task.description.lines() {
+                    text += format!("  {line}").trim_end();
+                    text += "\n";
+                }
+            }
+        }
+        text
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Kind {
     Added,
@@ -888,6 +929,33 @@ mod tests {
         let added = &old.differences(&next)[2];
         assert_eq!(added.details, ["Needs: 5 e", "Title: d"]);
         assert!(old.differences(&old).is_empty());
+    }
+
+    #[test]
+    fn a_graph_can_be_read_as_markdown() {
+        let milestone = Edit::AddMilestone {
+            key: "m".into(),
+            title: "First".into(),
+            goal: "It works.".into(),
+        };
+        let task = Edit::AddTask {
+            key: "a".into(),
+            milestone: Some(key("m")),
+            title: "Base".into(),
+            description: "Line 1\n\nLine 2".into(),
+            depends_on: Vec::new(),
+        };
+        let graph = apply(&Graph::default(), &[milestone, task, add("top", &["a"])]).unwrap();
+        let progress = |id| {
+            if id == TaskId(2) {
+                Progress::Finished
+            } else {
+                Progress::Open
+            }
+        };
+        let expected = "# Plan\n\n## First\n\nIt works.\n\n- [x] 2. Base\n  Line 1\n\n  Line 2\n\
+            \n## Without a milestone\n\n- [ ] 3. top (after 2)\n";
+        assert_eq!(graph.to_markdown(&progress), expected);
     }
 
     #[test]

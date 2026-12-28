@@ -1,23 +1,45 @@
-//! The MCP server through which agents report to the daemon.
+//! The MCP server: agents that the daemon runs report through it, and agents that the user
+//! connected can read and change plans.
 
-use choreographer_client::{Client, Paths, TOKEN_VARIABLE};
-use choreographer_core::protocol::{AgentCall, Command, Reply};
+use choreographer_client::{Client, Paths, RUN_VARIABLE, TOKEN_VARIABLE};
+use choreographer_core::protocol::{AgentCall, Command, ConnectedCall, Reply};
 use clap::ValueEnum;
-use serde_json::{Value, json};
+use serde_json::{Value, from_value, json};
 use std::error::Error;
 use std::io::{BufRead, Write, stdin, stdout};
+use std::path::PathBuf;
 
 /// Decides which tools the agent sees. The daemon checks every call again.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]
 pub enum Role {
     Worker,
     Planner,
+    /// An agent that the user connected.
+    User,
+}
+
+/// A call, and where it goes.
+#[derive(Debug, PartialEq, Eq)]
+enum Call {
+    Agent(AgentCall),
+    Connected {
+        project: Option<PathBuf>,
+        call: ConnectedCall,
+    },
+    ListProjects,
 }
 
 /// Answers requests until the agent closes the connection.
 pub fn serve(paths: &Paths, role: Role) -> Result<(), Box<dyn Error>> {
-    let token = std::env::var(TOKEN_VARIABLE)
-        .map_err(|_| "this command is started by the agents that Choreographer runs")?;
+    let token = if role == Role::User {
+        // A worker must not control its orchestrator through the user's own MCP settings.
+        if std::env::var_os(RUN_VARIABLE).is_some() {
+            return Err("this is not available to agents that Choreographer runs".into());
+        }
+        String::new()
+    } else {
+        std::env::var(TOKEN_VARIABLE).map_err(|_| "this role is only for Choreographer itself")?
+    };
     for line in stdin().lock().lines() {
         let answer = match serde_json::from_str::<Value>(&line?) {
             Ok(request) => answer(&request, role, |call| send(paths, &token, call)),
@@ -32,12 +54,29 @@ pub fn serve(paths: &Paths, role: Role) -> Result<(), Box<dyn Error>> {
     Ok(())
 }
 
-fn send(paths: &Paths, token: &str, call: AgentCall) -> Result<String, String> {
-    let mut client = Client::connect(paths).map_err(|error| error.to_string())?;
-    let token = token.to_owned();
-    match client.request(Command::Agent { token, call }) {
+fn send(paths: &Paths, token: &str, call: Call) -> Result<String, String> {
+    let command = match call {
+        Call::Agent(call) => Command::Agent {
+            token: token.to_owned(),
+            call,
+        },
+        Call::Connected { project, call } => {
+            let path = project.map_or_else(std::env::current_dir, Ok);
+            let path = path.map_err(|error| error.to_string())?;
+            Command::Connected { path, call }
+        }
+        Call::ListProjects => Command::Status { path: None },
+    };
+    let client = match command {
+        // An agent only exists while the daemon runs.
+        Command::Agent { .. } => Client::connect(paths),
+        _ => Client::connect_or_start(paths),
+    };
+    let mut client = client.map_err(|error| error.to_string())?;
+    match client.request(command) {
         Ok(Reply::Error { message }) => Err(message),
         Ok(Reply::Text { text }) => Ok(text),
+        Ok(Reply::Projects { projects }) => Ok(json!({ "projects": projects }).to_string()),
         Ok(_) => Ok("Received. End your turn now.".into()),
         Err(error) => Err(error.to_string()),
     }
@@ -47,7 +86,7 @@ fn send(paths: &Paths, token: &str, call: AgentCall) -> Result<String, String> {
 fn answer(
     request: &Value,
     role: Role,
-    send: impl Fn(AgentCall) -> Result<String, String>,
+    send: impl Fn(Call) -> Result<String, String>,
 ) -> Option<Value> {
     let id = request.get("id")?;
     let params = &request["params"];
@@ -70,15 +109,29 @@ fn answer(
     Some(json!({ "jsonrpc": "2.0", "id": id, "result": result }))
 }
 
-fn read_call(params: &Value, role: Role) -> Result<AgentCall, String> {
+fn read_call(params: &Value, role: Role) -> Result<Call, String> {
     let mut call = params["arguments"].clone();
     if !call.is_object() {
         return Err("the arguments must be an object".into());
     }
     call["tool"] = params["name"].clone();
     let call = match role {
-        Role::Worker => serde_json::from_value(call).map(AgentCall::Worker),
-        Role::Planner => serde_json::from_value(call).map(AgentCall::Plan),
+        Role::Worker => from_value(call).map(|call| Call::Agent(AgentCall::Worker(call))),
+        Role::Planner => from_value(call).map(|call| Call::Agent(AgentCall::Plan(call))),
+        Role::User => {
+            let project = call.as_object_mut().and_then(|call| call.remove("project"));
+            let project = project.map(from_value).transpose();
+            let project = project.map_err(|error| error.to_string())?;
+            let name = params["name"].as_str().unwrap_or_default();
+            let call = match name {
+                "list_projects" => return Ok(Call::ListProjects),
+                "tell_planner" | "read_conversation" | "read_work" => {
+                    from_value(call).map(ConnectedCall::Talk)
+                }
+                _ => from_value(call).map(ConnectedCall::Plan),
+            };
+            call.map(|call| Call::Connected { project, call })
+        }
     };
     call.map_err(|error| error.to_string())
 }
@@ -91,7 +144,52 @@ fn tools(role: Role) -> Value {
     match role {
         Role::Worker => worker_tools(),
         Role::Planner => planning_tools(),
+        Role::User => user_tools(),
     }
+}
+
+/// The planning tools, and some that the planner has no use for. All work on any project.
+fn user_tools() -> Value {
+    let mut tools = planning_tools();
+    let list = tools.as_array_mut().expect("the tools are a list");
+    let more = json!([
+        {
+            "name": "tell_planner",
+            "description": "Write to the project's planner, an agent that maintains the plan and knows its background. Its answer appears in the conversation.",
+            "inputSchema": {
+                "type": "object",
+                "properties": { "text": { "type": "string" } },
+                "required": ["text"]
+            }
+        },
+        {
+            "name": "read_conversation",
+            "description": "Read the newest messages between the user, the planner and connected agents.",
+            "inputSchema": { "type": "object", "properties": {} }
+        },
+        {
+            "name": "read_work",
+            "description": "Read the state of a worker's assignment and what the worker did in its latest run.",
+            "inputSchema": {
+                "type": "object",
+                "properties": { "assignment": { "type": "integer" } },
+                "required": ["assignment"]
+            }
+        }
+    ]);
+    list.extend(more.as_array().into_iter().flatten().cloned());
+    for tool in list.iter_mut() {
+        tool["inputSchema"]["properties"]["project"] = json!({
+            "type": "string",
+            "description": "The directory of the project. The current directory if left out."
+        });
+    }
+    list.push(json!({
+        "name": "list_projects",
+        "description": "List all projects that Choreographer knows, with their state.",
+        "inputSchema": { "type": "object", "properties": {} }
+    }));
+    tools
 }
 
 fn planning_tools() -> Value {
@@ -280,7 +378,7 @@ mod tests {
     use choreographer_core::protocol::{PlanCall, WorkerCall};
     use std::cell::RefCell;
 
-    fn call(role: Role, name: &str, arguments: Value) -> (Value, Option<AgentCall>) {
+    fn call(role: Role, name: &str, arguments: Value) -> (Value, Option<Call>) {
         let received = RefCell::new(None);
         let params = json!({ "name": name, "arguments": arguments });
         let request = json!({ "id": 1, "method": "tools/call", "params": params });
@@ -298,7 +396,7 @@ mod tests {
         assert_eq!(result["isError"], false);
         let (outcome, summary) = (Outcome::Changed, "Done".into());
         let expected = WorkerCall::SubmitWork { outcome, summary };
-        assert_eq!(call, Some(AgentCall::Worker(expected)));
+        assert_eq!(call, Some(Call::Agent(AgentCall::Worker(expected))));
     }
 
     #[test]
@@ -343,8 +441,39 @@ mod tests {
             assert_eq!(result["isError"], false, "{result}");
             assert!(matches!(
                 call,
-                Some(AgentCall::Plan(PlanCall::ChangePlan { .. }))
+                Some(Call::Agent(AgentCall::Plan(PlanCall::ChangePlan { .. })))
             ));
+        }
+    }
+
+    #[test]
+    fn a_connected_agent_can_name_the_project() {
+        for (arguments, expected) in [
+            (json!({}), None),
+            (json!({"project": "/work/demo"}), Some("/work/demo".into())),
+        ] {
+            let (_, call) = call(Role::User, "read_history", arguments);
+            let project = expected;
+            let call_expected = ConnectedCall::Plan(PlanCall::ReadHistory);
+            let expected = Call::Connected {
+                project,
+                call: call_expected,
+            };
+            assert_eq!(call, Some(expected));
+        }
+        let (_, call) = call(Role::User, "submit_work", json!({}));
+        assert_eq!(call, None);
+    }
+
+    #[test]
+    fn every_tool_of_a_connected_agent_is_understood() {
+        for tool in user_tools().as_array().unwrap() {
+            let name = tool["name"].as_str().unwrap();
+            let arguments = json!({
+                "text": "x", "assignment": 1, "task": 1, "revision": 1, "reason": "x", "edits": []
+            });
+            let (result, call) = call(Role::User, name, arguments);
+            assert!(call.is_some(), "{name}: {result}");
         }
     }
 

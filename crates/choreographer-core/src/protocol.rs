@@ -100,10 +100,19 @@ pub enum Command {
         proposal: ProposalId,
         comment: String,
     },
+    /// Read the newest plan.
+    ReadPlan {
+        path: PathBuf,
+    },
     /// A call from an agent, through its MCP server.
     Agent {
         token: String,
         call: AgentCall,
+    },
+    /// A call from an agent that the user connected, such as their own Claude session.
+    Connected {
+        path: PathBuf,
+        call: ConnectedCall,
     },
     /// Stop all projects and exit.
     Shutdown,
@@ -114,6 +123,26 @@ pub enum Command {
 pub enum AgentCall {
     Worker(WorkerCall),
     Plan(PlanCall),
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ConnectedCall {
+    Plan(PlanCall),
+    Talk(TalkCall),
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "tool", rename_all = "snake_case")]
+pub enum TalkCall {
+    TellPlanner {
+        text: String,
+    },
+    ReadConversation,
+    /// What a worker did in its latest run.
+    ReadWork {
+        assignment: AssignmentId,
+    },
 }
 
 /// Reading and changing the graph.
@@ -170,6 +199,7 @@ pub enum Reply {
         assignment: AssignmentId,
         lines: Vec<String>,
     },
+    Plan(Box<Plan>),
     /// The answer to an agent's call.
     Text {
         text: String,

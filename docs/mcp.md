@@ -1,0 +1,38 @@
+# Use Choreographer from your own agents
+
+`choreographer mcp` is an MCP server. With it, a Claude Code or Codex session of yours can explain a project's plan and propose changes.
+
+## Setup
+
+Claude Code, for all your projects:
+
+```sh
+claude mcp add --scope user choreographer -- choreographer mcp
+```
+
+Codex:
+
+```sh
+codex mcp add choreographer -- choreographer mcp
+```
+
+`choreographer` must be on your `PATH`. Otherwise use its full path.
+
+## Tools
+
+All tools use the project in the current directory, unless the agent passes another `project`.
+
+| Tool | Effect |
+|---|---|
+| `list_projects` | Lists the known projects and their state |
+| `read_plan`, `read_task`, `read_history` | Read the graph, one task with its work, and all revisions |
+| `change_plan` | Changes the graph |
+| `tell_planner`, `read_conversation` | Write to the planner, and read its answers |
+| `read_work` | Shows what a worker did |
+
+## Limits
+
+- Changes follow the same rules as those of the planner. New, removed and reworded tasks wait until you accept them in the TUI. An agent cannot accept them, because Choreographer could not tell your decision from the agent's.
+- The history shows that a change came from a connected agent.
+- A connected agent does not count as a client. Work only starts while the project is open in the TUI.
+- Agents that Choreographer runs cannot use these tools, even if they are in your global settings.

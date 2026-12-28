@@ -1,6 +1,7 @@
 mod mcp;
 
 use choreographer_client::{Client, ConnectError, Paths, terminate_daemon};
+use choreographer_core::graph::Progress;
 use choreographer_core::project::Project;
 use choreographer_core::protocol::{Command, Reply};
 use clap::{Parser, Subcommand};
@@ -43,9 +44,16 @@ enum Action {
         /// Where the project was before
         from: PathBuf,
     },
-    /// Connect an agent to Choreographer over standard input and output
-    #[command(hide = true)]
-    Mcp { role: mcp::Role },
+    /// Show the plan of this project as Markdown
+    Plan,
+    /// Ask the planner to turn a document into a plan
+    Import { file: PathBuf },
+    /// Let an agent read and change plans over standard input and output (MCP)
+    Mcp {
+        /// Given by the daemon to the agents that it runs
+        #[arg(hide = true, default_value = "user")]
+        role: mcp::Role,
+    },
     /// Control the background process
     Daemon {
         #[command(subcommand)]
@@ -93,6 +101,20 @@ fn run(cli: Cli) -> Result<()> {
                 },
             )
         }
+        Some(Action::Plan) => plan(&paths, path()?),
+        Some(Action::Import { file }) => {
+            let document = std::fs::read_to_string(&file)
+                .map_err(|error| format!("could not read {}: {error}", file.display()))?;
+            let text = format!(
+                "Propose a plan for this document, {}. Leave out what is already done, and ask me \
+                 about anything that is unclear.\n\n{document}",
+                file.display()
+            );
+            let path = path()?;
+            command(&paths, Command::Tell { path, text })?;
+            println!("The planner reads it while the project is open in the TUI.");
+            Ok(())
+        }
         Some(Action::Mcp { role }) => mcp::serve(&paths, role),
         Some(Action::Status) => status(&paths),
         Some(Action::Pause) => command(&paths, Command::Pause { path: path()? }),
@@ -115,6 +137,20 @@ fn command(paths: &Paths, command: Command) -> Result<()> {
         Reply::Error { message } => Err(message.into()),
         _ => Ok(()),
     }
+}
+
+fn plan(paths: &Paths, path: PathBuf) -> Result<()> {
+    let plan = match connect(paths)?.request(Command::ReadPlan { path })? {
+        Reply::Plan(plan) => plan,
+        Reply::Error { message } => return Err(message.into()),
+        other => return Err(format!("unexpected reply: {other:?}").into()),
+    };
+    let progress = |id| {
+        let state = plan.states.iter().find(|state| state.task == id);
+        state.map_or(Progress::Open, |state| state.progress)
+    };
+    print!("{}", plan.graph.to_markdown(&progress));
+    Ok(())
 }
 
 /// Shows the commands in `choreographer.toml` and asks before allowing them.

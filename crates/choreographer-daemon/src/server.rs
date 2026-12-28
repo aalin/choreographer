@@ -17,8 +17,8 @@ use choreographer_core::assignment::{Assignment, AssignmentId, AssignmentState, 
 use choreographer_core::graph::{Author, TaskId};
 use choreographer_core::project::{Intent, Project, ProjectId, ProjectState};
 use choreographer_core::protocol::{
-    AgentCall, Command, Event, Hello, Opened, PROTOCOL, Reply, Request, ServerMessage, Speaker,
-    Welcome, WorkerCall,
+    AgentCall, Command, ConnectedCall, Event, Hello, Opened, PROTOCOL, Reply, Request,
+    ServerMessage, Speaker, Welcome, WorkerCall,
 };
 use std::collections::HashMap;
 use std::fs::{self, File, OpenOptions, Permissions, TryLockError};
@@ -376,7 +376,10 @@ impl State {
                 self.assignment_changed(assignment, "Trying again")?;
                 Ok(Reply::Done)
             }
-            Command::Activity { assignment } => self.read_activity(assignment),
+            Command::Activity { assignment } => Ok(Reply::Activity {
+                assignment,
+                lines: self.activity_lines(assignment)?,
+            }),
             Command::Tell { path, text } => {
                 let text = text.trim();
                 if text.is_empty() {
@@ -407,7 +410,21 @@ impl State {
                 self.plan_changed(project)?;
                 Ok(Reply::Done)
             }
+            Command::ReadPlan { path } => {
+                let project = self.locate(&path)?;
+                Ok(Reply::Plan(Box::new(self.plan(project.id)?)))
+            }
             Command::Agent { token, call } => self.agent_call(&token, call),
+            Command::Connected { path, call } => {
+                let project = self.locate(&path)?.id;
+                let text = match call {
+                    ConnectedCall::Plan(call) => {
+                        self.plan_call(project, Author::Mcp, None, call)?
+                    }
+                    ConnectedCall::Talk(call) => self.talk_call(project, call)?,
+                };
+                Ok(Reply::Text { text })
+            }
             Command::Shutdown => {
                 info!("shutdown requested");
                 Ok(Reply::Done)
@@ -749,7 +766,7 @@ impl State {
         Ok(Reply::Done)
     }
 
-    fn read_activity(&self, id: AssignmentId) -> Result<Reply> {
+    pub(crate) fn activity_lines(&self, id: AssignmentId) -> Result<Vec<String>> {
         let mut lines = Vec::new();
         if let Some(run) = self.store.latest_run(id)? {
             let file = self.home.join("runs").join(run.0.to_string()).join(OUTPUT);
@@ -758,10 +775,7 @@ impl State {
             lines = events.map(|event| event.line()).collect();
             lines.drain(..lines.len().saturating_sub(ACTIVITY_LENGTH));
         }
-        Ok(Reply::Activity {
-            assignment: id,
-            lines,
-        })
+        Ok(lines)
     }
 
     pub(crate) fn publish(&self, project: ProjectId, event: Event) {

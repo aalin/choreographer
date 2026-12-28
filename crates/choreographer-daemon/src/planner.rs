@@ -12,7 +12,7 @@ use choreographer_client::Paths;
 use choreographer_core::assignment::RunEnd;
 use choreographer_core::graph::{Author, Graph, Progress, Readiness, Task, TaskId};
 use choreographer_core::project::ProjectId;
-use choreographer_core::protocol::{Event, Plan, PlanCall, Speaker, TaskState};
+use choreographer_core::protocol::{Event, Plan, PlanCall, Speaker, TalkCall, TaskState};
 use serde_json::json;
 use std::collections::HashMap;
 use tracing::{info, warn};
@@ -262,6 +262,44 @@ impl State {
         Ok(())
     }
 
+    /// Answers a call that is only for agents which the user connected.
+    pub(crate) fn talk_call(&mut self, project: ProjectId, call: TalkCall) -> Result<String> {
+        match call {
+            TalkCall::TellPlanner { text } => {
+                let text = text.trim();
+                if text.is_empty() {
+                    return Err(Error("the message is empty".into()));
+                }
+                if self.store.planner(project)?.is_none() {
+                    let message = "this project has no planner yet. The user has to write to it \
+                                   once in the TUI, or you can change the plan yourself";
+                    return Err(Error(message.into()));
+                }
+                self.say(project, Speaker::Mcp, text)?;
+                let project = self.store.project(project)?;
+                let when = if self.view(&project).state.may_start_runs() {
+                    "The planner answers in the conversation, which can take a minute."
+                } else {
+                    "The planner reads it when the user has opened the project in the TUI."
+                };
+                Ok(format!("Sent. {when}"))
+            }
+            TalkCall::ReadConversation => {
+                let chat = self.store.chat(project, REMEMBERED)?;
+                Ok(json!({ "messages": chat }).to_string())
+            }
+            TalkCall::ReadWork { assignment } => {
+                let found = self.store.assignment(assignment)?;
+                if found.project != project {
+                    let message = format!("this project has no assignment {}", assignment.0);
+                    return Err(Error(message));
+                }
+                let activity = self.activity_lines(assignment)?;
+                Ok(json!({ "work": found.shown, "activity": activity }).to_string())
+            }
+        }
+    }
+
     /// Answers a call to one of the planning tools.
     pub(crate) fn plan_call(
         &mut self,
@@ -350,9 +388,13 @@ impl State {
                     }
                     Decision::NeedsApproval(id) => {
                         self.log(project, &format!("{who} proposed a change: {reason}"))?;
+                        let next = match author {
+                            Author::Planner => "You will be told about the decision.",
+                            _ => "The user decides about it in the Choreographer TUI.",
+                        };
                         format!(
                             "This needs the user's approval and is now proposal {}. It has no \
-                             effect until then, and you will be told about the decision.",
+                             effect until then. {next}",
                             id.0
                         )
                     }

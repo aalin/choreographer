@@ -74,7 +74,7 @@ pub fn tree(root: &Process) -> Result<Vec<Process>> {
 }
 
 /// Names the run in the environment of everything that it starts.
-pub const MARK: &str = "CHOREOGRAPHER_RUN";
+pub const MARK: &str = choreographer_client::RUN_VARIABLE;
 
 /// Processes with this mark, also if they detached from the agent. macOS hides the environment
 /// of its own programs, so this adds to [`tree`] but cannot replace it.
