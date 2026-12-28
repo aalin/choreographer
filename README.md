@@ -22,6 +22,7 @@ choreographer
 - The tasks are on the left, the details of the selected task in the middle, and the conversation with the planner on the right. `1`, `2`, `3` or `tab` moves the focus, and the arrows act on the pane that is brighter and has a blue title. A bar at the right edge of a pane shows that it can be scrolled. `<` and `>` hide or show the sides.
 - A narrower terminal shows the tasks and one other pane, and `3` or `m` shows the conversation in place of the details. Below 60 columns you see one pane.
 - `v` switches the details between the worker's output, its instructions and the review. `g` shows the graph of all tasks.
+- `b`, or the button **b Board** above the tasks, shows all tasks as cards in five columns: **Waiting**, **Next**, **Working**, **Needs you** and **Done**. The top card of Next starts first, and the top card of Waiting is closest to that. The arrows move between the cards, and `enter` or a second click shows a card in the panes, where you can decide about it. `b` or `esc` closes the board. A narrower terminal shows some columns only as a title or a button, which opens them.
 - `a`, `x`, `r`, `c` and `enter` decide about what the middle shows. The last line names the keys that work now.
 - `esc` goes back. A proposal that you put aside like this still waits, and `o` shows it again.
 - `?` explains the steps, all keys and the states of a task.

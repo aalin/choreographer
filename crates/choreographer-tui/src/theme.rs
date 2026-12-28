@@ -24,6 +24,14 @@ pub const SELECTED: Color = Color::from_u32(0x002b_3860);
 pub const CURSOR: Color = Color::from_u32(0x002b_3862);
 /// A box of the graph.
 pub const CARD: Color = Color::from_u32(0x0016_161e);
+/// A card of the board, on [`PANE`].
+pub const RAISED: Color = Color::from_u32(0x0029_2d42);
+/// The bands with the titles of the columns of the board.
+pub const WAITING_BAND: Color = Color::from_u32(0x002c_3150);
+pub const NEXT_BAND: Color = Color::from_u32(0x003d_2f62);
+pub const WORKING_BAND: Color = Color::from_u32(0x0014_3f58);
+pub const NEEDS_YOU_BAND: Color = Color::from_u32(0x0055_331c);
+pub const DONE_BAND: Color = Color::from_u32(0x0026_4229);
 /// Where the user writes.
 pub const INPUT: Color = Color::from_u32(0x0030_3654);
 /// A button that is not the current one of several.
@@ -56,6 +64,7 @@ pub const AGENT: Color = Color::from_u32(0x00ff_8ad8);
 
 pub const WORKING: Color = Color::from_u32(0x0056_ccff);
 pub const NEEDS_YOU: Color = Color::from_u32(0x00ff_9e64);
+pub const NEXT: Color = Color::from_u32(0x00bb_9af7);
 pub const DONE: Color = Color::from_u32(0x009e_ce6a);
 pub const FAILED: Color = Color::from_u32(0x00ff_7a93);
 pub const WAITING: Color = Color::from_u32(0x0097_a6e8);
@@ -219,6 +228,13 @@ pub mod tests {
         );
         add(&[SELECTED, CARD, CURSOR], &states);
         add(&[SELECTED, CARD], &[TEXT, SECONDARY]);
+        add(&[RAISED], &states);
+        add(&[RAISED], &[TEXT, SECONDARY]);
+        add(&[WAITING_BAND], &[SECONDARY]);
+        add(&[NEXT_BAND], &[NEXT]);
+        add(&[WORKING_BAND], &[WORKING]);
+        add(&[NEEDS_YOU_BAND], &[NEEDS_YOU]);
+        add(&[DONE_BAND], &[DONE]);
         add(&[CURSOR], &[TEXT, SECONDARY, HEADING, LOCATION]);
         add(&[TITLE, TITLE_FOCUSED], &[TEXT]);
         add(&[SECTION], &[TEXT, HEADING]);

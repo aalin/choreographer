@@ -1,5 +1,6 @@
 //! What the TUI knows and how it reacts. Nothing here touches the terminal or the network.
 
+use crate::board::{Board, Cards, Step};
 use crate::form::{Form, Outcome, Purpose};
 use crate::graph::{Direction, Layout};
 use crate::mouse::{Area, Hits, Target};
@@ -27,6 +28,8 @@ use std::path::PathBuf;
 const LOG_LENGTH: usize = 1000;
 /// How many lines a page key moves.
 const PAGE: isize = 10;
+/// How many cards a page key moves on the board.
+const CARDS: isize = 4;
 /// How many lines one step of the mouse wheel moves.
 const WHEEL: isize = 3;
 const DECIDED: &str = "This work does not wait for a review any more";
@@ -139,6 +142,8 @@ pub struct App {
     pub limits: Limits,
     pub form: Option<Form>,
     pub panes: Panes,
+    /// Covers the panes when it is open.
+    pub board: Board,
     /// The view that the user chose for the selection. Otherwise its state decides.
     chosen: Option<View>,
     /// The middle pane shows a graph instead of details.
@@ -201,6 +206,7 @@ impl App {
             limits: Limits::default(),
             form: None,
             panes: Panes::default(),
+            board: Board::default(),
             chosen: None,
             as_graph: false,
             open_proposal: None,
@@ -242,6 +248,9 @@ impl App {
             self.shown = shown;
             self.details_scroll.set(0);
             self.details_follow.reset();
+        }
+        if self.board.is_open() {
+            self.board.follow(&Cards::of(self), self.selection);
         }
         let work = self.work().map(|work| work.id);
         let mut commands = Vec::new();
@@ -329,6 +338,10 @@ impl App {
                 KeyCode::Up | KeyCode::Char('k') => scroll(&self.help_scroll, -1),
                 KeyCode::PageDown => scroll(&self.help_scroll, PAGE),
                 KeyCode::PageUp => scroll(&self.help_scroll, -PAGE),
+                KeyCode::Char('b') => {
+                    self.help = false;
+                    self.open_board();
+                }
                 _ => self.help = false,
             }
             return Vec::new();
@@ -338,8 +351,11 @@ impl App {
             self.connection = Connection::Reconnecting;
             return vec![Action::Reconnect { start: true }];
         }
+        if self.board.is_open() && self.board_key(key.code) {
+            return Vec::new();
+        }
         // These keys decide about something, so it must be visible.
-        if self.panes.is_visible(Pane::Details)
+        if self.shows_details()
             && let Some(actions) = self.decide(key.code)
         {
             return actions;
@@ -365,6 +381,7 @@ impl App {
                     return self.activate(decision.target);
                 }
             }
+            KeyCode::Char('b') => self.open_board(),
             KeyCode::Char('g') => self.toggle_graph(),
             KeyCode::Char('v') => {
                 let views = self.views();
@@ -386,6 +403,68 @@ impl App {
             code => self.move_by_key(code),
         }
         Vec::new()
+    }
+
+    /// Whether the user sees what the middle pane shows.
+    pub fn shows_details(&self) -> bool {
+        !self.board.is_open() && self.panes.is_visible(Pane::Details)
+    }
+
+    fn open_board(&mut self) {
+        self.board.open(&Cards::of(self), self.selection);
+    }
+
+    /// Handles the keys that mean something else on the board, or nothing. The ones that decide
+    /// must not do it here, because the board does not show what they are about.
+    fn board_key(&mut self, key: KeyCode) -> bool {
+        match key {
+            KeyCode::Char('b') | KeyCode::Esc => self.board.close(),
+            KeyCode::Enter => self.open_card(),
+            KeyCode::Down | KeyCode::Char('j') => self.select_card(Step::Down(1)),
+            KeyCode::Up | KeyCode::Char('k') => self.select_card(Step::Down(-1)),
+            KeyCode::PageDown => self.select_card(Step::Down(CARDS)),
+            KeyCode::PageUp => self.select_card(Step::Down(-CARDS)),
+            KeyCode::Left | KeyCode::Char('h') | KeyCode::BackTab => self.select_card(Step::Left),
+            KeyCode::Right | KeyCode::Char('l') | KeyCode::Tab => self.select_card(Step::Right),
+            KeyCode::Char('g') if self.has_graph() => {
+                self.board.close();
+                self.show_view(View::Graph);
+                self.panes.focus(Pane::Details);
+            }
+            // The commands of the project can be allowed as soon as the panes are back.
+            KeyCode::Char('t') if !self.notice_text().is_empty() => self.board.close(),
+            KeyCode::Char('1' | '2' | '3') => {
+                self.board.close();
+                return false;
+            }
+            KeyCode::Char('?' | 'q' | 'S' | 'o' | 'm' | 'n' | 'p' | 'g') => return false,
+            _ => {}
+        }
+        true
+    }
+
+    fn select_card(&mut self, step: Step) {
+        let cards = Cards::of(self);
+        if let Some(card) = self.board.step(&cards, self.selection, step) {
+            self.close_proposal();
+            self.select(card.selection);
+        }
+    }
+
+    /// Shows the selected card in the panes. The user has to see it before deciding about it.
+    fn open_card(&mut self) {
+        let cards = Cards::of(self);
+        let current = self.board.current(&cards, self.selection);
+        match cards.find(self.selection) {
+            Some((column, _)) if column == current => {
+                self.board.close();
+                self.close_proposal();
+                self.as_graph = false;
+                self.panes.focus(Pane::Details);
+            }
+            // The user looks at another column.
+            _ => self.select_card(Step::Down(0)),
+        }
     }
 
     /// Allows the commands of the project, but only once all of them were visible. Until then it
@@ -577,6 +656,8 @@ impl App {
     /// Opens a form next to what it is about.
     fn open_form(&mut self, purpose: Purpose) {
         match purpose {
+            // It has a place for them of its own.
+            _ if self.board.is_open() => {}
             Purpose::Message => self.panes.focus(Pane::Planner),
             _ => self.panes.show(Pane::Details),
         }
@@ -637,12 +718,24 @@ impl App {
         match area {
             Some(Area::Pane(pane)) => self.panes.focus(pane),
             Some(Area::Graph) => self.panes.focus(Pane::Details),
-            Some(Area::Help | Area::Notice) | None => {}
+            Some(Area::Column(_) | Area::Help | Area::Notice) | None => {}
         }
         target.map_or(Vec::new(), |target| self.activate(target))
     }
 
     fn activate(&mut self, target: Target) -> Vec<Action> {
+        match target {
+            Target::Pane(_)
+            | Target::View(_)
+            | Target::Proposal(_)
+            | Target::Decide(_)
+            | Target::Show(_) => self.board.close(),
+            Target::Key(_)
+            | Target::Select(_)
+            | Target::Column(_)
+            | Target::More(_)
+            | Target::Row(_) => {}
+        }
         match target {
             Target::Key(key) => return self.key(key),
             Target::Pane(pane) => self.panes.focus(pane),
@@ -659,6 +752,16 @@ impl App {
                 self.select(self.selection_of(id));
                 self.panes.focus(Pane::Details);
                 self.open();
+            }
+            Target::Column(column) => self.board.choose(column),
+            Target::Select(selection) if self.board.is_open() => {
+                self.board.clicked();
+                if self.selection == Some(selection) {
+                    self.open_card();
+                } else {
+                    self.close_proposal();
+                    self.select(selection);
+                }
             }
             Target::Select(selection) => {
                 let was_selected = self.selection == Some(selection);
@@ -700,6 +803,7 @@ impl App {
             Some(Area::Help) => scroll(&self.help_scroll, y),
             Some(Area::Notice) => self.notices.move_by(y),
             Some(Area::Graph) => self.pan_by(x * 2, y),
+            Some(Area::Column(column)) => self.board.scroll(column, y),
             Some(Area::Pane(Pane::Tasks)) if y != 0 && self.form.is_none() => {
                 self.select_next(y.signum());
             }
@@ -725,7 +829,7 @@ impl App {
 
     /// Everything that waits for a decision of the user, most important first.
     pub fn decisions(&self) -> Vec<Decision> {
-        let is_visible = self.panes.is_visible(Pane::Details);
+        let is_visible = self.shows_details();
         let shown = self.shown_proposal().filter(|_| is_visible);
         let shown = shown.map(|proposal| proposal.id);
         let proposals = self.plan.proposals.iter().map(|proposal| Decision {
@@ -1605,7 +1709,7 @@ pub mod tests {
         assert!(app.activity.is_empty());
     }
 
-    fn activity(id: i64, line: &str) -> Event {
+    pub fn activity(id: i64, line: &str) -> Event {
         let (assignment, line) = (AssignmentId(id), line.into());
         Event::Activity { assignment, line }
     }
@@ -1901,7 +2005,7 @@ pub mod tests {
     }
 
     /// Selects this work, and answers the request for its review.
-    fn reviewed(mut app: App, id: i64) -> App {
+    pub fn reviewed(mut app: App, id: i64) -> App {
         choose(&mut app, AssignmentId(id));
         let mut review = crate::review::tests::review();
         review.assignment = AssignmentId(id);

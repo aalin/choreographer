@@ -64,15 +64,8 @@ pub fn draw_tasks(frame: &mut Frame<'_>, app: &App, area: Rect) -> Option<&'stat
         add_item(&mut rows, app, selection, &work.title, &state, width);
     }
     if rows.is_empty() {
-        let hint = if app.plan.proposals.is_empty() {
-            "There are no tasks yet. Press m and tell the planner what you want."
-        } else {
-            "The planner proposes tasks. Press o to read the proposal, then a to accept it."
-        };
-        let hint = wrap(hint, inner.width as usize).into_iter();
-        let hint = hint.map(|line| line.fg(theme::SECONDARY).into());
         app.tasks_top.set(0);
-        return draw_lines(frame, hint.collect(), 0, inner);
+        return draw_lines(frame, first_step(app, inner.width as usize), 0, inner);
     }
 
     let is_selected = |row: &Row| row.1.is_some() && row.1 == app.selection;
@@ -99,6 +92,17 @@ pub fn draw_tasks(frame: &mut Frame<'_>, app: &App, area: Rect) -> Option<&'stat
     );
     draw_scrollbar(frame, area, first, visible, count);
     (count > visible).then_some(" more: \u{2191}\u{2193} ")
+}
+
+/// What to do as long as there are no tasks.
+pub fn first_step(app: &App, width: usize) -> Vec<Line<'static>> {
+    let hint = if app.plan.proposals.is_empty() {
+        "There are no tasks yet. Press m and tell the planner what you want."
+    } else {
+        "The planner proposes tasks. Press o to read the proposal, then a to accept it."
+    };
+    let hint = wrap(hint, width).into_iter();
+    hint.map(|line| line.fg(theme::SECONDARY).into()).collect()
 }
 
 fn add_heading(rows: &mut Vec<Row>, title: &str, width: usize) {

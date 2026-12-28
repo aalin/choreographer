@@ -1,0 +1,761 @@
+//! The board: all tasks as cards, in columns by stage.
+
+use super::plan::first_step;
+use super::state::State;
+use super::status::latest;
+use super::style::{self, CURRENT};
+use super::{Hint, SELECTED, cut, draw_scrollbar, help, wrap};
+use crate::app::{App, Selection};
+use crate::board::{Card, Cards, Column, GAP, Place, Shape};
+use crate::mouse::{Area, Target};
+use crate::theme::{self, Color};
+use ratatui::Frame;
+use ratatui::layout::{Constraint, Layout, Rect};
+use ratatui::style::{Style, Stylize};
+use ratatui::text::{Line, Span};
+use ratatui::widgets::Paragraph;
+
+/// Longer titles are cut.
+const TITLE_LINES: usize = 3;
+/// The left edge of a card, in the color of its state.
+const EDGE: &str = "\u{258e}";
+
+pub fn draw_board(frame: &mut Frame<'_>, app: &App, area: Rect) {
+    let cards = Cards::of(app);
+    let area = if cards.is_empty() {
+        draw_first_step(frame, app, area)
+    } else {
+        area
+    };
+    let places = app.board.places(area.width, &cards, app.selection);
+    let area = draw_switches(frame, app, &cards, &places, area);
+    let mut x = area.x;
+    for place in &places {
+        let column = Rect::new(x, area.y, place.width, area.height).intersection(area);
+        x += place.width + GAP;
+        if !column.is_empty() {
+            draw_column(frame, app, &cards, place, column);
+        }
+    }
+    app.board.drawn();
+}
+
+/// Says how to start, and returns the area that is left.
+fn draw_first_step(frame: &mut Frame<'_>, app: &App, area: Rect) -> Rect {
+    let inner = Rect {
+        x: area.x + 1.min(area.width),
+        width: area.width.saturating_sub(2),
+        ..area
+    };
+    let rest = help::draw_start(frame, app, inner);
+    let used = if rest == inner {
+        let lines = first_step(app, inner.width.into());
+        let height = (lines.len() as u16).min(area.height);
+        let place = Rect { height, ..inner };
+        frame.render_widget(Paragraph::new(lines), place);
+        height
+    } else {
+        rest.y - inner.y
+    };
+    Rect {
+        y: area.y + used,
+        height: area.height - used,
+        ..area
+    }
+}
+
+/// Shows buttons for the columns that have no place, and returns the area that is left.
+fn draw_switches(
+    frame: &mut Frame<'_>,
+    app: &App,
+    cards: &Cards,
+    places: &[Place],
+    area: Rect,
+) -> Rect {
+    if places.len() == Column::ALL.len() || area.height < 4 {
+        return area;
+    }
+    let is_shown = |column| places.iter().any(|place| place.column == column);
+    // A single column needs all switches, because one sees nothing of the others.
+    let is_single = places.len() == 1;
+    let first = places.first().map_or(0, |place| place.column as usize);
+    let columns = Column::ALL.into_iter();
+    let columns = columns.filter(|column| is_single || !is_shown(*column));
+    let buttons = columns.map(|column| {
+        let count = cards.column(column).len();
+        let name = format!("{} {count}", column.name());
+        let is_left = !is_single && (column as usize) < first;
+        let name = match (is_single, is_left) {
+            (true, _) => name,
+            (_, true) => format!("\u{2190} {name}"),
+            (_, false) => format!("{name} \u{2192}"),
+        };
+        let button = if column == Column::NeedsYou && count > 0 && !is_shown(column) {
+            vec![style::decision(&name, theme::NEEDS_YOU, false)]
+        } else {
+            style::switch(None, &name, is_shown(column))
+        };
+        (column, is_left, button)
+    });
+    let buttons: Vec<_> = buttons.collect();
+    // What is further to the right is at the right edge.
+    let right = buttons.iter().filter(|(_, is_left, _)| !is_left);
+    let right: u16 = right.map(|(_, _, button)| style::width(button) + 1).sum();
+    let right = (area.right() + 1).saturating_sub(right);
+    let (mut x, mut y) = (area.x, area.y);
+    for (column, is_left, button) in buttons {
+        let width = style::width(&button);
+        if !is_single && !is_left {
+            x = x.max(right);
+        }
+        if x + width > area.right() && x > area.x {
+            (x, y) = (area.x, y + 1);
+        }
+        let place = Rect::new(x, y, width, 1).intersection(area);
+        x += width + 1;
+        if !place.is_empty() {
+            frame.render_widget(Line::from(button), place);
+            app.hits.borrow_mut().add(place, Target::Column(column));
+        }
+    }
+    let used = (y + 1 - area.y).min(area.height);
+    Rect {
+        y: area.y + used,
+        height: area.height - used,
+        ..area
+    }
+}
+
+/// The color of a title, and of the band behind it.
+fn colors(column: Column) -> (Color, Color) {
+    match column {
+        Column::Waiting => (theme::SECONDARY, theme::WAITING_BAND),
+        Column::Next => (theme::NEXT, theme::NEXT_BAND),
+        Column::Working => (theme::WORKING, theme::WORKING_BAND),
+        Column::NeedsYou => (theme::NEEDS_YOU, theme::NEEDS_YOU_BAND),
+        Column::Done => (theme::DONE, theme::DONE_BAND),
+    }
+}
+
+fn draw_column(frame: &mut Frame<'_>, app: &App, cards: &Cards, place: &Place, area: Rect) {
+    let column = place.column;
+    let cards = cards.column(column);
+    let pane = Style::new().bg(theme::PANE).fg(theme::TEXT);
+    frame.buffer_mut().set_style(area, pane);
+    let (color, band) = colors(column);
+    let [title, body] = Layout::vertical([Constraint::Length(1), Constraint::Fill(1)]).areas(area);
+    // The line has the color of the band, so it is only visible in a terminal without shades.
+    let line = "\u{2500}".repeat(area.width.into());
+    frame.render_widget(Line::styled(line, Style::new().fg(band).bg(band)), title);
+    let name = cut(
+        &format!(" {} {} ", column.name(), cards.len()),
+        area.width.into(),
+    );
+    frame.render_widget(Line::from(name.fg(color).bold()), title);
+    app.hits.borrow_mut().add_area(area, Area::Column(column));
+
+    // One line below the title and the first and last column stay free.
+    let inner = Rect::new(
+        body.x + 1.min(body.width),
+        body.y + 1.min(body.height),
+        body.width.saturating_sub(2),
+        body.height.saturating_sub(1),
+    );
+    let quiet = |frame: &mut Frame<'_>, text: &str| {
+        let lines = wrap(text, inner.width.into()).into_iter();
+        let lines = lines.map(|line| Line::from(line.fg(theme::QUIET)));
+        frame.render_widget(Paragraph::new(lines.collect::<Vec<_>>()), inner);
+    };
+    match place.shape {
+        Shape::Cards => draw_cards(frame, app, column, cards, inner),
+        Shape::Empty => quiet(
+            frame,
+            match column {
+                Column::Waiting => "Nothing waits.",
+                Column::Next => "Nothing is ready.",
+                Column::Working => "Nobody works.",
+                Column::NeedsYou => "Nothing right now.",
+                Column::Done => "Nothing yet.",
+            },
+        ),
+        Shape::Closed => {
+            app.hits.borrow_mut().add(area, Target::Column(column));
+            quiet(frame, "Click to open");
+        }
+    }
+}
+
+fn draw_cards(frame: &mut Frame<'_>, app: &App, column: Column, cards: &[Card], area: Rect) {
+    let mut rows: Vec<(Line<'static>, Option<Selection>)> = Vec::new();
+    for card in cards {
+        let lines = match column {
+            Column::Done => small_card(app, card, area.width.into()),
+            _ => card_lines(app, card, area.width.into()),
+        };
+        if column != Column::Done && !rows.is_empty() {
+            rows.push((Line::default(), None));
+        }
+        rows.extend(lines.into_iter().map(|line| (line, Some(card.selection))));
+    }
+
+    let (count, visible) = (rows.len(), usize::from(area.height));
+    let top = app.board.top(column);
+    let mut first = top.get().min(count.saturating_sub(visible));
+    let is_selected = |row: &(Line<'_>, Option<Selection>)| row.1.is_some_and(is(app));
+    if app.board.reveals()
+        && let Some(start) = rows.iter().position(is_selected)
+    {
+        let end = rows.iter().rposition(is_selected).unwrap_or(start) + 1;
+        first = first.max(end.saturating_sub(visible)).min(start);
+    }
+    top.set(first);
+    for ((line, selection), row) in rows.into_iter().skip(first).zip(area.rows()) {
+        let Some(selection) = selection else {
+            continue;
+        };
+        let background = if is(app)(selection) {
+            theme::SELECTED
+        } else {
+            theme::RAISED
+        };
+        frame
+            .buffer_mut()
+            .set_style(row, Style::new().bg(background));
+        frame.render_widget(line, row);
+        app.hits.borrow_mut().add(row, Target::Select(selection));
+    }
+    draw_scrollbar(frame, area, first, visible, count);
+}
+
+fn is(app: &App) -> impl Fn(Selection) -> bool {
+    let selected = app.selection;
+    move |selection| selected == Some(selection)
+}
+
+/// The title of a card. Only tasks have numbers.
+fn title(app: &App, selection: Selection) -> String {
+    match selection {
+        Selection::Task(id) => {
+            let title = app.plan.graph.task(id).map_or("", |task| &task.title);
+            format!("{} {title}", id.0)
+        }
+        Selection::Work(id) => {
+            let mut work = app.assignments.iter();
+            let work = work.find(|work| work.id == id);
+            work.map_or_else(String::new, |work| work.title.clone())
+        }
+    }
+}
+
+/// What is left of a card when its work is over.
+fn small_card(app: &App, card: &Card, width: usize) -> Vec<Line<'static>> {
+    let is_selected = is(app)(card.selection);
+    let (edge, mark) = edge(card, is_selected);
+    let title = cut(&title(app, card.selection), width.saturating_sub(5));
+    let title = if is_selected {
+        title.bold()
+    } else {
+        title.fg(theme::SECONDARY)
+    };
+    vec![Line::from(vec![
+        edge,
+        mark,
+        card.state.symbol().fg(card.state.color()),
+        " ".into(),
+        title,
+    ])]
+}
+
+/// The first two columns of a card. The selected one can be recognized without color, too.
+fn edge(card: &Card, is_selected: bool) -> (Span<'static>, Span<'static>) {
+    if is_selected {
+        (SELECTED.fg(theme::ACCENT), CURRENT.fg(theme::ACCENT))
+    } else {
+        (EDGE.fg(card.state.color()), " ".into())
+    }
+}
+
+fn card_lines(app: &App, card: &Card, width: usize) -> Vec<Line<'static>> {
+    let is_selected = is(app)(card.selection);
+    let (edge, mark) = edge(card, is_selected);
+    // The edge, the mark and a free column on the right.
+    let width = width.saturating_sub(3);
+    let mut texts = Vec::new();
+    for line in wrap_at_most(&title(app, card.selection), width, TITLE_LINES) {
+        texts.push(if is_selected {
+            line.bold()
+        } else {
+            line.into()
+        });
+    }
+    if let Some(about) = about(app, card.selection) {
+        texts.push(cut(&about, width).fg(theme::SECONDARY));
+    }
+    let state = format!("{} {}", card.state.symbol(), says(app, card));
+    // What an agent does changes all the time, and must not move the cards below.
+    let most = if Column::of(&card.state) == Some(Column::Working) {
+        1
+    } else {
+        2
+    };
+    for line in wrap_at_most(&state, width, most) {
+        texts.push(line.fg(card.state.color()));
+    }
+    let lines = texts.into_iter().enumerate().map(|(index, text)| {
+        let mark = if index == 0 { mark.clone() } else { " ".into() };
+        Line::from(vec![edge.clone(), mark, text])
+    });
+    lines.collect()
+}
+
+/// The milestone of a task.
+fn about(app: &App, selection: Selection) -> Option<String> {
+    let Selection::Task(id) = selection else {
+        return Some("Not in the plan".into());
+    };
+    let milestone = app.plan.graph.task(id)?.milestone?;
+    let mut milestones = app.plan.graph.milestones.iter();
+    let milestone = milestones.find(|one| one.id == milestone)?;
+    Some(milestone.title.clone())
+}
+
+/// What a card waits for, what its agent does, or what the user has to do.
+fn says(app: &App, card: &Card) -> String {
+    let work = match card.selection {
+        Selection::Task(task) => app.work_on(task),
+        Selection::Work(id) => app.assignments.iter().find(|work| work.id == id),
+    };
+    let latest = work.and_then(|work| latest(app, work));
+    match (&card.state, latest) {
+        (State::Working, Some(latest)) => latest,
+        (State::AgentReviews, Some(latest)) => format!("reviewer: {latest}"),
+        (state, _) => state.words(),
+    }
+}
+
+/// Breaks a text into lines, and cuts the last one if there are too many.
+fn wrap_at_most(text: &str, width: usize, most: usize) -> Vec<String> {
+    let mut lines = wrap(text, width);
+    if lines.len() > most {
+        let rest = lines.split_off(most - 1).concat();
+        lines.push(cut(&rest, width));
+    }
+    lines
+}
+
+/// The keys that only the board has.
+pub fn hints(app: &App) -> Vec<Hint> {
+    let cards = Cards::of(app);
+    let mut hints = Vec::new();
+    if cards.find(app.selection).is_some() {
+        hints.push(("enter", "open"));
+    }
+    hints.push(("b", "close board"));
+    if !cards.is_empty() {
+        hints.push(("arrows", "move"));
+    }
+    if !app.decisions().is_empty() {
+        hints.push(("o", "decide"));
+    }
+    hints
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::app::tests::{
+        activity, assignment, event, opened, planned_work, press, propose, proposing, reviewed,
+    };
+    use crate::app::{Action, Message, View};
+    use crate::board::tests::{planned, work};
+    use crate::form::Purpose;
+    use crate::panes::Pane;
+    use crate::view::tests::{button, cells, click_at, sized};
+    use choreographer_core::assignment::{AssignmentId, AssignmentState};
+    use choreographer_core::graph::{Milestone, MilestoneId, TaskId};
+    use choreographer_core::project::ProjectState;
+    use choreographer_core::protocol::Command;
+    use ratatui::crossterm::event::{KeyCode, KeyModifiers, MouseEvent, MouseEventKind};
+
+    const SIZES: [(u16, u16); 6] = [
+        (200, 60),
+        (160, 50),
+        (120, 40),
+        (80, 24),
+        (60, 24),
+        (50, 24),
+    ];
+
+    /// Many tasks in all columns. The board is open.
+    fn many() -> App {
+        use AssignmentState::{Done, Failed, InReview, NeedsInput, Running};
+        let needs: Vec<&[i64]> = (0..60)
+            .map(|index| if index < 40 { &[][..] } else { &[1][..] })
+            .collect();
+        let mut app = planned(&needs);
+        for (first, state) in [
+            (1, Running),
+            (9, NeedsInput),
+            (13, InReview),
+            (17, Failed),
+            (21, Done),
+        ] {
+            (first..first + 4).for_each(|task| work(&mut app, task, state));
+        }
+        let id = MilestoneId(1);
+        app.plan.graph.milestones.push(Milestone {
+            id,
+            title: "Checkout".into(),
+            goal: String::new(),
+        });
+        for task in &mut app.plan.graph.tasks {
+            task.milestone = Some(id);
+            task.title = format!("{} of the shop, with a title that is long", task.title);
+        }
+        press(&mut app, 'b');
+        app
+    }
+
+    /// Where a text starts.
+    fn find(app: &App, size: (u16, u16), text: &str) -> (u16, u16) {
+        let count = text.chars().count();
+        for (row, cells) in cells(app, size.0, size.1).iter().enumerate() {
+            let is_text = |cells: &[ratatui::buffer::Cell]| {
+                let symbols = cells.iter().map(ratatui::buffer::Cell::symbol);
+                symbols.collect::<String>() == text
+            };
+            if let Some(column) = cells.windows(count).position(is_text) {
+                return (column as u16, row as u16);
+            }
+        }
+        panic!("{text} is missing in\n{}", sized(app, size.0, size.1));
+    }
+
+    fn wheel(app: &mut App, column: u16, row: u16, kind: MouseEventKind) {
+        let modifiers = KeyModifiers::NONE;
+        app.update(Message::Mouse(MouseEvent {
+            kind,
+            column,
+            row,
+            modifiers,
+        }));
+    }
+
+    #[test]
+    fn a_card_says_what_matters_in_its_column() {
+        let mut app = planned(&[&[], &[1], &[], &[], &[]]);
+        work(&mut app, 1, AssignmentState::Running);
+        event(&mut app, activity(11, "> Bash: cargo test"));
+        work(&mut app, 3, AssignmentState::InReview);
+        work(&mut app, 4, AssignmentState::Done);
+        let other = assignment(40, AssignmentState::Failed);
+        app.assignments.push(other);
+        app.assignments.last_mut().unwrap().title = "Bring in commits".into();
+        press(&mut app, 'b');
+        let shown = sized(&app, 200, 60);
+        for text in [
+            "Waiting 1 ",
+            "Next 1 ",
+            "Working 1 ",
+            "Needs you 2 ",
+            "Done 1 ",
+            "\u{25cb} waits for task 1",
+            "\u{25cf} runs cargo test",
+            "\u{25c6} needs your review",
+            "\u{258e} Bring in commits",
+            "Not in the plan",
+            "\u{2713} 4 Task 4",
+            "\u{25cb} waits for a free worker",
+            "m Write to the planner",
+            "b close board",
+        ] {
+            assert!(shown.contains(text), "{text} is missing in\n{shown}");
+        }
+    }
+
+    #[test]
+    fn every_size_shows_the_board_with_many_tasks_and_with_none() {
+        let mut proposed = proposing();
+        proposed.plan.graph.tasks.clear();
+        proposed.plan.states.clear();
+        press(&mut proposed, 'b');
+        let mut empty = opened(ProjectState::Active, &[]);
+        press(&mut empty, 'b');
+        for (width, height) in SIZES {
+            let app = many();
+            let shown = sized(&app, width, height);
+            for column in Column::ALL {
+                assert!(shown.contains(column.name()), "{column:?} in\n{shown}");
+            }
+            assert!(shown.contains("? needs your"), "{shown}");
+            let shown = sized(&empty, width, height);
+            assert!(shown.contains("Press m and tell the"), "{shown}");
+            assert!(shown.contains("Next 0"), "{shown}");
+            let shown = sized(&proposed, width, height);
+            assert!(shown.contains("Press o to read"), "{shown}");
+        }
+        let small = [1, 2, 3, 5, 8, 11];
+        let small = small.iter().flat_map(|w| small.map(|h| (*w, h)));
+        for (width, height) in small.chain([(59, 3), (60, 4), (110, 5), (200, 4), (200, 2)]) {
+            for app in [&mut many(), &mut empty, &mut proposed] {
+                sized(app, width, height);
+                press(app, 'm');
+                sized(app, width, height);
+                app.form = None;
+                press(app, 'j');
+                sized(app, width, height);
+            }
+        }
+    }
+
+    #[test]
+    fn the_button_and_the_key_open_and_close_it() {
+        for size in SIZES {
+            for hidden in [false, true] {
+                let mut app = planned(&[&[]]);
+                if hidden {
+                    sized(&app, size.0, size.1);
+                    press(&mut app, '<');
+                }
+                let (first, last, row) = button(&app, size, " b Board ");
+                for column in [first, last] {
+                    let before = app.panes.focused();
+                    click_at(&mut app, column, row);
+                    assert!(app.board.is_open(), "{size:?}");
+                    // Closing it does not change the panes.
+                    let (column, _, row) = button(&app, size, " b close board ");
+                    click_at(&mut app, column, row);
+                    assert!(!app.board.is_open());
+                    assert_eq!(app.panes.focused(), before);
+                    sized(&app, size.0, size.1);
+                }
+            }
+        }
+        let mut app = planned(&[&[]]);
+        app.help = true;
+        press(&mut app, 'b');
+        assert!(app.board.is_open() && !app.help);
+        app.update(Message::Key(KeyCode::Esc.into()));
+        assert!(!app.board.is_open());
+        press(&mut app, 'm');
+        press(&mut app, 'b');
+        assert_eq!(app.form.as_ref().unwrap().text, "b");
+        assert!(!app.board.is_open());
+    }
+
+    #[test]
+    fn a_message_or_a_task_can_be_written_on_the_board() {
+        for size in SIZES {
+            let mut app = many();
+            let focused = app.panes.focused();
+            press(&mut app, 'm');
+            app.update(Message::Paste("Hello".into()));
+            let shown = sized(&app, size.0, size.1);
+            assert!(
+                shown.contains("Hello\u{2588}") && shown.contains("Working"),
+                "{shown}"
+            );
+            let sent = app.update(Message::Key(KeyCode::Enter.into()));
+            assert!(matches!(&sent[..], [Action::Send(Command::Tell { .. })]));
+            assert!(app.board.is_open());
+            assert_eq!(app.panes.focused(), focused);
+            press(&mut app, 'n');
+            assert!(sized(&app, size.0, size.1).contains("New task: title"));
+        }
+    }
+
+    #[test]
+    fn new_activity_does_not_move_other_cards() {
+        let mut app = planned(&[&[], &[]]);
+        work(&mut app, 1, AssignmentState::Running);
+        work(&mut app, 2, AssignmentState::Running);
+        press(&mut app, 'b');
+        let before = find(&app, (80, 24), "2 Task 2");
+        event(
+            &mut app,
+            activity(11, &format!("> Bash: {}", "word ".repeat(30))),
+        );
+        assert_eq!(find(&app, (80, 24), "2 Task 2"), before);
+    }
+
+    #[test]
+    fn keys_do_not_decide_on_the_board() {
+        use AssignmentState::{Failed, InReview, NeedsInput, Running};
+        for state in [Failed, InReview, NeedsInput, Running] {
+            for key in ['a', 'x', 'r', 'c', 't', 'v', '[', ']', '<', '>'] {
+                let mut app = reviewed(planned_work(&[state]), 11);
+                propose(&mut app, 7);
+                press(&mut app, 'b');
+                assert_eq!(press(&mut app, key), [], "{key} with {state:?}");
+                assert_eq!((&app.form, &app.confirming), (&None, &None));
+                assert!(app.board.is_open());
+            }
+            // Enter shows it, but does not ask for a decision yet.
+            let mut app = reviewed(planned_work(&[state]), 11);
+            press(&mut app, 'b');
+            app.update(Message::Key(KeyCode::Enter.into()));
+            assert!(!app.board.is_open() && app.form.is_none());
+        }
+        let mut app = proposing();
+        press(&mut app, 'o');
+        press(&mut app, 'b');
+        for key in ['a', 'x'] {
+            press(&mut app, key);
+            assert_eq!((&app.form, &app.confirming), (&None, &None));
+        }
+        // The first key only brings back the panes.
+        let mut app = opened(ProjectState::Active, &["check: a"]);
+        press(&mut app, 'b');
+        sized(&app, 120, 40);
+        assert_eq!(press(&mut app, 't'), []);
+        assert!(!app.board.is_open());
+        assert_eq!(press(&mut app, 't').len(), 1);
+    }
+
+    #[test]
+    fn comments_of_a_review_survive_the_board() {
+        let mut app = reviewed(planned_work(&[AssignmentState::InReview; 2]), 11);
+        press(&mut app, ']');
+        press(&mut app, 'c');
+        app.update(Message::Paste("Split this".into()));
+        app.update(Message::Key(KeyCode::Enter.into()));
+        assert!(app.has_comments());
+        press(&mut app, 'b');
+        press(&mut app, 'j');
+        press(&mut app, 'k');
+        app.update(Message::Key(KeyCode::Enter.into()));
+        assert_eq!(app.view(), View::Review);
+        assert!(app.has_comments() && app.reviewing().is_some());
+    }
+
+    #[test]
+    fn o_and_the_items_at_the_top_open_the_decision() {
+        for size in SIZES {
+            let mut app = planned_work(&[AssignmentState::NeedsInput]);
+            press(&mut app, 'b');
+            press(&mut app, 'o');
+            let answer = AssignmentId(11);
+            let is_open = |app: &App| {
+                let form = app.form.as_ref().map(|form| &form.purpose);
+                !app.board.is_open() && form == Some(&Purpose::Answer { assignment: answer })
+            };
+            assert!(is_open(&app));
+            let mut app = planned_work(&[AssignmentState::NeedsInput]);
+            press(&mut app, 'b');
+            let (column, row) = find(&app, size, "? Answer");
+            click_at(&mut app, column, row);
+            assert!(is_open(&app), "{size:?}");
+        }
+        // What the hidden panes show already counts as open only when they are visible.
+        let mut app = reviewed(planned_work(&[AssignmentState::InReview]), 11);
+        press(&mut app, 'b');
+        assert!(!app.decisions()[0].is_open);
+        press(&mut app, 'o');
+        assert!(!app.board.is_open() && app.view() == View::Review);
+    }
+
+    #[test]
+    fn a_click_hits_the_card_that_is_visible_also_after_scrolling() {
+        for size in SIZES {
+            let mut app = many();
+            for steps in [0, 1, 4] {
+                app.board.close();
+                app.selection = None;
+                press(&mut app, 'b');
+                sized(&app, size.0, size.1);
+                let (column, row) = find(&app, size, "needs your");
+                (0..steps).for_each(|_| wheel(&mut app, column, row, MouseEventKind::ScrollDown));
+                // The first title that is visible now.
+                let cells = cells(&app, size.0, size.1);
+                let left = (0..column).rev().find(|x| {
+                    let symbol = cells[usize::from(row)][usize::from(*x)].symbol();
+                    symbol == EDGE
+                });
+                let left = usize::from(left.unwrap());
+                let text = |row: usize| -> String {
+                    let cells = &cells[row][left + 2..];
+                    cells.iter().map(ratatui::buffer::Cell::symbol).collect()
+                };
+                let is_title = |row: &usize| {
+                    cells[*row][left].symbol() == EDGE
+                        && text(*row).split(' ').nth(1) == Some("Task")
+                };
+                let title = (3..usize::from(size.1) - 2).find(is_title).unwrap();
+                let number: i64 = text(title).split(' ').next().unwrap().parse().unwrap();
+                click_at(&mut app, left as u16 + 4, title as u16);
+                assert_eq!(app.selected_id(), Some(TaskId(number)), "{size:?}, {steps}");
+                assert!(app.board.is_open());
+                sized(&app, size.0, size.1);
+                click_at(&mut app, left as u16 + 4, title as u16);
+                assert_eq!(app.selected_id(), Some(TaskId(number)));
+                assert!(!app.board.is_open());
+                assert_eq!(app.panes.focused(), Pane::Details);
+            }
+        }
+    }
+
+    #[test]
+    fn columns_scroll_on_their_own() {
+        let mut app = many();
+        let rows = |app: &App| cells(app, 200, 40);
+        let before = rows(&app);
+        let (column, row) = find(&app, (200, 40), "needs your answer");
+        wheel(&mut app, column, row, MouseEventKind::ScrollDown);
+        let after = rows(&app);
+        let place = usize::from(column);
+        let part = |rows: &[Vec<ratatui::buffer::Cell>], from: usize, to: usize| {
+            let rows = rows[3..38].iter().map(|row| row[from..to].to_vec());
+            rows.collect::<Vec<_>>()
+        };
+        assert_ne!(
+            part(&before, place, place + 9),
+            part(&after, place, place + 9)
+        );
+        assert_eq!(part(&before, 0, 60), part(&after, 0, 60));
+        // The arrows bring the selection into view.
+        for _ in 0..12 {
+            press(&mut app, 'j');
+        }
+        assert!(sized(&app, 200, 40).contains("\u{25b8}20 Task 20"));
+        assert!(app.board.top(Column::NeedsYou).get() > 0);
+        assert_eq!(app.board.top(Column::Waiting).get(), 0);
+    }
+
+    #[test]
+    fn hidden_columns_can_be_opened() {
+        for (size, text) in [
+            ((120, 40), "Waiting 20"),
+            ((120, 40), "Done 4"),
+            ((80, 24), " \u{2190} Waiting 20 "),
+            ((80, 24), " Done 4 \u{2192} "),
+            ((50, 24), " Waiting 20 "),
+            ((50, 24), " Done 4 "),
+        ] {
+            let mut app = many();
+            let (column, row) = find(&app, size, text);
+            click_at(&mut app, column, row);
+            let shown = sized(&app, size.0, size.1);
+            let card = if text.contains("Done") {
+                "\u{2713} 24 Task"
+            } else {
+                "41 Task"
+            };
+            assert!(shown.contains(card), "{text} in\n{shown}");
+            press(&mut app, 'j');
+            let task = app.selected_id().unwrap().0;
+            assert_eq!(task, if text.contains("Done") { 24 } else { 41 });
+        }
+    }
+
+    #[test]
+    fn a_selection_stays_selected_in_the_panes() {
+        let mut app = many();
+        press(&mut app, 'j');
+        let selection = app.selection;
+        press(&mut app, 'b');
+        assert_eq!((app.selection, app.board.is_open()), (selection, false));
+        press(&mut app, 'j');
+        press(&mut app, 'b');
+        assert!(sized(&app, 200, 60).contains(CURRENT));
+    }
+}

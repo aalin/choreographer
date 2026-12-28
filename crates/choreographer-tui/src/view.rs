@@ -1,11 +1,12 @@
 //! Drawing the TUI.
 
+mod board;
 mod details;
 mod graph;
 mod help;
 mod plan;
 mod review;
-mod state;
+pub mod state;
 mod status;
 mod style;
 
@@ -54,9 +55,10 @@ pub fn draw(frame: &mut Frame<'_>, app: &App) {
     let message = app
         .form
         .as_ref()
-        .filter(|form| form.purpose == Purpose::Message);
+        // The board has no other place for a form.
+        .filter(|form| form.purpose == Purpose::Message || app.board.is_open());
     let message_height = match message {
-        _ if app.panes.columns.get() == Columns::Three => 0,
+        _ if app.panes.columns.get() == Columns::Three && !app.board.is_open() => 0,
         None => 1,
         Some(form) => form_height(app, form, frame.area()),
     };
@@ -73,7 +75,11 @@ pub fn draw(frame: &mut Frame<'_>, app: &App) {
 
     status::draw_header(frame, app, header);
     status::draw_status(frame, app, &status, [needs, notices, now]);
-    draw_panes(frame, app, panes);
+    if app.board.is_open() {
+        board::draw_board(frame, app, panes);
+    } else {
+        draw_panes(frame, app, panes);
+    }
     draw_message(frame, app, line);
     draw_footer(frame, app, footer);
 }
@@ -134,6 +140,14 @@ fn draw_frame(frame: &mut Frame<'_>, app: &App, place: &Place, area: Rect) -> Re
             hits.add(button, Target::Pane(*pane));
             frame.render_widget(Line::from(tab), button);
         }
+    }
+    // The first pane is always there, whatever is selected.
+    let board = style::action("b", "Board");
+    let start = line.right().saturating_sub(style::width(&board));
+    if area.x == frame.area().x && x <= start {
+        let button = Rect::new(start, area.y, style::width(&board), 1);
+        hits.add(button, Target::Key(KeyCode::Char('b').into()));
+        frame.render_widget(Line::from(board), button);
     }
     inner
 }
@@ -355,7 +369,7 @@ fn draw_form(frame: &mut Frame<'_>, app: &App, form: &Form, area: Rect) {
 /// The place for messages to the planner: a line, or a box if there is room.
 fn draw_message(frame: &mut Frame<'_>, app: &App, area: Rect) {
     if let Some(form) = &app.form
-        && form.purpose == Purpose::Message
+        && (form.purpose == Purpose::Message || app.board.is_open())
     {
         return draw_form(frame, app, form, area);
     }
@@ -547,15 +561,21 @@ fn hints(app: &App) -> Vec<Hint> {
     if app.connection == Connection::DaemonStopped {
         hints.push(("r", "start the daemon"));
     }
-    if app.panes.is_visible(Pane::Details) {
+    if app.board.is_open() {
+        hints.extend(board::hints(app));
+    } else if app.panes.is_visible(Pane::Details) {
         hints.extend(decision_hints(app));
         hints.extend(view_hints(app));
+        hints.push(("b", "board"));
     } else if app.panes.focused() == Pane::Tasks && app.selection.is_some() {
         hints.push(("enter", "details"));
+        hints.push(("b", "board"));
+    } else {
+        hints.push(("b", "board"));
     }
     hints.push(("q", "leave"));
     if app.connection == Connection::Connected {
-        if app.panes.columns.get() == Columns::Three {
+        if app.panes.columns.get() == Columns::Three && !app.board.is_open() {
             hints.push(("m", "write to planner"));
         }
         hints.push(("n", "new task"));
@@ -564,7 +584,9 @@ fn hints(app: &App) -> Vec<Hint> {
             false => ("p", "resume"),
         });
     }
-    hints.push(("tab", "next pane"));
+    if !app.board.is_open() {
+        hints.push(("tab", "next pane"));
+    }
     if app.connection == Connection::Connected {
         hints.push(("S", "stop"));
     }
@@ -1698,6 +1720,17 @@ pub(crate) mod tests {
             review.update(Message::Paste("Split this".into()));
             review.update(Message::Key(KeyCode::Enter.into()));
             apps.push(review);
+        }
+        for (state, steps) in [(ProjectState::Active, 0), (ProjectState::Paused, 2)] {
+            for has_tasks in [true, false] {
+                let mut board = match has_tasks {
+                    true => planned_work(&states),
+                    false => opened(state, &[]),
+                };
+                press(&mut board, 'b');
+                (0..steps).for_each(|_| drop(press(&mut board, 'l')));
+                apps.push(board);
+            }
         }
         apps
     }

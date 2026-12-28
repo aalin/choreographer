@@ -1,6 +1,7 @@
 //! What the mouse can reach. Drawing records it, so that a click always means what is visible.
 
 use crate::app::{Selection, View};
+use crate::board::Column;
 use crate::panes::Pane;
 use crate::rows::Row as ItemRow;
 use choreographer_core::assignment::AssignmentId;
@@ -24,6 +25,8 @@ pub enum Target {
     Select(Selection),
     /// Shows a task or work, from anywhere.
     Show(Selection),
+    /// Opens a column of the board.
+    Column(Column),
     /// Shows the items that did not fit into a row at the top.
     More(ItemRow),
     /// Moves to a row of the review, or comments on it if the cursor is already there.
@@ -36,6 +39,8 @@ pub enum Area {
     Pane(Pane),
     /// The part of the middle pane with the graph.
     Graph,
+    /// A column of the board.
+    Column(Column),
     Help,
     /// Problems of the project, and commands that the user has to allow.
     Notice,

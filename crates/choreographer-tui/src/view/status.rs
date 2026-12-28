@@ -180,10 +180,14 @@ fn agent(app: &App, work: &Assignment) -> String {
     };
     let name = app.task_of(work.id);
     let name = name.map_or_else(|| cut(&work.title, 24), |task| format!("Task {}", task.0));
-    let project = app.project.as_ref().map(|project| project.path.as_path());
-    let line = app.latest.get(&work.id).zip(project);
-    let does = line.map_or(default.into(), |(line, project)| short(line, project));
+    let does = latest(app, work).unwrap_or_else(|| default.into());
     format!("{name} {role}: {does}")
+}
+
+/// What an agent did last, in a few words.
+pub fn latest(app: &App, work: &Assignment) -> Option<String> {
+    let line = app.latest.get(&work.id)?;
+    Some(short(line, &app.project.as_ref()?.path))
 }
 
 /// Why nothing runs. What helps most comes first.

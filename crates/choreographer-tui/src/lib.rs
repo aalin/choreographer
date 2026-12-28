@@ -5,6 +5,7 @@
 
 mod activity;
 mod app;
+mod board;
 mod form;
 mod graph;
 mod mouse;

@@ -116,11 +116,12 @@ fn states() -> Vec<(State, &'static str)> {
     ]
 }
 
-const KEYS: [(&str, &[(&str, &str)]); 6] = [
+const KEYS: [(&str, &[(&str, &str)]); 7] = [
     (
         "Everywhere",
         &[
             ("o", "go to what needs a decision"),
+            ("b", "show all tasks as a board, or go back to the panes"),
             ("m", "write to the planner"),
             ("n", "add a task yourself, without the planner"),
             (
@@ -133,6 +134,32 @@ const KEYS: [(&str, &[(&str, &str)]); 6] = [
                 "t",
                 "allow the commands of the project, after you have seen all of them",
             ),
+        ],
+    ),
+    (
+        "Board: every task as a card in the column of its stage",
+        &[
+            (
+                "Waiting",
+                "waits for other tasks. What can start soonest is at the top",
+            ),
+            (
+                "Next",
+                "starts when a worker is free, from top to bottom. Tasks without instructions \
+                 come last",
+            ),
+            ("Working", "agents work on it, review it or merge it"),
+            ("Needs you", "a question, a review or a failure"),
+            ("Done", "the highest number is at the top"),
+            (
+                "arrows",
+                "move between cards and columns. h j k l do the same",
+            ),
+            (
+                "enter",
+                "show the card in the panes, where you can decide about it",
+            ),
+            ("b, esc", "close the board"),
         ],
     ),
     (
@@ -189,7 +216,7 @@ const KEYS: [(&str, &[(&str, &str)]); 6] = [
         &[
             (
                 "click",
-                "panes, tasks, lines of a review, boxes of the graph, and every button. \u{25b8} marks what \
+                "panes, tasks, cards, lines of a review, boxes of the graph, and every button. \u{25b8} marks what \
                  is open",
             ),
             ("click again", "open what is selected"),
