@@ -5,6 +5,8 @@
 
 mod app;
 mod form;
+mod graph;
+mod mouse;
 mod review;
 mod view;
 
@@ -12,7 +14,8 @@ use app::{Action, App, Message};
 use choreographer_client::{Client, ConnectError, Paths, Receiver, Sender};
 use choreographer_core::protocol::Command;
 use ratatui::crossterm::event::{
-    self, DisableBracketedPaste, EnableBracketedPaste, Event as TerminalEvent, KeyEventKind,
+    self, DisableBracketedPaste, DisableMouseCapture, EnableBracketedPaste, EnableMouseCapture,
+    Event as TerminalEvent, KeyEventKind, MouseEventKind,
 };
 use ratatui::crossterm::execute;
 use std::io;
@@ -27,9 +30,15 @@ const RETRY: Duration = Duration::from_millis(500);
 pub fn run(paths: &Paths, client: Client, path: PathBuf) -> io::Result<()> {
     let mut terminal = ratatui::try_init()?;
     // Without this, every line break in pasted text looks like the enter key.
-    let _ = execute!(io::stdout(), EnableBracketedPaste);
+    let _ = execute!(io::stdout(), EnableBracketedPaste, EnableMouseCapture);
+    // Otherwise a crash leaves a shell that prints something for every movement of the mouse.
+    let hook = std::panic::take_hook();
+    std::panic::set_hook(Box::new(move |info| {
+        let _ = execute!(io::stdout(), DisableMouseCapture);
+        hook(info);
+    }));
     let result = run_in(&mut terminal, paths, client, path);
-    let _ = execute!(io::stdout(), DisableBracketedPaste);
+    let _ = execute!(io::stdout(), DisableMouseCapture, DisableBracketedPaste);
     ratatui::restore();
     result
 }
@@ -90,6 +99,10 @@ fn read_terminal(outbox: &Outbox<Input>) {
         let input = match event {
             TerminalEvent::Key(key) if key.kind != KeyEventKind::Release => {
                 Input::Message(Message::Key(key))
+            }
+            // Movements without a button are frequent and mean nothing here.
+            TerminalEvent::Mouse(mouse) if mouse.kind != MouseEventKind::Moved => {
+                Input::Message(Message::Mouse(mouse))
             }
             TerminalEvent::Paste(text) => Input::Message(Message::Paste(text)),
             TerminalEvent::Resize(..) => Input::Redraw,

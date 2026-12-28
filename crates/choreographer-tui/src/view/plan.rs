@@ -1,7 +1,8 @@
 //! The plan, proposals to change it, and the conversation with the planner.
 
-use super::{assignment_state, draw_from_top, draw_newest, wrap};
+use super::{SELECTED, assignment_state, draw_from_top, draw_newest, first_visible, graph, wrap};
 use crate::app::App;
+use crate::mouse::{Pane, Target};
 use choreographer_core::graph::{Author, Kind, MilestoneId, Progress, Proposal, Readiness, Task};
 use choreographer_core::protocol::{ChatMessage, Speaker, TaskState};
 use ratatui::Frame;
@@ -14,7 +15,14 @@ use ratatui::widgets::{Block, Paragraph};
 const MESSAGE_LINES: usize = 40;
 
 pub fn draw_plan(frame: &mut Frame<'_>, app: &App, area: Rect) {
-    if let Some(proposal) = app.shown_proposal() {
+    let proposal = app.shown_proposal();
+    if app.as_graph && !app.shown_graph().tasks.is_empty() {
+        // A proposal that does not fit has no graph, only a problem.
+        if proposal.is_none_or(|proposal| proposal.result.is_ok()) {
+            return draw_as_graph(frame, app, area);
+        }
+    }
+    if let Some(proposal) = proposal {
         return draw_proposal(frame, app, proposal, area);
     }
     let details = app.selected_task();
@@ -23,6 +31,8 @@ pub fn draw_plan(frame: &mut Frame<'_>, app: &App, area: Rect) {
         Layout::vertical([Constraint::Fill(1), Constraint::Percentage(lower)]).areas(area);
 
     let mut lines = Vec::new();
+    // The task of each line.
+    let mut shown = Vec::new();
     let mut selected = 0;
     let milestones = app.plan.graph.milestones.iter();
     let headings = milestones.map(|m| (Some(m.id), m.title.as_str()));
@@ -32,13 +42,14 @@ pub fn draw_plan(frame: &mut Frame<'_>, app: &App, area: Rect) {
             continue;
         }
         lines.push(Line::from(format!(" {title}").bold()));
+        shown.push(None);
         for (task, state) in tasks {
             let is_selected = Some(task.id) == app.task;
             if is_selected {
                 selected = lines.len();
             }
-            let line = task_line(app, task, state);
-            lines.push(if is_selected { line.reversed() } else { line });
+            lines.push(task_line(app, task, state, is_selected));
+            shown.push(Some(task.id));
         }
     }
     if lines.is_empty() {
@@ -47,13 +58,31 @@ pub fn draw_plan(frame: &mut Frame<'_>, app: &App, area: Rect) {
     }
     let block = Block::bordered().title(format!(" Plan, revision {} ", app.plan.revision));
     let visible = block.inner(list).height as usize;
-    // Keep the selected task in the middle of a long list.
-    let first = selected.saturating_sub(visible / 2);
-    let first = first.min(lines.len().saturating_sub(visible));
+    let first = first_visible(app.tasks_top.get(), selected, lines.len(), visible);
+    app.tasks_top.set(first);
+    let mut hits = app.hits.borrow_mut();
+    hits.add_pane(list, Pane::List);
+    for (area, task) in block.inner(list).rows().zip(shown.into_iter().skip(first)) {
+        if let Some(task) = task {
+            hits.add(area, Target::Task(task));
+        }
+    }
+    drop(hits);
     let lines = lines.split_off(first);
     frame.render_widget(Paragraph::new(lines).block(block), list);
 
     if let Some(task) = details {
+        draw_task(frame, app, task, bottom);
+    }
+}
+
+fn draw_as_graph(frame: &mut Frame<'_>, app: &App, area: Rect) {
+    let task = app.selected_task();
+    let lower = if task.is_some() { 40 } else { 0 };
+    let [top, bottom] =
+        Layout::vertical([Constraint::Fill(1), Constraint::Percentage(lower)]).areas(area);
+    graph::draw_graph(frame, app, top);
+    if let Some(task) = task {
         draw_task(frame, app, task, bottom);
     }
 }
@@ -63,10 +92,11 @@ fn tasks(app: &App, milestone: Option<MilestoneId>) -> impl Iterator<Item = (&Ta
     tasks.filter(move |(task, _)| task.milestone == milestone)
 }
 
-fn task_line<'a>(app: &App, task: &'a Task, state: &TaskState) -> Line<'a> {
+fn task_line<'a>(app: &App, task: &'a Task, state: &TaskState, is_selected: bool) -> Line<'a> {
     let (label, color) = label(app, state);
+    let mark = if is_selected { SELECTED } else { " " };
     let mut spans = vec![
-        format!("   {label:<13}").fg(color),
+        format!(" {mark} {label:<13}").fg(color),
         format!("{} {}", task.id.0, task.title).into(),
     ];
     let open = task.depends_on.iter().filter(|id| {
@@ -77,10 +107,11 @@ fn task_line<'a>(app: &App, task: &'a Task, state: &TaskState) -> Line<'a> {
     if state.readiness == Readiness::Blocked {
         spans.push(format!("  after {}", open.join(", ")).dark_gray());
     }
-    Line::from(spans)
+    let line = Line::from(spans);
+    if is_selected { line.bold() } else { line }
 }
 
-fn label(app: &App, state: &TaskState) -> (&'static str, Color) {
+pub fn label(app: &App, state: &TaskState) -> (&'static str, Color) {
     match (state.progress, state.readiness) {
         (Progress::Satisfied, _) => ("done", Color::Green),
         (Progress::Finished, _) => ("to be merged", Color::Magenta),
@@ -107,7 +138,7 @@ fn draw_task(frame: &mut Frame<'_>, app: &App, task: &Task, area: Rect) {
     }
     if !task.depends_on.is_empty() {
         let needs = task.depends_on.iter().map(|id| {
-            let title = app.plan.graph.task(*id).map_or("", |task| &task.title);
+            let title = app.shown_graph().task(*id).map_or("", |task| &task.title);
             format!("{} {title}", id.0)
         });
         add("Needs", &needs.collect::<Vec<_>>().join("\n"));
