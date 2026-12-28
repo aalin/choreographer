@@ -73,6 +73,26 @@ pub fn tree(root: &Process) -> Result<Vec<Process>> {
     Ok(found)
 }
 
+/// Names the run in the environment of everything that it starts.
+pub const MARK: &str = "CHOREOGRAPHER_RUN";
+
+/// Processes with this mark, also if they detached from the agent. macOS hides the environment
+/// of its own programs, so this adds to [`tree`] but cannot replace it.
+pub fn marked(mark: &str) -> Result<Vec<Process>> {
+    let output = Command::new("ps")
+        .args(["-axEww", "-o", "pid=,command="])
+        .output()?;
+    let mark = format!("{MARK}={mark}");
+    let text = String::from_utf8_lossy(&output.stdout);
+    let pids: HashSet<i32> = text
+        .lines()
+        .filter(|line| line.split(' ').any(|word| word == mark))
+        .filter_map(|line| line.split_whitespace().next()?.parse().ok())
+        .collect();
+    let rows = table()?.into_iter().map(|row| row.process);
+    Ok(rows.filter(|process| pids.contains(&process.pid)).collect())
+}
+
 /// Gives the agent up to `grace` to end its turn, and then terminates everything it left.
 pub fn stop(root: &Process, grace: Duration) -> Result<()> {
     let family = tree(root)?;

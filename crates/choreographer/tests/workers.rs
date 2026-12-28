@@ -466,3 +466,23 @@ fn a_session_that_the_agent_does_not_know_is_replaced() {
     );
     assert!(messages.contains("Continue?\nAnswer: yes"), "{messages}");
 }
+
+#[test]
+fn a_process_that_detached_from_its_worker_is_stopped() {
+    let workers = Workers::new();
+    let pid = workers.file("pid");
+    let mut client = workers.setup.open();
+    // The parent ends at once, so nothing links the process to the worker any more. It is our
+    // own program because macOS hides the environment of the programs that come with it.
+    let script = format!(
+        "mkfifo '{fifo}'
+        (CHOREOGRAPHER_RUN_TOKEN=x '{program}' mcp <> '{fifo}' > /dev/null 2>&1 & echo $! > '{pid}')
+        submit no_change Done",
+        program = env!("CARGO_BIN_EXE_choreographer"),
+        fifo = workers.file("fifo").display(),
+        pid = pid.display(),
+    );
+    add(&mut client, &workers, "Leaves a server", &script);
+    wait(&mut client, &workers, AssignmentState::Done);
+    wait_until_gone(read_pid(&pid));
+}

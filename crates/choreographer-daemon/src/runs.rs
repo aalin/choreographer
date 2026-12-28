@@ -7,6 +7,7 @@ use crate::server::Server;
 use crate::store::{RunId, StoredAssignment};
 use crate::worktree::Slot;
 use crate::{Error, Result};
+use choreographer_client::Paths;
 use choreographer_core::assignment::{AssignmentId, Outcome, RunEnd};
 use choreographer_core::project::ProjectId;
 use choreographer_core::protocol::{Event, WorkerCall};
@@ -284,7 +285,7 @@ impl Server {
         command
             .envs(&job.config.workspace.env)
             .envs(BLOCK_PUSH)
-            .env("CHOREOGRAPHER_RUN", job.run.0.to_string())
+            .env(process::MARK, mark(&self.paths, job.run))
             .process_group(0)
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
@@ -365,6 +366,7 @@ impl Server {
             }
         }
         let status = child.wait()?;
+        family.extend(process::marked(&mark(&self.paths, job.run))?);
         process::terminate(&family.into_iter().collect::<Vec<_>>())?;
         Ok(Some(status))
     }
@@ -426,6 +428,13 @@ impl crate::server::State {
             self.publish(active.project, Event::Activity { assignment, line });
         }
     }
+}
+
+/// Identifies a run among all installations on this computer. Without spaces, because `ps`
+/// separates variables with them.
+pub(crate) fn mark(paths: &Paths, run: RunId) -> String {
+    let directory = paths.runs().join(run.0.to_string());
+    directory.to_string_lossy().replace(' ', "_")
 }
 
 /// Makes git treat every push address as invalid. A rule against the command `git push` would

@@ -145,7 +145,7 @@ Goal: a task that you write by hand becomes a commit on its own branch.
   - [x] Store raw agent output in files, with references in the database
   - [x] Add assignment and run IDs to the logs
   - [x] Detect runs with no activity, and enforce optional time and cost limits
-  - [ ] Find processes that detached between two looks at the process tree, by the run ID in their environment
+  - [x] Find processes that detached from an agent by a mark in their environment. macOS hides it for its own programs
 - [x] Worktrees
   - [x] Create `choreographer/integration` from the default branch
   - [x] Keep a pool of worktree slots outside the project directory, at most one per worker

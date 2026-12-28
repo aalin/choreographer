@@ -7,7 +7,7 @@ use crate::agent;
 use crate::config::{GlobalConfig, ProjectConfig};
 use crate::process::{self, Process};
 use crate::repository;
-use crate::runs::{Active, Job, OUTPUT, Stop};
+use crate::runs::{Active, Job, OUTPUT, Stop, mark};
 use crate::store::{Store, StoredAssignment, StoredProject};
 use crate::worktree::Slot;
 use crate::{Error, Result};
@@ -114,6 +114,7 @@ fn recover(store: &mut Store, paths: &Paths) -> Result<()> {
             // There is no connection to these agents any more, so they cannot go on.
             process::terminate(&process::tree(&process)?)?;
         }
+        process::terminate(&process::marked(&mark(paths, run))?)?;
         let id = store.end_run(run, &RunEnd::Crashed, None, None)?;
         warn!(
             run = run.0,
