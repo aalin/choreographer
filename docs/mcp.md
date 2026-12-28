@@ -1,6 +1,6 @@
 # Use Choreographer from your own agents
 
-`choreographer mcp` is an MCP server. With it, a Claude Code or Codex session of yours can explain a project's plan and propose changes.
+`choreographer mcp` is an MCP server. With it, a Claude Code or Codex session of yours can explain a project's plan, propose changes, and control the work.
 
 ## Setup
 
@@ -29,10 +29,18 @@ All tools use the project in the current directory, unless the agent passes anot
 | `change_plan` | Changes the graph |
 | `tell_planner`, `read_conversation` | Write to the planner, and read its answers |
 | `read_work` | Shows what a worker did |
+| `pause_project` | Starts nothing new. Current runs finish |
+| `resume_project` | Allows new work after a pause or a stop |
+| `stop_project` | Ends the running processes and keeps their work. The project starts again when you open it or it is resumed |
+| `cancel_work` | Gives up an assignment, and stops its worker if it is running. The task is open again, without a specification |
+| `retry_work` | Continues an assignment that failed |
+
+`read_work`, `cancel_work` and `retry_work` take the number of an assignment, not of a task. `read_task` shows it as the `id` in `work`.
 
 ## Limits
 
 - Changes follow the same rules as those of the planner. New, removed and reworded tasks wait until you accept them in the TUI. An agent cannot accept them, because Choreographer could not tell your decision from the agent's.
-- The history shows that a change came from a connected agent.
-- A connected agent does not count as a client. Work only starts while the project is open in the TUI.
+- The history shows that a change came from a connected agent. The project's log does the same when an agent pauses, resumes or stops the project, or cancels or retries work.
+- An agent can only cancel or retry work of the project that it names. Work that is done or cancelled cannot be cancelled, and only failed work can be retried.
+- A connected agent does not count as a client. Work only starts while the project is open in the TUI, also after `resume_project` and `retry_work`.
 - Agents that Choreographer runs cannot use these tools, even if they are in your global settings.

@@ -5,12 +5,12 @@ use crate::agent::Role;
 use crate::config::ProjectConfig;
 use crate::config::Workspace;
 use crate::server::{Server, State};
-use crate::store::{Change, Decision, Owner, StoredProject};
+use crate::store::{Change, Decision, Owner, StoredAssignment, StoredProject};
 use crate::supervise::{Active, Context, mark};
 use crate::worktree::Slot;
 use crate::{Error, Result};
 use choreographer_client::Paths;
-use choreographer_core::assignment::RunEnd;
+use choreographer_core::assignment::{AssignmentId, RunEnd};
 use choreographer_core::graph::{Author, Graph, Progress, Readiness, Task, TaskId};
 use choreographer_core::project::ProjectId;
 use choreographer_core::protocol::{Event, Plan, PlanCall, Speaker, TalkCall, TaskState};
@@ -292,15 +292,24 @@ impl State {
                 Ok(json!({ "messages": chat }).to_string())
             }
             TalkCall::ReadWork { assignment } => {
-                let found = self.store.assignment(assignment)?;
-                if found.project != project {
-                    let message = format!("this project has no assignment {}", assignment.0);
-                    return Err(Error(message));
-                }
+                let found = self.assignment_of(project, assignment)?;
                 let activity = self.activity_lines(assignment)?;
                 Ok(json!({ "work": found.shown, "activity": activity }).to_string())
             }
         }
+    }
+
+    /// Finds an assignment for a connected agent, which may only reach the project it named.
+    pub(crate) fn assignment_of(
+        &self,
+        project: ProjectId,
+        id: AssignmentId,
+    ) -> Result<StoredAssignment> {
+        let found = self.store.assignment(id)?;
+        if found.project != project {
+            return Err(Error(format!("this project has no assignment {}", id.0)));
+        }
+        Ok(found)
     }
 
     /// Answers a call to one of the planning tools.
@@ -364,9 +373,7 @@ impl State {
             }
             PlanCall::CancelWork { task, reason } => {
                 if author != Author::Planner {
-                    return Err(Error(
-                        "only the planner and the user can cancel work".into(),
-                    ));
+                    return Err(Error("only the planner can cancel work by its task".into()));
                 }
                 let assignment = self.store.task_assignments(project)?.remove(&task);
                 let assignment =

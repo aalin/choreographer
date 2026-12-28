@@ -746,6 +746,113 @@ fn a_connected_agent_can_talk_to_the_planner() {
     assert!(connected(&workers, "read_conversation", "{}").contains("Reply 2"));
 }
 
+fn history(client: &mut Client, workers: &Workers) -> String {
+    open(client, &workers.setup.project()).1.join("\n")
+}
+
+#[test]
+fn a_connected_agent_can_pause_and_resume_a_project() {
+    let workers = Workers::new();
+    let mut client = workers.setup.open();
+    let answer = connected(&workers, "pause_project", "{}");
+    assert!(answer.contains("current runs finish"), "{answer}");
+    assert_eq!(workers.setup.state(&mut client), ProjectState::Paused);
+    let answer = connected(&workers, "resume_project", "{}");
+    assert!(answer.contains("new runs may start"), "{answer}");
+    assert_eq!(workers.setup.state(&mut client), ProjectState::Active);
+    let log = history(&mut client, &workers);
+    assert!(log.contains("A connected agent paused"), "{log}");
+    assert!(log.contains("A connected agent resumed"), "{log}");
+
+    connected(&workers, "pause_project", "{}");
+    drop(client);
+    let mut observer = workers.setup.start();
+    eventually("the client is gone", || {
+        workers.setup.status(&mut observer).clients == 0
+    });
+    let answer = connected(&workers, "resume_project", "{}");
+    assert!(answer.contains("no client is connected"), "{answer}");
+    assert_eq!(workers.setup.state(&mut observer), ProjectState::Idle);
+}
+
+#[test]
+fn a_connected_agent_can_stop_a_project_and_the_work_is_kept() {
+    let workers = Workers::new();
+    let pid = workers.file("pid");
+    let mut client = workers.setup.open();
+    add(&mut client, &workers, "Long", &long_task(&pid));
+    let process = read_pid(&pid);
+    let answer = connected(&workers, "stop_project", "{}");
+    assert!(answer.contains("work is kept"), "{answer}");
+    wait_until_gone(process);
+    eventually("the run has ended", || {
+        workers.setup.status(&mut client).runs == 0
+    });
+    assert_eq!(workers.setup.state(&mut client), ProjectState::Stopped);
+    assert_eq!(
+        workers.git(&["show", "choreographer/work/1:new"]),
+        "unfinished"
+    );
+    let log = history(&mut client, &workers);
+    assert!(log.contains("A connected agent stopped"), "{log}");
+    assert_continued(&mut client, &workers);
+}
+
+#[test]
+fn a_connected_agent_can_cancel_running_work() {
+    let workers = Workers::new();
+    let pid = workers.file("pid");
+    let mut client = workers.setup.open();
+    add(&mut client, &workers, "Long", &long_task(&pid));
+    let process = read_pid(&pid);
+    let answer = connected(&workers, "cancel_work", r#"{"assignment":1}"#);
+    assert!(answer.contains("open again"), "{answer}");
+    wait(&mut client, &workers, AssignmentState::Cancelled);
+    wait_until_gone(process);
+    let progress = opened(&mut client, &workers).plan.states[0].progress;
+    assert_eq!(progress, Progress::Open);
+    let log = history(&mut client, &workers);
+    assert!(log.contains("A connected agent cancelled #1"), "{log}");
+
+    let answer = connected(&workers, "cancel_work", r#"{"assignment":1}"#);
+    assert!(answer.contains("already ended"), "{answer}");
+    assert!(answer.contains(r#""isError":true"#), "{answer}");
+}
+
+#[test]
+fn a_connected_agent_can_retry_failed_work_of_the_same_project() {
+    let workers = Workers::new();
+    let mut client = workers.setup.open();
+    let script = "[ $turn -lt 3 ] || submit research 'Found it.'";
+    add(&mut client, &workers, "Forgets to report", script);
+    wait(&mut client, &workers, AssignmentState::Failed);
+
+    let other = workers.setup.repository("other");
+    open(&mut workers.setup.start(), &other);
+    let foreign = format!(r#"{{"assignment":1,"project":{other:?}}}"#);
+    for tool in ["cancel_work", "retry_work"] {
+        let answer = connected(&workers, tool, &foreign);
+        assert!(answer.contains("has no assignment 1"), "{answer}");
+        assert!(answer.contains(r#""isError":true"#), "{answer}");
+    }
+    let state = assignments(&mut client, &workers)[0].state;
+    assert_eq!(state, AssignmentState::Failed);
+
+    let answer = connected(&workers, "retry_work", r#"{"assignment":1}"#);
+    assert!(answer.contains("is queued"), "{answer}");
+    eventually("the retry succeeds", || {
+        assignments(&mut client, &workers)[0].state == AssignmentState::Done
+    });
+    assert_eq!(workers.messages().len(), 1, "it was the same session");
+    let log = history(&mut client, &workers);
+    assert!(
+        log.contains("#1 Trying again for a connected agent"),
+        "{log}"
+    );
+    let answer = connected(&workers, "retry_work", r#"{"assignment":1}"#);
+    assert!(answer.contains("only failed work"), "{answer}");
+}
+
 #[test]
 fn a_worker_cannot_use_the_tools_for_connected_agents() {
     let workers = Workers::new();
