@@ -63,6 +63,7 @@ human_paths = ["migrations/"]
 [limits]
 idle_minutes = 60
 run_minutes = 120
+finish_seconds = 10             # for an agent that is done but does not end
 cost_usd = 5.0                  # per run, has no effect with Codex
 ```
 

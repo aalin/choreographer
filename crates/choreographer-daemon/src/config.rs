@@ -125,6 +125,9 @@ pub struct Limits {
     pub idle_minutes: f64,
     /// Minutes for a whole run.
     pub run_minutes: Option<f64>,
+    /// Seconds that an agent may stay open after its last turn, before it is stopped. This is no
+    /// failure.
+    pub finish_seconds: f64,
     /// Has no effect with Codex, which does not report costs.
     pub cost_usd: Option<f64>,
 }
@@ -134,6 +137,7 @@ impl Default for Limits {
         Self {
             idle_minutes: 60.0,
             run_minutes: None,
+            finish_seconds: 10.0,
             cost_usd: None,
         }
     }
