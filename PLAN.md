@@ -54,17 +54,17 @@ You run `choreographer` in a project directory and get a TUI. A background daemo
 
 Goal: a compiling workspace, and answers to the questions that could change the design.
 
-- [ ] Set up the repository
-  - [ ] Add a `.gitignore`
-  - [ ] Create the Cargo workspace
-    - [ ] `choreographer-core`: domain types, graph rules, scheduler and client protocol, with no I/O
-    - [ ] `choreographer-daemon`: storage, processes, git and agent adapters
-    - [ ] `choreographer-tui`: the ratatui client
-    - [ ] `choreographer`: the binary, with `clap` subcommands
-  - [ ] Add formatting, clippy and test commands, and run them in CI
+- [x] Set up the repository
+  - [x] Add a `.gitignore`
+  - [x] Create the Cargo workspace
+    - [x] `choreographer-core`: domain types, graph rules, scheduler and client protocol, with no I/O
+    - [x] `choreographer-daemon`: storage, processes, git and agent adapters
+    - [x] `choreographer-tui`: the ratatui client
+    - [x] `choreographer`: the binary, with `clap` subcommands
+  - [x] Add formatting, clippy and test commands (`bin/check`), and run them in CI
 - [ ] Keep builds fast and small
-  - [ ] Set `debug = "line-tables-only"` for our crates and `debug = false` for dependencies in the dev profile
-  - [ ] Leave the future GUI crate out of `default-members`, so normal builds never compile gpui
+  - [x] Set `debug = "line-tables-only"` for our crates and `debug = false` for dependencies in the dev profile
+  - [x] Leave the future GUI crate out of `default-members`, so normal builds never compile gpui
   - [ ] Record clean build time, incremental build time and `target` size as a baseline
 - [ ] Spike: control Claude Code from a Rust process
   - [ ] Start with `-p`, stream-json input and output, and our own `--session-id`

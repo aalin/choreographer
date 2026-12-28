@@ -1,0 +1,13 @@
+[package]
+name = "choreographer-core"
+description = "Domain types, graph rules, scheduling and client protocol, without I/O"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+
