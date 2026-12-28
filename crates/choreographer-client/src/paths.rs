@@ -91,6 +91,11 @@ impl Paths {
         self.home.join("runs")
     }
 
+    /// How the user has arranged the panes of the TUI, with one file per project.
+    pub fn layouts(&self) -> PathBuf {
+        self.home.join("layouts")
+    }
+
     pub fn database(&self) -> PathBuf {
         self.home.join("choreographer.db")
     }

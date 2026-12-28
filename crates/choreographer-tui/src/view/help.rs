@@ -231,6 +231,14 @@ const KEYS: [(&str, &[(&str, &str)]); 8] = [
             ),
             ("page up/down", "scroll the details, or the conversation"),
             ("< >", "hide or show the tasks, or the conversation"),
+            (
+                "+ -",
+                "make the pane with the focus wider or narrower. The middle takes from both sides",
+            ),
+            (
+                "=",
+                "back to the normal widths. Widths and hidden panes are kept for the next start",
+            ),
         ],
     ),
     (
@@ -283,6 +291,14 @@ const KEYS: [(&str, &[(&str, &str)]); 8] = [
             (
                 "drag",
                 "move the graph. Shift and the wheel move it sideways",
+            ),
+            (
+                "drag \u{2503}",
+                "move the border between two panes. A double click brings back the normal width",
+            ),
+            (
+                "\u{2039} \u{203a}",
+                "in the title of a pane, hide it. At the edge of the screen, show it again",
             ),
             (
                 "select text",

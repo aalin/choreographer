@@ -9,6 +9,7 @@ mod board;
 mod editor;
 mod form;
 mod graph;
+mod layout;
 mod links;
 mod markdown;
 mod mouse;
@@ -24,6 +25,7 @@ mod view;
 use app::{Action, App, Message};
 use choreographer_client::{Client, ConnectError, Paths, Receiver, Sender};
 use choreographer_core::protocol::{Command, Reply, ServerMessage};
+use layout::Keeper;
 use links::LinkBackend;
 use notify::Notifier;
 use ratatui::Terminal;
@@ -106,6 +108,7 @@ fn run_in(paths: &Paths, client: Client, path: PathBuf, notifier: &mut Notifier)
 
     let mode = theme::Mode::detect(|name| std::env::var(name).ok());
     let mut app = App::new(path);
+    let mut layout = Keeper::new(paths);
     let backend = LinkBackend::new(io::stdout(), app.markdown.links().clone());
     let mut terminal = Terminal::new(backend)?;
     let mut sender = None;
@@ -149,6 +152,11 @@ fn run_in(paths: &Paths, client: Client, path: PathBuf, notifier: &mut Notifier)
                 actions
             }
         };
+        if actions.contains(&Action::Quit) {
+            // Nobody will release the button any more.
+            app.panes.release();
+        }
+        layout.update(&mut app);
         for action in actions {
             match action {
                 Action::Quit => return Ok(()),

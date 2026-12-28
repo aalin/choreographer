@@ -1,6 +1,7 @@
 //! Drawing the TUI.
 
 mod board;
+mod borders;
 mod details;
 mod graph;
 mod help;
@@ -99,7 +100,7 @@ pub fn draw(frame: &mut Frame<'_>, app: &App) {
 fn draw_panes(frame: &mut Frame<'_>, app: &App, area: Rect) {
     let places = app.panes.places();
     let columns = app.panes.columns.get();
-    let (tasks, planner) = panes::side_widths(columns, area.width);
+    let (tasks, planner) = app.panes.widths(area.width);
     let widths = places.iter().map(|place| match (place.shown, columns) {
         (Pane::Tasks, Columns::Two | Columns::Three) => Constraint::Length(tasks),
         (Pane::Planner, Columns::Three) => Constraint::Length(planner),
@@ -120,6 +121,7 @@ fn draw_panes(frame: &mut Frame<'_>, app: &App, area: Rect) {
             draw_usage(frame, app, *area);
         }
     }
+    borders::draw_borders(frame, app, &areas);
 }
 
 /// Draws the background and the title of a pane, and returns what is inside.
@@ -136,7 +138,8 @@ fn draw_frame(frame: &mut Frame<'_>, app: &App, place: &Place, area: Rect) -> Re
     hits.add_area(area, Area::Pane(place.shown));
     // The last column stays free.
     let line = Rect::new(area.x, area.y, area.width.saturating_sub(1), 1);
-    let mut x = area.x + 1;
+    let line = borders::draw_toggles(frame, app, &mut hits, place.shown, line);
+    let mut x = line.x + 1;
     for pane in &place.tabs {
         let name = format!("{} {pane:?}", pane.number());
         let is_shown = *pane == place.shown;
@@ -849,6 +852,7 @@ pub(crate) mod tests {
     };
     use crate::app::{Action, Message};
     use crate::board::tests::{hold, planned as with_needs};
+    use crate::layout::{PaneLayout, Share};
     use choreographer_core::assignment::AssignmentId;
     use choreographer_core::graph::TaskId;
     use choreographer_core::project::ProjectState;
@@ -1122,6 +1126,16 @@ pub(crate) mod tests {
             row,
             modifiers: KeyModifiers::NONE,
         }))
+    }
+
+    /// Does something with the mouse at a place on the screen.
+    pub fn drag(app: &mut App, kind: MouseEventKind, (column, row): (u16, u16)) {
+        app.update(Message::Mouse(MouseEvent {
+            kind,
+            column,
+            row,
+            modifiers: KeyModifiers::NONE,
+        }));
     }
 
     /// A form for work that asks nothing in particular.
@@ -1998,11 +2012,38 @@ pub(crate) mod tests {
                     app.panes.focus(pane);
                     sized(&app, width, height);
                 }
+                let usual = app.panes.layout();
+                // With one pane, there is nothing to choose.
+                for layout in layouts().into_iter().filter(|_| width >= 60) {
+                    app.panes.restore(layout);
+                    sized(&app, width, height);
+                }
+                app.panes.restore(usual);
                 app.help = true;
                 sized(&app, width, height);
                 app.help = false;
             }
         }
+    }
+
+    /// Widths that do not fit everywhere, with and without hidden panes.
+    fn layouts() -> Vec<PaneLayout> {
+        let share = |columns| Some(Share { columns, of: 200 });
+        let mut layouts = Vec::new();
+        for (tasks, planner) in [(124, 34), (25, 133), (200, 200)] {
+            for (tasks_hidden, planner_hidden) in
+                [(false, false), (true, false), (false, true), (true, true)]
+            {
+                layouts.push(PaneLayout {
+                    tasks: share(tasks),
+                    planner: share(planner),
+                    tasks_of_two: share(tasks),
+                    tasks_hidden,
+                    planner_hidden,
+                });
+            }
+        }
+        layouts
     }
 
     /// The panes that are visible, by something that only they contain.

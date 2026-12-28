@@ -1,6 +1,8 @@
-//! Which panes are visible, and which one has the focus.
+//! Which panes are visible, how wide they are, and which one has the focus.
 
+use crate::layout::{PaneLayout, Share};
 use std::cell::Cell;
+use std::time::{Duration, Instant};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Pane {
@@ -40,15 +42,38 @@ impl Columns {
 /// The columns between two panes.
 pub const GAP: u16 = 1;
 
-/// The widths of the tasks and of the conversation. With three panes, all of them grow with the
-/// terminal. The middle gets the rest.
-pub fn side_widths(columns: Columns, width: u16) -> (u16, u16) {
+/// The tasks do not get narrower than this: their title, the button that hides them and the one
+/// for the board fit exactly.
+const LEAST_TASKS: u16 = 25;
+/// The conversation does not get narrower than this. The title of an unsent message fits with its
+/// button.
+const LEAST_PLANNER: u16 = 34;
+
+/// What is left for the pane in the middle, at least.
+fn least_middle(columns: Columns) -> u16 {
+    match columns {
+        // Both tabs fit, and at 60 columns there is still something to choose.
+        Columns::One | Columns::Two => 30,
+        // Two tabs, a button for hidden tasks and the one for the board fit, and code of a review
+        // can still be read.
+        Columns::Three => 40,
+    }
+}
+
+/// How many columns a key adds or removes.
+const STEP: u16 = 2;
+/// Two clicks within this time are a double click.
+const DOUBLE_CLICK: Duration = Duration::from_millis(400);
+
+/// The normal widths of the tasks and of the conversation. With three panes, all of them grow with
+/// the terminal. The middle gets the rest.
+fn side_widths(columns: Columns, width: u16) -> (u16, u16) {
     /// The middle does not get narrower than this.
     const DETAILS: u16 = 50;
     let percent = |part: u16| (u32::from(width) * u32::from(part) / 100) as u16;
     match columns {
         Columns::One => (0, 0),
-        Columns::Two => (percent(35).clamp(22, 30), 0),
+        Columns::Two => (percent(35).clamp(LEAST_TASKS, 30), 0),
         Columns::Three => {
             let planner = percent(32).clamp(38, 90);
             let rest = width.saturating_sub(planner + 2 * GAP + DETAILS);
@@ -64,17 +89,30 @@ pub struct Place {
     pub tabs: Vec<Pane>,
 }
 
+/// The button of the mouse was pressed on the border of a side pane.
+#[derive(Debug, Clone, Copy)]
+struct Grab {
+    pane: Pane,
+    /// How far the mouse was to the right of the border.
+    offset: i32,
+    /// A double click ends with a pressed button, too, but must not move anything.
+    moves: bool,
+}
+
 /// The pane with the focus is always visible.
 #[derive(Debug)]
 pub struct Panes {
     focused: Pane,
     /// What two columns show next to the tasks.
     beside: Pane,
-    tasks_hidden: bool,
-    /// Only for three columns. Two have no place for the conversation of its own.
-    planner_hidden: bool,
+    /// What the user has changed. It stays when the terminal is too small for it.
+    layout: PaneLayout,
+    grab: Option<Grab>,
+    /// The last click on a border.
+    clicked: Option<(Pane, Instant)>,
     /// Set by drawing, because only it knows the size of the terminal.
     pub columns: Cell<Columns>,
+    width: Cell<u16>,
 }
 
 impl Default for Panes {
@@ -82,9 +120,11 @@ impl Default for Panes {
         Self {
             focused: Pane::Tasks,
             beside: Pane::Details,
-            tasks_hidden: false,
-            planner_hidden: false,
+            layout: PaneLayout::default(),
+            grab: None,
+            clicked: None,
             columns: Cell::new(Columns::Three),
+            width: Cell::new(0),
         }
     }
 }
@@ -97,22 +137,25 @@ impl Panes {
     pub fn is_visible(&self, pane: Pane) -> bool {
         match (self.columns.get(), pane) {
             (Columns::One, _) => self.focused == pane,
-            (_, Pane::Tasks) => !self.tasks_hidden,
+            // The focus can be there since the terminal was smaller.
+            (_, Pane::Tasks) => !self.layout.tasks_hidden || self.focused == pane,
             (Columns::Two, _) => self.beside == pane,
             (Columns::Three, Pane::Details) => true,
-            (Columns::Three, Pane::Planner) => !self.planner_hidden,
+            (Columns::Three, Pane::Planner) => !self.layout.planner_hidden || self.focused == pane,
         }
     }
 
     pub fn focus(&mut self, pane: Pane) {
         self.focused = pane;
-        match pane {
-            Pane::Tasks => self.tasks_hidden = false,
-            Pane::Details => self.beside = pane,
-            Pane::Planner => {
-                self.beside = pane;
-                self.planner_hidden = false;
-            }
+        if pane != Pane::Tasks {
+            self.beside = pane;
+        }
+        // A pane without a place of its own says nothing about what the user wants in a larger
+        // terminal.
+        match (self.columns.get(), pane) {
+            (Columns::Two | Columns::Three, Pane::Tasks) => self.layout.tasks_hidden = false,
+            (Columns::Three, Pane::Planner) => self.layout.planner_hidden = false,
+            _ => {}
         }
     }
 
@@ -137,9 +180,9 @@ impl Panes {
         match (self.columns.get(), pane) {
             (Columns::One, _) => return self.focus(Pane::Details),
             (Columns::Two, Pane::Planner) => self.beside = Pane::Details,
-            (_, Pane::Tasks) => self.tasks_hidden = true,
+            (_, Pane::Tasks) => self.layout.tasks_hidden = true,
             (Columns::Three, Pane::Planner) => {
-                self.planner_hidden = true;
+                self.layout.planner_hidden = true;
                 self.beside = Pane::Details;
             }
             (_, Pane::Details) => return,
@@ -154,7 +197,7 @@ impl Panes {
     pub fn next(&mut self, forward: bool) {
         let is_hidden = |pane| match self.columns.get() {
             Columns::One => false,
-            Columns::Two => pane == Pane::Tasks && self.tasks_hidden,
+            Columns::Two => pane == Pane::Tasks && !self.is_visible(pane),
             Columns::Three => !self.is_visible(pane),
         };
         let step = if forward { 1 } else { Pane::ALL.len() - 1 };
@@ -196,6 +239,208 @@ impl Panes {
             places.push(place(Pane::Planner));
         }
         places
+    }
+
+    pub fn layout(&self) -> PaneLayout {
+        self.layout
+    }
+
+    /// Continues with an earlier layout.
+    pub fn restore(&mut self, layout: PaneLayout) {
+        self.layout = layout;
+        let is_hidden = match self.focused {
+            Pane::Tasks => layout.tasks_hidden,
+            Pane::Details => false,
+            Pane::Planner => layout.planner_hidden,
+        };
+        if is_hidden {
+            self.focus(Pane::Details);
+        }
+    }
+
+    /// The widths of the tasks and of the conversation in a terminal of this width, or 0 for what
+    /// has no place of its own. The middle gets the rest.
+    pub fn widths(&self, width: u16) -> (u16, u16) {
+        self.width.set(width);
+        self.fitting()
+    }
+
+    /// What the user wants, even if there is no room for it.
+    fn wanted(&self) -> (u16, u16) {
+        let (columns, width) = (self.columns.get(), self.width.get());
+        let (tasks, planner) = side_widths(columns, width);
+        let share = |share: Option<Share>, normal| share.map_or(normal, |share| share.at(width));
+        let tasks = match columns {
+            Columns::One => return (0, 0),
+            Columns::Two => share(self.layout.tasks_of_two, tasks),
+            Columns::Three => share(self.layout.tasks, tasks),
+        };
+        let planner = share(self.layout.planner, planner).max(LEAST_PLANNER);
+        let has_planner = columns == Columns::Three && self.is_visible(Pane::Planner);
+        (
+            if self.is_visible(Pane::Tasks) {
+                tasks.max(LEAST_TASKS)
+            } else {
+                0
+            },
+            if has_planner { planner } else { 0 },
+        )
+    }
+
+    /// Takes away what the middle needs, from both sides by what they have to spare.
+    fn fitting(&self) -> (u16, u16) {
+        let (tasks, planner) = self.wanted();
+        let room = self.room(tasks > 0, planner > 0);
+        let missing = (u32::from(tasks) + u32::from(planner)).saturating_sub(room.into());
+        let spare_tasks = u32::from(tasks.saturating_sub(LEAST_TASKS));
+        let spare = spare_tasks + u32::from(planner.saturating_sub(LEAST_PLANNER));
+        if missing == 0 || spare == 0 {
+            return (tasks, planner);
+        }
+        let missing = missing.min(spare);
+        let from_tasks = missing * spare_tasks / spare;
+        let from_planner = missing - from_tasks;
+        (tasks - from_tasks as u16, planner - from_planner as u16)
+    }
+
+    /// What both sides can have together.
+    fn room(&self, has_tasks: bool, has_planner: bool) -> u16 {
+        let gaps = GAP * (u16::from(has_tasks) + u16::from(has_planner));
+        let middle = least_middle(self.columns.get());
+        self.width.get().saturating_sub(gaps + middle)
+    }
+
+    /// Changes the width of a side pane as far as possible. The other one stays as it is. Returns
+    /// whether something has changed.
+    fn resize(&mut self, pane: Pane, size: u16) -> bool {
+        let (tasks, planner) = self.fitting();
+        let (shown, other, least) = match pane {
+            Pane::Tasks => (tasks, planner, LEAST_TASKS),
+            Pane::Details => return false,
+            Pane::Planner => (planner, tasks, LEAST_PLANNER),
+        };
+        let most = self.room(tasks > 0, planner > 0).saturating_sub(other);
+        if shown == 0 || most < least {
+            return false;
+        }
+        let size = size.clamp(least, most);
+        if size == shown {
+            return false;
+        }
+        // Otherwise the other one would take the room that this one leaves.
+        let wanted = self.wanted();
+        if pane != Pane::Tasks && wanted.0 != tasks {
+            self.store(Pane::Tasks, tasks);
+        }
+        if pane != Pane::Planner && wanted.1 != planner {
+            self.store(Pane::Planner, planner);
+        }
+        self.store(pane, size);
+        true
+    }
+
+    fn store(&mut self, pane: Pane, columns: u16) {
+        let of = self.width.get();
+        *self.share(pane) = Some(Share { columns, of });
+    }
+
+    /// Where the width of a side pane is kept. Two columns have their own, because a third one
+    /// changes what is a good width.
+    fn share(&mut self, pane: Pane) -> &mut Option<Share> {
+        match (pane, self.columns.get()) {
+            (Pane::Planner, _) => &mut self.layout.planner,
+            (_, Columns::Two) => &mut self.layout.tasks_of_two,
+            _ => &mut self.layout.tasks,
+        }
+    }
+
+    /// Makes the pane with the focus wider or narrower. The middle takes from both sides, or gives
+    /// to both. Returns whether something has changed.
+    pub fn widen(&mut self, wider: bool) -> bool {
+        let step = |size: u16, wider: bool, step: u16| {
+            if wider {
+                size.saturating_add(step)
+            } else {
+                size.saturating_sub(step)
+            }
+        };
+        let (tasks, planner) = self.fitting();
+        match (self.focused, self.columns.get()) {
+            (_, Columns::One) => false,
+            (Pane::Tasks, _) => self.resize(Pane::Tasks, step(tasks, wider, STEP)),
+            (_, Columns::Two) => self.resize(Pane::Tasks, step(tasks, !wider, STEP)),
+            (Pane::Planner, _) => self.resize(Pane::Planner, step(planner, wider, STEP)),
+            (Pane::Details, _) => {
+                let mut changed = 0;
+                // If one side has nothing left, the other one gives everything.
+                for pane in [Pane::Tasks, Pane::Planner].repeat(STEP.into()) {
+                    let (tasks, planner) = self.fitting();
+                    let size = if pane == Pane::Tasks { tasks } else { planner };
+                    if changed < STEP && self.resize(pane, step(size, !wider, 1)) {
+                        changed += 1;
+                    }
+                }
+                changed > 0
+            }
+        }
+    }
+
+    /// Brings back the normal widths for as many columns as there are now.
+    pub fn reset(&mut self) {
+        *self.share(Pane::Tasks) = None;
+        if self.columns.get() == Columns::Three {
+            *self.share(Pane::Planner) = None;
+        }
+    }
+
+    /// The side pane whose border the user holds.
+    pub fn grabbed(&self) -> Option<Pane> {
+        self.grab.map(|grab| grab.pane)
+    }
+
+    /// The button was pressed on the border of a side pane. The second time in short order brings
+    /// back its normal width.
+    pub fn grab(&mut self, pane: Pane, x: u16, now: Instant) {
+        let clicked = self.clicked.take();
+        let is_double = clicked.is_some_and(|(before, at)| {
+            before == pane && now.saturating_duration_since(at) < DOUBLE_CLICK
+        });
+        if is_double {
+            *self.share(pane) = None;
+        } else {
+            self.clicked = Some((pane, now));
+        }
+        let (tasks, planner) = self.fitting();
+        let border = match pane {
+            Pane::Planner => self.width.get().saturating_sub(planner + GAP),
+            _ => tasks,
+        };
+        self.grab = Some(Grab {
+            pane,
+            offset: i32::from(x) - i32::from(border),
+            moves: !is_double,
+        });
+    }
+
+    /// Moves the border that the user holds to the mouse, as far as possible.
+    pub fn drag_to(&mut self, x: u16) {
+        let Some(grab) = self.grab.filter(|grab| grab.moves) else {
+            return;
+        };
+        let border = i32::from(x) - grab.offset;
+        let size = match grab.pane {
+            Pane::Planner => i32::from(self.width.get()) - border - i32::from(GAP),
+            _ => border,
+        };
+        let size = size.clamp(0, u16::MAX.into()) as u16;
+        if self.resize(grab.pane, size) {
+            // This was no click.
+            self.clicked = None;
+        }
+    }
+
+    pub fn release(&mut self) {
+        self.grab = None;
     }
 }
 
@@ -320,5 +565,150 @@ mod tests {
                 visible(&panes);
             }
         }
+    }
+
+    /// Three panes, or as many as fit, that have been drawn.
+    fn drawn(width: u16) -> Panes {
+        let panes = panes(Columns::of(width));
+        panes.widths(width);
+        panes
+    }
+
+    /// Draws the panes in another terminal, and returns the widths of all three.
+    fn resized(panes: &Panes, width: u16) -> [u16; 3] {
+        panes.columns.set(Columns::of(width));
+        let (tasks, planner) = panes.widths(width);
+        let gaps = GAP * (u16::from(tasks > 0) + u16::from(planner > 0));
+        [tasks, width - tasks - planner - gaps, planner]
+    }
+
+    #[test]
+    fn the_borders_stop_where_a_pane_would_get_too_narrow() {
+        // The width, the border, and the widths when it is dragged to both ends.
+        for (width, pane, left, right) in [
+            (60, Tasks, [25, 34, 0], [29, 30, 0]),
+            (80, Tasks, [25, 54, 0], [49, 30, 0]),
+            (119, Tasks, [25, 93, 0], [88, 30, 0]),
+            (120, Tasks, [25, 55, 38], [40, 40, 38]),
+            (120, Planner, [30, 40, 48], [30, 54, 34]),
+            (200, Tasks, [25, 109, 64], [94, 40, 64]),
+            (200, Planner, [52, 40, 106], [52, 112, 34]),
+        ] {
+            for (to, expected) in [(0, left), (width * 2, right)] {
+                let mut panes = drawn(width);
+                let border = match pane {
+                    Planner => width - panes.widths(width).1 - GAP,
+                    _ => panes.widths(width).0,
+                };
+                panes.grab(pane, border, Instant::now());
+                panes.drag_to(to);
+                assert_eq!(resized(&panes, width), expected, "{pane:?} at {width}");
+                assert!(panes.is_visible(pane), "it is never hidden by this");
+            }
+        }
+    }
+
+    #[test]
+    fn the_layout_comes_back_with_the_size_of_the_terminal() {
+        let mut panes = drawn(200);
+        panes.grab(Tasks, 52, Instant::now());
+        panes.drag_to(80);
+        panes.release();
+        assert_eq!(resized(&panes, 200), [80, 54, 64]);
+        for width in (0..400).chain([80, 120, 60]) {
+            let [tasks, middle, planner] = resized(&panes, width);
+            if width >= 120 {
+                assert!(tasks >= 25 && middle >= 40 && planner >= 34, "{width}");
+            } else if width >= 60 {
+                assert!(tasks >= 25 && middle >= 30, "{width}");
+            }
+        }
+        assert_eq!(resized(&panes, 80), [28, 51, 0], "two have their own width");
+        assert_eq!(resized(&panes, 200), [80, 54, 64]);
+    }
+
+    #[test]
+    fn the_other_side_does_not_move() {
+        let mut panes = drawn(200);
+        for (pane, from, to) in [(Planner, 135, 100), (Tasks, 52, 59)] {
+            panes.grab(pane, from, Instant::now());
+            panes.drag_to(to);
+        }
+        assert_eq!(resized(&panes, 200), [59, 40, 99]);
+        // At 120 columns there is not enough room for it.
+        let [tasks, _, planner] = resized(&panes, 120);
+        panes.grab(Tasks, tasks, Instant::now());
+        panes.drag_to(tasks - 2);
+        assert_eq!(resized(&panes, 120), [tasks - 2, 42, planner]);
+    }
+
+    #[test]
+    fn a_double_click_brings_back_the_normal_width() {
+        let start = Instant::now();
+        let later = |milliseconds| start + Duration::from_millis(milliseconds);
+        let mut panes = drawn(200);
+        panes.grab(Tasks, 53, start);
+        panes.drag_to(71);
+        assert_eq!(resized(&panes, 200)[0], 70, "it was held beside the border");
+        panes.grab(Tasks, 70, later(100));
+        assert_eq!(resized(&panes, 200)[0], 70, "the drag was no click");
+        panes.grab(Tasks, 70, later(900));
+        assert_eq!(resized(&panes, 200)[0], 70, "too slow");
+        panes.grab(Planner, 135, later(1000));
+        assert_eq!(resized(&panes, 200)[0], 70, "another border");
+        panes.grab(Tasks, 70, later(1100));
+        panes.grab(Tasks, 70, later(1200));
+        assert_eq!(resized(&panes, 200)[0], 52);
+        panes.drag_to(90);
+        assert_eq!(
+            resized(&panes, 200)[0],
+            52,
+            "the second click moves nothing"
+        );
+    }
+
+    #[test]
+    fn keys_change_the_width_of_the_pane_with_the_focus() {
+        for (width, pane, wider, narrower) in [
+            (80, Tasks, [30, 49, 0], [26, 53, 0]),
+            (80, Details, [26, 53, 0], [30, 49, 0]),
+            (80, Planner, [26, 53, 0], [30, 49, 0]),
+            (200, Tasks, [54, 80, 64], [50, 84, 64]),
+            (200, Details, [51, 84, 63], [53, 80, 65]),
+            (200, Planner, [52, 80, 66], [52, 84, 62]),
+        ] {
+            for (is_wider, expected) in [(true, wider), (false, narrower)] {
+                let mut panes = drawn(width);
+                panes.focus(pane);
+                assert!(panes.widen(is_wider));
+                assert_eq!(resized(&panes, width), expected, "{pane:?} at {width}");
+                panes.reset();
+                assert_eq!(panes.layout(), PaneLayout::default());
+            }
+        }
+        let mut panes = drawn(200);
+        panes.focus(Details);
+        while panes.widen(true) {}
+        assert_eq!(resized(&panes, 200), [25, 139, 34]);
+        while panes.widen(false) {}
+        assert_eq!(resized(&panes, 200)[1], 40);
+        assert!(!drawn(50).widen(true));
+    }
+
+    #[test]
+    fn a_small_terminal_does_not_forget_what_is_hidden() {
+        let mut panes = drawn(200);
+        panes.toggle(Tasks);
+        panes.toggle(Planner);
+        for width in [50, 80] {
+            panes.columns.set(Columns::of(width));
+            panes.focus(Planner);
+            panes.focus(Details);
+        }
+        panes.columns.set(Columns::One);
+        panes.focus(Tasks);
+        panes.focus(Details);
+        panes.columns.set(Columns::Three);
+        assert_eq!(visible(&panes), [Details]);
     }
 }
