@@ -202,7 +202,7 @@ Goal: you talk to the planner and get a graph that you can inspect and approve.
   - [x] Give it read access to the code and no edit tools
   - [x] Keep one planner session per project, with at most one turn at a time
   - [x] Rebuild its context from the database if the session is lost
-  - [x] Wake it when work ended, when a task will soon be ready without a specification, and when a proposal was decided
+  - [x] Wake it when work ended, when a task could start but has no specification, and when a proposal was decided
   - [x] Tell it what changed, which tasks are unblocked and how many slots are free
   - [x] Combine events that arrive while it is busy into one turn
   - [x] Add tools to read the graph and to change it. The planner asks you in the conversation
@@ -213,10 +213,10 @@ Goal: you talk to the planner and get a graph that you can inspect and approve.
   - [x] Include the goal, context, relevant files, acceptance criteria, checks and what is out of scope
   - [x] Write them shortly before a task can start, so that they reflect merged work
 - [ ] Import an existing `PLAN.md` as a proposed graph, and export the graph as Markdown
-- [ ] TUI
-  - [ ] Chat with the planner
-  - [ ] Show tasks by milestone, with state and dependencies
-  - [ ] Show a proposal as added, changed and removed tasks, then accept or reject it with a comment
+- [x] TUI
+  - [x] Chat with the planner
+  - [x] Show tasks by milestone, with state and dependencies
+  - [x] Show a proposal as added, changed and removed tasks, then accept or reject it with a comment
 - [ ] MCP access for your own agents, part 1: the plan
   - [ ] Add tools to list projects and read the graph, tasks, specifications, runs and history
   - [ ] Add tools to propose a graph change and to send a message to the planner

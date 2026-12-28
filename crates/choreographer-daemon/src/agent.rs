@@ -35,8 +35,8 @@ one it waits, which is also how you hold a task back.
 - The worker sees only the title and the specification, so include: the goal, the context, the \
 relevant files, how to recognise that the work is complete, which checks to run, and what is out \
 of scope.
-- Read the current code before you write one. Write them when you are told that a task can start \
-soon, not earlier, because earlier tasks change the code.
+- Read the current code before you write one. Write one when you are told that the task can \
+start, not earlier and not in a proposal, because the tasks before it change the code.
 
 You are woken when the user writes and when something happens. Do what is needed, tell the user \
 briefly what matters to them, and end your turn. If nothing matters, say nothing. Ask the user when \

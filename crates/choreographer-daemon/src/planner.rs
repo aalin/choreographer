@@ -1,5 +1,5 @@
 //! Turns of the planner. The daemon wakes it when somebody wrote to it, when something happened
-//! to the work, or when a task will soon need a specification.
+//! to the work, or when a task can start but has no specification.
 
 use crate::agent::Role;
 use crate::config::ProjectConfig;
@@ -10,7 +10,7 @@ use crate::worktree::Slot;
 use crate::{Error, Result};
 use choreographer_client::Paths;
 use choreographer_core::assignment::RunEnd;
-use choreographer_core::graph::{Author, Graph, Progress, Readiness, TaskId};
+use choreographer_core::graph::{Author, Graph, Progress, Readiness, Task, TaskId};
 use choreographer_core::project::ProjectId;
 use choreographer_core::protocol::{Event, Plan, PlanCall, Speaker, TaskState};
 use serde_json::json;
@@ -141,7 +141,7 @@ impl State {
         if !wanted.is_empty() {
             let numbers: Vec<_> = wanted.iter().map(|task| task.0.to_string()).collect();
             let numbers = numbers.join(", ");
-            status += &format!(" These tasks can start soon and need a specification: {numbers}.");
+            status += &format!(" These tasks can start and need a specification: {numbers}.");
         }
         parts.push(status);
 
@@ -170,8 +170,8 @@ impl State {
         }))
     }
 
-    /// Tasks that the planner should specify now: only as many as can start soon, so that
-    /// specifications reflect the work that was done before them.
+    /// Tasks that the planner should specify now: only those that can start, and only as many as
+    /// there are workers, so that specifications reflect the work that was done before them.
     fn wanted_specifications(&self, project: ProjectId, workers: usize) -> Result<Vec<TaskId>> {
         let (_, graph) = self.store.graph(project)?;
         let progress = self.store.progress(project)?;
@@ -183,11 +183,8 @@ impl State {
                 .filter(|task| of(task.id) == Progress::Open)
         };
         let prepared = open().filter(|task| task.specification.is_some()).count();
-        let soon = open().filter(|task| {
-            let started = |id: &TaskId| of(*id) != Progress::Open;
-            task.specification.is_none() && task.depends_on.iter().all(started)
-        });
-        let wanted = soon.map(|task| task.id);
+        let waiting = |task: &&Task| graph.readiness(task, &of) == Readiness::NeedsSpecification;
+        let wanted = graph.tasks.iter().filter(waiting).map(|task| task.id);
         Ok(wanted.take(workers.saturating_sub(prepared)).collect())
     }
 

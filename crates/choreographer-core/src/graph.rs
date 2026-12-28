@@ -311,6 +311,105 @@ impl Graph {
     }
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Kind {
+    Added,
+    Changed,
+    Removed,
+}
+
+/// How a milestone or task differs between two graphs, in words.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Difference {
+    pub kind: Kind,
+    pub title: String,
+    pub details: Vec<String>,
+}
+
+impl Graph {
+    /// What changes when `next` replaces this graph.
+    pub fn differences(&self, next: &Graph) -> Vec<Difference> {
+        let mut found = Vec::new();
+        let mut note = |old: Option<Vec<String>>, new: Option<Vec<String>>, title: String| {
+            let (kind, details) = match (old, new) {
+                (None, Some(new)) => (Kind::Added, new),
+                (Some(_), None) => (Kind::Removed, Vec::new()),
+                (Some(old), Some(new)) if old != new => {
+                    let changed = new.into_iter().filter(|line| !old.contains(line));
+                    (Kind::Changed, changed.collect())
+                }
+                _ => return,
+            };
+            found.push(Difference {
+                kind,
+                title,
+                details,
+            });
+        };
+        let describe = |milestone: &Milestone| {
+            let goal = Some(milestone.goal.clone()).filter(|goal| !goal.is_empty());
+            [milestone.title.clone()]
+                .into_iter()
+                .chain(goal)
+                .collect::<Vec<_>>()
+        };
+        for new in &next.milestones {
+            let old = self.milestones.iter().find(|old| old.id == new.id);
+            let title = format!("Milestone: {}", new.title);
+            note(old.map(describe), Some(describe(new)), title);
+        }
+        for old in &self.milestones {
+            if !next.milestones.iter().any(|new| new.id == old.id) {
+                note(Some(Vec::new()), None, format!("Milestone: {}", old.title));
+            }
+        }
+        for new in &next.tasks {
+            let old = self.task(new.id).map(|old| self.describe(old));
+            note(
+                old,
+                Some(next.describe(new)),
+                format!("{} {}", new.id.0, new.title),
+            );
+        }
+        for old in &self.tasks {
+            if next.task(old.id).is_none() {
+                note(
+                    Some(Vec::new()),
+                    None,
+                    format!("{} {}", old.id.0, old.title),
+                );
+            }
+        }
+        found
+    }
+
+    fn describe(&self, task: &Task) -> Vec<String> {
+        let mut lines = Vec::new();
+        let milestone = self
+            .milestones
+            .iter()
+            .find(|m| Some(m.id) == task.milestone);
+        if let Some(milestone) = milestone {
+            lines.push(format!("In {}", milestone.title));
+        }
+        if !task.depends_on.is_empty() {
+            let needs = task.depends_on.iter().map(|id| {
+                let title = self.task(*id).map_or("", |task| &task.title);
+                format!("{} {title}", id.0)
+            });
+            lines.push(format!("Needs: {}", needs.collect::<Vec<_>>().join(", ")));
+        }
+        lines.extend(task.description.lines().map(str::to_owned));
+        if let Some(specification) = &task.specification {
+            lines.push("Specification:".into());
+            lines.extend(specification.lines().map(str::to_owned));
+        }
+        // A title that changed has to show up, although the heading has it too.
+        lines.push(format!("Title: {}", task.title));
+        lines
+    }
+}
+
 struct Change<'a> {
     graph: Graph,
     /// The numbers of what this change adds, by the key that the author chose.
@@ -755,6 +854,40 @@ mod tests {
                 .milestones
                 .is_empty()
         );
+    }
+
+    #[test]
+    fn differences_show_what_was_added_changed_and_removed() {
+        let old = chain();
+        let edits = [
+            Edit::RemoveTask {
+                task: Reference::Id(1),
+            },
+            needs(3, &[]),
+            add("d", &["e"]),
+            add("e", &[]),
+        ];
+        let next = apply(&old, &edits).unwrap();
+        let found: Vec<_> = old
+            .differences(&next)
+            .into_iter()
+            .map(|d| (d.kind, d.title))
+            .collect();
+        let expected = [
+            // It no longer needs the task that was removed.
+            (Kind::Changed, "2 b"),
+            (Kind::Changed, "3 c"),
+            (Kind::Added, "4 d"),
+            (Kind::Added, "5 e"),
+            (Kind::Removed, "1 a"),
+        ];
+        assert_eq!(
+            found,
+            expected.map(|(kind, title)| (kind, title.to_owned()))
+        );
+        let added = &old.differences(&next)[2];
+        assert_eq!(added.details, ["Needs: 5 e", "Title: d"]);
+        assert!(old.differences(&old).is_empty());
     }
 
     #[test]

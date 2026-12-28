@@ -1,6 +1,8 @@
 //! Drawing the TUI.
 
-use crate::app::{App, Confirm, Connection};
+mod plan;
+
+use crate::app::{App, Confirm, Connection, Screen};
 use crate::form::{Form, Purpose};
 use choreographer_core::assignment::{Assignment, AssignmentState};
 use choreographer_core::project::ProjectState;
@@ -10,10 +12,16 @@ use ratatui::Frame;
 use ratatui::layout::{Constraint, Layout, Rect};
 use ratatui::style::{Color, Style, Stylize};
 use ratatui::text::{Line, Span};
-use ratatui::widgets::{Block, Paragraph, Wrap};
+use ratatui::widgets::{Block, Paragraph};
 
 pub fn draw(frame: &mut Frame<'_>, app: &App) {
-    let attention = attention(app);
+    // Without the border.
+    let width = frame.area().width.saturating_sub(2) as usize;
+    let attention: Vec<_> = attention(app)
+        .iter()
+        .flat_map(|line| wrap(line, width))
+        .map(Line::from)
+        .collect();
     let attention_height = if attention.is_empty() {
         0
     } else {
@@ -21,6 +29,7 @@ pub fn draw(frame: &mut Frame<'_>, app: &App) {
         (attention.len() as u16 + 2).min(frame.area().height / 2)
     };
     let work_height = match app.assignments.len() as u16 {
+        _ if app.screen != Screen::Work => 0,
         0 => 0,
         count => (count + 2).min(frame.area().height / 3),
     };
@@ -35,30 +44,73 @@ pub fn draw(frame: &mut Frame<'_>, app: &App) {
 
     frame.render_widget(header_line(app), header);
     let block = Block::bordered().title(" Needs your attention ").yellow();
-    frame.render_widget(
-        Paragraph::new(attention)
-            .wrap(Wrap { trim: false })
-            .block(block),
-        top,
-    );
+    frame.render_widget(Paragraph::new(attention).block(block), top);
 
     draw_work(frame, app, work);
-    if let Some(form) = &app.form {
+    let body = match &app.form {
+        // What the user writes about stays visible.
+        Some(form) if app.screen != Screen::Work => {
+            let parts = [Constraint::Fill(1), Constraint::Percentage(40)];
+            let [body, bottom] = Layout::vertical(parts).areas(activity);
+            draw_form(frame, app, form, bottom);
+            body
+        }
+        _ => activity,
+    };
+    if app.screen == Screen::Plan {
+        plan::draw_plan(frame, app, body);
+    } else if app.screen == Screen::Planner {
+        plan::draw_chat(frame, app, body);
+    } else if let Some(form) = &app.form {
         draw_form(frame, app, form, activity);
     } else if let Some(assignment) = app.selected() {
         draw_details(frame, app, assignment, activity);
     } else {
         let lines = app.log.iter().map(log_line).collect();
-        draw_newest(frame, " Activity ".into(), lines, activity);
+        draw_newest(frame, app, " Activity ".into(), lines, activity);
     }
     frame.render_widget(footer_line(app), footer);
 }
 
-/// Shows the end of a list that is longer than the area.
-fn draw_newest(frame: &mut Frame<'_>, title: String, mut lines: Vec<Line<'_>>, area: Rect) {
-    let block = Block::bordered().title(title);
-    let visible = block.inner(area).height as usize;
-    lines.drain(..lines.len().saturating_sub(visible));
+/// Shows the end of a list that is longer than the area, or what the user scrolled back to.
+fn draw_newest(frame: &mut Frame<'_>, app: &App, title: String, lines: Vec<Line<'_>>, area: Rect) {
+    let hidden = hidden(&lines, area);
+    app.scroll.set(app.scroll.get().min(hidden));
+    draw_lines(frame, title, lines, area, hidden - app.scroll.get());
+}
+
+/// Shows a text from its start, or from where the user scrolled to.
+fn draw_from_top(
+    frame: &mut Frame<'_>,
+    app: &App,
+    title: String,
+    lines: Vec<Line<'_>>,
+    area: Rect,
+) {
+    app.scroll.set(app.scroll.get().min(hidden(&lines, area)));
+    draw_lines(frame, title, lines, area, app.scroll.get());
+}
+
+/// How many lines do not fit into a bordered area.
+fn hidden(lines: &[Line<'_>], area: Rect) -> usize {
+    lines
+        .len()
+        .saturating_sub(Block::bordered().inner(area).height as usize)
+}
+
+fn draw_lines(
+    frame: &mut Frame<'_>,
+    title: String,
+    mut lines: Vec<Line<'_>>,
+    area: Rect,
+    first: usize,
+) {
+    let more = hidden(&lines, area) > 0;
+    let mut block = Block::bordered().title(title);
+    if more {
+        block = block.title_bottom(" page up/down ".dark_gray());
+    }
+    let lines = lines.split_off(first);
     frame.render_widget(Paragraph::new(lines).block(block), area);
 }
 
@@ -76,7 +128,7 @@ fn draw_work(frame: &mut Frame<'_>, app: &App, area: Rect) {
         .iter()
         .take(visible)
         .map(|assignment| {
-            let (state, color) = state(assignment.state);
+            let (state, color) = assignment_state(assignment.state);
             let line = Line::from(vec![
                 format!(" {:<13}", state).fg(color),
                 format!("#{} {}", assignment.id.0, assignment.title).into(),
@@ -91,7 +143,7 @@ fn draw_work(frame: &mut Frame<'_>, app: &App, area: Rect) {
     frame.render_widget(Paragraph::new(lines).block(block), area);
 }
 
-fn state(state: AssignmentState) -> (&'static str, Color) {
+fn assignment_state(state: AssignmentState) -> (&'static str, Color) {
     match state {
         AssignmentState::Queued => ("waiting", Color::DarkGray),
         AssignmentState::Running => ("working", Color::Cyan),
@@ -110,7 +162,7 @@ fn draw_details(frame: &mut Frame<'_>, app: &App, assignment: &Assignment, area:
         result.extend(question_lines(&question.question, &question.options, width));
     }
     if let Some(summary) = &assignment.summary {
-        let (_, color) = state(assignment.state);
+        let (_, color) = assignment_state(assignment.state);
         result.extend(
             wrap(summary, width)
                 .into_iter()
@@ -136,6 +188,7 @@ fn draw_details(frame: &mut Frame<'_>, app: &App, assignment: &Assignment, area:
     lines.extend(result);
     draw_newest(
         frame,
+        app,
         format!(" #{} {} ", assignment.id.0, assignment.title),
         lines,
         area,
@@ -154,6 +207,8 @@ fn draw_form(frame: &mut Frame<'_>, app: &App, form: &Form, area: Rect) {
     let width = area.width.saturating_sub(2) as usize;
     let mut lines = Vec::new();
     let title = match &form.purpose {
+        Purpose::Message => " Write to the planner ".into(),
+        Purpose::Rejection { .. } => " Why not? The planner reads your comment ".into(),
         Purpose::Title => " New task: title ".into(),
         Purpose::Description { title } => format!(" {title}: what has to be done? "),
         Purpose::Answer { assignment } => {
@@ -168,7 +223,8 @@ fn draw_form(frame: &mut Frame<'_>, app: &App, form: &Form, area: Rect) {
     // The block at the end shows where text appears.
     let text = wrap(&format!("{}\u{2588}", form.text), width);
     lines.extend(text.into_iter().map(Line::from));
-    draw_newest(frame, title, lines, area);
+    let first = hidden(&lines, area);
+    draw_lines(frame, title, lines, area, first);
 }
 
 /// Breaks text into lines of at most `width` columns, between words if possible.
@@ -196,6 +252,15 @@ fn wrap(text: &str, width: usize) -> Vec<String> {
 
 fn header_line(app: &App) -> Line<'static> {
     let mut spans = vec![" choreographer ".bold()];
+    for screen in Screen::ALL {
+        let name = format!(" {screen:?} ");
+        let is_shown = screen == app.screen;
+        spans.push(if is_shown {
+            name.reversed()
+        } else {
+            name.dark_gray()
+        });
+    }
     if let Some(project) = &app.project {
         let color = match project.state {
             ProjectState::Active => Color::Green,
@@ -210,6 +275,9 @@ fn header_line(app: &App) -> Line<'static> {
                 Style::new().fg(color),
             ));
             spans.push(format!(" {} of {} workers", project.runs, project.max_workers).into());
+            if project.planning {
+                spans.push("  planner working".cyan());
+            }
         }
     }
     match app.connection {
@@ -221,22 +289,33 @@ fn header_line(app: &App) -> Line<'static> {
 }
 
 /// What the user has to know or decide before work can go on.
-fn attention(app: &App) -> Vec<Line<'static>> {
+fn attention(app: &App) -> Vec<String> {
     let mut lines = Vec::new();
     if let Some(problem) = app
         .project
         .as_ref()
         .and_then(|project| project.problem.as_ref())
     {
-        lines.extend(problem.lines().map(|line| Line::from(line.to_owned())));
+        lines.extend(problem.lines().map(str::to_owned));
+    }
+    let is_shown = app.screen == Screen::Plan && app.shown_proposal().is_some();
+    if let Some(proposal) = app.plan.proposals.first().filter(|_| !is_shown) {
+        let reason = proposal.reason.lines().next().unwrap_or_default();
+        lines.push(format!(
+            "Press o to decide about a change of the plan: {reason}"
+        ));
+    }
+    let asking = app
+        .assignments
+        .iter()
+        .filter(|a| a.state == AssignmentState::NeedsInput);
+    let asking: Vec<_> = asking.map(|a| format!("#{}", a.id.0)).collect();
+    if !asking.is_empty() && app.screen != Screen::Work {
+        lines.push(format!("Work needs an answer: {}", asking.join(", ")));
     }
     if !app.untrusted().is_empty() {
         lines.push("choreographer.toml wants to run these commands. Press t to allow them.".into());
-        lines.extend(
-            app.untrusted()
-                .iter()
-                .map(|command| format!("  {command}").into()),
-        );
+        lines.extend(app.untrusted().iter().map(|command| format!("  {command}")));
     }
     lines
 }
@@ -260,6 +339,9 @@ fn footer_line(app: &App) -> Line<'static> {
                 .red()
                 .into();
         }
+        Some(Confirm::Accept(id, _)) => {
+            return format!(" Accept proposal {}? y/n", id.0).yellow().into();
+        }
         None => {}
     }
     if let Some(notice) = &app.notice {
@@ -277,14 +359,28 @@ fn footer_line(app: &App) -> Line<'static> {
     }
     let mut keys = Vec::new();
     if app.connection == Connection::Connected {
-        match app.selected().map(|assignment| assignment.state) {
+        let selected = app.selected().filter(|_| app.screen == Screen::Work);
+        if app.screen == Screen::Plan
+            && let Some(proposal) = app.shown_proposal()
+        {
+            if proposal.result.is_ok() {
+                keys.push("a accept");
+            }
+            keys.extend(["x reject", "esc show the plan"]);
+        }
+        match selected.map(|assignment| assignment.state) {
             Some(AssignmentState::NeedsInput) => keys.extend(["a answer", "c cancel"]),
             Some(AssignmentState::Failed) => keys.extend(["r retry", "c cancel"]),
             Some(AssignmentState::Queued | AssignmentState::Running) => keys.push("c cancel"),
             _ => {}
         }
-        keys.push("n new task");
-        if !app.assignments.is_empty() {
+        keys.extend(["tab screen", "m planner", "n new task"]);
+        let is_list = match app.screen {
+            Screen::Work => !app.assignments.is_empty(),
+            Screen::Plan => app.shown_proposal().is_none() && !app.plan.graph.tasks.is_empty(),
+            Screen::Planner => false,
+        };
+        if is_list {
             keys.push("\u{2191}\u{2193} select");
         }
     }
@@ -295,7 +391,7 @@ fn footer_line(app: &App) -> Line<'static> {
         Connection::Reconnecting => {}
     }
     if app.connection == Connection::Connected {
-        keys.push("S stop and leave");
+        keys.push("S stop");
     }
     keys.push("q leave");
     format!(" {}", keys.join("   ")).dark_gray().into()
@@ -305,8 +401,9 @@ fn footer_line(app: &App) -> Line<'static> {
 mod tests {
     use super::*;
     use crate::app::Message;
-    use crate::app::tests::{assignment, entry, opened, working};
+    use crate::app::tests::{assignment, entry, opened, proposing, says, working};
     use choreographer_core::assignment::Question;
+    use choreographer_core::protocol::Speaker;
     use ratatui::Terminal;
     use ratatui::backend::TestBackend;
     use ratatui::crossterm::event::KeyCode;
@@ -357,6 +454,57 @@ mod tests {
         }
     }
 
+    fn tab(app: &mut App) {
+        app.update(Message::Key(KeyCode::Tab.into()));
+    }
+
+    #[test]
+    fn a_proposal_is_announced_and_shown_as_differences() {
+        let mut app = proposing();
+        assert!(screen(&app).contains("Press o to decide"));
+        tab(&mut app);
+        let shown = screen(&app);
+        for text in [
+            "by the planner",
+            "It is needed",
+            "+ 2 Extra",
+            "About Extra",
+            "a accept",
+        ] {
+            assert!(shown.contains(text), "{text} is missing in\n{shown}");
+        }
+        assert!(
+            !shown.contains("Base"),
+            "unchanged tasks are left out:\n{shown}"
+        );
+        app.update(Message::Key(KeyCode::Esc.into()));
+        app.update(Message::Key(KeyCode::Char('j').into()));
+        let shown = screen(&app);
+        assert!(
+            shown.contains("1 Base") && shown.contains("revision 4"),
+            "{shown}"
+        );
+    }
+
+    #[test]
+    fn the_conversation_can_be_scrolled_back() {
+        let mut app = opened(ProjectState::Active, &[]);
+        for id in 1..=30 {
+            says(&mut app, id, Speaker::Planner, &format!("Message {id}."));
+        }
+        app.update(Message::Key(KeyCode::BackTab.into()));
+        assert!(screen(&app).contains("Message 30."));
+        for _ in 0..50 {
+            app.update(Message::Key(KeyCode::PageUp.into()));
+        }
+        assert!(screen(&app).contains("Message 1."));
+        app.update(Message::Key(KeyCode::PageDown.into()));
+        assert!(
+            !screen(&app).contains("Message 1."),
+            "one page back is enough"
+        );
+    }
+
     #[test]
     fn long_text_is_wrapped_without_losing_any() {
         assert_eq!(wrap("one two three", 8), ["one two ", "three"]);
@@ -394,7 +542,13 @@ mod tests {
         app.update(Message::Key(KeyCode::Char('n').into()));
         for (width, height) in [(1, 1), (5, 3), (20, 5)] {
             let mut terminal = Terminal::new(TestBackend::new(width, height)).unwrap();
-            terminal.draw(|frame| draw(frame, &app)).unwrap();
+            let mut proposing = proposing();
+            for screen in Screen::ALL {
+                app.screen = screen;
+                proposing.screen = screen;
+                terminal.draw(|frame| draw(frame, &app)).unwrap();
+                terminal.draw(|frame| draw(frame, &proposing)).unwrap();
+            }
         }
     }
 }

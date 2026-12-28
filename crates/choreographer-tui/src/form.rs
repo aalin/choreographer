@@ -1,13 +1,24 @@
 //! Text that the user is typing.
 
 use choreographer_core::assignment::AssignmentId;
+use choreographer_core::graph::ProposalId;
 use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Purpose {
     Title,
-    Description { title: String },
-    Answer { assignment: AssignmentId },
+    Description {
+        title: String,
+    },
+    Answer {
+        assignment: AssignmentId,
+    },
+    /// Something for the planner.
+    Message,
+    /// Why the user rejects a proposal.
+    Rejection {
+        proposal: ProposalId,
+    },
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]

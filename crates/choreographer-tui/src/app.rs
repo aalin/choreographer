@@ -2,13 +2,19 @@
 
 use crate::form::{Form, Outcome, Purpose};
 use choreographer_core::assignment::{Assignment, AssignmentId, AssignmentState};
+use choreographer_core::graph::{Proposal, ProposalId, Task, TaskId};
 use choreographer_core::project::{Project, ProjectState};
-use choreographer_core::protocol::{Command, Event, LogEntry, Reply, ServerMessage};
+use choreographer_core::protocol::{
+    ChatMessage, Command, Event, LogEntry, Plan, Reply, ServerMessage,
+};
 use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
+use std::cell::Cell;
 use std::path::PathBuf;
 
 /// Older lines are dropped, so that a long session does not use more and more memory.
 const LOG_LENGTH: usize = 1000;
+/// How many lines a page key moves.
+const PAGE: usize = 10;
 
 #[derive(Debug)]
 pub enum Message {
@@ -44,6 +50,24 @@ pub enum Connection {
 pub enum Confirm {
     Stop,
     Cancel(AssignmentId),
+    /// Accept what the user saw, even if something newer has arrived since.
+    Accept(ProposalId, i64),
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Screen {
+    Work,
+    Plan,
+    Planner,
+}
+
+impl Screen {
+    pub const ALL: [Self; 3] = [Self::Work, Self::Plan, Self::Planner];
+
+    fn next(self, step: usize) -> Self {
+        let index = Self::ALL.iter().position(|screen| *screen == self);
+        Self::ALL[(index.unwrap_or(0) + step) % Self::ALL.len()]
+    }
 }
 
 pub struct App {
@@ -57,6 +81,16 @@ pub struct App {
     /// What the worker of the selected assignment did.
     pub activity: Vec<String>,
     pub form: Option<Form>,
+    pub screen: Screen,
+    pub plan: Plan,
+    /// The task whose details are shown on the plan screen.
+    pub task: Option<TaskId>,
+    /// The user wants to see the plan although a proposal waits.
+    proposal_hidden: bool,
+    pub chat: Vec<ChatMessage>,
+    /// How many lines the user scrolled away from the start of a text, or from the newest line
+    /// of a list that grows. Drawing limits it to what exists.
+    pub scroll: Cell<usize>,
     /// Something went wrong with the last action.
     pub notice: Option<String>,
     pub confirming: Option<Confirm>,
@@ -75,6 +109,12 @@ impl App {
             selected: None,
             activity: Vec::new(),
             form: None,
+            screen: Screen::Work,
+            plan: Plan::default(),
+            task: None,
+            proposal_hidden: false,
+            chat: Vec::new(),
+            scroll: Cell::new(0),
             notice: None,
             confirming: None,
             stop_request: None,
@@ -129,6 +169,9 @@ impl App {
                 (KeyCode::Char('y'), Confirm::Cancel(assignment)) => {
                     self.send(|_| Command::Cancel { assignment })
                 }
+                (KeyCode::Char('y'), Confirm::Accept(proposal, revision)) => {
+                    self.send(|_| Command::Accept { proposal, revision })
+                }
                 _ => Vec::new(),
             };
         }
@@ -142,11 +185,53 @@ impl App {
                 Outcome::Submitted => self.submit(),
             };
         }
-        let state = self.selected().map(|assignment| assignment.state);
+        if self.screen == Screen::Plan
+            && let Some(proposal) = self.shown_proposal()
+        {
+            let (id, revision, fits) = (proposal.id, proposal.revision, proposal.result.is_ok());
+            match key.code {
+                KeyCode::Char('a') if fits => {
+                    self.confirming = Some(Confirm::Accept(id, revision));
+                    return Vec::new();
+                }
+                KeyCode::Char('x') => {
+                    self.form = Some(Form::new(Purpose::Rejection { proposal: id }));
+                    return Vec::new();
+                }
+                KeyCode::Esc => {
+                    self.proposal_hidden = true;
+                    self.scroll.set(0);
+                    return Vec::new();
+                }
+                _ => {}
+            }
+        }
+        // Keys for an assignment only work where it can be seen.
+        let selected = self.selected().filter(|_| self.screen == Screen::Work);
+        let state = selected.map(|assignment| assignment.state);
         match key.code {
             KeyCode::Char('q') => vec![Action::Quit],
             KeyCode::Char('S') => {
                 self.confirming = Some(Confirm::Stop);
+                Vec::new()
+            }
+            KeyCode::Tab => self.show(self.screen.next(1)),
+            KeyCode::BackTab => self.show(self.screen.next(Screen::ALL.len() - 1)),
+            KeyCode::Char('o') if !self.plan.proposals.is_empty() => self.show(Screen::Plan),
+            KeyCode::Char('m') => {
+                self.show(Screen::Planner);
+                self.form = Some(Form::new(Purpose::Message));
+                Vec::new()
+            }
+            KeyCode::PageUp | KeyCode::PageDown => {
+                // Texts are read from the start, and lists that grow from the end.
+                let from_start = self.screen == Screen::Plan;
+                let away = (key.code == KeyCode::PageDown) == from_start;
+                let scroll = self.scroll.get();
+                self.scroll.set(match away {
+                    true => scroll + PAGE,
+                    false => scroll.saturating_sub(PAGE),
+                });
                 Vec::new()
             }
             KeyCode::Char('n') => {
@@ -156,7 +241,12 @@ impl App {
             KeyCode::Down | KeyCode::Char('j') => self.select(1),
             KeyCode::Up | KeyCode::Char('k') => self.select(-1),
             KeyCode::Esc => {
-                self.selected = None;
+                self.scroll.set(0);
+                if self.screen == Screen::Plan {
+                    self.task = None;
+                } else {
+                    self.selected = None;
+                }
                 Vec::new()
             }
             KeyCode::Char('a') if state == Some(AssignmentState::NeedsInput) => {
@@ -191,8 +281,56 @@ impl App {
         self.assignments.iter().find(|a| a.id == selected)
     }
 
+    fn show(&mut self, screen: Screen) -> Vec<Action> {
+        self.screen = screen;
+        self.proposal_hidden = false;
+        self.scroll.set(0);
+        Vec::new()
+    }
+
+    /// The proposal that covers the plan until the user decides or puts it aside.
+    pub fn shown_proposal(&self) -> Option<&Proposal> {
+        self.plan
+            .proposals
+            .first()
+            .filter(|_| !self.proposal_hidden)
+    }
+
+    pub fn selected_task(&self) -> Option<&Task> {
+        self.plan.graph.task(self.task?)
+    }
+
+    /// Moves through the tasks in the order in which they are shown: by milestone.
+    fn select_task(&mut self, step: isize) {
+        let graph = &self.plan.graph;
+        let milestones = graph.milestones.iter().map(|milestone| Some(milestone.id));
+        let mut shown = Vec::new();
+        for milestone in milestones.chain([None]) {
+            let tasks = graph
+                .tasks
+                .iter()
+                .filter(|task| task.milestone == milestone);
+            shown.extend(tasks.map(|task| task.id));
+        }
+        let Some(last) = shown.len().checked_sub(1) else {
+            return;
+        };
+        let current = shown.iter().position(|id| Some(*id) == self.task);
+        let next = current.map_or(0, |index| index.saturating_add_signed(step).min(last));
+        self.task = Some(shown[next]);
+    }
+
     /// Moves the selection. The first press selects the newest assignment.
     fn select(&mut self, step: isize) -> Vec<Action> {
+        self.scroll.set(0);
+        match self.screen {
+            Screen::Work => {}
+            Screen::Plan => {
+                self.select_task(step);
+                return Vec::new();
+            }
+            Screen::Planner => return Vec::new(),
+        }
         let Some(last) = self.assignments.len().checked_sub(1) else {
             return Vec::new();
         };
@@ -237,7 +375,15 @@ impl App {
                 title,
                 description: text,
             }),
-            Purpose::Answer { .. } if text.is_empty() => Vec::new(),
+            Purpose::Answer { .. } | Purpose::Message if text.is_empty() => Vec::new(),
+            Purpose::Message => {
+                self.scroll.set(0);
+                self.send(|path| Command::Tell { path, text })
+            }
+            Purpose::Rejection { proposal } => self.send(|_| Command::Reject {
+                proposal,
+                comment: text,
+            }),
             Purpose::Answer { assignment } => {
                 let answer = self.option(assignment, &text).unwrap_or(text);
                 self.send(|_| Command::Answer { assignment, answer })
@@ -297,7 +443,21 @@ impl App {
                     self.activity.drain(..excess);
                 }
             }
-            Event::PlanChanged { .. } | Event::Chat { .. } => {}
+            Event::PlanChanged { plan } => {
+                let shown = |plan: &Plan| plan.proposals.first().map(|proposal| proposal.id);
+                if shown(&plan) != shown(&self.plan) {
+                    self.proposal_hidden = false;
+                    self.scroll.set(0);
+                }
+                self.plan = plan;
+            }
+            Event::Chat { message } => {
+                if self.chat.last().is_none_or(|last| last.id < message.id) {
+                    self.chat.push(message);
+                }
+                let excess = self.chat.len().saturating_sub(LOG_LENGTH);
+                self.chat.drain(..excess);
+            }
             Event::ShuttingDown => self.connection = Connection::DaemonStopped,
         }
     }
@@ -313,6 +473,8 @@ impl App {
                 self.project = Some(opened.project);
                 self.assignments = opened.assignments;
                 self.log = opened.history;
+                self.plan = opened.plan;
+                self.chat = opened.chat;
                 return self.follow();
             }
             Reply::Done if stopping => return vec![Action::Quit],
@@ -331,8 +493,9 @@ impl App {
 #[cfg(test)]
 pub mod tests {
     use super::*;
+    use choreographer_core::graph::{Author, Graph, Progress, Readiness};
     use choreographer_core::project::ProjectId;
-    use choreographer_core::protocol::{Opened, Plan};
+    use choreographer_core::protocol::{Opened, Speaker, TaskState};
 
     pub fn project(state: ProjectState) -> Project {
         Project {
@@ -592,5 +755,115 @@ pub mod tests {
             assignment: AssignmentId(1),
         };
         assert_eq!(press(&mut app, 'r'), [Action::Send(retry)]);
+    }
+
+    pub fn graph(titles: &[&str]) -> Graph {
+        let task = |(index, title): (usize, &&str)| Task {
+            id: TaskId(index as i64 + 1),
+            milestone: None,
+            title: (*title).into(),
+            description: format!("About {title}"),
+            specification: None,
+            depends_on: Default::default(),
+        };
+        Graph {
+            milestones: Vec::new(),
+            tasks: titles.iter().enumerate().map(task).collect(),
+        }
+    }
+
+    /// A plan with one task, and a proposal to add a second one.
+    pub fn plan(proposal: i64) -> Plan {
+        let graph_now = graph(&["Base"]);
+        let state = |task: &Task| TaskState {
+            task: task.id,
+            progress: Progress::Open,
+            readiness: Readiness::NeedsSpecification,
+            assignment: None,
+        };
+        Plan {
+            revision: 4,
+            states: graph_now.tasks.iter().map(state).collect(),
+            graph: graph_now,
+            proposals: vec![Proposal {
+                id: ProposalId(proposal),
+                author: Author::Planner,
+                reason: "It is needed".into(),
+                edits: Vec::new(),
+                revision: 4,
+                result: Ok(graph(&["Base", "Extra"])),
+            }],
+        }
+    }
+
+    pub fn proposing() -> App {
+        let mut app = opened(ProjectState::Active, &[]);
+        event(&mut app, Event::PlanChanged { plan: plan(7) });
+        app
+    }
+
+    pub fn says(app: &mut App, id: i64, speaker: Speaker, text: &str) {
+        let text = text.into();
+        let message = ChatMessage {
+            id,
+            speaker,
+            text,
+            at: 0,
+        };
+        event(app, Event::Chat { message });
+    }
+
+    #[test]
+    fn accepting_confirms_exactly_what_was_shown() {
+        let mut app = proposing();
+        press(&mut app, 'o');
+        press(&mut app, 'a');
+        // Another proposal arrives before the user confirms.
+        event(&mut app, Event::PlanChanged { plan: plan(8) });
+        let accept = Command::Accept {
+            proposal: ProposalId(7),
+            revision: 4,
+        };
+        assert_eq!(press(&mut app, 'y'), [Action::Send(accept)]);
+    }
+
+    #[test]
+    fn a_proposal_can_be_rejected_with_a_comment_or_put_aside() {
+        let mut app = proposing();
+        press(&mut app, 'o');
+        press(&mut app, 'x');
+        let reject = Command::Reject {
+            proposal: ProposalId(7),
+            comment: "No".into(),
+        };
+        assert_eq!(enter(&mut app, "No"), [Action::Send(reject)]);
+
+        app.update(Message::Key(KeyCode::Esc.into()));
+        assert!(app.shown_proposal().is_none());
+        event(&mut app, Event::PlanChanged { plan: plan(7) });
+        assert!(app.shown_proposal().is_none(), "it stays aside");
+        event(&mut app, Event::PlanChanged { plan: plan(8) });
+        assert!(app.shown_proposal().is_some(), "a new one is shown");
+    }
+
+    #[test]
+    fn m_writes_to_the_planner_from_anywhere() {
+        let mut app = opened(ProjectState::Active, &[]);
+        press(&mut app, 'm');
+        assert_eq!(app.screen, Screen::Planner);
+        let tell = Command::Tell {
+            path: "/work/demo".into(),
+            text: "Hi".into(),
+        };
+        assert_eq!(enter(&mut app, "Hi"), [Action::Send(tell)]);
+    }
+
+    #[test]
+    fn keys_for_work_do_nothing_on_other_screens() {
+        let mut app = working(vec![assignment(1, AssignmentState::Running)]);
+        app.update(Message::Key(KeyCode::Tab.into()));
+        assert_eq!(app.screen, Screen::Plan);
+        press(&mut app, 'c');
+        assert_eq!(app.confirming, None);
     }
 }
