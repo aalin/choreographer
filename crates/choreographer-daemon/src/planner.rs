@@ -21,6 +21,8 @@ use tracing::{info, warn};
 /// How much of the conversation a new session is told.
 const REMEMBERED: usize = 30;
 
+const ONLY_ANSWERED_BY: &str = "only the planner and the user can deal with questions";
+
 pub struct PlannerJob {
     pub context: Context,
     session: Option<String>,
@@ -156,8 +158,10 @@ impl State {
         let run = self.store.start_planner_run(id, asked)?;
         let token = uuid::Uuid::new_v4().to_string();
         let owner = Owner::Planner(id);
-        self.runs
-            .insert(owner, Active::new(run, id, None, token.clone()));
+        let last = unread.last().map(|message| message.id);
+        let mut active = Active::new(run, id, None, token.clone());
+        active.read = last;
+        self.runs.insert(owner, active);
         self.announce(id)?;
         Ok(Some(PlannerJob {
             context: Context {
@@ -173,7 +177,7 @@ impl State {
             },
             session,
             prompt: parts.join("\n\n"),
-            last: unread.last().map(|message| message.id),
+            last,
         }))
     }
 
@@ -208,10 +212,10 @@ impl State {
         let project = job.context.project;
         self.runs.remove(&job.context.owner);
         let run = job.context.run;
-        let stuck = self
+        let ended = self
             .store
             .end_planner_run(run, project, end, job.last, cost)?;
-        if stuck {
+        if ended.stuck {
             let reason = match end {
                 RunEnd::Failed(reason) => reason.as_str(),
                 _ => "it crashed several times",
@@ -220,6 +224,9 @@ impl State {
                 project,
                 &format!("The planner stopped: {reason}. Write to it to try again."),
             )?;
+        }
+        for id in ended.left_to_user {
+            self.assignment_changed(id, "The planner did not answer, so the question is yours")?;
         }
         self.announce(project)
     }
@@ -237,6 +244,13 @@ impl State {
             self.say(project, Speaker::Event, text)?;
         }
         Ok(())
+    }
+
+    /// The work whose question the planner deals with in its current turn.
+    fn asking(&self, project: ProjectId, task: TaskId) -> Result<AssignmentId> {
+        let active = self.runs.get(&Owner::Planner(project));
+        let read = active.and_then(|active| active.read);
+        self.store.question_of(project, task, read)
     }
 
     pub(crate) fn plan(&mut self, project: ProjectId) -> Result<Plan> {
@@ -376,9 +390,7 @@ impl State {
                 Ok(json!({ "revisions": revisions }).to_string())
             }
             PlanCall::CancelWork { task, reason } => {
-                if author != Author::Planner {
-                    return Err(Error("only the planner can cancel work by its task".into()));
-                }
+                only_planner(author, "only the planner can cancel work by its task")?;
                 let assignment = self.store.task_assignments(project)?.remove(&task);
                 let assignment =
                     assignment.ok_or_else(|| Error(format!("nobody works on task {}", task.0)))?;
@@ -389,6 +401,31 @@ impl State {
                     &format!("The planner cancelled task {}: {reason}", task.0),
                 )?;
                 Ok("The work is being stopped. You are woken when the task is open again.".into())
+            }
+            PlanCall::AnswerQuestion { task, answer } => {
+                only_planner(author, ONLY_ANSWERED_BY)?;
+                let answer = answer.trim();
+                if answer.is_empty() {
+                    return Err(Error("the answer is empty".into()));
+                }
+                let id = self.asking(project, task)?;
+                self.store.answer(id, answer)?;
+                self.assignment_changed(id, &format!("The planner answered: {answer}"))?;
+                Ok("The worker continues with your answer.".into())
+            }
+            PlanCall::PassOnQuestion {
+                task,
+                recommendation,
+            } => {
+                only_planner(author, ONLY_ANSWERED_BY)?;
+                let recommendation = recommendation.trim();
+                if recommendation.is_empty() {
+                    return Err(Error("the recommendation is empty".into()));
+                }
+                let id = self.asking(project, task)?;
+                self.store.pass_on(id, recommendation)?;
+                self.assignment_changed(id, "The planner left the question to you")?;
+                Ok("The user sees the question with your recommendation.".into())
             }
             PlanCall::ChangePlan {
                 revision,
@@ -434,5 +471,13 @@ impl State {
                 Ok(answer)
             }
         }
+    }
+}
+
+/// Refuses what connected agents must not do, although they share the planning tools.
+fn only_planner(author: Author, refusal: &str) -> Result<()> {
+    match author {
+        Author::Planner => Ok(()),
+        _ => Err(Error(refusal.into())),
     }
 }

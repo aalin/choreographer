@@ -47,6 +47,8 @@ pub struct Active {
     pub stopping: bool,
     pub report: Option<WorkerCall>,
     pub verdict: Option<Verdict>,
+    /// The newest message that a turn of the planner began with.
+    pub read: Option<i64>,
 }
 
 impl Active {
@@ -63,6 +65,7 @@ impl Active {
             stopping: false,
             report: None,
             verdict: None,
+            read: None,
         }
     }
 }

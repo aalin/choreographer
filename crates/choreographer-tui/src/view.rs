@@ -5,10 +5,10 @@ mod help;
 mod plan;
 mod review;
 
-use crate::app::{App, Confirm, Connection, Screen};
+use crate::app::{App, Confirm, Connection, Screen, is_with_planner};
 use crate::form::{Form, Purpose};
 use crate::mouse::{Pane, Target};
-use choreographer_core::assignment::{Assignment, AssignmentState};
+use choreographer_core::assignment::{Assignment, AssignmentState, Question, Respondent};
 use choreographer_core::project::ProjectState;
 use choreographer_core::protocol::LogEntry;
 use jiff::{Timestamp, tz::TimeZone};
@@ -170,7 +170,7 @@ fn draw_work(frame: &mut Frame<'_>, app: &App, area: Rect) {
         .iter()
         .take(visible)
         .map(|assignment| {
-            let (state, color) = assignment_state(assignment.state);
+            let (state, color) = assignment_state(assignment);
             let is_selected = Some(assignment.id) == app.selected;
             let mark = if is_selected { SELECTED } else { " " };
             let line = Line::from(vec![
@@ -191,8 +191,9 @@ fn first_visible(first: usize, selected: usize, count: usize, visible: usize) ->
     first.min(count.saturating_sub(visible))
 }
 
-fn assignment_state(state: AssignmentState) -> (&'static str, Color) {
-    match state {
+fn assignment_state(assignment: &Assignment) -> (&'static str, Color) {
+    match assignment.state {
+        AssignmentState::NeedsInput if is_with_planner(assignment) => ("asks planner", Color::Cyan),
         AssignmentState::Queued => ("waiting", Color::DarkGray),
         AssignmentState::Running => ("working", Color::Cyan),
         AssignmentState::NeedsInput => ("needs answer", Color::Yellow),
@@ -210,10 +211,10 @@ fn draw_details(frame: &mut Frame<'_>, app: &App, assignment: &Assignment, area:
     let width = area.width.saturating_sub(2) as usize;
     let mut result = Vec::new();
     if let Some(question) = &assignment.question {
-        result.extend(question_lines(&question.question, &question.options, width));
+        result.extend(question_lines(question, width));
     }
     if let Some(summary) = &assignment.summary {
-        let (_, color) = assignment_state(assignment.state);
+        let (_, color) = assignment_state(assignment);
         result.extend(
             wrap(summary, width)
                 .into_iter()
@@ -253,12 +254,25 @@ fn draw_details(frame: &mut Frame<'_>, app: &App, assignment: &Assignment, area:
     );
 }
 
-fn question_lines(question: &str, options: &[String], width: usize) -> Vec<Line<'static>> {
-    let mut lines = wrap(question, width);
-    for (index, option) in options.iter().enumerate() {
+fn question_lines(question: &Question, width: usize) -> Vec<Line<'static>> {
+    let mut lines = wrap(&question.question, width);
+    for (index, option) in question.options.iter().enumerate() {
         lines.extend(wrap(&format!("  {} {option}", index + 1), width));
     }
-    lines.into_iter().map(|line| line.yellow().into()).collect()
+    if let Some(recommendation) = &question.recommendation {
+        let text = format!("The planner recommends: {recommendation}");
+        lines.extend(wrap(&text, width));
+    }
+    let color = match question.waits_for {
+        Respondent::User => Color::Yellow,
+        Respondent::Planner => {
+            let text = "The planner looks at this first, but you can answer too.";
+            lines.extend(wrap(text, width));
+            Color::Cyan
+        }
+    };
+    let lines = lines.into_iter();
+    lines.map(|line| line.fg(color).into()).collect()
 }
 
 fn draw_form(frame: &mut Frame<'_>, app: &App, form: &Form, area: Rect) {
@@ -274,7 +288,7 @@ fn draw_form(frame: &mut Frame<'_>, app: &App, form: &Form, area: Rect) {
         Purpose::Answer { assignment } => {
             let asking = app.assignments.iter().find(|a| a.id == *assignment);
             if let Some(question) = asking.and_then(|a| a.question.as_ref()) {
-                lines = question_lines(&question.question, &question.options, width);
+                lines = question_lines(question, width);
                 lines.push(Line::default());
             }
             " Your answer, or the number of an option ".into()
@@ -558,7 +572,7 @@ mod tests {
     use super::*;
     use crate::app::tests::{assignment, entry, opened, proposing, reviewing, says, working};
     use crate::app::{Action, Message};
-    use choreographer_core::assignment::{AssignmentId, Question};
+    use choreographer_core::assignment::AssignmentId;
     use choreographer_core::graph::TaskId;
     use choreographer_core::protocol::{Command, Event, ServerMessage, Speaker, TaskState};
     use ratatui::Terminal;
@@ -592,6 +606,8 @@ mod tests {
         asking.question = Some(Question {
             question: "Which one?".into(),
             options: vec!["left".into(), "right".into()],
+            waits_for: Respondent::User,
+            recommendation: Some("right, it is shorter".into()),
         });
         let mut app = working(vec![assignment(1, AssignmentState::Done), asking]);
         app.activity = vec!["> Bash: ls".into()];
@@ -605,9 +621,34 @@ mod tests {
             "> Bash: ls",
             "Which one?",
             "2 right",
+            "The planner recommends: right, it is shorter",
             "a answer",
         ] {
             assert!(screen.contains(text), "{text} is missing in\n{screen}");
+        }
+    }
+
+    #[test]
+    fn a_question_with_the_planner_does_not_wait_for_the_user_but_can_be_answered() {
+        for (waits_for, waits) in [(Respondent::Planner, false), (Respondent::User, true)] {
+            let mut asking = assignment(1, AssignmentState::NeedsInput);
+            asking.question = Some(Question {
+                question: "Which one?".into(),
+                options: Vec::new(),
+                waits_for,
+                recommendation: None,
+            });
+            let mut app = working(vec![asking]);
+            let shown = screen(&app);
+            assert!(shown.contains("a answer"), "{shown}");
+            assert_eq!(shown.contains("needs answer"), waits, "{shown}");
+            assert_eq!(shown.contains("asks planner"), !waits, "{shown}");
+            tab(&mut app);
+            let shown = screen(&app);
+            let asks = shown.contains("answer a worker's question: #1");
+            assert_eq!(asks, waits, "{shown}");
+            app.update(Message::Key(KeyCode::Char('o').into()));
+            assert_eq!(app.form.is_some(), waits);
         }
     }
 

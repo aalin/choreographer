@@ -4,7 +4,7 @@ use crate::form::{Form, Outcome, Purpose};
 use crate::graph::{Direction, Layout};
 use crate::mouse::{Hits, Pane, Target};
 use crate::review::Reviewing;
-use choreographer_core::assignment::{Assignment, AssignmentId, AssignmentState};
+use choreographer_core::assignment::{Assignment, AssignmentId, AssignmentState, Respondent};
 use choreographer_core::graph::{Graph, Proposal, ProposalId, Task, TaskId};
 use choreographer_core::project::{Project, ProjectState};
 use choreographer_core::protocol::{
@@ -536,7 +536,8 @@ impl App {
         }
         let is_reading = self.reviewing.is_some();
         let mut add = |text: &str, state| {
-            let waiting = self.assignments.iter().filter(|a| a.state == state);
+            let waiting = self.assignments.iter();
+            let waiting = waiting.filter(|a| a.state == state && !is_with_planner(a));
             let waiting: Vec<_> = waiting.map(|a| a.id).collect();
             if let Some(first) = waiting.first() {
                 let ids: Vec<_> = waiting.iter().map(|id| format!("#{}", id.0)).collect();
@@ -918,6 +919,13 @@ impl App {
     }
 }
 
+/// Whether the planner still looks at the question of this work. The user can answer it, but does
+/// not have to.
+pub fn is_with_planner(assignment: &Assignment) -> bool {
+    let question = assignment.question.as_ref();
+    question.is_some_and(|question| question.waits_for == Respondent::Planner)
+}
+
 #[cfg(test)]
 pub mod tests {
     use super::*;
@@ -1124,6 +1132,8 @@ pub mod tests {
         asking.question = Some(choreographer_core::assignment::Question {
             question: "Which one?".into(),
             options: vec!["left".into(), "right".into()],
+            waits_for: Default::default(),
+            recommendation: None,
         });
         for (typed, expected) in [("2", "right"), ("3", "3"), ("both", "both")] {
             let mut app = working(vec![asking.clone()]);

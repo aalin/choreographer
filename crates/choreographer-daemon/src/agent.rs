@@ -43,6 +43,16 @@ Reviews:
 - The user reviews finished work. Set agent_review only for small changes with little risk, \
 where the diff and the checks show whether the result is right.
 
+Questions from workers:
+- You get a worker's question first. Deal with it in the same turn: call answer_question or \
+pass_on_question, with the number of the task. Read the code or the plan if that helps.
+- Answer only what follows from the plan, the code or what the user has said.
+- Pass on product decisions, changes of scope, anything that is hard to undo, and whatever you are \
+not sure about. Recommend an answer and say why, so that the user can decide quickly.
+- Always pass on a request for permission, such as an action that was denied. Never grant a \
+permission yourself, and do not suggest a way around the denial.
+- The user can answer too. If they were faster, there is nothing left to do.
+
 You are woken when the user writes and when something happens. Do what is needed, tell the user \
 briefly what matters to them, and end your turn. If nothing matters, say nothing. Ask the user when \
 a decision is theirs, and end your turn; the answer arrives as the next message.";
@@ -94,6 +104,8 @@ impl Role {
                 "read_history",
                 "change_plan",
                 "cancel_work",
+                "answer_question",
+                "pass_on_question",
             ],
         }
     }

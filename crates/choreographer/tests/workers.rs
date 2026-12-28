@@ -4,7 +4,9 @@
 mod support;
 
 use choreographer_client::Client;
-use choreographer_core::assignment::{Assignment, AssignmentState, Outcome, Review};
+use choreographer_core::assignment::{
+    Assignment, AssignmentState, Outcome, Question, Respondent, Review,
+};
 use choreographer_core::graph::{Author, Progress};
 use choreographer_core::project::ProjectState;
 use choreographer_core::protocol::{Command, Opened, Reply, Speaker};
@@ -927,6 +929,201 @@ fn the_planner_can_cancel_work_and_hears_when_it_ended() {
     });
     let progress = opened(&mut client, &workers).plan.states[0].progress;
     assert_eq!(progress, Progress::Open);
+}
+
+/// Asks once, and then saves what it was told.
+const ASKING: &str = "if [ $turn = 1 ]; then ask 'Continue?'
+    else echo \"$message\" > new; submit changed Done; fi";
+
+/// Starts a planner that does `on_question` when it gets the question, and then the worker.
+fn ask_planner(client: &mut Client, workers: &Workers, on_question: &str) {
+    workers.planner(&format!(
+        "case $message in
+        *'Continue?'*) {on_question} ;;
+        *) say Ready ;;
+        esac"
+    ));
+    tell(client, workers, "Hello");
+    wait_for_planner(client, workers, 1);
+    add(client, workers, "Needs a decision", ASKING);
+}
+
+fn answer_question(answer: &str, log: &Path) -> String {
+    let arguments = format!(r#"{{"task":1,"answer":"{answer}"}}"#);
+    format!("call answer_question '{arguments}' >> '{}'", log.display())
+}
+
+/// Waits until the question belongs to the user.
+fn wait_for_question(client: &mut Client, workers: &Workers) -> Question {
+    let mut question = None;
+    eventually("the question waits for the user", || {
+        let asking = assignments(client, workers).remove(0);
+        question = asking.question;
+        question
+            .as_ref()
+            .is_some_and(|question| question.waits_for == Respondent::User)
+    });
+    question.unwrap()
+}
+
+/// Answers as the user, and checks that the worker goes on with that.
+fn answer_as_user(client: &mut Client, workers: &Workers) {
+    let assignment = assignments(client, workers)[0].id;
+    let answer = "no".into();
+    done(client, Command::Answer { assignment, answer });
+    assert_told(client, workers, "no");
+}
+
+fn assert_told(client: &mut Client, workers: &Workers, answer: &str) {
+    wait(client, workers, AssignmentState::InReview);
+    let told = workers.git(&["show", "choreographer/work/1:new"]);
+    assert_eq!(told, format!("The answer to your question: {answer}"));
+}
+
+#[test]
+fn the_planner_answers_a_question() {
+    let workers = Workers::new();
+    let mut client = workers.setup.open();
+    let log = workers.file("log");
+    let script = format!(
+        r#"{}; call answer_question '{{"task":9,"answer":"yes"}}' >> '{}'; {}"#,
+        answer_question(" ", &log),
+        log.display(),
+        answer_question("yes", &log)
+    );
+    ask_planner(&mut client, &workers, &script);
+    assert_told(&mut client, &workers, "yes");
+    let answers = fs::read_to_string(log).unwrap();
+    assert!(answers.contains("the answer is empty"), "{answers}");
+    assert!(answers.contains("there is no task 9"), "{answers}");
+    let events = chat(&mut client, &workers, Speaker::Event).join("\n");
+    assert!(
+        events.contains("task 1 (Needs a decision) asks:\n\nContinue?")
+            && events.contains("- yes\n- no"),
+        "{events}"
+    );
+    let history = history(&mut client, &workers);
+    assert!(history.contains("The planner answered: yes"), "{history}");
+}
+
+#[test]
+fn the_planner_passes_a_question_on_with_a_recommendation() {
+    let workers = Workers::new();
+    let mut client = workers.setup.open();
+    let log = workers.file("log");
+    let pass_on = |text: &str| {
+        let arguments = format!(r#"{{"task":1,"recommendation":"{text}"}}"#);
+        format!("call pass_on_question '{arguments}' >> '{}'", log.display())
+    };
+    let script = format!("{}; {}", pass_on(""), pass_on("No, it costs money"));
+    ask_planner(&mut client, &workers, &script);
+    let question = wait_for_question(&mut client, &workers);
+    let recommendation = question.recommendation.as_deref();
+    assert_eq!(recommendation, Some("No, it costs money"));
+    let answers = fs::read_to_string(&log).unwrap();
+    assert!(answers.contains("the recommendation is empty"), "{answers}");
+    answer_as_user(&mut client, &workers);
+}
+
+#[test]
+fn a_question_that_the_planner_ignores_goes_to_the_user() {
+    let workers = Workers::new();
+    let mut client = workers.setup.open();
+    ask_planner(&mut client, &workers, "say Interesting");
+    let question = wait_for_question(&mut client, &workers);
+    assert_eq!(question.recommendation, None);
+    let replies = chat(&mut client, &workers, Speaker::Planner);
+    assert_eq!(replies, ["Ready", "Interesting"]);
+    answer_as_user(&mut client, &workers);
+}
+
+#[test]
+fn a_question_goes_to_the_user_when_the_planner_gets_stuck() {
+    let workers = Workers::new();
+    let mut client = workers.setup.open();
+    ask_planner(&mut client, &workers, "echo broken >&2; exit 1");
+    let question = wait_for_question(&mut client, &workers);
+    assert_eq!(question.recommendation, None);
+    assert!(history(&mut client, &workers).contains("The planner stopped: broken"));
+
+    // The next question does not even go to the planner.
+    add(&mut client, &workers, "Another", ASKING);
+    let second = wait_for(&mut client, &workers, 1, AssignmentState::NeedsInput);
+    assert_eq!(second.question.unwrap().waits_for, Respondent::User);
+    let events = chat(&mut client, &workers, Speaker::Event).join("\n");
+    assert_eq!(events.matches("Continue?").count(), 1, "{events}");
+    answer_as_user(&mut client, &workers);
+}
+
+#[test]
+fn a_question_goes_to_the_user_without_a_planner() {
+    let workers = Workers::new();
+    let mut client = workers.setup.open();
+    add(&mut client, &workers, "Needs a decision", ASKING);
+    let asking = wait(&mut client, &workers, AssignmentState::NeedsInput);
+    let question = asking.question.unwrap();
+    assert_eq!(
+        (question.waits_for, question.recommendation),
+        (Respondent::User, None)
+    );
+    assert!(opened(&mut client, &workers).chat.is_empty());
+}
+
+#[test]
+fn the_user_can_answer_before_the_planner() {
+    let workers = Workers::new();
+    let mut client = workers.setup.open();
+    let (log, go) = (workers.file("log"), workers.file("go"));
+    let script = format!(
+        "while [ ! -e '{}' ]; do sleep 0.05; done; {}",
+        go.display(),
+        answer_question("yes", &log)
+    );
+    ask_planner(&mut client, &workers, &script);
+    let asking = wait(&mut client, &workers, AssignmentState::NeedsInput);
+    assert_eq!(asking.question.unwrap().waits_for, Respondent::Planner);
+    answer_as_user(&mut client, &workers);
+    fs::write(go, "").unwrap();
+    eventually("the planner got an error", || {
+        let answers = fs::read_to_string(&log).unwrap_or_default();
+        answers.contains("already answered")
+    });
+}
+
+#[test]
+fn the_planner_gets_a_question_again_after_the_daemon_was_killed() {
+    let workers = Workers::new();
+    let mut client = workers.setup.open();
+    let (pid, log) = (workers.file("pid"), workers.file("log"));
+    let script = format!(
+        "[ -e '{pid}' ] || {{ echo $$ > '{pid}'; hang; }}; {}",
+        answer_question("yes", &log),
+        pid = pid.display()
+    );
+    ask_planner(&mut client, &workers, &script);
+    let process = read_pid(&pid);
+    kill(workers.setup.pid(), Signal::KILL);
+    while client.next_event().is_ok() {}
+    let mut client = workers.setup.open();
+    wait_until_gone(process);
+    assert_told(&mut client, &workers, "yes");
+}
+
+#[test]
+fn a_connected_agent_cannot_deal_with_questions() {
+    let workers = Workers::new();
+    let mut client = workers.setup.open();
+    add(&mut client, &workers, "Needs a decision", ASKING);
+    let before = wait(&mut client, &workers, AssignmentState::NeedsInput);
+    for (tool, text) in [
+        ("answer_question", "answer"),
+        ("pass_on_question", "recommendation"),
+    ] {
+        let arguments = format!(r#"{{"task":1,"{text}":"yes"}}"#);
+        let answer = connected(&workers, tool, &arguments);
+        assert!(answer.contains("only the planner"), "{answer}");
+    }
+    assert_eq!(assignments(&mut client, &workers), [before]);
 }
 
 #[test]
