@@ -183,7 +183,10 @@ impl Server {
                             *cost = cost_usd;
                         }
                     }
-                    AgentEvent::Message(_) | AgentEvent::ToolUse(_) | AgentEvent::Limits(_) => {}
+                    AgentEvent::Model(_)
+                    | AgentEvent::Message(_)
+                    | AgentEvent::ToolUse(_)
+                    | AgentEvent::Limits(_) => {}
                 }
             }
             turn.finished
@@ -358,6 +361,11 @@ impl State {
                     warn!(%error, "could not store the limits of the provider");
                 }
             }
+            (owner, AgentEvent::Model(model)) => {
+                if let Err(error) = self.model_reported(context.run, owner, model) {
+                    warn!(%error, run = context.run.0, "could not store the model of a run");
+                }
+            }
             (Owner::Assignment(id), event) => {
                 if let Some(line) = event.line() {
                     self.activity(id, line);
@@ -375,6 +383,22 @@ impl State {
                 }
             }
             (Owner::Planner(_), _) => {}
+        }
+    }
+
+    /// Keeps the model that an agent uses, and tells the clients if it is new.
+    fn model_reported(&mut self, run: RunId, owner: Owner, model: &str) -> Result<()> {
+        if !self.store.set_run_model(run, model)? {
+            return Ok(());
+        }
+        match owner {
+            Owner::Assignment(id) => {
+                let found = self.store.assignment(id)?;
+                let assignment = found.shown;
+                self.publish(found.project, Event::AssignmentChanged { assignment });
+                Ok(())
+            }
+            Owner::Planner(project) => self.announce(project),
         }
     }
 

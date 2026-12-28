@@ -224,6 +224,10 @@ const MIGRATIONS: &[&str] = &[
         report TEXT NOT NULL
     ) STRICT;
 ",
+    "
+    -- The last model that the agent reported. Empty if it reported none.
+    ALTER TABLE runs ADD COLUMN model TEXT;
+",
 ];
 
 const ALREADY_ANSWERED: &str = "this question was already answered";

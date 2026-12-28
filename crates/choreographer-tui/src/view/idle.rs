@@ -333,6 +333,7 @@ mod tests {
         app.assignments.last_mut().unwrap().runs = vec![choreographer_core::usage::RunUsage {
             kind: choreographer_core::usage::RunKind::Review,
             cost: choreographer_core::usage::Cost::Running,
+            model: None,
         }];
         assert_eq!(reason(&app), "the planner prepares task 6");
         app.project.as_mut().unwrap().untrusted = vec!["setup: a".into()];

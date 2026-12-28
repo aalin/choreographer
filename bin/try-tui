@@ -46,6 +46,10 @@ provider = "claude"
 program = "$temp/fake-claude"
 END
 
+# The models that the agents report. Some workers switch to another one.
+echo claude-opus-5-6 >"$temp/model-worker"
+echo claude-fable-5-2 >"$temp/model-planner"
+
 cd "$temp/shop"
 git init --quiet
 git config user.name "Sample"
@@ -123,6 +127,7 @@ done
 submit no_change "Nothing to do."
 END
 cat >"$temp/work/search" <<'END'
+use_model claude-sonnet-5-6-20261015
 say "I add a search for products."
 number=1
 while [ "$number" -le 450 ]; do
@@ -146,6 +151,7 @@ else
 fi
 END
 cat >"$temp/work/profile" <<'END'
+[ "$turn" = 1 ] || use_model claude-sonnet-5-6-20261015
 if [ "$turn" -lt 3 ]; then
 	say "I am not sure how to continue."
 else

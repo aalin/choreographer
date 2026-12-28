@@ -100,6 +100,9 @@ pub struct Project {
     pub all_busy: bool,
     /// The planner is working. It does not count as a worker.
     pub planning: bool,
+    /// The model of the planner's newest run, once its agent has named it.
+    #[serde(default)]
+    pub planner_model: Option<String>,
     pub usage: ProjectUsage,
     /// Why new work cannot start, such as a mistake in `choreographer.toml`.
     pub problem: Option<String>,

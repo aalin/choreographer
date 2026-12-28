@@ -24,7 +24,7 @@ You describe what you want to a planner, which maintains a graph of tasks. Worke
 - **Revision**: one applied change to the graph, with its author and reason.
 - **Assignment**: work given to one worker, with its own branch. Today it always holds one task.
 - **Slot**: a worktree that workers and reviewers take turns in.
-- **Run**: one attempt to work on, review or merge an assignment, or one turn of the planner.
+- **Run**: one attempt to work on, review or merge an assignment, or one turn of the planner. The database keeps its cost and the model that the agent reported last.
 - **Client**: a program that has a project open. Today this is only the TUI.
 
 ## Crates
@@ -82,6 +82,7 @@ Good places to start reading:
 - **The daemon makes the commits.** They are consistent and do not depend on how an agent is configured.
 - **We call the `git` binary**, not a library, so your configuration and merge drivers work.
 - **One provider for all roles**, chosen in the global settings. The database remembers which provider a session belongs to. When the daemon starts with another one, it forgets the session, and the work continues like after a lost session.
+- **Clients show the model that the agent reports**, not the one from the settings, because the provider can choose or change it. The daemon stores it with the run and tells clients as soon as it changes. How to shorten its name is up to the client.
 - **No general "executor" layer in advance.** The worktree code stays in one module, `worktree.rs`. A second environment, such as a container, can shape the interface when we add it.
 
 ## Not built yet

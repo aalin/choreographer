@@ -90,10 +90,13 @@ pub enum Cost {
 }
 
 /// A run of an assignment.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct RunUsage {
     pub kind: RunKind,
     pub cost: Cost,
+    /// The model as the agent named it, once it did. If it changed, this is the last one.
+    #[serde(default)]
+    pub model: Option<String>,
 }
 
 impl fmt::Display for RunUsage {

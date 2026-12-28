@@ -1764,6 +1764,7 @@ pub mod tests {
             max_workers: 3,
             all_busy: false,
             planning: false,
+            planner_model: None,
             usage: ProjectUsage::default(),
             problem: None,
             untrusted: Vec::new(),
@@ -2306,6 +2307,7 @@ pub mod tests {
         merging.runs = vec![RunUsage {
             kind: RunKind::Merge,
             cost: Cost::Running,
+            model: None,
         }];
         let mut app = working(vec![
             merging,

@@ -683,6 +683,7 @@ impl State {
             clients,
             runs,
             planning,
+            planner_model: self.store.planner_model(project.id)?,
             usage: self.store.project_usage(project.id)?,
             max_workers: config.max_workers.min(self.global.max_workers),
             all_busy: self.used_slots() >= self.global.max_workers,

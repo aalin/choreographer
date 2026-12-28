@@ -5,6 +5,7 @@ mod details;
 mod graph;
 mod help;
 mod idle;
+mod model;
 mod plan;
 mod review;
 pub mod state;
@@ -152,6 +153,7 @@ fn draw_frame(frame: &mut Frame<'_>, app: &App, place: &Place, area: Rect) -> Re
             frame.render_widget(Line::from(tab), button);
         }
     }
+    let mut end = line.right();
     // The first pane is always there, whatever is selected.
     let board = style::action("b", "Board");
     let start = line.right().saturating_sub(style::width(&board));
@@ -159,6 +161,14 @@ fn draw_frame(frame: &mut Frame<'_>, app: &App, place: &Place, area: Rect) -> Re
         let button = Rect::new(start, area.y, style::width(&board), 1);
         hits.add(button, Target::Key(KeyCode::Char('b').into()));
         frame.render_widget(Line::from(board), button);
+        end = start;
+    }
+    let model = model::of_planner(app).filter(|_| place.shown == Pane::Planner);
+    if let Some(model) = model.map(|model| format!(" {model} ").fg(theme::SECONDARY)) {
+        let width = model.width() as u16;
+        if x + width < end {
+            frame.render_widget(model, Rect::new(x, area.y, width, 1));
+        }
     }
     inner
 }
@@ -922,7 +932,11 @@ pub(crate) mod tests {
             (RunKind::Review, Cost::Reported { micro_usd: 200_000 }),
             (RunKind::Merge, Cost::NoAgent),
         ]
-        .map(|(kind, cost)| RunUsage { kind, cost })
+        .map(|(kind, cost)| RunUsage {
+            kind,
+            cost,
+            model: None,
+        })
         .to_vec();
         work.runs.iter().for_each(|run| work.usage.add(run.cost));
         let mut app = working(vec![work]);
@@ -946,7 +960,7 @@ pub(crate) mod tests {
         assert!(shown.contains("some text"), "{shown}");
 
         let runs = &mut app.assignments[0].runs;
-        *runs = vec![runs[1]; USAGE_RUNS + 3];
+        *runs = vec![runs[1].clone(); USAGE_RUNS + 3];
         let shown = sized(&app, 80, 12);
         assert!(shown.contains("(3 earlier, work $0.50,"), "{shown}");
 

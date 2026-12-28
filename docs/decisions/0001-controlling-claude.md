@@ -36,6 +36,7 @@ claude -p --verbose --input-format stream-json --output-format stream-json \
 - **Denied actions are listed** in `permission_denials` on the `result` event, with the tool and its input. The agent also sees the denial and carries on, so the turn still ends with `success`.
 - **`total_cost_usd` covers the whole session**, not only the run. In 14 resumed runs of one session it only grew, up to $3.07, while `usage` covered the single run. The [documentation](https://code.claude.com/docs/en/agent-sdk/cost-tracking) confirms this since version 2.1.277. Before that, each run started at zero. The totals are saved when the process exits normally, so the cost of a killed run is probably lost. `--max-budget-usd` still counts only the current run.
 - **`rate_limit_event`** reports the use of each limit window and when it resets. It comes during a run, and any part of it can be missing. The daemon stores the newest report of each window, and the TUI shows what is left. It is as old as the last turn, and other programs use the same limits. The scheduler does not use this yet.
+- **The model** is in `model` of the `init` event and in `message.model` of every `assistant` event. If it changes during a run, only the later messages show it. We ignore messages with a `parent_tool_use_id`, which come from subagents, placeholders such as `<synthetic>`, and an option such as `[1m]` at the end.
 - **Your hooks and settings apply** to workers, because they run with your normal configuration.
 
 ## Consequences

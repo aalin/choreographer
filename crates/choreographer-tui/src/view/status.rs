@@ -1,6 +1,6 @@
 //! The top of the screen: the project with its limits, what needs the user, and what happens now.
 
-use super::{cut, idle, style, wrap};
+use super::{cut, idle, model, style, wrap};
 use crate::activity::short;
 use crate::app::{App, Connection, Kind, is_running};
 use crate::mouse::{Area, Target};
@@ -26,6 +26,8 @@ const OLD: i64 = 30 * 60;
 
 struct Item {
     text: String,
+    /// The model of an agent. It is left out if the text needs the space.
+    model: Option<String>,
     color: Color,
     target: Option<Target>,
     is_open: bool,
@@ -85,6 +87,7 @@ fn needs(app: &App, width: usize, lines: usize) -> Labelled {
         };
         Item {
             text: format!("{what}: {}", decision.title),
+            model: None,
             color,
             target: Some(decision.target),
             is_open: decision.is_open,
@@ -98,6 +101,7 @@ fn needs(app: &App, width: usize, lines: usize) -> Labelled {
             0,
             Item {
                 text,
+                model: None,
                 color: theme::NEEDS_YOU,
                 target: None,
                 is_open: false,
@@ -139,6 +143,7 @@ fn now(app: &App, width: usize, lines: usize) -> Labelled {
         let running = app.assignments.iter().filter(|work| is_running(work));
         items.extend(running.map(|work| Item {
             text: format!("\u{25cf} {}", agent(app, work)),
+            model: model::of_running(work),
             color: theme::TEXT,
             target: Some(Target::Show(app.selection_of(work.id))),
             is_open: false,
@@ -148,6 +153,7 @@ fn now(app: &App, width: usize, lines: usize) -> Labelled {
             let does = line.map_or("thinks".into(), |line| short(line, &project.path));
             items.push(Item {
                 text: format!("\u{25cf} Planner: {does}"),
+                model: model::of_planner(app),
                 color: theme::PLANNER,
                 target: Some(Target::Pane(Pane::Planner)),
                 is_open: false,
@@ -263,10 +269,14 @@ fn draw_row(frame: &mut Frame<'_>, app: &App, row: &Labelled, label: Style, area
             (Row::Now, _) => {
                 let text = cut(&item.text, place.width);
                 let (symbol, rest) = text.split_at(text.chars().next().map_or(0, char::len_utf8));
-                let (name, does) = rest.split_at(rest.find(": ").map_or(rest.len(), |at| at + 1));
+                let (name, does) = rest.split_at(rest.find(": ").unwrap_or(rest.len()));
+                let model = item.model.as_ref().map(|model| format!(", {model}"));
+                let room = place.width.saturating_sub(Span::raw(&text).width());
+                let model = model.filter(|model| Span::raw(model).width() <= room);
                 vec![
                     symbol.to_owned().fg(theme::WORKING),
                     name.to_owned().fg(item.color).bold(),
+                    model.unwrap_or_default().fg(theme::SECONDARY),
                     does.to_owned().fg(theme::SECONDARY),
                 ]
             }
@@ -596,7 +606,11 @@ mod tests {
             (2, RunKind::Merge),
         ] {
             let cost = Cost::Running;
-            app.assignments[index].runs = vec![RunUsage { kind, cost }];
+            app.assignments[index].runs = vec![RunUsage {
+                kind,
+                cost,
+                model: None,
+            }];
         }
         app.project.as_mut().unwrap().planning = true;
         for (id, line) in [(11, "> Bash: cargo test"), (13, "$ ./check")] {
@@ -651,6 +665,40 @@ mod tests {
             }
             assert_eq!(reached.len(), 4, "at {size:?}: {reached:?}");
         }
+    }
+
+    #[test]
+    fn a_running_agent_shows_its_model_if_there_is_room() {
+        let mut app = busy();
+        let without = SIZES.map(|size| top(&app, size));
+        app.project.as_mut().unwrap().planner_model = Some("claude-fable-5-2".into());
+        for (index, name) in [(0, "claude-opus-5-6"), (1, "claude-sonnet-5-6-20261015")] {
+            app.assignments[index].runs[0].model = Some(name.into());
+        }
+        let texts = [
+            "\u{25cf} Task 1 worker, Opus 5.6: runs cargo test ",
+            "\u{25cf} Task 2 reviewer, Sonnet 5.6: reads the changes ",
+            "\u{25cf} Task 3 merge: runs ./check ",
+            "\u{25cf} Planner, Fable 5.2: reads src/orders.rs ",
+        ];
+        for size in [(200, 60), (120, 40)] {
+            let shown = top(&app, size).join("\n");
+            for text in texts {
+                assert!(shown.contains(text), "{text} is missing in\n{shown}");
+            }
+        }
+        // Nothing else gives way to it.
+        for (size, without) in SIZES.into_iter().zip(without).skip(2) {
+            assert_eq!(top(&app, size), without);
+        }
+        let line = format!("> Bash: cargo test {}", "x".repeat(60));
+        let assignment = AssignmentId(11);
+        event(&mut app, Event::Activity { assignment, line });
+        let shown = top(&app, (200, 60)).join("\n");
+        assert!(
+            shown.contains("Task 1 worker: runs cargo test xx"),
+            "{shown}"
+        );
     }
 
     #[test]

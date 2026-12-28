@@ -3,7 +3,7 @@
 use super::state::{self, State};
 use super::{
     cut, draw_form, draw_growing, draw_lines, draw_notes, draw_rows, form_height, from_edge, graph,
-    help, notes, plan, question_lines, review, style, usage, wrap,
+    help, model, notes, plan, question_lines, review, style, usage, wrap,
 };
 use crate::app::{App, Selection, View};
 use crate::mouse::Target;
@@ -247,6 +247,10 @@ fn draw_output(
         let usage = wrap(&format!("Usage: {usage}"), width).into_iter();
         result.extend(usage.map(|line| Line::from(line.fg(theme::SECONDARY))));
     }
+    let model = model::of_work(assignment).map_or(Vec::new(), |model| {
+        let lines = wrap(&model, width).into_iter();
+        lines.map(|line| line.fg(theme::SECONDARY).into()).collect()
+    });
     if entries.is_empty() && result.is_empty() {
         let mut hint = String::from(match assignment.state {
             AssignmentState::Queued => "There is no output yet, because no worker has started.",
@@ -259,9 +263,11 @@ fn draw_output(
         let hint = wrap(&hint, width).into_iter();
         let hint = hint
             .map(|line| Line::from(line.fg(theme::SECONDARY)))
+            .chain(model)
             .collect();
         return draw_lines(frame, hint, 0, area);
     }
+    result.extend(model);
     entries.push((i64::MAX, result));
     draw_growing(frame, entries, &app.details_follow, area)
 }

@@ -2039,6 +2039,74 @@ fn what_the_planner_does_is_shown_but_is_no_message() {
 }
 
 #[test]
+fn the_model_of_a_worker_arrives_while_it_works() {
+    let workers = Workers::new();
+    fs::write(workers.file("model-worker"), "claude-opus-5-6").unwrap();
+    let mut client = workers.setup.open();
+    let mut watching = workers.setup.open();
+    let (switch, end) = (workers.file("switch"), workers.file("end"));
+    let script = format!(
+        "say Same; use_model '<synthetic>'; say Placeholder; {}; {}",
+        after(&switch, "use_model claude-sonnet-5-6; say Other; say Same"),
+        after(&end, "submit no_change Done"),
+    );
+    add(&mut client, &workers, "Switches its model", &script);
+    // The model after each change that clients get until the worker says something.
+    let mut models_until = |last: &str| {
+        let mut models = Vec::new();
+        loop {
+            match watching.next_event().unwrap() {
+                Event::AssignmentChanged { assignment } => {
+                    assert!(assignment.state != AssignmentState::Done);
+                    models.push(assignment.runs.last().and_then(|run| run.model.clone()));
+                }
+                Event::Activity { line, .. } if line == last => return models,
+                _ => {}
+            }
+        }
+    };
+    let opus = Some("claude-opus-5-6".to_owned());
+    let models = models_until("Placeholder");
+    assert_eq!(models.iter().filter(|model| **model == opus).count(), 1);
+    assert_eq!(models.last(), Some(&opus));
+    // Somebody who connects later sees it, too.
+    let now = assignments(&mut client, &workers);
+    assert_eq!(now[0].runs[0].model, opus);
+    fs::write(switch, "").unwrap();
+    let sonnet = Some("claude-sonnet-5-6".to_owned());
+    assert_eq!(models_until("Same"), std::slice::from_ref(&sonnet));
+    fs::write(end, "").unwrap();
+    let done = wait(&mut client, &workers, AssignmentState::Done);
+    assert_eq!((done.runs.len(), &done.runs[0].model), (1, &sonnet));
+}
+
+#[test]
+fn the_model_of_the_planner_arrives_while_it_works() {
+    let workers = Workers::new();
+    fs::write(workers.file("model-planner"), "claude-opus-5-6").unwrap();
+    let go = workers.file("go");
+    let script = format!("say One; {}", after(&go, "say Two"));
+    workers.planner(&script);
+    let mut client = workers.setup.open();
+    let mut watching = workers.setup.open();
+    assert_eq!(workers.setup.status(&mut client).planner_model, None);
+    tell(&mut client, &workers, "Hello");
+    let project = loop {
+        if let Event::ProjectChanged { project } = watching.next_event().unwrap()
+            && project.planner_model.is_some()
+        {
+            break project;
+        }
+    };
+    assert_eq!(project.planner_model.as_deref(), Some("claude-opus-5-6"));
+    assert!(project.planning);
+    fs::write(go, "").unwrap();
+    wait_for_planner(&mut client, &workers, 2);
+    let project = workers.setup.status(&mut client);
+    assert_eq!(project.planner_model.as_deref(), Some("claude-opus-5-6"));
+}
+
+#[test]
 fn limits_reach_the_clients_of_all_projects_and_survive_a_restart() {
     let used = |limits: &Limits| {
         let used = [FIVE_HOUR, SEVEN_DAY].map(|name| limits.0.get(name)?.used_percent);

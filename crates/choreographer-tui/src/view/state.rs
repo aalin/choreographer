@@ -207,7 +207,11 @@ mod tests {
 
     fn running(mut work: Assignment, kind: RunKind) -> Assignment {
         let cost = Cost::Running;
-        work.runs.push(RunUsage { kind, cost });
+        work.runs.push(RunUsage {
+            kind,
+            cost,
+            model: None,
+        });
         work
     }
 

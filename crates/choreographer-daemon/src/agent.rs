@@ -205,6 +205,9 @@ impl Agent {
 pub enum AgentEvent {
     /// The agent chose this ID for its session.
     Session(String),
+    /// The model that answers from now on. It is repeated, also when it stays the same. Codex
+    /// does not report it.
+    Model(String),
     Message(String),
     ToolUse(String),
     /// How much of the subscription is used. When it was reported is not part of it.
@@ -264,7 +267,10 @@ impl AgentEvent {
     /// The line that users see while they follow a worker, if it tells them anything.
     pub fn line(&self) -> Option<String> {
         Some(match self {
-            AgentEvent::Session(_) | AgentEvent::Limits(_) | AgentEvent::Started => return None,
+            AgentEvent::Session(_)
+            | AgentEvent::Model(_)
+            | AgentEvent::Limits(_)
+            | AgentEvent::Started => return None,
             AgentEvent::Message(text) => text.clone(),
             AgentEvent::ToolUse(text) => format!("> {text}"),
             AgentEvent::Finished {

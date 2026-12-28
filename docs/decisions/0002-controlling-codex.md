@@ -63,6 +63,7 @@ Turns:
 
 - **An `error` event is not the end.** Codex sends it while it reconnects. Only `turn.completed` and `turn.failed` end a turn.
 - **An unknown session** ends with exit code 1 and `no rollout found for thread id` on stderr.
+- **The model is not reported** in any event that we recorded, so clients show none.
 - **There is no cost**, only tokens. `cost_usd` in `[limits]` has no effect, and the usage of these runs is shown as unknown.
 
 ## Not tested

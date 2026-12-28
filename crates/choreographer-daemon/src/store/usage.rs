@@ -1,11 +1,11 @@
-//! What the runs of agents cost.
+//! What the runs of agents cost, and which models they used.
 
 use super::{RunId, Store};
 use crate::Result;
 use choreographer_core::assignment::AssignmentId;
 use choreographer_core::project::ProjectId;
 use choreographer_core::usage::{Cost, ProjectUsage, RunKind, RunUsage};
-use rusqlite::params;
+use rusqlite::{OptionalExtension, params};
 use std::collections::HashMap;
 
 /// A run, and its assignment unless it is a turn of the planner.
@@ -18,6 +18,19 @@ impl Store {
         let sql = "UPDATE runs SET session = ?2 WHERE id = ?1";
         self.db.execute(sql, params![run.0, session])?;
         Ok(())
+    }
+
+    /// Records the model that the agent of a run uses now. Returns whether that is new.
+    pub fn set_run_model(&mut self, run: RunId, model: &str) -> Result<bool> {
+        let sql = "UPDATE runs SET model = ?2 WHERE id = ?1 AND model IS NOT ?2";
+        Ok(self.db.execute(sql, params![run.0, model])? > 0)
+    }
+
+    /// The model of the planner's newest run, if it is known.
+    pub fn planner_model(&self, project: ProjectId) -> Result<Option<String>> {
+        let sql = "SELECT model FROM runs WHERE planner_of = ?1 ORDER BY id DESC LIMIT 1";
+        let model = self.db.query_row(sql, [project.0], |row| row.get(0));
+        Ok(model.optional()?.flatten())
     }
 
     /// The sum of everything that ever ran in a project.
@@ -58,7 +71,8 @@ impl Store {
     /// Reads runs with their own cost, oldest first. `condition` must select whole sessions.
     fn costs(&self, condition: &str, id: i64) -> Result<Vec<OwnedRun>> {
         let sql = format!(
-            "SELECT r.assignment_id, r.kind, r.session, r.cost_usd, r.ended_at IS NOT NULL
+            "SELECT r.assignment_id, r.kind, r.session, r.cost_usd, r.ended_at IS NOT NULL,
+                 r.model
              FROM runs r LEFT JOIN assignments a ON a.id = r.assignment_id
              WHERE {condition} ORDER BY r.id"
         );
@@ -86,8 +100,9 @@ impl Store {
             };
             let kind = kind.as_deref().and_then(RunKind::parse);
             let kind = kind.unwrap_or(RunKind::Work);
+            let model = row.get(5)?;
             let assignment = row.get::<_, Option<i64>>(0)?.map(AssignmentId);
-            runs.push((assignment, RunUsage { kind, cost }));
+            runs.push((assignment, RunUsage { kind, cost, model }));
         }
         Ok(runs)
     }
@@ -220,6 +235,36 @@ mod tests {
     }
 
     #[test]
+    fn a_run_keeps_its_last_model() {
+        let mut runs = Runs::new();
+        let id = runs.add();
+        runs.run(id, RunKind::Work, Some("a"), None);
+        let run = runs.store.start_run(id, RunKind::Work).unwrap();
+        for (model, is_new) in [("one", true), ("one", false), ("two", true)] {
+            assert_eq!(runs.store.set_run_model(run, model).unwrap(), is_new);
+        }
+        let end = RunEnd::Interrupted;
+        runs.store.end_run(run, &end, None, None).unwrap();
+        let shown = runs.store.assignment(id).unwrap().shown;
+        let models: Vec<_> = shown.runs.iter().map(|run| run.model.as_deref()).collect();
+        assert_eq!(models, [None, Some("two")]);
+    }
+
+    #[test]
+    fn the_model_of_the_planner_is_that_of_its_newest_run() {
+        let mut runs = Runs::new();
+        let model = |runs: &Runs| runs.store.planner_model(runs.project).unwrap();
+        assert_eq!(model(&runs), None);
+        let run = runs.store.start_planner_run(runs.project, &[]).unwrap();
+        assert!(runs.store.set_run_model(run, "one").unwrap());
+        assert_eq!(model(&runs).as_deref(), Some("one"));
+        runs.plan("planner", None);
+        assert_eq!(model(&runs), None);
+        let other = runs.store.project_at(Path::new("/other")).unwrap().id;
+        assert_eq!(runs.store.planner_model(other).unwrap(), None);
+    }
+
+    #[test]
     fn a_project_includes_its_planner_and_cancelled_work_but_no_other_project() {
         let mut runs = Runs::new();
         let first = runs.add();
@@ -263,6 +308,8 @@ mod tests {
         migrate(&mut db, MIGRATIONS).unwrap();
         let store = Store { db };
         let runs = store.runs_of(AssignmentId(1)).unwrap();
+        assert!(runs.iter().all(|run| run.model.is_none()));
+        assert_eq!(store.planner_model(ProjectId(1)).unwrap(), None);
         let runs: Vec<_> = runs.iter().map(ToString::to_string).collect();
         assert_eq!(
             runs,

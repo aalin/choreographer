@@ -76,15 +76,35 @@ fn write_mcp_config(launch: &Launch<'_>, file: &Path) -> Result<()> {
 pub fn events(event: &Value) -> Vec<AgentEvent> {
     match event["type"].as_str() {
         Some("assistant") => {
-            let blocks = event["message"]["content"].as_array();
-            blocks.into_iter().flatten().filter_map(block).collect()
+            let message = &event["message"];
+            // A subagent can use another model than the agent that started it.
+            let is_own = event["parent_tool_use_id"].is_null();
+            let model = model(&message["model"]).filter(|_| is_own);
+            let blocks = message["content"].as_array().into_iter().flatten();
+            model.into_iter().chain(blocks.filter_map(block)).collect()
         }
         // Comes first in every turn, before the model answers.
-        Some("system") if event["subtype"] == "init" => vec![AgentEvent::Started],
+        Some("system") if event["subtype"] == "init" => {
+            let started = [AgentEvent::Started].into_iter();
+            started.chain(model(&event["model"])).collect()
+        }
         Some("result") => vec![finished(event)],
         Some("rate_limit_event") => limits(&event["rate_limit_info"]).into_iter().collect(),
         _ => Vec::new(),
     }
+}
+
+/// The name of a model. Messages that Claude Code wrote itself have a placeholder instead, such as
+/// `<synthetic>`.
+fn model(name: &Value) -> Option<AgentEvent> {
+    let name = name.as_str()?.trim();
+    // `[1m]` at the end chooses the size of the context, and is not part of the name.
+    let name = match name.split_once('[') {
+        Some((name, option)) if option.ends_with(']') => name,
+        _ => name,
+    };
+    let is_model = !name.is_empty() && !name.starts_with('<');
+    is_model.then(|| AgentEvent::Model(name.to_owned()))
 }
 
 fn block(block: &Value) -> Option<AgentEvent> {
@@ -286,6 +306,38 @@ mod tests {
 
         let line = r#"{"type":"result","subtype":"error_max_budget_usd","is_error":true}"#;
         assert_eq!(shown(line), ["Turn failed: error_max_budget_usd"]);
+    }
+
+    #[test]
+    fn reads_the_model_from_the_start_and_from_messages() {
+        let model = |name: &str| AgentEvent::Model(name.into());
+        let output = r#"
+{"type":"system","subtype":"init","model":"claude-opus-5-6[1m]"}
+{"type":"assistant","message":{"model":"claude-opus-5-6","content":[{"type":"text","text":"Hi."}]},"parent_tool_use_id":null}
+{"type":"assistant","message":{"model":"claude-haiku-5-5","content":[]},"parent_tool_use_id":"toolu_1"}
+{"type":"assistant","message":{"model":"claude-sonnet-5-6","content":[]}}"#;
+        assert_eq!(
+            read(output),
+            [
+                AgentEvent::Started,
+                model("claude-opus-5-6"),
+                model("claude-opus-5-6"),
+                AgentEvent::Message("Hi.".into()),
+                model("claude-sonnet-5-6"),
+            ]
+        );
+        assert_eq!(shown(output), ["Hi."]);
+    }
+
+    #[test]
+    fn a_placeholder_is_no_model() {
+        for name in ["\"<synthetic>\"", "\"\"", "\" \"", "null", "3"] {
+            let start = format!(r#"{{"type":"system","subtype":"init","model":{name}}}"#);
+            assert_eq!(read(&start), [AgentEvent::Started], "{name}");
+            let message =
+                format!(r#"{{"type":"assistant","message":{{"model":{name},"content":[]}}}}"#);
+            assert_eq!(read(&message), [], "{name}");
+        }
     }
 
     // Shortened from the output of a session whose last process left a command running.

@@ -329,7 +329,10 @@ mod tests {
 {"type":"item.completed","item":{"id":"item_9","type":"agent_message","text":"Done."}}
 {"type":"turn.completed","usage":{"input_tokens":3,"cached_input_tokens":0,"cache_write_input_tokens":0,"output_tokens":3,"reasoning_output_tokens":0}}"#;
         let session = "01a2bded-5d5c-79d1-b9de-11217c0aa65b".to_owned();
-        assert_eq!(read(output)[0], AgentEvent::Session(session));
+        let events = read(output);
+        assert_eq!(events[0], AgentEvent::Session(session));
+        let is_model = |event: &AgentEvent| matches!(event, AgentEvent::Model(_));
+        assert!(!events.iter().any(is_model), "Codex does not report it");
         assert_eq!(
             shown(output),
             [
