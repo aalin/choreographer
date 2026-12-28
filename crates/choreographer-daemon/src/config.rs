@@ -167,6 +167,16 @@ impl ProjectConfig {
             .chain(self.checks.commands.iter().map(|c| format!("check: {c}")))
             .collect()
     }
+
+    /// What the user has to look at before `commands` may be used. The list is trusted only as
+    /// a whole. Check the same value that is used afterwards, because the file can change.
+    pub fn untrusted(&self, trusted: &[String]) -> Vec<String> {
+        let mut commands = self.commands();
+        if commands == trusted {
+            commands.clear();
+        }
+        commands
+    }
 }
 
 /// Reads a settings file. A missing file means default settings.

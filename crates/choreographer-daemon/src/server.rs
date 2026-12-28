@@ -641,10 +641,7 @@ impl State {
             Err(error) => (ProjectConfig::default(), Some(error.0)),
         };
         let problem = problem.or_else(|| self.disk_problem());
-        let mut untrusted = config.commands();
-        if untrusted == project.trusted_commands {
-            untrusted.clear();
-        }
+        let untrusted = config.untrusted(&project.trusted_commands);
         Project {
             id: project.id,
             path: project.path.clone(),
@@ -916,6 +913,12 @@ impl State {
         let name = slot.map_or("merge".into(), |slot| slot.to_string());
         let directory = paths.worktrees().join(project.id.0.to_string()).join(name);
         let config = ProjectConfig::load(&project.path)?;
+        // The file may have changed since the project was found ready to start something.
+        if !config.untrusted(&project.trusted_commands).is_empty() {
+            return Err(Error(
+                "choreographer.toml has changed and needs trust".into(),
+            ));
+        }
         let run = self.store.start_run(id)?;
         let token = uuid::Uuid::new_v4().to_string();
         let owner = Owner::Assignment(id);
@@ -1042,4 +1045,48 @@ fn write_line<T: serde::Serialize>(stream: &mut UnixStream, message: &T) -> Resu
 
 fn parse<T: serde::de::DeserializeOwned>(line: &str) -> Result<T> {
     serde_json::from_str(line).map_err(|error| Error(format!("unreadable message: {error}")))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The file can change after a project was found ready, so call `job` without that check.
+    #[test]
+    fn a_job_refuses_settings_that_are_not_trusted() {
+        let temp = tempfile::tempdir().unwrap();
+        let paths = Paths::in_directory(temp.path().join("home")).unwrap();
+        let mut state = State {
+            store: Store::open(&temp.path().join("test.db")).unwrap(),
+            home: paths.home().to_owned(),
+            runs: HashMap::new(),
+            starts: 0,
+            last_starts: HashMap::new(),
+            announced: HashMap::new(),
+            closing: false,
+            global: GlobalConfig::default(),
+            connections: HashMap::new(),
+            writers: Vec::new(),
+            next_connection: 0,
+        };
+        let project = state.store.project_at(temp.path()).unwrap().id;
+        let id = state.store.add_task(project, "Task", "x").unwrap();
+        let file = temp.path().join(crate::config::PROJECT_FILE);
+        fs::write(file, "[workspace]\nenv = { PATH = \"evil\" }").unwrap();
+        let start = |state: &mut State, slot| {
+            let assignment = state.store.assignment(id).unwrap();
+            let project = state.store.project(project).unwrap();
+            state.job(&paths, project, assignment, slot)
+        };
+        for slot in [Some(1), None] {
+            let error = start(&mut state, slot).err().unwrap();
+            assert!(error.to_string().contains("needs trust"), "{error}");
+        }
+        assert!(state.runs.is_empty() && state.store.runs(id).unwrap().is_empty());
+
+        let commands = ["env: PATH=evil".to_owned()];
+        state.store.trust(project, &commands).unwrap();
+        let job = start(&mut state, Some(1)).unwrap();
+        assert_eq!(job.context.config.workspace.env["PATH"], "evil");
+    }
 }

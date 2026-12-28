@@ -148,7 +148,11 @@ impl State {
         }
         parts.push(status);
 
-        let config = ProjectConfig::load(&project.path)?;
+        let mut config = ProjectConfig::load(&project.path)?;
+        // The planner also works without trust, but then the file must not choose its program.
+        if !config.untrusted(&project.trusted_commands).is_empty() {
+            config.workspace.env.clear();
+        }
         let run = self.store.start_planner_run(id, asked)?;
         let token = uuid::Uuid::new_v4().to_string();
         let owner = Owner::Planner(id);

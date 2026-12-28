@@ -707,6 +707,27 @@ fn a_failing_planner_waits_for_the_user() {
     wait_for_planner(&mut client, &workers, 1);
 }
 
+#[test]
+fn the_planner_gets_only_trusted_variables() {
+    let settings = |value| format!("[workspace]\nenv = {{ CHOSEN = \"{value}\" }}");
+    let workers = Workers::with_settings(&settings("one"));
+    workers.planner("say \"Sees ${CHOSEN:-nothing}\"");
+    let mut client = workers.setup.open();
+    let turn = |client: &mut Client, number| {
+        tell(client, &workers, "Look");
+        wait_for_planner(client, &workers, number);
+        chat(client, &workers, Speaker::Planner).pop().unwrap()
+    };
+    assert_eq!(turn(&mut client, 1), "Sees nothing");
+    trust(&mut client, &workers);
+    assert_eq!(turn(&mut client, 2), "Sees one");
+    let file = workers.setup.project().join("choreographer.toml");
+    fs::write(file, settings("two")).unwrap();
+    assert_eq!(turn(&mut client, 3), "Sees nothing");
+    trust(&mut client, &workers);
+    assert_eq!(turn(&mut client, 4), "Sees two");
+}
+
 /// Calls a tool like an agent that the user connected.
 fn connected(workers: &Workers, tool: &str, arguments: &str) -> String {
     let request = format!(
