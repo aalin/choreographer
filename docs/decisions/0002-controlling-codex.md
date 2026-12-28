@@ -30,4 +30,4 @@ codex exec resume --json -c '<same MCP setting>' <thread-id> '<prompt>' < /dev/n
 - `codex app-server` itself. We only confirmed that it can generate a schema of its protocol.
 - Network access inside the sandbox, and what a blocked action looks like in the events.
 
-Both belong to Milestone 7.
+Both have to be checked when the Codex adapter is built.

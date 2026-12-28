@@ -2,7 +2,7 @@
 
 Choreographer runs coding agents in parallel on one project. You describe what you want to a planner, which maintains a graph of tasks. Workers (Claude Code) do the tasks in separate git worktrees. You review the results, and approved work is merged into the branch `choreographer/integration`.
 
-It is an early version for macOS. See [PLAN.md](PLAN.md) for what exists and what comes next.
+It is an early version for macOS. See [docs/architecture.md](docs/architecture.md) for how it works and what is not built yet.
 
 ## Start
 

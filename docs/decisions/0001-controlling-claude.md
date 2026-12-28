@@ -33,7 +33,7 @@ claude -p --verbose --input-format stream-json --output-format stream-json \
   Exit code 0 does not mean success. Only a `result` with subtype `success` does. The control message is what the Agent SDK uses, but the CLI documentation does not describe it, so SIGINT is the fallback.
 - **Auto mode works unattended.** It wrote files and ran commands without prompts.
 - **Denied actions are listed** in `permission_denials` on the `result` event, with the tool and its input. The agent also sees the denial and carries on, so the turn still ends with `success`.
-- **`rate_limit_event`** reports the use of each limit window and when it resets. The scheduler can use this in Milestone 5.
+- **`rate_limit_event`** reports the use of each limit window and when it resets. The scheduler does not use this yet.
 - **Your hooks and settings apply** to workers, because they run with your normal configuration.
 
 ## Consequences
