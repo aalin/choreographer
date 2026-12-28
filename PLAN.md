@@ -62,10 +62,10 @@ Goal: a compiling workspace, and answers to the questions that could change the 
     - [x] `choreographer-tui`: the ratatui client
     - [x] `choreographer`: the binary, with `clap` subcommands
   - [x] Add formatting, clippy and test commands (`bin/check`), and run them in CI
-- [ ] Keep builds fast and small
+- [x] Keep builds fast and small
   - [x] Set `debug = "line-tables-only"` for our crates and `debug = false` for dependencies in the dev profile
   - [x] Leave the future GUI crate out of `default-members`, so normal builds never compile gpui
-  - [ ] Record clean build time, incremental build time and `target` size as a baseline
+  - [x] Record clean build time, incremental build time and `target` size as a baseline
 - [x] Spike: control Claude Code from a Rust process
   - [x] Start with `-p`, stream-json input and output, and our own `--session-id`
   - [x] Call a tool on our MCP server through `--mcp-config`
@@ -78,13 +78,14 @@ Goal: a compiling workspace, and answers to the questions that could change the 
   - [x] Check MCP configuration for a single run
   - [x] Check whether the sandbox can edit files, run tests and commit in a worktree
   - [x] Decide between `codex exec` and `codex app-server`, which has interrupt and steering but is labelled experimental
-- [ ] Spike: share dependencies between worktrees, measured on a real Rust project
-  - [ ] Clone `node_modules` and Cargo's `target` with APFS copy-on-write
-  - [ ] Measure clone time, extra disk use, and how much Cargo rebuilds in the new path
-  - [ ] Switch branches in a reused worktree and measure rebuild time and disk growth
-  - [ ] Compare with one shared Cargo build directory, including two builds at once
-  - [ ] Measure the effect of reduced debug info and of turning off incremental compilation
-- [ ] Write the findings in `docs/decisions/` and correct this plan where needed
+- [x] Spike: share dependencies between worktrees, measured on a real Rust project
+  - [x] Clone Cargo's `target` with APFS copy-on-write
+  - [x] Clone `node_modules` in the same way
+  - [x] Measure clone time, extra disk use, and how much Cargo rebuilds in the new path
+  - [x] Switch branches in a reused worktree and measure rebuild time and disk growth
+  - [x] Compare with one shared Cargo build directory, including two builds at once
+  - [x] Measure the effect of reduced debug info and of turning off incremental compilation
+- [x] Write the findings in `docs/decisions/` and correct this plan where needed
 
 **Done when:** a small Rust program can start, question, interrupt and resume a Claude session, and we know how dependencies will be shared.
 
@@ -146,7 +147,8 @@ Goal: a task that you write by hand becomes a commit on its own branch.
   - [ ] Create `choreographer/integration` from the default branch
   - [ ] Keep a pool of worktree slots outside the project directory, at most one per worker
   - [ ] Create a branch `choreographer/work/<id>` for each assignment and check it out in a free slot
-  - [ ] Prepare a slot from `choreographer.toml`: files to copy, directories to clone, and setup commands
+  - [ ] Prepare a slot from `choreographer.toml`: files to copy, directories to clone, environment variables and setup commands
+  - [ ] Clone directories before checking out files, because Cargo otherwise runs outdated builds
   - [ ] Save all work as a commit before a slot is freed, including work from interrupted runs
   - [ ] Clean a slot between assignments, but keep its dependencies and build output
   - [ ] Clear a slot's build output when it exceeds a size limit
@@ -360,7 +362,7 @@ We will not design a general "executor" layer in advance. The worktree code stay
 
 ## Risks
 
-- **Disk space.** The development Mac had 15 GB free when this was written. Several Rust worktrees and a gpui build can use that up. Reusable slots, copy-on-write clones and limits should contain it, but Milestone 0 must measure that.
+- **Disk space.** The development Mac had 15 GB free when this was written. Several Rust worktrees and a gpui build can use that up. In our test, a cloned slot needed about a third of the space of a separate build. Slots still need a size limit.
 - **Workers are not isolated.** Claude's `auto` mode is a permission check, not a container. Until we have containers, use Choreographer only on projects you trust.
 - **CLI changes.** Claude's documentation says `--bare` will become the default for `-p`, which would ignore the normal login. The adapters check CLI versions, and their tests catch changes.
 - **Cost.** Parallel workers, reviews and replanning multiply token use. Usage is visible from Milestone 2 and limits are optional.

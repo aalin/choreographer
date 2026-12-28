@@ -1,0 +1,55 @@
+#!/bin/sh
+# Show when Cargo runs outdated build output in another git worktree.
+#
+# usage: spikes/stale-builds <empty-dir>
+set -eu
+
+root=$1
+unset CARGO_TARGET_DIR CARGO_BUILD_BUILD_DIR || true
+main=$root/main
+
+git_main() {
+	git -C "$main" -c user.name=spike -c user.email=spike@example.invalid "$@"
+}
+version() { # name
+	echo "fn main() { println!(\"$1\"); }" >"$main/src/main.rs"
+	git_main commit -qam "$1"
+	git_main branch "$1"
+}
+expect() { # label, directory, expected output
+	actual=$(cargo run -q --manifest-path "$2/Cargo.toml")
+	[ "$actual" = "$3" ] && verdict=ok || verdict=STALE
+	printf '%-52s expected %s, got %s: %s\n' "$1" "$3" "$actual" "$verdict"
+}
+# Modification times decide what Cargo rebuilds, so keep the steps clearly apart.
+pause() { sleep 1.1; }
+
+cargo new -q --vcs git --name stale "$main"
+git_main add .
+git_main commit -qm start
+version one
+version two
+
+for name in a b slot-old; do
+	git_main worktree add -q --detach "$root/$name" one
+done
+git -C "$root/b" checkout -q --detach two
+pause
+
+export CARGO_BUILD_BUILD_DIR="$root/build-dir"
+expect "shared build directory, worktree a" "$root/a" one
+pause
+expect "shared build directory, worktree b" "$root/b" two
+unset CARGO_BUILD_BUILD_DIR
+
+expect "main worktree" "$main" two
+pause
+/bin/cp -Rcp "$main/target" "$root/slot-old/target"
+expect "target cloned after checkout" "$root/slot-old" one
+git_main worktree add -q --no-checkout --detach "$root/slot-new" one
+/bin/cp -Rcp "$main/target" "$root/slot-new/target"
+git -C "$root/slot-new" reset -q --hard
+expect "target cloned before checkout" "$root/slot-new" one
+pause
+git -C "$root/slot-new" checkout -q --detach two
+expect "same slot after switching branch" "$root/slot-new" two

@@ -1,0 +1,101 @@
+#!/bin/sh
+# Compare ways to share Cargo build output between git worktrees.
+#
+# usage: spikes/measure-worktrees share <rust-repository> <dir>   timings, runs one build at a time
+#        spikes/measure-worktrees sizes <rust-repository> <dir>   effect of profile settings on size
+#
+# `share` starts with a cold build, but reuses the one in <dir> if it exists.
+#
+# Put <dir> on its own APFS volume (for example a sparse disk image). Copy-on-write
+# clones share blocks, which `du` cannot see, so growth is measured on the whole volume.
+set -eu
+
+mode=$1
+source_repo=$2
+root=$3
+unset CARGO_TARGET_DIR CARGO_BUILD_BUILD_DIR || true
+
+used() {
+	sync
+	df -k "$root" | awk 'NR == 2 { print $3 }'
+}
+
+# Run a command and report its time, how many crates it compiled and how much the volume grew.
+measure() {
+	label=$1
+	shift
+	before=$(used)
+	start=$(perl -MTime::HiRes=time -e 'print time')
+	"$@" >"$root/log" 2>&1 || {
+		tail -20 "$root/log"
+		exit 1
+	}
+	end=$(perl -MTime::HiRes=time -e 'print time')
+	after=$(used)
+	crates=$(grep -c '^ *Compiling' "$root/log" || true)
+	awk -v l="$label" -v s="$start" -v e="$end" -v b="$before" -v a="$after" -v c="$crates" \
+		'BEGIN { printf "%-46s %6.1f s %5d crates %+7d MB\n", l, e - s, c, (a - b) / 1024 }'
+}
+
+build() { # directory, extra cargo arguments
+	dir=$1
+	shift
+	cargo build --locked --manifest-path "$dir/Cargo.toml" "$@"
+}
+
+main=$root/main
+if [ ! -d "$main" ]; then
+	git clone -q --local --no-hardlinks "$source_repo" "$main"
+	cargo fetch -q --locked --manifest-path "$main/Cargo.toml"
+fi
+changed=$(git -C "$main" ls-files '*.rs' | grep -E '(^|/)(main|lib)\.rs$' | head -1)
+
+# Only the sizes are comparable, because the builds run at the same time.
+sizes() {
+	build "$main" &
+	default=$!
+	build "$main" --target-dir "$root/less-debug" --config 'profile.dev.debug="line-tables-only"' \
+		--config 'profile.dev.package."*".debug=false' &
+	first=$!
+	CARGO_INCREMENTAL=0 build "$main" --target-dir "$root/no-incremental" \
+		--config 'profile.dev.debug="line-tables-only"' --config 'profile.dev.package."*".debug=false'
+	wait "$default" "$first"
+}
+if [ "$mode" = sizes ]; then
+	measure "three cold builds at once" sizes
+	du -sm "$main/target" "$root/less-debug" "$root/no-incremental"
+	exit
+fi
+
+measure "cold build (0 crates if reused)" build "$main"
+echo '// local edit' >>"$main/$changed"
+measure "one-line edit, same directory" build "$main"
+
+git -C "$main" worktree add -q --detach "$root/slot"
+# macOS cp: -c clones, -p keeps the modification times that Cargo compares.
+measure "clone target into a new slot" /bin/cp -Rcp "$main/target" "$root/slot/target"
+measure "first build in the slot" build "$root/slot"
+git -C "$root/slot" checkout -q -b next
+echo '// changed by the next worker' >>"$root/slot/$changed"
+git -C "$root/slot" -c user.name=spike -c user.email=spike@example.invalid commit -qam next
+measure "build after switching branch in the slot" build "$root/slot"
+
+for name in shared-a shared-b; do
+	git -C "$main" worktree add -q --detach "$root/$name"
+done
+export CARGO_BUILD_BUILD_DIR="$root/build-dir"
+# Seed it with the finished build instead of compiling every dependency again.
+/bin/cp -Rcp "$main/target" "$root/build-dir"
+measure "shared build directory: first worktree" build "$root/shared-a"
+measure "shared build directory: second worktree" build "$root/shared-b"
+echo '// edit a' >>"$root/shared-a/$changed"
+echo '// edit b' >>"$root/shared-b/$changed"
+both() {
+	build "$root/shared-a" &
+	first=$!
+	build "$root/shared-b"
+	wait "$first"
+}
+measure "shared build directory: both at once" both
+echo "times a build waited for the lock: $(grep -c Blocking "$root/log" || true)"
+unset CARGO_BUILD_BUILD_DIR

@@ -1,0 +1,61 @@
+# 4. Worktrees and build output
+
+Tested on 2026-12-28 with Cargo 1.93.0 on macOS (Apple silicon, APFS).
+
+## Decision
+
+- Keep a fixed pool of worktree slots, each with its own build output.
+- Fill a new slot by cloning directories such as `target` with APFS copy-on-write.
+- **Clone first, then check out the files:** `git worktree add --no-checkout`, clone, `git reset --hard`.
+- **Never share one Cargo build directory between worktrees.**
+
+## Why not a shared build directory
+
+Cargo decides what to rebuild from modification times, and it treated the same package in two worktrees as one. The second worktree then ran the first one's program:
+
+| Situation | Result |
+|---|---|
+| Shared build directory, second worktree with different code | **runs the other worktree's code** |
+| `target` cloned after the files were checked out | **runs the code from the clone's source** |
+| `target` cloned before the files were checked out | correct |
+| Switching branch in an existing slot | correct |
+
+Nothing warns about this, so a worker's tests could pass against code it did not write. Builds in a shared directory also had to wait for each other's lock.
+
+Repeat it with `spikes/stale-builds <empty-dir>`.
+
+## Cost of a slot
+
+Measured on a 24,000-line project with 228 compiled crates and 1.1 GB of build output, using Cargo's default settings:
+
+| Step | Time | Extra disk |
+|---|---|---|
+| Cold build | 221 s | 1,140 MB |
+| Clone `target` into a new slot | 1.7 s | about 0 MB |
+| First build in that slot | 22 s | 342 MB |
+| Build after switching branch in the slot | 4 s | 69 MB |
+
+So a cloned slot cost about a third of the space of a separate cold build, and later branches cost little. The first build in a slot recompiles the project's own crate, but no dependencies.
+
+Repeat it with `spikes/measure-worktrees share <rust-repository> <dir>`. These are single runs on a computer in normal use, so treat the times as approximate.
+
+## Effect of build settings
+
+Build output of a smaller project (70 packages):
+
+| Settings | Size |
+|---|---|
+| Cargo's defaults | 223 MB |
+| Line tables only, no debug info for dependencies | 154 MB (31% less) |
+| The same, without incremental compilation | 128 MB (43% less) |
+
+These settings belong to each project. Choreographer should let `choreographer.toml` set environment variables for workers, such as `CARGO_INCREMENTAL=0`, and not change a project's build by itself.
+
+## Other findings
+
+- **`node_modules` works too.** A clone of 162 MB took 1 s, and `npm run build` (TypeScript and Vite) succeeded in the new location. Tools that store absolute paths may still need a setup command.
+- Not tested: how build output grows over many assignments. The size limit for a slot covers this.
+
+## Baseline for this repository
+
+Clean build 11.5 s, rebuild after a change in the core crate 1.6 s, `target` 34 MB, with 4 crates and only `clap` as a dependency.
