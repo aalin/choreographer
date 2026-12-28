@@ -39,6 +39,13 @@ impl Workers {
         Self { setup }
     }
 
+    /// Limits the runs of all projects together. Has no effect on a daemon that already runs.
+    fn limit_all_projects(&self, max_workers: usize) {
+        let config = fs::read_to_string(self.setup.paths.config()).unwrap();
+        let config = format!("max_workers = {max_workers}\n{config}");
+        fs::write(self.setup.paths.config(), config).unwrap();
+    }
+
     fn git(&self, args: &[&str]) -> String {
         let mut git = Process::new("git");
         let output = git.arg("-C").arg(self.setup.project()).args(args).output();
@@ -63,8 +70,12 @@ impl Workers {
 }
 
 fn add(client: &mut Client, workers: &Workers, title: &str, script: &str) {
+    add_to(client, &workers.setup.project(), title, script);
+}
+
+fn add_to(client: &mut Client, project: &Path, title: &str, script: &str) {
     let command = Command::AddTask {
-        path: workers.setup.project(),
+        path: project.into(),
         title: title.into(),
         description: script.into(),
     };
@@ -82,7 +93,11 @@ fn trust(client: &mut Client, workers: &Workers) {
 }
 
 fn assignments(client: &mut Client, workers: &Workers) -> Vec<Assignment> {
-    let path = workers.setup.project();
+    assignments_of(client, &workers.setup.project())
+}
+
+fn assignments_of(client: &mut Client, project: &Path) -> Vec<Assignment> {
+    let path = project.into();
     match client.request(Command::Open { path }).unwrap() {
         Reply::Opened(opened) => opened.assignments,
         other => panic!("{other:?}"),
@@ -1223,4 +1238,119 @@ fn a_worker_resolves_a_conflict_with_the_main_branch() {
     assert!(promoted.status.success());
     let plan = opened(&mut client, &workers).plan;
     assert_eq!(plan.graph.tasks.len(), 1, "it is not part of the plan");
+}
+
+/// Adds a project with a client of its own, which keeps it active.
+fn another_project(workers: &Workers) -> (Client, PathBuf) {
+    let project = workers.setup.repository("another");
+    let mut client = workers.setup.start();
+    open(&mut client, &project);
+    (client, project)
+}
+
+fn states(client: &mut Client, project: &Path) -> Vec<AssignmentState> {
+    let assignments = assignments_of(client, project).into_iter();
+    assignments.map(|assignment| assignment.state).collect()
+}
+
+/// A script that starts with waiting until the file exists.
+fn after(file: &Path, script: &str) -> String {
+    let file = file.display();
+    format!("while [ ! -e '{file}' ]; do sleep 0.05; done; {script}")
+}
+
+#[test]
+fn two_projects_take_turns_under_the_global_limit() {
+    let workers = Workers::new();
+    workers.limit_all_projects(1);
+    let (go, log, running) = (
+        workers.file("go"),
+        workers.file("log"),
+        workers.file("running"),
+    );
+    let script = |name: &str| {
+        let script = format!(
+            "mkdir '{running}' || echo overlap >> '{log}'
+            echo {name} >> '{log}'
+            rmdir '{running}'
+            submit no_change Done",
+            running = running.display(),
+            log = log.display(),
+        );
+        after(&go, &script)
+    };
+    let first = workers.setup.project();
+    let mut first_client = workers.setup.open();
+    let (mut second_client, second) = another_project(&workers);
+    // The first run waits until all tasks are there.
+    for _ in 0..3 {
+        add_to(&mut first_client, &first, "Task", &script("first"));
+    }
+    for _ in 0..3 {
+        add_to(&mut second_client, &second, "Task", &script("second"));
+    }
+    fs::write(&go, "").unwrap();
+    let done = [AssignmentState::Done; 3];
+    eventually("all tasks are done", || {
+        states(&mut first_client, &first) == done && states(&mut second_client, &second) == done
+    });
+    assert_eq!(
+        fs::read_to_string(log).unwrap(),
+        "first\nsecond\n".repeat(3)
+    );
+}
+
+#[test]
+fn a_paused_project_starts_nothing_while_another_continues() {
+    let workers = Workers::new();
+    workers.limit_all_projects(1);
+    let paused = workers.setup.project();
+    let mut paused_client = workers.setup.open();
+    let (mut client, project) = another_project(&workers);
+    let path = paused.clone();
+    done(&mut paused_client, Command::Pause { path });
+    let script = "submit no_change Done";
+    add_to(&mut paused_client, &paused, "Waits", script);
+    for _ in 0..2 {
+        add_to(&mut client, &project, "Continues", script);
+    }
+    eventually("the other project is done", || {
+        states(&mut client, &project) == [AssignmentState::Done; 2]
+    });
+    assert_eq!(
+        states(&mut paused_client, &paused),
+        [AssignmentState::Queued]
+    );
+    assert_eq!(workers.messages().len(), 2);
+
+    let path = paused.clone();
+    done(&mut paused_client, Command::Resume { path });
+    wait(&mut paused_client, &workers, AssignmentState::Done);
+}
+
+#[test]
+fn a_failed_run_frees_its_slot() {
+    let workers = Workers::new();
+    workers.limit_all_projects(1);
+    let go = workers.file("go");
+    let failing = workers.setup.project();
+    let mut failing_client = workers.setup.open();
+    let (mut client, project) = another_project(&workers);
+    let script = after(&go, "kill -9 $$");
+    add_to(&mut failing_client, &failing, "Crashes", &script);
+    let script = "submit no_change Done";
+    add_to(&mut failing_client, &failing, "Next", script);
+    add_to(&mut client, &project, "Next", script);
+    assert_eq!(
+        states(&mut failing_client, &failing),
+        [AssignmentState::Running, AssignmentState::Queued]
+    );
+    assert_eq!(states(&mut client, &project), [AssignmentState::Queued]);
+
+    fs::write(&go, "").unwrap();
+    eventually("the slot was used again", || {
+        states(&mut client, &project) == [AssignmentState::Done]
+            && states(&mut failing_client, &failing)
+                == [AssignmentState::Failed, AssignmentState::Done]
+    });
 }
