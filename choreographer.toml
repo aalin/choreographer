@@ -1,5 +1,5 @@
 # The tests start many processes, so more workers would slow each other down.
-max_workers = 2
+max_workers = 3
 
 [workspace]
 clone = ["target"]
