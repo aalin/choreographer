@@ -70,12 +70,14 @@ pub struct Receiver(BufReader<UnixStream>);
 
 impl Client {
     pub fn connect(paths: &Paths) -> Result<Self, ConnectError> {
-        let mut stream =
-            UnixStream::connect(paths.socket()).map_err(|error| match error.kind() {
-                // A socket without a listener is left behind when the daemon is killed.
-                ErrorKind::NotFound | ErrorKind::ConnectionRefused => ConnectError::NotRunning,
-                _ => ConnectError::Io(error),
-            })?;
+        Self::greet(paths).map_err(|error| match error {
+            ConnectError::Io(error) if is_gone(&error) => ConnectError::NotRunning,
+            other => other,
+        })
+    }
+
+    fn greet(paths: &Paths) -> Result<Self, ConnectError> {
+        let mut stream = UnixStream::connect(paths.socket())?;
         stream.set_read_timeout(Some(GREETING_TIMEOUT))?;
         send(&mut stream, &Hello { protocol: PROTOCOL })?;
         let mut receiver = Receiver(BufReader::new(stream.try_clone()?));
@@ -105,24 +107,26 @@ impl Client {
             Err(ConnectError::NotRunning) => start_daemon(paths, program.as_ref())?,
             other => return other,
         };
-        // Another client may start a daemon at the same time. Only one of them gets the lock,
-        // so it does not matter whose daemon answers.
         let deadline = Instant::now() + START_TIMEOUT;
         loop {
-            let failed = matches!(daemon.try_wait()?, Some(status) if !status.success());
             match Self::connect(paths) {
-                Err(ConnectError::NotRunning) if !failed && Instant::now() < deadline => {
-                    sleep(Duration::from_millis(20));
-                }
-                Err(ConnectError::NotRunning) => {
-                    let log = paths.log();
-                    return Err(ConnectError::Io(io::Error::other(format!(
-                        "it did not start. See {}",
-                        log.display()
-                    ))));
-                }
+                Err(ConnectError::NotRunning) => {}
                 other => return other,
             }
+            match daemon.try_wait()? {
+                // It found the lock taken. Either another client started a daemon at the same
+                // time, or a daemon that just ended had not released the lock yet. Trying
+                // again is right in both cases.
+                Some(status) if status.success() && Instant::now() < deadline => {
+                    daemon = start_daemon(paths, program.as_ref())?;
+                }
+                None if Instant::now() < deadline => {}
+                _ => {
+                    let message = format!("it did not start. See {}", paths.log().display());
+                    return Err(ConnectError::Io(io::Error::other(message)));
+                }
+            }
+            sleep(Duration::from_millis(20));
         }
     }
 
@@ -182,6 +186,17 @@ impl Receiver {
             ));
         }
         Ok(serde_json::from_str(&line)?)
+    }
+}
+
+/// Whether an error during the greeting means that there is no daemon.
+fn is_gone(error: &io::Error) -> bool {
+    match error.kind() {
+        // There is no socket, or a killed daemon left it behind.
+        ErrorKind::NotFound | ErrorKind::ConnectionRefused => true,
+        // The daemon ended just now.
+        ErrorKind::UnexpectedEof | ErrorKind::ConnectionReset | ErrorKind::BrokenPipe => true,
+        _ => false,
     }
 }
 

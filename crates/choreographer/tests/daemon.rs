@@ -242,6 +242,13 @@ fn a_killed_daemon_is_replaced() {
     assert_eq!(status, "The daemon is not running.\n");
     setup.open();
     assert_ne!(setup.pid(), old);
+
+    // The next daemon may start before the old one has released its lock.
+    for _ in 0..20 {
+        let mut client = setup.open();
+        kill(setup.pid(), Signal::KILL);
+        while client.next_event().is_ok() {}
+    }
 }
 
 #[test]
@@ -260,6 +267,8 @@ fn an_incompatible_daemon_is_not_restarted_without_consent() {
     thread::spawn(move || {
         for stream in listener.incoming() {
             let mut stream = stream.unwrap();
+            let mut hello = String::new();
+            BufReader::new(&stream).read_line(&mut hello).unwrap();
             writeln!(stream, r#"{{"protocol":2,"version":"9.9","pid":0}}"#).unwrap();
         }
     });
