@@ -17,9 +17,9 @@ What went wrong in Orquestra, and what we do because of it.
 ## Risks
 
 - **Disk space.** Several Rust worktrees can fill a disk. In our test a cloned slot needed about [a third of the space](decisions/0004-worktrees-and-build-output.md#cost-of-a-slot) of a separate build. No new work starts below `min_free_disk_gb`, and a slot's cloned directories are cleared above `max_build_output_gb`.
-- **Workers are not isolated.** Claude's `auto` mode is a permission check, not a container. Use Choreographer only on projects that you trust.
-- **CLI changes.** Claude's documentation says that `--bare` will become the default for `-p`, which would ignore the normal login. Nothing checks the version of the CLI today, and the tests use a fake agent, so they would not notice a change.
-- **Cost.** Parallel workers, reviews and replanning multiply token use. The TUI and `choreographer status` show what the agents report, but nothing limits a project or warns you. A run that is cut off reports nothing, so its cost is only marked as missing. `cost_usd` limits a single run and is not set by default.
+- **Workers are not isolated.** Claude's `auto` mode is a permission check, not a container. Codex's sandbox limits writing and the network, but not reading. Use Choreographer only on projects that you trust.
+- **CLI changes.** Claude's documentation says that `--bare` will become the default for `-p`, which would ignore the normal login. Codex calls `-c`, which carries all our settings, deprecated. Nothing checks the version of the CLI today, and the tests use a fake agent, so they would not notice a change.
+- **Cost.** Parallel workers, reviews and replanning multiply token use. The TUI and `choreographer status` show what the agents report, but nothing limits a project or warns you. A run that is cut off reports nothing, so its cost is only marked as missing. `cost_usd` limits a single run and is not set by default. Codex reports no cost, so its runs show as unknown and the limit has no effect.
 - **Graph quality.** Missing dependencies cause conflicts and wasted runs. You approve plans, specifications are written late, and merged results are checked.
 
 ## Open questions

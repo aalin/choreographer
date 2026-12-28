@@ -1,5 +1,6 @@
 //! Settings from `choreographer.toml` in a project and from the user's global file.
 
+use crate::agent::Agent;
 use crate::{Error, Result};
 use serde::Deserialize;
 use serde::de::DeserializeOwned;
@@ -17,7 +18,28 @@ pub struct GlobalConfig {
     pub min_free_disk_gb: u64,
     /// The build output of a worktree is cleared when it is larger.
     pub max_build_output_gb: u64,
+    /// Runs the workers, the reviewers and the planner.
+    pub provider: Provider,
     pub claude: Claude,
+    pub codex: Codex,
+}
+
+/// The program that runs the agents.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Provider {
+    #[default]
+    Claude,
+    Codex,
+}
+
+impl Provider {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Claude => "claude",
+            Self::Codex => "codex",
+        }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Deserialize)]
@@ -37,13 +59,32 @@ impl Default for Claude {
     }
 }
 
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct Codex {
+    pub program: String,
+    /// The model for all roles. Codex's own setting if this is not set.
+    pub model: Option<String>,
+}
+
+impl Default for Codex {
+    fn default() -> Self {
+        Self {
+            program: "codex".into(),
+            model: None,
+        }
+    }
+}
+
 impl Default for GlobalConfig {
     fn default() -> Self {
         Self {
             max_workers: 4,
             min_free_disk_gb: 5,
             max_build_output_gb: 10,
+            provider: Provider::default(),
             claude: Claude::default(),
+            codex: Codex::default(),
         }
     }
 }
@@ -84,6 +125,7 @@ pub struct Limits {
     pub idle_minutes: f64,
     /// Minutes for a whole run.
     pub run_minutes: Option<f64>,
+    /// Has no effect with Codex, which does not report costs.
     pub cost_usd: Option<f64>,
 }
 
@@ -129,6 +171,13 @@ pub struct Checks {
 }
 
 impl GlobalConfig {
+    pub fn agent(&self) -> Agent {
+        match self.provider {
+            Provider::Claude => Agent::Claude(self.claude.clone()),
+            Provider::Codex => Agent::Codex(self.codex.clone()),
+        }
+    }
+
     pub fn load(file: &Path) -> Result<Self> {
         let config: Self = read(file)?;
         require_workers(file, config.max_workers)?;
@@ -217,6 +266,22 @@ mod tests {
         );
         let global = GlobalConfig::load(&temp.path().join("config.toml")).unwrap();
         assert_eq!(global, GlobalConfig::default());
+    }
+
+    #[test]
+    fn the_provider_can_be_chosen() {
+        let temp = tempfile::tempdir().unwrap();
+        let file = temp.path().join("config.toml");
+        let load = |text: &str| {
+            std::fs::write(&file, text).unwrap();
+            GlobalConfig::load(&file)
+        };
+        let config = load("[codex]\nmodel = \"m\"").unwrap();
+        assert_eq!(config.agent(), Agent::Claude(Claude::default()));
+        let config = load("provider = \"codex\"\n[codex]\nmodel = \"m\"").unwrap();
+        let (program, model) = ("codex".into(), Some("m".into()));
+        assert_eq!(config.agent(), Agent::Codex(Codex { program, model }));
+        assert!(load("provider = \"other\"").is_err());
     }
 
     #[test]

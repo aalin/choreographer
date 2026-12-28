@@ -1,7 +1,7 @@
 //! Running an agent for one turn, whoever it works for.
 
-use crate::agent::{self, AgentEvent, Launch, Role};
-use crate::config::{Claude, ProjectConfig};
+use crate::agent::{Agent, AgentEvent, Launch, Reader, Role};
+use crate::config::ProjectConfig;
 use crate::process::{self, Process};
 use crate::server::{Server, State};
 use crate::store::{Owner, RunId};
@@ -10,7 +10,6 @@ use choreographer_client::Paths;
 use choreographer_core::assignment::{AssignmentId, RunEnd};
 use choreographer_core::project::ProjectId;
 use choreographer_core::protocol::{Event, Speaker, Verdict, WorkerCall};
-use serde_json::json;
 use std::collections::HashSet;
 use std::fs::{self, File, OpenOptions};
 use std::io::{BufRead, BufReader, Read, Write};
@@ -88,7 +87,7 @@ pub struct Context {
     /// The user's checkout.
     pub path: PathBuf,
     pub config: ProjectConfig,
-    pub claude: Claude,
+    pub agent: Agent,
     pub token: String,
     pub mark: String,
 }
@@ -112,47 +111,64 @@ impl Server {
         cost: &mut Option<f64>,
     ) -> Result<RunEnd> {
         let files = self.run_directory(context.run)?;
-        let mcp_config = files.join("mcp.json");
-        self.write_mcp_config(context, &mcp_config)?;
-        let new_session = uuid::Uuid::new_v4().to_string();
+        let (agent, owner) = (&context.agent, context.owner);
+        // A reviewer starts anew each time, and the assignment's session is the worker's.
+        let remember = |session: Option<&str>| match context.role {
+            Role::Reviewer => Ok(()),
+            _ => (self.state().store).set_session(owner, agent.provider(), session),
+        };
+        let new_session = agent.new_session();
+        let mut variables = BLOCK_PUSH.to_vec();
+        variables.push((process::MARK, &context.mark));
         let launch = Launch {
             role: context.role,
-            session: session.unwrap_or(&new_session),
+            session: session.or(new_session.as_deref()),
             resume: session.is_some(),
             directory,
-            mcp_config: &mcp_config,
+            files: &files,
+            server: &std::env::current_exe()?,
+            token: &context.token,
+            home: self.paths.override_variable(),
+            variables: &variables,
             cost_usd: context.config.limits.cost_usd,
         };
         // Saved before the agent starts, so that a crash cannot lose the session. If the agent
         // never got to create it, the next attempt notices that below.
-        let owner = context.owner;
-        // A reviewer starts anew each time, and the assignment's session is the worker's.
-        if context.role != Role::Reviewer {
-            let store = &mut self.state().store;
-            store.set_session(owner, Some(launch.session))?;
-        }
+        remember(launch.session)?;
         let mut turn = Turn::default();
+        let mut reader = Reader::default();
+        // Without a session, a run counts as one that had no agent and cost nothing.
+        let record = |session: Option<&str>| {
+            if let Err(error) = self.state().store.set_run_session(context.run, session) {
+                warn!(%error, run = context.run.0, "could not record the agent of a run");
+            }
+        };
         let mut has_agent = false;
-        let command = agent::command(&context.claude, &launch);
+        let command = agent.command(&launch)?;
         let status = self.supervise(context, command, prompt, OUTPUT, |line| {
             if !has_agent {
                 has_agent = true;
-                let session = Some(launch.session);
-                if let Err(error) = self.state().store.set_run_session(context.run, session) {
-                    warn!(%error, run = context.run.0, "could not record the agent of a run");
-                }
+                record(launch.session);
             }
-            for event in agent::parse(line) {
+            for event in reader.read(line) {
                 self.state().happened(context, &event);
-                if let AgentEvent::Finished {
-                    error, cost_usd, ..
-                } = event
-                {
-                    turn = Turn {
-                        finished: true,
-                        error,
-                    };
-                    *cost = cost_usd;
+                match event {
+                    AgentEvent::Session(session) => {
+                        record(Some(&session));
+                        if let Err(error) = remember(Some(&session)) {
+                            warn!(%error, "could not store the session of an agent");
+                        }
+                    }
+                    AgentEvent::Finished {
+                        error, cost_usd, ..
+                    } => {
+                        turn = Turn {
+                            finished: true,
+                            error,
+                        };
+                        *cost = cost_usd;
+                    }
+                    AgentEvent::Message(_) | AgentEvent::ToolUse(_) => {}
                 }
             }
             turn.finished
@@ -162,14 +178,9 @@ impl Server {
             return Ok(RunEnd::Interrupted);
         };
         let errors = tail(&files.join(ERRORS));
-        if launch.resume
-            && errors
-                .as_ref()
-                .is_some_and(|e| e.contains("No conversation found"))
-        {
-            let store = &mut self.state().store;
-            store.set_session(owner, None)?;
-            store.set_run_session(context.run, None)?;
+        if launch.resume && errors.as_ref().is_some_and(|e| agent.lost_session(e)) {
+            remember(None)?;
+            self.state().store.set_run_session(context.run, None)?;
             return Ok(RunEnd::Crashed);
         }
         Ok(match &turn.error {
@@ -201,27 +212,6 @@ impl Server {
             .mode(0o700)
             .create(&directory)?;
         Ok(directory)
-    }
-
-    /// Tells the agent how to reach us. The file holds the run's token, so it is private.
-    fn write_mcp_config(&self, context: &Context, file: &Path) -> Result<()> {
-        let mut env = json!({ choreographer_client::TOKEN_VARIABLE: context.token });
-        if let Some((name, home)) = self.paths.override_variable() {
-            env[name] = json!(home);
-        }
-        let server = json!({
-            "command": std::env::current_exe()?,
-            "args": ["mcp", context.role.as_str()],
-            "env": env,
-        });
-        let config = json!({ "mcpServers": { agent::SERVER: server } });
-        let mut file = OpenOptions::new()
-            .create(true)
-            .truncate(true)
-            .write(true)
-            .mode(0o600)
-            .open(file)?;
-        Ok(write!(file, "{config}")?)
     }
 
     /// Runs a command until it ends or the run is stopped, and cleans up what it leaves
@@ -345,7 +335,11 @@ impl State {
     /// Shows what an agent did.
     fn happened(&mut self, context: &Context, event: &AgentEvent) {
         match (context.owner, event) {
-            (Owner::Assignment(id), event) => self.activity(id, event.line()),
+            (Owner::Assignment(id), event) => {
+                if let Some(line) = event.line() {
+                    self.activity(id, line);
+                }
+            }
             // Messages of the planner are its side of the conversation.
             (Owner::Planner(project), AgentEvent::Message(text)) => {
                 if let Err(error) = self.say(project, Speaker::Planner, text) {

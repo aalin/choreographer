@@ -3,7 +3,7 @@
 //! Each connection has a reading and a writing thread. All state sits behind one lock, so
 //! commands are handled one at a time.
 
-use crate::agent::{self, Role};
+use crate::agent::{Reader, Role};
 use crate::config::{GlobalConfig, ProjectConfig};
 use crate::process::{self, Process};
 use crate::repository;
@@ -57,6 +57,8 @@ pub fn run(paths: &Paths) -> Result<()> {
 
     let mut store = Store::open(&paths.database())?;
     recover(&mut store, paths)?;
+    let global = GlobalConfig::load(paths.config())?;
+    store.forget_other_sessions(global.provider)?;
     let state = State {
         store,
         home: paths.home().to_owned(),
@@ -65,7 +67,7 @@ pub fn run(paths: &Paths) -> Result<()> {
         last_starts: HashMap::new(),
         announced: HashMap::new(),
         closing: false,
-        global: GlobalConfig::load(paths.config())?,
+        global,
         connections: HashMap::new(),
         writers: Vec::new(),
         next_connection: 0,
@@ -942,7 +944,7 @@ impl State {
                 project: project.id,
                 path: project.path,
                 config,
-                claude: self.global.claude.clone(),
+                agent: self.global.agent(),
                 mark: mark(paths, run),
                 token,
             },
@@ -1007,8 +1009,9 @@ impl State {
             fs::read_to_string(file).ok()
         });
         if let Some(output) = outputs.next() {
-            let events = output.lines().flat_map(agent::parse);
-            lines = events.map(|event| event.line()).collect();
+            let mut reader = Reader::default();
+            let events = output.lines().flat_map(|line| reader.read(line));
+            lines = events.filter_map(|event| event.line()).collect();
             lines.drain(..lines.len().saturating_sub(ACTIVITY_LENGTH));
         }
         Ok(lines)

@@ -1,6 +1,7 @@
 //! The planner of a project: its session, and the messages from and to it.
 
 use super::{ALREADY_ANSWERED, Owner, RunId, Store, now, plan};
+use crate::config::Provider;
 use crate::{Error, Result};
 use choreographer_core::assignment::{AssignmentId, RunEnd};
 use choreographer_core::graph::TaskId;
@@ -200,15 +201,29 @@ impl Store {
     }
 
     /// Remembers the agent's session, so that the next run can continue it.
-    pub fn set_session(&mut self, owner: Owner, session: Option<&str>) -> Result<()> {
-        let (sql, id) = match owner {
-            Owner::Assignment(id) => ("UPDATE assignments SET session = ?2 WHERE id = ?1", id.0),
-            Owner::Planner(id) => (
-                "UPDATE planners SET session = ?2 WHERE project_id = ?1",
-                id.0,
-            ),
+    pub fn set_session(
+        &mut self,
+        owner: Owner,
+        provider: Provider,
+        session: Option<&str>,
+    ) -> Result<()> {
+        let (table, key, id) = match owner {
+            Owner::Assignment(id) => ("assignments", "id", id.0),
+            Owner::Planner(id) => ("planners", "project_id", id.0),
         };
-        self.db.execute(sql, params![id, session])?;
+        let sql =
+            format!("UPDATE {table} SET session = ?2, session_provider = ?3 WHERE {key} = ?1");
+        self.db
+            .execute(&sql, params![id, session, provider.as_str()])?;
+        Ok(())
+    }
+
+    /// Forgets the sessions that `provider` cannot continue. Their work starts a new session.
+    pub fn forget_other_sessions(&mut self, provider: Provider) -> Result<()> {
+        for table in ["assignments", "planners"] {
+            let sql = format!("UPDATE {table} SET session = NULL WHERE session_provider <> ?1");
+            self.db.execute(&sql, [provider.as_str()])?;
+        }
         Ok(())
     }
 }

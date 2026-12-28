@@ -1,0 +1,52 @@
+# shellcheck shell=sh disable=SC2154
+# What the fake agents share. The description of a task is the script that they play, once per
+# turn. `$turn` is the number of the turn, and `$message` is what the agent was told. The planner
+# and reviewers play the files `planner` and `reviewer` instead.
+#
+# Before they read this file, they set `$session`, the directory of the session, and `$role`, and
+# define `say`, which shows a message, and `serve`, which runs our MCP server.
+
+message=$(cat)
+if [ ! -d "$session" ]; then
+	mkdir -p "$session"
+	# The first line is the title.
+	printf '%s\n' "$message" | tail -n +3 >"$session/script"
+fi
+echo "$message" >>"$session/messages"
+echo >>"$session/turns"
+# shellcheck disable=SC2034
+turn=$(wc -l <"$session/turns" | tr -d ' ')
+
+call() {
+	echo "{\"id\":1,\"method\":\"tools/call\",\"params\":{\"name\":\"$1\",\"arguments\":$2}}" | serve
+}
+
+submit() {
+	call submit_work "{\"outcome\":\"$1\",\"summary\":\"$2\"}" >/dev/null
+}
+
+# Decides about work: `review true` or `review false`, and a comment.
+review() {
+	call submit_review "{\"approved\":$1,\"comment\":\"$2\"}" >/dev/null
+}
+
+ask() {
+	call ask_question "{\"question\":\"$1\",\"options\":[\"yes\",\"no\"]}" >/dev/null
+}
+
+# Waits until a signal arrives.
+hang() {
+	sleep 60 &
+	wait
+}
+
+# Changes the plan, and shows the answer.
+plan() {
+	call change_plan "{\"revision\":$1,\"reason\":\"$2\",\"edits\":[$(printf %s "$3" | tr -d '\n')]}"
+}
+
+[ "$role" = planner ] || say "turn $turn"
+script=$session/script
+[ "$role" = worker ] || script=$(dirname "$0")/$role
+# shellcheck disable=SC1090
+. "$script"

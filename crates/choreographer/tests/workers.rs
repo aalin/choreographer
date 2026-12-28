@@ -5,7 +5,7 @@ mod support;
 
 use choreographer_client::Client;
 use choreographer_core::assignment::{
-    Assignment, AssignmentState, Outcome, Question, Respondent, Review,
+    Assignment, AssignmentId, AssignmentState, Outcome, Question, Respondent, Review,
 };
 use choreographer_core::graph::{Author, Progress};
 use choreographer_core::project::ProjectState;
@@ -27,19 +27,37 @@ impl Workers {
         Self::with_settings("")
     }
 
+    /// The same with Codex as the provider.
+    fn with_codex() -> Self {
+        let workers = Self::new();
+        workers.choose("codex");
+        workers
+    }
+
     /// `settings` is the project's `choreographer.toml`.
     fn with_settings(settings: &str) -> Self {
         let setup = Setup::new();
-        let source = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/support/fake-claude");
-        let agent = setup.temp.path().join("claude");
-        fs::copy(source, &agent).unwrap();
+        let support = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/support");
+        for file in ["fake-agent", "fake-claude", "fake-codex"] {
+            fs::copy(support.join(file), setup.temp.path().join(file)).unwrap();
+        }
         fs::create_dir_all(setup.paths.home()).unwrap();
-        let config = format!("min_free_disk_gb = 0\n[claude]\nprogram = {agent:?}\n");
-        fs::write(setup.paths.config(), config).unwrap();
         if !settings.is_empty() {
             fs::write(setup.project().join("choreographer.toml"), settings).unwrap();
         }
-        Self { setup }
+        let workers = Self { setup };
+        workers.choose("claude");
+        workers
+    }
+
+    /// Selects the provider in the global settings. A daemon that already runs keeps its own.
+    fn choose(&self, provider: &str) {
+        let mut config = format!("min_free_disk_gb = 0\nprovider = \"{provider}\"\n");
+        for name in ["claude", "codex"] {
+            let program = self.file(&format!("fake-{name}"));
+            config += &format!("[{name}]\nprogram = {program:?}\n");
+        }
+        fs::write(self.setup.paths.config(), config).unwrap();
     }
 
     /// Limits the runs of all projects together. Has no effect on a daemon that already runs.
@@ -1690,7 +1708,7 @@ fn a_worker_resolves_a_conflict_with_the_main_branch() {
         "echo worker > file; submit changed Done",
     );
     // The description of this work is no script, so the agent does the same in every session.
-    let agent = workers.file("claude");
+    let agent = workers.file("fake-agent");
     let fake = fs::read_to_string(&agent).unwrap();
     let resolve = "script=$session/resolve\n\
         echo 'cp file \"$(dirname \"$0\")/seen\"; echo both > file; submit changed Both' > \"$script\"\n\
@@ -1842,4 +1860,167 @@ fn a_failed_run_frees_its_slot() {
             && states(&mut failing_client, &failing)
                 == [AssignmentState::Failed, AssignmentState::Done]
     });
+}
+
+#[test]
+fn codex_turns_a_task_into_a_commit() {
+    let workers = Workers::with_codex();
+    let mut client = workers.setup.open();
+    let script = "echo \"$sandbox\" > new; submit changed 'Added it.'";
+    add(&mut client, &workers, "Add a file", script);
+    let work = wait(&mut client, &workers, AssignmentState::InReview);
+    assert_eq!(work.summary.as_deref(), Some("Added it."));
+    assert_eq!(work.usage.to_string(), "unknown", "it did not look free");
+    let content = workers.git(&["show", "choreographer/work/1:new"]);
+    assert_eq!(content, "sandbox_mode=\"workspace-write\"");
+    let activity = Command::Activity {
+        assignment: work.id,
+    };
+    let expected = Reply::Activity {
+        assignment: work.id,
+        lines: vec!["turn 1".into(), "Turn ended".into()],
+    };
+    assert_eq!(client.request(activity).unwrap(), expected);
+}
+
+#[test]
+fn codex_continues_its_session_with_an_answer() {
+    let workers = Workers::with_codex();
+    let mut client = workers.setup.open();
+    let script = "if [ $turn = 1 ]; then ask 'Continue?'
+        else echo \"$message\" > new; submit changed Done; fi";
+    add(&mut client, &workers, "Needs a decision", script);
+    let assignment = wait(&mut client, &workers, AssignmentState::NeedsInput).id;
+    let answer = "yes".into();
+    done(&mut client, Command::Answer { assignment, answer });
+    wait(&mut client, &workers, AssignmentState::InReview);
+    let content = workers.git(&["show", "choreographer/work/1:new"]);
+    assert_eq!(content, "The answer to your question: yes");
+    assert_eq!(workers.messages().len(), 1);
+}
+
+#[test]
+fn codex_continues_after_the_daemon_was_killed() {
+    let workers = Workers::with_codex();
+    let pid = workers.file("pid");
+    let mut client = workers.setup.open();
+    add(&mut client, &workers, "Long", &long_task(&pid));
+    let process = read_pid(&pid);
+    kill(workers.setup.pid(), Signal::KILL);
+    while client.next_event().is_ok() {}
+    let mut client = workers.setup.open();
+    wait_until_gone(process);
+    assert_continued(&mut client, &workers);
+}
+
+#[test]
+fn an_interrupted_codex_turn_is_not_a_failure() {
+    let workers = Workers::with_codex();
+    let pid = workers.file("pid");
+    let mut client = workers.setup.open();
+    add(&mut client, &workers, "Long", &long_task(&pid));
+    let process = read_pid(&pid);
+    let path = workers.setup.project();
+    done(&mut client, Command::Stop { path });
+    wait_until_gone(process);
+    eventually("the run has ended", || {
+        workers.setup.status(&mut client).runs == 0
+    });
+    let state = assignments(&mut client, &workers)[0].state;
+    assert_eq!(state, AssignmentState::Queued);
+    assert_continued(&mut client, &workers);
+}
+
+#[test]
+fn codex_starts_again_if_it_crashed_before_it_had_a_session() {
+    let workers = Workers::with_codex();
+    let crash = workers.file("crash");
+    fs::write(&crash, "").unwrap();
+    let mut client = workers.setup.open();
+    add(
+        &mut client,
+        &workers,
+        "Unlucky",
+        "submit no_change \"Turn $turn\"",
+    );
+    let failed = wait(&mut client, &workers, AssignmentState::Failed);
+    fs::remove_file(crash).unwrap();
+    let assignment = failed.id;
+    done(&mut client, Command::Retry { assignment });
+    eventually("the retry succeeds", || {
+        assignments(&mut client, &workers)[0].state == AssignmentState::Done
+    });
+    assert!(workers.messages()[0].starts_with("Unlucky"));
+}
+
+#[test]
+fn a_session_that_codex_does_not_know_is_replaced() {
+    let workers = Workers::with_codex();
+    let mut client = workers.setup.open();
+    let assignment = ask_once(&mut client, &workers);
+    fs::remove_dir_all(workers.file("sessions")).unwrap();
+    let answer = "yes".into();
+    done(&mut client, Command::Answer { assignment, answer });
+    wait(&mut client, &workers, AssignmentState::Done);
+    assert_knows_everything(&workers.messages()[0]);
+}
+
+/// Starts a task that asks in the first session and finishes in any other.
+fn ask_once(client: &mut Client, workers: &Workers) -> AssignmentId {
+    let script = "if [ ! -e \"$sessions/../asked\" ]; then
+            touch \"$sessions/../asked\"; ask 'Continue?'
+        else submit no_change Done; fi";
+    add(client, workers, "Forgotten", script);
+    wait(client, workers, AssignmentState::NeedsInput).id
+}
+
+fn assert_knows_everything(message: &str) {
+    assert!(message.starts_with("Forgotten"), "{message}");
+    assert!(message.contains("Continue?\nAnswer: yes"), "{message}");
+}
+
+#[test]
+fn another_provider_starts_a_new_session_and_old_activity_stays_readable() {
+    for (first, second) in [("claude", "codex"), ("codex", "claude")] {
+        let workers = Workers::new();
+        workers.choose(first);
+        let mut client = workers.setup.open();
+        let assignment = ask_once(&mut client, &workers);
+        assert!(workers.setup.run(&["daemon", "stop"]).status.success());
+
+        workers.choose(second);
+        let mut client = workers.setup.open();
+        let activity = client.request(Command::Activity { assignment }).unwrap();
+        let lines = vec!["turn 1".into(), "Turn ended".into()];
+        assert_eq!(activity, Reply::Activity { assignment, lines });
+
+        let answer = "yes".into();
+        done(&mut client, Command::Answer { assignment, answer });
+        wait(&mut client, &workers, AssignmentState::Done);
+        let messages = workers.messages();
+        assert_eq!(messages.len(), 2, "each provider has its own session");
+        let complete = |m: &&String| m.contains("Answer: yes");
+        assert_knows_everything(messages.iter().find(complete).unwrap());
+    }
+}
+
+#[test]
+fn codex_can_plan_and_review() {
+    let workers = Workers::with_codex();
+    let mut client = workers.setup.open();
+    fs::write(
+        workers.file("reviewer"),
+        "submit research 'Not my tool'
+        case $sandbox in *read-only*) ;; *) exit 1 ;; esac
+        case $message in *+2*) review true Good ;; *) review false 'Use 2' ;; esac",
+    )
+    .unwrap();
+    let script = "review true Self; echo $turn > new; submit changed \"Turn $turn\"";
+    agent_reviewed(&mut client, &workers, script);
+    let finished = wait(&mut client, &workers, AssignmentState::Done);
+    assert_eq!(finished.summary.as_deref(), Some("Turn 2"));
+    let runs: Vec<_> = finished.runs.iter().map(ToString::to_string).collect();
+    let (work, review) = ("work unknown", "review unknown");
+    assert_eq!(runs, [work, review, work, review, "merge"]);
+    assert_eq!(workers.git(&["show", &format!("{INTEGRATION}:new")]), "2");
 }
