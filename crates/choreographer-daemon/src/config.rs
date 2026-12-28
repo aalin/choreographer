@@ -52,6 +52,8 @@ impl Default for GlobalConfig {
 #[serde(default, deny_unknown_fields)]
 pub struct ProjectConfig {
     pub max_workers: usize,
+    /// Found out from git if this is not set.
+    pub main_branch: Option<String>,
     pub workspace: Workspace,
     pub checks: Checks,
     pub review: Review,
@@ -99,6 +101,7 @@ impl Default for ProjectConfig {
     fn default() -> Self {
         Self {
             max_workers: 3,
+            main_branch: None,
             workspace: Workspace::default(),
             checks: Checks::default(),
             review: Review::default(),

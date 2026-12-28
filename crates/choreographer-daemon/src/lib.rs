@@ -4,6 +4,7 @@ pub mod agent;
 pub mod config;
 mod planner;
 pub mod process;
+pub mod promote;
 pub mod repository;
 mod runs;
 pub mod server;

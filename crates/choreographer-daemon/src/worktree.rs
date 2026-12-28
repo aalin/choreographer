@@ -53,14 +53,43 @@ pub fn ensure_integration(project: &Path) -> Result<()> {
     Ok(())
 }
 
+/// The worktree in which a branch is checked out.
+pub fn checkout_of(project: &Path, branch: &str) -> Result<Option<PathBuf>> {
+    let list = run(project, &["worktree", "list", "--porcelain"])?;
+    let mut directory = None;
+    for line in list.lines() {
+        if let Some(path) = line.strip_prefix("worktree ") {
+            directory = Some(PathBuf::from(path));
+        } else if line == format!("branch refs/heads/{branch}") {
+            return Ok(directory);
+        }
+    }
+    Ok(None)
+}
+
+/// The newest commit of the main branch, if the integration branch does not have it.
+pub fn new_on_main(project: &Path, main: &str) -> Result<Option<String>> {
+    let commit = |branch: &str| {
+        let reference = format!("refs/heads/{branch}");
+        git(project, &["rev-parse", "--verify", "--quiet", &reference])
+    };
+    // Without an integration branch, the next work starts from the newest commit anyway.
+    let (Some(main), Some(integration)) = (commit(main)?, commit(INTEGRATION)?) else {
+        return Ok(None);
+    };
+    let is_known = is_ancestor(project, &main, &integration)?;
+    Ok((!is_known).then_some(main))
+}
+
+pub fn is_ancestor(directory: &Path, older: &str, newer: &str) -> Result<bool> {
+    let args = ["merge-base", "--is-ancestor", older, newer];
+    Ok(git(directory, &args)?.is_some())
+}
+
 /// Moves the integration branch, unless it changed since it was at `from`.
 pub fn move_integration(project: &Path, from: &str, to: &str) -> Result<()> {
     let reference = format!("refs/heads/{INTEGRATION}");
-    let list = run(project, &["worktree", "list", "--porcelain"])?;
-    if list
-        .lines()
-        .any(|line| line == format!("branch {reference}"))
-    {
+    if checkout_of(project, INTEGRATION)?.is_some() {
         // Its files would silently stay behind.
         return Err(Error(format!(
             "{INTEGRATION} is checked out in a worktree of yours. Switch to another branch there."
@@ -84,9 +113,15 @@ pub fn changed_files(project: &Path, base: &str, commit: &str) -> Result<Vec<Str
 }
 
 pub fn diff(project: &Path, base: &str, commit: &str) -> Result<String> {
+    let parents = run(project, &["rev-list", "--parents", "-1", commit])?;
     // The user's settings could add colours or start another program.
-    let args = ["diff", "--no-color", "--no-ext-diff", base, commit];
-    run(project, &args)
+    let plain = ["--no-color", "--no-ext-diff"];
+    if parents.split(' ').count() > 2 {
+        // Of a merge, only show what differs from git's own result. The rest is not new.
+        let show = ["show", "--remerge-diff", "--format=", commit];
+        return run(project, &[&show[..], &plain[..]].concat());
+    }
+    run(project, &[&["diff", base, commit][..], &plain[..]].concat())
 }
 
 impl Slot<'_> {
@@ -115,14 +150,23 @@ impl Slot<'_> {
         &self,
         id: AssignmentId,
         commit: &str,
+        merges: Option<&str>,
         workspace: &Workspace,
         max_bytes: u64,
     ) -> Result<String> {
         let base = self.start(id, workspace, max_bytes)?;
-        let applied = run(
-            &self.directory,
-            &["cherry-pick", "--no-commit", "--allow-empty", commit],
-        );
+        let mut args = UNATTENDED.to_vec();
+        if merges == Some(commit) {
+            args.extend(["merge", "--quiet", "--no-ff", "--no-commit", commit]);
+        } else {
+            args.extend(["cherry-pick", "--no-commit", "--allow-empty"]);
+            if merges.is_some() {
+                // What the merge changed in the integrated work.
+                args.extend(["--mainline", "1"]);
+            }
+            args.push(commit);
+        }
+        let applied = run(&self.directory, &args);
         if let Err(error) = applied
             && self.conflicts()?.is_empty()
         {
@@ -156,8 +200,7 @@ impl Slot<'_> {
     }
 
     pub fn contains(&self, commit: &str) -> Result<bool> {
-        let args = ["merge-base", "--is-ancestor", commit, "HEAD"];
-        Ok(git(&self.directory, &args)?.is_some())
+        is_ancestor(&self.directory, commit, "HEAD")
     }
 
     fn conflicts(&self) -> Result<Vec<String>> {
@@ -214,10 +257,23 @@ impl Slot<'_> {
         Ok(())
     }
 
-    /// Turns all work since `base` into one commit, and returns it if there was any.
-    pub fn finish(&self, base: &str, message: &str) -> Result<Option<String>> {
+    /// Turns all work since `base` into one commit, and returns it if there was any. If the work
+    /// `merges` another commit, the result is always a merge commit.
+    pub fn finish(
+        &self,
+        base: &str,
+        merges: Option<&str>,
+        message: &str,
+    ) -> Result<Option<String>> {
         run(&self.directory, &["reset", "--quiet", "--soft", base])?;
         self.commit(message)?;
+        if let Some(merges) = merges {
+            let parents = ["-p", base, "-p", merges];
+            let mut args = vec!["commit-tree", "HEAD^{tree}", "-m", message];
+            args.extend(parents);
+            let commit = run(&self.directory, &args)?;
+            run(&self.directory, &["reset", "--quiet", "--soft", &commit])?;
+        }
         let commit = self.head()?;
         Ok((commit != base).then_some(commit))
     }
@@ -508,7 +564,7 @@ mod tests {
         assert!(
             setup
                 .slot()
-                .finish(&base, "Add the feature")
+                .finish(&base, None, "Add the feature")
                 .unwrap()
                 .is_some()
         );
@@ -524,7 +580,13 @@ mod tests {
     fn finishing_without_changes_makes_no_commit() {
         let setup = Setup::new();
         let base = setup.start(ONE);
-        assert!(setup.slot().finish(&base, "Nothing").unwrap().is_none());
+        assert!(
+            setup
+                .slot()
+                .finish(&base, None, "Nothing")
+                .unwrap()
+                .is_none()
+        );
     }
 
     #[test]
@@ -536,7 +598,7 @@ mod tests {
         let branch = run(&setup.project, &["branch", "--show-current"]).unwrap();
         let base = setup.start(ONE);
         setup.write("code", "done");
-        assert!(setup.slot().finish(&base, "Work").unwrap().is_some());
+        assert!(setup.slot().finish(&base, None, "Work").unwrap().is_some());
         assert_eq!(
             run(&setup.project, &["branch", "--show-current"]).unwrap(),
             branch

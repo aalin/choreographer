@@ -51,6 +51,8 @@ const MIGRATIONS: &[&str] = &[
         session TEXT,
         -- The commit that the work branch started from, once it exists.
         base TEXT,
+        -- The commit of the main branch that the work brings into the integration branch.
+        merges TEXT,
         -- The finished work, as it was checked and is reviewed.
         work_commit TEXT,
         checks TEXT NOT NULL DEFAULT '[]',
@@ -202,6 +204,8 @@ pub struct StoredAssignment {
     pub session: Option<String>,
     pub base: Option<String>,
     pub task: TaskId,
+    /// The commit of the main branch that the work brings in.
+    pub merges: Option<String>,
     /// The finished work.
     pub commit: Option<String>,
     pub checks: Vec<Check>,
@@ -351,6 +355,43 @@ impl Store {
         let sql = "UPDATE assignments SET base = ?2, outdated = 0 WHERE id = ?1";
         self.db.execute(sql, params![id.0, base])?;
         Ok(())
+    }
+
+    /// Whether these commits of the main branch have to be brought in. Each is tried once, one
+    /// after the other.
+    pub fn needs_sync(&self, project: ProjectId, commit: &str) -> Result<bool> {
+        let sql = "SELECT count(*) FROM assignments WHERE project_id = ?1 AND merges IS NOT NULL
+                   AND (merges = ?2 OR state NOT IN ('done', 'cancelled'))";
+        let known: i64 = self
+            .db
+            .query_row(sql, params![project.0, commit], |row| row.get(0))?;
+        Ok(known == 0)
+    }
+
+    /// Adds work that brings new commits of the main branch in. The user made them, so they need
+    /// no review unless a worker has to change something.
+    pub fn sync(&mut self, project: ProjectId, main: &str, commit: &str) -> Result<AssignmentId> {
+        let transaction = self.db.transaction()?;
+        transaction.execute(
+            "INSERT INTO assignments (project_id, state, prompt, merges, work_commit, created_at)
+             VALUES (?1, 'approved', '', ?2, ?2, ?3)",
+            params![project.0, commit, now()],
+        )?;
+        let id = transaction.last_insert_rowid();
+        // It is not part of the graph, because it says nothing about the user's plan.
+        transaction.execute(
+            "INSERT INTO tasks (project_id, assignment_id, title, description, created_at)
+             VALUES (?1, ?2, ?3, ?4, ?5)",
+            params![
+                project.0,
+                id,
+                format!("Bring in new commits from {main}"),
+                format!("The branch {main} has new commits. They have to become part of the integrated work of all workers."),
+                now()
+            ],
+        )?;
+        transaction.commit()?;
+        Ok(AssignmentId(id))
     }
 
     pub fn set_work(&mut self, id: AssignmentId, commit: &str, checks: &[Check]) -> Result<()> {
@@ -605,6 +646,7 @@ fn read_assignment(row: &Row<'_>) -> rusqlite::Result<StoredAssignment> {
         session: row.get("session")?,
         base: row.get("base")?,
         task: TaskId(row.get("task_id")?),
+        merges: row.get("merges")?,
         commit: row.get("work_commit")?,
         checks: serde_json::from_str(&checks).unwrap_or_default(),
         outdated: row.get("outdated")?,

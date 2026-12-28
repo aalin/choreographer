@@ -1103,3 +1103,119 @@ fn the_settings_can_require_a_human_review() {
     let assignment = wait(&mut client, &workers, AssignmentState::InReview);
     assert_eq!(assignment.problem, None);
 }
+
+/// Makes a commit in the user's own checkout.
+fn commit_on_main(workers: &Workers, file: &str, content: &str) {
+    fs::write(workers.setup.project().join(file), content).unwrap();
+    workers.git(&["add", file]);
+    workers.git(&["commit", "--quiet", "--message", "By the user"]);
+}
+
+/// Lets a worker do something, and merges it.
+fn merge(client: &mut Client, workers: &Workers, index: usize, script: &str) {
+    add(client, workers, "Work", script);
+    let review = review(client, workers, index);
+    approve(client, &review);
+    wait_for(client, workers, index, AssignmentState::Done);
+}
+
+#[test]
+fn merged_work_reaches_the_main_branch_only_through_promote() {
+    let workers = Workers::new();
+    let mut client = workers.setup.open();
+    let start = workers.git(&["rev-parse", "HEAD"]);
+    merge(
+        &mut client,
+        &workers,
+        0,
+        "echo x > new; submit changed Done",
+    );
+    assert_eq!(workers.git(&["rev-parse", "HEAD"]), start);
+    let promote = || {
+        let output = workers.setup.run(&["promote"]);
+        let text = [output.stdout, output.stderr].concat();
+        (output.status.success(), String::from_utf8(text).unwrap())
+    };
+
+    // New commits of the user come in by themselves, and have to be there first.
+    let path = workers.setup.project();
+    done(&mut client, Command::Pause { path: path.clone() });
+    commit_on_main(&workers, "mine", "original");
+    let (promoted, text) = promote();
+    assert!(!promoted && text.contains("Open the project"), "{text}");
+    done(&mut client, Command::Resume { path });
+    eventually("the new commit was noticed", || {
+        assignments(&mut client, &workers).len() > 1
+    });
+    wait_for(&mut client, &workers, 1, AssignmentState::Done);
+    assert_eq!(
+        workers.git(&["show", &format!("{INTEGRATION}:mine")]),
+        "original"
+    );
+
+    let mine = workers.setup.project().join("mine");
+    fs::write(&mine, "unfinished").unwrap();
+    let (promoted, text) = promote();
+    assert!(!promoted && text.contains("not committed"), "{text}");
+    assert_eq!(fs::read_to_string(&mine).unwrap(), "unfinished");
+
+    workers.git(&["checkout", "--quiet", "mine"]);
+    let (promoted, text) = promote();
+    assert!(
+        promoted && text.contains("moved forward by 2 commits"),
+        "{text}"
+    );
+    assert!(workers.setup.project().join("new").exists());
+    assert_eq!(workers.git(&["status", "--porcelain"]), "");
+    assert!(promote().1.contains("already has all"));
+}
+
+#[test]
+fn a_worker_resolves_a_conflict_with_the_main_branch() {
+    let workers = Workers::new();
+    let mut client = workers.setup.open();
+    merge(
+        &mut client,
+        &workers,
+        0,
+        "echo worker > file; submit changed Done",
+    );
+    // The description of this work is no script, so the agent does the same in every session.
+    let agent = workers.file("claude");
+    let fake = fs::read_to_string(&agent).unwrap();
+    let resolve = "script=$session/resolve\n\
+        echo 'cp file \"$(dirname \"$0\")/seen\"; echo both > file; submit changed Both' > \"$script\"\n\
+        # shellcheck disable=SC1090\n";
+    let marker = "# shellcheck disable=SC1090\n";
+    assert!(fake.contains(marker));
+    fs::write(&agent, fake.replace(marker, resolve)).unwrap();
+
+    // One commit, because the daemon could notice two of them separately.
+    fs::write(workers.setup.project().join("other"), "user\n").unwrap();
+    workers.git(&["add", "other"]);
+    commit_on_main(&workers, "file", "user\n");
+    let main = workers.git(&["rev-parse", "HEAD"]);
+    eventually("the new commits were noticed", || {
+        assignments(&mut client, &workers).len() > 1
+    });
+    let review = review(&mut client, &workers, 1);
+    let seen = fs::read_to_string(workers.file("seen")).unwrap();
+    assert!(seen.contains("<<<<<<<") && seen.contains("worker") && seen.contains("user"));
+    // The user's own commits are not shown again.
+    assert!(
+        review.diff.contains("+both") && !review.diff.contains("other"),
+        "{}",
+        review.diff
+    );
+    approve(&mut client, &review);
+    wait_for(&mut client, &workers, 1, AssignmentState::Done);
+    assert_eq!(
+        workers.git(&["show", &format!("{INTEGRATION}:file")]),
+        "both"
+    );
+    workers.git(&["merge-base", "--is-ancestor", &main, INTEGRATION]);
+    let promoted = workers.setup.run(&["promote"]);
+    assert!(promoted.status.success());
+    let plan = opened(&mut client, &workers).plan;
+    assert_eq!(plan.graph.tasks.len(), 1, "it is not part of the plan");
+}

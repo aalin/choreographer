@@ -44,6 +44,8 @@ enum Action {
         /// Where the project was before
         from: PathBuf,
     },
+    /// Bring all merged work into the main branch
+    Promote,
     /// Show the plan of this project as Markdown
     Plan,
     /// Ask the planner to turn a document into a plan
@@ -100,6 +102,10 @@ fn run(cli: Cli) -> Result<()> {
                     description,
                 },
             )
+        }
+        Some(Action::Promote) => {
+            println!("{}", choreographer_daemon::promote::promote(&path()?)?);
+            Ok(())
         }
         Some(Action::Plan) => plan(&paths, path()?),
         Some(Action::Import { file }) => {

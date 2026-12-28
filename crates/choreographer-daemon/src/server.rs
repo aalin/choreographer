@@ -90,6 +90,7 @@ pub fn run(paths: &Paths) -> Result<()> {
         loop {
             thread::sleep(TICK);
             ticking.state().announce_changes();
+            ticking.follow_main();
             ticking.reconcile();
         }
     });
@@ -448,6 +449,14 @@ impl State {
         }
     }
 
+    pub(crate) fn sync(&mut self, project: ProjectId, main: &str, commit: &str) -> Result<()> {
+        if !self.store.needs_sync(project, commit)? {
+            return Ok(());
+        }
+        let id = self.store.sync(project, main, commit)?;
+        self.assignment_changed(id, &format!("New commits on {main}"))
+    }
+
     /// Finished work with everything that a reviewer needs.
     pub(crate) fn review(&self, id: AssignmentId) -> Result<Review> {
         let work = self.store.assignment(id)?;
@@ -648,7 +657,10 @@ impl State {
             _ => return Ok(()),
         };
         let mut tasks = self.store.task_assignments(assignment.project)?.into_iter();
-        let Some((task, _)) = tasks.find(|(_, assigned)| *assigned == id) else {
+        let (_, graph) = self.store.graph(assignment.project)?;
+        let task = tasks.find(|(_, assigned)| *assigned == id);
+        // New commits on the main branch are not part of the plan.
+        let Some((task, _)) = task.filter(|(task, _)| graph.task(*task).is_some()) else {
             return Ok(());
         };
         let text = format!("Task {} ({}) {what}", task.0, assignment.shown.title);

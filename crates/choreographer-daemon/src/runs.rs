@@ -1,9 +1,11 @@
 //! Work on assignments: preparing a worktree, running the worker and saving the result.
 
 use crate::agent::Role;
+use crate::config::ProjectConfig;
 use crate::process;
+use crate::repository;
 use crate::server::Server;
-use crate::store::StoredAssignment;
+use crate::store::{StoredAssignment, StoredProject};
 use crate::supervise::{Context, ERRORS, GRACE, Stop, tail};
 use crate::worktree::{self, Merge, Slot};
 use crate::{Error, Result};
@@ -24,6 +26,9 @@ const MAX_DIFF: usize = 200_000;
 
 /// How often an agent can send work back before the user has to look at it.
 const MAX_ROUNDS: usize = 3;
+
+const NEW_ON_MAIN: &str = "The new commits do not fit the integrated work. They were merged into your \
+    files, but not committed.";
 
 const OUTDATED: &str = "Your work was approved, but other work was merged in the meantime and yours \
     does not fit it any more. Your changes were applied again on top of the new state.";
@@ -105,7 +110,8 @@ impl Server {
         let base = self.state().store.assignment(job.id())?.base;
         let base = base.ok_or_else(|| Error("the work has no starting point".into()))?;
         // Trust the files more than the report.
-        let Some(commit) = slot.finish(&base, &message)? else {
+        let merges = job.assignment.merges.as_deref();
+        let Some(commit) = slot.finish(&base, merges, &message)? else {
             if *outcome == Outcome::Changed {
                 *outcome = Outcome::NoChange;
             }
@@ -247,6 +253,11 @@ impl Server {
         if slot.contains(commit)? {
             return Ok(RunEnd::Merged);
         }
+        let outdated = if work.merges.as_deref() == Some(commit) {
+            NEW_ON_MAIN
+        } else {
+            OUTDATED
+        };
         let message = format!(
             "Merge \"{}\"\n\nChoreographer-Task: {}",
             work.shown.title, work.task.0
@@ -255,7 +266,7 @@ impl Server {
             Merge::Commit(merged) => merged,
             Merge::Conflict(files) => {
                 return Ok(RunEnd::Outdated(format!(
-                    "{OUTDATED}\n\nThese files have conflict markers now: {}\n\nResolve the \
+                    "{outdated}\n\nThese files have conflict markers now: {}\n\nResolve the \
                      conflicts so that both changes keep their purpose. Then check the result \
                      and call submit_work again.",
                     files.join(", ")
@@ -277,7 +288,7 @@ impl Server {
                 .find(|check| !check.passed && !accepted(check))
             {
                 return Ok(RunEnd::Outdated(format!(
-                    "{OUTDATED}\n\nThere are no conflicts, but `{}` fails now:\n\n{}\n\nFix \
+                    "{outdated}\n\nThere are no conflicts, but `{}` fails now:\n\n{}\n\nFix \
                      this, and call submit_work again.",
                     check.command, check.output
                 )));
@@ -292,7 +303,11 @@ impl Server {
         let (workspace, limit) = (&job.context.config.workspace, job.max_build_output);
         let commit = job.assignment.commit.as_deref();
         if let Some(commit) = commit.filter(|_| job.assignment.outdated) {
-            let base = job.slot().replay(id, commit, workspace, limit)?;
+            let merges = job.assignment.merges.as_deref();
+            let base = job.slot().replay(id, commit, merges, workspace, limit)?;
+            if job.assignment.base.is_none() {
+                self.setup(job)?;
+            }
             self.state().store.set_base(id, &base)?;
         } else if job.assignment.base.is_some() {
             job.slot().resume(id, workspace, limit)?;
@@ -390,6 +405,33 @@ impl Server {
                 Err(error) => return warn!(%error, "could not start work"),
             }
         }
+    }
+
+    /// Looks for commits that the user made on the main branch.
+    pub(crate) fn follow_main(&self) {
+        let projects = {
+            let state = self.state();
+            let projects = state.open_projects().into_iter();
+            let projects = projects.filter_map(|id| state.store.project(id).ok());
+            projects.collect::<Vec<_>>()
+        };
+        for project in projects {
+            if let Err(error) = self.follow_main_of(&project) {
+                warn!(%error, project = project.id.0, "could not look at the main branch");
+            }
+        }
+    }
+
+    fn follow_main_of(&self, project: &StoredProject) -> Result<()> {
+        let config = ProjectConfig::load(&project.path)?;
+        let main = repository::main_branch(&project.path, config.main_branch.as_deref())?;
+        let Some(main) = main else {
+            return Ok(());
+        };
+        let Some(commit) = worktree::new_on_main(&project.path, &main)? else {
+            return Ok(());
+        };
+        self.state().sync(project.id, &main, &commit)
     }
 
     /// Ends all runs and waits for them. They continue when the daemon runs again.

@@ -253,9 +253,9 @@ Goal: the complete loop works for one worker at a time. This is the first versio
   - [x] Run the checks on the merged result before moving the integration branch
   - [x] Move the branch only if it still points to the expected commit, so that a crash cannot lose or repeat a merge
   - [x] Send conflicts to a worker, and review the result again
-- [ ] Main branch
-  - [ ] Bring new commits from main into the integration branch
-  - [ ] Add `choreographer promote`, which refuses to touch a dirty checkout
+- [x] Main branch
+  - [x] Bring new commits from main into the integration branch
+  - [x] Add `choreographer promote`, which refuses to touch a dirty checkout
 - [ ] Start using Choreographer to build Choreographer
 
 **Done when:** a task goes from conversation to main, including one round of requested changes and one merge conflict.

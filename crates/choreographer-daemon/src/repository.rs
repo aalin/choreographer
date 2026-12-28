@@ -23,6 +23,31 @@ pub fn resolve(path: &Path) -> Result<PathBuf> {
     Ok(Path::new(&root).canonicalize()?)
 }
 
+/// The branch that the user releases from: the configured one, the remote's default, or a local
+/// branch with a usual name.
+pub fn main_branch(project: &Path, configured: Option<&str>) -> Result<Option<String>> {
+    if let Some(branch) = configured {
+        return Ok(Some(branch.to_owned()));
+    }
+    let head = [
+        "symbolic-ref",
+        "--quiet",
+        "--short",
+        "refs/remotes/origin/HEAD",
+    ];
+    let remote = git(project, &head)?;
+    let remote = remote
+        .as_deref()
+        .and_then(|name| name.strip_prefix("origin/"));
+    for branch in remote.into_iter().chain(["main", "master"]) {
+        let reference = format!("refs/heads/{branch}");
+        if git(project, &["rev-parse", "--verify", "--quiet", &reference])?.is_some() {
+            return Ok(Some(branch.to_owned()));
+        }
+    }
+    Ok(None)
+}
+
 /// Runs git and returns its output, or `None` if it reports a failure.
 pub(crate) fn git(directory: &Path, args: &[&str]) -> Result<Option<String>> {
     let output = Command::new("git")
