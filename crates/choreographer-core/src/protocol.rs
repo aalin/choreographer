@@ -314,6 +314,9 @@ pub struct TaskState {
     pub task: TaskId,
     pub progress: Progress,
     pub readiness: Readiness,
+    /// The task is ready, but waits for this one because both change the same code.
+    #[serde(default)]
+    pub held_back_by: Option<TaskId>,
     pub assignment: Option<AssignmentId>,
 }
 

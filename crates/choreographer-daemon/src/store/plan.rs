@@ -7,6 +7,7 @@ use choreographer_core::graph::{
     Author, Edit, Graph, MilestoneId, Numbers, Progress, Proposal, ProposalId, Revision, TaskId,
 };
 use choreographer_core::project::ProjectId;
+use choreographer_core::scheduler::WorkStates;
 use rusqlite::{Connection, OptionalExtension, Row, Transaction, params};
 use std::collections::HashMap;
 
@@ -65,6 +66,10 @@ impl Store {
 
     pub fn progress(&self, project: ProjectId) -> Result<HashMap<TaskId, Progress>> {
         progress(&self.db, project)
+    }
+
+    pub fn work_states(&self, project: ProjectId) -> Result<WorkStates> {
+        work_states(&self.db, project)
     }
 
     /// The newest assignment of each task that ever had one.
@@ -238,11 +243,11 @@ pub(super) fn reopen(transaction: &Transaction<'_>, assignment: AssignmentId) ->
         Ok((ProjectId(row.get(0)?), TaskId(row.get(1)?)))
     })?;
     let (base, mut graph) = newest(transaction, project)?;
-    let found = graph.tasks.iter_mut().find(|found| found.id == task);
-    let Some(specification) = found.and_then(|task| task.specification.take()) else {
+    let mut tasks = graph.tasks.iter_mut();
+    let found = tasks.find(|found| found.id == task);
+    if !found.is_some_and(|task| task.remove_specification()) {
         return Ok(());
-    };
-    drop(specification);
+    }
     let change = Change {
         project,
         base,
@@ -279,20 +284,20 @@ pub(super) fn newest(db: &Connection, project: ProjectId) -> Result<(i64, Graph)
 }
 
 fn progress(db: &Connection, project: ProjectId) -> Result<HashMap<TaskId, Progress>> {
+    let states = work_states(db, project)?.into_iter();
+    Ok(states
+        .map(|(task, state)| (task, Progress::of(Some(state))))
+        .collect())
+}
+
+fn work_states(db: &Connection, project: ProjectId) -> Result<WorkStates> {
     let sql = "SELECT t.id, a.state FROM tasks t
                JOIN assignments a ON a.id = t.assignment_id WHERE t.project_id = ?1";
     let mut query = db.prepare(sql)?;
     let rows = query.query_map([project.0], |row| {
         let state: String = row.get(1)?;
-        let progress = match AssignmentState::parse(&state) {
-            Some(AssignmentState::Cancelled) => Progress::Open,
-            Some(
-                AssignmentState::Reviewing | AssignmentState::InReview | AssignmentState::Approved,
-            ) => Progress::Finished,
-            Some(AssignmentState::Done) => Progress::Satisfied,
-            _ => Progress::Assigned,
-        };
-        Ok((TaskId(row.get(0)?), progress))
+        let state = AssignmentState::parse(&state).expect("the schema only allows known states");
+        Ok((TaskId(row.get(0)?), state))
     })?;
     Ok(rows.collect::<rusqlite::Result<_>>()?)
 }
@@ -451,6 +456,7 @@ mod tests {
         Edit::SetSpecification {
             task: Reference::Id(task),
             specification: "How".into(),
+            paths: vec!["src".into()],
             agent_review: false,
         }
     }
@@ -551,6 +557,7 @@ mod tests {
         plan.store.cancel(id).unwrap();
         let (revision, graph) = plan.store.graph(plan.project).unwrap();
         assert_eq!(graph.tasks[0].specification, None);
+        assert!(graph.tasks[0].paths.is_empty());
         plan.change(Author::Planner, revision, &[specify(1)])
             .unwrap();
     }

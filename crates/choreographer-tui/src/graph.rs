@@ -337,6 +337,7 @@ pub mod tests {
             title: format!("Task {}", index + 1),
             description: String::new(),
             specification: None,
+            paths: Default::default(),
             agent_review: false,
             depends_on: needs.iter().copied().map(TaskId).collect(),
         };

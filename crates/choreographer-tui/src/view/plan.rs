@@ -143,6 +143,17 @@ fn draw_task(frame: &mut Frame<'_>, app: &App, task: &Task, area: Rect) {
         });
         add("Needs", &needs.collect::<Vec<_>>().join("\n"));
     }
+    let mut states = app.plan.states.iter();
+    let state = states.find(|state| state.task == task.id);
+    if let Some(other) = state.and_then(|state| state.held_back_by) {
+        let title = app.shown_graph().task(other).map_or("", |task| &task.title);
+        let text = format!("{} {title}\nBoth change the same code.", other.0);
+        add("Waits for", &text);
+    }
+    if !task.paths.is_empty() {
+        let paths: Vec<_> = task.paths.iter().map(String::as_str).collect();
+        add("Likely changes", &paths.join("\n"));
+    }
     match &task.specification {
         Some(specification) => add("Specification", specification),
         None => add(

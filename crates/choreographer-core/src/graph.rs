@@ -3,6 +3,7 @@
 //! A graph never changes in place. [`Graph::apply`] turns a list of edits into the next graph,
 //! or explains why that is not possible.
 
+use crate::assignment::AssignmentState;
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -30,10 +31,41 @@ pub struct Task {
     pub description: String,
     /// What a worker needs to know. Written shortly before the task can start.
     pub specification: Option<String>,
+    /// The files and directories that the work will probably change, relative to the project.
+    /// They belong to the specification.
+    #[serde(default)]
+    pub paths: BTreeSet<String>,
     /// The planner thinks that an agent can review the work instead of the user.
     #[serde(default)]
     pub agent_review: bool,
     pub depends_on: BTreeSet<TaskId>,
+}
+
+impl Task {
+    /// Also removes what belongs to the specification. Returns whether there was one.
+    pub fn remove_specification(&mut self) -> bool {
+        self.paths.clear();
+        self.specification.take().is_some()
+    }
+
+    /// Whether both tasks will probably change the same code.
+    pub fn overlaps(&self, other: &Task) -> bool {
+        let mut paths = self.paths.iter();
+        paths.any(|path| other.paths.iter().any(|other| paths_overlap(path, other)))
+    }
+}
+
+/// Whether the paths are the same, or one lies inside the other.
+fn paths_overlap(one: &str, other: &str) -> bool {
+    path_parts(one)
+        .zip(path_parts(other))
+        .all(|(one, other)| one == other)
+}
+
+/// The components of a path. The project's own directory, `.`, has none.
+fn path_parts(path: &str) -> impl Iterator<Item = &str> {
+    path.split('/')
+        .filter(|part| !part.is_empty() && *part != ".")
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -102,6 +134,8 @@ pub enum Edit {
     SetSpecification {
         task: Reference,
         specification: String,
+        #[serde(default)]
+        paths: Vec<String>,
         #[serde(default)]
         agent_review: bool,
     },
@@ -188,6 +222,21 @@ pub enum Progress {
     Finished,
     /// Other tasks can build on it.
     Satisfied,
+}
+
+impl Progress {
+    /// What the state of a task's newest assignment means for the task.
+    pub fn of(work: Option<AssignmentState>) -> Self {
+        use AssignmentState::{
+            Approved, Cancelled, Done, Failed, InReview, NeedsInput, Queued, Reviewing, Running,
+        };
+        match work {
+            None | Some(Cancelled) => Self::Open,
+            Some(Queued | Running | NeedsInput | Failed) => Self::Assigned,
+            Some(Reviewing | InReview | Approved) => Self::Finished,
+            Some(Done) => Self::Satisfied,
+        }
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -448,6 +497,10 @@ impl Graph {
             lines.push("Specification:".into());
             lines.extend(specification.lines().map(str::to_owned));
         }
+        if !task.paths.is_empty() {
+            let paths: Vec<_> = task.paths.iter().map(String::as_str).collect();
+            lines.push(format!("Likely changes: {}", paths.join(", ")));
+        }
         // A title that changed has to show up, although the heading has it too.
         lines.push(format!("Title: {}", task.title));
         lines
@@ -533,6 +586,7 @@ impl Change<'_> {
                     title: filled(title)?,
                     description: description.trim().into(),
                     specification: None,
+                    paths: BTreeSet::new(),
                     agent_review: false,
                     depends_on: self.ids(depends_on)?,
                 };
@@ -555,7 +609,7 @@ impl Change<'_> {
                 }
                 if title.is_some() || description.is_some() {
                     // It was written for something else.
-                    task.specification = None;
+                    task.remove_specification();
                 }
                 task.milestone = milestone.or(task.milestone);
             }
@@ -573,11 +627,17 @@ impl Change<'_> {
             Edit::SetSpecification {
                 task,
                 specification,
+                paths,
                 agent_review,
             } => {
                 let index = self.open_task(task)?;
-                self.graph.tasks[index].specification = Some(filled(specification)?);
-                self.graph.tasks[index].agent_review = *agent_review;
+                let task = &mut self.graph.tasks[index];
+                task.specification = Some(filled(specification)?);
+                task.paths = paths
+                    .iter()
+                    .map(|path| clean_path(path))
+                    .collect::<Result<_, _>>()?;
+                task.agent_review = *agent_review;
             }
             Edit::SplitTask { task, into } => self.split(task, into)?,
         }
@@ -608,6 +668,7 @@ impl Change<'_> {
                 title: filled(&part.title)?,
                 description: part.description.trim().into(),
                 specification: None,
+                paths: BTreeSet::new(),
                 agent_review: false,
                 depends_on,
             });
@@ -676,6 +737,33 @@ fn filled(text: &str) -> Result<String, String> {
         return Err("a title or text is empty".into());
     }
     Ok(text.into())
+}
+
+/// Checks a path that a task will probably change, and removes what has no meaning in it.
+fn clean_path(path: &str) -> Result<String, String> {
+    let path = path.trim();
+    if path.is_empty() {
+        return Err("a path is empty".into());
+    }
+    if path.starts_with('/') {
+        return Err(format!(
+            "the path {path:?} is absolute. Write it relative to the project"
+        ));
+    }
+    let parts: Vec<_> = path_parts(path).collect();
+    if parts.contains(&"..") {
+        return Err(format!("the path {path:?} must not contain \"..\""));
+    }
+    // It would match nothing, so the overlap would go unnoticed.
+    if path.contains('*') {
+        return Err(format!(
+            "the path {path:?} is a pattern. Name a file or a directory"
+        ));
+    }
+    Ok(match parts.is_empty() {
+        true => ".".into(),
+        false => parts.join("/"),
+    })
 }
 
 #[cfg(test)]
@@ -786,6 +874,7 @@ mod tests {
         let edit = Edit::SetSpecification {
             task: Reference::Id(2),
             specification,
+            paths: Vec::new(),
             agent_review: false,
         };
         let graph = apply(&chain(), &[edit]).unwrap();
@@ -824,6 +913,7 @@ mod tests {
             Edit::SetSpecification {
                 task,
                 specification: "New".into(),
+                paths: Vec::new(),
                 agent_review: false,
             },
             needs(1, &[]),
@@ -868,6 +958,7 @@ mod tests {
         let specified = Edit::SetSpecification {
             task: task(),
             specification: "Old".into(),
+            paths: vec!["src".into()],
             agent_review: false,
         };
         let update = Edit::UpdateTask {
@@ -877,7 +968,9 @@ mod tests {
             milestone: None,
         };
         let graph = apply(&chain(), &[specified, update]).unwrap();
-        assert_eq!(graph.task(TaskId(1)).unwrap().specification, None);
+        let task = graph.task(TaskId(1)).unwrap();
+        assert_eq!(task.specification, None);
+        assert!(task.paths.is_empty());
     }
 
     #[test]
@@ -966,6 +1059,64 @@ mod tests {
         let expected = "# Plan\n\n## First\n\nIt works.\n\n- [x] 2. Base\n  Line 1\n\n  Line 2\n\
             \n## Without a milestone\n\n- [ ] 3. top (after 2)\n";
         assert_eq!(graph.to_markdown(&progress), expected);
+    }
+
+    fn with_paths(paths: &[&str]) -> Result<Task, String> {
+        let edit = Edit::SetSpecification {
+            task: Reference::Id(1),
+            specification: "Do it".into(),
+            paths: paths.iter().map(|&path| path.into()).collect(),
+            agent_review: false,
+        };
+        assert!(!edit.needs_approval());
+        Ok(apply(&chain(), &[edit])?.tasks.remove(0))
+    }
+
+    #[test]
+    fn paths_are_cleaned_and_checked() {
+        let task = with_paths(&["./src//app/", "docs/mcp.md", "src/app", "./"]).unwrap();
+        let paths: Vec<_> = task.paths.iter().map(String::as_str).collect();
+        assert_eq!(paths, [".", "docs/mcp.md", "src/app"]);
+        for (path, problem) in [
+            ("/src", "absolute"),
+            ("src/../docs", "\"..\""),
+            ("..", "\"..\""),
+            (" ", "empty"),
+            ("src/*.rs", "pattern"),
+        ] {
+            let error = with_paths(&["docs", path]).unwrap_err();
+            assert!(error.contains(problem), "{path}: {error}");
+        }
+    }
+
+    #[test]
+    fn tasks_overlap_if_a_path_is_the_same_or_inside_another() {
+        for (one, other, expected) in [
+            (&["src/app"][..], &["src/app"][..], true),
+            (&["src"], &["src/app/main.rs"], true),
+            (&["docs", "src/app/main.rs"], &["tests", "src/app"], true),
+            (&["."], &["src"], true),
+            // Whole names are compared.
+            (&["src/app"], &["src/app.rs"], false),
+            (&["src/app"], &["src/view", "app"], false),
+            (&[], &["src"], false),
+            (&[], &[], false),
+        ] {
+            let (one, other) = (with_paths(one).unwrap(), with_paths(other).unwrap());
+            assert_eq!(one.overlaps(&other), expected, "{one:?} {other:?}");
+            assert_eq!(other.overlaps(&one), expected, "{other:?} {one:?}");
+        }
+    }
+
+    #[test]
+    fn a_graph_from_before_there_were_paths_can_be_read() {
+        let json = r#"{"milestones":[],"tasks":[{"id":1,"milestone":null,"title":"Old",
+            "description":"","specification":"Do it","agent_review":true,"depends_on":[]}]}"#;
+        let graph: Graph = serde_json::from_str(json).unwrap();
+        assert!(graph.tasks[0].paths.is_empty());
+        let json = r#"{"edit":"set_specification","task":1,"specification":"Do it"}"#;
+        let edit: Edit = serde_json::from_str(json).unwrap();
+        assert!(matches!(edit, Edit::SetSpecification { paths, .. } if paths.is_empty()));
     }
 
     #[test]

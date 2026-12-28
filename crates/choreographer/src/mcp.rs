@@ -354,6 +354,11 @@ fn planning_tools() -> Value {
             json!({
                 "task": reference,
                 "specification": text,
+                "paths": {
+                    "type": "array",
+                    "items": text,
+                    "description": "The files and directories where the main changes will be, relative to the project and without patterns. The task does not start while work on the same paths goes on."
+                },
                 "agent_review": { "type": "boolean", "description": "An agent may review the work instead of the user." }
             }),
             &["task", "specification"]
@@ -388,7 +393,7 @@ fn planning_tools() -> Value {
     json!([
         {
             "name": "read_plan",
-            "description": "Read the graph: milestones, tasks, dependencies, progress, and proposals that wait for the user.",
+            "description": "Read the graph: milestones, tasks, dependencies, progress, the paths that tasks will probably change, and proposals that wait for the user. held_back_by is the task that a ready task waits for because their paths overlap.",
             "inputSchema": {
                 "type": "object",
                 "properties": {
@@ -526,6 +531,7 @@ mod tests {
             "into" => json!([{"key": "a", "title": "A", "description": "", "depends_on": ["b"]}]),
             "task" | "milestone" => json!(1),
             "agent_review" => json!(true),
+            "paths" => json!(["src/app", "docs/mcp.md"]),
             _ => json!("text"),
         };
         for edit in schema.as_array().unwrap() {

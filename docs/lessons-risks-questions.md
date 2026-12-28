@@ -8,7 +8,7 @@ What went wrong in Orquestra, and what we do because of it.
 |---|---|
 | Each replan created new task rows, and later commits had to match tasks by key | A task has one permanent ID. Plan changes are revisions of the same graph |
 | "Completed" and "merged" were mixed up when unblocking tasks | A dependency is satisfied only when its work is merged, or when it ended without changes to merge, such as research |
-| Automatic starts were replaced with manual starts, and `Scheduler#tick_project` ended up starting nothing | Readiness and the steps between states are pure functions with tests. Choosing what starts next is not: it is part of the daemon's `server.rs`, and is tested with the fake agent |
+| Automatic starts were replaced with manual starts, and `Scheduler#tick_project` ended up starting nothing | Readiness, the steps between states and the choice of what starts next are pure functions with tests. The daemon's `server.rs` only collects what they need to know, and is tested with the fake agent |
 | A restart marked interrupted runs as failed | Interrupted runs resume their agent session |
 | Worker output was grouped by matching text markers | We use the CLI's JSON event stream |
 | All workers shared one symlinked `node_modules` | Each worktree gets its own copy-on-write clone |
