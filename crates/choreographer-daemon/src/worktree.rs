@@ -10,6 +10,7 @@ use std::fs;
 use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
 use std::process::Command;
+use std::sync::Mutex;
 
 pub const INTEGRATION: &str = "choreographer/integration";
 
@@ -55,7 +56,7 @@ pub fn ensure_integration(project: &Path) -> Result<()> {
 
 /// The worktree in which a branch is checked out.
 pub fn checkout_of(project: &Path, branch: &str) -> Result<Option<PathBuf>> {
-    let list = run(project, &["worktree", "list", "--porcelain"])?;
+    let list = run_alone(project, &["worktree", "list", "--porcelain"])?;
     let mut directory = None;
     for line in list.lines() {
         if let Some(path) = line.strip_prefix("worktree ") {
@@ -100,7 +101,7 @@ pub fn move_integration(project: &Path, from: &str, to: &str) -> Result<()> {
 }
 
 pub fn delete_work_branch(project: &Path, id: AssignmentId) -> Result<()> {
-    run(project, &["branch", "--quiet", "-D", &work_branch(id)])?;
+    run_alone(project, &["branch", "--quiet", "-D", &work_branch(id)])?;
     Ok(())
 }
 
@@ -129,7 +130,7 @@ impl Slot<'_> {
     pub fn start(&self, id: AssignmentId, workspace: &Workspace, max_bytes: u64) -> Result<String> {
         ensure_integration(self.project)?;
         self.prepare(workspace, max_bytes)?;
-        run(
+        run_alone(
             &self.directory,
             &[
                 "checkout",
@@ -216,7 +217,7 @@ impl Slot<'_> {
     /// Puts the slot back on the branch of an assignment that was started earlier.
     pub fn resume(&self, id: AssignmentId, workspace: &Workspace, max_bytes: u64) -> Result<()> {
         self.prepare(workspace, max_bytes)?;
-        run(&self.directory, &["checkout", "--quiet", &work_branch(id)])?;
+        run_alone(&self.directory, &["checkout", "--quiet", &work_branch(id)])?;
         self.copy_files(workspace)
     }
 
@@ -317,9 +318,9 @@ impl Slot<'_> {
             aside.push(format!(".damaged-{}", uuid::Uuid::new_v4()));
             fs::rename(&self.directory, aside)?;
         }
-        run(self.project, &["worktree", "prune"])?;
+        run_alone(self.project, &["worktree", "prune"])?;
         let directory = text(&self.directory)?;
-        run(
+        run_alone(
             self.project,
             &[
                 "worktree",
@@ -404,6 +405,15 @@ fn size(path: &Path) -> u64 {
             .sum::<u64>();
     }
     total
+}
+
+/// Like [`run`], for commands that add a worktree or look at all of them, such as `checkout` with
+/// a branch. They wait for each other, because git fails if it finds a worktree that another git
+/// has only half added.
+fn run_alone(directory: &Path, args: &[&str]) -> Result<String> {
+    static ALONE: Mutex<()> = Mutex::new(());
+    let _alone = ALONE.lock().expect("git was run without a panic");
+    run(directory, args)
 }
 
 /// Runs git and turns a failure into an error with git's explanation.
@@ -502,6 +512,25 @@ mod tests {
         assert_eq!(setup.read("code"), "original");
         assert_eq!(setup.read("deps/library"), "v1");
         assert_eq!(setup.read(".env"), "SECRET");
+    }
+
+    #[test]
+    fn slots_can_be_created_at_the_same_time() {
+        let setup = Setup::new();
+        let slots = setup.slot.parent().unwrap();
+        for round in 0..3 {
+            std::thread::scope(|scope| {
+                for number in 0..8 {
+                    let slot = Slot {
+                        project: &setup.project,
+                        directory: slots.join(format!("{round}-{number}")),
+                    };
+                    let id = AssignmentId(round * 8 + number);
+                    let workspace = &setup.workspace;
+                    scope.spawn(move || slot.start(id, workspace, u64::MAX).unwrap());
+                }
+            });
+        }
     }
 
     #[test]
