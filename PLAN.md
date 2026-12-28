@@ -35,7 +35,7 @@ You run `choreographer` in a project directory and get a TUI. A background daemo
 - **Agents report through MCP tools.** `choreographer mcp` is a small stdio server that forwards calls to the daemon with a per-run token. The daemon validates every call. We do not parse prose output.
 - **The same MCP server is open to your own agents.** Outside a run, `choreographer mcp` offers tools to read and control projects, so you can ask Claude about a plan or have it make changes. These calls follow the same graph and approval rules as the planner.
 - **A question ends the turn.** The worker calls a tool and stops. The answer resumes the same agent session. No process sits waiting, the slot is freed, and questions survive a restart.
-- **The daemon makes the commits.** Workers edit files and submit a summary. This gives consistent commits and should avoid sandbox problems with a worktree's git metadata, which lives outside the worktree.
+- **The daemon makes the commits.** Workers edit files and submit a summary. This gives consistent commits and does not depend on how each agent is configured.
 - **We call the `git` binary**, not a git library, so user configuration and merge drivers work.
 
 ### Lessons from Orquestra
@@ -66,18 +66,18 @@ Goal: a compiling workspace, and answers to the questions that could change the 
   - [x] Set `debug = "line-tables-only"` for our crates and `debug = false` for dependencies in the dev profile
   - [x] Leave the future GUI crate out of `default-members`, so normal builds never compile gpui
   - [ ] Record clean build time, incremental build time and `target` size as a baseline
-- [ ] Spike: control Claude Code from a Rust process
-  - [ ] Start with `-p`, stream-json input and output, and our own `--session-id`
-  - [ ] Call a tool on our MCP server through `--mcp-config`
-  - [ ] End the turn, then continue with `--resume`
-  - [ ] Interrupt with SIGINT and with SIGTERM, and check that both can be resumed
-  - [ ] Confirm that `auto` mode works without a human, and how a denied action is reported
-  - [ ] Confirm that the normal login works. `--bare` ignores it, so we must not use `--bare`
-- [ ] Spike: the same loop with Codex
-  - [ ] Test `codex exec --json` and `codex exec resume`
-  - [ ] Check MCP configuration for a single run
-  - [ ] Check whether the sandbox can edit files, run tests and commit in a worktree
-  - [ ] Compare with `codex app-server`, which has interrupt and steering but is labelled experimental
+- [x] Spike: control Claude Code from a Rust process
+  - [x] Start with `-p`, stream-json input and output, and our own `--session-id`
+  - [x] Call a tool on our MCP server through `--mcp-config`
+  - [x] End the turn, then continue with `--resume`
+  - [x] Interrupt with SIGINT and with SIGTERM, and check that both can be resumed
+  - [x] Confirm that `auto` mode works without a human, and how a denied action is reported
+  - [x] Confirm that the normal login works. `--bare` ignores it, so we must not use `--bare`
+- [x] Spike: the same loop with Codex
+  - [x] Test `codex exec --json` and `codex exec resume`
+  - [x] Check MCP configuration for a single run
+  - [x] Check whether the sandbox can edit files, run tests and commit in a worktree
+  - [x] Decide between `codex exec` and `codex app-server`, which has interrupt and steering but is labelled experimental
 - [ ] Spike: share dependencies between worktrees, measured on a real Rust project
   - [ ] Clone `node_modules` and Cargo's `target` with APFS copy-on-write
   - [ ] Measure clone time, extra disk use, and how much Cargo rebuilds in the new path
@@ -137,9 +137,10 @@ Goal: a task that you write by hand becomes a commit on its own branch.
   - [ ] Build the Claude adapter from the spike
   - [ ] Convert agent output to common events: message, tool use, file change, usage, result and error
 - [ ] Processes
-  - [ ] Put each run in its own process group, so that its children stop with it
+  - [ ] Put each run in its own process group, and also track its descendants, because agents start commands in separate sessions
   - [ ] Save the run and its session ID before starting the process
   - [ ] Interrupt first, then terminate after a grace period
+  - [ ] Prevent workers from pushing, without relying on command patterns
   - [ ] Detect runs with no activity, and enforce optional time and cost limits
 - [ ] Worktrees
   - [ ] Create `choreographer/integration` from the default branch
@@ -305,7 +306,7 @@ Goal: what workers learn reaches the planner, and you only hear about what needs
 
 Goal: Codex can be used for any role.
 
-- [ ] Build the Codex adapter on `codex exec`, or on the app-server if the spike favoured it
+- [ ] Build the Codex adapter on `codex exec`, and check how blocked actions are reported
 - [ ] Run the same adapter tests against the fake agent, Claude and Codex
 - [ ] Choose provider, model and effort per role in `choreographer.toml`, and allow a task to override them
 - [ ] Allow one provider to review the other's work
