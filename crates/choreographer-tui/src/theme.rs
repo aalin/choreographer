@@ -32,8 +32,10 @@ pub const NEXT_BAND: Color = Color::from_u32(0x003d_2f62);
 pub const WORKING_BAND: Color = Color::from_u32(0x0014_3f58);
 pub const NEEDS_YOU_BAND: Color = Color::from_u32(0x0055_331c);
 pub const DONE_BAND: Color = Color::from_u32(0x0026_4229);
-/// Where the user writes.
+/// Where the user writes. A text box that waits is [`RAISED`].
 pub const INPUT: Color = Color::from_u32(0x0030_3654);
+/// Selected text in it.
+pub const SELECTED_TEXT: Color = Color::from_u32(0x0045_5396);
 /// A button that is not the current one of several.
 pub const BUTTON: Color = Color::from_u32(0x0031_457a);
 /// The rows about what needs the user.
@@ -118,7 +120,7 @@ impl Mode {
         }
         for cell in &mut buffer.content {
             let is_button = BUTTONS.contains(&cell.bg);
-            if cell.bg == CURSOR || (self == Self::None && is_button) {
+            if [CURSOR, SELECTED_TEXT].contains(&cell.bg) || (self == Self::None && is_button) {
                 cell.modifier.insert(Modifier::REVERSED);
             }
             (cell.fg, cell.bg) = match self {
@@ -229,7 +231,8 @@ pub mod tests {
         add(&[SELECTED, CARD, CURSOR], &states);
         add(&[SELECTED, CARD], &[TEXT, SECONDARY]);
         add(&[RAISED], &states);
-        add(&[RAISED], &[TEXT, SECONDARY]);
+        add(&[RAISED], &[TEXT, SECONDARY, HEADING, KEY]);
+        add(&[SELECTED_TEXT], &[TEXT]);
         add(&[WAITING_BAND], &[SECONDARY]);
         add(&[NEXT_BAND], &[NEXT]);
         add(&[WORKING_BAND], &[WORKING]);
@@ -240,7 +243,7 @@ pub mod tests {
         add(&[SECTION], &[TEXT, HEADING]);
         add(
             &[INPUT],
-            &[TEXT, SECONDARY, HEADING, KEY, NEEDS_YOU, WORKING],
+            &[TEXT, SECONDARY, HEADING, KEY, NEEDS_YOU, WORKING, FAILED],
         );
         add(&[NEEDS_YOU_ROW], &[TEXT, NEEDS_YOU]);
         add(&[USER_MESSAGE], &[TEXT, USER]);

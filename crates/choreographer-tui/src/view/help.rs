@@ -116,7 +116,7 @@ fn states() -> Vec<(State, &'static str)> {
     ]
 }
 
-const KEYS: [(&str, &[(&str, &str)]); 7] = [
+const KEYS: [(&str, &[(&str, &str)]); 8] = [
     (
         "Everywhere",
         &[
@@ -128,12 +128,46 @@ const KEYS: [(&str, &[(&str, &str)]); 7] = [
                 "p",
                 "pause or resume: running work goes on, nothing new starts",
             ),
-            ("q", "leave: running work finishes in the background"),
+            (
+                "q",
+                "leave: running work finishes in the background. It asks first if text is unsent",
+            ),
             ("S", "stop all work and leave"),
             (
                 "t",
                 "allow the commands of the project, after you have seen all of them",
             ),
+        ],
+    ),
+    (
+        "Text boxes",
+        &[
+            ("enter", "send"),
+            (
+                "ctrl+j",
+                "new line. shift+enter and alt+enter do the same, if the terminal reports them",
+            ),
+            (
+                "esc",
+                "leave the box and keep the text. A click on something else does the same",
+            ),
+            (
+                "\u{270e} unsent",
+                "the key that opened the box, or a click, continues the text",
+            ),
+            ("ctrl+u", "empty the box, which also discards the draft"),
+            ("ctrl+z, ctrl+y", "undo and redo. ctrl+shift+z is redo, too"),
+            (
+                "arrows",
+                "move. With alt or ctrl by word, and with shift they select",
+            ),
+            (
+                "home, end",
+                "start and end of the line. With ctrl, of the text",
+            ),
+            ("ctrl+w", "remove a word"),
+            ("page up/down", "scroll the text beside the box"),
+            ("mouse", "click to set the cursor, drag to select"),
         ],
     ),
     (

@@ -2,11 +2,10 @@
 
 use super::state::{self, State};
 use super::{
-    cut, draw_form, draw_growing, draw_lines, draw_rows, form_height, from_edge, graph, help, plan,
-    question_lines, review, style, usage, wrap,
+    cut, draw_form, draw_growing, draw_lines, draw_notes, draw_rows, form_height, from_edge, graph,
+    help, notes, plan, question_lines, review, style, usage, wrap,
 };
 use crate::app::{App, Selection, View};
-use crate::form::Purpose;
 use crate::mouse::Target;
 use crate::theme;
 use choreographer_core::assignment::{Assignment, AssignmentState};
@@ -25,12 +24,16 @@ const SPLIT: u16 = 12;
 /// Returns how to see more, if not everything fits.
 pub fn draw_details(frame: &mut Frame<'_>, app: &App, area: Rect) -> Option<&'static str> {
     let form = app.form.as_ref();
-    let form = form.filter(|form| form.purpose != Purpose::Message);
-    let form_height = form.map_or(0, |form| form_height(app, form, area));
+    let form = form.filter(|_| app.writes_beside_details());
+    let notes = notes(app);
+    let height = form.map_or(notes.len() as u16, |form| {
+        form_height(app, form, true, area)
+    });
     let [area, bottom] =
-        Layout::vertical([Constraint::Fill(1), Constraint::Length(form_height)]).areas(area);
-    if let Some(form) = form {
-        draw_form(frame, app, form, bottom);
+        Layout::vertical([Constraint::Fill(1), Constraint::Length(height)]).areas(area);
+    match form {
+        Some(form) => draw_form(frame, app, form, true, bottom),
+        None => draw_notes(frame, app, notes, bottom),
     }
     let heading = heading(
         app,

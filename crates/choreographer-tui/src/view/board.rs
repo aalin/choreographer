@@ -4,7 +4,7 @@ use super::plan::first_step;
 use super::state::State;
 use super::status::latest;
 use super::style::{self, CURRENT};
-use super::{Hint, SELECTED, cut, draw_scrollbar, help, wrap};
+use super::{Hint, SELECTED, UNSENT, cut, draw_scrollbar, help, is_unsent, wrap};
 use crate::app::{App, Selection};
 use crate::board::{Card, Cards, Column, GAP, Place, Shape};
 use crate::mouse::{Area, Target};
@@ -301,6 +301,10 @@ fn card_lines(app: &App, card: &Card, width: usize) -> Vec<Line<'static>> {
     for line in wrap_at_most(&state, width, most) {
         texts.push(line.fg(card.state.color()));
     }
+    if is_unsent(app, card.selection) {
+        let text = cut(&format!("{UNSENT} unsent text"), width);
+        texts.push(text.fg(theme::NEEDS_YOU));
+    }
     let lines = texts.into_iter().enumerate().map(|(index, text)| {
         let mark = if index == 0 { mark.clone() } else { " ".into() };
         Line::from(vec![edge.clone(), mark, text])
@@ -368,9 +372,8 @@ mod tests {
     };
     use crate::app::{Action, Message, View};
     use crate::board::tests::{planned, work};
-    use crate::form::Purpose;
     use crate::panes::Pane;
-    use crate::view::tests::{button, cells, click_at, sized};
+    use crate::view::tests::{answers, button, cells, click_at, sized};
     use choreographer_core::assignment::{AssignmentId, AssignmentState};
     use choreographer_core::graph::{Milestone, MilestoneId, TaskId};
     use choreographer_core::project::ProjectState;
@@ -539,7 +542,7 @@ mod tests {
         assert!(!app.board.is_open());
         press(&mut app, 'm');
         press(&mut app, 'b');
-        assert_eq!(app.form.as_ref().unwrap().text, "b");
+        assert_eq!(app.form.as_ref().unwrap().text(), "b");
         assert!(!app.board.is_open());
     }
 
@@ -552,7 +555,7 @@ mod tests {
             app.update(Message::Paste("Hello".into()));
             let shown = sized(&app, size.0, size.1);
             assert!(
-                shown.contains("Hello\u{2588}") && shown.contains("Working"),
+                shown.contains("Hello") && shown.contains("Working"),
                 "{shown}"
             );
             let sent = app.update(Message::Key(KeyCode::Enter.into()));
@@ -561,6 +564,11 @@ mod tests {
             assert_eq!(app.panes.focused(), focused);
             press(&mut app, 'n');
             assert!(sized(&app, size.0, size.1).contains("New task: title"));
+            app.update(Message::Paste("Later".into()));
+            app.update(Message::Key(KeyCode::Esc.into()));
+            assert!(app.board.is_open(), "only the box was left");
+            let shown = sized(&app, size.0, size.1);
+            assert!(shown.contains("Unsent new task: Later"), "{shown}");
         }
     }
 
@@ -637,7 +645,7 @@ mod tests {
             let answer = AssignmentId(11);
             let is_open = |app: &App| {
                 let form = app.form.as_ref().map(|form| &form.purpose);
-                !app.board.is_open() && form == Some(&Purpose::Answer { assignment: answer })
+                !app.board.is_open() && form == Some(&answers(answer))
             };
             assert!(is_open(&app));
             let mut app = planned_work(&[AssignmentState::NeedsInput]);

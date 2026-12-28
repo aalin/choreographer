@@ -10,7 +10,7 @@ pub mod state;
 mod status;
 mod style;
 
-use crate::app::{App, Confirm, Connection, View};
+use crate::app::{App, Confirm, Connection, Selection, View};
 use crate::form::{Form, Purpose};
 use crate::mouse::{Area, Target};
 use crate::panes::{self, Columns, Pane, Place};
@@ -26,6 +26,9 @@ use ratatui::widgets::Paragraph;
 
 /// Tasks and work are marked with this symbol when they are selected.
 const SELECTED: &str = "\u{258c}";
+
+/// Marks a text that the user has not sent.
+const UNSENT: &str = "\u{270e}";
 
 /// The activity matters more than a long list of runs.
 const USAGE_RUNS: usize = 8;
@@ -52,22 +55,24 @@ pub fn draw(frame: &mut Frame<'_>, app: &App) {
     }
     let status = status::Status::new(app, frame.area());
     // With three panes, the box for messages is part of the conversation.
-    let message = app
-        .form
-        .as_ref()
-        // The board has no other place for a form.
-        .filter(|form| form.purpose == Purpose::Message || app.board.is_open());
-    let message_height = match message {
+    let message_height = match message_form(app) {
         _ if app.panes.columns.get() == Columns::Three && !app.board.is_open() => 0,
         None => 1,
-        Some(form) => form_height(app, form, frame.area()),
+        Some((form, has_focus)) => form_height(app, form, has_focus, frame.area()),
     };
-    let [header, needs, notices, now, panes, line, footer] = Layout::vertical([
+    // Usually they are in the middle pane.
+    let notes = if app.shows_details() {
+        Vec::new()
+    } else {
+        notes(app)
+    };
+    let [header, needs, notices, now, panes, unsent, line, footer] = Layout::vertical([
         Constraint::Length(1),
         Constraint::Length(status.needs.height()),
         Constraint::Length(status.notice_height),
         Constraint::Length(status.now.height()),
         Constraint::Fill(1),
+        Constraint::Length(notes.len() as u16),
         Constraint::Length(message_height),
         Constraint::Length(1),
     ])
@@ -80,7 +85,11 @@ pub fn draw(frame: &mut Frame<'_>, app: &App) {
     } else {
         draw_panes(frame, app, panes);
     }
-    draw_message(frame, app, line);
+    draw_notes(frame, app, notes, unsent);
+    // With three panes, it is below the conversation.
+    if message_height > 0 {
+        draw_message(frame, app, line);
+    }
     draw_footer(frame, app, footer);
 }
 
@@ -314,70 +323,115 @@ fn question_lines(question: &Question, width: usize) -> Vec<Line<'static>> {
     lines.map(|line| line.fg(color).into()).collect()
 }
 
-fn form_title(form: &Form) -> String {
+fn form_title(app: &App, form: &Form) -> String {
     match &form.purpose {
         Purpose::Message => " Write to the planner ".into(),
-        Purpose::Comment { .. } => " Your comment, or nothing to remove it ".into(),
-        Purpose::Changes { .. } => " What has to change? Your comments are sent too ".into(),
+        Purpose::Comment {
+            assignment,
+            row,
+            place,
+            ..
+        } => {
+            let reviewing = app.reviews.get(assignment);
+            let has_comment = reviewing.is_some_and(|r| r.comments.contains_key(row));
+            let or = if has_comment {
+                ", or nothing to remove it"
+            } else {
+                ""
+            };
+            format!(" Your comment on {place}{or} ")
+        }
+        Purpose::Changes { .. } => " What has to change? Comments are sent too ".into(),
         Purpose::Rejection { .. } => " Why not? The planner reads your comment ".into(),
         Purpose::Title => " New task: title ".into(),
         Purpose::Description { title } => format!(" {title}: what has to be done? "),
-        Purpose::Answer { .. } => " Your answer, or the number of an option ".into(),
-    }
-}
-
-fn form_lines(app: &App, form: &Form, width: usize) -> Vec<Line<'static>> {
-    let mut lines = Vec::new();
-    if let Purpose::Answer { assignment } = &form.purpose {
-        let asking = app.assignments.iter().find(|a| a.id == *assignment);
-        if let Some(question) = asking.and_then(|a| a.question.as_ref()) {
-            lines = question_lines(question, width);
-            lines.push(Line::default());
+        Purpose::Answer {
+            assignment,
+            options,
+            ..
+        } => {
+            let or = if options.is_empty() {
+                ""
+            } else {
+                ", or an option number"
+            };
+            format!(" Your answer for {}{or} ", app.name(*assignment))
         }
     }
-    // The block at the end shows where text appears.
-    let text = wrap(&format!("{}\u{2588}", form.text), width);
-    lines.extend(text.into_iter().map(Line::from));
-    lines
 }
 
 /// How much of an area a form needs. What it is about stays visible, if there is room.
-fn form_height(app: &App, form: &Form, area: Rect) -> u16 {
-    let width = area.width.saturating_sub(2) as usize;
-    let lines = form_lines(app, form, width).len() as u16;
-    let most = match form.purpose {
-        // It repeats the question, which is all that is needed to answer. The other two lines
-        // say which task it is about.
-        Purpose::Answer { .. } => area.height.saturating_sub(2),
-        _ => area.height * 2 / 5,
+fn form_height(app: &App, form: &Form, has_focus: bool, area: Rect) -> u16 {
+    let rows = form.editor.height(area.width.saturating_sub(2)) as u16;
+    // The box in which the user writes needs the space more.
+    let most = if has_focus || app.form.is_none() {
+        area.height * 2 / 5
+    } else {
+        0
     };
-    lines.saturating_add(2).min(most.max(3)).min(area.height)
+    rows.saturating_add(2).min(most.max(3)).min(area.height)
 }
 
-fn draw_form(frame: &mut Frame<'_>, app: &App, form: &Form, area: Rect) {
+/// Draws a text box. Only the one with the focus has a cursor and a strong edge and title.
+fn draw_form(frame: &mut Frame<'_>, app: &App, form: &Form, has_focus: bool, area: Rect) {
+    let (background, edge) = match has_focus {
+        true => (theme::INPUT, theme::ACCENT),
+        false => (theme::RAISED, theme::LINE),
+    };
     frame
         .buffer_mut()
-        .set_style(area, Style::new().bg(theme::INPUT));
-    let title = Line::from(form_title(form).fg(theme::HEADING).bold());
-    frame.render_widget(title, area);
+        .set_style(area, Style::new().bg(background).fg(theme::TEXT));
+    for row in area.rows() {
+        frame.render_widget(
+            SELECTED.fg(edge),
+            Rect { width: 1, ..row }.intersection(row),
+        );
+    }
     let inner = area.inner(Margin::new(1, 1));
-    let mut lines = form_lines(app, form, inner.width as usize);
-    let first = lines.len().saturating_sub(inner.height as usize);
-    frame.render_widget(Paragraph::new(lines.split_off(first)), inner);
+    let title = Rect {
+        height: area.height.min(1),
+        y: area.y,
+        ..inner
+    };
+    let width = usize::from(title.width);
+    let spans = match form.over {
+        _ if !has_focus => {
+            let mut spans = vec![" Unsent message ".fg(theme::HEADING).bold()];
+            spans.extend(style::action("m", "continue"));
+            spans
+        }
+        Some(reason) => vec![cut(&format!(" {reason} "), width).fg(theme::FAILED).bold()],
+        None => vec![style::focused_title(
+            cut(form_title(app, form).trim(), width.saturating_sub(2)).as_str(),
+        )],
+    };
+    frame.render_widget(Line::from(spans), title);
+    let (first, count) = form.editor.draw(frame, inner, has_focus);
+    draw_scrollbar(frame, inner, first, inner.height.into(), count);
+    let kind = if has_focus { Area::Form } else { Area::Draft };
+    app.hits.borrow_mut().add_area(area, kind);
+}
+
+/// What is in the place for messages, and whether the user writes there now.
+fn message_form(app: &App) -> Option<(&Form, bool)> {
+    let form = app.form.as_ref().filter(|form| {
+        // Other forms are only there if they have no place of their own.
+        form.purpose == Purpose::Message || !app.shows_details()
+    });
+    let draft = || Some((app.draft(&Purpose::Message)?, false));
+    form.map(|form| (form, true)).or_else(draft)
 }
 
 /// The place for messages to the planner: a line, or a box if there is room.
 fn draw_message(frame: &mut Frame<'_>, app: &App, area: Rect) {
-    if let Some(form) = &app.form
-        && (form.purpose == Purpose::Message || app.board.is_open())
-    {
-        return draw_form(frame, app, form, area);
+    if let Some((form, has_focus)) = message_form(app) {
+        return draw_form(frame, app, form, has_focus, area);
     }
     let key = KeyCode::Char('m').into();
     app.hits.borrow_mut().add(area, Target::Key(key));
     frame
         .buffer_mut()
-        .set_style(area, Style::new().bg(theme::INPUT));
+        .set_style(area, Style::new().bg(theme::RAISED));
     let text = Line::from(vec![
         style::key("m"),
         "Write to the planner\u{2026}".fg(theme::SECONDARY),
@@ -388,6 +442,89 @@ fn draw_message(frame: &mut Frame<'_>, app: &App, area: Rect) {
         area
     };
     frame.render_widget(text, place);
+}
+
+/// An unsent text, and how to continue with it.
+struct Note {
+    text: String,
+    button: Vec<Span<'static>>,
+    target: Target,
+}
+
+/// The unsent texts that belong to what is visible. The message to the planner has a box.
+fn notes(app: &App) -> Vec<Note> {
+    // Their place is used.
+    if app.writes_beside_details() {
+        return Vec::new();
+    }
+    let note = |what: &str, form: &Form, key: char| {
+        let text = match &form.purpose {
+            Purpose::Description { title } => title.clone(),
+            _ => form.text(),
+        };
+        let text = text.trim().lines().next().unwrap_or_default().to_owned();
+        Note {
+            text: format!("Unsent {what}: {text}"),
+            button: style::action(&key.to_string(), "continue"),
+            target: Target::Key(KeyCode::Char(key).into()),
+        }
+    };
+    let mut notes = Vec::new();
+    if app.shows_details() {
+        if let Some(reviewing) = app.reviewing() {
+            for form in app.unsent_about(reviewing.review.assignment) {
+                notes.push(match &form.purpose {
+                    Purpose::Comment { row, place, .. } => {
+                        let what = format!("comment on {place}");
+                        let mut note = note(&what, form, 'c');
+                        note.target = Target::Row(*row);
+                        if *row != reviewing.cursor {
+                            note.button = style::switch(None, "go to it", false);
+                        }
+                        note
+                    }
+                    _ => note("request for changes", form, 'r'),
+                });
+            }
+        } else if let Some(proposal) = app.shown_proposal() {
+            let proposal = proposal.id;
+            let form = app.draft(&Purpose::Rejection { proposal });
+            notes.extend(form.map(|form| note("reason to reject", form, 'x')));
+        } else if matches!(app.view(), View::Output | View::Instructions)
+            && let Some(work) = app.work()
+        {
+            let mut forms = app.unsent_about(work.id);
+            let form = forms.find(|form| matches!(form.purpose, Purpose::Answer { .. }));
+            notes.extend(form.map(|form| note("answer", form, 'a')));
+        }
+    }
+    let task = app.draft(&Purpose::Title);
+    notes.extend(task.map(|form| note("new task", form, 'n')));
+    notes
+}
+
+fn draw_notes(frame: &mut Frame<'_>, app: &App, notes: Vec<Note>, area: Rect) {
+    for (row, note) in area.rows().zip(notes) {
+        let style = Style::new().bg(theme::RAISED).fg(theme::TEXT);
+        frame.buffer_mut().set_style(row, style);
+        let width = style::width(&note.button);
+        let room = usize::from(row.width.saturating_sub(width + 1));
+        let text = cut(&format!("{UNSENT} {}", note.text), room);
+        let start = Span::raw(&text).width() as u16 + 1;
+        let button = Rect::new(row.x + start, row.y, width, 1).intersection(row);
+        app.hits.borrow_mut().add(button, note.target);
+        frame.render_widget(Line::from(text.fg(theme::NEEDS_YOU)), row);
+        frame.render_widget(Line::from(note.button), button);
+    }
+}
+
+/// Whether the user has left a text about this without sending it.
+fn is_unsent(app: &App, selection: Selection) -> bool {
+    let work = match selection {
+        Selection::Task(task) => app.work_on(task).map(|work| work.id),
+        Selection::Work(work) => Some(work),
+    };
+    work.is_some_and(|work| app.unsent_about(work).next().is_some())
 }
 
 /// Breaks text into lines of at most `width` columns, between words if possible.
@@ -443,7 +580,8 @@ fn key(name: &str) -> Option<KeyEvent> {
     }
     match name {
         "enter" => Some(KeyCode::Enter.into()),
-        "alt+enter" => Some(KeyEvent::new(KeyCode::Enter, KeyModifiers::ALT)),
+        "ctrl+j" => Some(KeyEvent::new(KeyCode::Char('j'), KeyModifiers::CONTROL)),
+        "ctrl+u" => Some(KeyEvent::new(KeyCode::Char('u'), KeyModifiers::CONTROL)),
         "esc" => Some(KeyCode::Esc.into()),
         "tab" => Some(KeyCode::Tab.into()),
         _ => None,
@@ -480,7 +618,9 @@ fn draw_footer(frame: &mut Frame<'_>, app: &App, area: Rect) {
         }
         if let Some(key) = key {
             let button = Rect::new(left.x + start, left.y, width, 1);
-            app.hits.borrow_mut().add(button, Target::Key(key));
+            let is_typed = app.form.is_some() && app.confirming.is_none();
+            let target = if is_typed { Target::Typed } else { Target::Key };
+            app.hits.borrow_mut().add(button, target(key));
         }
         line.spans.extend(hint);
     }
@@ -495,15 +635,15 @@ fn draw_footer(frame: &mut Frame<'_>, app: &App, area: Rect) {
 fn footer(app: &App) -> (Option<Span<'static>>, Vec<Hint>) {
     if let Some(confirm) = &app.confirming {
         let question = match confirm {
-            Confirm::Stop if app.has_comments() => " Stop all work, leave, and drop your comments?"
-                .fg(theme::FAILED)
-                .bold(),
+            Confirm::Stop if app.has_unsent() => {
+                " Stop all work, leave, and drop your unsent text?"
+                    .fg(theme::FAILED)
+                    .bold()
+            }
             Confirm::Stop => " Stop all work in this project and leave?"
                 .fg(theme::FAILED)
                 .bold(),
-            Confirm::Quit => " Leave and drop your comments on finished work?"
-                .fg(theme::FAILED)
-                .bold(),
+            Confirm::Quit => " Leave and drop your unsent text?".fg(theme::FAILED).bold(),
             Confirm::Cancel(id) => {
                 format!(" Cancel {}? Its branch is kept.", cut(&app.name(*id), 40))
                     .fg(theme::FAILED)
@@ -546,11 +686,20 @@ fn footer(app: &App) -> (Option<Span<'static>>, Vec<Hint>) {
 fn hints(app: &App) -> Vec<Hint> {
     if let Some(form) = &app.form {
         return match form.purpose {
-            Purpose::Title => vec![("enter", "continue"), ("esc", "discard")],
+            Purpose::Title => vec![
+                ("enter", "continue"),
+                ("esc", "leave, keep text"),
+                ("ctrl+u", "empty"),
+            ],
             _ => vec![
-                ("enter", "send"),
-                ("alt+enter", "new line"),
-                ("esc", "discard"),
+                match form.purpose {
+                    Purpose::Comment { .. } => ("enter", "add"),
+                    _ => ("enter", "send"),
+                },
+                ("ctrl+j", "new line"),
+                ("esc", "leave, keep text"),
+                ("ctrl+u", "empty"),
+                ("page up/down", "scroll"),
             ],
         };
     }
@@ -576,9 +725,15 @@ fn hints(app: &App) -> Vec<Hint> {
     hints.push(("q", "leave"));
     if app.connection == Connection::Connected {
         if app.panes.columns.get() == Columns::Three && !app.board.is_open() {
-            hints.push(("m", "write to planner"));
+            hints.push(match app.draft(&Purpose::Message) {
+                Some(_) => ("m", "continue message"),
+                None => ("m", "write to planner"),
+            });
         }
-        hints.push(("n", "new task"));
+        hints.push(match app.draft(&Purpose::Title) {
+            Some(_) => ("n", "continue new task"),
+            None => ("n", "new task"),
+        });
         hints.push(match app.is_running() {
             true => ("p", "pause"),
             false => ("p", "resume"),
@@ -657,7 +812,7 @@ pub(crate) mod tests {
         assignment, choose, entry, event, opened, planned_work, press, propose, proposing,
         reviewing, says, working,
     };
-    use crate::app::{Action, Message, Selection};
+    use crate::app::{Action, Message};
     use choreographer_core::assignment::AssignmentId;
     use choreographer_core::graph::TaskId;
     use choreographer_core::project::ProjectState;
@@ -918,6 +1073,15 @@ pub(crate) mod tests {
         }))
     }
 
+    /// A form for work that asks nothing in particular.
+    pub fn answers(assignment: AssignmentId) -> Purpose {
+        Purpose::Answer {
+            assignment,
+            question: String::new(),
+            options: Vec::new(),
+        }
+    }
+
     /// The cells of the screen, row by row.
     pub fn cells(app: &App, width: u16, height: u16) -> Vec<Vec<ratatui::buffer::Cell>> {
         let mut terminal = Terminal::new(TestBackend::new(width, height)).unwrap();
@@ -1071,7 +1235,7 @@ pub(crate) mod tests {
         let mut app = opened(ProjectState::Active, &[]);
         app.help = true;
         for width in [120, 40] {
-            let shown = sized(&app, width, 200);
+            let shown = sized(&app, width, 260);
             for text in [
                 "\u{25c6} needs your review",
                 "\u{25cb} waits for tasks 2, 3",
@@ -1168,7 +1332,7 @@ pub(crate) mod tests {
             // The mark is only in the list of tasks.
             assert_eq!(click(&mut app, &format!("{SELECTED}? {title}")), []);
             let purpose = app.form.map(|form| form.purpose);
-            assert_eq!(purpose, Some(Purpose::Answer { assignment: id }));
+            assert_eq!(purpose, Some(answers(id)));
         }
     }
 
@@ -1188,7 +1352,7 @@ pub(crate) mod tests {
             assert_eq!(app.selection, Some(Selection::Task(TaskId(1))));
             let purpose = app.form.map(|form| form.purpose);
             let assignment = AssignmentId(11);
-            assert_eq!(purpose, Some(Purpose::Answer { assignment }));
+            assert_eq!(purpose, Some(answers(assignment)));
         }
     }
 
@@ -1211,13 +1375,151 @@ pub(crate) mod tests {
         propose(&mut app, 7);
         press(&mut app, 'n');
         app.update(Message::Paste("Title".into()));
-        click(&mut app, "3 Planner");
         click(&mut app, "\u{25c6} New plan");
-        assert_eq!(app.panes.focused(), Pane::Tasks);
-        assert!(app.shown_proposal().is_none());
-        assert_eq!(app.form.as_ref().unwrap().text, "Title");
-        click(&mut app, "esc discard");
+        assert!(app.shown_proposal().is_some(), "the click does its work");
         assert_eq!(app.form, None);
+        assert!(screen(&app).contains("Unsent new task: Title"));
+        click(&mut app, "n continue ");
+        assert_eq!(app.form.as_ref().unwrap().text(), "Title");
+        click(&mut app, "esc leave");
+        assert_eq!(app.form, None);
+        press(&mut app, 'n');
+        click(&mut app, "ctrl+u empty");
+        assert_eq!(app.form.as_ref().unwrap().text(), "");
+        click(&mut app, "esc leave");
+        assert!(app.drafts.is_empty());
+        assert!(!screen(&app).contains("Unsent"));
+    }
+
+    /// Where the cursor of the terminal is, if it is visible.
+    fn cursor(app: &App, width: u16, height: u16) -> Option<(u16, u16)> {
+        let mut terminal = Terminal::new(TestBackend::new(width, height)).unwrap();
+        terminal.draw(|frame| draw(frame, app)).unwrap();
+        let backend = terminal.backend();
+        let position = backend.cursor_position();
+        backend.cursor_visible().then_some((position.x, position.y))
+    }
+
+    #[test]
+    fn a_message_stays_visible_without_the_focus() {
+        for (width, height) in [(200, 60), (120, 40), (80, 24), (50, 24)] {
+            let mut app = planned_work(&[AssignmentState::Running]);
+            press(&mut app, 'm');
+            app.update(Message::Paste("one two\nthree".into()));
+            let shown = sized(&app, width, height);
+            assert!(shown.contains(" Write to the planner "), "{shown}");
+            let (x, y) = cursor(&app, width, height).unwrap();
+            // A click puts the cursor behind "one".
+            app.update(Message::Key(KeyCode::Esc.into()));
+            let shown = sized(&app, width, height);
+            for text in ["Unsent message", "m continue", "one two", "three"] {
+                assert!(shown.contains(text), "{text} is missing in\n{shown}");
+            }
+            assert_eq!(cursor(&app, width, height), None);
+            press(&mut app, 'x');
+            click_at(&mut app, x - 2, y - 1);
+            assert_eq!(cursor(&app, width, height), Some((x - 2, y - 1)));
+            press(&mut app, 'X');
+            assert_eq!(app.form.unwrap().text(), "oneX two\nthree");
+        }
+    }
+
+    #[test]
+    fn the_mouse_selects_text() {
+        let mut app = opened(ProjectState::Active, &[]);
+        press(&mut app, 'm');
+        app.update(Message::Paste("one two three".into()));
+        click(&mut app, "two");
+        // A click hits the middle of a text.
+        mouse(&mut app, "three", MouseEventKind::Drag(MouseButton::Left));
+        app.update(Message::Paste("X".into()));
+        assert_eq!(app.form.as_ref().unwrap().text(), "one tXree");
+    }
+
+    #[test]
+    fn the_box_does_not_change_when_the_tasks_are_scrolled() {
+        let mut states = vec![AssignmentState::Running; 30];
+        states[0] = AssignmentState::NeedsInput;
+        let mut app = planned_work(&states);
+        press(&mut app, 'j');
+        press(&mut app, 'a');
+        app.update(Message::Paste("Yes".into()));
+        assert!(screen(&app).contains("1 NeedsInput"));
+        for _ in 0..3 {
+            mouse(&mut app, "1 Tasks", MouseEventKind::ScrollDown);
+        }
+        let shown = sized(&app, 90, 24);
+        assert!(!shown.contains("\u{258c}? 1 NeedsInput"), "{shown}");
+        assert_eq!(app.selection, Some(Selection::Task(TaskId(1))));
+        assert!(shown.contains("Your answer for task 1"), "{shown}");
+        app.update(Message::Key(KeyCode::Esc.into()));
+        let shown = sized(&app, 90, 24);
+        assert!(shown.contains("\u{258c}? 1 NeedsInput"), "{shown}");
+        assert!(shown.contains("unsent text"), "{shown}");
+        assert!(shown.contains("Unsent answer: Yes"), "{shown}");
+
+        // The planner is not about a task, so the wheel does what it always does.
+        press(&mut app, 'm');
+        press(&mut app, 'H');
+        mouse(&mut app, "1 Tasks", MouseEventKind::ScrollDown);
+        assert_eq!(app.selection, Some(Selection::Task(TaskId(2))));
+        press(&mut app, 'i');
+        assert_eq!(app.form.as_ref().unwrap().text(), "Hi");
+        app.update(Message::Key(KeyCode::Esc.into()));
+        assert!(!sized(&app, 120, 40).contains("Unsent answer"));
+        press(&mut app, '1');
+        press(&mut app, 'k');
+        press(&mut app, 'a');
+        assert_eq!(app.form.as_ref().unwrap().text(), "Yes");
+    }
+
+    #[test]
+    fn page_keys_scroll_the_text_beside_the_box() {
+        let mut app = working(vec![assignment(1, AssignmentState::NeedsInput)]);
+        for id in 1..=30 {
+            says(&mut app, id, Speaker::Planner, &format!("Message {id}."));
+        }
+        app.activity = (1..=60).map(|id| format!("Output {id}.")).collect();
+        for (key, text) in [('m', "Message 30."), ('a', "Output 60.")] {
+            press(&mut app, key);
+            app.update(Message::Paste("Text".into()));
+            assert!(sized(&app, 120, 24).contains(text));
+            app.update(Message::Key(KeyCode::PageUp.into()));
+            let shown = sized(&app, 120, 24);
+            assert!(!shown.contains(text), "{shown}");
+            assert_eq!(app.form.as_ref().unwrap().text(), "Text");
+            app.update(Message::Key(KeyCode::Esc.into()));
+        }
+    }
+
+    #[test]
+    fn an_unfinished_comment_is_shown_at_its_line() {
+        let mut app = reviewing();
+        press(&mut app, ']');
+        press(&mut app, 'c');
+        app.update(Message::Paste("Split".into()));
+        app.update(Message::Key(KeyCode::Esc.into()));
+        assert!(app.reviewing().unwrap().comments.is_empty());
+        let shown = sized(&app, 120, 40);
+        assert!(shown.contains("Not finished: Split"), "{shown}");
+        assert!(shown.contains("Unsent comment on src/a.rs"), "{shown}");
+        press(&mut app, '[');
+        sized(&app, 120, 40);
+        click(&mut app, " go to it ");
+        click(&mut app, "c continue");
+        assert_eq!(app.form.unwrap().text(), "Split");
+    }
+
+    #[test]
+    fn every_box_is_visible_in_every_layout() {
+        for (width, height) in [(200, 60), (120, 40), (80, 24), (50, 24)] {
+            for key in ['m', 'n', 'a'] {
+                let mut app = working(vec![assignment(1, AssignmentState::NeedsInput)]);
+                app.panes.columns.set(Columns::Three);
+                press(&mut app, key);
+                assert!(cursor(&app, width, height).is_some(), "{key} at {width}");
+            }
+        }
     }
 
     #[test]
@@ -1240,7 +1542,9 @@ pub(crate) mod tests {
             purpose,
             Some(Purpose::Comment {
                 assignment: AssignmentId(1),
-                row: cursor
+                commit: "abc".into(),
+                row: cursor,
+                place: "src/a.rs:11".into(),
             })
         );
     }
@@ -1630,7 +1934,7 @@ pub(crate) mod tests {
         press(&mut app, 'o');
         let shown = sized(&app, 80, 24);
         for text in ["First", "last?", "2 right", "recommends", "Your answer"] {
-            assert!(shown.contains(text), "{text} is missing in\n{shown}");
+            assert_eq!(shown.matches(text).count(), 1, "{text} in\n{shown}");
         }
     }
 
@@ -1709,9 +2013,29 @@ pub(crate) mod tests {
         press(&mut asking, 'o');
         let mut writing = opened(ProjectState::Paused, &["setup: a"]);
         press(&mut writing, 'm');
+        let mut left = planned_work(&[NeedsInput]);
+        for key in ['m', 'o', 'n'] {
+            press(&mut left, key);
+            left.update(Message::Paste("Not finished".into()));
+            left.update(Message::Key(KeyCode::Esc.into()));
+        }
+        let mut selecting = opened(ProjectState::Active, &[]);
+        press(&mut selecting, 'm');
+        selecting.update(Message::Paste("Selected".into()));
+        let home = KeyEvent::new(KeyCode::Home, KeyModifiers::SHIFT);
+        selecting.update(Message::Key(home));
         let mut helped = used();
         helped.help = true;
-        apps.extend([graph, asking, writing, helped, proposing(), used()]);
+        apps.extend([
+            graph,
+            asking,
+            writing,
+            left,
+            selecting,
+            helped,
+            proposing(),
+            used(),
+        ]);
         for steps in (0..18).step_by(2) {
             let mut review = reviewing();
             press(&mut review, '2');
@@ -1784,8 +2108,9 @@ pub(crate) mod tests {
                 let is_button = theme::BUTTONS.contains(&full.bg);
                 assert_eq!(basic.bg != DEFAULT, is_button);
                 assert_eq!((none.fg, none.bg), (DEFAULT, DEFAULT));
+                let is_marked = [theme::CURSOR, theme::SELECTED_TEXT].contains(&full.bg);
                 let is_reversed = none.modifier.contains(Modifier::REVERSED);
-                assert_eq!(is_reversed, is_button || full.bg == theme::CURSOR);
+                assert_eq!(is_reversed, is_button || is_marked);
             }
         }
     }

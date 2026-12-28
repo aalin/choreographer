@@ -1,7 +1,8 @@
 //! Finished work, and the user's comments on it.
 
-use super::{cut, draw_rows, draw_scrollbar, from_edge, wrap};
+use super::{UNSENT, cut, draw_rows, draw_scrollbar, from_edge, wrap};
 use crate::app::App;
+use crate::form::Purpose;
 use crate::mouse::Target;
 use crate::review::{Kind, Reviewing};
 use crate::theme;
@@ -9,6 +10,7 @@ use ratatui::Frame;
 use ratatui::layout::{Constraint, Layout, Rect};
 use ratatui::style::{Style, Stylize};
 use ratatui::text::Line;
+use std::collections::BTreeMap;
 
 /// The columns for a line number and the sign of a change.
 const MARGIN: usize = 8;
@@ -24,10 +26,17 @@ pub fn draw_review(frame: &mut Frame<'_>, app: &App, reviewing: &Reviewing, area
 
     // Only what can be visible is wrapped, because a diff can be very long.
     let cursor = reviewing.cursor;
+    let drafts = app.unsent_about(reviewing.review.assignment);
+    let drafts = drafts.filter_map(|draft| match draft.purpose {
+        Purpose::Comment { row, .. } => Some((row, draft.text())),
+        _ => None,
+    });
+    let drafts: BTreeMap<_, _> = drafts.collect();
+    let row_with_comment = |index| row_with_comment(reviewing, &drafts, index, width);
     let mut top = reviewing.top.get().min(cursor);
     let mut used = 0;
     for index in (top..=cursor).rev() {
-        used += row_with_comment(reviewing, index, width).len();
+        used += row_with_comment(index).len();
         if used > height && index < cursor {
             top = index + 1;
             break;
@@ -39,11 +48,11 @@ pub fn draw_review(frame: &mut Frame<'_>, app: &App, reviewing: &Reviewing, area
         if lines.len() >= height {
             break;
         }
-        let row = row_with_comment(reviewing, index, width);
+        let row = row_with_comment(index);
         lines.extend(row.into_iter().map(|line| (index, line)));
     }
     while top > 0 && lines.len() < height {
-        let row = row_with_comment(reviewing, top - 1, width);
+        let row = row_with_comment(top - 1);
         if row.len() + lines.len() > height {
             break;
         }
@@ -71,7 +80,13 @@ pub fn draw_review(frame: &mut Frame<'_>, app: &App, reviewing: &Reviewing, area
     draw_scrollbar(frame, inner, top, visible, reviewing.rows.len());
 }
 
-fn row_with_comment(reviewing: &Reviewing, index: usize, width: usize) -> Vec<Line<'static>> {
+/// `drafts` are the unsent comments by row.
+fn row_with_comment(
+    reviewing: &Reviewing,
+    drafts: &BTreeMap<usize, String>,
+    index: usize,
+    width: usize,
+) -> Vec<Line<'static>> {
     let mut lines = row_lines(reviewing, index, width);
     if index == reviewing.cursor {
         lines = lines
@@ -79,13 +94,22 @@ fn row_with_comment(reviewing: &Reviewing, index: usize, width: usize) -> Vec<Li
             .map(|line| line.bg(theme::CURSOR))
             .collect();
     }
-    if let Some(comment) = reviewing.comments.get(&index) {
+    let mut add = |comment: &str, style: Style| {
         let comment = wrap(comment, width.saturating_sub(MARGIN + 2)).into_iter();
         lines.extend(comment.map(|line| {
             let bar = "\u{2503}";
-            let style = Style::new().fg(theme::USER).bg(theme::USER_MESSAGE);
             Line::from(format!("{:MARGIN$}{bar} {line}", "")).style(style)
         }));
+    };
+    if let Some(comment) = reviewing.comments.get(&index) {
+        add(
+            comment,
+            Style::new().fg(theme::USER).bg(theme::USER_MESSAGE),
+        );
+    }
+    if let Some(draft) = drafts.get(&index) {
+        let draft = format!("{UNSENT} Not finished: {draft}");
+        add(&draft, Style::new().fg(theme::NEEDS_YOU).bg(theme::RAISED));
     }
     lines
 }

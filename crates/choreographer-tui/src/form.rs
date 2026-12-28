@@ -1,9 +1,11 @@
-//! Text that the user is typing.
+//! Text that the user is writing, and what it is about.
 
+use crate::editor::Editor;
 use choreographer_core::assignment::AssignmentId;
 use choreographer_core::graph::ProposalId;
 use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 
+/// It says exactly what a text is about, so that it is never sent to anything else.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Purpose {
     Title,
@@ -12,17 +14,24 @@ pub enum Purpose {
     },
     Answer {
         assignment: AssignmentId,
+        /// The same work can ask again, and a number means one of these options.
+        question: String,
+        options: Vec<String>,
     },
     /// Something for the planner.
     Message,
     /// About the row of a review.
     Comment {
         assignment: AssignmentId,
+        commit: String,
         row: usize,
+        /// The file and the line. The rows above can change when the same commit is read again.
+        place: String,
     },
     /// What the worker has to change in general.
     Changes {
         assignment: AssignmentId,
+        commit: String,
     },
     /// Why the user rejects a proposal.
     Rejection {
@@ -30,57 +39,88 @@ pub enum Purpose {
     },
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+impl Purpose {
+    /// Whether both are the same text. A new task is one text, first with its title.
+    pub fn is_same(&self, other: &Self) -> bool {
+        self == other || self.is_new_task() && other.is_new_task()
+    }
+
+    pub fn is_new_task(&self) -> bool {
+        matches!(self, Self::Title | Self::Description { .. })
+    }
+
+    /// The work that it is about.
+    pub fn assignment(&self) -> Option<AssignmentId> {
+        match self {
+            Self::Answer { assignment, .. }
+            | Self::Comment { assignment, .. }
+            | Self::Changes { assignment, .. } => Some(*assignment),
+            Self::Title | Self::Description { .. } | Self::Message | Self::Rejection { .. } => None,
+        }
+    }
+}
+
+#[derive(Debug, PartialEq)]
 pub struct Form {
     pub purpose: Purpose,
-    pub text: String,
+    pub editor: Editor,
+    /// Why it cannot be sent any more. It stays open, because the next keys would do something
+    /// else otherwise.
+    pub over: Option<&'static str>,
 }
 
 #[derive(Debug, PartialEq, Eq)]
 pub enum Outcome {
     Editing,
     Submitted,
-    Closed,
+    /// The user does something else. The text is kept.
+    Left,
 }
 
 impl Form {
-    pub fn new(purpose: Purpose) -> Self {
+    pub fn new(purpose: Purpose, text: &str) -> Self {
         Self {
             purpose,
-            text: String::new(),
+            editor: Editor::new(text),
+            over: None,
         }
     }
 
+    pub fn text(&self) -> String {
+        self.editor.text()
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.text().trim().is_empty()
+    }
+
     pub fn key(&mut self, key: KeyEvent) -> Outcome {
-        let control = key.modifiers.contains(KeyModifiers::CONTROL);
-        let alt = key.modifiers.contains(KeyModifiers::ALT);
+        let has = |modifier| key.modifiers.contains(modifier);
         match key.code {
-            KeyCode::Esc => return Outcome::Closed,
-            KeyCode::Enter if alt => self.insert("\n"),
+            KeyCode::Esc => return Outcome::Left,
+            KeyCode::Enter if has(KeyModifiers::ALT) || has(KeyModifiers::SHIFT) => {
+                self.new_line();
+            }
+            KeyCode::Char('j') if has(KeyModifiers::CONTROL) => self.new_line(),
             KeyCode::Enter => return Outcome::Submitted,
-            KeyCode::Backspace => {
-                self.text.pop();
-            }
-            KeyCode::Char('u') if control => self.text.clear(),
-            KeyCode::Char('w') if control => {
-                let kept = self.text.trim_end();
-                let word = kept.rfind(char::is_whitespace).map_or(0, |space| space + 1);
-                self.text.truncate(word);
-            }
-            KeyCode::Char(character) if !control => self.text.push(character),
-            _ => {}
+            _ => self.editor.key(key),
         }
         Outcome::Editing
     }
 
+    fn new_line(&mut self) {
+        if self.purpose != Purpose::Title {
+            self.editor.insert("\n");
+        }
+    }
+
     /// Adds pasted text, which can have several lines.
     pub fn insert(&mut self, text: &str) {
-        let text = text.replace("\r\n", "\n").replace('\r', "\n");
+        let mut text = text.replace("\r\n", "\n").replace('\r', "\n");
         if self.purpose == Purpose::Title {
-            self.text.push_str(&text.replace('\n', " "));
-        } else {
-            self.text.push_str(&text);
+            text = text.replace('\n', " ");
         }
+        self.editor.insert(&text);
     }
 }
 
@@ -88,27 +128,48 @@ impl Form {
 mod tests {
     use super::*;
 
+    const NEW_LINE: [(KeyCode, KeyModifiers); 3] = [
+        (KeyCode::Char('j'), KeyModifiers::CONTROL),
+        (KeyCode::Enter, KeyModifiers::ALT),
+        (KeyCode::Enter, KeyModifiers::SHIFT),
+    ];
+
     fn typed(purpose: Purpose, text: &str) -> Form {
-        let mut form = Form::new(purpose);
+        let mut form = Form::new(purpose, "");
         form.insert(text);
         form
     }
 
     #[test]
     fn a_title_stays_on_one_line() {
-        assert_eq!(typed(Purpose::Title, "a\r\nb").text, "a b");
+        let mut form = typed(Purpose::Title, "a\r\nb");
+        for (code, modifiers) in NEW_LINE {
+            assert_eq!(form.key(KeyEvent::new(code, modifiers)), Outcome::Editing);
+        }
+        assert_eq!(form.text(), "a b");
         let title = "t".into();
-        assert_eq!(typed(Purpose::Description { title }, "a\r\nb").text, "a\nb");
+        let description = typed(Purpose::Description { title }, "a\r\nb\rc");
+        assert_eq!(description.text(), "a\nb\nc");
     }
 
     #[test]
-    fn control_w_removes_one_word() {
-        let mut form = typed(Purpose::Title, "one zwei drei ");
-        let key = KeyEvent::new(KeyCode::Char('w'), KeyModifiers::CONTROL);
-        form.key(key);
-        assert_eq!(form.text, "one zwei ");
-        form.key(key);
-        form.key(key);
-        assert_eq!(form.text, "");
+    fn three_keys_start_a_new_line_and_enter_sends() {
+        let mut form = typed(Purpose::Message, "a");
+        for (code, modifiers) in NEW_LINE {
+            assert_eq!(form.key(KeyEvent::new(code, modifiers)), Outcome::Editing);
+        }
+        assert_eq!(form.text(), "a\n\n\n");
+        assert_eq!(form.key(KeyCode::Enter.into()), Outcome::Submitted);
+        assert_eq!(form.key(KeyCode::Esc.into()), Outcome::Left);
+        assert_eq!(form.text(), "a\n\n\n");
+    }
+
+    #[test]
+    fn pasted_text_replaces_the_selection() {
+        let mut form = typed(Purpose::Message, "one two");
+        let left = KeyModifiers::ALT | KeyModifiers::SHIFT;
+        form.key(KeyEvent::new(KeyCode::Left, left));
+        form.insert("a\r\nb");
+        assert_eq!(form.text(), "one a\nb");
     }
 }
