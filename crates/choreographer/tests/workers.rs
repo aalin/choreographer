@@ -1493,6 +1493,126 @@ fn the_settings_can_require_a_human_review() {
     assert_eq!(assignment.problem, None);
 }
 
+/// Adds independent tasks to an empty plan.
+fn plan_tasks(client: &mut Client, workers: &Workers, count: usize) {
+    let task = |key| {
+        format!(r#"{{"edit":"add_task","key":"{key}","title":"Task {key}","description":"x"}}"#)
+    };
+    let tasks: Vec<_> = (1..=count).map(task).collect();
+    let tasks = tasks.join(",");
+    let change = format!(r#"{{"revision":0,"reason":"Plan","edits":[{tasks}]}}"#);
+    connected(workers, "change_plan", &change);
+    let (proposal, revision) = (opened(client, workers).plan.proposals[0].id, 0);
+    done(client, Command::Accept { proposal, revision });
+}
+
+/// A script that shows that it runs, and then waits until the file `go` exists.
+fn wait_for_go(workers: &Workers) -> String {
+    let (started, go) = (workers.file("started"), workers.file("go"));
+    let (started, go) = (started.display(), go.display());
+    format!("touch '{started}'; while [ ! -e '{go}' ]; do sleep 0.05; done")
+}
+
+#[test]
+fn tasks_that_change_the_same_code_run_one_after_the_other() {
+    let workers = Workers::with_settings("max_workers = 3");
+    fs::write(workers.file("reviewer"), "review true Good").unwrap();
+    let mut client = workers.setup.open();
+    plan_tasks(&mut client, &workers, 3);
+    let specify = |task, path, script: &str| {
+        format!(
+            r#"{{"edit":"set_specification","task":{task},"agent_review":true,"paths":["{path}"],"specification":"{script}"}}"#
+        )
+    };
+    let first = format!(
+        "{}; mkdir src; echo first > src/new; submit changed Done",
+        wait_for_go(&workers)
+    );
+    let edits = [
+        specify(1, "src", &first),
+        // It fails if the first one is not merged.
+        specify(
+            2,
+            "src/new",
+            "cat src/new && echo second >> src/new && submit changed Done",
+        ),
+        specify(3, "docs", "submit research Done"),
+    ];
+    let change = format!(
+        r#"{{"revision":1,"reason":"Specify","edits":[{}]}}"#,
+        edits.join(",")
+    );
+    let answer = connected(&workers, "change_plan", &change);
+    assert!(answer.contains("Applied"), "{answer}");
+
+    // Two slots are free now, but only the third task takes one.
+    eventually("the first task runs", || workers.file("started").exists());
+    wait_for(&mut client, &workers, 1, AssignmentState::Done);
+    let plan = opened(&mut client, &workers).plan;
+    let progress: Vec<_> = plan.states.iter().map(|state| state.progress).collect();
+    let expected = [Progress::Assigned, Progress::Open, Progress::Satisfied];
+    assert_eq!(progress, expected);
+    assert_eq!(plan.states[1].held_back_by, Some(plan.graph.tasks[0].id));
+    let answer = connected(&workers, "read_plan", "{}");
+    assert!(answer.contains(r#"\"held_back_by\":1"#), "{answer}");
+    assert!(answer.contains(r#"\"paths\":[\"src/new\"]"#), "{answer}");
+
+    fs::write(workers.file("go"), "").unwrap();
+    eventually("the second task started", || {
+        assignments(&mut client, &workers).len() == 3
+    });
+    let first = &assignments(&mut client, &workers)[0];
+    assert_eq!(first.state, AssignmentState::Done);
+    wait_for(&mut client, &workers, 2, AssignmentState::Done);
+    let merged = workers.git(&["show", &format!("{INTEGRATION}:src/new")]);
+    assert_eq!(merged, "first\nsecond");
+}
+
+#[test]
+fn a_task_that_waits_for_an_overlap_does_not_keep_the_planner_from_preparing_others() {
+    let workers = Workers::with_settings("max_workers = 2");
+    let mut client = workers.setup.open();
+    let specify = |task, path, script: &str| {
+        format!(
+            r#"{{"edit":"set_specification","task":{task},"paths":["{path}"],"specification":"{script}"}}"#
+        )
+    };
+    let first = format!("{}; submit research Done", wait_for_go(&workers));
+    let overlapping = [
+        specify(1, "src", &first),
+        specify(2, "src", "submit research Done"),
+        specify(3, "src", "submit research Done"),
+    ];
+    workers.planner(&format!(
+        r#"case $message in
+        *"need a specification: 1, 2."*) plan 1 Specify '{}' > /dev/null ;;
+        *"need a specification: 4."*) plan 2 Specify '{}' > /dev/null ;;
+        esac
+        say Noted"#,
+        overlapping.join(","),
+        specify(4, "docs", "submit research Done"),
+    ));
+    tell(&mut client, &workers, "Hello");
+    wait_for_planner(&mut client, &workers, 1);
+    plan_tasks(&mut client, &workers, 4);
+
+    // Two tasks are prepared, as many as there are workers, but both wait for the first one.
+    eventually("the first task runs", || workers.file("started").exists());
+    eventually("the fourth task is done", || {
+        opened(&mut client, &workers).plan.states[3].progress == Progress::Satisfied
+    });
+    let progress = opened(&mut client, &workers).plan.states[0].progress;
+    assert_eq!(progress, Progress::Assigned);
+
+    fs::write(workers.file("go"), "").unwrap();
+    eventually("all tasks are done", || {
+        let states = opened(&mut client, &workers).plan.states;
+        states.iter().all(|s| s.progress == Progress::Satisfied)
+    });
+    let messages = workers.messages().join("\n");
+    assert_eq!(messages.matches("need a specification").count(), 2);
+}
+
 /// Makes a commit in the user's own checkout.
 fn commit_on_main(workers: &Workers, file: &str, content: &str) {
     fs::write(workers.setup.project().join(file), content).unwrap();

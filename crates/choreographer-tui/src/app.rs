@@ -1207,6 +1207,7 @@ pub mod tests {
             title: (*title).into(),
             description: format!("About {title}"),
             specification: None,
+            paths: Default::default(),
             agent_review: false,
             depends_on: Default::default(),
         };
@@ -1223,6 +1224,7 @@ pub mod tests {
             task: task.id,
             progress: Progress::Open,
             readiness: Readiness::NeedsSpecification,
+            held_back_by: None,
             assignment: None,
         };
         Plan {

@@ -1011,6 +1011,20 @@ mod tests {
     }
 
     #[test]
+    fn a_task_shows_its_paths_and_what_holds_it_back() {
+        let mut app = planned(&[&[], &[]]);
+        app.plan.graph.tasks[1].paths = ["src/app".into()].into();
+        app.plan.states[1].held_back_by = Some(TaskId(1));
+        app.task = Some(TaskId(2));
+        let mut terminal = Terminal::new(TestBackend::new(90, 40)).unwrap();
+        terminal.draw(|frame| draw(frame, &app)).unwrap();
+        let shown = terminal.backend().to_string();
+        for text in ["Waits for", "1 Task 1", "Likely changes", "src/app"] {
+            assert!(shown.contains(text), "{text} is missing in\n{shown}");
+        }
+    }
+
+    #[test]
     fn a_graph_can_be_dragged() {
         let mut app = planned(&[&[], &[1], &[2], &[3]]);
         assert!(!screen(&app).contains("Task 4"));

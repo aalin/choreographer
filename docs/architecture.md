@@ -17,7 +17,7 @@ You describe what you want to a planner, which maintains a graph of tasks. Worke
 - **Reviewer**: an agent that reviews a worker's changes. It has the same read-only tools as the planner.
 - **Milestone**: a group of tasks with a goal.
 - **Task**: a node in the graph. It can belong to a milestone and depend on other tasks.
-- **Specification**: what a worker needs to know about a task. The planner writes it when the task can start.
+- **Specification**: what a worker needs to know about a task. The planner writes it when the task can start. It can list the files and directories that the work will probably change.
 - **Proposal**: a change to the graph that waits for your approval.
 - **Revision**: one applied change to the graph, with its author and reason.
 - **Assignment**: work given to one worker, with its own branch. Today it always holds one task.
@@ -38,16 +38,17 @@ You describe what you want to a planner, which maintains a graph of tasks. Worke
 Good places to start reading:
 
 - `graph.rs` in the core: the edits, which of them need approval, and when a task is ready.
+- `scheduler.rs` in the core: which project gets the next slot, and which of its tasks can start.
 - `assignment.rs` in the core: the states of an assignment and how it moves between them.
-- `server.rs` in the daemon: commands from clients, and what starts next.
+- `server.rs` in the daemon: commands from clients, and starting what the scheduler chose.
 - `runs.rs` in the daemon: working, checking, reviewing and merging.
 - `agent.rs` in the daemon: everything that is specific to Claude Code.
 
 ## From the plan to the integration branch
 
 1. **Plan.** The planner proposes tasks, and you accept or reject the proposal. You can also write a task by hand, which goes straight to a worker.
-2. **Specify.** When everything that a task depends on is done, the daemon wakes the planner to write the specification. It asks for only as many as there are workers.
-3. **Assign.** A task with a specification is ready. When a slot is free, the daemon creates the branch `choreographer/work/<id>` from `choreographer/integration` and starts a worker.
+2. **Specify.** When everything that a task depends on is done, the daemon wakes the planner to write the specification. It asks for only as many as there are workers. Specified tasks that still have to wait do not count.
+3. **Assign.** A task with a specification is ready. When a slot is free, the daemon creates the branch `choreographer/work/<id>` from `choreographer/integration` and starts a worker. A task whose paths overlap with those of active work in the same project waits until that is merged, and the next ready task starts instead.
 4. **Work.** The worker ends its turn with `submit_work` or `ask_question`. If it does neither, it is reminded once. After that the assignment fails and waits for you. A question goes to the planner first, which answers it or passes it on to you with a recommendation.
 5. **Freeze.** The daemon turns the work into one commit and runs the project's checks. If no file changed, the task is done here.
 6. **Review.** You review the commit. An agent does it instead if the planner suggested that, the settings allow it and the diff is not too large. After three rounds without its approval, the decision is yours. Requested changes go back to the same worker session, and the new commit needs a new review.
@@ -66,6 +67,7 @@ Good places to start reading:
 - **One daemon per user, not per project.** A global limit and fairness between projects need one scheduler.
 - **One SQLite database**, in WAL mode, which only the daemon opens. Clients use a Unix socket.
 - **The daemon schedules, the planner advises.** Plain code decides whether a task is ready and a slot is free. The planner decides on tasks, dependencies and specifications. It holds a task back by not writing a specification.
+- **Overlapping tasks run one after the other.** This avoids conflicts without invented dependencies. It relies on the paths that the planner lists, and a task without paths overlaps with nothing. Work that waits for a person (a question, your review or a failure) holds nothing back, because that could stop the project for hours. A conflict is then handled at the merge. Work that was already started always continues.
 - **The daemon wakes the planner when there is something to do**: you or a connected agent wrote to it, you decided about a proposal, work ended, a worker asked a question, or a task needs a specification. What arrives during a turn is combined into the next one.
 - **Worktrees are reusable slots.** Finished work is a commit, so it needs no worktree while it waits for review. Disk use depends on the number of workers, not tasks. Planning and merging have one more worktree each. See [decision 4](decisions/0004-worktrees-and-build-output.md).
 - **Agents report through MCP tools.** `choreographer mcp` is a small stdio server that forwards calls to the daemon with a token for each run. The daemon checks every call. We do not parse prose.

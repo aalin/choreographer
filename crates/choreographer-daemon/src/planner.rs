@@ -14,6 +14,7 @@ use choreographer_core::assignment::{AssignmentId, RunEnd};
 use choreographer_core::graph::{Author, Graph, Progress, Readiness, Task, TaskId};
 use choreographer_core::project::ProjectId;
 use choreographer_core::protocol::{Event, Plan, PlanCall, Speaker, TalkCall, TaskState};
+use choreographer_core::scheduler;
 use serde_json::json;
 use std::collections::HashMap;
 use tracing::{info, warn};
@@ -183,17 +184,12 @@ impl State {
 
     /// Tasks that the planner should specify now: only those that can start, and only as many as
     /// there are workers, so that specifications reflect the work that was done before them.
+    /// Specified tasks that still have to wait do not count, because they fill no slot.
     fn wanted_specifications(&self, project: ProjectId, workers: usize) -> Result<Vec<TaskId>> {
         let (_, graph) = self.store.graph(project)?;
-        let progress = self.store.progress(project)?;
-        let of = |id: TaskId| progress.get(&id).copied().unwrap_or(Progress::Open);
-        let open = || {
-            graph
-                .tasks
-                .iter()
-                .filter(|task| of(task.id) == Progress::Open)
-        };
-        let prepared = open().filter(|task| task.specification.is_some()).count();
+        let work = self.store.work_states(project)?;
+        let of = |id: TaskId| Progress::of(work.get(&id).copied());
+        let prepared = scheduler::startable(&graph, &work).len();
         let waiting = |task: &&Task| graph.readiness(task, &of) == Readiness::NeedsSpecification;
         let wanted = graph.tasks.iter().filter(waiting).map(|task| task.id);
         Ok(wanted.take(workers.saturating_sub(prepared)).collect())
@@ -202,10 +198,8 @@ impl State {
     /// The first task that a worker can take.
     pub(crate) fn ready_task(&self, project: ProjectId) -> Result<Option<TaskId>> {
         let (_, graph) = self.store.graph(project)?;
-        let progress = self.store.progress(project)?;
-        let of = |id: TaskId| progress.get(&id).copied().unwrap_or(Progress::Open);
-        let ready = |task: &&_| graph.readiness(task, &of) == Readiness::Ready;
-        Ok(graph.tasks.iter().find(ready).map(|task| task.id))
+        let work = self.store.work_states(project)?;
+        Ok(scheduler::startable(&graph, &work).first().copied())
     }
 
     fn end_planner(&mut self, job: &PlannerJob, end: &RunEnd, cost: Option<f64>) -> Result<()> {
@@ -265,13 +259,14 @@ impl State {
     }
 
     fn task_states(&self, project: ProjectId, graph: &Graph) -> Result<Vec<TaskState>> {
-        let progress = self.store.progress(project)?;
-        let of = |id: TaskId| progress.get(&id).copied().unwrap_or(Progress::Open);
+        let work = self.store.work_states(project)?;
+        let of = |id: TaskId| Progress::of(work.get(&id).copied());
         let assignments: HashMap<_, _> = self.store.task_assignments(project)?;
         let states = graph.tasks.iter().map(|task| TaskState {
             task: task.id,
             progress: of(task.id),
             readiness: graph.readiness(task, &of),
+            held_back_by: scheduler::held_back_by(graph, task, &work),
             assignment: assignments.get(&task.id).copied(),
         });
         Ok(states.collect())
@@ -353,8 +348,10 @@ impl State {
                             "milestone": task.milestone,
                             "depends_on": task.depends_on,
                             "has_specification": task.specification.is_some(),
+                            "paths": task.paths,
                             "progress": state.progress,
                             "readiness": state.readiness,
+                            "held_back_by": state.held_back_by,
                         })
                     })
                     .collect();
