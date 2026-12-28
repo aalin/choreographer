@@ -9,6 +9,8 @@ mod board;
 mod editor;
 mod form;
 mod graph;
+mod links;
+mod markdown;
 mod mouse;
 mod notify;
 mod panes;
@@ -21,7 +23,9 @@ mod view;
 use app::{Action, App, Message};
 use choreographer_client::{Client, ConnectError, Paths, Receiver, Sender};
 use choreographer_core::protocol::{Command, Reply, ServerMessage};
+use links::LinkBackend;
 use notify::Notifier;
+use ratatui::Terminal;
 use ratatui::crossterm::event::{
     self, DisableBracketedPaste, DisableFocusChange, DisableMouseCapture, EnableBracketedPaste,
     EnableFocusChange, EnableMouseCapture, Event as TerminalEvent, KeyCode, KeyEvent, KeyEventKind,
@@ -45,7 +49,7 @@ const REDRAW: Duration = Duration::from_secs(30);
 /// needs them, if `notifications` is set.
 pub fn run(paths: &Paths, client: Client, path: PathBuf, notifications: bool) -> io::Result<()> {
     let mut notifier = Notifier::new(&path, notifications, |name| std::env::var(name).ok());
-    let mut terminal = ratatui::try_init()?;
+    ratatui::try_init()?;
     // Without this, every line break in pasted text looks like the enter key.
     let _ = execute!(
         io::stdout(),
@@ -64,7 +68,7 @@ pub fn run(paths: &Paths, client: Client, path: PathBuf, notifications: bool) ->
         let _ = leave(&end);
         hook(info);
     }));
-    let result = run_in(&mut terminal, paths, client, path, &mut notifier);
+    let result = run_in(paths, client, path, &mut notifier);
     let _ = leave(&notifier.end());
     ratatui::restore();
     result
@@ -75,6 +79,7 @@ pub fn run(paths: &Paths, client: Client, path: PathBuf, notifications: bool) ->
 fn leave(end: &str) -> io::Result<()> {
     execute!(
         io::stdout(),
+        Print(links::END),
         ResetColor,
         SetAttribute(Attribute::Reset),
         EndSynchronizedUpdate,
@@ -93,19 +98,15 @@ enum Input {
     Redraw,
 }
 
-fn run_in(
-    terminal: &mut ratatui::DefaultTerminal,
-    paths: &Paths,
-    client: Client,
-    path: PathBuf,
-    notifier: &mut Notifier,
-) -> io::Result<()> {
+fn run_in(paths: &Paths, client: Client, path: PathBuf, notifier: &mut Notifier) -> io::Result<()> {
     let (outbox, inputs) = channel();
     let keys = outbox.clone();
     thread::spawn(move || read_terminal(&keys));
 
     let mode = theme::Mode::detect(|name| std::env::var(name).ok());
     let mut app = App::new(path);
+    let backend = LinkBackend::new(io::stdout(), app.markdown.links().clone());
+    let mut terminal = Terminal::new(backend)?;
     let mut sender = None;
     let _ = outbox.send(Input::Connected(listen(client, &outbox)));
 

@@ -37,6 +37,7 @@ const MORE: &str = " page up/down ";
 
 pub fn draw(frame: &mut Frame<'_>, app: &App) {
     app.hits.borrow_mut().clear();
+    app.markdown.start_frame();
     let base = Style::new().fg(theme::TEXT).bg(theme::BACKGROUND);
     let area = frame.area();
     frame.buffer_mut().set_style(area, base);
@@ -869,6 +870,17 @@ pub(crate) mod tests {
             assert!(screen.contains(text), "{text} is missing in\n{screen}");
         }
     }
+
+    /// Plain text in lines, for comparison.
+    pub fn wrapped(text: &str, width: usize) -> Vec<String> {
+        wrap(text, width)
+    }
+
+    /// Everything that Markdown can do.
+    pub const MARKDOWN: &str = "# Title\n\nSome **bold**, *italic*, ~~old~~ and `code`, and \
+        [a link](https://a.example/docs) or https://b.example/a/long/path/that/wraps.\n\n\
+        1. one\n   - [x] nested\n\n> quoted\n\n```\nlet code = 1;\n```\n\n\
+        |Name|Value|\n|-|-|\n|a|`1`|\n\n---";
 
     pub fn sized(app: &App, width: u16, height: u16) -> String {
         let mut terminal = Terminal::new(TestBackend::new(width, height)).unwrap();
@@ -2006,6 +2018,12 @@ pub(crate) mod tests {
             }
             apps.push(app);
         }
+        for speaker in [Speaker::User, Speaker::Planner, Speaker::Mcp] {
+            let mut app = opened(ProjectState::Active, &[]);
+            says(&mut app, 1, speaker, MARKDOWN);
+            press(&mut app, '3');
+            apps.push(app);
+        }
         let mut graph = planned_work(&states);
         press(&mut graph, 'j');
         press(&mut graph, 'g');
@@ -2156,6 +2174,56 @@ pub(crate) mod tests {
             let found = cells(&app, width, height).concat();
             assert!(speakers.iter().all(|s| found.iter().all(|c| c.bg != s.2)));
         }
+    }
+
+    #[test]
+    fn the_conversation_shows_markdown_except_in_events() {
+        let mut app = opened(ProjectState::Active, &[]);
+        says(&mut app, 1, Speaker::Event, "Task 1 has **stars**");
+        says(&mut app, 2, Speaker::Planner, MARKDOWN);
+        press(&mut app, '3');
+        for (width, height) in [(200, 60), (120, 40), (50, 50)] {
+            let shown = sized(&app, width, height);
+            for text in [
+                "* Task 1 has **stars**",
+                "\u{258e}Title",
+                "Some bold, italic, old",
+                "\u{258e}1. one",
+                "\u{258e}   [x] nested",
+                "\u{258e}\u{2503} quoted",
+                "\u{258e}\u{2502} let code = 1;",
+                "\u{258e}a    \u{2502} 1",
+            ] {
+                assert!(shown.contains(text), "{text} in {shown}");
+            }
+        }
+    }
+
+    #[test]
+    fn a_message_that_is_cut_leaves_no_style_behind() {
+        let mut app = opened(ProjectState::Active, &[]);
+        let line = "**bold and [link](https://a.example)\n";
+        let text = format!("{}end**\n\nThe rest", line.repeat(60));
+        says(&mut app, 1, Speaker::Planner, &text);
+        says(&mut app, 2, Speaker::User, "Next");
+        press(&mut app, '3');
+        let rows = cells(&app, 120, 80);
+        let find = |text: &str| {
+            let text_of = |row: &[ratatui::buffer::Cell]| -> String {
+                row.iter().map(ratatui::buffer::Cell::symbol).collect()
+            };
+            let mut rows = rows.iter();
+            rows.find(|row| text_of(row).contains(text)).unwrap()
+        };
+        let plain = |row: &[ratatui::buffer::Cell]| {
+            let start = row.iter().position(|cell| cell.symbol() == "\u{258e}");
+            row[start.unwrap()..].iter().all(|cell| {
+                cell.modifier.is_empty() && theme::link_number(cell.underline_color).is_none()
+            })
+        };
+        assert!(plain(find("... 23 more lines")));
+        assert!(plain(find("Next")));
+        assert!(!plain(find("bold and link")));
     }
 
     /// The cells of the scrollbar in a column: whether each of them is a part of the thumb.

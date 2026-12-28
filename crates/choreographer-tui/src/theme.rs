@@ -5,7 +5,7 @@
 
 use ratatui::buffer::Buffer;
 pub use ratatui::style::Color;
-use ratatui::style::Modifier;
+use ratatui::style::{Modifier, Style};
 
 /// Behind and between the panes.
 pub const BACKGROUND: Color = Color::from_u32(0x0010_1118);
@@ -79,12 +79,37 @@ pub const REMOVED: Color = FAILED;
 /// The place in the code that lines of a review belong to.
 pub const LOCATION: Color = Color::from_u32(0x007d_cfff);
 
+/// A link in a text. It is underlined as well.
+pub const LINK: Color = Color::from_u32(0x0086_c8ff);
+/// Code inside a text.
+pub const CODE: Color = Color::from_u32(0x00b8_db87);
+
 /// Lines between boxes, and the part of a bar that is empty. Never for text.
 pub const LINE: Color = Color::from_u32(0x0056_5f89);
 pub const SCROLLBAR: Color = Color::from_u32(0x008f_a8e8);
 
 /// The backgrounds of everything that looks like a button.
 pub const BUTTONS: [Color; 4] = [ACCENT, NEEDS_YOU, FAILED, BUTTON];
+
+/// The highest number of a link.
+pub const MAX_LINK: u32 = 0x00ff_ffff;
+
+/// The style of the link with this number. Nothing uses the color of an underline, so it carries
+/// the number to [`crate::links::LinkBackend`], which never shows it as a color.
+pub fn link(number: u32) -> Style {
+    let style = Style::new()
+        .fg(LINK)
+        .underline_color(Color::from_u32(number));
+    style.add_modifier(Modifier::UNDERLINED)
+}
+
+/// The number of the link that a cell with this color of the underline belongs to.
+pub fn link_number(underline: Color) -> Option<u32> {
+    match underline {
+        Color::Rgb(high, middle, low) => Some(u32::from_be_bytes([0, high, middle, low])),
+        _ => None,
+    }
+}
 
 /// Which colors the terminal can show.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -123,6 +148,9 @@ impl Mode {
             if [CURSOR, SELECTED_TEXT].contains(&cell.bg) || (self == Self::None && is_button) {
                 cell.modifier.insert(Modifier::REVERSED);
             }
+            if self == Self::None && cell.fg == CODE {
+                cell.modifier.insert(Modifier::BOLD);
+            }
             (cell.fg, cell.bg) = match self {
                 Self::Basic => basic(cell.fg, cell.bg),
                 _ => (Color::Reset, Color::Reset),
@@ -145,8 +173,8 @@ fn basic(text: Color, background: Color) -> (Color, Color) {
         _ => {}
     }
     let text = match text {
-        ACCENT | KEY | WORKING | LOCATION | TITLE_FOCUSED | SCROLLBAR => Color::Cyan,
-        USER | DONE => Color::Green,
+        ACCENT | KEY | WORKING | LOCATION | TITLE_FOCUSED | SCROLLBAR | LINK => Color::Cyan,
+        USER | DONE | CODE => Color::Green,
         PLANNER => Color::Magenta,
         AGENT => Color::Blue,
         NEEDS_YOU | WARNING => Color::Yellow,
@@ -246,6 +274,9 @@ pub mod tests {
             &[TEXT, SECONDARY, HEADING, KEY, NEEDS_YOU, WORKING, FAILED],
         );
         add(&[NEEDS_YOU_ROW], &[TEXT, NEEDS_YOU]);
+        let formatted = [SECONDARY, HEADING, LINK, CODE];
+        add(&panes, &formatted);
+        add(&[USER_MESSAGE, PLANNER_MESSAGE, AGENT_MESSAGE], &formatted);
         add(&[USER_MESSAGE], &[TEXT, USER]);
         add(&[PLANNER_MESSAGE], &[TEXT, PLANNER]);
         add(&[AGENT_MESSAGE], &[TEXT, AGENT]);

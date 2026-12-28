@@ -3,6 +3,7 @@
 use crate::board::{Board, Cards, Step};
 use crate::form::{Form, Outcome, Purpose};
 use crate::graph::{Direction, Layout};
+use crate::markdown::Markdown;
 use crate::mouse::{Area, Hits, Target};
 use crate::panes::{Columns, Pane, Panes};
 use crate::review::Reviewing;
@@ -161,6 +162,7 @@ pub struct App {
     /// The position in an output or the log, which grow.
     pub details_follow: Follow,
     pub chat_follow: Follow,
+    pub markdown: Markdown,
     pub help_scroll: Cell<usize>,
     /// The first visible line of the list of tasks.
     pub tasks_top: Cell<usize>,
@@ -221,6 +223,7 @@ impl App {
             details_scroll: Cell::new(0),
             details_follow: Follow::default(),
             chat_follow: Follow::default(),
+            markdown: Markdown::default(),
             help_scroll: Cell::new(0),
             tasks_top: Cell::new(0),
             needs_pages: Pages::default(),

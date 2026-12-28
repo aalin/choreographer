@@ -162,6 +162,39 @@ echo "Store passwords safely, and never write them to a log. Ask before you add 
 echo "Customers can change their name and address." >"$temp/work/profile.txt"
 echo "Find products by a part of their name. The best result comes first." >"$temp/work/search.txt"
 
+# An answer with everything that the conversation can format, as a part of JSON. See below for
+# \u000a and \u0022.
+awk '{ gsub(/"/, "\\u0022"); printf "%s\\u000a", $0 }' >"$temp/work/answer" <<'END'
+# Coupons
+
+I propose **one more task**, and a *small* change to ~~all orders~~ the refund in `src/orders.rs`. See [how shops usually handle coupons](https://example.com/shops/coupons) or https://example.com/a/long/address/that/needs/more/than/one/line?id=42.
+
+## Rules 🎉
+
+1. A coupon lowers the total:
+   - once per order, also if the customer goes back and pays again
+   - [x] never below zero
+   - [ ] several coupons
+2. A refund ignores it
+
+> Its value is not paid out.
+> You said so before.
+
+```rust
+fn total(order: &Order, coupon: Coupon) -> u64 {
+    order.total.saturating_sub(coupon.value)
+}
+```
+
+| Order | Coupon | What the customer pays |
+|:--|--:|---|
+| 20 | 5 | **15** |
+| 10 | 15 | 0, and the coupon is used up |
+
+---
+Shall I plan it like this?
+END
+
 # The planner proposes the plan, writes the specifications that are asked for, and proposes one
 # more change at the end.
 cat >"$temp/planner" <<END
@@ -205,7 +238,7 @@ case $message in
 	plan "$(revision)" "Coupons need a task of their own, and refunds have to consider them" '
 		{"edit":"add_task","key":"coupons","milestone":1,"title":"Accept coupons","description":"A coupon lowers the total of an order.","depends_on":[2]},
 		{"edit":"update_task","task":4,"title":"Refund an order without its coupon","description":"A refund needs the stored order. The value of a coupon is not paid out."}' >/dev/null
-	say "I propose one more task for coupons, and a small change to the refund." ;;
+	say "$(cat "$work/answer")" ;;
 *"send mail"*)
 	# It takes a while, so that you see what the planner does.
 	round=1

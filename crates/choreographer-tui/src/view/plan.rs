@@ -14,7 +14,7 @@ use choreographer_core::protocol::{ChatMessage, Speaker, TaskState};
 use ratatui::Frame;
 use ratatui::layout::{Constraint, Layout, Rect};
 use ratatui::style::{Style, Stylize};
-use ratatui::text::{Line, Span};
+use ratatui::text::Line;
 
 /// A longer message, such as an imported document, is cut.
 const MESSAGE_LINES: usize = 40;
@@ -334,7 +334,7 @@ pub fn draw_planner(frame: &mut Frame<'_>, app: &App, area: Rect) -> Option<&'st
         return draw_lines(frame, lines, 0, area);
     }
     let messages = app.chat.iter().map(|message| {
-        let mut lines = message_lines(message, width);
+        let mut lines = message_lines(app, message, width);
         lines.push(Line::default());
         (message.id, lines)
     });
@@ -352,7 +352,7 @@ pub fn draw_planner(frame: &mut Frame<'_>, app: &App, area: Rect) -> Option<&'st
 
 /// A message has a bar and a background in the colors of its speaker on every line. `width` is
 /// what is left for the text.
-fn message_lines(message: &ChatMessage, width: usize) -> Vec<Line<'static>> {
+fn message_lines(app: &App, message: &ChatMessage, width: usize) -> Vec<Line<'static>> {
     let (name, color, background) = match message.speaker {
         Speaker::User => ("You", theme::USER, theme::USER_MESSAGE),
         Speaker::Planner => ("Planner", theme::PLANNER, theme::PLANNER_MESSAGE),
@@ -367,18 +367,16 @@ fn message_lines(message: &ChatMessage, width: usize) -> Vec<Line<'static>> {
                 .collect();
         }
     };
-    let mut text = wrap(&message.text, width);
+    let text = app.markdown.format(&message.text, width);
     let excess = text.len().saturating_sub(MESSAGE_LINES);
-    if excess > 0 {
-        text.truncate(MESSAGE_LINES);
-        text.push(format!("... {excess} more lines"));
-    }
-    let name = [name.fg(color).bold()].into_iter();
-    let lines = name.chain(text.into_iter().map(Span::raw));
+    let rest = (excess > 0).then(|| vec![format!("... {excess} more lines").into()]);
+    let name = [vec![name.fg(color).bold()]].into_iter();
+    let text = text.iter().take(MESSAGE_LINES);
+    let lines = name.chain(text.map(|line| line.spans.clone())).chain(rest);
     lines
-        .map(|text| {
-            let bar = "\u{258e}".fg(color);
-            Line::from(vec![bar, text]).style(Style::new().bg(background))
+        .map(|mut spans| {
+            spans.insert(0, "\u{258e}".fg(color));
+            Line::from(spans).style(Style::new().bg(background))
         })
         .collect()
 }

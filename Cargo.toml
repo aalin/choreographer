@@ -30,6 +30,8 @@ choreographer-daemon = { path = "crates/choreographer-daemon" }
 choreographer-tui = { path = "crates/choreographer-tui" }
 clap = { version = "4", features = ["derive"] }
 jiff = "0.2"
+# Without the renderer to HTML.
+pulldown-cmark = { version = "0.13", default-features = false }
 ratatui = "0.30"
 ratatui-textarea = "0.9.5"
 rusqlite = { version = "0.37", features = ["bundled"] }
