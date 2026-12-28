@@ -1,78 +1,377 @@
-Earlier this year, I tried making an orchestrator for coding agents, in ~/Projects/orquestra
+# Choreographer
 
-I was new with coding agents, and I didn't have enough experience.
+Choreographer runs coding agents in parallel on one project. You describe what you want to a planner. The planner maintains a graph of tasks. Workers carry out the tasks in separate git worktrees. Finished work is reviewed and then merged into an integration branch.
 
-Now, I'm thinking that we should maybe try again.
+You run `choreographer` in a project directory and get a TUI. A background daemon owns the agents, so closing the TUI does not kill running work.
 
-"worker" in this context is a coding agent that has the role of a software developer, which performs work, coding or research.
-"planner" in this context is a coding agent that has the role of a scrum master, which performs planning and writes specifications.
+## Terms
 
-I'm thinking we should run the orchestrator (project name: choreographer) per project.
+- **Project**: a git repository, identified by its canonical directory path.
+- **Planner**: an agent that maintains the graph and writes task specifications. It does not edit code.
+- **Worker**: an agent that does coding or research.
+- **Reviewer**: an agent that reviews a worker's changes.
+- **Task**: a node in the graph. It belongs to a milestone and can depend on other tasks.
+- **Assignment**: one or more related tasks given to one worker, with one worktree and one branch.
+- **Run**: one attempt by an agent process to carry out an assignment, a review or a planner turn.
+- **Client**: a connected TUI or GUI.
 
-So, if I'm working with a project, I would go to that directory and I would write `choreographer`, and then I would get a TUI.
-The project directory would be the project id, and we would start things in a daemon or something, so that we don't stop the agents work just because the TUI stops.
-If there is no TUI running, it shouldn't start new work, but be in paused mode.
-It should be possible to stop and resume work though, and exit in a way so that it stops everything related to that project.
+## Decisions
 
-We need a way to configure how many workers we can have running at the same time, per project in `choreographer.toml`, but also globally.
-And if we run `choreographer` in different projects, the global daemon should have a way to plan which projects can start tasks, so that they all get to work fairly.
+### Product behaviour
 
-How I usually work in new projects, is that me and an agent writes a PLAN.md, with milestones and nested lists with checkboxes.
-Then we follow that plan, and we make updates to it along the way.
-This works really well for working with 1 agent. But a lot of tasks can be done in parallel.
+- Approved work merges into `choreographer/integration`. New assignments start from that branch. You promote it to main yourself.
+- You approve the first plan and any change to scope or milestones. The planner applies smaller changes itself, and they are recorded in the history.
+- Workers run with guarded autonomy: Claude in `auto` permission mode, Codex in its `workspace-write` sandbox. A blocked action becomes a question to you.
+- The TUI gets a simple graph and diff view first. The gpui app comes later.
+- Without a client, no new run starts. The current runs finish, their results are saved, and everything else waits.
 
-So, I'm thinking we should have a DAG of tasks instead.
-We could assign each task to a milestone, we would be able to visualize this graph.
-Tasks would have dependencies so we know when we can start then.
+### Architecture
 
-We would describe what has to be done to the Planner. Maybe in the future we could point it to GitHub Issues or Linear, and it could create tasks from that.
+- **One daemon per user, not per project.** Global limits and fairness between projects need one scheduler.
+- **One SQLite database**, in WAL mode, written only by the daemon. Clients talk to the daemon over a Unix socket and never open the database.
+- **The daemon schedules; the planner advises.** Whether a task is ready, and whether a slot is free, is decided by plain code. The planner decides dependencies, specifications and which tasks belong together.
+- **The daemon wakes the planner when a decision is needed**: work was merged, a task will soon be ready without a specification, or a worker asked something. The planner writes specifications, groups tasks, holds a task back or changes the plan. The daemon then starts workers as slots become free. A task with an up-to-date specification starts without a planner turn.
+- **Worktrees are reusable slots.** A project has at most `max_workers` worktrees, and workers switch branches in them. Finished work is a commit on a branch, so it needs no worktree while it waits for review. Disk use depends on the number of workers, not tasks.
+- **Agents report through MCP tools.** `choreographer mcp` is a small stdio server that forwards calls to the daemon with a per-run token. The daemon validates every call. We do not parse prose output.
+- **The same MCP server is open to your own agents.** Outside a run, `choreographer mcp` offers tools to read and control projects, so you can ask Claude about a plan or have it make changes. These calls follow the same graph and approval rules as the planner.
+- **A question ends the turn.** The worker calls a tool and stops. The answer resumes the same agent session. No process sits waiting, the slot is freed, and questions survive a restart.
+- **The daemon makes the commits.** Workers edit files and submit a summary. This gives consistent commits and should avoid sandbox problems with a worktree's git metadata, which lives outside the worktree.
+- **We call the `git` binary**, not a git library, so user configuration and merge drivers work.
 
-Whenever work can be started, the planner would see which tasks can be developed in parallel, and start agents to work on them.
-The planner should write a specification for each task with the context that is needed for that task.
-If the planner finds related tasks that can be done together, then it should get a worker to start on all three tasks.
+### Lessons from Orquestra
 
-The workers should work in worktrees for now, but in the future we should probably be able to run agents in containers, or on https://fly.io/sprites/
-We're gonna have to solve it so that directories with dependencies are shared. I don't know if we can do that in a `choreographer.toml` file?
+| What happened | What we do now |
+|---|---|
+| Each replan created new task rows, and later commits had to match tasks by key | A task has one permanent ID. Plan changes are revisions of the same graph |
+| "Completed" and "merged" were mixed up when unblocking tasks | A dependency is satisfied only when it is merged, accepted (research) or needed no change |
+| Automatic starts were replaced with manual starts, and `Scheduler#tick_project` ended up starting nothing | The scheduler is a pure function with tests, before it controls real agents |
+| A restart marked interrupted runs as failed | Interrupted runs resume their agent session |
+| Worker output was grouped by matching text markers | We use the CLIs' JSON event streams |
+| All workers shared one symlinked `node_modules` | Each worktree gets its own copy-on-write clone |
+| There were no automated tests | A scripted fake agent is built before the first real worker |
 
-If a worker needs input from a human, it should report back to the planner, and a human should be notified somehow.
-If a worker that does research comes with a decision that changes the plan, it should notify the planner, and the planner should update the plan.
-If a worker finds something that needs to be adressed, it should notify the planner, and the planner should either update the plan or notify a human, or both.
+## Milestone 0: Foundation and risky unknowns
 
-When a worker finishes working, it's changes should be up for review.
-Depending on the type of task, it should be either reviewed by a human or an agent.
-For humans, we should have an UI similar to the github PR UI.. we could start with a diff view...
-For agents, we might have an option in the future for configuring rules.
+Goal: a compiling workspace, and answers to the questions that could change the design.
 
-We probably want to use tree sitter for syntax highlighting at some stage.
+- [ ] Set up the repository
+  - [ ] Add a `.gitignore`
+  - [ ] Create the Cargo workspace
+    - [ ] `choreographer-core`: domain types, graph rules, scheduler and client protocol, with no I/O
+    - [ ] `choreographer-daemon`: storage, processes, git and agent adapters
+    - [ ] `choreographer-tui`: the ratatui client
+    - [ ] `choreographer`: the binary, with `clap` subcommands
+  - [ ] Add formatting, clippy and test commands, and run them in CI
+- [ ] Keep builds fast and small
+  - [ ] Set `debug = "line-tables-only"` for our crates and `debug = false` for dependencies in the dev profile
+  - [ ] Leave the future GUI crate out of `default-members`, so normal builds never compile gpui
+  - [ ] Record clean build time, incremental build time and `target` size as a baseline
+- [ ] Spike: control Claude Code from a Rust process
+  - [ ] Start with `-p`, stream-json input and output, and our own `--session-id`
+  - [ ] Call a tool on our MCP server through `--mcp-config`
+  - [ ] End the turn, then continue with `--resume`
+  - [ ] Interrupt with SIGINT and with SIGTERM, and check that both can be resumed
+  - [ ] Confirm that `auto` mode works without a human, and how a denied action is reported
+  - [ ] Confirm that the normal login works. `--bare` ignores it, so we must not use `--bare`
+- [ ] Spike: the same loop with Codex
+  - [ ] Test `codex exec --json` and `codex exec resume`
+  - [ ] Check MCP configuration for a single run
+  - [ ] Check whether the sandbox can edit files, run tests and commit in a worktree
+  - [ ] Compare with `codex app-server`, which has interrupt and steering but is labelled experimental
+- [ ] Spike: share dependencies between worktrees, measured on a real Rust project
+  - [ ] Clone `node_modules` and Cargo's `target` with APFS copy-on-write
+  - [ ] Measure clone time, extra disk use, and how much Cargo rebuilds in the new path
+  - [ ] Switch branches in a reused worktree and measure rebuild time and disk growth
+  - [ ] Compare with one shared Cargo build directory, including two builds at once
+  - [ ] Measure the effect of reduced debug info and of turning off incremental compilation
+- [ ] Write the findings in `docs/decisions/` and correct this plan where needed
 
-We need to have a step for documentation too.
-I don't know how that will work, and we don't need that initially.
-But it would be good if we could keep track of the architecture and document quirks.
+**Done when:** a small Rust program can start, question, interrupt and resume a Claude session, and we know how dependencies will be shared.
 
-When we update the graph, we should only update/remove tasks that have not yet been processed.
-I think we should probably also only soft-delete so that we can go back in history and see why the plan was changed etc,
-and have some sort of transactional system, so that if a worker dies. 
+## Milestone 1: Daemon, storage and TUI shell
 
-We will also need to be able to see on the visualized graph which tasks are being worked on, and inspect what that worker is doing.
+Goal: `choreographer` opens a TUI connected to a daemon that behaves correctly when things start, stop or crash.
 
-We should have support for both Claude and Codex. I mostly use Claude.
+- [ ] Daemon lifecycle
+  - [ ] Start the daemon from the first client, detached from the terminal
+  - [ ] Use a file lock so that only one daemon runs
+  - [ ] Put the socket at a short path with user-only permissions, and clean up a stale one
+  - [ ] Exchange protocol versions on connect, and offer a restart when they differ
+  - [ ] Write structured logs with project, assignment and run IDs
+- [ ] Storage
+  - [ ] Add migrations and foreign keys
+  - [ ] Create tables for projects, milestones, tasks, dependencies, graph revisions, assignments, runs, reviews, questions and events
+  - [ ] Store raw agent output in files, with references in the database
+- [ ] Project handling
+  - [ ] Resolve the project to the repository root and canonical path
+  - [ ] Give a clear error for a directory without git or without commits
+  - [ ] Let a moved project be linked to its existing data
+- [ ] Project states
+  - [ ] Active: a client is connected and new runs may start
+  - [ ] Draining: the last client left, and current runs are finishing
+  - [ ] Paused: chosen by you, and it stays until you resume
+  - [ ] Stopped: every process for the project is terminated and its work is kept
+- [ ] Commands
+  - [ ] `choreographer` opens the TUI
+  - [ ] `choreographer status`, `pause`, `resume` and `stop` work without the TUI
+  - [ ] `choreographer daemon stop` stops everything in all projects
+- [ ] Configuration
+  - [ ] Read project settings from `choreographer.toml` and global settings from `~/.config/choreographer/config.toml`
+  - [ ] Support `max_workers` in both files
+  - [ ] Always read project settings from your checkout, never from a worker's worktree
+  - [ ] Ask for trust before running commands from a new or changed `choreographer.toml`
+- [ ] TUI shell
+  - [ ] Show project state, connection state and an event list
+  - [ ] Offer two ways to leave: detach, or stop the project
+  - [ ] Reconnect after a daemon restart
 
-We might be able to use https://github.com/ataraxy-labs/weave for merging.
+**Done when:** automated tests cover two clients, a lost client, a killed daemon, a stale socket and a full project stop.
 
-I'm leaning towards using Rust because they have some really good terminal libraries.
-And we could use gpui and gpui-kit for the UI.
+## Milestone 2: One worker, start to finish
 
-A downside with Rust is that compilation times are pretty slow.
-I don't know if we can solve that in some clever way. Maybe by having separate crates?
-And dependencies usually take a lot of disk space.
+Goal: a task that you write by hand becomes a commit on its own branch.
 
-We should use sqlite for the database.
+- [ ] Agent adapter
+  - [ ] Define one interface: start, resume, interrupt, event stream and usage
+  - [ ] Build a fake agent that plays scripted events, questions, failures and hangs
+  - [ ] Build the Claude adapter from the spike
+  - [ ] Convert agent output to common events: message, tool use, file change, usage, result and error
+- [ ] Processes
+  - [ ] Put each run in its own process group, so that its children stop with it
+  - [ ] Save the run and its session ID before starting the process
+  - [ ] Interrupt first, then terminate after a grace period
+  - [ ] Detect runs with no activity, and enforce optional time and cost limits
+- [ ] Worktrees
+  - [ ] Create `choreographer/integration` from the default branch
+  - [ ] Keep a pool of worktree slots outside the project directory, at most one per worker
+  - [ ] Create a branch `choreographer/work/<id>` for each assignment and check it out in a free slot
+  - [ ] Prepare a slot from `choreographer.toml`: files to copy, directories to clone, and setup commands
+  - [ ] Save all work as a commit before a slot is freed, including work from interrupted runs
+  - [ ] Clean a slot between assignments, but keep its dependencies and build output
+  - [ ] Clear a slot's build output when it exceeds a size limit
+  - [ ] Start no worker when free disk space is below a limit
+- [ ] Worker tools
+  - [ ] `submit_work` with a summary and a result: changed, no change needed, or research report
+  - [ ] `ask_question` with the question and possible answers
+  - [ ] Treat a run that ends without either tool as incomplete, and ask it to finish once
+- [ ] Recovery
+  - [ ] At daemon start, find leftover processes by process ID and start time, and stop them
+  - [ ] Mark their runs interrupted and resume the sessions when the project is active
+  - [ ] Stop retrying after a set number of attempts and ask you
+- [ ] TUI
+  - [ ] Create a task by hand
+  - [ ] Follow a worker's activity live
+  - [ ] Answer a question, cancel a run and retry a run
 
-We don't need all features from the start.
-The TUI and GUI can be pretty simple to begin with.
+**Done when:** a real Claude worker completes a small task, and it still completes when the daemon is killed halfway.
 
-There's gonna be a few tricky things with daemons and subprocesses etc. That might be interesting.
+Proposed settings, to be adjusted after the dependency spike:
 
-I need you to replace this PLAN.md with a new plan based on it.
-Write milestones and nested checkboxes.
-Make the investigations you need.
+```toml
+max_workers = 3
+
+[workspace]
+copy = [".env"]
+clone = ["node_modules", "target"]
+setup = ["npm install"]
+
+[checks]
+commands = ["npm test"]
+```
+
+## Milestone 3: Task graph and planner
+
+Goal: you talk to the planner and get a graph that you can inspect and approve.
+
+- [ ] Graph rules in `choreographer-core`
+  - [ ] Reject cycles, unknown dependencies and empty tasks
+  - [ ] Compute readiness from dependencies instead of storing it
+  - [ ] Lock tasks that have been assigned. The planner can cancel the run or add a follow-up task, but not rewrite them
+- [ ] Graph history
+  - [ ] Apply each change as one revision in one transaction
+  - [ ] Store the author, the reason and the run that caused it
+  - [ ] Reject a change that is based on an old revision
+  - [ ] Soft-delete removed tasks, and show the graph at any earlier revision
+- [ ] Planner session
+  - [ ] Give it read access to the code and no edit tools
+  - [ ] Keep one planner session per project, with at most one turn at a time
+  - [ ] Rebuild its context from the database if the session is lost
+  - [ ] Wake it when work is merged, when a task will soon be ready without a specification, and when a worker asks something
+  - [ ] Tell it what changed, which tasks are unblocked and how many slots are free
+  - [ ] Combine events that arrive while it is busy into one turn
+  - [ ] Add tools to read the graph, propose a change, write a specification and ask you
+- [ ] Approval rules, decided by the daemon and not by the planner
+  - [ ] Needs approval: the first plan, new or removed tasks, and milestone changes
+  - [ ] Applied directly: specifications, dependencies, and splitting a task without changing its scope
+- [ ] Specifications
+  - [ ] Include the goal, context, relevant files, acceptance criteria, checks and what is out of scope
+  - [ ] Write them shortly before a task can start, so that they reflect merged work
+- [ ] Import an existing `PLAN.md` as a proposed graph, and export the graph as Markdown
+- [ ] TUI
+  - [ ] Chat with the planner
+  - [ ] Show tasks by milestone, with state and dependencies
+  - [ ] Show a proposal as added, changed and removed tasks, then accept or reject it with a comment
+- [ ] MCP access for your own agents, part 1: the plan
+  - [ ] Add tools to list projects and read the graph, tasks, specifications, runs and history
+  - [ ] Add tools to propose a graph change and to send a message to the planner
+  - [ ] Use the current directory as the default project, and accept another project by path
+  - [ ] Record in the history that a change came through MCP
+  - [ ] Keep approval in the TUI, because the daemon cannot tell your decision from the agent's
+  - [ ] Block these tools inside Choreographer's own runs, so that a worker cannot control the orchestrator through your global MCP settings
+  - [ ] Document the setup for Claude Code and Codex
+
+**Done when:** this `PLAN.md` can be imported, corrected in conversation, approved, and traced through its revisions. A separate Claude session can explain the plan and propose a change to it.
+
+## Milestone 4: Review and integration
+
+Goal: the complete loop works for one worker at a time. This is the first version worth using daily.
+
+- [ ] Changes for review
+  - [ ] Commit the worker's changes with the task ID and summary
+  - [ ] Run the configured checks and attach the results
+  - [ ] Freeze the reviewed commit, so that later edits need a new review
+- [ ] Review policy
+  - [ ] Let the planner suggest human or agent review for each task
+  - [ ] Let `choreographer.toml` require human review for everything or for certain paths
+- [ ] Human review in the TUI
+  - [ ] Show the summary, check results, changed files and a unified diff
+  - [ ] Comment on a file or hunk
+  - [ ] Approve, request changes or reject
+- [ ] Agent review
+  - [ ] Start a separate read-only session with the specification and the diff
+  - [ ] Require a structured verdict with findings
+  - [ ] Hand over to you after three rounds without approval
+- [ ] Send requested changes back to the same worker session
+- [ ] Integration
+  - [ ] Merge one assignment at a time in a worktree owned by the daemon
+  - [ ] Run the checks on the merged result before moving the integration branch
+  - [ ] Move the branch only if it still points to the expected commit, so that a crash cannot lose or repeat a merge
+  - [ ] Send conflicts to a worker, and review the result again
+- [ ] Main branch
+  - [ ] Bring new commits from main into the integration branch
+  - [ ] Add `choreographer promote`, which refuses to touch a dirty checkout
+- [ ] Start using Choreographer to build Choreographer
+
+**Done when:** a task goes from conversation to main, including one round of requested changes and one merge conflict.
+
+## Milestone 5: Parallel work
+
+Goal: several workers and projects run at once without getting in each other's way.
+
+- [ ] Scheduler
+  - [ ] Fill free slots with ready tasks within the project limit and the global limit
+  - [ ] Give the next slot to the active project with the fewest runs, then the one that has waited longest
+  - [ ] Count workers and reviewers towards the limits, but not the planner
+  - [ ] Test fairness, limits, pausing and failures with the fake agent
+- [ ] Assignments with several tasks
+  - [ ] Let the planner group related tasks, including a chain where each task depends on the previous one
+  - [ ] Track the result per task, but review and merge the assignment as a whole
+- [ ] Avoid conflicts
+  - [ ] Let the planner list the files or areas that a task is likely to change
+  - [ ] Avoid running tasks with clear overlap at the same time
+- [ ] Usage limits
+  - [ ] Pause new runs for a provider when it reports a rate or usage limit, and resume later
+  - [ ] Show usage per run, task and project
+- [ ] Evaluate [weave](https://github.com/Ataraxy-Labs/weave) as an optional merge driver
+  - [ ] Upgrade the installed 0.2.7 first; the latest release found is 0.7.1
+  - [ ] Compare it with git's own merge on conflicts from real use
+  - [ ] Always run the checks after a merge, because a clean merge can still be wrong
+
+**Done when:** two projects share a global limit fairly, and independent tasks in one project finish and merge in parallel.
+
+## Milestone 6: Workers that change the plan
+
+Goal: what workers learn reaches the planner, and you only hear about what needs you.
+
+- [ ] Send worker questions to the planner first
+  - [ ] Let it answer from the plan and the code
+  - [ ] Let it pass the question on to you with its own recommendation
+- [ ] Add a `report_finding` tool for problems and discoveries outside the task
+- [ ] Give research tasks a report and a decision as their result
+- [ ] Let the planner respond to a finding or decision by changing the graph, notifying you, or both
+- [ ] Link every such graph change to the finding or decision behind it
+- [ ] Inbox and notifications
+  - [ ] Collect questions, approvals, reviews and failures in one list
+  - [ ] Send a macOS notification for new items, also when no client is connected
+  - [ ] Combine repeated notifications
+- [ ] MCP access for your own agents, part 2: control
+  - [ ] Add tools to pause, resume and stop a project, and to cancel or retry a run
+  - [ ] Add tools to read the inbox and answer questions
+  - [ ] Add tools to read a diff and leave review comments
+
+**Done when:** a research task changes the remaining plan, and the history shows why.
+
+## Milestone 7: Codex
+
+Goal: Codex can be used for any role.
+
+- [ ] Build the Codex adapter on `codex exec`, or on the app-server if the spike favoured it
+- [ ] Run the same adapter tests against the fake agent, Claude and Codex
+- [ ] Choose provider, model and effort per role in `choreographer.toml`, and allow a task to override them
+- [ ] Allow one provider to review the other's work
+- [ ] Show a clear message when a CLI is missing, logged out or too old
+
+**Done when:** the same task completes with either provider, and a mixed setup works.
+
+## Milestone 8: Desktop app
+
+Goal: a better graph and a review view similar to a GitHub pull request.
+
+- [ ] Prototype first with [gpui-kit](https://github.com/longbridge/gpui-kit)
+  - [ ] Pin the version, since gpui is pre-1.0 and can break between releases
+  - [ ] Test a large diff and a 200-node graph
+  - [ ] Measure the build time and disk use
+- [ ] Connect through the same socket protocol as the TUI, and count as a client
+- [ ] Graph view
+  - [ ] Lay out dependencies in layers, grouped by milestone
+  - [ ] Show which tasks are waiting, running, blocked, in review and merged
+  - [ ] Open a task to see its specification, live worker activity and history
+- [ ] Review view
+  - [ ] File tree, unified and side-by-side diff, and line comments
+  - [ ] Syntax highlighting with tree-sitter
+  - [ ] Show only what changed since your last review
+- [ ] Inbox and planner chat
+
+We must build the graph and diff views ourselves. The gpui-kit documentation lists a code editor, tree-sitter highlighting and virtual lists, but neither of those views.
+
+**Done when:** you can plan, follow and review a full milestone without the TUI.
+
+## Milestone 9: Project knowledge
+
+Goal: architecture and quirks are written down as work happens.
+
+- [ ] Let workers suggest documentation changes when they submit work
+- [ ] Let the planner create a documentation task at the end of a milestone
+- [ ] Keep an architecture overview, decisions and known quirks in the repository
+- [ ] Include the relevant parts in specifications
+- [ ] Review documentation changes like code
+
+## Later
+
+- [ ] Run workers in containers
+- [ ] Run workers on [Sprites](https://fly.io/sprites/)
+  - [ ] Read up on streaming output and cancellation, which the overview pages do not describe
+  - [ ] Decide how code gets in and commits get out, and how agents log in without copying credentials
+- [ ] Create tasks from GitHub Issues or Linear
+- [ ] Configurable rules for agent reviewers
+
+We will not design a general "executor" layer in advance. The worktree code stays in one module, so that a second environment can shape the interface when we add it.
+
+## Risks
+
+- **Disk space.** The development Mac had 15 GB free when this was written. Several Rust worktrees and a gpui build can use that up. Reusable slots, copy-on-write clones and limits should contain it, but Milestone 0 must measure that.
+- **Workers are not isolated.** Claude's `auto` mode is a permission check, not a container. Until we have containers, use Choreographer only on projects you trust.
+- **CLI changes.** Claude's documentation says `--bare` will become the default for `-p`, which would ignore the normal login. The adapters check CLI versions, and their tests catch changes.
+- **Cost.** Parallel workers, reviews and replanning multiply token use. Usage is visible from Milestone 2 and limits are optional.
+- **Graph quality.** Missing dependencies cause conflicts and wasted runs. We approve plans, write specifications late and check every merge.
+
+## Open questions
+
+None of these block Milestone 0. The default applies until we decide otherwise.
+
+- [ ] Can reviewers and the planner finish work already in progress without a client? Default: the current turn finishes, but no new turn starts.
+- [ ] Does a connected MCP session count as a client that keeps work going? Default: no, because an idle Claude session would keep starting work.
+- [ ] Should an agent be able to approve plans and reviews through MCP when you tell it to? Default: no, with a possible opt-in per project later.
+- [ ] Should checks that are slow run on every merge? Default: yes, with a separate faster list if this becomes a problem.
+- [ ] Should finished branches be kept after merge? Default: delete the branch, and keep the commits through the integration branch.
+- [ ] Should Linux be supported? Default: macOS first, without blocking Linux.
