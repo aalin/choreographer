@@ -75,6 +75,14 @@ pub fn delete_work_branch(project: &Path, id: AssignmentId) -> Result<()> {
     Ok(())
 }
 
+pub fn changed_files(project: &Path, base: &str, commit: &str) -> Result<Vec<String>> {
+    // A renamed file counts with both names.
+    let args = ["diff", "--name-only", "--no-renames", "-z", base, commit];
+    let files = run(project, &args)?;
+    let files = files.split('\0').filter(|file| !file.is_empty());
+    Ok(files.map(str::to_owned).collect())
+}
+
 pub fn diff(project: &Path, base: &str, commit: &str) -> Result<String> {
     // The user's settings could add colours or start another program.
     let args = ["diff", "--no-color", "--no-ext-diff", base, commit];
@@ -173,12 +181,23 @@ impl Slot<'_> {
     pub fn show_integration(&self, workspace: &Workspace, max_bytes: u64) -> Result<String> {
         ensure_integration(self.project)?;
         self.prepare(workspace, max_bytes)?;
-        run(
-            &self.directory,
-            &["checkout", "--quiet", "--detach", INTEGRATION],
-        )?;
+        self.detach(INTEGRATION)?;
         self.copy_files(workspace)?;
         self.head()
+    }
+
+    /// Shows finished work, for an agent that only reads.
+    pub fn show(&self, commit: &str, workspace: &Workspace, max_bytes: u64) -> Result<()> {
+        self.prepare(workspace, max_bytes)?;
+        self.detach(commit)
+    }
+
+    fn detach(&self, commit: &str) -> Result<()> {
+        run(
+            &self.directory,
+            &["checkout", "--quiet", "--detach", commit],
+        )?;
+        Ok(())
     }
 
     /// Commits everything in the slot and lets go of its branch, so that another assignment

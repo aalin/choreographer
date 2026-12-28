@@ -14,6 +14,7 @@ use std::path::PathBuf;
 pub enum Role {
     Worker,
     Planner,
+    Reviewer,
     /// An agent that the user connected.
     User,
 }
@@ -118,6 +119,10 @@ fn read_call(params: &Value, role: Role) -> Result<Call, String> {
     let call = match role {
         Role::Worker => from_value(call).map(|call| Call::Agent(AgentCall::Worker(call))),
         Role::Planner => from_value(call).map(|call| Call::Agent(AgentCall::Plan(call))),
+        Role::Reviewer if params["name"] == "submit_review" => {
+            from_value(call).map(|verdict| Call::Agent(AgentCall::Review(verdict)))
+        }
+        Role::Reviewer => return Err("unknown tool".into()),
         Role::User => {
             let project = call.as_object_mut().and_then(|call| call.remove("project"));
             let project = project.map(from_value).transpose();
@@ -157,6 +162,18 @@ fn tools(role: Role) -> Value {
             }));
             tools
         }
+        Role::Reviewer => json!([{
+            "name": "submit_review",
+            "description": "Report your decision. End your turn after this call.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "approved": { "type": "boolean", "description": "true: the changes are merged. false: they go back to the worker." },
+                    "comment": { "type": "string", "description": "Everything that has to change, with files and lines. The worker reads it." }
+                },
+                "required": ["approved", "comment"]
+            }
+        }]),
         Role::User => user_tools(),
     }
 }
@@ -270,7 +287,11 @@ fn planning_tools() -> Value {
         edit(
             "set_specification",
             "What the worker is told. This lets the task start.",
-            json!({ "task": reference, "specification": text }),
+            json!({
+                "task": reference,
+                "specification": text,
+                "agent_review": { "type": "boolean", "description": "An agent may review the work instead of the user." }
+            }),
             &["task", "specification"]
         ),
         edit(
@@ -439,6 +460,7 @@ mod tests {
             "depends_on" => json!([1, "key"]),
             "into" => json!([{"key": "a", "title": "A", "description": "", "depends_on": ["b"]}]),
             "task" | "milestone" => json!(1),
+            "agent_review" => json!(true),
             _ => json!("text"),
         };
         for edit in schema.as_array().unwrap() {

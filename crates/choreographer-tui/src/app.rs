@@ -880,6 +880,7 @@ pub mod tests {
             title: (*title).into(),
             description: format!("About {title}"),
             specification: None,
+            agent_review: false,
             depends_on: Default::default(),
         };
         Graph {

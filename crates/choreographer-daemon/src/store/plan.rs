@@ -286,7 +286,9 @@ fn progress(db: &Connection, project: ProjectId) -> Result<HashMap<TaskId, Progr
         let state: String = row.get(1)?;
         let progress = match AssignmentState::parse(&state) {
             Some(AssignmentState::Cancelled) => Progress::Open,
-            Some(AssignmentState::InReview | AssignmentState::Approved) => Progress::Finished,
+            Some(
+                AssignmentState::Reviewing | AssignmentState::InReview | AssignmentState::Approved,
+            ) => Progress::Finished,
             Some(AssignmentState::Done) => Progress::Satisfied,
             _ => Progress::Assigned,
         };
@@ -449,6 +451,7 @@ mod tests {
         Edit::SetSpecification {
             task: Reference::Id(task),
             specification: "How".into(),
+            agent_review: false,
         }
     }
 

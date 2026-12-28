@@ -17,7 +17,9 @@ pub enum AssignmentState {
     Running,
     /// The worker asked a question.
     NeedsInput,
-    /// The work is complete and waits for a decision about it.
+    /// Waiting for an agent's review, or being reviewed by one.
+    Reviewing,
+    /// The work is complete and waits for the user's decision about it.
     InReview,
     /// Waiting to be merged, or being merged.
     Approved,
@@ -44,10 +46,11 @@ impl Outcome {
 }
 
 impl AssignmentState {
-    const ALL: [(Self, &str); 8] = [
+    const ALL: [(Self, &str); 9] = [
         (Self::Queued, "queued"),
         (Self::Running, "running"),
         (Self::NeedsInput, "needs_input"),
+        (Self::Reviewing, "reviewing"),
         (Self::InReview, "in_review"),
         (Self::Approved, "approved"),
         (Self::Done, "done"),
@@ -79,7 +82,7 @@ pub struct Assignment {
     pub outcome: Option<Outcome>,
     /// The worker's summary, or the reason for a failure.
     pub summary: Option<String>,
-    /// Why approved work could not be merged.
+    /// Why finished work came back to the user.
     pub problem: Option<String>,
     pub question: Option<Question>,
 }
@@ -125,7 +128,13 @@ pub enum RunEnd {
     /// The worker called `submit_work`, and there is nothing to merge.
     Submitted,
     /// The worker called `submit_work`, and its changes need a review.
-    ForReview,
+    ForReview {
+        by_agent: bool,
+    },
+    /// The reviewing agent accepts the work.
+    Accepted,
+    /// The reviewing agent wants changes.
+    ChangesRequested(String),
     /// The approved work is part of the integration branch.
     Merged,
     /// The approved work does not fit the integration branch. The worker is told why.
@@ -177,8 +186,11 @@ pub fn after_run(end: RunEnd, reminded: bool, crashes: u32) -> Next {
     };
     match end {
         RunEnd::Submitted | RunEnd::Merged => state(AssignmentState::Done),
-        RunEnd::ForReview => state(AssignmentState::InReview),
+        RunEnd::ForReview { by_agent: true } => state(AssignmentState::Reviewing),
+        RunEnd::ForReview { by_agent: false } => state(AssignmentState::InReview),
+        RunEnd::Accepted => state(AssignmentState::Approved),
         RunEnd::Outdated(prompt) => queued(&prompt),
+        RunEnd::ChangesRequested(comment) => queued(&changes(&comment)),
         RunEnd::Asked => state(AssignmentState::NeedsInput),
         RunEnd::Cancelled => state(AssignmentState::Cancelled),
         RunEnd::Interrupted => queued(CONTINUE),
@@ -205,9 +217,41 @@ pub fn after_merge(end: RunEnd, crashes: u32) -> Next {
             let problem = format!("Merging was cut off {MAX_CRASHES} times");
             state(AssignmentState::InReview, Some(problem))
         }
-        RunEnd::Failed(problem) => state(AssignmentState::InReview, Some(problem)),
+        RunEnd::Failed(problem) => {
+            let problem = format!("It could not be merged: {problem}");
+            state(AssignmentState::InReview, Some(problem))
+        }
         end => after_run(end, false, crashes),
     }
+}
+
+/// The same for a run in which an agent reviews the work. If it does not reach a decision, the
+/// user has to.
+pub fn after_review(end: RunEnd, crashes: u32) -> Next {
+    let undecided = |problem: &str| Next {
+        state: AssignmentState::InReview,
+        prompt: None,
+        problem: Some(format!("No agent has approved it: {problem}")),
+    };
+    match end {
+        RunEnd::Crashed if crashes + 1 >= MAX_CRASHES => undecided("the review crashed too often"),
+        RunEnd::Interrupted | RunEnd::Crashed => Next {
+            state: AssignmentState::Reviewing,
+            prompt: None,
+            problem: None,
+        },
+        RunEnd::Incomplete => undecided("the reviewer ended without a decision"),
+        RunEnd::Failed(problem) => undecided(&problem),
+        end => after_run(end, false, crashes),
+    }
+}
+
+/// What a worker is told after a review.
+pub fn changes(comment: &str) -> String {
+    format!(
+        "Your work was reviewed and needs changes:\n\n{comment}\n\nMake these changes. Then call \
+         submit_work again, with a summary of the whole task."
+    )
 }
 
 #[cfg(test)]
@@ -252,6 +296,19 @@ mod tests {
         let outdated = after_merge(RunEnd::Outdated("Conflict".into()), 0);
         assert_eq!(outdated.state, AssignmentState::Queued);
         assert_eq!(outdated.prompt.as_deref(), Some("Conflict"));
+    }
+
+    #[test]
+    fn the_user_decides_when_a_reviewing_agent_does_not() {
+        let state = |end| after_review(end, 0).state;
+        assert_eq!(state(RunEnd::Accepted), AssignmentState::Approved);
+        assert_eq!(state(RunEnd::Interrupted), AssignmentState::Reviewing);
+        for end in [RunEnd::Incomplete, RunEnd::Failed("x".into())] {
+            assert_eq!(state(end), AssignmentState::InReview);
+        }
+        let changes = after_review(RunEnd::ChangesRequested("Shorter".into()), 0);
+        assert_eq!(changes.state, AssignmentState::Queued);
+        assert!(changes.prompt.unwrap().contains("Shorter"));
     }
 
     #[test]

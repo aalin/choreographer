@@ -236,17 +236,17 @@ Goal: the complete loop works for one worker at a time. This is the first versio
   - [x] Commit the worker's changes with the task ID and summary
   - [x] Run the configured checks and attach the results
   - [x] Freeze the reviewed commit, so that later edits need a new review
-- [ ] Review policy
-  - [ ] Let the planner suggest human or agent review for each task
-  - [ ] Let `choreographer.toml` require human review for everything or for certain paths
+- [x] Review policy
+  - [x] Let the planner suggest human or agent review for each task
+  - [x] Let `choreographer.toml` require human review for everything or for certain paths
 - [x] Human review in the TUI
   - [x] Show the summary, check results, changed files and a unified diff
   - [x] Comment on a file or hunk
   - [x] Approve, request changes or reject
-- [ ] Agent review
-  - [ ] Start a separate read-only session with the specification and the diff
-  - [ ] Require a structured verdict with findings
-  - [ ] Hand over to you after three rounds without approval
+- [x] Agent review
+  - [x] Start a separate read-only session with the specification and the diff
+  - [x] Require a structured verdict with findings
+  - [x] Hand over to you after three rounds without approval
 - [x] Send requested changes back to the same worker session
 - [x] Integration
   - [x] Merge one assignment at a time in a worktree owned by the daemon

@@ -138,6 +138,7 @@ pub enum Command {
 pub enum AgentCall {
     Worker(WorkerCall),
     Plan(PlanCall),
+    Review(Verdict),
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -183,6 +184,14 @@ pub enum PlanCall {
         task: TaskId,
         reason: String,
     },
+}
+
+/// What a reviewing agent decided. This ends its turn.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Verdict {
+    pub approved: bool,
+    /// What has to change, or why the work is fine.
+    pub comment: String,
 }
 
 /// What a worker reports. Each of these ends its turn.

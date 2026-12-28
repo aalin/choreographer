@@ -152,6 +152,7 @@ fn assignment_state(state: AssignmentState) -> (&'static str, Color) {
         AssignmentState::Queued => ("waiting", Color::DarkGray),
         AssignmentState::Running => ("working", Color::Cyan),
         AssignmentState::NeedsInput => ("needs answer", Color::Yellow),
+        AssignmentState::Reviewing => ("agent review", Color::Cyan),
         AssignmentState::InReview => ("to review", Color::Yellow),
         AssignmentState::Approved => ("merging", Color::Magenta),
         AssignmentState::Done => ("done", Color::Green),
@@ -176,8 +177,11 @@ fn draw_details(frame: &mut Frame<'_>, app: &App, assignment: &Assignment, area:
         );
     }
     if let Some(problem) = &assignment.problem {
-        let text = format!("It could not be merged: {problem}");
-        result.extend(wrap(&text, width).into_iter().map(|line| line.red().into()));
+        result.extend(
+            wrap(problem, width)
+                .into_iter()
+                .map(|line| line.red().into()),
+        );
     }
     let mut lines: Vec<Line<'_>> = Vec::new();
     for text in &app.activity {
@@ -410,7 +414,10 @@ fn footer_line(app: &App) -> Line<'static> {
             Some(AssignmentState::InReview) => keys.extend(["enter review", "c reject"]),
             Some(AssignmentState::Failed) => keys.extend(["r retry", "c cancel"]),
             Some(
-                AssignmentState::Queued | AssignmentState::Running | AssignmentState::Approved,
+                AssignmentState::Queued
+                | AssignmentState::Running
+                | AssignmentState::Reviewing
+                | AssignmentState::Approved,
             ) => keys.push("c cancel"),
             _ => {}
         }

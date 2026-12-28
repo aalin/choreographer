@@ -1,12 +1,13 @@
 //! Work on assignments: preparing a worktree, running the worker and saving the result.
 
+use crate::agent::Role;
 use crate::process;
 use crate::server::Server;
 use crate::store::StoredAssignment;
 use crate::supervise::{Context, ERRORS, GRACE, Stop, tail};
 use crate::worktree::{self, Merge, Slot};
 use crate::{Error, Result};
-use choreographer_core::assignment::{AssignmentId, Check, Outcome, RunEnd};
+use choreographer_core::assignment::{AssignmentId, Check, Outcome, Review, RunEnd};
 use choreographer_core::protocol::WorkerCall;
 use std::collections::VecDeque;
 use std::path::PathBuf;
@@ -17,6 +18,12 @@ use tracing::{info, warn};
 
 /// How much of a check's output is kept.
 const CHECK_LINES: usize = 60;
+
+/// A longer diff needs a human, because an agent would have to read it all at once.
+const MAX_DIFF: usize = 200_000;
+
+/// How often an agent can send work back before the user has to look at it.
+const MAX_ROUNDS: usize = 3;
 
 const OUTDATED: &str = "Your work was approved, but other work was merged in the meantime and yours \
     does not fit it any more. Your changes were applied again on top of the new state.";
@@ -112,7 +119,70 @@ impl Server {
             return Ok(self.stopped(&job.context).unwrap_or(RunEnd::Interrupted));
         };
         self.state().store.set_work(job.id(), &commit, &checks)?;
-        Ok(RunEnd::ForReview)
+        let by_agent = self.agent_may_review(job, &base, &commit)?;
+        Ok(RunEnd::ForReview { by_agent })
+    }
+
+    /// Whether the work can be merged without the user. The planner only suggests it.
+    fn agent_may_review(&self, job: &Job, base: &str, commit: &str) -> Result<bool> {
+        let path = &job.context.path;
+        let files = worktree::changed_files(path, base, commit)?;
+        let suggested = {
+            let state = self.state();
+            let (_, graph) = state.store.graph(job.context.project)?;
+            let task = graph.task(job.assignment.task);
+            task.is_some_and(|task| task.agent_review)
+        };
+        Ok(suggested
+            && !job.context.config.review.needs_human(&files)
+            && worktree::diff(path, base, commit)?.len() <= MAX_DIFF)
+    }
+
+    pub(crate) fn run_review(&self, job: &Job) {
+        let id = job.id();
+        let mut cost = None;
+        let reviewed = self.agent_review(job, &mut cost);
+        let end = match (self.stopped(&job.context), reviewed) {
+            (Some(stopped), _) => stopped,
+            (None, Ok(end)) => end,
+            (None, Err(error)) => RunEnd::Failed(error.0),
+        };
+        info!(assignment = id.0, ?end, "review ended");
+        if let Err(error) = self.state().end_run(id, &end, None, cost) {
+            warn!(%error, assignment = id.0, "could not record the end of a review");
+        }
+        self.reconcile();
+    }
+
+    fn agent_review(&self, job: &Job, cost: &mut Option<f64>) -> Result<RunEnd> {
+        let (id, context) = (job.id(), &job.context);
+        let (review, requests) = {
+            let state = self.state();
+            (state.review(id)?, state.store.agent_requests(id)?)
+        };
+        let workspace = &context.config.workspace;
+        job.slot()
+            .show(&review.commit, workspace, job.max_build_output)?;
+        let prompt = review_prompt(&job.assignment, &review, &requests);
+        let end = self.converse(context, None, &job.slot, &prompt, cost)?;
+        let verdict = self.state().runs[&context.owner].verdict.clone();
+        let Some(verdict) = verdict else {
+            return Ok(end);
+        };
+        if self.stopped(context).is_none() {
+            let store = &mut self.state().store;
+            store.agent_review(id, &review.commit, &verdict)?;
+        }
+        Ok(if verdict.approved {
+            RunEnd::Accepted
+        } else if requests.len() + 1 >= MAX_ROUNDS {
+            RunEnd::Failed(format!(
+                "the reviewer still wants changes after {MAX_ROUNDS} rounds:\n{}",
+                verdict.comment
+            ))
+        } else {
+            RunEnd::ChangesRequested(verdict.comment)
+        })
     }
 
     /// Runs the project's checks in the slot. Returns nothing if the run was stopped.
@@ -311,7 +381,10 @@ impl Server {
             match state.start_next(&self.paths) {
                 Ok(Some(job)) => {
                     let server = self.clone();
-                    thread::spawn(move || server.run(&job));
+                    thread::spawn(move || match job.context.role {
+                        Role::Reviewer => server.run_review(&job),
+                        _ => server.run(&job),
+                    });
                 }
                 Ok(None) => return,
                 Err(error) => return warn!(%error, "could not start work"),
@@ -333,6 +406,26 @@ impl Server {
             thread::sleep(Duration::from_millis(20));
         }
     }
+}
+
+fn review_prompt(assignment: &StoredAssignment, review: &Review, requests: &[String]) -> String {
+    let shown = &assignment.shown;
+    let mut parts = vec![format!("The task: {}", shown.title)];
+    parts.push(assignment.description.clone());
+    let summary = shown.summary.as_deref().unwrap_or_default();
+    parts.push(format!("The worker reports:\n\n{summary}"));
+    for request in requests {
+        parts.push(format!("An earlier review requested:\n\n{request}"));
+    }
+    for check in &review.checks {
+        let (command, output) = (&check.command, &check.output);
+        parts.push(match check.passed {
+            true => format!("The check `{command}` passed."),
+            false => format!("The check `{command}` failed:\n\n{output}"),
+        });
+    }
+    parts.push(format!("The changes:\n\n{}", review.diff));
+    parts.join("\n\n")
 }
 
 /// What the agent reads. A new session needs everything that is known about the task.

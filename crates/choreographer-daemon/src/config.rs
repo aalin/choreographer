@@ -54,7 +54,24 @@ pub struct ProjectConfig {
     pub max_workers: usize,
     pub workspace: Workspace,
     pub checks: Checks,
+    pub review: Review,
     pub limits: Limits,
+}
+
+/// When the user has to review work, even if the planner thinks that an agent can do it.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct Review {
+    pub always_human: bool,
+    /// Files and directories whose changes the user has to see.
+    pub human_paths: Vec<String>,
+}
+
+impl Review {
+    pub fn needs_human(&self, files: &[String]) -> bool {
+        let concerns = |path: &String| files.iter().any(|file| Path::new(file).starts_with(path));
+        self.always_human || self.human_paths.iter().any(concerns)
+    }
 }
 
 /// When a run is stopped. The user can retry it.
@@ -84,6 +101,7 @@ impl Default for ProjectConfig {
             max_workers: 3,
             workspace: Workspace::default(),
             checks: Checks::default(),
+            review: Review::default(),
             limits: Limits::default(),
         }
     }
@@ -211,6 +229,20 @@ mod tests {
                 "setup: npm install",
                 "check: npm test"
             ]
+        );
+    }
+
+    #[test]
+    fn some_paths_always_need_a_human_review() {
+        let review = load("[review]\nhuman_paths = [\"db/\", \"Cargo.toml\"]").unwrap();
+        let needs = |file: &str| review.review.needs_human(&[file.to_owned()]);
+        assert!(needs("db/schema.sql") && needs("Cargo.toml"));
+        assert!(!needs("dbx/schema.sql") && !needs("src/Cargo.toml"));
+        assert!(
+            load("[review]\nalways_human = true")
+                .unwrap()
+                .review
+                .needs_human(&[])
         );
     }
 

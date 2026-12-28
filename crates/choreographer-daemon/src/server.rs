@@ -3,7 +3,7 @@
 //! Each connection has a reading and a writing thread. All state sits behind one lock, so
 //! commands are handled one at a time.
 
-use crate::agent;
+use crate::agent::{self, Role};
 use crate::config::{GlobalConfig, ProjectConfig};
 use crate::process::{self, Process};
 use crate::repository;
@@ -449,7 +449,7 @@ impl State {
     }
 
     /// Finished work with everything that a reviewer needs.
-    fn review(&self, id: AssignmentId) -> Result<Review> {
+    pub(crate) fn review(&self, id: AssignmentId) -> Result<Review> {
         let work = self.store.assignment(id)?;
         let (Some(base), Some(commit)) = (work.base, work.commit) else {
             return Err(Error("this work has no changes yet".into()));
@@ -676,7 +676,10 @@ impl State {
         self.store.end_run(active.run, end, report, cost_usd)?;
         let message = match end {
             RunEnd::Submitted => "Finished".into(),
-            RunEnd::ForReview => "Finished and waits for a review".into(),
+            RunEnd::ForReview { by_agent: true } => "Finished, and an agent reviews it".into(),
+            RunEnd::ForReview { by_agent: false } => "Finished and waits for your review".into(),
+            RunEnd::Accepted => "Approved by an agent".into(),
+            RunEnd::ChangesRequested(_) => "An agent requested changes".into(),
             RunEnd::Merged => "Merged".into(),
             RunEnd::Outdated(_) => {
                 "Does not fit the merged work and goes back to its worker".into()
@@ -726,8 +729,16 @@ impl State {
                 && view.runs < view.max_workers;
             let fewer = choice.as_ref().is_none_or(|(_, runs, _)| view.runs < *runs);
             if ready && fewer {
-                let queued = |a: &StoredAssignment| a.shown.state == AssignmentState::Queued;
-                if let Some(next) = self.store.assignments(id)?.into_iter().find(queued) {
+                let mut assignments = self.store.assignments(id)?;
+                // Finish what was started before starting something new.
+                assignments.sort_by_key(|a| a.shown.state != AssignmentState::Reviewing);
+                let next = assignments.into_iter().find(|a| {
+                    let state = a.shown.state;
+                    let is_busy = self.runs.contains_key(&Owner::Assignment(a.shown.id));
+                    state == AssignmentState::Queued
+                        || (state == AssignmentState::Reviewing && !is_busy)
+                });
+                if let Some(next) = next {
                     choice = Some((project, view.runs, Next::Queued(Box::new(next))));
                 } else if let Some(task) = self.ready_task(id)? {
                     choice = Some((project, view.runs, Next::Ready(task)));
@@ -790,6 +801,11 @@ impl State {
         slot: Option<usize>,
     ) -> Result<Job> {
         let id = assignment.shown.id;
+        let (role, what) = match (slot, assignment.shown.state) {
+            (None, _) => (Role::Worker, "Merging"),
+            (_, AssignmentState::Reviewing) => (Role::Reviewer, "Being reviewed"),
+            _ => (Role::Worker, "Started"),
+        };
         let name = slot.map_or("merge".into(), |slot| slot.to_string());
         let directory = paths.worktrees().join(project.id.0.to_string()).join(name);
         let config = ProjectConfig::load(&project.path)?;
@@ -798,13 +814,13 @@ impl State {
         let owner = Owner::Assignment(id);
         let mut active = Active::new(run, project.id, slot, token.clone());
         active.merging = slot.is_none();
+        active.role = role;
         self.runs.insert(owner, active);
-        let what = if slot.is_some() { "Started" } else { "Merging" };
         self.assignment_changed(id, what)?;
         Ok(Job {
             context: Context {
                 owner,
-                role: agent::Role::Worker,
+                role,
                 run,
                 project: project.id,
                 path: project.path,
@@ -826,7 +842,18 @@ impl State {
         let (&owner, active) = found.ok_or_else(|| Error("this run has ended".into()))?;
         let run = active.run;
         match (owner, call) {
-            (Owner::Assignment(_), AgentCall::Worker(call)) => self.report(owner, call),
+            // Both work on assignments, but a worker must not judge its own work.
+            (Owner::Assignment(_), AgentCall::Worker(call)) if active.role == Role::Worker => {
+                self.report(owner, call)
+            }
+            (Owner::Assignment(_), AgentCall::Review(verdict)) if active.role == Role::Reviewer => {
+                if verdict.comment.trim().is_empty() && !verdict.approved {
+                    return Err(Error("say what has to change".into()));
+                }
+                let active = self.runs.get_mut(&owner).expect("the run was just found");
+                active.verdict.get_or_insert(verdict);
+                Ok(Reply::Done)
+            }
             (Owner::Planner(project), AgentCall::Plan(call)) => {
                 let text = self.plan_call(project, Author::Planner, Some(run), call)?;
                 Ok(Reply::Text { text })

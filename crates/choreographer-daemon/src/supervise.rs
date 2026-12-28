@@ -9,7 +9,7 @@ use crate::{Error, Result};
 use choreographer_client::Paths;
 use choreographer_core::assignment::{AssignmentId, RunEnd};
 use choreographer_core::project::ProjectId;
-use choreographer_core::protocol::{Event, Speaker, WorkerCall};
+use choreographer_core::protocol::{Event, Speaker, Verdict, WorkerCall};
 use serde_json::json;
 use std::collections::HashSet;
 use std::fs::{self, File, OpenOptions};
@@ -38,6 +38,7 @@ pub struct Active {
     pub slot: Option<usize>,
     /// The run merges approved work.
     pub merging: bool,
+    pub role: Role,
     /// Proves that a call comes from this run's agent.
     pub token: String,
     pub process: Option<Process>,
@@ -45,6 +46,7 @@ pub struct Active {
     /// The process is being stopped already.
     pub stopping: bool,
     pub report: Option<WorkerCall>,
+    pub verdict: Option<Verdict>,
 }
 
 impl Active {
@@ -54,11 +56,13 @@ impl Active {
             project,
             slot,
             merging: false,
+            role: Role::Worker,
             token,
             process: None,
             stop: None,
             stopping: false,
             report: None,
+            verdict: None,
         }
     }
 }
@@ -119,9 +123,11 @@ impl Server {
         // Saved before the agent starts, so that a crash cannot lose the session. If the agent
         // never got to create it, the next attempt notices that below.
         let owner = context.owner;
-        self.state()
-            .store
-            .set_session(owner, Some(launch.session))?;
+        // A reviewer starts anew each time, and the assignment's session is the worker's.
+        if context.role != Role::Reviewer {
+            let store = &mut self.state().store;
+            store.set_session(owner, Some(launch.session))?;
+        }
         let mut turn = Turn::default();
         let command = agent::command(&context.claude, &launch);
         let status = self.supervise(context, command, prompt, OUTPUT, |line| {

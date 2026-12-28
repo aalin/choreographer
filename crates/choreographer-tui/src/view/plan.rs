@@ -119,6 +119,9 @@ fn draw_task(frame: &mut Frame<'_>, app: &App, task: &Task, area: Rect) {
             "The planner writes it shortly before the task starts.",
         ),
     }
+    if task.agent_review {
+        lines.push("An agent reviews the work.".into());
+    }
     let title = format!(" {} {} ", task.id.0, task.title);
     draw_from_top(frame, app, title, lines, area);
 }

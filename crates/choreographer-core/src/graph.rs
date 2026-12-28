@@ -30,6 +30,9 @@ pub struct Task {
     pub description: String,
     /// What a worker needs to know. Written shortly before the task can start.
     pub specification: Option<String>,
+    /// The planner thinks that an agent can review the work instead of the user.
+    #[serde(default)]
+    pub agent_review: bool,
     pub depends_on: BTreeSet<TaskId>,
 }
 
@@ -99,6 +102,8 @@ pub enum Edit {
     SetSpecification {
         task: Reference,
         specification: String,
+        #[serde(default)]
+        agent_review: bool,
     },
     /// Replaces a task by parts with the same scope. The parts inherit its dependencies, and
     /// what depended on the task depends on all parts.
@@ -528,6 +533,7 @@ impl Change<'_> {
                     title: filled(title)?,
                     description: description.trim().into(),
                     specification: None,
+                    agent_review: false,
                     depends_on: self.ids(depends_on)?,
                 };
                 self.graph.tasks.push(task);
@@ -567,9 +573,11 @@ impl Change<'_> {
             Edit::SetSpecification {
                 task,
                 specification,
+                agent_review,
             } => {
                 let index = self.open_task(task)?;
                 self.graph.tasks[index].specification = Some(filled(specification)?);
+                self.graph.tasks[index].agent_review = *agent_review;
             }
             Edit::SplitTask { task, into } => self.split(task, into)?,
         }
@@ -600,6 +608,7 @@ impl Change<'_> {
                 title: filled(&part.title)?,
                 description: part.description.trim().into(),
                 specification: None,
+                agent_review: false,
                 depends_on,
             });
         }
@@ -777,6 +786,7 @@ mod tests {
         let edit = Edit::SetSpecification {
             task: Reference::Id(2),
             specification,
+            agent_review: false,
         };
         let graph = apply(&chain(), &[edit]).unwrap();
         let readiness = |first| {
@@ -814,6 +824,7 @@ mod tests {
             Edit::SetSpecification {
                 task,
                 specification: "New".into(),
+                agent_review: false,
             },
             needs(1, &[]),
         ] {
@@ -857,6 +868,7 @@ mod tests {
         let specified = Edit::SetSpecification {
             task: task(),
             specification: "Old".into(),
+            agent_review: false,
         };
         let update = Edit::UpdateTask {
             task: task(),

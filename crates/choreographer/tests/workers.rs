@@ -1021,3 +1021,85 @@ fn finished_work_can_be_rejected() {
         review.commit
     );
 }
+
+/// Plans one task whose work an agent may review.
+fn agent_reviewed(client: &mut Client, workers: &Workers, script: &str) {
+    fs::write(workers.file("script"), script).unwrap();
+    workers.planner(&format!(
+        r#"case $message in
+        *"Build it"*)
+            plan 0 Plan '{{"edit":"add_task","key":"a","title":"Small","description":"x"}}' > /dev/null
+            say Planned ;;
+        *"need a specification: 1."*)
+            plan 1 Spec '{{"edit":"set_specification","task":1,"agent_review":true,"specification":". {}"}}' > /dev/null
+            say Specified ;;
+        esac"#,
+        workers.file("script").display()
+    ));
+    tell(client, workers, "Build it");
+    wait_for_planner(client, workers, 1);
+    let proposal = opened(client, workers).plan.proposals[0].id;
+    done(
+        client,
+        Command::Accept {
+            proposal,
+            revision: 0,
+        },
+    );
+    eventually("the task started", || {
+        !assignments(client, workers).is_empty()
+    });
+}
+
+#[test]
+fn an_agent_can_review_and_the_worker_never_judges_itself() {
+    let workers = Workers::new();
+    let mut client = workers.setup.open();
+    fs::write(
+        workers.file("reviewer"),
+        "submit research 'Not my tool'
+        case $message in *+2*) review true Good ;; *) review false 'Use 2' ;; esac",
+    )
+    .unwrap();
+    let script = "review true Self; echo $turn > new; submit changed \"Turn $turn\"";
+    agent_reviewed(&mut client, &workers, script);
+    let finished = wait(&mut client, &workers, AssignmentState::Done);
+    assert_eq!(finished.summary.as_deref(), Some("Turn 2"));
+    assert_eq!(workers.git(&["show", &format!("{INTEGRATION}:new")]), "2");
+    let messages = workers.messages().join("\n");
+    assert!(messages.contains("needs changes:\n\nUse 2"), "{messages}");
+    assert!(
+        messages.contains("An earlier review requested:\n\nUse 2"),
+        "{messages}"
+    );
+}
+
+#[test]
+fn the_user_decides_after_three_rounds_with_an_agent() {
+    let workers = Workers::new();
+    let mut client = workers.setup.open();
+    fs::write(workers.file("reviewer"), "review false 'Never good'").unwrap();
+    agent_reviewed(
+        &mut client,
+        &workers,
+        "echo $turn > new; submit changed Done",
+    );
+    let assignment = wait(&mut client, &workers, AssignmentState::InReview);
+    let problem = assignment.problem.unwrap();
+    assert!(problem.contains("after 3 rounds:\nNever good"), "{problem}");
+    let shown = review(&mut client, &workers, 0);
+    assert!(shown.diff.contains("+3"), "{}", shown.diff);
+    approve(&mut client, &shown);
+    wait(&mut client, &workers, AssignmentState::Done);
+}
+
+#[test]
+fn the_settings_can_require_a_human_review() {
+    let workers = Workers::with_settings("[review]\nhuman_paths = [\"secret\"]");
+    let mut client = workers.setup.open();
+    fs::write(workers.file("reviewer"), "review true Good").unwrap();
+    let script = "mkdir secret; echo x > secret/file; submit changed Done";
+    agent_reviewed(&mut client, &workers, script);
+    let assignment = wait(&mut client, &workers, AssignmentState::InReview);
+    assert_eq!(assignment.problem, None);
+}

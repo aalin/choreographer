@@ -1,7 +1,7 @@
 #!/bin/sh
 # Stands in for Claude Code. The description of a task is the script that it plays, once per
 # turn. `$turn` is the number of the turn, and `$message` is what the agent was told. The planner
-# plays the file `planner` instead.
+# and reviewers play the files `planner` and `reviewer` instead.
 
 sessions=$(dirname "$0")/sessions
 while [ $# -gt 0 ]; do
@@ -46,6 +46,11 @@ submit() {
 	call submit_work "{\"outcome\":\"$1\",\"summary\":\"$2\"}" >/dev/null
 }
 
+# Decides about work: `review true` or `review false`, and a comment.
+review() {
+	call submit_review "{\"approved\":$1,\"comment\":\"$2\"}" >/dev/null
+}
+
 ask() {
 	call ask_question "{\"question\":\"$1\",\"options\":[\"yes\",\"no\"]}" >/dev/null
 }
@@ -64,7 +69,7 @@ plan() {
 trap 'exit 0' INT
 [ "$role" = planner ] || say "turn $turn"
 script=$session/script
-[ "$role" = worker ] || script=$(dirname "$0")/planner
+[ "$role" = worker ] || script=$(dirname "$0")/$role
 # shellcheck disable=SC1090
 . "$script"
 echo '{"type":"result","subtype":"success","is_error":false,"total_cost_usd":0.25}'

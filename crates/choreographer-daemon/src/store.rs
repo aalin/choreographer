@@ -10,11 +10,11 @@ use crate::process::Process;
 use crate::{Error, Result};
 use choreographer_core::assignment::{
     Assignment, AssignmentId, AssignmentState, CONTINUE, Check, Outcome, Question, RunEnd,
-    after_merge, after_run,
+    after_merge, after_review, after_run, changes as changes_prompt,
 };
 use choreographer_core::graph::TaskId;
 use choreographer_core::project::{Intent, ProjectId};
-use choreographer_core::protocol::{LogEntry, WorkerCall};
+use choreographer_core::protocol::{LogEntry, Verdict, WorkerCall};
 use rusqlite::{Connection, OptionalExtension, Row, params};
 use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
@@ -43,8 +43,8 @@ const MIGRATIONS: &[&str] = &[
         id INTEGER PRIMARY KEY AUTOINCREMENT,
         project_id INTEGER NOT NULL REFERENCES projects (id),
         state TEXT NOT NULL DEFAULT 'queued'
-            CHECK (state IN ('queued', 'running', 'needs_input', 'in_review', 'approved',
-                'done', 'failed', 'cancelled')),
+            CHECK (state IN ('queued', 'running', 'needs_input', 'reviewing', 'in_review',
+                'approved', 'done', 'failed', 'cancelled')),
         -- What the agent is told when its next run starts.
         prompt TEXT NOT NULL,
         -- The agent's own session, once it exists.
@@ -56,7 +56,7 @@ const MIGRATIONS: &[&str] = &[
         checks TEXT NOT NULL DEFAULT '[]',
         -- The work has to be applied again on top of the integration branch.
         outdated INTEGER NOT NULL DEFAULT 0,
-        -- Why approved work could not be merged.
+        -- Why finished work came back to the user.
         problem TEXT,
         reminded INTEGER NOT NULL DEFAULT 0,
         crashes INTEGER NOT NULL DEFAULT 0,
@@ -322,12 +322,13 @@ impl Store {
         Ok(rows.collect::<rusqlite::Result<_>>()?)
     }
 
-    /// Records a run before its process exists, so that a crash cannot lose it. Approved work
-    /// keeps its state, because the run only merges it.
+    /// Records a run before its process exists, so that a crash cannot lose it. Finished work
+    /// keeps its state, because the run only reviews or merges it.
     pub fn start_run(&mut self, id: AssignmentId) -> Result<RunId> {
         let transaction = self.db.transaction()?;
         transaction.execute(
-            "UPDATE assignments SET state = 'running' WHERE id = ?1 AND state <> 'approved'",
+            "UPDATE assignments SET state = 'running' WHERE id = ?1 
+             AND state NOT IN ('reviewing', 'approved')",
             [id.0],
         )?;
         transaction.execute(
@@ -365,13 +366,7 @@ impl Store {
         let transaction = self.db.transaction()?;
         let (state, prompt) = match changes {
             None => ("approved", None),
-            Some(comment) => {
-                let prompt = format!(
-                    "Your work was reviewed and needs changes:\n\n{comment}\n\nMake these \
-                     changes. Then call submit_work again, with a summary of the whole task."
-                );
-                ("queued", Some(prompt))
-            }
+            Some(comment) => ("queued", Some(changes_prompt(comment))),
         };
         let changed = transaction.execute(
             "UPDATE assignments SET state = ?3, prompt = coalesce(?4, prompt), problem = NULL,
@@ -409,16 +404,17 @@ impl Store {
         let transaction = self.db.transaction()?;
         let sql = "SELECT assignment_id FROM runs WHERE id = ?1 AND ended_at IS NULL";
         let id: i64 = transaction.query_row(sql, [run.0], |row| row.get(0))?;
-        let sql = "SELECT reminded, crashes, state = 'approved', prompt FROM assignments
-                   WHERE id = ?1";
-        let (reminded, crashes, merging, prompt): (_, _, bool, String) =
+        let sql = "SELECT reminded, crashes, state, prompt FROM assignments WHERE id = ?1";
+        let (reminded, crashes, state, prompt): (_, _, String, String) =
             transaction.query_row(sql, [id], |row| {
                 Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?))
             })?;
-        let mut next = if merging {
-            after_merge(end.clone(), crashes)
-        } else {
-            after_run(end.clone(), reminded, crashes)
+        // Otherwise the run was about finished work, whose summary has to stay.
+        let by_worker = state == AssignmentState::Running.as_str();
+        let mut next = match AssignmentState::parse(&state) {
+            Some(AssignmentState::Approved) => after_merge(end.clone(), crashes),
+            Some(AssignmentState::Reviewing) => after_review(end.clone(), crashes),
+            _ => after_run(end.clone(), reminded, crashes),
         };
         if next.prompt.as_deref() == Some(CONTINUE) {
             next.prompt = Some(continued(&prompt));
@@ -431,8 +427,8 @@ impl Store {
         transaction.execute(
             "UPDATE assignments SET state = ?2, prompt = coalesce(?3, prompt), reminded = ?5,
                  crashes = ?6, outdated = outdated OR ?8,
-                 summary = CASE WHEN ?7 THEN summary ELSE ?4 END,
-                 problem = CASE WHEN ?7 THEN ?4 END
+                 summary = CASE WHEN ?7 THEN ?4 ELSE summary END,
+                 problem = CASE WHEN ?7 THEN NULL ELSE ?4 END
              WHERE id = ?1",
             params![
                 id,
@@ -446,13 +442,13 @@ impl Store {
                     RunEnd::Interrupted => crashes,
                     _ => 0,
                 },
-                merging,
+                by_worker,
                 matches!(end, RunEnd::Outdated(_)),
             ],
         )?;
         match (end, report) {
             (
-                RunEnd::Submitted | RunEnd::ForReview,
+                RunEnd::Submitted | RunEnd::ForReview { .. },
                 Some(WorkerCall::SubmitWork { outcome, summary }),
             ) => {
                 transaction.execute(
@@ -473,6 +469,31 @@ impl Store {
         }
         transaction.commit()?;
         Ok(AssignmentId(id))
+    }
+
+    /// Records what a reviewing agent decided.
+    pub fn agent_review(
+        &mut self,
+        id: AssignmentId,
+        commit: &str,
+        verdict: &Verdict,
+    ) -> Result<()> {
+        self.db.execute(
+            "INSERT INTO reviews (assignment_id, work_commit, reviewer, approved, comment,
+                 created_at) VALUES (?1, ?2, 'agent', ?3, ?4, ?5)",
+            params![id.0, commit, verdict.approved, verdict.comment, now()],
+        )?;
+        Ok(())
+    }
+
+    /// The changes that agents have requested since the user last decided about this work.
+    pub fn agent_requests(&self, id: AssignmentId) -> Result<Vec<String>> {
+        let sql = "SELECT comment FROM reviews WHERE assignment_id = ?1 AND reviewer = 'agent'
+                   AND NOT approved AND id > coalesce((SELECT max(id) FROM reviews
+                       WHERE assignment_id = ?1 AND reviewer = 'user'), 0) ORDER BY id";
+        let mut query = self.db.prepare(sql)?;
+        let rows = query.query_map([id.0], |row| row.get(0))?;
+        Ok(rows.collect::<rusqlite::Result<_>>()?)
     }
 
     /// Runs that were active when the daemon ended without cleaning up.
@@ -546,7 +567,7 @@ impl Store {
         let transaction = self.db.transaction()?;
         let sql = "UPDATE assignments SET state = 'cancelled'
                    WHERE id = ?1 AND state IN
-                       ('queued', 'needs_input', 'in_review', 'approved', 'failed')";
+                       ('queued', 'needs_input', 'reviewing', 'in_review', 'approved', 'failed')";
         if transaction.execute(sql, [id.0])? == 0 {
             return Err(Error("this work has already ended".into()));
         }
