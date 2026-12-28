@@ -1,0 +1,10 @@
+# The tests start many processes, so more workers would slow each other down.
+max_workers = 2
+
+[workspace]
+clone = ["target"]
+# Smaller build output, because every worktree has its own.
+env = { CARGO_INCREMENTAL = "0" }
+
+[checks]
+commands = ["bin/check"]

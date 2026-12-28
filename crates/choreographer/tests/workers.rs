@@ -818,6 +818,11 @@ fn approved_work_is_merged_and_starts_what_depends_on_it() {
 
     approve(&mut client, &review);
     wait(&mut client, &workers, AssignmentState::Done);
+    let activity = client.request(Command::Activity { assignment }).unwrap();
+    let Reply::Activity { lines, .. } = activity else {
+        panic!("{activity:?}");
+    };
+    assert_eq!(lines[0], "turn 1", "what the worker did stays visible");
     assert_eq!(workers.git(&["rev-parse", INTEGRATION]), review.commit);
     assert_eq!(
         workers.git(&["branch", "--list", "choreographer/work/*"]),

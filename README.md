@@ -1,0 +1,67 @@
+# Choreographer
+
+Choreographer runs coding agents in parallel on one project. You describe what you want to a planner, which maintains a graph of tasks. Workers (Claude Code) do the tasks in separate git worktrees. You review the results, and approved work is merged into the branch `choreographer/integration`.
+
+It is an early version for macOS. See [PLAN.md](PLAN.md) for what exists and what comes next.
+
+## Start
+
+You need git, Rust and a Claude Code login.
+
+```sh
+cargo install --path crates/choreographer
+cd your-project
+choreographer
+```
+
+- `m` writes to the planner. It proposes a plan, which you accept or reject on the Plan screen (`Tab`).
+- Tasks then start by themselves. `Enter` on finished work opens the review.
+- `q` leaves. Work that has started finishes in the background, but nothing new starts until you come back.
+- `choreographer promote` moves your main branch forward to the merged work. Nothing else touches your branches, and nothing is ever pushed.
+
+`choreographer --help` lists the other commands. To plan from another Claude Code or Codex session, see [docs/mcp.md](docs/mcp.md).
+
+**Workers are not isolated from your computer.** They run with Claude Code's `auto` permission mode, which is a check and not a container. Use Choreographer only on projects that you trust.
+
+## Settings
+
+`choreographer.toml` in the project. All settings are optional, and you are asked before new commands run.
+
+```toml
+max_workers = 3
+main_branch = "main"            # otherwise found out from git
+
+[workspace]
+copy = [".env"]                 # ignored files that workers need
+clone = ["node_modules"]        # directories to clone without using extra space
+env = { NODE_ENV = "test" }
+setup = ["npm install"]
+
+[checks]                        # run on finished work, and again after a merge
+commands = ["npm test"]
+
+[review]                        # when an agent must not review instead of you
+always_human = false
+human_paths = ["migrations/"]
+
+[limits]
+idle_minutes = 60
+run_minutes = 120
+cost_usd = 5.0                  # per run
+```
+
+`~/.config/choreographer/config.toml` for all projects:
+
+```toml
+max_workers = 4
+min_free_disk_gb = 5
+max_build_output_gb = 10
+
+[claude]
+program = "claude"
+model = "sonnet"
+```
+
+## Development
+
+`bin/check` runs all checks. The tests use a scripted agent and cost nothing.

@@ -51,6 +51,8 @@ impl Setup {
         let mut command = Process::new(env!("CARGO_BIN_EXE_choreographer"));
         command.args(args).current_dir(directory);
         command.env("CHOREOGRAPHER_HOME", self.paths.home());
+        // These tests may be run by an agent of Choreographer.
+        command.env_remove("CHOREOGRAPHER_RUN");
         command
     }
 

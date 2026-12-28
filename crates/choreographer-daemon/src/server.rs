@@ -895,9 +895,13 @@ impl State {
 
     pub(crate) fn activity_lines(&self, id: AssignmentId) -> Result<Vec<String>> {
         let mut lines = Vec::new();
-        if let Some(run) = self.store.latest_run(id)? {
+        // A run that only merged has no output, so show the one before it.
+        let runs = self.store.runs(id)?.into_iter();
+        let mut outputs = runs.filter_map(|run| {
             let file = self.home.join("runs").join(run.0.to_string()).join(OUTPUT);
-            let output = fs::read_to_string(file).unwrap_or_default();
+            fs::read_to_string(file).ok()
+        });
+        if let Some(output) = outputs.next() {
             let events = output.lines().flat_map(agent::parse);
             lines = events.map(|event| event.line()).collect();
             lines.drain(..lines.len().saturating_sub(ACTIVITY_LENGTH));

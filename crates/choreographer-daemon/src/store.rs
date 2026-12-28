@@ -557,10 +557,12 @@ impl Store {
         Ok(rows.collect::<rusqlite::Result<_>>()?)
     }
 
-    pub fn latest_run(&self, id: AssignmentId) -> Result<Option<RunId>> {
-        let sql = "SELECT max(id) FROM runs WHERE assignment_id = ?1";
-        let run: Option<i64> = self.db.query_row(sql, [id.0], |row| row.get(0))?;
-        Ok(run.map(RunId))
+    /// All runs of an assignment, newest first.
+    pub fn runs(&self, id: AssignmentId) -> Result<Vec<RunId>> {
+        let sql = "SELECT id FROM runs WHERE assignment_id = ?1 ORDER BY id DESC";
+        let mut query = self.db.prepare(sql)?;
+        let rows = query.query_map([id.0], |row| Ok(RunId(row.get(0)?)))?;
+        Ok(rows.collect::<rusqlite::Result<_>>()?)
     }
 
     /// The answered questions of an assignment, oldest first.
