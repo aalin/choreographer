@@ -24,7 +24,7 @@ pub fn resolve(path: &Path) -> Result<PathBuf> {
 }
 
 /// Runs git and returns its output, or `None` if it reports a failure.
-fn git(directory: &Path, args: &[&str]) -> Result<Option<String>> {
+pub(crate) fn git(directory: &Path, args: &[&str]) -> Result<Option<String>> {
     let output = Command::new("git")
         .arg("-C")
         .arg(directory)

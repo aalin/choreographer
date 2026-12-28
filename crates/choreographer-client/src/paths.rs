@@ -24,12 +24,9 @@ impl Paths {
         }
         let user = std::env::home_dir()
             .ok_or_else(|| io::Error::other("could not find your home directory"))?;
-        let data = if cfg!(target_os = "macos") {
-            "Library/Application Support/choreographer"
-        } else {
-            ".local/share/choreographer"
-        };
-        let mut paths = Self::in_directory(user.join(data))?;
+        // Not `~/Library/Application Support`: worktrees live here too, and some build tools
+        // cannot handle a space in the path.
+        let mut paths = Self::in_directory(user.join(".local/share/choreographer"))?;
         paths.config = user.join(".config/choreographer/config.toml");
         Ok(paths)
     }
@@ -83,6 +80,15 @@ impl Paths {
 
     pub fn log(&self) -> PathBuf {
         self.home.join("daemon.log")
+    }
+
+    pub fn worktrees(&self) -> PathBuf {
+        self.home.join("worktrees")
+    }
+
+    /// Raw agent output and settings, with one directory per run.
+    pub fn runs(&self) -> PathBuf {
+        self.home.join("runs")
     }
 
     pub fn database(&self) -> PathBuf {

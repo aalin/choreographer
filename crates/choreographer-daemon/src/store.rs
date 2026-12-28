@@ -8,7 +8,8 @@ use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 /// Each entry upgrades the schema by one version. Never change an entry that was released.
-const MIGRATIONS: &[&str] = &["
+const MIGRATIONS: &[&str] = &[
+    "
     CREATE TABLE projects (
         id INTEGER PRIMARY KEY,
         path TEXT NOT NULL UNIQUE,
@@ -24,7 +25,60 @@ const MIGRATIONS: &[&str] = &["
         message TEXT NOT NULL
     ) STRICT;
     CREATE INDEX events_by_project ON events (project_id, id);
-"];
+",
+    "
+    CREATE TABLE assignments (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        project_id INTEGER NOT NULL REFERENCES projects (id),
+        state TEXT NOT NULL DEFAULT 'queued'
+            CHECK (state IN ('queued', 'running', 'needs_input', 'done', 'failed', 'cancelled')),
+        -- What the agent is told when its next run starts.
+        prompt TEXT NOT NULL,
+        -- The agent's own session, once it exists.
+        session TEXT,
+        -- The commit that the work branch started from, once it exists.
+        base TEXT,
+        reminded INTEGER NOT NULL DEFAULT 0,
+        crashes INTEGER NOT NULL DEFAULT 0,
+        outcome TEXT CHECK (outcome IN ('changed', 'no_change', 'research')),
+        -- The agent's summary, or the reason for a failure.
+        summary TEXT,
+        created_at INTEGER NOT NULL
+    ) STRICT;
+
+    CREATE TABLE tasks (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        project_id INTEGER NOT NULL REFERENCES projects (id),
+        assignment_id INTEGER REFERENCES assignments (id),
+        title TEXT NOT NULL CHECK (title <> ''),
+        description TEXT NOT NULL,
+        created_at INTEGER NOT NULL
+    ) STRICT;
+
+    CREATE TABLE runs (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        assignment_id INTEGER NOT NULL REFERENCES assignments (id),
+        pid INTEGER,
+        -- Tells the process apart from a later one with the same ID.
+        pid_started TEXT,
+        started_at INTEGER NOT NULL,
+        ended_at INTEGER,
+        ending TEXT,
+        cost_usd REAL
+    ) STRICT;
+    CREATE UNIQUE INDEX one_run_per_assignment ON runs (assignment_id) WHERE ended_at IS NULL;
+
+    CREATE TABLE questions (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        assignment_id INTEGER NOT NULL REFERENCES assignments (id),
+        question TEXT NOT NULL,
+        options TEXT NOT NULL,
+        answer TEXT,
+        asked_at INTEGER NOT NULL
+    ) STRICT;
+    CREATE UNIQUE INDEX one_open_question ON questions (assignment_id) WHERE answer IS NULL;
+",
+];
 
 pub struct Store {
     db: Connection,

@@ -1,0 +1,423 @@
+//! Worktree slots: a fixed set of directories in which workers take turns.
+//!
+//! See `docs/decisions/0004-worktrees-and-build-output.md` for the reasons.
+
+use crate::config::Workspace;
+use crate::repository::git;
+use crate::{Error, Result};
+use choreographer_core::assignment::AssignmentId;
+use std::fs;
+use std::os::unix::fs::MetadataExt;
+use std::path::{Path, PathBuf};
+use std::process::Command;
+
+pub const INTEGRATION: &str = "choreographer/integration";
+
+pub fn work_branch(id: AssignmentId) -> String {
+    format!("choreographer/work/{}", id.0)
+}
+
+pub struct Slot<'a> {
+    /// The user's own checkout. Only files that git does not track are read from it.
+    pub project: &'a Path,
+    pub directory: PathBuf,
+}
+
+/// Creates the integration branch from the current commit if it does not exist.
+pub fn ensure_integration(project: &Path) -> Result<()> {
+    let reference = format!("refs/heads/{INTEGRATION}");
+    if git(project, &["rev-parse", "--verify", "--quiet", &reference])?.is_none() {
+        run(project, &["branch", "--no-track", INTEGRATION, "HEAD"])?;
+    }
+    Ok(())
+}
+
+impl Slot<'_> {
+    /// Puts the slot on a new branch for the assignment, and returns the commit it starts from.
+    pub fn start(&self, id: AssignmentId, workspace: &Workspace, max_bytes: u64) -> Result<String> {
+        ensure_integration(self.project)?;
+        self.prepare(workspace, max_bytes)?;
+        run(
+            &self.directory,
+            &[
+                "checkout",
+                "--quiet",
+                "--no-track",
+                "-B",
+                &work_branch(id),
+                INTEGRATION,
+            ],
+        )?;
+        self.copy_files(workspace)?;
+        run(&self.directory, &["rev-parse", "HEAD"])
+    }
+
+    /// Puts the slot back on the branch of an assignment that was started earlier.
+    pub fn resume(&self, id: AssignmentId, workspace: &Workspace, max_bytes: u64) -> Result<()> {
+        self.prepare(workspace, max_bytes)?;
+        run(&self.directory, &["checkout", "--quiet", &work_branch(id)])?;
+        self.copy_files(workspace)
+    }
+
+    /// Commits everything in the slot, so that another assignment can use it.
+    pub fn save(&self) -> Result<()> {
+        self.commit("Work in progress")
+    }
+
+    /// Turns all work since `base` into one commit. Returns whether there was any.
+    pub fn finish(&self, base: &str, message: &str) -> Result<bool> {
+        run(&self.directory, &["reset", "--quiet", "--soft", base])?;
+        self.commit(message)?;
+        Ok(run(&self.directory, &["rev-parse", "HEAD"])? != base)
+    }
+
+    fn commit(&self, message: &str) -> Result<()> {
+        run(&self.directory, &["add", "--all"])?;
+        if git(&self.directory, &["diff", "--cached", "--quiet"])?.is_some() {
+            return Ok(());
+        }
+        // Hooks and signing are made for people: they can ask questions or refuse unfinished
+        // work.
+        let settings = [
+            "-c",
+            "core.hooksPath=/dev/null",
+            "-c",
+            "commit.gpgSign=false",
+        ];
+        let mut args = settings.to_vec();
+        args.extend(["commit", "--quiet", "--message", message]);
+        run(&self.directory, &args)?;
+        Ok(())
+    }
+
+    fn prepare(&self, workspace: &Workspace, max_bytes: u64) -> Result<()> {
+        if !self.directory.join(".git").exists() {
+            return self.create(workspace);
+        }
+        // The previous assignment was saved, so what is left here has no value.
+        run(&self.directory, &["reset", "--quiet", "--hard"])?;
+        run(&self.directory, &["clean", "--quiet", "-ffd"])?;
+        let cloned = || workspace.clone.iter().map(|name| self.directory.join(name));
+        if cloned().map(|path| size(&path)).sum::<u64>() > max_bytes {
+            for path in cloned().filter(|path| path.exists()) {
+                fs::remove_dir_all(path)?;
+            }
+            // Start again from a clone. It has to be made before the files are checked out.
+            return self.create(workspace);
+        }
+        Ok(())
+    }
+
+    fn create(&self, workspace: &Workspace) -> Result<()> {
+        if self.directory.exists() {
+            fs::remove_dir_all(&self.directory)?;
+        }
+        run(self.project, &["worktree", "prune"])?;
+        let directory = text(&self.directory)?;
+        run(
+            self.project,
+            &[
+                "worktree",
+                "add",
+                "--quiet",
+                "--no-checkout",
+                "--detach",
+                directory,
+                INTEGRATION,
+            ],
+        )?;
+        for name in &workspace.clone {
+            let source = self.project.join(name);
+            // Cloning a tracked directory would bring in the user's unfinished changes.
+            if source.is_dir() && self.is_ignored(name)? {
+                let target = self.directory.join(name);
+                fs::create_dir_all(target.parent().expect("the path is inside the slot"))?;
+                clone_directory(&source, &target)?;
+            }
+        }
+        run(&self.directory, &["reset", "--quiet", "--hard"])?;
+        Ok(())
+    }
+
+    fn copy_files(&self, workspace: &Workspace) -> Result<()> {
+        for name in &workspace.copy {
+            let source = self.project.join(name);
+            if !source.is_file() {
+                continue;
+            }
+            // A worker could otherwise commit a secret.
+            if !self.is_ignored(name)? {
+                return Err(Error(format!(
+                    "{name} is listed under `copy` in choreographer.toml, but git does not ignore it"
+                )));
+            }
+            let target = self.directory.join(name);
+            fs::create_dir_all(target.parent().expect("the path is inside the slot"))?;
+            fs::copy(source, target)?;
+        }
+        Ok(())
+    }
+
+    fn is_ignored(&self, name: &str) -> Result<bool> {
+        Ok(git(self.project, &["check-ignore", "--quiet", name])?.is_some())
+    }
+}
+
+/// Copies a directory without using extra space, on file systems that can do that.
+/// Modification times must be kept, because build tools compare them.
+fn clone_directory(source: &Path, target: &Path) -> Result<()> {
+    let mut copy = Command::new("/bin/cp");
+    if cfg!(target_os = "macos") {
+        copy.args(["-Rcp"]);
+    } else {
+        copy.args(["-a", "--reflink=auto"]);
+    }
+    let output = copy.arg(source).arg(target).output()?;
+    if !output.status.success() {
+        let reason = String::from_utf8_lossy(&output.stderr);
+        return Err(Error(format!(
+            "could not clone {}: {}",
+            source.display(),
+            reason.trim()
+        )));
+    }
+    Ok(())
+}
+
+/// The space that a directory uses, without following links.
+fn size(path: &Path) -> u64 {
+    let Ok(metadata) = fs::symlink_metadata(path) else {
+        return 0;
+    };
+    let mut total = metadata.blocks() * 512;
+    if metadata.is_dir()
+        && let Ok(entries) = fs::read_dir(path)
+    {
+        total += entries
+            .flatten()
+            .map(|entry| size(&entry.path()))
+            .sum::<u64>();
+    }
+    total
+}
+
+/// Runs git and turns a failure into an error with git's explanation.
+fn run(directory: &Path, args: &[&str]) -> Result<String> {
+    let output = Command::new("git")
+        .arg("-C")
+        .arg(directory)
+        .args(args)
+        .output()?;
+    if !output.status.success() {
+        let reason = String::from_utf8_lossy(&output.stderr);
+        return Err(Error(format!(
+            "git {} failed: {}",
+            args.join(" "),
+            reason.trim()
+        )));
+    }
+    Ok(String::from_utf8_lossy(&output.stdout)
+        .trim_end()
+        .to_owned())
+}
+
+fn text(path: &Path) -> Result<&str> {
+    path.to_str()
+        .ok_or_else(|| Error(format!("{} is not valid UTF-8", path.display())))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::repository::tests::run_git;
+
+    const ONE: AssignmentId = AssignmentId(1);
+    const TWO: AssignmentId = AssignmentId(2);
+
+    struct Setup {
+        _temp: tempfile::TempDir,
+        project: PathBuf,
+        slot: PathBuf,
+        workspace: Workspace,
+    }
+
+    impl Setup {
+        fn new() -> Self {
+            let temp = tempfile::tempdir().unwrap();
+            let project = temp.path().join("project");
+            fs::create_dir_all(project.join("deps")).unwrap();
+            run_git(&project, &["init", "--quiet"]);
+            run_git(&project, &["config", "user.name", "Test"]);
+            run_git(&project, &["config", "user.email", "test@example.invalid"]);
+            fs::write(project.join(".gitignore"), "deps\n.env\n").unwrap();
+            fs::write(project.join("code"), "original").unwrap();
+            fs::write(project.join("deps/library"), "v1").unwrap();
+            fs::write(project.join(".env"), "SECRET").unwrap();
+            run_git(&project, &["add", "."]);
+            run_git(&project, &["commit", "--quiet", "--message", "start"]);
+            let workspace = Workspace {
+                copy: vec![".env".into()],
+                clone: vec!["deps".into()],
+                ..Workspace::default()
+            };
+            let slot = temp.path().join("slots/1");
+            Self {
+                _temp: temp,
+                project,
+                slot,
+                workspace,
+            }
+        }
+
+        fn slot(&self) -> Slot<'_> {
+            Slot {
+                project: &self.project,
+                directory: self.slot.clone(),
+            }
+        }
+
+        fn start(&self, id: AssignmentId) -> String {
+            self.slot().start(id, &self.workspace, u64::MAX).unwrap()
+        }
+
+        fn read(&self, name: &str) -> String {
+            fs::read_to_string(self.slot.join(name)).unwrap_or_else(|_| "missing".into())
+        }
+
+        fn write(&self, name: &str, content: &str) {
+            fs::write(self.slot.join(name), content).unwrap();
+        }
+    }
+
+    #[test]
+    fn a_new_slot_has_the_code_dependencies_and_ignored_files() {
+        let setup = Setup::new();
+        fs::write(setup.project.join("code"), "unfinished change by the user").unwrap();
+        setup.start(ONE);
+        assert_eq!(setup.read("code"), "original");
+        assert_eq!(setup.read("deps/library"), "v1");
+        assert_eq!(setup.read(".env"), "SECRET");
+    }
+
+    #[test]
+    fn cloned_files_are_older_than_the_checked_out_code() {
+        let setup = Setup::new();
+        std::thread::sleep(std::time::Duration::from_millis(20));
+        fs::write(setup.project.join("deps/library"), "built later").unwrap();
+        setup.start(ONE);
+        let modified = |name| {
+            fs::metadata(setup.slot.join(name))
+                .unwrap()
+                .modified()
+                .unwrap()
+        };
+        assert!(modified("deps/library") < modified("code"));
+    }
+
+    #[test]
+    fn assignments_take_turns_in_a_slot_without_losing_work() {
+        let setup = Setup::new();
+        setup.start(ONE);
+        setup.write("code", "first");
+        setup.write("new", "first");
+        setup.slot().save().unwrap();
+
+        setup.start(TWO);
+        assert_eq!(
+            (setup.read("code"), setup.read("new")),
+            ("original".into(), "missing".into())
+        );
+        setup.write("deps/library", "v2");
+        setup.slot().save().unwrap();
+
+        setup
+            .slot()
+            .resume(ONE, &setup.workspace, u64::MAX)
+            .unwrap();
+        assert_eq!(
+            (setup.read("code"), setup.read("new")),
+            ("first".into(), "first".into())
+        );
+        assert_eq!(
+            setup.read("deps/library"),
+            "v2",
+            "ignored files stay in the slot"
+        );
+    }
+
+    #[test]
+    fn finished_work_is_one_commit_without_ignored_files() {
+        let setup = Setup::new();
+        let base = setup.start(ONE);
+        setup.write("code", "half");
+        setup.slot().save().unwrap();
+        setup.write("code", "done");
+        assert!(setup.slot().finish(&base, "Add the feature").unwrap());
+
+        let log = run(&setup.project, &["log", "--format=%s", &work_branch(ONE)]).unwrap();
+        assert_eq!(log, "Add the feature\nstart");
+        let range = format!("{base}..{}", work_branch(ONE));
+        let files = run(&setup.project, &["diff", "--name-only", &range]).unwrap();
+        assert_eq!(files, "code");
+    }
+
+    #[test]
+    fn finishing_without_changes_makes_no_commit() {
+        let setup = Setup::new();
+        let base = setup.start(ONE);
+        assert!(!setup.slot().finish(&base, "Nothing").unwrap());
+    }
+
+    #[test]
+    fn the_users_hooks_and_checkout_are_left_alone() {
+        let setup = Setup::new();
+        let hook = setup.project.join(".git/hooks/pre-commit");
+        fs::write(&hook, "#!/bin/sh\nexit 1\n").unwrap();
+        fs::set_permissions(&hook, std::os::unix::fs::PermissionsExt::from_mode(0o755)).unwrap();
+        let branch = run(&setup.project, &["branch", "--show-current"]).unwrap();
+        let base = setup.start(ONE);
+        setup.write("code", "done");
+        assert!(setup.slot().finish(&base, "Work").unwrap());
+        assert_eq!(
+            run(&setup.project, &["branch", "--show-current"]).unwrap(),
+            branch
+        );
+        assert_eq!(run(&setup.project, &["status", "--porcelain"]).unwrap(), "");
+    }
+
+    #[test]
+    fn a_slot_that_grew_too_large_starts_from_a_fresh_clone() {
+        let setup = Setup::new();
+        setup.start(ONE);
+        setup.write("deps/junk", "x");
+        setup.slot().save().unwrap();
+        setup.slot().start(TWO, &setup.workspace, 0).unwrap();
+        assert_eq!(
+            (setup.read("deps/library"), setup.read("deps/junk")),
+            ("v1".into(), "missing".into())
+        );
+        assert_eq!(setup.read("code"), "original");
+    }
+
+    #[test]
+    fn a_damaged_slot_is_created_again() {
+        let setup = Setup::new();
+        setup.start(ONE);
+        setup.slot().save().unwrap();
+        fs::remove_file(setup.slot.join(".git")).unwrap();
+        setup.start(TWO);
+        assert_eq!(setup.read("code"), "original");
+    }
+
+    #[test]
+    fn a_file_that_git_would_commit_is_not_copied() {
+        let mut setup = Setup::new();
+        fs::write(setup.project.join("notes"), "private").unwrap();
+        setup.workspace.copy = vec!["notes".into()];
+        let error = setup
+            .slot()
+            .start(ONE, &setup.workspace, u64::MAX)
+            .unwrap_err();
+        assert!(error.to_string().contains("does not ignore"), "{error}");
+    }
+}
