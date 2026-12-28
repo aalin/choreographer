@@ -1,6 +1,7 @@
 //! What the TUI knows and how it reacts. Nothing here touches the terminal or the network.
 
 use crate::form::{Form, Outcome, Purpose};
+use crate::review::Reviewing;
 use choreographer_core::assignment::{Assignment, AssignmentId, AssignmentState};
 use choreographer_core::graph::{Proposal, ProposalId, Task, TaskId};
 use choreographer_core::project::{Project, ProjectState};
@@ -52,6 +53,10 @@ pub enum Confirm {
     Cancel(AssignmentId),
     /// Accept what the user saw, even if something newer has arrived since.
     Accept(ProposalId, i64),
+    /// Approve the work that is shown.
+    Approve,
+    /// Leave the review and lose the comments.
+    LeaveReview,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -92,6 +97,8 @@ pub struct App {
     /// of a list that grows. Drawing limits it to what exists.
     pub scroll: Cell<usize>,
     /// Something went wrong with the last action.
+    /// The finished work that the user reads.
+    pub reviewing: Option<Reviewing>,
     pub notice: Option<String>,
     pub confirming: Option<Confirm>,
     /// The request that stops the project before the TUI closes.
@@ -115,6 +122,7 @@ impl App {
             proposal_hidden: false,
             chat: Vec::new(),
             scroll: Cell::new(0),
+            reviewing: None,
             notice: None,
             confirming: None,
             stop_request: None,
@@ -172,6 +180,18 @@ impl App {
                 (KeyCode::Char('y'), Confirm::Accept(proposal, revision)) => {
                     self.send(|_| Command::Accept { proposal, revision })
                 }
+                (KeyCode::Char('y'), Confirm::Approve) => {
+                    let Some(reviewing) = &self.reviewing else {
+                        return Vec::new();
+                    };
+                    let assignment = reviewing.review.assignment;
+                    let commit = reviewing.review.commit.clone();
+                    self.send(|_| Command::Approve { assignment, commit })
+                }
+                (KeyCode::Char('y'), Confirm::LeaveReview) => {
+                    self.reviewing = None;
+                    Vec::new()
+                }
                 _ => Vec::new(),
             };
         }
@@ -205,6 +225,13 @@ impl App {
                 }
                 _ => {}
             }
+        }
+        if self.screen == Screen::Work
+            && self.reviewing.is_some()
+            && !matches!(key.code, KeyCode::Tab | KeyCode::BackTab)
+        {
+            self.review_key(key.code);
+            return Vec::new();
         }
         // Keys for an assignment only work where it can be seen.
         let selected = self.selected().filter(|_| self.screen == Screen::Work);
@@ -254,6 +281,10 @@ impl App {
                 self.form = Some(Form::new(Purpose::Answer { assignment }));
                 Vec::new()
             }
+            KeyCode::Enter if state == Some(AssignmentState::InReview) => {
+                let assignment = self.selected.expect("a state means there is a selection");
+                self.send(|_| Command::ReadReview { assignment })
+            }
             KeyCode::Char('c') if state.is_some_and(|state| !state.is_finished()) => {
                 self.confirming = self.selected.map(Confirm::Cancel);
                 Vec::new()
@@ -273,6 +304,53 @@ impl App {
                 vec![Action::Reconnect { start: true }]
             }
             _ => Vec::new(),
+        }
+    }
+
+    fn review_key(&mut self, key: KeyCode) {
+        let Some(reviewing) = &mut self.reviewing else {
+            return;
+        };
+        match key {
+            KeyCode::Down | KeyCode::Char('j') => reviewing.move_by(1),
+            KeyCode::Up | KeyCode::Char('k') => reviewing.move_by(-1),
+            KeyCode::PageDown => reviewing.move_by(PAGE as isize),
+            KeyCode::PageUp => reviewing.move_by(-(PAGE as isize)),
+            KeyCode::Right | KeyCode::Char(']') => reviewing.move_to_file(true),
+            KeyCode::Left | KeyCode::Char('[') => reviewing.move_to_file(false),
+            KeyCode::Char('c') => {
+                let row = reviewing.cursor;
+                if reviewing.file(row).is_none() {
+                    self.notice = Some("Move to a line of a file to comment on it".into());
+                    return;
+                }
+                let mut form = Form::new(Purpose::Comment { row });
+                form.text = reviewing.comments.get(&row).cloned().unwrap_or_default();
+                self.form = Some(form);
+            }
+            KeyCode::Char('r') => self.form = Some(Form::new(Purpose::Changes)),
+            // An approval would drop the comments.
+            KeyCode::Char('a') if !reviewing.comments.is_empty() => {
+                self.notice = Some("Send your comments with r, or leave to drop them".into());
+            }
+            KeyCode::Char('a') => self.confirming = Some(Confirm::Approve),
+            KeyCode::Esc | KeyCode::Char('q') if reviewing.comments.is_empty() => {
+                self.reviewing = None;
+            }
+            KeyCode::Esc | KeyCode::Char('q') => self.confirming = Some(Confirm::LeaveReview),
+            _ => {}
+        }
+    }
+
+    /// Closes the review when a decision was made, here or in another client.
+    fn check_review(&mut self) {
+        let waiting = |id| {
+            let mut assignments = self.assignments.iter();
+            assignments.any(|a| a.id == id && a.state == AssignmentState::InReview)
+        };
+        let shown = self.reviewing.as_ref().map(|r| r.review.assignment);
+        if shown.is_some_and(|id| !waiting(id)) {
+            self.reviewing = None;
         }
     }
 
@@ -380,6 +458,34 @@ impl App {
                 self.scroll.set(0);
                 self.send(|path| Command::Tell { path, text })
             }
+            Purpose::Comment { row } => {
+                if let Some(reviewing) = &mut self.reviewing {
+                    if text.is_empty() {
+                        reviewing.comments.remove(&row);
+                    } else {
+                        reviewing.comments.insert(row, text);
+                    }
+                }
+                Vec::new()
+            }
+            Purpose::Changes => {
+                let Some(reviewing) = &self.reviewing else {
+                    return Vec::new();
+                };
+                let comment = reviewing.message(&text);
+                if comment.is_empty() {
+                    self.notice = Some("Say what has to change".into());
+                    return Vec::new();
+                }
+                let assignment = reviewing.review.assignment;
+                let commit = reviewing.review.commit.clone();
+                // The comments stay until the daemon confirms the new state.
+                self.send(|_| Command::RequestChanges {
+                    assignment,
+                    commit,
+                    comment,
+                })
+            }
             Purpose::Rejection { proposal } => self.send(|_| Command::Reject {
                 proposal,
                 comment: text,
@@ -435,6 +541,7 @@ impl App {
                     Some(known) => *known = assignment,
                     None => self.assignments.push(assignment),
                 }
+                self.check_review();
             }
             Event::Activity { assignment, line } => {
                 if self.selected == Some(assignment) {
@@ -472,6 +579,7 @@ impl App {
             Reply::Opened(opened) => {
                 self.project = Some(opened.project);
                 self.assignments = opened.assignments;
+                self.check_review();
                 self.log = opened.history;
                 self.plan = opened.plan;
                 self.chat = opened.chat;
@@ -484,11 +592,14 @@ impl App {
                     self.activity = lines;
                 }
             }
-            Reply::Done
-            | Reply::Projects { .. }
-            | Reply::Plan(_)
-            | Reply::Review(_)
-            | Reply::Text { .. } => {}
+            Reply::Review(review) => {
+                let found = self.selected().filter(|a| a.id == review.assignment);
+                if let Some(assignment) = found {
+                    let summary = assignment.summary.clone().unwrap_or_default();
+                    self.reviewing = Some(Reviewing::new(*review, &summary));
+                }
+            }
+            Reply::Done | Reply::Projects { .. } | Reply::Plan(_) | Reply::Text { .. } => {}
         }
         Vec::new()
     }
@@ -870,5 +981,61 @@ pub mod tests {
         assert_eq!(app.screen, Screen::Plan);
         press(&mut app, 'c');
         assert_eq!(app.confirming, None);
+    }
+
+    pub fn reviewing() -> App {
+        let mut app = working(vec![assignment(1, AssignmentState::InReview)]);
+        app.update(Message::Key(KeyCode::Enter.into()));
+        let result = Reply::Review(Box::new(crate::review::tests::review()));
+        app.update(Message::Server(ServerMessage::Response { id: 9, result }));
+        app
+    }
+
+    #[test]
+    fn finished_work_is_opened_and_approved() {
+        let mut app = working(vec![assignment(1, AssignmentState::InReview)]);
+        let read = Command::ReadReview {
+            assignment: AssignmentId(1),
+        };
+        assert_eq!(
+            app.update(Message::Key(KeyCode::Enter.into())),
+            [Action::Send(read)]
+        );
+
+        let mut app = reviewing();
+        press(&mut app, 'a');
+        let (assignment_id, commit) = (AssignmentId(1), "abc".to_owned());
+        let approve = Command::Approve {
+            assignment: assignment_id,
+            commit,
+        };
+        assert_eq!(press(&mut app, 'y'), [Action::Send(approve)]);
+        let assignment = assignment(1, AssignmentState::Approved);
+        event(&mut app, Event::AssignmentChanged { assignment });
+        assert!(app.reviewing.is_none());
+    }
+
+    #[test]
+    fn comments_are_sent_together_and_never_lost_by_accident() {
+        let mut app = reviewing();
+        press(&mut app, 'c');
+        assert!(app.form.is_none(), "the summary has no place for a comment");
+        press(&mut app, ']');
+        press(&mut app, 'c');
+        enter(&mut app, "Split this");
+        press(&mut app, 'a');
+        assert_eq!(app.confirming, None);
+        press(&mut app, 'q');
+        assert_eq!(app.confirming, Some(Confirm::LeaveReview));
+        press(&mut app, 'n');
+
+        press(&mut app, 'r');
+        let request = Command::RequestChanges {
+            assignment: AssignmentId(1),
+            commit: "abc".into(),
+            comment: "Almost\n\nsrc/a.rs:\nSplit this".into(),
+        };
+        assert_eq!(enter(&mut app, "Almost"), [Action::Send(request)]);
+        assert!(app.reviewing.is_some(), "the daemon may refuse it");
     }
 }

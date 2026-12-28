@@ -239,10 +239,10 @@ Goal: the complete loop works for one worker at a time. This is the first versio
 - [ ] Review policy
   - [ ] Let the planner suggest human or agent review for each task
   - [ ] Let `choreographer.toml` require human review for everything or for certain paths
-- [ ] Human review in the TUI
-  - [ ] Show the summary, check results, changed files and a unified diff
-  - [ ] Comment on a file or hunk
-  - [ ] Approve, request changes or reject
+- [x] Human review in the TUI
+  - [x] Show the summary, check results, changed files and a unified diff
+  - [x] Comment on a file or hunk
+  - [x] Approve, request changes or reject
 - [ ] Agent review
   - [ ] Start a separate read-only session with the specification and the diff
   - [ ] Require a structured verdict with findings

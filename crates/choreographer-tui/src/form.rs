@@ -15,6 +15,12 @@ pub enum Purpose {
     },
     /// Something for the planner.
     Message,
+    /// About the row of a review.
+    Comment {
+        row: usize,
+    },
+    /// What the worker has to change in general.
+    Changes,
     /// Why the user rejects a proposal.
     Rejection {
         proposal: ProposalId,

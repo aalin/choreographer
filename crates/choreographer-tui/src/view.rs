@@ -1,6 +1,7 @@
 //! Drawing the TUI.
 
 mod plan;
+mod review;
 
 use crate::app::{App, Confirm, Connection, Screen};
 use crate::form::{Form, Purpose};
@@ -29,7 +30,7 @@ pub fn draw(frame: &mut Frame<'_>, app: &App) {
         (attention.len() as u16 + 2).min(frame.area().height / 2)
     };
     let work_height = match app.assignments.len() as u16 {
-        _ if app.screen != Screen::Work => 0,
+        _ if app.screen != Screen::Work || app.reviewing.is_some() => 0,
         0 => 0,
         count => (count + 2).min(frame.area().height / 3),
     };
@@ -49,7 +50,7 @@ pub fn draw(frame: &mut Frame<'_>, app: &App) {
     draw_work(frame, app, work);
     let body = match &app.form {
         // What the user writes about stays visible.
-        Some(form) if app.screen != Screen::Work => {
+        Some(form) if app.screen != Screen::Work || app.reviewing.is_some() => {
             let parts = [Constraint::Fill(1), Constraint::Percentage(40)];
             let [body, bottom] = Layout::vertical(parts).areas(activity);
             draw_form(frame, app, form, bottom);
@@ -61,6 +62,9 @@ pub fn draw(frame: &mut Frame<'_>, app: &App) {
         plan::draw_plan(frame, app, body);
     } else if app.screen == Screen::Planner {
         plan::draw_chat(frame, app, body);
+    } else if let Some(reviewing) = &app.reviewing {
+        let title = app.selected().map(|a| format!("#{} {}", a.id.0, a.title));
+        review::draw_review(frame, reviewing, &title.unwrap_or_default(), body);
     } else if let Some(form) = &app.form {
         draw_form(frame, app, form, activity);
     } else if let Some(assignment) = app.selected() {
@@ -171,6 +175,10 @@ fn draw_details(frame: &mut Frame<'_>, app: &App, assignment: &Assignment, area:
                 .map(|line| line.fg(color).into()),
         );
     }
+    if let Some(problem) = &assignment.problem {
+        let text = format!("It could not be merged: {problem}");
+        result.extend(wrap(&text, width).into_iter().map(|line| line.red().into()));
+    }
     let mut lines: Vec<Line<'_>> = Vec::new();
     for text in &app.activity {
         let color = if text.starts_with("> ") {
@@ -210,6 +218,8 @@ fn draw_form(frame: &mut Frame<'_>, app: &App, form: &Form, area: Rect) {
     let mut lines = Vec::new();
     let title = match &form.purpose {
         Purpose::Message => " Write to the planner ".into(),
+        Purpose::Comment { .. } => " Your comment, or nothing to remove it ".into(),
+        Purpose::Changes => " What has to change? Your comments are sent too ".into(),
         Purpose::Rejection { .. } => " Why not? The planner reads your comment ".into(),
         Purpose::Title => " New task: title ".into(),
         Purpose::Description { title } => format!(" {title}: what has to be done? "),
@@ -307,6 +317,15 @@ fn attention(app: &App) -> Vec<String> {
             "Press o to decide about a change of the plan: {reason}"
         ));
     }
+    let waiting = app.assignments.iter();
+    let waiting = waiting.filter(|a| a.state == AssignmentState::InReview);
+    let waiting: Vec<_> = waiting.map(|a| format!("#{}", a.id.0)).collect();
+    if !waiting.is_empty() && app.reviewing.is_none() {
+        lines.push(format!(
+            "Finished work needs your review: {}",
+            waiting.join(", ")
+        ));
+    }
     let asking = app
         .assignments
         .iter()
@@ -344,6 +363,18 @@ fn footer_line(app: &App) -> Line<'static> {
         Some(Confirm::Accept(id, _)) => {
             return format!(" Accept proposal {}? y/n", id.0).yellow().into();
         }
+        Some(Confirm::Approve) => {
+            let failed = app.reviewing.as_ref().map_or(0, |r| r.failed_checks());
+            return match failed {
+                0 => " Approve and merge this work? y/n".yellow().into(),
+                _ => " Approve and merge this work although checks failed? y/n"
+                    .red()
+                    .into(),
+            };
+        }
+        Some(Confirm::LeaveReview) => {
+            return " Leave the review and drop your comments? y/n".red().into();
+        }
         None => {}
     }
     if let Some(notice) = &app.notice {
@@ -359,6 +390,10 @@ fn footer_line(app: &App) -> Line<'static> {
         };
         return keys.dark_gray().into();
     }
+    if app.reviewing.is_some() && app.screen == Screen::Work {
+        let keys = " a approve   r request changes   c comment   \u{2191}\u{2193} line   \u{2190}\u{2192} file   esc back";
+        return keys.dark_gray().into();
+    }
     let mut keys = Vec::new();
     if app.connection == Connection::Connected {
         let selected = app.selected().filter(|_| app.screen == Screen::Work);
@@ -372,8 +407,11 @@ fn footer_line(app: &App) -> Line<'static> {
         }
         match selected.map(|assignment| assignment.state) {
             Some(AssignmentState::NeedsInput) => keys.extend(["a answer", "c cancel"]),
+            Some(AssignmentState::InReview) => keys.extend(["enter review", "c reject"]),
             Some(AssignmentState::Failed) => keys.extend(["r retry", "c cancel"]),
-            Some(AssignmentState::Queued | AssignmentState::Running) => keys.push("c cancel"),
+            Some(
+                AssignmentState::Queued | AssignmentState::Running | AssignmentState::Approved,
+            ) => keys.push("c cancel"),
             _ => {}
         }
         keys.extend(["tab screen", "m planner", "n new task"]);
@@ -403,7 +441,7 @@ fn footer_line(app: &App) -> Line<'static> {
 mod tests {
     use super::*;
     use crate::app::Message;
-    use crate::app::tests::{assignment, entry, opened, proposing, says, working};
+    use crate::app::tests::{assignment, entry, opened, proposing, reviewing, says, working};
     use choreographer_core::assignment::Question;
     use choreographer_core::protocol::Speaker;
     use ratatui::Terminal;
@@ -454,6 +492,24 @@ mod tests {
         ] {
             assert!(screen.contains(text), "{text} is missing in\n{screen}");
         }
+    }
+
+    #[test]
+    fn a_review_shows_checks_the_diff_and_comments() {
+        let mut app = reviewing();
+        let shown = screen(&app);
+        assert!(
+            shown.contains("failed: make test") && shown.contains("it broke"),
+            "{shown}"
+        );
+        app.update(Message::Key(KeyCode::Char(']').into()));
+        app.update(Message::Key(KeyCode::Char('c').into()));
+        app.update(Message::Paste("Split this".into()));
+        app.update(Message::Key(KeyCode::Enter.into()));
+        assert!(screen(&app).contains("Split this"));
+        app.update(Message::Key(KeyCode::PageDown.into()));
+        let shown = screen(&app);
+        assert!(shown.contains("11 + -- new"), "{shown}");
     }
 
     fn tab(app: &mut App) {
@@ -545,6 +601,8 @@ mod tests {
         for (width, height) in [(1, 1), (5, 3), (20, 5)] {
             let mut terminal = Terminal::new(TestBackend::new(width, height)).unwrap();
             let mut proposing = proposing();
+            let reviewing = reviewing();
+            terminal.draw(|frame| draw(frame, &reviewing)).unwrap();
             for screen in Screen::ALL {
                 app.screen = screen;
                 proposing.screen = screen;

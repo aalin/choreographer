@@ -5,6 +5,7 @@
 
 mod app;
 mod form;
+mod review;
 mod view;
 
 use app::{Action, App, Message};
