@@ -24,7 +24,7 @@ use tracing::warn;
 
 pub const OUTPUT: &str = "output.jsonl";
 pub(crate) const ERRORS: &str = "errors.log";
-/// How long an agent may take to end its turn after it was interrupted.
+/// How long an agent may take to end after it was interrupted.
 pub(crate) const GRACE: Duration = Duration::from_secs(10);
 const TICK: Duration = Duration::from_secs(1);
 const FAMILY_INTERVAL: Duration = Duration::from_secs(5);
@@ -67,6 +67,11 @@ impl Active {
             read: None,
         }
     }
+
+    /// The agent did what the run is for.
+    fn has_reported(&self) -> bool {
+        self.report.is_some() || self.verdict.is_some()
+    }
 }
 
 /// Why a run has to end early.
@@ -92,7 +97,7 @@ pub struct Context {
     pub mark: String,
 }
 
-/// How the agent's process ended its turn.
+/// How the last turn of the agent's process ended, if it has.
 #[derive(Default)]
 struct Turn {
     finished: bool,
@@ -100,8 +105,8 @@ struct Turn {
 }
 
 impl Server {
-    /// Runs one turn of an agent. A turn that ends normally is incomplete until the caller
-    /// finds that the agent reported something.
+    /// Runs an agent for one prompt. It can add turns of its own, and the last one counts. A turn
+    /// that ends normally is incomplete until the caller finds that the agent reported something.
     pub(crate) fn converse(
         &self,
         context: &Context,
@@ -159,6 +164,12 @@ impl Server {
                             warn!(%error, "could not store the session of an agent");
                         }
                     }
+                    AgentEvent::Started => {
+                        // After a report nothing is left to do, so a new turn gets no more time.
+                        if !self.state().runs[&context.owner].has_reported() {
+                            turn = Turn::default();
+                        }
+                    }
                     AgentEvent::Finished {
                         error, cost_usd, ..
                     } => {
@@ -166,7 +177,11 @@ impl Server {
                             finished: true,
                             error,
                         };
-                        *cost = cost_usd;
+                        // A total that only grows. A smaller one means that the agent does not
+                        // know it.
+                        if cost_usd > *cost {
+                            *cost = cost_usd;
+                        }
                     }
                     AgentEvent::Message(_) | AgentEvent::ToolUse(_) | AgentEvent::Limits(_) => {}
                 }
@@ -215,7 +230,7 @@ impl Server {
     }
 
     /// Runs a command until it ends or the run is stopped, and cleans up what it leaves
-    /// behind. `on_line` returns whether the process should end now by itself.
+    /// behind. `on_line` returns whether the process should end by itself, as things are now.
     pub(crate) fn supervise(
         &self,
         context: &Context,
@@ -282,6 +297,8 @@ impl Server {
                     last_output = Instant::now();
                     if on_line(&line) {
                         finished.get_or_insert(last_output);
+                    } else {
+                        finished = None;
                     }
                 }
                 Err(RecvTimeoutError::Disconnected) => break,
@@ -309,7 +326,9 @@ impl Server {
                     context.owner,
                     Stop::Limit(format!("Longer than {minutes} minutes")),
                 );
-            } else if finished.is_some_and(|finished| finished.elapsed() > GRACE) {
+            } else if finished
+                .is_some_and(|finished| finished.elapsed().as_secs_f64() > limits.finish_seconds)
+            {
                 // The turn is over, but the agent waits for something in the background.
                 if let Some(process) = &process {
                     process::stop(process, GRACE)?;

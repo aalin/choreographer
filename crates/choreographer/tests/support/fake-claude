@@ -46,9 +46,20 @@ limits() {
 		$(($2 / 100)) $(($2 % 100)) $later
 }
 
+start_turn() {
+	echo '{"type":"system","subtype":"init"}'
+}
+
+# Like Claude Code, it reports the cost of the whole session. Each turn costs 0.25. An empty turn
+# costs nothing, so it passes the number of the turn before.
+finish_turn() {
+	set -- "${1:-$turn}"
+	printf '{"type":"result","subtype":"success","is_error":false,"total_cost_usd":%d.%02d}\n' \
+		$(($1 / 4)) $(($1 % 4 * 25))
+}
+
 trap 'exit 0' INT
+start_turn
 # shellcheck source=crates/choreographer/tests/support/fake-agent
 . "$(dirname "$0")/fake-agent"
-# Like Claude Code, it reports the cost of the whole session. Each turn costs 0.25.
-printf '{"type":"result","subtype":"success","is_error":false,"total_cost_usd":%d.%02d}\n' \
-	$((turn / 4)) $((turn % 4 * 25))
+finish_turn

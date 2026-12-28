@@ -31,6 +31,7 @@ claude -p --verbose --input-format stream-json --output-format stream-json \
   | SIGTERM | exits with 143 in about 1 s | none |
 
   Exit code 0 does not mean success. Only a `result` with subtype `success` does. The control message is what the Agent SDK uses, but the CLI documentation does not describe it, so SIGINT is the fallback.
+- **One process can have several turns**, each from a `system` event with subtype `init` to a `result`. If a command was still running in the background when a session ended, the next `--resume` begins with an empty turn about it, and the real turn follows at once. The last `result` counts. An agent that stays open for 10 seconds after it (`finish_seconds`) is stopped. After `submit_work`, `ask_question` or `submit_review`, further turns do not extend this time.
 - **Auto mode works unattended.** It wrote files and ran commands without prompts.
 - **Denied actions are listed** in `permission_denials` on the `result` event, with the tool and its input. The agent also sees the denial and carries on, so the turn still ends with `success`.
 - **`total_cost_usd` covers the whole session**, not only the run. In 14 resumed runs of one session it only grew, up to $3.07, while `usage` covered the single run. The [documentation](https://code.claude.com/docs/en/agent-sdk/cost-tracking) confirms this since version 2.1.277. Before that, each run started at zero. The totals are saved when the process exits normally, so the cost of a killed run is probably lost. `--max-budget-usd` still counts only the current run.

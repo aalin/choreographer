@@ -79,6 +79,8 @@ pub fn events(event: &Value) -> Vec<AgentEvent> {
             let blocks = event["message"]["content"].as_array();
             blocks.into_iter().flatten().filter_map(block).collect()
         }
+        // Comes first in every turn, before the model answers.
+        Some("system") if event["subtype"] == "init" => vec![AgentEvent::Started],
         Some("result") => vec![finished(event)],
         Some("rate_limit_event") => limits(&event["rate_limit_info"]).into_iter().collect(),
         _ => Vec::new(),
@@ -284,5 +286,29 @@ mod tests {
 
         let line = r#"{"type":"result","subtype":"error_max_budget_usd","is_error":true}"#;
         assert_eq!(shown(line), ["Turn failed: error_max_budget_usd"]);
+    }
+
+    // Shortened from the output of a session whose last process left a command running.
+    #[test]
+    fn a_resumed_session_can_begin_with_an_empty_turn() {
+        let output = r#"
+{"type":"system","subtype":"task_notification","status":"stopped","reason":"unfinished_at_resume"}
+{"type":"system","subtype":"init"}
+{"type":"result","subtype":"success","is_error":false,"num_turns":0,"result":"","origin":{"kind":"task-notification"},"result_index":0,"total_cost_usd":0.5}
+{"type":"system","subtype":"init"}
+{"type":"assistant","message":{"content":[{"type":"text","text":"Working."}]}}"#;
+        assert_eq!(
+            read(output),
+            [
+                AgentEvent::Started,
+                AgentEvent::Finished {
+                    error: None,
+                    cost_usd: Some(0.5),
+                    denied: Vec::new()
+                },
+                AgentEvent::Started,
+                AgentEvent::Message("Working.".into()),
+            ]
+        );
     }
 }

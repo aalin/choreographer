@@ -5,6 +5,7 @@ What a contributor can trip over. The linked records and code comments have the 
 ## Agents
 
 - **Exit code 0 does not mean success.** With Claude only a `result` event with subtype `success` does, and with Codex only `turn.completed`. See decisions [1](decisions/0001-controlling-claude.md) and [2](decisions/0002-controlling-codex.md).
+- **A `result` event of Claude is not always the end.** Claude can begin another turn in the same process, for example after a notification about a background command. A new `init` event therefore cancels the wait for the process to end, unless the agent has already reported. See [decision 1](decisions/0001-controlling-claude.md).
 - **Deny rules do not stop a push.** `supervise.rs` makes every push URL invalid through git's environment variables instead. This applies to everything in a run, also to setup commands and checks.
 - **Your own hooks and settings apply** to all agents. MCP servers do not, and with Codex neither do plugins and apps.
 - **A resumed Codex session forgets its sandbox**, so every turn passes all settings again.

@@ -506,6 +506,44 @@ fn a_silent_worker_is_stopped() {
     assert!(failed.summary.unwrap().contains("No output"));
 }
 
+/// Does not wait long for an agent that is done.
+const IMPATIENT: &str = "[limits]\nfinish_seconds = 1";
+
+#[test]
+fn a_worker_that_continues_after_an_empty_turn_is_not_stopped() {
+    let workers = Workers::with_settings(IMPATIENT);
+    let mut client = workers.setup.open();
+    let script = "finish_turn 0; start_turn; pause 4; echo x > new; submit changed Done";
+    add(&mut client, &workers, "Resumed", script);
+    let assignment = wait(&mut client, &workers, AssignmentState::InReview);
+    let runs: Vec<_> = assignment.runs.iter().map(ToString::to_string).collect();
+    assert_eq!(runs, ["work $0.25"]);
+}
+
+#[test]
+fn a_worker_that_is_done_but_does_not_end_is_stopped() {
+    let workers = Workers::with_settings(IMPATIENT);
+    let mut client = workers.setup.open();
+    // Without a result it is reminded, so it has not failed.
+    let script = "[ $turn = 1 ] || submit no_change Done; finish_turn; hang";
+    add(&mut client, &workers, "Stays open", script);
+    let assignment = wait(&mut client, &workers, AssignmentState::Done);
+    assert_eq!(assignment.runs.len(), 2);
+}
+
+#[test]
+fn a_worker_that_reported_cannot_go_on_with_new_turns() {
+    let workers = Workers::with_settings(IMPATIENT);
+    let mut client = workers.setup.open();
+    let turns = "while :; do finish_turn; start_turn; sleep 0.2; done";
+    let script = format!("ask 'Continue?'; {turns}");
+    add(&mut client, &workers, "Asks", &script);
+    wait(&mut client, &workers, AssignmentState::NeedsInput);
+    let script = format!("submit no_change Done; {turns}");
+    add(&mut client, &workers, "Submits", &script);
+    wait_for(&mut client, &workers, 1, AssignmentState::Done);
+}
+
 #[test]
 fn setup_commands_need_trust_and_come_from_the_users_checkout() {
     let workers = Workers::with_settings(
