@@ -1,7 +1,14 @@
 [workspace]
 resolver = "3"
-members = ["crates/*"]
-# Leave the future GUI crate out of this list, so that normal builds never compile gpui.
+# Listed by name, because a glob takes every stray folder in `crates/` for a crate.
+members = [
+    "crates/choreographer",
+    "crates/choreographer-client",
+    "crates/choreographer-core",
+    "crates/choreographer-daemon",
+    "crates/choreographer-tui",
+]
+# The same list for now. Leave the future GUI crate out of it, so that normal builds never compile gpui.
 default-members = [
     "crates/choreographer",
     "crates/choreographer-client",
