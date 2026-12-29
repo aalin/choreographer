@@ -1,5 +1,6 @@
 //! What happens to an assignment when one of its runs ends.
 
+use crate::graph::{TaskId, listed};
 use crate::progress::WorkProgress;
 use crate::question::{Part, Pointer, QuestionId};
 use crate::usage::{RunUsage, Usage};
@@ -102,6 +103,86 @@ pub struct Assignment {
     /// because of this keeps the reason until it is handed in again.
     #[serde(default)]
     pub fit: Box<Fit>,
+    /// The tasks of a group in the order of the work. Empty if the assignment has a single task.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub group: Vec<Member>,
+}
+
+/// A task that a worker got together with others.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Member {
+    pub task: TaskId,
+    /// Nothing until the work is handed in for the first time.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub result: Option<TaskResult>,
+    /// Why it was not done, or whatever else the worker says about the result.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub reason: String,
+}
+
+/// What became of one task of a group.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum TaskResult {
+    Done,
+    /// It was done already, or something else made it pointless.
+    NotNecessary,
+    /// It opens again when the rest is merged.
+    NotDone,
+}
+
+impl fmt::Display for TaskResult {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(match self {
+            Self::Done => "done",
+            Self::NotNecessary => "not necessary",
+            Self::NotDone => "not done",
+        })
+    }
+}
+
+/// Checks what a worker reports about the tasks that it has. `group` is empty for a single one.
+pub fn check_results(group: &[Member], results: &[Member]) -> Result<(), String> {
+    if group.is_empty() {
+        return match results {
+            [] => Ok(()),
+            _ => Err("you have a single task, so leave out tasks".into()),
+        };
+    }
+    let mut tasks: Vec<_> = group.iter().map(|member| member.task).collect();
+    let all = listed(&tasks);
+    for member in results {
+        let id = member.task.0;
+        let Some(index) = tasks.iter().position(|task| *task == member.task) else {
+            return Err(format!(
+                "tasks has {id} twice, or it is not one of yours. Yours are {all}"
+            ));
+        };
+        tasks.remove(index);
+        match member.result {
+            None => return Err(format!("the result of task {id} is missing")),
+            Some(TaskResult::NotDone) if member.reason.trim().is_empty() => {
+                return Err(format!("say why task {id} was not done"));
+            }
+            Some(_) => {}
+        }
+    }
+    match tasks.is_empty() {
+        true => Ok(()),
+        false => Err(format!(
+            "tasks needs the result of each task that you have. Missing: {}",
+            listed(&tasks)
+        )),
+    }
+}
+
+/// What the work on several tasks is called.
+pub fn group_title(titles: &[&str]) -> String {
+    match titles {
+        [] => String::new(),
+        [title] => (*title).into(),
+        [first, others @ ..] => format!("{first}, and {} more", others.len()),
+    }
 }
 
 /// Whether finished work fits the integration branch as it is now.
@@ -745,5 +826,40 @@ mod tests {
             assert_eq!(state.as_str(), name);
             assert_eq!(AssignmentState::parse(name), Some(state));
         }
+    }
+
+    #[test]
+    fn a_group_needs_a_result_for_each_task() {
+        let member = |task, result, reason: &str| Member {
+            task: TaskId(task),
+            result,
+            reason: reason.into(),
+        };
+        let group = [member(4, None, ""), member(5, None, "")];
+        let (done, not_done) = (Some(TaskResult::Done), Some(TaskResult::NotDone));
+        let four = member(4, done, "");
+        for (results, problem) in [
+            (vec![four.clone(), member(5, not_done, "No access")], None),
+            (vec![four.clone()], Some("Missing: 5")),
+            (vec![four.clone(), four.clone()], Some("4 twice")),
+            (
+                vec![four.clone(), member(6, done, "")],
+                Some("Yours are 4 and 5"),
+            ),
+            (
+                vec![four.clone(), member(5, not_done, " ")],
+                Some("why task 5"),
+            ),
+        ] {
+            let checked = check_results(&group, &results);
+            let found = checked.as_ref().err();
+            assert_eq!(found.is_some(), problem.is_some(), "{found:?}");
+            assert!(
+                found.is_none_or(|found| found.contains(problem.unwrap())),
+                "{found:?}"
+            );
+        }
+        assert!(check_results(&[], &[]).is_ok());
+        assert!(check_results(&[], &[four]).is_err());
     }
 }

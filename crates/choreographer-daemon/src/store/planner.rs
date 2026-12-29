@@ -4,7 +4,7 @@ use super::{ALREADY_ANSWERED, Owner, RunId, Store, asking, now, plan};
 use crate::config::Provider;
 use crate::{Error, Result};
 use choreographer_core::assignment::{AssignmentId, RunEnd};
-use choreographer_core::graph::TaskId;
+use choreographer_core::graph::{TaskId, listed};
 use choreographer_core::image::Image;
 use choreographer_core::project::ProjectId;
 use choreographer_core::protocol::{ChatMessage, Speaker};
@@ -383,7 +383,7 @@ pub(super) fn send_question(
 ) -> Result<Option<ChatMessage>> {
     let sql = "SELECT t.project_id, t.id, t.title FROM tasks t
                JOIN planners p ON p.project_id = t.project_id
-               WHERE t.assignment_id = ?1 AND NOT p.stuck";
+               WHERE t.assignment_id = ?1 AND NOT p.stuck ORDER BY t.id LIMIT 1";
     let read = |row: &Row<'_>| {
         let title: String = row.get(2)?;
         Ok((ProjectId(row.get(0)?), TaskId(row.get(1)?), title))
@@ -399,9 +399,12 @@ pub(super) fn send_question(
     if graph.task(task).is_none() {
         return Ok(None);
     }
+    let work = match graph.group_of(task) {
+        Some(group) => format!("tasks {}", listed(&group.tasks)),
+        None => format!("task {} ({title})", task.0),
+    };
     let mut text = format!(
-        "The worker on task {} ({title}) asks:\n\n{}",
-        task.0,
+        "The worker on {work} asks:\n\n{}",
         describe(parts, "The worker")
     );
     text += "\n\nUse answer_question or pass_on_question in this turn.";
@@ -539,7 +542,7 @@ mod tests {
         ask(&mut store, project, Some(work));
         assert_eq!(waits_for(&store, work), Respondent::User);
         assert_eq!(unread(&store, project), ["Hello"]);
-        let task = store.assignment(work).unwrap().task;
+        let task = store.assignment(work).unwrap().tasks[0].id;
         assert!(store.question_of(project, task, None).is_err());
     }
 
@@ -580,7 +583,7 @@ mod tests {
     fn a_late_answer_cannot_reach_a_newer_question() {
         let (_temp, mut store, project) = setup();
         let id = ask(&mut store, project, None);
-        let task = store.assignment(id).unwrap().task;
+        let task = store.assignment(id).unwrap().tasks[0].id;
         let read = store.unread(project).unwrap().last().map(|m| m.id);
         assert_eq!(store.question_of(project, task, read).unwrap(), id);
 
@@ -614,14 +617,17 @@ mod tests {
         assert_eq!(question.waits_for, Respondent::User);
         assert_eq!(question.recommendation.as_deref(), Some("Take left"));
         assert_eq!(question.recommended, [option(1)]);
-        assert_eq!(store.question_of(project, work.task, None).unwrap(), id);
+        assert_eq!(
+            store.question_of(project, work.tasks[0].id, None).unwrap(),
+            id
+        );
     }
 
     #[test]
     fn a_task_without_a_question_is_named_in_the_error() {
         let (_temp, mut store, project) = setup();
         let id = store.add_task(project, "Task", "x").unwrap();
-        let task = store.assignment(id).unwrap().task;
+        let task = store.assignment(id).unwrap().tasks[0].id;
         let error = store.question_of(project, task, None).unwrap_err();
         assert_eq!(error.0, "task 1 has no open question");
         let error = store.question_of(project, TaskId(9), None).unwrap_err();

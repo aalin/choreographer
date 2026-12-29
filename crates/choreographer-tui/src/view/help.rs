@@ -264,6 +264,11 @@ const KEYS: [(&str, &[(&str, &str)]); 11] = [
                 "choose the model for a task that has not started, if your settings offer several",
             ),
             (
+                "U",
+                "dissolve the group of the selected task. One worker does all tasks of a group \
+                 together; without it, each starts on its own",
+            ),
+            (
                 "p",
                 "pause or resume: running work goes on, nothing new starts",
             ),

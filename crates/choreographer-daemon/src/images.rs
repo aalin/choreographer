@@ -7,6 +7,7 @@ use crate::server::State;
 use crate::{Error, Result};
 pub use choreographer_client::images::directory;
 use choreographer_client::{Paths, images};
+use choreographer_core::graph::Task;
 use choreographer_core::image::{Image, MAX_IMAGES, NewImage, clean_name};
 use choreographer_core::project::ProjectId;
 use sha2::{Digest, Sha256};
@@ -39,6 +40,22 @@ pub fn of_task(paths: &Paths, project: ProjectId, images: &[Image]) -> Option<St
         format!(
             "The user attached these images to the task. Open those that matter for your work. \
              {DATA}\n\n{list}"
+        )
+    })
+}
+
+/// The same for a group. Each list says to which task it belongs.
+pub fn of_group(paths: &Paths, project: ProjectId, tasks: &[&Task]) -> Option<String> {
+    let tasks = tasks.iter().filter(|task| !task.images.is_empty());
+    let lists = tasks.map(|task| {
+        let list = list(paths, project, &task.images);
+        format!("For task {}:\n{list}", task.id.0)
+    });
+    let lists = lists.collect::<Vec<_>>().join("\n\n");
+    (!lists.is_empty()).then(|| {
+        format!(
+            "The user attached images to these tasks. Open those that matter for your work. \
+             {DATA}\n\n{lists}"
         )
     })
 }

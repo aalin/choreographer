@@ -347,6 +347,7 @@ pub mod tests {
         Graph {
             milestones: Vec::new(),
             tasks: needs.iter().enumerate().map(task).collect(),
+            groups: Vec::new(),
         }
     }
 

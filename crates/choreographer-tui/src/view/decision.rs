@@ -6,7 +6,7 @@ use super::style::{self, CURRENT, Look};
 use super::{cut, key, ready, wrap};
 use crate::app::choosing::{self, Asked, Kept};
 use crate::app::decision::{After, Decided};
-use crate::app::{App, Confirm, Decision, Kind, View};
+use crate::app::{App, Confirm, Decision, Kind, View, title_of};
 use crate::form::Purpose;
 use crate::mouse::Target;
 use crate::theme::{self, Color};
@@ -107,8 +107,8 @@ pub fn question_title(app: &App, kept: &Kept) -> String {
     let (kind, name, target) = match kept.asked {
         Asked::Worker(id, _) => {
             let mut works = app.assignments.iter();
-            let name = works.find(|work| work.id == id).map(|work| &work.title);
-            let name = name.cloned().unwrap_or_default();
+            let name = works.find(|work| work.id == id).map(title_of);
+            let name = name.unwrap_or_default();
             (Kind::Question, name, Target::Decide(id))
         }
         Asked::Planner(id) => {

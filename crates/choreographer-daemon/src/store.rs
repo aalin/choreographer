@@ -23,7 +23,7 @@ use crate::{Error, Result};
 use choreographer_core::assignment::{
     Assignment, AssignmentId, AssignmentState, CONTINUE, Check, Fit, Found, Outcome, Past,
     Respondent, RunEnd, after_comparison, after_merge, after_review, after_run,
-    changes as changes_prompt,
+    changes as changes_prompt, group_title,
 };
 use choreographer_core::graph::TaskId;
 use choreographer_core::progress::{Note, WorkProgress};
@@ -321,6 +321,7 @@ const MIGRATIONS: &[&str] = &[
     -- The planner only wrote its handover in this run.
     ALTER TABLE runs ADD COLUMN is_handover INTEGER NOT NULL DEFAULT 0;
 ",
+    include_str!("store/groups.sql"),
 ];
 
 const ALREADY_ANSWERED: &str = "this question was already answered";
@@ -350,16 +351,26 @@ pub enum Owner {
     Planner(ProjectId),
 }
 
+/// A task as its worker gets it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct StoredTask {
+    pub id: TaskId,
+    pub title: String,
+    pub description: String,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct StoredAssignment {
     pub shown: Assignment,
     pub project: ProjectId,
+    /// The specification, or those of all tasks of a group with their titles.
     pub description: String,
     /// What the agent is told when its session continues.
     pub prompt: String,
     pub session: Option<String>,
     pub base: Option<String>,
-    pub task: TaskId,
+    /// In the order of the work. More than one only for a group.
+    pub tasks: Vec<StoredTask>,
     /// The commit of the main branch that the work brings in.
     pub merges: Option<String>,
     /// The finished work.
@@ -375,6 +386,28 @@ pub struct StoredAssignment {
 }
 
 impl StoredAssignment {
+    /// Replaces the one task that was read by all of the group, if it is one. `text` is what the
+    /// planner wrote about them.
+    fn set_group(&mut self, text: &str, tasks: Vec<StoredTask>) {
+        if tasks.is_empty() {
+            return;
+        }
+        let titles: Vec<_> = tasks.iter().map(|task| &*task.title).collect();
+        self.shown.title = group_title(&titles);
+        let parts = tasks.iter().map(|task| {
+            let StoredTask {
+                id,
+                title,
+                description,
+            } = task;
+            format!("# Task {}: {title}\n\n{description}", id.0)
+        });
+        let parts = std::iter::once(text.to_owned()).chain(parts);
+        let parts: Vec<_> = parts.filter(|part| !part.is_empty()).collect();
+        self.description = parts.join("\n\n");
+        self.tasks = tasks;
+    }
+
     /// Adds what comes from other rows.
     fn complete(&mut self, runs: Vec<RunUsage>, notes: Vec<Note>) {
         let mut usage = Usage::default();
@@ -491,6 +524,7 @@ impl Store {
             .optional()?;
         let mut found = found.ok_or_else(|| Error(format!("there is no assignment {}", id.0)))?;
         found.complete(self.runs_of(id)?, self.notes_of(id)?);
+        self.read_group(&mut found)?;
         Ok(found)
     }
 
@@ -505,8 +539,33 @@ impl Store {
             let runs = runs.remove(&assignment.shown.id);
             let notes = notes.remove(&assignment.shown.id);
             assignment.complete(runs.unwrap_or_default(), notes.unwrap_or_default());
+            self.read_group(assignment)?;
         }
         Ok(assignments)
+    }
+
+    fn read_group(&self, assignment: &mut StoredAssignment) -> Result<()> {
+        if assignment.shown.group.is_empty() {
+            return Ok(());
+        }
+        let sql = "SELECT title, description FROM tasks WHERE id = ?1";
+        let mut query = self.db.prepare_cached(sql)?;
+        let mut tasks = Vec::new();
+        for member in &assignment.shown.group {
+            let task = query.query_row([member.task.0], |row| {
+                Ok(StoredTask {
+                    id: member.task,
+                    title: row.get(0)?,
+                    description: row.get(1)?,
+                })
+            })?;
+            tasks.push(task);
+        }
+        let sql = "SELECT group_text FROM assignments WHERE id = ?1";
+        let id = assignment.shown.id.0;
+        let text: String = self.db.query_row(sql, [id], |row| row.get(0))?;
+        assignment.set_group(&text, tasks);
+        Ok(())
     }
 
     /// Records a run before its process exists, so that a crash cannot lose it. Finished work
@@ -740,9 +799,13 @@ impl Store {
                 | RunEnd::Adapted(_)
                 | RunEnd::Outdated(..),
                 Some(WorkerCall::SubmitWork {
-                    outcome, summary, ..
+                    outcome,
+                    summary,
+                    tasks,
+                    ..
                 }),
             ) => {
+                let summary = plan::set_results(&transaction, AssignmentId(id), tasks, summary)?;
                 // Handing in the work finishes the last step, so the worker need not report it.
                 transaction.execute(
                     "UPDATE assignments SET outcome = ?2, summary = ?3, steps_done = steps_done
@@ -773,6 +836,9 @@ impl Store {
             }
             (RunEnd::Cancelled, _) => plan::reopen(&transaction, AssignmentId(id))?,
             _ => {}
+        }
+        if next.state == AssignmentState::Done {
+            plan::reopen_undone(&transaction, AssignmentId(id))?;
         }
         transaction.commit()?;
         Ok(message)
@@ -918,7 +984,7 @@ fn continued(prompt: &str) -> String {
 const SELECT_ASSIGNMENT: &str = "
     SELECT a.*, t.id AS task_id, t.title, t.description, q.id AS question_id, q.question, q.options,
         q.parts, q.waits_for, q.recommendation, q.recommended FROM assignments a
-    JOIN tasks t ON t.assignment_id = a.id
+    JOIN tasks t ON t.id = (SELECT min(id) FROM tasks WHERE assignment_id = a.id)
     LEFT JOIN questions q ON q.assignment_id = a.id AND q.answer IS NULL";
 
 fn read_assignment(row: &Row<'_>) -> rusqlite::Result<StoredAssignment> {
@@ -926,6 +992,7 @@ fn read_assignment(row: &Row<'_>) -> rusqlite::Result<StoredAssignment> {
     let outcome: Option<String> = row.get("outcome")?;
     let checks: String = row.get("checks")?;
     let steps: String = row.get("steps")?;
+    let members: String = row.get("members")?;
     let compared = Compared::parse(row.get("compared")?);
     let approval = Approval::parse(row.get("approval")?);
     let mut problem: Option<String> = row.get("problem")?;
@@ -938,13 +1005,17 @@ fn read_assignment(row: &Row<'_>) -> rusqlite::Result<StoredAssignment> {
             None => introduction,
         });
     }
+    let task = StoredTask {
+        id: TaskId(row.get("task_id")?),
+        title: row.get("title")?,
+        description: row.get("description")?,
+    };
     Ok(StoredAssignment {
         project: ProjectId(row.get("project_id")?),
-        description: row.get("description")?,
+        description: task.description.clone(),
         prompt: row.get("prompt")?,
         session: row.get("session")?,
         base: row.get("base")?,
-        task: TaskId(row.get("task_id")?),
         merges: row.get("merges")?,
         commit: row.get("work_commit")?,
         checks: serde_json::from_str(&checks).unwrap_or_default(),
@@ -953,7 +1024,7 @@ fn read_assignment(row: &Row<'_>) -> rusqlite::Result<StoredAssignment> {
         shown: Assignment {
             fit: Box::new(compared.as_ref().map_or(Fit::Fits, |c| c.fit.clone())),
             id: AssignmentId(row.get("id")?),
-            title: row.get("title")?,
+            title: task.title.clone(),
             state: AssignmentState::parse(&state).expect("the schema only allows known states"),
             outcome: outcome.as_deref().and_then(Outcome::parse),
             summary: row.get("summary")?,
@@ -967,7 +1038,9 @@ fn read_assignment(row: &Row<'_>) -> rusqlite::Result<StoredAssignment> {
                 done: row.get::<_, u32>("steps_done")? as usize,
                 notes: Vec::new(),
             }),
+            group: serde_json::from_str(&members).unwrap_or_default(),
         },
+        tasks: vec![task],
         compared,
         approval,
     })

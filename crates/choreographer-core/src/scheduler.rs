@@ -4,7 +4,7 @@
 //! Workers and reviewers need a slot. Planner turns and merges do not, and are not counted.
 
 use crate::assignment::{AssignmentId, AssignmentState};
-use crate::graph::{Graph, Progress, Readiness, Task, TaskId};
+use crate::graph::{Graph, Group, Progress, Readiness, Task, TaskId};
 use crate::project::ProjectId;
 use std::collections::{BTreeSet, HashMap};
 
@@ -79,24 +79,60 @@ fn is_ready(graph: &Graph, task: &Task, work: &WorkStates) -> bool {
     graph.readiness(task, &progress) == Readiness::Ready
 }
 
-/// The task that a ready task waits for, because its work goes on and changes the same code.
+/// The tasks that the planner should specify now: only those that can start, and only for as many
+/// workers as there are, so that specifications reflect the work that was done before them.
+/// Specified tasks that still have to wait do not count, because they fill no slot. A group fills
+/// one, and gets all its specifications at once.
+pub fn wanted(graph: &Graph, work: &WorkStates, workers: usize) -> Vec<TaskId> {
+    let progress = |id: TaskId| Progress::of(work.get(&id).copied());
+    let is_waiting =
+        |task: &&Task| graph.readiness(task, &progress) == Readiness::NeedsSpecification;
+    let mut room = workers.saturating_sub(startable(graph, work).len());
+    let mut found: Vec<TaskId> = Vec::new();
+    for task in graph.tasks.iter().filter(is_waiting) {
+        let tasks = graph.together(task.id).into_iter();
+        let tasks: Vec<_> = tasks.filter(|task| task.specification.is_none()).collect();
+        if room == 0 || tasks.iter().any(|task| found.contains(&task.id)) {
+            continue;
+        }
+        room -= 1;
+        found.extend(tasks.iter().map(|task| task.id));
+    }
+    found
+}
+
+/// Whether two tasks, or the groups that they belong to, will probably change the same code.
+pub fn overlap(graph: &Graph, one: &Task, other: &Task) -> bool {
+    let others = graph.together(other.id);
+    let mut tasks = graph.together(one.id).into_iter();
+    tasks.any(|task| others.iter().any(|other| task.overlaps(other)))
+}
+
+/// The task that a ready task waits for, because its work goes on and changes the same code. The
+/// tasks of a group wait together.
 pub fn held_back_by(graph: &Graph, task: &Task, work: &WorkStates) -> Option<TaskId> {
     if !is_ready(graph, task, work) {
         return None;
     }
     let active = |other: &&Task| work.get(&other.id).copied().is_some_and(goes_on);
     let mut active = graph.tasks.iter().filter(active);
-    active.find(|other| task.overlaps(other)).map(|t| t.id)
+    let tasks = graph.together(task.id);
+    let overlaps = |other: &&Task| tasks.iter().any(|task| task.overlaps(other));
+    active.find(overlaps).map(|t| t.id)
 }
 
 /// The tasks that could all start now, in the order of the graph. None of them overlaps with work
-/// that goes on, or with a task before it in the list.
+/// that goes on, or with a task before it in the list. A group is there with its first task, and
+/// all of it starts at once.
 pub fn startable(graph: &Graph, work: &WorkStates) -> Vec<TaskId> {
     let mut found: Vec<&Task> = Vec::new();
     for task in &graph.tasks {
-        if is_ready(graph, task, work)
+        let group = graph.group_of(task.id);
+        let is_known = |group: &Group| found.iter().any(|t| group.tasks.contains(&t.id));
+        if !group.is_some_and(is_known)
+            && is_ready(graph, task, work)
             && held_back_by(graph, task, work).is_none()
-            && !found.iter().any(|earlier| task.overlaps(earlier))
+            && !found.iter().any(|earlier| overlap(graph, task, earlier))
         {
             found.push(task);
         }
@@ -104,12 +140,18 @@ pub fn startable(graph: &Graph, work: &WorkStates) -> Vec<TaskId> {
     found.into_iter().map(|task| task.id).collect()
 }
 
-/// The tasks on hold that an open task waits for, directly or through other tasks.
+/// The tasks on hold that an open task waits for, directly, through other tasks or because one
+/// worker gets them together.
 pub fn waits_for_held(graph: &Graph, task: &Task, work: &WorkStates) -> BTreeSet<TaskId> {
     let is_open = |id: &TaskId| Progress::of(work.get(id).copied()) == Progress::Open;
     let mut held = BTreeSet::new();
     let mut seen = BTreeSet::new();
-    let mut next: Vec<TaskId> = task.depends_on.iter().copied().collect();
+    let others = |id: TaskId| {
+        let tasks = graph.together(id).into_iter();
+        tasks.flat_map(|task| task.depends_on.iter().copied().chain([task.id]))
+    };
+    let mut next: Vec<TaskId> = others(task.id).collect();
+    seen.insert(task.id);
     while let Some(id) = next.pop() {
         // What a worker has or had does not wait for anything any more.
         if !is_open(&id) || !seen.insert(id) {
@@ -121,7 +163,7 @@ pub fn waits_for_held(graph: &Graph, task: &Task, work: &WorkStates) -> BTreeSet
         if needed.on_hold.is_some() {
             held.insert(id);
         }
-        next.extend(&needed.depends_on);
+        next.extend(others(id));
     }
     held
 }
@@ -132,10 +174,12 @@ pub fn waits_for_held(graph: &Graph, task: &Task, work: &WorkStates) -> BTreeSet
 /// First come the tasks that can start now. After them it is always the first one in the order of
 /// the graph that needs only tasks which are done, being worked on, or in the list already. That
 /// is what the scheduler would do if all work took the same time. Nobody knows how long work
-/// takes, so this is an estimate.
+/// takes, so this is an estimate. The tasks of a group follow each other.
 pub fn expected_order(graph: &Graph, work: &WorkStates) -> Vec<TaskId> {
     let is_open = |id: TaskId| Progress::of(work.get(&id).copied()) == Progress::Open;
-    let mut order = startable(graph, work);
+    let whole = |id: TaskId| graph.together(id).into_iter().map(|task| task.id);
+    let first = startable(graph, work).into_iter();
+    let mut order: Vec<_> = first.flat_map(whole).collect();
     let mut rest: Vec<&Task> = graph
         .tasks
         .iter()
@@ -143,14 +187,19 @@ pub fn expected_order(graph: &Graph, work: &WorkStates) -> Vec<TaskId> {
         .filter(|task| waits_for_held(graph, task, work).is_empty())
         .collect();
     loop {
-        let is_there = |id: &TaskId| !is_open(*id) || order.contains(id);
-        let next = rest
-            .iter()
-            .position(|task| task.depends_on.iter().all(is_there));
+        let next = rest.iter().position(|task| {
+            let tasks = graph.together(task.id);
+            let is_there = |id: &TaskId| {
+                !is_open(*id) || order.contains(id) || tasks.iter().any(|task| task.id == *id)
+            };
+            let mut needed = tasks.iter().flat_map(|task| &task.depends_on);
+            needed.all(is_there)
+        });
         let Some(index) = next else {
             return order;
         };
-        order.push(rest.remove(index).id);
+        order.extend(whole(rest[index].id));
+        rest.retain(|task| !order.contains(&task.id));
     }
 }
 
@@ -265,6 +314,7 @@ mod tests {
         Graph {
             milestones: Vec::new(),
             tasks: paths.iter().enumerate().map(task).collect(),
+            groups: Vec::new(),
         }
     }
 
@@ -435,5 +485,88 @@ mod tests {
         idle.ready = None;
         assert_eq!(chosen(&[]), None);
         assert_eq!(chosen(&[idle]), None);
+    }
+
+    fn group(graph: &mut Graph, tasks: &[i64]) {
+        graph.groups.push(Group {
+            tasks: tasks.iter().copied().map(TaskId).collect(),
+            text: String::new(),
+        });
+    }
+
+    #[test]
+    fn a_group_starts_when_all_of_it_can() {
+        // 1 and 2 are the group. What can start, and what is coming, in order.
+        type Case = (
+            &'static str,
+            fn(&mut Graph, &mut WorkStates),
+            &'static [i64],
+            &'static [i64],
+        );
+        let cases: [Case; 7] = [
+            ("nothing in the way", |_, _| {}, &[1, 3], &[1, 2, 3]),
+            (
+                "2 comes first, because 1 needs it",
+                |graph, _| needs(graph, 1, &[2]),
+                &[1, 3],
+                &[2, 1, 3],
+            ),
+            (
+                "2 needs 3",
+                |graph, _| needs(graph, 2, &[3]),
+                &[3],
+                &[3, 1, 2],
+            ),
+            (
+                "3 is done",
+                |graph, work| {
+                    needs(graph, 2, &[3]);
+                    work.insert(TaskId(3), AssignmentState::Done);
+                },
+                &[1],
+                &[1, 2],
+            ),
+            (
+                "2 is on hold",
+                |graph, _| graph.tasks[1].on_hold = Some(String::new()),
+                &[3],
+                &[3],
+            ),
+            (
+                "2 has no specification",
+                |graph, _| graph.tasks[1].specification = None,
+                &[3],
+                &[3, 1, 2],
+            ),
+            (
+                "3 is being worked on and overlaps with 2",
+                |graph, work| {
+                    graph.tasks[2].paths = graph.tasks[1].paths.clone();
+                    work.insert(TaskId(3), AssignmentState::Running);
+                },
+                &[],
+                &[1, 2],
+            ),
+        ];
+        for (name, change, can_start, coming) in cases {
+            let mut graph = graph(&[&["a"], &["b"], &["c"]]);
+            group(&mut graph, &[1, 2]);
+            let mut work = WorkStates::new();
+            change(&mut graph, &mut work);
+            assert_eq!(startable_ids(&graph, &work), can_start, "{name}");
+            assert_eq!(expected(&graph, &work), coming, "{name}");
+        }
+    }
+
+    #[test]
+    fn a_group_fills_one_slot_and_gets_all_specifications_at_once() {
+        let mut graph = graph(&[&[], &[], &[], &[]]);
+        group(&mut graph, &[1, 2, 3]);
+        for index in [0, 2, 3] {
+            graph.tasks[index].specification = None;
+        }
+        let wanted = |workers| wanted(&graph, &WorkStates::new(), workers);
+        assert_eq!(wanted(1), [TaskId(1), TaskId(3)]);
+        assert_eq!(wanted(2), [TaskId(1), TaskId(3), TaskId(4)]);
     }
 }

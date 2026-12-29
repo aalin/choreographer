@@ -73,7 +73,7 @@ impl Shown {
 /// Where a card will be.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Landing {
-    /// The number of cards above it, without itself.
+    /// The number of cards above it, without itself and the others of its group, which move with it.
     pub index: usize,
     /// What the daemon is told. Nothing if the card stays where it is.
     pub change: Option<Option<TaskId>>,
@@ -186,19 +186,16 @@ impl Dragging {
     }
 
     fn arrange(&mut self, plan: &mut Plan) {
-        let mut order = self.order.clone();
+        let graph = &mut plan.graph;
+        let place = |task: TaskId| self.order.iter().position(|id| *id == task);
+        graph.tasks.sort_by_key(|task| place(task.id));
         for one in &self.moves {
             // The daemon refuses it, too, if the task is gone.
-            let Some(index) = order.iter().position(|id| *id == one.task) else {
-                continue;
-            };
-            order.remove(index);
-            let before = |id: &TaskId| Some(*id) == one.before;
-            let place = order.iter().position(before).unwrap_or(order.len());
-            order.insert(place, one.task);
+            if graph.task(one.task).is_some() {
+                graph.place(one.task, one.before);
+            }
         }
-        let place = |task: TaskId| order.iter().position(|id| *id == task);
-        plan.graph.tasks.sort_by_key(|task| place(task.id));
+        let place = |id: TaskId| graph.tasks.iter().position(|task| task.id == id);
         plan.states.sort_by_key(|state| place(state.task));
         self.forget_reach();
     }
@@ -213,26 +210,44 @@ fn is_open(app: &App, selection: Selection) -> Option<TaskId> {
     is_open.then_some(task)
 }
 
-/// Moves a task in front of another one, or to the end.
+/// Whether something is another task of the same group. It moves together with the task.
+fn follows(app: &App, task: TaskId, selection: Selection) -> bool {
+    let Selection::Task(other) = selection else {
+        return false;
+    };
+    let group = app.plan.graph.group_of(task);
+    other != task && group.is_some_and(|group| group.tasks.contains(&other))
+}
+
+/// Moves a task in front of another one, or to the end. The task stands for its whole group, whose
+/// other tasks are left out everywhere.
 fn reach(app: &App, cards: &Cards, column: Column, task: TaskId) -> Reach {
-    let now: Vec<_> = cards.column(column).iter().map(|c| c.selection).collect();
+    let alone = |mut order: Vec<Selection>| {
+        order.retain(|one| !follows(app, task, *one));
+        order
+    };
+    let now = cards.column(column).iter().map(|c| c.selection).collect();
     let mut graph = app.plan.graph.clone();
     let mut moves = Vec::new();
-    if let Some(index) = graph.tasks.iter().position(|one| one.id == task) {
+    if graph.task(task).is_some() {
         let queue = Queue::new(app);
-        let moved = graph.tasks.remove(index);
         let is_open = |id| is_open(app, Selection::Task(id)).is_some();
-        for place in 0..=graph.tasks.len() {
-            let before = graph.tasks.get(place).map(|one| one.id);
+        let others = app.plan.graph.tasks.iter().map(|one| one.id);
+        let others = others.filter(|id| *id != task && !follows(app, task, Selection::Task(*id)));
+        for before in others.map(Some).chain([None]) {
             // What a worker has already plays no role in the order of the others.
             if before.is_none_or(is_open) {
-                graph.tasks.insert(place, moved.clone());
-                moves.push((before, cards.order(app, &queue, column, &graph)));
-                graph.tasks.remove(place);
+                graph.place(task, before);
+                let order = cards.order(app, &queue, column, &graph);
+                moves.push((before, alone(order)));
             }
         }
     }
-    Reach { task, now, moves }
+    Reach {
+        task,
+        now: alone(now),
+        moves,
+    }
 }
 
 impl App {
@@ -242,6 +257,7 @@ impl App {
         let index = |order: &[Selection]| order.iter().position(|one| *one == selection);
         let column_cards = cards.column(column);
         let now = column_cards.iter().map(|card| card.selection);
+        let now = now.filter(|one| !follows(self, task, *one));
         let mut known = self.dragging.reach.borrow_mut();
         let known = match &mut *known {
             Some(known) if known.task == task && now.eq(known.now.iter().copied()) => known,
@@ -297,10 +313,11 @@ impl App {
             .filter(|one| one.outer.contains(held.pointer));
         let landing = shown.and_then(|shown| {
             let selection = Selection::Task(held.task);
-            let mut cards = shown.cards.iter();
-            let here = cards.position(|(one, _)| *one == selection)?;
-            let slot = shown.slot(held.pointer);
-            let wanted = if slot > here { slot - 1 } else { slot };
+            shown.cards.iter().find(|(one, _)| *one == selection)?;
+            let above = &shown.cards[..shown.slot(held.pointer)];
+            let above = above.iter().map(|(one, _)| *one);
+            let is_other = |one: &Selection| *one != selection && !follows(self, held.task, *one);
+            let wanted = above.filter(is_other).count();
             Some(self.landing(&Cards::of(self), held.column, held.task, wanted))
         });
         if let Some(held) = &mut *self.dragging.held.borrow_mut() {
@@ -454,23 +471,37 @@ impl App {
         Some((held.column, step, pause))
     }
 
-    /// The selected card if the keys can move it, with its column and its place there.
-    fn movable(&self, cards: &Cards) -> Option<(TaskId, Column, usize)> {
+    /// The selected card if the keys can move it, with its column, how many other cards are above
+    /// it, and how many there are. Those of its group are not counted.
+    fn movable(&self, cards: &Cards) -> Option<(TaskId, Column, usize, usize)> {
         let (column, index) = cards.find(self.selection)?;
         let is_current = self.board.current(cards, self.selection) == column;
         let task = is_open(self, self.selection?)?;
-        (is_current && column.has_order()).then_some((task, column, index))
+        let count = |cards: &[Card]| {
+            let cards = cards.iter().map(|card| card.selection);
+            let is_other =
+                |one: &Selection| Some(*one) != self.selection && !follows(self, task, *one);
+            cards.filter(is_other).count()
+        };
+        let cards = cards.column(column);
+        let (above, others) = (count(&cards[..index]), count(cards));
+        (is_current && column.has_order()).then_some((task, column, above, others))
+    }
+
+    /// Whether the mouse holds this card, or another one of its group.
+    pub fn moves_together(&self, selection: Selection) -> bool {
+        self.dragging.held().is_some_and(|held| {
+            selection == Selection::Task(held.task) || follows(self, held.task, selection)
+        })
     }
 
     /// Whether shift and an arrow would move the selected card now.
     pub fn can_move_card(&self, cards: &Cards) -> bool {
-        let Some((task, column, index)) = self.movable(cards) else {
+        let Some((task, column, index, others)) = self.movable(cards) else {
             return false;
         };
         let places = [index.checked_sub(1), Some(index + 1)].into_iter();
-        let mut places = places
-            .flatten()
-            .filter(|place| *place < cards.column(column).len());
+        let mut places = places.flatten().filter(|place| *place <= others);
         places.any(|place| self.landing(cards, column, task, place).change.is_some())
     }
 
@@ -485,14 +516,14 @@ impl App {
             return None;
         }
         let cards = Cards::of(self);
-        let Some((task, column, index)) = self.movable(&cards) else {
+        let Some((task, column, index, others)) = self.movable(&cards) else {
             self.notice = Some("Select a task that has not started, to move it".into());
             return Some(Vec::new());
         };
         let wanted = if is_up {
             index.checked_sub(1)
         } else {
-            Some(index + 1).filter(|place| *place < cards.column(column).len())
+            Some(index + 1).filter(|place| *place <= others)
         };
         let Some(wanted) = wanted else {
             return Some(Vec::new());

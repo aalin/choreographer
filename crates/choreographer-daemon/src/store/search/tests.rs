@@ -98,7 +98,7 @@ fn new_changed_and_removed_text_is_found_rightly() {
 
     // Only the newest text of a task counts.
     let work = store.add_task(project, "Title", "Count dolphins").unwrap();
-    let task = store.assignment(work).unwrap().task;
+    let task = store.assignment(work).unwrap().tasks[0].id;
     assert_eq!(
         found(&store, project, "dolphins"),
         [(Kind::Instructions, task.0)]
@@ -148,6 +148,12 @@ fn new_changed_and_removed_text_is_found_rightly() {
         (Kind::Summaries, 5),
     ];
     assert_eq!(found(&store, ProjectId(1), "crabs"), work);
+    let task = r#"{"id":3,"title":"A","description":"","depends_on":[]}"#;
+    let graph = format!(r#"{{"milestones":[],"tasks":[{task}]}}"#);
+    batch(
+        &store,
+        &format!("UPDATE revisions SET graph = '{graph}' WHERE number = 2"),
+    );
     store.assign(ProjectId(1), TaskId(3)).unwrap();
     assert_eq!(found(&store, ProjectId(1), "crabs"), []);
 }

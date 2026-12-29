@@ -5,7 +5,7 @@
 //! that the client sends [`Request`]s and the daemon sends [`ServerMessage`]s.
 
 use crate::activity::Entry;
-use crate::assignment::{Assignment, AssignmentId, Outcome, Question, Review};
+use crate::assignment::{Assignment, AssignmentId, Member, Outcome, Question, Review};
 use crate::graph::{Edit, Graph, Progress, Proposal, ProposalId, Readiness, TaskId};
 use crate::image::{Image, ImageId, NewImage};
 use crate::limits::Limits;
@@ -19,7 +19,7 @@ use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
 
 /// Increase this whenever a message changes in a way that older programs cannot read.
-pub const PROTOCOL: u32 = 19;
+pub const PROTOCOL: u32 = 20;
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Hello {
@@ -169,6 +169,11 @@ pub enum Command {
         path: PathBuf,
         task: TaskId,
         model: Option<String>,
+    },
+    /// Dissolve the group of a task, so that each of its tasks starts on its own.
+    UngroupTasks {
+        path: PathBuf,
+        task: TaskId,
     },
     /// Attach images to a task of the plan, and take others away from it. A worker that already has
     /// the task hears about them in its next turn.
@@ -330,6 +335,9 @@ pub enum WorkerCall {
         /// A few sentences for the message of the commit. The settings decide whether it is used.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         commit_text: Option<String>,
+        /// The result of each task, if the worker has several.
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        tasks: Vec<Member>,
     },
     AskQuestion {
         parts: Vec<Part>,

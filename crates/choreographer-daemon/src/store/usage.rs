@@ -271,7 +271,7 @@ mod tests {
         runs.run(first, RunKind::Work, Some("a"), Some(1.0));
         runs.store.cancel(first).unwrap();
         // The task now belongs to other work.
-        let task = runs.store.assignment(first).unwrap().task;
+        let task = runs.store.assignment(first).unwrap().tasks[0].id;
         let second = runs.store.assign(runs.project, task).unwrap();
         runs.run(second, RunKind::Work, Some("b"), Some(0.5));
         runs.plan("planner", Some(0.1));

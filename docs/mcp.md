@@ -27,13 +27,13 @@ All tools use the project in the current directory, unless the agent passes anot
 | `list_projects` | Lists the known projects and their state |
 | `read_plan`, `read_task`, `read_history` | Read the graph, one task with its work, and all revisions. Of finished tasks, `read_plan` only gives the numbers, unless `all` is true. It leaves out fields without a value |
 | `search` | Finds what was written in the project: the conversation, instructions, questions, reviews, summaries and the log. It returns the best passages with their kind, task and date |
-| `change_plan` | Changes the graph, also the order in which tasks start and which are on hold. `read_plan` lists them in this order |
+| `change_plan` | Changes the graph, also the order in which tasks start, which are on hold, and which one worker does together as a group (`group_tasks`, `ungroup_tasks`). `read_plan` lists them in this order |
 | `tell_planner`, `read_conversation` | Write to the planner, and read its answers |
 | `read_work` | Shows the state of an assignment with the steps and notes of its worker, and what the worker did: its messages and calls in short, without their results |
 | `pause_project` | Starts nothing new. Current runs finish |
 | `resume_project` | Allows new work after a pause or a stop |
 | `stop_project` | Ends the running processes and keeps their work. The project starts again when you open it or it is resumed |
-| `cancel_work` | Gives up an assignment, and stops its worker if it is running. The task is open again, without a specification |
+| `cancel_work` | Gives up an assignment, and stops its worker if it is running. The task is open again, without a specification, and so are all tasks of a group, which is dissolved |
 | `retry_work` | Continues an assignment that failed |
 
 `read_work`, `cancel_work` and `retry_work` take the number of an assignment, not of a task. `read_task` shows it as the `id` in `work`.

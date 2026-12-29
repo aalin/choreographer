@@ -92,6 +92,7 @@ mod tests {
             outcome,
             summary,
             commit_text: None,
+            tasks: Vec::new(),
         };
         store
             .end_run(run, &RunEnd::Submitted, Some(&call), None)

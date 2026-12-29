@@ -5,7 +5,7 @@ use super::{
 };
 use crate::activity::short;
 use crate::app::scrollbars::Scrolled;
-use crate::app::{App, Connection, is_running};
+use crate::app::{App, Connection, is_running, numbers_of};
 use crate::mouse::{Area, Target};
 use crate::panes::Pane;
 use crate::rows::{Packed, Row, pack};
@@ -205,8 +205,11 @@ fn agent(app: &App, work: &Assignment) -> String {
         AssignmentState::Approved => ("merge", "brings the work together"),
         _ => ("worker", "gets ready"),
     };
-    let name = app.task_of(work.id);
-    let name = name.map_or_else(|| cut(&work.title, 24), |task| format!("Task {}", task.0));
+    let name = match app.task_of(work.id) {
+        _ if !work.group.is_empty() => format!("Tasks {}", numbers_of(work)),
+        Some(task) => format!("Task {}", task.0),
+        None => cut(&work.title, 24),
+    };
     let state = state::of_work(app, work);
     if state.is_adapting() {
         let does = progress::short(app, work).or_else(|| latest(app, work));

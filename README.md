@@ -45,6 +45,7 @@ choreographer
 - The same field finds everything else that was written in the project: messages of the conversation, instructions, questions of workers with their answers, comments of reviews, summaries of finished work, and the log. The results are below the tasks, grouped by kind, each with its passage, its task and its age. All words have to be in the same text, in any order and without regard to case and accents, and the beginning of a word is enough. Words for states limit only the tasks. `enter` or a click opens the text at the passage and marks it for a moment, also in an old part of the conversation. A log entry opens the task that it names. Of the instructions, only the newest version is found, and what belongs to a cancelled attempt is not found any more once a new one has started.
 - `H`, or the button in the details, puts the selected task on hold, so that it does not start. You can say why, or leave that empty. `H` again releases it at once.
 - If your settings offer models for tasks, the instructions of a task say which one it uses, who chose it and why, such as `Model: small (Haiku 5.5), chosen by the planner: only a text changes`. `M`, or the button **M model**, opens the list to choose another one or the default, until a worker has the task.
+- The planner can give several small, related tasks to one worker as a group. You then review and approve them once, and they become one commit. The details of each task link to the others under **One worker, together with**, and its card on the board says “with 5 and 6”. All tasks of a group have the same state, and they move together when you change the order. The summary begins with the result of each task. One that was not done opens again when the rest is merged. If you cancel the work, all of them open again. `U` dissolves a group that has not started, and each task then starts on its own.
 - What needs you is decided in one place, at the top of the details. It has the color, the symbol and the title of the open item in NEEDS YOU, says what to do, and has a large button for each answer: `a` accepts, answers or approves, `r` requests changes or tries failed work again, `x` rejects a proposal or dismisses a question of the planner, and `c` cancels work. The most likely answer is green, and one that throws something away is dark red. The place stays while you scroll and while you switch the view. If checks failed, or if an answer is not possible now, it says so.
 - A question of a worker opens as a list of answers, with what follows from each. `★` marks what the worker or the planner recommends, and why. The arrows move, and a number or a click chooses. Only `enter`, or a click on its button, sends. If you can choose several, `space` or a click switches an answer on or off. The last entry is always **Write my own answer**, and `c` adds a comment. Several questions come one after another, `←` goes back, and you see all answers before you send them together. `esc` leaves the list and keeps what you have chosen until you leave the TUI. The text of the question can be selected and copied, but the answers are buttons. A question without answers to choose from opens a text box.
 - The planner asks you in the same way when a decision is yours. Its question is in NEEDS YOU, such as `? Planner: Where do we store orders?`, and in the conversation, where a click opens it as well. It waits until you answer it, also after a restart, and the planner goes on with other things meanwhile. To answer nothing, leave the list with `esc` and press `x`. You can also just write to the planner, which takes a question back once it is settled.
@@ -187,6 +188,19 @@ cost_usd = 5.0                  # per run, has no effect with Codex
   Choreographer-Task: 84
   ```
 
+The commit of a group names all its tasks, whatever `message` says, and has a line for each that was done or not necessary:
+
+```text
+Keep the order of search results, and 1 more
+
+- Keep the order of search results
+- Show how many there are
+- Search in archives (not done)
+
+Choreographer-Task: 84
+Choreographer-Task: 85
+```
+
 Merges are always called `Merge "Keep the order of search results"`. The review shows the whole summary with every setting. Commits that exist already are not changed.
 
 `~/.config/choreographer/config.toml` for all projects:
@@ -233,6 +247,7 @@ Changes in both files apply within a few seconds, without a restart. A deleted f
 - **Without a setting for the model or the effort, Claude gets no option for it** and uses its own default.
 - **The planner can choose one of `[[models]]` for a task**, and gives a reason. It is told to choose a cheaper one only for small, clear tasks with little risk. All other tasks use the setting for workers. What you choose yourself with `M` stays, also if the planner writes new instructions. Reviewers always use their own setting.
 - **An entry replaces both settings for workers.** Without an `effort` in it, none is passed.
+- **All tasks of a group need the same model**, because one worker does them. If they differ, the group uses the default, and the log says so.
 - **A task keeps the choice in all its runs**, also after comments and conflicts. The name is looked up for each run, so a change of its entry applies to the next one. If the name is gone, the task uses the default, and the log says so.
 - **If a model does not exist**, the work fails with a message and does not start again by itself. Correct the name in the file and press `r`.
 - **All roles still run with the general `provider`.** Another one in `[roles.*]` is a mistake.

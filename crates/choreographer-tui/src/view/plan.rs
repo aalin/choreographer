@@ -317,8 +317,16 @@ pub fn draw_task(
     if !task.description.is_empty() {
         add("Description", formatted(&task.description));
     }
+    let group = app.shown_graph().group_of(task.id);
     for list in related.iter().filter(|related| !is_first(related)) {
-        add(list.list.title(), list_lines(app, list, width));
+        let mut text = list_lines(app, list, width);
+        if let Some(group) =
+            group.filter(|group| list.list == List::Together && !group.text.is_empty())
+        {
+            text.push((Line::default(), None));
+            text.extend(formatted(&group.text));
+        }
+        add(list.list.title(), text);
     }
     if !task.images.is_empty() {
         let mut images = image_lines(app, &task.images, width);

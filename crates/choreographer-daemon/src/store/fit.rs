@@ -84,7 +84,13 @@ impl Store {
         let sql = "UPDATE assignments SET state = 'done', outcome = 'no_change', problem = NULL,
                        compared = NULL
                    WHERE id = ?1 AND work_commit = ?2 AND state = 'in_review'";
-        Ok(self.db.execute(sql, params![id.0, commit])? > 0)
+        let transaction = self.db.transaction()?;
+        let has_ended = transaction.execute(sql, params![id.0, commit])? > 0;
+        if has_ended {
+            plan::reopen_undone(&transaction, id)?;
+        }
+        transaction.commit()?;
+        Ok(has_ended)
     }
 }
 
@@ -201,7 +207,10 @@ mod tests {
         let (_temp, store, id) = waiting();
         let work = store.assignment(id).unwrap();
         let finished = store.finished_work(work.project).unwrap();
-        assert_eq!(finished, [("work".to_owned(), work.task)].into());
+        assert_eq!(
+            finished,
+            [("work".to_owned(), vec![work.tasks[0].id])].into()
+        );
     }
 
     #[test]

@@ -4,10 +4,11 @@ use crate::app::tests::{
     question as asked, respond, reviewed,
 };
 use crate::app::{Action, CAUTION, Message, Selection};
+use crate::board::tests::{group, planned};
 use crate::theme::Mode;
 use crate::view::tests::{cells, click_at, click_text, in_box, sized, texts};
-use choreographer_core::assignment::{Assignment, Misfit};
-use choreographer_core::graph::TaskId;
+use choreographer_core::assignment::{Assignment, AssignmentId, Member, Misfit, TaskResult};
+use choreographer_core::graph::{Progress, TaskId};
 use choreographer_core::project::ProjectState;
 use choreographer_core::protocol::{Command, Event, Reply};
 use ratatui::crossterm::event::{KeyCode, KeyModifiers, MouseEvent, MouseEventKind};
@@ -780,5 +781,49 @@ fn buttons_are_recognised_with_few_colors_and_with_none() {
                 assert_ne!(looks[0], looks[1], "{title} with {mode:?}");
             }
         }
+    }
+}
+
+#[test]
+fn a_group_needs_one_decision_and_names_all_its_tasks() {
+    let mut app = planned(&[&[], &[], &[]]);
+    group(&mut app, &[1, 3]);
+    let first = TaskId(1);
+    app.selection = Some(Selection::Task(first));
+    let shown = sized(&app, 120, 60);
+    for text in [
+        "One worker, together with",
+        "The same view",
+        "U dissolve group",
+    ] {
+        assert!(shown.contains(text), "{text} is missing in\n{shown}");
+    }
+    let actions = key(&mut app, KeyCode::Char('U'));
+    let [Action::Send(Command::UngroupTasks { task, .. })] = &*actions else {
+        panic!("{actions:?}");
+    };
+    assert_eq!(*task, first);
+
+    let mut review = assignment(20, AssignmentState::InReview);
+    review.title = "Fix it, and 1 more".into();
+    let member = |task| Member {
+        task: TaskId(task),
+        result: Some(TaskResult::Done),
+        reason: String::new(),
+    };
+    review.group = vec![member(1), member(3)];
+    changed(&mut app, review);
+    let mut plan = app.plan.clone();
+    for index in [0, 2] {
+        plan.states[index].assignment = Some(AssignmentId(20));
+        plan.states[index].progress = Progress::Finished;
+    }
+    event(&mut app, Event::PlanChanged { plan });
+    let titles: Vec<_> = app.decisions().into_iter().map(|one| one.title).collect();
+    assert_eq!(titles, ["1 and 3: Fix it, and 1 more"]);
+    key(&mut app, KeyCode::Char('b'));
+    let shown = sized(&app, 200, 60);
+    for text in ["with 3", "with 1", "Needs you 2 "] {
+        assert!(shown.contains(text), "{text} is missing in\n{shown}");
     }
 }

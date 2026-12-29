@@ -54,7 +54,9 @@ use choreographer_core::activity::{EntryId, What};
 use choreographer_core::assignment::{
     Assignment, AssignmentId, AssignmentState, Fit, Question, Respondent,
 };
-use choreographer_core::graph::{Graph, Progress, Proposal, ProposalId, Readiness, Task, TaskId};
+use choreographer_core::graph::{
+    Graph, Progress, Proposal, ProposalId, Readiness, Task, TaskId, listed,
+};
 use choreographer_core::image::{Image, ImageId};
 use choreographer_core::limits::Limits;
 use choreographer_core::model::Offered;
@@ -796,6 +798,7 @@ impl App {
             }
             KeyCode::Char('H') => return self.toggle_hold(),
             KeyCode::Char('M') => self.open_models(),
+            KeyCode::Char('U') => return self.ungroup(),
             KeyCode::Char('C') => return self.copy_newest_code(),
             KeyCode::Char('G') => self.show_newest(),
             KeyCode::Char('m') => self.open_form(Purpose::Message),
@@ -863,7 +866,7 @@ impl App {
                 self.board.close();
                 return false;
             }
-            KeyCode::Char('?' | 'q' | 'S' | 'P' | 'o' | 'm' | 'n' | 'p' | 'g' | 'H') => {
+            KeyCode::Char('?' | 'q' | 'S' | 'P' | 'o' | 'm' | 'n' | 'p' | 'g' | 'H' | 'U') => {
                 return false;
             }
             _ => {}
@@ -960,7 +963,18 @@ impl App {
 
     fn toggle_hold(&mut self) -> Vec<Action> {
         match self.holdable() {
-            Some((task, true)) => return self.send(|path| Command::ReleaseTask { path, task }),
+            Some((task, true)) => {
+                // Each of a group can be on hold, and keeps the others from starting.
+                let tasks = self.plan.graph.together(task).into_iter();
+                let tasks = tasks
+                    .filter(|task| task.on_hold.is_some())
+                    .map(|task| task.id);
+                let mut actions = Vec::new();
+                for task in tasks.collect::<Vec<_>>() {
+                    actions.extend(self.send(|path| Command::ReleaseTask { path, task }));
+                }
+                return actions;
+            }
             Some((task, false)) => self.open_form(Purpose::Hold { task }),
             None => {
                 let text = "Select a task that has not started, to put it on hold or release it";
@@ -968,6 +982,19 @@ impl App {
             }
         }
         Vec::new()
+    }
+
+    /// Dissolves the group of the selected task.
+    fn ungroup(&mut self) -> Vec<Action> {
+        let task = self.holdable().map(|(task, _)| task);
+        let task = task.filter(|task| self.plan.graph.group_of(*task).is_some());
+        let Some(task) = task else {
+            let text =
+                "Select a task that is in a group and has not started, to dissolve the group";
+            self.notice = Some(text.into());
+            return Vec::new();
+        };
+        self.send(|path| Command::UngroupTasks { path, task })
     }
 
     fn confirmed(&mut self, confirm: Confirm) -> Vec<Action> {
@@ -1901,7 +1928,7 @@ impl App {
             let waiting = waiting.filter(|a| a.state == state && !is_with_planner(a));
             decisions.extend(waiting.map(|work| Decision {
                 kind,
-                title: work.title.clone(),
+                title: title_of(work),
                 target: Target::Decide(work.id),
                 is_open: self.is_shown(kind, Target::Decide(work.id)),
             }));
@@ -1911,11 +1938,14 @@ impl App {
 
     /// What the user calls this work. Only tasks have numbers.
     pub fn name(&self, id: AssignmentId) -> String {
+        let mut assignments = self.assignments.iter();
+        let found = assignments.find(|a| a.id == id);
+        if let Some(work) = found.filter(|work| !work.group.is_empty()) {
+            return format!("tasks {}", numbers_of(work));
+        }
         if let Some(task) = self.task_of(id) {
             return format!("task {}", task.0);
         }
-        let mut assignments = self.assignments.iter();
-        let found = assignments.find(|a| a.id == id);
         found.map_or("this work".into(), |a| format!("\"{}\"", a.title))
     }
 
@@ -2177,6 +2207,8 @@ impl App {
     /// Work that belongs to no task of the plan, such as bringing in new commits.
     pub fn other_work(&self) -> impl Iterator<Item = &Assignment> {
         let assignments = self.assignments.iter();
+        // A group of which nothing was done is over, and its tasks are open again.
+        let assignments = assignments.filter(|work| work.group.is_empty());
         assignments.filter(|assignment| self.task_of(assignment.id).is_none())
     }
 
@@ -2253,7 +2285,12 @@ impl App {
         for old in &before.states {
             let mut states = self.plan.states.iter();
             let now = states.find(|state| state.task == old.task);
-            if now.is_some_and(|now| now.assignment != old.assignment) {
+            let is_used = self
+                .plan
+                .states
+                .iter()
+                .any(|s| s.assignment == old.assignment);
+            if now.is_some_and(|now| now.assignment != old.assignment) && !is_used {
                 self.assignments.retain(|a| Some(a.id) != old.assignment);
             }
         }
@@ -2719,6 +2756,20 @@ fn scroll(position: &Cell<usize>, step: isize) {
     position.set(position.get().saturating_add_signed(step));
 }
 
+/// The numbers of the tasks of a group.
+pub fn numbers_of(work: &Assignment) -> String {
+    listed(work.group.iter().map(|member| &member.task))
+}
+
+/// What is shown as the title of work that waits for the user. A group is there once, with the
+/// numbers of all its tasks.
+pub fn title_of(work: &Assignment) -> String {
+    match work.group.is_empty() {
+        true => work.title.clone(),
+        false => format!("{}: {}", numbers_of(work), work.title),
+    }
+}
+
 #[cfg(test)]
 pub mod tests {
     use super::*;
@@ -2893,6 +2944,7 @@ pub mod tests {
 
     pub fn assignment(id: i64, state: AssignmentState) -> Assignment {
         Assignment {
+            group: Vec::new(),
             id: AssignmentId(id),
             title: format!("Task {id}"),
             state,
@@ -3467,6 +3519,7 @@ pub mod tests {
         Graph {
             milestones: Vec::new(),
             tasks: titles.iter().enumerate().map(task).collect(),
+            groups: Vec::new(),
         }
     }
 

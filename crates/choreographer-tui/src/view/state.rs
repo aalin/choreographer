@@ -11,6 +11,7 @@ use choreographer_core::protocol::TaskState;
 use choreographer_core::usage::{Cost, RunKind};
 use ratatui::style::Stylize;
 use ratatui::text::Span;
+use std::collections::BTreeSet;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum State {
@@ -145,6 +146,7 @@ fn numbers(tasks: &[TaskId]) -> String {
     numbers.join(", ")
 }
 
+/// The tasks of a group have the same state, also before they start.
 pub fn of_task(app: &App, queue: &Queue, task: &Task, state: &TaskState) -> State {
     match (state.progress, state.readiness) {
         (Progress::Satisfied, _) => State::Done,
@@ -159,7 +161,9 @@ pub fn of_task(app: &App, queue: &Queue, task: &Task, state: &TaskState) -> Stat
             .work_on(state.task)
             .map_or(State::WaitsForMerge, |work| of_work(app, work)),
         (Progress::Open, Readiness::OnHold) => {
-            State::OnHold(task.on_hold.clone().unwrap_or_default())
+            let tasks = app.plan.graph.together(task.id).into_iter();
+            let mut reasons = tasks.filter_map(|task| task.on_hold.clone());
+            State::OnHold(reasons.next().unwrap_or_default())
         }
         (Progress::Open, Readiness::Blocked) => {
             let held = queue.held(app, task);
@@ -170,12 +174,17 @@ pub fn of_task(app: &App, queue: &Queue, task: &Task, state: &TaskState) -> Stat
                 let mut states = app.plan.states.iter();
                 states.any(|state| state.task == *id && state.progress == Progress::Satisfied)
             };
-            let needs = task.depends_on.iter().filter(|id| !is_done(id));
-            State::Blocked(needs.copied().collect())
+            let tasks = app.plan.graph.together(task.id);
+            let is_inside = |id: &TaskId| tasks.iter().any(|task| task.id == *id);
+            let needs = tasks.iter().flat_map(|task| &task.depends_on);
+            let needs = needs.filter(|id| !is_done(id) && !is_inside(id));
+            let needs: BTreeSet<_> = needs.copied().collect();
+            State::Blocked(needs.into_iter().collect())
         }
         (Progress::Open, Readiness::NeedsSpecification) => {
             let is_planning = app.project.as_ref().is_some_and(|p| p.planning);
-            if is_planning && queue.wanted.contains(&task.id) {
+            let mut together = app.plan.graph.together(task.id).into_iter();
+            if is_planning && together.any(|task| queue.wanted.contains(&task.id)) {
                 State::PlannerPrepares
             } else {
                 State::NeedsInstructions

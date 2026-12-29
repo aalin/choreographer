@@ -44,6 +44,7 @@ use crate::selection::{Key, Region, decoration, line_break};
 use crate::signs;
 use crate::theme;
 use choreographer_core::assignment::{Assignment, AssignmentState};
+use choreographer_core::graph::listed;
 use choreographer_core::search;
 use ratatui::Frame;
 use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
@@ -512,7 +513,17 @@ fn usage(app: &App, assignment: &Assignment) -> Option<String> {
     if hidden > 0 {
         runs.insert(0, format!("{hidden} earlier"));
     }
-    Some(format!("{} ({})", assignment.usage, runs.join(", ")))
+    let tasks = assignment.group.iter().map(|member| &member.task);
+    // Nobody knows the share of a single one.
+    let together = match assignment.group.is_empty() {
+        true => String::new(),
+        false => format!(" for tasks {} together", listed(tasks)),
+    };
+    Some(format!(
+        "{}{together} ({})",
+        assignment.usage,
+        runs.join(", ")
+    ))
 }
 
 /// Marks all lines of a text with a bar, whose color has a meaning. It takes two columns.
@@ -1159,12 +1170,18 @@ fn details_hints(app: &App) -> Vec<Hint> {
     }
     hints
 }
-/// The key that puts the selected task on hold or releases it, if that is possible. This has to
-/// be called after everything else was drawn, because it depends on what is visible.
-fn hold_hint(app: &App) -> Option<Hint> {
-    let (_, is_on_hold) = app.holdable()?;
-    let text = if is_on_hold { "release" } else { "hold" };
-    Some(("H", text))
+/// The keys that put the selected task on hold or release it, and that dissolve its group, if that
+/// is possible. This has to be called after everything else was drawn, because it depends on what
+/// is visible.
+fn hold_hint(app: &App) -> Vec<Hint> {
+    let Some((task, is_on_hold)) = app.holdable() else {
+        return Vec::new();
+    };
+    let mut hints = vec![("H", if is_on_hold { "release" } else { "hold" })];
+    if app.plan.graph.group_of(task).is_some() {
+        hints.push(("U", "dissolve group"));
+    }
+    hints
 }
 
 /// The keys that act on what the middle pane shows. Those that decide about something that needs

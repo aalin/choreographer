@@ -4201,3 +4201,76 @@ fn a_client_sees_the_changes_of_a_worker_while_it_works() {
         assert_eq!(review.diff, now.diff);
     });
 }
+
+#[test]
+fn a_group_becomes_one_commit_with_a_result_for_each_task() {
+    let workers = Workers::new();
+    let finish = workers.file("finish");
+    let results = r#"[{"task":1,"result":"done"},{"task":2,"result":"done"},
+        {"task":3,"result":"not_done","reason":"No access"}]"#;
+    let submit = format!(
+        "call submit_work '{{\"outcome\":\"changed\",\"summary\":\"Both\",\"tasks\":{}}}' > /dev/null",
+        results.replace('\n', "")
+    );
+    fs::write(&finish, submit).unwrap();
+    let add = |key: &str, needs: &str| {
+        format!(
+            r#"{{"edit":"add_task","key":"{key}","title":"Task {key}","description":"x","depends_on":[{needs}]}}"#
+        )
+    };
+    let specify = |task: i64, script: &str| {
+        format!(r#"{{"edit":"set_specification","task":{task},"specification":"{script}"}}"#)
+    };
+    let tasks = [
+        add("a", ""),
+        add("b", "\"a\""),
+        add("c", ""),
+        add("d", "\"c\""),
+    ];
+    let edits = [
+        r##"{"edit":"group_tasks","tasks":[1,2,3],"text":"# All together"}"##.into(),
+        specify(1, "echo a > a"),
+        specify(2, "cat a > b"),
+        specify(3, &format!(". {}", finish.display())),
+    ];
+    workers.planner(&format!(
+        "case $message in
+        *\"Build it\"*) plan 0 Plan '{}' > /dev/null; say Planned ;;
+        *\"accepted proposal\"*) plan 1 Group '{}' > /dev/null; say Grouped ;;
+        *) say Noted ;;
+        esac",
+        tasks.join(","),
+        edits.join(",")
+    ));
+    let mut client = workers.setup.open();
+    tell(&mut client, &workers, "Build it");
+    wait_for_planner(&mut client, &workers, 1);
+    let proposal = opened(&mut client, &workers).plan.proposals[0].id;
+    let revision = 0;
+    done(&mut client, Command::Accept { proposal, revision });
+    happens(&mut client, "the group started", |client| {
+        !assignments(client, &workers).is_empty()
+    });
+    let work = review(&mut client, &workers, 0);
+    approve(&mut client, &work);
+    let finished = wait(&mut client, &workers, AssignmentState::Done);
+    let summary = "- #1 Task a: done\n- #2 Task b: done\n- #3 Task c: not done. No access\n\nBoth";
+    assert_eq!(finished.summary.as_deref(), Some(summary));
+
+    let message = "Task a, and 1 more\n\n- Task a\n- Task b\n- Task c (not done)\n\n\
+        Choreographer-Task: 1\nChoreographer-Task: 2";
+    assert_eq!(
+        workers.git(&["log", "-1", "--format=%B", &work.commit]),
+        message
+    );
+    assert_eq!(workers.git(&["show", &format!("{INTEGRATION}:b")]), "a");
+    happens(&mut client, "the planner heard about it", |client| {
+        let events = chat(client, &workers, Speaker::Event).join("\n");
+        events.contains("The group of tasks 1, 2 and 3 is merged") && events.contains("Not done: 3")
+    });
+    let plan = opened(&mut client, &workers).plan;
+    let states: Vec<_> = plan.states.iter().map(|state| state.readiness).collect();
+    let (taken, open) = (Readiness::Taken, Readiness::NeedsSpecification);
+    assert_eq!(states, [taken, taken, open, Readiness::Blocked]);
+    assert_eq!(assignments(&mut client, &workers).len(), 1);
+}

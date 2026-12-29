@@ -16,6 +16,7 @@ use crate::app::{App, Selection};
 use crate::board::{Card, Cards, Column, GAP, Place, Shape};
 use crate::mouse::{Area, Target};
 use crate::theme::{self, Color};
+use choreographer_core::graph::listed;
 use ratatui::Frame;
 use ratatui::layout::{Constraint, Layout, Rect};
 use ratatui::style::{Style, Stylize};
@@ -243,12 +244,11 @@ fn draw_cards(
         cards: places,
         first,
     });
-    let lifted = app.dragging.held().map(|held| Selection::Task(held.task));
     for ((line, selection), row) in rows.into_iter().skip(first).zip(area.rows()) {
         let Some(selection) = selection else {
             continue;
         };
-        let is_lifted = lifted == Some(selection);
+        let is_lifted = app.moves_together(selection);
         let background = if is_lifted {
             theme::PANE
         } else if is(app)(selection) {
@@ -267,13 +267,20 @@ fn draw_cards(
         }
         app.hits.borrow_mut().add(row, Target::Select(selection));
     }
-    let here = lines_of.iter().position(|(one, _)| Some(*one) == lifted);
+    // How many other cards are above the one that is held, or above its group.
+    let here = lines_of
+        .iter()
+        .position(|(one, _)| app.moves_together(*one));
     if let (Some(landing), Some(here)) = (landing, here)
         && (landing.index != here || landing.reason.is_some())
     {
         // The line is in the free line above a card, or below the last one.
-        let below = landing.index + usize::from(landing.index > here);
-        let line = match lines_of.get(below) {
+        let mut others = lines_of.iter().filter(|(one, _)| !app.moves_together(*one));
+        let below = match landing.index == here {
+            true => lines_of.get(here),
+            false => others.nth(landing.index),
+        };
+        let line = match below {
             Some((_, lines)) => lines.start as isize - 1,
             None => count as isize,
         };
@@ -444,15 +451,19 @@ fn card_lines(app: &App, card: &Card, width: usize) -> Vec<Line<'static>> {
     lines.collect()
 }
 
-/// The milestone of a task.
+/// The group of a task, and its milestone.
 fn about(app: &App, selection: Selection) -> Option<String> {
     let Selection::Task(id) = selection else {
         return Some("Not in the plan".into());
     };
-    let milestone = app.plan.graph.task(id)?.milestone?;
+    let others = app.fellows(id);
+    let group = (!others.is_empty()).then(|| format!("with {}", listed(&others)));
+    let milestone = app.plan.graph.task(id)?.milestone;
     let mut milestones = app.plan.graph.milestones.iter();
-    let milestone = milestones.find(|one| one.id == milestone)?;
-    Some(milestone.title.clone())
+    let milestone = milestones.find(|one| Some(one.id) == milestone);
+    let milestone = milestone.map(|milestone| milestone.title.clone());
+    let parts: Vec<_> = group.into_iter().chain(milestone).collect();
+    (!parts.is_empty()).then(|| parts.join(", "))
 }
 
 /// What a card waits for, what its agent does, or what the user has to do.

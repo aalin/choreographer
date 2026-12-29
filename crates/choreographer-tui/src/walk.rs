@@ -125,6 +125,7 @@ fn walk(by_mouse: bool) {
     let work = |app: &mut App, state| {
         let title = "Base".into();
         let assignment = Assignment {
+            group: Vec::new(),
             title,
             ..assignment(11, state)
         };

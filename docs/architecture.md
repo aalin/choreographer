@@ -23,7 +23,8 @@ You describe what you want to a planner, which maintains a graph of tasks. Worke
 - **Specification**: what a worker needs to know about a task. The planner writes it when the task can start. It can list the files and directories that the work will probably change.
 - **Proposal**: a change to the graph that waits for your approval.
 - **Revision**: one applied change to the graph, with its author and reason.
-- **Assignment**: work given to one worker, with its own branch. Today it always holds one task.
+- **Assignment**: work given to one worker, with its own branch. It holds one task, or all tasks of a group.
+- **Group**: 2 or more open tasks that one worker does together, with one review and one commit. A task is in at most one group. The planner makes it, and you can dissolve it.
 - **Slot**: a worktree that workers and reviewers take turns in.
 - **Progress**: the steps of an assignment as its worker lists them, how many are finished, and the worker's notes.
 - **Run**: one attempt to work on, review, check or merge an assignment, or one turn of the planner. The database keeps its cost and the model that the agent reported last.
@@ -76,6 +77,8 @@ Good places to start reading:
 
 - **Approved work goes to `choreographer/integration`, not to main.** New work can build on it, and you decide when it reaches main.
 - **You approve scope, the planner handles the rest.** Adding, removing and rewording tasks or milestones needs your approval. Specifications, dependencies, the order, putting on hold, releasing and splitting a task apply directly. The kind of edit decides this, because an agent's own judgement of its change would protect nobody. All changes are in the history.
+- **One worker can do several related tasks.** A new worker builds up a large context before it is productive, so small tasks in the same code are cheaper together. The planner groups them without your approval, because titles and descriptions stay as you accepted them. You review and approve the whole.
+- **A task of a group that was not done opens again.** The worker reports for each task whether it was done, not necessary or not done, and the summary begins with these results. When the work is merged, a task that was not done is open without a specification, the planner is told why, and what depends on it keeps waiting. If the work is cancelled, all its tasks are open again and the group is dissolved.
 - **The order of tasks belongs to you.** The planner changes it only when you ask, and it releases a task that you put on hold only when you ask. Clients use the commands `move_task`, `hold_task` and `release_task`, which need no revision, so a change by the planner a moment earlier does not get in the way.
 - **Workers run with guarded autonomy**, in Claude's `auto` permission mode or Codex's `workspace-write` sandbox. A worker is told to ask when an action that it needs is denied. The planner is told to pass such questions on to you and never to grant a permission. The daemon does not turn denials into questions itself.
 - **Without a client, nothing new starts.** Current runs finish, their results are saved, and everything else waits.
@@ -90,6 +93,8 @@ Good places to start reading:
   - Agents name images by number, so they cannot bring in other files.
   - The daemon deletes an image when no message, no task and no open proposal has it, and only while no agent runs, because an agent may still open it. Drafts of a TUI that has ended go after a minute.
 - **The order is the position in the graph**, not a separate priority. New tasks go to the end, and the parts of a split task take its place. It is part of every revision, so it survives a restart and shows in the history.
+- **A group starts, waits and moves as a whole.** It is ready when each of its tasks has a specification, none is on hold, and all dependencies outside of the group are met. Dependencies inside only give the order for the worker. Its paths are those of all its tasks, and its place is that of the first one. Its tasks are next to each other in the graph. `Graph::apply` refuses a group that would wait for itself, because a task outside is between two of its tasks. In the database, all tasks of a group point to the same assignment, whose column `members` has them in their order with their results. Runs belong to the assignment, so their cost counts once, and clients show it for the whole group instead of inventing a share.
+- **The commit of a group names all its tasks.** It has a line `Choreographer-Task` for each, except for those that were not done: `ready_for_main` reads these lines, and would list them as merged.
 - **The expected order is a forecast.** `expected_order` in `scheduler.rs` lists the tasks that can start now, and then those that follow when the work before them is done. It leaves out tasks on hold and all that wait for one. Clients show it, but the scheduler does not use it, because work can end in another order.
 - **Overlapping tasks run one after the other.** This avoids conflicts without invented dependencies. It relies on the paths that the planner lists, and a task without paths overlaps with nothing. Work that waits for a person (a question, your review or a failure) holds nothing back, because that could stop the project for hours. A conflict is then found when the work is handed in, or while it waits. Work that was already started always continues.
 - **Finished work is fitted to the merged work before the review, not after the approval.** Otherwise each approval could lead to a conflict and then to another review of the same work. The merge still checks everything, because something can be merged at any moment.
@@ -156,6 +161,7 @@ Good places to start reading:
 - **Clients show the model that the agent reports**, not the one from the settings, because the provider can choose or change it. The daemon stores it with the run and tells clients as soon as it changes. How to shorten its name is up to the client.
 - **The graph keeps the name of the model for a task, not the model.** The settings of the user say what the name means, and are asked for each run. So a wrong model can be corrected, and `choreographer.toml` cannot choose one.
   - *The choice of the planner belongs to the specification* and goes with it. That of the user stays.
+  - *A group uses a model only if it was chosen for all its tasks*, because one worker does them. Otherwise it gets the setting for workers, and the log and the details say so.
   - *The planner reads the offered models in a message*, at the start of a session and when tasks need a specification. In its instructions, each change would make the cache of its session useless.
 - **Code gets its colors from tree-sitter**, with the grammars and queries that others maintain. `choreographer-syntax` returns ranges with a kind, and `theme.rs` in the TUI chooses the colors. A client parses a part of a diff when it is drawn for the first time, and the old and the new version separately.
 - **Parts of files are enough for the colors.** A diff has only three lines around each change, so a part can start inside a comment or a string. This is noticed for block comments and for the long strings of Python, if they end in the same part. Otherwise a part can have wrong colors, but never a wrong text. We compared parts of 8 and 30 lines with their whole files: in Rust 97%, in JavaScript 94% and in Python 91% of them had nearly the same colors. Whole files would need more from the daemon.
@@ -184,5 +190,4 @@ Good places to start reading:
 ## Not built yet
 
 - **Another provider for each role or task.**
-- **Assignments with several related tasks.**
 - **The desktop app.** The TUI, with a simple graph and diff view, came first. The plan is to use gpui, in a crate outside `default-members` so that normal builds never compile it. gpui is not at 1.0 yet, so its version has to be pinned. The documentation of gpui-kit lists no graph or diff view, so we would have to build both.

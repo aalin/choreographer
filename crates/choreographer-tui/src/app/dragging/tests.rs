@@ -1,7 +1,7 @@
 use super::*;
 use crate::app::Message;
 use crate::app::tests::{event, press, respond};
-use crate::board::tests::{hold, planned, work};
+use crate::board::tests::{group, hold, planned, work};
 use crate::pointer::Shape;
 use crate::view::tests::{at, click_at, sized};
 use choreographer_core::assignment::AssignmentState;
@@ -430,4 +430,27 @@ fn a_task_on_hold_stays_on_hold() {
     let is_held =
         |state: &choreographer_core::protocol::TaskState| state.readiness == Readiness::OnHold;
     assert!(app.plan.states.iter().all(is_held));
+}
+
+#[test]
+fn a_group_moves_as_a_whole() {
+    let mut app = planned(&[&[], &[], &[], &[]]);
+    group(&mut app, &[2, 3]);
+    opened_board(&mut app);
+    // Any card of the group stands for all of it.
+    for task in [2, 3] {
+        for (code, before, after) in [
+            (KeyCode::Up, Some(1), [2, 3, 1, 4]),
+            (KeyCode::Down, None, [1, 4, 2, 3]),
+        ] {
+            app.selection = Some(Selection::Task(TaskId(task)));
+            assert_eq!(sent(&shift(&mut app, code)), Some((task, before)));
+            assert_eq!(order(&app, Column::Next), after);
+            app.lose_moves();
+        }
+    }
+    let end = lift(&mut app, Column::Next, 2, 0);
+    let actions = mouse(&mut app, end, MouseEventKind::Up(LEFT));
+    assert_eq!(sent(&actions), Some((3, Some(1))));
+    assert_eq!(order(&app, Column::Next), [2, 3, 1, 4]);
 }

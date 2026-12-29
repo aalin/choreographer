@@ -21,8 +21,9 @@ use choreographer_client::Paths;
 use choreographer_core::activity::{Entry, Log, What};
 use choreographer_core::assignment::{
     Adapted, Assignment, AssignmentId, AssignmentState, Fit, Misfit, Outcome, Review, RunEnd,
+    TaskResult, check_results,
 };
-use choreographer_core::graph::{Author, TaskId};
+use choreographer_core::graph::{Author, TaskId, listed};
 use choreographer_core::limits::Limits;
 use choreographer_core::progress::ProgressReport;
 use choreographer_core::project::{
@@ -556,6 +557,14 @@ impl State {
                 }
                 Ok(Reply::Done)
             }
+            Command::UngroupTasks { path, task } => {
+                let project = self.locate(&path)?.id;
+                if let Some(done) = self.store.ungroup_tasks(project, task)? {
+                    self.log(project, &format!("You {done}"))?;
+                    self.plan_changed(project)?;
+                }
+                Ok(Reply::Done)
+            }
             Command::ReleaseTask { path, task } => {
                 let project = self.locate(&path)?.id;
                 if let Some(released) = self.store.release_task(project, task)? {
@@ -957,14 +966,12 @@ impl State {
         self.announce(assignment.project)
     }
 
-    /// The task in the plan that an assignment belongs to.
-    fn task_of(&self, project: ProjectId, id: AssignmentId) -> Result<Option<TaskId>> {
-        let mut tasks = self.store.task_assignments(project)?.into_iter();
-        let (_, graph) = self.store.graph(project)?;
-        let task = tasks.find(|(_, assigned)| *assigned == id);
+    /// The tasks of the plan that an assignment belongs to, in the order of the work.
+    fn tasks_of(&self, work: &StoredAssignment) -> Result<Vec<TaskId>> {
+        let (_, graph) = self.store.graph(work.project)?;
+        let tasks = work.tasks.iter().map(|task| task.id);
         // New commits on the main branch are not part of the plan.
-        let task = task.filter(|(task, _)| graph.task(*task).is_some());
-        Ok(task.map(|(task, _)| task))
+        Ok(tasks.filter(|id| graph.task(*id).is_some()).collect())
     }
 
     /// The work with these numbers. Commits can also name tasks that this project does not have,
@@ -993,13 +1000,26 @@ impl State {
     /// What the log calls an assignment. The user knows tasks, not the numbers of assignments.
     fn work_name(&self, id: AssignmentId) -> Result<String> {
         let assignment = self.store.assignment(id)?;
-        let task = self.task_of(assignment.project, id)?;
-        Ok(task.map_or(assignment.shown.title, |task| format!("Task {}", task.0)))
+        Ok(match &*self.tasks_of(&assignment)? {
+            [] => assignment.shown.title,
+            [task] => format!("Task {}", task.0),
+            tasks => format!("Tasks {}", listed(tasks)),
+        })
     }
 
     /// Tells the planner how work ended.
     pub(crate) fn work_ended(&mut self, id: AssignmentId, end: &RunEnd) -> Result<()> {
         let assignment = self.store.assignment(id)?;
+        let tasks = self.tasks_of(&assignment)?;
+        let name = match &*tasks {
+            [] => return Ok(()),
+            [task] => format!("Task {} ({})", task.0, assignment.shown.title),
+            tasks => format!("The group of tasks {}", listed(tasks)),
+        };
+        let has_ended = assignment.shown.state == AssignmentState::Done;
+        let undone = assignment.shown.group.iter();
+        let undone = undone.filter(|m| has_ended && m.result == Some(TaskResult::NotDone));
+        let undone: Vec<_> = undone.map(|member| member.task).collect();
         let summary = assignment.shown.summary.unwrap_or_default();
         let what = match (end, assignment.shown.state, assignment.shown.outcome) {
             (RunEnd::Merged, ..) => format!("is merged. The worker reports: {summary}"),
@@ -1007,6 +1027,11 @@ impl State {
                 format!("needed no change. The worker reports: {summary}")
             }
             (RunEnd::Submitted, ..) => format!("is finished. The result: {summary}"),
+            (RunEnd::Cancelled, ..) if tasks.len() > 1 => {
+                "was cancelled and is dissolved. Its tasks are open again and have no \
+                 specifications"
+                    .into()
+            }
             (RunEnd::Cancelled, ..) => {
                 "was cancelled. It is open again and has no specification".into()
             }
@@ -1015,10 +1040,14 @@ impl State {
             }
             _ => return Ok(()),
         };
-        let Some(task) = self.task_of(assignment.project, id)? else {
-            return Ok(());
-        };
-        let text = format!("Task {} ({}) {what}", task.0, assignment.shown.title);
+        let mut text = format!("{name} {what}");
+        if !undone.is_empty() {
+            text += &format!(
+                "\n\nNot done: {}. The report says why. This is open again without a \
+                 specification, and what depends on it keeps waiting.",
+                listed(&undone)
+            );
+        }
         self.tell_planner(assignment.project, &text)
     }
 
@@ -1304,17 +1333,29 @@ impl State {
             assignment.session = None;
         }
         let mut images = Vec::new();
+        let mut told = None;
         // The others need no help from an agent, or only compare two versions of the work.
         if matches!(role, Role::Worker | Role::Reviewer)
             && !matches!(kind, RunKind::Merge | RunKind::Check)
         {
             let (_, graph) = self.store.graph(project.id)?;
-            images = graph
-                .task(assignment.task)
-                .map_or(images, |task| task.images.clone());
+            let tasks = assignment.tasks.iter();
+            let tasks: Vec<_> = tasks.filter_map(|task| graph.task(task.id)).collect();
+            for image in tasks.iter().flat_map(|task| &task.images) {
+                if !images.contains(image) {
+                    images.push(image.clone());
+                }
+            }
+            told = match assignment.shown.group.is_empty() {
+                true => images::of_task(paths, project.id, &images),
+                false => images::of_group(paths, project.id, &tasks),
+            };
         }
         let agent = match kind {
-            RunKind::Work => self.agent_for(project.id, assignment.task)?,
+            RunKind::Work => {
+                let tasks: Vec<_> = assignment.tasks.iter().map(|task| task.id).collect();
+                self.agent_for(project.id, &tasks)?
+            }
             _ => self.global.config.agent(),
         };
         let run = self.store.start_run(id, kind)?;
@@ -1344,32 +1385,43 @@ impl State {
                 token,
                 images: Attached::new(paths, project.id, &images),
             },
-            images: images::of_task(paths, project.id, &images),
+            images: told,
             assignment,
             max_build_output: self.global.config.max_build_output_gb * 1_000_000_000,
             slot: directory,
         })
     }
 
-    /// The agent for work on a task, with the model that was chosen for the task. The name is looked
-    /// up for each run, so that the user can correct a model that does not exist.
-    fn agent_for(&mut self, project: ProjectId, task: TaskId) -> Result<Agent> {
+    /// The agent for work on these tasks, with the model that was chosen for all of them. The name
+    /// is looked up for each run, so that the user can correct a model that does not exist.
+    fn agent_for(&mut self, project: ProjectId, tasks: &[TaskId]) -> Result<Agent> {
         let config = &self.global.config;
         let default = config.agent();
         let (_, graph) = self.store.graph(project)?;
-        let choice = graph.task(task).and_then(|task| task.model.as_ref());
-        let name = choice.and_then(|choice| choice.name.as_deref());
+        let who = match tasks {
+            [id] => format!("Task {} uses", id.0),
+            _ => format!("Tasks {} use", listed(tasks)),
+        };
+        let models = graph.models_of(tasks);
         // The names are only about Claude.
-        let Some(name) = name.filter(|_| config.provider == Provider::Claude) else {
+        if config.provider != Provider::Claude {
+            return Ok(default);
+        }
+        if models.len() > 1 {
+            let text = format!(
+                "{who} the default model, because one worker does them and their models differ"
+            );
+            self.log(project, &text)?;
+            return Ok(default);
+        }
+        let Some(name) = models.into_iter().next().flatten() else {
             return Ok(default);
         };
         if let Ok(offered) = config.offered_model(name) {
             return Ok(config.agent_with(offered));
         }
-        let text = format!(
-            "Task {} uses the default model, because your settings have no model {name} any more",
-            task.0
-        );
+        let text =
+            format!("{who} the default model, because your settings have no model {name} any more");
         self.log(project, &text)?;
         Ok(default)
     }
@@ -1425,7 +1477,12 @@ impl State {
             WorkerCall::SubmitWork { summary, .. } if summary.trim().is_empty() => {
                 return Err(Error("the text is empty".into()));
             }
-            WorkerCall::SubmitWork { .. } => {}
+            WorkerCall::SubmitWork { tasks, .. } => {
+                if let Owner::Assignment(id) = owner {
+                    let group = self.store.assignment(id)?.shown.group;
+                    check_results(&group, tasks).map_err(Error)?;
+                }
+            }
             WorkerCall::AskQuestion { parts } => question::check(parts).map_err(Error)?,
         }
         if active.report.is_some() {
@@ -1809,6 +1866,48 @@ pub(crate) mod tests {
         let log = state.store.history(project, 10).unwrap();
         let is_said = |entry: &LogEntry| entry.message.contains("no model small any more");
         assert_eq!(log.iter().filter(|entry| is_said(entry)).count(), 1);
+    }
+
+    #[test]
+    fn a_group_uses_a_model_only_if_all_its_tasks_have_it() {
+        let temp = tempfile::tempdir().unwrap();
+        let (paths, mut state) = state(temp.path());
+        let project = state.store.project_at(temp.path()).unwrap().id;
+        let small = "[[models]]\nname = 'small'\nmodel = 'haiku'\ngood_for = 'texts'";
+        let settings = format!("[claude]\nmodel = 'opus'\n{small}");
+        write_earlier(paths.config(), &settings);
+        state.reload(&paths);
+        let edits = [
+            r#"{"edit":"add_task","key":"a","title":"A"}"#,
+            r#"{"edit":"add_task","key":"b","title":"B"}"#,
+            r#"{"edit":"group_tasks","tasks":["a","b"]}"#,
+        ];
+        let edits = edits.map(|edit| serde_json::from_str(edit).unwrap());
+        let change = crate::store::Change {
+            project,
+            base: 0,
+            edits: &edits,
+            reason: "Test",
+            author: Author::User,
+            run: None,
+        };
+        state.store.change(&change).unwrap();
+        for (task, expected) in [(1, "opus"), (2, "haiku")] {
+            let small = Some("small".to_owned());
+            let chose = state.store.choose_model(project, TaskId(task), small);
+            assert!(chose.unwrap().is_some());
+            let both = [TaskId(1), TaskId(2)];
+            let Agent::Claude(claude) = state.agent_for(project, &both).unwrap() else {
+                panic!("it is Claude");
+            };
+            let model = claude.options(Role::Worker).model.as_deref();
+            assert_eq!(model, Some(expected));
+        }
+        let log = state.store.history(project, 10).unwrap();
+        let expected = "Tasks 1 and 2 use the default model, because one worker does them and \
+                        their models differ";
+        let said = log.iter().filter(|entry| entry.message == expected);
+        assert_eq!(said.count(), 1);
     }
 
     /// The file can change after a project was found ready, so call `job` without that check.

@@ -503,7 +503,7 @@ pub mod tests {
     use crate::app::tests::{assignment, event, opened, planned_work, press, proposing};
     use crate::view::tests::sized;
     use choreographer_core::assignment::AssignmentId;
-    use choreographer_core::graph::{Readiness, TaskId};
+    use choreographer_core::graph::{Group, Readiness, TaskId};
     use choreographer_core::project::ProjectState;
     use choreographer_core::protocol::Event;
     use ratatui::crossterm::event::KeyCode;
@@ -529,6 +529,16 @@ pub mod tests {
         }
         event(&mut app, Event::PlanChanged { plan });
         app
+    }
+
+    /// Makes these tasks a group.
+    pub fn group(app: &mut App, tasks: &[i64]) {
+        let mut plan = app.plan.clone();
+        plan.graph.groups.push(Group {
+            tasks: tasks.iter().copied().map(TaskId).collect(),
+            text: "The same view".into(),
+        });
+        event(app, Event::PlanChanged { plan });
     }
 
     /// Puts a task on hold.

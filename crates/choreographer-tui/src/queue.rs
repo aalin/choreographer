@@ -2,14 +2,14 @@
 
 use crate::app::App;
 use choreographer_core::assignment::AssignmentState;
-use choreographer_core::graph::{Graph, Progress, Readiness, Task, TaskId};
+use choreographer_core::graph::{Graph, Progress, Task, TaskId};
 use choreographer_core::scheduler::{self, WorkStates};
 use std::collections::BTreeSet;
 
 pub struct Queue {
     /// All coming tasks, in the order in which they will probably start.
     pub order: Vec<TaskId>,
-    /// Those that could start now.
+    /// Those that could start now. A group is there with its first task.
     pub startable: Vec<TaskId>,
     /// The tasks without instructions that the planner is asked about.
     pub wanted: Vec<TaskId>,
@@ -21,7 +21,6 @@ impl Queue {
         let graph = &app.plan.graph;
         let states = app.plan.states.iter();
         let work: WorkStates = states
-            .clone()
             .filter_map(|now| {
                 let known = app.work_on(now.task).map(|work| work.state);
                 // Starting it failed before its work was announced.
@@ -32,13 +31,9 @@ impl Queue {
         let startable = scheduler::startable(graph, &work);
         // The daemon asks for as many as there are workers.
         let workers = app.project.as_ref().map_or(0, |p| p.max_workers);
-        let wanted = states.filter(|now| now.readiness == Readiness::NeedsSpecification);
-        let wanted = wanted.map(|now| now.task);
         Self {
             order: scheduler::expected_order(graph, &work),
-            wanted: wanted
-                .take(workers.saturating_sub(startable.len()))
-                .collect(),
+            wanted: scheduler::wanted(graph, &work, workers),
             startable,
             work,
         }
@@ -63,12 +58,16 @@ impl Queue {
     /// The task that starts before this one, because both change the same code. Neither of them
     /// is being worked on.
     pub fn comes_after(&self, app: &App, task: &Task) -> Option<TaskId> {
-        if self.startable.contains(&task.id) {
+        let graph = &app.plan.graph;
+        let mut together = graph.together(task.id).into_iter();
+        if together.any(|task| self.startable.contains(&task.id)) {
             return None;
         }
         let tasks = self.startable.iter();
-        let mut tasks = tasks.filter_map(|id| app.plan.graph.task(*id));
-        tasks.find(|other| task.overlaps(other)).map(|t| t.id)
+        let mut tasks = tasks.filter_map(|id| graph.task(*id));
+        tasks
+            .find(|other| scheduler::overlap(graph, task, other))
+            .map(|t| t.id)
     }
 }
 

@@ -33,6 +33,15 @@ pub fn lines(app: &App, task: &Task, width: usize) -> Vec<Line<'static>> {
             }
         }
     };
+    let group = app.plan.graph.group_of(task.id);
+    let differ = group.is_some_and(|group| app.plan.graph.models_of(&group.tasks).len() > 1);
+    let text = match differ {
+        true => format!(
+            "{}. The tasks of this group have different models, so the default is used.",
+            text.trim_end_matches('.')
+        ),
+        false => text,
+    };
     wrap_lines(&text, width, Style::new().fg(theme::SECONDARY))
 }
 
@@ -109,7 +118,7 @@ mod tests {
     use crate::app::{Action, Message};
     use crate::board::tests::planned;
     use crate::view::tests::{button, click_at, sized};
-    use choreographer_core::graph::{Author, TaskId};
+    use choreographer_core::graph::{Author, Group, TaskId};
     use choreographer_core::model::Choice;
     use choreographer_core::protocol::{Command, Event};
     use ratatui::crossterm::event::KeyCode;
@@ -163,6 +172,17 @@ mod tests {
             lines.iter().map(ToString::to_string).collect::<String>()
         };
         assert_eq!(text(&app), line);
+        app.plan.graph.tasks.push(Task {
+            id: TaskId(2),
+            model: None,
+            ..app.plan.graph.tasks[0].clone()
+        });
+        app.plan.graph.groups = vec![Group {
+            tasks: [TaskId(1), TaskId(2)].into(),
+            text: String::new(),
+        }];
+        assert!(text(&app).contains("a text. The tasks of this group have different models"));
+        app.plan.graph.groups.clear();
         app.models.clear();
         assert!(text(&app).contains("not offered now"));
         app.plan.graph.tasks[0].model = None;

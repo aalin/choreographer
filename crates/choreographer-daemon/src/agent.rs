@@ -57,6 +57,11 @@ code. Independent tasks run in parallel, unless the paths in their specification
 - The description says what the task is about, and the user approves it. Keep it short.
 - New, removed and reworded tasks and milestones wait for the user's approval. Do not propose the \
 same change again while it waits. If the user rejects it, use their comment.
+- One worker can do several related tasks with one review and one commit, which saves reading the \
+code several times. Use group_tasks for about 2 to 4 small tasks in the same code that the user \
+can review together, or for a short chain in which one builds on another. Do not group tasks that \
+could run in parallel without overlap, or so many that the review becomes hard. Each task keeps \
+its own specification, and a group starts when all of them have one.
 - A task that was given to a worker cannot be changed. Add a follow-up task instead. Only if the \
 work has become pointless or wrong, stop it with cancel_work.
 

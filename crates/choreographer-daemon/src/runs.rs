@@ -15,7 +15,7 @@ use crate::worktree::{self, Combined, INTEGRATION, Merge, Slot};
 use crate::{Error, Result, text};
 use choreographer_core::activity::{CallState, Entry, Output, What};
 use choreographer_core::assignment::{
-    AssignmentId, AssignmentState, Check, Fit, Found, Misfit, Outcome, Review, RunEnd,
+    AssignmentId, AssignmentState, Check, Fit, Found, Member, Misfit, Outcome, Review, RunEnd,
 };
 use choreographer_core::project::{ProjectId, ReadyForMain};
 use choreographer_core::protocol::{Reply, WorkerCall};
@@ -75,11 +75,19 @@ impl Job {
         }
     }
 
-    /// What its commits say. The merge needs neither of the two texts.
-    fn messages(&self, summary: &str, short: Option<&str>) -> Messages {
+    /// What its commits say, with the results of the tasks if there are several. The merge needs
+    /// neither of the two texts.
+    fn messages(&self, summary: &str, short: Option<&str>, results: &[Member]) -> Messages {
+        let tasks = self.assignment.tasks.iter().map(|task| {
+            let reported = results.iter().find(|member| member.task == task.id);
+            commits::Part {
+                task: task.id,
+                title: &task.title,
+                result: reported.and_then(|member| member.result),
+            }
+        });
         let work = commits::Work {
-            task: self.assignment.task,
-            title: &self.assignment.shown.title,
+            tasks: &tasks.collect::<Vec<_>>(),
             summary,
             short,
         };
@@ -130,12 +138,13 @@ impl Server {
                     outcome,
                     summary,
                     commit_text,
+                    tasks,
                 }),
             ) => self
                 .freeze(
                     job,
                     outcome,
-                    &job.messages(summary, commit_text.as_deref()).work,
+                    &job.messages(summary, commit_text.as_deref(), tasks).work,
                 )
                 .map(|changed| *end = changed),
             _ => Ok(()),
@@ -326,8 +335,8 @@ impl Server {
         let suggested = {
             let state = self.state();
             let (_, graph) = state.store.graph(job.context.project)?;
-            let task = graph.task(job.assignment.task);
-            task.is_some_and(|task| task.agent_review)
+            let mut tasks = job.assignment.tasks.iter();
+            tasks.all(|task| graph.task(task.id).is_some_and(|task| task.agent_review))
         };
         Ok(suggested
             && !job.context.config.review.needs_human(&files)
@@ -522,7 +531,7 @@ impl Server {
             record(&compared)?;
             return Ok(Tried::Merged);
         }
-        let message = job.messages("", None).merge;
+        let message = job.messages("", None, &work.shown.group).merge;
         let merged = match slot.merge(commit, &message)? {
             Merge::Commit(merged) => merged,
             Merge::Conflict(files) => {
@@ -1064,6 +1073,14 @@ fn review_prompt(job: &Job, review: &Review, requests: &[String]) -> String {
     let shown = &assignment.shown;
     let mut parts = vec![format!("The task: {}", shown.title)];
     parts.push(assignment.description.clone());
+    if !shown.group.is_empty() {
+        parts.push(
+            "One worker did these tasks together, and its report begins with the result of each. \
+             Check every task that was done. One that was not done opens again after the merge, so \
+             that alone is no reason to request changes."
+                .into(),
+        );
+    }
     parts.extend(job.images.clone());
     let summary = shown.summary.as_deref().unwrap_or_default();
     parts.push(format!("The worker reports:\n\n{summary}"));
@@ -1090,10 +1107,16 @@ fn prompt(job: &Job, checks: &[String], answers: &[(String, String)]) -> String 
         let parts = [Some(assignment.prompt.clone()), job.images.clone()];
         return parts.into_iter().flatten().collect::<Vec<_>>().join("\n\n");
     }
-    let mut parts = vec![
-        assignment.shown.title.clone(),
-        assignment.description.clone(),
-    ];
+    let mut parts = match &*assignment.tasks {
+        [] | [_] => vec![assignment.shown.title.clone()],
+        tasks => vec![format!(
+            "You have {} tasks that belong together. Do them in the order below, and hand them in \
+             together: call submit_work once, with the result of each task in `tasks`. If one of \
+             them cannot be done, finish the others and say why.",
+            tasks.len()
+        )],
+    };
+    parts.push(assignment.description.clone());
     parts.extend(job.images.clone());
     if !checks.is_empty() {
         parts.push(format!(

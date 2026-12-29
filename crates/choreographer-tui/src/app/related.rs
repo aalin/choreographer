@@ -17,6 +17,7 @@ const SHORT: usize = 5;
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub enum List {
     OnHold,
+    Together,
     Needs,
     WaitsFor,
     NeededBy,
@@ -26,6 +27,7 @@ impl List {
     pub fn title(self) -> &'static str {
         match self {
             Self::OnHold => "Waits for what is on hold",
+            Self::Together => "One worker, together with",
             Self::Needs => "Needs",
             Self::WaitsFor => "Waits for",
             Self::NeededBy => "Needed by",
@@ -112,6 +114,19 @@ impl App {
         Some(state::of_task(self, queue, task, now))
     }
 
+    /// The other tasks that the worker of this one has or gets together with it.
+    pub fn fellows(&self, task: TaskId) -> Vec<TaskId> {
+        let work = self.work_on(task).filter(|work| !work.group.is_empty());
+        let tasks: Vec<_> = match work {
+            Some(work) => work.group.iter().map(|member| member.task).collect(),
+            None => {
+                let tasks = self.shown_graph().together(task).into_iter();
+                tasks.map(|task| task.id).collect()
+            }
+        };
+        tasks.into_iter().filter(|id| *id != task).collect()
+    }
+
     /// All lists of a task that are not empty.
     pub fn related(&self, queue: &Queue, task: &Task) -> Vec<Related> {
         let tasks = &self.shown_graph().tasks;
@@ -127,6 +142,7 @@ impl App {
         };
         let lists = [
             (List::OnHold, held),
+            (List::Together, self.fellows(task.id)),
             (
                 List::Needs,
                 ids(&|other| task.depends_on.contains(&other.id)),

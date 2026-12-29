@@ -116,7 +116,7 @@ pub fn missing(
     project: &Path,
     main: Option<&str>,
     integrated: &str,
-    finished: &HashMap<String, TaskId>,
+    finished: &HashMap<String, Vec<TaskId>>,
 ) -> Result<Option<Missing>> {
     let range = format!("{}..{integrated}", main.unwrap_or("HEAD"));
     // Each line has the commit, its parents, and after a dot the tasks that its message names.
@@ -133,7 +133,7 @@ pub fn missing(
         // branch would not be found, because they are on both branches. The first parent is what
         // was integrated before, which can be on the main branch already.
         let known = commit.into_iter().chain(ids.skip(1));
-        let known = known.filter_map(|id| finished.get(id).copied());
+        let known = known.filter_map(|id| finished.get(id)).flatten().copied();
         let named = named
             .split_whitespace()
             .filter_map(|word| word.parse().ok());
@@ -199,7 +199,7 @@ mod tests {
             (&main, 5),
             (&waiting, 6),
         ];
-        let finished = finished.map(|(commit, task)| (commit.clone(), TaskId(task)));
+        let finished = finished.map(|(commit, task)| (commit.clone(), vec![TaskId(task)]));
         let found = missing(project, Some(&main), &sync, &finished.into()).unwrap();
         let Missing { commits, mut tasks } = found.unwrap();
         // The commits are of the same second, so git can list them in another order.

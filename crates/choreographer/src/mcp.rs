@@ -176,7 +176,7 @@ fn tools(role: Role) -> Value {
             let more = json!([
                 {
                     "name": "cancel_work",
-                    "description": "Stop the work on a task. The task is open again afterwards and can be changed.",
+                    "description": "Stop the work on a task. The task is open again afterwards and can be changed. If it is in a group, this stops all of the group and dissolves it.",
                     "inputSchema": {
                         "type": "object",
                         "properties": { "task": { "type": "integer" }, "reason": { "type": "string" } },
@@ -330,7 +330,7 @@ fn user_tools() -> Value {
         },
         {
             "name": "cancel_work",
-            "description": "Give up a worker's assignment. This interrupts the worker if it is running. The task is open again afterwards, without a specification. Finished or cancelled work cannot be cancelled.",
+            "description": "Give up a worker's assignment. This interrupts the worker if it is running. The task is open again afterwards, without a specification, and so are all tasks of a group. Finished or cancelled work cannot be cancelled.",
             "inputSchema": {
                 "type": "object",
                 "properties": { "assignment": assignment },
@@ -505,11 +505,26 @@ fn planning_tools() -> Value {
             }),
             &["task", "images"]
         ),
+        edit(
+            "group_tasks",
+            "Gives at least two open tasks to one worker, with one review and one commit. The worker reports the result of each. The group starts at the place of its first task, when each has a specification, none is on hold, and all dependencies outside of the group are met. Dependencies between them only give the order. It moves as a whole. Naming all tasks of an existing group, and perhaps more, replaces it.",
+            json!({
+                "tasks": references,
+                "text": { "type": "string", "description": "What the tasks have in common, for the worker and in a few sentences. The specifications stay with the tasks." }
+            }),
+            &["tasks"]
+        ),
+        edit(
+            "ungroup_tasks",
+            "Dissolves the group of a task. Its tasks keep everything else, so those that can start do so on their own.",
+            json!({ "task": reference }),
+            &["task"]
+        ),
     ]);
     json!([
         {
             "name": "read_plan",
-            "description": "Read the graph: milestones, tasks that are not finished, dependencies, progress, the paths that tasks will probably change, and proposals that wait for the user. The order of tasks is the order in which they start, as soon as each can. held_back_by is the task that a ready task waits for because their paths overlap. on_hold is the reason why somebody keeps a task from starting, which can be empty. finished_tasks has the numbers of the tasks that are finished and merged, so nothing waits for them any more. Fields without a value are left out: a task without on_hold is not on hold, and one without depends_on needs no other.",
+            "description": "Read the graph: milestones, tasks that are not finished, dependencies, progress, the paths that tasks will probably change, and proposals that wait for the user. The order of tasks is the order in which they start, as soon as each can. held_back_by is the task that a ready task waits for because their paths overlap. on_hold is the reason why somebody keeps a task from starting, which can be empty. group has the tasks that one worker does together, and they start together. finished_tasks has the numbers of the tasks that are finished and merged, so nothing waits for them any more. Fields without a value are left out: a task without on_hold is not on hold, and one without depends_on needs no other.",
             "inputSchema": {
                 "type": "object",
                 "properties": {
@@ -604,6 +619,24 @@ fn worker_tools() -> Value {
                     "commit_text": {
                         "type": "string",
                         "description": "For the message of the commit, below the title of the task: what the whole task changed and why, in one to three sentences. No lists, no tests, and no remarks for the reviewer, which belong in the summary. Leave it out if no file changed."
+                    },
+                    "tasks": {
+                        "type": "array",
+                        "description": "Only if you were given several tasks, and then required: one entry for each of them. Leave it out if you have a single task.",
+                        "items": {
+                            "type": "object",
+                            "properties": {
+                                "task": { "type": "integer", "description": "The number of the task." },
+                                "result": {
+                                    "type": "string",
+                                    "enum": ["done", "not_necessary", "not_done"],
+                                    "description": "not_necessary: it was done already or has become pointless. not_done: it could not be done, and is planned again."
+                                },
+                                "reason": { "type": "string", "description": "Why, in one or two sentences. Required for not_done." }
+                            },
+                            "required": ["task", "result"],
+                            "additionalProperties": false
+                        }
                     }
                 },
                 "required": ["outcome", "summary"]
@@ -678,7 +711,7 @@ fn questions_schema() -> Value {
 mod tests {
     use super::*;
     use choreographer_core::assignment::AssignmentId;
-    use choreographer_core::assignment::Outcome;
+    use choreographer_core::assignment::{Outcome, TaskResult};
     use choreographer_core::progress::ProgressReport;
     use choreographer_core::protocol::ControlCall;
     use std::cell::RefCell;
@@ -707,9 +740,27 @@ mod tests {
                 outcome: Outcome::Changed,
                 summary: "Done".into(),
                 commit_text,
+                tasks: Vec::new(),
             };
             assert_eq!(call, Some(Call::Agent(AgentCall::Worker(expected))));
         }
+    }
+
+    #[test]
+    fn a_worker_with_several_tasks_reports_each() {
+        let arguments = json!({"outcome": "changed", "summary": "Done", "tasks": [
+            {"task": 4, "result": "done"},
+            {"task": 5, "result": "not_done", "reason": "No access"},
+        ]});
+        let (_, call) = call(Role::Worker, "submit_work", arguments);
+        let Some(Call::Agent(AgentCall::Worker(WorkerCall::SubmitWork { tasks, .. }))) = call
+        else {
+            panic!("{call:?}");
+        };
+        let results: Vec<_> = tasks.iter().map(|t| (t.task.0, t.result)).collect();
+        let (done, not_done) = (TaskResult::Done, TaskResult::NotDone);
+        assert_eq!(results, [(4, Some(done)), (5, Some(not_done))]);
+        assert_eq!(tasks[1].reason, "No access");
     }
 
     #[test]
@@ -831,6 +882,7 @@ mod tests {
             "task" | "milestone" | "before" => json!(1),
             "agent_review" => json!(true),
             "model" => json!({"name": "small", "reason": "only a text changes"}),
+            "tasks" => json!([1, "key"]),
             "paths" => json!(["src/app", "docs/mcp.md"]),
             "images" => json!([1, 2]),
             _ => json!("text"),

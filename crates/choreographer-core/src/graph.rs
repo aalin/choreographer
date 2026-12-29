@@ -84,11 +84,24 @@ fn path_parts(path: &str) -> impl Iterator<Item = &str> {
         .filter(|part| !part.is_empty() && *part != ".")
 }
 
+/// Open tasks that one worker gets together, with one review and one commit.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Group {
+    /// At least two. No task is in several groups.
+    pub tasks: BTreeSet<TaskId>,
+    /// What they have in common. May be empty.
+    #[serde(default)]
+    pub text: String,
+}
+
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Graph {
     pub milestones: Vec<Milestone>,
     /// In the order in which they start, as far as their dependencies and paths allow it.
+    /// Tasks of the same group are next to each other.
     pub tasks: Vec<Task>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub groups: Vec<Group>,
 }
 
 /// Points to something that exists, or to something that the same change adds.
@@ -187,6 +200,14 @@ pub enum Edit {
         task: Reference,
         model: Option<String>,
     },
+    /// Gives all these tasks to one worker. A group whose tasks are all among them is replaced.
+    GroupTasks {
+        tasks: Vec<Reference>,
+        #[serde(default)]
+        text: String,
+    },
+    /// Dissolves the group of this task. All its tasks stay as they are.
+    UngroupTasks { task: Reference },
 }
 
 impl Edit {
@@ -202,6 +223,8 @@ impl Edit {
                 | Self::HoldTask { .. }
                 | Self::ReleaseTask { .. }
                 | Self::SetImages { .. }
+                | Self::GroupTasks { .. }
+                | Self::UngroupTasks { .. }
         )
     }
 }
@@ -319,19 +342,100 @@ impl Graph {
         self.tasks.iter().find(|task| task.id == id)
     }
 
+    pub fn group_of(&self, id: TaskId) -> Option<&Group> {
+        self.groups.iter().find(|group| group.tasks.contains(&id))
+    }
+
+    /// The tasks that a worker gets together with this one, which is among them, in the order in
+    /// which they have to be done: that of the graph, but each after those that it needs.
+    pub fn together(&self, task: TaskId) -> Vec<&Task> {
+        let Some(group) = self.group_of(task) else {
+            return self.task(task).into_iter().collect();
+        };
+        let is_member = |task: &&Task| group.tasks.contains(&task.id);
+        let mut rest: Vec<&Task> = self.tasks.iter().filter(is_member).collect();
+        let mut order: Vec<&Task> = Vec::new();
+        while !rest.is_empty() {
+            let is_free = |task: &&Task| {
+                let mut others = rest.iter().filter(|other| other.id != task.id);
+                !others.any(|other| task.depends_on.contains(&other.id))
+            };
+            // There is always one, because dependencies have no circle.
+            let next = rest.iter().position(is_free).unwrap_or(0);
+            order.push(rest.remove(next));
+        }
+        order
+    }
+
+    /// Whether a task can start. Those of a group have the same answer, because they start together.
     pub fn readiness(&self, task: &Task, progress: &ProgressOf<'_>) -> Readiness {
-        let satisfied = |id: &TaskId| progress(*id) == Progress::Satisfied;
+        let tasks = self.together(task.id);
+        let is_inside = |id: &TaskId| tasks.iter().any(|task| task.id == *id);
+        let satisfied = |id: &TaskId| is_inside(id) || progress(*id) == Progress::Satisfied;
         if progress(task.id) != Progress::Open {
             Readiness::Taken
-        } else if task.on_hold.is_some() {
+        } else if tasks.iter().any(|task| task.on_hold.is_some()) {
             Readiness::OnHold
-        } else if !task.depends_on.iter().all(satisfied) {
+        } else if !tasks
+            .iter()
+            .all(|task| task.depends_on.iter().all(satisfied))
+        {
             Readiness::Blocked
-        } else if task.specification.is_none() {
+        } else if tasks.iter().any(|task| task.specification.is_none()) {
             Readiness::NeedsSpecification
         } else {
             Readiness::Ready
         }
+    }
+
+    /// The different models that were chosen for these tasks. Nothing is the setting for workers.
+    /// One worker can only use one, so a group with several gets the setting for workers.
+    pub fn models_of<'a>(
+        &self,
+        tasks: impl IntoIterator<Item = &'a TaskId>,
+    ) -> BTreeSet<Option<&str>> {
+        let tasks = tasks.into_iter().filter_map(|id| self.task(*id));
+        let choices = tasks.map(|task| task.model.as_ref());
+        choices
+            .map(|choice| choice.and_then(|choice| choice.name.as_deref()))
+            .collect()
+    }
+
+    /// Dissolves the group of a task, if it is in one.
+    pub fn dissolve(&mut self, id: TaskId) {
+        self.groups.retain(|group| !group.tasks.contains(&id));
+    }
+
+    /// Takes a task out of its group, if it is in one. A single task is no group.
+    pub fn leave_group(&mut self, id: TaskId) {
+        for group in &mut self.groups {
+            group.tasks.remove(&id);
+        }
+        self.groups.retain(|group| group.tasks.len() > 1);
+    }
+
+    /// Places a task in front of another one, or at the end. A group moves as a whole and is never
+    /// cut in two. Only within its group, a task moves alone.
+    pub fn place(&mut self, id: TaskId, before: Option<TaskId>) {
+        let group = self.group_of(id).map(|group| group.tasks.clone());
+        let mut moved = group.unwrap_or_else(|| BTreeSet::from([id]));
+        let mut before = before;
+        if before.is_some_and(|before| moved.contains(&before)) {
+            moved = BTreeSet::from([id]);
+        } else if let Some(other) = before.and_then(|before| self.group_of(before)) {
+            let first = self
+                .tasks
+                .iter()
+                .find(|task| other.tasks.contains(&task.id));
+            before = first.map(|task| task.id);
+        }
+        let (moved, others): (Vec<_>, Vec<_>) = std::mem::take(&mut self.tasks)
+            .into_iter()
+            .partition(|task| moved.contains(&task.id));
+        self.tasks = others;
+        let place = self.tasks.iter().position(|task| Some(task.id) == before);
+        let place = place.unwrap_or(self.tasks.len());
+        self.tasks.splice(place..place, moved);
     }
 
     /// Makes all edits of `author`, or none. A task that is not open cannot be changed any more.
@@ -375,52 +479,83 @@ impl Graph {
                 }
             }
         }
-        match self.cycle() {
-            Some(cycle) => {
-                let names: Vec<_> = cycle.iter().map(|id| id.0.to_string()).collect();
-                Err(format!(
-                    "these tasks depend on each other: {}",
-                    names.join(" -> ")
-                ))
-            }
-            None => Ok(()),
+        let names = |cycle: &[TaskId]| {
+            let names: Vec<_> = cycle.iter().map(|id| id.0.to_string()).collect();
+            names.join(" -> ")
+        };
+        if let Some(cycle) = cycle(self.tasks.iter().map(|t| (t.id, t.depends_on.clone()))) {
+            return Err(format!(
+                "these tasks depend on each other: {}",
+                names(&cycle)
+            ));
+        }
+        // A group starts and ends as a whole, so it counts as its first task here.
+        let whole = |id: TaskId| {
+            self.group_of(id)
+                .map_or(id, |group| *group.tasks.first().expect("a group has tasks"))
+        };
+        let mut needs: BTreeMap<TaskId, BTreeSet<TaskId>> = BTreeMap::new();
+        for task in &self.tasks {
+            let own = whole(task.id);
+            let others = task.depends_on.iter().map(|id| whole(*id));
+            let others = others.filter(|other| *other != own);
+            needs.entry(own).or_default().extend(others);
+        }
+        let Some(cycle) = cycle(needs.into_iter()) else {
+            return Ok(());
+        };
+        let groups = cycle[1..].iter().filter_map(|id| self.group_of(*id));
+        let groups: Vec<_> = groups
+            .map(|group| format!("tasks {}", listed(&group.tasks)))
+            .collect();
+        Err(format!(
+            "the group of {} would wait for itself: {}. A task outside of a group must not be \
+             between two of its tasks",
+            groups.join(" and that of "),
+            names(&cycle)
+        ))
+    }
+}
+
+/// Tasks that depend on each other in a circle, starting and ending with the same one.
+fn cycle(needs: impl Iterator<Item = (TaskId, BTreeSet<TaskId>)>) -> Option<Vec<TaskId>> {
+    let mut open: BTreeMap<_, _> = needs.collect();
+    loop {
+        let before = open.len();
+        let free = |needs: &BTreeSet<TaskId>| !needs.iter().any(|id| open.contains_key(id));
+        let done: Vec<_> = open
+            .iter()
+            .filter(|(_, needs)| free(needs))
+            .map(|(id, _)| *id)
+            .collect();
+        for id in done {
+            open.remove(&id);
+        }
+        if open.len() == before {
+            break;
         }
     }
+    // Everything that is left has a dependency that is left too, so following them must
+    // come back to a task that was seen before.
+    let mut path = vec![*open.keys().next()?];
+    loop {
+        let last = path[path.len() - 1];
+        let next = *open[&last].iter().find(|id| open.contains_key(id))?;
+        let seen = path.iter().position(|id| *id == next);
+        path.push(next);
+        if let Some(start) = seen {
+            return Some(path.split_off(start));
+        }
+    }
+}
 
-    /// Tasks that depend on each other in a circle, starting and ending with the same one.
-    fn cycle(&self) -> Option<Vec<TaskId>> {
-        let mut open: BTreeMap<TaskId, &BTreeSet<TaskId>> = self
-            .tasks
-            .iter()
-            .map(|task| (task.id, &task.depends_on))
-            .collect();
-        loop {
-            let before = open.len();
-            let free = |needs: &BTreeSet<TaskId>| !needs.iter().any(|id| open.contains_key(id));
-            let done: Vec<_> = open
-                .iter()
-                .filter(|(_, needs)| free(needs))
-                .map(|(id, _)| *id)
-                .collect();
-            for id in done {
-                open.remove(&id);
-            }
-            if open.len() == before {
-                break;
-            }
-        }
-        // Everything that is left has a dependency that is left too, so following them must
-        // come back to a task that was seen before.
-        let mut path = vec![*open.keys().next()?];
-        loop {
-            let last = path[path.len() - 1];
-            let next = *open[&last].iter().find(|id| open.contains_key(id))?;
-            let seen = path.iter().position(|id| *id == next);
-            path.push(next);
-            if let Some(start) = seen {
-                return Some(path.split_off(start));
-            }
-        }
+/// The numbers of tasks as a text, such as "4, 5 and 6".
+pub fn listed<'a>(ids: impl IntoIterator<Item = &'a TaskId>) -> String {
+    let mut names: Vec<_> = ids.into_iter().map(|id| id.0.to_string()).collect();
+    let last = names.pop().unwrap_or_default();
+    match names.is_empty() {
+        true => last,
+        false => format!("{} and {last}", names.join(", ")),
     }
 }
 
@@ -453,6 +588,10 @@ impl Graph {
                 if !task.depends_on.is_empty() {
                     let needs = task.depends_on.iter().map(|id| id.0.to_string());
                     text += &format!(" (after {})", needs.collect::<Vec<_>>().join(", "));
+                }
+                if let Some(group) = self.group_of(task.id) {
+                    let others = group.tasks.iter().filter(|id| **id != task.id);
+                    text += &format!(" (together with {})", listed(others));
                 }
                 if let Some(reason) = &task.on_hold {
                     text += &format!(" ({})", on_hold(reason));
@@ -568,6 +707,7 @@ impl Graph {
             let released = was_on_hold && new.on_hold.is_none();
             let had_images = before.is_some_and(|old| !old.images.is_empty());
             let lost_images = had_images && new.images.is_empty();
+            let ungrouped = self.group_of(new.id).is_some() && next.group_of(new.id).is_none();
             let old = before.map(|old| self.describe(old));
             let place = moved.contains(&new.id).then(|| {
                 let verb = if old.is_some() { "Moved" } else { "Placed" };
@@ -585,6 +725,7 @@ impl Graph {
                     .then(|| "Not on hold any more".into())
                     .into_iter()
                     .chain(lost_images.then(|| "No images any more".into()))
+                    .chain(ungrouped.then(|| "Not in a group any more".into()))
                     .chain(place)
                     .collect(),
             );
@@ -656,6 +797,14 @@ impl Graph {
             let mut text = on_hold(reason);
             text.replace_range(..1, "O");
             lines.push(Detail::Line(text));
+        }
+        if let Some(group) = self.group_of(task.id) {
+            let others = self.together(task.id).into_iter();
+            let others = others.filter(|other| other.id != task.id);
+            let others: Vec<_> = others.map(|t| format!("{} {}", t.id.0, t.title)).collect();
+            let text = format!("One worker, together with: {}", others.join(", "));
+            lines.push(Detail::Line(text));
+            lines.extend(Detail::text(Some("About the group"), &group.text));
         }
         lines.extend(Detail::text(None, &task.description));
         let specification = task.specification.as_deref().unwrap_or_default();
@@ -807,6 +956,7 @@ impl Change<'_> {
                 for task in &mut self.graph.tasks {
                     task.depends_on.remove(&id);
                 }
+                self.graph.leave_group(id);
             }
             Edit::SetDependencies { task, depends_on } => {
                 let index = self.open_task(task)?;
@@ -841,16 +991,13 @@ impl Change<'_> {
             Edit::SplitTask { task, into } => self.split(task, into)?,
             Edit::MoveTask { task, before } => {
                 let index = self.open_task(task)?;
+                let id = self.graph.tasks[index].id;
                 let before = before.as_ref().map(|before| self.position(before));
-                let place = before.transpose()?.unwrap_or(self.graph.tasks.len());
-                if place == index {
-                    let id = self.graph.tasks[index].id.0;
-                    return Err(format!("task {id} cannot be placed before itself"));
+                let before = before.transpose()?.map(|index| self.graph.tasks[index].id);
+                if before == Some(id) {
+                    return Err(format!("task {} cannot be placed before itself", id.0));
                 }
-                let task = self.graph.tasks.remove(index);
-                // Without the task, everything behind it is one place further to the front.
-                let place = if index < place { place - 1 } else { place };
-                self.graph.tasks.insert(place, task);
+                self.graph.place(id, before);
             }
             Edit::HoldTask { task, reason } => {
                 let index = self.open_task(task)?;
@@ -891,7 +1038,56 @@ impl Change<'_> {
                     reason: String::new(),
                 });
             }
+            Edit::GroupTasks { tasks, text } => self.group(tasks, text)?,
+            Edit::UngroupTasks { task } => {
+                let index = self.open_task(task)?;
+                let id = self.graph.tasks[index].id;
+                if self.graph.group_of(id).is_none() {
+                    return Err(format!("task {} is in no group", id.0));
+                }
+                self.graph.dissolve(id);
+            }
         }
+        Ok(())
+    }
+
+    fn group(&mut self, tasks: &[Reference], text: &str) -> Result<(), String> {
+        let mut group = Group {
+            tasks: BTreeSet::new(),
+            text: text.trim().into(),
+        };
+        for task in tasks {
+            let index = self.open_task(task)?;
+            group.tasks.insert(self.graph.tasks[index].id);
+        }
+        if group.tasks.len() < 2 {
+            return Err("a group needs at least two tasks".into());
+        }
+        for id in &group.tasks {
+            if let Some(old) = self.graph.group_of(*id)
+                && !old.tasks.is_subset(&group.tasks)
+            {
+                return Err(format!(
+                    "task {} is already in the group of tasks {}. Dissolve that group first, or \
+                     name all of its tasks",
+                    id.0,
+                    listed(&old.tasks)
+                ));
+            }
+        }
+        let graph = &mut self.graph;
+        graph
+            .groups
+            .retain(|old| old.tasks.is_disjoint(&group.tasks));
+        // The others follow the first one, whose place they get.
+        let is_member = |task: &Task| group.tasks.contains(&task.id);
+        let place = graph.tasks.iter().position(is_member).unwrap_or(0);
+        let (members, others): (Vec<_>, Vec<_>) = std::mem::take(&mut graph.tasks)
+            .into_iter()
+            .partition(is_member);
+        graph.tasks = others;
+        graph.tasks.splice(place..place, members);
+        graph.groups.push(group);
         Ok(())
     }
 
@@ -929,6 +1125,11 @@ impl Change<'_> {
             });
         }
         self.graph.tasks.splice(index..index, parts);
+        for group in &mut self.graph.groups {
+            if group.tasks.remove(&whole.id) {
+                group.tasks.extend(&ids);
+            }
+        }
         Ok(())
     }
 
@@ -1723,5 +1924,107 @@ mod tests {
             {"edit":"hold_task","task":3},{"edit":"release_task","task":3}]"#;
         let edits: Vec<Edit> = serde_json::from_str(json).unwrap();
         assert_eq!(edits, [hold(3, "later"), hold(3, ""), release(3)]);
+    }
+
+    fn group(tasks: &[i64]) -> Edit {
+        Edit::GroupTasks {
+            tasks: tasks.iter().copied().map(Reference::Id).collect(),
+            text: " The same view ".into(),
+        }
+    }
+
+    fn ungroup(task: i64) -> Edit {
+        Edit::UngroupTasks {
+            task: Reference::Id(task),
+        }
+    }
+
+    fn grouped(graph: &Graph) -> Vec<Vec<i64>> {
+        let ids = |group: &Group| group.tasks.iter().map(|id| id.0).collect();
+        graph.groups.iter().map(ids).collect()
+    }
+
+    #[test]
+    fn groups_that_make_no_sense_are_refused() {
+        // 1 <- 2 <- 3, and 4 and 5 are free.
+        let graph = apply(&chain(), &[add("d", &[]), add("e", &[])]).unwrap();
+        let taken = |id: TaskId| match id.0 {
+            5 => Progress::Assigned,
+            _ => Progress::Open,
+        };
+        for (edits, reason) in [
+            (
+                vec![group(&[1])],
+                "edit 1: a group needs at least two tasks",
+            ),
+            (
+                vec![group(&[1, 1])],
+                "edit 1: a group needs at least two tasks",
+            ),
+            (vec![group(&[1, 9])], "edit 1: there is no task 9"),
+            (
+                vec![group(&[4, 5])],
+                "edit 1: task 5 was already given to a worker",
+            ),
+            (
+                vec![group(&[1, 2]), group(&[2, 4])],
+                "edit 2: task 2 is already in the group of tasks 1 and 2.",
+            ),
+            (vec![ungroup(1)], "edit 1: task 1 is in no group"),
+            (
+                vec![group(&[1, 3])],
+                "the group of tasks 1 and 3 would wait for itself: 1 -> 2 -> 1.",
+            ),
+            // Also if the dependency comes later.
+            (
+                vec![group(&[1, 4]), group(&[2, 3]), needs(4, &[3])],
+                "the group of tasks 2 and 3 and that of tasks 1 and 4 would wait for itself",
+            ),
+        ] {
+            let error = apply_with(&graph, &edits, &taken).unwrap_err();
+            assert!(error.starts_with(reason), "{error}");
+        }
+    }
+
+    #[test]
+    fn a_group_follows_the_changes_of_its_tasks() {
+        let edits = [add("a", &[]), add("b", &[]), add("c", &[]), add("d", &[])];
+        let graph = apply(&Graph::default(), &edits).unwrap();
+        assert!(!group(&[1, 2]).needs_approval() && !ungroup(1).needs_approval());
+        let graph = apply(&graph, &[group(&[2, 4])]).unwrap();
+        assert_eq!(graph.groups[0].text, "The same view");
+        // The others follow the first one, and all of them move together.
+        assert_eq!(order(&graph), [1, 2, 4, 3]);
+        let changed = |edits: &[Edit]| {
+            let next = apply(&graph, edits).unwrap();
+            (order(&next), grouped(&next))
+        };
+        let both = vec![vec![2, 4]];
+        assert_eq!(
+            changed(&[place(4, Some(1))]),
+            (vec![2, 4, 1, 3], both.clone())
+        );
+        assert_eq!(
+            changed(&[place(3, Some(4))]),
+            (vec![1, 3, 2, 4], both.clone())
+        );
+        assert_eq!(changed(&[place(4, Some(2))]), (vec![1, 4, 2, 3], both));
+        assert_eq!(changed(&[group(&[2, 3, 4])]).1, [[2, 3, 4]]);
+        assert!(changed(&[ungroup(4)]).1.is_empty());
+        let remove = Edit::RemoveTask {
+            task: Reference::Id(4),
+        };
+        assert!(changed(&[remove]).1.is_empty());
+        let part = |key: &str| Part {
+            key: key.into(),
+            title: key.into(),
+            description: String::new(),
+            depends_on: Vec::new(),
+        };
+        let split = Edit::SplitTask {
+            task: Reference::Id(4),
+            into: vec![part("x"), part("y")],
+        };
+        assert_eq!(changed(&[split]).1, [[2, 5, 6]]);
     }
 }

@@ -12,7 +12,7 @@ use crate::{Error, Result};
 use choreographer_client::Paths;
 use choreographer_core::activity::{CallState, Log};
 use choreographer_core::assignment::{AssignmentId, RunEnd};
-use choreographer_core::graph::{Author, Edit, Graph, Progress, Readiness, Task, TaskId};
+use choreographer_core::graph::{Author, Edit, Graph, Progress, TaskId};
 use choreographer_core::model::Offered;
 use choreographer_core::project::{Intent, ProjectId};
 use choreographer_core::protocol::{
@@ -391,17 +391,10 @@ impl State {
         self.announce(project)
     }
 
-    /// Tasks that the planner should specify now, in the order of the graph: only those that can start, and only as many as
-    /// there are workers, so that specifications reflect the work that was done before them.
-    /// Specified tasks that still have to wait do not count, because they fill no slot.
     fn wanted_specifications(&self, project: ProjectId, workers: usize) -> Result<Vec<TaskId>> {
         let (_, graph) = self.store.graph(project)?;
         let work = self.store.work_states(project)?;
-        let of = |id: TaskId| Progress::of(work.get(&id).copied());
-        let prepared = scheduler::startable(&graph, &work).len();
-        let waiting = |task: &&Task| graph.readiness(task, &of) == Readiness::NeedsSpecification;
-        let wanted = graph.tasks.iter().filter(waiting).map(|task| task.id);
-        Ok(wanted.take(workers.saturating_sub(prepared)).collect())
+        Ok(scheduler::wanted(&graph, &work, workers))
     }
 
     /// The first task that a worker can take.
@@ -600,6 +593,7 @@ impl State {
                             "readiness": state.readiness,
                             "held_back_by": state.held_back_by,
                             "on_hold": task.on_hold,
+                            "group": plan.graph.group_of(task.id).map(|group| &group.tasks),
                         }))
                     })
                     .collect();
@@ -630,6 +624,7 @@ impl State {
                 let (_, graph) = self.store.graph(project)?;
                 let found = graph.task(task);
                 let found = found.ok_or_else(|| Error(format!("there is no task {}", task.0)))?;
+                let group = graph.group_of(task);
                 let assignment = self.store.task_assignments(project)?.remove(&task);
                 let work = assignment.map(|id| self.store.assignment(id)).transpose()?;
                 let mut answer = json!({ "task": found, "work": work.map(|work| work.shown) });
@@ -639,6 +634,9 @@ impl State {
                     json!({ "id": image.id, "name": image.name, "path": path })
                 });
                 answer["task"]["images"] = images.collect();
+                if let Some(group) = group {
+                    answer["group"] = json!(group);
+                }
                 Ok(answer.to_string())
             }
             PlanCall::ReadHistory => {
@@ -775,7 +773,8 @@ fn offer(models: &[Offered]) -> String {
         "The user offers these models for tasks:\n\n{}\n\n\
          You can name one as model in set_specification, with a short reason. Choose a cheaper one \
          only for a small, clear task with little risk. Otherwise leave it out, and the task gets \
-         the user's default for workers.",
+         the user's default for workers. All tasks of a group need the same model, because one \
+         worker does them. If they differ, the group gets the default.",
         models.join("\n")
     )
 }
@@ -1046,6 +1045,7 @@ mod tests {
             outcome: Outcome::NoChange,
             summary: "Done".into(),
             commit_text: None,
+            tasks: Vec::new(),
         };
         let end = RunEnd::Submitted;
         let ended = state.store.end_run(run, &end, Some(&report), None);

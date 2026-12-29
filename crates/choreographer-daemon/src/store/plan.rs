@@ -2,10 +2,10 @@
 
 use super::{RunId, Store, images, now};
 use crate::{Error, Result};
-use choreographer_core::assignment::{AssignmentId, AssignmentState, RunEnd};
+use choreographer_core::assignment::{AssignmentId, AssignmentState, Member, RunEnd, TaskResult};
 use choreographer_core::graph::{
     Author, Edit, Graph, MilestoneId, Numbers, Progress, Proposal, ProposalId, Reference, Revision,
-    Task, TaskId, on_hold,
+    Task, TaskId, listed, on_hold,
 };
 use choreographer_core::image::{Image, ImageId};
 use choreographer_core::project::ProjectId;
@@ -74,11 +74,14 @@ impl Store {
         work_states(&self.db, project)
     }
 
-    /// The newest assignment of each task that ever had one.
+    /// The newest assignment of each task that ever had one, unless it was merged without that
+    /// task.
     pub fn task_assignments(&self, project: ProjectId) -> Result<HashMap<TaskId, AssignmentId>> {
-        let sql = "SELECT id, assignment_id FROM tasks
-                   WHERE project_id = ?1 AND assignment_id IS NOT NULL";
-        let mut query = self.db.prepare(sql)?;
+        let sql = format!(
+            "SELECT t.id, a.id FROM tasks t JOIN assignments a ON a.id = t.assignment_id
+             WHERE t.project_id = ?1 AND NOT {OPEN_AGAIN}"
+        );
+        let mut query = self.db.prepare(&sql)?;
         let rows = query.query_map([project.0], |row| {
             Ok((TaskId(row.get(0)?), AssignmentId(row.get(1)?)))
         })?;
@@ -86,13 +89,21 @@ impl Store {
     }
 
     /// The commits with finished work, and their tasks. They need not be merged.
-    pub fn finished_work(&self, project: ProjectId) -> Result<HashMap<String, TaskId>> {
-        let sql = "SELECT a.work_commit, t.id FROM assignments a
-                   JOIN tasks t ON t.assignment_id = a.id
-                   WHERE a.project_id = ?1 AND a.work_commit IS NOT NULL";
-        let mut query = self.db.prepare(sql)?;
-        let rows = query.query_map([project.0], |row| Ok((row.get(0)?, TaskId(row.get(1)?))))?;
-        Ok(rows.collect::<rusqlite::Result<_>>()?)
+    pub fn finished_work(&self, project: ProjectId) -> Result<HashMap<String, Vec<TaskId>>> {
+        let sql = format!(
+            "SELECT a.work_commit, t.id FROM assignments a
+             JOIN tasks t ON t.assignment_id = a.id
+             WHERE a.project_id = ?1 AND a.work_commit IS NOT NULL AND NOT {OPEN_AGAIN}
+             ORDER BY t.id"
+        );
+        let mut query = self.db.prepare(&sql)?;
+        let mut rows = query.query([project.0])?;
+        let mut finished: HashMap<_, Vec<_>> = HashMap::new();
+        while let Some(row) = rows.next()? {
+            let tasks = finished.entry(row.get(0)?).or_default();
+            tasks.push(TaskId(row.get(1)?));
+        }
+        Ok(finished)
     }
 
     /// Applies a change, or keeps it for the user if it needs approval.
@@ -246,7 +257,7 @@ impl Store {
             run: None,
         };
         add_revision(&transaction, &change, &next)?;
-        let id = assign(&transaction, project, task)?;
+        let id = assign(&transaction, project, &next, task)?;
         transaction.commit()?;
         Ok(id)
     }
@@ -264,8 +275,11 @@ impl Store {
             before: before.map(|before| Reference::Id(before.0)),
         };
         self.choose(project, edit, |graph| match before {
-            Some(before) => format!("moved {} before {}", name(graph, task), name(graph, before)),
-            None => format!("moved {} to the end", name(graph, task)),
+            Some(before) => {
+                let before = name(graph, before);
+                format!("moved {} before {before}", name_moved(graph, task))
+            }
+            None => format!("moved {} to the end", name_moved(graph, task)),
         })
     }
 
@@ -314,6 +328,19 @@ impl Store {
         })
     }
 
+    /// Dissolves the group of a task for the user.
+    pub fn ungroup_tasks(&mut self, project: ProjectId, task: TaskId) -> Result<Option<String>> {
+        let (_, graph) = self.graph(project)?;
+        let tasks = graph.group_of(task).map(|group| listed(&group.tasks));
+        let edit = Edit::UngroupTasks {
+            task: Reference::Id(task.0),
+        };
+        self.choose(project, edit, |_| {
+            let tasks = tasks.unwrap_or_default();
+            format!("dissolved the group of tasks {tasks}")
+        })
+    }
+
     /// Makes an edit for the user on top of the newest graph, whatever changed since they saw it.
     /// `describe` says what was done, given the new graph. Returns that text, or nothing if the
     /// edit changes nothing.
@@ -350,8 +377,9 @@ impl Store {
     }
 
     /// The reasons of the revisions in which the user moved a task, put it on hold, released it,
-    /// changed its images or chose its model, and which the planner does not know yet, oldest first. Like messages,
-    /// they count as known once a turn that began after them has completed.
+    /// changed its images, chose its model or dissolved its group, and which the planner does not
+    /// know yet, oldest first. Like messages, they count as known once a turn that began after them
+    /// has completed.
     pub fn unread_choices(&self, project: ProjectId) -> Result<Vec<String>> {
         let sql = "SELECT reason, edits FROM revisions
                    WHERE project_id = ?1 AND author = 'user' AND created_at >= coalesce(
@@ -365,7 +393,7 @@ impl Store {
         while let Some(row) = rows.next()? {
             let edits: Vec<Edit> = from_json(&row.get::<_, String>("edits")?)?;
             let is_choice = |edit: &Edit| {
-                use Edit::{HoldTask, MoveTask, ReleaseTask, SetImages, SetModel};
+                use Edit::{HoldTask, MoveTask, ReleaseTask, SetImages, SetModel, UngroupTasks};
                 matches!(
                     edit,
                     MoveTask { .. }
@@ -373,6 +401,7 @@ impl Store {
                         | ReleaseTask { .. }
                         | SetImages { .. }
                         | SetModel { .. }
+                        | UngroupTasks { .. }
                 )
             };
             if edits.iter().any(is_choice) {
@@ -382,33 +411,74 @@ impl Store {
         Ok(choices)
     }
 
-    /// Creates an assignment for a task that is ready.
+    /// Creates an assignment for a task that is ready, and for all others of its group.
     pub fn assign(&mut self, project: ProjectId, task: TaskId) -> Result<AssignmentId> {
         let transaction = self.db.transaction()?;
-        let id = assign(&transaction, project, task)?;
+        let (_, graph) = newest(&transaction, project)?;
+        let id = assign(&transaction, project, &graph, task)?;
         transaction.commit()?;
         Ok(id)
     }
 }
 
-/// Makes the task of a cancelled assignment available again. It loses its specification,
-/// because the daemon would otherwise start it again at once.
+/// Whether the work `a` is merged, but its worker did not do the task `t`. That task is open again.
+const OPEN_AGAIN: &str = "(a.state = 'done' AND EXISTS (
+    SELECT 1 FROM json_each(a.members) member
+    WHERE json_extract(member.value, '$.task') = t.id
+        AND json_extract(member.value, '$.result') = 'not_done'))";
+
+/// Makes all tasks of a cancelled assignment available again. They lose their specifications and
+/// their group, because the daemon would otherwise start them again at once.
 pub(super) fn reopen(transaction: &Transaction<'_>, assignment: AssignmentId) -> Result<()> {
-    let sql = "SELECT project_id, id FROM tasks WHERE assignment_id = ?1";
-    let (project, task) = transaction.query_row(sql, [assignment.0], |row| {
-        Ok((ProjectId(row.get(0)?), TaskId(row.get(1)?)))
-    })?;
+    let mut query = transaction.prepare("SELECT id FROM tasks WHERE assignment_id = ?1")?;
+    let tasks = query.query_map([assignment.0], |row| Ok(TaskId(row.get(0)?)))?;
+    let tasks: Vec<_> = tasks.collect::<rusqlite::Result<_>>()?;
+    let subject = match &*tasks {
+        [task] => format!("task {}", task.0),
+        tasks => format!("tasks {}", listed(tasks)),
+    };
+    let reason = format!("Work on {subject} was cancelled");
+    open_again(transaction, assignment, &tasks, &reason, Graph::dissolve)
+}
+
+/// The same for the tasks of a merged group that were not done. The others stay together.
+pub(super) fn reopen_undone(transaction: &Transaction<'_>, id: AssignmentId) -> Result<()> {
+    let undone = members(transaction, id)?.into_iter();
+    let undone = undone.filter(|member| member.result == Some(TaskResult::NotDone));
+    let undone: Vec<_> = undone.map(|member| member.task).collect();
+    let reason = format!("Not done with the rest of its group: {}", listed(&undone));
+    open_again(transaction, id, &undone, &reason, Graph::leave_group)
+}
+
+fn open_again(
+    transaction: &Transaction<'_>,
+    assignment: AssignmentId,
+    tasks: &[TaskId],
+    reason: &str,
+    ungroup: fn(&mut Graph, TaskId),
+) -> Result<()> {
+    if tasks.is_empty() {
+        return Ok(());
+    }
+    let sql = "SELECT project_id FROM assignments WHERE id = ?1";
+    let project = transaction.query_row(sql, [assignment.0], |row| row.get(0))?;
+    let project = ProjectId(project);
     let (base, mut graph) = newest(transaction, project)?;
-    let mut tasks = graph.tasks.iter_mut();
-    let found = tasks.find(|found| found.id == task);
-    if !found.is_some_and(|task| task.remove_specification()) {
+    let before = graph.clone();
+    for id in tasks {
+        ungroup(&mut graph, *id);
+        if let Some(task) = graph.tasks.iter_mut().find(|task| task.id == *id) {
+            task.remove_specification();
+        }
+    }
+    if graph == before {
         return Ok(());
     }
     let change = Change {
         project,
         base,
         edits: &[],
-        reason: &format!("Work on task {} was cancelled", task.0),
+        reason,
         author: Author::User,
         run: None,
     };
@@ -416,14 +486,81 @@ pub(super) fn reopen(transaction: &Transaction<'_>, assignment: AssignmentId) ->
     Ok(())
 }
 
-fn assign(transaction: &Transaction<'_>, project: ProjectId, task: TaskId) -> Result<AssignmentId> {
+/// The tasks of a group, or nothing if the assignment has a single one.
+fn members(transaction: &Transaction<'_>, id: AssignmentId) -> Result<Vec<Member>> {
+    let sql = "SELECT members FROM assignments WHERE id = ?1";
+    let members: String = transaction.query_row(sql, [id.0], |row| row.get(0))?;
+    from_json(&members)
+}
+
+/// Keeps what a worker reported about each task of a group. Returns the summary, which begins with
+/// these results, so that everybody who reads it sees them.
+pub(super) fn set_results(
+    transaction: &Transaction<'_>,
+    id: AssignmentId,
+    results: &[Member],
+    summary: &str,
+) -> Result<String> {
+    let mut members = members(transaction, id)?;
+    if members.is_empty() {
+        return Ok(summary.into());
+    }
+    let mut lines = Vec::new();
+    for member in &mut members {
+        if let Some(reported) = results.iter().find(|result| result.task == member.task) {
+            *member = reported.clone();
+        }
+        let sql = "SELECT title FROM tasks WHERE id = ?1";
+        let title: String = transaction.query_row(sql, [member.task.0], |row| row.get(0))?;
+        let result = member.result.map(|result| result.to_string());
+        let mut line = format!(
+            "- #{} {title}: {}",
+            member.task.0,
+            result.unwrap_or_default()
+        );
+        // It has to stay one item of the list.
+        let reason: Vec<_> = member.reason.split_whitespace().collect();
+        if !reason.is_empty() {
+            line += &format!(". {}", reason.join(" "));
+        }
+        lines.push(line);
+    }
+    let sql = "UPDATE assignments SET members = ?2 WHERE id = ?1";
+    transaction.execute(sql, params![id.0, to_json(&members)])?;
+    Ok(format!("{}\n\n{summary}", lines.join("\n")))
+}
+
+/// Gives a task to a new assignment, together with the others of its group.
+fn assign(
+    transaction: &Transaction<'_>,
+    project: ProjectId,
+    graph: &Graph,
+    task: TaskId,
+) -> Result<AssignmentId> {
+    let group = graph.group_of(task);
+    let together = graph.together(task).into_iter();
+    let members = together.filter(|_| group.is_some()).map(|task| Member {
+        task: task.id,
+        result: None,
+        reason: String::new(),
+    });
+    let members: Vec<_> = members.collect();
     transaction.execute(
-        "INSERT INTO assignments (project_id, prompt, created_at) VALUES (?1, '', ?2)",
-        params![project.0, now()],
+        "INSERT INTO assignments (project_id, prompt, members, group_text, created_at)
+         VALUES (?1, '', ?2, ?3, ?4)",
+        params![
+            project.0,
+            to_json(&members),
+            group.map_or("", |group| &group.text),
+            now()
+        ],
     )?;
     let id = transaction.last_insert_rowid();
-    let sql = "UPDATE tasks SET assignment_id = ?2 WHERE id = ?1";
-    transaction.execute(sql, [task.0, id])?;
+    let others = members.iter().map(|member| member.task);
+    for task in others.chain(group.is_none().then_some(task)) {
+        let sql = "UPDATE tasks SET assignment_id = ?2 WHERE id = ?1";
+        transaction.execute(sql, [task.0, id])?;
+    }
     Ok(AssignmentId(id))
 }
 
@@ -447,9 +584,11 @@ fn progress(db: &Connection, project: ProjectId) -> Result<HashMap<TaskId, Progr
 }
 
 fn work_states(db: &Connection, project: ProjectId) -> Result<WorkStates> {
-    let sql = "SELECT t.id, a.state FROM tasks t
-               JOIN assignments a ON a.id = t.assignment_id WHERE t.project_id = ?1";
-    let mut query = db.prepare(sql)?;
+    let sql = format!(
+        "SELECT t.id, a.state FROM tasks t JOIN assignments a ON a.id = t.assignment_id
+         WHERE t.project_id = ?1 AND NOT {OPEN_AGAIN}"
+    );
+    let mut query = db.prepare(&sql)?;
     let rows = query.query_map([project.0], |row| {
         let state: String = row.get(1)?;
         let state = AssignmentState::parse(&state).expect("the schema only allows known states");
@@ -560,6 +699,14 @@ pub(super) fn name(graph: &Graph, id: TaskId) -> String {
     format!("task {} ({title})", id.0)
 }
 
+/// What moves with a task: all of its group.
+fn name_moved(graph: &Graph, id: TaskId) -> String {
+    match graph.group_of(id) {
+        Some(group) => format!("tasks {}", listed(&group.tasks)),
+        None => name(graph, id),
+    }
+}
+
 fn author(row: &Row<'_>) -> Result<Author> {
     known_author(&row.get::<_, String>("author")?)
 }
@@ -584,7 +731,10 @@ fn from_json<T: serde::de::DeserializeOwned>(text: &str) -> Result<T> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use choreographer_core::protocol::Speaker;
+    use choreographer_core::assignment::Outcome;
+    use choreographer_core::protocol::{Speaker, WorkerCall};
+    use choreographer_core::scheduler;
+    use choreographer_core::usage::RunKind;
     use std::path::Path;
 
     struct Plan {
@@ -907,5 +1057,142 @@ mod tests {
         assert_eq!(plan.titles(), ["By hand"]);
         let progress = plan.store.progress(plan.project).unwrap();
         assert_eq!(progress[&TaskId(1)], Progress::Assigned);
+    }
+
+    fn group(tasks: &[i64]) -> Edit {
+        Edit::GroupTasks {
+            tasks: tasks.iter().copied().map(Reference::Id).collect(),
+            text: "About all".into(),
+        }
+    }
+
+    impl Plan {
+        /// Tasks 1 to 3 are a group, and 4 needs 3. The work on the group has begun.
+        fn with_group() -> (Self, AssignmentId) {
+            let mut plan = Self::new();
+            let mut last = add("d");
+            if let Edit::AddTask { depends_on, .. } = &mut last {
+                depends_on.push(Reference::Key("c".into()));
+            }
+            let edits = [add("a"), add("b"), add("c"), last, group(&[1, 2, 3])];
+            plan.change(Author::User, 0, &edits).unwrap();
+            let specify = [specify(1), specify(2), specify(3), specify(4)];
+            plan.change(Author::Planner, 1, &specify).unwrap();
+            let id = plan.store.assign(plan.project, TaskId(2)).unwrap();
+            (plan, id)
+        }
+
+        fn graph(&self) -> Graph {
+            self.store.graph(self.project).unwrap().1
+        }
+
+        fn progress_of(&self, tasks: &[i64]) -> Vec<Progress> {
+            let progress = self.store.progress(self.project).unwrap();
+            let of = |id: &i64| progress.get(&TaskId(*id)).copied();
+            tasks
+                .iter()
+                .map(|id| of(id).unwrap_or(Progress::Open))
+                .collect()
+        }
+
+        /// The tasks that have a specification.
+        fn specified(&self) -> Vec<i64> {
+            let graph = self.graph();
+            let tasks = graph
+                .tasks
+                .iter()
+                .filter(|task| task.specification.is_some());
+            tasks.map(|task| task.id.0).collect()
+        }
+    }
+
+    #[test]
+    fn what_was_not_done_with_its_group_opens_again() {
+        let (mut plan, id) = Plan::with_group();
+        let work = plan.store.assignment(id).unwrap();
+        assert_eq!(work.shown.title, "a, and 2 more");
+        assert!(
+            work.description
+                .starts_with("About all\n\n# Task 1: a\n\nHow\n\n# Task 2: b")
+        );
+        assert_eq!(
+            plan.progress_of(&[1, 2, 3, 4]),
+            [
+                Progress::Assigned,
+                Progress::Assigned,
+                Progress::Assigned,
+                Progress::Open
+            ]
+        );
+
+        let result = |task, result, reason: &str| Member {
+            task: TaskId(task),
+            result: Some(result),
+            reason: reason.into(),
+        };
+        let report = WorkerCall::SubmitWork {
+            outcome: Outcome::Research,
+            summary: "Report".into(),
+            commit_text: None,
+            tasks: vec![
+                result(3, TaskResult::NotDone, "No\naccess"),
+                result(1, TaskResult::Done, ""),
+                result(2, TaskResult::NotNecessary, ""),
+            ],
+        };
+        let run = plan.store.start_run(id, RunKind::Work).unwrap();
+        plan.store.set_run_session(run, Some("s")).unwrap();
+        let end = RunEnd::Submitted;
+        plan.store
+            .end_run(run, &end, Some(&report), Some(1.0))
+            .unwrap();
+
+        let work = plan.store.assignment(id).unwrap().shown;
+        let summary = "- #1 a: done\n- #2 b: not necessary\n- #3 c: not done. No access\n\nReport";
+        assert_eq!(work.summary.as_deref(), Some(summary));
+        assert_eq!(
+            plan.progress_of(&[1, 2, 3, 4]),
+            [
+                Progress::Satisfied,
+                Progress::Satisfied,
+                Progress::Open,
+                Progress::Open
+            ]
+        );
+        assert_eq!(plan.specified(), [1, 2, 4]);
+        let graph = plan.graph();
+        assert_eq!(graph.groups[0].tasks, [TaskId(1), TaskId(2)].into());
+        let states = plan.store.work_states(plan.project).unwrap();
+        assert!(
+            scheduler::startable(&graph, &states).is_empty(),
+            "4 waits for 3"
+        );
+        // The group has cost this once, and is found once.
+        let usage = plan.store.project_usage(plan.project).unwrap();
+        assert_eq!(usage.total.to_string(), "$1.00");
+        assert_eq!(plan.store.assignments(plan.project).unwrap().len(), 1);
+        let found = plan.store.search(plan.project, "necessary").unwrap();
+        assert_eq!(found.len(), 1);
+
+        // The next attempt is work of its own, and the group keeps what it did.
+        let next = plan.store.assign(plan.project, TaskId(3)).unwrap();
+        assert!(plan.store.assignment(next).unwrap().shown.group.is_empty());
+        assert_eq!(plan.store.assignment(id).unwrap().shown, work);
+        assert_eq!(
+            plan.store.search(plan.project, "necessary").unwrap().len(),
+            1
+        );
+    }
+
+    #[test]
+    fn a_cancelled_group_is_dissolved_and_nothing_starts_again() {
+        let (mut plan, id) = Plan::with_group();
+        plan.store.cancel(id).unwrap();
+        assert_eq!(plan.progress_of(&[1, 2, 3]), [Progress::Open; 3]);
+        assert_eq!(plan.specified(), [4]);
+        assert!(plan.graph().groups.is_empty());
+        let revisions = plan.store.revisions(plan.project).unwrap();
+        let reason = &revisions.last().unwrap().reason;
+        assert_eq!(reason, "Work on tasks 1, 2 and 3 was cancelled");
     }
 }
