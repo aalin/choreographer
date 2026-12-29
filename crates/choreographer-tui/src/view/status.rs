@@ -360,7 +360,7 @@ pub fn draw_header(frame: &mut Frame<'_>, app: &App, area: Rect) {
         };
         state.push(format!(" {symbol} {} ", project.state).fg(color));
         workers = Some(format!(
-            " {} of {} workers ",
+            " {}/{} workers ",
             project.runs, project.max_workers
         ));
     }

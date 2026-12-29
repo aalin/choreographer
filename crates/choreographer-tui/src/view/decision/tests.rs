@@ -698,8 +698,19 @@ fn the_line_at_the_bottom_only_has_keys_that_work_everywhere() {
     let app = waiting_in(AssignmentState::InReview);
     let rows = texts(&cells(&app, 120, 40));
     let line = &rows[rows.len() - 2];
-    for text in [" c comment ", " [ ] file ", " esc back "] {
+    for text in [" c comment ", " prev/next file ", " esc back "] {
         assert!(line.contains(text), "{text} in {line}");
+    }
+    // The arrows only work with the focus.
+    let mut app = waiting_in(AssignmentState::InReview);
+    for size in [(80, 24), (120, 40)] {
+        for (pane, keys) in [('1', " [ or ] "), ('2', " \u{2190} \u{2192} ")] {
+            press(&mut app, pane);
+            let shown = sized(&app, size.0, size.1);
+            for text in [&format!("{keys}prev/next file "), " esc back "] {
+                assert!(shown.contains(text), "{text} at {size:?}:\n{shown}");
+            }
+        }
     }
 }
 

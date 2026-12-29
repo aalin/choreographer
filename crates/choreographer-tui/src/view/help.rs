@@ -333,7 +333,7 @@ const KEYS: [(&str, &[(&str, &str)]); 9] = [
                 "answer the question, or review finished work. In the graph, show the task",
             ),
             (
-                "[ ]",
+                "[ or ]",
                 "move through the tasks under Needs, Waits for and Needed by. enter opens the \
                  selected one, and esc leaves the list",
             ),
@@ -363,7 +363,11 @@ const KEYS: [(&str, &[(&str, &str)]); 9] = [
                 "\u{2191} \u{2193}",
                 "move by line, when the details have the focus",
             ),
-            ("[ ], \u{2190} \u{2192}", "move by file"),
+            (
+                "\u{2190} \u{2192}",
+                "previous or next file, when the details have the focus",
+            ),
+            ("[ or ]", "the same, from every pane"),
             ("c", "comment on the line"),
             (
                 "r",

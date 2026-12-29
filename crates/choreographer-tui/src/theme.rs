@@ -91,6 +91,8 @@ pub const FAILED: Color = Color::from_u32(0x00ff_7a93);
 /// Somebody wants it to wait, so it is quieter than [`WAITING`].
 pub const ON_HOLD: Color = SECONDARY;
 pub const WAITING: Color = Color::from_u32(0x0097_a6e8);
+/// The number of a task, in front of its title.
+pub const NUMBER: Color = Color::from_u32(0x0070_dccb);
 /// The place of a task that starts soon, and what is behind it.
 pub const PLACE: Color = Color::from_u32(0x00e4_d8ff);
 pub const PLACE_BAND: Color = Color::from_u32(0x0058_4394);
@@ -268,7 +270,9 @@ fn basic(text: Color, background: Color) -> (Color, Color) {
         _ => {}
     }
     let text = match text {
-        ACCENT | KEY | WORKING | LOCATION | TITLE_FOCUSED | SCROLLBAR | LINK => Color::Cyan,
+        ACCENT | KEY | WORKING | NUMBER | LOCATION | TITLE_FOCUSED | SCROLLBAR | LINK => {
+            Color::Cyan
+        }
         USER | DONE | CODE => Color::Green,
         PLANNER | PLACE => Color::Magenta,
         AGENT => Color::Blue,
@@ -355,6 +359,9 @@ pub mod tests {
         add(&[SELECTED, CARD], &[TEXT, SECONDARY]);
         add(&[SELECTED], &[KEY]);
         add(&[RAISED], &states);
+        // The cards of the board, and the rows of the list of tasks.
+        add(&panes, &[NUMBER]);
+        add(&[RAISED, SELECTED], &[NUMBER]);
         add(&[RAISED], &[TEXT, SECONDARY, HEADING, KEY]);
         add(&[SELECTED_TEXT], &[TEXT]);
         add(&[SELECTION], &[INVERSE]);

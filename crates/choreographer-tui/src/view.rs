@@ -963,7 +963,7 @@ fn details_hints(app: &App) -> Vec<Hint> {
         });
     }
     if app.has_related() {
-        hints.push(("[ ]", "linked tasks"));
+        hints.push(("[ or ]", "to linked task"));
     }
     if app.views().len() > 2 {
         hints.push(("v", "next view"));
@@ -985,7 +985,12 @@ fn work_hints(app: &App) -> Vec<Hint> {
         return vec![("esc", "put aside")];
     }
     if app.reviewing().is_some() {
-        return vec![("c", "comment"), ("[ ]", "file"), ("esc", "back")];
+        // The arrows belong to the pane with the focus, and the brackets work everywhere.
+        let keys = match app.panes.focused() {
+            Pane::Details => "\u{2190} \u{2192}",
+            Pane::Tasks | Pane::Planner => "[ or ]",
+        };
+        return vec![("c", "comment"), (keys, "prev/next file"), ("esc", "back")];
     }
     let work = app.work();
     let hints = match app.view() {
@@ -1051,7 +1056,7 @@ pub(crate) mod tests {
         for text in [
             "/work/demo",
             "active",
-            "0 of 3 workers",
+            "0/3 workers",
             "Added /work/demo",
             "p pause",
         ] {
@@ -1173,7 +1178,7 @@ pub(crate) mod tests {
                 press(&mut app, key);
                 let shown = sized(&app, width, 14);
                 assert!(shown.contains(" usage $12.70+, planner $3.00 "), "{shown}");
-                assert!(shown.contains("0 of 3 workers"), "{shown}");
+                assert!(shown.contains("0/3 workers"), "{shown}");
             }
             press(&mut app, '?');
             app.panes = Default::default();
