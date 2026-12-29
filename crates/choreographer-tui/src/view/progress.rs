@@ -4,6 +4,7 @@
 use super::style::CURRENT;
 use super::{cut, draw_selectable, from_top, wrap_lines};
 use crate::app::App;
+use crate::bars::BarKey;
 use crate::selection::{Region, decoration};
 use crate::theme;
 use choreographer_core::assignment::{Assignment, AssignmentState};
@@ -126,6 +127,18 @@ fn heading(app: &App, work: &Assignment, width: usize) -> Option<Line<'static>> 
     Some(cut(&text, width).fg(theme::WORKING).bold().into())
 }
 
+/// The filled part of a bar of `cells` columns, where `eighths` counts eighths of a column: full
+/// blocks in `color`, one partial block from `PARTS`, and the rest in the color of lines.
+pub fn bar_spans(eighths: usize, cells: usize, color: theme::Color) -> [Span<'static>; 3] {
+    let (full, part) = (eighths / 8, eighths % 8);
+    let rest = cells - full - usize::from(part > 0);
+    [
+        "\u{2588}".repeat(full).fg(color),
+        PARTS[part].fg(color),
+        "\u{2591}".repeat(rest).fg(theme::LINE),
+    ]
+}
+
 /// Counts finished steps. It says nothing about the time.
 fn bar(app: &App, work: &Assignment, width: usize) -> Line<'static> {
     let WorkProgress { steps, done, .. } = &*work.progress;
@@ -143,16 +156,13 @@ fn bar(app: &App, work: &Assignment, width: usize) -> Line<'static> {
     if columns + 1 + text.len() > width {
         return cut(&text, width).fg(theme::SECONDARY).into();
     }
-    let filled = app
-        .bars
-        .grow(&app.animations, work.id, columns, share * done);
-    let eighths = (filled * 8.0) as usize;
-    let (full, part) = (eighths / 8, eighths % 8);
-    let rest = columns - full - usize::from(part > 0);
+    let key = BarKey::Steps(work.id);
+    let filled = app.bars.grow(&app.animations, key, columns, share * done);
+    let [full, part, rest] = bar_spans((filled * 8.0) as usize, columns, color);
     Line::from(vec![
-        decoration("\u{2588}".repeat(full).fg(color)),
-        decoration(PARTS[part].fg(color)),
-        decoration("\u{2591}".repeat(rest).fg(theme::LINE)),
+        decoration(full),
+        decoration(part),
+        decoration(rest),
         decoration(" "),
         text.fg(theme::SECONDARY),
     ])

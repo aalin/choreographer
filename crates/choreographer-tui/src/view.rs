@@ -1680,7 +1680,9 @@ pub(crate) mod tests {
         }
         app.plan.states[0].progress = Progress::Satisfied;
         let shown = sized(&app, 80, 24);
-        let bar = "\u{2588}\u{2588}\u{2588}\u{2591}\u{2591}";
+        // 1 of 3 is 26 eighths of the 10 columns: three full blocks and a part.
+        let bar =
+            "\u{2588}\u{2588}\u{2588}\u{258e}\u{2591}\u{2591}\u{2591}\u{2591}\u{2591}\u{2591}";
         assert!(shown.contains(bar), "{shown}");
         assert!(shown.contains("\u{2591} 1 of 3 done"), "{shown}");
         assert!(shown.contains("\u{2713} 1 Done"), "{shown}");
@@ -1690,6 +1692,45 @@ pub(crate) mod tests {
         }
         let full = "\u{2588}".repeat(10);
         assert!(sized(&app, 80, 24).contains(&format!("{full} 3 of 3 done")));
+    }
+
+    #[test]
+    fn a_milestone_bar_grows_when_a_task_is_finished() {
+        use AssignmentState::{Done, InReview, Running};
+        use choreographer_core::graph::{Milestone, MilestoneId, Progress};
+        use std::time::{Duration, Instant};
+        let mut app = planned_work(&[Done, InReview, Running]);
+        let milestone = Milestone {
+            id: MilestoneId(1),
+            title: "First".into(),
+            goal: String::new(),
+        };
+        app.plan.graph.milestones = vec![milestone];
+        for task in &mut app.plan.graph.tasks {
+            task.milestone = Some(MilestoneId(1));
+        }
+        app.plan.states[0].progress = Progress::Satisfied;
+        app.animations = crate::animation::Animations::new(true);
+        let start = Instant::now();
+        // The line with the bar and its text, drawn at so many milliseconds after the start.
+        let line = |app: &App, millis| {
+            app.animations
+                .set_time(start + Duration::from_millis(millis));
+            let shown = sized(app, 80, 24);
+            let line = shown.lines().find(|line| line.contains(" of 3 done"));
+            line.unwrap_or_else(|| panic!("{shown}")).to_owned()
+        };
+        // One of three is 26 of 80 eighths: three full blocks and a part.
+        let old =
+            "\u{2588}\u{2588}\u{2588}\u{258e}\u{2591}\u{2591}\u{2591}\u{2591}\u{2591}\u{2591}";
+        // Two of three is 53 eighths: six full blocks and a part.
+        let new =
+            "\u{2588}\u{2588}\u{2588}\u{2588}\u{2588}\u{2588}\u{258b}\u{2591}\u{2591}\u{2591}";
+        assert!(line(&app, 0).contains(&format!("{old} 1 of 3 done")));
+        app.plan.states[1].progress = Progress::Satisfied;
+        let at_once = line(&app, 0);
+        assert!(at_once.contains(&format!("{old} 2 of 3 done")), "{at_once}");
+        assert!(line(&app, 400).contains(&format!("{new} 2 of 3 done")));
     }
 
     #[test]

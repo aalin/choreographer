@@ -1,5 +1,6 @@
 //! The plan, and proposals to change it.
 
+use super::progress::bar_spans;
 use super::related::{Linked, image_lines, list_lines, place_images, remove_button, reveal};
 use super::state::{self, State};
 use super::{
@@ -9,6 +10,7 @@ use super::{
 use crate::app::related::{List, Related, Row as RelatedRow};
 use crate::app::scrollbars::Scrolled;
 use crate::app::{App, Selection};
+use crate::bars::BarKey;
 use crate::mouse::Target;
 use crate::queue::{Queue, ordinal};
 use crate::selection::Region;
@@ -45,8 +47,8 @@ pub fn draw_tasks(frame: &mut Frame<'_>, app: &App, area: Rect) -> Option<&'stat
             continue;
         }
         add_heading(&mut rows, title, width);
-        if id.is_some() && !tasks.is_empty() {
-            rows.push((progress(&tasks, width), None));
+        if let Some(id) = id.filter(|_| !tasks.is_empty()) {
+            rows.push((progress(app, id, &tasks, width), None));
         }
         for (task, state) in tasks {
             let title = format!("{} {}", task.id.0, task.title);
@@ -136,23 +138,26 @@ fn section(line: Line<'static>) -> Line<'static> {
     line.bg(theme::SECTION)
 }
 
-/// How much of a milestone is done.
-fn progress(tasks: &[(&Task, &TaskState)], width: usize) -> Line<'static> {
+/// How much of a milestone is done. The bar grows in eighths of a column, like that of a worker.
+fn progress(
+    app: &App,
+    milestone: MilestoneId,
+    tasks: &[(&Task, &TaskState)],
+    width: usize,
+) -> Line<'static> {
     const BAR: usize = 10;
     let is_done = |(_, state): &&(&Task, &TaskState)| state.progress == Progress::Satisfied;
     let (done, count) = (tasks.iter().filter(is_done).count(), tasks.len());
     // The first step is visible, and only a complete milestone has a full bar.
-    let filled = (done * BAR / count).max(usize::from(done > 0));
+    let wanted = (done * BAR * 8 / count).max(usize::from(done > 0));
+    let key = BarKey::Milestone(milestone);
+    let eighths = app.bars.grow(&app.animations, key, BAR * 8, wanted);
     let text = cut(
         &format!(" {done} of {count} done"),
         width.saturating_sub(BAR + 1),
     );
-    section(Line::from(vec![
-        " ".into(),
-        "\u{2588}".repeat(filled).fg(theme::DONE),
-        "\u{2591}".repeat(BAR - filled).fg(theme::LINE),
-        text.into(),
-    ]))
+    let [full, part, rest] = bar_spans(eighths as usize, BAR, theme::DONE);
+    section(Line::from(vec![" ".into(), full, part, rest, text.into()]))
 }
 
 struct Item {
