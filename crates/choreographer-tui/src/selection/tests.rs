@@ -186,7 +186,7 @@ fn a_selection_can_contain_several_messages() {
     says(&mut app, 3, Speaker::Event, "Something happened");
     assert_eq!(
         select(&mut app, SIZE, "machine", "happened"),
-        copied("machine\n\nYou\nFrom me\n\n* Something h")
+        copied("machine\n\nFrom me\n\nSomething h")
     );
 }
 
@@ -482,11 +482,8 @@ fn the_text_moves_while_the_mouse_is_beyond_its_edge() {
     let Some(Action::Copy(text)) = actions.first() else {
         panic!("{actions:?}");
     };
-    assert!(
-        text.starts_with("Planner\nMessage 1.\n\nPlanner\nMessage 2."),
-        "{text}"
-    );
-    assert!(text.ends_with("Message 57.\n\nPlanner\nM"), "{text}");
+    assert!(text.starts_with("Message 1.\n\nMessage 2."), "{text}");
+    assert!(text.ends_with("Message 57.\n\nM"), "{text}");
     assert_eq!(app.idle(now), None);
 
     // And back down.
@@ -537,7 +534,7 @@ fn a_selection_belongs_to_the_text() {
     says(&mut app, 31, Speaker::Planner, "New\n\ntext");
     assert_eq!(selected(&app, SIZE), before);
     assert_eq!(find(&app, SIZE, "Message 28."), from);
-    let expected = copied("Message 28.\n\nPlanner\nMessag");
+    let expected = copied("Message 28.\n\nMessag");
     assert_eq!(act(&mut app, SIZE, UP, to), expected);
     // Then the newest text is visible again.
     assert!(sized(&app, SIZE.0, SIZE.1).contains("text "));
@@ -653,7 +650,7 @@ fn the_button_copies_all_code_at_every_size() {
         .map(|n| format!("\tstep {n} {}\n", "x".repeat(60)))
         .collect();
     let code = format!("{code}\nlast 日本");
-    for size in [SIZE, (200, 60), (80, 24), (40, 24), (24, 12)] {
+    for size in [SIZE, (200, 60), (80, 24), (40, 24), (24, 14)] {
         let mut app = chat(&format!("Run\n\n```sh\n{code}\n```\nend"));
         press(&mut app, '3');
         // The button is above the code, and the rest is out of view.

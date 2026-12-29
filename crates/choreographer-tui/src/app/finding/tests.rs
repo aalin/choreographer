@@ -319,7 +319,17 @@ fn an_older_message_is_loaded_and_the_text_box_is_kept() {
     // New messages do not move it, and what is left out is said.
     let message = message(600, "Newest");
     event(&mut app, Event::Chat { message });
-    assert_eq!(sized(&app, wide.0, wide.1), shown);
+    // Only the button says that there is something new.
+    let without_button = |screen: &str| -> Vec<String> {
+        let lines = screen.lines().filter(|line| !line.contains('\u{2193}'));
+        // The scrollbar moves, because there is more below.
+        lines
+            .map(|line| line.replace(['\u{2590}', '\u{2595}'], ""))
+            .collect()
+    };
+    let now = sized(&app, wide.0, wide.1);
+    assert!(now.contains("\u{2193} 1 new message"), "{now}");
+    assert_eq!(without_button(&now), without_button(&shown));
     let gap = app
         .chat
         .iter()

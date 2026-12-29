@@ -17,7 +17,7 @@ use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
 
 /// Increase this whenever a message changes in a way that older programs cannot read.
-pub const PROTOCOL: u32 = 16;
+pub const PROTOCOL: u32 = 17;
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Hello {
@@ -412,6 +412,10 @@ pub enum Event {
     Chat {
         message: ChatMessage,
     },
+    /// A turn of the planner has started with all messages up to this one.
+    PlannerRead {
+        message: i64,
+    },
     /// The questions of the planner that wait for the user now, oldest first.
     QuestionsChanged {
         questions: Vec<Question>,
@@ -428,6 +432,8 @@ pub struct Opened {
     pub history: Vec<LogEntry>,
     pub plan: Plan,
     pub chat: Vec<ChatMessage>,
+    /// The newest message that a turn of the planner has started with.
+    pub planner_read: Option<i64>,
     /// The questions of the planner that wait for the user, also if they are older than `chat`.
     pub questions: Vec<Question>,
     /// What the planner did last in its current turn.

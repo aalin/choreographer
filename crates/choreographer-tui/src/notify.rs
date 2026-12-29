@@ -502,6 +502,7 @@ mod tests {
             history: Vec::new(),
             plan: Plan::default(),
             chat: Vec::new(),
+            planner_read: None,
             questions: Vec::new(),
             planner_activity: None,
             planner_now: None,

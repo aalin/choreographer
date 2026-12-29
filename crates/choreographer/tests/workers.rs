@@ -3341,6 +3341,35 @@ fn what_the_planner_does_is_shown_but_is_no_message() {
     assert_eq!((now.planner_activity, now.chat.len()), (None, 2));
 }
 
+#[test]
+fn clients_learn_what_the_planner_has_read_also_if_they_connect_later() {
+    let workers = Workers::new();
+    let go = workers.file("go");
+    workers.planner(&after(&go, "say Noted"));
+    let mut client = workers.setup.open();
+    let mut watching = workers.setup.open();
+    assert_eq!(opened(&mut client, &workers).planner_read, None);
+    tell(&mut client, &workers, "Hello");
+    let mut sent = None;
+    let read = loop {
+        match watching.next_event().unwrap() {
+            Event::Chat { message } => sent = Some(message.id),
+            Event::PlannerRead { message } => break message,
+            _ => {}
+        }
+    };
+    assert_eq!(sent, Some(read));
+    // The turn has not ended, and this one waits for the next.
+    tell(&mut client, &workers, "More");
+    let now = opened(&mut client, &workers);
+    assert_eq!((now.planner_read, now.chat.len()), (Some(read), 2));
+
+    fs::write(go, "").unwrap();
+    wait_for_planner(&mut client, &workers, 2);
+    let now = opened(&mut client, &workers);
+    assert_eq!(now.planner_read, Some(now.chat[1].id));
+}
+
 /// Reads events until the planner has written this, and applies them like a client.
 fn read_until(client: &mut Client, seen: &mut String, text: &str) {
     while seen != text {

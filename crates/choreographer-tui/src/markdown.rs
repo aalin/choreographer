@@ -32,7 +32,13 @@ use std::rc::Rc;
 pub struct Markdown {
     links: Links,
     /// By their width and their source.
-    texts: RefCell<HashMap<usize, HashMap<String, Text>>>,
+    texts: RefCell<HashMap<(Look, usize), HashMap<String, Text>>>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+enum Look {
+    Markdown,
+    Plain,
 }
 
 #[derive(Debug)]
@@ -89,7 +95,7 @@ impl Markdown {
         width: usize,
     ) -> (Rc<[Line<'static>]>, Rc<[usize]>) {
         let mut texts = self.texts.borrow_mut();
-        let texts = texts.entry(width).or_default();
+        let texts = texts.entry((Look::Markdown, width)).or_default();
         if let Some(text) = texts.get_mut(source) {
             text.is_used = true;
             return (text.lines.clone(), text.origins.clone());
@@ -98,6 +104,26 @@ impl Markdown {
         let result = (text.lines.clone(), text.origins.clone());
         texts.insert(source.to_owned(), text);
         result
+    }
+
+    /// Breaks a text without any Markdown into lines. Only the numbers of tasks become links, by the
+    /// same rule. `styles` are the parts of the text in their order, and depend on nothing else.
+    pub fn format_plain(
+        &self,
+        source: &str,
+        width: usize,
+        styles: impl FnOnce() -> Vec<(Range<usize>, Style)>,
+    ) -> Rc<[Line<'static>]> {
+        let mut texts = self.texts.borrow_mut();
+        let texts = texts.entry((Look::Plain, width)).or_default();
+        if let Some(text) = texts.get_mut(source) {
+            text.is_used = true;
+            return text.lines.clone();
+        }
+        let text = plain(source, width, &self.links, &styles());
+        let lines = text.lines.clone();
+        texts.insert(source.to_owned(), text);
+        lines
     }
 }
 
@@ -146,6 +172,52 @@ fn find_plain(source: &str, has_open_number: bool) -> Vec<(Range<usize>, Plain)>
     found.extend(addresses.into_iter().map(|at| (at, Plain::Address)));
     found.sort_by_key(|(range, _)| range.start);
     found
+}
+
+fn plain(source: &str, width: usize, links: &Links, styles: &[(Range<usize>, Style)]) -> Text {
+    let mut numbers = Vec::new();
+    let mut tasks = Vec::new();
+    for (range, plain) in find_plain(source, false) {
+        if let Plain::Task(task) = plain
+            && let Some((style, number)) = links.add_task(task)
+        {
+            numbers.push(number);
+            tasks.push((range, style));
+        }
+    }
+    let (mut lines, mut origins) = (Vec::new(), Vec::new());
+    let mut start = 0;
+    for (index, line) in source.split('\n').enumerate() {
+        let end = start + line.len();
+        let inside = |range: &Range<usize>| range.start.max(start)..range.end.min(end);
+        let mut spans = Spans::new();
+        for (part, style) in styles {
+            let part = inside(part);
+            let mut at = part.start;
+            for (task, link) in &tasks {
+                let task = task.start.max(at)..task.end.min(part.end);
+                if !task.is_empty() {
+                    spans.push(Span::styled(source[at..task.start].to_owned(), *style));
+                    at = task.end;
+                    spans.push(Span::styled(source[task].to_owned(), style.patch(*link)));
+                }
+            }
+            if at < part.end {
+                spans.push(Span::styled(source[at..part.end].to_owned(), *style));
+            }
+        }
+        for spans in layout::wrap(&spans, width) {
+            lines.push(Line::from(spans));
+            origins.push(index);
+        }
+        start = end + 1;
+    }
+    Text {
+        lines: lines.into(),
+        origins: origins.into(),
+        links: numbers,
+        is_used: true,
+    }
 }
 
 /// Formats a text. If it is still being written, more digits can follow the number at its end.

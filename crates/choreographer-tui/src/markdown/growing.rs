@@ -59,11 +59,6 @@ impl Growing {
         self.is_held = false;
     }
 
-    /// Whether anything is visible.
-    pub fn is_empty(&self) -> bool {
-        self.lines.is_empty()
-    }
-
     /// Keeps the lines as they are, or lets them grow again.
     pub fn hold(&mut self, holds: bool) {
         self.is_held = holds;

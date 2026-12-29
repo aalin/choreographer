@@ -733,6 +733,7 @@ impl State {
             history: self.store.history(project.id, HISTORY_LENGTH)?,
             plan: self.plan(project.id)?,
             chat: self.store.chat(project.id, HISTORY_LENGTH)?,
+            planner_read: self.store.planner_read(project.id)?,
             questions: self.store.open_questions(project.id)?,
             planner_activity: self.planner_activity(project.id),
             planner_now,

@@ -292,6 +292,13 @@ const MIGRATIONS: &[&str] = &[
     ALTER TABLE messages ADD COLUMN unfinished INTEGER NOT NULL DEFAULT 0;
 ",
     include_str!("store/search.sql"),
+    "
+    -- The newest message that a turn of the planner has started with, also if the turn failed and
+    -- the next one gets the message again.
+    ALTER TABLE planners ADD COLUMN read INTEGER;
+    UPDATE planners SET read = (SELECT max(id) FROM messages
+        WHERE project_id = planners.project_id AND speaker <> 'planner' AND delivered = 1);
+",
 ];
 
 const ALREADY_ANSWERED: &str = "this question was already answered";

@@ -1,0 +1,767 @@
+//! The conversation with the planner.
+//!
+//! Each message is a bubble, with those of the user at the right. What follows each other is a
+//! group with one name and one time. Everything that is not a part of a message is decoration, so
+//! that it is never copied.
+
+use super::choice::option_lines;
+use super::output::status_line;
+use super::{
+    cut, draw_lines, draw_message, draw_text, form_height, from_edge, mark, message_form, style,
+    wrap,
+};
+use crate::activity::doing;
+use crate::app::sent::Sent;
+use crate::app::{App, WRITING};
+use crate::choice;
+use crate::links::is_unsafe;
+use crate::mouse::Target;
+use crate::panes::Columns;
+use crate::selection::{Region, decoration, left_out};
+use crate::theme::{self, Color};
+use choreographer_core::protocol::{ChatMessage, Speaker};
+use choreographer_core::question::{QuestionId, title};
+use choreographer_core::search;
+use jiff::civil::Date;
+use jiff::{Timestamp, Zoned};
+use ratatui::Frame;
+use ratatui::crossterm::event::KeyCode;
+use ratatui::layout::{Constraint, Layout, Rect};
+use ratatui::style::{Style, Stylize};
+use ratatui::text::{Line, Span};
+use std::ops::{Deref, Range};
+use std::rc::Rc;
+
+/// Reports are cut, so that they do not hide what was said.
+const EVENT_LENGTH: usize = 90;
+/// Of the title of a task in an event, so that there is room for what happened.
+const TITLE_LENGTH: usize = 48;
+/// Messages belong together if there is less time between them, in milliseconds.
+const GROUP: i64 = 5 * 60 * 1000;
+/// From this width on, a bubble leaves so much free that everybody sees its side.
+const WIDE: usize = 50;
+const PERCENT: usize = 85;
+/// What is free next to a bubble in a pane that is narrower.
+const INDENT: usize = 2;
+/// The columns of a bubble that are not for its text: the bar, and a space on both sides.
+const FRAME: usize = 3;
+/// The free column at the left of the pane.
+const MARGIN: usize = 1;
+
+/// Something in the conversation, with the lines that it needs.
+struct Entry<'a> {
+    id: i64,
+    speaker: Speaker,
+    at: i64,
+    body: Body<'a>,
+    /// It is the first one of a day, or of a group.
+    starts_day: bool,
+    starts_group: bool,
+    /// The lines of its text.
+    text: usize,
+}
+
+#[derive(Clone, Copy)]
+enum Body<'a> {
+    /// The index of a message.
+    Message(usize),
+    Sent(&'a Sent),
+    /// What the planner writes now.
+    Writing(&'a [Line<'static>]),
+    /// What the planner does while it writes nothing.
+    Status(&'a Line<'static>),
+}
+
+impl Entry<'_> {
+    fn is_bubble(&self) -> bool {
+        self.speaker != Speaker::Event && !matches!(self.body, Body::Status(_))
+    }
+
+    /// The lines above its text.
+    fn head(&self) -> usize {
+        usize::from(self.starts_day) + usize::from(self.starts_group)
+    }
+
+    /// The lines below its text.
+    fn foot(&self) -> usize {
+        match self.body {
+            Body::Sent(Sent {
+                problem: Some(_), ..
+            }) => 2,
+            _ => usize::from(self.is_bubble()),
+        }
+    }
+
+    fn height(&self) -> usize {
+        self.head() + self.text + self.foot()
+    }
+}
+
+/// Lines that are only copied if they have to be.
+enum Text<'a> {
+    Shared(Rc<[Line<'static>]>),
+    Borrowed(&'a [Line<'static>]),
+    Own(Vec<Line<'static>>),
+}
+
+impl Deref for Text<'_> {
+    type Target = [Line<'static>];
+
+    fn deref(&self) -> &Self::Target {
+        match self {
+            Self::Shared(lines) => lines,
+            Self::Borrowed(lines) => lines,
+            Self::Own(lines) => lines,
+        }
+    }
+}
+
+/// The conversation. With three panes, the box for messages is below it.
+pub fn draw_planner(frame: &mut Frame<'_>, app: &App, area: Rect) -> Option<&'static str> {
+    let height = match message_form(app) {
+        _ if app.panes.columns.get() != Columns::Three => 0,
+        Some((form, has_focus)) => form_height(app, form, has_focus, area),
+        _ if area.height < 8 => 1,
+        _ => 3,
+    };
+    let [area, bottom] =
+        Layout::vertical([Constraint::Fill(1), Constraint::Length(height)]).areas(area);
+    if height > 0 {
+        draw_message(frame, app, bottom);
+    }
+    let width = area.width as usize;
+    if app.chat.is_empty() && app.sent.is_empty() {
+        let hint = "There is no conversation yet. Press m and tell the planner what you want to \
+                    build.";
+        let lines = wrap(hint, width).into_iter();
+        let lines = lines
+            .map(|line| Line::from(line.fg(theme::SECONDARY)))
+            .collect();
+        return draw_lines(frame, lines, 0, area);
+    }
+    let area = from_edge(area);
+    let height = area.height as usize;
+    let mut writing = app.writing.borrow_mut();
+    writing.format(room(width));
+    let status = planner_status(app, width);
+    let entries = entries(app, width, writing.lines(), status.as_ref());
+    let sizes: Vec<_> = entries.iter().map(|one| (one.id, one.height())).collect();
+    let place = app.place.as_ref();
+    let place = place.filter(|place| place.kind == search::Kind::Conversation);
+    if let Some(place) = place
+        && let Some(entry) = entries.iter().find(|entry| entry.id == place.id)
+        && place.arrive((app.clock)())
+    {
+        // The passage can be far down in a long message.
+        let lines = entry_lines(app, entry, width, 0..usize::MAX);
+        let line = place.line(&lines).unwrap_or(0);
+        app.chat_follow.go_to(place.id, line);
+    }
+    let first = app.chat_follow.first(&sizes, height);
+    let count: usize = sizes.iter().map(|(_, size)| size).sum();
+    // The button must not come or go under the mouse while it selects text.
+    let is_selecting = app.selecting.borrow().dragged() == Some(Region::Conversation);
+    let has_button = match is_selecting {
+        true => app.has_newest_button.get(),
+        false => first + height < count && height > 2,
+    };
+    app.has_newest_button.set(has_button);
+    let [area, button] = Layout::vertical([
+        Constraint::Fill(1),
+        Constraint::Length(u16::from(has_button)),
+    ])
+    .areas(area);
+    // Only what is visible is built, because a conversation can have many thousand lines.
+    let build = |needed: Range<usize>| {
+        let mut lines = Vec::new();
+        let mut start = 0;
+        for entry in &entries {
+            let line = |line: usize| line.saturating_sub(start).min(entry.height());
+            let visible = line(needed.start)..line(needed.end);
+            start += entry.height();
+            if !visible.is_empty() {
+                lines.extend(entry_lines(app, entry, width, visible));
+            }
+        }
+        lines
+    };
+    let hint = draw_text(frame, app, Region::Conversation, &sizes, first, area, build);
+    let visible = first..first + area.height as usize;
+    let mut start = 0;
+    for entry in &entries {
+        let lines = start..start + entry.height();
+        start = lines.end;
+        if lines.start >= visible.end {
+            break;
+        }
+        if let Body::Message(_) = entry.body {
+            app.chat_seen.set(app.chat_seen.get().max(entry.id));
+        }
+        if lines.end > visible.start {
+            add_target(app, entry, lines, width, area, &visible);
+        }
+    }
+    draw_newest_button(frame, app, button);
+    hint
+}
+
+/// The columns that a bubble may have in a pane with `width` columns.
+fn widest(width: usize) -> usize {
+    let widest = match width {
+        WIDE.. => width * PERCENT / 100,
+        _ => width.saturating_sub(INDENT),
+    };
+    widest.max(FRAME + 1)
+}
+
+/// The columns for text in the widest bubble.
+fn room(width: usize) -> usize {
+    widest(width) - FRAME
+}
+
+fn zoned(app: &App, at: i64) -> Zoned {
+    let at = Timestamp::from_millisecond(at).unwrap_or_default();
+    at.to_zoned(app.zone.clone())
+}
+
+fn time(app: &App, at: i64) -> String {
+    zoned(app, at).strftime("%H:%M").to_string()
+}
+
+/// Such as "Today" or "Mon 28 December".
+fn day_name(day: Date, today: Date) -> String {
+    if day == today {
+        return "Today".into();
+    }
+    if day.tomorrow().is_ok_and(|next| next == today) {
+        return "Yesterday".into();
+    }
+    let format = match day.year() == today.year() {
+        true => "%a %-d %B",
+        false => "%a %-d %B %Y",
+    };
+    day.strftime(format).to_string()
+}
+
+/// Everything in the conversation, without building its lines.
+fn entries<'a>(
+    app: &'a App,
+    width: usize,
+    writing: &'a [Line<'static>],
+    status: Option<&'a Line<'static>>,
+) -> Vec<Entry<'a>> {
+    let room = room(width);
+    let mut entries: Vec<Entry<'a>> = Vec::new();
+    let mut last_day = None;
+    let mut add = |id, speaker, at, body, text| {
+        let day = zoned(app, at).date();
+        let starts_day = last_day.replace(day) != Some(day);
+        let last = entries.last();
+        let goes_on = last.is_some_and(|last| last.speaker == speaker && at - last.at < GROUP);
+        entries.push(Entry {
+            id,
+            speaker,
+            at,
+            body,
+            starts_day,
+            starts_group: speaker != Speaker::Event && (starts_day || !goes_on),
+            text,
+        });
+    };
+    for (index, message) in app.chat.iter().enumerate() {
+        let text = match message.speaker {
+            Speaker::Event => event_text(app, message, width).len(),
+            _ => match question_text(app, index, room) {
+                Some(lines) => lines.len(),
+                None => app.markdown.format(&message.text, room).len(),
+            },
+        };
+        let text = text + usize::from(message.is_unfinished);
+        let body = Body::Message(index);
+        add(message.id, message.speaker, message.at, body, text);
+    }
+    for sent in &app.sent {
+        let text = app.markdown.format(&sent.text, room).len();
+        add(sent.id, Speaker::User, sent.at, Body::Sent(sent), text);
+    }
+    if !writing.is_empty() {
+        let (body, now) = (Body::Writing(writing), (app.clock)());
+        add(WRITING, Speaker::Planner, now, body, writing.len());
+    } else if let Some(status) = status {
+        entries.push(Entry {
+            id: i64::MAX,
+            speaker: Speaker::Planner,
+            at: 0,
+            body: Body::Status(status),
+            starts_day: false,
+            starts_group: false,
+            text: 1,
+        });
+    }
+    entries
+}
+
+/// The text of an entry, as wide as its place allows.
+fn text_of<'a>(app: &App, entry: &Entry<'a>, width: usize) -> Text<'a> {
+    let room = room(width);
+    let index = match entry.body {
+        Body::Message(index) => index,
+        Body::Sent(sent) => return Text::Shared(app.markdown.format(&sent.text, room)),
+        Body::Writing(lines) => return Text::Borrowed(lines),
+        Body::Status(line) => return Text::Borrowed(std::slice::from_ref(line)),
+    };
+    let message = &app.chat[index];
+    if message.speaker == Speaker::Event {
+        return Text::Own(event_lines(app, message, width));
+    }
+    let text = match question_text(app, index, room) {
+        Some(lines) => Text::Own(lines),
+        None => Text::Shared(app.markdown.format(&message.text, room)),
+    };
+    if !message.is_unfinished {
+        return text;
+    }
+    let mut lines = text.to_vec();
+    lines.push(decoration("\u{25cb} Not finished".fg(theme::WARNING)).into());
+    Text::Own(lines)
+}
+
+/// Where a bubble is, and how it looks.
+struct Bubble {
+    left: usize,
+    width: usize,
+    color: Color,
+    background: Color,
+}
+
+impl Bubble {
+    /// A bubble is only as wide as its text.
+    fn new(speaker: Speaker, text: &[Line<'_>], width: usize) -> Self {
+        let text = text.iter().map(Line::width).max().unwrap_or(0);
+        let bubble = (text + FRAME).min(widest(width));
+        let (_, color, background) = look(speaker);
+        let left = match speaker {
+            Speaker::User => (MARGIN + width).saturating_sub(bubble),
+            _ => MARGIN,
+        };
+        Self {
+            left,
+            width: bubble,
+            color,
+            background,
+        }
+    }
+
+    fn line(&self, text: &Line<'static>) -> Line<'static> {
+        let background = Style::new().bg(self.background);
+        let mut spans = vec![
+            decoration(" ".repeat(self.left)),
+            decoration(Span::styled("\u{258e}", background.fg(self.color))),
+            decoration(Span::styled(" ", background)),
+        ];
+        // Something in the text can have a background of its own, such as a button.
+        let text_spans = text.spans.iter().cloned();
+        spans.extend(text_spans.map(|mut span| {
+            span.style = background.patch(span.style);
+            span
+        }));
+        let free = self.width.saturating_sub(2 + text.width());
+        spans.push(decoration(Span::styled(" ".repeat(free), background)));
+        spans.into()
+    }
+
+    /// The lower half of the last row is free, which separates it from the next bubble.
+    fn edge(&self) -> Line<'static> {
+        let edge = "\u{2580}".repeat(self.width).fg(self.background);
+        Line::from(vec![decoration(" ".repeat(self.left)), decoration(edge)])
+    }
+}
+
+/// The name and the colors of a speaker.
+fn look(speaker: Speaker) -> (&'static str, Color, Color) {
+    match speaker {
+        Speaker::User => ("You", theme::USER, theme::USER_MESSAGE),
+        Speaker::Planner => ("Planner", theme::PLANNER, theme::PLANNER_MESSAGE),
+        Speaker::Mcp => ("Connected agent", theme::AGENT, theme::AGENT_MESSAGE),
+        Speaker::Event => ("", theme::QUIET, theme::SECTION),
+    }
+}
+
+/// Puts something that is not copied at the right edge.
+fn at_right(spans: Vec<Span<'static>>, width: usize) -> Line<'static> {
+    let used: usize = spans.iter().map(Span::width).sum();
+    let mut line = vec![decoration(
+        " ".repeat((MARGIN + width).saturating_sub(used)),
+    )];
+    line.extend(spans.into_iter().map(decoration));
+    line.into()
+}
+
+fn day_line(app: &App, at: i64, width: usize) -> Line<'static> {
+    let name = day_name(zoned(app, at).date(), zoned(app, (app.clock)()).date());
+    let name = cut(&name, width.saturating_sub(2));
+    let free = width.saturating_sub(Span::raw(&name).width() + 2);
+    let rule = |length: usize| decoration("\u{2500}".repeat(length).fg(theme::LINE));
+    Line::from(vec![
+        left_out(),
+        decoration(" ".repeat(MARGIN)),
+        rule(free / 2),
+        decoration(format!(" {name} ").fg(theme::SECONDARY)),
+        rule(free - free / 2),
+    ])
+}
+
+fn name_line(app: &App, entry: &Entry<'_>, width: usize) -> Line<'static> {
+    let (name, color, _) = look(entry.speaker);
+    let time = format!("  {}", time(app, entry.at));
+    let name = cut(name, width.saturating_sub(time.len()));
+    let spans = vec![name.fg(color).bold(), time.fg(theme::QUIET)];
+    let mut line = match entry.speaker {
+        Speaker::User => at_right(spans, width),
+        _ => {
+            let spans = spans.into_iter().map(decoration);
+            let margin = decoration(" ".repeat(MARGIN));
+            std::iter::once(margin).chain(spans).collect()
+        }
+    };
+    line.spans.push(left_out());
+    line
+}
+
+/// What is below a bubble: how far a message of the user has come, or only its edge.
+fn foot_lines(app: &App, entry: &Entry<'_>, bubble: &Bubble, width: usize) -> Vec<Line<'static>> {
+    let state = match entry.body {
+        Body::Sent(Sent {
+            problem: Some(problem),
+            ..
+        }) => {
+            let text = cut(&format!("\u{2717} Not sent: {problem}"), width);
+            return vec![
+                at_right(vec![text.fg(theme::FAILED)], width),
+                at_right(write_again(), width),
+            ];
+        }
+        Body::Sent(_) => "\u{25cb} Sending",
+        Body::Message(index) if shows_state(app, index) => {
+            match app.chat[index].id <= app.planner_read {
+                true => "\u{2713}\u{2713} Read",
+                false => "\u{2713} Sent",
+            }
+        }
+        _ => return vec![bubble.edge()],
+    };
+    vec![at_right(vec![state.fg(theme::QUIET)], width)]
+}
+
+fn write_again() -> Vec<Span<'static>> {
+    style::action("m", "Write again")
+}
+
+/// Whether the message says how far it has come. For the older ones it is clear.
+fn shows_state(app: &App, index: usize) -> bool {
+    let is_user = |message: &ChatMessage| message.speaker == Speaker::User;
+    let message = &app.chat[index];
+    is_user(message)
+        && (message.id > app.planner_read
+            || app.sent.is_empty() && !app.chat[index + 1..].iter().any(is_user))
+}
+
+/// Builds only the visible lines of an entry.
+fn entry_lines(
+    app: &App,
+    entry: &Entry<'_>,
+    width: usize,
+    visible: Range<usize>,
+) -> Vec<Line<'static>> {
+    let mut head = Vec::new();
+    if entry.starts_day {
+        head.push(day_line(app, entry.at, width));
+    }
+    if entry.starts_group {
+        head.push(name_line(app, entry, width));
+    }
+    let place = app.place.as_ref().filter(|place| {
+        (place.kind, place.id) == (search::Kind::Conversation, entry.id)
+            && place.is_marked((app.clock)())
+    });
+    let is_marked = place.is_some();
+    let text = text_of(app, entry, width);
+    let bubble = entry.is_bubble().then(|| {
+        let mut bubble = Bubble::new(entry.speaker, &text, width);
+        if is_marked {
+            bubble.background = theme::SELECTED;
+        }
+        bubble
+    });
+    let foot = bubble
+        .as_ref()
+        .map_or(Vec::new(), |bubble| foot_lines(app, entry, bubble, width));
+    // Only these lines of the text are visible.
+    let line = |line: usize| line.saturating_sub(head.len()).min(text.len());
+    let shown = &text[line(visible.start)..line(visible.end)];
+    let shown = shown.iter().map(|line| match &bubble {
+        Some(bubble) => bubble.line(line),
+        None => {
+            let mut line = line.clone();
+            if is_marked {
+                mark(&mut line);
+            }
+            line
+        }
+    });
+    let end = head.len() + text.len();
+    let is_visible = |index: usize| visible.contains(&index);
+    let mut lines = Vec::new();
+    let count = head.len();
+    let top = head.into_iter().take(visible.end.min(count));
+    lines.extend(top.skip(visible.start.min(count)));
+    lines.extend(shown);
+    let foot = foot.into_iter().enumerate();
+    lines.extend(foot.filter_map(|(index, line)| is_visible(end + index).then_some(line)));
+    lines
+}
+
+/// Makes what can be clicked in an entry a button: a question that waits, or a message that was not
+/// sent. `lines` are its lines in the conversation.
+fn add_target(
+    app: &App,
+    entry: &Entry<'_>,
+    lines: Range<usize>,
+    width: usize,
+    area: Rect,
+    visible: &Range<usize>,
+) {
+    let (lines, left, columns, target) = match entry.body {
+        Body::Message(index) if is_open(app, &app.chat[index]) => {
+            let bubble = Bubble::new(entry.speaker, &text_of(app, entry, width), width);
+            let lines = lines.start + entry.head()..lines.end - entry.foot();
+            let target = Target::Question(QuestionId(entry.id));
+            (lines, bubble.left, bubble.width, target)
+        }
+        Body::Sent(Sent {
+            problem: Some(_), ..
+        }) => {
+            let columns = usize::from(style::width(&write_again()));
+            let left = (MARGIN + width).saturating_sub(columns);
+            let target = Target::Key(KeyCode::Char('m').into());
+            (lines.end - 1..lines.end, left, columns, target)
+        }
+        _ => return,
+    };
+    let shown = lines.start.max(visible.start)..lines.end.min(visible.end);
+    if shown.is_empty() {
+        return;
+    }
+    let place = Rect::new(
+        area.x + left as u16,
+        area.y + (shown.start - visible.start) as u16,
+        columns as u16,
+        shown.len() as u16,
+    );
+    let mut hits = app.hits.borrow_mut();
+    hits.add(place.intersection(area), target);
+}
+
+/// Leads to what the user has not seen, below the text.
+fn draw_newest_button(frame: &mut Frame<'_>, app: &App, area: Rect) {
+    if area.is_empty() {
+        return;
+    }
+    let count = app.new_messages().count();
+    let text = match count {
+        0 => "\u{2193} To the end".into(),
+        1 => "\u{2193} 1 new message".into(),
+        _ => format!("\u{2193} {count} new messages"),
+    };
+    let mut button = style::action("G", &text);
+    if count > 0 {
+        button[1].style = style::title(theme::ACCENT);
+    }
+    if app.form.is_some() {
+        // The text box gets the keys.
+        button[0].content = " ".into();
+        button[0].style = button[1].style;
+    }
+    let width = style::width(&button).min(area.width);
+    let left = area.x + (area.width - width) / 2;
+    let place = Rect::new(left, area.y, width, 1);
+    app.hits.borrow_mut().add(place, Target::Newest);
+    frame.render_widget(Line::from(button), place);
+}
+
+/// What the planner does while it writes nothing, and for how long.
+fn planner_status(app: &App, width: usize) -> Option<Line<'static>> {
+    let project = app.project.as_ref().filter(|project| project.planning)?;
+    let now = app.planner_now.as_ref()?;
+    let text = match &now.running {
+        Some(line) => doing(line, &project.path),
+        None => "Thinking".into(),
+    };
+    let color = theme::PLANNER;
+    let mut line = status_line(app, &text, Some(now.since), color, width);
+    line.spans.insert(0, decoration(" ".repeat(MARGIN)));
+    Some(line)
+}
+
+/// Whether the message asks something that still waits for the user.
+fn is_open(app: &App, message: &ChatMessage) -> bool {
+    let mut open = app.questions.iter();
+    !message.asks.is_empty() && open.any(|question| question.id.0 == message.id)
+}
+
+/// The text of a message that has to do with a question of the planner: the question with the
+/// titles of its options, or an answer that does not follow its question directly.
+fn question_text(app: &App, index: usize, width: usize) -> Option<Vec<Line<'static>>> {
+    let message = &app.chat[index];
+    let mut lines = Vec::new();
+    if let Some(question) = message.closes {
+        let mut before = app.chat[..index].iter().rev();
+        let last = before.find(|message| message.speaker != Speaker::Event);
+        if last.is_some_and(|last| last.id == question.0) {
+            return None;
+        }
+        let asked = before.find(|message| message.id == question.0);
+        let about = asked.map_or("an earlier question".into(), |asked| title(&asked.asks));
+        let about = cut(&format!("To: {about}"), width);
+        lines.push(about.fg(theme::SECONDARY).into());
+        lines.extend(app.markdown.format(&message.text, width).iter().cloned());
+        return Some(lines);
+    }
+    if message.asks.is_empty() {
+        return None;
+    }
+    for (number, part) in (1..).zip(&message.asks) {
+        if message.asks.len() > 1 {
+            let text = format!("Question {number} of {}", message.asks.len());
+            lines.push(text.fg(theme::HEADING).bold().into());
+        }
+        lines.extend(app.markdown.format(&part.question, width).iter().cloned());
+        for (number, option) in (1..).zip(&part.options) {
+            let star = option.recommendation.as_ref().map_or("", |_| " \u{2605}");
+            let short = choice::Item {
+                title: format!("{}{star}", option.title),
+                ..choice::Item::default()
+            };
+            let lead = vec![style::key(&number.to_string())];
+            lines.extend(option_lines(&app.markdown, lead, &short, width));
+        }
+    }
+    if is_open(app, message) {
+        let button = style::decision("Answer", theme::NEEDS_YOU, false);
+        lines.push(decoration(button).into());
+    }
+    Some(lines)
+}
+
+/// What an event says about a task, and where these words are in its text.
+struct Outcome {
+    title: Range<usize>,
+    words: Range<usize>,
+    symbol: &'static str,
+    color: Color,
+}
+
+/// Finds how work ended in what the daemon says about it, such as `Task 7 (Title) is merged`. A
+/// title can contain the same words, so only what follows it counts.
+fn outcome(text: &str) -> Option<Outcome> {
+    const OUTCOMES: [(&str, &str, Color); 6] = [
+        ("is merged", "\u{2713}", theme::DONE),
+        ("is finished", "\u{2713}", theme::DONE),
+        ("needed no change", "\u{2713}", theme::DONE),
+        ("failed", "\u{2717}", theme::FAILED),
+        ("asks", "?", theme::NEEDS_YOU),
+        ("was cancelled", "\u{2013}", theme::SECONDARY),
+    ];
+    let rest = text.strip_prefix("The worker on task ");
+    let rest = rest.or_else(|| text.strip_prefix("Task "))?;
+    let rest = rest.trim_start_matches(|c: char| c.is_ascii_digit());
+    let start = text.len() - rest.strip_prefix(" (")?.len();
+    let mut open = 1;
+    let length = text[start..].find(|character| {
+        match character {
+            '(' => open += 1,
+            ')' => open -= 1,
+            _ => {}
+        }
+        open == 0
+    })?;
+    let title = start..start + length;
+    let rest = text[title.end..].strip_prefix(") ")?;
+    let start = text.len() - rest.len();
+    let mut outcomes = OUTCOMES.into_iter();
+    let (words, symbol, color) = outcomes.find(|(words, _, _)| rest.starts_with(words))?;
+    Some(Outcome {
+        title,
+        words: start..start + words.len(),
+        symbol,
+        color,
+    })
+}
+
+/// What is shown of an event. The work itself shows the whole report, unless the user looks for
+/// something in this one.
+fn shown_event(app: &App, message: &ChatMessage) -> String {
+    let place = app.place.as_ref();
+    if place.is_some_and(|one| (one.kind, one.id) == (search::Kind::Conversation, message.id)) {
+        let text = message.text.replace("\r\n", "\n").replace('\t', "    ");
+        return text.replace(|c| c != '\n' && is_unsafe(c), "");
+    }
+    let mut text = message.text.lines().next().unwrap_or_default().to_owned();
+    if let Some(outcome) = outcome(&text) {
+        let title = cut(&text[outcome.title.clone()], TITLE_LENGTH);
+        text.replace_range(outcome.title, &title);
+    }
+    let text = cut(&text.replace(is_unsafe, " "), EVENT_LENGTH);
+    match text.strip_suffix('\u{2026}') {
+        // Half of a number would lead to another task.
+        Some(start) => format!("{}\u{2026}", start.trim_end_matches(char::is_numeric)),
+        None => text,
+    }
+}
+
+/// The lines of an event without what is around them. The symbol and a space are before them.
+fn event_text(app: &App, message: &ChatMessage, width: usize) -> Rc<[Line<'static>]> {
+    let text = shown_event(app, message);
+    let room = width.saturating_sub(INDENT).max(1);
+    app.markdown.format_plain(&text, room, || {
+        let plain = Style::new().fg(theme::QUIET);
+        match outcome(&text) {
+            Some(Outcome { words, color, .. }) => vec![
+                (0..words.start, plain),
+                (words.clone(), Style::new().fg(color)),
+                (words.end..text.len(), plain),
+            ],
+            None => vec![(0..text.len(), plain)],
+        }
+    })
+}
+
+fn event_lines(app: &App, message: &ChatMessage, width: usize) -> Vec<Line<'static>> {
+    let (symbol, color) = match outcome(message.text.lines().next().unwrap_or_default()) {
+        Some(outcome) => (outcome.symbol, outcome.color),
+        None => ("\u{b7}", theme::QUIET),
+    };
+    let mut lines = event_text(app, message, width).to_vec();
+    for (index, line) in lines.iter_mut().enumerate() {
+        let start = match index {
+            0 => symbol.fg(color).bold(),
+            _ => " ".into(),
+        };
+        let start = [" ".repeat(MARGIN).into(), start, " ".into()];
+        line.spans.splice(0..0, start.map(decoration));
+    }
+    // What stands for messages that are left out has no time.
+    if let Some(last) = lines
+        .last_mut()
+        .filter(|_| app.chat_gap != Some(message.id))
+    {
+        let time = format!("  {}", time(app, message.at));
+        if last.width() + time.len() <= MARGIN + width {
+            last.spans.push(decoration(time.fg(theme::QUIET)));
+        }
+    }
+    lines
+}
+
+#[cfg(test)]
+mod tests;

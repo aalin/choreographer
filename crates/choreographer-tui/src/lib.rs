@@ -186,10 +186,14 @@ fn run_in(paths: &Paths, client: Client, mut app: App, notifier: &mut Notifier) 
                 Action::Quit => return Ok(()),
                 Action::Send(command) => {
                     let stops = matches!(command, Command::Stop { .. });
+                    let tells = matches!(command, Command::Tell { .. });
                     // A failure here also ends the listening thread, which reports it.
                     let sent = sender.as_mut().and_then(|sender| sender.send(command).ok());
                     if stops {
                         app.stop_request = sent;
+                    }
+                    if tells {
+                        app.requested(sent);
                     }
                 }
                 Action::Open(address) => {

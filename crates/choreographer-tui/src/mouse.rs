@@ -53,6 +53,8 @@ pub enum Target {
     Border(Pane),
     /// Hides or shows a side pane.
     Toggle(Pane),
+    /// Goes to the first new message of the conversation, or to its end.
+    Newest,
     /// Chooses an answer in the list.
     Choice(Spot),
 }

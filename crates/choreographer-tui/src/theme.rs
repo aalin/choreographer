@@ -54,7 +54,8 @@ pub const DONE_ROW: Color = Color::from_u32(0x001f_3529);
 pub const NEEDS_YOU_BUTTON: Color = Color::from_u32(0x007a_4a22);
 /// The same for a failure, and an answer that throws something away.
 pub const FAILED_BUTTON: Color = Color::from_u32(0x0080_3044);
-pub const USER_MESSAGE: Color = Color::from_u32(0x0015_3a3a);
+/// The bubbles of the conversation. Their lower edges are drawn in the same colors.
+pub const USER_MESSAGE: Color = Color::from_u32(0x0012_4341);
 pub const PLANNER_MESSAGE: Color = Color::from_u32(0x0033_2850);
 pub const AGENT_MESSAGE: Color = Color::from_u32(0x0045_2540);
 pub const ADDED_LINE: Color = Color::from_u32(0x001d_3b2a);
@@ -238,6 +239,12 @@ impl Mode {
             if self == Self::None && cell.bg == FAILED_BUTTON {
                 cell.modifier.insert(Modifier::UNDERLINED);
             }
+            // The edge of a bubble. It would be stronger than the text.
+            if self == Self::None
+                && [USER_MESSAGE, PLANNER_MESSAGE, AGENT_MESSAGE].contains(&cell.fg)
+            {
+                cell.modifier.insert(Modifier::DIM);
+            }
             // Without this, only the signs at the start would show what changed in a line.
             if [ADDED_WORD, REMOVED_WORD, CURSOR_WORD].contains(&cell.bg)
                 || (self == Self::None && cell.fg == CODE)
@@ -273,9 +280,9 @@ fn basic(text: Color, background: Color) -> (Color, Color) {
         ACCENT | KEY | WORKING | NUMBER | LOCATION | TITLE_FOCUSED | SCROLLBAR | LINK => {
             Color::Cyan
         }
-        USER | DONE | CODE => Color::Green,
-        PLANNER | PLACE => Color::Magenta,
-        AGENT => Color::Blue,
+        USER | USER_MESSAGE | DONE | CODE => Color::Green,
+        PLANNER | PLANNER_MESSAGE | PLACE => Color::Magenta,
+        AGENT | AGENT_MESSAGE => Color::Blue,
         NEEDS_YOU | WARNING => Color::Yellow,
         FAILED | FAILED_BUTTON => Color::Red,
         BUTTON | SECONDARY | QUIET | WAITING | LINE | TITLE => Color::DarkGray,

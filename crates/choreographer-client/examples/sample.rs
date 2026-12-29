@@ -98,6 +98,12 @@ fn main() -> Result<()> {
             && !opened.project.planning
             && work.any(|w| w.title.starts_with("Bring in") && w.state == AssignmentState::Done)
     })?;
+    sample.tell("I have a question about refunds.")?;
+    sample.tell("How long does a refund take?")?;
+    sample.wait("the answer about refunds", |opened| {
+        let mut chat = opened.chat.iter();
+        !opened.project.planning && chat.any(|message| message.text.contains("a small task."))
+    })?;
     // The planner takes a while for this, so all kinds of activity are visible at first.
     sample.tell("How do we send mail?")?;
     sample.wait("the planner and its question", |opened| {

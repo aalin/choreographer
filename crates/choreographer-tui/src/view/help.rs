@@ -222,7 +222,7 @@ fn states() -> Vec<(State, &'static str)> {
     ]
 }
 
-const KEYS: [(&str, &[(&str, &str)]); 10] = [
+const KEYS: [(&str, &[(&str, &str)]); 11] = [
     (
         "Everywhere",
         &[
@@ -342,6 +342,36 @@ const KEYS: [(&str, &[(&str, &str)]); 10] = [
             (
                 "=",
                 "back to the normal widths. Widths and hidden panes are kept for the next start",
+            ),
+        ],
+    ),
+    (
+        "The conversation with the planner",
+        &[
+            (
+                "\u{258e}",
+                "a message. Yours are on the right. The planner and connected agents are on the \
+                 left. The name and the time are above the first of several in a row",
+            ),
+            ("\u{25cb} Sending", "your message is on its way"),
+            (
+                "\u{2713} Sent",
+                "it is stored, and the planner reads it next",
+            ),
+            ("\u{2713}\u{2713} Read", "the planner works with it"),
+            (
+                "\u{2717} Not sent",
+                "it did not arrive. m, or a click, opens the text again",
+            ),
+            (
+                "\u{2713} \u{2717} ? \u{2013} \u{b7}",
+                "something happened: merged, failed, it needs you, cancelled, or something else. \
+                 Click the number of a task to open it",
+            ),
+            (
+                "G",
+                "go to the first new message, or to the end. The button below the messages does \
+                 the same, and is there while you read further up",
             ),
         ],
     ),

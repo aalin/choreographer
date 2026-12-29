@@ -74,6 +74,20 @@ impl Store {
         Ok(rows.collect::<rusqlite::Result<_>>()?)
     }
 
+    /// The newest message that a turn of the planner has started with.
+    pub fn planner_read(&self, project: ProjectId) -> Result<Option<i64>> {
+        let sql = "SELECT read FROM planners WHERE project_id = ?1";
+        let read = self.db.query_row(sql, [project.0], |row| row.get(0));
+        Ok(read.optional()?.flatten())
+    }
+
+    /// Notes that a turn starts with all messages up to this one.
+    pub fn set_planner_read(&mut self, project: ProjectId, message: i64) -> Result<()> {
+        let sql = "UPDATE planners SET read = ?2 WHERE project_id = ?1";
+        self.db.execute(sql, params![project.0, message])?;
+        Ok(())
+    }
+
     /// Whether the planner was already asked to specify a task.
     pub fn specification_requested(&self, task: TaskId) -> Result<bool> {
         let sql = "SELECT specification_requested FROM tasks WHERE id = ?1";
@@ -378,6 +392,16 @@ mod tests {
         let (_temp, mut store, project) = setup();
         assert!(!turn(&mut store, project, RunEnd::Incomplete));
         assert_eq!(unread(&store, project), ["News"]);
+    }
+
+    #[test]
+    fn a_message_stays_read_although_its_turn_was_interrupted() {
+        let (_temp, mut store, project) = setup();
+        assert_eq!(store.planner_read(project).unwrap(), None);
+        let hello = store.unread(project).unwrap()[0].id;
+        store.set_planner_read(project, hello).unwrap();
+        turn(&mut store, project, RunEnd::Interrupted);
+        assert_eq!(store.planner_read(project).unwrap(), Some(hello));
     }
 
     #[test]

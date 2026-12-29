@@ -137,9 +137,15 @@ impl TextLine {
         })
     }
 
-    /// Everything, to find out if it has changed.
+    /// Everything up to the end of the text, to find out if it has changed. What follows is only
+    /// decoration, such as the edge of a bubble that gets wider, and moves nothing.
     fn whole(&self) -> String {
-        self.parts.iter().map(|(text, _)| text.as_str()).collect()
+        let end = self
+            .parts
+            .iter()
+            .rposition(|(_, is_decoration)| !is_decoration);
+        let parts = &self.parts[..end.map_or(0, |end| end + 1)];
+        parts.iter().map(|(text, _)| text.as_str()).collect()
     }
 
     /// The columns between two places that belong to this line.

@@ -2,6 +2,7 @@
 
 mod board;
 mod borders;
+mod chat;
 mod choice;
 mod code;
 mod decision;
@@ -149,7 +150,7 @@ fn draw_panes(frame: &mut Frame<'_>, app: &App, area: Rect) {
         let hint = match place.shown {
             Pane::Tasks => plan::draw_tasks(frame, app, inner),
             Pane::Details => details::draw_details(frame, app, inner),
-            Pane::Planner => plan::draw_planner(frame, app, inner),
+            Pane::Planner => chat::draw_planner(frame, app, inner),
         };
         all_keys.push((place, *area, hint.is_some()));
     }
@@ -1859,7 +1860,7 @@ pub(crate) mod tests {
         press(&mut app, '3');
         press(&mut app, '1');
         mouse(&mut app, "Message 29.", MouseEventKind::ScrollUp);
-        mouse(&mut app, "Message 29.", MouseEventKind::ScrollUp);
+        mouse(&mut app, "Message 28.", MouseEventKind::ScrollUp);
         assert!(!screen(&app).contains("Message 30."));
     }
 
@@ -2420,8 +2421,8 @@ pub(crate) mod tests {
         assert!(!sized(&app, 120, 30).contains("Output 56."));
         press(&mut app, '3');
         app.update(Message::Key(KeyCode::PageUp.into()));
-        shows(&app, ["1 Running", "Output 55.", "Message 56."]);
-        assert!(!sized(&app, 120, 30).contains("Message 57."));
+        shows(&app, ["1 Running", "Output 55.", "Message 55."]);
+        assert!(!sized(&app, 120, 30).contains("Message 56."));
 
         // New lines in one pane do not move the others.
         app.update(Message::Key(KeyCode::Up.into()));
@@ -2429,16 +2430,16 @@ pub(crate) mod tests {
         for number in 0..5 {
             event(&mut app, activity(11, &format!("New {number}")));
         }
-        shows(&app, ["1 Running", "Output 55.", "Message 56."]);
+        shows(&app, ["1 Running", "Output 55.", "Message 55."]);
         assert!(
             !sized(&app, 120, 30).contains("Output 56."),
             "the text stays"
         );
         says(&mut app, 61, Speaker::Planner, "More.");
         app.log.push(entry(9, "Something"));
-        shows(&app, ["1 Running", "Output 55.", "Message 56."]);
+        shows(&app, ["1 Running", "Output 55.", "Message 55."]);
         assert!(
-            !sized(&app, 120, 30).contains("Message 57."),
+            !sized(&app, 120, 30).contains("Message 56."),
             "the text stays"
         );
 
@@ -2446,7 +2447,7 @@ pub(crate) mod tests {
         press(&mut app, '1');
         press(&mut app, 'j');
         app.output.show((1..=60).map(|id| format!("Other {id}.")));
-        shows(&app, ["2 Running", "Other 60.", "Message 56."]);
+        shows(&app, ["2 Running", "Other 60.", "Message 55."]);
     }
 
     #[test]
@@ -2825,7 +2826,7 @@ pub(crate) mod tests {
         assert_eq!(press_link(&mut app, SIZE, "/end"), opens(&address));
 
         // Its start is not visible any more.
-        let mut app = chat(&format!("{address}{}", "\n\nafter".repeat(15)));
+        let mut app = chat(&format!("{address}{}", "\n\nafter".repeat(14)));
         assert!(!sized(&app, SIZE.0, SIZE.1).contains("https://"));
         assert_eq!(press_link(&mut app, SIZE, "/end"), NOTHING);
         assert!(matches!(app.confirming, Some(Confirm::Open(_))));
@@ -3241,20 +3242,34 @@ pub(crate) mod tests {
                 says(&mut app, 1, speaker, &"word ".repeat(100));
                 press(&mut app, '3');
                 let rows = cells(&app, width, height);
-                let text = |row: &[ratatui::buffer::Cell]| -> String {
-                    row.iter().map(ratatui::buffer::Cell::symbol).collect()
-                };
-                let lines = rows.iter().filter(|row| text(row).contains("word word"));
-                let title = format!("\u{258e}{name}");
-                let lines = lines.chain(rows.iter().filter(|row| text(row).contains(&title)));
-                let lines: Vec<_> = lines.collect();
+                let lines = rows.iter().zip(texts(&rows));
+                let lines: Vec<_> = lines
+                    .filter(|(_, text)| text.contains("word word"))
+                    .collect();
                 assert!(lines.len() > 2, "{name} at {width}");
-                for row in lines {
-                    let start = row.iter().position(|cell| cell.symbol() == "\u{258e}");
-                    let start = start.unwrap();
-                    bars.insert(row[start].fg.to_string());
-                    // It fills the pane, which ends at the edge of the screen.
-                    assert!(row[start..].iter().all(|cell| cell.bg == background));
+                assert!(texts(&rows).iter().any(|row| row.contains(name)));
+                // The last column belongs to the scrollbar, and the first one is free.
+                let hits = app.hits.borrow();
+                let in_chat = |x: &u16| {
+                    let area = hits.area(ratatui::layout::Position::new(*x, 6));
+                    area == Some(crate::mouse::Area::Pane(Pane::Planner))
+                };
+                let pane = usize::from((0..width).find(in_chat).unwrap()) + 1;
+                for (row, _) in &lines[..lines.len() - 1] {
+                    let bubble: Vec<_> = (0..row.len())
+                        .filter(|x| row[*x].bg == background)
+                        .collect();
+                    let (first, last) = (bubble[0], bubble[bubble.len() - 1]);
+                    assert_eq!(row[first].symbol(), "\u{258e}");
+                    bars.insert(row[first].fg.to_string());
+                    assert_eq!(bubble.len(), last + 1 - first, "nothing is left out");
+                    let is_right = speaker == Speaker::User;
+                    assert_eq!(
+                        last == usize::from(width) - 2,
+                        is_right,
+                        "{name} at {width}"
+                    );
+                    assert_eq!(first == pane, !is_right, "{name} at {width}");
                 }
             }
             assert_eq!(bars.len(), 3, "every speaker has a bar of its own");
@@ -3263,7 +3278,7 @@ pub(crate) mod tests {
             says(&mut app, 1, Speaker::Event, "Task 44 is merged");
             press(&mut app, '3');
             let shown = sized(&app, width, height);
-            assert!(shown.contains(" * Task 44 is merged"), "{shown}");
+            assert!(shown.contains("\u{b7} Task 44 is merged"), "{shown}");
             assert!(!shown.contains('\u{258e}'), "{shown}");
             let found = cells(&app, width, height).concat();
             assert!(speakers.iter().all(|s| found.iter().all(|c| c.bg != s.2)));
@@ -3279,14 +3294,14 @@ pub(crate) mod tests {
         for (width, height) in [(200, 60), (120, 40), (50, 50)] {
             let shown = sized(&app, width, height);
             for text in [
-                "* Task 1 has **stars**",
-                "\u{258e}Title",
+                "\u{b7} Task 1 has **stars**",
+                "\u{258e} Title",
                 "Some bold, italic, old",
-                "\u{258e}1. one",
-                "\u{258e}   [x] nested",
-                "\u{258e}\u{2503} quoted",
-                "\u{258e}\u{2502} let code = 1;",
-                "\u{258e}a    \u{2502} 1",
+                "\u{258e} 1. one",
+                "\u{258e}    [x] nested",
+                "\u{258e} \u{2503} quoted",
+                "\u{258e} \u{2502} let code = 1;",
+                "\u{258e} a    \u{2502} 1",
             ] {
                 assert!(shown.contains(text), "{text} in {shown}");
             }

@@ -206,6 +206,10 @@ impl State {
         let mut active = Active::new(run, id, None, token.clone());
         active.read = last;
         self.runs.insert(owner, active);
+        if let Some(message) = last {
+            self.store.set_planner_read(id, message)?;
+            self.publish(id, Event::PlannerRead { message });
+        }
         self.announce(id)?;
         self.planner_does(id);
         Ok(Some(PlannerJob {

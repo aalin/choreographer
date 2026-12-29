@@ -14,7 +14,7 @@ fn found(store: &Store, project: ProjectId, text: &str) -> Vec<(Kind, i64)> {
 /// A database from before the search. Every text has the word "Größe".
 fn old_store() -> Store {
     let mut db = Connection::open_in_memory().unwrap();
-    migrate(&mut db, &MIGRATIONS[..MIGRATIONS.len() - 1]).unwrap();
+    migrate(&mut db, &MIGRATIONS[..14]).unwrap();
     db.execute_batch(
         r#"INSERT INTO projects (id, path, created_at) VALUES (1, '/a', 0), (2, '/b', 0);
         INSERT INTO assignments (id, project_id, state, prompt, summary, created_at)

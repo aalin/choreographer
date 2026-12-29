@@ -6,6 +6,7 @@ pub mod finding;
 pub mod place;
 pub mod ready;
 pub mod related;
+pub mod sent;
 mod so_far;
 
 use self::choosing::{Asked, Choices};
@@ -14,6 +15,7 @@ use self::finding::{Find, opens_find};
 use self::place::Place;
 use self::ready::Ready;
 use self::related::Trail;
+use self::sent::Sent;
 use crate::animation::Animations;
 use crate::board::{Board, Cards, Step};
 use crate::clipboard;
@@ -45,6 +47,7 @@ use choreographer_core::protocol::{
 };
 use choreographer_core::question::QuestionId;
 use choreographer_core::usage::{Cost, RunKind};
+use jiff::tz::TimeZone;
 use ratatui::crossterm::event::{
     KeyCode, KeyEvent, KeyModifiers, MouseButton, MouseEvent, MouseEventKind,
 };
@@ -277,7 +280,16 @@ pub struct App {
     pub plan: Plan,
     pub chat: Vec<ChatMessage>,
     /// The message that stands for those left out between an older part and the newest ones.
-    chat_gap: Option<i64>,
+    pub chat_gap: Option<i64>,
+    /// What the user has sent and the daemon has not confirmed, and how much there was of it.
+    pub sent: Vec<Sent>,
+    sent_count: i64,
+    /// The planner has started a turn with all messages up to this one.
+    pub planner_read: i64,
+    /// The newest message that was visible, or before the end when that was visible.
+    pub chat_seen: Cell<i64>,
+    /// The button that leads to the newest messages is there.
+    pub has_newest_button: Cell<bool>,
     /// What the user has opened last from the search.
     pub place: Option<Place>,
     /// The questions of the planner that wait for the user.
@@ -346,6 +358,8 @@ pub struct App {
     pub caution: Duration,
     /// The time in milliseconds since the Unix epoch. Tests stop it.
     pub clock: fn() -> i64,
+    /// For the times on the screen.
+    pub zone: TimeZone,
     /// The request that stops the project before the TUI closes.
     pub stop_request: Option<u64>,
 }
@@ -384,6 +398,11 @@ impl App {
             plan: Plan::default(),
             chat: Vec::new(),
             chat_gap: None,
+            sent: Vec::new(),
+            sent_count: 0,
+            planner_read: 0,
+            chat_seen: Cell::new(0),
+            has_newest_button: Cell::new(false),
             place: None,
             questions: Vec::new(),
             details_scroll: Cell::new(0),
@@ -420,6 +439,7 @@ impl App {
             after: None,
             caution: CAUTION,
             clock: now,
+            zone: TimeZone::system(),
             stop_request: None,
         }
     }
@@ -516,6 +536,7 @@ impl App {
             }
             Message::Disconnected => {
                 self.stop_request = None;
+                self.lose_sent();
                 if let Some(list) = &mut self.ready {
                     list.is_promoting = false;
                 }
@@ -678,6 +699,7 @@ impl App {
             }
             KeyCode::Char('H') => return self.toggle_hold(),
             KeyCode::Char('C') => return self.copy_newest_code(),
+            KeyCode::Char('G') => self.show_newest(),
             KeyCode::Char('m') => self.open_form(Purpose::Message),
             KeyCode::Char('n') => self.open_form(Purpose::Title),
             KeyCode::Enter if self.panes.focused() == Pane::Planner => {
@@ -1077,7 +1099,12 @@ impl App {
         self.form = Some(match draft {
             Some(index) => self.drafts.remove(index),
             None => {
-                let text = self.comment(&purpose).unwrap_or_default().to_owned();
+                let unsent = match purpose {
+                    Purpose::Message => self.take_unsent(),
+                    _ => None,
+                };
+                let earlier = || self.comment(&purpose).unwrap_or_default().to_owned();
+                let text = unsent.unwrap_or_else(earlier);
                 Form::new(purpose, &text)
             }
         });
@@ -1487,6 +1514,11 @@ impl App {
         if let Some(Target::Typed(key)) = target {
             return self.key(key);
         }
+        if target == Some(Target::Newest) {
+            // It only scrolls, so the text box stays open.
+            self.show_newest();
+            return Vec::new();
+        }
         if matches!(target, Some(Target::Key(key)) if opens_find(key)) {
             // The text box stays open below it.
             self.open_find();
@@ -1537,6 +1569,7 @@ impl App {
             | Target::Fold(_)
             | Target::Border(_)
             | Target::Choice(_)
+            | Target::Newest
             | Target::Toggle(_) => {}
         }
         match target {
@@ -1544,6 +1577,7 @@ impl App {
             Target::Choice(spot) => return self.choice_click(spot),
             Target::Pane(pane) => self.panes.focus(pane),
             Target::Toggle(pane) => self.toggle_pane(pane),
+            Target::Newest => self.show_newest(),
             // The mouse holds it, which is no click.
             Target::Border(_) => {}
             Target::View(view) => self.show_view(view),
@@ -1925,7 +1959,11 @@ impl App {
 
     /// Whether something would be lost with the TUI.
     pub fn has_unsent(&self) -> bool {
-        self.has_comments() || self.has_choices() || !self.drafts.is_empty()
+        let is_unsent = |sent: &Sent| sent.problem.is_some();
+        self.has_comments()
+            || self.has_choices()
+            || !self.drafts.is_empty()
+            || self.sent.iter().any(is_unsent)
     }
 
     /// The work on the selected task, or the work that is selected itself.
@@ -2145,10 +2183,7 @@ impl App {
                 description: text,
             }),
             Purpose::Message if text.is_empty() => Vec::new(),
-            Purpose::Message => {
-                self.chat_follow.reset();
-                self.send(|path| Command::Tell { path, text })
-            }
+            Purpose::Message => self.tell(text),
             Purpose::Comment {
                 assignment, row, ..
             } => {
@@ -2295,6 +2330,7 @@ impl App {
                     *known = message;
                     return;
                 }
+                self.confirm_sent(&message);
                 if message.speaker == Speaker::Planner && message.asks.is_empty() {
                     // It takes the place of the text that has grown until now.
                     self.chat_follow.rename(WRITING, message.id);
@@ -2311,6 +2347,9 @@ impl App {
                 }
                 let excess = self.chat.len().saturating_sub(LOG_LENGTH);
                 self.chat.drain(..excess);
+            }
+            Event::PlannerRead { message } => {
+                self.planner_read = self.planner_read.max(message);
             }
             Event::QuestionsChanged { questions } => self.questions = questions,
             Event::ShuttingDown => self.connection = Connection::DaemonStopped,
@@ -2340,7 +2379,16 @@ impl App {
             .stop_request
             .take_if(|request| *request == id)
             .is_some();
+        let problem = match &result {
+            Reply::Error { message } => Some(message.as_str()),
+            _ => None,
+        };
+        let was_message = self.answered(id, problem);
         match result {
+            Reply::Error { message } if was_message => {
+                // The conversation can be hidden.
+                self.notice = Some(format!("Your message was not sent: {message}"));
+            }
             Reply::Error { message } => {
                 self.notice = Some(message);
                 self.refused();
@@ -2361,8 +2409,10 @@ impl App {
                 self.requested = None;
                 self.check_reviews();
                 self.log = opened.history;
+                opened.chat.iter().for_each(|one| self.confirm_sent(one));
                 self.chat = opened.chat;
                 self.chat_gap = None;
+                self.planner_read = opened.planner_read.unwrap_or(0);
                 if let Some(find) = &mut self.find {
                     find.ask_again();
                 }
@@ -2547,27 +2597,31 @@ pub mod tests {
         // Tests can be slow when the computer is busy.
         app.selecting.get_mut().again = Duration::from_secs(3600);
         app.clock = || NOW;
+        app.zone = TimeZone::UTC;
         app.update(Message::Connected);
         let mut project = project(state);
         project.untrusted = untrusted.iter().map(|c| (*c).to_owned()).collect();
-        respond(
-            &mut app,
-            1,
-            Reply::Opened(Box::new(Opened {
-                project,
-                assignments: Vec::new(),
-                history: vec![entry(1, "Added /work/demo")],
-                plan: Plan::default(),
-                chat: Vec::new(),
-                questions: Vec::new(),
-                planner_activity: None,
-                planner_now: None,
-                planner_text: String::new(),
-                limits: Limits::default(),
-                settings: STILL,
-            })),
-        );
+        let reply = Reply::Opened(Box::new(nothing_yet(project)));
+        respond(&mut app, 1, reply);
         app
+    }
+
+    /// What the daemon says about a new project.
+    pub fn nothing_yet(project: Project) -> Opened {
+        Opened {
+            project,
+            assignments: Vec::new(),
+            history: vec![entry(1, "Added /work/demo")],
+            plan: Plan::default(),
+            chat: Vec::new(),
+            planner_read: None,
+            questions: Vec::new(),
+            planner_activity: None,
+            planner_now: None,
+            planner_text: String::new(),
+            limits: Limits::default(),
+            settings: STILL,
+        }
     }
 
     pub fn respond(app: &mut App, id: u64, result: Reply) -> Vec<Action> {
@@ -3114,6 +3168,7 @@ pub mod tests {
             history: Vec::new(),
             plan: Plan::default(),
             chat: Vec::new(),
+            planner_read: None,
             questions: Vec::new(),
             planner_activity: Some("> read_plan".into()),
             planner_now: None,
@@ -3269,7 +3324,7 @@ pub mod tests {
             id,
             speaker,
             text,
-            at: 0,
+            at: NOW,
             asks: Vec::new(),
             closes: None,
             is_unfinished: false,

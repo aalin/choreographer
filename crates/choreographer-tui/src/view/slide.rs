@@ -5,7 +5,7 @@
 //! is their new layout if it hides, and still the old one if it appears. So their text moves only
 //! once, and a pane that turns around needs no other layout.
 
-use super::{borders, draw_frame, draw_keys, pane_hints, plan};
+use super::{borders, chat, draw_frame, draw_keys, pane_hints, plan};
 use crate::app::App;
 use crate::panes::{GAP, Pane, Place};
 use crate::selection::Region;
@@ -95,7 +95,7 @@ fn draw_sheet(frame: &mut Frame<'_>, app: &App, area: Rect, sliding: Sliding) ->
     let tabs = vec![pane];
     let inner = draw_frame(frame, app, &Place { shown: pane, tabs }, inside);
     let has_more = match pane {
-        Pane::Planner => plan::draw_planner(frame, app, inner),
+        Pane::Planner => chat::draw_planner(frame, app, inner),
         _ => plan::draw_tasks(frame, app, inner),
     };
     let hints = pane_hints(app, pane, has_more.is_some());
