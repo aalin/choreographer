@@ -3,7 +3,7 @@
 use crate::app::{App, is_with_planner};
 use crate::queue::Queue;
 use crate::theme::{self, Color};
-use choreographer_core::assignment::{Assignment, AssignmentState};
+use choreographer_core::assignment::{Assignment, AssignmentState, Fit, Misfit};
 use choreographer_core::graph::{Progress, Readiness, Task, TaskId, on_hold};
 use choreographer_core::project::ProjectState;
 use choreographer_core::protocol::TaskState;
@@ -27,6 +27,12 @@ pub enum State {
     /// The project has a problem, or commands that the user has not allowed.
     CannotStart,
     Working,
+    /// Its finished work has conflicts with other merged work.
+    ResolvesConflicts,
+    /// A check fails on its finished work together with other merged work.
+    FixesChecksAfterMerge,
+    /// A check fails on its finished work itself.
+    FixesCheck,
     WaitsForReviewer,
     AgentReviews,
     AsksPlanner,
@@ -46,7 +52,13 @@ impl State {
             Self::NeedsAnswer => "?",
             Self::NeedsReview => "\u{25c6}",
             Self::Failed => "\u{2717}",
-            Self::Working | Self::AgentReviews | Self::AsksPlanner | Self::Merging => "\u{25cf}",
+            Self::Working
+            | Self::ResolvesConflicts
+            | Self::FixesChecksAfterMerge
+            | Self::FixesCheck
+            | Self::AgentReviews
+            | Self::AsksPlanner
+            | Self::Merging => "\u{25cf}",
             Self::OnHold(_) => "\u{25a0}",
             Self::Blocked(_)
             | Self::BehindHold(_)
@@ -78,6 +90,9 @@ impl State {
             Self::Paused => "project is paused",
             Self::CannotStart => "cannot start, see NEEDS YOU",
             Self::Working => "working",
+            Self::ResolvesConflicts => "resolving conflicts",
+            Self::FixesChecksAfterMerge => "fixing checks after merge",
+            Self::FixesCheck => "fixing a failed check",
             Self::WaitsForReviewer => "waits for a free reviewer",
             Self::AgentReviews => "an agent reviews it",
             Self::AsksPlanner => "asks the planner",
@@ -107,6 +122,14 @@ impl State {
     /// The symbol with the words.
     pub fn text(&self) -> String {
         format!("{} {}", self.symbol(), self.words())
+    }
+
+    /// Whether a worker changes finished work because it does not fit or a check fails.
+    pub fn is_adapting(&self) -> bool {
+        matches!(
+            self,
+            Self::ResolvesConflicts | Self::FixesChecksAfterMerge | Self::FixesCheck
+        )
     }
 
     pub fn is_over(&self) -> bool {
@@ -165,7 +188,12 @@ pub fn of_task(app: &App, queue: &Queue, task: &Task, state: &TaskState) -> Stat
 pub fn of_work(app: &App, work: &Assignment) -> State {
     match work.state {
         AssignmentState::Queued => waiting(app),
-        AssignmentState::Running => State::Working,
+        AssignmentState::Running => match &*work.fit {
+            Fit::Misfit(Misfit::Conflicts(_)) => State::ResolvesConflicts,
+            Fit::Misfit(misfit) if misfit.is_alone() => State::FixesCheck,
+            Fit::Misfit(_) => State::FixesChecksAfterMerge,
+            Fit::Fits | Fit::Unknown | Fit::Unchecked(_) => State::Working,
+        },
         AssignmentState::NeedsInput if is_with_planner(work) => State::AsksPlanner,
         AssignmentState::NeedsInput => State::NeedsAnswer,
         AssignmentState::Reviewing if is_running(work, RunKind::Review) => State::AgentReviews,
@@ -231,9 +259,23 @@ mod tests {
             Approved, Cancelled, Done, Failed, InReview, Queued, Reviewing, Running,
         };
         let work = |state| assignment(11, state);
+        let adapting = |misfit| {
+            let mut work = work(Running);
+            *work.fit = Fit::Misfit(misfit);
+            work
+        };
+        let check = |alone| Misfit::Check {
+            command: "make test".into(),
+            output: String::new(),
+            alone,
+        };
+        let conflicts = Misfit::Conflicts(vec!["src/a.rs".into()]);
         for (work, expected) in [
             (work(Queued), "\u{25cb} waits for a free worker"),
             (work(Running), "\u{25cf} working"),
+            (adapting(conflicts), "\u{25cf} resolving conflicts"),
+            (adapting(check(false)), "\u{25cf} fixing checks after merge"),
+            (adapting(check(true)), "\u{25cf} fixing a failed check"),
             (
                 running(work(Reviewing), RunKind::Review),
                 "\u{25cf} an agent reviews it",

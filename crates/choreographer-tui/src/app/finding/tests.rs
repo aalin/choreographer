@@ -3,7 +3,7 @@ use crate::app::Message;
 use crate::app::tests::{assignment, event, press};
 use crate::board::tests::{hold, planned, work};
 use crate::view::tests::{click_text, sized};
-use choreographer_core::assignment::{AssignmentId, AssignmentState};
+use choreographer_core::assignment::{AssignmentId, AssignmentState, Fit, Misfit};
 use choreographer_core::graph::TaskId;
 use choreographer_core::protocol::Event;
 
@@ -67,6 +67,12 @@ fn work_that_goes_on_comes_before_merged_work_and_states_limit_the_result() {
         ("grosse", &[5]),
     ] {
         assert_eq!(find(&mut app(), text), expected, "{text}");
+    }
+    for text in ["conflicts", "resolving conflicts", "working", "running"] {
+        let mut app = app();
+        let conflicts = Misfit::Conflicts(vec!["src/a.rs".into()]);
+        *app.assignments[1].fit = Fit::Misfit(conflicts);
+        assert_eq!(find(&mut app, text), [2], "{text}");
     }
     let mut app = app();
     find(&mut app, "colors");

@@ -158,6 +158,18 @@ fn states() -> Vec<(State, &'static str)> {
         (State::Failed, "it goes on when you press r, or ends with c"),
         (State::Working, "a worker is on it"),
         (
+            State::ResolvesConflicts,
+            "other merged work changed the same places, so its worker adapts it",
+        ),
+        (
+            State::FixesChecksAfterMerge,
+            "a check fails together with other merged work",
+        ),
+        (
+            State::FixesCheck,
+            "a check fails on the finished work itself",
+        ),
+        (
             State::AsksPlanner,
             "the planner looks at a question first, but you can answer too",
         ),

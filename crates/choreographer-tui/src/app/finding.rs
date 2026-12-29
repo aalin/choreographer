@@ -24,13 +24,25 @@ const PAGE: isize = 5;
 type Means = fn(&State) -> bool;
 
 /// The words that limit the results to a state: the titles of the board, and what the states say.
-const STATES: [(&str, Means); 10] = [
+const STATES: [(&str, Means); 16] = [
     ("running", |state| {
         Column::of(state) == Some(Column::Working)
     }),
     ("working", |state| {
         Column::of(state) == Some(Column::Working)
     }),
+    ("resolving", |state| *state == State::ResolvesConflicts),
+    ("conflicts", |state| *state == State::ResolvesConflicts),
+    ("fixing", |state| {
+        matches!(state, State::FixesChecksAfterMerge | State::FixesCheck)
+    }),
+    ("fixing checks", |state| {
+        *state == State::FixesChecksAfterMerge
+    }),
+    ("after merge", |state| {
+        *state == State::FixesChecksAfterMerge
+    }),
+    ("failed check", |state| *state == State::FixesCheck),
     ("next", |state| Column::of(state) == Some(Column::Next)),
     ("on hold", |state| Column::of(state) == Some(Column::OnHold)),
     ("needs you", |state| {
