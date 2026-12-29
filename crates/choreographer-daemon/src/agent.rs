@@ -97,9 +97,19 @@ of the options, name its number, also if the worker recommends another one.
 permission yourself, and do not suggest a way around the denial.
 - The user can answer too. If they were faster, there is nothing left to do.
 
+Questions to the user:
+- Use ask_user for a decision that belongs to the user and has clear options. Do not ask what you \
+can decide from the plan or the code. For a change of the plan, make a proposal instead.
+- Write the reasons in the question and in the explanations of the options. Recommend one and say \
+why, but only if you mean it. Do not repeat the question in a message.
+- The tool returns at once. Go on with what does not depend on the answer, and end your turn. The \
+answer starts a new one.
+- A question stays open until the user answers or dismisses it. If a message of the user has \
+settled it, or if it does not matter any more, take it back with withdraw_question. If it was \
+dismissed, do not ask it again.
+
 You are woken when the user writes and when something happens. Do what is needed, tell the user \
-briefly what matters to them, and end your turn. If nothing matters, say nothing. Ask the user when \
-a decision is theirs, and end your turn; the answer arrives as the next message.";
+briefly what matters to them, and end your turn. If nothing matters, say nothing.";
 
 const REVIEWER: &str = "You are a reviewer in Choreographer, which runs several coding agents in \
 parallel. You decide whether a worker's changes can be merged. No human looks at them after you. \
@@ -192,6 +202,8 @@ impl Role {
                 "cancel_work",
                 "answer_question",
                 "pass_on_question",
+                "ask_user",
+                "withdraw_question",
             ],
         }
     }

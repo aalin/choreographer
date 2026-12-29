@@ -81,6 +81,7 @@ fn waiting(app: &App) -> Vec<Waiting> {
         let kind = match decision.kind {
             Kind::Proposal => "New plan",
             Kind::Question => "Question",
+            Kind::PlannerQuestion => "Planner asks",
             Kind::Review => "Review",
             Kind::Failure => "Failed",
         };
@@ -472,6 +473,7 @@ mod tests {
             history: Vec::new(),
             plan: Plan::default(),
             chat: Vec::new(),
+            questions: Vec::new(),
             planner_activity: None,
             limits: Default::default(),
         };

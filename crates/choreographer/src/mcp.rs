@@ -3,7 +3,9 @@
 
 use choreographer_client::{Client, Paths, RUN_VARIABLE, TOKEN_VARIABLE};
 use choreographer_core::progress::{MAX_NOTE, MAX_STEP, MAX_STEPS};
-use choreographer_core::protocol::{AgentCall, Command, ConnectedCall, Reply, WorkerCall};
+use choreographer_core::protocol::{
+    AgentCall, Command, ConnectedCall, PlanCall, Reply, WorkerCall,
+};
 use choreographer_core::question::{self, MAX_EXPLANATION, MAX_OPTIONS, MAX_PARTS, MAX_TITLE};
 use clap::ValueEnum;
 use serde_json::{Value, from_value, json};
@@ -125,6 +127,10 @@ fn read_call(params: &Value, role: Role) -> Result<Call, String> {
             parts,
         })));
     }
+    if role == Role::Planner && params["name"] == "ask_user" {
+        let parts = question::read(&call)?;
+        return Ok(Call::Agent(AgentCall::Plan(PlanCall::AskUser { parts })));
+    }
     call["tool"] = params["name"].clone();
     let call = match role {
         Role::Worker if params["name"] == "report_progress" => {
@@ -227,6 +233,20 @@ fn tools(role: Role) -> Value {
                             }
                         },
                         "required": ["task", "recommendation"]
+                    }
+                },
+                {
+                    "name": "ask_user",
+                    "description": "Ask the user for a decision that is theirs. The user chooses from a list, and can always write another answer, so never add an option such as \"Other\". Ask one question, or a few that belong together: all of them are answered at once. This returns at once, and the answer starts a new turn. Only a few questions can be open at the same time.",
+                    "inputSchema": questions_schema()
+                },
+                {
+                    "name": "withdraw_question",
+                    "description": "Take back a question that you asked with ask_user and that does not need an answer any more.",
+                    "inputSchema": {
+                        "type": "object",
+                        "properties": { "question": { "type": "integer", "description": "The number that ask_user returned." } },
+                        "required": ["question"]
                     }
                 }
             ]);
@@ -559,61 +579,66 @@ fn worker_tools() -> Value {
         {
             "name": "ask_question",
             "description": "Ask for a decision or for permission that you cannot continue without. The user chooses from a list, and can always write another answer, so never add an option such as \"Other\". Ask one question, or a few that belong together: all of them are answered at once. End your turn after this call. The answers arrive as the next message.",
-            "inputSchema": {
-                "type": "object",
-                "properties": {
-                    "questions": {
-                        "type": "array",
-                        "minItems": 1,
-                        "maxItems": MAX_PARTS,
-                        "items": {
-                            "type": "object",
-                            "properties": {
-                                "question": {
-                                    "type": "string",
-                                    "description": "The question, with everything needed to answer it. The reader has not seen your work. Markdown is formatted."
-                                },
-                                "options": {
-                                    "type": "array",
-                                    "maxItems": MAX_OPTIONS,
-                                    "description": "Answers that really differ. Leave it out if the answer is a text, such as a name.",
-                                    "items": {
-                                        "type": "object",
-                                        "properties": {
-                                            "title": {
-                                                "type": "string",
-                                                "maxLength": MAX_TITLE,
-                                                "description": "The answer in a few words. You get it back if it is chosen."
-                                            },
-                                            "explanation": {
-                                                "type": "string",
-                                                "maxLength": MAX_EXPLANATION,
-                                                "description": "What follows from this choice, also its disadvantages, in one or two sentences."
-                                            },
-                                            "recommendation": {
-                                                "type": "string",
-                                                "maxLength": MAX_EXPLANATION,
-                                                "description": "Only for the one option that you recommend: why, in one sentence. If you have no real preference, recommend none."
-                                            }
-                                        },
-                                        "required": ["title"],
-                                        "additionalProperties": false
-                                    }
-                                },
-                                "multiple": {
-                                    "type": "boolean",
-                                    "description": "Several options can be chosen together. The default is false."
-                                }
-                            },
-                            "required": ["question"],
-                            "additionalProperties": false
-                        }
-                    }
-                },
-                "required": ["questions"]
-            }
+            "inputSchema": questions_schema()
         }
     ])
+}
+
+/// What `question::read` understands.
+fn questions_schema() -> Value {
+    json!({
+        "type": "object",
+        "properties": {
+            "questions": {
+                "type": "array",
+                "minItems": 1,
+                "maxItems": MAX_PARTS,
+                "items": {
+                    "type": "object",
+                    "properties": {
+                        "question": {
+                            "type": "string",
+                            "description": "The question, with everything needed to answer it. The reader has not seen your work. Markdown is formatted."
+                        },
+                        "options": {
+                            "type": "array",
+                            "maxItems": MAX_OPTIONS,
+                            "description": "Answers that really differ. Leave it out if the answer is a text, such as a name.",
+                            "items": {
+                                "type": "object",
+                                "properties": {
+                                    "title": {
+                                        "type": "string",
+                                        "maxLength": MAX_TITLE,
+                                        "description": "The answer in a few words. You get it back if it is chosen."
+                                    },
+                                    "explanation": {
+                                        "type": "string",
+                                        "maxLength": MAX_EXPLANATION,
+                                        "description": "What follows from this choice, also its disadvantages, in one or two sentences."
+                                    },
+                                    "recommendation": {
+                                        "type": "string",
+                                        "maxLength": MAX_EXPLANATION,
+                                        "description": "Only for the one option that you recommend: why, in one sentence. If you have no real preference, recommend none."
+                                    }
+                                },
+                                "required": ["title"],
+                                "additionalProperties": false
+                            }
+                        },
+                        "multiple": {
+                            "type": "boolean",
+                            "description": "Several options can be chosen together. The default is false."
+                        }
+                    },
+                    "required": ["question"],
+                    "additionalProperties": false
+                }
+            }
+        },
+        "required": ["questions"]
+    })
 }
 
 #[cfg(test)]
@@ -622,7 +647,7 @@ mod tests {
     use choreographer_core::assignment::AssignmentId;
     use choreographer_core::assignment::Outcome;
     use choreographer_core::progress::ProgressReport;
-    use choreographer_core::protocol::{ControlCall, PlanCall};
+    use choreographer_core::protocol::ControlCall;
     use std::cell::RefCell;
 
     fn call(role: Role, name: &str, arguments: Value) -> (Value, Option<Call>) {
@@ -849,12 +874,15 @@ mod tests {
 
     #[test]
     fn only_the_planner_sees_the_tools_for_questions() {
-        for (name, text) in [
-            ("answer_question", "answer"),
-            ("pass_on_question", "recommendation"),
+        for (name, arguments) in [
+            ("answer_question", json!({"task": 1, "answer": "x"})),
+            (
+                "pass_on_question",
+                json!({"task": 1, "recommendation": "x"}),
+            ),
+            ("ask_user", json!({"questions": [{"question": "x"}]})),
+            ("withdraw_question", json!({"question": 1})),
         ] {
-            let mut arguments = json!({ "task": 1 });
-            arguments[text] = json!("x");
             let (result, call) = call(Role::Planner, name, arguments);
             assert!(call.is_some(), "{name}: {result}");
             for role in [Role::Worker, Role::Planner, Role::Reviewer, Role::User] {

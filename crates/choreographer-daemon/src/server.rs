@@ -442,6 +442,22 @@ impl State {
                 self.say(project.id, Speaker::User, text)?;
                 Ok(Reply::Done)
             }
+            Command::AnswerPlanner {
+                path,
+                question,
+                answers,
+            } => {
+                let project = self.locate(&path)?.id;
+                let message = self.store.answer_planner(project, question, &answers)?;
+                self.questions_changed(project, message)?;
+                Ok(Reply::Done)
+            }
+            Command::DismissQuestion { path, question } => {
+                let project = self.locate(&path)?.id;
+                let message = self.store.dismiss(project, question)?;
+                self.questions_changed(project, message)?;
+                Ok(Reply::Done)
+            }
             Command::Accept { proposal, revision } => {
                 let (project, revision) = self.store.accept(proposal, revision)?;
                 let what = format!("accepted proposal {}", proposal.0);
@@ -654,6 +670,7 @@ impl State {
             history: self.store.history(project.id, HISTORY_LENGTH)?,
             plan: self.plan(project.id)?,
             chat: self.store.chat(project.id, HISTORY_LENGTH)?,
+            questions: self.store.open_questions(project.id)?,
             planner_activity: self.planner_activity(project.id),
             limits: self.store.limits(self.global.provider)?,
         })))

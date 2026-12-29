@@ -1,4 +1,4 @@
-//! Answering the question of a worker with the list of [`crate::choice`].
+//! Answering the question of a worker or of the planner with the list of [`crate::choice`].
 
 use super::decision::Decided;
 use super::{Action, App};
@@ -6,18 +6,54 @@ use crate::choice::{Choice, Item, Mark, Outcome, Spot, Topic, Writing};
 use crate::form::Purpose;
 use crate::mouse::{Area, Target};
 use crate::panes::Pane;
-use choreographer_core::assignment::{Assignment, AssignmentId, AssignmentState, Question};
+use choreographer_core::assignment::{AssignmentId, AssignmentState, Question};
 use choreographer_core::protocol::Command;
-use choreographer_core::question::{Answer, QuestionId};
+use choreographer_core::question::{self, Answer, Part, QuestionId};
 use ratatui::crossterm::event::{KeyCode, KeyEvent};
 
 const OVER: &str = "This question does not wait for an answer any more";
 
+/// How many characters of a question of the planner are its name.
+const TITLE: usize = 60;
+
+/// A question, and whose it is. Workers and the planner number theirs separately.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Asked {
+    /// The same work can ask again.
+    Worker(AssignmentId, QuestionId),
+    Planner(QuestionId),
+}
+
+impl Asked {
+    /// The work that waits for the answer.
+    pub fn work(self) -> Option<AssignmentId> {
+        match self {
+            Self::Worker(work, _) => Some(work),
+            Self::Planner(_) => None,
+        }
+    }
+
+    fn target(self) -> Target {
+        match self {
+            Self::Worker(work, _) => Target::Decide(work),
+            Self::Planner(question) => Target::Question(question),
+        }
+    }
+}
+
+/// How a question of the planner is called.
+pub fn title(parts: &[Part]) -> String {
+    let title = question::title(parts);
+    match title.char_indices().nth(TITLE) {
+        None => title,
+        Some(_) => title.chars().take(TITLE - 1).chain(['\u{2026}']).collect(),
+    }
+}
+
 /// What the user has chosen for one question, also while something else is shown.
 #[derive(Debug)]
 pub struct Kept {
-    pub assignment: AssignmentId,
-    pub question: QuestionId,
+    pub asked: Asked,
     pub choice: Choice,
     /// Why it cannot be sent any more. It stays open then, because the next keys would do
     /// something else otherwise.
@@ -28,12 +64,12 @@ pub struct Kept {
 #[derive(Debug, Default)]
 pub struct Choices {
     kept: Vec<Kept>,
-    open: Option<QuestionId>,
+    open: Option<Asked>,
 }
 
 impl Choices {
-    fn get(&mut self, question: QuestionId) -> Option<&mut Kept> {
-        self.kept.iter_mut().find(|kept| kept.question == question)
+    fn get(&mut self, asked: Asked) -> Option<&mut Kept> {
+        self.kept.iter_mut().find(|kept| kept.asked == asked)
     }
 
     /// The list was covered, so the next key may still be meant for what was there.
@@ -46,7 +82,11 @@ impl Choices {
 
 /// The parts of a question for the list. The recommendation of the planner has more weight,
 /// because it has seen the one of the worker.
-pub fn topics(question: &Question) -> Vec<Topic> {
+pub fn topics(asked: Asked, question: &Question) -> Vec<Topic> {
+    let asks = match asked {
+        Asked::Worker(..) => "The worker recommends",
+        Asked::Planner(_) => "The planner recommends",
+    };
     let recommendation = question.recommendation.as_deref();
     // With a single option, the words of the planner belong to it.
     let is_about_one = question.recommended.len() == 1 && question.parts.len() == 1;
@@ -69,7 +109,7 @@ pub fn topics(question: &Question) -> Vec<Topic> {
                 marks.push(mark("The planner recommends", reason, 2));
             }
             if own.is_some() {
-                marks.push(mark("The worker recommends", own, 1));
+                marks.push(mark(asks, own, 1));
             }
             Item {
                 title: option.title.clone(),
@@ -97,48 +137,63 @@ impl App {
     /// The list that is open. It gets the keys, unless a text box has them.
     pub fn choosing(&self) -> Option<&Kept> {
         let open = self.choices.open?;
-        self.choices.kept.iter().find(|kept| kept.question == open)
+        self.choices.kept.iter().find(|kept| kept.asked == open)
     }
 
-    /// The question of this work that the user can answer now.
-    fn open_question(&self, assignment: AssignmentId) -> Option<&Question> {
+    /// The question, if the user can answer it now.
+    fn waiting_question(&self, asked: Asked) -> Option<&Question> {
+        let (question, id) = match asked {
+            Asked::Worker(work, id) => {
+                let mut works = self.assignments.iter();
+                let work = works.find(|one| one.id == work)?;
+                let waits = work.state == AssignmentState::NeedsInput;
+                (work.question.as_ref().filter(|_| waits)?, id)
+            }
+            Asked::Planner(id) => (self.questions.iter().find(|one| one.id == id)?, id),
+        };
+        (question.id == id).then_some(question)
+    }
+
+    pub(super) fn answer_worker(&mut self, assignment: AssignmentId) {
         let mut works = self.assignments.iter();
-        let work = works.find(|work| work.id == assignment)?;
-        let waits = work.state == AssignmentState::NeedsInput;
-        work.question.as_ref().filter(|_| waits)
+        let work = works.find(|work| work.id == assignment);
+        let question = work.and_then(|work| work.question.as_ref());
+        if let Some(id) = question.map(|question| question.id) {
+            self.answer(Asked::Worker(assignment, id));
+        }
     }
 
-    /// Opens the list for the question of this work, or the text box if there are no options.
-    pub(super) fn answer(&mut self, work: &Assignment) {
-        let Some(question) = &work.question else {
+    /// Opens the list for this question. Without options, it opens the text box.
+    pub(super) fn answer(&mut self, asked: Asked) {
+        let Some(question) = self.waiting_question(asked) else {
             return;
         };
+        let topics = topics(asked, question);
         self.leave();
         self.after = None;
-        let topics = topics(question);
         let is_text = topics.len() == 1 && topics[0].options.is_empty();
-        if self.choices.get(question.id).is_none() {
+        if self.choices.get(asked).is_none() {
             self.choices.kept.push(Kept {
-                assignment: work.id,
-                question: question.id,
+                asked,
                 choice: Choice::new(topics),
                 over: None,
                 is_sent: false,
             });
         }
+        // The output of a worker ends with its question, so it needs no list to show it.
+        if !is_text || asked.work().is_none() {
+            self.as_graph = false;
+            self.panes.focus(Pane::Details);
+            self.choices.open = Some(asked);
+            self.choices.appear();
+        }
         if is_text {
             self.open_form(Purpose::Answer {
-                assignment: work.id,
-                question: question.id,
+                asked,
                 topic: 0,
                 writing: Writing::Own,
             });
-            return;
         }
-        self.as_graph = false;
-        self.panes.focus(Pane::Details);
-        self.choices.open = Some(question.id);
-        self.choices.appear();
     }
 
     /// Leaves the list, which keeps what was chosen.
@@ -214,11 +269,10 @@ impl App {
     }
 
     /// Does what the list wants. After `follows`, a question without options opens its text box.
-    fn chosen(&mut self, question: QuestionId, outcome: Outcome, follows: bool) -> Vec<Action> {
-        let Some(kept) = self.choices.get(question) else {
+    fn chosen(&mut self, asked: Asked, outcome: Outcome, follows: bool) -> Vec<Action> {
+        let Some(kept) = self.choices.get(asked) else {
             return Vec::new();
         };
-        let assignment = kept.assignment;
         let position = kept.choice.position();
         let is_text = kept.choice.topic().is_some_and(|t| t.options.is_empty());
         let is_open = position.is_some_and(|topic| kept.choice.chosen(topic).is_none());
@@ -236,12 +290,11 @@ impl App {
                 self.notice = Some("Choose something first, or write your own answer".into());
             }
             Outcome::Write(writing) => self.open_form(Purpose::Answer {
-                assignment,
-                question,
+                asked,
                 topic: position.unwrap_or_default(),
                 writing,
             }),
-            Outcome::Send => return self.send_answers(question),
+            Outcome::Send => return self.send_answers(asked),
             Outcome::Leave => self.leave_choice(),
         }
         Vec::new()
@@ -250,24 +303,24 @@ impl App {
     /// Takes the text of the box.
     pub(super) fn answer_written(
         &mut self,
-        question: QuestionId,
+        asked: Asked,
         topic: usize,
         writing: Writing,
         text: &str,
     ) -> Vec<Action> {
-        let Some(kept) = self.choices.get(question) else {
+        let Some(kept) = self.choices.get(asked) else {
             return Vec::new();
         };
         let outcome = kept.choice.write(topic, writing, text);
         // The key that closed the box must not send the rest.
         kept.choice.appear();
-        self.chosen(question, outcome, true)
+        self.chosen(asked, outcome, true)
     }
 
     /// What the user has written before in this place.
-    pub(super) fn written(&self, question: QuestionId, topic: usize, writing: Writing) -> &str {
+    pub(super) fn written(&self, asked: Asked, topic: usize, writing: Writing) -> &str {
         let mut kept = self.choices.kept.iter();
-        let kept = kept.find(|kept| kept.question == question);
+        let kept = kept.find(|kept| kept.asked == asked);
         kept.map_or("", |kept| kept.choice.text(topic, writing))
     }
 
@@ -276,11 +329,10 @@ impl App {
         let drafts = self.drafts.iter();
         let texts = drafts.filter_map(|draft| match draft.purpose {
             Purpose::Answer {
-                question,
+                asked,
                 topic,
                 writing,
-                ..
-            } if question == kept.question => Some((topic, writing)),
+            } if asked == kept.asked => Some((topic, writing)),
             _ => None,
         });
         texts.collect()
@@ -288,18 +340,26 @@ impl App {
 
     /// Whether something was chosen for the question of this work and not sent.
     pub fn has_choice(&self, work: AssignmentId) -> bool {
+        self.has_chosen(|asked| asked.work() == Some(work))
+    }
+
+    /// The same for a question of the planner.
+    pub fn has_planner_choice(&self, question: QuestionId) -> bool {
+        self.has_chosen(|asked| asked == Asked::Planner(question))
+    }
+
+    fn has_chosen(&self, is_about: impl Fn(Asked) -> bool) -> bool {
         let mut kept = self.choices.kept.iter();
-        kept.any(|kept| kept.assignment == work && !kept.is_sent && kept.choice.is_touched())
+        kept.any(|kept| is_about(kept.asked) && !kept.is_sent && kept.choice.is_touched())
     }
 
     pub(super) fn has_choices(&self) -> bool {
-        let mut kept = self.choices.kept.iter();
-        kept.any(|kept| !kept.is_sent && kept.choice.is_touched())
+        self.has_chosen(|_| true)
     }
 
-    fn send_answers(&mut self, question: QuestionId) -> Vec<Action> {
+    fn send_answers(&mut self, asked: Asked) -> Vec<Action> {
         let mut kept = self.choices.kept.iter();
-        let Some(kept) = kept.find(|kept| kept.question == question) else {
+        let Some(kept) = kept.find(|kept| kept.asked == asked) else {
             return Vec::new();
         };
         if let Some((topic, writing)) = self.unfinished(kept).first() {
@@ -314,7 +374,6 @@ impl App {
             self.notice = Some(text);
             return Vec::new();
         }
-        let assignment = kept.assignment;
         let answers = (0..kept.choice.topics().len()).map(|topic| {
             let chosen = kept.choice.chosen(topic).unwrap_or_default();
             Answer {
@@ -325,58 +384,73 @@ impl App {
             }
         });
         let answers = answers.collect();
-        let sent = self.send(|_| Command::Answer {
-            assignment,
-            question,
-            answers,
+        let sent = self.send(|path| match asked {
+            Asked::Worker(assignment, question) => Command::Answer {
+                assignment,
+                question,
+                answers,
+            },
+            Asked::Planner(question) => Command::AnswerPlanner {
+                path,
+                question,
+                answers,
+            },
         });
         if !sent.is_empty() {
             self.leave_choice();
-            if let Some(kept) = self.choices.get(question) {
+            if let Some(kept) = self.choices.get(asked) {
                 kept.is_sent = true;
             }
         }
-        self.decided(Decided::Answered, Target::Decide(assignment), sent)
+        self.decided(Decided::Answered, asked.target(), sent)
     }
 
     /// Follows the questions: they change, are answered elsewhere, or are not visible any more.
     pub(super) fn check_choices(&mut self) {
         let here = self.work().map(|work| work.id);
+        let is_here = |asked| match asked {
+            Asked::Worker(work, _) => Some(work) == here && self.shown_question().is_none(),
+            // It can be over while the user still writes.
+            Asked::Planner(question) => self.open_question == Some(question),
+        };
         let is_covered = self.as_graph || self.shown_proposal().is_some() || !self.shows_details();
-        let open = self.choosing().filter(|kept| Some(kept.assignment) == here);
+        let open = self.choosing().filter(|kept| is_here(kept.asked));
         if open.is_none() || is_covered {
             self.leave_choice();
         }
         let open = self.choices.open;
         for mut kept in std::mem::take(&mut self.choices.kept) {
-            let question = self.open_question(kept.assignment);
-            let question = question.filter(|question| question.id == kept.question);
-            if let Some(question) = question {
-                kept.choice.update(topics(question));
-            } else if open == Some(kept.question) {
+            let is_open = open == Some(kept.asked);
+            if let Some(question) = self.waiting_question(kept.asked) {
+                kept.choice.update(topics(kept.asked, question));
+            } else if is_open && (kept.asked.work().is_some() || self.form.is_some()) {
                 if kept.over.is_none() {
                     self.notice = Some(OVER.into());
                 }
                 kept.over = Some(OVER);
             } else {
-                if !kept.is_sent && kept.over.is_none() && kept.choice.is_touched() {
-                    self.notice = Some(format!("{OVER}. Your choice was dropped"));
+                if !kept.is_sent && kept.over.is_none() {
+                    if kept.choice.is_touched() {
+                        self.notice = Some(format!("{OVER}. Your choice was dropped"));
+                    } else if is_open {
+                        self.notice = Some(OVER.into());
+                    }
+                }
+                if is_open {
+                    self.leave_choice();
                 }
                 continue;
             }
             self.choices.kept.push(kept);
         }
+        if self.choices.open.is_none() && self.shown_question().is_none() {
+            self.open_question = None;
+        }
     }
 
     /// Why an answer to this question cannot be sent any more.
-    pub(super) fn answer_over(
-        &self,
-        assignment: AssignmentId,
-        question: QuestionId,
-    ) -> Option<&'static str> {
-        let open = self.open_question(assignment);
-        let is_same = open.is_some_and(|open| open.id == question);
-        (!is_same).then_some(OVER)
+    pub(super) fn answer_over(&self, asked: Asked) -> Option<&'static str> {
+        self.waiting_question(asked).is_none().then_some(OVER)
     }
 }
 

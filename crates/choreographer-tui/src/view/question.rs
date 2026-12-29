@@ -1,9 +1,9 @@
-//! The question of a worker: at the end of its output, and as the list in which the user answers.
+//! A question: at the end of the output of the worker that asks, for itself if the planner asks, and as the list in which the user answers.
 
 use super::choice::{Setting, arrange, draw, option_lines};
 use super::{decision, style, with_bar, wrap_lines};
 use crate::app::App;
-use crate::app::choosing::{Kept, topics};
+use crate::app::choosing::{Asked, Kept, topics};
 use crate::theme;
 use choreographer_core::assignment::{Question, Respondent};
 use ratatui::Frame;
@@ -15,9 +15,14 @@ use ratatui::text::Line;
 const LEFT: u16 = 10;
 
 /// The question as something to read, while the list is not open.
-pub fn question_lines(app: &App, question: &Question, width: usize) -> Vec<Line<'static>> {
+pub fn question_lines(
+    app: &App,
+    asked: Asked,
+    question: &Question,
+    width: usize,
+) -> Vec<Line<'static>> {
     let width = width.saturating_sub(2);
-    let topics = topics(question);
+    let topics = topics(asked, question);
     let mut lines = Vec::new();
     for (index, topic) in topics.iter().enumerate() {
         if topics.len() > 1 {
@@ -50,7 +55,7 @@ pub fn draw_list(frame: &mut Frame<'_>, app: &App, kept: &Kept, area: Rect) -> R
         markdown: &app.markdown,
         hits: &app.hits,
         selecting: &app.selecting,
-        title: decision::question_title(app, kept.assignment),
+        title: decision::question_title(app, kept),
         over: kept.over,
         unfinished: app.unfinished(kept),
         is_writing: app.form.is_some(),

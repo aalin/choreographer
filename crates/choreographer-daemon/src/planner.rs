@@ -5,7 +5,7 @@ use crate::agent::{Reader, Role};
 use crate::config::ProjectConfig;
 use crate::config::Workspace;
 use crate::server::{Server, State};
-use crate::store::{Change, Decision, Owner, StoredAssignment, StoredProject};
+use crate::store::{Change, Decision, Owner, StoredAssignment, StoredProject, list_questions};
 use crate::supervise::{Active, Context, mark};
 use crate::worktree::Slot;
 use crate::{Error, Result};
@@ -14,7 +14,9 @@ use choreographer_core::activity::{CallState, Log};
 use choreographer_core::assignment::{AssignmentId, RunEnd};
 use choreographer_core::graph::{Author, Graph, Progress, Readiness, Task, TaskId};
 use choreographer_core::project::ProjectId;
-use choreographer_core::protocol::{Event, Plan, PlanCall, Speaker, TalkCall, TaskState};
+use choreographer_core::protocol::{
+    ChatMessage, Event, Plan, PlanCall, Speaker, TalkCall, TaskState,
+};
 use choreographer_core::question;
 use choreographer_core::scheduler;
 use serde_json::json;
@@ -126,7 +128,11 @@ impl State {
             let chat = self.store.chat(id, REMEMBERED + unread.len())?;
             let earlier: Vec<_> = chat
                 .iter()
-                .filter(|message| message.id < first && message.speaker != Speaker::Event)
+                .filter(|message| {
+                    // How a question ended belongs to it.
+                    let is_said = message.speaker != Speaker::Event || message.closes.is_some();
+                    message.id < first && is_said
+                })
                 .map(|message| format!("{}: {}", message.speaker.as_str(), message.text))
                 .collect();
             if !earlier.is_empty() {
@@ -137,10 +143,14 @@ impl State {
             }
         }
         for message in &unread {
-            let from = match message.speaker {
-                Speaker::User => "The user writes",
-                Speaker::Mcp => "An agent that the user connected writes",
-                Speaker::Event | Speaker::Planner => "Event",
+            let from = match (message.speaker, message.closes) {
+                (Speaker::User, Some(question)) => {
+                    let title = question::title(&self.store.asked(question)?);
+                    format!("The user answers your question {}, {title}", question.0)
+                }
+                (Speaker::User, None) => "The user writes".into(),
+                (Speaker::Mcp, _) => "An agent that the user connected writes".into(),
+                (Speaker::Event | Speaker::Planner, _) => "Event".into(),
             };
             parts.push(format!("{from}:\n\n{}", message.text));
         }
@@ -150,6 +160,14 @@ impl State {
             parts.push(format!(
                 "The user changed which tasks may start, or in which order. Keep it like this:\n\n\
                  - {choices}"
+            ));
+        }
+        let open = self.store.open_questions(id)?;
+        if !open.is_empty() {
+            parts.push(format!(
+                "These questions of yours still wait for the user. Take back with \
+                 withdraw_question what is settled by now:\n\n{}",
+                list_questions(&open)
             ));
         }
         let view = self.view(&project)?;
@@ -248,6 +266,18 @@ impl State {
         Ok(())
     }
 
+    /// Tells the clients that the planner asked something, or that a question was closed.
+    pub(crate) fn questions_changed(
+        &mut self,
+        project: ProjectId,
+        message: ChatMessage,
+    ) -> Result<()> {
+        self.publish(project, Event::Chat { message });
+        let questions = self.store.open_questions(project)?;
+        self.publish(project, Event::QuestionsChanged { questions });
+        Ok(())
+    }
+
     /// Tells the planner about something that happened. Without a planner, nobody listens.
     pub(crate) fn tell_planner(&mut self, project: ProjectId, text: &str) -> Result<()> {
         if self.store.planner(project)?.is_some() {
@@ -317,7 +347,9 @@ impl State {
                 Ok(format!("Sent. {when}"))
             }
             TalkCall::ReadConversation => {
-                let chat = self.store.chat(project, REMEMBERED)?;
+                let mut chat = self.store.chat(project, REMEMBERED)?;
+                // The text has the same.
+                chat.iter_mut().for_each(|message| message.asks.clear());
                 Ok(json!({ "messages": chat }).to_string())
             }
             TalkCall::ReadWork { assignment } => {
@@ -445,6 +477,27 @@ impl State {
                 self.store.pass_on(id, recommendation, &options)?;
                 self.assignment_changed(id, "The planner left the question to you")?;
                 Ok("The user sees the question with your recommendation.".into())
+            }
+            PlanCall::AskUser { parts } => {
+                only_planner(author, "only the planner can ask the user")?;
+                let message = self.store.ask_user(project, &parts)?;
+                let id = message.id;
+                self.questions_changed(project, message)?;
+                Ok(format!(
+                    "The user sees it as question {id}. Go on with what does not depend on it, or \
+                     end your turn. The answer starts a new one."
+                ))
+            }
+            PlanCall::WithdrawQuestion { question } => {
+                only_planner(author, "only the planner can take its questions back")?;
+                let message = self.store.withdraw(project, question).map_err(|error| {
+                    Error(format!(
+                        "{error}. If the user has just answered or dismissed it, you read that in \
+                         your next turn"
+                    ))
+                })?;
+                self.questions_changed(project, message)?;
+                Ok("The user does not see the question any more.".into())
             }
             PlanCall::ChangePlan {
                 revision,

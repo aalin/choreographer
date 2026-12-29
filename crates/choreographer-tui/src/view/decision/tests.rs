@@ -197,7 +197,7 @@ fn a_click_on_a_button_does_the_same_as_its_key() {
                     } else {
                         press(&mut app, text.chars().next().unwrap())
                     };
-                    let list = app.choosing().map(|kept| kept.question);
+                    let list = app.choosing().map(|kept| kept.asked);
                     let form = app.form.map(|form| form.purpose);
                     (actions, app.confirming, form, list)
                 });

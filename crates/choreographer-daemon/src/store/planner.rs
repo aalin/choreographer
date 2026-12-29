@@ -1,13 +1,13 @@
 //! The planner of a project: its session, and the messages from and to it.
 
-use super::{ALREADY_ANSWERED, Owner, RunId, Store, now, plan};
+use super::{ALREADY_ANSWERED, Owner, RunId, Store, asking, now, plan};
 use crate::config::Provider;
 use crate::{Error, Result};
 use choreographer_core::assignment::{AssignmentId, RunEnd};
 use choreographer_core::graph::TaskId;
 use choreographer_core::project::ProjectId;
 use choreographer_core::protocol::{ChatMessage, Speaker};
-use choreographer_core::question::{Part, Pointer, check_pointers, describe};
+use choreographer_core::question::{Part, Pointer, QuestionId, check_pointers, describe};
 use rusqlite::{Connection, OptionalExtension, Row, Transaction, params};
 
 /// How often a turn may crash before the planner waits for the user.
@@ -45,15 +45,7 @@ impl Store {
     /// Adds a message. Those that are not from the planner itself wait for its next turn.
     pub fn say(&mut self, project: ProjectId, speaker: Speaker, text: &str) -> Result<ChatMessage> {
         let transaction = self.db.transaction()?;
-        if speaker == Speaker::User {
-            // A message from the user creates the planner, or wakes it after a failure.
-            transaction.execute(
-                "INSERT INTO planners (project_id) VALUES (?1)
-                 ON CONFLICT DO UPDATE SET stuck = 0, crashes = 0",
-                [project.0],
-            )?;
-        }
-        let message = add_message(&transaction, project, speaker, text)?;
+        let message = add(&transaction, project, speaker, text)?;
         transaction.commit()?;
         Ok(message)
     }
@@ -235,6 +227,23 @@ impl Store {
     }
 }
 
+/// Adds a message. One from the user creates the planner, or wakes it after a failure.
+pub(super) fn add(
+    db: &Connection,
+    project: ProjectId,
+    speaker: Speaker,
+    text: &str,
+) -> Result<ChatMessage> {
+    if speaker == Speaker::User {
+        db.execute(
+            "INSERT INTO planners (project_id) VALUES (?1)
+             ON CONFLICT DO UPDATE SET stuck = 0, crashes = 0",
+            [project.0],
+        )?;
+    }
+    add_message(db, project, speaker, text)
+}
+
 fn add_message(
     db: &Connection,
     project: ProjectId,
@@ -258,6 +267,8 @@ fn add_message(
         speaker,
         text: text.to_owned(),
         at,
+        asks: Vec::new(),
+        closes: None,
     })
 }
 
@@ -288,7 +299,7 @@ pub(super) fn send_question(
     let mut text = format!(
         "The worker on task {} ({title}) asks:\n\n{}",
         task.0,
-        describe(parts)
+        describe(parts, "The worker")
     );
     text += "\n\nUse answer_question or pass_on_question in this turn.";
     add_message(transaction, project, Speaker::Event, &text).map(Some)
@@ -296,11 +307,15 @@ pub(super) fn send_question(
 
 fn read_message(row: &Row<'_>) -> rusqlite::Result<ChatMessage> {
     let speaker: String = row.get("speaker")?;
+    let asks: Option<String> = row.get("asks")?;
+    let closes: Option<i64> = row.get("closes")?;
     Ok(ChatMessage {
         id: row.get("id")?,
         speaker: Speaker::parse(&speaker).expect("the schema only allows known speakers"),
         text: row.get("text")?,
         at: row.get("created_at")?,
+        asks: asks.map_or_else(Vec::new, |asks| asking::parse(&asks)),
+        closes: closes.map(QuestionId),
     })
 }
 

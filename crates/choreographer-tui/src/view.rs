@@ -21,6 +21,7 @@ mod status;
 mod style;
 
 use self::question::question_lines;
+use crate::app::choosing::Asked;
 use crate::app::related::Row;
 use crate::app::{App, Connection, Selection, View};
 use crate::choice::Writing;
@@ -484,10 +485,9 @@ fn form_title(app: &App, form: &Form) -> String {
         Purpose::Title => " New task: title ".into(),
         Purpose::Description { title } => format!(" {title}: what has to be done? "),
         Purpose::Answer {
-            assignment,
+            asked,
             topic,
             writing,
-            ..
         } => {
             let what = match writing {
                 Writing::Own => "answer",
@@ -498,7 +498,10 @@ fn form_title(app: &App, form: &Form) -> String {
                 1 => String::new(),
                 _ => format!(", question {} of {count}", topic + 1),
             };
-            format!(" Your {what} for {}{which} ", app.name(*assignment))
+            let whom = asked
+                .work()
+                .map_or("the planner".into(), |work| app.name(work));
+            format!(" Your {what} for {whom}{which} ")
         }
     }
 }
@@ -653,6 +656,14 @@ fn notes(app: &App) -> Vec<Note> {
             let proposal = proposal.id;
             let form = app.draft(&Purpose::Rejection { proposal });
             notes.extend(form.map(|form| note("reason to reject", form, 'x')));
+        } else if let Some(question) = app.shown_question() {
+            let id = question.id;
+            let mut drafts = app.drafts.iter();
+            let form = drafts.find(|draft| {
+                matches!(draft.purpose, Purpose::Answer { asked, .. } if asked == Asked::Planner(id))
+            });
+            let note = form.map(|form| note("answer", form, 'a'));
+            notes.extend(note.or_else(|| app.has_planner_choice(id).then(unsent_choice)));
         } else if matches!(
             app.view(),
             View::Output | View::Progress | View::Instructions
@@ -661,13 +672,7 @@ fn notes(app: &App) -> Vec<Note> {
                 let mut forms = app.unsent_about(work.id);
                 let form = forms.find(|form| matches!(form.purpose, Purpose::Answer { .. }));
                 let note = form.map(|form| note("answer", form, 'a'));
-                notes.extend(note.or_else(|| {
-                    app.has_choice(work.id).then(|| Note {
-                        text: "You have chosen something, but not sent it".into(),
-                        button: style::action("a", "continue"),
-                        target: Target::Key(KeyCode::Char('a').into()),
-                    })
-                }));
+                notes.extend(note.or_else(|| app.has_choice(work.id).then(unsent_choice)));
             }
             let hold = app.selected_id().map(|task| Purpose::Hold { task });
             let form = hold.and_then(|purpose| app.draft(&purpose));
@@ -677,6 +682,14 @@ fn notes(app: &App) -> Vec<Note> {
     let task = app.draft(&Purpose::Title);
     notes.extend(task.map(|form| note("new task", form, 'n')));
     notes
+}
+
+fn unsent_choice() -> Note {
+    Note {
+        text: "You have chosen something, but not sent it".into(),
+        button: style::action("a", "continue"),
+        target: Target::Key(KeyCode::Char('a').into()),
+    }
 }
 
 fn draw_notes(frame: &mut Frame<'_>, app: &App, notes: Vec<Note>, area: Rect) {
@@ -968,7 +981,7 @@ fn hold_hint(app: &App) -> Option<Hint> {
 /// The keys that act on what the middle pane shows. Those that decide about something that needs
 /// the user are in the place for decisions.
 fn work_hints(app: &App) -> Vec<Hint> {
-    if app.shown_proposal().is_some() {
+    if app.shown_proposal().is_some() || app.shown_question().is_some() {
         return vec![("esc", "put aside")];
     }
     if app.reviewing().is_some() {
@@ -983,7 +996,9 @@ fn work_hints(app: &App) -> Vec<Hint> {
         View::Graph if app.deciding().is_none() && app.selected_task().is_some() => {
             return vec![("enter", "details")];
         }
-        View::Graph | View::Changes | View::Review => return vec![("esc", "back")],
+        View::Graph | View::Changes | View::Question | View::Review => {
+            return vec![("esc", "back")];
+        }
         View::Output | View::Progress | View::Instructions => match work.map(|work| work.state) {
             // Otherwise these are large buttons.
             Some(AssignmentState::NeedsInput) if app.deciding().is_none() => {
@@ -1310,8 +1325,7 @@ pub(crate) mod tests {
     /// A form for work that asks nothing in particular.
     pub fn answers(assignment: AssignmentId) -> Purpose {
         Purpose::Answer {
-            assignment,
-            question: QuestionId(assignment.0),
+            asked: Asked::Worker(assignment, QuestionId(assignment.0)),
             topic: 0,
             writing: Writing::Own,
         }

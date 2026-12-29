@@ -2,14 +2,15 @@
 
 use super::state::{self, State};
 use super::{
-    cut, decision, draw_form, draw_growing, draw_lines, draw_notes, draw_rows, form_height,
-    from_edge, graph, help, model, notes, output, plan, progress, question, question_lines, review,
-    style, usage, with_bar, wrap, wrap_lines,
+    cut, decision, draw_form, draw_growing, draw_lines, draw_notes, draw_rows, draw_selectable,
+    form_height, from_edge, from_top, graph, help, model, notes, output, plan, progress, question,
+    question_lines, review, style, usage, with_bar, wrap, wrap_lines,
 };
+use crate::app::choosing::Asked;
 use crate::app::{App, Selection, View};
 use crate::mouse::Target;
 use crate::queue::Queue;
-use crate::selection::decoration;
+use crate::selection::{Region, decoration};
 use crate::theme;
 use choreographer_core::assignment::{Assignment, AssignmentState, Fit};
 use choreographer_core::protocol::LogEntry;
@@ -42,7 +43,8 @@ pub fn draw_details(frame: &mut Frame<'_>, app: &App, area: Rect) -> Option<&'st
         Some(kept) => question::draw_list(frame, app, kept, area),
         None => area,
     };
-    if area.is_empty() {
+    // The list has all of the question.
+    if area.is_empty() || app.view() == View::Question && app.choosing().is_some() {
         return None;
     }
     let is_low = area.height < 12;
@@ -106,6 +108,13 @@ pub fn draw_details(frame: &mut Frame<'_>, app: &App, area: Rect) -> Option<&'st
         View::Changes => {
             let proposal = app.shown_proposal()?;
             plan::draw_proposal(frame, app, proposal, area)
+        }
+        View::Question => {
+            let question = app.shown_question()?;
+            let asked = Asked::Planner(question.id);
+            let lines = question_lines(app, asked, question, area.width as usize);
+            let first = from_top(lines.len(), &app.details_scroll, area);
+            draw_selectable(frame, app, Region::Details, &lines, first, area)
         }
         View::Review => match app.reviewing() {
             Some(reviewing) => {
@@ -265,7 +274,12 @@ fn draw_output(
     // The list shows it already.
     let question = assignment.question.as_ref();
     if let Some(question) = question.filter(|_| app.choosing().is_none()) {
-        result.extend(question_lines(app, question, width));
+        result.extend(question_lines(
+            app,
+            Asked::Worker(assignment.id, question.id),
+            question,
+            width,
+        ));
     }
     if let Some(summary) = &assignment.summary {
         let color = state::of_work(app, assignment).color();

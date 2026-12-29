@@ -1,6 +1,7 @@
 //! The SQLite database. Only the daemon opens it.
 
 mod approval;
+mod asking;
 mod fit;
 mod limits;
 mod plan;
@@ -10,6 +11,7 @@ mod question;
 mod usage;
 
 pub use approval::Approval;
+pub use asking::list as list_questions;
 pub use fit::{Compared, may_go_back};
 pub use plan::{Change, Decision};
 pub use planner::{PlannerEnd, StoredPlanner};
@@ -277,6 +279,13 @@ const MIGRATIONS: &[&str] = &[
     -- The options that the recommendation of the planner names, as JSON.
     ALTER TABLE questions ADD COLUMN recommended TEXT NOT NULL DEFAULT '[]';
 ",
+    "
+    -- What the planner asks the user with this message, as JSON. The question is open until
+    -- another message closes it: an answer, or that it was dismissed or withdrawn.
+    ALTER TABLE messages ADD COLUMN asks TEXT;
+    ALTER TABLE messages ADD COLUMN closes INTEGER REFERENCES messages (id);
+    CREATE UNIQUE INDEX one_end_per_question ON messages (closes) WHERE closes IS NOT NULL;
+",
 ];
 
 const ALREADY_ANSWERED: &str = "this question was already answered";
@@ -437,7 +446,7 @@ impl Store {
         Ok(entries)
     }
 
-    // Assignments, their tasks, runs and questions.
+    // Assignments, their tasks, runs and the questions of workers.
 
     pub fn assignment(&self, id: AssignmentId) -> Result<StoredAssignment> {
         let sql = format!("{SELECT_ASSIGNMENT} WHERE a.id = ?1");

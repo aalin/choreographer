@@ -5,7 +5,7 @@
 //! that the client sends [`Request`]s and the daemon sends [`ServerMessage`]s.
 
 use crate::activity::Entry;
-use crate::assignment::{Assignment, AssignmentId, Outcome, Review};
+use crate::assignment::{Assignment, AssignmentId, Outcome, Question, Review};
 use crate::graph::{Edit, Graph, Progress, Proposal, ProposalId, Readiness, TaskId};
 use crate::limits::Limits;
 use crate::progress::ProgressReport;
@@ -15,7 +15,7 @@ use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
 
 /// Increase this whenever a message changes in a way that older programs cannot read.
-pub const PROTOCOL: u32 = 10;
+pub const PROTOCOL: u32 = 11;
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Hello {
@@ -112,6 +112,17 @@ pub enum Command {
     Tell {
         path: PathBuf,
         text: String,
+    },
+    /// Answer all parts of a question of the planner. This fails if it is not open any more.
+    AnswerPlanner {
+        path: PathBuf,
+        question: QuestionId,
+        answers: Vec<Answer>,
+    },
+    /// Close a question of the planner without an answer.
+    DismissQuestion {
+        path: PathBuf,
+        question: QuestionId,
     },
     /// Agree to a proposal that was shown on top of `revision`.
     Accept {
@@ -241,6 +252,14 @@ pub enum PlanCall {
         #[serde(default)]
         options: Vec<Pointer>,
     },
+    /// Ask the user something. The turn goes on. Only for the planner.
+    AskUser {
+        parts: Vec<Part>,
+    },
+    /// Take back a question to the user. Only for the planner.
+    WithdrawQuestion {
+        question: QuestionId,
+    },
 }
 
 /// What a reviewing agent decided. This ends its turn.
@@ -324,6 +343,10 @@ pub enum Event {
     Chat {
         message: ChatMessage,
     },
+    /// The questions of the planner that wait for the user now, oldest first.
+    QuestionsChanged {
+        questions: Vec<Question>,
+    },
     /// The daemon ends because a user asked for it, so clients must not start it again.
     ShuttingDown,
 }
@@ -336,6 +359,8 @@ pub struct Opened {
     pub history: Vec<LogEntry>,
     pub plan: Plan,
     pub chat: Vec<ChatMessage>,
+    /// The questions of the planner that wait for the user, also if they are older than `chat`.
+    pub questions: Vec<Question>,
     /// What the planner did last in its current turn.
     pub planner_activity: Option<String>,
     pub limits: Limits,
@@ -398,6 +423,13 @@ pub struct ChatMessage {
     pub text: String,
     /// Milliseconds since the Unix epoch.
     pub at: i64,
+    /// What the planner asks with this message. The question has the ID of the message.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub asks: Vec<Part>,
+    /// The question that this message has closed: with an answer if it is from the user, or else
+    /// because it was dismissed or withdrawn.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub closes: Option<QuestionId>,
 }
 
 /// A line in a project's history.

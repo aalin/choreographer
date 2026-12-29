@@ -1,4 +1,4 @@
-//! What a worker can ask, how it is answered, and how both are written for those who read them.
+//! What an agent can ask, how it is answered, and how both are written for those who read them.
 
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -17,7 +17,7 @@ pub const MAX_EXPLANATION: usize = 500;
 #[serde(transparent)]
 pub struct QuestionId(pub i64);
 
-/// One of the questions that a worker asks together.
+/// One of the questions that an agent asks together.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Part {
     pub question: String,
@@ -35,7 +35,7 @@ pub struct Choice {
     pub title: String,
     #[serde(default)]
     pub explanation: Option<String>,
-    /// Why the worker recommends it. At most one option of a question has this.
+    /// Why the agent recommends it. At most one option of a question has this.
     #[serde(default)]
     pub recommendation: Option<String>,
 }
@@ -109,7 +109,7 @@ impl Answer {
     }
 }
 
-/// Reads the arguments of `ask_question`: `questions`, or a single `question` with `options`.
+/// Reads the arguments of `ask_question` and `ask_user`: `questions`, or a single `question` with `options`.
 /// The agent reads the error, so it says what to write instead.
 pub fn read(arguments: &Value) -> Result<Vec<Part>, String> {
     let object = arguments
@@ -286,8 +286,16 @@ pub fn short(parts: &[Part]) -> String {
     }
 }
 
-/// The questions with everything that is known about their options, for the planner.
-pub fn describe(parts: &[Part]) -> String {
+/// The start of the questions, as a name for all of them. It is one line without marks of Markdown.
+pub fn title(parts: &[Part]) -> String {
+    let mut lines = parts.iter().flat_map(|part| part.question.lines());
+    let line = lines.find(|line| !line.trim().is_empty());
+    let line = line.unwrap_or_default().replace("**", "").replace('`', "");
+    line.trim_start_matches('#').trim().to_owned()
+}
+
+/// The questions with everything that is known about their options. `who` recommends some.
+pub fn describe(parts: &[Part], who: &str) -> String {
     let texts = (1..).zip(parts).map(|(number, part)| {
         let mut text = part.question.clone();
         if parts.len() > 1 {
@@ -305,7 +313,7 @@ pub fn describe(parts: &[Part]) -> String {
                 text += &format!("\n   {}", indented(explanation));
             }
             if let Some(reason) = &option.recommendation {
-                text += &format!("\n   The worker recommends this: {}", indented(reason));
+                text += &format!("\n   {who} recommends this: {}", indented(reason));
             }
         }
         text
@@ -552,7 +560,7 @@ mod tests {
 
     #[test]
     fn the_planner_reads_numbers_and_explanations() {
-        let text = describe(&storage());
+        let text = describe(&storage(), "The worker");
         for expected in [
             "Question 1 of 3: Where do we keep orders?",
             "1. SQLite\n   One file.\n   The worker recommends this: Simple\n2. Postgres",
@@ -562,7 +570,10 @@ mod tests {
             assert!(text.contains(expected), "{text}");
         }
         let one = [Part::new("Continue?", &["yes"])];
-        assert_eq!(describe(&one), "Continue?\n\nPossible answers:\n1. yes");
+        assert_eq!(
+            describe(&one, "The worker"),
+            "Continue?\n\nPossible answers:\n1. yes"
+        );
     }
 
     #[test]

@@ -805,6 +805,71 @@ fn a_lost_planner_session_is_rebuilt_from_the_conversation() {
     );
 }
 
+/// Asks something in the first turn, and takes back question `$old` when it is told to.
+const ASKING_PLANNER: &str = r#"
+    options='[{"title":"SQLite","recommendation":"Simple"},"Postgres"]'
+    case $message in
+    *"Build it"*)
+        call ask_user "{\"questions\":[{\"question\":\"Where to?\",\"options\":$options}]}" > /dev/null
+        say 'Asked.' ;;
+    *"Never mind"*)
+        old=$(echo "$message" | sed -n 's/^- \([0-9]*\): Where to?$/\1/p')
+        call withdraw_question "{\"question\":$old}" > /dev/null
+        say 'Withdrawn.' ;;
+    *) say 'Noted.' ;;
+    esac"#;
+
+#[test]
+fn the_planner_asks_the_user_and_reads_the_answer_in_a_later_turn() {
+    for workers in [Workers::new(), Workers::with_codex()] {
+        workers.planner(ASKING_PLANNER);
+        let mut client = workers.setup.open();
+        tell(&mut client, &workers, "Build it");
+        wait_for_planner(&mut client, &workers, 2);
+        let path = workers.setup.project();
+        done(&mut client, Command::Stop { path });
+        assert!(workers.setup.run(&["daemon", "stop"]).status.success());
+
+        let mut client = workers.setup.open();
+        let questions = opened(&mut client, &workers).questions;
+        assert_eq!(questions.len(), 1);
+        assert_eq!(questions[0].parts[0].options.len(), 2);
+        // An ordinary message leaves it open, and the planner is reminded of it.
+        tell(&mut client, &workers, "How are you?");
+        wait_for_planner(&mut client, &workers, 3);
+        let messages = workers.messages().concat();
+        let reminder = format!("- {}: Where to?", questions[0].id.0);
+        assert!(messages.contains(&reminder), "{messages}");
+
+        let answer = |question| Command::AnswerPlanner {
+            path: workers.setup.project(),
+            question,
+            answers: vec![Answer::option(2)],
+        };
+        done(&mut client, answer(questions[0].id));
+        wait_for_planner(&mut client, &workers, 4);
+        let messages = workers.messages().concat();
+        let expected = format!(
+            "The user answers your question {}, Where to?:\n\nPostgres",
+            questions[0].id.0
+        );
+        assert!(messages.contains(&expected), "{messages}");
+        assert_eq!(opened(&mut client, &workers).questions, []);
+
+        tell(&mut client, &workers, "Build it");
+        wait_for_planner(&mut client, &workers, 6);
+        let late = opened(&mut client, &workers).questions[0].id;
+        tell(&mut client, &workers, "Never mind");
+        wait_for_planner(&mut client, &workers, 7);
+        assert_eq!(opened(&mut client, &workers).questions, []);
+        let reply = client.request(answer(late)).unwrap();
+        assert!(
+            matches!(&reply, Reply::Error { message } if message.contains("not open any more")),
+            "{reply:?}"
+        );
+    }
+}
+
 #[test]
 fn a_planner_turn_continues_after_the_daemon_was_killed() {
     let workers = Workers::new();

@@ -12,6 +12,7 @@ pub enum Decided {
     Accepted,
     Rejected,
     Answered,
+    Dismissed,
     Approved,
     ChangesRequested,
     Retried,
@@ -123,12 +124,13 @@ impl App {
         if !self.shows_details() {
             return false;
         }
-        match (kind, self.shown_proposal()) {
-            (Kind::Proposal, Some(proposal)) => target == Target::Proposal(proposal.id),
-            (Kind::Proposal, None) | (_, Some(_)) => false,
-            (_, None) => self
-                .work()
-                .is_some_and(|work| target == Target::Decide(work.id)),
-        }
+        let shown = if let Some(proposal) = self.shown_proposal() {
+            (kind == Kind::Proposal).then_some(Target::Proposal(proposal.id))
+        } else if let Some(question) = self.shown_question() {
+            (kind == Kind::PlannerQuestion).then_some(Target::Question(question.id))
+        } else {
+            self.work().map(|work| Target::Decide(work.id))
+        };
+        shown == Some(target)
     }
 }

@@ -1,11 +1,11 @@
 //! The tasks that belong to the shown task, such as those that it needs. The user can go to them,
 //! and back.
 
-use super::{App, Selection, View};
+use super::{App, Selection, Shown, View};
 use crate::panes::Pane;
 use crate::queue::Queue;
 use crate::view::state::{self, State};
-use choreographer_core::graph::{ProposalId, Task, TaskId};
+use choreographer_core::graph::{Task, TaskId};
 use std::cell::Cell;
 use std::collections::BTreeSet;
 
@@ -64,7 +64,7 @@ struct Step {
     chosen: Option<View>,
     as_graph: bool,
     /// What was visible, and where.
-    shown: (View, Option<Selection>, Option<ProposalId>),
+    shown: Shown,
     scroll: usize,
     row: Option<Row>,
     unfolded: BTreeSet<List>,
@@ -267,7 +267,7 @@ impl App {
 
     /// The task that the user came from. Tasks that do not exist any more are left out.
     pub fn way_back(&self) -> Option<TaskId> {
-        let is_task = !matches!(self.view(), View::Changes | View::Log);
+        let is_task = !matches!(self.view(), View::Changes | View::Question | View::Log);
         let graph = self.shown_graph();
         let mut steps = self.trail.steps.iter().rev().map(|step| step.task);
         let last =
@@ -288,7 +288,8 @@ impl App {
             self.panes.focus(Pane::Details);
             self.trail.end = Some(selection);
             self.chosen = step.chosen;
-            // Without the graph, a proposal would cover the task.
+            // Without the graph, a proposal would cover the task. A question is put aside.
+            self.open_question = None;
             if self.shown_proposal().is_none() {
                 self.as_graph = step.as_graph;
             }

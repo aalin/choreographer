@@ -68,7 +68,10 @@ const DECISIONS: (&str, &[(&str, &str)]) = (
             "r",
             "request changes with all your comments, or try failed work again",
         ),
-        ("x", "reject a proposal"),
+        (
+            "x",
+            "reject a proposal, or dismiss a question of the planner without an answer",
+        ),
         (
             "c",
             "cancel work that asks or has failed. In a review, c comments on the line",

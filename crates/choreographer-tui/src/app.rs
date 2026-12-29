@@ -4,7 +4,7 @@ pub mod choosing;
 pub mod decision;
 pub mod related;
 
-use self::choosing::Choices;
+use self::choosing::{Asked, Choices};
 use self::decision::{After, Decided};
 use self::related::Trail;
 use crate::animation::Animations;
@@ -24,13 +24,16 @@ use crate::scroll::{Follow, Reading};
 use crate::selection::{Region, Released, STEP, Selecting};
 use crate::slide::Slides;
 use choreographer_core::activity::{EntryId, What};
-use choreographer_core::assignment::{Assignment, AssignmentId, AssignmentState, Fit, Respondent};
+use choreographer_core::assignment::{
+    Assignment, AssignmentId, AssignmentState, Fit, Question, Respondent,
+};
 use choreographer_core::graph::{Graph, Progress, Proposal, ProposalId, Readiness, Task, TaskId};
 use choreographer_core::limits::Limits;
 use choreographer_core::project::{Project, ProjectState};
 use choreographer_core::protocol::{
     ChatMessage, Command, Event, LogEntry, Plan, Reply, ServerMessage, Speaker,
 };
+use choreographer_core::question::QuestionId;
 use choreographer_core::usage::{Cost, RunKind};
 use ratatui::crossterm::event::{
     KeyCode, KeyEvent, KeyModifiers, MouseButton, MouseEvent, MouseEventKind,
@@ -106,6 +109,8 @@ pub enum Confirm {
     Accept(ProposalId, i64),
     /// Approve the commit that was shown.
     Approve(AssignmentId, String),
+    /// Close a question of the planner without an answer.
+    Dismiss(QuestionId),
     /// Leave the review and lose its comments.
     LeaveReview(AssignmentId),
     /// Open a link whose text does not say where it leads.
@@ -127,6 +132,8 @@ pub enum View {
     Log,
     /// What a proposal changes.
     Changes,
+    /// What the planner asks.
+    Question,
     /// What the worker did.
     Output,
     /// The steps of the worker, and its notes.
@@ -137,6 +144,14 @@ pub enum View {
     /// The plan, or what a proposal would make of it.
     Graph,
 }
+
+/// What the middle pane shows, and about what.
+type Shown = (
+    View,
+    Option<Selection>,
+    Option<ProposalId>,
+    Option<QuestionId>,
+);
 
 /// The button was pressed here. What is there reacts when the button is released, unless the mouse
 /// has moved.
@@ -163,6 +178,9 @@ enum PressedOn {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Kind {
     Proposal,
+    /// Of the planner.
+    PlannerQuestion,
+    /// Of a worker.
     Question,
     Review,
     Failure,
@@ -200,7 +218,7 @@ pub struct App {
     pub form: Option<Form>,
     /// Texts that the user has left without sending them, at most one about the same thing.
     pub drafts: Vec<Form>,
-    /// What the user chose for the questions of workers.
+    /// What the user chose for questions.
     choices: Choices,
     pub panes: Panes,
     pub animations: Animations,
@@ -214,8 +232,12 @@ pub struct App {
     as_graph: bool,
     /// The middle pane shows this proposal instead of the selection.
     open_proposal: Option<ProposalId>,
+    /// The same with a question of the planner.
+    open_question: Option<QuestionId>,
     pub plan: Plan,
     pub chat: Vec<ChatMessage>,
+    /// The questions of the planner that wait for the user.
+    pub questions: Vec<Question>,
     /// How many lines the user scrolled away from the start of a text. Drawing limits it to what
     /// exists.
     pub details_scroll: Cell<usize>,
@@ -232,7 +254,7 @@ pub struct App {
     /// How much of the notices at the top the user has seen.
     pub notices: Reading,
     /// What `details_scroll` and `details_follow` belong to.
-    shown: (View, Option<Selection>, Option<ProposalId>),
+    shown: Shown,
     /// The way through the tasks that belong together.
     pub trail: Trail,
     /// The column and row of the graph in the upper left corner. Drawing limits it.
@@ -300,8 +322,10 @@ impl App {
             chosen: None,
             as_graph: false,
             open_proposal: None,
+            open_question: None,
             plan: Plan::default(),
             chat: Vec::new(),
+            questions: Vec::new(),
             details_scroll: Cell::new(0),
             details_follow: Follow::default(),
             chat_follow: Follow::default(),
@@ -311,7 +335,7 @@ impl App {
             needs_pages: Pages::default(),
             now_pages: Pages::default(),
             notices: Reading::default(),
-            shown: (View::Log, None, None),
+            shown: (View::Log, None, None, None),
             trail: Trail::default(),
             pan: Cell::new((0, 0)),
             reveal: Cell::new(false),
@@ -385,9 +409,10 @@ impl App {
     }
 
     /// What the middle pane shows, and about what.
-    fn showing(&self) -> (View, Option<Selection>, Option<ProposalId>) {
+    fn showing(&self) -> Shown {
         let proposal = self.shown_proposal().map(|proposal| proposal.id);
-        (self.view(), self.selection, proposal)
+        let question = self.shown_question().map(|question| question.id);
+        (self.view(), self.selection, proposal, question)
     }
 
     fn react(&mut self, message: Message) -> Vec<Action> {
@@ -632,7 +657,7 @@ impl App {
     fn select_card(&mut self, step: Step) {
         let cards = Cards::of(self);
         if let Some(card) = self.board.step(&cards, self.selection, step) {
-            self.close_proposal();
+            self.uncover();
             self.select(card.selection);
         }
     }
@@ -644,7 +669,7 @@ impl App {
         match cards.find(self.selection) {
             Some((column, _)) if column == current => {
                 self.board.close();
-                self.close_proposal();
+                self.uncover();
                 self.as_graph = false;
                 self.panes.focus(Pane::Details);
             }
@@ -691,7 +716,8 @@ impl App {
     /// to see that it is selected.
     pub fn holdable(&self) -> Option<(TaskId, bool)> {
         let task = self.selected_id()?;
-        if self.shows_details() && self.shown_proposal().is_some() {
+        let is_covered = self.shown_proposal().is_some() || self.shown_question().is_some();
+        if self.shows_details() && is_covered {
             return None;
         }
         let views = [View::Output, View::Instructions, View::Review];
@@ -733,6 +759,10 @@ impl App {
                 let sent = self.send(|_| Command::Approve { assignment, commit });
                 self.decided(Decided::Approved, Target::Decide(assignment), sent)
             }
+            Confirm::Dismiss(question) => {
+                let sent = self.send(|path| Command::DismissQuestion { path, question });
+                self.decided(Decided::Dismissed, Target::Question(question), sent)
+            }
             Confirm::LeaveReview(assignment) => {
                 self.reviews.remove(&assignment);
                 self.requested = None;
@@ -756,6 +786,14 @@ impl App {
             }
             return Some(Vec::new());
         }
+        if let Some(id) = self.shown_question().map(|question| question.id) {
+            match key {
+                KeyCode::Char('a') => self.answer(Asked::Planner(id)),
+                KeyCode::Char('x') => self.confirming = Some(Confirm::Dismiss(id)),
+                _ => return None,
+            }
+            return Some(Vec::new());
+        }
         let view = self.view();
         if view == View::Review {
             return self.review_key(key).then(Vec::new);
@@ -771,8 +809,7 @@ impl App {
                 return self.review_key(key).then(Vec::new);
             }
             KeyCode::Char('a') if state == AssignmentState::NeedsInput => {
-                let work = work.clone();
-                self.answer(&work);
+                self.answer_worker(assignment);
             }
             KeyCode::Char('c') if !state.is_finished() => {
                 self.confirming = Some(Confirm::Cancel(assignment));
@@ -887,7 +924,7 @@ impl App {
             }
             // Texts are read from the start, and those that grow from the end.
             View::Output | View::Log => self.details_follow.move_by(step),
-            View::Changes | View::Progress | View::Instructions | View::Graph => {
+            View::Changes | View::Question | View::Progress | View::Instructions | View::Graph => {
                 scroll(&self.details_scroll, step);
             }
         }
@@ -962,11 +999,10 @@ impl App {
                 assignment, row, ..
             } => (assignment, row),
             Purpose::Answer {
-                question,
+                asked,
                 topic,
                 writing,
-                ..
-            } => return Some(self.written(*question, *topic, *writing)),
+            } => return Some(self.written(*asked, *topic, *writing)),
             _ => return None,
         };
         let comment = self.reviews.get(assignment)?.comments.get(row)?;
@@ -984,11 +1020,7 @@ impl App {
         let work = |id: &AssignmentId| self.assignments.iter().find(|work| work.id == *id);
         match purpose {
             Purpose::Title | Purpose::Description { .. } | Purpose::Message => None,
-            Purpose::Answer {
-                assignment,
-                question,
-                ..
-            } => self.answer_over(*assignment, *question),
+            Purpose::Answer { asked, .. } => self.answer_over(*asked),
             Purpose::Comment {
                 assignment, commit, ..
             }
@@ -1232,7 +1264,9 @@ impl App {
         // Everything else in a text is a button.
         let is_row = matches!(
             target,
-            None | Some(Target::Row(_) | Target::Related(_) | Target::Fold(_))
+            None | Some(
+                Target::Row(_) | Target::Related(_) | Target::Fold(_) | Target::Question(_)
+            )
         );
         if marked.is_some() || is_row {
             selecting.press(position, Instant::now());
@@ -1341,6 +1375,7 @@ impl App {
             Target::Pane(_)
             | Target::View(_)
             | Target::Proposal(_)
+            | Target::Question(_)
             | Target::Decide(_)
             | Target::Show(_) => self.board.close(),
             Target::Key(_)
@@ -1364,12 +1399,18 @@ impl App {
             Target::Border(_) => {}
             Target::View(view) => self.show_view(view),
             Target::Proposal(id) => {
+                self.open_question = None;
                 self.open_proposal = Some(id);
                 self.as_graph = false;
                 self.panes.focus(Pane::Details);
             }
+            Target::Question(id) => {
+                self.uncover();
+                self.open_question = Some(id);
+                self.answer(Asked::Planner(id));
+            }
             Target::Decide(id) => {
-                self.close_proposal();
+                self.uncover();
                 self.as_graph = false;
                 self.chosen = None;
                 self.select(self.selection_of(id));
@@ -1382,14 +1423,14 @@ impl App {
                 if self.selection == Some(selection) {
                     self.open_card();
                 } else {
-                    self.close_proposal();
+                    self.uncover();
                     self.select(selection);
                 }
             }
             Target::Select(selection) => {
                 let was_selected = self.selection == Some(selection);
                 if self.panes.focused() == Pane::Tasks {
-                    self.close_proposal();
+                    self.uncover();
                 }
                 if was_selected {
                     self.open();
@@ -1489,6 +1530,12 @@ impl App {
             is_open: self.is_shown(Kind::Proposal, Target::Proposal(proposal.id)),
         });
         let mut decisions: Vec<_> = proposals.collect();
+        decisions.extend(self.questions.iter().map(|question| Decision {
+            kind: Kind::PlannerQuestion,
+            title: choosing::title(&question.parts),
+            target: Target::Question(question.id),
+            is_open: self.is_shown(Kind::PlannerQuestion, Target::Question(question.id)),
+        }));
 
         for (kind, state) in [
             (Kind::Question, AssignmentState::NeedsInput),
@@ -1522,6 +1569,12 @@ impl App {
         let was_visible = self.panes.is_visible(Pane::Details);
         self.panes.focus(Pane::Details);
         // The user has to see first what this is about.
+        if let Some(id) = self.shown_question().map(|question| question.id)
+            && was_visible
+        {
+            self.answer(Asked::Planner(id));
+            return;
+        }
         if !was_visible || self.open_proposal.is_some() || self.selection.is_none() {
             return;
         }
@@ -1534,8 +1587,8 @@ impl App {
         };
         match work.state {
             AssignmentState::NeedsInput => {
-                let work = work.clone();
-                self.answer(&work);
+                let id = work.id;
+                self.answer_worker(id);
             }
             AssignmentState::InReview => {
                 self.chosen = Some(View::Review);
@@ -1550,8 +1603,8 @@ impl App {
     fn back(&mut self) {
         if !self.panes.is_visible(Pane::Details) {
             self.panes.show(Pane::Details);
-        } else if self.open_proposal.is_some() {
-            self.close_proposal();
+        } else if self.open_proposal.is_some() || self.open_question.is_some() {
+            self.uncover();
         } else if self.as_graph {
             self.as_graph = false;
         } else if self.view() == View::Review {
@@ -1568,9 +1621,10 @@ impl App {
         }
     }
 
-    /// Puts the proposal aside. It still waits.
-    fn close_proposal(&mut self) {
-        if self.open_proposal.take().is_some() {
+    /// Puts the proposal or the question of the planner aside. It still waits.
+    fn uncover(&mut self) {
+        let has_question = self.open_question.take().is_some();
+        if self.open_proposal.take().is_some() || has_question {
             self.as_graph = false;
             self.keep_selection();
         }
@@ -1608,6 +1662,8 @@ impl App {
         let mut views = Vec::new();
         if self.shown_proposal().is_some() {
             views.push(View::Changes);
+        } else if self.shown_question().is_some() {
+            views.push(View::Question);
         } else if let Some(selection) = self.selection {
             let work = self.work();
             if work.is_some() {
@@ -1639,12 +1695,15 @@ impl App {
         if self.shown_proposal().is_some() {
             return View::Changes;
         }
+        if self.shown_question().is_some() {
+            return View::Question;
+        }
         let Some(selection) = self.selection else {
             return View::Log;
         };
         let written = self.form.as_ref().map(|form| &form.purpose);
-        if let (Some(Purpose::Answer { assignment, .. }), Some(work)) = (written, self.work())
-            && work.id == *assignment
+        if let (Some(Purpose::Answer { asked, .. }), Some(work)) = (written, self.work())
+            && asked.work() == Some(work.id)
         {
             // The output ends with the question.
             return View::Output;
@@ -1684,6 +1743,12 @@ impl App {
             .proposals
             .iter()
             .find(|proposal| proposal.id == id)
+    }
+
+    /// The question of the planner that covers the selection in the same way.
+    pub fn shown_question(&self) -> Option<&Question> {
+        let id = self.open_question?;
+        self.questions.iter().find(|question| question.id == id)
     }
 
     /// The review that the middle pane shows.
@@ -1778,7 +1843,7 @@ impl App {
 
     /// Selects something in the list of tasks, and shows it next to the list.
     fn select_in_list(&mut self, selection: Selection) {
-        self.close_proposal();
+        self.uncover();
         self.select(selection);
         if self.panes.columns.get() != Columns::One {
             self.panes.show(Pane::Details);
@@ -1969,11 +2034,10 @@ impl App {
                 reason: text,
             }),
             Purpose::Answer {
-                question,
+                asked,
                 topic,
                 writing,
-                ..
-            } => self.answer_written(question, topic, writing, &text),
+            } => self.answer_written(asked, topic, writing, &text),
         }
     }
 
@@ -2068,6 +2132,7 @@ impl App {
                 let excess = self.chat.len().saturating_sub(LOG_LENGTH);
                 self.chat.drain(..excess);
             }
+            Event::QuestionsChanged { questions } => self.questions = questions,
             Event::ShuttingDown => self.connection = Connection::DaemonStopped,
         }
     }
@@ -2111,6 +2176,7 @@ impl App {
                 self.check_reviews();
                 self.log = opened.history;
                 self.chat = opened.chat;
+                self.questions = opened.questions;
                 self.set_plan(opened.plan);
                 self.followed = None;
                 self.latest.clear();
@@ -2290,6 +2356,7 @@ pub mod tests {
                 history: vec![entry(1, "Added /work/demo")],
                 plan: Plan::default(),
                 chat: Vec::new(),
+                questions: Vec::new(),
                 planner_activity: None,
                 limits: Limits::default(),
             })),
@@ -2841,6 +2908,7 @@ pub mod tests {
             history: Vec::new(),
             plan: Plan::default(),
             chat: Vec::new(),
+            questions: Vec::new(),
             planner_activity: Some("> read_plan".into()),
             limits: Limits::default(),
         };
@@ -2993,6 +3061,8 @@ pub mod tests {
             speaker,
             text,
             at: 0,
+            asks: Vec::new(),
+            closes: None,
         };
         event(app, Event::Chat { message });
     }

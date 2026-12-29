@@ -4,6 +4,7 @@
 
 use super::style::{self, CURRENT, Look};
 use super::{cut, key, wrap};
+use crate::app::choosing::{self, Asked, Kept};
 use crate::app::decision::{After, Decided};
 use crate::app::{App, Confirm, Decision, Kind, View};
 use crate::form::Purpose;
@@ -11,6 +12,7 @@ use crate::mouse::Target;
 use crate::theme::{self, Color};
 use choreographer_core::assignment::{AssignmentId, AssignmentState, Fit};
 use choreographer_core::graph::{Author, ProposalId};
+use choreographer_core::question::Part;
 use ratatui::Frame;
 use ratatui::layout::Rect;
 use ratatui::style::{Style, Stylize};
@@ -87,6 +89,7 @@ impl Place {
 pub fn name(decision: &Decision) -> (String, Color) {
     let (what, color) = match decision.kind {
         Kind::Proposal => ("\u{25c6} New plan", theme::NEEDS_YOU),
+        Kind::PlannerQuestion => ("? Planner", theme::NEEDS_YOU),
         Kind::Question => ("? Answer", theme::NEEDS_YOU),
         Kind::Review => ("\u{25c6} Review", theme::NEEDS_YOU),
         Kind::Failure => ("\u{2717} Failed", theme::FAILED),
@@ -99,17 +102,28 @@ fn title(decision: &Decision) -> String {
     format!("{CURRENT}{}", name(decision).0)
 }
 
-/// The same title for the list in which the user answers this work.
-pub fn question_title(app: &App, id: AssignmentId) -> String {
-    let decision = Decision {
-        kind: Kind::Question,
-        title: (app.assignments.iter())
-            .find(|work| work.id == id)
-            .map_or_else(String::new, |work| work.title.clone()),
-        target: Target::Decide(id),
-        is_open: true,
+/// The same title for the list in which the user answers, also if the question is over.
+pub fn question_title(app: &App, kept: &Kept) -> String {
+    let (kind, name, target) = match kept.asked {
+        Asked::Worker(id, _) => {
+            let mut works = app.assignments.iter();
+            let name = works.find(|work| work.id == id).map(|work| &work.title);
+            let name = name.cloned().unwrap_or_default();
+            (Kind::Question, name, Target::Decide(id))
+        }
+        Asked::Planner(id) => {
+            let topics = kept.choice.topics().iter();
+            let parts: Vec<_> = topics.map(|one| Part::new(&one.question, &[])).collect();
+            let name = choosing::title(&parts);
+            (Kind::PlannerQuestion, name, Target::Question(id))
+        }
     };
-    title(&decision)
+    title(&Decision {
+        kind,
+        title: name,
+        target,
+        is_open: true,
+    })
 }
 
 /// What the middle pane shows at its top now, if there is something to decide or to confirm.
@@ -138,6 +152,7 @@ pub fn place(app: &App) -> Option<Place> {
 fn target(confirm: &Confirm) -> Option<Target> {
     match confirm {
         Confirm::Accept(id, _) => Some(Target::Proposal(*id)),
+        Confirm::Dismiss(id) => Some(Target::Question(*id)),
         Confirm::Cancel(id) | Confirm::Approve(id, _) | Confirm::LeaveReview(id) => {
             Some(Target::Decide(*id))
         }
@@ -176,6 +191,11 @@ fn question(app: &App, confirm: &Confirm) -> Place {
         Confirm::Cancel(id) => drops(
             format!("Cancel the work on {}? Its branch is kept.", name(id)),
             "Yes, cancel it",
+            "No, keep it",
+        ),
+        Confirm::Dismiss(_) => drops(
+            "Dismiss this question without an answer? The planner is told.".into(),
+            "Yes, dismiss it",
             "No, keep it",
         ),
         Confirm::LeaveReview(_) => drops(
@@ -254,7 +274,11 @@ fn decided(app: &App, after: &After) -> Place {
     let text = match after.decided {
         Decided::Accepted => "Accepted. The tasks start as soon as they can.",
         Decided::Rejected => "Rejected. The plan stays as it is.",
+        Decided::Answered if matches!(after.target, Target::Question(_)) => {
+            "Answered. The planner reads it."
+        }
         Decided::Answered => "Answered. The worker goes on.",
+        Decided::Dismissed => "Dismissed. The planner is told.",
         Decided::Approved if is_over => "Approved. It is done.",
         Decided::Approved if is_back => {
             "It does not fit the merged work any more. Its worker adapts it."
@@ -290,6 +314,7 @@ fn what(app: &App, decision: &Decision) -> String {
     };
     match decision.kind {
         Kind::Proposal => "read a new plan".into(),
+        Kind::PlannerQuestion => "answer the planner".into(),
         Kind::Question => format!("answer {name}"),
         Kind::Review => format!("review {name}"),
         Kind::Failure => format!("look at {name}, which failed"),
@@ -310,6 +335,16 @@ fn waiting(app: &App, decision: &Decision) -> Place {
             _ => about_review(app, id, &mut place),
         },
         Target::Proposal(id) => about_proposal(app, id, &mut place),
+        Target::Question(_) => {
+            place.task(
+                "The planner waits for your answer. Read the question below, then answer it.",
+                "Read the question, then answer it.",
+            );
+            place.answers = vec![
+                answer("a", "Answer", Look::Likely),
+                answer("x", "Dismiss", Look::Drops),
+            ];
+        }
         _ => {}
     }
     if !app.can_decide() {

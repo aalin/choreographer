@@ -1,10 +1,10 @@
 use super::*;
-use crate::app::tests::{assignment, event, planned_work, press, question, working};
+use crate::app::tests::{assignment, choose, event, planned_work, press, question, says, working};
 use crate::app::{CAUTION, Message, View};
 use crate::theme;
 use crate::theme::tests::contrast;
 use crate::view::tests::{at, cells, click_text, sized};
-use choreographer_core::protocol::Event;
+use choreographer_core::protocol::{ChatMessage, Event, Speaker};
 use choreographer_core::question::{Choice as Option_, Part, Pointer};
 use ratatui::crossterm::event::{MouseButton, MouseEventKind};
 use std::time::Duration;
@@ -291,7 +291,10 @@ fn a_question_that_is_answered_elsewhere_takes_the_keys_but_sends_nothing() {
     assert!(app.choosing().is_none());
     press(&mut app, 'a');
     let kept = app.choosing().unwrap();
-    assert_eq!((kept.question, kept.over), (QuestionId(9), None));
+    assert_eq!(
+        (kept.asked, kept.over),
+        (Asked::Worker(ID, QuestionId(9)), None)
+    );
     assert!(!kept.choice.is_touched());
 }
 
@@ -524,4 +527,182 @@ fn the_question_can_be_copied_and_the_options_stay_buttons() {
     // A drag that begins on an option neither copies nor chooses.
     assert_eq!(select(&mut app, "Yes please"), []);
     assert!(!app.has_choice(ID));
+}
+
+/// The planner asks this as message 5, while the user looks at task 1.
+fn planner_asks() -> App {
+    let mut app = planned_work(&[AssignmentState::Running]);
+    choose(&mut app, ID);
+    let first = Option_ {
+        title: "SQLite".into(),
+        explanation: Some("One file.".into()),
+        recommendation: Some("It is simple.".into()),
+    };
+    let part = Part {
+        question: "Where do we **store** orders?".into(),
+        options: vec![Option_::new("Postgres"), first],
+        multiple: false,
+    };
+    says(&mut app, 4, Speaker::User, "Build a shop");
+    let message = ChatMessage {
+        id: 5,
+        speaker: Speaker::Planner,
+        text: "not shown".into(),
+        at: 0,
+        asks: vec![part.clone()],
+        closes: None,
+    };
+    event(&mut app, Event::Chat { message });
+    let questions = vec![Question::new(QuestionId(5), vec![part])];
+    event(&mut app, Event::QuestionsChanged { questions });
+    app
+}
+
+fn closed(app: &mut App, id: i64, speaker: Speaker, text: &str) {
+    let message = ChatMessage {
+        id,
+        speaker,
+        text: text.into(),
+        at: 0,
+        asks: Vec::new(),
+        closes: Some(QuestionId(5)),
+    };
+    event(app, Event::Chat { message });
+    let questions = Vec::new();
+    event(app, Event::QuestionsChanged { questions });
+}
+
+const WIDE: (u16, u16) = (200, 60);
+const NAME: &str = "? Planner: Where do we store orders?";
+
+#[test]
+fn a_question_of_the_planner_waits_until_it_is_answered_from_the_list() {
+    let mut app = planner_asks();
+    let shown = sized(&app, WIDE.0, WIDE.1);
+    assert!(shown.contains(NAME), "{shown}");
+    press(&mut app, 'o');
+    let shown = sized(&app, WIDE.0, WIDE.1);
+    assert!(
+        shown.contains("The planner recommends: It is simple."),
+        "{shown}"
+    );
+    // The list keeps the choice, and the question still waits.
+    key(&mut app, KeyCode::Char('1'));
+    key(&mut app, KeyCode::Esc);
+    assert!(app.choosing().is_none() && app.has_unsent());
+    let shown = sized(&app, WIDE.0, WIDE.1);
+    for text in [NAME, "a Answer", "x Dismiss", "not sent it"] {
+        assert!(shown.contains(text), "{text} is missing in\n{shown}");
+    }
+    key(&mut app, KeyCode::Esc);
+    assert_eq!(app.view(), View::Output, "the work is shown again");
+    assert_eq!(app.decisions().len(), 1);
+
+    press(&mut app, 'o');
+    key(&mut app, KeyCode::Char('2'));
+    let answer = Command::AnswerPlanner {
+        path: "/work/demo".into(),
+        question: QuestionId(5),
+        answers: vec![Answer::option(2)],
+    };
+    assert_eq!(key(&mut app, KeyCode::Enter), [Action::Send(answer)]);
+    closed(&mut app, 6, Speaker::User, "SQLite");
+    assert!(app.decisions().is_empty() && !app.has_unsent());
+    assert_eq!(app.notice, None);
+    let shown = sized(&app, WIDE.0, WIDE.1);
+    assert!(shown.contains("The planner reads it"), "{shown}");
+}
+
+#[test]
+fn a_question_of_the_planner_can_be_dismissed_and_skipped() {
+    let mut app = planner_asks();
+    let mut other = assignment(ID.0, AssignmentState::NeedsInput);
+    other.question = Some(simple());
+    event(&mut app, Event::AssignmentChanged { assignment: other });
+    press(&mut app, 'o');
+    press(&mut app, 'o');
+    let work = Asked::Worker(ID, QuestionId(7));
+    assert_eq!(app.choosing().unwrap().asked, work, "o goes to the next");
+    press(&mut app, 'o');
+    key(&mut app, KeyCode::Esc);
+    press(&mut app, 'x');
+    let dismiss = Command::DismissQuestion {
+        path: "/work/demo".into(),
+        question: QuestionId(5),
+    };
+    assert_eq!(press(&mut app, 'y'), [Action::Send(dismiss)]);
+}
+
+#[test]
+fn a_question_that_is_over_closes_the_list_but_not_the_text_box() {
+    let mut app = planner_asks();
+    press(&mut app, 'o');
+    closed(&mut app, 6, Speaker::Event, "The planner withdrew it");
+    assert!(app.choosing().is_none() && app.after.is_none());
+    assert_eq!(app.notice.as_deref(), Some(OVER));
+    assert_eq!(key(&mut app, KeyCode::Enter), []);
+
+    let mut app = planner_asks();
+    press(&mut app, 'o');
+    key(&mut app, KeyCode::Char('3'));
+    paste(&mut app, "A file");
+    closed(&mut app, 6, Speaker::Event, "The planner withdrew it");
+    assert_eq!(app.form.as_ref().unwrap().over, Some(OVER));
+    assert_eq!(key(&mut app, KeyCode::Enter), [], "it is not sent");
+    key(&mut app, KeyCode::Esc);
+    assert!(app.form.is_none() && app.choosing().is_none());
+    assert!(app.notice.as_ref().unwrap().contains("A file"));
+    assert_eq!(app.view(), View::Output);
+}
+
+#[test]
+fn a_question_without_options_opens_the_text_box_below_it() {
+    let mut app = planner_asks();
+    let parts = vec![Part::new("What is its name?", &[])];
+    let questions = vec![Question::new(QuestionId(8), parts)];
+    event(&mut app, Event::QuestionsChanged { questions });
+    press(&mut app, 'o');
+    assert!(sized(&app, 80, 24).contains("What is its name?"));
+    paste(&mut app, "Shop");
+    let answer = Command::AnswerPlanner {
+        path: "/work/demo".into(),
+        question: QuestionId(8),
+        answers: vec![Answer::own("Shop")],
+    };
+    assert_eq!(key(&mut app, KeyCode::Enter), [Action::Send(answer)]);
+}
+
+#[test]
+fn the_conversation_has_the_question_and_later_the_answer() {
+    let mut app = planner_asks();
+    let shown = sized(&app, WIDE.0, WIDE.1);
+    assert!(!shown.contains("not shown"), "{shown}");
+    for text in [
+        "Where do we store orders?",
+        "1 Postgres",
+        "2 SQLite \u{2605}",
+    ] {
+        assert!(shown.contains(text), "{text} is missing in\n{shown}");
+    }
+    assert!(!shown.contains("One file."), "it is short:\n{shown}");
+    click_text(&mut app, WIDE, "1 Postgres");
+    let asked = Asked::Planner(QuestionId(5));
+    assert_eq!(app.choosing().unwrap().asked, asked);
+    key(&mut app, KeyCode::Esc);
+    key(&mut app, KeyCode::Esc);
+
+    // Something else was said before the answer, so it says what it is about.
+    let mut later = planner_asks();
+    says(&mut later, 6, Speaker::Planner, "I go on.");
+    closed(&mut later, 7, Speaker::User, "SQLite\nComment: Now");
+    closed(&mut app, 6, Speaker::User, "SQLite\nComment: Now");
+    for (app, names_it) in [(&mut app, false), (&mut later, true)] {
+        let shown = sized(app, WIDE.0, WIDE.1);
+        assert!(shown.contains("Comment: Now"), "{shown}");
+        let name = "To: Where do we store orders?";
+        assert_eq!(shown.contains(name), names_it, "{shown}");
+        assert!(!shown.contains(" Answer "), "{shown}");
+        click_text(app, WIDE, "1 Postgres");
+        assert!(app.choosing().is_none(), "it is over");
+    }
 }

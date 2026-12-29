@@ -309,6 +309,10 @@ else
 	submit changed "The map shows the nearest shop."
 fi
 END
+# What the planner asks the user.
+cat >"$temp/work/currency.questions" <<'END'
+{"questions":[{"question":"Which **currencies** does the shop accept?\u000a\u000aThe table for orders has a single total now, so this is easier to decide before there are real orders.","options":[{"title":"Only euros","explanation":"Nothing changes. Customers from other countries pay the fees of their bank.","recommendation":"You sell in one country at first, and a second currency can come later."},{"title":"Euros and dollars","explanation":"Every order stores its currency, and somebody has to keep two prices up to date."},{"title":"The currency of the customer","explanation":"It needs a service for exchange rates."}]}]}
+END
 cat >"$temp/work/map.questions" <<'END'
 {"questions":[{"question":"Where does the **map** come from?","options":[{"title":"OpenStreetMap","explanation":"Free, but we have to show where it comes from.","recommendation":"It costs nothing, and nobody else learns the addresses of our customers."},{"title":"Google Maps","explanation":"Customers know it. It costs money from about 10,000 views a month."}]},{"question":"What does the map show for each shop?","multiple":true,"options":[{"title":"Opening hours","explanation":"Somebody has to keep them up to date."},{"title":"Phone number"},{"title":"The way from the customer","explanation":"The browser asks the customer for their location."}]},{"question":"Which address is the center if the customer has none?"}]}
 END
@@ -487,6 +491,7 @@ case $message in
 		{"edit":"update_task","task":4,"title":"Refund an order without its coupon","description":"A refund needs the stored order. The value of a coupon is not paid out."}' >/dev/null
 	say "$(cat "$work/answer")" ;;
 *"send mail"*)
+	call ask_user "$(cat "$work/currency.questions")" >/dev/null
 	# It takes a while, so that you see what the planner does.
 	round=1
 	while [ "$round" -le 5 ]; do

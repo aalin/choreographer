@@ -1,5 +1,6 @@
 //! The plan, proposals to change it, and the conversation with the planner.
 
+use super::choice::option_lines;
 use super::related::{Linked, list_lines, reveal};
 use super::state::{self, State};
 use super::{
@@ -9,6 +10,7 @@ use super::{
 };
 use crate::app::related::{List, Related};
 use crate::app::{App, Selection};
+use crate::choice;
 use crate::mouse::Target;
 use crate::panes::Columns;
 use crate::queue::{Queue, ordinal};
@@ -16,6 +18,7 @@ use crate::selection::{Region, decoration};
 use crate::theme;
 use choreographer_core::graph::{Detail, Kind, MilestoneId, Progress, Proposal, Task};
 use choreographer_core::protocol::{ChatMessage, Speaker, TaskState};
+use choreographer_core::question::{QuestionId, title};
 use ratatui::Frame;
 use ratatui::layout::{Constraint, Layout, Rect};
 use ratatui::style::{Style, Stylize};
@@ -470,8 +473,8 @@ pub fn draw_planner(frame: &mut Frame<'_>, app: &App, area: Rect) -> Option<&'st
     let area = from_edge(area);
     let height = area.height as usize;
     // An empty line follows each message.
-    let sizes = app.chat.iter();
-    let sizes = sizes.map(|message| (message.id, message_height(app, message, width) + 1));
+    let sizes = app.chat.iter().enumerate();
+    let sizes = sizes.map(|(index, message)| (message.id, message_height(app, index, width) + 1));
     let mut sizes: Vec<_> = sizes.collect();
     if app.project.as_ref().is_some_and(|project| project.planning) {
         sizes.push((i64::MAX, 1));
@@ -492,7 +495,7 @@ pub fn draw_planner(frame: &mut Frame<'_>, app: &App, area: Rect) -> Option<&'st
             }
             let end = lines.len() + visible.len();
             match app.chat.get(index) {
-                Some(message) => lines.extend(message_lines(app, message, width, visible)),
+                Some(_) => lines.extend(message_lines(app, index, width, visible)),
                 None => lines.push(" The planner is working...".fg(theme::PLANNER).into()),
             }
             lines.resize(end, Line::default());
@@ -500,15 +503,83 @@ pub fn draw_planner(frame: &mut Frame<'_>, app: &App, area: Rect) -> Option<&'st
         lines
     };
     let region = Region::Conversation;
-    draw_text(frame, app, region, &sizes, first, area, build)
+    let hint = draw_text(frame, app, region, &sizes, first, area, build);
+    let mut start = 0;
+    for (index, (id, size)) in sizes.iter().enumerate() {
+        // The empty line after a message belongs to nothing.
+        let message = app.chat.get(index).filter(|message| is_open(app, message));
+        let visible = start.max(first)..(start + size.saturating_sub(1)).min(first + height);
+        start += size;
+        if message.is_some() && !visible.is_empty() {
+            let row = area.y + (visible.start - first) as u16;
+            let place = Rect::new(area.x, row, area.width + 1, visible.len() as u16);
+            let target = Target::Question(QuestionId(*id));
+            app.hits.borrow_mut().add(place, target);
+        }
+    }
+    hint
 }
 
 /// The number of lines of a message.
-fn message_height(app: &App, message: &ChatMessage, width: usize) -> usize {
+fn message_height(app: &App, index: usize, width: usize) -> usize {
+    let message = &app.chat[index];
     match message.speaker {
         Speaker::Event => event_lines(message, width).len(),
-        _ => app.markdown.format(&message.text, width).len() + 1,
+        _ => match question_text(app, index, width) {
+            Some(lines) => lines.len() + 1,
+            None => app.markdown.format(&message.text, width).len() + 1,
+        },
     }
+}
+
+/// Whether the message asks something that still waits for the user.
+fn is_open(app: &App, message: &ChatMessage) -> bool {
+    let mut open = app.questions.iter();
+    !message.asks.is_empty() && open.any(|question| question.id.0 == message.id)
+}
+
+/// The text of a message that has to do with a question of the planner: the question with the
+/// titles of its options, or an answer that does not follow its question directly.
+fn question_text(app: &App, index: usize, width: usize) -> Option<Vec<Line<'static>>> {
+    let message = &app.chat[index];
+    let mut lines = Vec::new();
+    if let Some(question) = message.closes {
+        let mut before = app.chat[..index].iter().rev();
+        let last = before.find(|message| message.speaker != Speaker::Event);
+        if last.is_some_and(|last| last.id == question.0) {
+            return None;
+        }
+        let asked = before.find(|message| message.id == question.0);
+        let about = asked.map_or("an earlier question".into(), |asked| title(&asked.asks));
+        let about = cut(&format!("To: {about}"), width);
+        lines.push(about.fg(theme::SECONDARY).into());
+        lines.extend(app.markdown.format(&message.text, width).iter().cloned());
+        return Some(lines);
+    }
+    if message.asks.is_empty() {
+        return None;
+    }
+    for (number, part) in (1..).zip(&message.asks) {
+        if message.asks.len() > 1 {
+            let text = format!("Question {number} of {}", message.asks.len());
+            lines.push(text.fg(theme::HEADING).bold().into());
+        }
+        lines.extend(app.markdown.format(&part.question, width).iter().cloned());
+        for (number, option) in (1..).zip(&part.options) {
+            let star = option.recommendation.as_ref().map_or("", |_| " \u{2605}");
+            let short = choice::Item {
+                title: format!("{}{star}", option.title),
+                ..choice::Item::default()
+            };
+            let lead = vec![style::key(&number.to_string())];
+            lines.extend(option_lines(&app.markdown, lead, &short, width));
+        }
+    }
+    if is_open(app, message) {
+        let button = style::decision("Answer", theme::NEEDS_YOU, false);
+        lines.push(decoration(button).into());
+    }
+    Some(lines)
 }
 
 fn event_lines(message: &ChatMessage, width: usize) -> Vec<Line<'static>> {
@@ -522,10 +593,11 @@ fn event_lines(message: &ChatMessage, width: usize) -> Vec<Line<'static>> {
 /// what is left for the text. Returns only the visible lines.
 fn message_lines(
     app: &App,
-    message: &ChatMessage,
+    index: usize,
     width: usize,
     visible: Range<usize>,
 ) -> Vec<Line<'static>> {
+    let message = &app.chat[index];
     let (name, color, background) = match message.speaker {
         Speaker::User => ("You", theme::USER, theme::USER_MESSAGE),
         Speaker::Planner => ("Planner", theme::PLANNER, theme::PLANNER_MESSAGE),
@@ -542,7 +614,8 @@ fn message_lines(
                 .collect();
         }
     };
-    let text = app.markdown.format(&message.text, width);
+    let text = question_text(app, index, width)
+        .unwrap_or_else(|| app.markdown.format(&message.text, width).to_vec());
     let name = vec![name.fg(color).bold()];
     let lines = once(&name).chain(text.iter().map(|line| &line.spans));
     lines

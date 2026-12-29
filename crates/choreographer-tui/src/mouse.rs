@@ -10,6 +10,7 @@ use crate::theme::{self, Color};
 use choreographer_core::activity::EntryId;
 use choreographer_core::assignment::AssignmentId;
 use choreographer_core::graph::ProposalId;
+use choreographer_core::question::QuestionId;
 use ratatui::buffer::Buffer;
 use ratatui::crossterm::event::KeyEvent;
 use ratatui::layout::{Position, Rect};
@@ -27,6 +28,8 @@ pub enum Target {
     View(View),
     /// Shows a proposal that waits.
     Proposal(ProposalId),
+    /// Shows a question of the planner that waits, with the list to answer it.
+    Question(QuestionId),
     /// Goes to work that needs a decision, and asks for it.
     Decide(AssignmentId),
     /// Selects a task or work, or opens it if it is selected already.

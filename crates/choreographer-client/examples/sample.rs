@@ -100,7 +100,9 @@ fn main() -> Result<()> {
     })?;
     // The planner takes a minute for this, so all kinds of activity are visible at first.
     sample.tell("How do we send mail?")?;
-    sample.wait("the planner", |opened| opened.planner_activity.is_some())?;
+    sample.wait("the planner and its question", |opened| {
+        opened.planner_activity.is_some() && !opened.questions.is_empty()
+    })?;
     Ok(())
 }
 

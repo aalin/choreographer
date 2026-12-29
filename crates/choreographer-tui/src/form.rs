@@ -1,10 +1,10 @@
 //! Text that the user is writing, and what it is about.
 
+use crate::app::choosing::Asked;
 use crate::choice::Writing;
 use crate::editor::Editor;
 use choreographer_core::assignment::AssignmentId;
 use choreographer_core::graph::{ProposalId, TaskId};
-use choreographer_core::question::QuestionId;
 use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 
 /// It says exactly what a text is about, so that it is never sent to anything else.
@@ -15,9 +15,7 @@ pub enum Purpose {
         title: String,
     },
     Answer {
-        assignment: AssignmentId,
-        /// The same work can ask again.
-        question: QuestionId,
+        asked: Asked,
         /// Which of the questions that were asked together.
         topic: usize,
         writing: Writing,
@@ -64,9 +62,10 @@ impl Purpose {
     /// The work that it is about.
     pub fn assignment(&self) -> Option<AssignmentId> {
         match self {
-            Self::Answer { assignment, .. }
-            | Self::Comment { assignment, .. }
-            | Self::Changes { assignment, .. } => Some(*assignment),
+            Self::Answer { asked, .. } => asked.work(),
+            Self::Comment { assignment, .. } | Self::Changes { assignment, .. } => {
+                Some(*assignment)
+            }
             Self::Title
             | Self::Description { .. }
             | Self::Message
