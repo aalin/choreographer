@@ -261,18 +261,19 @@ fn small_card(app: &App, card: &Card, width: usize) -> Vec<Line<'static>> {
     let is_selected = is(app)(card.selection);
     let (edge, mark) = edge(card, is_selected);
     let title = cut(&title(app, card.selection), width.saturating_sub(5));
-    let title = if is_selected {
-        title.bold()
+    let style = if is_selected {
+        Style::new().bold()
     } else {
-        title.fg(theme::SECONDARY)
+        Style::new().fg(theme::SECONDARY)
     };
-    vec![Line::from(vec![
+    let mut spans = vec![
         edge,
         mark,
         card.state.symbol().fg(card.state.color()),
         " ".into(),
-        title,
-    ])]
+    ];
+    spans.extend(style::numbered(&title, card.selection, style));
+    vec![spans.into()]
 }
 
 /// The first two columns of a card. The selected one can be recognized without color, too.
@@ -299,13 +300,21 @@ fn card_lines(app: &App, card: &Card, width: usize) -> Vec<Line<'static>> {
         .into_iter()
         .enumerate()
     {
-        let start = if index == 0 { filler } else { 0 };
-        let line: Span<'_> = line[start..].to_owned().into();
-        let line = if is_selected { line.bold() } else { line };
-        texts.push(match &badge {
-            Some(badge) if index == 0 => vec![badge.clone(), " ".into(), line].into(),
-            _ => line.into(),
-        });
+        let style = if is_selected {
+            Style::new().bold()
+        } else {
+            Style::new()
+        };
+        if index > 0 {
+            texts.push(Span::styled(line, style).into());
+            continue;
+        }
+        let mut spans = Vec::new();
+        if let Some(badge) = &badge {
+            spans.extend([badge.clone(), " ".into()]);
+        }
+        spans.extend(style::numbered(&line[filler..], card.selection, style));
+        texts.push(spans.into());
     }
     if let Some(about) = about(app, card.selection) {
         texts.push(cut(&about, width).fg(theme::SECONDARY).into());
@@ -401,6 +410,7 @@ mod tests {
     use choreographer_core::project::ProjectState;
     use choreographer_core::protocol::Command;
     use ratatui::crossterm::event::{KeyCode, KeyModifiers, MouseEvent, MouseEventKind};
+    use ratatui::style::Modifier;
 
     const SIZES: [(u16, u16); 6] = [
         (200, 60),
@@ -501,6 +511,62 @@ mod tests {
             "b close board",
         ] {
             assert!(shown.contains(text), "{text} is missing in\n{shown}");
+        }
+    }
+
+    #[test]
+    fn the_number_of_a_task_differs_from_its_title() {
+        let mut app = planned(&[&[], &[], &[]]);
+        for (task, title) in app.plan.graph.tasks.iter_mut().zip([
+            "Show the changes of a worker in the middle of the screen",
+            "Allow 20 lines",
+            "Cut",
+        ]) {
+            task.title = title.into();
+        }
+        work(&mut app, 3, AssignmentState::Done);
+        app.assignments
+            .push(assignment(40, AssignmentState::Queued));
+        app.assignments.last_mut().unwrap().title = "7 commits".into();
+        let check = |app: &App, text: &str, digits: usize, is_selected: bool| {
+            // The list is on the left, and the details beside it repeat the title.
+            let (width, shown) = if app.board.is_open() {
+                (200, 200)
+            } else {
+                (60, 25)
+            };
+            // The rows at the top name tasks, too, in their own style.
+            let rows = cells(app, width, 60).split_off(4);
+            let rows: Vec<_> = rows.iter().map(|row| &row[..shown]).collect();
+            let mut places = rows.iter().flat_map(|row| row.windows(text.len()));
+            let place = places.find(|cells| {
+                let symbols = cells.iter().map(ratatui::buffer::Cell::symbol);
+                symbols.collect::<String>() == text
+            });
+            let place = place.unwrap_or_else(|| panic!("{text} is missing"));
+            for (index, cell) in place.iter().enumerate() {
+                let is_number = index < digits;
+                assert_eq!(cell.fg == theme::NUMBER, is_number, "{index} in {text}");
+                let is_bold = cell.modifier.contains(Modifier::BOLD);
+                assert_eq!(is_bold, is_number || is_selected, "{index} in {text}");
+            }
+        };
+        // The list of tasks, and then the board.
+        press(&mut app, '1');
+        for is_board in [false, true] {
+            if is_board {
+                press(&mut app, 'b');
+            }
+            for selected in [1, 2, 3] {
+                app.selection = Some(Selection::Task(TaskId(selected)));
+                check(&app, "1 Show the", 1, selected == 1);
+                check(&app, "2 Allow 20 lines", 1, selected == 2);
+                check(&app, "3 Cut", 1, selected == 3);
+                check(&app, "7 commits", 0, false);
+                if is_board {
+                    check(&app, "of the screen", 0, selected == 1);
+                }
+            }
         }
     }
 

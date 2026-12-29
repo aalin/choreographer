@@ -1,5 +1,6 @@
 //! The styles of everything that looks like a button.
 
+use crate::app::Selection;
 use crate::queue::ordinal;
 use crate::theme::{self, Color};
 use ratatui::style::{Modifier, Style, Stylize};
@@ -98,6 +99,22 @@ pub fn answer(name: &str, text: &str, look: Look, free: usize) -> Vec<Span<'stat
 pub fn place(place: usize) -> Span<'static> {
     let style = Style::new().fg(theme::PLACE).bg(theme::PLACE_BAND);
     Span::styled(format!(" {} ", ordinal(place)), style).bold()
+}
+
+/// The first line of a title, after it was cut or wrapped. The number of a task differs from the
+/// words. Other work has no number, so digits at its start belong to the title.
+pub fn numbered(line: &str, selection: Selection, title: Style) -> Vec<Span<'static>> {
+    let digits = match selection {
+        Selection::Task(_) => line.bytes().take_while(u8::is_ascii_digit).count(),
+        Selection::Work(_) => 0,
+    };
+    let (number, words) = line.split_at(digits);
+    let mut spans = vec![Span::styled(words.to_owned(), title)];
+    if !number.is_empty() {
+        let style = Style::new().fg(theme::NUMBER).bold();
+        spans.insert(0, Span::styled(number.to_owned(), style));
+    }
+    spans
 }
 
 pub fn width(button: &[Span<'_>]) -> u16 {

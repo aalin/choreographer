@@ -178,10 +178,10 @@ fn add_item(rows: &mut Vec<Row>, app: &App, item: Item, width: usize) {
     let is_selected = app.selection == Some(selection);
     let mark = if is_selected { SELECTED } else { " " };
     let title = cut(&title, width.saturating_sub(3));
-    let title = if state.is_over() || matches!(state, State::OnHold(_)) {
-        title.fg(theme::SECONDARY)
+    let style = if state.is_over() || matches!(state, State::OnHold(_)) {
+        Style::new().fg(theme::SECONDARY)
     } else {
-        title.into()
+        Style::new()
     };
     let mut add = |line: Line<'static>| {
         let line = if is_selected {
@@ -191,12 +191,13 @@ fn add_item(rows: &mut Vec<Row>, app: &App, item: Item, width: usize) {
         };
         rows.push((line, Some(selection)));
     };
-    add(Line::from(vec![
+    let mut spans = vec![
         mark.fg(theme::ACCENT),
         state.symbol().fg(state.color()),
         " ".into(),
-        title,
-    ]));
+    ];
+    spans.extend(style::numbered(&title, selection, style));
+    add(spans.into());
     if state.is_over() {
         return;
     }
