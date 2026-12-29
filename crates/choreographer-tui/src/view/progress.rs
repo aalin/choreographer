@@ -16,6 +16,10 @@ use ratatui::text::{Line, Span};
 
 /// The columns of a bar. Every step gets the same share, so few steps can make it shorter.
 const BAR: usize = 12;
+/// The end of a bar while it grows, in eighths of a column.
+const PARTS: [&str; 8] = [
+    "", "\u{258f}", "\u{258e}", "\u{258d}", "\u{258c}", "\u{258b}", "\u{258a}", "\u{2589}",
+];
 /// Above the output, a note has at most this many lines.
 const NOTE: usize = 3;
 
@@ -135,13 +139,20 @@ fn bar(app: &App, work: &Assignment, width: usize) -> Line<'static> {
         theme::SECONDARY
     };
     let text = format!("{done} of {count} steps done");
-    let size = share * count + 1;
-    if size + text.len() > width {
+    let columns = share * count;
+    if columns + 1 + text.len() > width {
         return cut(&text, width).fg(theme::SECONDARY).into();
     }
+    let filled = app
+        .bars
+        .grow(&app.animations, work.id, columns, share * done);
+    let eighths = (filled * 8.0) as usize;
+    let (full, part) = (eighths / 8, eighths % 8);
+    let rest = columns - full - usize::from(part > 0);
     Line::from(vec![
-        decoration("\u{2588}".repeat(share * done).fg(color)),
-        decoration("\u{2591}".repeat(share * (count - done)).fg(theme::LINE)),
+        decoration("\u{2588}".repeat(full).fg(color)),
+        decoration(PARTS[part].fg(color)),
+        decoration("\u{2591}".repeat(rest).fg(theme::LINE)),
         decoration(" "),
         text.fg(theme::SECONDARY),
     ])
@@ -303,6 +314,33 @@ pub mod tests {
             assert_eq!(shown.contains("\u{25b8} Write the tests"), height >= 40);
             assert!(!shown.contains('%'), "{shown}");
         }
+    }
+
+    #[test]
+    fn a_bar_grows_in_parts_of_a_column() {
+        use std::time::{Duration, Instant};
+        let mut app = reported(AssignmentState::Running, 1);
+        app.animations = crate::animation::Animations::new(true);
+        let start = Instant::now();
+        let mut draw = |time, done| {
+            report(&mut app, done);
+            app.animations.set_time(start + Duration::from_millis(time));
+            let shown = sized(&app, 120, 40);
+            let line = shown.lines().find(|line| line.contains("steps done"));
+            let line = line.unwrap().to_owned();
+            assert!(line.contains(&format!("{done} of 4 steps done")), "{line}");
+            let end = line.split(" steps done").next().unwrap();
+            let end = end.chars().rev().skip(" of 4".len() + 2);
+            end.take(12).collect::<Vec<_>>().into_iter().rev().collect()
+        };
+        let bar = |full: usize| "\u{2588}".repeat(full) + &"\u{2591}".repeat(12 - full);
+        assert_eq!([draw(0, 1), draw(10, 2)], [bar(3), bar(3)]);
+        let middle: String = draw(60, 2);
+        let part = middle
+            .chars()
+            .any(|c| PARTS.contains(&c.to_string().as_str()));
+        assert!(part, "{middle}");
+        assert_eq!(draw(310, 2), bar(6));
     }
 
     #[test]

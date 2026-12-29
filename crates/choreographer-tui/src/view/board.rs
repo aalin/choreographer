@@ -1,9 +1,10 @@
 //! The board: all tasks as cards, in columns by stage.
 
+use super::glide::draw_glides;
 use super::plan::first_step;
 use super::progress;
 use super::sentence;
-use super::state::State;
+use super::state::{self, State};
 use super::status::latest;
 use super::style::{self, CURRENT};
 use super::{
@@ -24,7 +25,7 @@ use ratatui::widgets::{Clear, Paragraph};
 /// Longer titles are cut.
 const TITLE_LINES: usize = 3;
 /// The left edge of a card, in the color of its state.
-const EDGE: &str = "\u{258e}";
+pub const EDGE: &str = "\u{258e}";
 
 pub fn draw_board(frame: &mut Frame<'_>, app: &App, area: Rect) {
     let cards = Cards::of(app);
@@ -41,13 +42,16 @@ pub fn draw_board(frame: &mut Frame<'_>, app: &App, area: Rect) {
     let places = app.board.places(area.width, &cards, app.selection);
     let area = draw_switches(frame, app, &cards, &places, area);
     let mut x = area.x;
+    let mut columns = Vec::new();
     for place in &places {
         let column = Rect::new(x, area.y, place.width, area.height).intersection(area);
         x += place.width + GAP;
         if !column.is_empty() {
-            draw_column(frame, app, &cards, place, column);
+            let inner = draw_column(frame, app, &cards, place, column);
+            columns.push((*place, inner));
         }
     }
+    draw_glides(frame, app, &cards, &columns, area);
     draw_lifted(frame, app, &cards, area);
     app.board.drawn();
     // Some depend on what is visible.
@@ -152,7 +156,8 @@ fn colors(column: Column) -> (Color, Color) {
     }
 }
 
-fn draw_column(frame: &mut Frame<'_>, app: &App, cards: &Cards, place: &Place, area: Rect) {
+/// Returns the part for the cards.
+fn draw_column(frame: &mut Frame<'_>, app: &App, cards: &Cards, place: &Place, area: Rect) -> Rect {
     let column = place.column;
     let cards = cards.column(column);
     let pane = Style::new().bg(theme::PANE).fg(theme::TEXT);
@@ -198,6 +203,7 @@ fn draw_column(frame: &mut Frame<'_>, app: &App, cards: &Cards, place: &Place, a
             quiet(frame, "Click to open");
         }
     }
+    inner
 }
 
 fn draw_cards(
@@ -210,10 +216,7 @@ fn draw_cards(
     let mut rows: Vec<(Line<'static>, Option<Selection>)> = Vec::new();
     let mut places = Vec::new();
     for card in cards {
-        let lines = match column {
-            Column::Done => small_card(app, card, area.width.into()),
-            _ => card_lines(app, card, area.width.into()),
-        };
+        let lines = lines(app, column, card, area.width.into());
         if column != Column::Done && !rows.is_empty() {
             rows.push((Line::default(), None));
         }
@@ -320,6 +323,14 @@ fn draw_lifted(frame: &mut Frame<'_>, app: &App, cards: &Cards, board: Rect) {
     }
 }
 
+/// A card as its column shows it.
+pub fn lines(app: &App, column: Column, card: &Card, width: usize) -> Vec<Line<'static>> {
+    match column {
+        Column::Done => small_card(app, card, width),
+        _ => card_lines(app, card, width),
+    }
+}
+
 fn is(app: &App) -> impl Fn(Selection) -> bool {
     let selected = app.selection;
     move |selection| selected == Some(selection)
@@ -403,15 +414,23 @@ fn card_lines(app: &App, card: &Card, width: usize) -> Vec<Line<'static>> {
     if let Some(about) = about(app, card.selection) {
         texts.push(cut(&about, width).fg(theme::SECONDARY).into());
     }
-    let state = format!("{} {}", card.state.symbol(), says(app, card));
+    let symbol = card.state.symbol();
+    let state = format!("{symbol} {}", says(app, card));
     // What an agent does changes all the time, and must not move the cards below.
     let most = if Column::of(&card.state) == Some(Column::Working) {
         1
     } else {
         2
     };
-    for line in wrap_at_most(&state, width, most) {
-        texts.push(line.fg(card.state.color()).into());
+    let color = card.state.color();
+    for (index, line) in wrap_at_most(&state, width, most).into_iter().enumerate() {
+        texts.push(match line.strip_prefix(symbol) {
+            Some(rest) if index == 0 => {
+                let sign = state::sign(app, card.selection, &card.state);
+                vec![sign, rest.to_owned().fg(color)].into()
+            }
+            _ => line.fg(color).into(),
+        });
     }
     if is_unsent(app, card.selection) {
         let text = cut(&format!("{UNSENT} unsent text"), width);
@@ -438,10 +457,7 @@ fn about(app: &App, selection: Selection) -> Option<String> {
 
 /// What a card waits for, what its agent does, or what the user has to do.
 fn says(app: &App, card: &Card) -> String {
-    let work = match card.selection {
-        Selection::Task(task) => app.work_on(task),
-        Selection::Work(id) => app.assignments.iter().find(|work| work.id == id),
-    };
+    let work = app.work_of(card.selection);
     let latest = work.and_then(|work| progress::short(app, work).or_else(|| latest(app, work)));
     match (&card.state, latest) {
         (State::Working, Some(latest)) => latest,

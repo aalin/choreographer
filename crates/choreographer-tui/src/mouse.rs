@@ -121,6 +121,8 @@ pub struct Hits {
     last: Seen,
     /// What the user saw before panes began to slide, and how long this matters.
     unmoved: Option<(Seen, Instant)>,
+    /// Where cards of the board were before others took their places, and how long this matters.
+    rearranged: Vec<(Rect, Selection, Instant)>,
     pub scrollbars: Scrollbars,
 }
 
@@ -207,11 +209,45 @@ impl Hits {
         };
     }
 
-    /// Whether a click here would hit something that slides, or something that a sliding pane has
-    /// just brought here or uncovered. The user cannot have aimed at it.
+    /// Cards of the board have got other places, and until the given time, the user can still aim
+    /// at the ones before.
+    pub fn rearrange(
+        &mut self,
+        before: impl Iterator<Item = (Rect, Selection)>,
+        now: Instant,
+        until: Instant,
+    ) {
+        self.rearranged.retain(|(.., until)| now < *until);
+        let before = before.filter(|(area, _)| !area.is_empty());
+        self.rearranged
+            .extend(before.map(|(area, selection)| (area, selection, until)));
+    }
+
+    /// The board is not visible any more.
+    pub fn forget_cards(&mut self) {
+        self.rearranged.clear();
+    }
+
+    /// Whether another card was here a moment ago.
+    fn had_other_card(&self, position: Position, target: Target, now: Instant) -> bool {
+        let Target::Select(selection) = target else {
+            return false;
+        };
+        let mut before = self.rearranged.iter();
+        before
+            .any(|(area, one, until)| now < *until && *one != selection && area.contains(position))
+    }
+
+    /// Whether a click here would hit something that moves, or something that a sliding pane or a
+    /// card has just brought here or uncovered. The user cannot have aimed at it.
     pub fn has_slid(&self, position: Position, now: Option<Instant>) -> bool {
         let target = topmost(&self.targets, position);
         if target == Some(None) {
+            return true;
+        }
+        if let (Some(Some(target)), Some(now)) = (target, now)
+            && self.had_other_card(position, target, now)
+        {
             return true;
         }
         let Some((before, _)) = self

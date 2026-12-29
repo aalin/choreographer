@@ -28,9 +28,11 @@ use self::scrollbars::Scrolled;
 use self::sent::Sent;
 use crate::animation::Animations;
 use crate::arrival::Arrived;
+use crate::bars::Bars;
 use crate::board::{Board, Cards, Step};
 use crate::clipboard;
 use crate::form::{Form, Outcome, Purpose};
+use crate::glide::Glides;
 use crate::graph::{Direction, Layout};
 use crate::links::Address;
 use crate::markdown::growing::Growing;
@@ -44,6 +46,7 @@ use crate::review::Reviewing;
 use crate::rows::{Pages, Row};
 use crate::scroll::{Follow, Reading};
 use crate::selection::{Region, Released, STEP, Selecting};
+use crate::signs::Signs;
 use crate::slide::Slides;
 use crate::so_far::Watched;
 use choreographer_core::activity::{EntryId, What};
@@ -305,6 +308,10 @@ pub struct App {
     pub notifications: bool,
     pub slides: Slides,
     pub pulse: Pulse,
+    /// The cards of the board that move, the bars that grow, and the signs of running agents.
+    pub glides: Glides,
+    pub bars: Bars,
+    pub signs: Signs,
     /// Covers the panes when it is open.
     pub board: Board,
     /// The card of the board that the user moves.
@@ -439,6 +446,9 @@ impl App {
             notifications: true,
             slides: Slides::default(),
             pulse: Pulse::default(),
+            glides: Glides::default(),
+            bars: Bars::default(),
+            signs: Signs::default(),
             board: Board::default(),
             dragging: Dragging::default(),
             chosen: None,
@@ -2119,7 +2129,11 @@ impl App {
 
     /// The work on the selected task, or the work that is selected itself.
     pub fn work(&self) -> Option<&Assignment> {
-        let id = match self.selection? {
+        self.work_of(self.selection?)
+    }
+
+    pub fn work_of(&self, selection: Selection) -> Option<&Assignment> {
+        let id = match selection {
             Selection::Task(task) => return self.work_on(task),
             Selection::Work(id) => id,
         };
@@ -2553,6 +2567,8 @@ impl App {
             Reply::Opened(opened) => {
                 // Anything can have happened in the meantime.
                 self.after = None;
+                self.glides.stop();
+                self.bars.stop();
                 self.planner_activity = opened.planner_activity;
                 self.planner_now = opened.planner_now;
                 self.writing.get_mut().clear();

@@ -175,6 +175,25 @@ pub fn picture(number: u32) -> Color {
     Color::from_u32(number)
 }
 
+/// Marks a symbol that moves, as the color of an underline that nobody sees. No link has it.
+pub const MOVING: Color = Color::Indexed(0);
+
+/// A new card of the board, from invisible at 0 to complete at 1.
+pub fn appear(cell: &mut Cell, part: f32) {
+    cell.fg = between(PANE, cell.fg, part);
+    cell.bg = between(PANE, cell.bg, part);
+}
+
+/// A card of the board that has just arrived. The highlight is over at 1. Without shades, it is as
+/// strong until then.
+pub fn land(cell: &mut Cell, part: f32, has_shades: bool) {
+    if has_shades {
+        cell.bg = between(LIFTED, cell.bg, part);
+    } else if part < 1.0 {
+        (cell.fg, cell.bg) = (TEXT, LIFTED);
+    }
+}
+
 /// The label NEEDS YOU, from still at 0 to the height of a flash at 1.
 pub fn needs_you(strength: f32) -> Style {
     Style::new()

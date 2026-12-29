@@ -184,7 +184,7 @@ pub fn lay_over(frame: &mut Frame<'_>, app: &App, area: Rect, sheets: Vec<Sheet>
     }
 }
 
-fn empty_if_wide(buffer: &mut Buffer, x: u16, y: u16) {
+pub fn empty_if_wide(buffer: &mut Buffer, x: u16, y: u16) {
     let cell = &mut buffer[(x, y)];
     if Span::raw(cell.symbol()).width() > 1 {
         cell.set_symbol(" ");

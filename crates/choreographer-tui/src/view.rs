@@ -8,6 +8,7 @@ mod code;
 mod decision;
 mod details;
 pub mod find;
+mod glide;
 mod graph;
 mod help;
 mod idle;
@@ -40,6 +41,7 @@ use crate::mouse::{Area, Hits, Target};
 use crate::panes::{self, Columns, Pane, Place};
 use crate::scroll::Follow;
 use crate::selection::{Key, Region, decoration, line_break};
+use crate::signs;
 use crate::theme;
 use choreographer_core::assignment::{Assignment, AssignmentState};
 use choreographer_core::search;
@@ -65,6 +67,7 @@ const MORE: Hint = ("page up/down", "scroll");
 
 pub fn draw(frame: &mut Frame<'_>, app: &App) {
     draw_screen(frame, app);
+    signs::draw(frame.buffer_mut(), app);
     pointed::draw_linked(frame, app);
     pointed::draw_pointed(frame, app);
 }
@@ -78,6 +81,7 @@ fn draw_screen(frame: &mut Frame<'_>, app: &App) {
     app.markdown.start_frame();
     app.previews.start_frame();
     app.animations.start_frame();
+    app.bars.start_frame();
     let base = Style::new().fg(theme::TEXT).bg(theme::BACKGROUND);
     let area = frame.area();
     frame.buffer_mut().set_style(area, base);
@@ -86,6 +90,10 @@ fn draw_screen(frame: &mut Frame<'_>, app: &App) {
     let footer_height = message.len().max(1) as u16;
     if app.help || app.board.is_open() {
         app.slides.stop(&app.panes);
+    }
+    if app.help || !app.board.is_open() {
+        app.glides.stop();
+        app.hits.borrow_mut().forget_cards();
     }
     if app.help {
         let rows = [1, 0, footer_height].map(|height| match height {

@@ -16,7 +16,7 @@ choreographer
 
 - `m` writes to the planner. It proposes a plan. `o` shows the proposal, and `a` accepts it.
 - The top of the screen says what goes on. **NEEDS YOU** has a button for every decision that waits for you. It pulses softly while something waits, flashes when something new arrives, and stays still while you have one of the decisions open or write a text. It only does so with 24-bit colors. **NOW** says what each running agent does, or why nothing runs. For a worker that reports its progress this is its current step, such as `Task 3: 3/6 Write the tests`. If a worker is free although there are tasks to start, it also says why. Click an item to go there. If not all fit, `+2 more` shows the others.
-- The symbol of a task says whether it needs you: `?` a question, `◆` a review and `✗` a failure do. `●` goes on by itself, `○` waits, `■` is on hold and `✓` is done. The words next to it say what for.
+- The symbol of a task says whether it needs you: `?` a question, `◆` a review and `✗` a failure do. `●` goes on by itself, `○` waits, `■` is on hold and `✓` is done. The words next to it say what for. While an agent works, its sign turns: `◐`. It stands still as `●` while the agent waits, for example for its turn to run a heavy command, and while another window has the focus.
 - If a project wants to run commands, they are listed below NEEDS YOU. `t` allows them, but only after you have seen all of them. The button **t allow these commands** does the same, but asks once more, because a click can be an accident.
 - Tasks then start by themselves, in the order of the plan. A task that has to wait, for another task or because a worker changes the same files, lets the next one go first. New tasks are at the end. A number such as `1st` or `2nd` shows the place of a task in the expected order, and the words next to it say what it waits for. To change the order, tell the planner. `o` also takes you to a question of a worker, or to finished work that needs a review.
 - The tasks are on the left, the details of the selected task in the middle, and the conversation with the planner on the right. `1`, `2`, `3` or `tab` moves the focus, and the arrows act on the pane that is brighter and has a blue title. A bar at the right edge of a pane shows that it can be scrolled. Drag its handle, or click on the bar beside it to move the handle there. `<` and `>` hide or show the sides, and so do the buttons `‹` and `›` in the titles.
@@ -198,7 +198,7 @@ max_build_output_gb = 10
 max_heavy_commands = 2          # builds and tests that run at the same time
 heavy_commands = ["cargo test", "make", "bin/build"]   # replaces the list for workers
 notifications = true            # the terminal tells you when something needs you
-animations = true               # panes slide in and out, NEEDS YOU pulses
+animations = true               # panes slide, cards of the board glide, bars grow, the signs of running agents move, NEEDS YOU pulses
 provider = "claude"             # or "codex", for everything that names no other
 
 [claude]

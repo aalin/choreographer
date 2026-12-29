@@ -35,6 +35,8 @@ struct Stage {
 impl Stage {
     fn new(mut app: App, size: Size) -> Self {
         app.animations = Animations::new(true);
+        // The signs of running agents would ask for frames, too. They stand still without the focus.
+        app.pulse.is_away = true;
         app.caution = Duration::from_millis(CAUTION);
         let mut stage = Self {
             app,

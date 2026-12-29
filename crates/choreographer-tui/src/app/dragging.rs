@@ -13,7 +13,7 @@ use ratatui::crossterm::event::{
     KeyCode, KeyEvent, KeyModifiers, MouseButton, MouseEvent, MouseEventKind,
 };
 use ratatui::layout::{Position, Rect, Size};
-use std::cell::RefCell;
+use std::cell::{Ref, RefCell};
 use std::ops::Range;
 use std::time::{Duration, Instant};
 
@@ -154,6 +154,11 @@ impl Dragging {
         let shown = self.shown.borrow();
         let mut shown = shown.iter().filter(|one| one.column == column);
         shown.next().map(|one| one.inner)
+    }
+
+    /// All columns that show cards, as they were drawn.
+    pub fn shown(&self) -> Ref<'_, Vec<Shown>> {
+        self.shown.borrow()
     }
 
     /// The card that the mouse has lifted.
@@ -356,6 +361,7 @@ impl App {
                 let landing = held.landing.filter(|_| !held.is_over);
                 let change = landing.and_then(|landing| landing.change);
                 let moved = change.map(|before| self.move_card(held.task, before));
+                self.glides.moved(Selection::Task(held.task), true);
                 Some(moved.unwrap_or_default())
             }
             _ => None,
@@ -494,6 +500,7 @@ impl App {
         let landing = self.landing(&cards, column, task, wanted);
         self.board.reveal();
         self.notice = landing.reason;
+        self.glides.moved(Selection::Task(task), false);
         let actions = landing.change.map(|before| self.move_card(task, before));
         Some(actions.unwrap_or_default())
     }
@@ -541,7 +548,11 @@ impl App {
     /// The new plan always arrives before the answer, so without the move, the order is right. If
     /// it was refused, the card goes back.
     fn end_move(&mut self, index: usize, problem: Option<&str>) {
-        let task = self.dragging.moves.remove(index).task.0;
+        let task = self.dragging.moves.remove(index).task;
+        if problem.is_some() {
+            self.glides.moved(Selection::Task(task), false);
+        }
+        let task = task.0;
         self.dragging.arrange(&mut self.plan);
         if let Some(problem) = problem {
             self.notice = Some(format!("#{task} was not moved: {problem}"));

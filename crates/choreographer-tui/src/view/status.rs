@@ -9,6 +9,7 @@ use crate::app::{App, Connection, is_running};
 use crate::mouse::{Area, Target};
 use crate::panes::Pane;
 use crate::rows::{Packed, Row, pack};
+use crate::signs;
 use crate::theme::{self, Color};
 use choreographer_core::assignment::{Assignment, AssignmentState};
 use choreographer_core::limits::{FIVE_HOUR, Limits, SEVEN_DAY, Window};
@@ -35,6 +36,8 @@ struct Item {
     color: Color,
     target: Option<Target>,
     is_open: bool,
+    /// An agent works on it now.
+    works: bool,
 }
 
 /// A name, and items next to it.
@@ -99,6 +102,7 @@ fn needs(app: &App, width: usize, lines: usize) -> Labelled {
             color,
             target: Some(decision.target),
             is_open: decision.is_open,
+            works: false,
         }
     });
     let mut items: Vec<_> = decisions.collect();
@@ -113,6 +117,7 @@ fn needs(app: &App, width: usize, lines: usize) -> Labelled {
                 color: theme::NEEDS_YOU,
                 target: None,
                 is_open: false,
+                works: false,
             },
         );
     };
@@ -158,6 +163,7 @@ fn now(app: &App, width: usize, lines: usize) -> Labelled {
             color: theme::TEXT,
             target: Some(Target::Show(app.selection_of(work.id))),
             is_open: false,
+            works: signs::works(app, work),
         }));
         if let Some(project) = app.project.as_ref().filter(|project| project.planning) {
             let line = app.planner_activity.as_deref();
@@ -168,6 +174,7 @@ fn now(app: &App, width: usize, lines: usize) -> Labelled {
                 color: theme::PLANNER,
                 target: Some(Target::Pane(Pane::Planner)),
                 is_open: false,
+                works: true,
             });
         }
     }
@@ -299,8 +306,12 @@ fn draw_row(frame: &mut Frame<'_>, app: &App, row: &Labelled, label: Style, area
                 let model = item.model.as_ref().map(|model| format!(", {model}"));
                 let room = place.width.saturating_sub(Span::raw(&text).width());
                 let model = model.filter(|model| Span::raw(model).width() <= room);
+                let symbol = symbol.to_owned().fg(theme::WORKING);
                 vec![
-                    symbol.to_owned().fg(theme::WORKING),
+                    match item.works {
+                        true => signs::moving(symbol),
+                        false => symbol,
+                    },
                     name.to_owned().fg(item.color).bold(),
                     model.unwrap_or_default().fg(theme::SECONDARY),
                     does.to_owned().fg(theme::SECONDARY),

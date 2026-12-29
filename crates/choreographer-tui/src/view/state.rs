@@ -1,13 +1,16 @@
 //! What the states of tasks and of other work are called. Everything that shows a state uses this.
 
-use crate::app::{App, is_with_planner};
+use crate::app::{App, Selection, is_with_planner};
 use crate::queue::Queue;
+use crate::signs;
 use crate::theme::{self, Color};
 use choreographer_core::assignment::{Assignment, AssignmentState, Fit, Misfit};
 use choreographer_core::graph::{Progress, Readiness, Task, TaskId, on_hold};
 use choreographer_core::project::ProjectState;
 use choreographer_core::protocol::TaskState;
 use choreographer_core::usage::{Cost, RunKind};
+use ratatui::style::Stylize;
+use ratatui::text::Span;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum State {
@@ -204,6 +207,15 @@ pub fn of_work(app: &App, work: &Assignment) -> State {
         AssignmentState::Done => State::Done,
         AssignmentState::Failed => State::Failed,
         AssignmentState::Cancelled => State::Cancelled,
+    }
+}
+
+/// The symbol of a state in its color. It moves while an agent works.
+pub fn sign(app: &App, selection: Selection, state: &State) -> Span<'static> {
+    let symbol = state.symbol().fg(state.color());
+    match app.work_of(selection) {
+        Some(work) if signs::works(app, work) => signs::moving(symbol),
+        _ => symbol,
     }
 }
 

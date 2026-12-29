@@ -192,7 +192,7 @@ fn add_item(rows: &mut Vec<Row>, app: &App, item: Item, width: usize) {
     };
     let mut spans = vec![
         mark.fg(theme::ACCENT),
-        state.symbol().fg(state.color()),
+        state::sign(app, selection, &state),
         " ".into(),
     ];
     spans.extend(style::numbered(&title, selection, style));
