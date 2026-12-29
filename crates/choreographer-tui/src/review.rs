@@ -129,6 +129,40 @@ impl Reviewing {
         checks.filter(|check| !check.passed).count()
     }
 
+    /// Takes over the comments on an earlier version of the work. They move to the same lines, or
+    /// to the file and say where they were.
+    pub fn take_comments(&mut self, earlier: &Self) {
+        for (index, comment) in &earlier.comments {
+            let (old, file) = (&earlier.rows[*index], earlier.file(*index));
+            let distance = |row: &Row| {
+                let numbers = row.number.zip(old.number);
+                numbers.map_or(0, |(new, old)| new.abs_diff(old))
+            };
+            let rows = self.rows.iter().enumerate();
+            let same = rows.filter(|(index, row)| {
+                row.kind == old.kind && row.text == old.text && self.file(*index) == file
+            });
+            let same = same.min_by_key(|(_, row)| distance(row));
+            let (target, text) = match same {
+                Some((target, _)) => (target, comment.clone()),
+                None => {
+                    let is_file = |row: &Row| row.kind == Kind::File;
+                    let mut rows = self.rows.iter();
+                    let target = rows.position(|row| is_file(row) && Some(&*row.text) == file);
+                    let target = target.or_else(|| self.rows.iter().position(is_file));
+                    let place = earlier.place(*index);
+                    let text = format!("{comment} (about {place} in the version before)");
+                    (target.unwrap_or(self.rows.len() - 1), text)
+                }
+            };
+            let comments = self.comments.entry(target).or_default();
+            if !comments.is_empty() {
+                comments.push('\n');
+            }
+            comments.push_str(&text);
+        }
+    }
+
     /// Everything that the user wrote, as a message to the worker.
     pub fn message(&self, general: &str) -> String {
         let mut parts = Vec::new();
@@ -261,6 +295,36 @@ Binary files /dev/null and b/image.png differ";
             reviewing.message("Almost"),
             "Almost\n\nsrc/a.rs:\nSplit this\n\nsrc/a.rs, line 11:\n> -- new comment\nWrong"
         );
+    }
+
+    #[test]
+    fn comments_move_to_the_next_version_of_the_work() {
+        let mut earlier = Reviewing::new(review(), "Done");
+        let row = |reviewing: &Reviewing, text: &str| {
+            let mut rows = reviewing.rows.iter();
+            rows.position(|row| row.text == text).unwrap()
+        };
+        for (text, comment) in [
+            ("-- new comment", "Wrong"),
+            ("-- old comment", "Keep it"),
+            ("image.png", "Too large"),
+        ] {
+            let row = row(&earlier, text);
+            earlier.comments.insert(row, comment.into());
+        }
+        let mut review = review();
+        // Three lines were added above, one line is not removed any more, and the image is gone.
+        let diff = review
+            .diff
+            .replace("@@ -10,3 +10,3 @@", "@@ -13,2 +13,3 @@");
+        let diff = diff.replace("--- old comment\n", "");
+        review.diff = diff.split("diff --git a/image.png").next().unwrap().into();
+        let mut newer = Reviewing::new(review, "Done");
+        newer.take_comments(&earlier);
+        let expected = "src/a.rs:\nKeep it (about src/a.rs:11 in the version before)\n\
+             Too large (about image.png in the version before)\n\n\
+             src/a.rs, line 14:\n> -- new comment\nWrong";
+        assert_eq!(newer.message(""), expected);
     }
 
     #[test]

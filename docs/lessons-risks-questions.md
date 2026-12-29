@@ -31,6 +31,6 @@ The default applies until we decide otherwise. All defaults are what the code do
 | Can reviewers and the planner finish work without a client? | The current turn finishes, but no new one starts | The same holds for workers and merges |
 | Does a connected MCP session count as a client that keeps work going? | No, because an idle Claude session would keep starting work | Only opening a project in the TUI counts. An MCP call can start the daemon, but no work |
 | Should an agent be able to approve plans and reviews through MCP when you tell it to? | No, with a possible opt-in per project later | There is no tool for it, and no opt-in |
-| Should slow checks run on every merge? | Yes, with a separate faster list if this becomes a problem | All checks run, unless no other work was merged since the work was checked. There is no faster list |
+| Should slow checks run on every merge? | Yes, with a separate faster list if this becomes a problem | All checks run, unless exactly the same files were checked before, for example while the work waited for its review. There is no faster list |
 | Should finished branches be kept after a merge? | Delete the branch, and keep the commits through the integration branch | Merged branches are deleted. Branches of cancelled work and of work without changes stay |
 | Should Linux be supported? | macOS first, without blocking Linux | CI runs only on macOS. Some code has a Linux variant, such as cloning directories, but we have not tested it |

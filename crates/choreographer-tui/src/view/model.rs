@@ -23,8 +23,10 @@ pub fn of_planner(app: &App) -> Option<String> {
 
 /// The model of the current or last run, and which others the runs before it used.
 pub fn of_work(work: &Assignment) -> Option<String> {
-    // A merge has no agent, and neither has a run whose setup failed.
-    let has_agent = |run: &&RunUsage| run.kind != RunKind::Merge && run.cost != Cost::NoAgent;
+    // A check or a merge has no agent, and neither has a run whose setup failed.
+    let has_agent = |run: &&RunUsage| {
+        !matches!(run.kind, RunKind::Check | RunKind::Merge) && run.cost != Cost::NoAgent
+    };
     let mut runs = work.runs.iter().rev().filter(has_agent);
     let of_run = |run: &RunUsage| name(run.model.as_deref()?);
     let current = runs.next().and_then(of_run);

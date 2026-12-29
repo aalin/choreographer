@@ -3,13 +3,18 @@
 use crate::progress::WorkProgress;
 use crate::usage::{RunUsage, Usage};
 use serde::{Deserialize, Serialize};
+use std::fmt;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
 #[serde(transparent)]
 pub struct AssignmentId(pub i64);
 
 /// How often a run may be cut off by a crash before the user has to look at it.
-const MAX_CRASHES: u32 = 3;
+pub const MAX_CRASHES: u32 = 3;
+
+/// How often finished work may turn out not to fit the merged work before the user has to look at
+/// it. It counts from the user's last decision about the work.
+pub const MAX_MISFITS: u32 = 3;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -92,6 +97,100 @@ pub struct Assignment {
     /// Oldest first.
     pub runs: Vec<RunUsage>,
     pub progress: Box<WorkProgress>,
+    /// Whether the finished work fits what was merged since. Work that goes back to its worker
+    /// because of this keeps the reason until it is handed in again.
+    #[serde(default)]
+    pub fit: Box<Fit>,
+}
+
+/// Whether finished work fits the integration branch as it is now.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Fit {
+    #[default]
+    Fits,
+    /// Other work was merged since, and the checks did not run on both together yet.
+    Unknown,
+    /// Other work was merged since, and this is why both could not be checked together.
+    Unchecked(String),
+    Misfit(Misfit),
+}
+
+/// Why finished work does not fit the integration branch.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Misfit {
+    /// Both change the same places of these files.
+    Conflicts(Vec<String>),
+    /// There are no conflicts, but this command fails on both together.
+    Check { command: String, output: String },
+}
+
+impl fmt::Display for Misfit {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        /// More names would hide everything else.
+        const NAMES: usize = 5;
+        match self {
+            Self::Conflicts(files) => {
+                write!(
+                    f,
+                    "conflicts in {}",
+                    files[..files.len().min(NAMES)].join(", ")
+                )?;
+                match files.len().saturating_sub(NAMES) {
+                    0 => Ok(()),
+                    more => write!(f, " and {more} more"),
+                }
+            }
+            Self::Check { command, .. } => {
+                write!(f, "`{command}` fails together with the merged work")
+            }
+        }
+    }
+}
+
+/// When it was found that work does not fit.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Found {
+    /// When it was handed in, or while it waited for a review.
+    BeforeApproval,
+    AfterApproval,
+    /// The work only brings in commits of the main branch.
+    NewOnMain,
+}
+
+impl Misfit {
+    /// What the worker is told. Its changes were applied again before it reads this.
+    pub fn prompt(&self, found: Found) -> String {
+        let intro = match found {
+            Found::BeforeApproval => {
+                "Other work was merged since you started, and yours does not fit it. Your changes \
+                 were applied again on top of the new state."
+            }
+            Found::AfterApproval => {
+                "Your work was approved, but other work was merged in the meantime and yours does \
+                 not fit it any more. Your changes were applied again on top of the new state."
+            }
+            Found::NewOnMain => {
+                "The new commits do not fit the integrated work. They were merged into your files, \
+                 but not committed."
+            }
+        };
+        let what = match self {
+            Self::Conflicts(files) => format!(
+                "These files have conflict markers now: {}\n\nResolve the conflicts so that both \
+                 changes keep their purpose. Then check the result",
+                files.join(", ")
+            ),
+            Self::Check { command, output } => format!(
+                "There are no conflicts, but `{command}` fails now:\n\n{output}\n\nFix this"
+            ),
+        };
+        format!(
+            "{intro}\n\n{what}, and call submit_work again, with a summary of the whole task and \
+             not only of this step."
+        )
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -173,8 +272,10 @@ pub enum RunEnd {
     ChangesRequested(String),
     /// The approved work is part of the integration branch.
     Merged,
-    /// The approved work does not fit the integration branch. The worker is told why.
-    Outdated(String),
+    /// The finished work does not fit the integration branch. The worker is told why.
+    Outdated(Found, Misfit),
+    /// The work that waits for a review still fits the integration branch.
+    StillFits,
     /// The worker called `ask_question`.
     Asked,
     /// The turn ended normally, but without either of the calls above.
@@ -204,9 +305,42 @@ const REMINDER: &str = "Your turn ended, but you have not reported a result. If 
     complete, call submit_work. If you cannot continue without an answer, call ask_question. \
     Otherwise finish the work first.";
 
-/// `reminded` says whether the worker was already asked to finish, and `crashes` counts the
-/// earlier runs that crashed since the last one that ended normally.
-pub fn after_run(end: RunEnd, reminded: bool, crashes: u32) -> Next {
+/// What happened to an assignment before.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct Past {
+    /// The worker was already asked to finish.
+    pub reminded: bool,
+    /// The runs that crashed since the last one that ended normally.
+    pub crashes: u32,
+    /// How often the work did not fit since the user's last decision about it.
+    pub misfits: u32,
+}
+
+/// Work that does not fit goes back to its worker, but not forever.
+pub fn after_misfit(found: Found, misfit: &Misfit, misfits: u32) -> Next {
+    if misfits + 1 < MAX_MISFITS {
+        return Next {
+            state: AssignmentState::Queued,
+            prompt: Some(misfit.prompt(found)),
+            problem: None,
+        };
+    }
+    let mut problem = format!("It did not fit the merged work {MAX_MISFITS} times. Now: {misfit}.");
+    if matches!(misfit, Misfit::Conflicts(_)) {
+        problem += " If you approve it, its worker tries again.";
+    }
+    Next {
+        state: AssignmentState::InReview,
+        prompt: None,
+        problem: Some(problem),
+    }
+}
+
+/// What follows when a run of the worker has ended.
+pub fn after_run(end: RunEnd, past: Past) -> Next {
+    let Past {
+        reminded, crashes, ..
+    } = past;
     let state = |state| Next {
         state,
         prompt: None,
@@ -225,7 +359,8 @@ pub fn after_run(end: RunEnd, reminded: bool, crashes: u32) -> Next {
         RunEnd::ForReview { by_agent: true } => state(AssignmentState::Reviewing),
         RunEnd::ForReview { by_agent: false } => state(AssignmentState::InReview),
         RunEnd::Accepted => state(AssignmentState::Approved),
-        RunEnd::Outdated(prompt) => queued(&prompt),
+        RunEnd::Outdated(found, misfit) => after_misfit(found, &misfit, past.misfits),
+        RunEnd::StillFits => state(AssignmentState::InReview),
         RunEnd::ChangesRequested(comment) => queued(&changes(&comment)),
         RunEnd::Asked => state(AssignmentState::NeedsInput),
         RunEnd::Cancelled => state(AssignmentState::Cancelled),
@@ -240,7 +375,8 @@ pub fn after_run(end: RunEnd, reminded: bool, crashes: u32) -> Next {
 
 /// The same for a run that merges approved work. No agent takes part in it, so if it fails, the
 /// user decides again.
-pub fn after_merge(end: RunEnd, crashes: u32) -> Next {
+pub fn after_merge(end: RunEnd, past: Past) -> Next {
+    let crashes = past.crashes;
     let state = |state, problem| Next {
         state,
         prompt: None,
@@ -257,13 +393,14 @@ pub fn after_merge(end: RunEnd, crashes: u32) -> Next {
             let problem = format!("It could not be merged: {problem}");
             state(AssignmentState::InReview, Some(problem))
         }
-        end => after_run(end, false, crashes),
+        end => after_run(end, past),
     }
 }
 
 /// The same for a run in which an agent reviews the work. If it does not reach a decision, the
 /// user has to.
-pub fn after_review(end: RunEnd, crashes: u32) -> Next {
+pub fn after_review(end: RunEnd, past: Past) -> Next {
+    let crashes = past.crashes;
     let undecided = |problem: &str| Next {
         state: AssignmentState::InReview,
         prompt: None,
@@ -278,7 +415,26 @@ pub fn after_review(end: RunEnd, crashes: u32) -> Next {
         },
         RunEnd::Incomplete => undecided("the reviewer ended without a decision"),
         RunEnd::Failed(problem) => undecided(&problem),
-        end => after_run(end, false, crashes),
+        end => after_run(end, past),
+    }
+}
+
+/// The same for a run that checks whether finished work still fits. The user can decide about the
+/// work while it runs, so `state` is what the work is in now. Returns nothing if that stays, and
+/// the work keeps its problem then.
+pub fn after_check(end: RunEnd, state: AssignmentState, past: Past) -> Option<Next> {
+    match end {
+        RunEnd::Cancelled if !state.is_finished() => Some(after_run(end, past)),
+        RunEnd::Outdated(found, misfit) => match state {
+            AssignmentState::InReview => Some(after_misfit(found, &misfit, past.misfits)),
+            AssignmentState::Approved => {
+                Some(after_misfit(Found::AfterApproval, &misfit, past.misfits))
+            }
+            // The user wanted changes, so the worker hears from it when the work is handed in.
+            _ => None,
+        },
+        // Work that was approved meanwhile is checked again by the merge.
+        _ => None,
     }
 }
 
@@ -294,28 +450,41 @@ pub fn changes(comment: &str) -> String {
 mod tests {
     use super::*;
 
+    fn crashed(crashes: u32) -> Past {
+        Past {
+            crashes,
+            ..Past::default()
+        }
+    }
+
+    const REMINDED: Past = Past {
+        reminded: true,
+        crashes: 99,
+        misfits: 0,
+    };
+
     #[test]
     fn a_worker_without_a_result_is_reminded_once() {
-        let first = after_run(RunEnd::Incomplete, false, 0);
+        let first = after_run(RunEnd::Incomplete, Past::default());
         assert_eq!(
             (first.state, first.prompt),
             (AssignmentState::Queued, Some(REMINDER.into()))
         );
-        let second = after_run(RunEnd::Incomplete, true, 0);
+        let second = after_run(RunEnd::Incomplete, REMINDED);
         assert_eq!(second.state, AssignmentState::Failed);
         assert!(second.problem.is_some());
     }
 
     #[test]
     fn crashes_are_retried_until_the_limit() {
-        let states = [0, 1, 2].map(|crashes| after_run(RunEnd::Crashed, false, crashes).state);
+        let states = [0, 1, 2].map(|crashes| after_run(RunEnd::Crashed, crashed(crashes)).state);
         use AssignmentState::{Failed, Queued};
         assert_eq!(states, [Queued, Queued, Failed]);
     }
 
     #[test]
     fn an_interruption_is_never_counted_as_a_problem() {
-        let next = after_run(RunEnd::Interrupted, true, 99);
+        let next = after_run(RunEnd::Interrupted, REMINDED);
         assert_eq!(
             (next.state, next.prompt),
             (AssignmentState::Queued, Some(CONTINUE.into()))
@@ -324,25 +493,90 @@ mod tests {
 
     #[test]
     fn a_failed_merge_needs_a_new_decision_but_an_interrupted_one_goes_on() {
-        let state = |end| after_merge(end, 0).state;
+        let state = |end| after_merge(end, Past::default()).state;
         assert_eq!(state(RunEnd::Interrupted), AssignmentState::Approved);
         assert_eq!(state(RunEnd::Crashed), AssignmentState::Approved);
         assert_eq!(state(RunEnd::Failed("x".into())), AssignmentState::InReview);
         assert_eq!(state(RunEnd::Merged), AssignmentState::Done);
-        let outdated = after_merge(RunEnd::Outdated("Conflict".into()), 0);
+        let end = RunEnd::Outdated(Found::AfterApproval, conflict());
+        let outdated = after_merge(end, Past::default());
         assert_eq!(outdated.state, AssignmentState::Queued);
-        assert_eq!(outdated.prompt.as_deref(), Some("Conflict"));
+        assert!(outdated.prompt.unwrap().contains("was approved"));
+    }
+
+    fn conflict() -> Misfit {
+        Misfit::Conflicts(vec!["src/a.rs".into()])
+    }
+
+    #[test]
+    fn work_that_does_not_fit_goes_back_until_the_limit() {
+        let end = RunEnd::Outdated(Found::BeforeApproval, conflict());
+        let next = |misfits| {
+            let past = Past {
+                misfits,
+                ..Past::default()
+            };
+            after_run(end.clone(), past)
+        };
+        let first = next(0);
+        assert_eq!(
+            (first.state, first.problem),
+            (AssignmentState::Queued, None)
+        );
+        let prompt = first.prompt.unwrap();
+        assert!(prompt.contains("src/a.rs") && prompt.contains("the whole task"));
+        assert!(!prompt.contains("approved"), "{prompt}");
+        assert_eq!(next(1).state, AssignmentState::Queued);
+        let last = next(2);
+        assert_eq!((last.state, last.prompt), (AssignmentState::InReview, None));
+        assert!(last.problem.unwrap().contains("conflicts in src/a.rs"));
+    }
+
+    #[test]
+    fn a_check_of_waiting_work_never_undoes_a_decision() {
+        use AssignmentState::{Approved, Cancelled, InReview, Queued};
+        let next = |end, state| after_check(end, state, Past::default());
+        let outdated = || RunEnd::Outdated(Found::BeforeApproval, conflict());
+        assert_eq!(next(outdated(), InReview).unwrap().state, Queued);
+        // The merge would have found the same.
+        let approved = next(outdated(), Approved).unwrap();
+        assert_eq!(approved.state, Queued);
+        assert!(approved.prompt.unwrap().contains("was approved"));
+        assert_eq!(next(outdated(), Queued), None);
+        for state in [InReview, Approved, Queued] {
+            for end in [
+                RunEnd::StillFits,
+                RunEnd::Interrupted,
+                RunEnd::Crashed,
+                RunEnd::Failed("x".into()),
+            ] {
+                assert_eq!(next(end, state), None);
+            }
+            let cancelled = next(RunEnd::Cancelled, state).unwrap();
+            assert_eq!(cancelled.state, Cancelled);
+        }
+    }
+
+    #[test]
+    fn a_long_list_of_conflicts_is_cut_for_people_but_not_for_the_worker() {
+        let files: Vec<_> = (1..=7).map(|number| format!("f{number}")).collect();
+        let misfit = Misfit::Conflicts(files);
+        assert_eq!(
+            misfit.to_string(),
+            "conflicts in f1, f2, f3, f4, f5 and 2 more"
+        );
+        assert!(misfit.prompt(Found::NewOnMain).contains("f6, f7"));
     }
 
     #[test]
     fn the_user_decides_when_a_reviewing_agent_does_not() {
-        let state = |end| after_review(end, 0).state;
+        let state = |end| after_review(end, Past::default()).state;
         assert_eq!(state(RunEnd::Accepted), AssignmentState::Approved);
         assert_eq!(state(RunEnd::Interrupted), AssignmentState::Reviewing);
         for end in [RunEnd::Incomplete, RunEnd::Failed("x".into())] {
             assert_eq!(state(end), AssignmentState::InReview);
         }
-        let changes = after_review(RunEnd::ChangesRequested("Shorter".into()), 0);
+        let changes = after_review(RunEnd::ChangesRequested("Shorter".into()), Past::default());
         assert_eq!(changes.state, AssignmentState::Queued);
         assert!(changes.prompt.unwrap().contains("Shorter"));
     }

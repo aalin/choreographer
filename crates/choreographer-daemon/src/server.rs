@@ -14,7 +14,7 @@ use crate::worktree::{self, Slot};
 use crate::{Error, Result};
 use choreographer_client::Paths;
 use choreographer_core::assignment::{
-    Assignment, AssignmentId, AssignmentState, Outcome, Review, RunEnd,
+    Assignment, AssignmentId, AssignmentState, Fit, Misfit, Outcome, Review, RunEnd,
 };
 use choreographer_core::graph::{Author, TaskId};
 use choreographer_core::limits::Limits;
@@ -99,6 +99,7 @@ pub fn run(paths: &Paths) -> Result<()> {
             thread::sleep(TICK);
             ticking.state().announce_changes();
             ticking.follow_main();
+            ticking.compare_all();
             ticking.reconcile();
         }
     });
@@ -402,6 +403,10 @@ impl State {
                     return Err(Error("say what has to change".into()));
                 }
                 self.store.review(assignment, &commit, Some(comment))?;
+                // Whether the old state still fits does not matter any more.
+                if let Some(active) = self.runs.get_mut(&Owner::Assignment(assignment)) {
+                    active.stop.get_or_insert(Stop::Interrupt);
+                }
                 self.assignment_changed(assignment, "Needs changes")?;
                 Ok(Reply::Done)
             }
@@ -749,6 +754,12 @@ impl State {
         let assignment = self.store.assignment(id)?;
         let name = self.work_name(id)?;
         self.log(assignment.project, &format!("{name}: {what}"))?;
+        self.assignment_updated(id)
+    }
+
+    /// Tells the clients about an assignment without an entry in the history.
+    pub(crate) fn assignment_updated(&mut self, id: AssignmentId) -> Result<()> {
+        let assignment = self.store.assignment(id)?;
         self.publish(
             assignment.project,
             Event::AssignmentChanged {
@@ -778,7 +789,7 @@ impl State {
     }
 
     /// Tells the planner how work ended.
-    fn work_ended(&mut self, id: AssignmentId, end: &RunEnd) -> Result<()> {
+    pub(crate) fn work_ended(&mut self, id: AssignmentId, end: &RunEnd) -> Result<()> {
         let assignment = self.store.assignment(id)?;
         let summary = assignment.shown.summary.unwrap_or_default();
         let what = match (end, assignment.shown.state, assignment.shown.outcome) {
@@ -821,6 +832,10 @@ impl State {
             return Ok(());
         };
         let question = self.store.end_run(active.run, end, report, cost_usd)?;
+        if active.checking && matches!(end, RunEnd::Interrupted | RunEnd::Crashed) {
+            // It starts again by itself.
+            return self.assignment_updated(id);
+        }
         if let Some(message) = question {
             self.publish(active.project, Event::Chat { message });
         }
@@ -831,13 +846,18 @@ impl State {
             RunEnd::Accepted => "Approved by an agent".into(),
             RunEnd::ChangesRequested(_) => "An agent requested changes".into(),
             RunEnd::Merged => "Merged".into(),
-            RunEnd::Outdated(_) => {
-                "Does not fit the merged work and goes back to its worker".into()
+            RunEnd::StillFits => "Still fits the merged work".into(),
+            RunEnd::Outdated(_, misfit) => {
+                let state = self.store.assignment(id)?.shown.state;
+                misfit_message(misfit, state == AssignmentState::Queued)
             }
             RunEnd::Asked => "Asked a question".into(),
             RunEnd::Incomplete => "Stopped without a result".into(),
             RunEnd::Interrupted => "Interrupted".into(),
             RunEnd::Crashed => "Crashed".into(),
+            RunEnd::Failed(problem) if active.checking => {
+                format!("Could not be checked together with the merged work: {problem}")
+            }
             RunEnd::Failed(problem) => format!("Failed: {problem}"),
             RunEnd::Cancelled => "Cancelled".into(),
         };
@@ -847,6 +867,7 @@ impl State {
 
     /// Marks and returns the agents that have to end now.
     pub(crate) fn runs_to_stop(&mut self) -> Result<Vec<Process>> {
+        self.make_way_for_merges()?;
         let mut processes = Vec::new();
         for active in self.runs.values_mut() {
             if self.store.project(active.project)?.intent == Intent::Stop {
@@ -861,6 +882,25 @@ impl State {
             }
         }
         Ok(processes)
+    }
+
+    /// Stops checking waiting work when something else was approved. Merging it comes first, and
+    /// what was checked would not be the newest state any more.
+    fn make_way_for_merges(&mut self) -> Result<()> {
+        let checking = self.runs.iter().filter(|(_, run)| run.checking);
+        let checking: Vec<_> = checking.map(|(owner, run)| (*owner, run.project)).collect();
+        for (owner, project) in checking {
+            // The merge of the same work can use the result.
+            let other = |a: &StoredAssignment| {
+                a.shown.state == AssignmentState::Approved && Owner::Assignment(a.shown.id) != owner
+            };
+            if self.store.assignments(project)?.iter().any(other)
+                && let Some(active) = self.runs.get_mut(&owner)
+            {
+                active.stop.get_or_insert(Stop::Interrupt);
+            }
+        }
+        Ok(())
     }
 
     /// How many workers and reviewers run in all projects.
@@ -926,7 +966,9 @@ impl State {
             // An assignment stays in this state while an agent reviews it.
             candidate.review = in_state(AssignmentState::Reviewing)
                 .find(|id| !self.runs.contains_key(&Owner::Assignment(*id)));
-            candidate.queued = in_state(AssignmentState::Queued).next();
+            // If the user requested changes while it was checked, that has to end first.
+            candidate.queued = in_state(AssignmentState::Queued)
+                .find(|id| !self.runs.contains_key(&Owner::Assignment(*id)));
             candidate.ready = self.ready_task(id)?;
         }
         Ok(candidate)
@@ -934,30 +976,43 @@ impl State {
 
     /// Prepares merging the next approved work. Each project merges one at a time, because every
     /// merge changes what the next one has to fit.
+    ///
+    /// If nothing has to be merged, this prepares checking work that waits for a review together
+    /// with what was merged since. There is only one such check at a time in all projects.
     pub(crate) fn start_merge(&mut self, paths: &Paths) -> Result<Option<Job>> {
         if self.closing {
             return Ok(None);
         }
+        let is_checking = self.runs.values().any(|run| run.checking);
         for id in self.open_projects() {
             let project = self.store.project(id)?;
             let view = self.view(&project)?;
-            let merging = |run: &Active| run.merging && run.project == id;
+            // Both use the same worktree.
+            let is_busy = |run: &Active| (run.merging || run.checking) && run.project == id;
             if !view.state.may_start_runs()
                 || view.problem.is_some()
                 || !view.untrusted.is_empty()
-                || self.runs.values().any(merging)
+                || self.runs.values().any(is_busy)
             {
                 continue;
             }
-            let approved = |a: &StoredAssignment| a.shown.state == AssignmentState::Approved;
-            if let Some(next) = self.store.assignments(id)?.into_iter().find(approved) {
-                return Ok(Some(self.job(paths, project, next, None)?));
+            let assignments = self.store.assignments(id)?;
+            let approved = |a: &&StoredAssignment| a.shown.state == AssignmentState::Approved;
+            let unknown = |a: &&StoredAssignment| {
+                a.shown.state == AssignmentState::InReview
+                    && *a.shown.fit == Fit::Unknown
+                    && !is_checking
+            };
+            let next = assignments.iter().find(approved);
+            if let Some(next) = next.or_else(|| assignments.iter().find(unknown)) {
+                return Ok(Some(self.job(paths, project, next.clone(), None)?));
             }
         }
         Ok(None)
     }
 
-    /// Records a run of an assignment. Without a slot it merges the work.
+    /// Records a run of an assignment. Without a slot it merges the work, or only checks whether
+    /// it still fits if it is not approved.
     fn job(
         &mut self,
         paths: &Paths,
@@ -967,6 +1022,7 @@ impl State {
     ) -> Result<Job> {
         let id = assignment.shown.id;
         let (role, kind, what) = match (slot, assignment.shown.state) {
+            (None, AssignmentState::InReview) => (Role::Worker, RunKind::Check, ""),
             (None, _) => (Role::Worker, RunKind::Merge, "Merging"),
             (_, AssignmentState::Reviewing) => (Role::Reviewer, RunKind::Review, "Being reviewed"),
             _ => (Role::Worker, RunKind::Work, "Started"),
@@ -984,10 +1040,16 @@ impl State {
         let token = uuid::Uuid::new_v4().to_string();
         let owner = Owner::Assignment(id);
         let mut active = Active::new(run, project.id, slot, token.clone());
-        active.merging = slot.is_none();
+        active.merging = kind == RunKind::Merge;
+        active.checking = kind == RunKind::Check;
         active.role = role;
         self.runs.insert(owner, active);
-        self.assignment_changed(id, what)?;
+        if what.is_empty() {
+            // The user has nothing to do with it as long as the work fits.
+            self.assignment_updated(id)?;
+        } else {
+            self.assignment_changed(id, what)?;
+        }
         Ok(Job {
             context: Context {
                 owner,
@@ -1129,6 +1191,16 @@ impl State {
             let _ = connection.outbox.send(message);
         }
     }
+}
+
+/// What the history says about work that does not fit.
+pub(crate) fn misfit_message(misfit: &Misfit, goes_back: bool) -> String {
+    let what = if goes_back {
+        "and goes back to its worker"
+    } else {
+        "again, so you have to decide"
+    };
+    format!("Does not fit the merged work {what}: {misfit}")
 }
 
 fn unknown(path: &Path) -> Error {

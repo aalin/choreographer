@@ -6,10 +6,12 @@ use crate::form::Purpose;
 use crate::mouse::Target;
 use crate::review::{Kind, Reviewing};
 use crate::theme;
+use choreographer_core::assignment::Fit;
 use ratatui::Frame;
 use ratatui::layout::{Constraint, Layout, Rect};
 use ratatui::style::{Style, Stylize};
 use ratatui::text::Line;
+use ratatui::widgets::Paragraph;
 use std::collections::BTreeMap;
 
 /// The columns for a line number and the sign of a change.
@@ -17,7 +19,14 @@ const MARGIN: usize = 8;
 
 pub fn draw_review(frame: &mut Frame<'_>, app: &App, reviewing: &Reviewing, area: Rect) {
     // The file of the cursor stays visible, also in the middle of a long change.
-    let [top, inner] = Layout::vertical([Constraint::Length(1), Constraint::Fill(1)]).areas(area);
+    let about_fit = fit_lines(app, reviewing, area.width as usize);
+    let [fit, top, inner] = Layout::vertical([
+        Constraint::Length(about_fit.len() as u16),
+        Constraint::Length(1),
+        Constraint::Fill(1),
+    ])
+    .areas(area);
+    frame.render_widget(Paragraph::new(about_fit), fit);
     if let Some(file) = reviewing.file(reviewing.cursor) {
         let file = cut(file, area.width as usize);
         frame.render_widget(Line::from(file.fg(theme::HEADING)), top);
@@ -78,6 +87,39 @@ pub fn draw_review(frame: &mut Frame<'_>, app: &App, reviewing: &Reviewing, area
     });
     draw_rows(frame, lines.collect(), wide);
     draw_scrollbar(frame, inner, top, visible, reviewing.rows.len());
+}
+
+/// Says if other work was merged since, and it is not sure that this work still fits.
+fn fit_lines(app: &App, reviewing: &Reviewing, width: usize) -> Vec<Line<'static>> {
+    /// The changes matter more.
+    const MOST: usize = 3;
+    let mut assignments = app.assignments.iter();
+    let work = assignments.find(|work| work.id == reviewing.review.assignment);
+    let Some(work) = work else {
+        return Vec::new();
+    };
+    let (text, color) = match (&*work.fit, &work.problem) {
+        (Fit::Fits, _) | (Fit::Misfit(_), None) => return Vec::new(),
+        (Fit::Unknown, _) => (
+            "Other work was merged since. Whether this still fits is not checked yet.".into(),
+            theme::SECONDARY,
+        ),
+        (Fit::Unchecked(problem), _) => (
+            format!(
+                "Other work was merged since. Whether this still fits could not be checked: \
+                 {problem}"
+            ),
+            theme::NEEDS_YOU,
+        ),
+        (Fit::Misfit(_), Some(problem)) => (problem.clone(), theme::FAILED),
+    };
+    let mut lines = wrap(&text, width);
+    if lines.len() > MOST {
+        let last = lines.split_off(MOST - 1).join(" ");
+        lines.push(cut(&last, width));
+    }
+    let lines = lines.into_iter();
+    lines.map(|line| Line::from(line.fg(color))).collect()
 }
 
 /// `drafts` are the unsent comments by row.
@@ -175,4 +217,30 @@ fn plain(text: &str, width: usize, style: Style) -> Vec<Line<'static>> {
     }
     let lines = lines.into_iter();
     lines.map(|line| Line::styled(line, style)).collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::app::tests::reviewing;
+    use crate::view::tests::sized;
+    use choreographer_core::assignment::{Fit, Misfit};
+
+    #[test]
+    fn the_review_says_if_it_is_not_sure_that_the_work_fits() {
+        let mut app = reviewing();
+        assert!(!sized(&app, 80, 24).contains("Other work was merged"));
+        *app.assignments[0].fit = Fit::Unknown;
+        assert!(sized(&app, 80, 24).contains("Other work was merged since."));
+        *app.assignments[0].fit = Fit::Unchecked("word ".repeat(200));
+        let shown = sized(&app, 80, 24);
+        assert!(shown.contains("could not be"), "{shown}");
+        assert!(
+            shown.contains("src/a.rs"),
+            "the changes stay visible: {shown}"
+        );
+
+        *app.assignments[0].fit = Fit::Misfit(Misfit::Conflicts(vec!["src/a.rs".into()]));
+        app.assignments[0].problem = Some("It did not fit 3 times.".into());
+        assert!(sized(&app, 80, 24).contains("It did not fit 3 times."));
+    }
 }

@@ -37,6 +37,8 @@ pub struct Active {
     pub slot: Option<usize>,
     /// The run merges approved work.
     pub merging: bool,
+    /// The run finds out whether finished work still fits. It uses the same worktree as a merge.
+    pub checking: bool,
     pub role: Role,
     /// Proves that a call comes from this run's agent.
     pub token: String,
@@ -57,6 +59,7 @@ impl Active {
             project,
             slot,
             merging: false,
+            checking: false,
             role: Role::Worker,
             token,
             process: None,

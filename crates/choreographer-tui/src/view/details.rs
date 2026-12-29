@@ -9,7 +9,7 @@ use crate::app::{App, Selection, View};
 use crate::mouse::Target;
 use crate::queue::Queue;
 use crate::theme;
-use choreographer_core::assignment::{Assignment, AssignmentState};
+use choreographer_core::assignment::{Assignment, AssignmentState, Fit};
 use choreographer_core::graph::Author;
 use choreographer_core::protocol::LogEntry;
 use jiff::{Timestamp, tz::TimeZone};
@@ -230,6 +230,14 @@ fn draw_output(
     if let Some(problem) = &assignment.problem {
         let lines = wrap(problem, width).into_iter();
         result.extend(lines.map(|line| Line::from(line.fg(theme::FAILED))));
+    }
+    let waits_for_user = assignment.state == AssignmentState::InReview;
+    if let Fit::Misfit(misfit) = &*assignment.fit
+        && !waits_for_user
+    {
+        let text = format!("It does not fit the merged work: {misfit}. Its worker adapts it.");
+        let lines = wrap(&text, width).into_iter();
+        result.extend(lines.map(|line| Line::from(line.fg(theme::SECONDARY))));
     }
     let start = app.activity_dropped as i64;
     let activity = (start..).zip(&app.activity).map(|(number, text)| {

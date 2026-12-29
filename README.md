@@ -6,7 +6,7 @@ It is an early version for macOS. See [docs/architecture.md](docs/architecture.m
 
 ## Start
 
-You need git, Rust and a login for Claude Code or Codex. Claude Code is the default, see [Settings](#settings).
+You need git 2.38 or newer, Rust and a login for Claude Code or Codex. Claude Code is the default, see [Settings](#settings).
 
 ```sh
 cargo install --path crates/choreographer
@@ -26,6 +26,7 @@ choreographer
 - Everything that you or the agents wrote is shown as Markdown, with headings, lists, tables, code and links: the conversation, descriptions and instructions, proposals, questions, the output, notes and summaries. Diffs, tools, logs and errors stay plain.
 - Click a link to open it in your browser. If its text is not the address itself, or if a part of the address is not visible, the last line shows where it leads and asks first. The links are also hyperlinks of the terminal, in those that support them, such as kitty and Ghostty: they show where a link leads when the mouse is over it, and open it with their own key and click. As the TUI uses the mouse, you may have to hold shift as well.
 - Workers list the steps of their task and leave short notes: what they did, what they found out and what comes next. While a worker runs, the current step and the newest note are above its output. The view **Progress** has all steps and notes, also after the work has ended. The bar counts finished steps and says nothing about the time that is left. A worker that reports nothing has no such view.
+- What you review already fits everything that was merged before. If other work was merged while a worker was busy, both are combined and checked first, and the worker solves conflicts before you see anything. If something is merged while finished work waits for you, it is compared again. You only notice this if it does not fit any more: then it goes back to its worker, the last line and the history say why, and your comments move to its next version. Until this is known, the review says "Other work was merged since". You can still approve it, because the merge checks it again. If the work does not fit three times in a row, you decide.
 - `v` switches the details between the worker's output, its progress, its instructions and the review. `g` shows the graph of all tasks.
 - `b`, or the button **b Board** above the tasks, shows all tasks as cards in five columns: **On hold**, **Next**, **Working**, **Needs you** and **Done**. The top card of Next starts first. On hold shows the tasks that you or the planner put on hold, and below them the tasks that wait for one of these. The arrows move between the cards, and `enter` or a second click shows a card in the panes, where you can decide about it. `b` or `esc` closes the board. A narrower terminal shows some columns only as a title or a button, which opens them.
 - `H`, or the button in the details, puts the selected task on hold, so that it does not start. You can say why, or leave that empty. `H` again releases it at once.
@@ -75,7 +76,7 @@ clone = ["node_modules"]        # directories to clone without using extra space
 env = { NODE_ENV = "test" }
 setup = ["npm install"]
 
-[checks]                        # run on finished work, and again after a merge
+[checks]                        # run on finished work, together with all merged work
 commands = ["npm test"]
 
 [review]                        # when an agent must not review instead of you

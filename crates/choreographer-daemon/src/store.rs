@@ -1,19 +1,21 @@
 //! The SQLite database. Only the daemon opens it.
 
+mod fit;
 mod limits;
 mod plan;
 mod planner;
 mod progress;
 mod usage;
 
+pub use fit::{Compared, may_go_back};
 pub use plan::{Change, Decision};
 pub use planner::{PlannerEnd, StoredPlanner};
 
 use crate::process::Process;
 use crate::{Error, Result};
 use choreographer_core::assignment::{
-    Assignment, AssignmentId, AssignmentState, CONTINUE, Check, Outcome, Question, Respondent,
-    RunEnd, after_merge, after_review, after_run, changes as changes_prompt,
+    Assignment, AssignmentId, AssignmentState, CONTINUE, Check, Fit, Found, Outcome, Past,
+    Question, Respondent, RunEnd, after_merge, after_review, after_run, changes as changes_prompt,
 };
 use choreographer_core::graph::TaskId;
 use choreographer_core::progress::{Note, WorkProgress};
@@ -243,6 +245,21 @@ const MIGRATIONS: &[&str] = &[
     ) STRICT;
     CREATE INDEX notes_by_assignment ON notes (assignment_id, id);
 ",
+    "
+    -- What is known about the finished work together with the integration branch, as JSON.
+    -- Empty if nothing was merged since. If the work goes back to its worker because it does not
+    -- fit, this says why.
+    ALTER TABLE assignments ADD COLUMN compared TEXT;
+    -- How often it did not fit since the user's last decision about it.
+    ALTER TABLE assignments ADD COLUMN misfits INTEGER NOT NULL DEFAULT 0;
+
+    -- Allow another kind of run, which checks finished work again.
+    ALTER TABLE runs ADD COLUMN new_kind TEXT
+        CHECK (new_kind IN ('work', 'review', 'check', 'merge'));
+    UPDATE runs SET new_kind = kind;
+    ALTER TABLE runs DROP COLUMN kind;
+    ALTER TABLE runs RENAME COLUMN new_kind TO kind;
+",
 ];
 
 const ALREADY_ANSWERED: &str = "this question was already answered";
@@ -286,6 +303,10 @@ pub struct StoredAssignment {
     pub commit: Option<String>,
     pub checks: Vec<Check>,
     pub outdated: bool,
+    /// What is known about the work together with the integration branch, if that has moved.
+    pub compared: Option<Compared>,
+    /// How often the work did not fit since the user's last decision about it.
+    pub misfits: u32,
 }
 
 impl StoredAssignment {
@@ -424,12 +445,12 @@ impl Store {
     }
 
     /// Records a run before its process exists, so that a crash cannot lose it. Finished work
-    /// keeps its state, because the run only reviews or merges it.
+    /// keeps its state, because the run only reviews, checks or merges it.
     pub fn start_run(&mut self, id: AssignmentId, kind: RunKind) -> Result<RunId> {
         let transaction = self.db.transaction()?;
         transaction.execute(
             "UPDATE assignments SET state = 'running' WHERE id = ?1 
-             AND state NOT IN ('reviewing', 'approved')",
+             AND state NOT IN ('reviewing', 'in_review', 'approved')",
             [id.0],
         )?;
         transaction.execute(
@@ -491,26 +512,55 @@ impl Store {
         Ok(AssignmentId(id))
     }
 
-    pub fn set_work(&mut self, id: AssignmentId, commit: &str, checks: &[Check]) -> Result<()> {
+    /// Keeps finished work. Its base can have changed, because it was combined with work that was
+    /// merged since. `compared` says why it does not fit, if it does not.
+    pub fn set_work(
+        &mut self,
+        id: AssignmentId,
+        base: &str,
+        commit: &str,
+        checks: &[Check],
+        compared: Option<&Compared>,
+    ) -> Result<()> {
         let checks = serde_json::to_string(checks).expect("checks are valid JSON");
-        let sql = "UPDATE assignments SET work_commit = ?2, checks = ?3 WHERE id = ?1";
-        self.db.execute(sql, params![id.0, commit, checks])?;
+        let compared = compared.map(Compared::to_json);
+        let sql = "UPDATE assignments SET base = ?2, work_commit = ?3, checks = ?4, compared = ?5
+                   WHERE id = ?1";
+        let values = params![id.0, base, commit, checks, compared];
+        self.db.execute(sql, values)?;
         Ok(())
     }
 
     /// Records the user's decision about finished work. It only counts for the commit that the
     /// user saw. With `changes`, the work goes back to the worker.
     pub fn review(&mut self, id: AssignmentId, commit: &str, changes: Option<&str>) -> Result<()> {
+        let compared = self.assignment(id)?.compared;
+        let misfit = compared.as_ref().and_then(Compared::misfit);
         let transaction = self.db.transaction()?;
-        let (state, prompt) = match changes {
-            None => ("approved", None),
-            Some(comment) => ("queued", Some(changes_prompt(comment))),
+        let (state, prompt) = match (changes, misfit) {
+            (None, _) => ("approved", None),
+            (Some(comment), None) => ("queued", Some(changes_prompt(comment))),
+            // The worker gets the work on top of what it does not fit.
+            (Some(comment), Some(misfit)) => {
+                let misfit = misfit.prompt(Found::BeforeApproval);
+                let prompt = format!("{}\n\n{misfit}", changes_prompt(comment));
+                ("queued", Some(prompt))
+            }
         };
+        let goes_back = changes.is_some();
         let changed = transaction.execute(
             "UPDATE assignments SET state = ?3, prompt = coalesce(?4, prompt), problem = NULL,
-                 reminded = 0, crashes = 0
+                 reminded = 0, crashes = 0, misfits = 0, outdated = outdated OR ?5,
+                 compared = CASE WHEN ?6 THEN NULL ELSE compared END
              WHERE id = ?1 AND state = 'in_review' AND work_commit = ?2",
-            params![id.0, commit, state, prompt],
+            params![
+                id.0,
+                commit,
+                state,
+                prompt,
+                goes_back && misfit.is_some(),
+                goes_back
+            ],
         )?;
         if changed == 0 {
             let message = "this work has changed or was already decided. Look at it again.";
@@ -541,20 +591,37 @@ impl Store {
         cost_usd: Option<f64>,
     ) -> Result<Option<ChatMessage>> {
         let transaction = self.db.transaction()?;
-        let sql = "SELECT assignment_id FROM runs WHERE id = ?1 AND ended_at IS NULL";
-        let id: i64 = transaction.query_row(sql, [run.0], |row| row.get(0))?;
-        let sql = "SELECT reminded, crashes, state, prompt FROM assignments WHERE id = ?1";
-        let (reminded, crashes, state, prompt): (_, _, String, String) =
-            transaction.query_row(sql, [id], |row| {
-                Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?))
-            })?;
+        let sql = "SELECT assignment_id, kind FROM runs WHERE id = ?1 AND ended_at IS NULL";
+        let (id, kind): (i64, Option<String>) =
+            transaction.query_row(sql, [run.0], |row| Ok((row.get(0)?, row.get(1)?)))?;
+        let sql = "SELECT reminded, crashes, misfits, state, prompt FROM assignments WHERE id = ?1";
+        let (past, state, prompt) = transaction.query_row(sql, [id], |row| {
+            let past = Past {
+                reminded: row.get(0)?,
+                crashes: row.get(1)?,
+                misfits: row.get(2)?,
+            };
+            Ok((past, row.get::<_, String>(3)?, row.get::<_, String>(4)?))
+        })?;
+        let state = AssignmentState::parse(&state).expect("the schema only allows known states");
+        let crashes = past.crashes;
+        if kind.as_deref() == Some(RunKind::Check.as_str()) {
+            transaction.execute(
+                "UPDATE runs SET ended_at = ?2, ending = ?3 WHERE id = ?1",
+                params![run.0, now(), format!("{end:?}")],
+            )?;
+            fit::end_check(&transaction, AssignmentId(id), end, state, past)?;
+            transaction.commit()?;
+            return Ok(None);
+        }
         // Otherwise the run was about finished work, whose summary has to stay.
-        let by_worker = state == AssignmentState::Running.as_str();
-        let mut next = match AssignmentState::parse(&state) {
-            Some(AssignmentState::Approved) => after_merge(end.clone(), crashes),
-            Some(AssignmentState::Reviewing) => after_review(end.clone(), crashes),
-            _ => after_run(end.clone(), reminded, crashes),
+        let by_worker = state == AssignmentState::Running;
+        let mut next = match state {
+            AssignmentState::Approved => after_merge(end.clone(), past),
+            AssignmentState::Reviewing => after_review(end.clone(), past),
+            _ => after_run(end.clone(), past),
         };
+        let is_outdated = matches!(end, RunEnd::Outdated(..));
         if next.prompt.as_deref() == Some(CONTINUE) {
             next.prompt = Some(continued(&prompt));
         }
@@ -565,9 +632,10 @@ impl Store {
         )?;
         transaction.execute(
             "UPDATE assignments SET state = ?2, prompt = coalesce(?3, prompt), reminded = ?5,
-                 crashes = ?6, outdated = outdated OR ?8,
+                 crashes = ?6, outdated = outdated OR ?8, misfits = misfits + ?8,
                  summary = CASE WHEN ?7 THEN ?4 ELSE summary END,
-                 problem = CASE WHEN ?7 THEN NULL ELSE ?4 END
+                 problem = CASE WHEN ?7 AND NOT ?9 THEN NULL ELSE ?4 END,
+                 compared = CASE WHEN ?10 THEN NULL ELSE compared END
              WHERE id = ?1",
             params![
                 id,
@@ -582,13 +650,15 @@ impl Store {
                     _ => 0,
                 },
                 by_worker,
-                matches!(end, RunEnd::Outdated(_)),
+                is_outdated && next.state == AssignmentState::Queued,
+                is_outdated,
+                next.state.is_finished(),
             ],
         )?;
         let mut message = None;
         match (end, report) {
             (
-                RunEnd::Submitted | RunEnd::ForReview { .. },
+                RunEnd::Submitted | RunEnd::ForReview { .. } | RunEnd::Outdated(..),
                 Some(WorkerCall::SubmitWork { outcome, summary }),
             ) => {
                 // Handing in the work finishes the last step, so the worker need not report it.
@@ -710,7 +780,8 @@ impl Store {
     pub fn retry(&mut self, id: AssignmentId) -> Result<()> {
         let prompt = continued(&self.assignment(id)?.prompt);
         let changed = self.db.execute(
-            "UPDATE assignments SET state = 'queued', prompt = ?2, reminded = 0, crashes = 0
+            "UPDATE assignments SET state = 'queued', prompt = ?2, reminded = 0, crashes = 0,
+                 misfits = 0
              WHERE id = ?1 AND state = 'failed'",
             params![id.0, prompt],
         )?;
@@ -723,7 +794,7 @@ impl Store {
     /// Cancels an assignment that is not running.
     pub fn cancel(&mut self, id: AssignmentId) -> Result<()> {
         let transaction = self.db.transaction()?;
-        let sql = "UPDATE assignments SET state = 'cancelled'
+        let sql = "UPDATE assignments SET state = 'cancelled', compared = NULL
                    WHERE id = ?1 AND state IN
                        ('queued', 'needs_input', 'reviewing', 'in_review', 'approved', 'failed')";
         if transaction.execute(sql, [id.0])? == 0 {
@@ -760,6 +831,7 @@ fn read_assignment(row: &Row<'_>) -> rusqlite::Result<StoredAssignment> {
     let steps: String = row.get("steps")?;
     let waits_for: Option<String> = row.get("waits_for")?;
     let recommendation = row.get("recommendation")?;
+    let compared = Compared::parse(row.get("compared")?);
     Ok(StoredAssignment {
         project: ProjectId(row.get("project_id")?),
         description: row.get("description")?,
@@ -771,7 +843,9 @@ fn read_assignment(row: &Row<'_>) -> rusqlite::Result<StoredAssignment> {
         commit: row.get("work_commit")?,
         checks: serde_json::from_str(&checks).unwrap_or_default(),
         outdated: row.get("outdated")?,
+        misfits: row.get("misfits")?,
         shown: Assignment {
+            fit: Box::new(compared.as_ref().map_or(Fit::Fits, |c| c.fit.clone())),
             id: AssignmentId(row.get("id")?),
             title: row.get("title")?,
             state: AssignmentState::parse(&state).expect("the schema only allows known states"),
@@ -796,6 +870,7 @@ fn read_assignment(row: &Row<'_>) -> rusqlite::Result<StoredAssignment> {
                 notes: Vec::new(),
             }),
         },
+        compared,
     })
 }
 
