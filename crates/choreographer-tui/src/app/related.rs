@@ -1,7 +1,7 @@
 //! The tasks that belong to the shown task, such as those that it needs. The user can go to them,
 //! and back.
 
-use super::{App, Confirm, Selection, Shown, View};
+use super::{Action, App, Confirm, Selection, Shown, View};
 use crate::panes::Pane;
 use crate::queue::Queue;
 use crate::view::state::{self, State};
@@ -39,7 +39,7 @@ pub enum Row {
     Task(List, TaskId),
     /// Shows the whole list, or only its short form again.
     Fold(List),
-    /// Asks whether to remove this image.
+    /// Opens this image. Its button asks whether to remove it.
     Image(ImageId),
 }
 
@@ -221,19 +221,40 @@ impl App {
         had_row
     }
 
-    /// Does what the selected row is for. Returns whether there is one.
-    pub(super) fn open_related(&mut self) -> bool {
-        let Some(row) = self.related_row() else {
+    /// Does what the selected row is for.
+    pub(super) fn open_related(&mut self) -> Vec<Action> {
+        let Some(row) = self.related_row().filter(|row| self.shows_row(*row)) else {
+            return Vec::new();
+        };
+        if let Row::Image(id) = row {
+            let mut images = self
+                .selected_task()
+                .into_iter()
+                .flat_map(|task| &task.images);
+            let image = images.find(|image| image.id == id).cloned();
+            return image.map_or(Vec::new(), |image| self.open_image(&image));
+        }
+        self.follow_related(row);
+        Vec::new()
+    }
+
+    /// Asks whether to remove the selected image. Returns whether one is selected.
+    pub(super) fn remove_related(&mut self) -> bool {
+        let row = self.related_row();
+        let Some(row) = row.filter(|row| matches!(row, Row::Image(_))) else {
             return false;
         };
-        let target = crate::mouse::Target::Related(row);
-        if self.hits.borrow().shows(target) {
+        if self.shows_row(row) {
             self.follow_related(row);
-        } else {
-            // The user has scrolled away, and has to see first what opens.
-            self.trail.reveal.set(true);
         }
         true
+    }
+
+    /// Whether the user sees the row. If not, because of scrolling, the next drawing shows it.
+    fn shows_row(&self, row: Row) -> bool {
+        let is_visible = self.hits.borrow().shows(crate::mouse::Target::Related(row));
+        self.trail.reveal.set(!is_visible);
+        is_visible
     }
 
     pub(super) fn follow_related(&mut self, row: Row) {

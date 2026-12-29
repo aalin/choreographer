@@ -38,6 +38,7 @@ use crate::markdown::{self, Markdown};
 use crate::mouse::{Area, Hits, Target};
 use crate::output::Output;
 use crate::panes::{Columns, Pane, Panes};
+use crate::previews::Previews;
 use crate::pulse::Pulse;
 use crate::review::Reviewing;
 use crate::rows::{Pages, Row};
@@ -50,7 +51,7 @@ use choreographer_core::assignment::{
     Assignment, AssignmentId, AssignmentState, Fit, Question, Respondent,
 };
 use choreographer_core::graph::{Graph, Progress, Proposal, ProposalId, Readiness, Task, TaskId};
-use choreographer_core::image::ImageId;
+use choreographer_core::image::{Image, ImageId};
 use choreographer_core::limits::Limits;
 use choreographer_core::model::Offered;
 use choreographer_core::project::{Project, ProjectState};
@@ -99,7 +100,8 @@ pub enum Message {
     ConnectFailed(String),
     /// The program that opens links failed.
     NotOpened {
-        address: Address,
+        /// The address, or the name of an image.
+        address: String,
         error: String,
     },
 }
@@ -109,6 +111,11 @@ pub enum Action {
     Send(Command),
     /// Open a link in the browser.
     Open(Address),
+    /// Open an image in the program of the system. The path is checked already.
+    OpenImage {
+        path: PathBuf,
+        name: String,
+    },
     /// Put a text into the clipboard. It is clean, see [`clipboard::clean`].
     Copy(String),
     /// Add the image files that a pasted text names, or paste it as a text.
@@ -228,6 +235,8 @@ enum PressedOn {
     },
     /// The number of a task in a text.
     Task(TaskId),
+    /// The preview or the name of an image.
+    Image(Rc<Image>),
     /// The button that copies this code.
     Code(Rc<str>),
     Target(Option<Target>),
@@ -363,6 +372,8 @@ pub struct App {
     pub pointer: Pointer,
     /// The link that the keys have selected.
     pub linked: Option<Linked>,
+    /// The images that the terminal shows.
+    pub previews: Previews,
     /// Where the mouse was when it last moved with a pressed button.
     dragged: Position,
     /// The button was pressed in the text box, so the mouse selects text.
@@ -465,6 +476,7 @@ impl App {
             hits: RefCell::default(),
             pointer: Pointer::default(),
             linked: None,
+            previews: Previews::default(),
             dragged: Position::ORIGIN,
             selects_text: false,
             pressed: None,
@@ -608,7 +620,6 @@ impl App {
                 Vec::new()
             }
             Message::NotOpened { address, error } => {
-                let address = address.as_str();
                 self.notice = Some(format!("Could not open {address} because {error}"));
                 Vec::new()
             }
@@ -781,7 +792,8 @@ impl App {
             KeyCode::Char(']') => self.next_related(1),
             KeyCode::Char('[') => self.next_related(-1),
             KeyCode::Backspace => self.go_back(),
-            KeyCode::Enter if self.open_related() => {}
+            KeyCode::Enter if self.related_row().is_some() => return self.open_related(),
+            KeyCode::Char('x') if self.remove_related() => {}
             KeyCode::Enter => self.open(),
             KeyCode::Esc if self.leave_related() => {}
             KeyCode::Esc => self.back(),
@@ -1543,6 +1555,9 @@ impl App {
         if let Some(task) = links.task(mark) {
             return Some(PressedOn::Task(task));
         }
+        if let Some(image) = links.image(mark) {
+            return Some(PressedOn::Image(image));
+        }
         let (_, address) = links.find(mark)?;
         let is_readable = text == address.as_str();
         Some(PressedOn::Link {
@@ -1580,6 +1595,7 @@ impl App {
         match target {
             PressedOn::Code(code) => return self.copy(&code),
             PressedOn::Task(task) => self.open_task(task),
+            PressedOn::Image(image) => return self.open_image(&image),
             PressedOn::Link {
                 address,
                 is_readable: true,

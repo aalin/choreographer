@@ -14,6 +14,7 @@ mod editor;
 mod find;
 mod form;
 mod graph;
+mod graphics;
 mod layout;
 mod links;
 mod markdown;
@@ -23,6 +24,7 @@ mod opener;
 mod output;
 mod panes;
 mod pointer;
+mod previews;
 mod pulse;
 mod queue;
 mod review;
@@ -38,13 +40,14 @@ mod walk;
 
 use app::{Action, App, Message};
 use arrival::Pasted;
-use choreographer_client::images::Drafts;
+use choreographer_client::images::{self, Drafts};
 use choreographer_client::{Client, ConnectError, Paths, Receiver, Sender};
 use choreographer_core::protocol::{Command, Reply, ServerMessage};
 use layout::Keeper;
 use links::LinkBackend;
 use notify::Notifier;
 use ratatui::Terminal;
+use ratatui::backend::Backend;
 use ratatui::crossterm::event::{
     self, DisableBracketedPaste, DisableFocusChange, DisableMouseCapture, EnableBracketedPaste,
     EnableFocusChange, EnableMouseCapture, Event as TerminalEvent, KeyCode, KeyEvent, KeyEventKind,
@@ -53,7 +56,9 @@ use ratatui::crossterm::event::{
 };
 use ratatui::crossterm::execute;
 use ratatui::crossterm::style::{Attribute, Print, ResetColor, SetAttribute};
-use ratatui::crossterm::terminal::{BeginSynchronizedUpdate, EndSynchronizedUpdate};
+use ratatui::crossterm::terminal::{
+    BeginSynchronizedUpdate, Clear, ClearType, EndSynchronizedUpdate,
+};
 use ratatui::layout::Position;
 use std::collections::VecDeque;
 use std::io;
@@ -85,26 +90,40 @@ pub fn run(paths: &Paths, client: Client, path: PathBuf) -> io::Result<()> {
         // need to ask, which could delay the start or swallow keys.
         PushKeyboardEnhancementFlags(KeyboardEnhancementFlags::DISAMBIGUATE_ESCAPE_CODES)
     );
+    let app = App::new(path);
+    let asks = mode() != theme::Mode::None && std::env::var_os("TMUX").is_none();
+    if asks {
+        // Nobody waits for the answer. A terminal that does not know the question may show it, so
+        // the screen is cleared. Tmux would take it for a title.
+        let _ = execute!(io::stdout(), Print(graphics::QUERY), Clear(ClearType::All));
+    }
     // Otherwise a crash leaves a shell that prints something for every movement of the mouse.
     let hook = std::panic::take_hook();
     let end = notifier.end();
+    let used = app.previews.used();
+    let shown = used.clone();
     std::panic::set_hook(Box::new(move |info| {
-        let _ = leave(&end);
+        // An image that cannot be decoded only shows its name.
+        if thread::current().name() == Some(previews::LOADER) {
+            return;
+        }
+        let _ = leave(&end, &shown);
         hook(info);
     }));
-    let app = App::new(path);
     let result = run_in(paths, client, app, &mut notifier);
-    let _ = leave(&notifier.end());
+    let _ = leave(&notifier.end(), &used);
     ratatui::restore();
     result
 }
 
 /// Ends everything that [`run`] and drawing have started, at any point of a frame. `end` is
-/// what [`Notifier::end`] returns.
-fn leave(end: &str) -> io::Result<()> {
+/// what [`Notifier::end`] returns, and `used` knows the images in the terminal.
+fn leave(end: &str, used: &graphics::Used) -> io::Result<()> {
     execute!(
         io::stdout(),
         Print(links::END),
+        // Each screen of kitty has its own images, too.
+        Print(used.end()),
         ResetColor,
         SetAttribute(Attribute::Reset),
         EndSynchronizedUpdate,
@@ -122,6 +141,9 @@ enum Input {
     Message(Box<Message>),
     Connected(Sender),
     Focus(bool),
+    /// The terminal can show images.
+    Previews,
+    Preview(previews::Loaded),
     /// The mouse has moved, see [`Moved`].
     Moved,
     Redraw,
@@ -143,6 +165,10 @@ impl Moved {
     }
 }
 
+fn mode() -> theme::Mode {
+    theme::Mode::detect(|name| std::env::var(name).ok())
+}
+
 fn run_in(paths: &Paths, client: Client, mut app: App, notifier: &mut Notifier) -> io::Result<()> {
     let (outbox, inputs) = channel();
     let keys = outbox.clone();
@@ -150,7 +176,7 @@ fn run_in(paths: &Paths, client: Client, mut app: App, notifier: &mut Notifier) 
     let movements = moved.clone();
     thread::spawn(move || read_terminal(&keys, &movements));
 
-    let mode = theme::Mode::detect(|name| std::env::var(name).ok());
+    let mode = mode();
     app.pulse.has_shades = mode == theme::Mode::Full;
     let mut layout = Keeper::new(paths);
     let backend = LinkBackend::new(io::stdout(), app.markdown.links().clone());
@@ -158,9 +184,18 @@ fn run_in(paths: &Paths, client: Client, mut app: App, notifier: &mut Notifier) 
     let mut sender = None;
     let drafts = Arc::new(Drafts::new(paths));
     let mut shape = pointer::Shown::default();
+    let loaded = outbox.clone();
+    let loader = previews::start_loader(move |image| {
+        let _ = loaded.send(Input::Preview(image));
+    });
     let _ = outbox.send(Input::Connected(listen(client, &outbox)));
 
     loop {
+        if let Ok(window) = terminal.backend_mut().window_size() {
+            app.previews.set_window(window);
+        }
+        // An image has to be there before its place is drawn.
+        execute!(io::stdout(), Print(app.previews.send()))?;
         // The terminal shows the frame only when it is complete, so that it does not flicker.
         app.animations.set_time(Instant::now());
         execute!(io::stdout(), BeginSynchronizedUpdate)?;
@@ -168,7 +203,11 @@ fn run_in(paths: &Paths, client: Client, mut app: App, notifier: &mut Notifier) 
             view::draw(frame, &app);
             mode.apply(frame.buffer_mut());
         })?;
-        execute!(io::stdout(), EndSynchronizedUpdate)?;
+        let (far, loads) = app.previews.settle();
+        execute!(io::stdout(), Print(far), EndSynchronizedUpdate)?;
+        for load in loads {
+            let _ = loader.send(load);
+        }
         let now = Instant::now();
         execute!(
             io::stdout(),
@@ -179,7 +218,12 @@ fn run_in(paths: &Paths, client: Client, mut app: App, notifier: &mut Notifier) 
             true => REDRAW_RUNNING,
             false => REDRAW,
         };
-        let waits = [notifier.idle(now), app.idle(now), app.animations.idle(now)];
+        let waits = [
+            notifier.idle(now),
+            app.idle(now),
+            app.animations.idle(now),
+            app.previews.idle(),
+        ];
         let idle = waits.into_iter().flatten().fold(redraw, Duration::min);
         let input = loop {
             // Movements do not put off what has to be drawn.
@@ -204,6 +248,14 @@ fn run_in(paths: &Paths, client: Client, mut app: App, notifier: &mut Notifier) 
                 }
                 Vec::new()
             }
+            Input::Previews => {
+                app.previews.support();
+                Vec::new()
+            }
+            Input::Preview(loaded) => {
+                app.previews.loaded(loaded);
+                Vec::new()
+            }
             Input::Connected(connected) => {
                 sender = Some(connected);
                 app.update(Message::Connected)
@@ -216,6 +268,9 @@ fn run_in(paths: &Paths, client: Client, mut app: App, notifier: &mut Notifier) 
                 let has_opened = matches!(result, Some(Reply::Opened(_)));
                 let actions = app.update(*message);
                 notifier.enable(app.notifications);
+                if let Some(project) = app.project.as_ref().filter(|_| has_opened) {
+                    app.previews.open(images::directory(paths, project.id));
+                }
                 if has_opened {
                     notifier.opened(&app);
                     app.pulse.opened(&app);
@@ -268,12 +323,11 @@ fn run_in(paths: &Paths, client: Client, mut app: App, notifier: &mut Notifier) 
                     }
                 }
                 Action::Open(address) => {
-                    let outbox = outbox.clone();
-                    opener::open(&address.clone(), move |error| {
-                        let message = Message::NotOpened { address, error };
-                        // Nobody receives it if the TUI has ended.
-                        let _ = outbox.send(Input::Message(Box::new(message)));
-                    });
+                    let address = address.as_str().to_owned();
+                    opener::open(&address, not_opened(&outbox, address.clone()));
+                }
+                Action::OpenImage { path, name } => {
+                    opener::open(path, not_opened(&outbox, name));
                 }
                 Action::Copy(text) => {
                     execute!(io::stdout(), Print(clipboard::sequence(&text)))?;
@@ -287,30 +341,61 @@ fn run_in(paths: &Paths, client: Client, mut app: App, notifier: &mut Notifier) 
     }
 }
 
+/// Tells the user why something could not be opened.
+fn not_opened(outbox: &Outbox<Input>, address: String) -> impl FnOnce(String) + Send + 'static {
+    let outbox = outbox.clone();
+    move |error| {
+        let message = Message::NotOpened { address, error };
+        // Nobody receives it if the TUI has ended.
+        let _ = outbox.send(Input::Message(Box::new(message)));
+    }
+}
+
 fn read_terminal(outbox: &Outbox<Input>, moved: &Moved) {
-    while let Ok(event) = event::read() {
-        let input = match event {
-            TerminalEvent::Key(key) if key.kind != KeyEventKind::Release => match as_before(key) {
-                Some(key) => Input::Message(Box::new(Message::Key(key))),
-                None => continue,
+    let mut answers = graphics::Answers::default();
+    loop {
+        // Only the start of an answer waits for the rest, and not for long.
+        let is_late = answers.waits() && matches!(event::poll(graphics::PATIENCE), Ok(false));
+        let event = match is_late {
+            true => None,
+            false => match event::read() {
+                Ok(event) => Some(event),
+                Err(_) => return,
             },
-            TerminalEvent::Mouse(mouse) if mouse.kind == MouseEventKind::Moved => {
-                match moved.set(Position::new(mouse.column, mouse.row)) {
-                    true => Input::Moved,
-                    false => continue,
-                }
-            }
-            TerminalEvent::Mouse(mouse) => Input::Message(Box::new(Message::Mouse(mouse))),
-            TerminalEvent::Paste(text) => Input::Message(Box::new(Message::Paste(text))),
-            TerminalEvent::Resize(..) => Input::Redraw,
-            TerminalEvent::FocusGained => Input::Focus(true),
-            TerminalEvent::FocusLost => Input::Focus(false),
-            _ => continue,
         };
-        if outbox.send(input).is_err() {
+        let sorted = answers.sort(event);
+        if sorted.answer == Some(true) && outbox.send(Input::Previews).is_err() {
             return;
         }
+        for event in sorted.events {
+            if !forward_event(event, outbox, moved) {
+                return;
+            }
+        }
     }
+}
+
+/// Returns whether the TUI still runs.
+fn forward_event(event: TerminalEvent, outbox: &Outbox<Input>, moved: &Moved) -> bool {
+    let input = match event {
+        TerminalEvent::Key(key) if key.kind != KeyEventKind::Release => match as_before(key) {
+            Some(key) => Input::Message(Box::new(Message::Key(key))),
+            None => return true,
+        },
+        TerminalEvent::Mouse(mouse) if mouse.kind == MouseEventKind::Moved => {
+            match moved.set(Position::new(mouse.column, mouse.row)) {
+                true => Input::Moved,
+                false => return true,
+            }
+        }
+        TerminalEvent::Mouse(mouse) => Input::Message(Box::new(Message::Mouse(mouse))),
+        TerminalEvent::Paste(text) => Input::Message(Box::new(Message::Paste(text))),
+        TerminalEvent::Resize(..) => Input::Redraw,
+        TerminalEvent::FocusGained => Input::Focus(true),
+        TerminalEvent::FocusLost => Input::Focus(false),
+        _ => return true,
+    };
+    outbox.send(input).is_ok()
 }
 
 /// Terminals that report more keys tell apart some that were always the same. They also report

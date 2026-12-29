@@ -1,7 +1,7 @@
 //! The lists of tasks that belong to the shown one. Each row leads to its task.
 
 use super::state::State;
-use super::{SELECTED, cut, wrap, wrap_lines};
+use super::{SELECTED, cut, preview, wrap, wrap_lines};
 use crate::app::App;
 use crate::app::related::{List, Related, Row};
 use crate::selection::decoration;
@@ -10,6 +10,7 @@ use choreographer_core::image::Image;
 use ratatui::layout::Rect;
 use ratatui::style::{Style, Stylize};
 use ratatui::text::{Line, Span};
+use std::ops::Range;
 
 /// Below this width, the words of a state have a line of their own.
 const NARROW: usize = 44;
@@ -95,26 +96,59 @@ pub fn list_lines(app: &App, related: &Related, width: usize) -> Vec<Linked> {
     lines
 }
 
-/// The images of a task. A click on one asks whether to remove it.
-pub fn image_lines(app: &App, images: &[Image], width: usize) -> Vec<Linked> {
-    const REMOVE: &str = " \u{2717}";
-    let selected = app.related_row();
-    let lines = images.iter().map(|image| {
-        let row = Row::Image(image.id);
-        let is_selected = selected == Some(row);
-        let room = width.saturating_sub(4);
-        let name = cut(&image_label(image), room);
-        let padding = " ".repeat(room.saturating_sub(Span::raw(&name).width()));
-        let remove = decoration(REMOVE.fg(theme::KEY));
-        let spans = vec![mark(is_selected), name.into(), padding.into(), remove];
-        (style(Line::from(spans), is_selected), Some(row))
-    });
-    lines.collect()
+/// Asks whether to remove an image. It is next to the name.
+const REMOVE: &str = " \u{2717} ";
+
+/// The columns for an image and its name: without the mark in front of them and the button.
+pub fn image_room(width: usize) -> usize {
+    width.saturating_sub(6)
 }
 
-/// What stands for an image in a text, with the number that the planner uses.
-pub fn image_label(image: &Image) -> String {
-    format!("[image {}: {}]", image.id.0, image.name)
+/// The images of a task. A click on one opens it, and [`remove_button`] is where the button is.
+pub fn image_lines(app: &App, images: &[Image], width: usize) -> Vec<Linked> {
+    let selected = app.related_row();
+    let room = image_room(width);
+    let mut lines = Vec::new();
+    for image in images {
+        let row = Row::Image(image.id);
+        let is_selected = selected == Some(row);
+        let mut all = preview::rows(app, image, room);
+        let remove = REMOVE.fg(theme::KEY).bg(theme::BUTTON);
+        all.push(Line::from(vec![
+            preview::name(app, image, room),
+            decoration(" "),
+            decoration(remove),
+        ]));
+        lines.extend(all.into_iter().map(|mut line| {
+            line.spans.insert(0, mark(is_selected));
+            (style(line, is_selected), Some(row))
+        }));
+    }
+    lines
+}
+
+/// The columns of the button that removes an image, if this line has it.
+pub fn remove_button(line: &Line<'_>) -> Option<Range<u16>> {
+    let last = line.spans.last().filter(|last| last.content == REMOVE)?;
+    let end = line.width() as u16;
+    Some(end - last.width() as u16..end)
+}
+
+/// Loads the images of a task that are near to the visible lines.
+pub fn place_images(
+    app: &App,
+    images: &[Image],
+    width: usize,
+    lines: &[Linked],
+    visible: &Range<usize>,
+) {
+    for image in images {
+        let is_row = |line: &Linked| line.1 == Some(Row::Image(image.id));
+        let first = lines.iter().position(is_row);
+        if let Some((first, last)) = first.zip(lines.iter().rposition(is_row)) {
+            preview::place(app, image, image_room(width), &(first..last + 1), visible);
+        }
+    }
 }
 
 fn mark(is_selected: bool) -> Span<'static> {

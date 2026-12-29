@@ -32,6 +32,8 @@ choreographer-daemon = { path = "crates/choreographer-daemon" }
 choreographer-syntax = { path = "crates/choreographer-syntax" }
 choreographer-tui = { path = "crates/choreographer-tui" }
 clap = { version = "4", features = ["derive"] }
+# Only decodes and scales the four formats that can be attached.
+image = { version = "0.25", default-features = false, features = ["gif", "jpeg", "png", "webp"] }
 jiff = "0.2"
 # Without the renderer to HTML.
 pulldown-cmark = { version = "0.13", default-features = false }
@@ -84,6 +86,22 @@ opt-level = 1
 
 [profile.dev.package.hashbrown]
 opt-level = 1
+
+# Decoding a photo takes seconds without optimization.
+[profile.dev.package.image]
+opt-level = 2
+
+[profile.dev.package.fdeflate]
+opt-level = 2
+
+[profile.dev.package.image-webp]
+opt-level = 2
+
+[profile.dev.package.png]
+opt-level = 2
+
+[profile.dev.package.zune-jpeg]
+opt-level = 2
 
 [profile.dev.package.kasuari]
 opt-level = 1

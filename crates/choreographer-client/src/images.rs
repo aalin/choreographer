@@ -3,6 +3,7 @@
 
 use crate::Paths;
 use choreographer_core::image::{MAX_BYTES, NewImage, clean_name, format};
+use choreographer_core::project::ProjectId;
 use rustix::process::{Pid, test_kill_process};
 use std::fs::{self, DirBuilder, OpenOptions};
 use std::io::{self, ErrorKind, Read, Write};
@@ -37,6 +38,11 @@ impl Problem {
             ),
         }
     }
+}
+
+/// Where the daemon keeps the images of a project.
+pub fn directory(paths: &Paths, project: ProjectId) -> PathBuf {
+    paths.images().join(project.0.to_string())
 }
 
 /// The content of an image, and the ending for its format.

@@ -5,6 +5,7 @@
 
 use crate::server::State;
 use crate::{Error, Result};
+pub use choreographer_client::images::directory;
 use choreographer_client::{Paths, images};
 use choreographer_core::image::{Image, MAX_IMAGES, NewImage, clean_name};
 use choreographer_core::project::ProjectId;
@@ -14,11 +15,6 @@ use std::path::PathBuf;
 use tracing::warn;
 
 const FROM_CLIENT: &str = "an image did not come from a client of Choreographer";
-
-/// Where the images of a project are.
-pub fn directory(paths: &Paths, project: ProjectId) -> PathBuf {
-    paths.images().join(project.0.to_string())
-}
 
 /// What an agent is told about images, with the numbers for the tools.
 pub fn list(paths: &Paths, project: ProjectId, images: &[Image]) -> String {

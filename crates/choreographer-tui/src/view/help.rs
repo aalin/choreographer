@@ -249,7 +249,8 @@ const KEYS: [(&str, &[(&str, &str)]); 11] = [
             (
                 "L",
                 "go to the next link that is visible in the pane with the focus: an address, a \
-                 task such as #85, or a button that copies code. enter opens it, and esc leaves",
+                 task such as #85, an image, or a button that copies code. enter opens it, and esc \
+                 leaves",
             ),
             ("m", "write to the planner"),
             ("n", "add a task yourself, without the planner"),
@@ -441,8 +442,8 @@ const KEYS: [(&str, &[(&str, &str)]); 11] = [
             (
                 "Images",
                 "what a task shows its worker and reviewers. While you see the instructions of a \
-                 task, a dragged file or ctrl+v adds an image. [ or ] and enter, or a click, \
-                 removes one, after a question",
+                 task, a dragged file or ctrl+v adds an image. A click opens one, and so do [ or ] \
+                 and enter. Its \u{2717}, or x after [ or ], removes it, after a question",
             ),
             ("c", "cancel the work, or reject it when it is finished"),
             (

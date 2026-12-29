@@ -1,5 +1,5 @@
-//! Going through the links of a pane with the keys: links, numbers of tasks, and the buttons that
-//! copy code.
+//! Going through the links of a pane with the keys: links, numbers of tasks, images, and the
+//! buttons that copy code.
 
 use super::{Action, App, PressedOn};
 use crate::mouse::Area;
@@ -33,6 +33,7 @@ impl App {
         Some(match self.linked.as_ref()?.on {
             PressedOn::Task(_) => "open task",
             PressedOn::Code(_) => "copy code",
+            PressedOn::Image(_) => "open image",
             PressedOn::Link { .. } | PressedOn::Target(_) => "open link",
         })
     }

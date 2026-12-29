@@ -4,14 +4,17 @@
 //! in place of the color of the underline, see [`theme::link_mark`]. So a link moves, wraps and
 //! disappears with its text, and Ratatui finds the cells that change as always. [`LinkBackend`]
 //! replaces the marks by the addresses when it writes the cells to the terminal. A link to a task
-//! has a mark, too, but the terminal never hears of it.
+//! has a mark, too, but the terminal never hears of it. The same is true for an image. The cells of
+//! its preview need a color of their own, which they also get here, see [`graphics::color`].
 
+use crate::graphics;
 use crate::theme::{self, Color};
 use choreographer_core::graph::TaskId;
+use choreographer_core::image::{Image, ImageId};
 use ratatui::backend::{Backend, ClearType, CrosstermBackend, WindowSize};
 use ratatui::buffer::Cell;
 use ratatui::layout::{Position, Size};
-use ratatui::style::Style;
+use ratatui::style::{Modifier, Style};
 use std::cell::RefCell;
 use std::collections::{BTreeSet, HashMap};
 use std::io::{self, Write};
@@ -70,6 +73,9 @@ struct Numbered {
     codes: HashMap<u32, Rc<str>>,
     /// The tasks that links open, also with numbers of the same kind.
     tasks: HashMap<u32, TaskId>,
+    /// The images that links open, also with numbers of the same kind. An image keeps its number.
+    images: HashMap<u32, Rc<Image>>,
+    image_numbers: HashMap<ImageId, u32>,
     last: u32,
     /// All tasks that exist, and how often this has changed.
     known: BTreeSet<TaskId>,
@@ -83,7 +89,8 @@ impl Numbered {
             self.last = self.last % theme::MAX_LINK + 1;
             let is_used = self.addresses.contains_key(&self.last)
                 || self.codes.contains_key(&self.last)
-                || self.tasks.contains_key(&self.last);
+                || self.tasks.contains_key(&self.last)
+                || self.images.contains_key(&self.last);
             if !is_used {
                 return self.last;
             }
@@ -118,6 +125,24 @@ impl Links {
         let number = links.next();
         links.tasks.insert(number, task);
         Some((theme::link(number), number))
+    }
+
+    /// Like [`Links::add`], for a link that opens an image. It is the same one each time.
+    pub fn add_image(&self, image: &Image) -> Style {
+        let mut links = self.0.borrow_mut();
+        if let Some(number) = links.image_numbers.get(&image.id) {
+            return theme::link(*number);
+        }
+        let number = links.next();
+        links.images.insert(number, Rc::new(image.clone()));
+        links.image_numbers.insert(image.id, number);
+        theme::link(number)
+    }
+
+    /// The image that a text with this color of the underline opens.
+    pub fn image(&self, underline: Color) -> Option<Rc<Image>> {
+        let number = theme::link_number(underline)?;
+        self.0.borrow().images.get(&number).cloned()
     }
 
     /// Says which tasks exist. Returns whether they are others than before, so that texts have to
@@ -215,6 +240,10 @@ impl<W: Write> Backend for LinkBackend<W> {
             let unmarked = cells.into_iter().map(|(x, y, cell)| {
                 let mut cell = cell.clone();
                 cell.underline_color = Cell::EMPTY.underline_color;
+                if graphics::is_placeholder(cell.symbol()) {
+                    cell.fg = graphics::color();
+                    cell.modifier = Modifier::empty();
+                }
                 (x, y, cell)
             });
             let cells: Vec<_> = unmarked.collect();

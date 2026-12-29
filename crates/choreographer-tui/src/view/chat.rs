@@ -6,10 +6,9 @@
 
 use super::choice::option_lines;
 use super::output::status_line;
-use super::related::image_label;
 use super::{
-    cut, draw_message, draw_rows, draw_text, form_height, from_edge, mark, message_form, sentence,
-    style, wrap,
+    cut, draw_message, draw_rows, draw_text, form_height, from_edge, mark, message_form, preview,
+    sentence, style, wrap,
 };
 use crate::activity::doing;
 use crate::app::scrollbars::Scrolled;
@@ -194,8 +193,9 @@ pub fn draw_planner(frame: &mut Frame<'_>, app: &App, area: Rect) -> Option<&'st
     for entry in &entries {
         let lines = start..start + entry.height();
         start = lines.end;
+        place_images(app, entry, &lines, room(width), &visible);
         if lines.start >= visible.end {
-            break;
+            continue;
         }
         if let Body::Message(_) = entry.body {
             app.chat_seen.set(app.chat_seen.get().max(entry.id));
@@ -276,7 +276,7 @@ fn entries<'a>(
             Speaker::Event => event_text(app, message, width).len(),
             _ => match question_text(app, index, room) {
                 Some(lines) => lines.len(),
-                None => said(app, &message.text, labels(message), room).len(),
+                None => said_height(app, message, room),
             },
         };
         let text = text + usize::from(message.is_unfinished);
@@ -284,7 +284,7 @@ fn entries<'a>(
         add(message.id, message.speaker, message.at, body, text);
     }
     for sent in &app.sent {
-        let text = said(app, &sent.text, sent_labels(sent), room).len();
+        let text = said(app, &sent.text, sent_lines(sent, room), room).len();
         add(sent.id, Speaker::User, sent.at, Body::Sent(sent), text);
     }
     if !writing.is_empty() {
@@ -309,7 +309,7 @@ fn text_of<'a>(app: &App, entry: &Entry<'a>, width: usize) -> Text<'a> {
     let room = room(width);
     let index = match entry.body {
         Body::Message(index) => index,
-        Body::Sent(sent) => return said(app, &sent.text, sent_labels(sent), room),
+        Body::Sent(sent) => return said(app, &sent.text, sent_lines(sent, room), room),
         Body::Writing(lines) => return Text::Borrowed(lines),
         Body::Status(line) => return Text::Borrowed(std::slice::from_ref(line)),
     };
@@ -319,7 +319,7 @@ fn text_of<'a>(app: &App, entry: &Entry<'a>, width: usize) -> Text<'a> {
     }
     let text = match question_text(app, index, room) {
         Some(lines) => Text::Own(lines),
-        None => said(app, &message.text, labels(message), room),
+        None => said(app, &message.text, image_lines(app, message, room), room),
     };
     if !message.is_unfinished {
         return text;
@@ -329,19 +329,60 @@ fn text_of<'a>(app: &App, entry: &Entry<'a>, width: usize) -> Text<'a> {
     Text::Own(lines)
 }
 
-/// The images of a message by their names.
-fn labels(message: &ChatMessage) -> Vec<String> {
-    message.images.iter().map(image_label).collect()
+/// The images of a message, each with its name below.
+fn image_lines(app: &App, message: &ChatMessage, room: usize) -> Vec<Line<'static>> {
+    let mut lines = Vec::new();
+    for image in &message.images {
+        lines.extend(preview::rows(app, image, room));
+        lines.push(preview::name(app, image, room).into());
+    }
+    lines
 }
 
-/// They get their numbers from the daemon.
-fn sent_labels(sent: &Sent) -> Vec<String> {
+/// They get their numbers from the daemon, and can only be opened when it has them.
+fn sent_lines(sent: &Sent, room: usize) -> Vec<Line<'static>> {
     let names = sent.images.iter();
-    names.map(|i| format!("[image: {}]", i.name())).collect()
+    let names = names.map(|i| cut(&format!("[image: {}]", i.name()), room));
+    names.map(|name| name.fg(theme::SECONDARY).into()).collect()
 }
 
-/// The text of a message with its images below, which have one line each.
-fn said(app: &App, text: &str, images: Vec<String>, room: usize) -> Text<'static> {
+/// Loads the images of a message, whose lines in the conversation these are, if they are near.
+fn place_images(
+    app: &App,
+    entry: &Entry<'_>,
+    lines: &Range<usize>,
+    room: usize,
+    visible: &Range<usize>,
+) {
+    let Body::Message(index) = entry.body else {
+        return;
+    };
+    let message = &app.chat[index];
+    if message.images.is_empty() || question_text(app, index, room).is_some() {
+        return;
+    }
+    // They are the last lines of the text.
+    let mut end = lines.end - entry.foot() - usize::from(message.is_unfinished);
+    for image in message.images.iter().rev() {
+        let start = end - preview::height(app, image, room);
+        preview::place(app, image, room, &(start..end), visible);
+        end = start;
+    }
+}
+
+/// How many lines [`said`] returns, without building those of the images. All messages need this
+/// for each drawing.
+fn said_height(app: &App, message: &ChatMessage, room: usize) -> usize {
+    let images = message.images.iter();
+    let images: usize = images.map(|image| preview::height(app, image, room)).sum();
+    match message.text.is_empty() && images > 0 {
+        true => images,
+        false => app.markdown.format(&message.text, room).len() + images,
+    }
+}
+
+/// The text of a message with the lines of its images below.
+fn said(app: &App, text: &str, images: Vec<Line<'static>>, room: usize) -> Text<'static> {
     let formatted = app.markdown.format(text, room);
     if images.is_empty() {
         return Text::Shared(formatted);
@@ -350,8 +391,7 @@ fn said(app: &App, text: &str, images: Vec<String>, room: usize) -> Text<'static
         true => Vec::new(),
         false => formatted.to_vec(),
     };
-    let images = images.iter().map(|image| cut(image, room));
-    lines.extend(images.map(|image| Line::from(image.fg(theme::SECONDARY))));
+    lines.extend(images);
     Text::Own(lines)
 }
 

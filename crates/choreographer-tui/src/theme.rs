@@ -169,6 +169,12 @@ pub fn mark(number: u32) -> Style {
     Style::new().underline_color(Color::from_u32(number))
 }
 
+/// The color of the text that names a picture for the terminal, see [`crate::graphics`]. Nobody
+/// sees it, because the picture takes its place.
+pub fn picture(number: u32) -> Color {
+    Color::from_u32(number)
+}
+
 /// The label NEEDS YOU, from still at 0 to the height of a flash at 1.
 pub fn needs_you(strength: f32) -> Style {
     Style::new()

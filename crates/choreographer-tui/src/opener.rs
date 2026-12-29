@@ -1,7 +1,7 @@
-//! Opens links with the program of the system.
+//! Opens links and images with the program of the system.
 
-use crate::links::Address;
 use choreographer_client::start;
+use std::ffi::{OsStr, OsString};
 use std::os::unix::process::CommandExt;
 use std::process::{Command, Stdio};
 use std::thread::{self, JoinHandle};
@@ -12,21 +12,22 @@ const PROGRAM: &str = if cfg!(target_os = "macos") {
     "xdg-open"
 };
 
-/// Opens an address without waiting for it. Calls `report` with the reason if that fails.
-pub fn open(address: &Address, report: impl FnOnce(String) + Send + 'static) {
-    open_with(PROGRAM, address, report);
+/// Opens an address or an absolute path without waiting for it. Calls `report` with the reason if
+/// that fails.
+pub fn open(target: impl AsRef<OsStr>, report: impl FnOnce(String) + Send + 'static) {
+    open_with(PROGRAM, target.as_ref().to_owned(), report);
 }
 
 fn open_with(
     program: &str,
-    address: &Address,
+    target: OsString,
     report: impl FnOnce(String) + Send + 'static,
 ) -> JoinHandle<()> {
     let mut command = Command::new(program);
     // Its output would be written over the screen. In a group of its own, a browser that it starts
     // does not end with the terminal.
     command
-        .arg(address.as_str())
+        .arg(target)
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::null())
@@ -51,8 +52,8 @@ mod tests {
     /// What is reported when this program gets an address.
     fn reported(program: &str) -> Vec<String> {
         let (sender, reports) = channel();
-        let address = Address::new("https://a.example/?a=1&b=$(c);d").unwrap();
-        let thread = open_with(program, &address, move |error| sender.send(error).unwrap());
+        let address = "https://a.example/?a=1&b=$(c);d".into();
+        let thread = open_with(program, address, move |error| sender.send(error).unwrap());
         thread.join().unwrap();
         reports.iter().collect()
     }

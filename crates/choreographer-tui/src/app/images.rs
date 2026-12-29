@@ -5,7 +5,7 @@ use crate::arrival::{Arrived, NOTHING, may_be_paths, too_many};
 use crate::form::{Form, Purpose};
 use crate::panes::Pane;
 use choreographer_core::graph::{Progress, TaskId};
-use choreographer_core::image::{ImageId, MAX_IMAGES};
+use choreographer_core::image::{Image, ImageId, MAX_IMAGES};
 use choreographer_core::protocol::Command;
 
 /// What an image is added to.
@@ -143,6 +143,16 @@ impl App {
         })
     }
 
+    /// Opens an image in the program of the system.
+    pub(super) fn open_image(&mut self, image: &Image) -> Vec<Action> {
+        let name = image.name.clone();
+        if let Some(path) = self.previews.path(&image.file) {
+            return vec![Action::OpenImage { path, name }];
+        }
+        self.notice = Some(format!("The file of {name} is not there any more"));
+        Vec::new()
+    }
+
     /// Leaves the images of messages on their way to the daemon, because this TUI ends.
     pub fn keep_sent(&self) {
         let waiting = self.sent.iter().filter(|sent| sent.problem.is_none());
@@ -161,7 +171,6 @@ mod tests {
     use crate::view::tests::{click, sized};
     use choreographer_client::images::{Draft, Drafts};
     use choreographer_core::assignment::AssignmentState;
-    use choreographer_core::image::Image;
     use choreographer_core::project::ProjectState;
     use choreographer_core::protocol::Reply;
     use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
@@ -258,7 +267,7 @@ mod tests {
             press(&mut app, ']');
             sized(&app, 120, 40);
             if app.related_row() == Some(crate::app::related::Row::Image(ImageId(7))) {
-                app.update(Message::Key(KeyCode::Enter.into()));
+                press(&mut app, 'x');
             }
         }
         assert!(sized(&app, 120, 40).contains("Remove shot.png"));

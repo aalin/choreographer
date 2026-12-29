@@ -16,6 +16,7 @@ mod models;
 pub mod output;
 mod plan;
 mod pointed;
+mod preview;
 mod progress;
 mod question;
 mod ready;
@@ -75,6 +76,7 @@ fn draw_screen(frame: &mut Frame<'_>, app: &App) {
     let tasks = app.plan.graph.tasks.iter();
     app.markdown.know_tasks(tasks.map(|task| task.id));
     app.markdown.start_frame();
+    app.previews.start_frame();
     app.animations.start_frame();
     let base = Style::new().fg(theme::TEXT).bg(theme::BACKGROUND);
     let area = frame.area();
@@ -1126,7 +1128,9 @@ fn details_hints(app: &App) -> Vec<Hint> {
     match app.related_row() {
         Some(Row::Task(..)) => hints.push(("enter", "open task")),
         Some(Row::Fold(_)) => hints.push(("enter", "more or fewer")),
-        Some(Row::Image(_)) => hints.push(("enter", "remove image")),
+        Some(Row::Image(_)) => {
+            hints.extend([("enter", "open image"), ("x", "remove image")]);
+        }
         None => {}
     }
     hints.extend(work_hints(app));
@@ -3223,7 +3227,7 @@ pub(crate) mod tests {
         let mut app = chat("Text");
         let address = format!("https://a.example/{}end", "long/".repeat(20));
         app.update(Message::NotOpened {
-            address: crate::links::Address::new(&address).unwrap(),
+            address: address.clone(),
             error: "xdg-open cannot be started: not found".into(),
         });
         let shown = texts(&cells(&app, 80, 24)).concat().replace(' ', "");

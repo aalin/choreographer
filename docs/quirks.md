@@ -96,6 +96,20 @@ Tried on 2026-12-28 with the real Claude Code 2.1.358 and codex-cli 0.180.0 on m
 - **[kitty](https://sw.kovidgoyal.net/kitty/pointer-shapes/) has a shape for each screen**, and an empty name brings back the default one. So the shape is reset before the alternate screen is left. [Ghostty](https://ghostty.org/docs/vt/osc/22) does not document an empty name, so `default` is sent as well.
 - **Terminals do not report that the pointer leaves the window.** The highlight stays until the terminal loses the focus, a key is pressed, or the pointer comes back.
 
+`graphics.rs` shows images with the [graphics protocol of kitty](https://sw.kovidgoyal.net/kitty/graphics-protocol/) and Unicode placeholders. "Tried" means with a server of Rex 1.0.1 without a window, so nobody has seen a picture there. The rest is from the source code in December 2026.
+
+| Terminal | Placeholders | The query for features (`e=T,U=1`) |
+| --- | --- | --- |
+| Rex 1.0.1 | Yes, with the code of Ghostty. (Tried) | An error about something else (Tried) |
+| kitty | Since 0.28, and our query works since 0.31 at the latest | Since 0.50 |
+| Ghostty | Yes, our query works in 1.3.1 and later | Not found in its source code |
+
+- **A placement that must fail shows the support.** The query for features is too new. All three refuse a placeholder with a parent, with an error that says "virtual placement", before they look for the image. So nothing is stored.
+- **Crossterm reports the answer as keys**, beginning with alt+_ and G. `Answers` takes them out again. Everything else that we send has `q=2`, so there are no more answers.
+- **The color of the text has only the lower 24 bits of the number of an image.** The upper 8 are a third mark in the cell, so the color of the underline stays free for the marks of links.
+- **Clearing the screen keeps the images**, also after the size of the window has changed. They have to be deleted by their numbers. Each screen of kitty has its own, so this happens before the alternate screen is left.
+- **Tmux takes the query for a title**, so it is not sent there.
+
 ## Tests
 
 - **`write` in the script of a fake planner streams a message** word by word, and `begin_text` and `piece` send single pieces.
