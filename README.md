@@ -199,26 +199,28 @@ max_heavy_commands = 2          # builds and tests that run at the same time
 heavy_commands = ["cargo test", "make", "bin/build"]   # replaces the list for workers
 notifications = true            # the terminal tells you when something needs you
 animations = true               # panes slide in and out, NEEDS YOU pulses
-provider = "claude"             # or "codex", for workers, reviewers and the planner
+provider = "claude"             # or "codex", for everything that names no other
 
 [claude]
 program = "claude"
-model = "sonnet"                # for all roles, otherwise Claude's own default
+model = "claude-opus-5-6"       # for all roles, otherwise Claude's own default
 
-[claude.planner]                # each role can have its own model and effort
+[roles.planner]                 # each role can have its own model and effort
 effort = "high"                 # low, medium, high, xhigh or max
 
-[claude.worker]
-model = "opus"
+[roles.worker]
+model = "claude-opus-5-6"
 
-[claude.reviewer]
-model = "sonnet"
+[roles.reviewer]
+provider = "claude"             # if you want to name it, see below
+model = "claude-opus-5-6"
 effort = "medium"
 
-[[claude.models]]               # can be chosen for single tasks, as many as you like
+[[models]]                      # can be chosen for single tasks, as many as you like
 name = "small"
-model = "haiku"
-# effort = "low"                # if it needs one
+provider = "claude"             # needed if the general provider is "codex"
+model = "claude-haiku-5-5"
+effort = "low"                  # if it needs one
 good_for = "cheap, for small and clear tasks"
 
 [codex]
@@ -229,11 +231,12 @@ model = "..."                   # otherwise from your Codex settings
 Changes in both files apply within a few seconds, without a restart. A deleted file means the defaults.
 
 - **Without a setting for the model or the effort, Claude gets no option for it** and uses its own default.
-- **The planner can choose one of `[[claude.models]]` for a task**, and gives a reason. It is told to choose a cheaper one only for small, clear tasks with little risk. All other tasks use the setting for workers. What you choose yourself with `M` stays, also if the planner writes new instructions. Reviewers always use their own setting.
+- **The planner can choose one of `[[models]]` for a task**, and gives a reason. It is told to choose a cheaper one only for small, clear tasks with little risk. All other tasks use the setting for workers. What you choose yourself with `M` stays, also if the planner writes new instructions. Reviewers always use their own setting.
 - **An entry replaces both settings for workers.** Without an `effort` in it, none is passed.
 - **A task keeps the choice in all its runs**, also after comments and conflicts. The name is looked up for each run, so a change of its entry applies to the next one. If the name is gone, the task uses the default, and the log says so.
 - **If a model does not exist**, the work fails with a message and does not start again by itself. Correct the name in the file and press `r`.
-- With Codex, only `model` under `[codex]` counts, and no models are offered for tasks.
+- **All roles still run with the general `provider`.** Another one in `[roles.*]` is a mistake.
+- **With Codex, set the model for all roles under `[codex]`.** A `model` or `effort` in `[roles.*]` is a mistake then. No models are offered for tasks. `[[models]]` can only have Claude models so far, and with Codex as the general provider, each entry needs `provider = "claude"`.
 - **Work that runs goes on with the settings that it started with**, such as its provider, model, checks and limits. New runs use the new ones. With fewer workers, nothing is stopped, but nothing starts until there is room.
 - **If the provider changed**, running agents finish with the old one. After that, open work continues in a new session that is told everything about the task.
 - **With fewer turns for heavy commands**, those that run keep theirs. New ones start when there is room. A command that already waits gets its turn under the new number.

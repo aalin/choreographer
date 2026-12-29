@@ -2,10 +2,10 @@
 //! that is specific to one program is in its own module.
 
 pub(crate) mod calls;
-mod claude;
+pub mod claude;
 mod codex;
 
-use crate::config::{Claude, Codex, Provider};
+use crate::config::{Codex, Provider};
 use crate::images::Attached;
 use crate::writing::Step;
 use crate::{Result, text};
@@ -223,7 +223,7 @@ impl Role {
 /// The program that runs the agents, with its settings.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Agent {
-    Claude(Claude),
+    Claude(claude::Settings),
     Codex(Codex),
 }
 

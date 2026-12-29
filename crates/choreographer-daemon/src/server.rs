@@ -1764,7 +1764,7 @@ pub(crate) mod tests {
         let temp = tempfile::tempdir().unwrap();
         let (paths, mut state) = state(temp.path());
         let project = state.store.project_at(temp.path()).unwrap().id;
-        let small = "[[claude.models]]\nname = 'small'\nmodel = 'haiku'\ngood_for = 'texts'";
+        let small = "[[models]]\nname = 'small'\nmodel = 'haiku'\ngood_for = 'texts'";
         let settings = |models: &str| format!("[claude]\nmodel = 'opus'\n{models}");
         write_earlier(paths.config(), &settings(small));
         state.reload(&paths);
@@ -1796,7 +1796,7 @@ pub(crate) mod tests {
             let Agent::Claude(claude) = job.context.agent else {
                 panic!("it is Claude");
             };
-            [Role::Worker, Role::Reviewer].map(|role| claude.settings_for(role).model.unwrap())
+            [Role::Worker, Role::Reviewer].map(|role| claude.options(role).model.clone().unwrap())
         };
         for _ in 0..2 {
             assert_eq!(run(&mut state), ["haiku", "opus"]);

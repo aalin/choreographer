@@ -262,7 +262,7 @@ impl State {
         // Not in the instructions, because a change there makes the cache of the session useless.
         let offered = self.global.config.offered_models();
         if !offered.is_empty() && (session.is_none() || !wanted.is_empty()) {
-            parts.push(offer(offered));
+            parts.push(offer(&offered));
         }
         let view = self.view(&project)?;
         let (revision, _) = self.store.graph(id)?;
@@ -973,13 +973,14 @@ mod tests {
         let mut planner = Planner::new(temp.path());
         planner.say(Speaker::User, "Hello");
         assert!(!planner.start().prompt.contains("offers these models"));
-        let offered = Offered {
+        let offered = crate::config::Model {
             name: "small".into(),
+            provider: None,
             model: "haiku".into(),
             effort: None,
             good_for: "cheap, for small tasks".into(),
         };
-        planner.state.global.config.claude.models = vec![offered];
+        planner.state.global.config.models = vec![offered];
         assert!(
             planner
                 .start()
