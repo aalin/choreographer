@@ -1,6 +1,7 @@
 //! The board: all tasks as cards, in columns by stage.
 
 use super::plan::first_step;
+use super::progress;
 use super::state::State;
 use super::status::latest;
 use super::style::{self, CURRENT};
@@ -340,7 +341,7 @@ fn says(app: &App, card: &Card) -> String {
         Selection::Task(task) => app.work_on(task),
         Selection::Work(id) => app.assignments.iter().find(|work| work.id == id),
     };
-    let latest = work.and_then(|work| latest(app, work));
+    let latest = work.and_then(|work| progress::short(app, work).or_else(|| latest(app, work)));
     match (&card.state, latest) {
         (State::Working, Some(latest)) => latest,
         (State::AgentReviews, Some(latest)) => format!("reviewer: {latest}"),

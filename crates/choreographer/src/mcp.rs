@@ -2,6 +2,7 @@
 //! connected can read and change plans, and control projects and their work.
 
 use choreographer_client::{Client, Paths, RUN_VARIABLE, TOKEN_VARIABLE};
+use choreographer_core::progress::{MAX_NOTE, MAX_STEP, MAX_STEPS};
 use choreographer_core::protocol::{AgentCall, Command, ConnectedCall, Reply};
 use clap::ValueEnum;
 use serde_json::{Value, from_value, json};
@@ -117,6 +118,9 @@ fn read_call(params: &Value, role: Role) -> Result<Call, String> {
     }
     call["tool"] = params["name"].clone();
     let call = match role {
+        Role::Worker if params["name"] == "report_progress" => {
+            from_value(call).map(|report| Call::Agent(AgentCall::Progress(report)))
+        }
         Role::Worker => from_value(call).map(|call| Call::Agent(AgentCall::Worker(call))),
         Role::Planner => from_value(call).map(|call| Call::Agent(AgentCall::Plan(call))),
         Role::Reviewer if params["name"] == "submit_review" => {
@@ -455,6 +459,33 @@ fn planning_tools() -> Value {
 fn worker_tools() -> Value {
     json!([
         {
+            "name": "report_progress",
+            "description": "Tell the user where you are in your task. Call it before your first change, and when you begin the next step or change the list. Your turn goes on after this call.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "steps": {
+                        "type": "array",
+                        "items": { "type": "string", "maxLength": MAX_STEP },
+                        "minItems": 1,
+                        "maxItems": MAX_STEPS,
+                        "description": "All steps of the task in their order, each in a few words such as \"Write the tests\". Send the whole list each time, also the finished steps."
+                    },
+                    "done": {
+                        "type": "integer",
+                        "minimum": 0,
+                        "description": "How many steps are finished, counted from the first. You begin the one after them now."
+                    },
+                    "note": {
+                        "type": "string",
+                        "maxLength": MAX_NOTE,
+                        "description": "One or two sentences for somebody who does not look at the code: what you did, what you found out, what comes next."
+                    }
+                },
+                "required": ["steps", "done", "note"]
+            }
+        },
+        {
             "name": "submit_work",
             "description": "Report that the task is complete. End your turn after this call.",
             "inputSchema": {
@@ -500,6 +531,7 @@ mod tests {
     use super::*;
     use choreographer_core::assignment::AssignmentId;
     use choreographer_core::assignment::Outcome;
+    use choreographer_core::progress::ProgressReport;
     use choreographer_core::protocol::{ControlCall, PlanCall, WorkerCall};
     use std::cell::RefCell;
 
@@ -522,6 +554,53 @@ mod tests {
         let (outcome, summary) = (Outcome::Changed, "Done".into());
         let expected = WorkerCall::SubmitWork { outcome, summary };
         assert_eq!(call, Some(Call::Agent(AgentCall::Worker(expected))));
+    }
+
+    #[test]
+    fn progress_is_not_a_result_and_the_answer_of_the_daemon_is_passed_on() {
+        let arguments = json!({"steps": ["Read", "Write"], "done": 1, "note": "Half"});
+        let (result, received) = call(Role::Worker, "report_progress", arguments.clone());
+        assert_eq!(result["content"][0]["text"], "fine");
+        let report = ProgressReport {
+            steps: vec!["Read".into(), "Write".into()],
+            done: 1,
+            note: "Half".into(),
+        };
+        let expected = Call::Agent(AgentCall::Progress(report));
+        assert_eq!(received, Some(expected));
+        for role in [Role::Planner, Role::Reviewer, Role::User] {
+            let (result, received) = call(role, "report_progress", arguments.clone());
+            assert_eq!((result["isError"].clone(), received), (json!(true), None));
+        }
+        for (name, value) in [
+            ("steps", json!("Read")),
+            ("done", json!(-1)),
+            ("note", json!(null)),
+        ] {
+            let mut arguments = arguments.clone();
+            arguments[name] = value;
+            let (result, received) = call(Role::Worker, "report_progress", arguments);
+            assert_eq!((result["isError"].clone(), received), (json!(true), None));
+        }
+    }
+
+    #[test]
+    fn each_role_has_its_own_tools() {
+        let names = |role| -> Vec<String> {
+            let tools = tools(role);
+            let tools = tools.as_array().unwrap().iter();
+            tools
+                .map(|tool| tool["name"].as_str().unwrap().into())
+                .collect()
+        };
+        let worker = ["report_progress", "submit_work", "ask_question"];
+        assert_eq!(names(Role::Worker), worker);
+        assert_eq!(names(Role::Reviewer), ["submit_review"]);
+        for role in [Role::Planner, Role::User] {
+            let names = names(role);
+            assert!(names.contains(&"read_plan".into()));
+            assert!(worker.iter().all(|name| !names.contains(&(*name).into())));
+        }
     }
 
     #[test]

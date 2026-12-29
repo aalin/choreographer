@@ -3,7 +3,7 @@
 use super::state::{self, State};
 use super::{
     cut, draw_form, draw_growing, draw_lines, draw_notes, draw_rows, form_height, from_edge, graph,
-    help, model, notes, plan, question_lines, review, style, usage, with_bar, wrap,
+    help, model, notes, plan, progress, question_lines, review, style, usage, with_bar, wrap,
 };
 use crate::app::{App, Selection, View};
 use crate::mouse::Target;
@@ -57,7 +57,12 @@ pub fn draw_details(frame: &mut Frame<'_>, app: &App, area: Rect) -> Option<&'st
         View::Log => draw_log(frame, app, area),
         View::Output => {
             let work = app.work()?;
+            let area = progress::draw_above(frame, app, work, area);
             draw_output(frame, app, work, area)
+        }
+        View::Progress => {
+            let work = app.work()?;
+            progress::draw_progress(frame, app, work, area)
         }
         View::Instructions => {
             let task = app.selected_task()?;

@@ -2081,6 +2081,93 @@ fn the_model_of_a_worker_arrives_while_it_works() {
 }
 
 #[test]
+fn progress_arrives_while_the_worker_goes_on_and_stays_for_the_next_run() {
+    let workers = Workers::new();
+    let mut client = workers.setup.open();
+    let mut watching = workers.setup.open();
+    let (go, log) = (workers.file("go"), workers.file("log"));
+    let script = format!(
+        r#"if [ $turn = 1 ]; then
+            report '"Read","Write"' 0 'I begin.' >> '{log}'
+            report '"Read"' 2 'Too many.' >> '{log}'
+            {}
+            echo 1 > new
+            submit changed Done
+            report '"Read","Write"' 0 'Too late.' >> '{log}'
+        else
+            report '"Read","Write","Improve"' 2 'I improve it.' >> '{log}'
+            echo 2 > new
+            submit changed Again
+        fi"#,
+        after(&go, r#"report '"Read","Write"' 1 'I write.' >> '{log}'"#)
+            .replace("{log}", &log.display().to_string()),
+        log = log.display()
+    );
+    add(&mut client, &workers, "Reports", &script);
+    // The numbers of finished steps and of notes, as they reach a client.
+    let mut next = |notes: usize| loop {
+        if let Event::AssignmentChanged { assignment } = watching.next_event().unwrap()
+            && assignment.progress.notes.len() == notes
+        {
+            break assignment;
+        }
+    };
+    let first = next(1);
+    assert_eq!(first.state, AssignmentState::Running);
+    assert_eq!(
+        (&*first.progress.steps[1], first.progress.done),
+        ("Write", 0)
+    );
+    fs::write(go, "").unwrap();
+    let second = next(2);
+    assert_eq!(second.state, AssignmentState::Running);
+    assert_eq!(second.progress.done, 1);
+    assert_eq!(second.progress.notes[1].text, "I write.");
+
+    let reviewed = review(&mut client, &workers, 0);
+    let finished = assignments(&mut client, &workers).remove(0);
+    assert_eq!(finished.summary.as_deref(), Some("Done"));
+    assert_eq!((finished.runs.len(), finished.progress.notes.len()), (1, 2));
+    assert_eq!(finished.progress.done, 2, "the last step is finished, too");
+    let answers = fs::read_to_string(&log).unwrap();
+    let answers: Vec<_> = answers.lines().collect();
+    assert_eq!(answers.len(), 4, "{answers:?}");
+    for (answer, text) in answers.iter().zip([
+        "Go on with your work",
+        "done is 2, but the list has only 1",
+        "Go on with your work",
+        "you already ended your work",
+    ]) {
+        assert!(answer.contains(text), "{answer}");
+    }
+
+    drop(client);
+    assert!(workers.setup.run(&["daemon", "stop"]).status.success());
+    let mut client = workers.setup.open();
+    let kept = assignments(&mut client, &workers).remove(0);
+    assert_eq!(kept.progress, finished.progress);
+    request_changes(&mut client, &reviewed, "Improve it");
+    eventually("the second run is finished", || {
+        let work = assignments(&mut client, &workers).remove(0);
+        work.summary.as_deref() == Some("Again") && work.state == AssignmentState::InReview
+    });
+    let progress = assignments(&mut client, &workers).remove(0).progress;
+    assert_eq!((progress.steps.len(), progress.done), (3, 3));
+    let notes: Vec<_> = progress.notes.iter().map(|note| &*note.text).collect();
+    assert_eq!(notes, ["I begin.", "I write.", "I improve it."]);
+}
+
+#[test]
+fn a_report_after_a_question_changes_nothing() {
+    let workers = Workers::with_codex();
+    let mut client = workers.setup.open();
+    let script = r#"report '"One"' 0 'I begin.'; ask 'Which?'; report '"One"' 1 'Too late.'"#;
+    add(&mut client, &workers, "Asks", script);
+    let asking = wait(&mut client, &workers, AssignmentState::NeedsInput);
+    assert_eq!((asking.progress.done, asking.progress.notes.len()), (0, 1));
+}
+
+#[test]
 fn the_model_of_the_planner_arrives_while_it_works() {
     let workers = Workers::new();
     fs::write(workers.file("model-planner"), "claude-opus-5-6").unwrap();
@@ -2340,9 +2427,11 @@ fn a_session_that_codex_does_not_know_is_replaced() {
 
 /// Starts a task that asks in the first session and finishes in any other.
 fn ask_once(client: &mut Client, workers: &Workers) -> AssignmentId {
-    let script = "if [ ! -e \"$sessions/../asked\" ]; then
-            touch \"$sessions/../asked\"; ask 'Continue?'
-        else submit no_change Done; fi";
+    let script = r#"if [ ! -e "$sessions/../asked" ]; then
+            touch "$sessions/../asked"
+            report '"Look","Write"' 1 'I looked.' >/dev/null
+            ask 'Continue?'
+        else submit no_change Done; fi"#;
     add(client, workers, "Forgotten", script);
     wait(client, workers, AssignmentState::NeedsInput).id
 }
@@ -2350,6 +2439,8 @@ fn ask_once(client: &mut Client, workers: &Workers) -> AssignmentId {
 fn assert_knows_everything(message: &str) {
     assert!(message.starts_with("Forgotten"), "{message}");
     assert!(message.contains("Continue?\nAnswer: yes"), "{message}");
+    let progress = "- [x] Look\n- [ ] Write\nThe last note: I looked.";
+    assert!(message.contains(progress), "{message}");
 }
 
 #[test]

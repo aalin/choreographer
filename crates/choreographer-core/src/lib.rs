@@ -3,6 +3,7 @@
 pub mod assignment;
 pub mod graph;
 pub mod limits;
+pub mod progress;
 pub mod project;
 pub mod protocol;
 pub mod scheduler;

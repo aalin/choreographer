@@ -482,6 +482,18 @@ fn prompt(assignment: &StoredAssignment, answers: &[(String, String)]) -> String
     for (question, answer) in answers {
         parts.push(format!("Earlier question: {question}\nAnswer: {answer}"));
     }
+    let progress = &assignment.shown.progress;
+    if !progress.steps.is_empty() {
+        let mut text = String::from("The progress that was reported so far:");
+        for (index, step) in progress.steps.iter().enumerate() {
+            let mark = if index < progress.done { "x" } else { " " };
+            text += &format!("\n- [{mark}] {step}");
+        }
+        if let Some(note) = progress.notes.last() {
+            text += &format!("\nThe last note: {}", note.text);
+        }
+        parts.push(text);
+    }
     parts.push(assignment.prompt.clone());
     parts.retain(|part| !part.is_empty());
     parts.join("\n\n")

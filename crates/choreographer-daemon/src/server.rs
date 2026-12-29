@@ -18,6 +18,7 @@ use choreographer_core::assignment::{
 };
 use choreographer_core::graph::{Author, TaskId};
 use choreographer_core::limits::Limits;
+use choreographer_core::progress::ProgressReport;
 use choreographer_core::project::{Intent, Project, ProjectId, ProjectState};
 use choreographer_core::protocol::{
     AgentCall, Command, ConnectedCall, ControlCall, Event, Hello, Opened, PROTOCOL, Reply, Request,
@@ -1016,6 +1017,9 @@ impl State {
             (Owner::Assignment(_), AgentCall::Worker(call)) if active.role == Role::Worker => {
                 self.report(owner, call)
             }
+            (Owner::Assignment(id), AgentCall::Progress(report)) if active.role == Role::Worker => {
+                self.progress(id, report)
+            }
             (Owner::Assignment(_), AgentCall::Review(verdict)) if active.role == Role::Reviewer => {
                 if verdict.comment.trim().is_empty() && !verdict.approved {
                     return Err(Error("say what has to change".into()));
@@ -1049,6 +1053,25 @@ impl State {
         }
         active.report = Some(call);
         Ok(Reply::Done)
+    }
+
+    /// Keeps where a worker is in its task, and tells the clients. The run goes on.
+    fn progress(&mut self, id: AssignmentId, report: ProgressReport) -> Result<Reply> {
+        if self.runs[&Owner::Assignment(id)].report.is_some() {
+            return Err(Error(
+                "you already ended your work in this turn, so nothing was recorded. End your \
+                 turn now."
+                    .into(),
+            ));
+        }
+        let report = report.checked().map_err(Error)?;
+        self.store.report_progress(id, &report)?;
+        let found = self.store.assignment(id)?;
+        let assignment = found.shown;
+        self.publish(found.project, Event::AssignmentChanged { assignment });
+        Ok(Reply::Text {
+            text: "Noted. Go on with your work.".into(),
+        })
     }
 
     pub(crate) fn activity_lines(&self, id: AssignmentId) -> Result<Vec<String>> {

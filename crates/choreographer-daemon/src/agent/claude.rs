@@ -188,6 +188,8 @@ mod tests {
             assert_eq!(after("--tools").is_some(), role != Role::Worker);
             let tools = after("--allowedTools").unwrap();
             assert_eq!(tools.split(',').count(), role.tools().len());
+            let reports = tools.contains("mcp__choreographer__report_progress");
+            assert_eq!(reports, role == Role::Worker);
             assert!(!line.join(" ").contains("secret-token"));
 
             let file = temp.path().join("mcp.json");

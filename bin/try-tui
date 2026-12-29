@@ -87,7 +87,10 @@ submit changed "The database has a table for orders."
 END
 cat >"$temp/work/orders" <<'END'
 say "I read src/orders.rs first."
+steps='"Read how orders are used","Write save and load","Run the tests"'
 if [ "$turn" = 1 ]; then
+	report "$steps" 0 "Orders only exist in memory so far. I look at who uses them." >/dev/null
+	report "$steps" 1 "Only the checkout uses \`orders.rs\`, so the change stays small. Next I write save and load." >/dev/null
 	cat > src/orders.rs <<'CODE'
 use crate::database::Database;
 
@@ -106,17 +109,25 @@ pub fn load(database: &Database, id: u64) -> Option<Order> {
 }
 CODE
 else
+	report "$steps,\"Make the changes from your review\"" 3 "I read your comments and start with the first one." >/dev/null
 	echo "// Changed after your review, turn $turn" >> src/orders.rs
 fi
 say "The orders are saved now. I run the tests."
+[ "$turn" != 1 ] || report "$steps" 2 "Orders survive a restart now. An order that does not exist is no error. Last, I run the tests." >/dev/null
 submit changed "$(cat "$sessions/../work/orders.summary")"
 END
 cat >"$temp/work/receipt" <<'END'
 say "$(cat "$sessions/../work/receipt.message")"
+steps='"Find out how to send mail","Choose what the mail contains","Write the template","Send it after the payment","Test it with a local mail server","Describe the settings"'
+report "$steps" 0 "I look at what the shop already has for mail." >/dev/null
+report "$steps" 1 "There is nothing for mail yet, so I add a small module. It needs only the address of a mail server." >/dev/null
+report "$steps" 2 "The mail has all items, the total and the number of the order. Next I write the template, first as plain text and then as HTML." >/dev/null
 number=1
 while [ "$number" -le 600 ]; do
 	limits $((39 + number / 30)) 37
-	say "Step $number: I try the next template."
+	say "Try $number: I look at the next template."
+	# It goes on after a minute, so that you see the progress change.
+	[ "$number" != 7 ] || report "$steps" 3 "The template works in the three mail programs that I tried. Next I send it after the payment." >/dev/null
 	pause 3
 	use_tool Write file_path "$PWD/src/receipt.rs"
 	pause 3
@@ -129,6 +140,7 @@ END
 cat >"$temp/work/search" <<'END'
 use_model claude-sonnet-5-6-20261015
 say "I add a search for products."
+report '"Find products by a part of the name","Sort the best result first"' 0 "A small task. I start with the names." >/dev/null
 number=1
 while [ "$number" -le 450 ]; do
 	use_tool Grep pattern "fn search"
@@ -144,6 +156,9 @@ END
 cat >"$temp/work/login" <<'END'
 if [ "$turn" = 1 ]; then
 	say "I compared two ways to store passwords."
+	steps='"Compare ways to store passwords","Store them","Check the log for passwords"'
+	report "$steps" 0 "I compare two ways to store passwords safely." >/dev/null
+	report "$steps" 1 "Both ways are safe enough. The better one needs a new dependency, so I ask you first." >/dev/null
 	question=$(cat "$sessions/../work/login.question")
 	call ask_question "{\"question\":\"$question\",\"options\":[\"yes, take \`argon2\`\",\"no, stay with \`bcrypt\`\"]}" >/dev/null
 else

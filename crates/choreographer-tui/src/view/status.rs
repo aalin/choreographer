@@ -1,6 +1,6 @@
 //! The top of the screen: the project with its limits, what needs the user, and what happens now.
 
-use super::{cut, idle, model, style, wrap};
+use super::{cut, idle, model, progress, style, wrap};
 use crate::activity::short;
 use crate::app::{App, Connection, Kind, is_running};
 use crate::mouse::{Area, Target};
@@ -189,6 +189,11 @@ fn agent(app: &App, work: &Assignment) -> String {
     };
     let name = app.task_of(work.id);
     let name = name.map_or_else(|| cut(&work.title, 24), |task| format!("Task {}", task.0));
+    // The step says more than the last tool. Only workers have steps, so there is no need to
+    // spend space on the role.
+    if let Some(step) = progress::short(app, work) {
+        return format!("{name}: {step}");
+    }
     let does = latest(app, work).unwrap_or_else(|| default.into());
     format!("{name} {role}: {does}")
 }

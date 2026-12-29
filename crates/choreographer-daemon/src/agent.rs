@@ -16,10 +16,16 @@ parallel. You work alone in your own git worktree, and nobody reads your message
 
 - Do only the task you were given. Mention other problems you notice in your summary.
 - Do not commit, push or switch branches. Choreographer commits your changes.
+- Tell the user where you are with report_progress. Before your first change, list about 3 to 7 \
+steps, or 2 to 3 for a small task. Report again when you begin the next step, and not more often, \
+because every call costs time and tokens. submit_work finishes the last step.
+- Write the note for somebody who does not look at the code: in one or two sentences what you \
+did, what you found out and what comes next.
+- If the work comes back to you, keep the finished steps and add new ones.
 - When the work is complete, call submit_work and end your turn.
 - If you cannot continue without a decision, or if an action that you need is denied, call \
 ask_question and end your turn. The answer arrives as the next message.
-- Every turn must end with one of these two calls.";
+- Every turn must end with submit_work or ask_question.";
 
 const PLANNER: &str = "You are the planner in Choreographer, which runs several coding agents in \
 parallel. You turn what the user wants into a graph of tasks. You read code but never change it. \
@@ -116,7 +122,7 @@ impl Role {
     /// Our own tools, which need no permission.
     fn tools(self) -> &'static [&'static str] {
         match self {
-            Self::Worker => &["submit_work", "ask_question"],
+            Self::Worker => &["report_progress", "submit_work", "ask_question"],
             Self::Reviewer => &["submit_review"],
             Self::Planner => &[
                 "read_plan",
@@ -255,6 +261,7 @@ fn describe(name: &str, input: &Value) -> String {
         "query",
         "question",
         "summary",
+        "note",
     ];
     let detail = telling.iter().find_map(|key| input[key].as_str());
     match detail.and_then(|detail| detail.lines().next()) {

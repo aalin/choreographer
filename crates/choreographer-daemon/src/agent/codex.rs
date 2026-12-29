@@ -254,6 +254,9 @@ mod tests {
             assert_eq!(server["env"]["CHOREOGRAPHER_HOME"].as_str(), Some("/h"));
             let tools = server["enabled_tools"].as_array().unwrap();
             assert_eq!(tools.len(), role.tools().len());
+            let mut tools = tools.iter();
+            let reports = tools.any(|tool| tool.as_str() == Some("report_progress"));
+            assert_eq!(reports, role == Role::Worker);
         }
     }
 

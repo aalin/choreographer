@@ -7,12 +7,13 @@
 use crate::assignment::{Assignment, AssignmentId, Outcome, Review};
 use crate::graph::{Edit, Graph, Progress, Proposal, ProposalId, Readiness, TaskId};
 use crate::limits::Limits;
+use crate::progress::ProgressReport;
 use crate::project::{Project, ProjectId};
 use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
 
 /// Increase this whenever a message changes in a way that older programs cannot read.
-pub const PROTOCOL: u32 = 6;
+pub const PROTOCOL: u32 = 7;
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Hello {
@@ -157,6 +158,8 @@ pub enum Command {
 #[serde(rename_all = "snake_case")]
 pub enum AgentCall {
     Worker(WorkerCall),
+    /// A worker says where it is in its task. Not a [`WorkerCall`], because its turn goes on.
+    Progress(ProgressReport),
     Plan(PlanCall),
     Review(Verdict),
 }
@@ -236,7 +239,7 @@ pub struct Verdict {
     pub comment: String,
 }
 
-/// What a worker reports. Each of these ends its turn.
+/// How a worker ends its turn. Progress on the way is [`AgentCall::Progress`].
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "tool", rename_all = "snake_case")]
 pub enum WorkerCall {

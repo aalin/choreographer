@@ -1,5 +1,6 @@
 //! What happens to an assignment when one of its runs ends.
 
+use crate::progress::WorkProgress;
 use crate::usage::{RunUsage, Usage};
 use serde::{Deserialize, Serialize};
 
@@ -90,6 +91,7 @@ pub struct Assignment {
     pub usage: Usage,
     /// Oldest first.
     pub runs: Vec<RunUsage>,
+    pub progress: Box<WorkProgress>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

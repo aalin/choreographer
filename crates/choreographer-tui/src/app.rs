@@ -108,6 +108,8 @@ pub enum View {
     Changes,
     /// What the worker did.
     Output,
+    /// The steps of the worker, and its notes.
+    Progress,
     /// What the worker has to do.
     Instructions,
     Review,
@@ -633,7 +635,7 @@ impl App {
             return self.review_key(key).then(Vec::new);
         }
         // The graph and the log do not show the work of one task.
-        let shows_work = matches!(view, View::Output | View::Instructions);
+        let shows_work = matches!(view, View::Output | View::Progress | View::Instructions);
         let work = self.work().filter(|_| shows_work)?;
         let (assignment, state) = (work.id, work.state);
         match key {
@@ -752,7 +754,7 @@ impl App {
             }
             // Texts are read from the start, and those that grow from the end.
             View::Output | View::Log => self.details_follow.move_by(step),
-            View::Changes | View::Instructions | View::Graph => {
+            View::Changes | View::Progress | View::Instructions | View::Graph => {
                 scroll(&self.details_scroll, step);
             }
         }
@@ -1187,7 +1189,10 @@ impl App {
         let read = self
             .reviewing()
             .map(|reviewing| reviewing.review.assignment);
-        let shows_work = matches!(self.view(), View::Output | View::Instructions);
+        let shows_work = matches!(
+            self.view(),
+            View::Output | View::Progress | View::Instructions
+        );
         let selected = self.work().filter(|_| shows_work).map(|work| work.id);
         for (kind, state) in [
             (Kind::Question, AssignmentState::NeedsInput),
@@ -1294,7 +1299,13 @@ impl App {
         self.panes.show(Pane::Details);
         self.as_graph = view == View::Graph;
         self.reveal.set(true);
-        if matches!(view, View::Output | View::Instructions | View::Review) {
+        let views = [
+            View::Output,
+            View::Progress,
+            View::Instructions,
+            View::Review,
+        ];
+        if views.contains(&view) {
             self.chosen = Some(view);
         }
     }
@@ -1308,6 +1319,9 @@ impl App {
             let work = self.work();
             if work.is_some() {
                 views.push(View::Output);
+            }
+            if work.is_some_and(|work| !work.progress.steps.is_empty()) {
+                views.push(View::Progress);
             }
             if matches!(selection, Selection::Task(_)) {
                 views.push(View::Instructions);
@@ -2008,6 +2022,7 @@ pub mod tests {
             question: None,
             usage: Usage::default(),
             runs: Vec::new(),
+            progress: Box::default(),
         }
     }
 

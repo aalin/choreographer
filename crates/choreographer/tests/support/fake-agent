@@ -22,6 +22,11 @@ call() {
 	echo "{\"id\":1,\"method\":\"tools/call\",\"params\":{\"name\":\"$1\",\"arguments\":$2}}" | serve
 }
 
+# Reports the steps as a part of JSON, how many are done, and a note. Shows the answer.
+report() {
+	call report_progress "{\"steps\":[$1],\"done\":$2,\"note\":\"$3\"}"
+}
+
 submit() {
 	call submit_work "{\"outcome\":\"$1\",\"summary\":\"$2\"}" >/dev/null
 }

@@ -34,6 +34,10 @@ const SCREEN: (&str, &[(&str, &str)]) = (
             "what every agent does at this moment. Click one to see its task",
         ),
         (
+            "3/6 Write tests",
+            "a worker is at step 3 of 6. It lists the steps itself, and they take different times",
+        ),
+        (
             "1 worker free",
             "why no other work starts, although tasks are left",
         ),
@@ -244,7 +248,10 @@ const KEYS: [(&str, &[(&str, &str)]); 8] = [
     (
         "Details: the selected task, in the middle",
         &[
-            ("v", "next view: output, instructions, review, graph"),
+            (
+                "v",
+                "next view: output, progress, instructions, review, graph",
+            ),
             ("g", "graph of all tasks, or back to the details"),
             ("arrows", "in the graph, select a task"),
             ("enter", "answer the question, or review finished work"),

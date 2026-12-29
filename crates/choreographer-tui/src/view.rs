@@ -8,6 +8,7 @@ mod help;
 mod idle;
 mod model;
 mod plan;
+mod progress;
 mod review;
 pub mod state;
 mod status;
@@ -541,7 +542,10 @@ fn notes(app: &App) -> Vec<Note> {
             let proposal = proposal.id;
             let form = app.draft(&Purpose::Rejection { proposal });
             notes.extend(form.map(|form| note("reason to reject", form, 'x')));
-        } else if matches!(app.view(), View::Output | View::Instructions) {
+        } else if matches!(
+            app.view(),
+            View::Output | View::Progress | View::Instructions
+        ) {
             if let Some(work) = app.work() {
                 let mut forms = app.unsent_about(work.id);
                 let form = forms.find(|form| matches!(form.purpose, Purpose::Answer { .. }));
@@ -876,7 +880,7 @@ fn decision_hints(app: &App) -> Vec<Hint> {
         (View::Log, _) => Vec::new(),
         (View::Graph, _) if app.selected_task().is_some() => vec![("enter", "details")],
         (View::Graph | View::Changes | View::Review, _) => vec![("esc", "back")],
-        (View::Output | View::Instructions, work) => {
+        (View::Output | View::Progress | View::Instructions, work) => {
             let mut hints = match work {
                 Some(AssignmentState::NeedsInput) => vec![("a", "answer"), ("c", "cancel")],
                 Some(AssignmentState::InReview) => vec![("enter", "review"), ("c", "reject")],
@@ -2813,6 +2817,11 @@ pub(crate) mod tests {
             let mut app = with_needs(&[&[], &[1], &[], &[3]]);
             hold(&mut app, 3, "until Monday");
             keys.chars().for_each(|key| drop(press(&mut app, key)));
+            apps.push(app);
+        }
+        for (state, key) in [(Running, ' '), (Running, 'v'), (Done, 'v'), (Failed, 'v')] {
+            let mut app = progress::tests::reported(state, 2);
+            press(&mut app, key);
             apps.push(app);
         }
         let mut graph = planned_work(&states);

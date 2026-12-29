@@ -3,6 +3,7 @@
 mod limits;
 mod plan;
 mod planner;
+mod progress;
 mod usage;
 
 pub use plan::{Change, Decision};
@@ -15,6 +16,7 @@ use choreographer_core::assignment::{
     RunEnd, after_merge, after_review, after_run, changes as changes_prompt,
 };
 use choreographer_core::graph::TaskId;
+use choreographer_core::progress::{Note, WorkProgress};
 use choreographer_core::project::{Intent, ProjectId};
 use choreographer_core::protocol::{ChatMessage, LogEntry, Verdict, WorkerCall};
 use choreographer_core::usage::{RunKind, RunUsage, Usage};
@@ -228,6 +230,19 @@ const MIGRATIONS: &[&str] = &[
     -- The last model that the agent reported. Empty if it reported none.
     ALTER TABLE runs ADD COLUMN model TEXT;
 ",
+    "
+    -- The steps of the task as its worker listed them last, and how many are finished.
+    ALTER TABLE assignments ADD COLUMN steps TEXT NOT NULL DEFAULT '[]';
+    ALTER TABLE assignments ADD COLUMN steps_done INTEGER NOT NULL DEFAULT 0;
+    -- What the worker wrote about its progress.
+    CREATE TABLE notes (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        assignment_id INTEGER NOT NULL REFERENCES assignments (id),
+        text TEXT NOT NULL,
+        created_at INTEGER NOT NULL
+    ) STRICT;
+    CREATE INDEX notes_by_assignment ON notes (assignment_id, id);
+",
 ];
 
 const ALREADY_ANSWERED: &str = "this question was already answered";
@@ -274,11 +289,13 @@ pub struct StoredAssignment {
 }
 
 impl StoredAssignment {
-    fn set_runs(&mut self, runs: Vec<RunUsage>) {
+    /// Adds what comes from other rows.
+    fn complete(&mut self, runs: Vec<RunUsage>, notes: Vec<Note>) {
         let mut usage = Usage::default();
         runs.iter().for_each(|run| usage.add(run.cost));
         self.shown.usage = usage;
         self.shown.runs = runs;
+        self.shown.progress.notes = notes;
     }
 }
 
@@ -387,7 +404,7 @@ impl Store {
             .query_row(&sql, [id.0], read_assignment)
             .optional()?;
         let mut found = found.ok_or_else(|| Error(format!("there is no assignment {}", id.0)))?;
-        found.set_runs(self.runs_of(id)?);
+        found.complete(self.runs_of(id)?, self.notes_of(id)?);
         Ok(found)
     }
 
@@ -397,9 +414,11 @@ impl Store {
         let rows = query.query_map([project.0], read_assignment)?;
         let mut assignments: Vec<_> = rows.collect::<rusqlite::Result<_>>()?;
         let mut runs = self.runs_by_assignment(project)?;
+        let mut notes = self.notes_by_assignment(project)?;
         for assignment in &mut assignments {
             let runs = runs.remove(&assignment.shown.id);
-            assignment.set_runs(runs.unwrap_or_default());
+            let notes = notes.remove(&assignment.shown.id);
+            assignment.complete(runs.unwrap_or_default(), notes.unwrap_or_default());
         }
         Ok(assignments)
     }
@@ -572,8 +591,11 @@ impl Store {
                 RunEnd::Submitted | RunEnd::ForReview { .. },
                 Some(WorkerCall::SubmitWork { outcome, summary }),
             ) => {
+                // Handing in the work finishes the last step, so the worker need not report it.
                 transaction.execute(
-                    "UPDATE assignments SET outcome = ?2, summary = ?3 WHERE id = ?1",
+                    "UPDATE assignments SET outcome = ?2, summary = ?3, steps_done = steps_done
+                         + (json_array_length(steps) = steps_done + 1)
+                     WHERE id = ?1",
                     params![id, outcome.as_str(), summary],
                 )?;
             }
@@ -735,6 +757,7 @@ fn read_assignment(row: &Row<'_>) -> rusqlite::Result<StoredAssignment> {
     let checks: String = row.get("checks")?;
     let question: Option<String> = row.get("question")?;
     let options: Option<String> = row.get("options")?;
+    let steps: String = row.get("steps")?;
     let waits_for: Option<String> = row.get("waits_for")?;
     let recommendation = row.get("recommendation")?;
     Ok(StoredAssignment {
@@ -767,6 +790,11 @@ fn read_assignment(row: &Row<'_>) -> rusqlite::Result<StoredAssignment> {
             // These come from other rows.
             usage: Usage::default(),
             runs: Vec::new(),
+            progress: Box::new(WorkProgress {
+                steps: serde_json::from_str(&steps).unwrap_or_default(),
+                done: row.get::<_, u32>("steps_done")? as usize,
+                notes: Vec::new(),
+            }),
         },
     })
 }
