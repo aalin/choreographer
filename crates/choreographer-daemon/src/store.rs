@@ -710,7 +710,9 @@ impl Store {
                 | RunEnd::StillFails { .. }
                 | RunEnd::Adapted(_)
                 | RunEnd::Outdated(..),
-                Some(WorkerCall::SubmitWork { outcome, summary }),
+                Some(WorkerCall::SubmitWork {
+                    outcome, summary, ..
+                }),
             ) => {
                 // Handing in the work finishes the last step, so the worker need not report it.
                 transaction.execute(

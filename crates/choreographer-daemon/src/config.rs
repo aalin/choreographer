@@ -184,7 +184,38 @@ pub struct ProjectConfig {
     pub workspace: Workspace,
     pub checks: Checks,
     pub review: Review,
+    pub commits: Commits,
     pub limits: Limits,
+}
+
+/// What the messages of the commits that Choreographer makes look like.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct Commits {
+    pub message: MessageLength,
+    /// Ends messages with a line such as `Choreographer-Task: 84`.
+    pub task_line: bool,
+}
+
+impl Default for Commits {
+    fn default() -> Self {
+        Self {
+            message: MessageLength::default(),
+            task_line: true,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum MessageLength {
+    /// Only the title of the task.
+    #[default]
+    Title,
+    /// Also a few sentences that the worker writes for the commit.
+    Short,
+    /// Also the whole summary of the worker.
+    Full,
 }
 
 /// When the user has to review work, even if the planner thinks that an agent can do it.
@@ -237,6 +268,7 @@ impl Default for ProjectConfig {
             workspace: Workspace::default(),
             checks: Checks::default(),
             review: Review::default(),
+            commits: Commits::default(),
             limits: Limits::default(),
         }
     }
@@ -510,6 +542,11 @@ mod tests {
         let message = |text| load(text).unwrap_err().to_string();
         assert!(message("max_worker = 2").contains("max_worker"));
         assert!(message("max_workers = 0").contains("at least 1"));
+        let long = message("[commits]\nmessage = \"long\"");
+        assert!(
+            long.contains(PROJECT_FILE) && long.contains("`short`"),
+            "{long}"
+        );
     }
 
     /// Writes a file as if that was a while ago.

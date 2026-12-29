@@ -302,8 +302,16 @@ pub struct Verdict {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "tool", rename_all = "snake_case")]
 pub enum WorkerCall {
-    SubmitWork { outcome: Outcome, summary: String },
-    AskQuestion { parts: Vec<Part> },
+    SubmitWork {
+        outcome: Outcome,
+        summary: String,
+        /// A few sentences for the message of the commit. The settings decide whether it is used.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        commit_text: Option<String>,
+    },
+    AskQuestion {
+        parts: Vec<Part>,
+    },
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

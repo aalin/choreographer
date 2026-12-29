@@ -197,6 +197,14 @@ mod tests {
     }
 
     #[test]
+    fn finished_work_is_known_by_its_commit() {
+        let (_temp, store, id) = waiting();
+        let work = store.assignment(id).unwrap();
+        let finished = store.finished_work(work.project).unwrap();
+        assert_eq!(finished, [("work".to_owned(), work.task)].into());
+    }
+
+    #[test]
     fn work_that_does_not_fit_goes_back_until_the_user_has_to_decide() {
         let (_temp, mut store, id) = waiting();
         for _ in 1..MAX_MISFITS {

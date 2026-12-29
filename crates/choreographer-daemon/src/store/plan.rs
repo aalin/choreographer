@@ -84,6 +84,16 @@ impl Store {
         Ok(rows.collect::<rusqlite::Result<_>>()?)
     }
 
+    /// The commits with finished work, and their tasks. They need not be merged.
+    pub fn finished_work(&self, project: ProjectId) -> Result<HashMap<String, TaskId>> {
+        let sql = "SELECT a.work_commit, t.id FROM assignments a
+                   JOIN tasks t ON t.assignment_id = a.id
+                   WHERE a.project_id = ?1 AND a.work_commit IS NOT NULL";
+        let mut query = self.db.prepare(sql)?;
+        let rows = query.query_map([project.0], |row| Ok((row.get(0)?, TaskId(row.get(1)?))))?;
+        Ok(rows.collect::<rusqlite::Result<_>>()?)
+    }
+
     /// Applies a change, or keeps it for the user if it needs approval.
     pub fn change(&mut self, change: &Change<'_>) -> Result<Decision> {
         let transaction = self.db.transaction()?;

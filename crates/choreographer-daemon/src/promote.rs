@@ -6,6 +6,7 @@ use crate::worktree::{self, INTEGRATION};
 use crate::{Error, Result};
 use choreographer_client::start;
 use choreographer_core::graph::TaskId;
+use std::collections::HashMap;
 use std::fmt;
 use std::path::Path;
 use std::process::Command;
@@ -78,7 +79,7 @@ pub fn promote(path: &Path, main: Option<&str>, seen: Option<&str>) -> Result<Pr
              again when \"Bring in new commits from {main}\" is merged."
         )));
     }
-    let missing = missing(&project, Some(&from), &to)?;
+    let missing = missing(&project, Some(&from), &to, &HashMap::new())?;
     if let Some(checkout) = worktree::checkout_of(&project, &main)? {
         let shown = checkout.display();
         let changes = git(
@@ -104,33 +105,42 @@ pub fn promote(path: &Path, main: Option<&str>, seen: Option<&str>) -> Result<Pr
 #[derive(Debug)]
 pub struct Missing {
     pub commits: usize,
-    /// The tasks that they name, the newest first.
+    /// The tasks that they belong to, the newest first.
     pub tasks: Vec<TaskId>,
 }
 
 /// What `integrated` has and the main branch has not, or the current commit of the project if
-/// there is no main branch. Nothing if both have the same.
-pub fn missing(project: &Path, main: Option<&str>, integrated: &str) -> Result<Option<Missing>> {
+/// there is no main branch. Nothing if both have the same. `finished` has the commits with finished
+/// work, because the settings can leave out the line that names the task.
+pub fn missing(
+    project: &Path,
+    main: Option<&str>,
+    integrated: &str,
+    finished: &HashMap<String, TaskId>,
+) -> Result<Option<Missing>> {
     let range = format!("{}..{integrated}", main.unwrap_or("HEAD"));
-    // Both the finished work and its merge name the task.
-    let format = "--format=%(trailers:key=Choreographer-Task,valueonly,separator=%x20)";
-    let lines = git(
-        project,
-        // Without an end of its own, an empty last line would be lost.
-        &[
-            "rev-list",
-            "--no-commit-header",
-            &format!("{format}."),
-            &range,
-        ],
-    )?;
+    // Each line has the commit, its parents, and after a dot the tasks that its message names.
+    let format =
+        "--format=%H %P.%(trailers:key=Choreographer-Task,valueonly,unfold,separator=%x20)";
+    let lines = git(project, &["rev-list", "--no-commit-header", format, &range])?;
     let lines = lines.ok_or_else(|| Error(format!("git could not list the commits {range}")))?;
     let mut tasks = Vec::new();
-    for word in lines.split(|c: char| c.is_whitespace() || c == '.') {
-        if let Ok(task) = word.parse().map(TaskId)
-            && !tasks.contains(&task)
-        {
-            tasks.push(task);
+    for line in lines.lines() {
+        let (ids, named) = line.split_once('.').unwrap_or((line, ""));
+        let mut ids = ids.split_whitespace();
+        let commit = ids.next();
+        // A merge brings in the work of its other parents. Without them, new commits of the main
+        // branch would not be found, because they are on both branches. The first parent is what
+        // was integrated before, which can be on the main branch already.
+        let known = commit.into_iter().chain(ids.skip(1));
+        let known = known.filter_map(|id| finished.get(id).copied());
+        let named = named
+            .split_whitespace()
+            .filter_map(|word| word.parse().ok());
+        for task in named.map(TaskId).chain(known) {
+            if !tasks.contains(&task) {
+                tasks.push(task);
+            }
         }
     }
     let commits = lines.lines().count();
@@ -148,4 +158,54 @@ fn run(directory: &Path, args: &[&str]) -> Result<()> {
         )));
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::repository::tests::run_git;
+
+    #[test]
+    fn tasks_are_found_with_and_without_the_line_in_their_commits() {
+        let temp = tempfile::tempdir().unwrap();
+        let project = temp.path();
+        run_git(project, &["init", "--quiet"]);
+        run_git(project, &["config", "user.name", "Test"]);
+        run_git(project, &["config", "user.email", "test@example.invalid"]);
+        run_git(
+            project,
+            &["commit", "--quiet", "--allow-empty", "--message", "start"],
+        );
+        let commit = |parents: &[&str], message: &str| {
+            worktree::commit_tree(project, "HEAD^{tree}", parents, message).unwrap()
+        };
+        let line = |title: &str, task: i64| format!("{title}\n\nChoreographer-Task: {task}");
+        // This work is on main already, and so are the user's own commits, which task 5 brings in.
+        let promoted = commit(&["HEAD"], "Promoted");
+        let main = commit(&[&promoted], "By the user");
+
+        let old = commit(&[&promoted], &line("Old", 2));
+        let old_merge = commit(&[&promoted, &old], &line("Merge \"Old\"", 2));
+        let both = commit(&[&old_merge], &line("Both", 3));
+        let new = commit(&[&old_merge], "New");
+        let new_merge = commit(&[&both, &new], "Merge \"New\"");
+        let sync = commit(&[&new_merge, &main], "Merge \"Bring in new commits\"");
+        let waiting = commit(&[&sync], "Waits for a review");
+
+        let finished = [
+            (&promoted, 1),
+            (&both, 3),
+            (&new, 4),
+            (&main, 5),
+            (&waiting, 6),
+        ];
+        let finished = finished.map(|(commit, task)| (commit.clone(), TaskId(task)));
+        let found = missing(project, Some(&main), &sync, &finished.into()).unwrap();
+        let Missing { commits, mut tasks } = found.unwrap();
+        // The commits are of the same second, so git can list them in another order.
+        tasks.sort_unstable_by_key(|task| task.0);
+        assert_eq!((commits, tasks), (6, [2, 3, 4, 5].map(TaskId).into()));
+        let nothing = missing(project, Some(&sync), &sync, &HashMap::new());
+        assert!(nothing.unwrap().is_none());
+    }
 }

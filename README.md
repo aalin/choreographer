@@ -118,12 +118,52 @@ commands = ["npm test"]
 always_human = false
 human_paths = ["migrations/"]
 
+[commits]                       # the messages of the commits that Choreographer makes
+message = "title"               # or "short" or "full", see below
+task_line = true                # false leaves out "Choreographer-Task: 84"
+
 [limits]
 idle_minutes = 60
 run_minutes = 120
 finish_seconds = 10             # for an agent that is done but does not end
 cost_usd = 5.0                  # per run, has no effect with Codex
 ```
+
+`message` under `[commits]` decides how long the messages of finished work are:
+
+- `"title"` has only the title of the task:
+
+  ```text
+  Keep the order of search results
+
+  Choreographer-Task: 84
+  ```
+
+- `"short"` adds one to three sentences that the worker writes for the commit. If it writes none, only the title is used:
+
+  ```text
+  Keep the order of search results
+
+  Results with the same score changed places at each search. They are now also sorted by name.
+
+  Choreographer-Task: 84
+  ```
+
+- `"full"` adds the worker's whole summary, which can be long:
+
+  ```text
+  Keep the order of search results
+
+  Results with the same score now stay in the same order.
+
+  - `search.rs` sorts by score and then by name.
+  - A new test searches twice and compares the results.
+  - Not checked: projects with more than 10,000 files.
+
+  Choreographer-Task: 84
+  ```
+
+Merges are always called `Merge "Keep the order of search results"`. The review shows the whole summary with every setting. Commits that exist already are not changed.
 
 `~/.config/choreographer/config.toml` for all projects:
 

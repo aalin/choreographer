@@ -88,7 +88,11 @@ mod tests {
     fn submit(store: &mut Store, id: AssignmentId) {
         let run = store.start_run(id, RunKind::Work).unwrap();
         let (outcome, summary) = (Outcome::NoChange, "Done".into());
-        let call = WorkerCall::SubmitWork { outcome, summary };
+        let call = WorkerCall::SubmitWork {
+            outcome,
+            summary,
+            commit_text: None,
+        };
         store
             .end_run(run, &RunEnd::Submitted, Some(&call), None)
             .unwrap();

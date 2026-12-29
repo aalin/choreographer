@@ -580,6 +580,10 @@ fn worker_tools() -> Value {
                     "summary": {
                         "type": "string",
                         "description": "What you did, how you checked it, and anything the next person needs to know. For research, the full report."
+                    },
+                    "commit_text": {
+                        "type": "string",
+                        "description": "For the message of the commit, below the title of the task: what the whole task changed and why, in one to three sentences. No lists, no tests, and no remarks for the reviewer, which belong in the summary. Leave it out if no file changed."
                     }
                 },
                 "required": ["outcome", "summary"]
@@ -672,12 +676,20 @@ mod tests {
 
     #[test]
     fn calls_reach_the_daemon() {
-        let arguments = json!({"outcome": "changed", "summary": "Done"});
-        let (result, call) = call(Role::Worker, "submit_work", arguments);
-        assert_eq!(result["isError"], false);
-        let (outcome, summary) = (Outcome::Changed, "Done".into());
-        let expected = WorkerCall::SubmitWork { outcome, summary };
-        assert_eq!(call, Some(Call::Agent(AgentCall::Worker(expected))));
+        let mut arguments = json!({"outcome": "changed", "summary": "Done"});
+        for commit_text in [None, Some("Why".to_owned())] {
+            if let Some(text) = &commit_text {
+                arguments["commit_text"] = json!(text);
+            }
+            let (result, call) = call(Role::Worker, "submit_work", arguments.clone());
+            assert_eq!(result["isError"], false);
+            let expected = WorkerCall::SubmitWork {
+                outcome: Outcome::Changed,
+                summary: "Done".into(),
+                commit_text,
+            };
+            assert_eq!(call, Some(Call::Agent(AgentCall::Worker(expected))));
+        }
     }
 
     #[test]

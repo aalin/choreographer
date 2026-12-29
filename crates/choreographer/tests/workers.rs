@@ -258,7 +258,7 @@ fn a_task_becomes_one_commit_on_its_own_branch() {
     assert_eq!(assignment.summary.as_deref(), Some("Added it."));
 
     let branch = "choreographer/work/1";
-    let message = "Add a file\n\nAdded it.\n\nChoreographer-Task: 1";
+    let message = "Add a file\n\nChoreographer-Task: 1";
     assert_eq!(workers.git(&["log", "-1", "--format=%B", branch]), message);
     assert_eq!(workers.git(&["show", &format!("{branch}:new")]), "hello");
     let count = [

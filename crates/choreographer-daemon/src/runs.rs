@@ -2,6 +2,7 @@
 
 use crate::adapted::{self, Judged};
 use crate::agent::Role;
+use crate::commits::{self, Messages};
 use crate::process;
 use crate::promote;
 use crate::repository;
@@ -71,6 +72,17 @@ impl Job {
             directory: self.slot.clone(),
         }
     }
+
+    /// What its commits say. The merge needs neither of the two texts.
+    fn messages(&self, summary: &str, short: Option<&str>) -> Messages {
+        let work = commits::Work {
+            task: self.assignment.task,
+            title: &self.assignment.shown.title,
+            summary,
+            short,
+        };
+        commits::messages(&self.context.config.commits, &work)
+    }
 }
 
 impl Server {
@@ -110,8 +122,19 @@ impl Server {
     /// Commits the work, checks it and frees the slot.
     fn save(&self, job: &Job, end: &mut RunEnd, report: &mut Option<WorkerCall>) -> Result<()> {
         let saved = match (&*end, report) {
-            (RunEnd::Submitted, Some(WorkerCall::SubmitWork { outcome, summary })) => self
-                .freeze(job, outcome, summary)
+            (
+                RunEnd::Submitted,
+                Some(WorkerCall::SubmitWork {
+                    outcome,
+                    summary,
+                    commit_text,
+                }),
+            ) => self
+                .freeze(
+                    job,
+                    outcome,
+                    &job.messages(summary, commit_text.as_deref()).work,
+                )
                 .map(|changed| *end = changed),
             _ => Ok(()),
         };
@@ -120,14 +143,10 @@ impl Server {
     }
 
     /// Turns the work into the commit that is reviewed, and returns how the run ended. If other work
-    /// was merged since the work started, both are combined before anybody sees it.
-    fn freeze(&self, job: &Job, outcome: &mut Outcome, summary: &str) -> Result<RunEnd> {
+    /// was merged since the work started, both are combined before anybody sees it. All its commits
+    /// get the same message.
+    fn freeze(&self, job: &Job, outcome: &mut Outcome, message: &str) -> Result<RunEnd> {
         let slot = job.slot();
-        let title = &job.assignment.shown.title;
-        let message = format!(
-            "{title}\n\n{summary}\n\nChoreographer-Task: {}",
-            job.assignment.task.0
-        );
         let stored = self.state().store.assignment(job.id())?;
         let (base, approval) = (stored.base.clone(), stored.approval.clone());
         let base = base.ok_or_else(|| Error("the work has no starting point".into()))?;
@@ -139,10 +158,10 @@ impl Server {
             Some(approval) => adapted::is_merged(path, integrated, approval).map(|is| !is),
             None => Ok(false),
         };
-        let finished = match slot.finish(&base, merges, &message)? {
+        let finished = match slot.finish(&base, merges, message)? {
             None if is_lost(&base)? => {
                 let tree = worktree::tree(path, &base)?;
-                let empty = worktree::commit_tree(&job.slot, &tree, &[&base], &message)?;
+                let empty = worktree::commit_tree(&job.slot, &tree, &[&base], message)?;
                 slot.detach(&empty)?;
                 Some(empty)
             }
@@ -194,7 +213,7 @@ impl Server {
                     break;
                 }
                 let parents: Vec<_> = [&*integrated].into_iter().chain(merges).collect();
-                commit = worktree::commit_tree(&job.slot, &tree, &parents, &message)?;
+                commit = worktree::commit_tree(&job.slot, &tree, &parents, message)?;
                 // The branch keeps the work as it was handed in until this is recorded.
                 slot.detach(&commit)?;
                 base = integrated;
@@ -501,10 +520,7 @@ impl Server {
             record(&compared)?;
             return Ok(Tried::Merged);
         }
-        let message = format!(
-            "Merge \"{}\"\n\nChoreographer-Task: {}",
-            work.shown.title, work.task.0
-        );
+        let message = job.messages("", None).merge;
         let merged = match slot.merge(commit, &message)? {
             Merge::Commit(merged) => merged,
             Merge::Conflict(files) => {
@@ -836,8 +852,10 @@ impl Server {
             return Ok(());
         }
         let (main, on_main, integrated) = &branches;
+        // Read after the branches, so it knows everything that they have.
+        let finished = self.state().store.finished_work(project.id)?;
         let found = match integrated {
-            Some(commit) => promote::missing(&project.path, on_main.as_deref(), commit)?,
+            Some(commit) => promote::missing(&project.path, on_main.as_deref(), commit, &finished)?,
             None => None,
         };
         let mut state = self.state();

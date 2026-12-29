@@ -3,6 +3,7 @@
 mod adapted;
 pub mod agent;
 mod changed;
+mod commits;
 pub mod config;
 mod planner;
 pub mod process;
