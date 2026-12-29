@@ -10,6 +10,7 @@ What a contributor can trip over. The linked records and code comments have the 
 - **Your own hooks and settings apply** to all agents. MCP servers do not, and with Codex neither do plugins and apps.
 - **A resumed Codex session forgets its sandbox**, so every turn passes all settings again.
 - **A lost session is recognised by the agent's error text**, `No conversation found` for Claude and `no rollout found` for Codex. The next run then starts a new session with everything that is known about the task.
+- **`output.jsonl` has lines of ours**, with the type `choreographer`: setup commands, checks and notes. The rest is what the agent wrote, unchanged.
 - **Silence counts as inactivity.** A long test run gives no output, so `idle_minutes` must be longer than that.
 
 ## Processes

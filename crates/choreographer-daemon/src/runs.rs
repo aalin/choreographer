@@ -8,8 +8,10 @@ use crate::repository;
 use crate::server::{Server, misfit_message};
 use crate::store::{Compared, Owner, StoredAssignment, StoredProject, may_go_back};
 use crate::supervise::{Context, ERRORS, GRACE, Stop, tail};
+use crate::text::Collected;
 use crate::worktree::{self, Combined, Merge, Slot};
-use crate::{Error, Result};
+use crate::{Error, Result, text};
+use choreographer_core::activity::{CallState, Entry, Output, What};
 use choreographer_core::assignment::{
     AssignmentId, AssignmentState, Check, Fit, Found, Misfit, Outcome, Review, RunEnd,
 };
@@ -198,10 +200,8 @@ impl Server {
             if checks.is_none() {
                 let is_combined = base != old_base;
                 if is_combined {
-                    self.state().activity(
-                        job.id(),
-                        "Other work was merged, so both are checked".into(),
-                    );
+                    let text = "Other work was merged, so both are checked".into();
+                    self.note(&job.context, What::Note { text });
                     if let Err(error) = self.setup(job) {
                         slot.discard()?;
                         let stopped = self.stopped(&job.context);
@@ -379,13 +379,14 @@ impl Server {
     fn check(&self, job: &Job) -> Result<Option<Vec<Check>>> {
         let mut checks = Vec::new();
         for text in &job.context.config.checks.commands {
-            self.state().activity(job.id(), format!("$ {text}"));
+            let mut shown = Shown::begin(self, job, text);
             let mut command = Command::new("sh");
             let script = format!("exec 2>&1\n{text}");
             command.args(["-c", &script]).current_dir(&job.slot);
             let mut output = VecDeque::new();
             let keep = |line: &str| {
-                output.push_back(line.to_owned());
+                shown.output.push(line);
+                output.push_back(text::clean(line));
                 if output.len() > CHECK_LINES {
                     output.pop_front();
                 }
@@ -395,6 +396,7 @@ impl Server {
             let Some(status) = status.filter(|_| self.stopped(&job.context).is_none()) else {
                 return Ok(None);
             };
+            shown.end(status.success());
             checks.push(Check {
                 command: text.clone(),
                 passed: status.success(),
@@ -671,16 +673,21 @@ impl Server {
 
     fn setup(&self, job: &Job) -> Result<()> {
         for text in &job.context.config.workspace.setup {
-            self.state().activity(job.id(), format!("$ {text}"));
+            let mut shown = Shown::begin(self, job, text);
             let mut command = Command::new("sh");
             command.args(["-c", text]).current_dir(&job.slot);
             let mut last = String::new();
             let show = |line: &str| {
-                last = line.to_owned();
+                shown.output.push(line);
+                last = text::clean(line);
                 false
             };
             let status = self.supervise(&job.context, command, "", "setup.log", show)?;
-            if !status.is_some_and(|status| status.success()) {
+            let has_worked = status.is_some_and(|status| status.success());
+            if self.stopped(&job.context).is_none() {
+                shown.end(has_worked);
+            }
+            if !has_worked {
                 let errors = tail(
                     &self
                         .paths
@@ -797,6 +804,45 @@ impl Server {
         while !self.state().runs.is_empty() && Instant::now() < deadline {
             thread::sleep(Duration::from_millis(20));
         }
+    }
+}
+
+/// A command of the project that the user sees while it runs.
+struct Shown<'a> {
+    server: &'a Server,
+    context: &'a Context,
+    entry: Entry,
+    output: Collected,
+}
+
+impl<'a> Shown<'a> {
+    fn begin(server: &'a Server, job: &'a Job, command: &str) -> Self {
+        let what = What::Command {
+            command: text::target(command),
+            state: CallState::Running,
+            output: Output::default(),
+        };
+        let context = &job.context;
+        let entry = server.note(context, what);
+        let output = Collected::default();
+        Self {
+            server,
+            context,
+            entry,
+            output,
+        }
+    }
+
+    fn end(mut self, has_worked: bool) {
+        if let What::Command { state, output, .. } = &mut self.entry.what {
+            *state = match has_worked {
+                true => CallState::Worked,
+                false => CallState::Failed,
+            };
+            *output = self.output.output();
+        }
+        self.entry.since = None;
+        self.server.update_note(self.context, &self.entry);
     }
 }
 

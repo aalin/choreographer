@@ -289,6 +289,10 @@ const KEYS: [(&str, &[(&str, &str)]); 8] = [
                 "v",
                 "next view: output, progress, instructions, review, graph",
             ),
+            (
+                "e",
+                "in the output, open all long results and diffs, or close them",
+            ),
             ("g", "graph of all tasks, or back to the details"),
             ("arrows", "in the graph, select a task"),
             (
@@ -351,6 +355,10 @@ const KEYS: [(&str, &[(&str, &str)]); 8] = [
                  is open",
             ),
             ("click again", "open what is selected"),
+            (
+                "click + 34 lines",
+                "in the output, open this result. A click on its title or on show less closes it",
+            ),
             (
                 "click a row \u{2192}",
                 "in the details, open a task that this one needs or that needs it. The button \

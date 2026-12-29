@@ -1,13 +1,16 @@
 //! What agents are told, and what the daemon needs from the program that runs them. Everything
 //! that is specific to one program is in its own module.
 
+mod calls;
 mod claude;
 mod codex;
 
-use crate::Result;
 use crate::config::{Claude, Codex, Provider};
+use crate::{Result, text};
+use calls::{Calls, Origin};
+use choreographer_core::activity::{Entry, What};
 use choreographer_core::limits::Limits;
-use serde_json::Value;
+use serde_json::{Value, json};
 use std::path::Path;
 use std::process::Command;
 
@@ -118,6 +121,14 @@ changes of either version.
 - Call submit_review once: approved is true for yes, and false for no or not sure. The comment is \
 the reason in one or two sentences, for a user who has not seen the adapted version. If the answer \
 is no, begin with what is different now. Then end your turn.";
+
+/// Tools of ours whose results only confirm the call.
+const OUR_TOOLS: [&str; 4] = [
+    "report_progress",
+    "submit_work",
+    "ask_question",
+    "submit_review",
+];
 
 /// What an agent is for. It decides what the agent is told and which tools it has.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -248,8 +259,9 @@ pub enum AgentEvent {
     /// The model that answers from now on. It is repeated, also when it stays the same. Codex
     /// does not report it.
     Model(String),
-    Message(String),
-    ToolUse(String),
+    /// The agent did something, or something that it did before has a new state. Then the entry has
+    /// the same ID.
+    Did(Entry),
     /// How much of the subscription is used. When it was reported is not part of it.
     Limits(Limits),
     /// A turn began. Only Claude reports it, because only Claude can begin another turn after
@@ -264,70 +276,108 @@ pub enum AgentEvent {
     },
 }
 
-/// Reads the output of one turn. It understands every provider, because the output of earlier
-/// runs stays readable when the user changes the provider. Their events have different names.
-#[derive(Default)]
+/// Marks our own lines in the output of an agent.
+const OURS: &str = "choreographer";
+
+/// Reads the output of one run, while it is written or later. The entries are the same. It
+/// understands every provider, because the output of earlier runs stays readable when the user
+/// changes the provider. Their events have different names.
 pub struct Reader {
+    calls: Calls,
     /// Codex reports blocked actions one by one, and not at the end.
     denied: Vec<String>,
 }
 
 impl Reader {
-    /// Reads one line. Lines that do not matter to us give no events.
-    pub fn read(&mut self, line: &str) -> Vec<AgentEvent> {
-        let Ok(event) = serde_json::from_str::<Value>(line) else {
+    pub fn new(run: i64) -> Self {
+        Self {
+            calls: Calls::new(run),
+            denied: Vec::new(),
+        }
+    }
+
+    /// For the planner, whose messages must not be shortened.
+    pub fn with_whole_messages(mut self) -> Self {
+        self.calls.has_whole_messages = true;
+        self
+    }
+
+    /// Reads one line. Lines that do not matter to us give no events. `now` is the time if the
+    /// line has just been written.
+    pub fn read(&mut self, line: &str, now: Option<i64>) -> Vec<AgentEvent> {
+        let Ok(mut event) = serde_json::from_str::<Value>(line) else {
             return Vec::new();
         };
-        let mut events = claude::events(&event);
-        events.extend(codex::event(&event, &mut self.denied));
+        self.calls.now = now;
+        if event["type"] == OURS {
+            let entry = serde_json::from_value(event["entry"].take()).ok();
+            return entry
+                .map(|entry| self.calls.known(entry))
+                .into_iter()
+                .collect();
+        }
+        let mut events = claude::events(&event, &mut self.calls);
+        events.extend(codex::events(&event, &mut self.calls, &mut self.denied));
+        let ends = events.iter().filter_map(|event| match event {
+            AgentEvent::Finished { error, denied, .. } => Some(What::Ended {
+                error: error.clone(),
+                denied: denied.clone(),
+            }),
+            _ => None,
+        });
+        let ends: Vec<_> = ends.collect();
+        for what in ends {
+            let entry = self.calls.entry(Origin::default(), what);
+            events.push(AgentEvent::Did(entry));
+        }
         events
+    }
+
+    /// Makes an entry for something that we do now. [`own_line`] keeps it.
+    pub fn ours(&mut self, what: What, now: i64) -> Entry {
+        let mut entry = self.calls.entry(Origin::default(), what);
+        entry.since = entry.state().map(|_| now);
+        entry
     }
 }
 
-/// A tool call in one line: the name and the input that says the most.
-fn describe(name: &str, input: &Value) -> String {
-    let name = name.rsplit("__").next().unwrap_or(name);
+/// The line that brings back our own entry when the output is read again.
+pub fn own_line(entry: &Entry) -> String {
+    json!({ "type": OURS, "entry": entry }).to_string()
+}
+
+/// The input of a tool that says the most.
+fn target(input: &Value) -> Option<&str> {
     let telling = [
         "command",
         "file_path",
+        "notebook_path",
         "pattern",
         "url",
         "query",
         "question",
         "summary",
         "note",
+        "description",
+        "subject",
+        "skill",
     ];
-    let detail = telling.iter().find_map(|key| input[key].as_str());
-    match detail.and_then(|detail| detail.lines().next()) {
-        Some(detail) => format!("{name}: {detail}"),
-        None => name.to_owned(),
-    }
+    telling.iter().find_map(|key| input[key].as_str())
 }
 
-impl AgentEvent {
-    /// The line that users see while they follow a worker, if it tells them anything.
-    pub fn line(&self) -> Option<String> {
-        Some(match self {
-            AgentEvent::Session(_)
-            | AgentEvent::Model(_)
-            | AgentEvent::Limits(_)
-            | AgentEvent::Started => return None,
-            AgentEvent::Message(text) => text.clone(),
-            AgentEvent::ToolUse(text) => format!("> {text}"),
-            AgentEvent::Finished {
-                error: Some(error), ..
-            } => format!("Turn failed: {error}"),
-            AgentEvent::Finished { denied, .. } if !denied.is_empty() => {
-                format!("Turn ended. Not allowed: {}", denied.join(", "))
-            }
-            AgentEvent::Finished { .. } => "Turn ended".into(),
-        })
+/// A tool call in one line: the name and the input that says the most.
+fn describe(name: &str, input: &Value) -> String {
+    let name = name.rsplit("__").next().unwrap_or(name);
+    match target(input).and_then(|target| target.lines().next()) {
+        Some(target) => text::target(&format!("{name}: {target}")),
+        None => text::target(name),
     }
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
+    use choreographer_core::activity::{Call, Log};
 
     /// A launch without a session. The tests change what they are about.
     pub(super) fn launch(role: Role, files: &Path) -> Launch<'_> {
@@ -350,13 +400,35 @@ mod tests {
         arguments.collect()
     }
 
-    pub(super) fn read(lines: &str) -> Vec<AgentEvent> {
-        let mut reader = Reader::default();
-        lines.lines().flat_map(|line| reader.read(line)).collect()
+    pub(in crate::agent) fn read(lines: &str) -> Vec<AgentEvent> {
+        let mut reader = Reader::new(1);
+        let lines = lines.lines();
+        lines.flat_map(|line| reader.read(line, None)).collect()
     }
 
-    pub(super) fn shown(lines: &str) -> Vec<String> {
-        read(lines).iter().filter_map(AgentEvent::line).collect()
+    /// The entries at the end.
+    pub(in crate::agent) fn log(lines: &str) -> Log {
+        let entries = read(lines).into_iter().filter_map(|event| match event {
+            AgentEvent::Did(entry) => Some(entry),
+            _ => None,
+        });
+        entries.collect()
+    }
+
+    pub(in crate::agent) fn shown(lines: &str) -> Vec<String> {
+        log(lines).entries().iter().map(Entry::line).collect()
+    }
+
+    /// The only call.
+    pub(in crate::agent) fn call(lines: &str) -> Call {
+        let log = log(lines);
+        let mut calls = log.entries().iter().filter_map(|entry| match &entry.what {
+            What::Call(call) => Some((**call).clone()),
+            _ => None,
+        });
+        let call = calls.next().expect("there is a call");
+        assert!(calls.next().is_none(), "there are several calls");
+        call
     }
 
     #[test]

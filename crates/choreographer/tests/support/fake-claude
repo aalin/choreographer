@@ -41,6 +41,28 @@ use_tool() {
 	echo "{\"type\":\"assistant\",\"message\":{$named\"content\":[{\"type\":\"tool_use\",\"name\":\"$1\",\"input\":{\"$2\":\"$3\"}}]}}"
 }
 
+# Begins a call: its ID, the tool, its input as JSON, and the ID of the call that started the
+# subagent, if one does it.
+begin() {
+	parent=null
+	[ $# -lt 4 ] || parent="\"$4\""
+	printf '{"type":"assistant","parent_tool_use_id":%s,"message":{%s"content":[{"type":"tool_use","id":"%s","name":"%s","input":%s}]}}\n' \
+		"$parent" "$named" "$1" "$2" "$3"
+}
+
+# The result of a call: its ID, the text for the model as JSON, and what Claude Code says in
+# addition as JSON.
+result() {
+	printf '{"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"%s","content":%s}]},"tool_use_result":%s}\n' \
+		"$1" "$2" "${3:-null}"
+}
+
+# A call has failed: its ID, and the error as JSON.
+failure() {
+	printf '{"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"%s","is_error":true,"content":%s}]},"tool_use_result":%s}\n' \
+		"$1" "$2" "$2"
+}
+
 # Reports the limits of the subscription: how many percent of five hours and of seven days are
 # used. They reset in one to two hours and in three to four days.
 limits() {

@@ -499,9 +499,10 @@ fn time(at: i64, now: &Zoned) -> String {
 mod tests {
     use super::*;
     use crate::app::View;
-    use crate::app::tests::{assignment, event, opened, planned_work, press, propose, working};
+    use crate::app::tests::{
+        activity, assignment, event, opened, planned_work, press, propose, working,
+    };
     use crate::view::tests::{button, cells, click_at, sized, used};
-    use choreographer_core::assignment::AssignmentId;
     use choreographer_core::protocol::Event;
     use choreographer_core::usage::{Cost, RunKind, RunUsage};
     use jiff::civil::date;
@@ -614,8 +615,7 @@ mod tests {
         }
         app.project.as_mut().unwrap().planning = true;
         for (id, line) in [(11, "> Bash: cargo test"), (13, "$ ./check")] {
-            let (assignment, line) = (AssignmentId(id), line.into());
-            event(&mut app, Event::Activity { assignment, line });
+            event(&mut app, activity(id, line));
         }
         let line = "> Read: /work/demo/src/orders.rs".into();
         event(&mut app, Event::PlannerActivity { line });
@@ -692,8 +692,7 @@ mod tests {
             assert_eq!(top(&app, size), without);
         }
         let line = format!("> Bash: cargo test {}", "x".repeat(60));
-        let assignment = AssignmentId(11);
-        event(&mut app, Event::Activity { assignment, line });
+        event(&mut app, activity(11, &line));
         let shown = top(&app, (200, 60)).join("\n");
         assert!(
             shown.contains("Task 1 worker: runs cargo test xx"),
@@ -793,7 +792,7 @@ mod tests {
     fn with_known_limits_there_are_no_dollars() {
         for (width, height) in SIZES {
             let mut app = used();
-            app.activity = vec!["some text".into()];
+            app.output.show(["some text"]);
             for help in [false, true] {
                 app.help = help;
                 app.limits = Limits::default();

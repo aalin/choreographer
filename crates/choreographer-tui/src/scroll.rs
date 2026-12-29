@@ -10,10 +10,18 @@ pub struct Follow {
     top: Cell<Option<(i64, usize)>>,
     /// How far the user moved since the last drawing. A positive step shows what is further down.
     step: Cell<isize>,
+    /// What was at the top of the last drawing, also at the end of the text.
+    seen: Cell<Option<(i64, usize)>>,
 }
 
 impl Follow {
+    /// Keeps what is at the top there, although the length of an entry is about to change.
+    pub fn hold(&self) {
+        self.top.set(self.seen.get());
+    }
+
     pub fn reset(&self) {
+        self.seen.set(None);
         self.top.set(None);
         self.step.set(0);
     }
@@ -48,6 +56,7 @@ impl Follow {
             (first < start).then(|| (*entry, first + lines - start))
         };
         let top = entries.iter().find_map(&mut at);
+        self.seen.set(top);
         self.top.set(top.filter(|_| first < hidden));
         first
     }
@@ -156,6 +165,24 @@ mod tests {
         follow.move_by(isize::MIN);
         assert_eq!(follow.first(&entries(9, 31), 4), 0);
         assert_eq!(follow.first(&[], 4), 0);
+    }
+
+    #[test]
+    fn an_entry_that_grows_does_not_move_the_text() {
+        let follow = Follow::default();
+        let entries = |lines| [(1, 5), (2, lines), (3, 5)];
+        assert_eq!(follow.first(&entries(5), 8), 7);
+        follow.hold();
+        assert_eq!(follow.first(&entries(50), 8), 7);
+        assert_eq!(
+            follow.first(&entries(50), 8),
+            7,
+            "it does not follow the end"
+        );
+        follow.hold();
+        assert_eq!(follow.first(&entries(5), 8), 7);
+        let longer = [(1, 5), (2, 5), (3, 5), (4, 5)];
+        assert_eq!(follow.first(&longer, 8), 12, "it is at the end again");
     }
 
     #[test]

@@ -8,6 +8,7 @@ mod graph;
 mod help;
 mod idle;
 mod model;
+pub mod output;
 mod plan;
 mod progress;
 mod related;
@@ -668,7 +669,9 @@ fn wrap(text: &str, width: usize) -> Vec<String> {
                 continue;
             }
             for character in word.chars() {
-                if columns(&current) >= width.max(1) && character != ' ' {
+                let next = columns(character.encode_utf8(&mut [0; 4]));
+                let is_full = columns(&current) + next > width && !current.is_empty();
+                if is_full && character != ' ' {
                     lines.push(std::mem::take(&mut current));
                 }
                 current.push(character);
@@ -857,6 +860,12 @@ fn details_hints(app: &App) -> Vec<Hint> {
     }
     hints.extend(work_hints(app));
     hints.extend(hold_hint(app));
+    if app.view() == View::Output && app.output.can_fold() {
+        hints.push(match app.output.all_open() {
+            true => ("e", "close all"),
+            false => ("e", "open all"),
+        });
+    }
     if app.has_related() {
         hints.push(("[ ]", "linked tasks"));
     }
@@ -917,8 +926,8 @@ fn work_hints(app: &App) -> Vec<Hint> {
 pub(crate) mod tests {
     use super::*;
     use crate::app::tests::{
-        assignment, choose, entry, event, opened, planned_work, press, propose, proposing,
-        reviewing, says, working,
+        activity, assignment, choose, entry, event, opened, planned_work, press, propose,
+        proposing, reviewing, says, working,
     };
     use crate::app::{Action, Confirm, Message};
     use crate::board::tests::{hold, planned as with_needs};
@@ -961,7 +970,7 @@ pub(crate) mod tests {
             recommendation: Some("right, it is shorter".into()),
         });
         let mut app = working(vec![assignment(1, AssignmentState::Done), asking]);
-        app.activity = vec!["> Bash: ls".into()];
+        app.output.show(["> Bash: ls"]);
         let mut terminal = Terminal::new(TestBackend::new(90, 20)).unwrap();
         terminal.draw(|frame| draw(frame, &app)).unwrap();
         let screen = terminal.backend().to_string();
@@ -970,7 +979,7 @@ pub(crate) mod tests {
             "\u{258c}? Task 2",
             "    needs your answer",
             "\u{25b8}? Answer: Task 2",
-            "> Bash: ls",
+            "Bash ls",
             "Which one?",
             "2 right",
             "The planner recommends: right, it is shorter",
@@ -1027,7 +1036,7 @@ pub(crate) mod tests {
     #[test]
     fn selected_work_shows_its_usage_and_single_runs() {
         let mut app = used();
-        app.activity = vec!["some text".into()];
+        app.output.show(["some text"]);
         let line = "Usage: $0.70+ (work unknown, work $0.50, review $0.20, merge)";
         let shown = sized(&app, 100, 12);
         assert!(shown.contains(line), "{shown}");
@@ -1178,7 +1187,7 @@ pub(crate) mod tests {
     }
 
     /// Clicks in the middle of a text on the screen.
-    fn click(app: &mut App, text: &str) -> Vec<Action> {
+    pub fn click(app: &mut App, text: &str) -> Vec<Action> {
         mouse(app, text, MouseEventKind::Down(MouseButton::Left))
     }
 
@@ -1619,7 +1628,7 @@ pub(crate) mod tests {
         for id in 1..=30 {
             says(&mut app, id, Speaker::Planner, &format!("Message {id}."));
         }
-        app.activity = (1..=60).map(|id| format!("Output {id}.")).collect();
+        app.output.show((1..=60).map(|id| format!("Output {id}.")));
         for (key, text) in [('m', "Message 30."), ('a', "Output 60.")] {
             press(&mut app, key);
             app.update(Message::Paste("Text".into()));
@@ -2059,7 +2068,7 @@ pub(crate) mod tests {
         assert!(screen(&app).contains("line 49"));
         let states = (0..50).map(|id| assignment(id, AssignmentState::Running));
         let mut working = working(states.collect());
-        working.activity = vec!["some text".into()];
+        working.output.show(["some text"]);
         let mut asking = planned_work(&[AssignmentState::NeedsInput]);
         press(&mut asking, 'o');
         let mut writing = opened(ProjectState::Active, &[]);
@@ -2217,7 +2226,7 @@ pub(crate) mod tests {
     fn every_pane_has_its_own_scroll_position() {
         let mut app = planned_work(&[AssignmentState::Running; 30]);
         press(&mut app, 'j');
-        app.activity = (1..=60).map(|id| format!("Output {id}.")).collect();
+        app.output.show((1..=60).map(|id| format!("Output {id}.")));
         for id in 1..=60 {
             says(&mut app, id, Speaker::Planner, &format!("Message {id}."));
         }
@@ -2230,28 +2239,27 @@ pub(crate) mod tests {
         shows(&app, ["1 Running", "Output 60.", "Message 60."]);
         press(&mut app, '2');
         app.update(Message::Key(KeyCode::PageUp.into()));
-        shows(&app, ["1 Running", "Output 50.", "Message 60."]);
-        assert!(!sized(&app, 120, 30).contains("Output 51."));
+        shows(&app, ["1 Running", "Output 55.", "Message 60."]);
+        assert!(!sized(&app, 120, 30).contains("Output 56."));
         press(&mut app, '3');
         app.update(Message::Key(KeyCode::PageUp.into()));
-        shows(&app, ["1 Running", "Output 50.", "Message 56."]);
+        shows(&app, ["1 Running", "Output 55.", "Message 56."]);
         assert!(!sized(&app, 120, 30).contains("Message 57."));
 
         // New lines in one pane do not move the others.
         app.update(Message::Key(KeyCode::Up.into()));
         app.update(Message::Key(KeyCode::Down.into()));
         for number in 0..5 {
-            let (assignment, line) = (AssignmentId(11), format!("New {number}"));
-            event(&mut app, Event::Activity { assignment, line });
+            event(&mut app, activity(11, &format!("New {number}")));
         }
-        shows(&app, ["1 Running", "Output 50.", "Message 56."]);
+        shows(&app, ["1 Running", "Output 55.", "Message 56."]);
         assert!(
-            !sized(&app, 120, 30).contains("Output 51."),
+            !sized(&app, 120, 30).contains("Output 56."),
             "the text stays"
         );
         says(&mut app, 61, Speaker::Planner, "More.");
         app.log.push(entry(9, "Something"));
-        shows(&app, ["1 Running", "Output 50.", "Message 56."]);
+        shows(&app, ["1 Running", "Output 55.", "Message 56."]);
         assert!(
             !sized(&app, 120, 30).contains("Message 57."),
             "the text stays"
@@ -2260,7 +2268,7 @@ pub(crate) mod tests {
         // Another task starts at its newest line, and the conversation stays.
         press(&mut app, '1');
         press(&mut app, 'j');
-        app.activity = (1..=60).map(|id| format!("Other {id}.")).collect();
+        app.output.show((1..=60).map(|id| format!("Other {id}.")));
         shows(&app, ["2 Running", "Other 60.", "Message 56."]);
     }
 
@@ -2362,7 +2370,7 @@ pub(crate) mod tests {
         let mut summary = working(vec![assignment(1, AssignmentState::Done)]);
         summary.assignments[0].summary = Some(MARKDOWN.into());
         let mut output = working(vec![assignment(1, AssignmentState::Running)]);
-        output.activity = vec![MARKDOWN.into()];
+        output.output.show([MARKDOWN]);
         let mut review = working(vec![assignment(1, AssignmentState::InReview)]);
         review.assignments[0].summary = Some(MARKDOWN.into());
         let review = crate::app::tests::reviewed(review, 1);
@@ -2448,19 +2456,19 @@ pub(crate) mod tests {
             "Turn failed: `x` **y**",
             "Turn ended. Not allowed: Shell: echo *a*",
         ];
-        app.activity = plain.map(Into::into).to_vec();
-        app.activity.push("I **did** it".into());
+        app.output.show(plain.into_iter().chain(["I **did** it"]));
         let shown = sized(&app, 120, 30);
-        for text in plain {
-            assert!(shown.contains(text), "{text} in\n{shown}");
+        for text in plain.map(|text| text.trim_start_matches("> ").replace("Bash:", "Bash")) {
+            assert!(shown.contains(&text), "{text} in\n{shown}");
         }
         assert!(shown.contains("**It** broke in `x`"), "{shown}");
         assert!(shown.contains("I did it"), "{shown}");
         let rows = cells(&app, 120, 30);
         let texts = texts(&rows);
-        let tool = texts.iter().position(|row| row.contains("> Bash")).unwrap();
-        let start = rows[tool].iter().position(|cell| cell.symbol() == ">");
-        assert_eq!(rows[tool][start.unwrap()].fg, theme::QUIET);
+        let tool = texts.iter().position(|row| row.contains("Bash ls"));
+        let mut mark = rows[tool.unwrap()].iter();
+        let mark = mark.rfind(|cell| cell.symbol() == "\u{25cf}").unwrap();
+        assert_eq!(mark.fg, theme::WORKING);
     }
 
     #[test]
@@ -2825,7 +2833,7 @@ pub(crate) mod tests {
         for steps in 0..=states.len() {
             let mut app = planned_work(&states);
             (0..steps).for_each(|_| drop(press(&mut app, 'j')));
-            app.activity = vec!["> Bash: ls".into(), "Some text".into()];
+            app.output.show(["> Bash: ls", "Some text"]);
             for (id, speaker) in [
                 (1, Speaker::User),
                 (2, Speaker::Planner),
@@ -3157,7 +3165,7 @@ pub(crate) mod tests {
             says(&mut app, id, Speaker::Planner, &format!("Message {id}."));
         }
         press(&mut app, 'j');
-        app.activity = (1..=60).map(|id| format!("Output {id}.")).collect();
+        app.output.show((1..=60).map(|id| format!("Output {id}.")));
         let ends = |app: &App, column| {
             let bar = scrollbar(app, SIZE, column);
             assert!(bar.contains(&true) && bar.contains(&false), "{bar:?}");
@@ -3168,7 +3176,7 @@ pub(crate) mod tests {
         assert_eq!(all(&app), [(true, false), (false, true), (false, true)]);
         assert!(sized(&app, SIZE.0, SIZE.1).contains(" more: \u{2191}\u{2193} "));
         (0..15).for_each(|_| drop(press(&mut app, 'j')));
-        app.activity = (1..=60).map(|id| format!("Output {id}.")).collect();
+        app.output.show((1..=60).map(|id| format!("Output {id}.")));
         press(&mut app, '2');
         app.update(Message::Key(KeyCode::PageUp.into()));
         press(&mut app, '3');
@@ -3183,7 +3191,7 @@ pub(crate) mod tests {
         }
         press(&mut app, '1');
         (0..30).for_each(|_| drop(press(&mut app, 'j')));
-        app.activity = (1..=60).map(|id| format!("Output {id}.")).collect();
+        app.output.show((1..=60).map(|id| format!("Output {id}.")));
         sized(&app, SIZE.0, SIZE.1);
         assert_eq!(ends(&app, COLUMNS[0]), (false, true));
         assert_eq!(ends(&app, COLUMNS[2]), (true, false));

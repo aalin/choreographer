@@ -1,0 +1,389 @@
+use super::*;
+use crate::app::tests::{assignment, event, press, working};
+use crate::app::{Action, Message};
+use crate::output::tests::{did, entry};
+use crate::view::tests::{cells, click, sized, texts as rows_of};
+use choreographer_core::activity::Step;
+use choreographer_core::assignment::{AssignmentId, AssignmentState};
+use choreographer_core::protocol::Event;
+use ratatui::crossterm::event::KeyCode;
+
+fn lines(from: usize, to: usize) -> Output {
+    Output {
+        start: (from..=to).map(|line| format!("line {line}")).collect(),
+        ..Output::default()
+    }
+}
+
+fn call(name: &str, target: &str, state: CallState) -> Call {
+    let mut call = Call::new(name, target);
+    call.state = state;
+    call
+}
+
+fn change(kind: ChangeKind, lines: Vec<DiffLine>) -> FileChange {
+    let count = |is: fn(&DiffLine) -> bool| lines.iter().filter(|line| is(line)).count();
+    FileChange {
+        path: "/work/demo/src/a.rs".into(),
+        kind,
+        added: count(|line| matches!(line, DiffLine::Added(..))),
+        removed: count(|line| matches!(line, DiffLine::Removed(..))),
+        lines,
+    }
+}
+
+fn app_with(entries: impl IntoIterator<Item = What>, state: AssignmentState) -> App {
+    let mut app = working(vec![assignment(1, state)]);
+    let entries = (0..).zip(entries);
+    let entries = entries.map(|(number, what)| entry(number, what));
+    app.output.set(entries.collect(), None);
+    app
+}
+
+/// Finished work with these calls.
+fn calls<const N: usize>(calls: [Call; N]) -> App {
+    let calls = calls.map(|call| What::Call(Box::new(call)));
+    app_with(calls, AssignmentState::Done)
+}
+
+fn long() -> Call {
+    let mut call = call("Bash", "cargo test", CallState::Worked);
+    call.output = lines(1, 40);
+    call
+}
+
+fn check(app: &App, texts: &[&str]) {
+    let shown = sized(app, 120, 40);
+    for text in texts {
+        assert!(shown.contains(text), "{text} is missing in\n{shown}");
+    }
+}
+
+#[test]
+fn a_call_has_its_state_and_the_start_of_its_result() {
+    let app = calls([long()]);
+    check(
+        &app,
+        &["● Bash cargo test", "⎿ line 1 ", "line 4 ", " + 36 lines "],
+    );
+    assert!(!sized(&app, 120, 40).contains("line 5 "));
+    for (state, mark, color) in [
+        (CallState::Running, "●", theme::WORKING),
+        (CallState::Worked, "●", theme::DONE),
+        (CallState::Failed, "✗", theme::FAILED),
+        (CallState::Unfinished, "○", theme::WARNING),
+    ] {
+        let app = calls([call("Bash", "ls", state)]);
+        let rows = cells(&app, 120, 40);
+        let index = rows_of(&rows)
+            .iter()
+            .position(|row| row.contains("Bash ls"));
+        let row = &rows[index.unwrap()];
+        let name = row.iter().rposition(|cell| cell.symbol() == "B").unwrap();
+        let mark_cell = &row[name - 2];
+        assert_eq!((mark_cell.symbol(), mark_cell.fg), (mark, color));
+        assert!(row[name].modifier.contains(ratatui::style::Modifier::BOLD));
+    }
+    let open = calls([call("Bash", "ls", CallState::Unfinished)]);
+    check(&open, &["Not finished, because the run ended first"]);
+}
+
+#[test]
+fn a_failure_shows_how_it_starts_and_ends() {
+    let mut failing = call("Bash", "cargo test", CallState::Failed);
+    failing.output = lines(1, 40);
+    let app = calls([failing]);
+    check(
+        &app,
+        &["✗ Bash", "line 2 ", " + 32 lines ", "line 35 ", "line 40 "],
+    );
+    let rows = cells(&app, 120, 40);
+    let index = rows_of(&rows)
+        .iter()
+        .position(|row| row.contains("line 40"));
+    let mut row = rows[index.unwrap()].iter();
+    assert_eq!(row.rfind(|c| c.symbol() == "4").unwrap().fg, theme::FAILED);
+}
+
+#[test]
+fn an_edit_is_a_diff_with_the_reported_numbers() {
+    let diff = vec![
+        DiffLine::Same(Some(98), "same".into()),
+        DiffLine::Removed(Some(99), "old".into()),
+        DiffLine::Added(Some(99), "new".into()),
+        DiffLine::Gap,
+        DiffLine::Added(Some(140), "far".into()),
+    ];
+    let mut edit = call("Edit", "/work/demo/src/a.rs", CallState::Worked);
+    edit.changes = vec![change(ChangeKind::Changed, diff)];
+    let app = calls([edit.clone()]);
+    check(
+        &app,
+        &[
+            "● Edit src/a.rs",
+            "Added 2 lines, removed 1 line",
+            " 98   same",
+            " 99 - old",
+            " 99 + new",
+            "⋮",
+            "140 + far",
+        ],
+    );
+    let rows = cells(&app, 120, 40);
+    for (text, color) in [("+ new", theme::ADDED_LINE), ("- old", theme::REMOVED_LINE)] {
+        let index = rows_of(&rows).iter().position(|row| row.contains(text));
+        let filled = rows[index.unwrap()].iter().filter(|cell| cell.bg == color);
+        assert!(filled.count() > 40, "{text} is colored up to the end");
+    }
+    // Nobody reported numbers, so there are none.
+    edit.changes = vec![change(
+        ChangeKind::Added,
+        vec![DiffLine::Added(None, "first".into())],
+    )];
+    let app = calls([edit.clone()]);
+    check(&app, &["New file with 1 line", "    + first"]);
+    // Codex only reports the kind.
+    edit.target = "src/a.rs, src/b.rs".into();
+    edit.changes = vec![change(ChangeKind::Deleted, Vec::new())];
+    check(&calls([edit]), &["src/a.rs: Deleted"]);
+}
+
+#[test]
+fn steps_are_a_checklist() {
+    let steps = [StepState::Done, StepState::Current, StepState::Open];
+    let mut report = call("report_progress", "", CallState::Worked);
+    report.steps = steps
+        .into_iter()
+        .zip(["Look", "Write", "Test"])
+        .map(|(state, text)| Step {
+            text: text.into(),
+            state,
+        })
+        .collect();
+    report.output.start.push("I looked.".into());
+    check(
+        &calls([report]),
+        &[
+            "● Progress 1 of 3 done",
+            "✓ Look",
+            "▸ Write",
+            "○ Test",
+            "I looked.",
+        ],
+    );
+}
+
+#[test]
+fn reading_and_searching_need_one_line() {
+    let mut read = call("Read", "/work/demo/src/a.rs", CallState::Worked);
+    read.summary = Some("Read 120 lines".into());
+    let mut search = call("Grep", "fn x", CallState::Worked);
+    search.summary = Some("Found 3 lines".into());
+    search.output = lines(1, 3);
+    let mut app = calls([read, search]);
+    let shown = sized(&app, 120, 40);
+    let rows: Vec<_> = shown.lines().collect();
+    let first = rows
+        .iter()
+        .position(|row| row.contains("Read 120 lines src/a.rs"));
+    let next = rows[first.unwrap() + 1];
+    assert!(next.contains("Found 3 lines fn x  + show"), "{shown}");
+    click(&mut app, " + show ");
+    check(&app, &["line 3", "show less"]);
+}
+
+#[test]
+fn a_subagent_is_marked_and_named_where_it_goes_on() {
+    let mut app = calls([
+        call("Agent", "Look around", CallState::Running),
+        call("Read", "a", CallState::Running),
+        call("Bash", "own", CallState::Running),
+        call("Read", "b", CallState::Running),
+    ]);
+    let mut entries = app.output.log().entries().to_vec();
+    for index in [1, 3] {
+        entries[index].subagent = Some(Subagent { call: Some(0) });
+    }
+    app.output.set(entries, None);
+    let shown = sized(&app, 120, 40);
+    assert!(
+        shown.contains("┊ ● Read a") && shown.contains("┊ ● Read b"),
+        "{shown}"
+    );
+    assert_eq!(shown.matches("Subagent: Look around").count(), 1, "{shown}");
+}
+
+#[test]
+fn a_click_and_a_key_open_and_close() {
+    let mut app = calls([long(), long()]);
+    assert_eq!(click(&mut app, " + 36 lines "), [] as [Action; 0]);
+    let shown = sized(&app, 120, 60);
+    assert!(
+        shown.contains("line 20 ") && shown.contains(" + 36 lines "),
+        "{shown}"
+    );
+    click(&mut app, "show less");
+    assert!(!sized(&app, 120, 60).contains("line 20 "));
+    // The title is a switch, too.
+    click(&mut app, "Bash cargo test");
+    assert!(sized(&app, 120, 60).contains("line 20 "));
+
+    let count = |app: &App| sized(app, 120, 120).matches("line 20 ").count();
+    press(&mut app, 'e');
+    assert_eq!(count(&app), 2);
+    check(&app, &["e close all"]);
+    press(&mut app, 'e');
+    assert_eq!(count(&app), 0);
+    check(&app, &["e open all"]);
+}
+
+/// The row of the screen with a text.
+fn row(app: &App, text: &str) -> usize {
+    let shown = sized(app, 120, 24);
+    let row = shown.lines().position(|line| line.contains(text));
+    row.unwrap_or_else(|| panic!("{text} is missing in\n{shown}"))
+}
+
+#[test]
+fn opening_a_block_does_not_move_the_text() {
+    let texts = (1..=20).map(|n| did(&format!("Message {n}.")));
+    let mut entries: Vec<_> = texts.collect();
+    entries.push(What::Call(Box::new(long())));
+    entries.push(did("The end."));
+    let mut app = app_with(entries, AssignmentState::Done);
+    let (message, title) = (row(&app, "Message 20."), row(&app, "Bash cargo test"));
+    row(&app, "The end.");
+    click_in(&mut app, " + 36 lines ");
+    assert_eq!(
+        (row(&app, "Message 20."), row(&app, "Bash cargo test")),
+        (message, title)
+    );
+    // New entries do not move it either, because it is not at the end any more.
+    let new = Event::Activity {
+        assignment: AssignmentId(1),
+        entry: Box::new(entry(50, did("Something new."))),
+    };
+    event(&mut app, new);
+    assert_eq!(row(&app, "Bash cargo test"), title);
+    press(&mut app, 'e');
+    press(&mut app, 'e');
+    assert_eq!(row(&app, "Bash cargo test"), title);
+}
+
+fn click_in(app: &mut App, text: &str) {
+    let shown = sized(app, 120, 24);
+    let lines = shown.lines().enumerate();
+    let mut found = lines.filter_map(|(row, line)| Some((row, line.find(text)?, line)));
+    let (row, at, line) = found.next().expect("the text is visible");
+    // The backend puts a quote before each row.
+    let column = line[..at].chars().count() as u16;
+    crate::view::tests::click_at(app, column, row as u16);
+}
+
+#[test]
+fn new_output_is_followed_only_at_the_end() {
+    let texts = (1..=40).map(|n| did(&format!("Message {n}.")));
+    let mut app = app_with(texts, AssignmentState::Running);
+    let add = |app: &mut App, number: u32| {
+        let entry = Box::new(entry(number, did(&format!("Message {number}!"))));
+        let assignment = AssignmentId(1);
+        event(app, Event::Activity { assignment, entry });
+    };
+    row(&app, "Message 40.");
+    add(&mut app, 41);
+    row(&app, "Message 41!");
+    press(&mut app, '2');
+    app.update(Message::Key(KeyCode::PageUp.into()));
+    let place = row(&app, "Message 30.");
+    add(&mut app, 42);
+    assert_eq!(row(&app, "Message 30."), place);
+}
+
+#[test]
+fn the_last_line_says_what_happens_now() {
+    let mut app = app_with(
+        [What::Call(Box::new(Call::new("Bash", "cargo test")))],
+        AssignmentState::Running,
+    );
+    let mut running = app.output.log().entries()[0].clone();
+    running.since = Some(Timestamp::now().as_millisecond() - 72_500);
+    app.output.add(running, 0);
+    check(&app, &["Running cargo test, 1m 12s"]);
+    app.output.clear();
+    check(&app, &["There is no output yet"]);
+
+    app.output
+        .add(entry(0, did("Hm")), Timestamp::now().as_millisecond());
+    check(&app, &["Thinking, 0s"]);
+    assert!(app.shows_running());
+    app.assignments[0] = assignment(1, AssignmentState::Done);
+    assert!(!app.shows_running());
+    assert!(!sized(&app, 120, 40).contains("Thinking"));
+    for (time, text) in [(-5, "0s"), (59_999, "59s"), (3_725_000, "1h 2m")] {
+        assert_eq!(duration(time), text);
+    }
+}
+
+#[test]
+fn a_long_command_is_cut_until_it_is_open() {
+    let script: Vec<_> = (1..=9).map(|line| format!("echo {line}")).collect();
+    let mut app = calls([call("Bash", &script.join("\n"), CallState::Worked)]);
+    check(&app, &["Bash echo 1", "echo 2…", " + 7 lines "]);
+    press(&mut app, 'e');
+    check(&app, &["echo 9", "show less"]);
+}
+
+/// Everything at every width: nothing panics, and no row is wider than the pane.
+#[test]
+fn narrow_widths_work() {
+    let mut edit = call("Edit", "/work/demo/src/a.rs", CallState::Worked);
+    let text = "日本語 e\u{301} 👩\u{200d}💻 ".repeat(12);
+    let diff = (1..40).map(|line| DiffLine::Added(Some(line), text.clone()));
+    edit.changes = vec![change(ChangeKind::Changed, diff.collect())];
+    let mut failing = call("Bash", &text, CallState::Failed);
+    failing.output = Output {
+        start: vec![text.clone(); 5],
+        left_out: 100,
+        end: vec![text.clone(); 5],
+    };
+    let mut search = call("Grep", &text, CallState::Worked);
+    search.summary = Some("Found 3 lines".into());
+    search.output = lines(1, 3);
+    let mut app = calls([edit, failing, search, long()]);
+    for _ in 0..2 {
+        for width in 1..90 {
+            for entry in app.output.log().entries() {
+                let block = block(&app, entry, width);
+                assert_eq!(block.lines.as_ref().unwrap().len(), block.count);
+                for line in block.lines.iter().flatten().filter(|_| width >= 16) {
+                    assert!(
+                        Span::raw(line.to_string().trim_end()).width() <= width,
+                        "{} in {width}: {line:?}",
+                        line.width()
+                    );
+                }
+            }
+            sized(&app, width as u16, 24);
+        }
+        press(&mut app, 'e');
+    }
+}
+
+/// The largest log must not make drawing slow.
+#[test]
+fn only_changed_entries_are_formatted_and_only_visible_lines_are_drawn() {
+    let entries = (0..1000).map(|_| {
+        let mut call = long();
+        call.output = lines(1, 200);
+        What::Call(Box::new(call))
+    });
+    let mut app = app_with(entries, AssignmentState::Done);
+    press(&mut app, 'e');
+    sized(&app, 120, 40);
+    let start = std::time::Instant::now();
+    for _ in 0..10 {
+        sized(&app, 120, 40);
+    }
+    let time = start.elapsed() / 10;
+    assert!(time.as_millis() < 250, "a frame took {time:?}");
+}

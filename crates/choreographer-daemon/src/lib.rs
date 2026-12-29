@@ -11,6 +11,7 @@ mod runs;
 pub mod server;
 pub mod store;
 mod supervise;
+mod text;
 pub mod worktree;
 
 /// An error that is shown to the user as it is.

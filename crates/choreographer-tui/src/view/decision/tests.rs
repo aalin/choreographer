@@ -1,6 +1,7 @@
 use super::*;
 use crate::app::tests::{
-    assignment, choose, event, opened, planned_work, press, propose, proposing, respond, reviewed,
+    activity, assignment, choose, event, opened, planned_work, press, propose, proposing, respond,
+    reviewed,
 };
 use crate::app::{Action, CAUTION, Message, Selection};
 use crate::theme::Mode;
@@ -30,7 +31,7 @@ fn waiting_in(state: AssignmentState) -> App {
         ask(&mut app, 0, "Which one?");
     }
     let mut app = reviewed(app, 11);
-    app.activity = (1..=80).map(|id| format!("Output {id}.")).collect();
+    app.output.show((1..=80).map(|id| format!("Output {id}.")));
     app
 }
 
@@ -412,7 +413,7 @@ fn nothing_can_be_decided_without_a_connection() {
 #[test]
 fn the_text_box_says_what_it_belongs_to_and_the_text_stays_readable() {
     let mut question = waiting_in(AssignmentState::NeedsInput);
-    question.activity.clear();
+    question.output.clear();
     let rejection = proposing();
     let changes = passed(waiting_in(AssignmentState::InReview));
     for (app, name, title, readable) in [
@@ -677,7 +678,7 @@ fn the_age_of_a_button_does_not_change_while_it_stays() {
     let mut app = waiting_in(AssignmentState::Failed);
     let (row, column) = find(&app, LARGE, "r Try again").unwrap();
     std::thread::sleep(Duration::from_millis(30));
-    app.activity.push("Something new".into());
+    event(&mut app, activity(11, "Something new"));
     sized(&app, LARGE.0, LARGE.1);
     app.caution = Duration::from_millis(20);
     assert_eq!(click_at(&mut app, column as u16, row as u16).len(), 1);
@@ -714,7 +715,7 @@ fn the_whole_title_can_be_read_in_every_pane() {
             let mut app = waiting_in(state);
             app.assignments[0].title = title.join(" ");
             app.plan.graph.tasks[0].title = title.join(" ");
-            app.activity.clear();
+            app.output.clear();
             press(&mut app, '2');
             // A low pane has it in the instructions, which can be scrolled.
             while app.view() != View::Instructions {

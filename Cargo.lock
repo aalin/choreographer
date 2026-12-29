@@ -221,6 +221,7 @@ version = "0.1.0"
 dependencies = [
  "choreographer-client",
  "choreographer-core",
+ "jiff",
  "rusqlite",
  "rustix",
  "serde",
@@ -229,6 +230,7 @@ dependencies = [
  "tempfile",
  "toml",
  "tracing",
+ "unicode-segmentation",
  "uuid",
 ]
 

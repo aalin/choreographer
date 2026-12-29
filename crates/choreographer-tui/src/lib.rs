@@ -15,6 +15,7 @@ mod markdown;
 mod mouse;
 mod notify;
 mod opener;
+mod output;
 mod panes;
 mod queue;
 mod review;
@@ -48,6 +49,8 @@ use std::time::{Duration, Instant};
 const RETRY: Duration = Duration::from_millis(500);
 /// The screen says how old some values are, which changes without any input.
 const REDRAW: Duration = Duration::from_secs(30);
+/// The same while the screen shows for how long something runs.
+const REDRAW_RUNNING: Duration = Duration::from_secs(1);
 
 /// Shows the project at `path` until the user leaves. The terminal tells the user when something
 /// needs them, if `notifications` is set.
@@ -125,8 +128,12 @@ fn run_in(paths: &Paths, client: Client, path: PathBuf, notifier: &mut Notifier)
         execute!(io::stdout(), EndSynchronizedUpdate)?;
         let now = Instant::now();
         execute!(io::stdout(), Print(notifier.update(&app, now)))?;
-        let idle = notifier.idle(now).unwrap_or(REDRAW);
-        let input = match inputs.recv_timeout(idle.min(REDRAW)) {
+        let redraw = match app.shows_running() {
+            true => REDRAW_RUNNING,
+            false => REDRAW,
+        };
+        let idle = notifier.idle(now).unwrap_or(redraw);
+        let input = match inputs.recv_timeout(idle.min(redraw)) {
             Err(RecvTimeoutError::Timeout) => Input::Redraw,
             other => other.map_err(io::Error::other)?,
         };

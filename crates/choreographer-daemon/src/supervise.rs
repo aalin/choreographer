@@ -1,13 +1,14 @@
 //! Running an agent for one turn, whoever it works for.
 
-use crate::agent::{Agent, AgentEvent, Launch, Reader, Role};
+use crate::agent::{Agent, AgentEvent, Launch, Reader, Role, own_line};
 use crate::config::ProjectConfig;
 use crate::process::{self, Process};
 use crate::server::{Server, State};
 use crate::store::{Owner, RunId};
-use crate::{Error, Result};
+use crate::{Error, Result, text};
 use choreographer_client::{Paths, start};
-use choreographer_core::assignment::{AssignmentId, RunEnd};
+use choreographer_core::activity::{CallState, Entry, Log, What};
+use choreographer_core::assignment::RunEnd;
 use choreographer_core::project::ProjectId;
 use choreographer_core::protocol::{Event, Speaker, Verdict, WorkerCall};
 use std::collections::HashSet;
@@ -18,8 +19,9 @@ use std::os::unix::process::{CommandExt, ExitStatusExt};
 use std::path::{Path, PathBuf};
 use std::process::{Command, ExitStatus, Stdio};
 use std::sync::mpsc::{RecvTimeoutError, channel};
+use std::sync::{Mutex, PoisonError};
 use std::thread;
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use tracing::warn;
 
 pub const OUTPUT: &str = "output.jsonl";
@@ -50,6 +52,10 @@ pub struct Active {
     pub verdict: Option<Verdict>,
     /// The newest message that a turn of the planner began with.
     pub read: Option<i64>,
+    /// What happened in this run.
+    pub log: Log,
+    /// When something was last added to it, in milliseconds since the Unix epoch.
+    pub changed: i64,
 }
 
 impl Active {
@@ -68,6 +74,8 @@ impl Active {
             report: None,
             verdict: None,
             read: None,
+            log: Log::default(),
+            changed: now(),
         }
     }
 
@@ -98,6 +106,8 @@ pub struct Context {
     pub agent: Agent,
     pub token: String,
     pub mark: String,
+    /// Numbers what the agent and we do in this run.
+    pub reader: Mutex<Reader>,
 }
 
 /// How the last turn of the agent's process ended, if it has.
@@ -144,7 +154,6 @@ impl Server {
         // never got to create it, the next attempt notices that below.
         remember(launch.session)?;
         let mut turn = Turn::default();
-        let mut reader = Reader::default();
         // Without a session, a run counts as one that had no agent and cost nothing.
         let record = |session: Option<&str>| {
             if let Err(error) = self.state().store.set_run_session(context.run, session) {
@@ -158,7 +167,8 @@ impl Server {
                 has_agent = true;
                 record(launch.session);
             }
-            for event in reader.read(line) {
+            let events = context.reader().read(line, Some(now()));
+            for event in events {
                 self.state().happened(context, &event);
                 match event {
                     AgentEvent::Session(session) => {
@@ -186,10 +196,7 @@ impl Server {
                             *cost = cost_usd;
                         }
                     }
-                    AgentEvent::Model(_)
-                    | AgentEvent::Message(_)
-                    | AgentEvent::ToolUse(_)
-                    | AgentEvent::Limits(_) => {}
+                    AgentEvent::Model(_) | AgentEvent::Did(_) | AgentEvent::Limits(_) => {}
                 }
             }
             turn.finished
@@ -213,6 +220,27 @@ impl Server {
                 errors.unwrap_or_else(|| format!("The agent ended without a result ({status})")),
             ),
         })
+    }
+
+    /// Shows something that we do in a run, and keeps it with the output of the agent.
+    pub(crate) fn note(&self, context: &Context, what: What) -> Entry {
+        let entry = context.reader().ours(what, now());
+        self.update_note(context, &entry);
+        entry
+    }
+
+    /// Shows a new state of our own entry.
+    pub(crate) fn update_note(&self, context: &Context, entry: &Entry) {
+        let written = self.run_directory(context.run).and_then(|directory| {
+            let mut options = OpenOptions::new();
+            options.create(true).append(true).mode(0o600);
+            let mut log = options.open(directory.join(OUTPUT))?;
+            Ok(writeln!(log, "{}", own_line(entry))?)
+        });
+        if let Err(error) = written {
+            warn!(%error, run = context.run.0, "could not keep what happens in a run");
+        }
+        self.state().did(context.owner, entry.clone());
     }
 
     /// Why a run ended early, if it did.
@@ -355,6 +383,18 @@ impl Server {
     }
 }
 
+impl Context {
+    fn reader(&self) -> std::sync::MutexGuard<'_, Reader> {
+        self.reader.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+}
+
+/// Milliseconds since the Unix epoch.
+pub(crate) fn now() -> i64 {
+    let time = SystemTime::now().duration_since(UNIX_EPOCH);
+    time.map_or(0, |time| time.as_millis() as i64)
+}
+
 impl State {
     /// Shows what an agent did.
     fn happened(&mut self, context: &Context, event: &AgentEvent) {
@@ -369,23 +409,23 @@ impl State {
                     warn!(%error, run = context.run.0, "could not store the model of a run");
                 }
             }
-            (Owner::Assignment(id), event) => {
-                if let Some(line) = event.line() {
-                    self.activity(id, line);
-                }
+            (Owner::Assignment(_), AgentEvent::Did(entry)) => {
+                self.did(context.owner, entry.clone());
             }
             // Messages of the planner are its side of the conversation.
-            (Owner::Planner(project), AgentEvent::Message(text)) => {
-                if let Err(error) = self.say(project, Speaker::Planner, text) {
-                    warn!(%error, "could not store a message of the planner");
+            (Owner::Planner(project), AgentEvent::Did(entry)) => match &entry.what {
+                What::Message { text } => {
+                    if let Err(error) = self.say(project, Speaker::Planner, text) {
+                        warn!(%error, "could not store a message of the planner");
+                    }
                 }
-            }
-            (Owner::Planner(project), AgentEvent::ToolUse(_)) => {
-                if let Some(line) = event.line() {
+                What::Call(call) if call.state == CallState::Running => {
+                    let line = entry.line();
                     self.publish(project, Event::PlannerActivity { line });
                 }
-            }
-            (Owner::Planner(_), _) => {}
+                _ => {}
+            },
+            _ => {}
         }
     }
 
@@ -405,10 +445,17 @@ impl State {
         }
     }
 
-    pub(crate) fn activity(&self, assignment: AssignmentId, line: String) {
-        if let Some(active) = self.runs.get(&Owner::Assignment(assignment)) {
-            self.publish(active.project, Event::Activity { assignment, line });
-        }
+    /// Adds something to what a client sees of a run, or gives it a new state.
+    fn did(&mut self, owner: Owner, entry: Entry) {
+        let (Owner::Assignment(assignment), Some(active)) = (owner, self.runs.get_mut(&owner))
+        else {
+            return;
+        };
+        active.log.add(entry.clone());
+        active.changed = now();
+        let project = active.project;
+        let entry = Box::new(entry);
+        self.publish(project, Event::Activity { assignment, entry });
     }
 }
 
@@ -434,6 +481,7 @@ const BLOCK_PUSH: [(&str, &str); 3] = [
 pub(crate) fn tail(file: &Path) -> Option<String> {
     let mut text = String::new();
     File::open(file).ok()?.read_to_string(&mut text).ok()?;
+    let text = text::clean(&text);
     let lines: Vec<_> = text.trim().lines().collect();
     let last = lines[lines.len().saturating_sub(5)..].join("\n");
     (!last.is_empty()).then_some(last)

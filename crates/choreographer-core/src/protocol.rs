@@ -4,6 +4,7 @@
 //! readable by every version, because they are how a version mismatch is discovered. After
 //! that the client sends [`Request`]s and the daemon sends [`ServerMessage`]s.
 
+use crate::activity::Entry;
 use crate::assignment::{Assignment, AssignmentId, Outcome, Review};
 use crate::graph::{Edit, Graph, Progress, Proposal, ProposalId, Readiness, TaskId};
 use crate::limits::Limits;
@@ -13,7 +14,7 @@ use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
 
 /// Increase this whenever a message changes in a way that older programs cannot read.
-pub const PROTOCOL: u32 = 8;
+pub const PROTOCOL: u32 = 9;
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Hello {
@@ -269,9 +270,12 @@ pub enum Reply {
         projects: Vec<Project>,
     },
     Opened(Box<Opened>),
+    /// The entries of a [`Log`](crate::activity::Log).
     Activity {
         assignment: AssignmentId,
-        lines: Vec<String>,
+        entries: Vec<Entry>,
+        /// When the last of them came, if the run has not ended. Milliseconds since the Unix epoch.
+        since: Option<i64>,
     },
     Plan(Box<Plan>),
     Review(Box<Review>),
@@ -296,10 +300,10 @@ pub enum Event {
     AssignmentChanged {
         assignment: Assignment,
     },
-    /// Something that a worker just did.
+    /// Something that a worker just did, or a new state of an earlier entry with the same ID.
     Activity {
         assignment: AssignmentId,
-        line: String,
+        entry: Box<Entry>,
     },
     /// Something that the planner just did, apart from what it wrote in the conversation.
     PlannerActivity {

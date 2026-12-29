@@ -42,6 +42,36 @@ pub fn short(line: &str, project: &Path) -> String {
     known.unwrap_or_else(|| call.to_owned())
 }
 
+/// What an agent does at this moment, such as "Running cargo test" for `> Bash: cargo test`.
+pub fn doing(line: &str, project: &Path) -> String {
+    let text = short(line, project);
+    let now = [
+        ("runs ", "Running "),
+        ("reads ", "Reading "),
+        ("writes ", "Writing "),
+        ("edits ", "Editing "),
+        ("searches ", "Searching "),
+        ("looks for files: ", "Looking for files: "),
+        ("reports ", "Reporting "),
+        ("hands in ", "Handing in "),
+        ("asks: ", "Asking: "),
+        ("decides ", "Deciding "),
+    ];
+    let known = now
+        .iter()
+        .find_map(|(verb, now)| Some((now, text.strip_prefix(verb)?)));
+    match known {
+        Some((now, rest)) => format!("{now}{rest}"),
+        None => format!("Using {text}"),
+    }
+}
+
+/// Leaves out where the project is in every line of a text.
+pub fn relative(text: &str, project: &Path) -> String {
+    let lines = text.lines().map(|line| without_directories(line, project));
+    lines.collect::<Vec<_>>().join("\n")
+}
+
 /// Leaves out where the project or an agent's copy of it is. Agents name files with the whole path.
 fn without_directories(text: &str, project: &Path) -> String {
     let project = format!("{}/", project.display());
@@ -90,5 +120,20 @@ mod tests {
         ] {
             assert_eq!(short(line, Path::new("/work/demo")), expected);
         }
+    }
+
+    #[test]
+    fn what_happens_now_is_a_sentence() {
+        for (line, expected) in [
+            ("> Bash: cargo test", "Running cargo test"),
+            ("$ ./check", "Running ./check"),
+            ("> Edit: /work/demo/src/a.rs", "Editing src/a.rs"),
+            ("> Grep: fn x", "Searching for fn x"),
+            ("> Agent: Look around", "Using Agent: Look around"),
+        ] {
+            assert_eq!(doing(line, Path::new("/work/demo")), expected);
+        }
+        let text = "cat /work/demo/a\ncat /work/demo/b/c";
+        assert_eq!(relative(text, Path::new("/work/demo")), "cat a\ncat b/c");
     }
 }

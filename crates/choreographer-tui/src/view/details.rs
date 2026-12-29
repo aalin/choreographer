@@ -3,8 +3,8 @@
 use super::state::{self, State};
 use super::{
     cut, decision, draw_form, draw_growing, draw_lines, draw_notes, draw_rows, form_height,
-    from_edge, graph, help, model, notes, plan, progress, question_lines, review, style, usage,
-    with_bar, wrap,
+    from_edge, graph, help, model, notes, output, plan, progress, question_lines, review, style,
+    usage, with_bar, wrap,
 };
 use crate::app::{App, Selection, View};
 use crate::mouse::Target;
@@ -270,26 +270,7 @@ fn draw_output(
         let lines = wrap(&text, width).into_iter();
         result.extend(lines.map(|line| Line::from(line.fg(theme::SECONDARY))));
     }
-    let start = app.activity_dropped as i64;
-    let activity = (start..).zip(&app.activity).map(|(number, text)| {
-        // Tools, commands and what the system says about a turn are no Markdown.
-        let color = if text.starts_with("> ") {
-            theme::QUIET
-        } else if ["$ ", "Turn ended", "Turn failed"]
-            .iter()
-            .any(|start| text.starts_with(start))
-        {
-            theme::TEXT
-        } else {
-            return (number, app.markdown.format(text, width).to_vec());
-        };
-        let text = wrap(text, width).into_iter();
-        (
-            number,
-            text.map(|line| Line::from(line.fg(color))).collect(),
-        )
-    });
-    let mut entries: Vec<(i64, Vec<Line<'_>>)> = activity.collect();
+    let entries = app.output.log().entries();
     if !result.is_empty() && !entries.is_empty() {
         result.insert(0, Line::default());
     }
@@ -318,8 +299,7 @@ fn draw_output(
         return draw_lines(frame, hint, 0, area);
     }
     result.extend(model);
-    entries.push((i64::MAX, result));
-    draw_growing(frame, entries, &app.details_follow, area)
+    output::draw(frame, app, assignment, result, area)
 }
 
 /// Shows the graph, and the selected task below it.

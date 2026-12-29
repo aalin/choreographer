@@ -289,7 +289,7 @@ pub mod tests {
                 "{shown}"
             );
             let step = position(&shown, "Step 3 of 4: Write the tests");
-            assert!(step < position(&shown, "> Bash: cargo test"), "{shown}");
+            assert!(step < position(&shown, "Bash cargo test"), "{shown}");
             if height >= 24 {
                 position(
                     &shown,

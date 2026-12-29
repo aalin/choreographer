@@ -5,7 +5,8 @@
 #
 # Before they read this file, they set `$session`, the directory of the session, and `$role`, and
 # define `say`, which shows a message, and `serve`, which runs our MCP server. `fake-claude` also
-# has `use_tool`, `use_model`, `limits`, `start_turn` and `finish_turn`.
+# has `use_tool`, `begin`, `result`, `failure`, `use_model`, `limits`, `start_turn` and
+# `finish_turn`, and `fake-codex` has `item`.
 
 message=$(cat)
 if [ ! -d "$session" ]; then

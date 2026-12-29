@@ -1,7 +1,7 @@
 //! Turns of the planner. The daemon wakes it when somebody wrote to it, when something happened
 //! to the work, or when a task can start but has no specification.
 
-use crate::agent::Role;
+use crate::agent::{Reader, Role};
 use crate::config::ProjectConfig;
 use crate::config::Workspace;
 use crate::server::{Server, State};
@@ -10,6 +10,7 @@ use crate::supervise::{Active, Context, mark};
 use crate::worktree::Slot;
 use crate::{Error, Result};
 use choreographer_client::Paths;
+use choreographer_core::activity::{CallState, Log};
 use choreographer_core::assignment::{AssignmentId, RunEnd};
 use choreographer_core::graph::{Author, Graph, Progress, Readiness, Task, TaskId};
 use choreographer_core::project::ProjectId;
@@ -17,10 +18,15 @@ use choreographer_core::protocol::{Event, Plan, PlanCall, Speaker, TalkCall, Tas
 use choreographer_core::scheduler;
 use serde_json::json;
 use std::collections::HashMap;
+use std::sync::Mutex;
 use tracing::{info, warn};
 
 /// How much of the conversation a new session is told.
 const REMEMBERED: usize = 30;
+
+/// How much an agent reads of what a worker did: the newest lines, and characters of each.
+const ACTIVITY_LINES: usize = 500;
+const ACTIVITY_LINE: usize = 2_000;
 
 const ONLY_ANSWERED_BY: &str = "only the planner and the user can deal with questions";
 
@@ -174,6 +180,7 @@ impl State {
         self.announce(id)?;
         Ok(Some(PlannerJob {
             context: Context {
+                reader: Mutex::new(Reader::new(run.0).with_whole_messages()),
                 owner,
                 role: Role::Planner,
                 run,
@@ -314,7 +321,7 @@ impl State {
             }
             TalkCall::ReadWork { assignment } => {
                 let found = self.assignment_of(project, assignment)?;
-                let activity = self.activity_lines(assignment)?;
+                let activity = readable(&self.activity(assignment)?);
                 Ok(json!({ "work": found.shown, "activity": activity }).to_string())
             }
         }
@@ -478,6 +485,26 @@ impl State {
             }
         }
     }
+}
+
+/// What a worker did, in one text for each entry and without results.
+fn readable(log: &Log) -> Vec<String> {
+    let entries = log.entries();
+    let newest = &entries[entries.len().saturating_sub(ACTIVITY_LINES)..];
+    let lines = newest.iter().map(|entry| {
+        let mut line = entry.line();
+        if let Some((end, _)) = line.char_indices().nth(ACTIVITY_LINE) {
+            line.truncate(end);
+            line.push('\u{2026}');
+        }
+        line + match entry.state() {
+            Some(CallState::Running) => " (running)",
+            Some(CallState::Failed) => " (failed)",
+            Some(CallState::Unfinished) => " (not finished)",
+            Some(CallState::Worked) | None => "",
+        }
+    });
+    lines.collect()
 }
 
 /// Refuses what connected agents must not do, although they share the planning tools.

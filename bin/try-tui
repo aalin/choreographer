@@ -102,14 +102,24 @@ git -c commit.gpgsign=false commit --quiet --no-verify --message "Start"
 # What the workers do. Each task names one of these files.
 mkdir "$temp/work"
 cat >"$temp/work/database" <<'END'
-say "I add the database."
+# What Codex reports looks different, but it is read in the same way.
+item() {
+	printf '{"type":"item.%s","item":%s}\n' "$1" "$2"
+}
+item completed '{"id":"c1","type":"agent_message","text":"I add the database. This run looks like one of **Codex**: it reports no diffs."}'
+item completed '{"id":"c2","type":"command_execution","command":"/bin/zsh -lc '"'rg -n order'"'","aggregated_output":"src/orders.rs:1:pub struct Order {\nsrc/orders.rs:6:pub fn save(order: &Order) {","exit_code":0,"status":"completed"}'
+item completed '{"id":"c3","type":"file_change","changes":[{"path":"schema.sql","kind":"add"},{"path":"src/orders.rs","kind":"update"}],"status":"completed"}'
+item completed '{"id":"c4","type":"command_execution","command":"/bin/zsh -lc '"'sqlite3 shop.db < schema.sql'"'","aggregated_output":"zsh: command not found: sqlite3","exit_code":127,"status":"failed"}'
+item completed '{"id":"c5","type":"mcp_tool_call","server":"docs","tool":"search_docs","arguments":{"query":"sqlite integer primary key"},"result":{"content":[{"type":"text","text":"A column with this type is the ID of the row."}]},"status":"completed"}'
+item completed '{"id":"c6","type":"todo_list","items":[{"text":"Create the table","completed":true},{"text":"Try it","completed":false}]}'
 echo "create table orders (id integer primary key, total integer);" > schema.sql
 submit changed "The database has a table for orders."
 END
 cat >"$temp/work/orders" <<'END'
-say "I read src/orders.rs first."
+. "$sessions/../work/tools"
 steps='"Read how orders are used","Write save and load","Run the tests"'
 if [ "$turn" = 1 ]; then
+	. "$sessions/../work/orders.start"
 	report "$steps" 0 "Orders only exist in memory so far. I look at who uses them." >/dev/null
 	report "$steps" 1 "Only the checkout uses \`orders.rs\`, so the change stays small. Next I write save and load." >/dev/null
 	cat > src/orders.rs <<'CODE'
@@ -168,10 +178,54 @@ else
 	echo "// Changed after your review, turn $turn" >> src/orders.rs
 fi
 say "The orders are saved now. I run the tests."
+begin t1 Bash '{"command":"cargo test"}'
+result t1 '""' "$(tests_passed)"
 [ "$turn" != 1 ] || report "$steps" 2 "Orders survive a restart now. An order that does not exist is no error. Last, I run the tests." >/dev/null
 submit changed "$(cat "$sessions/../work/orders.summary")"
 END
+# What both of the next two have.
+cat >"$temp/work/tools" <<'END'
+tests_passed() {
+	awk 'BEGIN {
+		printf "{\"stdout\":\"running 38 tests"
+		for (test = 1; test <= 38; test++) printf "\\ntest orders::tests::order_%d_is_kept ... ok", test
+		printf "\\n\\ntest result: ok. 38 passed; 0 failed\",\"stderr\":\"\"}"
+	}'
+}
+END
+# One of each kind, before the work begins.
+cat >"$temp/work/orders.start" <<'END'
+say "I read \`src/orders.rs\` first, and **another agent** looks for the tests.\u000a\u000a- \`save\` is not finished\u000a- \`load\` is missing"
+begin o1 Read "{\"file_path\":\"$PWD/src/orders.rs\"}"
+result o1 '"..."' '{"type":"text","file":{"numLines":8}}'
+begin o2 Grep '{"pattern":"orders::"}'
+result o2 '"src/checkout.rs:12:orders::save(&order)\nsrc/checkout.rs:40:orders::save(&order)"' '{"mode":"content","numLines":2}'
+begin o3 Agent '{"description":"Find the tests for orders","prompt":"Look for tests."}'
+begin o4 Glob '{"pattern":"**/*test*"}' o3
+result o4 '"No files found"' '{"numFiles":0}'
+begin o5 Bash '{"command":"cargo test -- --list"}' o3
+result o5 '"0 tests"' '{"stdout":"0 tests, 0 benchmarks","stderr":""}'
+result o3 '[{"type":"text","text":"There are no tests for orders yet."}]'
+begin o6 TodoWrite '{"todos":[{"content":"Write save and load","status":"in_progress"},{"content":"Add a test","status":"pending"}]}'
+result o6 '"Updated"'
+begin p1 mcp__choreographer__report_progress '{"steps":["Read how orders are used","Write save and load","Run the tests"],"done":1,"note":"Only the checkout uses `orders.rs`, so the change stays small. Next I write save and load."}'
+result p1 '"Noted. Go on with your work."'
+begin o7 Edit "{\"file_path\":\"$PWD/src/orders.rs\"}"
+result o7 '"Done"' "{\"filePath\":\"$PWD/src/orders.rs\",\"structuredPatch\":[{\"oldStart\":1,\"oldLines\":8,\"newStart\":1,\"newLines\":12,\"lines\":[\"+use crate::database::Database;\",\"+\",\" pub struct Order {\",\"     pub id: u64,\",\"     pub total: u64,\",\" }\",\" \",\"-pub fn save(order: &Order) {\",\"-    todo!()\",\"+pub fn save(database: &Database, order: &Order) {\",\"+    database.insert(\\\"orders\\\", order.id, order.total);\",\" }\"]}]}"
+content='#[test]\nfn an_order_is_kept() {\n    let database = Database::in_memory();\n    save(&database, &Order { id: 42, total: 7 });\n    assert_eq!(load(&database, 42).unwrap().total, 7);\n}\n'
+begin o8 Write "{\"file_path\":\"$PWD/tests/orders.rs\",\"content\":\"$content\"}"
+result o8 '"Created"' "{\"type\":\"create\",\"filePath\":\"$PWD/tests/orders.rs\",\"content\":\"$content\"}"
+begin o9 Bash '{"command":"cargo test"}'
+failure o9 "\"$(cat "$sessions/../work/receipt.error")\""
+END
+cat >"$temp/work/receipt.edit" <<'END'
+{"filePath":"src/receipt.rs","structuredPatch":[{"oldStart":98,"oldLines":4,"newStart":98,"newLines":5,"lines":[" pub fn receipt(order: &Order) -> Mail {","-    Mail::new(\"Your order\")","+    let title = format!(\"Your order {}\", order.id);","+    Mail::new(&title)","         .body(order.items())"," }"]}]}
+END
+cat >"$temp/work/receipt.error" <<'END'
+Exit code 101\n\u001b[1mCompiling\u001b[0m shop v0.1.0\nrunning 3 tests\ntest mail::tests::has_all_items ... ok\ntest mail::tests::has_the_total ... FAILED\ntest mail::tests::has_the_number ... ok\n\nfailures:\n\nassertion failed: left == right\n  left: 41\n right: 42\n\ntest result: FAILED. 2 passed; 1 failed
+END
 cat >"$temp/work/receipt" <<'END'
+. "$sessions/../work/tools"
 say "$(cat "$sessions/../work/receipt.message")"
 steps='"Find out how to send mail","Choose what the mail contains","Write the template","Send it after the payment","Test it with a local mail server","Describe the settings"'
 report "$steps" 0 "I look at what the shop already has for mail." >/dev/null
@@ -184,10 +238,17 @@ while [ "$number" -le 600 ]; do
 	# It goes on after a minute, so that you see the progress change.
 	[ "$number" != 7 ] || report "$steps" 3 "The template works in the three mail programs that I tried. Next I send it after the payment." >/dev/null
 	pause 3
-	use_tool Write file_path "$PWD/src/receipt.rs"
-	pause 3
-	use_tool Bash command "cargo test receipt"
-	pause 3
+	id=r$number
+	begin $id-1 Edit "{\"file_path\":\"$PWD/src/receipt.rs\"}"
+	pause 1
+	result $id-1 '"Done"' "$(cat "$sessions/../work/receipt.edit")"
+	begin $id-2 Bash '{"command":"cargo test receipt"}'
+	pause 5
+	if [ $((number % 3)) = 1 ]; then
+		failure $id-2 "\"$(cat "$sessions/../work/receipt.error")\""
+	else
+		result $id-2 '""' "$(tests_passed)"
+	fi
 	number=$((number + 1))
 done
 submit no_change "Nothing to do."
@@ -198,12 +259,12 @@ say "I add a search for products."
 report '"Find products by a part of the name","Sort the best result first"' 0 "A small task. I start with the names." >/dev/null
 number=1
 while [ "$number" -le 450 ]; do
-	use_tool Grep pattern "fn search"
+	begin s$number-1 Grep '{"pattern":"fn search"}'
 	pause 4
-	use_tool Edit file_path "$PWD/src/search.rs"
-	pause 4
-	use_tool Bash command "cargo clippy --all-targets -- -D warnings"
-	pause 4
+	result s$number-1 '"src/search.rs\nsrc/shop.rs"' '{"mode":"files_with_matches","numFiles":2}'
+	begin s$number-2 Bash '{"command":"cargo clippy --all-targets -- -D warnings"}'
+	pause 8
+	result s$number-2 '"Finished"'
 	number=$((number + 1))
 done
 submit no_change "Nothing to do."

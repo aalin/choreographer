@@ -163,11 +163,11 @@ mod tests {
         let shown = sized(&app, 100, 20);
         assert!(shown.contains("There is no output yet"), "{shown}");
         assert!(shown.contains("Model: Opus 5.6"), "{shown}");
-        app.activity = vec!["some text".into()];
+        app.output.show(["some text"]);
         assert!(sized(&app, 100, 20).contains("Model: Opus 5.6"));
 
         let mut app = used();
-        app.activity = vec!["some text".into()];
+        app.output.show(["some text"]);
         assert!(!sized(&app, 100, 20).contains("Model"));
         app.assignments[0].runs[2].model = Some("claude-opus-5-6".into());
         let shown = sized(&app, 100, 20);

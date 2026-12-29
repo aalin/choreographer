@@ -6,6 +6,7 @@ use crate::board::Column;
 use crate::panes::Pane;
 use crate::rows::Row as ItemRow;
 use crate::theme::{self, Color};
+use choreographer_core::activity::EntryId;
 use choreographer_core::assignment::AssignmentId;
 use choreographer_core::graph::ProposalId;
 use ratatui::buffer::Buffer;
@@ -39,6 +40,8 @@ pub enum Target {
     Related(related::Row),
     /// Moves to a row of the review, or comments on it if the cursor is already there.
     Row(usize),
+    /// Opens or closes a block of the output.
+    Fold(EntryId),
     /// Moves the border of a side pane, as long as the button is pressed.
     Border(Pane),
     /// Hides or shows a side pane.

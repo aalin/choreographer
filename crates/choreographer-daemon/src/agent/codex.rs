@@ -1,9 +1,11 @@
 //! Running Codex. See `docs/decisions/0002-controlling-codex.md`.
 
-use super::{AgentEvent, Launch, Role, describe};
+use super::calls::{Calls, Origin, add_changes, change};
+use super::{AgentEvent, Launch, Role};
 use crate::config::Codex;
-use crate::{Error, Result};
+use crate::{Error, Result, text};
 use choreographer_client::{RUN_VARIABLE, TOKEN_VARIABLE, start};
+use choreographer_core::activity::{Call, CallState, ChangeKind, Step, StepState};
 use serde_json::Value;
 use std::process::Command;
 use toml::{Table, Value as Setting};
@@ -124,38 +126,107 @@ fn configured_servers(codex: &Codex, launch: &Launch<'_>) -> Result<Vec<String>>
 }
 
 /// Reads one event of the output, and collects blocked actions until the turn ends.
-pub fn event(event: &Value, denied: &mut Vec<String>) -> Option<AgentEvent> {
+pub fn events(event: &Value, calls: &mut Calls, denied: &mut Vec<String>) -> Vec<AgentEvent> {
     let item = &event["item"];
-    match event["type"].as_str()? {
-        "thread.started" => Some(AgentEvent::Session(event["thread_id"].as_str()?.into())),
-        "item.started" => tool(item).map(AgentEvent::ToolUse),
-        "item.completed" => match item["type"].as_str()? {
-            "agent_message" => {
-                let text = item["text"].as_str()?.trim();
-                Some(AgentEvent::Message(text.to_owned()))
-            }
-            // The query is not known before.
-            "web_search" => Some(AgentEvent::ToolUse(describe("Search", item))),
-            _ => {
-                if item["aggregated_output"].as_str().map(str::trim) == Some(BLOCKED) {
-                    // The whole script, because any line of it can be the reason.
-                    let lines = script(item["command"].as_str()?).lines();
-                    denied.push(format!("Shell: {}", lines.collect::<Vec<_>>().join("; ")));
-                }
-                None
-            }
-        },
-        "turn.completed" => Some(finished(None, denied)),
-        "turn.failed" => {
+    let one = match event["type"].as_str() {
+        Some("thread.started") => {
+            let thread = event["thread_id"].as_str();
+            thread.map(|thread| AgentEvent::Session(thread.into()))
+        }
+        // Only lists of steps change on the way.
+        Some("item.started" | "item.updated") => begin(item, calls),
+        Some("item.completed") => return completed(item, calls, denied),
+        Some("turn.completed") => Some(finished(None, denied)),
+        Some("turn.failed") => {
             let error = event["error"]["message"].as_str();
-            Some(finished(
-                Some(reason(error.unwrap_or("unknown error"))),
-                denied,
-            ))
+            let error = reason(error.unwrap_or("unknown error"));
+            Some(finished(Some(text::target(&error)), denied))
         }
         // `error` events are about problems that Codex may still get over.
         _ => None,
+    };
+    one.into_iter().collect()
+}
+
+fn begin(item: &Value, calls: &mut Calls) -> Option<AgentEvent> {
+    let call = call(item)?;
+    let id = item["id"].as_str().unwrap_or_default();
+    Some(calls.begin(id, Origin::default(), call, Value::Null))
+}
+
+fn completed(item: &Value, calls: &mut Calls, denied: &mut Vec<String>) -> Vec<AgentEvent> {
+    if item["type"] == "agent_message" {
+        let text = item["text"].as_str().unwrap_or_default();
+        return calls.message(Origin::default(), text).into_iter().collect();
     }
+    if let Some(command) = item["command"].as_str()
+        && item["aggregated_output"].as_str().map(str::trim) == Some(BLOCKED)
+    {
+        // The whole script, because any line of it can be the reason.
+        let lines: Vec<_> = script(command).lines().collect();
+        denied.push(format!("Shell: {}", text::target(&lines.join("; "))));
+    }
+    let id = item["id"].as_str().unwrap_or_default();
+    // Some items have no start, or say only at the end what they are about.
+    let is_known = calls.is_open(id);
+    let began = if is_known && item["type"] != "web_search" {
+        None
+    } else {
+        begin(item, calls)
+    };
+    let ended = calls.end(id, |call, _| finish(call, item));
+    // Nobody has to see that it began.
+    ended.or(began).into_iter().collect()
+}
+
+/// Adds the result to its call. Codex reports no diffs, and not how long something was.
+fn finish(call: &mut Call, item: &Value) {
+    let has_failed = item["status"] == "failed"
+        || item["exit_code"].as_i64().is_some_and(|code| code != 0)
+        || item["error"].is_object();
+    if has_failed {
+        call.state = CallState::Failed;
+    }
+    match item["type"].as_str() {
+        Some("command_execution") => {
+            let output = item["aggregated_output"].as_str().unwrap_or_default();
+            let code = item["exit_code"].as_i64().filter(|code| *code != 0);
+            call.output = text::output(&match code {
+                Some(code) => format!("Exit code {code}\n{output}"),
+                None => output.to_owned(),
+            });
+        }
+        Some("mcp_tool_call") => {
+            let error = item["error"]["message"].as_str();
+            if error.is_none() && super::OUR_TOOLS.contains(&call.name.as_str()) {
+                return;
+            }
+            let blocks = item["result"]["content"].as_array().into_iter().flatten();
+            let texts = blocks.filter_map(|block| block["text"].as_str());
+            let texts = error.map_or_else(|| texts.collect::<Vec<_>>().join("\n"), Into::into);
+            call.output = text::output(&texts);
+        }
+        Some("todo_list") => call.steps = steps(item),
+        _ => {}
+    }
+}
+
+fn steps(item: &Value) -> Vec<Step> {
+    let items = item["items"].as_array().into_iter().flatten();
+    let mut has_current = false;
+    let items = items.filter_map(|step| {
+        let state = if step["completed"] == true {
+            StepState::Done
+        } else if !std::mem::replace(&mut has_current, true) {
+            // Codex does not say which one it is.
+            StepState::Current
+        } else {
+            StepState::Open
+        };
+        let text = text::target(step["text"].as_str()?);
+        Some(Step { text, state })
+    });
+    items.collect()
 }
 
 fn finished(error: Option<String>, denied: &mut Vec<String>) -> AgentEvent {
@@ -174,18 +245,36 @@ fn reason(message: &str) -> String {
     inner.unwrap_or_else(|| message.to_owned())
 }
 
-fn tool(item: &Value) -> Option<String> {
+fn call(item: &Value) -> Option<Call> {
+    let call = |name: &str, target: &str| Call::new(name, text::target(target));
     match item["type"].as_str()? {
-        "command_execution" => {
-            let command = script(item["command"].as_str()?);
-            let command = command.lines().next().unwrap_or_default();
-            Some(format!("Shell: {command}"))
+        "command_execution" => Some(call("Shell", script(item["command"].as_str()?))),
+        // Our tools have the same names and arguments for every agent.
+        "mcp_tool_call" => Some(super::claude::call(
+            item["tool"].as_str()?,
+            &item["arguments"],
+        )),
+        "web_search" => Some(call("Search", item["query"].as_str().unwrap_or_default())),
+        "todo_list" => {
+            let mut call = call("Plan", "");
+            call.steps = steps(item);
+            Some(call)
         }
-        "mcp_tool_call" => Some(describe(item["tool"].as_str()?, &item["arguments"])),
         "file_change" => {
             let changes = item["changes"].as_array()?.iter();
-            let paths: Vec<_> = changes.filter_map(|c| c["path"].as_str()).collect();
-            Some(format!("Edit: {}", paths.join(", ")))
+            let changes = changes.filter_map(|one| Some((one["path"].as_str()?, &one["kind"])));
+            let paths: Vec<_> = changes.clone().map(|(path, _)| path).collect();
+            let mut call = call("Edit", &paths.join(", "));
+            let changes = changes.map(|(path, kind)| {
+                let kind = match kind.as_str() {
+                    Some("add") => ChangeKind::Added,
+                    Some("delete") => ChangeKind::Deleted,
+                    _ => ChangeKind::Changed,
+                };
+                change(path, kind, Vec::new())
+            });
+            add_changes(&mut call, changes);
+            Some(call)
         }
         _ => None,
     }
@@ -204,8 +293,9 @@ fn script(command: &str) -> &str {
 
 #[cfg(test)]
 mod tests {
-    use super::super::tests::{arguments, launch, read, shown};
+    use super::super::tests::{arguments, call, launch, log, read, shown};
     use super::*;
+    use choreographer_core::activity::{Entry, What};
     use std::fs::{self, Permissions};
     use std::os::unix::fs::PermissionsExt;
     use std::path::Path;
@@ -359,6 +449,8 @@ mod tests {
         assert_eq!(
             shown(output),
             [
+                "> Shell: curl https://example.com",
+                "> Shell: echo hi",
                 "Turn ended. Not allowed: Shell: echo hi; touch ~/probe",
                 "Turn ended"
             ]
@@ -371,5 +463,80 @@ mod tests {
 {"type":"error","message":"Reconnecting... waiting for network (Connection failed: error sending request)"}
 {"type":"turn.failed","error":{"message":"{\"error\":{\"message\":\"The model does not exist\",\"type\":\"invalid_request_error\"}}"}}"#;
         assert_eq!(shown(output), ["Turn failed: The model does not exist"]);
+    }
+
+    #[test]
+    fn a_command_has_its_output_and_exit_code() {
+        let output = r#"
+{"type":"item.started","item":{"id":"item_1","type":"command_execution","command":"/bin/zsh -lc 'cargo test'","aggregated_output":"","exit_code":null,"status":"in_progress"}}
+{"type":"item.completed","item":{"id":"item_1","type":"command_execution","command":"/bin/zsh -lc 'cargo test'","aggregated_output":"\u001b[31mfailed\u001b[0m\n","exit_code":101,"status":"failed"}}"#;
+        let call = call(output);
+        assert_eq!((&*call.name, &*call.target), ("Shell", "cargo test"));
+        assert_eq!(call.state, CallState::Failed);
+        assert_eq!(call.output.start, ["Exit code 101", "failed"]);
+    }
+
+    #[test]
+    fn changed_files_have_a_kind_and_no_lines() {
+        let output = r#"
+{"type":"item.completed","item":{"id":"item_8","type":"file_change","changes":[{"path":"a.txt","kind":"add"},{"path":"b.txt","kind":"delete"},{"path":"c.txt","kind":"update"},{"kind":"add"}],"status":"completed"}}"#;
+        let call = call(output);
+        assert_eq!(call.state, CallState::Worked);
+        assert_eq!(call.target, "a.txt, b.txt, c.txt");
+        let kinds: Vec<_> = call.changes.iter().map(|change| change.kind).collect();
+        assert_eq!(
+            kinds,
+            [ChangeKind::Added, ChangeKind::Deleted, ChangeKind::Changed]
+        );
+        assert!(call.changes.iter().all(|change| change.lines.is_empty()));
+    }
+
+    #[test]
+    fn other_servers_and_lists_of_steps_are_shown() {
+        let output = r#"
+{"type":"item.completed","item":{"id":"item_1","type":"mcp_tool_call","server":"docs","tool":"search","arguments":{"query":"x"},"result":{"content":[{"type":"text","text":"Found."}]},"error":null,"status":"completed"}}"#;
+        let found = call(output);
+        assert_eq!((&*found.name, &*found.target), ("search", "x"));
+        assert_eq!(found.output.start, ["Found."]);
+        let output = r#"
+{"type":"item.completed","item":{"id":"item_1","type":"mcp_tool_call","server":"docs","tool":"search","arguments":null,"result":null,"error":{"message":"not there"},"status":"failed"}}"#;
+        let failed = call(output);
+        assert_eq!(failed.state, CallState::Failed);
+        assert_eq!(failed.output.start, ["not there"]);
+        let output = r#"
+{"type":"item.started","item":{"id":"item_1","type":"todo_list","items":[{"text":"Look","completed":false},{"text":"Write","completed":false}]}}
+{"type":"item.updated","item":{"id":"item_1","type":"todo_list","items":[{"text":"Look","completed":true},{"text":"Write","completed":false}]}}"#;
+        let step = |text: &str, state| Step {
+            text: text.into(),
+            state,
+        };
+        let steps = [
+            step("Look", StepState::Done),
+            step("Write", StepState::Current),
+        ];
+        let log = log(output);
+        assert_eq!(log.entries().len(), 1, "it is the same list");
+        assert!(
+            matches!(&log.entries()[0], Entry { what: What::Call(call), .. } if call.steps == steps)
+        );
+    }
+
+    #[test]
+    fn incomplete_items_are_no_problem() {
+        for item in [
+            "null",
+            "3",
+            "{}",
+            r#"{"type":"command_execution"}"#,
+            r#"{"type":"mcp_tool_call","id":3}"#,
+            r#"{"type":"file_change","changes":"x"}"#,
+            r#"{"type":"reasoning","text":"Hm"}"#,
+            r#"{"type":"agent_message"}"#,
+        ] {
+            for kind in ["item.started", "item.updated", "item.completed"] {
+                let line = format!(r#"{{"type":"{kind}","item":{item}}}"#);
+                assert_eq!(read(&line), [], "{line}");
+            }
+        }
     }
 }

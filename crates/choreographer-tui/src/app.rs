@@ -11,10 +11,12 @@ use crate::graph::{Direction, Layout};
 use crate::links::Address;
 use crate::markdown::Markdown;
 use crate::mouse::{Area, Hits, Target};
+use crate::output::Output;
 use crate::panes::{Columns, Pane, Panes};
 use crate::review::Reviewing;
 use crate::rows::{Pages, Row};
 use crate::scroll::{Follow, Reading};
+use choreographer_core::activity::{EntryId, What};
 use choreographer_core::assignment::{Assignment, AssignmentId, AssignmentState, Fit, Respondent};
 use choreographer_core::graph::{Graph, Progress, Proposal, ProposalId, Readiness, Task, TaskId};
 use choreographer_core::limits::Limits;
@@ -164,11 +166,11 @@ pub struct App {
     /// The work whose activity was requested.
     followed: Option<AssignmentId>,
     /// What the worker of the followed work did.
-    pub activity: Vec<String>,
-    /// How many lines before these were dropped.
-    pub activity_dropped: usize,
+    pub output: Output,
     /// The latest line of all work that is running.
     pub latest: BTreeMap<AssignmentId, String>,
+    /// The entries that these lines are from. A result that arrives later is not the latest.
+    latest_entries: BTreeMap<AssignmentId, EntryId>,
     /// The same for the planner.
     pub planner_activity: Option<String>,
     pub limits: Limits,
@@ -247,9 +249,9 @@ impl App {
             assignments: Vec::new(),
             selection: None,
             followed: None,
-            activity: Vec::new(),
-            activity_dropped: 0,
+            output: Output::default(),
             latest: BTreeMap::new(),
+            latest_entries: BTreeMap::new(),
             planner_activity: None,
             limits: Limits::default(),
             form: None,
@@ -315,8 +317,7 @@ impl App {
         let mut commands = Vec::new();
         if work != self.followed {
             self.followed = work;
-            self.activity.clear();
-            self.activity_dropped = 0;
+            self.output.clear();
             commands.extend(work.map(|assignment| Command::Activity { assignment }));
         }
         if self.view() != View::Review {
@@ -486,6 +487,10 @@ impl App {
                 let current = views.iter().position(|view| *view == self.view());
                 self.show_view(views[current.map_or(0, |index| (index + 1) % views.len())]);
             }
+            KeyCode::Char('e') if self.shows_output() => {
+                self.details_follow.hold();
+                self.output.toggle_all();
+            }
             KeyCode::Char('H') => return self.toggle_hold(),
             KeyCode::Char('m') => self.open_form(Purpose::Message),
             KeyCode::Char('n') => self.open_form(Purpose::Title),
@@ -512,6 +517,15 @@ impl App {
     /// Whether the user sees what the middle pane shows.
     pub fn shows_details(&self) -> bool {
         !self.board.is_open() && self.panes.is_visible(Pane::Details)
+    }
+
+    fn shows_output(&self) -> bool {
+        self.shows_details() && !self.help && self.view() == View::Output
+    }
+
+    /// Whether the screen says for how long something runs.
+    pub fn shows_running(&self) -> bool {
+        self.shows_output() && self.work().is_some_and(is_running)
     }
 
     fn open_board(&mut self) {
@@ -1118,6 +1132,7 @@ impl App {
             | Target::More(_)
             | Target::Row(_)
             | Target::Related(_)
+            | Target::Fold(_)
             | Target::Border(_)
             | Target::Toggle(_) => {}
         }
@@ -1169,6 +1184,10 @@ impl App {
                 self.panes.show(Pane::Details);
             }
             Target::Related(row) => self.follow_related(row),
+            Target::Fold(entry) => {
+                self.details_follow.hold();
+                self.output.toggle(entry);
+            }
             Target::More(Row::Needs) => self.needs_pages.next(),
             Target::More(Row::Now) => self.now_pages.next(),
             Target::Row(row) => {
@@ -1801,14 +1820,15 @@ impl App {
             }
             Event::PlannerActivity { line } => self.planner_activity = Some(line),
             Event::LimitsChanged { limits } => self.limits = limits,
-            Event::Activity { assignment, line } => {
-                self.latest.insert(assignment, line.clone());
-                self.forget_ended();
+            Event::Activity { assignment, entry } => {
+                let known = self.latest_entries.get(&assignment);
+                if known.is_none_or(|known| *known <= entry.id) {
+                    self.latest_entries.insert(assignment, entry.id);
+                    self.latest.insert(assignment, entry.line());
+                    self.forget_ended();
+                }
                 if self.followed == Some(assignment) {
-                    self.activity.push(line);
-                    let excess = self.activity.len().saturating_sub(LOG_LENGTH);
-                    self.activity.drain(..excess);
-                    self.activity_dropped += excess;
+                    self.output.add(*entry, now());
                 }
             }
             Event::PlanChanged { plan } => self.set_plan(plan),
@@ -1868,6 +1888,7 @@ impl App {
                 self.set_plan(opened.plan);
                 self.followed = None;
                 self.latest.clear();
+                self.latest_entries.clear();
                 // What is selected is requested anyway.
                 let selected = self.work().map(|work| work.id);
                 let running = self.assignments.iter().filter(|a| is_running(a));
@@ -1876,21 +1897,31 @@ impl App {
                 return requests.map(Action::Send).collect();
             }
             Reply::Done if stopping => return vec![Action::Quit],
-            Reply::Activity { assignment, lines } => {
+            Reply::Activity {
+                assignment,
+                entries,
+                since,
+            } => {
                 // Something newer can have happened in the meantime. Without any output of the
-                // current run, these lines are about the one before.
+                // current run, these entries are about the one before.
                 let mut known = self.assignments.iter();
                 let is_merge =
                     known.any(|a| a.id == assignment && a.state == AssignmentState::Approved);
-                let line = lines.last().filter(|line| !line.starts_with("Turn ended"));
-                if let Some(line) = line.filter(|_| !is_merge) {
-                    self.latest.entry(assignment).or_insert(line.clone());
+                let last = entries.last().filter(|entry| match entry.what {
+                    What::Ended { .. } => false,
+                    What::Command { .. } => true,
+                    _ => !is_merge,
+                });
+                if let Some(entry) = last
+                    && !self.latest.contains_key(&assignment)
+                {
+                    self.latest.insert(assignment, entry.line());
+                    self.latest_entries.insert(assignment, entry.id);
                     self.forget_ended();
                 }
                 // The selection may have moved on.
                 if self.followed == Some(assignment) {
-                    self.activity = lines;
-                    self.activity_dropped = 0;
+                    self.output.set(entries, since);
                 }
             }
             Reply::Review(review) => {
@@ -1916,6 +1947,11 @@ impl App {
         }
         Vec::new()
     }
+}
+
+/// Milliseconds since the Unix epoch.
+fn now() -> i64 {
+    jiff::Timestamp::now().as_millisecond()
 }
 
 /// What an answer to the question of this work is about.
@@ -1986,6 +2022,7 @@ fn scroll(position: &Cell<usize>, step: isize) {
 #[cfg(test)]
 pub mod tests {
     use super::*;
+    use crate::output::tests::{did, entry as entry_of};
     use crate::view::tests::sized;
     use choreographer_core::assignment::Misfit;
     use choreographer_core::graph::{Author, Graph};
@@ -2496,29 +2533,49 @@ pub mod tests {
     fn only_the_selected_worker_is_followed() {
         let running = |id| assignment(id, AssignmentState::Running);
         let mut app = working(vec![running(1), running(2)]);
-        let line = |id, line: &str| Event::Activity {
-            assignment: AssignmentId(id),
-            line: line.into(),
-        };
-        event(&mut app, line(1, "one"));
-        event(&mut app, line(2, "two"));
-        assert_eq!(app.activity, ["two"]);
+        event(&mut app, activity(1, "one"));
+        event(&mut app, activity(2, "two"));
+        assert_eq!(app.output.lines(), ["two"]);
 
         let request = Command::Activity {
             assignment: AssignmentId(1),
         };
         assert_eq!(press(&mut app, 'k'), [Action::Send(request)]);
-        let late = Reply::Activity {
-            assignment: AssignmentId(2),
-            lines: vec!["two".into()],
-        };
-        respond(&mut app, 9, late);
-        assert!(app.activity.is_empty());
+        respond(&mut app, 9, all_activity(2, &["two"]));
+        assert!(app.output.lines().is_empty());
     }
 
+    /// A new entry with this short text.
     pub fn activity(id: i64, line: &str) -> Event {
-        let (assignment, line) = (AssignmentId(id), line.into());
-        Event::Activity { assignment, line }
+        use std::sync::atomic::{AtomicU32, Ordering};
+        // After those that the tests set without an event.
+        static NEXT: AtomicU32 = AtomicU32::new(1000);
+        let number = NEXT.fetch_add(1, Ordering::Relaxed);
+        Event::Activity {
+            assignment: AssignmentId(id),
+            entry: Box::new(entry_of(number, did(line))),
+        }
+    }
+
+    fn all_activity(id: i64, lines: &[&str]) -> Reply {
+        let entries = (0..).zip(lines);
+        Reply::Activity {
+            assignment: AssignmentId(id),
+            entries: entries.map(|(n, line)| entry_of(n, did(line))).collect(),
+            since: None,
+        }
+    }
+
+    #[test]
+    fn a_late_result_is_not_what_happens_now() {
+        let mut app = working(vec![assignment(1, AssignmentState::Running)]);
+        for (number, line) in [(0, "> Bash: one"), (1, "> Bash: two"), (0, "> Bash: one")] {
+            let entry = Box::new(entry_of(number, did(line)));
+            let assignment = AssignmentId(1);
+            event(&mut app, Event::Activity { assignment, entry });
+        }
+        assert_eq!(app.latest[&AssignmentId(1)], "> Bash: two");
+        assert_eq!(app.output.lines(), ["> Bash: one", "> Bash: two"]);
     }
 
     #[test]
@@ -2587,9 +2644,7 @@ pub mod tests {
 
         event(&mut app, activity(2, "newer"));
         for (id, last) in [(1, "one"), (2, "two"), (4, "the work before the merge")] {
-            let lines = vec!["first".into(), last.into()];
-            let assignment = AssignmentId(id);
-            respond(&mut app, 9, Reply::Activity { assignment, lines });
+            respond(&mut app, 9, all_activity(id, &["first", last]));
         }
         assert_eq!(app.latest[&AssignmentId(1)], "one");
         assert_eq!(app.latest[&AssignmentId(2)], "newer");

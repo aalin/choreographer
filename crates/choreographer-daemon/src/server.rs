@@ -14,6 +14,7 @@ use crate::supervise::{Active, Context, OUTPUT, Stop, mark};
 use crate::worktree::{self, Slot};
 use crate::{Error, Result};
 use choreographer_client::Paths;
+use choreographer_core::activity::{Entry, Log, What};
 use choreographer_core::assignment::{
     Adapted, Assignment, AssignmentId, AssignmentState, Fit, Misfit, Outcome, Review, RunEnd,
 };
@@ -40,7 +41,6 @@ use std::time::Duration;
 use tracing::{info, warn};
 
 const HISTORY_LENGTH: usize = 200;
-const ACTIVITY_LENGTH: usize = 500;
 /// How often settings, disk space and waiting work are checked without being asked.
 const TICK: Duration = Duration::from_secs(5);
 const GREETING_TIMEOUT: Duration = Duration::from_secs(5);
@@ -411,10 +411,15 @@ impl State {
                 self.assignment_changed(assignment, "Needs changes")?;
                 Ok(Reply::Done)
             }
-            Command::Activity { assignment } => Ok(Reply::Activity {
-                assignment,
-                lines: self.activity_lines(assignment)?,
-            }),
+            Command::Activity { assignment } => {
+                let active = self.runs.get(&Owner::Assignment(assignment));
+                let since = active.map(|active| active.changed);
+                Ok(Reply::Activity {
+                    assignment,
+                    entries: self.activity(assignment)?.into_entries(),
+                    since,
+                })
+            }
             Command::Tell { path, text } => {
                 let text = text.trim();
                 if text.is_empty() {
@@ -829,9 +834,14 @@ impl State {
         report: Option<&WorkerCall>,
         cost_usd: Option<f64>,
     ) -> Result<()> {
-        let Some(active) = self.runs.remove(&Owner::Assignment(id)) else {
+        let Some(mut active) = self.runs.remove(&Owner::Assignment(id)) else {
             return Ok(());
         };
+        for entry in active.log.close() {
+            let entry = Box::new(entry);
+            let assignment = id;
+            self.publish(active.project, Event::Activity { assignment, entry });
+        }
         let question = self.store.end_run(active.run, end, report, cost_usd)?;
         if active.checking && matches!(end, RunEnd::Interrupted | RunEnd::Crashed) {
             // It starts again by itself.
@@ -1086,6 +1096,7 @@ impl State {
         }
         Ok(Job {
             context: Context {
+                reader: Mutex::new(Reader::new(run.0)),
                 owner,
                 role,
                 run,
@@ -1180,34 +1191,50 @@ impl State {
         })
     }
 
-    pub(crate) fn activity_lines(&self, id: AssignmentId) -> Result<Vec<String>> {
-        let mut lines = Vec::new();
-        // A run that only merged has no output, so show the one before it.
-        let mut runs = self.store.runs(id)?.into_iter();
-        if let Some(events) = runs.find_map(|run| self.events(run)) {
-            lines = events.iter().filter_map(AgentEvent::line).collect();
-            lines.drain(..lines.len().saturating_sub(ACTIVITY_LENGTH));
+    /// What the last agent did for an assignment, and what we did after that. A run that goes on is
+    /// in memory, so that clients neither miss nor repeat anything of it.
+    pub(crate) fn activity(&self, id: AssignmentId) -> Result<Log> {
+        let active = self.runs.get(&Owner::Assignment(id));
+        let mut runs = Vec::new();
+        for run in self.store.runs(id)? {
+            let log = match active.filter(|active| active.run == run) {
+                Some(active) => active.log.clone(),
+                None => {
+                    let events = self.events(run, Reader::new(run.0)).unwrap_or_default();
+                    let mut log: Log = events.into_iter().filter_map(entry).collect();
+                    log.close();
+                    log
+                }
+            };
+            let has_agent = log.has_agent();
+            runs.push(log);
+            // A run that only merged or checked something is shown after the one before it.
+            if has_agent {
+                break;
+            }
         }
-        Ok(lines)
+        Ok(runs.into_iter().rev().flat_map(Log::into_entries).collect())
     }
 
     /// What the agent of a run did so far, if it has an output.
-    fn events(&self, run: RunId) -> Option<Vec<AgentEvent>> {
+    fn events(&self, run: RunId, mut reader: Reader) -> Option<Vec<AgentEvent>> {
         let file = self.home.join("runs").join(run.0.to_string()).join(OUTPUT);
-        let output = fs::read_to_string(file).ok()?;
-        let mut reader = Reader::default();
-        let events = output.lines().flat_map(|line| reader.read(line));
+        let output = fs::read(file).ok()?;
+        // Other bytes must not hide everything.
+        let output = String::from_utf8_lossy(&output);
+        let events = output.lines().flat_map(|line| reader.read(line, None));
         Some(events.collect())
     }
 
     /// What the planner did last, if it is working.
     fn planner_activity(&self, project: ProjectId) -> Option<String> {
         let run = self.runs.get(&Owner::Planner(project))?.run;
-        let events = self.events(run)?.into_iter().rev();
-        let mut lines = events
-            .filter(|event| matches!(event, AgentEvent::ToolUse(_) | AgentEvent::Message(_)))
-            .filter_map(|event| event.line());
-        lines.next()
+        let events = self.events(run, Reader::new(run.0).with_whole_messages())?;
+        let log: Log = events.into_iter().filter_map(entry).collect();
+        let mut entries = log.entries().iter().rev();
+        let last =
+            entries.find(|entry| matches!(entry.what, What::Call(_) | What::Message { .. }))?;
+        Some(last.line())
     }
 
     /// Keeps what an agent reported about the limits, and tells the clients of all projects.
@@ -1234,6 +1261,13 @@ impl State {
         if let Some(connection) = self.connections.get(&connection) {
             let _ = connection.outbox.send(message);
         }
+    }
+}
+
+fn entry(event: AgentEvent) -> Option<Entry> {
+    match event {
+        AgentEvent::Did(entry) => Some(entry),
+        _ => None,
     }
 }
 

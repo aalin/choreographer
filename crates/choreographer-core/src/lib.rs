@@ -1,5 +1,6 @@
 //! Domain types, graph rules, scheduling and client protocol. This crate does no I/O.
 
+pub mod activity;
 pub mod assignment;
 pub mod graph;
 pub mod limits;

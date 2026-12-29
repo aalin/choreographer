@@ -55,6 +55,11 @@ say() {
 	echo "{\"type\":\"item.completed\",\"item\":{\"id\":\"i\",\"type\":\"agent_message\",\"text\":\"$1\"}}"
 }
 
+# Something that Codex does: `started` or `completed`, and the item as JSON.
+item() {
+	printf '{"type":"item.%s","item":%s}\n' "$1" "$2"
+}
+
 # An interrupted turn has no closing event.
 trap 'exit 1' INT
 [ ! -e "$(dirname "$0")/crash" ] || kill -9 $$

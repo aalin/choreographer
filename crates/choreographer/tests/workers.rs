@@ -4,6 +4,7 @@
 mod support;
 
 use choreographer_client::{Client, start};
+use choreographer_core::activity::{CallState, Entry, Log, What};
 use choreographer_core::assignment::{
     Assignment, AssignmentId, AssignmentState, Fit, Misfit, Outcome, Question, Respondent, Review,
 };
@@ -164,6 +165,20 @@ fn review(client: &mut Client, workers: &Workers, index: usize) -> Review {
     }
 }
 
+/// What an agent did, as far as clients can see it.
+fn entries(client: &mut Client, assignment: AssignmentId) -> Vec<Entry> {
+    match client.request(Command::Activity { assignment }).unwrap() {
+        Reply::Activity { entries, .. } => entries,
+        other => panic!("{other:?}"),
+    }
+}
+
+/// The short texts of the entries.
+fn shown(client: &mut Client, assignment: AssignmentId) -> Vec<String> {
+    let entries = entries(client, assignment);
+    entries.iter().map(Entry::line).collect()
+}
+
 fn approve(client: &mut Client, review: &Review) {
     let (assignment, commit) = (review.assignment, review.commit.clone());
     done(client, Command::Approve { assignment, commit });
@@ -230,17 +245,7 @@ fn a_task_becomes_one_commit_on_its_own_branch() {
     assert!(!workers.setup.project().join("new").exists());
 
     let id = assignment.id;
-    let activity = client
-        .request(Command::Activity { assignment: id })
-        .unwrap();
-    let lines = vec!["turn 1".into(), "Turn ended".into()];
-    assert_eq!(
-        activity,
-        Reply::Activity {
-            assignment: id,
-            lines
-        }
-    );
+    assert_eq!(shown(&mut client, id), ["turn 1", "Turn ended"]);
 }
 
 #[test]
@@ -1266,10 +1271,7 @@ fn approved_work_is_merged_and_starts_what_depends_on_it() {
 
     approve(&mut client, &review);
     wait(&mut client, &workers, AssignmentState::Done);
-    let activity = client.request(Command::Activity { assignment }).unwrap();
-    let Reply::Activity { lines, .. } = activity else {
-        panic!("{activity:?}");
-    };
+    let lines = shown(&mut client, assignment);
     assert_eq!(lines[0], "turn 1", "what the worker did stays visible");
     assert_eq!(workers.git(&["rev-parse", INTEGRATION]), review.commit);
     assert_eq!(
@@ -3050,6 +3052,98 @@ fn what_the_planner_does_is_shown_but_is_no_message() {
     assert_eq!((now.planner_activity, now.chat.len()), (None, 2));
 }
 
+/// The entries of a client that saw all events, of one that connected while the agent worked, of
+/// one that asks after the end, and of one that asks after a restart.
+fn seen_by_everybody(workers: &Workers, script: &str) -> [Vec<Entry>; 4] {
+    let (middle, go) = (workers.file("middle"), workers.file("go"));
+    let mut client = workers.setup.open();
+    trust(&mut client, workers);
+    let mut first = workers.setup.open();
+    add(&mut client, workers, "Look", script);
+    read_pid(&middle);
+    // The second client asks while events arrive that it already gets as well.
+    let mut second = workers.setup.open();
+    let assignment = assignments(&mut second, workers)[0].id;
+    let mut late = Log::default();
+    // The daemon reads what the agent wrote a moment later.
+    eventually("a call runs", || {
+        late = entries(&mut second, assignment).into_iter().collect();
+        late.running().is_some()
+    });
+    fs::write(go, "").unwrap();
+    wait(&mut client, workers, AssignmentState::Done);
+    let after = entries(&mut client, assignment);
+
+    let follow = |client: &mut Client, mut log: Log| {
+        while log.entries() != after {
+            match client.next_event().unwrap() {
+                Event::Activity { entry, .. } => log.add(*entry),
+                Event::AssignmentChanged { assignment }
+                    if assignment.state == AssignmentState::Done =>
+                {
+                    break;
+                }
+                _ => {}
+            }
+        }
+        log.into_entries()
+    };
+    let live = follow(&mut first, Log::default());
+    let late = follow(&mut second, late);
+    assert!(workers.setup.run(&["daemon", "stop"]).status.success());
+    let mut client = workers.setup.open();
+    let restarted = entries(&mut client, assignment);
+    [live, late, after, restarted]
+}
+
+#[test]
+fn everybody_sees_the_same_output_at_any_time() {
+    let settings = "[workspace]\nsetup = [\"echo prepared\"]\n[checks]\ncommands = [\"true\"]";
+    let (settings, codex) = (Workers::with_settings(settings), Workers::with_codex());
+    let script = |workers: &Workers, before: &str, rest: &str| {
+        let (middle, go) = (workers.file("middle"), workers.file("go"));
+        let wait = after(&go, rest);
+        format!("{before}; echo $$ > '{}'; {wait}", middle.display())
+    };
+    let claude = script(
+        &settings,
+        r#"begin a Bash '{"command":"cargo test"}'; begin b Read '{"file_path":"x.rs"}'
+        result b '"one"' '{"type":"text","file":{"numLines":1}}'; begin c Bash '{"command":"ls"}'"#,
+        r#"failure a '"Exit code 1\nno"'; submit no_change Done"#,
+    );
+    let all = seen_by_everybody(&settings, &claude);
+    let states: Vec<_> = all[2].iter().map(|e| (e.line(), e.state())).collect();
+    let state = |line: &str, state| (line.to_owned(), state);
+    assert_eq!(
+        states,
+        [
+            state("$ echo prepared", Some(CallState::Worked)),
+            state("turn 1", None),
+            state("> Bash: cargo test", Some(CallState::Failed)),
+            state("> Read: x.rs", Some(CallState::Worked)),
+            // It has no result, but the run is over.
+            state("> Bash: ls", Some(CallState::Unfinished)),
+            state("Turn ended", None),
+        ]
+    );
+    let What::Command { output, .. } = &all[2][0].what else {
+        panic!("{:?}", all[2][0]);
+    };
+    assert_eq!(output.start, ["prepared"]);
+    all.iter().for_each(|entries| assert_eq!(entries, &all[2]));
+
+    let script = script(
+        &codex,
+        r#"item started '{"id":"1","type":"command_execution","command":"ls","status":"in_progress"}'"#,
+        r#"item completed '{"id":"1","type":"command_execution","command":"ls","exit_code":0,"aggregated_output":"a.rs"}'
+        submit no_change Done"#,
+    );
+    let all = seen_by_everybody(&codex, &script);
+    let lines: Vec<_> = all[2].iter().map(Entry::line).collect();
+    assert_eq!(lines, ["turn 1", "> Shell: ls", "Turn ended"]);
+    all.iter().for_each(|entries| assert_eq!(entries, &all[2]));
+}
+
 #[test]
 fn the_model_of_a_worker_arrives_while_it_works() {
     let workers = Workers::new();
@@ -3072,7 +3166,7 @@ fn the_model_of_a_worker_arrives_while_it_works() {
                     assert!(assignment.state != AssignmentState::Done);
                     models.push(assignment.runs.last().and_then(|run| run.model.clone()));
                 }
-                Event::Activity { line, .. } if line == last => return models,
+                Event::Activity { entry, .. } if entry.line() == last => return models,
                 _ => {}
             }
         }
@@ -3348,14 +3442,7 @@ fn codex_turns_a_task_into_a_commit() {
     assert_eq!(work.usage.to_string(), "unknown", "it did not look free");
     let content = workers.git(&["show", "choreographer/work/1:new"]);
     assert_eq!(content, "sandbox_mode=\"workspace-write\"");
-    let activity = Command::Activity {
-        assignment: work.id,
-    };
-    let expected = Reply::Activity {
-        assignment: work.id,
-        lines: vec!["turn 1".into(), "Turn ended".into()],
-    };
-    assert_eq!(client.request(activity).unwrap(), expected);
+    assert_eq!(shown(&mut client, work.id), ["turn 1", "Turn ended"]);
 }
 
 #[test]
@@ -3469,9 +3556,7 @@ fn another_provider_starts_a_new_session_and_old_activity_stays_readable() {
 
         workers.choose(second);
         let mut client = workers.setup.open();
-        let activity = client.request(Command::Activity { assignment }).unwrap();
-        let lines = vec!["turn 1".into(), "Turn ended".into()];
-        assert_eq!(activity, Reply::Activity { assignment, lines });
+        assert_eq!(shown(&mut client, assignment), ["turn 1", "Turn ended"]);
 
         let answer = "yes".into();
         done(&mut client, Command::Answer { assignment, answer });

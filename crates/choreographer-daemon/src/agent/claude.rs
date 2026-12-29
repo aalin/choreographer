@@ -1,8 +1,13 @@
 //! Running Claude Code. See `docs/decisions/0001-controlling-claude.md`.
 
+mod results;
+
+pub use results::call;
+
+use super::calls::{Calls, Origin};
 use super::{AgentEvent, Launch, Role, describe};
-use crate::Result;
 use crate::config::Claude;
+use crate::{Result, text};
 use choreographer_core::limits::{Limits, Window};
 use serde_json::{Value, json};
 use std::fs::OpenOptions;
@@ -73,15 +78,30 @@ fn write_mcp_config(launch: &Launch<'_>, file: &Path) -> Result<()> {
 }
 
 /// Reads one event of the output.
-pub fn events(event: &Value) -> Vec<AgentEvent> {
+pub fn events(event: &Value, calls: &mut Calls) -> Vec<AgentEvent> {
+    let origin = Origin {
+        parent: event["parent_tool_use_id"].as_str(),
+        at: event["timestamp"].as_str().and_then(milliseconds),
+    };
+    let message = &event["message"];
+    let blocks = message["content"].as_array().into_iter().flatten();
     match event["type"].as_str() {
         Some("assistant") => {
-            let message = &event["message"];
             // A subagent can use another model than the agent that started it.
-            let is_own = event["parent_tool_use_id"].is_null();
-            let model = model(&message["model"]).filter(|_| is_own);
-            let blocks = message["content"].as_array().into_iter().flatten();
-            model.into_iter().chain(blocks.filter_map(block)).collect()
+            let model = model(&message["model"]).filter(|_| origin.parent.is_none());
+            let blocks = blocks.filter_map(|one| block(one, origin, calls));
+            model.into_iter().chain(blocks).collect()
+        }
+        // The results of tools. What else is in it was not written by the user.
+        Some("user") => {
+            let results = blocks.filter(|block| block["type"] == "tool_result");
+            let results = results.filter_map(|block| {
+                let id = block["tool_use_id"].as_str()?;
+                calls.end(id, |call, input| {
+                    results::finish(call, input, block, &event["tool_use_result"]);
+                })
+            });
+            results.collect()
         }
         // Comes first in every turn, before the model answers.
         Some("system") if event["subtype"] == "init" => {
@@ -92,6 +112,11 @@ pub fn events(event: &Value) -> Vec<AgentEvent> {
         Some("rate_limit_event") => limits(&event["rate_limit_info"]).into_iter().collect(),
         _ => Vec::new(),
     }
+}
+
+fn milliseconds(time: &str) -> Option<i64> {
+    let time: jiff::Timestamp = time.parse().ok()?;
+    Some(time.as_millisecond())
 }
 
 /// The name of a model. Messages that Claude Code wrote itself have a placeholder instead, such as
@@ -107,15 +132,16 @@ fn model(name: &Value) -> Option<AgentEvent> {
     is_model.then(|| AgentEvent::Model(name.to_owned()))
 }
 
-fn block(block: &Value) -> Option<AgentEvent> {
+fn block(block: &Value, origin: Origin<'_>, calls: &mut Calls) -> Option<AgentEvent> {
     match block["type"].as_str()? {
-        "text" => Some(AgentEvent::Message(
-            block["text"].as_str()?.trim().to_owned(),
-        )),
-        "tool_use" => Some(AgentEvent::ToolUse(describe(
-            block["name"].as_str()?,
-            &block["input"],
-        ))),
+        "text" => calls.message(origin, block["text"].as_str()?),
+        "tool_use" => {
+            let (name, input) = (block["name"].as_str()?, &block["input"]);
+            let call = call(name, input);
+            // Without an ID, its result cannot be found.
+            let id = block["id"].as_str().unwrap_or_default();
+            Some(calls.begin(id, origin, call, input.clone()))
+        }
         _ => None,
     }
 }
@@ -157,6 +183,7 @@ fn finished(event: &Value) -> AgentEvent {
         text.or_else(|| (!errors.is_empty()).then(|| errors.join("\n")))
             .unwrap_or_else(|| event["subtype"].as_str().unwrap_or("unknown error").into())
     });
+    let error = error.map(|error: String| text::target(&error));
     let denials = event["permission_denials"].as_array();
     AgentEvent::Finished {
         error,
@@ -171,7 +198,7 @@ fn finished(event: &Value) -> AgentEvent {
 
 #[cfg(test)]
 mod tests {
-    use super::super::tests::{arguments, launch, read, shown};
+    use super::super::tests::{arguments, launch, log, read, shown};
     use super::*;
 
     #[test]
@@ -297,14 +324,13 @@ mod tests {
         let line = r#"{"type":"result","subtype":"success","is_error":false,"total_cost_usd":0.5,"permission_denials":[{"tool_name":"Bash","tool_input":{"command":"git push"}}]}"#;
         let denied = vec!["Bash: git push".to_owned()];
         let (error, cost_usd) = (None, Some(0.5));
-        assert_eq!(
-            read(line),
-            [AgentEvent::Finished {
-                error,
-                cost_usd,
-                denied
-            }]
-        );
+        let finished = AgentEvent::Finished {
+            error,
+            cost_usd,
+            denied,
+        };
+        assert_eq!(read(line)[0], finished);
+        assert_eq!(shown(line), ["Turn ended. Not allowed: Bash: git push"]);
 
         let line = r#"{"type":"result","subtype":"error_max_budget_usd","is_error":true}"#;
         assert_eq!(shown(line), ["Turn failed: error_max_budget_usd"]);
@@ -318,13 +344,14 @@ mod tests {
 {"type":"assistant","message":{"model":"claude-opus-5-6","content":[{"type":"text","text":"Hi."}]},"parent_tool_use_id":null}
 {"type":"assistant","message":{"model":"claude-haiku-5-5","content":[]},"parent_tool_use_id":"toolu_1"}
 {"type":"assistant","message":{"model":"claude-sonnet-5-6","content":[]}}"#;
+        let mut events = read(output);
+        assert!(matches!(events.remove(3), AgentEvent::Did(_)));
         assert_eq!(
-            read(output),
+            events,
             [
                 AgentEvent::Started,
                 model("claude-opus-5-6"),
                 model("claude-opus-5-6"),
-                AgentEvent::Message("Hi.".into()),
                 model("claude-sonnet-5-6"),
             ]
         );
@@ -351,18 +378,15 @@ mod tests {
 {"type":"result","subtype":"success","is_error":false,"num_turns":0,"result":"","origin":{"kind":"task-notification"},"result_index":0,"total_cost_usd":0.5}
 {"type":"system","subtype":"init"}
 {"type":"assistant","message":{"content":[{"type":"text","text":"Working."}]}}"#;
-        assert_eq!(
-            read(output),
-            [
-                AgentEvent::Started,
-                AgentEvent::Finished {
-                    error: None,
-                    cost_usd: Some(0.5),
-                    denied: Vec::new()
-                },
-                AgentEvent::Started,
-                AgentEvent::Message("Working.".into()),
-            ]
-        );
+        let events = read(output);
+        let finished = AgentEvent::Finished {
+            error: None,
+            cost_usd: Some(0.5),
+            denied: Vec::new(),
+        };
+        assert_eq!(events[..2], [AgentEvent::Started, finished]);
+        assert_eq!(events[3], AgentEvent::Started);
+        assert_eq!(log(output).entries().len(), 2);
+        assert_eq!(shown(output), ["Turn ended", "Working."]);
     }
 }
