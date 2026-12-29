@@ -11,8 +11,8 @@
 message=$(cat)
 if [ ! -d "$session" ]; then
 	mkdir -p "$session"
-	# The first line is the title. What is said about the checks is not part of the script.
-	printf '%s\n' "$message" | tail -n +3 | sed '/^Choreographer runs these checks/,$d' >"$session/script"
+	# The first line is the title. What is said about images and checks is not part of the script.
+	printf '%s\n' "$message" | tail -n +3 | sed '/^The user attached these images/,$d; /^Choreographer runs these checks/,$d' >"$session/script"
 fi
 echo "$message" >>"$session/messages"
 echo >>"$session/turns"

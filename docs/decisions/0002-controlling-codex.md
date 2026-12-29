@@ -59,6 +59,12 @@ Tools and environment:
 - **With `required=true` a turn does not start without our tools.** It fails with a clear message instead.
 - **`shell_environment_policy` can remove variables from commands**, and with them the protection against pushing. `set` restores them, unless `include_only` is used, so we empty that list. By default commands get everything, so we also blank the token there.
 
+Images:
+
+- **`--image=<file>` attaches an image** to `codex exec` and `codex exec resume`, once for each file. The form with `=` matters: with a space, the option also takes the arguments after it, such as the session. We found this in the help text, and tests with a scripted agent check the command. No real turn was tried.
+- The prompt also names the paths, because both sandbox modes can read files outside of the worktree. An agent can therefore read other files, too.
+
+
 Turns:
 
 - **An `error` event is not the end.** Codex sends it while it reconnects. Only `turn.completed` and `turn.failed` end a turn.

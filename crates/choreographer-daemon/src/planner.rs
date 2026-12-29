@@ -3,6 +3,7 @@
 
 use crate::agent::{Reader, Role};
 use crate::config::Workspace;
+use crate::images::{self, Attached};
 use crate::server::{Server, State};
 use crate::store::{Change, Decision, Owner, StoredAssignment, StoredProject, list_questions};
 use crate::supervise::{Active, Context, mark};
@@ -37,7 +38,7 @@ const ONLY_ANSWERED_BY: &str = "only the planner and the user can deal with ques
 pub struct PlannerJob {
     pub context: Context,
     session: Option<String>,
-    prompt: String,
+    pub(crate) prompt: String,
     /// The newest message that the prompt contains.
     last: Option<i64>,
 }
@@ -116,7 +117,7 @@ impl State {
         Ok(None)
     }
 
-    fn prepare_turn(
+    pub(crate) fn prepare_turn(
         &mut self,
         paths: &Paths,
         project: StoredProject,
@@ -127,6 +128,15 @@ impl State {
         let id = project.id;
         let unread = self.store.unread(id)?;
         let mut parts = Vec::new();
+        let mut shown = Vec::new();
+        // The text of a message, and the images that belong to it.
+        let mut whole = |message: &ChatMessage| {
+            shown.extend(message.images.iter().cloned());
+            let images = images::list(paths, id, &message.images);
+            let parts = [message.text.as_str(), &images];
+            let parts = parts.into_iter().filter(|part| !part.is_empty());
+            parts.collect::<Vec<_>>().join("\n\n")
+        };
         if session.is_none() {
             let first = unread.first().map_or(i64::MAX, |message| message.id);
             let chat = self.store.chat(id, REMEMBERED + unread.len())?;
@@ -142,7 +152,7 @@ impl State {
                         true => " (interrupted before the end)",
                         false => "",
                     };
-                    format!("{}{end}: {}", message.speaker.as_str(), message.text)
+                    format!("{}{end}: {}", message.speaker.as_str(), whole(message))
                 })
                 .collect();
             if !earlier.is_empty() {
@@ -162,13 +172,16 @@ impl State {
                 (Speaker::Mcp, _) => "An agent that the user connected writes".into(),
                 (Speaker::Event | Speaker::Planner, _) => "Event".into(),
             };
-            parts.push(format!("{from}:\n\n{}", message.text));
+            parts.push(format!("{from}:\n\n{}", whole(message)));
+        }
+        if !shown.is_empty() {
+            parts.push(images::DATA.into());
         }
         let choices = self.store.unread_choices(id)?;
         if !choices.is_empty() {
             let choices = choices.join("\n- ");
             parts.push(format!(
-                "The user changed which tasks may start, or in which order. Keep it like this:\n\n\
+                "The user changed this about tasks. Keep it like this:\n\n\
                  - {choices}"
             ));
         }
@@ -224,6 +237,10 @@ impl State {
                 agent: self.global.config.agent(),
                 mark: mark(paths, run),
                 token,
+                images: Attached {
+                    all_in: Some(images::directory(paths, id)),
+                    ..Attached::new(paths, id, &shown)
+                },
             },
             session,
             prompt: parts.join("\n\n"),
@@ -338,6 +355,7 @@ impl State {
 
     pub(crate) fn plan_changed(&mut self, project: ProjectId) -> Result<()> {
         let plan = self.plan(project)?;
+        self.has_old_images = true;
         self.publish(project, Event::PlanChanged { plan });
         Ok(())
     }
@@ -447,7 +465,14 @@ impl State {
                 let found = found.ok_or_else(|| Error(format!("there is no task {}", task.0)))?;
                 let assignment = self.store.task_assignments(project)?.remove(&task);
                 let work = assignment.map(|id| self.store.assignment(id)).transpose()?;
-                Ok(json!({ "task": found, "work": work.map(|work| work.shown) }).to_string())
+                let mut answer = json!({ "task": found, "work": work.map(|work| work.shown) });
+                let directory = images::directory(&self.paths, project);
+                let images = found.images.iter().map(|image| {
+                    let path = directory.join(&image.file);
+                    json!({ "id": image.id, "name": image.name, "path": path })
+                });
+                answer["task"]["images"] = images.collect();
+                Ok(answer.to_string())
             }
             PlanCall::ReadHistory => {
                 let revisions = self.store.revisions(project)?;

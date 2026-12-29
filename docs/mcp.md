@@ -40,6 +40,7 @@ All tools use the project in the current directory, unless the agent passes anot
 
 ## Limits
 
+- Images are only those that you added in the TUI. `set_images` in `change_plan` replaces the images of a task by their numbers and needs no approval. An agent cannot add a file by its path. `read_task` lists the images of a task with number, name and path.
 - Changes follow the same rules as those of the planner. New, removed and reworded tasks wait until you accept them in the TUI. An agent cannot accept them, because Choreographer could not tell your decision from the agent's.
 - The history shows that a change came from a connected agent. The project's log does the same when an agent pauses, resumes or stops the project, or cancels or retries work.
 - An agent can only cancel or retry work of the project that it names. Work that is done or cancelled cannot be cancelled, and only failed work can be retried.

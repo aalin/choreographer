@@ -6,6 +6,7 @@
 mod activity;
 mod animation;
 mod app;
+mod arrival;
 mod board;
 mod choice;
 mod clipboard;
@@ -33,6 +34,8 @@ mod theme;
 mod view;
 
 use app::{Action, App, Message};
+use arrival::Pasted;
+use choreographer_client::images::Drafts;
 use choreographer_client::{Client, ConnectError, Paths, Receiver, Sender};
 use choreographer_core::protocol::{Command, Reply, ServerMessage};
 use layout::Keeper;
@@ -48,8 +51,10 @@ use ratatui::crossterm::event::{
 use ratatui::crossterm::execute;
 use ratatui::crossterm::style::{Attribute, Print, ResetColor, SetAttribute};
 use ratatui::crossterm::terminal::{BeginSynchronizedUpdate, EndSynchronizedUpdate};
+use std::collections::VecDeque;
 use std::io;
 use std::path::PathBuf;
+use std::sync::Arc;
 use std::sync::mpsc::{RecvTimeoutError, Sender as Outbox, channel};
 use std::thread;
 use std::time::{Duration, Instant};
@@ -125,6 +130,7 @@ fn run_in(paths: &Paths, client: Client, mut app: App, notifier: &mut Notifier) 
     let backend = LinkBackend::new(io::stdout(), app.markdown.links().clone());
     let mut terminal = Terminal::new(backend)?;
     let mut sender = None;
+    let drafts = Arc::new(Drafts::new(paths));
     let _ = outbox.send(Input::Connected(listen(client, &outbox)));
 
     loop {
@@ -181,9 +187,28 @@ fn run_in(paths: &Paths, client: Client, mut app: App, notifier: &mut Notifier) 
         }
         layout.update(&mut app);
         app.scroll_selection(Instant::now());
-        for action in actions {
+        let mut actions = VecDeque::from(actions);
+        while let Some(action) = actions.pop_front() {
             match action {
-                Action::Quit => return Ok(()),
+                Action::Quit => {
+                    app.keep_sent();
+                    return Ok(());
+                }
+                Action::AddFiles { place, text } => {
+                    // Before the next key, so that everything arrives in the order of the user.
+                    actions.extend(app.update(match arrival::paste(&drafts, &text) {
+                        Pasted::Images(arrived) => Message::Images(place, arrived),
+                        Pasted::Text(problem) => Message::PastedText(text, problem),
+                    }));
+                }
+                Action::ReadClipboard(place) => {
+                    let (paths, drafts, outbox) = (paths.clone(), drafts.clone(), outbox.clone());
+                    thread::spawn(move || {
+                        let arrived = arrival::from_clipboard(&paths, &drafts);
+                        let message = Message::Images(place, arrived);
+                        let _ = outbox.send(Input::Message(Box::new(message)));
+                    });
+                }
                 Action::Send(command) => {
                     let stops = matches!(command, Command::Stop { .. });
                     let tells = matches!(command, Command::Tell { .. });

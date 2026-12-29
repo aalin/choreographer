@@ -3,12 +3,14 @@
 
 mod support;
 
+use choreographer_client::images::{Draft, Drafts};
 use choreographer_client::{Client, start};
 use choreographer_core::activity::{CallState, DiffLine, Entry, Log, What};
 use choreographer_core::assignment::{
     Assignment, AssignmentId, AssignmentState, Fit, Misfit, Outcome, Question, Respondent, Review,
 };
 use choreographer_core::graph::{Author, Progress, Readiness, TaskId};
+use choreographer_core::image::ImageId;
 use choreographer_core::limits::{FIVE_HOUR, Limits, SEVEN_DAY};
 use choreographer_core::project::ProjectState;
 use choreographer_core::protocol::{Command, Event, Opened, Reply, Speaker};
@@ -682,6 +684,7 @@ fn tell(client: &mut Client, workers: &Workers, text: &str) {
         Command::Tell {
             path,
             text: text.into(),
+            images: Vec::new(),
         },
     );
 }
@@ -3997,6 +4000,50 @@ fn another_provider_starts_a_new_session_and_old_activity_stays_readable() {
         let complete = |m: &&String| m.contains("Answer: yes");
         assert_knows_everything(messages.iter().find(complete).unwrap());
     }
+}
+
+#[test]
+fn a_worker_gets_exactly_the_images_of_its_task() {
+    at_once(["claude", "codex"], |provider| {
+        let workers = Workers::new();
+        workers.choose(provider);
+        let mut client = workers.setup.open();
+        let script = "[ $turn != 1 ] || ask 'What does it look like?'; submit no_change Done";
+        add(&mut client, &workers, "Draw it", script);
+        let work = wait(&mut client, &workers, AssignmentState::NeedsInput);
+
+        let drafts = Drafts::new(&workers.setup.paths);
+        let content = |end: u8| (vec![b'G', b'I', b'F', b'8', b'9', b'a', end], "gif");
+        let images = [("first.gif", 1), ("second.gif", 2)];
+        let images = images.map(|(name, end)| drafts.add(&content(end), name).unwrap());
+        let change = |add: &[Draft], remove: Vec<ImageId>| Command::ChangeImages {
+            path: workers.setup.project(),
+            task: TaskId(1),
+            add: add.iter().map(Draft::to_send).collect(),
+            remove,
+        };
+        done(&mut client, change(&images, Vec::new()));
+        let images = opened(&mut client, &workers).plan.graph.tasks[0]
+            .images
+            .clone();
+        assert_eq!(images.len(), 2);
+        done(&mut client, change(&[], vec![images[0].id]));
+
+        done(&mut client, answer(&work, "Like this"));
+        wait(&mut client, &workers, AssignmentState::Done);
+        let directory = workers.setup.paths.images().join("1");
+        let path = |index: usize| directory.join(&images[index].file).display().to_string();
+        let told = workers.messages().remove(0);
+        let line = format!("- image 2 \"second.gif\": {}", path(1));
+        assert!(told.contains(&line) && !told.contains(&path(0)), "{told}");
+        let arguments = fs::read_to_string(workers.file("arguments")).unwrap();
+        let argument = match provider {
+            "claude" => format!(",Read(/{})", path(1)),
+            _ => format!("--image={}", path(1)),
+        };
+        assert_eq!(arguments.matches(&argument).count(), 1, "{arguments}");
+        assert!(!arguments.contains(&path(0)), "{arguments}");
+    });
 }
 
 #[test]

@@ -3,6 +3,7 @@
 pub mod activity;
 pub mod assignment;
 pub mod graph;
+pub mod image;
 pub mod limits;
 pub mod progress;
 pub mod project;

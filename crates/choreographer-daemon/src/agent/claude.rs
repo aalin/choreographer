@@ -29,7 +29,15 @@ pub fn command(claude: &Claude, launch: &Launch<'_>) -> Result<Command> {
     let mcp_config = launch.files.join("mcp.json");
     write_mcp_config(launch, &mcp_config)?;
     let tools = launch.role.tools().iter();
-    let tools: Vec<_> = tools.map(|tool| format!("mcp__{SERVER}__{tool}")).collect();
+    let mut tools: Vec<_> = tools.map(|tool| format!("mcp__{SERVER}__{tool}")).collect();
+    // `--add-dir` would also let a worker write there. The second slash means an absolute path.
+    let images = launch.images.files.iter();
+    tools.extend(match &launch.images.all_in {
+        Some(directory) => vec![format!("Read(/{}/**)", directory.display())],
+        None => images
+            .map(|image| format!("Read(/{})", image.display()))
+            .collect(),
+    });
     let mut command = Command::new(&claude.program);
     command
         .args(["-p", "--verbose", "--output-format", "stream-json"])
@@ -240,6 +248,7 @@ fn finished(event: &Value) -> AgentEvent {
 mod tests {
     use super::super::tests::{arguments, launch, log, read, shown};
     use super::*;
+    use crate::images::Attached;
 
     #[test]
     fn each_role_gets_its_tools_and_the_token_stays_in_a_private_file() {
@@ -276,6 +285,31 @@ mod tests {
         (launch.session, launch.resume) = (Some("s-1"), true);
         let line = arguments(&command(&Claude::default(), &launch).unwrap()).join(" ");
         assert!(line.contains("--resume s-1") && !line.contains("--session-id"));
+    }
+
+    #[test]
+    fn a_worker_can_open_only_its_images_and_the_planner_those_of_the_project() {
+        let temp = tempfile::tempdir().unwrap();
+        let mut images = Attached {
+            files: vec!["/h/images/1/a.png".into(), "/h/images/1/b.jpg".into()],
+            all_in: None,
+        };
+        let tools = |role, images: &Attached| {
+            let mut launch = launch(role, temp.path());
+            launch.images = images;
+            let line = arguments(&command(&Claude::default(), &launch).unwrap());
+            line.into_iter()
+                .skip_while(|a| a != "--allowedTools")
+                .nth(1)
+        };
+        for role in [Role::Worker, Role::Reviewer] {
+            let tools = tools(role, &images).unwrap();
+            let rules = ",Read(//h/images/1/a.png),Read(//h/images/1/b.jpg)";
+            assert!(tools.ends_with(rules), "{tools}");
+        }
+        images.all_in = Some("/h/images/1".into());
+        let tools = tools(Role::Planner, &images).unwrap();
+        assert!(tools.ends_with(",Read(//h/images/1/**)"), "{tools}");
     }
 
     // Shortened from the output of Claude Code 2.1.358.

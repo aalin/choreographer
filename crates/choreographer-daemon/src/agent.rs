@@ -6,6 +6,7 @@ mod claude;
 mod codex;
 
 use crate::config::{Claude, Codex, Provider};
+use crate::images::Attached;
 use crate::writing::Step;
 use crate::{Result, text};
 use calls::{Calls, Origin};
@@ -46,6 +47,8 @@ Workers do the tasks, each in its own git worktree. The user reads your messages
 
 The graph:
 - Read it with read_plan, read_task and read_history. Change it with change_plan.
+- The user can attach images to a message, with a number and a path. Open them with their path. Use \
+set_images in change_plan to attach an image to each task whose worker needs to see it.
 - With search you find what was said, asked, decided or done earlier.
 - A task is a piece of work that one worker can finish and somebody can review on its own.
 - Let a task depend on another only if it needs the result, not because both change the same \
@@ -238,6 +241,7 @@ pub struct Launch<'a> {
     /// Variables that every command of the agent must have. They are also set for the agent.
     pub variables: &'a [(&'a str, &'a str)],
     pub cost_usd: Option<f64>,
+    pub images: &'a Attached,
 }
 
 impl Agent {
@@ -431,6 +435,11 @@ pub(crate) mod tests {
     use super::*;
     use choreographer_core::activity::{Call, Log};
 
+    static NO_IMAGES: Attached = Attached {
+        files: Vec::new(),
+        all_in: None,
+    };
+
     /// A launch without a session. The tests change what they are about.
     pub(super) fn launch(role: Role, files: &Path) -> Launch<'_> {
         Launch {
@@ -444,6 +453,7 @@ pub(crate) mod tests {
             home: Some(("CHOREOGRAPHER_HOME", Path::new("/h"))),
             variables: &[("MARK", "run 1")],
             cost_usd: None,
+            images: &NO_IMAGES,
         }
     }
 

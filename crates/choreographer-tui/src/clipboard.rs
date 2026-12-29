@@ -2,7 +2,9 @@
 //!
 //! The terminal does it, with the sequence OSC 52. It is at the machine where the user sits, also
 //! over SSH, where a program such as `pbcopy` would reach another clipboard. What each terminal
-//! allows is in `docs/quirks.md`. No terminal says if it worked, and the clipboard is never read.
+//! allows is in `docs/quirks.md`. No terminal says if it worked.
+//!
+//! Only `arrival.rs` reads the clipboard, and only when the user pastes an image.
 
 use crate::links::is_unsafe;
 use crate::notify::base64;

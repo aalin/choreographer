@@ -51,6 +51,7 @@ Good places to start reading:
 - `adapted.rs` in the daemon: who has to look at work that was adapted after your approval.
 - `changed.rs` in the daemon: which call of a worker changed which files. `snapshot.rs` remembers and compares the files.
 - `so_far.rs` in the daemon: what unfinished work has changed, for a client that looks at it.
+- `images.rs` in the client: reads and checks images, and keeps those that are not sent yet. `images.rs` in the daemon keeps the others and decides which agent gets which.
 - `writing.rs` in the daemon: the text that the planner writes before its message is complete. `markdown/growing.rs` in the TUI formats it.
 - `agent.rs` in the daemon: what agents are told, and what the daemon needs from the program that runs them. `agent/claude.rs` and `agent/codex.rs` hold everything that is specific to one program.
 
@@ -83,6 +84,10 @@ Good places to start reading:
 - **One daemon per user, not per project.** A global limit and fairness between projects need one scheduler.
 - **One SQLite database**, in WAL mode, which only the daemon opens. Clients use a Unix socket.
 - **The daemon schedules, the planner advises.** Plain code decides whether a task is ready and a slot is free. The planner decides on tasks, dependencies and specifications. To hold a task back, it puts it on hold with a reason that you can read, instead of leaving it without a specification.
+- **Images go by path, not through the socket**, because client and daemon run on the same computer.
+  - The client copies an image to `image-drafts` when it arrives. The daemon accepts only files from there, checks them again, and copies them to `images/<project>/<hash>.<type>`. The name that the user sees is only text.
+  - Agents name images by number, so they cannot bring in other files.
+  - The daemon deletes an image when no message, no task and no open proposal has it, and only while no agent runs, because an agent may still open it. Drafts of a TUI that has ended go after a minute.
 - **The order is the position in the graph**, not a separate priority. New tasks go to the end, and the parts of a split task take its place. It is part of every revision, so it survives a restart and shows in the history.
 - **The expected order is a forecast.** `expected_order` in `scheduler.rs` lists the tasks that can start now, and then those that follow when the work before them is done. It leaves out tasks on hold and all that wait for one. Clients show it, but the scheduler does not use it, because work can end in another order.
 - **Overlapping tasks run one after the other.** This avoids conflicts without invented dependencies. It relies on the paths that the planner lists, and a task without paths overlaps with nothing. Work that waits for a person (a question, your review or a failure) holds nothing back, because that could stop the project for hours. A conflict is then found when the work is handed in, or while it waits. Work that was already started always continues.

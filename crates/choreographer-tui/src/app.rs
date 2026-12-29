@@ -3,6 +3,7 @@
 pub mod choosing;
 pub mod decision;
 pub mod finding;
+pub mod images;
 pub mod place;
 pub mod ready;
 pub mod related;
@@ -19,6 +20,7 @@ use self::related::Trail;
 use self::scrollbars::Scrolled;
 use self::sent::Sent;
 use crate::animation::Animations;
+use crate::arrival::Arrived;
 use crate::board::{Board, Cards, Step};
 use crate::clipboard;
 use crate::form::{Form, Outcome, Purpose};
@@ -41,6 +43,7 @@ use choreographer_core::assignment::{
     Assignment, AssignmentId, AssignmentState, Fit, Question, Respondent,
 };
 use choreographer_core::graph::{Graph, Progress, Proposal, ProposalId, Readiness, Task, TaskId};
+use choreographer_core::image::ImageId;
 use choreographer_core::limits::Limits;
 use choreographer_core::project::{Project, ProjectState};
 use choreographer_core::protocol::{
@@ -79,6 +82,9 @@ pub enum Message {
     Key(KeyEvent),
     Mouse(MouseEvent),
     Paste(String),
+    /// A pasted text that names no images, and why if it looks like it.
+    PastedText(String, Option<String>),
+    Images(images::Place, Arrived),
     Server(ServerMessage),
     Connected,
     Disconnected,
@@ -97,6 +103,12 @@ pub enum Action {
     Open(Address),
     /// Put a text into the clipboard. It is clean, see [`clipboard::clean`].
     Copy(String),
+    /// Add the image files that a pasted text names, or paste it as a text.
+    AddFiles {
+        place: images::Place,
+        text: String,
+    },
+    ReadClipboard(images::Place),
     Quit,
     /// Connect again, and start the daemon if `start` is set.
     Reconnect {
@@ -130,6 +142,8 @@ pub enum Confirm {
     LeaveReview(AssignmentId),
     /// Open a link whose text does not say where it leads.
     Open(Address),
+    /// Take an image away from a task.
+    RemoveImage(TaskId, ImageId),
     /// Bring the merged work up to this commit into the main branch.
     Promote {
         main: String,
@@ -522,14 +536,13 @@ impl App {
                 self.find_paste(&text);
                 Vec::new()
             }
-            Message::Paste(text) => {
-                // A question is open, and the text is no answer to it.
-                let form = self.form.as_mut().filter(|_| self.confirming.is_none());
-                if let Some(form) = form {
-                    form.insert(&text);
-                }
+            Message::Paste(text) => self.paste(text),
+            Message::PastedText(text, problem) => {
+                self.paste_text(&text);
+                self.notice = problem.or(self.notice.take());
                 Vec::new()
             }
+            Message::Images(place, arrived) => self.arrived(place, arrived),
             Message::Server(ServerMessage::Event(event)) => {
                 self.event(event);
                 Vec::new()
@@ -584,6 +597,10 @@ impl App {
         }
         self.pressed = None;
         self.selecting.get_mut().cancel_press();
+        if key.modifiers.contains(KeyModifiers::CONTROL) && key.code == KeyCode::Char('v') {
+            let place = self.image_place();
+            return place.map(Action::ReadClipboard).into_iter().collect();
+        }
         if key.code == KeyCode::Esc && self.confirming.is_none() && self.selecting.get_mut().clear()
         {
             return Vec::new();
@@ -905,6 +922,7 @@ impl App {
                 Vec::new()
             }
             Confirm::Open(address) => vec![Action::Open(address)],
+            Confirm::RemoveImage(task, image) => self.remove_image(task, image),
             Confirm::Promote { commit, .. } => self.promote(commit),
         }
     }
@@ -1114,9 +1132,17 @@ impl App {
                     Purpose::Message => self.take_unsent(),
                     _ => None,
                 };
-                let earlier = || self.comment(&purpose).unwrap_or_default().to_owned();
-                let text = unsent.unwrap_or_else(earlier);
-                Form::new(purpose, &text)
+                match unsent {
+                    Some(unsent) => {
+                        let mut form = Form::new(purpose, &unsent.text);
+                        form.images = unsent.images;
+                        form
+                    }
+                    None => {
+                        let earlier = self.comment(&purpose).unwrap_or_default().to_owned();
+                        Form::new(purpose, &earlier)
+                    }
+                }
             }
         });
     }
@@ -1138,7 +1164,7 @@ impl App {
         }
         let text = form.text();
         let earlier = self.comment(&form.purpose).unwrap_or_default();
-        if !form.is_empty() && text.trim() != earlier.trim() {
+        if !form.images.is_empty() || text.trim() != earlier.trim() && !form.is_empty() {
             self.drafts.push(form);
         }
     }
@@ -1344,7 +1370,7 @@ impl App {
                 }
                 // The box has buttons for its keys, too.
                 let is_text = matches!(area, Some(Area::Form | Area::Draft))
-                    && !matches!(target, Some(Target::Typed(_)));
+                    && !matches!(target, Some(Target::Typed(_) | Target::Image(_)));
                 if is_text && self.confirming.is_none() {
                     if area == Some(Area::Draft) {
                         self.notice = None;
@@ -1528,6 +1554,11 @@ impl App {
         if let Some(Target::Typed(key)) = target {
             return self.key(key);
         }
+        if let Some(Target::Image(index)) = target {
+            // It belongs to the text box, which stays open.
+            self.remove_draft(index);
+            return Vec::new();
+        }
         if target == Some(Target::Newest) {
             // It only scrolls, so the text box stays open.
             self.show_newest();
@@ -1583,6 +1614,7 @@ impl App {
             | Target::Fold(_)
             | Target::Border(_)
             | Target::Choice(_)
+            | Target::Image(_)
             | Target::Newest
             | Target::Scrollbar(_)
             | Target::Toggle(_) => {}
@@ -1590,6 +1622,7 @@ impl App {
         match target {
             Target::Key(key) | Target::Typed(key) => return self.key(key),
             Target::Choice(spot) => return self.choice_click(spot),
+            Target::Image(index) => self.remove_draft(index),
             Target::Pane(pane) => self.panes.focus(pane),
             Target::Toggle(pane) => self.toggle_pane(pane),
             Target::Newest => self.show_newest(),
@@ -2208,8 +2241,8 @@ impl App {
                 title,
                 description: text,
             }),
-            Purpose::Message if text.is_empty() => Vec::new(),
-            Purpose::Message => self.tell(text),
+            Purpose::Message if text.is_empty() && form.images.is_empty() => Vec::new(),
+            Purpose::Message => self.tell(text, form.images),
             Purpose::Comment {
                 assignment, row, ..
             } => {
@@ -2856,6 +2889,7 @@ pub mod tests {
         let tell = Command::Tell {
             path: "/work/demo".into(),
             text: "Hi".into(),
+            images: Vec::new(),
         };
         assert_eq!(key(&mut app, KeyCode::Enter), [Action::Send(tell)]);
         assert!(!app.has_unsent());
@@ -3305,6 +3339,7 @@ pub mod tests {
             paths: Default::default(),
             agent_review: false,
             depends_on: Default::default(),
+            images: Vec::new(),
             on_hold: None,
         };
         Graph {
@@ -3353,6 +3388,7 @@ pub mod tests {
             at: NOW,
             asks: Vec::new(),
             closes: None,
+            images: Vec::new(),
             is_unfinished: false,
         };
         event(app, Event::Chat { message });
@@ -3399,6 +3435,7 @@ pub mod tests {
         let tell = Command::Tell {
             path: "/work/demo".into(),
             text: "Hi".into(),
+            images: Vec::new(),
         };
         assert_eq!(enter(&mut app, "Hi"), [Action::Send(tell)]);
     }

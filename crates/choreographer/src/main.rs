@@ -129,7 +129,14 @@ fn run(cli: Cli) -> Result<()> {
                 file.display()
             );
             let path = path()?;
-            command(&paths, Command::Tell { path, text })?;
+            command(
+                &paths,
+                Command::Tell {
+                    path,
+                    text,
+                    images: Vec::new(),
+                },
+            )?;
             println!("The planner reads it while the project is open in the TUI.");
             Ok(())
         }

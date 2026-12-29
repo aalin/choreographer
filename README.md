@@ -66,6 +66,19 @@ choreographer
 
 **Workers are not isolated from your computer.** They run with Claude Code's `auto` permission mode, which is a check and not a container, or in Codex's `workspace-write` sandbox, which still lets them read your files. Use Choreographer only on projects that you trust.
 
+## Images
+
+- Drag an image into a message to the planner, or paste its path. The box shows it as `[image 1: name.png ✗]`. Several files at once work, too. A text that only mentions a path stays text.
+- `ctrl+v` adds the image from the clipboard, for example a screenshot that you copied. The clipboard is read only then, or when the terminal reports an empty paste. On macOS this needs nothing else. On Linux it needs `wl-paste` (Wayland) or `xclip` (X11).
+- A click on an image removes it, and so does `backspace` at the start of the text. A message can have images without a text, and a draft keeps them.
+- PNG, JPEG, GIF and WebP work, up to 10 MB each and 10 for a message.
+- The planner opens the images and attaches them to the tasks that need them. The workers and reviewers of a task are told about its images only.
+- The instructions of a task list its images. While you see them, drag a file there or press `ctrl+v` to add one. Click an image, or select it with `[` or `]` and press `enter`, to remove it. If a worker already has the task, the change reaches it with its next turn.
+- Choreographer copies an image as soon as it arrives, so the original can be deleted. The copies are in `~/.local/share/choreographer/images`, never in your repository, and are deleted when no message and no task needs them any more.
+
+The files have to be on the computer where the TUI runs. Dragging into a session over SSH gives a path of the other computer, which stays text.
+
+
 ## Copying text
 
 - Every block of code has a button **Copy** above it. It copies all of the code exactly as it was written, with its tabs, also what is not visible. `C` copies the newest code of the conversation. There is no line break at the end, so a shell does not run the last command by itself.

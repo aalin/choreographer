@@ -1,6 +1,6 @@
 //! The plan, and proposals to change it.
 
-use super::related::{Linked, list_lines, reveal};
+use super::related::{Linked, image_lines, list_lines, reveal};
 use super::state::{self, State};
 use super::{
     SELECTED, UNSENT, cut, draw_rows, draw_scrollbar, draw_selectable, from_edge, from_top,
@@ -308,6 +308,19 @@ pub fn draw_task(
     }
     for list in related.iter().filter(|related| !is_first(related)) {
         add(list.list.title(), list_lines(app, list, width));
+    }
+    if !task.images.is_empty() {
+        let mut images = image_lines(app, &task.images, width);
+        let mut states = app.plan.states.iter();
+        if states.any(|now| {
+            let has_worker = matches!(now.progress, Progress::Assigned | Progress::Finished);
+            now.task == task.id && has_worker
+        }) {
+            images.extend(plain(
+                "A change here reaches the worker with its next turn.",
+            ));
+        }
+        add("Images", images);
     }
     if !task.paths.is_empty() {
         let paths: Vec<_> = task.paths.iter().map(String::as_str).collect();

@@ -1,11 +1,12 @@
 //! The tasks that belong to the shown task, such as those that it needs. The user can go to them,
 //! and back.
 
-use super::{App, Selection, Shown, View};
+use super::{App, Confirm, Selection, Shown, View};
 use crate::panes::Pane;
 use crate::queue::Queue;
 use crate::view::state::{self, State};
 use choreographer_core::graph::{Task, TaskId};
+use choreographer_core::image::ImageId;
 use std::cell::Cell;
 use std::collections::BTreeSet;
 
@@ -38,6 +39,8 @@ pub enum Row {
     Task(List, TaskId),
     /// Shows the whole list, or only its short form again.
     Fold(List),
+    /// Asks whether to remove this image.
+    Image(ImageId),
 }
 
 /// A list of tasks as it is shown now.
@@ -178,7 +181,11 @@ impl App {
             return Vec::new();
         };
         let lists = self.related(&Queue::new(self), task);
-        lists.iter().flat_map(Related::rows).collect()
+        let images = task.images.iter().map(|image| Row::Image(image.id));
+        // The graph has no place for them.
+        let images = images.filter(|_| self.view() == View::Instructions);
+        let tasks = lists.iter().flat_map(Related::rows);
+        tasks.chain(images).collect()
     }
 
     /// Whether the user can go to a row with the keys now.
@@ -233,6 +240,11 @@ impl App {
         let id = match row {
             Row::Task(_, id) => id,
             Row::Fold(list) => return self.toggle_fold(list),
+            Row::Image(image) => {
+                let task = self.selected_id();
+                self.confirming = task.map(|task| Confirm::RemoveImage(task, image));
+                return;
+            }
         };
         let Some(task) = self.selected_id().filter(|task| *task != id) else {
             return;

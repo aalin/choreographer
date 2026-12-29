@@ -102,6 +102,16 @@ impl Paths {
         self.home.join("layouts")
     }
 
+    /// What the user attached to messages and tasks, with one directory per project.
+    pub fn images(&self) -> PathBuf {
+        self.home.join("images")
+    }
+
+    /// Copies of images that are not sent yet, with one directory per client.
+    pub fn drafts(&self) -> PathBuf {
+        self.home.join("image-drafts")
+    }
+
     pub fn database(&self) -> PathBuf {
         self.home.join("choreographer.db")
     }

@@ -6,6 +6,7 @@
 use crate::adapted;
 use crate::agent::{AgentEvent, Reader, Role};
 use crate::config::{GlobalConfig, LastValid, ProjectConfig, ProjectConfigs, Provider};
+use crate::images::{self, Attached};
 use crate::process::{self, Process};
 use crate::repository;
 use crate::runs::Job;
@@ -28,7 +29,7 @@ use choreographer_core::project::{
 };
 use choreographer_core::protocol::{
     AgentCall, ClientSettings, Command, ConnectedCall, ControlCall, Event, Hello, Opened, PROTOCOL,
-    Reply, Request, ServerMessage, Speaker, Welcome, WorkerCall,
+    Reply, Request, ServerMessage, Welcome, WorkerCall,
 };
 use choreographer_core::question;
 use choreographer_core::scheduler::{self, Candidate, Slots, Work};
@@ -39,7 +40,7 @@ use std::fs::{self, File, OpenOptions, Permissions, TryLockError};
 use std::io::{BufRead, BufReader, ErrorKind, Write};
 use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
 use std::os::unix::net::{UnixListener, UnixStream};
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::sync::mpsc::{Receiver, Sender, channel};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::thread::{self, JoinHandle};
@@ -74,7 +75,7 @@ pub fn run(paths: &Paths) -> Result<()> {
     }
     let state = State {
         store,
-        home: paths.home().to_owned(),
+        paths: paths.clone(),
         runs: HashMap::new(),
         starts: 0,
         last_starts: HashMap::new(),
@@ -86,6 +87,7 @@ pub fn run(paths: &Paths) -> Result<()> {
         connections: HashMap::new(),
         writers: Vec::new(),
         next_connection: 0,
+        has_old_images: true,
     };
     let (stop, stopped) = channel();
     let server = Server {
@@ -112,6 +114,7 @@ pub fn run(paths: &Paths) -> Result<()> {
             thread::sleep(TICK);
             ticking.state().reload(&ticking.paths);
             ticking.state().announce_changes();
+            ticking.state().remove_images();
             ticking.follow_main();
             ticking.compare_all();
             ticking.reconcile();
@@ -199,7 +202,7 @@ pub(crate) struct Server {
 
 pub(crate) struct State {
     pub(crate) store: Store,
-    home: PathBuf,
+    pub(crate) paths: Paths,
     pub(crate) runs: HashMap<Owner, Active>,
     /// How many workers and reviewers this daemon has started.
     starts: u64,
@@ -217,6 +220,8 @@ pub(crate) struct State {
     connections: HashMap<u64, Connection>,
     writers: Vec<JoinHandle<()>>,
     next_connection: u64,
+    /// There may be images that nothing needs any more.
+    pub(crate) has_old_images: bool,
 }
 
 /// The name of the main branch, its newest commit and the newest integrated one.
@@ -481,13 +486,15 @@ impl State {
                     since,
                 })
             }
-            Command::Tell { path, text } => {
+            Command::Tell { path, text, images } => {
                 let text = text.trim();
-                if text.is_empty() {
+                if text.is_empty() && images.is_empty() {
                     return Err(Error("the message is empty".into()));
                 }
                 let project = self.locate(&path)?;
-                self.say(project.id, Speaker::User, text)?;
+                let images = self.keep_images(project.id, &images)?;
+                let message = self.store.tell(project.id, text, &images)?;
+                self.publish(project.id, Event::Chat { message });
                 Ok(Reply::Done)
             }
             Command::AnswerPlanner {
@@ -549,6 +556,22 @@ impl State {
                 let project = self.locate(&path)?.id;
                 if let Some(released) = self.store.release_task(project, task)? {
                     self.log(project, &format!("You {released}"))?;
+                    self.plan_changed(project)?;
+                }
+                Ok(Reply::Done)
+            }
+            Command::ChangeImages {
+                path,
+                task,
+                add,
+                remove,
+            } => {
+                let project = self.locate(&path)?.id;
+                let add = self.keep_images(project, &add)?;
+                // Also if this fails, because the new ones are stored already.
+                self.has_old_images = true;
+                if let Some(changed) = self.store.change_images(project, task, &add, &remove)? {
+                    self.log(project, &format!("You {changed}"))?;
                     self.plan_changed(project)?;
                 }
                 Ok(Reply::Done)
@@ -883,7 +906,7 @@ impl State {
     }
 
     fn disk_problem(&self) -> Option<String> {
-        let space = rustix::fs::statvfs(&self.home).ok()?;
+        let space = rustix::fs::statvfs(self.paths.home()).ok()?;
         let free = space.f_bavail * space.f_frsize / 1_000_000_000;
         let min = self.global.config.min_free_disk_gb;
         (free < min).then(|| {
@@ -1264,6 +1287,16 @@ impl State {
         if kind == RunKind::Work && self.store.forget_other_session(owner, provider)? {
             assignment.session = None;
         }
+        let mut images = Vec::new();
+        // The others need no help from an agent, or only compare two versions of the work.
+        if matches!(role, Role::Worker | Role::Reviewer)
+            && !matches!(kind, RunKind::Merge | RunKind::Check)
+        {
+            let (_, graph) = self.store.graph(project.id)?;
+            images = graph
+                .task(assignment.task)
+                .map_or(images, |task| task.images.clone());
+        }
         let run = self.store.start_run(id, kind)?;
         let token = uuid::Uuid::new_v4().to_string();
         let mut active = Active::new(run, project.id, slot, token.clone());
@@ -1289,7 +1322,9 @@ impl State {
                 agent: self.global.config.agent(),
                 mark: mark(paths, run),
                 token,
+                images: Attached::new(paths, project.id, &images),
             },
+            images: images::of_task(paths, project.id, &images),
             assignment,
             max_build_output: self.global.config.max_build_output_gb * 1_000_000_000,
             slot: directory,
@@ -1401,7 +1436,7 @@ impl State {
 
     /// What the agent of a run did so far, if it has an output.
     fn events(&self, run: RunId, mut reader: Reader) -> Option<Vec<AgentEvent>> {
-        let file = self.home.join("runs").join(run.0.to_string()).join(OUTPUT);
+        let file = self.paths.runs().join(run.0.to_string()).join(OUTPUT);
         let output = fs::read(file).ok()?;
         // Other bytes must not hide everything.
         let output = String::from_utf8_lossy(&output);
@@ -1552,17 +1587,17 @@ fn parse<T: serde::de::DeserializeOwned>(line: &str) -> Result<T> {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use crate::config::PROJECT_FILE;
     use std::time::SystemTime;
 
-    fn state(directory: &Path) -> (Paths, State) {
+    pub(crate) fn state(directory: &Path) -> (Paths, State) {
         let paths = Paths::in_directory(directory.join("home")).unwrap();
         paths.create().unwrap();
         let state = State {
             store: Store::open(&directory.join("test.db")).unwrap(),
-            home: paths.home().to_owned(),
+            paths: paths.clone(),
             runs: HashMap::new(),
             starts: 0,
             last_starts: HashMap::new(),
@@ -1574,6 +1609,7 @@ mod tests {
             connections: HashMap::new(),
             writers: Vec::new(),
             next_connection: 0,
+            has_old_images: true,
         };
         (paths, state)
     }

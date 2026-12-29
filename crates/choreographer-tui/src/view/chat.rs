@@ -6,6 +6,7 @@
 
 use super::choice::option_lines;
 use super::output::status_line;
+use super::related::image_label;
 use super::{
     cut, draw_message, draw_rows, draw_text, form_height, from_edge, mark, message_form, style,
     wrap,
@@ -276,7 +277,7 @@ fn entries<'a>(
             Speaker::Event => event_text(app, message, width).len(),
             _ => match question_text(app, index, room) {
                 Some(lines) => lines.len(),
-                None => app.markdown.format(&message.text, room).len(),
+                None => said(app, &message.text, labels(message), room).len(),
             },
         };
         let text = text + usize::from(message.is_unfinished);
@@ -284,7 +285,7 @@ fn entries<'a>(
         add(message.id, message.speaker, message.at, body, text);
     }
     for sent in &app.sent {
-        let text = app.markdown.format(&sent.text, room).len();
+        let text = said(app, &sent.text, sent_labels(sent), room).len();
         add(sent.id, Speaker::User, sent.at, Body::Sent(sent), text);
     }
     if !writing.is_empty() {
@@ -309,7 +310,7 @@ fn text_of<'a>(app: &App, entry: &Entry<'a>, width: usize) -> Text<'a> {
     let room = room(width);
     let index = match entry.body {
         Body::Message(index) => index,
-        Body::Sent(sent) => return Text::Shared(app.markdown.format(&sent.text, room)),
+        Body::Sent(sent) => return said(app, &sent.text, sent_labels(sent), room),
         Body::Writing(lines) => return Text::Borrowed(lines),
         Body::Status(line) => return Text::Borrowed(std::slice::from_ref(line)),
     };
@@ -319,13 +320,39 @@ fn text_of<'a>(app: &App, entry: &Entry<'a>, width: usize) -> Text<'a> {
     }
     let text = match question_text(app, index, room) {
         Some(lines) => Text::Own(lines),
-        None => Text::Shared(app.markdown.format(&message.text, room)),
+        None => said(app, &message.text, labels(message), room),
     };
     if !message.is_unfinished {
         return text;
     }
     let mut lines = text.to_vec();
     lines.push(decoration("\u{25cb} Not finished".fg(theme::WARNING)).into());
+    Text::Own(lines)
+}
+
+/// The images of a message by their names.
+fn labels(message: &ChatMessage) -> Vec<String> {
+    message.images.iter().map(image_label).collect()
+}
+
+/// They get their numbers from the daemon.
+fn sent_labels(sent: &Sent) -> Vec<String> {
+    let names = sent.images.iter();
+    names.map(|i| format!("[image: {}]", i.name())).collect()
+}
+
+/// The text of a message with its images below, which have one line each.
+fn said(app: &App, text: &str, images: Vec<String>, room: usize) -> Text<'static> {
+    let formatted = app.markdown.format(text, room);
+    if images.is_empty() {
+        return Text::Shared(formatted);
+    }
+    let mut lines = match text.is_empty() {
+        true => Vec::new(),
+        false => formatted.to_vec(),
+    };
+    let images = images.iter().map(|image| cut(image, room));
+    lines.extend(images.map(|image| Line::from(image.fg(theme::KEY))));
     Text::Own(lines)
 }
 

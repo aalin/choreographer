@@ -60,6 +60,8 @@ pub enum Target {
     Newest,
     /// Chooses an answer in the list.
     Choice(Spot),
+    /// Removes this image from the message that the user writes.
+    Image(usize),
 }
 
 /// What the wheel moves.

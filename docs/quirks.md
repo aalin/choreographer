@@ -86,6 +86,8 @@ Tried on 2026-12-28 with the real Claude Code 2.1.358 and codex-cli 0.180.0 on m
 | Rex | Its documentation has a permission only for reading, and an event `terminal.clipboard_written` for writing. It uses the parser of Ghostty | Not documented |
 | tmux | Only with `set-clipboard on`. The default `external` drops it | 1 MiB (`tmux.h`) |
 
+- **An image on the clipboard does not arrive as a paste.** Terminals send an empty paste or nothing, so `arrival.rs` asks a program of the system, and only after `ctrl+v` or an empty paste. A file that is dragged arrives as its path, quoted or with escaped spaces.
+- **`osascript` finds no clipboard in a sandbox**, such as the one of a worker. Tests never read the real clipboard.
 - **`pbcopy` is not used**, also not on macOS. In a session on another machine it would reach the clipboard of that machine, and both ways together would write twice.
 - **The limit is 100 KB**, which is 134 KB as a sequence, so no terminal gets it in parts or drops it.
 

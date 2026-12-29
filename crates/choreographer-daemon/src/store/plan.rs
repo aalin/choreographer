@@ -1,12 +1,13 @@
 //! The graph of a project, its history, and changes that wait for the user.
 
-use super::{RunId, Store, now};
+use super::{RunId, Store, images, now};
 use crate::{Error, Result};
 use choreographer_core::assignment::{AssignmentId, AssignmentState, RunEnd};
 use choreographer_core::graph::{
     Author, Edit, Graph, MilestoneId, Numbers, Progress, Proposal, ProposalId, Reference, Revision,
     Task, TaskId, on_hold,
 };
+use choreographer_core::image::{Image, ImageId};
 use choreographer_core::project::ProjectId;
 use choreographer_core::scheduler::WorkStates;
 use rusqlite::{Connection, OptionalExtension, Row, Transaction, params};
@@ -285,7 +286,7 @@ impl Store {
     /// Makes an edit for the user on top of the newest graph, whatever changed since they saw it.
     /// `describe` says what was done, given the new graph. Returns that text, or nothing if the
     /// edit changes nothing.
-    fn choose(
+    pub(super) fn choose(
         &mut self,
         project: ProjectId,
         edit: Edit,
@@ -317,9 +318,9 @@ impl Store {
         Ok(Some(done))
     }
 
-    /// The reasons of the revisions in which the user moved a task, put it on hold or released it,
-    /// and which the planner does not know yet, oldest first. Like messages, they count as known once a turn that began after
-    /// them has completed.
+    /// The reasons of the revisions in which the user moved a task, put it on hold, released it or
+    /// changed its images, and which the planner does not know yet, oldest first. Like messages,
+    /// they count as known once a turn that began after them has completed.
     pub fn unread_choices(&self, project: ProjectId) -> Result<Vec<String>> {
         let sql = "SELECT reason, edits FROM revisions
                    WHERE project_id = ?1 AND author = 'user' AND created_at >= coalesce(
@@ -333,8 +334,11 @@ impl Store {
         while let Some(row) = rows.next()? {
             let edits: Vec<Edit> = from_json(&row.get::<_, String>("edits")?)?;
             let is_choice = |edit: &Edit| {
-                use Edit::{HoldTask, MoveTask, ReleaseTask};
-                matches!(edit, MoveTask { .. } | HoldTask { .. } | ReleaseTask { .. })
+                use Edit::{HoldTask, MoveTask, ReleaseTask, SetImages};
+                matches!(
+                    edit,
+                    MoveTask { .. } | HoldTask { .. } | ReleaseTask { .. } | SetImages { .. }
+                )
             };
             if edits.iter().any(is_choice) {
                 choices.push(row.get("reason")?);
@@ -467,6 +471,14 @@ impl Numbers for Rows<'_> {
         let sql = "INSERT INTO milestones (project_id, created_at) VALUES (?1, ?2)";
         MilestoneId(self.insert(sql))
     }
+
+    fn image(&mut self, id: ImageId) -> Option<Image> {
+        let found = images::find(self.transaction, self.project, id);
+        found.unwrap_or_else(|error| {
+            self.error = Some(error);
+            None
+        })
+    }
 }
 
 fn add_revision(transaction: &Transaction<'_>, change: &Change<'_>, graph: &Graph) -> Result<i64> {
@@ -507,7 +519,7 @@ fn add_revision(transaction: &Transaction<'_>, change: &Change<'_>, graph: &Grap
     Ok(number)
 }
 
-fn name(graph: &Graph, id: TaskId) -> String {
+pub(super) fn name(graph: &Graph, id: TaskId) -> String {
     let title = graph.task(id).map_or("", |task| &task.title);
     format!("task {} ({title})", id.0)
 }

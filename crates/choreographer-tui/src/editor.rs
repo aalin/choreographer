@@ -85,6 +85,11 @@ impl Editor {
         self.area.lines().join("\n")
     }
 
+    /// Whether there is nothing that backspace could remove.
+    pub fn is_at_start(&self) -> bool {
+        self.cursor() == (0, 0) && self.selection().is_none()
+    }
+
     pub fn selected_text(&self) -> Option<String> {
         let ((first, start), (last, end)) = self.selection()?;
         let lines = self.area.lines()[first..=last].iter().enumerate();

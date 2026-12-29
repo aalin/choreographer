@@ -3,6 +3,7 @@
 mod approval;
 mod asking;
 mod fit;
+mod images;
 mod limits;
 mod plan;
 mod planner;
@@ -298,6 +299,19 @@ const MIGRATIONS: &[&str] = &[
     ALTER TABLE planners ADD COLUMN read INTEGER;
     UPDATE planners SET read = (SELECT max(id) FROM messages
         WHERE project_id = planners.project_id AND speaker <> 'planner' AND delivered = 1);
+",
+    "
+    -- What the user attached. The numbers of removed images are not used again, because the
+    -- history of the plan still names them.
+    CREATE TABLE images (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        project_id INTEGER NOT NULL REFERENCES projects (id),
+        name TEXT NOT NULL,
+        file TEXT NOT NULL,
+        created_at INTEGER NOT NULL,
+        UNIQUE (project_id, name, file)
+    ) STRICT;
+    ALTER TABLE messages ADD COLUMN images TEXT NOT NULL DEFAULT '[]';
 ",
 ];
 

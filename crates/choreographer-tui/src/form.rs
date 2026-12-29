@@ -3,6 +3,7 @@
 use crate::app::choosing::Asked;
 use crate::choice::Writing;
 use crate::editor::Editor;
+use choreographer_client::images::Draft;
 use choreographer_core::assignment::AssignmentId;
 use choreographer_core::graph::{ProposalId, TaskId};
 use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
@@ -79,6 +80,8 @@ impl Purpose {
 pub struct Form {
     pub purpose: Purpose,
     pub editor: Editor,
+    /// Only a message can have them.
+    pub images: Vec<Draft>,
     /// Why it cannot be sent any more. It stays open, because the next keys would do something
     /// else otherwise.
     pub over: Option<&'static str>,
@@ -97,6 +100,7 @@ impl Form {
         Self {
             purpose,
             editor: Editor::new(text),
+            images: Vec::new(),
             over: None,
         }
     }
@@ -106,7 +110,7 @@ impl Form {
     }
 
     pub fn is_empty(&self) -> bool {
-        self.text().trim().is_empty()
+        self.text().trim().is_empty() && self.images.is_empty()
     }
 
     pub fn key(&mut self, key: KeyEvent) -> Outcome {
@@ -118,6 +122,12 @@ impl Form {
             }
             KeyCode::Char('j') if has(KeyModifiers::CONTROL) => self.new_line(),
             KeyCode::Enter => return Outcome::Submitted,
+            // The images are in front of the text.
+            KeyCode::Backspace if self.editor.is_at_start() => drop(self.images.pop()),
+            KeyCode::Char('u') if has(KeyModifiers::CONTROL) => {
+                self.images.clear();
+                self.editor.key(key);
+            }
             _ => self.editor.key(key),
         }
         Outcome::Editing

@@ -7,6 +7,7 @@ use crate::{Error, Result, text};
 use choreographer_client::{RUN_VARIABLE, TOKEN_VARIABLE, start};
 use choreographer_core::activity::{Call, CallState, ChangeKind, Step, StepState};
 use serde_json::Value;
+use std::ffi::OsString;
 use std::process::Command;
 use toml::{Table, Value as Setting};
 
@@ -43,6 +44,12 @@ pub fn command(codex: &Codex, launch: &Launch<'_>) -> Result<Command> {
     // A resumed session does not keep these.
     for (name, value) in settings(launch, others) {
         command.arg("-c").arg(format!("{name}={value}"));
+    }
+    for image in &launch.images.files {
+        // As two arguments, it would take what follows for more images.
+        let mut option = OsString::from("--image=");
+        option.push(image);
+        command.arg(option);
     }
     if let Some(session) = launch.session.filter(|_| launch.resume) {
         command.arg(session);
@@ -301,6 +308,7 @@ fn script(command: &str) -> &str {
 mod tests {
     use super::super::tests::{arguments, call, launch, log, read, shown};
     use super::*;
+    use crate::images::Attached;
     use choreographer_core::activity::{Entry, What};
     use std::fs::{self, Permissions};
     use std::os::unix::fs::PermissionsExt;
@@ -384,6 +392,27 @@ mod tests {
         assert_eq!(resumed[..3], ["exec", "resume", "--json"]);
         assert_eq!(resumed[resumed.len() - 2..], ["t-1", "-"]);
         assert_eq!(resumed[2..resumed.len() - 2], new[1..new.len() - 1]);
+    }
+
+    #[test]
+    fn each_image_is_one_argument() {
+        let temp = tempfile::tempdir().unwrap();
+        let codex = codex(temp.path(), NO_SERVERS);
+        let mut launch = launch(Role::Worker, temp.path());
+        let images = Attached {
+            files: vec!["/h/images/1/a.png".into(), "/h/images/1/b.jpg".into()],
+            all_in: None,
+        };
+        launch.images = &images;
+        (launch.session, launch.resume) = (Some("t-1"), true);
+        let line = arguments(&command(&codex, &launch).unwrap());
+        let end = [
+            "--image=/h/images/1/a.png",
+            "--image=/h/images/1/b.jpg",
+            "t-1",
+            "-",
+        ];
+        assert_eq!(line[line.len() - 4..], end);
     }
 
     #[test]

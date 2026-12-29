@@ -3,6 +3,7 @@
 use crate::agent::{Agent, AgentEvent, Launch, Reader, Role, is_piece, own_line};
 use crate::changed::Watch;
 use crate::config::{ProjectConfig, Provider};
+use crate::images::Attached;
 use crate::process::{self, Process};
 use crate::server::{Server, State};
 use crate::store::{Owner, RunId};
@@ -127,6 +128,7 @@ pub struct Context {
     pub agent: Agent,
     pub token: String,
     pub mark: String,
+    pub images: Attached,
     /// Numbers what the agent and we do in this run.
     pub reader: Mutex<Reader>,
 }
@@ -232,6 +234,7 @@ impl Server {
             home: self.paths.override_variable(),
             variables: &variables,
             cost_usd: context.config.limits.cost_usd,
+            images: &context.images,
         };
         // Saved before the agent starts, so that a crash cannot lose the session. If the agent
         // never got to create it, the next attempt notices that below.

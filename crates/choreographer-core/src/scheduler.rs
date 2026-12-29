@@ -259,6 +259,7 @@ mod tests {
             agent_review: false,
             depends_on: Default::default(),
             on_hold: None,
+            images: Vec::new(),
         };
         Graph {
             milestones: Vec::new(),

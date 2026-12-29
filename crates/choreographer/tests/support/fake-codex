@@ -6,6 +6,7 @@ if [ "$1" = mcp ]; then
 	echo '[{"name":"choreographer"}]'
 	exit
 fi
+echo "$*" >>"$(dirname "$0")/arguments"
 sessions=$(dirname "$0")/sessions
 [ "$1 $2" != "exec resume" ] || resumed=yes
 while [ $# -gt 1 ]; do

@@ -57,6 +57,8 @@ enum Tried {
 pub struct Job {
     pub context: Context,
     pub assignment: StoredAssignment,
+    /// What the agent is told about the images of the task, if there are any.
+    pub images: Option<String>,
     pub max_build_output: u64,
     pub slot: PathBuf,
 }
@@ -361,7 +363,7 @@ impl Server {
         let workspace = &context.config.workspace;
         job.slot()
             .show(&review.commit, workspace, job.max_build_output)?;
-        let prompt = review_prompt(&job.assignment, &review, &requests);
+        let prompt = review_prompt(job, &review, &requests);
         let end = self.converse(context, None, &job.slot, &prompt, cost)?;
         let verdict = self.state().runs[&context.owner].verdict.clone();
         let Some(verdict) = verdict else {
@@ -714,7 +716,7 @@ impl Server {
             self.state().store.set_base(id, &base)?;
         }
         let checks = &job.context.config.checks.commands;
-        let prompt = prompt(&job.assignment, checks, &self.state().store.answers(id)?);
+        let prompt = prompt(job, checks, &self.state().store.answers(id)?);
         let session = job.assignment.session.as_deref();
         self.converse(&job.context, session, &job.slot, &prompt, cost)
     }
@@ -1057,10 +1059,12 @@ fn failure(check: &Check, alone: bool) -> Misfit {
     }
 }
 
-fn review_prompt(assignment: &StoredAssignment, review: &Review, requests: &[String]) -> String {
+fn review_prompt(job: &Job, review: &Review, requests: &[String]) -> String {
+    let assignment = &job.assignment;
     let shown = &assignment.shown;
     let mut parts = vec![format!("The task: {}", shown.title)];
     parts.push(assignment.description.clone());
+    parts.extend(job.images.clone());
     let summary = shown.summary.as_deref().unwrap_or_default();
     parts.push(format!("The worker reports:\n\n{summary}"));
     for request in requests {
@@ -1079,18 +1083,18 @@ fn review_prompt(assignment: &StoredAssignment, review: &Review, requests: &[Str
 }
 
 /// What the agent reads. A new session needs everything that is known about the task.
-fn prompt(
-    assignment: &StoredAssignment,
-    checks: &[String],
-    answers: &[(String, String)],
-) -> String {
+fn prompt(job: &Job, checks: &[String], answers: &[(String, String)]) -> String {
+    let assignment = &job.assignment;
     if assignment.session.is_some() {
-        return assignment.prompt.clone();
+        // The images are named again, because the user may have changed them since.
+        let parts = [Some(assignment.prompt.clone()), job.images.clone()];
+        return parts.into_iter().flatten().collect::<Vec<_>>().join("\n\n");
     }
     let mut parts = vec![
         assignment.shown.title.clone(),
         assignment.description.clone(),
     ];
+    parts.extend(job.images.clone());
     if !checks.is_empty() {
         parts.push(format!(
             "Choreographer runs these checks when you hand in the work, and a failure comes back \

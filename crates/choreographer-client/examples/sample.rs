@@ -122,7 +122,11 @@ impl Sample {
 
     fn tell(&mut self, text: &str) -> Result<()> {
         let (path, text) = (self.path.clone(), text.into());
-        self.send(Command::Tell { path, text })
+        self.send(Command::Tell {
+            path,
+            text,
+            images: Vec::new(),
+        })
     }
 
     fn open(&mut self) -> Result<Opened> {

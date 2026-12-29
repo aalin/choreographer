@@ -3,6 +3,7 @@
 
 use super::{Action, App};
 use crate::selection::Region;
+use choreographer_client::images::Draft;
 use choreographer_core::protocol::{ChatMessage, Command, Speaker};
 
 /// The numbers of these messages begin here. They come after all others, but before the message that
@@ -15,6 +16,7 @@ pub struct Sent {
     /// Its number in the conversation, until it gets its own one.
     pub id: i64,
     pub text: String,
+    pub images: Vec<Draft>,
     /// Milliseconds since the Unix epoch.
     pub at: i64,
     /// Why it was not sent.
@@ -27,17 +29,19 @@ pub struct Sent {
 
 impl App {
     /// Sends a message to the planner, and shows it at once.
-    pub(super) fn tell(&mut self, text: String) -> Vec<Action> {
+    pub(super) fn tell(&mut self, text: String, images: Vec<Draft>) -> Vec<Action> {
         self.chat_follow.reset();
         let actions = self.send(|path| Command::Tell {
             path,
             text: text.clone(),
+            images: images.iter().map(Draft::to_send).collect(),
         });
         if !actions.is_empty() {
             self.sent_count += 1;
             self.sent.push(Sent {
                 id: FIRST + self.sent_count,
                 text,
+                images,
                 at: (self.clock)(),
                 problem: None,
                 after: self.chat.last().map_or(0, |message| message.id),
@@ -90,7 +94,12 @@ impl App {
         if message.speaker != Speaker::User {
             return;
         }
-        let is_same = |sent: &Sent| sent.after < message.id && sent.text == message.text;
+        let has_same = |sent: &Sent| {
+            let sent = sent.images.iter().map(Draft::name);
+            sent.eq(message.images.iter().map(|image| image.name.as_str()))
+        };
+        let is_same =
+            |sent: &Sent| sent.after < message.id && sent.text == message.text && has_same(sent);
         let waits = |sent: &Sent| sent.problem.is_none() && is_same(sent);
         let index = self.sent.iter().position(waits);
         let Some(index) = index.or_else(|| self.sent.iter().position(is_same)) else {
@@ -102,12 +111,11 @@ impl App {
         selecting.rename(Region::Conversation, sent.id, message.id);
     }
 
-    /// The text of the newest message that was not sent, to try it again. It leaves the
-    /// conversation.
-    pub(super) fn take_unsent(&mut self) -> Option<String> {
+    /// The newest message that was not sent, to try it again. It leaves the conversation.
+    pub(super) fn take_unsent(&mut self) -> Option<Sent> {
         let mut sent = self.sent.iter();
         let index = sent.rposition(|sent| sent.problem.is_some())?;
-        Some(self.sent.remove(index).text)
+        Some(self.sent.remove(index))
     }
 
     /// What others have written since the user was last at the end of the conversation, and what

@@ -156,7 +156,11 @@ fn target(confirm: &Confirm) -> Option<Target> {
         Confirm::Cancel(id) | Confirm::Approve(id, _) | Confirm::LeaveReview(id) => {
             Some(Target::Decide(*id))
         }
-        Confirm::Stop | Confirm::Quit | Confirm::Open(_) | Confirm::Promote { .. } => None,
+        Confirm::Stop
+        | Confirm::Quit
+        | Confirm::Open(_)
+        | Confirm::RemoveImage(..)
+        | Confirm::Promote { .. } => None,
     }
 }
 
@@ -228,6 +232,16 @@ fn question(app: &App, confirm: &Confirm) -> Place {
             ("Yes, open it", Look::Likely),
             "No",
         ),
+        Confirm::RemoveImage(task, image) => {
+            let images = app.plan.graph.task(*task).map(|task| &task.images);
+            let image = images.into_iter().flatten().find(|i| i.id == *image);
+            let name = image.map_or("this image", |image| &image.name);
+            drops(
+                format!("Remove {} from task {}?", cut(name, 40), task.0),
+                "Yes, remove it",
+                "No, keep it",
+            )
+        }
         Confirm::Promote { main, commits, .. } => (
             format!(
                 "Bring {} into {main}? Nothing is pushed.",

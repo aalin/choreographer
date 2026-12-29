@@ -226,6 +226,7 @@ impl App {
                 at,
                 asks: Vec::new(),
                 closes: None,
+                images: Vec::new(),
                 is_unfinished: false,
             });
             self.chat_gap = Some(next);

@@ -5,6 +5,7 @@ pub mod agent;
 mod changed;
 mod commits;
 pub mod config;
+mod images;
 mod planner;
 pub mod process;
 pub mod promote;

@@ -44,6 +44,8 @@ claude -p --verbose --input-format stream-json --output-format stream-json \
   - **After an interruption, the text so far comes as a normal `assistant` event.** Only the `message_delta` after it, whose `stop_reason` is `null`, says that it is not complete. We did not try a SIGTERM. The daemon keeps the pieces if no whole message comes.
   - A line has about 400 bytes for a few words, so we do not keep these.
   - Subagents report no pieces, according to the documentation. It does not say whether an answer begins with a new `message_start` when a request is repeated. We expect it, and then drop the text so far. The whole message is right in any case.
+- **`Read(//absolute/path)` in `--allowedTools` allows a file outside of the worktree**, with two slashes for an absolute path. Workers and reviewers get one rule for each image of their task, and the planner one for the images of its project. Tried once with version 2.1.358 and `--permission-mode auto`: Claude opened the image. We do not use `--add-dir`, which would also let workers write there.
+- **These rules are not a barrier.** In the same turn, Claude also opened an image that no rule named. In `auto` mode an agent can read most files of the user, with or without images. The rules only make sure that it can open its own.
 - **Your hooks and settings apply** to workers, because they run with your normal configuration.
 
 ## Consequences

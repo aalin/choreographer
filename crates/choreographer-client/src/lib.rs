@@ -1,5 +1,6 @@
 //! Connecting to the daemon and starting it, shared by all clients.
 
+pub mod images;
 mod paths;
 pub mod start;
 

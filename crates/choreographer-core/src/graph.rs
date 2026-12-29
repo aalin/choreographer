@@ -4,6 +4,7 @@
 //! or explains why that is not possible.
 
 use crate::assignment::AssignmentState;
+use crate::image::{Image, ImageId};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -42,6 +43,9 @@ pub struct Task {
     /// The task does not start until it is released. The text says why, and may be empty.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub on_hold: Option<String>,
+    /// What the user attached, or the planner from the conversation.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub images: Vec<Image>,
 }
 
 impl Task {
@@ -144,7 +148,7 @@ pub enum Edit {
         agent_review: bool,
     },
     /// Replaces a task by parts with the same scope. The parts inherit its place, its
-    /// dependencies and that it is on hold. What depended on the task depends on all parts.
+    /// dependencies, its images and that it is on hold. What depended on the task depends on all parts.
     SplitTask { task: Reference, into: Vec<Part> },
     /// Changes when a task starts. It is placed in front of `before`, or at the end.
     MoveTask {
@@ -159,6 +163,11 @@ pub enum Edit {
     },
     /// Lets a task that is on hold start again.
     ReleaseTask { task: Reference },
+    /// Replaces the images of a task. Also possible while a worker has it.
+    SetImages {
+        task: Reference,
+        images: Vec<ImageId>,
+    },
 }
 
 impl Edit {
@@ -173,6 +182,7 @@ impl Edit {
                 | Self::MoveTask { .. }
                 | Self::HoldTask { .. }
                 | Self::ReleaseTask { .. }
+                | Self::SetImages { .. }
         )
     }
 }
@@ -277,10 +287,12 @@ pub enum Readiness {
 
 pub type ProgressOf<'a> = dyn Fn(TaskId) -> Progress + 'a;
 
-/// Hands out permanent numbers for new tasks and milestones.
+/// Hands out permanent numbers for new tasks and milestones, and knows those of images.
 pub trait Numbers {
     fn task(&mut self) -> TaskId;
     fn milestone(&mut self) -> MilestoneId;
+    /// An image of the project, if there is one with this number.
+    fn image(&mut self, id: ImageId) -> Option<Image>;
 }
 
 impl Graph {
@@ -325,7 +337,7 @@ impl Graph {
         }
         for (index, edit) in edits.iter().enumerate() {
             let problem = |problem| format!("edit {}: {problem}", index + 1);
-            change.make(edit).map_err(problem)?;
+            change.make(edit, numbers).map_err(problem)?;
         }
         change.graph.check()?;
         Ok(change.graph)
@@ -533,6 +545,8 @@ impl Graph {
             let before = self.task(new.id);
             let was_on_hold = before.is_some_and(|old| old.on_hold.is_some());
             let released = was_on_hold && new.on_hold.is_none();
+            let had_images = before.is_some_and(|old| !old.images.is_empty());
+            let lost_images = had_images && new.images.is_empty();
             let old = before.map(|old| self.describe(old));
             let place = moved.contains(&new.id).then(|| {
                 let verb = if old.is_some() { "Moved" } else { "Placed" };
@@ -549,6 +563,7 @@ impl Graph {
                 released
                     .then(|| "Not on hold any more".into())
                     .into_iter()
+                    .chain(lost_images.then(|| "No images any more".into()))
                     .chain(place)
                     .collect(),
             );
@@ -631,6 +646,13 @@ impl Graph {
                 paths.join(", ")
             )));
         }
+        if !task.images.is_empty() {
+            let images = task.images.iter();
+            let images: Vec<_> = images
+                .map(|image| format!("{} {}", image.id.0, image.name))
+                .collect();
+            lines.push(Detail::Line(format!("Images: {}", images.join(", "))));
+        }
         // A title that changed has to show up, although the heading has it too.
         lines.push(Detail::Line(format!("Title: {}", task.title)));
         lines
@@ -674,7 +696,7 @@ impl Change<'_> {
         Ok(())
     }
 
-    fn make(&mut self, edit: &Edit) -> Result<(), String> {
+    fn make(&mut self, edit: &Edit, numbers: &mut dyn Numbers) -> Result<(), String> {
         match edit {
             Edit::AddMilestone { key, title, goal } => {
                 let milestone = Milestone {
@@ -728,6 +750,7 @@ impl Change<'_> {
                     agent_review: false,
                     depends_on: self.ids(depends_on)?,
                     on_hold: None,
+                    images: Vec::new(),
                 };
                 self.graph.tasks.push(task);
             }
@@ -803,6 +826,23 @@ impl Change<'_> {
                 let index = self.position(task)?;
                 self.graph.tasks[index].on_hold = None;
             }
+            Edit::SetImages { task, images } => {
+                let index = self.position(task)?;
+                let task = &mut self.graph.tasks[index];
+                if (self.progress)(task.id) == Progress::Satisfied {
+                    return Err(format!("task {} is already done", task.id.0));
+                }
+                let mut found: Vec<Image> = Vec::new();
+                for id in images {
+                    let image = numbers.image(*id);
+                    let image =
+                        image.ok_or_else(|| format!("this project has no image {}", id.0))?;
+                    if !found.contains(&image) {
+                        found.push(image);
+                    }
+                }
+                task.images = found;
+            }
         }
         Ok(())
     }
@@ -836,6 +876,7 @@ impl Change<'_> {
                 agent_review: false,
                 depends_on,
                 on_hold: whole.on_hold.clone(),
+                images: whole.images.clone(),
             });
         }
         self.graph.tasks.splice(index..index, parts);
@@ -957,6 +998,17 @@ mod tests {
         fn milestone(&mut self) -> MilestoneId {
             self.0 += 1;
             MilestoneId(self.0)
+        }
+        fn image(&mut self, id: ImageId) -> Option<Image> {
+            (id.0 < 10).then(|| image(id.0))
+        }
+    }
+
+    fn image(id: i64) -> Image {
+        Image {
+            id: ImageId(id),
+            name: format!("{id}.png"),
+            file: format!("{id}{id}.png"),
         }
     }
 
@@ -1105,6 +1157,34 @@ mod tests {
             },
         ];
         assert!(apply_with(&chain(), &follower, &assigned).is_ok());
+    }
+
+    #[test]
+    fn images_are_set_by_their_numbers_also_for_a_new_task() {
+        let set = |task, images: &[i64]| Edit::SetImages {
+            task,
+            images: images.iter().copied().map(ImageId).collect(),
+        };
+        let edits = [add("d", &[]), set(key("d"), &[2, 1, 2])];
+        assert!(!edits[1].needs_approval());
+        let graph = apply(&chain(), &edits).unwrap();
+        assert_eq!(graph.task(TaskId(4)).unwrap().images, [image(2), image(1)]);
+        let shown = chain().differences(&graph);
+        let images = Detail::Line("Images: 2 2.png, 1 1.png".into());
+        assert!(shown[0].details.contains(&images), "{shown:?}");
+
+        let error = apply(&graph, &[set(Reference::Id(4), &[11])]).unwrap_err();
+        assert_eq!(error, "edit 1: this project has no image 11");
+        let none = apply(&graph, &[set(Reference::Id(4), &[])]).unwrap();
+        let shown = graph.differences(&none);
+        assert_eq!(
+            shown[0].details,
+            [Detail::Line("No images any more".into())]
+        );
+
+        let work = |progress| apply_with(&graph, &[set(Reference::Id(4), &[1])], &|_| progress);
+        assert!(work(Progress::Assigned).is_ok());
+        assert!(work(Progress::Satisfied).is_err());
     }
 
     #[test]

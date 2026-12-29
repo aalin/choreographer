@@ -551,6 +551,7 @@ fn planner_asks() -> App {
         at: 0,
         asks: vec![part.clone()],
         closes: None,
+        images: Vec::new(),
         is_unfinished: false,
     };
     event(&mut app, Event::Chat { message });
@@ -567,6 +568,7 @@ fn closed(app: &mut App, id: i64, speaker: Speaker, text: &str) {
         at: 0,
         asks: Vec::new(),
         closes: Some(QuestionId(5)),
+        images: Vec::new(),
         is_unfinished: false,
     };
     event(app, Event::Chat { message });

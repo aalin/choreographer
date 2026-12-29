@@ -6,6 +6,7 @@ use crate::app::App;
 use crate::app::related::{List, Related, Row};
 use crate::selection::decoration;
 use crate::theme;
+use choreographer_core::image::Image;
 use ratatui::layout::Rect;
 use ratatui::style::{Style, Stylize};
 use ratatui::text::{Line, Span};
@@ -92,6 +93,28 @@ pub fn list_lines(app: &App, related: &Related, width: usize) -> Vec<Linked> {
         lines.extend(text.map(|line| (line, None)));
     }
     lines
+}
+
+/// The images of a task. A click on one asks whether to remove it.
+pub fn image_lines(app: &App, images: &[Image], width: usize) -> Vec<Linked> {
+    const REMOVE: &str = " \u{2717}";
+    let selected = app.related_row();
+    let lines = images.iter().map(|image| {
+        let row = Row::Image(image.id);
+        let is_selected = selected == Some(row);
+        let room = width.saturating_sub(4);
+        let name = cut(&image_label(image), room);
+        let padding = " ".repeat(room.saturating_sub(Span::raw(&name).width()));
+        let remove = decoration(REMOVE.fg(theme::KEY));
+        let spans = vec![mark(is_selected), name.into(), padding.into(), remove];
+        (style(Line::from(spans), is_selected), Some(row))
+    });
+    lines.collect()
+}
+
+/// What stands for an image in a text, with the number that the planner uses.
+pub fn image_label(image: &Image) -> String {
+    format!("[image {}: {}]", image.id.0, image.name)
 }
 
 fn mark(is_selected: bool) -> Span<'static> {

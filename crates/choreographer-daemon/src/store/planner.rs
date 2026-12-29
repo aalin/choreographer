@@ -5,6 +5,7 @@ use crate::config::Provider;
 use crate::{Error, Result};
 use choreographer_core::assignment::{AssignmentId, RunEnd};
 use choreographer_core::graph::TaskId;
+use choreographer_core::image::Image;
 use choreographer_core::project::ProjectId;
 use choreographer_core::protocol::{ChatMessage, Speaker};
 use choreographer_core::question::{Part, Pointer, QuestionId, check_pointers, describe};
@@ -47,6 +48,23 @@ impl Store {
         let transaction = self.db.transaction()?;
         let message = add(&transaction, project, speaker, text)?;
         transaction.commit()?;
+        Ok(message)
+    }
+
+    /// Adds a message of the user with images.
+    pub fn tell(
+        &mut self,
+        project: ProjectId,
+        text: &str,
+        images: &[Image],
+    ) -> Result<ChatMessage> {
+        let transaction = self.db.transaction()?;
+        let mut message = add(&transaction, project, Speaker::User, text)?;
+        let json = serde_json::to_string(images).expect("images are valid JSON");
+        let sql = "UPDATE messages SET images = ?2 WHERE id = ?1";
+        transaction.execute(sql, params![message.id, json])?;
+        transaction.commit()?;
+        message.images = images.to_vec();
         Ok(message)
     }
 
@@ -298,6 +316,7 @@ fn add_message(
         at,
         asks: Vec::new(),
         closes: None,
+        images: Vec::new(),
         is_unfinished: false,
     })
 }
@@ -339,6 +358,7 @@ pub(super) fn read_message(row: &Row<'_>) -> rusqlite::Result<ChatMessage> {
     let speaker: String = row.get("speaker")?;
     let asks: Option<String> = row.get("asks")?;
     let closes: Option<i64> = row.get("closes")?;
+    let images: String = row.get("images")?;
     Ok(ChatMessage {
         id: row.get("id")?,
         speaker: Speaker::parse(&speaker).expect("the schema only allows known speakers"),
@@ -346,6 +366,7 @@ pub(super) fn read_message(row: &Row<'_>) -> rusqlite::Result<ChatMessage> {
         at: row.get("created_at")?,
         asks: asks.map_or_else(Vec::new, |asks| asking::parse(&asks)),
         closes: closes.map(QuestionId),
+        images: serde_json::from_str(&images).unwrap_or_default(),
         is_unfinished: row.get("unfinished")?,
     })
 }

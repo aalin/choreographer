@@ -1,6 +1,7 @@
 #!/bin/sh
 # Stands in for Claude Code. See `fake-agent` for what it does.
 
+echo "$*" >>"$(dirname "$0")/arguments"
 sessions=$(dirname "$0")/sessions
 while [ $# -gt 0 ]; do
 	case $1 in

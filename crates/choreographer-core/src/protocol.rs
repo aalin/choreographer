@@ -7,6 +7,7 @@
 use crate::activity::Entry;
 use crate::assignment::{Assignment, AssignmentId, Outcome, Question, Review};
 use crate::graph::{Edit, Graph, Progress, Proposal, ProposalId, Readiness, TaskId};
+use crate::image::{Image, ImageId, NewImage};
 use crate::limits::Limits;
 use crate::progress::ProgressReport;
 use crate::project::{Project, ProjectId};
@@ -17,7 +18,7 @@ use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
 
 /// Increase this whenever a message changes in a way that older programs cannot read.
-pub const PROTOCOL: u32 = 17;
+pub const PROTOCOL: u32 = 18;
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Hello {
@@ -115,10 +116,12 @@ pub enum Command {
     Activity {
         assignment: AssignmentId,
     },
-    /// Write to the planner.
+    /// Write to the planner. The text may be empty if there are images.
     Tell {
         path: PathBuf,
         text: String,
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        images: Vec<NewImage>,
     },
     /// Answer all parts of a question of the planner. This fails if it is not open any more.
     AnswerPlanner {
@@ -158,6 +161,14 @@ pub enum Command {
     ReleaseTask {
         path: PathBuf,
         task: TaskId,
+    },
+    /// Attach images to a task of the plan, and take others away from it. A worker that already has
+    /// the task hears about them in its next turn.
+    ChangeImages {
+        path: PathBuf,
+        task: TaskId,
+        add: Vec<NewImage>,
+        remove: Vec<ImageId>,
     },
     /// Read the newest plan.
     ReadPlan {
@@ -529,6 +540,8 @@ pub struct ChatMessage {
     /// because it was dismissed or withdrawn.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub closes: Option<QuestionId>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub images: Vec<Image>,
     /// The planner was interrupted while it wrote this.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub is_unfinished: bool,

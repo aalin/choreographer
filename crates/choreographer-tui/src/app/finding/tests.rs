@@ -226,6 +226,7 @@ fn message(id: i64, text: &str) -> ChatMessage {
         at: 0,
         asks: Vec::new(),
         closes: None,
+        images: Vec::new(),
         is_unfinished: false,
     }
 }

@@ -294,6 +294,20 @@ const KEYS: [(&str, &[(&str, &str)]); 11] = [
                 "start and end of the line. With ctrl, of the text",
             ),
             ("ctrl+w", "remove a word"),
+            (
+                "drag a file",
+                "add an image to a message, as PNG, JPEG, GIF or WebP, up to 10 MB each and 10 for a \
+                 message",
+            ),
+            (
+                "ctrl+v",
+                "add the image from the clipboard. Text is pasted with the key of the terminal",
+            ),
+            (
+                "[image 1: \u{2026} \u{2717}]",
+                "an image of the message. A click removes it, and so does backspace at the start \
+                 of the text, the last one first",
+            ),
             ("page up/down", "scroll the text beside the box"),
             ("mouse", "click to set the cursor, drag to select"),
         ],
@@ -403,6 +417,12 @@ const KEYS: [(&str, &[(&str, &str)]); 11] = [
             (
                 "backspace",
                 "back to the task from which you opened this one, also over several steps",
+            ),
+            (
+                "Images",
+                "what a task shows its worker and reviewers. While you see the instructions of a \
+                 task, a dragged file or ctrl+v adds an image. [ or ] and enter, or a click, \
+                 removes one, after a question",
             ),
             ("c", "cancel the work, or reject it when it is finished"),
             (
