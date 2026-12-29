@@ -31,7 +31,7 @@ All are in `crates/`.
 - **View in the middle pane:** `View` with `View::name`, `App::views` and `App::show_view` in `app.rs`, then `draw_details` in `view/details.rs`. Search for `View::SoFar` to see every place that a view needs.
 - **Other parts of the screen:** `view/status.rs` (top), `view/plan.rs` (list of tasks), `view/chat.rs` (conversation), `view/board.rs`, `view/graph.rs`, `view/review.rs`, `view/output.rs`, `view/find.rs` (search). The state of most is in a module of the same or a similar name next to `view.rs` or in `app/`.
 - **Names and symbols of states:** `view/state.rs`. **Text boxes:** `Purpose` in `form.rs` and `App::submit`.
-- **Colors:** `theme.rs`. **Help:** `view/help.rs`. **Movement:** `animation.rs`, with `slide.rs` (panes), `glide.rs` (cards of the board), `appearing.rs` (new messages), `bars.rs`, `signs.rs` (running agents) and `pulse.rs`. **Markdown:** `markdown.rs`. **Previews of images:** `previews.rs` and `graphics.rs`.
+- **Colors:** `theme.rs`. Themes: `theme/`, `app/themes.rs`, `view/themes.rs`. **Help:** `view/help.rs`. **Movement:** `animation.rs`, with `slide.rs` (panes), `glide.rs` (cards of the board), `appearing.rs` (new messages), `bars.rs`, `signs.rs` (running agents) and `pulse.rs`. **Markdown:** `markdown.rs`. **Previews of images:** `previews.rs` and `graphics.rs`.
 - **What arrives from the daemon:** `App::event` for events, `App::response` for replies.
 
 ### Between client and daemon
@@ -63,7 +63,7 @@ A new kind of change to the plan is an `Edit` in the core's `graph.rs`, which al
 ## Rules
 
 - **Raise `PROTOCOL` in `protocol.rs` by one** if older programs cannot read a changed message, and say in the summary that the daemon must be restarted. Git reports no conflict if two changes raise it to the same number, so compare it with the merged work when yours is adapted.
-- **Colors are constants in `theme.rs`**, named by what they mean. No other file mentions a concrete color.
+- **Colors are constants in `theme.rs`**, named by what they mean. Only `theme/` mentions others. Add new ones to `theme/palette.rs`, and their backgrounds to `theme/readable.rs`.
 - **What looks like a button must react, and every action has a key.** The hints, `view/help.rs` and the README change with it.
 - **Texts for the user are plain and short**, with the same words everywhere. Take the names of states from `view/state.rs`.
 - **Start programs only with `choreographer_client::start`**, also in tests. Clippy rejects other ways, and `start.rs` says why.

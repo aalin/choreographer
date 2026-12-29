@@ -29,6 +29,7 @@ mod so_far;
 pub mod state;
 mod status;
 mod style;
+mod themes;
 
 use self::question::question_lines;
 use crate::app::choosing::Asked;
@@ -67,6 +68,7 @@ const USAGE_RUNS: usize = 8;
 const MORE: Hint = ("page up/down", "scroll");
 
 pub fn draw(frame: &mut Frame<'_>, app: &App) {
+    theme::draw_with(app.shown_theme());
     draw_screen(frame, app);
     signs::draw(frame.buffer_mut(), app);
     pointed::draw_linked(frame, app);
@@ -150,6 +152,7 @@ fn draw_screen(frame: &mut Frame<'_>, app: &App) {
     draw_footer(frame, app, footer);
     ready::draw_ready(frame, app);
     find::draw_find(frame, app);
+    themes::draw_themes(frame, app);
     decision::draw_box(frame, app);
     app.hits.borrow_mut().add_links(frame.buffer_mut());
 }
@@ -950,6 +953,12 @@ fn key(name: &str) -> Option<KeyEvent> {
     }
 }
 
+/// Whether something above everything else gets the keys.
+fn is_covered(app: &App) -> bool {
+    let is_list = app.find.is_some() || app.ready.is_some() || app.theme_list.is_some();
+    app.confirming.is_some() || is_list
+}
+
 /// Shows a message, or the keys that work everywhere. They are buttons, too.
 fn draw_footer(frame: &mut Frame<'_>, app: &App, area: Rect) {
     let (lines, hints) = footer_message(app, frame.area());
@@ -958,7 +967,7 @@ fn draw_footer(frame: &mut Frame<'_>, app: &App, area: Rect) {
         frame.render_widget(Paragraph::new(lines), area);
     }
     // The help explains all other keys, so it is always there.
-    let is_covered = app.confirming.is_some() || app.find.is_some() || app.ready.is_some();
+    let is_covered = is_covered(app);
     let has_help = app.form.is_none() && !is_covered && !app.help;
     let help_width = if has_help { 8 } else { 0 };
     let line = Rect::new(area.x, area.bottom().saturating_sub(1), area.width, 1);
@@ -1011,6 +1020,9 @@ fn footer_message(app: &App, screen: Rect) -> (Vec<Line<'static>>, Vec<Hint>) {
         }
         None if app.ready.is_some() => {
             return quiet(" All keys go to the list. Closing it changes nothing.");
+        }
+        None if app.theme_list.is_some() => {
+            return quiet(" All keys go to the list. Closing it brings back your colors.");
         }
         None if app.form.is_some() => {
             return quiet(" All keys go to the text box. It keeps your text when you leave it.");
@@ -1104,7 +1116,7 @@ fn hints(app: &App) -> Vec<Hint> {
 /// after everything else was drawn, see [`hold_hint`].
 fn pane_hints(app: &App, pane: Pane, has_more: bool) -> Vec<Hint> {
     // All of them go to the text box, to the question or to the list of answers.
-    let is_covered = app.confirming.is_some() || app.find.is_some() || app.ready.is_some();
+    let is_covered = is_covered(app);
     if app.form.is_some() || is_covered || app.choosing().is_some() {
         return Vec::new();
     }
@@ -3366,18 +3378,22 @@ pub(crate) mod tests {
                 }
             }
         }
+        let mut weak = std::collections::BTreeSet::new();
         for (symbol, text, background) in seen {
-            assert!(theme::tests::is_exact(background), "{symbol:?}");
             // Lines, bars and arrows are no text.
             let is_line = ('\u{2500}'..'\u{25a0}').contains(&symbol) || symbol == '\u{25b6}';
             if symbol != ' ' && !is_line {
-                let contrast = theme::tests::contrast(text, background);
-                assert!(
-                    contrast >= 4.5,
-                    "{symbol:?}: {text} on {background} has {contrast:.2}"
-                );
+                for theme in theme::all() {
+                    let (text, background) = (theme.color(text), theme.color(background));
+                    let contrast = theme::tests::contrast(text, background);
+                    if contrast < 4.5 {
+                        let name = theme.name;
+                        weak.insert(format!("{name}: {text} on {background} has {contrast:.2}"));
+                    }
+                }
             }
         }
+        assert!(weak.is_empty(), "{weak:#?}");
     }
 
     #[test]
@@ -3395,16 +3411,17 @@ pub(crate) mod tests {
                 buffer.content
             };
             let [full, basic, none] = [Mode::Full, Mode::Basic, Mode::None].map(drawn);
-            for ((full, basic), none) in full.iter().zip(&basic).zip(&none) {
+            let names = &frame.buffer.content;
+            for (((full, basic), none), name) in full.iter().zip(&basic).zip(&none).zip(names) {
                 assert_eq!(full.symbol(), basic.symbol());
                 assert_eq!(full.symbol(), none.symbol());
                 assert!(is_exact(full.fg) && is_exact(full.bg));
                 assert!(!is_exact(basic.fg) && !is_exact(basic.bg));
-                let is_button = theme::BUTTONS.contains(&full.bg);
+                let is_button = theme::BUTTONS.contains(&name.bg);
                 assert_eq!(basic.bg != DEFAULT, is_button);
                 assert_eq!((none.fg, none.bg), (DEFAULT, DEFAULT));
                 let is_marked =
-                    [theme::CURSOR, theme::CURSOR_WORD, theme::SELECTED_TEXT].contains(&full.bg);
+                    [theme::CURSOR, theme::CURSOR_WORD, theme::SELECTED_TEXT].contains(&name.bg);
                 let is_reversed = none.modifier.contains(Modifier::REVERSED);
                 assert_eq!(is_reversed, is_button || is_marked);
             }

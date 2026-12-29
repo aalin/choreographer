@@ -183,6 +183,7 @@ fn run_in(paths: &Paths, client: Client, mut app: App, notifier: &mut Notifier) 
     let mode = mode();
     app.pulse.has_shades = mode == theme::Mode::Full;
     let mut layout = Keeper::new(paths);
+    let mut theme = theme::kept::Keeper::new(paths, &mut app);
     let backend = LinkBackend::new(io::stdout(), app.markdown.links().clone());
     let mut terminal = Terminal::new(backend)?;
     let mut sender = None;
@@ -287,6 +288,7 @@ fn run_in(paths: &Paths, client: Client, mut app: App, notifier: &mut Notifier) 
             app.panes.release();
         }
         layout.update(&mut app);
+        theme.update(&mut app);
         app.scroll_selection(Instant::now());
         let mut actions = VecDeque::from(actions);
         while let Some(action) = actions.pop_front() {

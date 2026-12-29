@@ -14,6 +14,7 @@ pub mod related;
 pub mod scrollbars;
 pub mod sent;
 mod so_far;
+pub mod themes;
 
 use self::choosing::{Asked, Choices};
 use self::decision::{After, Decided};
@@ -26,6 +27,7 @@ use self::ready::Ready;
 use self::related::Trail;
 use self::scrollbars::Scrolled;
 use self::sent::Sent;
+use self::themes::ThemeList;
 use crate::animation::Animations;
 use crate::appearing::Appearing;
 use crate::arrival::Arrived;
@@ -50,6 +52,7 @@ use crate::selection::{Region, Released, STEP, Selecting};
 use crate::signs::Signs;
 use crate::slide::Slides;
 use crate::so_far::Watched;
+use crate::theme::{self, Theme};
 use choreographer_core::activity::{EntryId, What};
 use choreographer_core::assignment::{
     Assignment, AssignmentId, AssignmentState, Fit, Question, Respondent,
@@ -377,6 +380,9 @@ pub struct App {
     pub find: Option<Find>,
     /// The list of what waits for the main branch. It covers everything else, too.
     pub ready: Option<Ready>,
+    /// The color theme that the user has chosen, and the list to choose another one.
+    pub theme: &'static Theme,
+    pub theme_list: Option<ThemeList>,
     /// What the user looked at in this session, the newest first.
     recent: Vec<Selection>,
     /// What the last drawing showed where.
@@ -488,6 +494,8 @@ impl App {
             help: false,
             find: None,
             ready: None,
+            theme: &theme::all()[0],
+            theme_list: None,
             recent: Vec::new(),
             hits: RefCell::default(),
             pointer: Pointer::default(),
@@ -648,6 +656,9 @@ impl App {
         if self.find.is_some() {
             return self.find_key(key);
         }
+        if self.theme_list.is_some() {
+            return self.theme_key(key);
+        }
         // A question gets the keys first. The text box stays as it is.
         let writes = self.form.is_some() && self.confirming.is_none();
         if key.modifiers.contains(KeyModifiers::CONTROL) && key.code == KeyCode::Char('c') {
@@ -715,6 +726,10 @@ impl App {
                 KeyCode::Char('P') => {
                     self.help = false;
                     self.open_ready();
+                }
+                KeyCode::Char('T') => {
+                    self.help = false;
+                    self.open_themes();
                 }
                 _ => self.help = false,
             }
@@ -799,6 +814,7 @@ impl App {
             KeyCode::Char('H') => return self.toggle_hold(),
             KeyCode::Char('M') => self.open_models(),
             KeyCode::Char('U') => return self.ungroup(),
+            KeyCode::Char('T') => self.open_themes(),
             KeyCode::Char('C') => return self.copy_newest_code(),
             KeyCode::Char('G') => self.show_newest(),
             KeyCode::Char('m') => self.open_form(Purpose::Message),
@@ -1445,6 +1461,9 @@ impl App {
         if self.find.is_some() {
             return self.find_mouse(mouse);
         }
+        if self.theme_list.is_some() {
+            return self.theme_mouse(mouse);
+        }
         if self.ready.is_some() && self.confirming.is_none() {
             return self.ready_mouse(mouse);
         }
@@ -1712,7 +1731,8 @@ impl App {
                 | Area::Options
                 | Area::Find
                 | Area::FindText
-                | Area::Ready,
+                | Area::Ready
+                | Area::Themes,
             )
             | None => {}
         }
@@ -1739,6 +1759,7 @@ impl App {
             | Target::Border(_)
             | Target::Choice(_)
             | Target::Model(_)
+            | Target::Theme(_)
             | Target::Image(_)
             | Target::Newest
             | Target::Trust
@@ -1809,8 +1830,8 @@ impl App {
                 self.select_in_list(selection);
                 self.panes.show(Pane::Details);
             }
-            // The search handles the mouse itself.
-            Target::Found(_) => {}
+            // The search and the list of themes handle the mouse themselves.
+            Target::Found(_) | Target::Theme(_) => {}
             Target::Related(row) => self.follow_related(row),
             Target::Fold(entry) => {
                 self.details_follow.hold();
@@ -1873,8 +1894,11 @@ impl App {
                 }
             }
             Some(Area::Pane(Pane::Details)) => self.scroll_details(y),
-            // The search and the list for the main branch handle the mouse themselves.
-            Some(Area::Pane(Pane::Tasks) | Area::Find | Area::FindText | Area::Ready) | None => {}
+            // What covers everything else handles the mouse itself.
+            Some(
+                Area::Pane(Pane::Tasks) | Area::Find | Area::FindText | Area::Ready | Area::Themes,
+            )
+            | None => {}
         }
     }
 

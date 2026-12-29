@@ -84,11 +84,17 @@ pub fn draw_panel(
     kind: Area,
 ) -> (Rect, Rect) {
     let screen = frame.area();
-    app.hits.borrow_mut().cover_all(screen);
-    // What was there before stays visible around it.
     let width = width(screen);
     let height = height.min(screen.height.saturating_sub(2));
     let area = Rect::new((screen.width - width) / 2, 1, width, height).intersection(screen);
+    (area, draw_box(frame, app, title, area, kind))
+}
+
+/// The same at any place. Returns what is inside.
+pub fn draw_box(frame: &mut Frame<'_>, app: &App, title: &str, area: Rect, kind: Area) -> Rect {
+    let screen = frame.area();
+    app.hits.borrow_mut().cover_all(screen);
+    // What was there before stays visible around it.
     let around = Rect::new(
         area.x.saturating_sub(1),
         area.y,
@@ -104,7 +110,7 @@ pub fn draw_panel(
     let place = Rect::new(area.x + 1, area.y, area.width.saturating_sub(2), 1);
     let title = Line::from(style::focused_title(title));
     frame.render_widget(title, place.intersection(area));
-    (area, inner)
+    inner
 }
 
 /// What the results are.

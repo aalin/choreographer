@@ -77,7 +77,7 @@ impl Keeper {
         }
         // Another attempt only makes sense after another change.
         *kept = layout;
-        if let Err(error) = save(file, layout)
+        if let Err(error) = replace(file, &layout)
             && !std::mem::replace(&mut self.has_failed, true)
         {
             app.notice = Some(format!("The layout of the panes is not kept: {error}"));
@@ -95,8 +95,8 @@ fn load(file: &Path) -> PaneLayout {
     serde_json::from_slice(&text).unwrap_or_default()
 }
 
-/// Replaces the file as a whole, so that there is never a part of it.
-fn save(file: &Path, layout: PaneLayout) -> io::Result<()> {
+/// Replaces a file as a whole, so that there is never a part of it.
+pub fn replace(file: &Path, content: &impl Serialize) -> io::Result<()> {
     if let Some(directory) = file.parent() {
         fs::create_dir_all(directory)?;
     }
@@ -104,7 +104,7 @@ fn save(file: &Path, layout: PaneLayout) -> io::Result<()> {
     let new = file.with_extension(format!("{}.new", std::process::id()));
     let write = || {
         let mut opened = File::create(&new)?;
-        opened.write_all(&serde_json::to_vec(&layout)?)?;
+        opened.write_all(&serde_json::to_vec(content)?)?;
         opened.sync_all()?;
         fs::rename(&new, file)
     };

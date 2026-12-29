@@ -1,125 +1,172 @@
-//! All colors, named by what they mean. No other file mentions a concrete color.
+//! All colors, named by what they mean. No other file mentions a concrete color, except for those
+//! of the themes in `theme/`.
 //!
-//! Everything is drawn with 24-bit colors. [`Mode::apply`] then changes the finished frame for
-//! terminals with fewer colors.
+//! Everything is drawn with names. [`Mode::apply`] then gives the finished frame the colors of the
+//! theme, or those that a terminal with fewer colors can show. What mixes two colors needs them
+//! earlier, so [`between`] looks them up in the theme that [`draw_with`] has set. The number of a
+//! link, which is the color of an underline, and that of a picture are never looked up.
+
+mod builtin;
+pub mod kept;
+mod palette;
+mod readable;
 
 use choreographer_syntax::Kind;
 use ratatui::buffer::{Buffer, Cell};
 pub use ratatui::style::Color;
 use ratatui::style::{Modifier, Style};
+use std::cell::Cell as Shared;
+use std::sync::LazyLock;
 
-/// Behind and between the panes.
-pub const BACKGROUND: Color = Color::from_u32(0x0010_1118);
-/// The first line of the screen.
-pub const HEADER: Color = Color::from_u32(0x001d_2030);
-pub const PANE: Color = Color::from_u32(0x001a_1b26);
-pub const PANE_FOCUSED: Color = Color::from_u32(0x0022_263a);
-/// The first line of a pane.
-pub const TITLE: Color = Color::from_u32(0x0029_2e42);
-pub const TITLE_FOCUSED: Color = Color::from_u32(0x003b_579e);
-/// The headings between the tasks, such as milestones.
-pub const SECTION: Color = Color::from_u32(0x002f_2b4a);
-/// The selected row of a list, and the selected box.
-pub const SELECTED: Color = Color::from_u32(0x002b_3860);
-/// The current line of a review.
-pub const CURSOR: Color = Color::from_u32(0x002b_3862);
-/// A box of the graph.
-pub const CARD: Color = Color::from_u32(0x0016_161e);
-/// A card of the board, on [`PANE`].
-pub const RAISED: Color = Color::from_u32(0x0029_2d42);
-/// A card of the board that the mouse holds.
-pub const LIFTED: Color = Color::from_u32(0x003d_4468);
-/// The bands with the titles of the columns of the board.
-pub const ON_HOLD_BAND: Color = Color::from_u32(0x002c_3150);
-pub const NEXT_BAND: Color = Color::from_u32(0x003d_2f62);
-pub const WORKING_BAND: Color = Color::from_u32(0x0014_3f58);
-pub const NEEDS_YOU_BAND: Color = Color::from_u32(0x0055_331c);
-pub const DONE_BAND: Color = Color::from_u32(0x0026_4229);
-/// Where the user writes. A text box that waits is [`RAISED`].
-pub const INPUT: Color = Color::from_u32(0x0030_3654);
-/// Selected text in it.
-pub const SELECTED_TEXT: Color = Color::from_u32(0x0045_5396);
-/// What the mouse has selected in any other text. It is light, so that it differs from every other
-/// background. The text on it is [`INVERSE`].
-pub const SELECTION: Color = Color::from_u32(0x00b4_c2f0);
-/// A button that is not the current one of several.
-pub const BUTTON: Color = Color::from_u32(0x0031_457a);
-/// The rows about what needs the user.
-pub const NEEDS_YOU_ROW: Color = Color::from_u32(0x0040_2a1c);
-/// The label of these rows and its text at the height of a flash.
-const FLASH: Color = Color::from_u32(0x00a0_501a);
-const FLASH_TEXT: Color = Color::from_u32(0x00ff_ece0);
-/// The place for a decision about something that failed, and what is said after a decision.
-pub const FAILED_ROW: Color = Color::from_u32(0x0041_2230);
-pub const DONE_ROW: Color = Color::from_u32(0x001f_3529);
-/// A decision that is not open.
-pub const NEEDS_YOU_BUTTON: Color = Color::from_u32(0x007a_4a22);
-/// The same for a failure, and an answer that throws something away.
-pub const FAILED_BUTTON: Color = Color::from_u32(0x0080_3044);
-/// The bubbles of the conversation. Their lower edges are drawn in the same colors.
-pub const USER_MESSAGE: Color = Color::from_u32(0x0012_4341);
-pub const PLANNER_MESSAGE: Color = Color::from_u32(0x0033_2850);
-pub const AGENT_MESSAGE: Color = Color::from_u32(0x0045_2540);
-pub const ADDED_LINE: Color = Color::from_u32(0x001d_3b2a);
-pub const REMOVED_LINE: Color = Color::from_u32(0x0045_202d);
-/// Words that changed, in a line that stayed similar.
-pub const ADDED_WORD: Color = Color::from_u32(0x0026_5438);
-pub const REMOVED_WORD: Color = Color::from_u32(0x0070_2e3d);
-/// Such words in the current line, on [`CURSOR`].
-pub const CURSOR_WORD: Color = Color::from_u32(0x0036_467c);
+/// Defines the meanings with their colors in the default theme. A constant is only the name of a
+/// color: its number stands in the frame until [`Mode::apply`] looks it up in the theme. The
+/// compiler finds a theme that lacks one.
+macro_rules! meanings {
+    ($($(#[$doc:meta])* $visible:vis const $name:ident = $default:literal;)*) => {
+        #[allow(non_camel_case_types, clippy::upper_case_acronyms)]
+        enum Number { $($name),* }
 
-pub const TEXT: Color = Color::from_u32(0x00c8_d3f5);
-/// Hints and details that matter less than the text next to them.
-pub const SECONDARY: Color = Color::from_u32(0x00a0_a9d0);
-/// What is only read when it is looked for, such as events and calls of tools.
-pub const QUIET: Color = Color::from_u32(0x0089_92bf);
-/// Text on a strong color, such as [`ACCENT`].
-pub const INVERSE: Color = Color::from_u32(0x0016_161e);
-pub const HEADING: Color = Color::from_u32(0x00ff_c777);
-/// What is current, and the focus. Buttons are a darker shade of it.
-pub const ACCENT: Color = Color::from_u32(0x007a_a2f7);
-/// The name of a key.
-pub const KEY: Color = Color::from_u32(0x008f_c1ff);
+        $($(#[$doc])* $visible const $name: Color = Color::Indexed(Number::$name as u8);)*
 
-pub const USER: Color = Color::from_u32(0x004f_d6be);
-pub const PLANNER: Color = Color::from_u32(0x00bb_9af7);
-/// An agent of the user that is connected from outside.
-pub const AGENT: Color = Color::from_u32(0x00ff_8ad8);
+        /// The color of every meaning.
+        #[allow(non_snake_case)]
+        struct Colors { $($name: Color),* }
 
-pub const WORKING: Color = Color::from_u32(0x0056_ccff);
-pub const NEEDS_YOU: Color = Color::from_u32(0x00ff_9e64);
-pub const NEXT: Color = Color::from_u32(0x00bb_9af7);
-pub const DONE: Color = Color::from_u32(0x009e_ce6a);
-pub const FAILED: Color = Color::from_u32(0x00ff_7a93);
+        impl Colors {
+            const DEFAULT: Self = Self { $($name: Color::from_u32($default)),* };
+
+            /// In the order of their numbers.
+            fn list(&self) -> Vec<Color> {
+                vec![$(self.$name),*]
+            }
+        }
+    };
+}
+
+meanings! {
+    /// Behind and between the panes.
+    pub const BACKGROUND = 0x0010_1118;
+    /// The first line of the screen.
+    pub const HEADER = 0x001d_2030;
+    pub const PANE = 0x001a_1b26;
+    pub const PANE_FOCUSED = 0x0022_263a;
+    /// The first line of a pane.
+    pub const TITLE = 0x0029_2e42;
+    pub const TITLE_FOCUSED = 0x003b_579e;
+    /// The headings between the tasks, such as milestones.
+    pub const SECTION = 0x002f_2b4a;
+    /// The selected row of a list, and the selected box.
+    pub const SELECTED = 0x002b_3860;
+    /// The current line of a review.
+    pub const CURSOR = 0x002b_3862;
+    /// A box of the graph.
+    pub const CARD = 0x0016_161e;
+    /// A card of the board, on [`PANE`].
+    pub const RAISED = 0x0029_2d42;
+    /// A card of the board that the mouse holds.
+    pub const LIFTED = 0x003d_4468;
+    /// The bands with the titles of the columns of the board.
+    pub const ON_HOLD_BAND = 0x002c_3150;
+    pub const NEXT_BAND = 0x003d_2f62;
+    pub const WORKING_BAND = 0x0014_3f58;
+    pub const NEEDS_YOU_BAND = 0x0055_331c;
+    pub const DONE_BAND = 0x0026_4229;
+    /// Where the user writes. A text box that waits is [`RAISED`].
+    pub const INPUT = 0x0030_3654;
+    /// Selected text in it.
+    pub const SELECTED_TEXT = 0x0045_5396;
+    /// What the mouse has selected in any other text. It is light, so that it differs from every other
+    /// background. The text on it is [`INVERSE`].
+    pub const SELECTION = 0x00b4_c2f0;
+    /// A button that is not the current one of several.
+    pub const BUTTON = 0x0031_457a;
+    /// The rows about what needs the user.
+    pub const NEEDS_YOU_ROW = 0x0040_2a1c;
+    /// The label of these rows and its text at the height of a flash.
+    const FLASH = 0x00a0_501a;
+    const FLASH_TEXT = 0x00ff_ece0;
+    /// The place for a decision about something that failed, and what is said after a decision.
+    pub const FAILED_ROW = 0x0041_2230;
+    pub const DONE_ROW = 0x001f_3529;
+    /// A decision that is not open.
+    pub const NEEDS_YOU_BUTTON = 0x007a_4a22;
+    /// The same for a failure, and an answer that throws something away.
+    pub const FAILED_BUTTON = 0x0080_3044;
+    /// The bubbles of the conversation. Their lower edges are drawn in the same colors.
+    pub const USER_MESSAGE = 0x0012_4341;
+    pub const PLANNER_MESSAGE = 0x0033_2850;
+    pub const AGENT_MESSAGE = 0x0045_2540;
+    pub const ADDED_LINE = 0x001d_3b2a;
+    pub const REMOVED_LINE = 0x0045_202d;
+    /// Words that changed, in a line that stayed similar.
+    pub const ADDED_WORD = 0x0026_5438;
+    pub const REMOVED_WORD = 0x0070_2e3d;
+    /// Such words in the current line, on [`CURSOR`].
+    pub const CURSOR_WORD = 0x0036_467c;
+
+    pub const TEXT = 0x00c8_d3f5;
+    /// Hints and details that matter less than the text next to them.
+    pub const SECONDARY = 0x00a0_a9d0;
+    /// What is only read when it is looked for, such as events and calls of tools.
+    pub const QUIET = 0x0089_92bf;
+    /// Text on a strong color, such as [`ACCENT`].
+    pub const INVERSE = 0x0016_161e;
+    pub const HEADING = 0x00ff_c777;
+    /// What is current, and the focus. Buttons are a darker shade of it.
+    pub const ACCENT = 0x007a_a2f7;
+    /// The name of a key.
+    pub const KEY = 0x008f_c1ff;
+
+    pub const USER = 0x004f_d6be;
+    pub const PLANNER = 0x00bb_9af7;
+    /// An agent of the user that is connected from outside.
+    pub const AGENT = 0x00ff_8ad8;
+
+    pub const WORKING = 0x0056_ccff;
+    pub const NEEDS_YOU = 0x00ff_9e64;
+    pub const NEXT = 0x00bb_9af7;
+    pub const DONE = 0x009e_ce6a;
+    pub const FAILED = 0x00ff_7a93;
+    pub const WAITING = 0x0097_a6e8;
+    /// The number of a task, in front of its title.
+    pub const NUMBER = 0x0070_dccb;
+    /// The place of a task that starts soon, and what is behind it.
+    pub const PLACE = 0x00e4_d8ff;
+    pub const PLACE_BAND = 0x0058_4394;
+    /// Something that gets scarce or is not as usual, but needs no decision.
+    pub const WARNING = 0x00e0_af68;
+
+    /// The place in the code that lines of a review belong to.
+    pub const LOCATION = 0x007d_cfff;
+
+    /// A link in a text. It is underlined as well.
+    pub const LINK = 0x0086_c8ff;
+    /// Code inside a text.
+    pub const CODE = 0x00b8_db87;
+
+    // Code in its colors. They are only for 24-bit colors.
+    const SYNTAX_KEYWORD = 0x00c9_b0ff;
+    const SYNTAX_LITERAL = 0x00e8_c48c;
+    const SYNTAX_COMMENT = 0x00b4_bcd8;
+    const SYNTAX_TYPE = 0x008d_dcd3;
+    const SYNTAX_NAME = 0x009c_cbff;
+
+    /// Lines between boxes, and the part of a bar that is empty. Never for text.
+    pub const LINE = 0x0056_5f89;
+    pub const SCROLLBAR = 0x008f_a8e8;
+
+    /// What is below the pointer is mixed with this color, its background less than its text. It stays
+    /// close to the color that it had, and is no blue like the selection and the focus. A light theme
+    /// has a dark one.
+    const POINTER = 0x00ff_ffff;
+}
+
 /// Somebody wants it to wait, so it is quieter than [`WAITING`].
 pub const ON_HOLD: Color = SECONDARY;
-pub const WAITING: Color = Color::from_u32(0x0097_a6e8);
-/// The number of a task, in front of its title.
-pub const NUMBER: Color = Color::from_u32(0x0070_dccb);
-/// The place of a task that starts soon, and what is behind it.
-pub const PLACE: Color = Color::from_u32(0x00e4_d8ff);
-pub const PLACE_BAND: Color = Color::from_u32(0x0058_4394);
-/// Something that gets scarce or is not as usual, but needs no decision.
-pub const WARNING: Color = Color::from_u32(0x00e0_af68);
 
 pub const ADDED: Color = DONE;
 pub const CHANGED: Color = WARNING;
 pub const REMOVED: Color = FAILED;
-/// The place in the code that lines of a review belong to.
-pub const LOCATION: Color = Color::from_u32(0x007d_cfff);
-
-/// A link in a text. It is underlined as well.
-pub const LINK: Color = Color::from_u32(0x0086_c8ff);
-/// Code inside a text.
-pub const CODE: Color = Color::from_u32(0x00b8_db87);
-
-// Code in its colors. They are only for 24-bit colors, so none is the same as another color here.
-const SYNTAX_KEYWORD: Color = Color::from_u32(0x00c9_b0ff);
-const SYNTAX_LITERAL: Color = Color::from_u32(0x00e8_c48c);
-const SYNTAX_COMMENT: Color = Color::from_u32(0x00b4_bcd8);
-const SYNTAX_TYPE: Color = Color::from_u32(0x008d_dcd3);
-const SYNTAX_NAME: Color = Color::from_u32(0x009c_cbff);
-
 /// The color of a part of the code. Few colors stay calm, so some kinds share one.
 pub fn syntax(kind: Kind) -> Color {
     match kind {
@@ -131,15 +178,60 @@ pub fn syntax(kind: Kind) -> Color {
     }
 }
 
-/// Lines between boxes, and the part of a bar that is empty. Never for text.
-pub const LINE: Color = Color::from_u32(0x0056_5f89);
-pub const SCROLLBAR: Color = Color::from_u32(0x008f_a8e8);
-
-/// What is below the pointer is mixed with this color, its background less than its text. It stays
-/// close to the color that it had, and is no blue like the selection and the focus.
-const POINTER: Color = Color::from_u32(0x00ff_ffff);
+/// How much [`POINTER`] is mixed into what is below the pointer.
 const POINTED_BACKGROUND: f32 = 0.1;
 const POINTED_TEXT: f32 = 0.4;
+
+/// A set of colors that the user can choose.
+pub struct Theme {
+    /// It stands in the file that keeps the choice, so it never changes.
+    pub id: &'static str,
+    pub name: &'static str,
+    /// By the numbers of the meanings.
+    colors: Vec<Color>,
+}
+
+static THEMES: LazyLock<Vec<Theme>> = LazyLock::new(|| {
+    let default = Theme {
+        id: "choreographer",
+        name: "Choreographer",
+        colors: Colors::DEFAULT.list(),
+    };
+    let others = builtin::PALETTES.iter().map(|palette| Theme {
+        id: palette.id,
+        name: palette.name,
+        colors: palette.colors(),
+    });
+    std::iter::once(default).chain(others).collect()
+});
+
+/// All themes. The first one is the default.
+pub fn all() -> &'static [Theme] {
+    &THEMES
+}
+
+impl Theme {
+    /// The color that a name stands for. Everything else is a color already.
+    pub fn color(&self, color: Color) -> Color {
+        match color {
+            Color::Indexed(number) => self.colors[usize::from(number)],
+            _ => color,
+        }
+    }
+}
+
+thread_local! {
+    static CURRENT: Shared<Option<&'static Theme>> = const { Shared::new(None) };
+}
+
+/// Sets the theme for the frame that is drawn next on this thread.
+pub fn draw_with(theme: &'static Theme) {
+    CURRENT.set(Some(theme));
+}
+
+fn current() -> &'static Theme {
+    CURRENT.get().unwrap_or(&all()[0])
+}
 
 /// The backgrounds of everything that looks like a button.
 pub const BUTTONS: [Color; 7] = [
@@ -204,7 +296,19 @@ pub fn needs_you(strength: f32) -> Style {
         .bg(between(NEEDS_YOU_ROW, FLASH, strength))
 }
 
+/// Mixes two colors of the current theme. Without a mixture, the name stays.
 fn between(from: Color, to: Color, part: f32) -> Color {
+    if part <= 0.0 {
+        return from;
+    }
+    if part >= 1.0 {
+        return to;
+    }
+    let theme = current();
+    mix(theme.color(from), theme.color(to), part)
+}
+
+fn mix(from: Color, to: Color, part: f32) -> Color {
     let (Color::Rgb(r1, g1, b1), Color::Rgb(r2, g2, b2)) = (from, to) else {
         return from;
     };
@@ -215,13 +319,13 @@ fn between(from: Color, to: Color, part: f32) -> Color {
     Color::Rgb(mix(r1, r2), mix(g1, g2), mix(b1, b2))
 }
 
-/// Makes a cell below the pointer a little brighter. Without shades it is underlined.
+/// Makes a cell below the pointer a little brighter, or darker in a light theme. Without shades it is underlined.
 pub fn point(cell: &mut Cell, has_shades: bool) {
     if !has_shades {
         cell.modifier.insert(Modifier::UNDERLINED);
         return;
     }
-    // Dark text is on a bright button.
+    // It is on a strong color, from which it must not get closer.
     if cell.fg != INVERSE {
         cell.fg = between(cell.fg, POINTER, POINTED_TEXT);
     }
@@ -267,9 +371,13 @@ impl Mode {
         }
     }
 
-    /// Replaces the colors of a finished frame by what the terminal can show.
+    /// Replaces the names of the colors in a finished frame by what the terminal can show.
     pub fn apply(self, buffer: &mut Buffer) {
         if self == Self::Full {
+            let theme = current();
+            for cell in &mut buffer.content {
+                (cell.fg, cell.bg) = (theme.color(cell.fg), theme.color(cell.bg));
+            }
             return;
         }
         for cell in &mut buffer.content {
@@ -330,7 +438,7 @@ fn basic(text: Color, background: Color) -> (Color, Color) {
             Color::Cyan
         }
         USER | USER_MESSAGE | DONE | CODE => Color::Green,
-        PLANNER | PLANNER_MESSAGE | PLACE => Color::Magenta,
+        PLANNER | NEXT | PLANNER_MESSAGE | PLACE => Color::Magenta,
         AGENT | AGENT_MESSAGE => Color::Blue,
         NEEDS_YOU | WARNING => Color::Yellow,
         FAILED | FAILED_BUTTON => Color::Red,
@@ -342,6 +450,7 @@ fn basic(text: Color, background: Color) -> (Color, Color) {
 
 #[cfg(test)]
 pub mod tests {
+    pub use super::readable::contrast;
     use super::*;
     use std::path::Path;
 
@@ -375,103 +484,22 @@ pub mod tests {
         matches!(color, Color::Rgb(..))
     }
 
-    /// The contrast of the Web Content Accessibility Guidelines, from 1 to 21.
-    pub fn contrast(one: Color, other: Color) -> f64 {
-        let luminance = |color| {
-            let Color::Rgb(red, green, blue) = color else {
-                panic!("{color:?} is not a 24-bit color");
-            };
-            let part = |value: u8| {
-                let value = f64::from(value) / 255.0;
-                if value <= 0.04045 {
-                    value / 12.92
-                } else {
-                    ((value + 0.055) / 1.055).powf(2.4)
-                }
-            };
-            0.2126 * part(red) + 0.7152 * part(green) + 0.0722 * part(blue)
-        };
-        let (one, other) = (luminance(one) + 0.05, luminance(other) + 0.05);
-        one.max(other) / one.min(other)
-    }
-
     #[test]
     fn text_is_readable_on_its_background() {
-        let states = [WORKING, NEEDS_YOU, DONE, FAILED, WAITING, WARNING];
-        let mut pairs = Vec::new();
-        let mut add = |backgrounds: &[Color], texts: &[Color]| {
-            let all = backgrounds
-                .iter()
-                .flat_map(|b| texts.iter().map(|t| (*t, *b)));
-            pairs.extend(all);
-        };
-        let panes = [BACKGROUND, HEADER, PANE, PANE_FOCUSED];
-        add(&panes, &states);
-        add(
-            &panes,
-            &[TEXT, SECONDARY, QUIET, HEADING, KEY, PLANNER, LOCATION],
-        );
-        add(&[SELECTED, CARD, CURSOR], &states);
-        add(&[SELECTED, CARD], &[TEXT, SECONDARY]);
-        add(&[SELECTED], &[KEY]);
-        add(&[RAISED], &states);
-        // The cards of the board, and the rows of the list of tasks.
-        add(&panes, &[NUMBER]);
-        add(&[RAISED, SELECTED], &[NUMBER]);
-        add(&[LIFTED], &[TEXT, NUMBER]);
-        add(&[RAISED], &[TEXT, SECONDARY, HEADING, KEY]);
-        add(&[SELECTED_TEXT], &[TEXT]);
-        add(&[SELECTION], &[INVERSE]);
-        add(&[ON_HOLD_BAND], &[ON_HOLD]);
-        add(&[PLACE_BAND], &[PLACE]);
-        add(&[NEXT_BAND], &[NEXT]);
-        add(&[WORKING_BAND], &[WORKING]);
-        add(&[NEEDS_YOU_BAND], &[NEEDS_YOU]);
-        add(&[DONE_BAND], &[DONE]);
-        add(&[CURSOR], &[TEXT, SECONDARY, HEADING, LOCATION]);
-        add(&[TITLE, TITLE_FOCUSED], &[TEXT]);
-        add(&[SECTION], &[TEXT, HEADING]);
-        add(
-            &[INPUT],
-            &[TEXT, SECONDARY, HEADING, KEY, NEEDS_YOU, WORKING, FAILED],
-        );
-        add(&[NEEDS_YOU_ROW], &[TEXT, NEEDS_YOU]);
-        add(
-            &[NEEDS_YOU_ROW, FAILED_ROW, DONE_ROW],
-            &[TEXT, SECONDARY, FAILED, WARNING],
-        );
-        add(&[NEEDS_YOU_BUTTON, FAILED_BUTTON], &[TEXT]);
-        let formatted = [SECONDARY, HEADING, LINK, CODE];
-        add(&panes, &formatted);
-        add(&[USER_MESSAGE, PLANNER_MESSAGE, AGENT_MESSAGE], &formatted);
-        add(&[USER_MESSAGE], &[TEXT, USER]);
-        add(&[PLANNER_MESSAGE], &[TEXT, PLANNER, WARNING]);
-        add(&[AGENT_MESSAGE], &[TEXT, AGENT]);
-        add(&[ADDED_LINE], &[TEXT, SECONDARY, ADDED]);
-        add(&[REMOVED_LINE], &[TEXT, SECONDARY, REMOVED]);
-        let code = [
-            TEXT,
-            SYNTAX_KEYWORD,
-            SYNTAX_LITERAL,
-            SYNTAX_COMMENT,
-            SYNTAX_TYPE,
-            SYNTAX_NAME,
-        ];
-        add(&panes, &code);
-        add(&[USER_MESSAGE, PLANNER_MESSAGE, AGENT_MESSAGE], &code);
-        add(&[RAISED, CURSOR, CURSOR_WORD, SELECTED], &code);
-        add(&[RAISED, SELECTED], &[HEADING, LINK, CODE, DONE, KEY]);
-        add(&[ADDED_LINE, REMOVED_LINE], &code);
-        add(&[ADDED_WORD, REMOVED_WORD], &code);
-        add(&[BUTTON], &[TEXT, KEY]);
-        add(&[ACCENT, NEEDS_YOU, FAILED, DONE], &[INVERSE]);
-        pairs.extend((0..=100).map(|percent| {
-            let style = needs_you(percent as f32 / 100.0);
-            (style.fg.unwrap(), style.bg.unwrap())
-        }));
-        for (text, background) in pairs {
-            let contrast = contrast(text, background);
-            assert!(contrast >= 4.5, "{text} on {background}: {contrast:.2}");
+        for theme in all() {
+            draw_with(theme);
+            let label = (0..=100).map(|percent| {
+                let style = needs_you(percent as f32 / 100.0);
+                (style.fg.unwrap(), style.bg.unwrap())
+            });
+            for (text, background) in readable::pairs().into_iter().chain(label) {
+                let contrast = contrast(theme.color(text), theme.color(background));
+                let name = theme.name;
+                assert!(
+                    contrast >= readable::ENOUGH,
+                    "{name}: {text} on {background} has {contrast:.2}"
+                );
+            }
         }
     }
 
@@ -480,6 +508,9 @@ pub mod tests {
         fn check(directory: &Path, count: &mut usize) {
             for entry in std::fs::read_dir(directory).unwrap() {
                 let path = entry.unwrap().path();
+                if path.ends_with("src/theme") {
+                    continue;
+                }
                 if path.is_dir() {
                     check(&path, count);
                 } else if !path.ends_with("theme.rs") {

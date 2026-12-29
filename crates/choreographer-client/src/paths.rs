@@ -102,6 +102,11 @@ impl Paths {
         self.home.join("layouts")
     }
 
+    /// Which color theme the user has chosen for the TUI.
+    pub fn theme(&self) -> PathBuf {
+        self.home.join("theme.json")
+    }
+
     /// What the user attached to messages and tasks, with one directory per project.
     pub fn images(&self) -> PathBuf {
         self.home.join("images")

@@ -62,6 +62,8 @@ pub enum Target {
     Choice(Spot),
     /// Chooses the model in this row of the list for a task.
     Model(usize),
+    /// Keeps the color theme in this row of the list.
+    Theme(usize),
     /// Removes this image from the message that the user writes.
     Image(usize),
     /// Reads on in the notices, or asks whether their commands are allowed.
@@ -91,6 +93,8 @@ pub enum Area {
     FindText,
     /// The list of what waits for the main branch.
     Ready,
+    /// The list of the color themes.
+    Themes,
 }
 
 /// A button that must not react to a click that was meant for what was there before.

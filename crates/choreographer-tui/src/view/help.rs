@@ -269,6 +269,11 @@ const KEYS: [(&str, &[(&str, &str)]); 11] = [
                  together; without it, each starts on its own",
             ),
             (
+                "T",
+                "choose the colors of the screen. It shows each theme while you move through the \
+                 list. enter or a click keeps one for all projects, and esc goes back",
+            ),
+            (
                 "p",
                 "pause or resume: running work goes on, nothing new starts",
             ),
@@ -685,7 +690,11 @@ pub fn draw_help(frame: &mut Frame<'_>, app: &App, area: Rect) {
     let part = [first, visible, count];
     draw_scrollbar(frame, &app.hits, Scrolled::Help, inner, part);
     let hint = (count > visible).then_some(MORE.0);
-    let mut hints = vec![("esc", "close the help"), ("\u{2191}\u{2193}", "scroll")];
+    let mut hints = vec![
+        ("esc", "close the help"),
+        ("T", "themes"),
+        ("\u{2191}\u{2193}", "scroll"),
+    ];
     hints.extend(hint.map(|_| MORE));
     let room = area.width.saturating_sub(draw_usage(frame, app, area));
     draw_keys(frame, app, area, room, &hints);

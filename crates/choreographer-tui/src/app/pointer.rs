@@ -120,7 +120,8 @@ impl App {
                 | Target::Select(_)
                 | Target::Related(_)
                 | Target::Fold(_)
-                | Target::Found(_) => Shape::Default,
+                | Target::Found(_)
+                | Target::Theme(_) => Shape::Default,
                 _ => Shape::Hand,
             },
             is_new: false,
