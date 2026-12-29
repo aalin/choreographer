@@ -255,6 +255,15 @@ const KEYS: [(&str, &[(&str, &str)]); 8] = [
             ("g", "graph of all tasks, or back to the details"),
             ("arrows", "in the graph, select a task"),
             ("enter", "answer the question, or review finished work"),
+            (
+                "[ ]",
+                "move through the tasks under Needs, Waits for and Needed by. enter opens the \
+                 selected one, and esc leaves the list",
+            ),
+            (
+                "backspace",
+                "back to the task from which you opened this one, also over several steps",
+            ),
             ("a", "answer the question"),
             ("r", "retry failed work"),
             ("c", "cancel, or reject finished work"),
@@ -294,6 +303,11 @@ const KEYS: [(&str, &[(&str, &str)]); 8] = [
                  is open",
             ),
             ("click again", "open what is selected"),
+            (
+                "click a row \u{2192}",
+                "in the details, open a task that this one needs or that needs it. The button \
+                 Back to leads back, until you select another task elsewhere",
+            ),
             (
                 "click a link",
                 "open it in the browser. If its text is not the address, you see the address first \

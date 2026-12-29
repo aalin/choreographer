@@ -315,7 +315,8 @@ case $message in
 		{"edit":"hold_task","task":"newsletter"},
 		{"edit":"add_task","key":"filter","milestone":"checkout","title":"Filter the search by price","description":"Two fields limit the price.","depends_on":["database"]},
 		{"edit":"add_task","key":"sort","milestone":"checkout","title":"Sort the results of the search","description":"By price or by name.","depends_on":["filter"]},
-		{"edit":"add_task","key":"map","milestone":"accounts","title":"Show the nearest shop on a map","description":"The address of the customer is the center.","depends_on":["database"]}' >/dev/null
+		{"edit":"add_task","key":"map","milestone":"accounts","title":"Show the nearest shop on a map","description":"The address of the customer is the center.","depends_on":["database"]},
+		{"edit":"add_task","key":"launch","milestone":"accounts","title":"Open the shop","description":"Everything that customers need on the first day is ready.","depends_on":["database","orders","receipt","refund","login","profile","search","filter"]}' >/dev/null
 	say "I propose two milestones: checkout first, then accounts." ;;
 *"also want coupons"*)
 	plan "$(revision)" "Coupons need a task of their own\u000a\u000aThe task for refunds has to consider them, but **only its description** changes." '

@@ -1,5 +1,8 @@
 //! What the TUI knows and how it reacts. Nothing here touches the terminal or the network.
 
+pub mod related;
+
+use self::related::Trail;
 use crate::board::{Board, Cards, Step};
 use crate::form::{Form, Outcome, Purpose};
 use crate::graph::{Direction, Layout};
@@ -195,6 +198,8 @@ pub struct App {
     pub notices: Reading,
     /// What `details_scroll` and `details_follow` belong to.
     shown: (View, Option<Selection>, Option<ProposalId>),
+    /// The way through the tasks that belong together.
+    pub trail: Trail,
     /// The column and row of the graph in the upper left corner. Drawing limits it.
     pub pan: Cell<(usize, usize)>,
     /// The selected task has to be moved into view with the next drawing of the graph.
@@ -253,6 +258,7 @@ impl App {
             now_pages: Pages::default(),
             notices: Reading::default(),
             shown: (View::Log, None, None),
+            trail: Trail::default(),
             pan: Cell::new((0, 0)),
             reveal: Cell::new(false),
             help: false,
@@ -277,10 +283,11 @@ impl App {
     /// Asks for what the middle pane shows now, and starts new content at its beginning.
     fn settle(&mut self) -> Vec<Action> {
         self.check_texts();
-        let proposal = self.shown_proposal().map(|proposal| proposal.id);
-        let shown = (self.view(), self.selection, proposal);
+        self.trail.check(self.selection);
+        let shown = self.showing();
         if shown != self.shown {
             self.shown = shown;
+            self.trail.start();
             self.details_scroll.set(0);
             self.details_follow.reset();
         }
@@ -306,6 +313,12 @@ impl App {
             return Vec::new();
         }
         commands.into_iter().map(Action::Send).collect()
+    }
+
+    /// What the middle pane shows, and about what.
+    fn showing(&self) -> (View, Option<Selection>, Option<ProposalId>) {
+        let proposal = self.shown_proposal().map(|proposal| proposal.id);
+        (self.view(), self.selection, proposal)
     }
 
     fn react(&mut self, message: Message) -> Vec<Action> {
@@ -458,7 +471,12 @@ impl App {
             KeyCode::Enter if self.panes.focused() == Pane::Planner => {
                 self.open_form(Purpose::Message);
             }
+            KeyCode::Char(']') => self.next_related(1),
+            KeyCode::Char('[') => self.next_related(-1),
+            KeyCode::Backspace => self.go_back(),
+            KeyCode::Enter if self.open_related() => {}
             KeyCode::Enter => self.open(),
+            KeyCode::Esc if self.leave_related() => {}
             KeyCode::Esc => self.back(),
             KeyCode::Char('p') if self.is_running() => {
                 return self.send(|path| Command::Pause { path });
@@ -1057,6 +1075,7 @@ impl App {
             | Target::Column(_)
             | Target::More(_)
             | Target::Row(_)
+            | Target::Related(_)
             | Target::Border(_)
             | Target::Toggle(_) => {}
         }
@@ -1107,6 +1126,7 @@ impl App {
                 self.select_in_list(selection);
                 self.panes.show(Pane::Details);
             }
+            Target::Related(row) => self.follow_related(row),
             Target::More(Row::Needs) => self.needs_pages.next(),
             Target::More(Row::Now) => self.now_pages.next(),
             Target::Row(row) => {

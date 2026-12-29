@@ -263,6 +263,7 @@ pub mod tests {
         );
         add(&[SELECTED, CARD, CURSOR], &states);
         add(&[SELECTED, CARD], &[TEXT, SECONDARY]);
+        add(&[SELECTED], &[KEY]);
         add(&[RAISED], &states);
         add(&[RAISED], &[TEXT, SECONDARY, HEADING, KEY]);
         add(&[SELECTED_TEXT], &[TEXT]);

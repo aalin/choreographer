@@ -1,5 +1,6 @@
 //! What the mouse can reach. Drawing records it, so that a click always means what is visible.
 
+use crate::app::related;
 use crate::app::{Selection, View};
 use crate::board::Column;
 use crate::panes::Pane;
@@ -33,6 +34,8 @@ pub enum Target {
     Column(Column),
     /// Shows the items that did not fit into a row at the top.
     More(ItemRow),
+    /// Goes to a task that belongs to the shown one, or shows more of them.
+    Related(related::Row),
     /// Moves to a row of the review, or comments on it if the cursor is already there.
     Row(usize),
     /// Moves the border of a side pane, as long as the button is pressed.

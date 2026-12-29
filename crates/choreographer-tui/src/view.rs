@@ -9,11 +9,13 @@ mod idle;
 mod model;
 mod plan;
 mod progress;
+mod related;
 mod review;
 pub mod state;
 mod status;
 mod style;
 
+use crate::app::related::Row;
 use crate::app::{App, Confirm, Connection, Selection, View};
 use crate::form::{Form, Purpose};
 use crate::mouse::{Area, Target};
@@ -41,6 +43,7 @@ const MORE: &str = " page up/down ";
 
 pub fn draw(frame: &mut Frame<'_>, app: &App) {
     app.hits.borrow_mut().clear();
+    app.trail.is_drawn.set(false);
     app.markdown.start_frame();
     let base = Style::new().fg(theme::TEXT).bg(theme::BACKGROUND);
     let area = frame.area();
@@ -811,7 +814,15 @@ fn hints(app: &App) -> Vec<Hint> {
     if app.board.is_open() {
         hints.extend(board::hints(app));
     } else if app.panes.is_visible(Pane::Details) {
+        match app.related_row() {
+            Some(Row::Task(..)) => hints.push(("enter", "open task")),
+            Some(Row::Fold(_)) => hints.push(("enter", "more or fewer")),
+            None => {}
+        }
         hints.extend(decision_hints(app));
+        if app.has_related() {
+            hints.push(("[ ]", "linked tasks"));
+        }
         hints.extend(hold_hint(app));
         hints.extend(view_hints(app));
         hints.push(("b", "board"));
@@ -878,6 +889,9 @@ fn decision_hints(app: &App) -> Vec<Hint> {
     let work = app.work().map(|work| work.state);
     match (app.view(), work) {
         (View::Log, _) => Vec::new(),
+        (View::Graph | View::Instructions, _) if app.related_row().is_some() => {
+            vec![("esc", "leave the list")]
+        }
         (View::Graph, _) if app.selected_task().is_some() => vec![("enter", "details")],
         (View::Graph | View::Changes | View::Review, _) => vec![("esc", "back")],
         (View::Output | View::Progress | View::Instructions, work) => {
@@ -1371,7 +1385,7 @@ pub(crate) mod tests {
         let mut app = opened(ProjectState::Active, &[]);
         app.help = true;
         for width in [120, 40] {
-            let shown = sized(&app, width, 260);
+            let shown = sized(&app, width, 290);
             for text in [
                 "\u{25c6} needs your review",
                 "\u{25cb} after 2, 3",

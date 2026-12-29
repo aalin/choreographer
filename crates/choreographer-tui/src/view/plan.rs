@@ -1,16 +1,18 @@
 //! The plan, proposals to change it, and the conversation with the planner.
 
+use super::related::{Linked, list_lines, reveal};
 use super::state::{self, State};
 use super::{
     MORE, SELECTED, UNSENT, cut, draw_lines, draw_message, draw_rows, draw_scrollbar, form_height,
     from_edge, from_top, is_unsent, message_form, style, usage, with_bar, wrap,
 };
+use crate::app::related::{List, Related};
 use crate::app::{App, Selection};
 use crate::mouse::Target;
 use crate::panes::Columns;
 use crate::queue::{Queue, ordinal};
 use crate::theme;
-use choreographer_core::graph::{Detail, Kind, MilestoneId, Progress, Proposal, Task, TaskId};
+use choreographer_core::graph::{Detail, Kind, MilestoneId, Progress, Proposal, Task};
 use choreographer_core::protocol::{ChatMessage, Speaker, TaskState};
 use ratatui::Frame;
 use ratatui::layout::{Constraint, Layout, Rect};
@@ -242,29 +244,31 @@ pub fn draw_task(
     area: Rect,
 ) -> Option<&'static str> {
     let width = area.width as usize;
-    let mut lines: Vec<Line<'_>> = Vec::new();
+    let mut lines: Vec<Linked> = Vec::new();
     if let Some(usage) = app.work_on(task.id).and_then(|work| usage(app, work)) {
         let usage = wrap(&format!("Usage: {usage}"), width).into_iter();
-        lines.extend(usage.map(|line| line.fg(theme::SECONDARY).into()));
-        lines.push(Line::default());
+        lines.extend(usage.map(|line| (line.fg(theme::SECONDARY).into(), None)));
+        lines.push((Line::default(), None));
     }
-    let plain = |text: &str| wrap(text, width).into_iter().map(Line::from).collect();
-    let formatted = |text: &str| app.markdown.format(text, width).to_vec();
-    let mut add = |heading: &'static str, text: Vec<Line<'static>>| {
-        lines.push(heading.fg(theme::HEADING).bold().into());
+    let plain = |text: &str| -> Vec<Linked> {
+        let lines = wrap(text, width).into_iter();
+        lines.map(|line| (line.into(), None)).collect()
+    };
+    let formatted = |text: &str| -> Vec<Linked> {
+        let lines = app.markdown.format(text, width);
+        lines.iter().map(|line| (line.clone(), None)).collect()
+    };
+    let mut add = |heading: &'static str, text: Vec<Linked>| {
+        lines.push((heading.fg(theme::HEADING).bold().into(), None));
         lines.extend(text);
-        lines.push(Line::default());
+        lines.push((Line::default(), None));
     };
     let queue = Queue::new(app);
-    let mut states = app.plan.states.iter();
-    let now = states.find(|state| state.task == task.id);
     // Without the changes of a proposal, because this is about what happens now.
-    let known = now.zip(app.plan.graph.task(task.id));
-    let state = known.map(|(now, task)| state::of_task(app, &queue, task, now));
-    let named = |id: &TaskId| {
-        let title = app.shown_graph().task(*id).map_or("", |task| &task.title);
-        format!("{} {title}", id.0)
-    };
+    let state = app.state_of(&queue, task.id);
+    let related = app.related(&queue, task);
+    // What is on hold keeps everything else from happening, so it comes before the description.
+    let is_first = |related: &&Related| related.list == List::OnHold;
     match &state {
         Some(State::OnHold(reason)) => {
             let reason = match reason.as_str() {
@@ -274,9 +278,10 @@ pub fn draw_task(
             let release = "It starts only after it is released with H.";
             add("On hold", plain(&format!("{reason}\n{release}")));
         }
-        Some(State::BehindHold(held)) => {
-            let held: Vec<_> = held.iter().map(named).collect();
-            add("Waits for what is on hold", plain(&held.join("\n")));
+        Some(State::BehindHold(_)) => {
+            for held in related.iter().filter(is_first) {
+                add(held.list.title(), list_lines(app, held, width));
+            }
         }
         Some(state) => {
             if let Some(place) = queue.place(task.id) {
@@ -293,13 +298,8 @@ pub fn draw_task(
     if !task.description.is_empty() {
         add("Description", formatted(&task.description));
     }
-    if !task.depends_on.is_empty() {
-        let needs = task.depends_on.iter().map(named);
-        add("Needs", plain(&needs.collect::<Vec<_>>().join("\n")));
-    }
-    if let Some(State::HeldBack(other)) = &state {
-        let text = format!("{}\nBoth change the same code.", named(other));
-        add("Waits for", plain(&text));
+    for list in related.iter().filter(|related| !is_first(related)) {
+        add(list.list.title(), list_lines(app, list, width));
     }
     if !task.paths.is_empty() {
         let paths: Vec<_> = task.paths.iter().map(String::as_str).collect();
@@ -313,9 +313,19 @@ pub fn draw_task(
         ),
     }
     if task.agent_review {
-        lines.push("An agent reviews the work.".into());
+        lines.push(("An agent reviews the work.".into(), None));
     }
+    app.trail.is_drawn.set(true);
+    reveal(app, &lines, area);
     let first = from_top(lines.len(), &app.details_scroll, area);
+    for (row, (_, related)) in area.rows().zip(&lines[first..]) {
+        if let Some(related) = related {
+            // The background reaches the edge of the pane.
+            let row = Rect::new(row.x, row.y, row.width + 1, 1);
+            app.hits.borrow_mut().add(row, Target::Related(*related));
+        }
+    }
+    let lines = lines.into_iter().map(|(line, _)| line).collect();
     draw_lines(frame, lines, first, area)
 }
 

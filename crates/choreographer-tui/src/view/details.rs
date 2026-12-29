@@ -14,6 +14,7 @@ use choreographer_core::graph::Author;
 use choreographer_core::protocol::LogEntry;
 use jiff::{Timestamp, tz::TimeZone};
 use ratatui::Frame;
+use ratatui::crossterm::event::KeyCode;
 use ratatui::layout::{Constraint, Layout, Rect};
 use ratatui::style::Stylize;
 use ratatui::text::{Line, Span};
@@ -41,7 +42,7 @@ pub fn draw_details(frame: &mut Frame<'_>, app: &App, area: Rect) -> Option<&'st
         area.width as usize,
         if area.height < 12 { 1 } else { 2 },
     );
-    let tabs = tabs(app, area.width);
+    let tabs = tabs(app, area.width, area.height < 12);
     // In a low pane the current text matters more than all switches.
     let rows = tabs.last().map_or(1, |(place, _, _)| place.y + 1);
     let rows = if area.height < 12 { 1 } else { rows };
@@ -156,35 +157,45 @@ fn heading(app: &App, width: usize, rows: usize) -> Vec<Line<'static>> {
     }
 }
 
-type Tab = (Rect, View, Vec<Span<'static>>);
+type Tab = (Rect, Target, Vec<Span<'static>>);
 
-/// The switches between the views, where they are in the pane. They take a second line if they
-/// need it.
-fn tabs(app: &App, width: u16) -> Vec<Tab> {
+/// The switches between the views and the button that leads back, where they are in the pane. They
+/// take a second line if they need it.
+fn tabs(app: &App, width: u16, is_low: bool) -> Vec<Tab> {
     let mut tabs: Vec<Tab> = Vec::new();
     let (mut x, mut y) = (0, 0);
+    let mut buttons = Vec::new();
     for view in app.views() {
         let key = (view == View::Graph).then_some("g");
         let button = style::switch(key, &format!("{view:?}"), view == app.view());
+        buttons.push((Target::View(view), button));
+    }
+    if let Some(task) = app.way_back() {
+        let button = style::action("backspace", &format!("Back to {}", task.0));
+        // A low pane shows only the first line.
+        let index = if is_low { 0 } else { buttons.len() };
+        buttons.insert(index, (Target::Key(KeyCode::Backspace.into()), button));
+    }
+    for (target, button) in buttons {
         let size = style::width(&button);
         if x > 0 && x + size > width {
             (x, y) = (0, y + 1);
         }
-        tabs.push((Rect::new(x, y, size, 1), view, button));
+        tabs.push((Rect::new(x, y, size, 1), target, button));
         x += size + 1;
     }
     tabs
 }
 
 fn draw_tabs(frame: &mut Frame<'_>, app: &App, tabs: Vec<Tab>, area: Rect) {
-    for (place, view, button) in tabs {
+    for (place, target, button) in tabs {
         let place = place.offset(ratatui::layout::Offset {
             x: area.x.into(),
             y: area.y.into(),
         });
         let place = place.intersection(area);
         if !place.is_empty() {
-            app.hits.borrow_mut().add(place, Target::View(view));
+            app.hits.borrow_mut().add(place, target);
             frame.render_widget(Line::from(button), place);
         }
     }
