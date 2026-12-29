@@ -2,10 +2,11 @@
 
 use crate::agent::{Agent, AgentEvent, Launch, Reader, Role, own_line};
 use crate::changed::Watch;
-use crate::config::ProjectConfig;
+use crate::config::{ProjectConfig, Provider};
 use crate::process::{self, Process};
 use crate::server::{Server, State};
 use crate::store::{Owner, RunId};
+use crate::turns::{self, Access, Lock, Taken, Turns};
 use crate::{Error, Result, text};
 use choreographer_client::{Paths, start};
 use choreographer_core::activity::{CallState, Entry, Log, What};
@@ -13,6 +14,7 @@ use choreographer_core::assignment::RunEnd;
 use choreographer_core::project::ProjectId;
 use choreographer_core::protocol::{Event, Speaker, Verdict, WorkerCall};
 use std::collections::HashSet;
+use std::ffi::OsStr;
 use std::fs::{self, File, OpenOptions};
 use std::io::{BufRead, BufReader, Read, Write};
 use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt};
@@ -174,6 +176,29 @@ impl Server {
         let new_session = agent.new_session();
         let mut variables = BLOCK_PUSH.to_vec();
         variables.push((process::MARK, &context.mark));
+        // Only workers can run commands.
+        let access = (context.role == Role::Worker)
+            .then(|| Access::create(&self.paths, &files, &context.config))
+            .and_then(|access| {
+                let failed = |error| warn!(%error, "the commands of a worker do not take turns");
+                access.map_err(failed).ok()
+            });
+        let waiting = access
+            .as_ref()
+            .map(|access| access.waiting.to_string_lossy());
+        let path = access
+            .as_ref()
+            .map(|access| self.search_path(context, access));
+        if let Some(waiting) = &waiting {
+            variables.push((turns::WAITING, waiting));
+        }
+        // Claude replaces it, so it has a script instead.
+        if let Some(path) = path
+            .as_ref()
+            .filter(|_| agent.provider() == Provider::Codex)
+        {
+            variables.push(("PATH", path));
+        }
         let launch = Launch {
             role: context.role,
             session: session.or(new_session.as_deref()),
@@ -197,7 +222,13 @@ impl Server {
             }
         };
         let mut has_agent = false;
-        let command = agent.command(&launch)?;
+        let mut command = agent.command(&launch)?;
+        // The daemon may have been started by a command that had a turn.
+        command.env_remove(turns::HELD);
+        if let Some(access) = &access {
+            command.env(turns::WAITING, &access.waiting);
+            command.env(turns::command::ENV_FILE, &access.script);
+        }
         let status = self.supervise(context, command, prompt, OUTPUT, |line| {
             if !has_agent {
                 has_agent = true;
@@ -267,6 +298,37 @@ impl Server {
         })
     }
 
+    /// `PATH` with the programs in front that wait for a turn.
+    fn search_path(&self, context: &Context, access: &Access) -> String {
+        let own = context.config.workspace.env.get("PATH").cloned();
+        let own = own.or_else(|| std::env::var("PATH").ok());
+        format!("{}:{}", access.programs.display(), own.unwrap_or_default())
+    }
+
+    /// Waits until a command of ours may run. The turn lasts as long as the result is kept. Without
+    /// one, the command runs anyway, unless the run was stopped.
+    pub(crate) fn turn(&self, context: &Context, command: &str) -> Option<Lock> {
+        let mut is_shown = false;
+        let command = text::target(command);
+        let taken = Turns::new(&self.paths).take(true, || {
+            if !is_shown {
+                is_shown = true;
+                let text = format!("Waits for its turn to run {command}");
+                self.note(context, What::Note { text });
+            }
+            self.state().runs[&context.owner].stop.is_none()
+        });
+        let problem = match taken {
+            Ok(Taken::Turn(turn)) => return Some(turn),
+            Ok(Taken::Stopped) => return None,
+            Ok(Taken::TooLong) => "it has waited too long".to_owned(),
+            Err(error) => error.to_string(),
+        };
+        let text = format!("Runs {command} without a turn: {problem}");
+        self.note(context, What::Note { text });
+        None
+    }
+
     /// Shows something that we do in a run, and keeps it with the output of the agent.
     pub(crate) fn note(&self, context: &Context, what: What) -> Entry {
         let entry = context.reader().ours(what, now());
@@ -329,8 +391,16 @@ impl Server {
                 .open(directory.join(name))
         };
         let mut log: File = append(output)?;
+        // What we set on purpose counts more, and has what it needs from the project's.
+        let own: HashSet<_> = command
+            .get_envs()
+            .filter(|(_, value)| value.is_some())
+            .map(|(name, _)| name.to_owned())
+            .collect();
+        let env = context.config.workspace.env.iter();
+        let env = env.filter(|(name, _)| !own.contains(OsStr::new(name)));
         command
-            .envs(&context.config.workspace.env)
+            .envs(env)
             .envs(BLOCK_PUSH)
             .env(process::MARK, &context.mark)
             .process_group(0)
@@ -365,11 +435,13 @@ impl Server {
         });
 
         let limits = &context.config.limits;
-        let started = Instant::now();
+        let mut started = Instant::now();
         let mut last_output = started;
         let mut finished: Option<Instant> = None;
         let mut family = HashSet::new();
         let mut looked: Option<Instant> = None;
+        let waiting = directory.join(turns::WAITING_FILE);
+        let (mut waits, mut last_tick) = (false, started);
         loop {
             match lines.recv_timeout(TICK) {
                 Ok(line) => {
@@ -392,6 +464,20 @@ impl Server {
                 // Processes that detach lose their parent, so remember them early.
                 family.extend(process::tree(process)?);
                 looked = Some(Instant::now());
+            }
+            if last_tick.elapsed() >= TICK {
+                let has_waited = waits;
+                waits = turns::is_waiting(&waiting);
+                if waits {
+                    // Waiting for a turn does not count.
+                    started += last_tick.elapsed();
+                    last_output += last_tick.elapsed();
+                    if !has_waited {
+                        let text = "Waits for its turn to run a heavy command".into();
+                        self.note(context, What::Note { text });
+                    }
+                }
+                last_tick = Instant::now();
             }
             let over =
                 |minutes: f64, since: Instant| since.elapsed().as_secs_f64() > minutes * 60.0;

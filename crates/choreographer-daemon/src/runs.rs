@@ -9,6 +9,7 @@ use crate::server::{Server, misfit_message};
 use crate::store::{Compared, Owner, StoredAssignment, StoredProject, may_go_back};
 use crate::supervise::{Context, ERRORS, GRACE, Stop, tail};
 use crate::text::Collected;
+use crate::turns;
 use crate::worktree::{self, Combined, Merge, Slot};
 use crate::{Error, Result, text};
 use choreographer_core::activity::{CallState, Entry, Output, What};
@@ -395,10 +396,9 @@ impl Server {
     fn check(&self, job: &Job) -> Result<Option<Vec<Check>>> {
         let mut checks = Vec::new();
         for text in &job.context.config.checks.commands {
+            let _turn = self.turn(&job.context, text);
             let mut shown = Shown::begin(self, job, text);
-            let mut command = Command::new("sh");
-            let script = format!("exec 2>&1\n{text}");
-            command.args(["-c", &script]).current_dir(&job.slot);
+            let command = heavy(&format!("exec 2>&1\n{text}"), &job.slot);
             let mut output = VecDeque::new();
             let keep = |line: &str| {
                 shown.output.push(line);
@@ -690,9 +690,9 @@ impl Server {
 
     fn setup(&self, job: &Job) -> Result<()> {
         for text in &job.context.config.workspace.setup {
+            let _turn = self.turn(&job.context, text);
             let mut shown = Shown::begin(self, job, text);
-            let mut command = Command::new("sh");
-            command.args(["-c", text]).current_dir(&job.slot);
+            let command = heavy(text, &job.slot);
             let mut last = String::new();
             let show = |line: &str| {
                 shown.output.push(line);
@@ -822,6 +822,17 @@ impl Server {
             thread::sleep(Duration::from_millis(20));
         }
     }
+}
+
+/// A command that has a turn, with a lower priority. What it starts needs no turn of its own.
+fn heavy(script: &str, directory: &Path) -> Command {
+    let mut command = Command::new("nice");
+    command
+        .args(["-n", &turns::command::NICE.to_string()])
+        .args(["sh", "-c", script])
+        .env(turns::HELD, "1")
+        .current_dir(directory);
+    command
 }
 
 /// A command of the project that the user sees while it runs.

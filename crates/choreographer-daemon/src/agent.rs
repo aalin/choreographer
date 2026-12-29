@@ -25,6 +25,11 @@ because every call costs time and tokens. submit_work finishes the last step.
 - Write the note for somebody who does not look at the code: in one or two sentences what you \
 did, what you found out and what comes next.
 - If the work comes back to you, keep the finished steps and add new ones.
+- Builds and tests take turns with those of other workers. A line that begins with \
+\"choreographer:\" says that a command waits and has not started yet. That is no failure: let it \
+wait, and do not start it a second time. Put a time limit directly in front of the command, as in \
+`timeout 110 cargo test`, because then the limit only begins after the wait. Put `take-turn` in \
+front of other commands that need much computing power, such as `take-turn bin/build-all`.
 - When the work is complete, call submit_work and end your turn.
 - If you cannot continue without a decision, or if an action that you need is denied, call \
 ask_question and end your turn. The answer arrives as the next message.

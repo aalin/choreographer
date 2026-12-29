@@ -11,6 +11,7 @@ use crate::repository;
 use crate::runs::Job;
 use crate::store::{Owner, RunId, Store, StoredAssignment, StoredProject};
 use crate::supervise::{Active, Context, OUTPUT, Stop, mark};
+use crate::turns::Turns;
 use crate::worktree::{self, Slot};
 use crate::{Error, Result};
 use choreographer_client::Paths;
@@ -63,6 +64,10 @@ pub fn run(paths: &Paths) -> Result<()> {
     recover(&mut store, paths)?;
     let global = GlobalConfig::load(paths.config())?;
     store.forget_other_sessions(global.provider)?;
+    let turns = std::env::current_exe().and_then(|us| Turns::new(paths).prepare(&global, &us));
+    if let Err(error) = turns {
+        warn!(%error, "heavy commands do not take turns");
+    }
     let state = State {
         store,
         home: paths.home().to_owned(),

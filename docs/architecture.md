@@ -130,6 +130,14 @@ Good places to start reading:
   - `animation.rs` has the time of the frame. Drawing shows what moves as it is at that time, and asks for the next frame. Without such a request, the loop sleeps as before. If drawing is slow, frames are left out, but the movement ends on time.
   - A side pane slides with its final width over the other panes, which are laid out as if it was hidden. So the text below moves only once: at the start if a pane hides, and at the end if it appears.
   - A click on a moving pane does nothing, except on the button that hides and shows it. During the movement and 400 ms after it, other clicks only count if the same thing was there before.
+- **Heavy commands take turns with locks on files**, not through the daemon, because the sandbox of an agent can block its socket. `turns.rs` has all of it.
+  - *A turn is a lock on one of the files in `turns/slots`*, one for each command that may run. The system releases it when the process that holds it ends, so nothing has to be cleaned up after a crash. For our own checks and setup commands, the daemon holds it.
+  - *For workers, a program of ours stands in front of the real one.* `turns/bin` has links to `choreographer` with the names of heavy commands. Such a program waits, starts a keeper that holds the turn, and then becomes the real program with `exec`. So the exit code and signals need no work. The keeper ends when that process has ended. The program cannot hold the turn itself, because a server that it leaves behind would inherit it.
+  - *What a heavy command starts needs no turn.* The variable `CHOREOGRAPHER_TURN` says so. This also prevents a deadlock.
+  - *The order is that of arrival.* Only one command looks for a free turn, and the others wait for its lock. Checks have a line of their own, and workers' commands let them go first for up to five minutes.
+  - *`timeout` is in the list too*, so its limit only begins after the wait.
+  - *The daemon sees who waits*, because a waiting command locks the file `waiting` in the directory of its run. The daemon then stops the clock of the limits and adds a note to the output.
+  - *Problems never stop work.* Without the files, a command runs at once and says why. If `choreographer` is missing, the links lead nowhere and the shell finds the real program.
 - **No general "executor" layer in advance.** The worktree code stays in one module, `worktree.rs`. A second environment, such as a container, can shape the interface when we add it.
 
 ## Not built yet

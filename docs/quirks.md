@@ -20,6 +20,20 @@ What a contributor can trip over. The linked records and code comments have the 
 - **Agents inside a run cannot use the tools for connected agents.** `choreographer mcp` refuses to start when `CHOREOGRAPHER_RUN` is set. Codex does not pass this variable on to the user's MCP servers, so `agent/codex.rs` switches them off. The integration tests remove this variable, because a worker may run them.
 - **Start every program with `choreographer_client::start`**, also in tests. macOS cannot create a pipe that other programs do not inherit. The standard library marks it in a second step, and a program that another thread starts in between keeps the pipe open. Reading git's output then waited for an agent, while the agent waited for the daemon. `start.rs` therefore starts one program at a time, and Clippy rejects `spawn`, `output` and `status` of `Command`.
 
+## Turns for heavy commands
+
+Tried on 2026-12-28 with the real Claude Code 2.1.358 and codex-cli 0.180.0 on macOS, with a local server in place of the model. `turns.rs` has the code.
+
+- **`flock` works in both sandboxes, also on files that can only be read.** Writing next to them is blocked. A command can see whether another process of its own command still exists, which the keeper of a turn needs.
+- **Closing a file does not always end its lock.** A program that another thread starts at that moment has a copy of it until it runs. `Lock` in `turns.rs` therefore releases it explicitly.
+- **Claude replaces `PATH` before each command** with the one from your shell settings. A directory that we put in front of it when we start Claude ends up behind yours, or is lost. The script in `CLAUDE_ENV_FILE` runs after that, so it puts ours in front. Your own script from `[workspace] env` runs first. If your Claude settings set this variable, ours may not run.
+- **Codex starts a login shell**, which puts `/usr/bin` and Homebrew before our directory. Workers therefore get `allow_login_shell=false`. Their commands do not read `.zprofile`, but have the environment of the daemon.
+- **Neither sandbox allows `nice`.** On macOS, `taskpolicy -c utility` works in Claude's sandbox, and it lowers the priority of all children from 31 to 20. We did not try it in the one of Codex. `background` is too much: on a busy computer such a command hardly ran.
+- **Claude does not stop a command at the limit of its tool.** It moves it to the background, so a command can wait longer than that.
+- **Some commands get no turn**: those that are not in the list, those that a shell function or an absolute path such as `/usr/bin/make` starts, and programs that `npx` or a script finds in directories of their own, unless the whole command is in the list. A script that is not in the list takes a turn for each heavy command in it.
+- **Scripts such as `bin/check` have no entry in `PATH`.** For Claude they are shell functions, so `bash bin/check` is not noticed. For Codex there are none. There the worker is told to use `take-turn bin/check`. `timeout 110 bin/check` works with both.
+- **A limit inside a script counts the wait**, as in `timeout 110 bash -c "cargo test"`.
+
 ## Git and worktrees
 
 - **Clone `target` before checking out files, and never share it.** Otherwise Cargo silently runs code from another worktree. See [decision 4](decisions/0004-worktrees-and-build-output.md).

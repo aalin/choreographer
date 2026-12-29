@@ -124,6 +124,8 @@ cost_usd = 5.0                  # per run, has no effect with Codex
 max_workers = 4
 min_free_disk_gb = 5
 max_build_output_gb = 10
+max_heavy_commands = 2          # builds and tests that run at the same time
+heavy_commands = ["cargo test", "make", "bin/build"]   # replaces the list for workers
 notifications = true            # the terminal tells you when something needs you
 animations = true               # panes slide in and out, NEEDS YOU pulses
 provider = "claude"             # or "codex", for workers, reviewers and the planner
@@ -138,6 +140,12 @@ model = "..."                   # otherwise from your Codex settings
 ```
 
 The TUI reads `notifications` and `animations` when it starts. Everything else is for the daemon, which reads this file when it starts. Run `choreographer daemon stop` after a change. This interrupts current work, which continues afterwards. If the provider changed, open work continues in a new session that is told everything about the task.
+
+Builds and tests take turns, in all projects together, so that they do not use up your computer. They also run with a lower priority. The default is two at a time: one build can use every processor, but with a single turn, a long one would hold up all others.
+
+- Checks and setup commands always need a turn. Checks of finished work go before the commands of workers.
+- A command of a worker needs one if it is in `heavy_commands`, or if it is one of the project's `[checks]`. An entry is a program and the arguments that must be there, so `cargo test` also means `cargo +nightly test -p app`. The default has common builds and tests of many languages (`HEAVY` in `crates/choreographer-daemon/src/config.rs`), but no commands that start servers, because a server would keep its turn. `heavy_commands = []` leaves only the project's checks.
+- A command that waits says so: in the output of the work and in its own output. Waiting does not count towards `idle_minutes` and `run_minutes`. After 30 minutes a command runs without a turn, and says that too.
 
 With Codex, workers have no network access, so they cannot download dependencies. You can allow it with `network_access = true` under `[sandbox_workspace_write]` in your Codex settings. Your MCP servers, plugins and apps for Codex are off in Choreographer.
 

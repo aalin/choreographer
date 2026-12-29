@@ -14,6 +14,7 @@ mod snapshot;
 pub mod store;
 mod supervise;
 mod text;
+pub mod turns;
 pub mod worktree;
 
 /// An error that is shown to the user as it is.

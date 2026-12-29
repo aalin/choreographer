@@ -33,6 +33,9 @@ pub fn command(codex: &Codex, launch: &Launch<'_>) -> Result<Command> {
     if launch.role != Role::Worker {
         // The user's rules can allow commands to run outside the sandbox.
         command.arg("--ignore-rules");
+    } else {
+        // A login shell puts the directories of the system and of Homebrew in front of our `PATH`.
+        command.args(["-c", "allow_login_shell=false"]);
     }
     if let Some(model) = &codex.model {
         command.args(["--model", model]);

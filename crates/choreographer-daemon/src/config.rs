@@ -18,6 +18,11 @@ pub struct GlobalConfig {
     pub min_free_disk_gb: u64,
     /// The build output of a worktree is cleared when it is larger.
     pub max_build_output_gb: u64,
+    /// Builds, tests and other heavy commands that may run at the same time in all projects.
+    pub max_heavy_commands: usize,
+    /// Which commands of workers count as heavy: a program, and arguments that must follow it.
+    /// Checks and setup commands always count.
+    pub heavy_commands: Vec<String>,
     /// The terminal tells the user when something needs them. Only the TUI uses this.
     pub notifications: bool,
     /// Panes slide in and out, and NEEDS YOU pulses. Only the TUI uses this.
@@ -27,6 +32,75 @@ pub struct GlobalConfig {
     pub claude: Claude,
     pub codex: Codex,
 }
+
+/// Common builds and tests. Commands that start servers are missing on purpose, because they would
+/// keep their turn.
+const HEAVY: [&str; 64] = [
+    "cargo build",
+    "cargo check",
+    "cargo clippy",
+    "cargo test",
+    "cargo nextest",
+    "cargo bench",
+    "cargo doc",
+    "cargo install",
+    "make",
+    "gmake",
+    "ninja",
+    "cmake --build",
+    "ctest",
+    "bazel build",
+    "bazel test",
+    "swift build",
+    "swift test",
+    "xcodebuild",
+    "gradle",
+    "./gradlew",
+    "mvn",
+    "./mvnw",
+    "go build",
+    "go test",
+    "go vet",
+    "dotnet build",
+    "dotnet test",
+    "zig build",
+    "mix compile",
+    "mix test",
+    "npm test",
+    "npm run build",
+    "npm run test",
+    "pnpm test",
+    "pnpm build",
+    "pnpm run build",
+    "pnpm run test",
+    "yarn test",
+    "yarn build",
+    "yarn run build",
+    "yarn run test",
+    "bun test",
+    "bun run build",
+    "bun run test",
+    "npx jest",
+    "npx vitest",
+    "npx tsc",
+    "npx playwright test",
+    "tsc",
+    "jest",
+    "vitest",
+    "pytest",
+    "python -m pytest",
+    "python3 -m pytest",
+    "uv run pytest",
+    "tox",
+    "rspec",
+    "bin/rspec",
+    "bin/rails test",
+    "bundle exec rspec",
+    "bundle exec rake",
+    "bundle exec rails test",
+    "rake test",
+    "rake spec",
+];
 
 /// The program that runs the agents.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Deserialize)]
@@ -86,6 +160,10 @@ impl Default for GlobalConfig {
             max_workers: 4,
             min_free_disk_gb: 5,
             max_build_output_gb: 10,
+            // One build alone can use every processor. With two, a long one does not hold up all
+            // others, and most have times when they only link or wait.
+            max_heavy_commands: 2,
+            heavy_commands: HEAVY.map(str::to_owned).into(),
             notifications: true,
             animations: true,
             provider: Provider::default(),
@@ -191,6 +269,10 @@ impl GlobalConfig {
     pub fn load(file: &Path) -> Result<Self> {
         let config: Self = read(file)?;
         require_workers(file, config.max_workers)?;
+        if config.max_heavy_commands == 0 {
+            let message = "max_heavy_commands must be at least 1";
+            return Err(Error(format!("{}: {message}", file.display())));
+        }
         Ok(config)
     }
 }

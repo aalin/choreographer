@@ -74,6 +74,10 @@ enum DaemonAction {
 }
 
 fn main() -> ExitCode {
+    // Workers start this program under the names of heavy commands.
+    if let Some(code) = choreographer_daemon::turns::command::intercept() {
+        return code;
+    }
     match run(Cli::parse()) {
         Ok(()) => ExitCode::SUCCESS,
         Err(error) => {
