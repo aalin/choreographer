@@ -421,6 +421,11 @@ impl Selecting {
         }
     }
 
+    /// The mouse cannot reach a text, because it slides and is not where it was drawn.
+    pub fn cover(&mut self, region: Region) {
+        self.pages.retain(|page| page.region != region);
+    }
+
     /// Brings the selection up to date with the text that is on the screen now.
     fn follow(&mut self, region: Region) {
         let Some(page) = self.pages.iter().find(|page| page.region == region) else {

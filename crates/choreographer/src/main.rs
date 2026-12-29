@@ -91,14 +91,13 @@ fn run(cli: Cli) -> Result<()> {
             if !stdin().is_terminal() || !stdout().is_terminal() {
                 return Err("the TUI needs a terminal. See `choreographer --help`.".into());
             }
-            let notifications = GlobalConfig::load(paths.config())?.notifications;
+            let config = GlobalConfig::load(paths.config())?;
+            let settings = choreographer_tui::Settings {
+                notifications: config.notifications,
+                animations: config.animations,
+            };
             let client = connect(&paths)?;
-            Ok(choreographer_tui::run(
-                &paths,
-                client,
-                path()?,
-                notifications,
-            )?)
+            Ok(choreographer_tui::run(&paths, client, path()?, settings)?)
         }
         Some(Action::Add { title, description }) => {
             let path = path()?;

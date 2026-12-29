@@ -117,6 +117,10 @@ Good places to start reading:
   - 100,000 bytes for one part or code block, which take about 10 ms, and 2,000 bytes for a line. Longer lines were mostly written by a program.
   - Parsing stops after 50 ms, and nobody waits for it longer than 250 ms. It runs in a thread of its own, because a few signs that make no sense can keep the parser busy for seconds before it looks at the time. After three such parts, the rest of a review is not parsed.
   - `guard.rs` refuses texts with hundreds of open blocks in Python, Ruby and YAML. The C code of these grammars can write past the end of a buffer there, which ends the whole program. Check it again when you update one of them.
+- **Animations only exist while drawing.** The state of the TUI changes at once, and drawing compares it with what it showed before. So keys never wait, and it does not matter what has hidden or shown a pane.
+  - `animation.rs` has the time of the frame. Drawing shows what moves as it is at that time, and asks for the next frame. Without such a request, the loop sleeps as before. If drawing is slow, frames are left out, but the movement ends on time.
+  - A side pane slides with its final width over the other panes, which are laid out as if it was hidden. So the text below moves only once: at the start if a pane hides, and at the end if it appears.
+  - A click on a moving pane does nothing, except on the button that hides and shows it. During the movement and 400 ms after it, other clicks only count if the same thing was there before.
 - **No general "executor" layer in advance.** The worktree code stays in one module, `worktree.rs`. A second environment, such as a container, can shape the interface when we add it.
 
 ## Not built yet

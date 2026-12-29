@@ -113,6 +113,11 @@ pub struct Panes {
     /// Set by drawing, because only it knows the size of the terminal.
     pub columns: Cell<Columns>,
     width: Cell<u16>,
+    /// Whether the tasks and the conversation slide in or out. Until they have arrived, the others
+    /// are laid out without them. Set by drawing.
+    pub moving: Cell<[bool; 2]>,
+    /// The next drawing shows the panes at once, without any movement.
+    pub has_jumped: Cell<bool>,
 }
 
 impl Default for Panes {
@@ -125,6 +130,8 @@ impl Default for Panes {
             clicked: None,
             columns: Cell::new(Columns::Three),
             width: Cell::new(0),
+            moving: Cell::new([false; 2]),
+            has_jumped: Cell::new(false),
         }
     }
 }
@@ -209,12 +216,28 @@ impl Panes {
         self.focus(pane);
     }
 
-    /// The visible panes from left to right. A hidden one is a tab of the pane in the middle.
+    /// Whether a pane slides in or out.
+    pub fn is_moving(&self, pane: Pane) -> bool {
+        let [tasks, planner] = self.moving.get();
+        match pane {
+            Pane::Tasks => tasks,
+            Pane::Details => false,
+            Pane::Planner => planner,
+        }
+    }
+
+    /// Whether a pane is visible and does not slide.
+    pub fn is_settled(&self, pane: Pane) -> bool {
+        self.is_visible(pane) && !self.is_moving(pane)
+    }
+
+    /// The visible panes from left to right. A hidden one is a tab of the pane in the middle, and
+    /// so is one that slides.
     pub fn places(&self) -> Vec<Place> {
         let columns = self.columns.get();
         let has_place = |pane| {
             columns != Columns::One
-                && self.is_visible(pane)
+                && self.is_settled(pane)
                 && (columns == Columns::Three || pane == Pane::Tasks)
         };
         let place = |shown| Place {
@@ -248,6 +271,7 @@ impl Panes {
     /// Continues with an earlier layout.
     pub fn restore(&mut self, layout: PaneLayout) {
         self.layout = layout;
+        self.has_jumped.set(true);
         let is_hidden = match self.focused {
             Pane::Tasks => layout.tasks_hidden,
             Pane::Details => false,
@@ -265,8 +289,17 @@ impl Panes {
         self.fitting()
     }
 
+    /// The same widths, but as if the panes that slide were hidden.
+    pub fn settled_widths(&self) -> (u16, u16) {
+        self.fit(self.wanted_of(|pane| self.is_settled(pane)))
+    }
+
     /// What the user wants, even if there is no room for it.
     fn wanted(&self) -> (u16, u16) {
+        self.wanted_of(|pane| self.is_visible(pane))
+    }
+
+    fn wanted_of(&self, has_place: impl Fn(Pane) -> bool) -> (u16, u16) {
         let (columns, width) = (self.columns.get(), self.width.get());
         let (tasks, planner) = side_widths(columns, width);
         let share = |share: Option<Share>, normal| share.map_or(normal, |share| share.at(width));
@@ -276,9 +309,9 @@ impl Panes {
             Columns::Three => share(self.layout.tasks, tasks),
         };
         let planner = share(self.layout.planner, planner).max(LEAST_PLANNER);
-        let has_planner = columns == Columns::Three && self.is_visible(Pane::Planner);
+        let has_planner = columns == Columns::Three && has_place(Pane::Planner);
         (
-            if self.is_visible(Pane::Tasks) {
+            if has_place(Pane::Tasks) {
                 tasks.max(LEAST_TASKS)
             } else {
                 0
@@ -287,9 +320,12 @@ impl Panes {
         )
     }
 
-    /// Takes away what the middle needs, from both sides by what they have to spare.
     fn fitting(&self) -> (u16, u16) {
-        let (tasks, planner) = self.wanted();
+        self.fit(self.wanted())
+    }
+
+    /// Takes away what the middle needs, from both sides by what they have to spare.
+    fn fit(&self, (tasks, planner): (u16, u16)) -> (u16, u16) {
         let room = self.room(tasks > 0, planner > 0);
         let missing = (u32::from(tasks) + u32::from(planner)).saturating_sub(room.into());
         let spare_tasks = u32::from(tasks.saturating_sub(LEAST_TASKS));

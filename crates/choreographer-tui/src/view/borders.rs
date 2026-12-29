@@ -6,6 +6,7 @@ use crate::mouse::{Area, Hits, Target};
 use crate::panes::{Columns, GAP, Pane};
 use crate::theme;
 use ratatui::Frame;
+use ratatui::buffer::Buffer;
 use ratatui::layout::{Position, Rect};
 use ratatui::text::Line;
 
@@ -16,24 +17,15 @@ const HANDLE: u16 = 3;
 pub fn draw_borders(frame: &mut Frame<'_>, app: &App, panes: &[Rect]) {
     for (index, pair) in panes.windows(2).enumerate() {
         // The first border belongs to the tasks, if they are visible.
-        let is_first = index == 0 && app.panes.is_visible(Pane::Tasks);
+        let is_first = index == 0 && app.panes.is_settled(Pane::Tasks);
         let pane = if is_first { Pane::Tasks } else { Pane::Planner };
         let (left, right) = (pair[0], pair[1]);
         let border = Rect::new(left.right(), left.y, GAP, left.height);
-        let is_held = app.panes.grabbed() == Some(pane);
-        let handle = border.y + border.height.saturating_sub(HANDLE) / 2;
-        for position in border.positions() {
-            if is_held || (handle..handle + HANDLE).contains(&position.y) {
-                let color = if is_held {
-                    theme::ACCENT
-                } else {
-                    theme::SCROLLBAR
-                };
-                frame.buffer_mut()[position]
-                    .set_symbol("\u{2503}")
-                    .set_fg(color);
-            }
-        }
+        draw_handle(
+            frame.buffer_mut(),
+            border,
+            app.panes.grabbed() == Some(pane),
+        );
         let mut hits = app.hits.borrow_mut();
         hits.add(border, Target::Border(pane));
         // One column is hard to hit, so the free ones next to it belong to it, too.
@@ -51,8 +43,58 @@ pub fn draw_borders(frame: &mut Frame<'_>, app: &App, panes: &[Rect]) {
     }
 }
 
+pub fn draw_handle(buffer: &mut Buffer, border: Rect, is_held: bool) {
+    let handle = border.y + border.height.saturating_sub(HANDLE) / 2;
+    for position in border.positions() {
+        if is_held || (handle..handle + HANDLE).contains(&position.y) {
+            let color = if is_held {
+                theme::ACCENT
+            } else {
+                theme::SCROLLBAR
+            };
+            buffer[position].set_symbol("\u{2503}").set_fg(color);
+        }
+    }
+}
+
+/// Draws the button that hides or shows a side pane into the title at its edge, and returns what
+/// is left of the line. The arrow says where the pane goes.
+pub fn draw_toggle(
+    frame: &mut Frame<'_>,
+    hits: &mut Hits,
+    pane: Pane,
+    is_shown: bool,
+    line: Rect,
+) -> Rect {
+    let is_left = pane == Pane::Tasks;
+    let arrow = if is_left == is_shown {
+        "\u{2039}"
+    } else {
+        "\u{203a}"
+    };
+    let button = style::switch(None, arrow, false);
+    let width = style::width(&button);
+    // Also the free column next to it.
+    if line.width <= width + 1 {
+        return line;
+    }
+    let (x, rest) = if is_left {
+        (line.x + 1, line.x + width + 1)
+    } else {
+        (line.right() - width, line.x)
+    };
+    let place = Rect::new(x, line.y, width, 1);
+    hits.add(place, Target::Toggle(pane));
+    frame.render_widget(Line::from(button), place);
+    Rect {
+        x: rest,
+        width: line.width - width - 1,
+        ..line
+    }
+}
+
 /// Draws the buttons at the outer edges of a title, and returns what is left of the line. A side
-/// pane is hidden and shown at the same place, and the arrow says where it goes.
+/// pane is hidden and shown at the same place.
 pub fn draw_toggles(
     frame: &mut Frame<'_>,
     app: &App,
@@ -60,42 +102,24 @@ pub fn draw_toggles(
     shown: Pane,
     line: Rect,
 ) -> Rect {
-    const LEFT: &str = "\u{2039}";
-    const RIGHT: &str = "\u{203a}";
     let columns = app.panes.columns.get();
-    let is_visible = |pane| app.panes.is_visible(pane);
     let mut rest = line;
     if columns == Columns::One {
         return rest;
     }
-    let mut draw = |pane, arrow, is_left: bool| {
-        let button = style::switch(None, arrow, false);
-        let width = style::width(&button);
-        // Also the free column next to it.
-        if rest.width <= width + 1 {
-            return;
-        }
-        rest.width -= width + 1;
-        let x = if is_left {
-            rest.x += width + 1;
-            line.x + 1
-        } else {
-            line.right() - width
-        };
-        let place = Rect::new(x, line.y, width, 1);
-        hits.add(place, Target::Toggle(pane));
-        frame.render_widget(Line::from(button), place);
-    };
+    let is_settled = |pane| app.panes.is_settled(pane);
     if shown == Pane::Tasks {
-        draw(Pane::Tasks, LEFT, true);
-    } else if !is_visible(Pane::Tasks) && line.x == 0 {
-        draw(Pane::Tasks, RIGHT, true);
+        rest = draw_toggle(frame, hits, Pane::Tasks, true, rest);
+    } else if !is_settled(Pane::Tasks) && line.x == 0 {
+        rest = draw_toggle(frame, hits, Pane::Tasks, false, rest);
     }
     // Two panes have no place for the conversation of its own, only a tab.
     if columns == Columns::Three {
         match shown {
-            Pane::Planner => draw(Pane::Planner, RIGHT, false),
-            Pane::Details if !is_visible(Pane::Planner) => draw(Pane::Planner, LEFT, false),
+            Pane::Planner => rest = draw_toggle(frame, hits, Pane::Planner, true, rest),
+            Pane::Details if !is_settled(Pane::Planner) => {
+                rest = draw_toggle(frame, hits, Pane::Planner, false, rest);
+            }
             _ => {}
         }
     }
