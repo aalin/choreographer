@@ -276,11 +276,29 @@ if [ "$turn" = 1 ]; then
 	report "$steps" 0 "I compare two ways to store passwords safely." >/dev/null
 	report "$steps" 1 "Both ways are safe enough. The better one needs a new dependency, so I ask you first." >/dev/null
 	question=$(cat "$sessions/../work/login.question")
-	call ask_question "{\"question\":\"$question\",\"options\":[\"yes, take \`argon2\`\",\"no, stay with \`bcrypt\`\"]}" >/dev/null
+	options=$(cat "$sessions/../work/login.options")
+	call ask_question "{\"questions\":[{\"question\":\"$question\",\"options\":$options}]}" >/dev/null
 else
 	echo "argon2" > passwords.txt
 	submit changed "Passwords are hashed."
 fi
+END
+cat >"$temp/work/login.options" <<'END'
+[{"title":"Take `argon2`","explanation":"The safest way today. It adds **one dependency**, which has to be updated from time to time.","recommendation":"It resists attacks with graphics cards, which `bcrypt` does not."},{"title":"Stay with `bcrypt`","explanation":"Nothing new to maintain. It is still safe enough for passwords with 12 characters or more."},{"title":"Let another service log customers in","explanation":"The shop stores no passwords at all, but customers need an account at Google or Apple."}]
+END
+# Several questions at once. One of them allows several choices, and one has no options.
+cat >"$temp/work/map" <<'END'
+if [ "$turn" = 1 ]; then
+	say "The map needs three decisions before I can start."
+	call ask_question "$(cat "$sessions/../work/map.questions")" >/dev/null
+else
+	say "$message"
+	echo "map" > map.txt
+	submit changed "The map shows the nearest shop."
+fi
+END
+cat >"$temp/work/map.questions" <<'END'
+{"questions":[{"question":"Where does the **map** come from?","options":[{"title":"OpenStreetMap","explanation":"Free, but we have to show where it comes from.","recommendation":"It costs nothing, and nobody else learns the addresses of our customers."},{"title":"Google Maps","explanation":"Customers know it. It costs money from about 10,000 views a month."}]},{"question":"What does the map show for each shop?","multiple":true,"options":[{"title":"Opening hours","explanation":"Somebody has to keep them up to date."},{"title":"Phone number"},{"title":"The way from the customer","explanation":"The browser asks the customer for their location."}]},{"question":"Which address is the center if the customer has none?"}]}
 END
 cat >"$temp/work/profile" <<'END'
 [ "$turn" = 1 ] || use_model claude-sonnet-5-6-20261015
@@ -300,6 +318,7 @@ echo "Customers can change their name and address." >"$temp/work/profile.txt"
 echo "Find products by a part of their name. The best result comes first." >"$temp/work/search.txt"
 echo "Limit the search to a range of prices, with two fields above the results." >"$temp/work/filter.txt"
 echo 'submit no_change "Nothing to do."' >"$temp/work/filter"
+echo "Show the shop that is nearest to the address of the customer. Ask what the map should look like." >"$temp/work/map.txt"
 
 # Longer texts with Markdown, as a part of JSON. See below for \u000a and \u0022.
 as_json() {
@@ -415,6 +434,7 @@ for task in $asked; do
 	6) name=profile ;;
 	8) name=search ;;
 	12) name=filter ;;
+	14) name=map ;;
 	# It never gets to the others.
 	*) continue ;;
 	esac
@@ -467,7 +487,14 @@ case $message in
 		round=$((round + 1))
 	done
 	say "A local mail server is enough for now. The task for the receipt says so already." ;;
-*"asks:"*) call pass_on_question '{"task":5,"recommendation":"yes, `argon2` is the **safer** choice"}' >/dev/null ;;
+*"task 5 "*"asks:"* | *"task 14 "*"asks:"*)
+	# Both can arrive in the same turn.
+	case $message in *"task 5 "*"asks:"*)
+		call pass_on_question '{"task":5,"recommendation":"You wanted **few dependencies**, and `bcrypt` is safe enough for a small shop.","options":[{"option":2}]}' >/dev/null ;;
+	esac
+	case $message in *"task 14 "*"asks:"*)
+		call pass_on_question '{"task":14,"recommendation":"Start small: opening hours are what customers look for.","options":[{"question":1,"option":1},{"question":2,"option":1}]}' >/dev/null ;;
+	esac ;;
 *"specification"*) say "The next tasks have instructions." ;;
 *) say "Noted." ;;
 esac

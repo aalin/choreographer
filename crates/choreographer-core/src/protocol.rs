@@ -10,11 +10,12 @@ use crate::graph::{Edit, Graph, Progress, Proposal, ProposalId, Readiness, TaskI
 use crate::limits::Limits;
 use crate::progress::ProgressReport;
 use crate::project::{Project, ProjectId};
+use crate::question::{Answer, Part, Pointer, QuestionId};
 use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
 
 /// Increase this whenever a message changes in a way that older programs cannot read.
-pub const PROTOCOL: u32 = 9;
+pub const PROTOCOL: u32 = 10;
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Hello {
@@ -74,9 +75,12 @@ pub enum Command {
         title: String,
         description: String,
     },
+    /// Answer all parts of the question that the user saw. This fails if it was answered since,
+    /// also if the same work asks something else now.
     Answer {
         assignment: AssignmentId,
-        answer: String,
+        question: QuestionId,
+        answers: Vec<Answer>,
     },
     Cancel {
         assignment: AssignmentId,
@@ -220,15 +224,22 @@ pub enum PlanCall {
         task: TaskId,
         reason: String,
     },
-    /// Answer the open question of a task's worker. Only for the planner.
+    /// Answer the open question of a task's worker, with one text or with `answers` for all of
+    /// its parts. Only for the planner.
     AnswerQuestion {
         task: TaskId,
+        #[serde(default)]
         answer: String,
+        #[serde(default)]
+        answers: Vec<Answer>,
     },
     /// Leave the open question of a task's worker to the user. Only for the planner.
     PassOnQuestion {
         task: TaskId,
         recommendation: String,
+        /// The options that the recommendation names.
+        #[serde(default)]
+        options: Vec<Pointer>,
     },
 }
 
@@ -244,15 +255,8 @@ pub struct Verdict {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "tool", rename_all = "snake_case")]
 pub enum WorkerCall {
-    SubmitWork {
-        outcome: Outcome,
-        summary: String,
-    },
-    AskQuestion {
-        question: String,
-        #[serde(default)]
-        options: Vec<String>,
-    },
+    SubmitWork { outcome: Outcome, summary: String },
+    AskQuestion { parts: Vec<Part> },
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -448,7 +452,7 @@ mod tests {
 
     #[test]
     fn a_greeting_from_a_newer_version_is_still_readable() {
-        let hello: Hello = serde_json::from_value(json!({"protocol": 9, "new": true})).unwrap();
-        assert_eq!(hello.protocol, 9);
+        let hello: Hello = serde_json::from_value(json!({"protocol": 99, "new": true})).unwrap();
+        assert_eq!(hello.protocol, 99);
     }
 }

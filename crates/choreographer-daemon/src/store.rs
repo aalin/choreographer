@@ -6,6 +6,7 @@ mod limits;
 mod plan;
 mod planner;
 mod progress;
+mod question;
 mod usage;
 
 pub use approval::Approval;
@@ -17,13 +18,14 @@ use crate::process::Process;
 use crate::{Error, Result};
 use choreographer_core::assignment::{
     Assignment, AssignmentId, AssignmentState, CONTINUE, Check, Fit, Found, Outcome, Past,
-    Question, Respondent, RunEnd, after_comparison, after_merge, after_review, after_run,
+    Respondent, RunEnd, after_comparison, after_merge, after_review, after_run,
     changes as changes_prompt,
 };
 use choreographer_core::graph::TaskId;
 use choreographer_core::progress::{Note, WorkProgress};
 use choreographer_core::project::{Intent, ProjectId};
 use choreographer_core::protocol::{ChatMessage, LogEntry, Verdict, WorkerCall};
+use choreographer_core::question::{self as asked, Answer, QuestionId};
 use choreographer_core::usage::{RunKind, RunUsage, Usage};
 use rusqlite::{Connection, OptionalExtension, Row, params};
 use std::path::{Path, PathBuf};
@@ -268,9 +270,18 @@ const MIGRATIONS: &[&str] = &[
     -- merged work. Empty for work that the user has to review in any case.
     ALTER TABLE assignments ADD COLUMN approval TEXT;
 ",
+    "
+    -- What the worker asked, with everything about the options, as JSON. Empty for questions from
+    -- before there was more than a text and titles, which are in the other columns.
+    ALTER TABLE questions ADD COLUMN parts TEXT;
+    -- The options that the recommendation of the planner names, as JSON.
+    ALTER TABLE questions ADD COLUMN recommended TEXT NOT NULL DEFAULT '[]';
+",
 ];
 
 const ALREADY_ANSWERED: &str = "this question was already answered";
+const ASKS_SOMETHING_ELSE: &str = "this question was already answered, and the worker asks \
+    something else now. Nothing was sent. Read the new question first";
 
 pub struct Store {
     db: Connection,
@@ -693,21 +704,20 @@ impl Store {
                     params![id, outcome.as_str(), summary],
                 )?;
             }
-            (RunEnd::Asked, Some(WorkerCall::AskQuestion { question, options })) => {
-                message =
-                    planner::send_question(&transaction, AssignmentId(id), question, options)?;
+            (RunEnd::Asked, Some(WorkerCall::AskQuestion { parts })) => {
+                message = planner::send_question(&transaction, AssignmentId(id), parts)?;
                 let waits_for = match message {
                     Some(_) => Respondent::Planner,
                     None => Respondent::User,
                 };
-                let options = serde_json::to_string(options).expect("strings are valid JSON");
+                let json = serde_json::to_string(parts).expect("questions are valid JSON");
                 transaction.execute(
-                    "INSERT INTO questions (assignment_id, question, options, waits_for,
-                         message_id, asked_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+                    "INSERT INTO questions (assignment_id, question, options, parts, waits_for,
+                         message_id, asked_at) VALUES (?1, ?2, '[]', ?3, ?4, ?5, ?6)",
                     params![
                         id,
-                        question,
-                        options,
+                        asked::short(parts),
+                        json,
                         waits_for.as_str(),
                         message.as_ref().map(|message| message.id),
                         now()
@@ -783,23 +793,36 @@ impl Store {
         Ok(rows.collect::<rusqlite::Result<_>>()?)
     }
 
-    pub fn answer(&mut self, id: AssignmentId, answer: &str) -> Result<()> {
+    /// Answers the open question of an assignment if it is still this one. Returns the answer as
+    /// the worker reads it.
+    pub fn answer(
+        &mut self,
+        id: AssignmentId,
+        question: QuestionId,
+        answers: &[Answer],
+    ) -> Result<String> {
+        let open = self.assignment(id)?.shown.question;
+        let open = open.ok_or_else(|| Error(ALREADY_ANSWERED.into()))?;
+        if open.id != question {
+            return Err(Error(ASKS_SOMETHING_ELSE.into()));
+        }
+        let answer = asked::write(&open.parts, answers).map_err(Error)?;
         let transaction = self.db.transaction()?;
         let answered = transaction.execute(
-            "UPDATE questions SET answer = ?2 WHERE assignment_id = ?1 AND answer IS NULL",
-            params![id.0, answer],
+            "UPDATE questions SET answer = ?2 WHERE id = ?1 AND answer IS NULL",
+            params![question.0, answer],
         )?;
         if answered == 0 {
             return Err(Error(ALREADY_ANSWERED.into()));
         }
         transaction.execute(
             "UPDATE assignments SET state = 'queued', prompt = ?2 WHERE id = ?1",
-            params![id.0, format!("The answer to your question: {answer}")],
+            params![id.0, asked::reply(&open.parts, &answer)],
         )?;
         let reason = "its worker got an answer to a question meanwhile";
         approval::needs_user(&transaction, id, reason)?;
         transaction.commit()?;
-        Ok(())
+        Ok(answer)
     }
 
     /// Queues a failed assignment again.
@@ -846,8 +869,8 @@ fn continued(prompt: &str) -> String {
 }
 
 const SELECT_ASSIGNMENT: &str = "
-    SELECT a.*, t.id AS task_id, t.title, t.description, q.question, q.options, q.waits_for,
-        q.recommendation FROM assignments a
+    SELECT a.*, t.id AS task_id, t.title, t.description, q.id AS question_id, q.question, q.options,
+        q.parts, q.waits_for, q.recommendation, q.recommended FROM assignments a
     JOIN tasks t ON t.assignment_id = a.id
     LEFT JOIN questions q ON q.assignment_id = a.id AND q.answer IS NULL";
 
@@ -855,11 +878,7 @@ fn read_assignment(row: &Row<'_>) -> rusqlite::Result<StoredAssignment> {
     let state: String = row.get("state")?;
     let outcome: Option<String> = row.get("outcome")?;
     let checks: String = row.get("checks")?;
-    let question: Option<String> = row.get("question")?;
-    let options: Option<String> = row.get("options")?;
     let steps: String = row.get("steps")?;
-    let waits_for: Option<String> = row.get("waits_for")?;
-    let recommendation = row.get("recommendation")?;
     let compared = Compared::parse(row.get("compared")?);
     let approval = Approval::parse(row.get("approval")?);
     let mut problem: Option<String> = row.get("problem")?;
@@ -892,15 +911,7 @@ fn read_assignment(row: &Row<'_>) -> rusqlite::Result<StoredAssignment> {
             outcome: outcome.as_deref().and_then(Outcome::parse),
             summary: row.get("summary")?,
             problem,
-            question: question.zip(options).map(|(question, options)| Question {
-                question,
-                options: serde_json::from_str(&options).unwrap_or_default(),
-                waits_for: waits_for
-                    .as_deref()
-                    .and_then(Respondent::parse)
-                    .expect("the schema only allows known respondents"),
-                recommendation,
-            }),
+            question: question::read(row)?,
             // These come from other rows.
             usage: Usage::default(),
             runs: Vec::new(),

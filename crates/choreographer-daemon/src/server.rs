@@ -26,6 +26,7 @@ use choreographer_core::protocol::{
     AgentCall, Command, ConnectedCall, ControlCall, Event, Hello, Opened, PROTOCOL, Reply, Request,
     ServerMessage, Speaker, Welcome, WorkerCall,
 };
+use choreographer_core::question;
 use choreographer_core::scheduler::{self, Candidate, Slots, Work};
 use choreographer_core::usage::RunKind;
 use std::collections::HashMap;
@@ -369,11 +370,12 @@ impl State {
                 self.assignment_changed(id, &format!("Added \"{title}\""))?;
                 Ok(Reply::Done)
             }
-            Command::Answer { assignment, answer } => {
-                if answer.trim().is_empty() {
-                    return Err(Error("the answer is empty".into()));
-                }
-                self.store.answer(assignment, answer.trim())?;
+            Command::Answer {
+                assignment,
+                question,
+                answers,
+            } => {
+                self.store.answer(assignment, question, &answers)?;
                 self.assignment_changed(assignment, "Answered")?;
                 Ok(Reply::Done)
             }
@@ -1156,12 +1158,12 @@ impl State {
     /// Accepts a worker's result or question. The run ends when its process does.
     fn report(&mut self, owner: Owner, call: WorkerCall) -> Result<Reply> {
         let active = self.runs.get_mut(&owner).expect("the run was just found");
-        let text = match &call {
-            WorkerCall::SubmitWork { summary, .. } => summary,
-            WorkerCall::AskQuestion { question, .. } => question,
-        };
-        if text.trim().is_empty() {
-            return Err(Error("the text is empty".into()));
+        match &call {
+            WorkerCall::SubmitWork { summary, .. } if summary.trim().is_empty() => {
+                return Err(Error("the text is empty".into()));
+            }
+            WorkerCall::SubmitWork { .. } => {}
+            WorkerCall::AskQuestion { parts } => question::check(parts).map_err(Error)?,
         }
         if active.report.is_some() {
             return Err(Error(

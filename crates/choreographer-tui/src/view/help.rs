@@ -85,6 +85,36 @@ const DECISIONS: (&str, &[(&str, &str)]) = (
     ],
 );
 
+const ANSWERS: (&str, &[(&str, &str)]) = (
+    "The list of answers to a question",
+    &[
+        (
+            "\u{2191} \u{2193}, 1-9",
+            "move to an answer, or choose it by its number. A click chooses, too. Nothing is sent \
+             before you press enter",
+        ),
+        (
+            "space",
+            "switch an answer on or off, if you can choose several",
+        ),
+        (
+            "enter",
+            "send your answer. With several questions, go to the next one, and send all of them at \
+             the end",
+        ),
+        (
+            "\u{2190} \u{2192}",
+            "go back to an earlier question, or on to the next one",
+        ),
+        ("c", "add a comment to your answer"),
+        (
+            "\u{2605}",
+            "what the worker or the planner recommends, and why",
+        ),
+        ("esc", "leave the list. What you have chosen stays"),
+    ],
+);
+
 const USAGE: (&str, &[(&str, &str)]) = (
     "Usage",
     &[
@@ -456,6 +486,7 @@ pub fn draw_help(frame: &mut Frame<'_>, app: &App, area: Rect) {
     };
     add(SCREEN.0, SCREEN.1);
     add(DECISIONS.0, DECISIONS.1);
+    add(ANSWERS.0, ANSWERS.1);
     // An amount would look like a bill to somebody with a subscription.
     let numbers = if app.limits.are_known() {
         LIMITS

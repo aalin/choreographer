@@ -6,6 +6,7 @@
 mod activity;
 mod app;
 mod board;
+mod choice;
 mod clipboard;
 mod editor;
 mod form;

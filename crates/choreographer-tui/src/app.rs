@@ -1,8 +1,10 @@
 //! What the TUI knows and how it reacts. Nothing here touches the terminal or the network.
 
+pub mod choosing;
 pub mod decision;
 pub mod related;
 
+use self::choosing::Choices;
 use self::decision::{After, Decided};
 use self::related::Trail;
 use crate::board::{Board, Cards, Step};
@@ -195,6 +197,8 @@ pub struct App {
     pub form: Option<Form>,
     /// Texts that the user has left without sending them, at most one about the same thing.
     pub drafts: Vec<Form>,
+    /// What the user chose for the questions of workers.
+    choices: Choices,
     pub panes: Panes,
     /// Covers the panes when it is open.
     pub board: Board,
@@ -279,6 +283,7 @@ impl App {
             limits: Limits::default(),
             form: None,
             drafts: Vec::new(),
+            choices: Choices::default(),
             panes: Panes::default(),
             board: Board::default(),
             chosen: None,
@@ -326,6 +331,7 @@ impl App {
 
     /// Asks for what the middle pane shows now, and starts new content at its beginning.
     fn settle(&mut self) -> Vec<Action> {
+        self.check_choices();
         self.check_texts();
         self.check_after();
         self.trail.check(self.selection);
@@ -453,6 +459,9 @@ impl App {
             }
             None => {}
         }
+        if self.confirming.is_some() || self.help {
+            self.choices.appear();
+        }
         if let Some(confirm) = self.confirming.take() {
             return match key.code {
                 KeyCode::Char('y') => self.confirmed(confirm),
@@ -472,6 +481,9 @@ impl App {
                 _ => self.help = false,
             }
             return Vec::new();
+        }
+        if let Some(actions) = self.choice_key(key) {
+            return actions;
         }
         if self.goes_on(key.code) {
             return Vec::new();
@@ -747,7 +759,8 @@ impl App {
                 return self.review_key(key).then(Vec::new);
             }
             KeyCode::Char('a') if state == AssignmentState::NeedsInput => {
-                self.open_form(answer(work));
+                let work = work.clone();
+                self.answer(&work);
             }
             KeyCode::Char('c') if !state.is_finished() => {
                 self.confirming = Some(Confirm::Cancel(assignment));
@@ -930,13 +943,19 @@ impl App {
         }
     }
 
-    /// The comment that this text would replace.
+    /// The comment or the answer that this text would replace.
     fn comment(&self, purpose: &Purpose) -> Option<&str> {
-        let Purpose::Comment {
-            assignment, row, ..
-        } = purpose
-        else {
-            return None;
+        let (assignment, row) = match purpose {
+            Purpose::Comment {
+                assignment, row, ..
+            } => (assignment, row),
+            Purpose::Answer {
+                question,
+                topic,
+                writing,
+                ..
+            } => return Some(self.written(*question, *topic, *writing)),
+            _ => return None,
         };
         let comment = self.reviews.get(assignment)?.comments.get(row)?;
         Some(comment)
@@ -953,12 +972,11 @@ impl App {
         let work = |id: &AssignmentId| self.assignments.iter().find(|work| work.id == *id);
         match purpose {
             Purpose::Title | Purpose::Description { .. } | Purpose::Message => None,
-            Purpose::Answer { assignment, .. } => {
-                let work = work(assignment);
-                let asks = work.filter(|work| work.state == AssignmentState::NeedsInput);
-                let is_same = asks.is_some_and(|work| answer(work) == *purpose);
-                (!is_same).then_some("This question does not wait for an answer any more")
-            }
+            Purpose::Answer {
+                assignment,
+                question,
+                ..
+            } => self.answer_over(*assignment, *question),
             Purpose::Comment {
                 assignment, commit, ..
             }
@@ -1069,11 +1087,12 @@ impl App {
             return;
         }
         self.moved = Some(now);
-        let pane = match region {
-            Some(Region::Conversation) => Pane::Planner,
-            _ => Pane::Details,
+        let area = match region {
+            Some(Region::Conversation) => Area::Pane(Pane::Planner),
+            Some(Region::Question) => Area::Question,
+            _ => Area::Pane(Pane::Details),
         };
-        self.wheel(Some(Area::Pane(pane)), 0, step);
+        self.wheel(Some(area), 0, step);
     }
 
     /// How long nothing has to move, if nothing happens.
@@ -1276,14 +1295,23 @@ impl App {
         }
         self.notice = None;
         self.leave();
+        self.click_beside_choice(area, target);
         if target != Some(Target::Key(KeyCode::Char('o').into())) {
             self.after = None;
         }
         match area {
             Some(Area::Pane(pane)) => self.panes.focus(pane),
             Some(Area::Graph) => self.panes.focus(Pane::Details),
-            Some(Area::Column(_) | Area::Help | Area::Notice | Area::Form | Area::Draft) | None => {
-            }
+            Some(
+                Area::Column(_)
+                | Area::Help
+                | Area::Notice
+                | Area::Form
+                | Area::Draft
+                | Area::Question
+                | Area::Options,
+            )
+            | None => {}
         }
         target.map_or(Vec::new(), |target| self.activate(target))
     }
@@ -1304,10 +1332,12 @@ impl App {
             | Target::Related(_)
             | Target::Fold(_)
             | Target::Border(_)
+            | Target::Choice(_)
             | Target::Toggle(_) => {}
         }
         match target {
             Target::Key(key) | Target::Typed(key) => return self.key(key),
+            Target::Choice(spot) => return self.choice_click(spot),
             Target::Pane(pane) => self.panes.focus(pane),
             Target::Toggle(pane) => self.toggle_pane(pane),
             // The mouse holds it, which is no click.
@@ -1382,6 +1412,12 @@ impl App {
             Some(Area::Notice) => self.notices.move_by(y),
             Some(Area::Graph) => self.pan_by(x * 2, y),
             Some(Area::Column(column)) => self.board.scroll(column, y),
+            Some(Area::Question) => self.scroll_question(y),
+            Some(Area::Options) => self.wheel_over_options(y),
+            // The keys for scrolling while the user writes below the list.
+            Some(Area::Pane(Pane::Details)) if self.choosing().is_some() && self.form.is_some() => {
+                self.scroll_question(y);
+            }
             Some(Area::Form) => self.form.iter().for_each(|form| form.editor.scroll(y)),
             Some(Area::Draft) => {
                 let draft = self.draft(&Purpose::Message);
@@ -1477,7 +1513,10 @@ impl App {
             return;
         };
         match work.state {
-            AssignmentState::NeedsInput => self.open_form(answer(work)),
+            AssignmentState::NeedsInput => {
+                let work = work.clone();
+                self.answer(&work);
+            }
             AssignmentState::InReview => {
                 self.chosen = Some(View::Review);
                 // An earlier request may have failed.
@@ -1641,7 +1680,7 @@ impl App {
 
     /// Whether something would be lost with the TUI.
     pub fn has_unsent(&self) -> bool {
-        self.has_comments() || !self.drafts.is_empty()
+        self.has_comments() || self.has_choices() || !self.drafts.is_empty()
     }
 
     /// The work on the selected task, or the work that is selected itself.
@@ -1860,7 +1899,7 @@ impl App {
                 title,
                 description: text,
             }),
-            Purpose::Answer { .. } | Purpose::Message if text.is_empty() => Vec::new(),
+            Purpose::Message if text.is_empty() => Vec::new(),
             Purpose::Message => {
                 self.chat_follow.reset();
                 self.send(|path| Command::Tell { path, text })
@@ -1910,14 +1949,11 @@ impl App {
                 reason: text,
             }),
             Purpose::Answer {
-                assignment,
-                options,
+                question,
+                topic,
+                writing,
                 ..
-            } => {
-                let answer = option(&options, &text).unwrap_or(text);
-                let sent = self.send(|_| Command::Answer { assignment, answer });
-                self.decided(Decided::Answered, Target::Decide(assignment), sent)
-            }
+            } => self.answer_written(question, topic, writing, &text),
         }
     }
 
@@ -2124,28 +2160,12 @@ fn now() -> i64 {
     jiff::Timestamp::now().as_millisecond()
 }
 
-/// What an answer to the question of this work is about.
-fn answer(work: &Assignment) -> Purpose {
-    let question = work.question.as_ref();
-    Purpose::Answer {
-        assignment: work.id,
-        question: question.map_or_else(String::new, |asked| asked.question.clone()),
-        options: question.map_or_else(Vec::new, |asked| asked.options.clone()),
-    }
-}
-
 /// Why nobody can review this work now.
 fn not_waiting(work: &Assignment) -> &'static str {
     match *work.fit {
         Fit::Misfit(_) => MISFIT,
         _ => DECIDED,
     }
-}
-
-/// The option that a number stands for.
-fn option(options: &[String], text: &str) -> Option<String> {
-    let number: usize = text.parse().ok()?;
-    options.get(number.checked_sub(1)?).cloned()
 }
 
 /// Says which texts are lost, and why.
@@ -2195,9 +2215,11 @@ pub mod tests {
     use crate::output::tests::{did, entry as entry_of};
     use crate::view::tests::sized;
     use choreographer_core::assignment::Misfit;
+    use choreographer_core::assignment::Question;
     use choreographer_core::graph::{Author, Graph};
     use choreographer_core::project::ProjectId;
     use choreographer_core::protocol::{Opened, Speaker, TaskState};
+    use choreographer_core::question::{Answer, Part, QuestionId};
     use choreographer_core::usage::{ProjectUsage, Usage};
 
     pub fn project(state: ProjectState) -> Project {
@@ -2346,7 +2368,7 @@ pub mod tests {
             outcome: None,
             summary: None,
             problem: None,
-            question: None,
+            question: (state == AssignmentState::NeedsInput).then(|| question(id, "Why?", &[])),
             usage: Usage::default(),
             runs: Vec::new(),
             progress: Box::default(),
@@ -2510,13 +2532,15 @@ pub mod tests {
 
     fn asking(id: i64, question: &str) -> Assignment {
         let mut asking = assignment(id, AssignmentState::NeedsInput);
-        asking.question = Some(choreographer_core::assignment::Question {
-            question: question.into(),
-            options: vec!["left".into(), "right".into()],
-            waits_for: Default::default(),
-            recommendation: None,
-        });
+        // Another text is another question.
+        let number = id * 100 + question.len() as i64;
+        asking.question = Some(self::question(number, question, &[]));
         asking
+    }
+
+    /// A question with plain options that waits for the user.
+    pub fn question(id: i64, text: &str, options: &[&str]) -> Question {
+        Question::new(QuestionId(id), vec![Part::new(text, options)])
     }
 
     #[test]
@@ -2684,21 +2708,16 @@ pub mod tests {
     #[test]
     fn a_number_answers_with_that_option() {
         let mut asking = assignment(7, AssignmentState::NeedsInput);
-        asking.question = Some(choreographer_core::assignment::Question {
-            question: "Which one?".into(),
-            options: vec!["left".into(), "right".into()],
-            waits_for: Default::default(),
-            recommendation: None,
-        });
-        for (typed, expected) in [("2", "right"), ("3", "3"), ("both", "both")] {
-            let mut app = working(vec![asking.clone()]);
-            press(&mut app, 'a');
-            let command = Command::Answer {
-                assignment: AssignmentId(7),
-                answer: expected.into(),
-            };
-            assert_eq!(enter(&mut app, typed), [Action::Send(command)]);
-        }
+        asking.question = Some(question(3, "Which one?", &["left", "right"]));
+        let mut app = working(vec![asking]);
+        press(&mut app, 'a');
+        assert_eq!(press(&mut app, '2'), []);
+        let command = Command::Answer {
+            assignment: AssignmentId(7),
+            question: QuestionId(3),
+            answers: vec![Answer::option(2)],
+        };
+        assert_eq!(key(&mut app, KeyCode::Enter), [Action::Send(command)]);
     }
 
     #[test]
@@ -3287,7 +3306,8 @@ pub mod tests {
         press(&mut app, 'a');
         let answer = Command::Answer {
             assignment: AssignmentId(5),
-            answer: "yes".into(),
+            question: QuestionId(5),
+            answers: vec![Answer::own("yes")],
         };
         assert_eq!(enter(&mut app, "yes"), [Action::Send(answer)]);
         press(&mut app, 'c');

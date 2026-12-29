@@ -115,6 +115,7 @@ mod tests {
     use super::*;
     use choreographer_core::assignment::{Adapted, AssignmentState, Found, MAX_MISFITS, RunEnd};
     use choreographer_core::protocol::{Verdict, WorkerCall};
+    use choreographer_core::question::{Answer, Part};
     use choreographer_core::usage::RunKind;
     use std::path::Path;
 
@@ -251,15 +252,17 @@ mod tests {
 
         let (_temp, mut store, id) = outdated();
         let question = WorkerCall::AskQuestion {
-            question: "Which one?".into(),
-            options: Vec::new(),
+            parts: vec![Part::new("Which one?", &[])],
         };
         let asked = store.start_run(id, RunKind::Work).unwrap();
         store
             .end_run(asked, &RunEnd::Asked, Some(&question), None)
             .unwrap();
         assert_eq!(store.approval(id).unwrap().needs_user, None);
-        store.answer(id, "The other one").unwrap();
+        let question = store.assignment(id).unwrap().shown.question.unwrap();
+        store
+            .answer(id, question.id, &[Answer::own("The other one")])
+            .unwrap();
         assert!(store.approval(id).unwrap().needs_user.is_some());
 
         let (_temp, mut store, id) = outdated();

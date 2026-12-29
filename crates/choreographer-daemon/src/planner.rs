@@ -15,6 +15,7 @@ use choreographer_core::assignment::{AssignmentId, RunEnd};
 use choreographer_core::graph::{Author, Graph, Progress, Readiness, Task, TaskId};
 use choreographer_core::project::ProjectId;
 use choreographer_core::protocol::{Event, Plan, PlanCall, Speaker, TalkCall, TaskState};
+use choreographer_core::question;
 use choreographer_core::scheduler;
 use serde_json::json;
 use std::collections::HashMap;
@@ -415,20 +416,25 @@ impl State {
                 )?;
                 Ok("The work is being stopped. You are woken when the task is open again.".into())
             }
-            PlanCall::AnswerQuestion { task, answer } => {
+            PlanCall::AnswerQuestion {
+                task,
+                answer,
+                answers,
+            } => {
                 only_planner(author, ONLY_ANSWERED_BY)?;
-                let answer = answer.trim();
-                if answer.is_empty() {
-                    return Err(Error("the answer is empty".into()));
-                }
                 let id = self.asking(project, task)?;
-                self.store.answer(id, answer)?;
+                let question = self.store.assignment(id)?.shown.question;
+                let question = question.ok_or_else(|| Error("nobody asks anything".into()))?;
+                let answers = question::from_planner(&question.parts, &answer, answers);
+                let answers = answers.map_err(Error)?;
+                let answer = self.store.answer(id, question.id, &answers)?;
                 self.assignment_changed(id, &format!("The planner answered: {answer}"))?;
                 Ok("The worker continues with your answer.".into())
             }
             PlanCall::PassOnQuestion {
                 task,
                 recommendation,
+                options,
             } => {
                 only_planner(author, ONLY_ANSWERED_BY)?;
                 let recommendation = recommendation.trim();
@@ -436,7 +442,7 @@ impl State {
                     return Err(Error("the recommendation is empty".into()));
                 }
                 let id = self.asking(project, task)?;
-                self.store.pass_on(id, recommendation)?;
+                self.store.pass_on(id, recommendation, &options)?;
                 self.assignment_changed(id, "The planner left the question to you")?;
                 Ok("The user sees the question with your recommendation.".into())
             }

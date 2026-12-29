@@ -1,8 +1,10 @@
 //! Text that the user is writing, and what it is about.
 
+use crate::choice::Writing;
 use crate::editor::Editor;
 use choreographer_core::assignment::AssignmentId;
 use choreographer_core::graph::{ProposalId, TaskId};
+use choreographer_core::question::QuestionId;
 use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 
 /// It says exactly what a text is about, so that it is never sent to anything else.
@@ -14,9 +16,11 @@ pub enum Purpose {
     },
     Answer {
         assignment: AssignmentId,
-        /// The same work can ask again, and a number means one of these options.
-        question: String,
-        options: Vec<String>,
+        /// The same work can ask again.
+        question: QuestionId,
+        /// Which of the questions that were asked together.
+        topic: usize,
+        writing: Writing,
     },
     /// Something for the planner.
     Message,

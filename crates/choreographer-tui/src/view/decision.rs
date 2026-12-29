@@ -99,6 +99,19 @@ fn title(decision: &Decision) -> String {
     format!("{CURRENT}{}", name(decision).0)
 }
 
+/// The same title for the list in which the user answers this work.
+pub fn question_title(app: &App, id: AssignmentId) -> String {
+    let decision = Decision {
+        kind: Kind::Question,
+        title: (app.assignments.iter())
+            .find(|work| work.id == id)
+            .map_or_else(String::new, |work| work.title.clone()),
+        target: Target::Decide(id),
+        is_open: true,
+    };
+    title(&decision)
+}
+
 /// What the middle pane shows at its top now, if there is something to decide or to confirm.
 pub fn place(app: &App) -> Option<Place> {
     let deciding = app.deciding();
@@ -208,10 +221,6 @@ fn writing(app: &App, decision: &Decision) -> Place {
     let mut place = Place::new(name(decision).1);
     place.title = Some(title(decision));
     match app.form.as_ref().map(|form| &form.purpose) {
-        Some(Purpose::Answer { options, .. }) if !options.is_empty() => place.task(
-            "Write your answer in the box below, or the number of an option.",
-            "Write an answer or a number below.",
-        ),
         Some(Purpose::Answer { .. }) => place.task(
             "Write your answer in the box below.",
             "Write your answer below.",

@@ -68,6 +68,8 @@ pub enum Region {
     Details,
     /// The progress of a worker, above its output.
     Progress,
+    /// The question above the options to choose from.
+    Question,
 }
 
 /// An entry of a text, whose number never changes, and a line in it.

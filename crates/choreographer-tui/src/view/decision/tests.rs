@@ -1,12 +1,12 @@
 use super::*;
 use crate::app::tests::{
-    activity, assignment, choose, event, opened, planned_work, press, propose, proposing, respond,
-    reviewed,
+    activity, assignment, choose, event, opened, planned_work, press, propose, proposing,
+    question as asked, respond, reviewed,
 };
 use crate::app::{Action, CAUTION, Message, Selection};
 use crate::theme::Mode;
 use crate::view::tests::{cells, click_at, click_text, in_box, sized, texts};
-use choreographer_core::assignment::{Assignment, Misfit, Question, Respondent};
+use choreographer_core::assignment::{Assignment, Misfit};
 use choreographer_core::graph::TaskId;
 use choreographer_core::project::ProjectState;
 use choreographer_core::protocol::{Command, Event, Reply};
@@ -36,12 +36,7 @@ fn waiting_in(state: AssignmentState) -> App {
 }
 
 fn ask(app: &mut App, index: usize, question: &str) {
-    app.assignments[index].question = Some(Question {
-        question: question.into(),
-        options: vec!["left".into(), "right".into()],
-        waits_for: Respondent::User,
-        recommendation: None,
-    });
+    app.assignments[index].question = Some(asked(index as i64, question, &["left", "right"]));
 }
 
 /// A review without failed checks.
@@ -202,11 +197,12 @@ fn a_click_on_a_button_does_the_same_as_its_key() {
                     } else {
                         press(&mut app, text.chars().next().unwrap())
                     };
+                    let list = app.choosing().map(|kept| kept.question);
                     let form = app.form.map(|form| form.purpose);
-                    (actions, app.confirming, form)
+                    (actions, app.confirming, form, list)
                 });
                 assert_eq!(by_mouse, by_key);
-                let is_nothing = by_key == (Vec::new(), None, None);
+                let is_nothing = by_key == (Vec::new(), None, None, None);
                 assert!(!is_nothing, "button {button} of {index}");
             }
         }
@@ -414,6 +410,7 @@ fn nothing_can_be_decided_without_a_connection() {
 fn the_text_box_says_what_it_belongs_to_and_the_text_stays_readable() {
     let mut question = waiting_in(AssignmentState::NeedsInput);
     question.output.clear();
+    question.assignments[0].question = Some(asked(1, "Which one?", &[]));
     let rejection = proposing();
     let changes = passed(waiting_in(AssignmentState::InReview));
     for (app, name, title, readable) in [
@@ -494,7 +491,7 @@ fn after_a_decision_the_next_one_is_offered_but_not_opened() {
                 press(&mut app, 'o');
             }
             assert_eq!(app.selection, Some(Selection::Task(TaskId(2))));
-            assert!(app.form.is_some() && app.after.is_none());
+            assert!(app.choosing().is_some() && app.after.is_none());
         }
     }
 }

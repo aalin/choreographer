@@ -58,8 +58,12 @@ fn main() -> Result<()> {
     };
     sample.send(Command::Approve { assignment, commit })?;
     sample.wait("the other tasks", |opened| {
-        let question = work(opened, "Log in with a password").and_then(|w| w.question.as_ref());
-        question.is_some_and(|question| question.waits_for == Respondent::User)
+        let asks = |title| {
+            let question = work(opened, title).and_then(|work| work.question.as_ref());
+            question.is_some_and(|question| question.waits_for == Respondent::User)
+        };
+        asks("Log in with a password")
+            && asks("Show the nearest shop on a map")
             && is(opened, database, AssignmentState::Done)
             && is(
                 opened,

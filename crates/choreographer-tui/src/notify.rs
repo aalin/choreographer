@@ -288,6 +288,7 @@ mod tests {
     use choreographer_core::graph::{Author, Graph, Proposal, ProposalId};
     use choreographer_core::project::ProjectState;
     use choreographer_core::protocol::{Event, Opened, Plan, Reply};
+    use choreographer_core::question::{Part, QuestionId};
 
     /// A TUI in a terminal, with a clock that only the test moves.
     struct Tui {
@@ -412,10 +413,8 @@ mod tests {
         let mut tui = quiet();
         let mut asking = assignment(1, NeedsInput);
         let mut question = Question {
-            question: "Which one?".into(),
-            options: Vec::new(),
             waits_for: Respondent::Planner,
-            recommendation: None,
+            ..Question::new(QuestionId(1), vec![Part::new("Which one?", &[])])
         };
         asking.question = Some(question.clone());
         tui.change(asking.clone());

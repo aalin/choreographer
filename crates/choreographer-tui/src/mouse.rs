@@ -3,6 +3,7 @@
 use crate::app::related;
 use crate::app::{Selection, View};
 use crate::board::Column;
+use crate::choice::Spot;
 use crate::panes::Pane;
 use crate::rows::Row as ItemRow;
 use crate::theme::{self, Color};
@@ -46,6 +47,8 @@ pub enum Target {
     Border(Pane),
     /// Hides or shows a side pane.
     Toggle(Pane),
+    /// Chooses an answer in the list.
+    Choice(Spot),
 }
 
 /// What the wheel moves.
@@ -61,6 +64,9 @@ pub enum Area {
     Form,
     /// The unsent message to the planner, while the user does something else.
     Draft,
+    /// The list in which the user answers: the question, and the options below it.
+    Question,
+    Options,
     /// Problems of the project, and commands that the user has to allow.
     Notice,
 }

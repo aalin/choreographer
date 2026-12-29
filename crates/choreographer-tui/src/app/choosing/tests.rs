@@ -1,0 +1,526 @@
+use super::*;
+use crate::app::tests::{assignment, event, planned_work, press, question, working};
+use crate::app::{CAUTION, Message, View};
+use crate::theme;
+use crate::theme::tests::contrast;
+use crate::view::tests::{at, cells, click_text, sized};
+use choreographer_core::protocol::Event;
+use choreographer_core::question::{Choice as Option_, Part, Pointer};
+use ratatui::crossterm::event::{MouseButton, MouseEventKind};
+use std::time::Duration;
+
+const LARGE: (u16, u16) = (120, 40);
+const SIZES: [(u16, u16); 7] = [
+    (30, 10),
+    (40, 14),
+    (60, 20),
+    (80, 24),
+    (120, 40),
+    (120, 16),
+    (200, 60),
+];
+const ID: AssignmentId = AssignmentId(11);
+
+fn key(app: &mut App, code: KeyCode) -> Vec<Action> {
+    app.update(Message::Key(code.into()))
+}
+
+fn paste(app: &mut App, text: &str) {
+    app.update(Message::Paste(text.into()));
+}
+
+/// Task 1 asks this, and the user looks at it.
+fn asking(asked: Question) -> App {
+    let mut app = planned_work(&[AssignmentState::NeedsInput]);
+    app.assignments[0].question = Some(asked);
+    press(&mut app, 'o');
+    app
+}
+
+fn change(app: &mut App, state: AssignmentState, asked: Option<Question>) {
+    let mut assignment = assignment(ID.0, state);
+    assignment.question = asked;
+    event(app, Event::AssignmentChanged { assignment });
+}
+
+fn simple() -> Question {
+    question(7, "Which one?", &["left", "right"])
+}
+
+fn explained(title: &str, explanation: &str, recommendation: Option<&str>) -> Option_ {
+    Option_ {
+        title: title.into(),
+        explanation: Some(explanation.into()),
+        recommendation: recommendation.map(Into::into),
+    }
+}
+
+/// Three questions: with a recommendation, with several choices, and without options.
+fn several() -> Question {
+    let first = Part {
+        question: "Where do we **store** orders?".into(),
+        options: vec![
+            explained("SQLite", "One `file`.", None),
+            explained("Postgres", "It needs a server.", Some("It grows.")),
+        ],
+        multiple: false,
+    };
+    let second = Part {
+        multiple: true,
+        ..Part::new("What else is stored?", &["Logs", "Mails"])
+    };
+    let parts = vec![first, second, Part::new("What is its name?", &[])];
+    Question::new(QuestionId(8), parts)
+}
+
+fn sent(question: i64, answers: Vec<Answer>) -> Vec<Action> {
+    vec![Action::Send(Command::Answer {
+        assignment: ID,
+        question: QuestionId(question),
+        answers,
+    })]
+}
+
+#[test]
+fn keys_choose_and_enter_sends() {
+    let mut app = asking(simple());
+    assert_eq!(key(&mut app, KeyCode::Down), []);
+    assert_eq!(
+        key(&mut app, KeyCode::Enter),
+        sent(7, vec![Answer::option(2)])
+    );
+    assert!(app.choosing().is_none() && app.after.is_some());
+    // What was sent is no unsent choice.
+    assert!(!app.has_unsent());
+    change(&mut app, AssignmentState::Queued, None);
+    assert_eq!(app.notice, None);
+}
+
+#[test]
+fn a_key_from_before_the_question_sends_nothing() {
+    let mut app = asking(simple());
+    app.caution = CAUTION;
+    app.choices.appear();
+    assert_eq!(key(&mut app, KeyCode::Enter), []);
+    assert!(app.notice.clone().unwrap().contains("just appeared"));
+    assert!(app.choosing().is_some());
+    // The same after the help or a confirmation has covered it.
+    for (open, close) in [('?', KeyCode::Enter), ('S', KeyCode::Enter)] {
+        let mut app = asking(simple());
+        app.caution = Duration::from_millis(100);
+        std::thread::sleep(app.caution);
+        press(&mut app, open);
+        key(&mut app, close);
+        assert_eq!(key(&mut app, KeyCode::Enter), [], "{open}");
+        assert!(app.choosing().is_some());
+    }
+}
+
+#[test]
+fn a_click_from_before_the_question_chooses_nothing() {
+    let mut app = asking(simple());
+    app.caution = CAUTION;
+    for text in ["right", "enter Send"] {
+        assert_eq!(click_text(&mut app, LARGE, text), []);
+    }
+    assert!(!app.has_choice(ID));
+}
+
+#[test]
+fn clicks_choose_and_send() {
+    for size in [(60, 20), (80, 24), LARGE, (200, 60)] {
+        let mut app = planned_work(&[AssignmentState::NeedsInput]);
+        app.assignments[0].question = Some(simple());
+        // The item at the top leads to the list.
+        click_text(&mut app, size, "? Answer: ");
+        assert!(app.choosing().is_some(), "{size:?}");
+        assert_eq!(click_text(&mut app, size, "right"), []);
+        assert!(app.has_choice(ID));
+        let expected = sent(7, vec![Answer::option(2)]);
+        assert_eq!(click_text(&mut app, size, "enter Send"), expected);
+    }
+}
+
+#[test]
+fn an_own_answer_is_literal_and_can_be_left_and_continued() {
+    let mut app = asking(simple());
+    press(&mut app, '3');
+    paste(&mut app, "2");
+    key(&mut app, KeyCode::Esc);
+    assert!(app.form.is_none() && app.choosing().is_some());
+    let shown = sized(&app, 120, 40);
+    assert!(shown.contains("not finished"), "{shown}");
+    // It would be lost.
+    press(&mut app, '1');
+    assert_eq!(key(&mut app, KeyCode::Enter), []);
+    let notice = app.notice.clone().unwrap();
+    assert!(notice.contains("First finish your own answer"), "{notice}");
+    press(&mut app, '3');
+    assert_eq!(app.form.as_ref().unwrap().text(), "2");
+    assert_eq!(
+        key(&mut app, KeyCode::Enter),
+        sent(7, vec![Answer::own("2")])
+    );
+}
+
+#[test]
+fn a_comment_belongs_to_the_choice() {
+    let mut app = asking(simple());
+    press(&mut app, '2');
+    press(&mut app, 'c');
+    assert_eq!(app.confirming, None, "it does not cancel the work");
+    paste(&mut app, "but slowly");
+    assert_eq!(key(&mut app, KeyCode::Enter), []);
+    let shown = sized(&app, 120, 40);
+    assert!(shown.contains("Your comment: but slowly"), "{shown}");
+    // It can be changed.
+    press(&mut app, 'c');
+    assert_eq!(app.form.as_ref().unwrap().text(), "but slowly");
+    paste(&mut app, "!");
+    key(&mut app, KeyCode::Enter);
+    let answer = Answer {
+        comment: "but slowly!".into(),
+        ..Answer::option(2)
+    };
+    assert_eq!(key(&mut app, KeyCode::Enter), sent(7, vec![answer]));
+}
+
+#[test]
+fn several_questions_are_sent_together_after_an_overview() {
+    let mut app = asking(several());
+    let shown = sized(&app, 120, 40);
+    assert!(shown.contains("Question 1 of 3"), "{shown}");
+    // It starts at what is recommended.
+    assert_eq!(key(&mut app, KeyCode::Enter), []);
+    let shown = sized(&app, 120, 40);
+    assert!(shown.contains("Question 2 of 3"), "{shown}");
+    assert_eq!(key(&mut app, KeyCode::Enter), []);
+    assert!(app.notice.is_some(), "nothing is chosen yet");
+    press(&mut app, ' ');
+    press(&mut app, '2');
+    let shown = sized(&app, 120, 40);
+    assert_eq!(shown.matches("[x]").count(), 2, "{shown}");
+    key(&mut app, KeyCode::Left);
+    press(&mut app, '1');
+    key(&mut app, KeyCode::Enter);
+    key(&mut app, KeyCode::Enter);
+    // A question without options opens the text box.
+    let title = "Your answer for task 1, question 3 of 3";
+    let shown = sized(&app, 120, 40);
+    assert!(shown.contains(title), "{shown}");
+    paste(&mut app, "Shop");
+    assert_eq!(key(&mut app, KeyCode::Enter), []);
+    let shown = sized(&app, 120, 40);
+    for text in [
+        "Your answers",
+        "SQLite",
+        "Logs",
+        "Mails",
+        "Shop",
+        "Send all answers",
+    ] {
+        assert!(shown.contains(text), "{text} in\n{shown}");
+    }
+    assert!(!shown.contains("Postgres"), "{shown}");
+    let answers = vec![
+        Answer::option(1),
+        Answer {
+            question: 2,
+            options: vec![1, 2],
+            ..Answer::default()
+        },
+        Answer {
+            question: 3,
+            ..Answer::own("Shop")
+        },
+    ];
+    assert_eq!(key(&mut app, KeyCode::Enter), sent(8, answers));
+}
+
+#[test]
+fn leaving_the_list_keeps_what_was_chosen() {
+    for leave in ["esc", "planner", "tab"] {
+        let mut app = asking(several());
+        press(&mut app, '1');
+        key(&mut app, KeyCode::Enter);
+        press(&mut app, '2');
+        match leave {
+            "esc" => key(&mut app, KeyCode::Esc),
+            "tab" => key(&mut app, KeyCode::Tab),
+            _ => click_text(&mut app, (200, 60), "3 Planner"),
+        };
+        assert!(app.choosing().is_none(), "{leave}");
+        let shown = sized(&app, 200, 60);
+        assert!(shown.contains("You have chosen something"), "{shown}");
+        assert!(shown.contains("a Answer"), "{shown}");
+        press(&mut app, 'q');
+        assert!(app.confirming.is_some(), "it would be lost");
+        press(&mut app, 'n');
+        press(&mut app, 'a');
+        let choice = &app.choosing().unwrap().choice;
+        assert_eq!(choice.position(), Some(1));
+        assert!(choice.is_chosen(1) && choice.chosen(0).is_some());
+    }
+}
+
+#[test]
+fn a_question_that_is_answered_elsewhere_takes_the_keys_but_sends_nothing() {
+    let mut app = asking(simple());
+    press(&mut app, '2');
+    change(&mut app, AssignmentState::Running, None);
+    assert_eq!(app.notice.as_deref(), Some(OVER));
+    for size in SIZES {
+        let shown = sized(&app, size.0, size.1);
+        assert!(shown.contains("This question does not wait"), "{shown}");
+        // In the lowest pane, the reason matters more than the button.
+        assert!(size.1 < 14 || shown.contains("esc Close"), "{shown}");
+        assert!(!shown.contains("enter Send"), "{shown}");
+    }
+    for code in [KeyCode::Char('1'), KeyCode::Char('c'), KeyCode::Char('p')] {
+        assert_eq!(key(&mut app, code), []);
+        assert!(app.choosing().is_some() && app.confirming.is_none());
+    }
+    // Not even if the same work asks something else.
+    change(
+        &mut app,
+        AssignmentState::NeedsInput,
+        Some(question(9, "Which one?", &["left", "right"])),
+    );
+    assert_eq!(key(&mut app, KeyCode::Enter), []);
+    assert!(app.choosing().is_none());
+    press(&mut app, 'a');
+    let kept = app.choosing().unwrap();
+    assert_eq!((kept.question, kept.over), (QuestionId(9), None));
+    assert!(!kept.choice.is_touched());
+}
+
+#[test]
+fn a_choice_that_is_not_open_is_dropped_with_its_question() {
+    let mut app = asking(simple());
+    press(&mut app, '2');
+    key(&mut app, KeyCode::Esc);
+    change(&mut app, AssignmentState::Running, None);
+    assert!(app.notice.clone().unwrap().contains("was dropped"));
+    assert!(!app.has_unsent());
+}
+
+#[test]
+fn a_recommendation_that_comes_later_moves_nothing() {
+    let mut asked = simple();
+    asked.waits_for = choreographer_core::assignment::Respondent::Planner;
+    let mut app = planned_work(&[AssignmentState::NeedsInput]);
+    app.assignments[0].question = Some(asked.clone());
+    press(&mut app, 'j');
+    press(&mut app, 'a');
+    assert!(app.choosing().is_some(), "the user can be faster");
+    asked.waits_for = Default::default();
+    asked.recommendation = Some("It is *shorter*".into());
+    asked.recommended = vec![Pointer {
+        question: 1,
+        option: 2,
+    }];
+    change(&mut app, AssignmentState::NeedsInput, Some(asked));
+    let shown = sized(&app, 120, 40);
+    assert!(
+        shown.contains("The planner recommends: It is shorter"),
+        "{shown}"
+    );
+    assert_eq!(app.choosing().unwrap().choice.cursor(), 0);
+}
+
+#[test]
+fn the_planner_and_the_worker_can_recommend_different_options() {
+    let mut asked = several();
+    asked.parts.truncate(1);
+    asked.recommendation = Some("It is enough.".into());
+    asked.recommended = vec![Pointer {
+        question: 1,
+        option: 1,
+    }];
+    let app = asking(asked.clone());
+    let list = sized(&app, 120, 40);
+    let mut closed = asking(asked);
+    key(&mut closed, KeyCode::Esc);
+    for shown in [list, sized(&closed, 120, 40)] {
+        for text in [
+            "\u{2605} The planner recommends: It is enough.",
+            "\u{2605} The worker recommends: It grows.",
+            "One file.",
+        ] {
+            assert_eq!(shown.matches(text).count(), 1, "{text} in\n{shown}");
+        }
+    }
+    assert_eq!(app.choosing().unwrap().choice.cursor(), 0);
+}
+
+/// A question with more than any place has room for.
+fn long() -> Question {
+    let options = (1..=8).map(|number| {
+        let text = format!("start{number} {}end{number}", "word ".repeat(40));
+        explained(&format!("Option{number}"), &text, None)
+    });
+    let part = Part {
+        question: format!("First {}last?", "word ".repeat(120)),
+        options: options.collect(),
+        multiple: false,
+    };
+    Question::new(QuestionId(7), vec![part])
+}
+
+#[test]
+fn everything_can_be_read_in_every_size_and_the_current_option_is_visible() {
+    for (width, height) in SIZES {
+        let mut app = asking(long());
+        let shown = sized(&app, width, height);
+        assert!(shown.contains("First"), "{shown}");
+        let mut seen = String::new();
+        for number in 1..=8 {
+            let shown = sized(&app, width, height);
+            let title = format!("\u{25b8} {number}   Option{number}");
+            assert!(shown.contains(&title), "{title} in\n{shown}");
+            assert!(shown.contains("enter Send"), "{shown}");
+            seen += &shown;
+            loop {
+                let position = |app: &App| {
+                    let choice = &app.choosing().unwrap().choice;
+                    (choice.question_scroll.get(), choice.option_scroll.get())
+                };
+                let before = position(&app);
+                key(&mut app, KeyCode::PageDown);
+                if before == position(&app) {
+                    break;
+                }
+                seen += &sized(&app, width, height);
+            }
+            assert!(seen.contains("last?"), "{width}x{height}");
+            let end = format!("end{number}");
+            assert!(seen.contains(&end), "{end} at {width}x{height}");
+            key(&mut app, KeyCode::Down);
+        }
+        let shown = sized(&app, width, height);
+        assert!(shown.contains("\u{25b8} 9   Write my own"), "{shown}");
+        key(&mut app, KeyCode::Enter);
+        assert!(sized(&app, width, height).contains("Your answer"));
+    }
+}
+
+#[test]
+fn an_old_question_with_many_options_can_be_answered() {
+    let titles: Vec<_> = (1..=20).map(|number| format!("Option{number}.")).collect();
+    let titles: Vec<_> = titles.iter().map(String::as_str).collect();
+    let mut app = asking(question(7, "Which one?", &titles));
+    for _ in 1..15 {
+        key(&mut app, KeyCode::Down);
+    }
+    assert!(sized(&app, 80, 24).contains("Option15."));
+    assert_eq!(
+        key(&mut app, KeyCode::Enter),
+        sent(7, vec![Answer::option(15)])
+    );
+}
+
+#[test]
+fn the_list_is_readable_in_every_state() {
+    let mut overview = asking(several());
+    for _ in 0..3 {
+        key(&mut overview, KeyCode::Right);
+    }
+    let mut over = asking(simple());
+    change(&mut over, AssignmentState::Running, None);
+    let mut chosen = asking(several());
+    press(&mut chosen, '2');
+    for app in [overview, over, chosen, asking(long())] {
+        for (width, height) in SIZES {
+            for row in cells(&app, width, height) {
+                for cell in row
+                    .iter()
+                    .filter(|cell| !" \u{2500}".contains(cell.symbol()))
+                {
+                    // Scrollbars, bars and edges are no text.
+                    let is_text = cell.symbol().chars().all(|c| c.is_alphanumeric());
+                    if is_text && cell.bg != theme::BACKGROUND {
+                        let contrast = contrast(cell.fg, cell.bg);
+                        assert!(contrast >= 4.4, "{cell:?}: {contrast}");
+                    }
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn keys_that_lead_elsewhere_close_the_list_and_others_do_nothing() {
+    for (code, stays) in [
+        (KeyCode::Char('a'), true),
+        (KeyCode::Char('r'), true),
+        (KeyCode::Char('p'), true),
+        (KeyCode::Char('x'), true),
+        (KeyCode::Char('m'), false),
+        (KeyCode::Char('b'), false),
+        (KeyCode::Char('g'), false),
+    ] {
+        let mut app = asking(simple());
+        assert_eq!(key(&mut app, code), []);
+        assert_eq!(app.choosing().is_some(), stays, "{code:?}");
+    }
+}
+
+#[test]
+fn other_work_is_answered_with_the_list_too() {
+    let mut other = assignment(5, AssignmentState::NeedsInput);
+    other.question = Some(simple());
+    let mut app = working(vec![other]);
+    press(&mut app, 'a');
+    assert!(app.choosing().is_some());
+    assert_eq!(app.view(), View::Output);
+    let shown = sized(&app, 200, 60);
+    assert_eq!(shown.matches("Which one?").count(), 1, "{shown}");
+}
+
+#[test]
+fn a_line_divides_a_cut_question_from_its_options() {
+    let long = "It has many words. ".repeat(40);
+    let options = [long.as_str(), "right"];
+    let app = asking(question(7, &long, &options));
+    let is_line = |shown: &str| shown.contains(&"\u{2500}".repeat(20) as &str);
+    let has_line = |app: &App, (width, height)| {
+        // Titles of panes have lines, too, but not next to the bar of the decision.
+        let shown = sized(app, width, height);
+        shown
+            .lines()
+            .filter_map(|line| line.split_once('\u{258c}'))
+            .any(|(_, inside)| is_line(inside))
+    };
+    assert!(has_line(&app, (80, 24)), "{}", sized(&app, 80, 24));
+    assert!(!has_line(&asking(simple()), (80, 24)));
+}
+
+#[test]
+fn the_question_can_be_copied_and_the_options_stay_buttons() {
+    let mut app = asking(question(7, "Run cargo first?", &["Yes please", "No"]));
+    let find = |app: &App, text: &str| {
+        let rows = cells(app, LARGE.0, LARGE.1);
+        let found = rows.iter().enumerate().find_map(|(row, cells)| {
+            let line: Vec<_> = cells.iter().map(|cell| cell.symbol()).collect();
+            let wanted: Vec<_> = text.chars().map(String::from).collect();
+            let column = line.windows(wanted.len()).position(|part| part == wanted)?;
+            Some((column as u16, row as u16))
+        });
+        found.unwrap_or_else(|| panic!("{text} is missing"))
+    };
+    let button = MouseButton::Left;
+    let select = |app: &mut App, text: &str| {
+        let (column, row) = find(app, text);
+        let end = (column + 4, row);
+        app.update(at((column, row), MouseEventKind::Down(button)));
+        app.update(at(end, MouseEventKind::Drag(button)));
+        app.update(at(end, MouseEventKind::Up(button)))
+    };
+    let copied = Action::Copy("cargo".into());
+    assert_eq!(select(&mut app, "cargo"), [copied]);
+    assert!(app.choosing().is_some());
+
+    // A drag that begins on an option neither copies nor chooses.
+    assert_eq!(select(&mut app, "Yes please"), []);
+    assert!(!app.has_choice(ID));
+}

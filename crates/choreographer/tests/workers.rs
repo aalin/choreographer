@@ -12,6 +12,7 @@ use choreographer_core::graph::{Author, Progress, Readiness, TaskId};
 use choreographer_core::limits::{FIVE_HOUR, Limits, SEVEN_DAY};
 use choreographer_core::project::ProjectState;
 use choreographer_core::protocol::{Command, Event, Opened, Reply, Speaker};
+use choreographer_core::question::{Answer, Part, Pointer, QuestionId};
 use choreographer_core::usage::RunKind;
 use rustix::process::{Pid, Signal, test_kill_process};
 use std::fs;
@@ -107,6 +108,21 @@ fn add_to(client: &mut Client, project: &Path, title: &str, script: &str) {
 
 fn done(client: &mut Client, command: Command) {
     assert_eq!(client.request(command).unwrap(), Reply::Done);
+}
+
+/// Answers the question of this work in own words.
+fn answer(asking: &Assignment, text: &str) -> Command {
+    Command::Answer {
+        assignment: asking.id,
+        question: asking.question.as_ref().unwrap().id,
+        answers: vec![Answer::own(text)],
+    }
+}
+
+/// Answers the first work with yes.
+fn answer_first(client: &mut Client, workers: &Workers) {
+    let asking = assignments(client, workers).remove(0);
+    done(client, answer(&asking, "yes"));
 }
 
 fn trust(client: &mut Client, workers: &Workers) {
@@ -279,14 +295,12 @@ fn an_answer_continues_the_same_session() {
     add(&mut client, &workers, "Needs a decision", script);
     let assignment = wait(&mut client, &workers, AssignmentState::NeedsInput);
     let question = assignment.question.unwrap();
-    assert_eq!(
-        (question.question.as_str(), question.options.len()),
-        ("Continue?", 2)
-    );
+    assert_eq!(question.parts, [Part::new("Continue?", &["yes", "no"])]);
 
     let answer = Command::Answer {
         assignment: assignment.id,
-        answer: "yes".into(),
+        question: question.id,
+        answers: vec![Answer::option(1)],
     };
     done(&mut client, answer.clone());
     assert!(matches!(
@@ -311,8 +325,7 @@ fn usage_adds_up_all_runs_and_updates_when_one_ends() {
     assert_eq!(assignment.usage.to_string(), "$0.25");
 
     let mut watching = workers.setup.open();
-    let (assignment, answer) = (assignment.id, "yes".into());
-    done(&mut client, Command::Answer { assignment, answer });
+    done(&mut client, answer(&assignment, "yes"));
     let finished = loop {
         if let Event::AssignmentChanged { assignment } = watching.next_event().unwrap()
             && assignment.state == AssignmentState::Done
@@ -604,10 +617,9 @@ fn a_session_that_the_agent_does_not_know_is_replaced() {
             touch \"$sessions/../asked\"; ask 'Continue?'
         else submit no_change Done; fi";
     add(&mut client, &workers, "Forgotten", script);
-    let assignment = wait(&mut client, &workers, AssignmentState::NeedsInput).id;
+    wait(&mut client, &workers, AssignmentState::NeedsInput);
     fs::remove_dir_all(workers.file("sessions")).unwrap();
-    let answer = "yes".into();
-    done(&mut client, Command::Answer { assignment, answer });
+    answer_first(&mut client, &workers);
     wait(&mut client, &workers, AssignmentState::Done);
     let messages = &workers.messages()[0];
     assert!(
@@ -1081,9 +1093,8 @@ fn wait_for_question(client: &mut Client, workers: &Workers) -> Question {
 
 /// Answers as the user, and checks that the worker goes on with that.
 fn answer_as_user(client: &mut Client, workers: &Workers) {
-    let assignment = assignments(client, workers)[0].id;
-    let answer = "no".into();
-    done(client, Command::Answer { assignment, answer });
+    let asking = assignments(client, workers).remove(0);
+    done(client, answer(&asking, "no"));
     assert_told(client, workers, "no");
 }
 
@@ -1112,7 +1123,7 @@ fn the_planner_answers_a_question() {
     let events = chat(&mut client, &workers, Speaker::Event).join("\n");
     assert!(
         events.contains("task 1 (Needs a decision) asks:\n\nContinue?")
-            && events.contains("- yes\n- no"),
+            && events.contains("1. yes\n2. no"),
         "{events}"
     );
     let history = history(&mut client, &workers);
@@ -1136,6 +1147,100 @@ fn the_planner_passes_a_question_on_with_a_recommendation() {
     let answers = fs::read_to_string(&log).unwrap();
     assert!(answers.contains("the recommendation is empty"), "{answers}");
     answer_as_user(&mut client, &workers);
+}
+
+/// Two questions, one of them with several choices.
+const ASKING_TWICE: &str = r#"case $turn in
+    1) call ask_question '{"questions":[{"question":"Where?","options":[{"title":"SQLite","explanation":"One file.","recommendation":"It is simple."},{"title":"Postgres"}]},{"question":"What else?","options":["Logs","Mails","Bills"],"multiple":true}]}' >/dev/null ;;
+    2) echo "$message" > new; call ask_question '{"questions":[{"question":"What?","option":1}]}' >> new; ask 'Continue?' ;;
+    *) submit changed Done ;;
+    esac"#;
+
+#[test]
+fn several_questions_with_options_are_answered_together() {
+    for workers in [Workers::new(), Workers::with_codex()] {
+        let mut client = workers.setup.open();
+        let log = workers.file("log");
+        let recommend = |options: &str| {
+            let arguments = r#"{"task":1,"recommendation":"It grows","options":"#;
+            format!(
+                "call pass_on_question '{arguments}{options}}}' >> '{}'",
+                log.display()
+            )
+        };
+        workers.planner(&format!(
+            "case $message in
+            *Where?*) {}; {} ;;
+            *) say Ready ;;
+            esac",
+            recommend(r#"[{"question":1,"option":3}]"#),
+            recommend(r#"[{"question":1,"option":2}]"#)
+        ));
+        tell(&mut client, &workers, "Hello");
+        wait_for_planner(&mut client, &workers, 1);
+        add(&mut client, &workers, "Needs decisions", ASKING_TWICE);
+
+        let question = wait_for_question(&mut client, &workers);
+        let named = Pointer {
+            question: 1,
+            option: 2,
+        };
+        assert_eq!(question.recommended, [named]);
+        assert_eq!(question.parts.len(), 2);
+        let first = &question.parts[0].options[0];
+        assert_eq!(first.recommendation.as_deref(), Some("It is simple."));
+        let refused = fs::read_to_string(&log).unwrap();
+        assert!(refused.contains("no option 3"), "{refused}");
+        let events = chat(&mut client, &workers, Speaker::Event).join("\n");
+        assert!(events.contains("Question 2 of 2: What else?"), "{events}");
+        assert!(events.contains("1. SQLite\n   One file."), "{events}");
+
+        let assignment = assignments(&mut client, &workers)[0].id;
+        let mut answers = vec![Answer {
+            comment: "But soon".into(),
+            ..Answer::option(2)
+        }];
+        let command = |question, answers: &[Answer]| Command::Answer {
+            assignment,
+            question,
+            answers: answers.to_vec(),
+        };
+        let Reply::Error { message } = client.request(command(question.id, &answers)).unwrap()
+        else {
+            panic!("an answer is missing");
+        };
+        assert!(message.contains("question 2 is missing"), "{message}");
+        answers.push(Answer {
+            question: 2,
+            options: vec![1, 3],
+            ..Answer::default()
+        });
+        done(&mut client, command(question.id, &answers));
+
+        // The same work asks again, and the old answer does not reach the new question.
+        let mut next = QuestionId(0);
+        eventually("the second question", || {
+            let asking = assignments(&mut client, &workers).remove(0);
+            next = asking.question.map_or(question.id, |question| question.id);
+            next != question.id
+        });
+        let reply = client.request(command(question.id, &answers)).unwrap();
+        let Reply::Error { message } = reply else {
+            panic!("the answer was for another question");
+        };
+        assert!(message.contains("asks something else now"), "{message}");
+        done(&mut client, command(next, &[Answer::option(1)]));
+        wait(&mut client, &workers, AssignmentState::InReview);
+        let content = workers.git(&["show", "choreographer/work/1:new"]);
+        assert!(
+            content.starts_with(
+                "The answers to your questions:\n\nQuestion 1: Where?\nAnswer: Postgres\n\
+                 Comment: But soon\n\nQuestion 2: What else?\nAnswer:\n- Logs\n- Bills\n"
+            ),
+            "{content}"
+        );
+        assert!(content.contains("unknown field `option`"), "{content}");
+    }
 }
 
 #[test]
@@ -3452,9 +3557,8 @@ fn codex_continues_its_session_with_an_answer() {
     let script = "if [ $turn = 1 ]; then ask 'Continue?'
         else echo \"$message\" > new; submit changed Done; fi";
     add(&mut client, &workers, "Needs a decision", script);
-    let assignment = wait(&mut client, &workers, AssignmentState::NeedsInput).id;
-    let answer = "yes".into();
-    done(&mut client, Command::Answer { assignment, answer });
+    wait(&mut client, &workers, AssignmentState::NeedsInput);
+    answer_first(&mut client, &workers);
     wait(&mut client, &workers, AssignmentState::InReview);
     let content = workers.git(&["show", "choreographer/work/1:new"]);
     assert_eq!(content, "The answer to your question: yes");
@@ -3519,10 +3623,9 @@ fn codex_starts_again_if_it_crashed_before_it_had_a_session() {
 fn a_session_that_codex_does_not_know_is_replaced() {
     let workers = Workers::with_codex();
     let mut client = workers.setup.open();
-    let assignment = ask_once(&mut client, &workers);
+    ask_once(&mut client, &workers);
     fs::remove_dir_all(workers.file("sessions")).unwrap();
-    let answer = "yes".into();
-    done(&mut client, Command::Answer { assignment, answer });
+    answer_first(&mut client, &workers);
     wait(&mut client, &workers, AssignmentState::Done);
     assert_knows_everything(&workers.messages()[0]);
 }
@@ -3558,8 +3661,7 @@ fn another_provider_starts_a_new_session_and_old_activity_stays_readable() {
         let mut client = workers.setup.open();
         assert_eq!(shown(&mut client, assignment), ["turn 1", "Turn ended"]);
 
-        let answer = "yes".into();
-        done(&mut client, Command::Answer { assignment, answer });
+        answer_first(&mut client, &workers);
         wait(&mut client, &workers, AssignmentState::Done);
         let messages = workers.messages();
         assert_eq!(messages.len(), 2, "each provider has its own session");

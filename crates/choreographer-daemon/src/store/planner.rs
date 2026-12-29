@@ -7,6 +7,7 @@ use choreographer_core::assignment::{AssignmentId, RunEnd};
 use choreographer_core::graph::TaskId;
 use choreographer_core::project::ProjectId;
 use choreographer_core::protocol::{ChatMessage, Speaker};
+use choreographer_core::question::{Part, Pointer, check_pointers, describe};
 use rusqlite::{Connection, OptionalExtension, Row, Transaction, params};
 
 /// How often a turn may crash before the planner waits for the user.
@@ -187,16 +188,22 @@ impl Store {
         }
     }
 
-    /// Leaves an open question to the user.
-    pub fn pass_on(&mut self, id: AssignmentId, recommendation: &str) -> Result<()> {
-        let changed = self.db.execute(
-            "UPDATE questions SET waits_for = 'user', recommendation = ?2
-             WHERE assignment_id = ?1 AND answer IS NULL",
-            params![id.0, recommendation],
+    /// Leaves an open question to the user. `options` are those that the recommendation names.
+    pub fn pass_on(
+        &mut self,
+        id: AssignmentId,
+        recommendation: &str,
+        options: &[Pointer],
+    ) -> Result<()> {
+        let question = self.assignment(id)?.shown.question;
+        let question = question.ok_or_else(|| Error(ALREADY_ANSWERED.into()))?;
+        check_pointers(&question.parts, options).map_err(Error)?;
+        let options = serde_json::to_string(options).expect("numbers are valid JSON");
+        self.db.execute(
+            "UPDATE questions SET waits_for = 'user', recommendation = ?2, recommended = ?3
+             WHERE id = ?1",
+            params![question.id.0, recommendation, options],
         )?;
-        if changed == 0 {
-            return Err(Error(ALREADY_ANSWERED.into()));
-        }
         Ok(())
     }
 
@@ -258,8 +265,7 @@ fn add_message(
 pub(super) fn send_question(
     transaction: &Transaction<'_>,
     assignment: AssignmentId,
-    question: &str,
-    options: &[String],
+    parts: &[Part],
 ) -> Result<Option<ChatMessage>> {
     let sql = "SELECT t.project_id, t.id, t.title FROM tasks t
                JOIN planners p ON p.project_id = t.project_id
@@ -280,15 +286,10 @@ pub(super) fn send_question(
         return Ok(None);
     }
     let mut text = format!(
-        "The worker on task {} ({title}) asks:\n\n{question}",
-        task.0
+        "The worker on task {} ({title}) asks:\n\n{}",
+        task.0,
+        describe(parts)
     );
-    if !options.is_empty() {
-        text += "\n\nPossible answers:";
-        for option in options {
-            text += &format!("\n- {option}");
-        }
-    }
     text += "\n\nUse answer_question or pass_on_question in this turn.";
     add_message(transaction, project, Speaker::Event, &text).map(Some)
 }
@@ -308,6 +309,7 @@ mod tests {
     use super::*;
     use choreographer_core::assignment::{Found, Misfit, Respondent};
     use choreographer_core::protocol::WorkerCall;
+    use choreographer_core::question::Answer;
     use choreographer_core::usage::RunKind;
     use std::path::Path;
 
@@ -368,8 +370,7 @@ mod tests {
         let id = work.unwrap_or_else(|| store.add_task(project, "Task", "x").unwrap());
         let run = store.start_run(id, RunKind::Work).unwrap();
         let call = WorkerCall::AskQuestion {
-            question: "Which one?".into(),
-            options: vec!["left".into()],
+            parts: vec![Part::new("Which one?", &["left"])],
         };
         store
             .end_run(run, &RunEnd::Asked, Some(&call), None)
@@ -391,7 +392,7 @@ mod tests {
         assert_eq!(waits_for(&store, id), Respondent::Planner);
         let text = unread(&store, project).pop().unwrap();
         assert!(
-            text.contains("task 1 (Task) asks:\n\nWhich one?") && text.contains("- left"),
+            text.contains("task 1 (Task) asks:\n\nWhich one?") && text.contains("1. left"),
             "{text}"
         );
     }
@@ -452,7 +453,8 @@ mod tests {
         let read = store.unread(project).unwrap().last().map(|m| m.id);
         assert_eq!(store.question_of(project, task, read).unwrap(), id);
 
-        store.answer(id, "left").unwrap();
+        let question = store.assignment(id).unwrap().shown.question.unwrap();
+        store.answer(id, question.id, &[Answer::option(1)]).unwrap();
         let error = store.question_of(project, task, read).unwrap_err();
         assert_eq!(error.0, ALREADY_ANSWERED);
 
@@ -467,12 +469,20 @@ mod tests {
     fn a_question_that_was_passed_on_can_still_be_answered() {
         let (_temp, mut store, project) = setup();
         let id = ask(&mut store, project, None);
-        store.pass_on(id, "Take left").unwrap();
+        let option = |option| Pointer {
+            question: 1,
+            option,
+        };
+        let error = store.pass_on(id, "Take it", &[option(2)]).unwrap_err();
+        assert!(error.0.contains("no option 2"), "{error}");
+        assert_eq!(waits_for(&store, id), Respondent::Planner);
+        store.pass_on(id, "Take left", &[option(1)]).unwrap();
         turn(&mut store, project, RunEnd::Incomplete);
         let work = store.assignment(id).unwrap();
         let question = work.shown.question.unwrap();
         assert_eq!(question.waits_for, Respondent::User);
         assert_eq!(question.recommendation.as_deref(), Some("Take left"));
+        assert_eq!(question.recommended, [option(1)]);
         assert_eq!(store.question_of(project, work.task, None).unwrap(), id);
     }
 

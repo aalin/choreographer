@@ -203,6 +203,7 @@ mod tests {
     use crate::app::tests::{assignment, opened, planned_work, project};
     use crate::view::tests::sized;
     use choreographer_core::assignment::{Question, Respondent};
+    use choreographer_core::question::{Part, QuestionId};
     use choreographer_core::usage::RunUsage;
 
     fn running(mut work: Assignment, kind: RunKind) -> Assignment {
@@ -218,10 +219,8 @@ mod tests {
     fn asking(waits_for: Respondent) -> Assignment {
         let mut work = assignment(11, AssignmentState::NeedsInput);
         work.question = Some(Question {
-            question: "Which?".into(),
-            options: Vec::new(),
             waits_for,
-            recommendation: None,
+            ..Question::new(QuestionId(1), vec![Part::new("Which?", &[])])
         });
         work
     }

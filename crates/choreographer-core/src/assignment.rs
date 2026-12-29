@@ -1,6 +1,7 @@
 //! What happens to an assignment when one of its runs ends.
 
 use crate::progress::WorkProgress;
+use crate::question::{Part, Pointer, QuestionId};
 use crate::usage::{RunUsage, Usage};
 use serde::{Deserialize, Serialize};
 use std::fmt;
@@ -197,13 +198,30 @@ impl Misfit {
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Question {
-    pub question: String,
-    pub options: Vec<String>,
+    pub id: QuestionId,
+    /// At least one. All of them are answered together.
+    pub parts: Vec<Part>,
     #[serde(default)]
     pub waits_for: Respondent,
     /// What the planner would answer, if it left the decision to the user.
     #[serde(default)]
     pub recommendation: Option<String>,
+    /// The options that this recommendation names.
+    #[serde(default)]
+    pub recommended: Vec<Pointer>,
+}
+
+impl Question {
+    /// A question that the user has to answer.
+    pub fn new(id: QuestionId, parts: Vec<Part>) -> Self {
+        Self {
+            id,
+            parts,
+            waits_for: Respondent::User,
+            recommendation: None,
+            recommended: Vec::new(),
+        }
+    }
 }
 
 /// Who should answer a question. The user can always do it.

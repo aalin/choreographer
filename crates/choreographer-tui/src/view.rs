@@ -2,6 +2,7 @@
 
 mod board;
 mod borders;
+mod choice;
 mod decision;
 mod details;
 mod graph;
@@ -11,21 +12,24 @@ mod model;
 pub mod output;
 mod plan;
 mod progress;
+mod question;
 mod related;
 mod review;
 pub mod state;
 mod status;
 mod style;
 
+use self::question::question_lines;
 use crate::app::related::Row;
 use crate::app::{App, Connection, Selection, View};
+use crate::choice::Writing;
 use crate::form::{Form, Purpose};
 use crate::mouse::{Area, Target};
 use crate::panes::{self, Columns, Pane, Place};
 use crate::scroll::{Follow, thumb};
 use crate::selection::{Key, Region, decoration, line_break};
 use crate::theme;
-use choreographer_core::assignment::{Assignment, AssignmentState, Question, Respondent};
+use choreographer_core::assignment::{Assignment, AssignmentState};
 use ratatui::Frame;
 use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use ratatui::layout::{Constraint, Layout, Margin, Rect};
@@ -434,47 +438,6 @@ fn usage(app: &App, assignment: &Assignment) -> Option<String> {
     Some(format!("{} ({})", assignment.usage, runs.join(", ")))
 }
 
-fn question_lines(app: &App, question: &Question, width: usize) -> Vec<Line<'static>> {
-    let width = width.saturating_sub(2);
-    let mut lines = app.markdown.format(&question.question, width).to_vec();
-    for (index, option) in question.options.iter().enumerate() {
-        // The user types the number, so it does not look like a part of the text.
-        let mut number = style::key(&(index + 1).to_string());
-        let indent = number.width();
-        let option = app.markdown.format(option, width.saturating_sub(indent));
-        // An empty option still has its number.
-        let mut option = option.to_vec();
-        if option.is_empty() {
-            option.push(Line::default());
-        }
-        for mut line in option {
-            let empty = Span::raw(" ".repeat(indent));
-            let number = std::mem::replace(&mut number, decoration(empty));
-            line.spans.insert(0, number);
-            lines.push(line);
-        }
-    }
-    if let Some(recommendation) = &question.recommendation {
-        // Something like a list has to start on a line of its own.
-        let gap = if recommendation.contains('\n') {
-            "\n\n"
-        } else {
-            " "
-        };
-        let text = format!("**The planner recommends:**{gap}{recommendation}");
-        lines.extend(app.markdown.format(&text, width).iter().cloned());
-    }
-    let color = match question.waits_for {
-        Respondent::User => theme::NEEDS_YOU,
-        Respondent::Planner => {
-            let text = "The planner looks at this first, but you can answer too.";
-            lines.extend(wrap_lines(text, width, Style::new().fg(theme::WORKING)));
-            theme::WORKING
-        }
-    };
-    with_bar(lines, color)
-}
-
 /// Marks all lines of a text with a bar, whose color has a meaning. It takes two columns.
 fn with_bar(mut lines: Vec<Line<'static>>, color: theme::Color) -> Vec<Line<'static>> {
     for line in &mut lines {
@@ -513,15 +476,20 @@ fn form_title(app: &App, form: &Form) -> String {
         Purpose::Description { title } => format!(" {title}: what has to be done? "),
         Purpose::Answer {
             assignment,
-            options,
+            topic,
+            writing,
             ..
         } => {
-            let or = if options.is_empty() {
-                ""
-            } else {
-                ", or an option number"
+            let what = match writing {
+                Writing::Own => "answer",
+                Writing::Comment => "comment",
             };
-            format!(" Your answer for {}{or} ", app.name(*assignment))
+            let count = app.choosing().map_or(1, |kept| kept.choice.topics().len());
+            let which = match count {
+                1 => String::new(),
+                _ => format!(", question {} of {count}", topic + 1),
+            };
+            format!(" Your {what} for {}{which} ", app.name(*assignment))
         }
     }
 }
@@ -582,7 +550,7 @@ fn draw_form(frame: &mut Frame<'_>, app: &App, form: &Form, has_focus: bool, are
     app.hits.borrow_mut().add_area(area, kind);
     if has_cursor && area.height >= 3 {
         let line = Rect::new(inner.x, area.bottom() - 1, inner.width, 1);
-        draw_hints(frame, app, &form_hints(form), line, Target::Typed);
+        draw_hints(frame, app, &form_hints(app, form), line, Target::Typed);
     }
 }
 
@@ -638,7 +606,7 @@ struct Note {
 /// The unsent texts that belong to what is visible. The message to the planner has a box.
 fn notes(app: &App) -> Vec<Note> {
     // Their place is used.
-    if app.writes_beside_details() {
+    if app.writes_beside_details() || app.choosing().is_some() {
         return Vec::new();
     }
     let note = |what: &str, form: &Form, key: char| {
@@ -681,7 +649,14 @@ fn notes(app: &App) -> Vec<Note> {
             if let Some(work) = app.work() {
                 let mut forms = app.unsent_about(work.id);
                 let form = forms.find(|form| matches!(form.purpose, Purpose::Answer { .. }));
-                notes.extend(form.map(|form| note("answer", form, 'a')));
+                let note = form.map(|form| note("answer", form, 'a'));
+                notes.extend(note.or_else(|| {
+                    app.has_choice(work.id).then(|| Note {
+                        text: "You have chosen something, but not sent it".into(),
+                        button: style::action("a", "continue"),
+                        target: Target::Key(KeyCode::Char('a').into()),
+                    })
+                }));
             }
             let hold = app.selected_id().map(|task| Purpose::Hold { task });
             let form = hold.and_then(|purpose| app.draft(&purpose));
@@ -715,7 +690,7 @@ fn is_unsent(app: &App, selection: Selection) -> bool {
         Selection::Task(task) => app.work_on(task).map(|work| work.id),
         Selection::Work(work) => Some(work),
     };
-    work.is_some_and(|work| app.unsent_about(work).next().is_some())
+    work.is_some_and(|work| app.unsent_about(work).next().is_some() || app.has_choice(work))
 }
 
 /// Breaks text into lines of at most `width` columns, between words if possible.
@@ -858,8 +833,18 @@ fn footer_message(app: &App, screen: Rect) -> (Vec<Line<'static>>, Vec<Hint>) {
 }
 
 /// The keys of the text box in which the user writes.
-fn form_hints(form: &Form) -> Vec<Hint> {
+fn form_hints(app: &App, form: &Form) -> Vec<Hint> {
+    let list = app.choosing().map(|kept| &kept.choice);
+    let is_multiple = list
+        .and_then(|list| list.topic())
+        .is_some_and(|topic| topic.multiple);
     let enter = match form.purpose {
+        Purpose::Answer {
+            writing: Writing::Comment,
+            ..
+        } => "add",
+        Purpose::Answer { .. } if is_multiple => "add",
+        Purpose::Answer { .. } if list.is_some_and(|list| list.topics().len() > 1) => "continue",
         Purpose::Title => "continue",
         Purpose::Hold { .. } => "put on hold",
         Purpose::Comment { .. } => "add",
@@ -915,8 +900,8 @@ fn hints(app: &App) -> Vec<Hint> {
 /// The keys that only work in this pane, or that are about what it shows. This has to be called
 /// after everything else was drawn, see [`hold_hint`].
 fn pane_hints(app: &App, pane: Pane, has_more: bool) -> Vec<Hint> {
-    // All of them go to the text box or to the question.
-    if app.form.is_some() || app.confirming.is_some() {
+    // All of them go to the text box, to the question or to the list of answers.
+    if app.form.is_some() || app.confirming.is_some() || app.choosing().is_some() {
         return Vec::new();
     }
     let mut hints = match pane {
@@ -1014,15 +999,17 @@ pub(crate) mod tests {
     use super::*;
     use crate::app::tests::{
         activity, assignment, choose, entry, event, opened, planned_work, press, propose,
-        proposing, reviewing, says, working,
+        proposing, question, reviewing, says, working,
     };
     use crate::app::{Action, Confirm, Message};
     use crate::board::tests::{hold, planned as with_needs};
     use crate::layout::{PaneLayout, Share};
     use choreographer_core::assignment::AssignmentId;
+    use choreographer_core::assignment::{Question, Respondent};
     use choreographer_core::graph::TaskId;
     use choreographer_core::project::ProjectState;
     use choreographer_core::protocol::{Command, Event, ServerMessage, Speaker, TaskState};
+    use choreographer_core::question::QuestionId;
     use choreographer_core::usage::{Cost, RunKind, RunUsage, Usage};
     use ratatui::Terminal;
     use ratatui::backend::TestBackend;
@@ -1051,10 +1038,8 @@ pub(crate) mod tests {
     fn shows_work_with_its_question() {
         let mut asking = assignment(2, AssignmentState::NeedsInput);
         asking.question = Some(Question {
-            question: "Which one?".into(),
-            options: vec!["left".into(), "right".into()],
-            waits_for: Respondent::User,
             recommendation: Some("right, it is shorter".into()),
+            ..question(1, "Which one?", &["left", "right"])
         });
         let mut app = working(vec![assignment(1, AssignmentState::Done), asking]);
         app.output.show(["> Bash: ls"]);
@@ -1178,10 +1163,8 @@ pub(crate) mod tests {
         for (waits_for, waits) in [(Respondent::Planner, false), (Respondent::User, true)] {
             let mut asking = assignment(1, AssignmentState::NeedsInput);
             asking.question = Some(Question {
-                question: "Which one?".into(),
-                options: Vec::new(),
                 waits_for,
-                recommendation: None,
+                ..question(1, "Which one?", &[])
             });
             let mut app = working(vec![asking]);
             let shown = screen(&app);
@@ -1317,8 +1300,9 @@ pub(crate) mod tests {
     pub fn answers(assignment: AssignmentId) -> Purpose {
         Purpose::Answer {
             assignment,
-            question: String::new(),
-            options: Vec::new(),
+            question: QuestionId(assignment.0),
+            topic: 0,
+            writing: Writing::Own,
         }
     }
 
@@ -2367,14 +2351,17 @@ pub(crate) mod tests {
     fn a_whole_question_is_visible_while_it_is_answered() {
         let mut app = planned_work(&[AssignmentState::NeedsInput]);
         app.assignments[0].question = Some(Question {
-            question: format!("First {}last?", "word ".repeat(30)),
-            options: vec!["left".into(), "right".into()],
-            waits_for: Respondent::User,
             recommendation: Some("left".into()),
+            ..question(
+                1,
+                &format!("First {}last?", "word ".repeat(30)),
+                &["left", "right"],
+            )
         });
         press(&mut app, 'o');
+        press(&mut app, '3');
         let shown = sized(&app, 80, 24);
-        for text in ["First", "last?", "2 right", "recommends", "Your answer"] {
+        for text in ["First", "last?", "right", "recommends", "Your answer"] {
             assert_eq!(shown.matches(text).count(), 1, "{text} in\n{shown}");
         }
     }
@@ -2430,14 +2417,16 @@ pub(crate) mod tests {
     fn asking() -> App {
         let mut asking = assignment(1, AssignmentState::NeedsInput);
         asking.question = Some(Question {
-            question: MARKDOWN.into(),
-            options: vec![
-                "Take `argon2`, which is described in [its **docs**](https://c.example)".into(),
-                "- a list".into(),
-                String::new(),
-            ],
-            waits_for: Respondent::User,
             recommendation: Some("the *first*".into()),
+            ..question(
+                1,
+                MARKDOWN,
+                &[
+                    "Take `argon2`, which is described in [its **docs**](https://c.example)",
+                    "- a list",
+                    "",
+                ],
+            )
         });
         working(vec![asking])
     }

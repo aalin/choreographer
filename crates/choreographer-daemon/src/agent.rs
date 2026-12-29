@@ -28,6 +28,10 @@ did, what you found out and what comes next.
 - When the work is complete, call submit_work and end your turn.
 - If you cannot continue without a decision, or if an action that you need is denied, call \
 ask_question and end your turn. The answer arrives as the next message.
+- Ask so that somebody who has not seen your work can decide quickly. Give each option a short \
+title and explain what follows from it. Recommend one and say why, but only if you mean it. Ask \
+related questions together, and leave out an option such as \"Other\", because the user can always \
+write another answer.
 - Every turn must end with submit_work or ask_question.";
 
 const PLANNER: &str = "You are the planner in Choreographer, which runs several coding agents in \
@@ -75,9 +79,12 @@ where the diff and the checks show whether the result is right.
 Questions from workers:
 - You get a worker's question first. Deal with it in the same turn: call answer_question or \
 pass_on_question, with the number of the task. Read the code or the plan if that helps.
+- A worker can ask several questions at once. Then answer all of them together, or pass all of \
+them on.
 - Answer only what follows from the plan, the code or what the user has said.
 - Pass on product decisions, changes of scope, anything that is hard to undo, and whatever you are \
-not sure about. Recommend an answer and say why, so that the user can decide quickly.
+not sure about. Recommend an answer and say why, so that the user can decide quickly. If it is one \
+of the options, name its number, also if the worker recommends another one.
 - Always pass on a request for permission, such as an action that was denied. Never grant a \
 permission yourself, and do not suggest a way around the denial.
 - The user can answer too. If they were faster, there is nothing left to do.
@@ -362,7 +369,9 @@ fn target(input: &Value) -> Option<&str> {
         "subject",
         "skill",
     ];
-    telling.iter().find_map(|key| input[key].as_str())
+    let target = telling.iter().find_map(|key| input[key].as_str());
+    // Several questions can be asked together, and the first one says what they are about.
+    target.or_else(|| input["questions"][0]["question"].as_str())
 }
 
 /// A tool call in one line: the name and the input that says the most.

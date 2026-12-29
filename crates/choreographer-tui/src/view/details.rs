@@ -3,8 +3,8 @@
 use super::state::{self, State};
 use super::{
     cut, decision, draw_form, draw_growing, draw_lines, draw_notes, draw_rows, form_height,
-    from_edge, graph, help, model, notes, output, plan, progress, question_lines, review, style,
-    usage, with_bar, wrap, wrap_lines,
+    from_edge, graph, help, model, notes, output, plan, progress, question, question_lines, review,
+    style, usage, with_bar, wrap, wrap_lines,
 };
 use crate::app::{App, Selection, View};
 use crate::mouse::Target;
@@ -38,6 +38,13 @@ pub fn draw_details(frame: &mut Frame<'_>, app: &App, area: Rect) -> Option<&'st
         Some(form) => draw_form(frame, app, form, true, bottom),
         None => draw_notes(frame, app, notes, bottom),
     }
+    let area = match app.choosing() {
+        Some(kept) => question::draw_list(frame, app, kept, area),
+        None => area,
+    };
+    if area.is_empty() {
+        return None;
+    }
     let is_low = area.height < 12;
     let tabs = tabs(app, area.width, is_low);
     // In a low pane the current text matters more than all switches.
@@ -46,7 +53,7 @@ pub fn draw_details(frame: &mut Frame<'_>, app: &App, area: Rect) -> Option<&'st
     // At least half of the pane, with its edges, is for the text.
     let text = (area.height + bottom.height + 2).div_ceil(2);
     let most = area.height.saturating_sub(text + rows).max(3);
-    let place = decision::place(app);
+    let place = decision::place(app).filter(|_| app.choosing().is_none());
     let decision = place.as_ref().map(|place| {
         // From the edge of the pane to the scrollbar.
         decision::arrange(
@@ -59,6 +66,7 @@ pub fn draw_details(frame: &mut Frame<'_>, app: &App, area: Rect) -> Option<&'st
     let height = decision.as_ref().map_or(0, decision::Arranged::height);
     let (heading, is_cut) = match (&decision, &place) {
         (Some(decision), Some(place)) if place.has_title() => (Vec::new(), decision.is_cut),
+        _ if app.choosing().is_some() => (Vec::new(), false),
         _ => {
             let most = most.saturating_sub(height).max(1);
             heading(app, area.width.into(), most.into(), is_low)
@@ -254,7 +262,9 @@ fn draw_output(
     if is_cut && !app.views().contains(&View::Instructions) {
         result.extend(wrap_lines(&assignment.title, width, Style::new().bold()));
     }
-    if let Some(question) = &assignment.question {
+    // The list shows it already.
+    let question = assignment.question.as_ref();
+    if let Some(question) = question.filter(|_| app.choosing().is_none()) {
         result.extend(question_lines(app, question, width));
     }
     if let Some(summary) = &assignment.summary {

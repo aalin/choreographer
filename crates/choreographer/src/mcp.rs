@@ -3,7 +3,8 @@
 
 use choreographer_client::{Client, Paths, RUN_VARIABLE, TOKEN_VARIABLE};
 use choreographer_core::progress::{MAX_NOTE, MAX_STEP, MAX_STEPS};
-use choreographer_core::protocol::{AgentCall, Command, ConnectedCall, Reply};
+use choreographer_core::protocol::{AgentCall, Command, ConnectedCall, Reply, WorkerCall};
+use choreographer_core::question::{self, MAX_EXPLANATION, MAX_OPTIONS, MAX_PARTS, MAX_TITLE};
 use clap::ValueEnum;
 use serde_json::{Value, from_value, json};
 use std::error::Error;
@@ -118,6 +119,12 @@ fn read_call(params: &Value, role: Role) -> Result<Call, String> {
     if !call.is_object() {
         return Err("the arguments must be an object".into());
     }
+    if role == Role::Worker && params["name"] == "ask_question" {
+        let parts = question::read(&call)?;
+        return Ok(Call::Agent(AgentCall::Worker(WorkerCall::AskQuestion {
+            parts,
+        })));
+    }
     call["tool"] = params["name"].clone();
     let call = match role {
         Role::Worker if params["name"] == "report_progress" => {
@@ -172,21 +179,52 @@ fn tools(role: Role) -> Value {
                 },
                 {
                     "name": "answer_question",
-                    "description": "Answer the open question of a task's worker, which then continues. Only for what follows from the plan, the code or what the user has said. Never grant a permission.",
-                    "inputSchema": {
-                        "type": "object",
-                        "properties": { "task": { "type": "integer" }, "answer": { "type": "string" } },
-                        "required": ["task", "answer"]
-                    }
-                },
-                {
-                    "name": "pass_on_question",
-                    "description": "Leave the open question of a task's worker to the user.",
+                    "description": "Answer the open question of a task's worker, which then continues. Use answer for a single question, or answers for several, which are answered all at once. Only for what follows from the plan, the code or what the user has said. Never grant a permission.",
                     "inputSchema": {
                         "type": "object",
                         "properties": {
                             "task": { "type": "integer" },
-                            "recommendation": { "type": "string", "description": "What you would answer, and why. The user reads it." }
+                            "answer": { "type": "string", "description": "The answer to a single question: the number of an option, or your own words." },
+                            "answers": {
+                                "type": "array",
+                                "description": "One entry for each question, instead of answer.",
+                                "items": {
+                                    "type": "object",
+                                    "properties": {
+                                        "question": { "type": "integer", "description": "The number of the question. 1 if it is the only one." },
+                                        "options": { "type": "array", "items": { "type": "integer" }, "description": "The numbers of the options that you choose. More than one only if the question allows it." },
+                                        "own": { "type": "string", "description": "An answer in your own words, if no option fits." },
+                                        "comment": { "type": "string", "description": "What the worker should know about your choice." }
+                                    },
+                                    "required": ["question"],
+                                    "additionalProperties": false
+                                }
+                            }
+                        },
+                        "required": ["task"]
+                    }
+                },
+                {
+                    "name": "pass_on_question",
+                    "description": "Leave the open question of a task's worker to the user, who sees your recommendation next to the options.",
+                    "inputSchema": {
+                        "type": "object",
+                        "properties": {
+                            "task": { "type": "integer" },
+                            "recommendation": { "type": "string", "description": "What you would answer, and why. The user reads it." },
+                            "options": {
+                                "type": "array",
+                                "description": "The options that you recommend, so that they are marked. Leave it out if you recommend none of them.",
+                                "items": {
+                                    "type": "object",
+                                    "properties": {
+                                        "question": { "type": "integer", "description": "The number of the question. 1 if it is the only one." },
+                                        "option": { "type": "integer", "description": "The number of the option." }
+                                    },
+                                    "required": ["question", "option"],
+                                    "additionalProperties": false
+                                }
+                            }
                         },
                         "required": ["task", "recommendation"]
                     }
@@ -520,21 +558,59 @@ fn worker_tools() -> Value {
         },
         {
             "name": "ask_question",
-            "description": "Ask for a decision or for permission that you cannot continue without. End your turn after this call. The answer arrives as the next message.",
+            "description": "Ask for a decision or for permission that you cannot continue without. The user chooses from a list, and can always write another answer, so never add an option such as \"Other\". Ask one question, or a few that belong together: all of them are answered at once. End your turn after this call. The answers arrive as the next message.",
             "inputSchema": {
                 "type": "object",
                 "properties": {
-                    "question": {
-                        "type": "string",
-                        "description": "The question, with everything needed to answer it."
-                    },
-                    "options": {
+                    "questions": {
                         "type": "array",
-                        "items": { "type": "string" },
-                        "description": "Possible answers, with the one you recommend first."
+                        "minItems": 1,
+                        "maxItems": MAX_PARTS,
+                        "items": {
+                            "type": "object",
+                            "properties": {
+                                "question": {
+                                    "type": "string",
+                                    "description": "The question, with everything needed to answer it. The reader has not seen your work. Markdown is formatted."
+                                },
+                                "options": {
+                                    "type": "array",
+                                    "maxItems": MAX_OPTIONS,
+                                    "description": "Answers that really differ. Leave it out if the answer is a text, such as a name.",
+                                    "items": {
+                                        "type": "object",
+                                        "properties": {
+                                            "title": {
+                                                "type": "string",
+                                                "maxLength": MAX_TITLE,
+                                                "description": "The answer in a few words. You get it back if it is chosen."
+                                            },
+                                            "explanation": {
+                                                "type": "string",
+                                                "maxLength": MAX_EXPLANATION,
+                                                "description": "What follows from this choice, also its disadvantages, in one or two sentences."
+                                            },
+                                            "recommendation": {
+                                                "type": "string",
+                                                "maxLength": MAX_EXPLANATION,
+                                                "description": "Only for the one option that you recommend: why, in one sentence. If you have no real preference, recommend none."
+                                            }
+                                        },
+                                        "required": ["title"],
+                                        "additionalProperties": false
+                                    }
+                                },
+                                "multiple": {
+                                    "type": "boolean",
+                                    "description": "Several options can be chosen together. The default is false."
+                                }
+                            },
+                            "required": ["question"],
+                            "additionalProperties": false
+                        }
                     }
                 },
-                "required": ["question"]
+                "required": ["questions"]
             }
         }
     ])
@@ -546,7 +622,7 @@ mod tests {
     use choreographer_core::assignment::AssignmentId;
     use choreographer_core::assignment::Outcome;
     use choreographer_core::progress::ProgressReport;
-    use choreographer_core::protocol::{ControlCall, PlanCall, WorkerCall};
+    use choreographer_core::protocol::{ControlCall, PlanCall};
     use std::cell::RefCell;
 
     fn call(role: Role, name: &str, arguments: Value) -> (Value, Option<Call>) {
@@ -596,6 +672,47 @@ mod tests {
             let (result, received) = call(Role::Worker, "report_progress", arguments);
             assert_eq!((result["isError"].clone(), received), (json!(true), None));
         }
+    }
+
+    #[test]
+    fn questions_are_read_and_their_mistakes_explained() {
+        let asked = |arguments| call(Role::Worker, "ask_question", arguments);
+        let options = json!([{"title": "yes", "explanation": "Fast"}, "no"]);
+        let questions = json!([{"question": "Now?", "options": options, "multiple": true}]);
+        let (result, received) = asked(json!({ "questions": questions }));
+        assert_eq!(result["isError"], false, "{result}");
+        let Some(Call::Agent(AgentCall::Worker(WorkerCall::AskQuestion { parts }))) = received
+        else {
+            panic!("{received:?}");
+        };
+        assert!(parts[0].multiple);
+        assert_eq!(parts[0].options[0].explanation.as_deref(), Some("Fast"));
+
+        // What agents sent before there was more than this.
+        let (result, received) = asked(json!({"question": "Now?", "options": ["yes"]}));
+        assert_eq!(result["isError"], false, "{result}");
+        assert!(received.is_some());
+
+        let (result, received) = asked(json!({"questions": [{"text": "Now?"}]}));
+        let text = result["content"][0]["text"].as_str().unwrap();
+        assert!(text.contains("unknown field `text`"), "{text}");
+        assert_eq!((result["isError"].clone(), received), (json!(true), None));
+    }
+
+    #[test]
+    fn the_planner_can_answer_all_questions_and_name_options() {
+        let answers = json!([{"question": 1, "options": [2]}, {"question": 2, "own": "x"}]);
+        let arguments = json!({"task": 1, "answers": answers});
+        let (result, received) = call(Role::Planner, "answer_question", arguments);
+        assert!(received.is_some(), "{result}");
+        let options = json!([{"question": 1, "option": 2}]);
+        let arguments = json!({"task": 1, "recommendation": "x", "options": options});
+        let (result, received) = call(Role::Planner, "pass_on_question", arguments);
+        assert!(received.is_some(), "{result}");
+        let answers = json!([{"question": 1, "option": 2}]);
+        let arguments = json!({"task": 1, "answers": answers});
+        let (result, received) = call(Role::Planner, "answer_question", arguments);
+        assert_eq!(received, None, "{result}");
     }
 
     #[test]
