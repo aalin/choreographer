@@ -153,6 +153,9 @@ Good places to start reading:
   - *An editor that is saving can leave a file incomplete, empty or missing.* Such a file only counts one second after its last change.
   - *Clients get their settings from the daemon*, with `Opened` and `SettingsChanged`, and do not read the file.
 - **Clients show the model that the agent reports**, not the one from the settings, because the provider can choose or change it. The daemon stores it with the run and tells clients as soon as it changes. How to shorten its name is up to the client.
+- **The graph keeps the name of the model for a task, not the model.** The settings of the user say what the name means, and are asked for each run. So a wrong model can be corrected, and `choreographer.toml` cannot choose one.
+  - *The choice of the planner belongs to the specification* and goes with it. That of the user stays.
+  - *The planner reads the offered models in a message*, at the start of a session and when tasks need a specification. In its instructions, each change would make the cache of its session useless.
 - **Code gets its colors from tree-sitter**, with the grammars and queries that others maintain. `choreographer-syntax` returns ranges with a kind, and `theme.rs` in the TUI chooses the colors. A client parses a part of a diff when it is drawn for the first time, and the old and the new version separately.
 - **Parts of files are enough for the colors.** A diff has only three lines around each change, so a part can start inside a comment or a string. This is noticed for block comments and for the long strings of Python, if they end in the same part. Otherwise a part can have wrong colors, but never a wrong text. We compared parts of 8 and 30 lines with their whole files: in Rust 97%, in JavaScript 94% and in Python 91% of them had nearly the same colors. Whole files would need more from the daemon.
 - **Syntax colors have limits, because the code can come from anybody.** Above them, the text stays as it is.
@@ -176,6 +179,6 @@ Good places to start reading:
 
 ## Not built yet
 
-- **A provider or model for each role or task.**
+- **Another provider for each role or task.**
 - **Assignments with several related tasks.**
 - **The desktop app.** The TUI, with a simple graph and diff view, came first. The plan is to use gpui, in a crate outside `default-members` so that normal builds never compile it. gpui is not at 1.0 yet, so its version has to be pinned. The documentation of gpui-kit lists no graph or diff view, so we would have to build both.

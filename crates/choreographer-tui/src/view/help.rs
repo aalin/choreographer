@@ -259,6 +259,10 @@ const KEYS: [(&str, &[(&str, &str)]); 11] = [
                  stay empty",
             ),
             (
+                "M",
+                "choose the model for a task that has not started, if your settings offer several",
+            ),
+            (
                 "p",
                 "pause or resume: running work goes on, nothing new starts",
             ),

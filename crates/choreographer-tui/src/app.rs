@@ -6,6 +6,7 @@ pub mod dragging;
 pub mod finding;
 pub mod images;
 pub mod linked;
+pub mod models;
 pub mod place;
 pub mod pointer;
 pub mod ready;
@@ -51,6 +52,7 @@ use choreographer_core::assignment::{
 use choreographer_core::graph::{Graph, Progress, Proposal, ProposalId, Readiness, Task, TaskId};
 use choreographer_core::image::ImageId;
 use choreographer_core::limits::Limits;
+use choreographer_core::model::Offered;
 use choreographer_core::project::{Project, ProjectState};
 use choreographer_core::protocol::{
     ChatMessage, ClientSettings, Command, Event, LogEntry, Plan, PlannerNow, Reply, ServerMessage,
@@ -285,6 +287,9 @@ pub struct App {
     pub drafts: Vec<Form>,
     /// What the user chose for questions.
     choices: Choices,
+    /// The models that can be chosen for a task.
+    pub models: Vec<Offered>,
+    pub model_list: Option<models::ModelList>,
     pub panes: Panes,
     pub animations: Animations,
     /// Whether the terminal tells the user what waits for them. `notify.rs` does it.
@@ -416,6 +421,8 @@ impl App {
             form: None,
             drafts: Vec::new(),
             choices: Choices::default(),
+            models: Vec::new(),
+            model_list: None,
             panes: Panes::default(),
             animations: Animations::default(),
             notifications: true,
@@ -488,6 +495,7 @@ impl App {
     /// Asks for what the middle pane shows now, and starts new content at its beginning.
     fn settle(&mut self) -> Vec<Action> {
         self.check_choices();
+        self.check_models();
         self.check_texts();
         self.check_after();
         self.trail.check(self.selection);
@@ -691,6 +699,9 @@ impl App {
         if let Some(actions) = self.choice_key(key) {
             return actions;
         }
+        if let Some(actions) = self.model_key(key) {
+            return actions;
+        }
         if self.goes_on(key.code) {
             return Vec::new();
         }
@@ -759,6 +770,7 @@ impl App {
                 self.output.toggle_all();
             }
             KeyCode::Char('H') => return self.toggle_hold(),
+            KeyCode::Char('M') => self.open_models(),
             KeyCode::Char('C') => return self.copy_newest_code(),
             KeyCode::Char('G') => self.show_newest(),
             KeyCode::Char('m') => self.open_form(Purpose::Message),
@@ -883,6 +895,7 @@ impl App {
     fn apply(&mut self, settings: ClientSettings) {
         self.notifications = settings.notifications;
         self.animations.turn(settings.animations);
+        self.models = settings.models;
         // What arrived while nothing could move is not news any more.
         self.pulse.opened(self);
     }
@@ -1668,6 +1681,7 @@ impl App {
             | Target::Fold(_)
             | Target::Border(_)
             | Target::Choice(_)
+            | Target::Model(_)
             | Target::Image(_)
             | Target::Newest
             | Target::Trust
@@ -1677,6 +1691,7 @@ impl App {
         match target {
             Target::Key(key) | Target::Typed(key) => return self.key(key),
             Target::Choice(spot) => return self.choice_click(spot),
+            Target::Model(row) => return self.click_model(row),
             Target::Image(index) => self.remove_draft(index),
             Target::Pane(pane) => self.panes.focus(pane),
             Target::Toggle(pane) => self.toggle_pane(pane),
@@ -2683,6 +2698,7 @@ pub mod tests {
     pub const STILL: ClientSettings = ClientSettings {
         notifications: true,
         animations: false,
+        models: Vec::new(),
     };
 
     pub fn project(state: ProjectState) -> Project {
@@ -3405,6 +3421,7 @@ pub mod tests {
             specification: None,
             paths: Default::default(),
             agent_review: false,
+            model: None,
             depends_on: Default::default(),
             images: Vec::new(),
             on_hold: None,

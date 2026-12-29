@@ -1,7 +1,8 @@
 //! Settings from `choreographer.toml` in a project and from the user's global file.
 
-use crate::agent::Agent;
+use crate::agent::{Agent, Role};
 use crate::{Error, Result};
+use choreographer_core::model::{Effort, Offered};
 use serde::Deserialize;
 use serde::de::DeserializeOwned;
 use std::cell::RefCell;
@@ -126,8 +127,75 @@ impl Provider {
 #[serde(default, deny_unknown_fields)]
 pub struct Claude {
     pub program: String,
-    /// The model for workers. Claude's own default if this is not set.
+    /// The model for all roles that have none of their own. Claude's own default if this is not
+    /// set.
     pub model: Option<String>,
+    pub planner: ForRole,
+    pub worker: ForRole,
+    /// Also for the agent that compares adapted work with what the user approved.
+    pub reviewer: ForRole,
+    /// What the planner and the user can choose for a task instead of the setting for workers.
+    pub models: Vec<Offered>,
+}
+
+/// The settings for one role. Without a value, no option is passed.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct ForRole {
+    pub model: Option<String>,
+    pub effort: Option<Effort>,
+}
+
+impl Claude {
+    pub fn settings_for(&self, role: Role) -> ForRole {
+        let own = match role {
+            Role::Planner => &self.planner,
+            Role::Worker => &self.worker,
+            Role::Reviewer | Role::Comparer => &self.reviewer,
+        };
+        ForRole {
+            model: own.model.clone().or_else(|| self.model.clone()),
+            effort: own.effort,
+        }
+    }
+
+    /// Finds mistakes that the types do not exclude.
+    fn check(&self) -> std::result::Result<(), String> {
+        for (role, settings) in [
+            ("planner", &self.planner),
+            ("worker", &self.worker),
+            ("reviewer", &self.reviewer),
+        ] {
+            if settings.model.as_ref().is_some_and(|m| m.trim().is_empty()) {
+                return Err(format!("the model in [claude.{role}] is empty"));
+            }
+        }
+        for (index, offered) in self.models.iter().enumerate() {
+            let name = &offered.name;
+            for (key, text) in [
+                ("name", name),
+                ("model", &offered.model),
+                ("good_for", &offered.good_for),
+            ] {
+                if text.trim().is_empty() || text.contains(char::is_control) {
+                    return Err(format!(
+                        "{key} of number {} in [[claude.models]] must be a text in one line",
+                        index + 1
+                    ));
+                }
+            }
+            if name.trim() != name || name == "default" {
+                return Err(format!(
+                    "{name:?} cannot be a name in [[claude.models]]. \"default\" means the \
+                     setting for workers, and spaces around a name are not allowed"
+                ));
+            }
+            if self.models[..index].iter().any(|other| other.name == *name) {
+                return Err(format!("[[claude.models]] has the name {name:?} twice"));
+            }
+        }
+        Ok(())
+    }
 }
 
 impl Default for Claude {
@@ -135,6 +203,10 @@ impl Default for Claude {
         Self {
             program: "claude".into(),
             model: None,
+            planner: ForRole::default(),
+            worker: ForRole::default(),
+            reviewer: ForRole::default(),
+            models: Vec::new(),
         }
     }
 }
@@ -300,9 +372,51 @@ impl GlobalConfig {
         }
     }
 
+    /// The models that can be chosen for a task now.
+    pub fn offered_models(&self) -> &[Offered] {
+        match self.provider {
+            Provider::Claude => &self.claude.models,
+            Provider::Codex => &[],
+        }
+    }
+
+    pub fn offered_model(&self, name: &str) -> Result<&Offered> {
+        let models = self.offered_models();
+        models
+            .iter()
+            .find(|offered| offered.name == name)
+            .ok_or_else(|| {
+                let names: Vec<_> = models.iter().map(|m| m.name.as_str()).collect();
+                Error(match names.is_empty() {
+                    true => format!(
+                        "there is no model {name:?}, because the user's settings offer none. \
+                         Leave it out"
+                    ),
+                    false => format!(
+                        "there is no model {name:?}. The user's settings offer: {}",
+                        names.join(", ")
+                    ),
+                })
+            })
+    }
+
+    /// The agent for work on a task with this model instead of the setting for workers.
+    pub fn agent_with(&self, offered: &Offered) -> Agent {
+        let mut agent = self.agent();
+        if let Agent::Claude(claude) = &mut agent {
+            claude.worker = ForRole {
+                model: Some(offered.model.clone()),
+                effort: offered.effort,
+            };
+        }
+        agent
+    }
+
     pub fn load(file: &Path) -> Result<Self> {
         let config: Self = read(file)?;
         require_workers(file, config.max_workers)?;
+        let checked = config.claude.check();
+        checked.map_err(|message| Error(format!("{}: {message}", file.display())))?;
         if config.max_heavy_commands == 0 {
             let message = "max_heavy_commands must be at least 1";
             return Err(Error(format!("{}: {message}", file.display())));
@@ -495,6 +609,39 @@ mod tests {
         let (program, model) = ("codex".into(), Some("m".into()));
         assert_eq!(config.agent(), Agent::Codex(Codex { program, model }));
         assert!(load("provider = \"other\"").is_err());
+    }
+
+    #[test]
+    fn mistakes_in_the_models_are_reported() {
+        let temp = tempfile::tempdir().unwrap();
+        let file = temp.path().join("config.toml");
+        let load = |text: &str| {
+            std::fs::write(&file, text).unwrap();
+            GlobalConfig::load(&file)
+        };
+        let small = "[[claude.models]]\nname = 'small'\nmodel = 'haiku'\ngood_for = 'texts'\n";
+        let config = load(&format!("{small}effort = 'low'")).unwrap();
+        assert_eq!(config.offered_models()[0].effort, Some(Effort::Low));
+        for (text, expected) in [
+            ("[claude.worker]\neffort = 'huge'".to_owned(), "`xhigh`"),
+            ("[claude.worker]\nmodel = ''".into(), "[claude.worker]"),
+            ("[claude.tester]\nmodel = 'x'".into(), "tester"),
+            (format!("{small}{small}"), "twice"),
+            (small.replace("small", "default"), "cannot be a name"),
+            (small.replace("texts", " "), "good_for"),
+            (small.replace("good_for", "good"), "good"),
+        ] {
+            let error = load(&text).unwrap_err().to_string();
+            assert!(
+                error.contains("config.toml") && error.contains(expected),
+                "{error}"
+            );
+        }
+        // Only the user's own settings can offer models.
+        std::fs::write(temp.path().join(PROJECT_FILE), small).unwrap();
+        assert!(ProjectConfig::load(temp.path()).is_err());
+        let codex = load(&format!("provider = 'codex'\n{small}")).unwrap();
+        assert!(codex.offered_models().is_empty());
     }
 
     #[test]

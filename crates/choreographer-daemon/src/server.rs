@@ -4,7 +4,7 @@
 //! commands are handled one at a time.
 
 use crate::adapted;
-use crate::agent::{AgentEvent, Reader, Role};
+use crate::agent::{Agent, AgentEvent, Reader, Role};
 use crate::config::{GlobalConfig, LastValid, ProjectConfig, ProjectConfigs, Provider};
 use crate::images::{self, Attached};
 use crate::planner::HANDS_OVER;
@@ -564,6 +564,17 @@ impl State {
                 }
                 Ok(Reply::Done)
             }
+            Command::ChooseModel { path, task, model } => {
+                let project = self.locate(&path)?.id;
+                if let Some(name) = &model {
+                    self.global.config.offered_model(name)?;
+                }
+                if let Some(chose) = self.store.choose_model(project, task, model)? {
+                    self.log(project, &format!("You {chose}"))?;
+                    self.plan_changed(project)?;
+                }
+                Ok(Reply::Done)
+            }
             Command::ChangeImages {
                 path,
                 task,
@@ -883,6 +894,7 @@ impl State {
         ClientSettings {
             notifications: self.global.config.notifications,
             animations: self.global.config.animations,
+            models: self.global.config.offered_models().to_vec(),
         }
     }
 
@@ -1301,6 +1313,10 @@ impl State {
                 .task(assignment.task)
                 .map_or(images, |task| task.images.clone());
         }
+        let agent = match kind {
+            RunKind::Work => self.agent_for(project.id, assignment.task)?,
+            _ => self.global.config.agent(),
+        };
         let run = self.store.start_run(id, kind)?;
         let token = uuid::Uuid::new_v4().to_string();
         let mut active = Active::new(run, project.id, slot, token.clone());
@@ -1323,7 +1339,7 @@ impl State {
                 project: project.id,
                 path: project.path,
                 config,
-                agent: self.global.config.agent(),
+                agent,
                 mark: mark(paths, run),
                 token,
                 images: Attached::new(paths, project.id, &images),
@@ -1333,6 +1349,29 @@ impl State {
             max_build_output: self.global.config.max_build_output_gb * 1_000_000_000,
             slot: directory,
         })
+    }
+
+    /// The agent for work on a task, with the model that was chosen for the task. The name is looked
+    /// up for each run, so that the user can correct a model that does not exist.
+    fn agent_for(&mut self, project: ProjectId, task: TaskId) -> Result<Agent> {
+        let config = &self.global.config;
+        let default = config.agent();
+        let (_, graph) = self.store.graph(project)?;
+        let choice = graph.task(task).and_then(|task| task.model.as_ref());
+        let name = choice.and_then(|choice| choice.name.as_deref());
+        // The names are only about Claude.
+        let Some(name) = name.filter(|_| config.provider == Provider::Claude) else {
+            return Ok(default);
+        };
+        if let Ok(offered) = config.offered_model(name) {
+            return Ok(config.agent_with(offered));
+        }
+        let text = format!(
+            "Task {} uses the default model, because your settings have no model {name} any more",
+            task.0
+        );
+        self.log(project, &text)?;
+        Ok(default)
     }
 
     /// Answers an agent. Its token says who it is, and so what it may do.
@@ -1602,6 +1641,7 @@ fn parse<T: serde::de::DeserializeOwned>(line: &str) -> Result<T> {
 pub(crate) mod tests {
     use super::*;
     use crate::config::PROJECT_FILE;
+    use choreographer_core::protocol::LogEntry;
     use std::time::SystemTime;
 
     pub(crate) fn state(directory: &Path) -> (Paths, State) {
@@ -1717,6 +1757,58 @@ pub(crate) mod tests {
         let second = start(&mut state);
         assert_eq!(second.context.agent.provider(), Provider::Codex);
         assert_eq!(second.assignment.session, None);
+    }
+
+    #[test]
+    fn a_task_keeps_its_model_until_the_settings_lose_it() {
+        let temp = tempfile::tempdir().unwrap();
+        let (paths, mut state) = state(temp.path());
+        let project = state.store.project_at(temp.path()).unwrap().id;
+        let small = "[[claude.models]]\nname = 'small'\nmodel = 'haiku'\ngood_for = 'texts'";
+        let settings = |models: &str| format!("[claude]\nmodel = 'opus'\n{models}");
+        write_earlier(paths.config(), &settings(small));
+        state.reload(&paths);
+        let edits = [
+            r#"{"edit":"add_task","key":"a","title":"Task"}"#,
+            r#"{"edit":"set_specification","task":"a","specification":"x"}"#,
+        ];
+        let edits = edits.map(|edit| serde_json::from_str(edit).unwrap());
+        let change = crate::store::Change {
+            project,
+            base: 0,
+            edits: &edits,
+            reason: "Test",
+            author: Author::User,
+            run: None,
+        };
+        state.store.change(&change).unwrap();
+        let task = TaskId(1);
+        let name = Some("small".to_owned());
+        let chose = state.store.choose_model(project, task, name).unwrap();
+        assert!(chose.is_some());
+        let id = state.store.assign(project, task).unwrap();
+        // Runs the task once, and returns the model of its worker and of a reviewer.
+        let run = |state: &mut State| {
+            let assignment = state.store.assignment(id).unwrap();
+            let stored = state.store.project(project).unwrap();
+            let job = state.job(&paths, stored, assignment, Some(1)).unwrap();
+            state.end_run(id, &RunEnd::Interrupted, None, None).unwrap();
+            let Agent::Claude(claude) = job.context.agent else {
+                panic!("it is Claude");
+            };
+            [Role::Worker, Role::Reviewer].map(|role| claude.settings_for(role).model.unwrap())
+        };
+        for _ in 0..2 {
+            assert_eq!(run(&mut state), ["haiku", "opus"]);
+        }
+        assert!(state.store.choose_model(project, task, None).is_err());
+
+        write_earlier(paths.config(), &settings(""));
+        state.reload(&paths);
+        assert_eq!(run(&mut state), ["opus", "opus"]);
+        let log = state.store.history(project, 10).unwrap();
+        let is_said = |entry: &LogEntry| entry.message.contains("no model small any more");
+        assert_eq!(log.iter().filter(|entry| is_said(entry)).count(), 1);
     }
 
     /// The file can change after a project was found ready, so call `job` without that check.

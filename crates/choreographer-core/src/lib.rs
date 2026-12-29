@@ -5,6 +5,7 @@ pub mod assignment;
 pub mod graph;
 pub mod image;
 pub mod limits;
+pub mod model;
 pub mod progress;
 pub mod project;
 pub mod protocol;

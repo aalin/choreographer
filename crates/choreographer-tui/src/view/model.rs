@@ -52,7 +52,7 @@ pub fn of_work(work: &Assignment) -> Option<String> {
 
 /// A readable name, such as "Opus 5.6" for `claude-opus-5-6`. Names that do not follow this
 /// pattern stay as they are. Returns nothing if nothing of it is visible.
-fn name(model: &str) -> Option<String> {
+pub fn name(model: &str) -> Option<String> {
     let model = model.replace(char::is_control, "");
     let model = model.trim();
     (!model.is_empty()).then(|| readable(model).unwrap_or_else(|| cut(model, MAX)))

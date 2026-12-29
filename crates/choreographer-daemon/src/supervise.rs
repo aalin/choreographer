@@ -321,7 +321,7 @@ impl Server {
             return Ok(RunEnd::Crashed);
         }
         Ok(match &turn.error {
-            Some(error) => RunEnd::Failed(error.clone()),
+            Some(error) => RunEnd::Failed(agent.explain(context.role, error.clone())),
             None if turn.finished => RunEnd::Incomplete,
             // Shells and agents report a signal as 128 plus its number.
             None if status.signal().is_some() || status.code() > Some(128) => RunEnd::Crashed,

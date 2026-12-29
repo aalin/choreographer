@@ -12,6 +12,7 @@ mod graph;
 mod help;
 mod idle;
 mod model;
+mod models;
 pub mod output;
 mod plan;
 mod pointed;
@@ -1114,6 +1115,13 @@ fn pane_hints(app: &App, pane: Pane, has_more: bool) -> Vec<Hint> {
 }
 
 fn details_hints(app: &App) -> Vec<Hint> {
+    if app.model_list.is_some() {
+        return vec![
+            ("\u{2191}\u{2193}", "move"),
+            ("enter", "choose"),
+            ("esc", "keep"),
+        ];
+    }
     let mut hints = Vec::new();
     match app.related_row() {
         Some(Row::Task(..)) => hints.push(("enter", "open task")),
@@ -1123,6 +1131,7 @@ fn details_hints(app: &App) -> Vec<Hint> {
     }
     hints.extend(work_hints(app));
     hints.extend(hold_hint(app));
+    hints.extend(app.model_task().map(|_| ("M", "model")));
     if app.view() == View::Output && app.output.can_fold() {
         hints.push(match app.output.all_open() {
             true => ("e", "close all"),

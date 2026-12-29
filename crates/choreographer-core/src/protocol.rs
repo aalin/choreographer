@@ -9,6 +9,7 @@ use crate::assignment::{Assignment, AssignmentId, Outcome, Question, Review};
 use crate::graph::{Edit, Graph, Progress, Proposal, ProposalId, Readiness, TaskId};
 use crate::image::{Image, ImageId, NewImage};
 use crate::limits::Limits;
+use crate::model::Offered;
 use crate::progress::ProgressReport;
 use crate::project::{Project, ProjectId};
 use crate::question::{Answer, Part, Pointer, QuestionId};
@@ -18,7 +19,7 @@ use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
 
 /// Increase this whenever a message changes in a way that older programs cannot read.
-pub const PROTOCOL: u32 = 18;
+pub const PROTOCOL: u32 = 19;
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Hello {
@@ -161,6 +162,13 @@ pub enum Command {
     ReleaseTask {
         path: PathBuf,
         task: TaskId,
+    },
+    /// Choose one of the offered models for a task that no worker has yet, or without a name the
+    /// setting for workers.
+    ChooseModel {
+        path: PathBuf,
+        task: TaskId,
+        model: Option<String>,
     },
     /// Attach images to a task of the plan, and take others away from it. A worker that already has
     /// the task hears about them in its next turn.
@@ -462,12 +470,14 @@ pub struct Opened {
 
 /// The global settings for clients. They come from the daemon, so that a mistake in the file has
 /// the same effect everywhere.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ClientSettings {
     /// The terminal tells the user when something needs them.
     pub notifications: bool,
     /// Panes slide in and out, and NEEDS YOU pulses.
     pub animations: bool,
+    /// The models that can be chosen for a task.
+    pub models: Vec<Offered>,
 }
 
 /// What the planner does while it writes nothing.

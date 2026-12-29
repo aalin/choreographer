@@ -435,7 +435,17 @@ fn planning_tools() -> Value {
                     "items": text,
                     "description": "The files and directories where the main changes will be, relative to the project and without patterns. The task does not start while work on the same paths goes on."
                 },
-                "agent_review": { "type": "boolean", "description": "An agent may review the work instead of the user." }
+                "agent_review": { "type": "boolean", "description": "An agent may review the work instead of the user." },
+                "model": {
+                    "type": "object",
+                    "description": "Another model for the worker. Only possible if the user's settings offer some. Leave it out for the user's default. It does not replace what the user chose for the task.",
+                    "properties": {
+                        "name": { "type": "string", "description": "The name of an offered model." },
+                        "reason": { "type": "string", "description": "Why it fits this task, in a few words for the user." }
+                    },
+                    "required": ["name", "reason"],
+                    "additionalProperties": false
+                }
             }),
             &["task", "specification"]
         ),
@@ -820,6 +830,7 @@ mod tests {
             "into" => json!([{"key": "a", "title": "A", "description": "", "depends_on": ["b"]}]),
             "task" | "milestone" | "before" => json!(1),
             "agent_review" => json!(true),
+            "model" => json!({"name": "small", "reason": "only a text changes"}),
             "paths" => json!(["src/app", "docs/mcp.md"]),
             "images" => json!([1, 2]),
             _ => json!("text"),

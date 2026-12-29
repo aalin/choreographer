@@ -60,6 +60,8 @@ pub enum Target {
     Newest,
     /// Chooses an answer in the list.
     Choice(Spot),
+    /// Chooses the model in this row of the list for a task.
+    Model(usize),
     /// Removes this image from the message that the user writes.
     Image(usize),
     /// Reads on in the notices, or asks whether their commands are allowed.

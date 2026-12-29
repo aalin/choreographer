@@ -4,7 +4,7 @@ use super::related::{Linked, image_lines, list_lines, reveal};
 use super::state::{self, State};
 use super::{
     SELECTED, UNSENT, cut, draw_rows, draw_scrollbar, draw_selectable, from_edge, from_top,
-    is_unsent, mark_place, sentence, style, usage, with_bar, wrap, wrap_lines,
+    is_unsent, mark_place, models, sentence, style, usage, with_bar, wrap, wrap_lines,
 };
 use crate::app::related::{List, Related};
 use crate::app::scrollbars::Scrolled;
@@ -247,6 +247,10 @@ pub fn draw_task(
     title: Option<&str>,
     area: Rect,
 ) -> Option<&'static str> {
+    if let Some(list) = app.model_list.as_ref().filter(|list| list.task == task.id) {
+        models::draw_list(frame, app, list, area);
+        return None;
+    }
     let width = area.width as usize;
     let mut lines: Vec<Linked> = Vec::new();
     if let Some(title) = title {
@@ -258,6 +262,11 @@ pub fn draw_task(
         let style = Style::new().fg(theme::SECONDARY);
         let usage = wrap_lines(&format!("Usage: {usage}"), width, style).into_iter();
         lines.extend(usage.map(|line| (line, None)));
+        lines.push((Line::default(), None));
+    }
+    let model = models::lines(app, task, width);
+    if !model.is_empty() {
+        lines.extend(model.into_iter().map(|line| (line, None)));
         lines.push((Line::default(), None));
     }
     let plain = |text: &str| -> Vec<Linked> {

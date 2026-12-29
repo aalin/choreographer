@@ -541,6 +541,7 @@ fn a_movement_ends_at_its_target_if_animations_are_turned_off() {
         let settings = ClientSettings {
             animations,
             notifications: true,
+            models: Vec::new(),
         };
         event(&mut stage.app, Event::SettingsChanged { settings });
     };

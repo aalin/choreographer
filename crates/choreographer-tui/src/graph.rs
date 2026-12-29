@@ -339,6 +339,7 @@ pub mod tests {
             specification: None,
             paths: Default::default(),
             agent_review: false,
+            model: None,
             depends_on: needs.iter().copied().map(TaskId).collect(),
             on_hold: None,
             images: Vec::new(),

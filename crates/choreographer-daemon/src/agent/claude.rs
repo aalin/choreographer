@@ -25,6 +25,20 @@ pub const PIECE: &str = "stream_event";
 
 pub const LOST_SESSION: &str = "No conversation found";
 
+/// Part of the error if the model does not exist, or not for this user.
+const UNKNOWN_MODEL: &str = "issue with the selected model";
+
+/// Says what the user can do about an error. Claude's own advice is for its command line.
+pub fn explain(claude: &Claude, role: Role, error: String) -> String {
+    match claude.settings_for(role).model {
+        Some(model) if error.contains(UNKNOWN_MODEL) => format!(
+            "Claude cannot use the model {model:?}. It may not exist, or you may not have access \
+             to it. Correct its name under [claude] in your config.toml, then try again."
+        ),
+        _ => error,
+    }
+}
+
 pub fn command(claude: &Claude, launch: &Launch<'_>) -> Result<Command> {
     let mcp_config = launch.files.join("mcp.json");
     write_mcp_config(launch, &mcp_config)?;
@@ -63,8 +77,12 @@ pub fn command(claude: &Claude, launch: &Launch<'_>) -> Result<Command> {
         // The user reads its messages while it writes them.
         command.arg("--include-partial-messages");
     }
-    if let Some(model) = &claude.model {
+    let settings = claude.settings_for(launch.role);
+    if let Some(model) = &settings.model {
         command.args(["--model", model]);
+    }
+    if let Some(effort) = settings.effort {
+        command.args(["--effort", effort.as_str()]);
     }
     if let Some(cost) = launch.cost_usd {
         command.args(["--max-budget-usd", &cost.to_string()]);
@@ -261,7 +279,10 @@ fn finished(event: &Value) -> AgentEvent {
 mod tests {
     use super::super::tests::{arguments, launch, log, read, shown};
     use super::*;
+    use crate::agent::Agent;
+    use crate::config::GlobalConfig;
     use crate::images::Attached;
+    use choreographer_core::model::Offered;
 
     #[test]
     fn each_role_gets_its_tools_and_the_token_stays_in_a_private_file() {
@@ -289,6 +310,69 @@ mod tests {
             let config = std::fs::read_to_string(file).unwrap();
             assert!(config.contains("secret-token") && config.contains(role.as_str()));
         }
+    }
+
+    #[test]
+    fn each_role_gets_its_model_and_effort() {
+        const ROLES: [Role; 4] = [Role::Planner, Role::Worker, Role::Reviewer, Role::Comparer];
+        let temp = tempfile::tempdir().unwrap();
+        let options = |claude: &Claude, role| {
+            let line = arguments(&command(claude, &launch(role, temp.path())).unwrap());
+            let start = line.iter().position(|a| a == "--model" || a == "--effort");
+            line[start.unwrap_or(line.len())..].join(" ")
+        };
+        let own = "model = 'opus'
+            planner = { effort = 'max' }
+            worker = { model = 'sonnet', effort = 'high' }
+            reviewer = { model = 'haiku' }";
+        for (settings, expected) in [
+            ("", [""; 4]),
+            ("model = 'opus'", ["--model opus"; 4]),
+            ("worker = { effort = 'low' }", ["", "--effort low", "", ""]),
+            (
+                own,
+                [
+                    "--model opus --effort max",
+                    "--model sonnet --effort high",
+                    "--model haiku",
+                    "--model haiku",
+                ],
+            ),
+        ] {
+            let text = format!("[claude]\n{settings}");
+            let config: GlobalConfig = toml::from_str(&text).unwrap();
+            let found = ROLES.map(|role| options(&config.claude, role));
+            assert_eq!(found, expected, "{settings}");
+        }
+        // The choice for a task replaces both settings, but only those for workers.
+        let config: GlobalConfig = toml::from_str(&format!("[claude]\n{own}")).unwrap();
+        let small = Offered {
+            name: "small".into(),
+            model: "tiny".into(),
+            effort: None,
+            good_for: "texts".into(),
+        };
+        let Agent::Claude(claude) = config.agent_with(&small) else {
+            panic!("it is Claude");
+        };
+        assert_eq!(options(&claude, Role::Worker), "--model tiny");
+        assert_eq!(options(&claude, Role::Reviewer), "--model haiku");
+    }
+
+    #[test]
+    fn a_model_that_does_not_exist_is_explained() {
+        let claude = Claude {
+            model: Some("opsu".into()),
+            ..Claude::default()
+        };
+        let error = "There's an issue with the selected model (opsu). It may not exist or you \
+                     may not have access to it. Run --model to pick a different model.";
+        let explained = explain(&claude, Role::Worker, error.into());
+        assert!(
+            explained.contains("cannot use the model \"opsu\""),
+            "{explained}"
+        );
+        assert_eq!(explain(&claude, Role::Worker, "other".into()), "other");
     }
 
     #[test]

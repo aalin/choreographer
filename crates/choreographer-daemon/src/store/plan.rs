@@ -105,7 +105,13 @@ impl Store {
                 change.base
             )));
         }
-        let next = apply(&transaction, change.project, &graph, change.edits)?;
+        let next = apply(
+            &transaction,
+            change.project,
+            &graph,
+            change.edits,
+            change.author,
+        )?;
         if change.author == Author::User || !change.edits.iter().any(Edit::needs_approval) {
             let revision = add_revision(&transaction, change, &next)?;
             transaction.commit()?;
@@ -153,7 +159,13 @@ impl Store {
             }
         }
         for proposal in &mut proposals {
-            let result = apply(&transaction, project, &graph, &proposal.edits);
+            let result = apply(
+                &transaction,
+                project,
+                &graph,
+                &proposal.edits,
+                proposal.author,
+            );
             proposal.result = result.map_err(|error| error.0);
         }
         transaction.rollback()?;
@@ -181,13 +193,14 @@ impl Store {
                 "the graph has changed. Look at the proposal again".into(),
             ));
         }
-        let next = apply(&transaction, project, &graph, &edits)?;
+        let author = known_author(&author)?;
+        let next = apply(&transaction, project, &graph, &edits, author)?;
         let change = Change {
             project,
             base: revision,
             edits: &edits,
             reason: &reason,
-            author: known_author(&author)?,
+            author,
             run: run.map(RunId),
         };
         let number = add_revision(&transaction, &change, &next)?;
@@ -222,7 +235,7 @@ impl Store {
             description: description.into(),
             depends_on: Vec::new(),
         }];
-        let next = apply(&transaction, project, &graph, &edits)?;
+        let next = apply(&transaction, project, &graph, &edits, Author::User)?;
         let task = next.tasks.last().expect("a task was added").id;
         let change = Change {
             project,
@@ -283,6 +296,24 @@ impl Store {
         })
     }
 
+    /// Chooses an offered model for a task, or without a name the setting for workers.
+    pub fn choose_model(
+        &mut self,
+        project: ProjectId,
+        task: TaskId,
+        model: Option<String>,
+    ) -> Result<Option<String>> {
+        let what = match &model {
+            Some(name) => format!("the model {name}"),
+            None => "the default model".into(),
+        };
+        let task_id = task;
+        let task = Reference::Id(task.0);
+        self.choose(project, Edit::SetModel { task, model }, |graph| {
+            format!("chose {what} for {}", name(graph, task_id))
+        })
+    }
+
     /// Makes an edit for the user on top of the newest graph, whatever changed since they saw it.
     /// `describe` says what was done, given the new graph. Returns that text, or nothing if the
     /// edit changes nothing.
@@ -295,7 +326,7 @@ impl Store {
         let transaction = self.db.transaction()?;
         let (base, graph) = newest(&transaction, project)?;
         let edits = [edit];
-        let next = apply(&transaction, project, &graph, &edits).map_err(|error| {
+        let next = apply(&transaction, project, &graph, &edits, Author::User).map_err(|error| {
             // The user made no list of edits.
             Error(error.0.trim_start_matches("edit 1: ").into())
         })?;
@@ -318,8 +349,8 @@ impl Store {
         Ok(Some(done))
     }
 
-    /// The reasons of the revisions in which the user moved a task, put it on hold, released it or
-    /// changed its images, and which the planner does not know yet, oldest first. Like messages,
+    /// The reasons of the revisions in which the user moved a task, put it on hold, released it,
+    /// changed its images or chose its model, and which the planner does not know yet, oldest first. Like messages,
     /// they count as known once a turn that began after them has completed.
     pub fn unread_choices(&self, project: ProjectId) -> Result<Vec<String>> {
         let sql = "SELECT reason, edits FROM revisions
@@ -334,10 +365,14 @@ impl Store {
         while let Some(row) = rows.next()? {
             let edits: Vec<Edit> = from_json(&row.get::<_, String>("edits")?)?;
             let is_choice = |edit: &Edit| {
-                use Edit::{HoldTask, MoveTask, ReleaseTask, SetImages};
+                use Edit::{HoldTask, MoveTask, ReleaseTask, SetImages, SetModel};
                 matches!(
                     edit,
-                    MoveTask { .. } | HoldTask { .. } | ReleaseTask { .. } | SetImages { .. }
+                    MoveTask { .. }
+                        | HoldTask { .. }
+                        | ReleaseTask { .. }
+                        | SetImages { .. }
+                        | SetModel { .. }
                 )
             };
             if edits.iter().any(is_choice) {
@@ -428,6 +463,7 @@ fn apply(
     project: ProjectId,
     graph: &Graph,
     edits: &[Edit],
+    author: Author,
 ) -> Result<Graph> {
     let progress = progress(transaction, project)?;
     let progress = |id| progress.get(&id).copied().unwrap_or(Progress::Open);
@@ -436,7 +472,7 @@ fn apply(
         project,
         error: None,
     };
-    let result = graph.apply(edits, &progress, &mut numbers);
+    let result = graph.apply(edits, author, &progress, &mut numbers);
     match numbers.error {
         Some(error) => Err(error.into()),
         None => result.map_err(Error),
@@ -604,6 +640,7 @@ mod tests {
             specification: "How".into(),
             paths: vec!["src".into()],
             agent_review: false,
+            model: None,
         }
     }
 

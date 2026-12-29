@@ -5,6 +5,7 @@
 
 use crate::assignment::AssignmentState;
 use crate::image::{Image, ImageId};
+use crate::model::{Choice, Named};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -39,6 +40,9 @@ pub struct Task {
     /// The planner thinks that an agent can review the work instead of the user.
     #[serde(default)]
     pub agent_review: bool,
+    /// Which model works on it. Without a choice, it is the setting for workers.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub model: Option<Choice>,
     pub depends_on: BTreeSet<TaskId>,
     /// The task does not start until it is released. The text says why, and may be empty.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -52,7 +56,12 @@ impl Task {
     /// Also removes what belongs to the specification. Returns whether there was one.
     pub fn remove_specification(&mut self) -> bool {
         self.paths.clear();
+        self.model.take_if(|choice| !choice.is_of_user());
         self.specification.take().is_some()
+    }
+
+    fn has_choice_of_user(&self) -> bool {
+        self.model.as_ref().is_some_and(Choice::is_of_user)
     }
 
     /// Whether both tasks will probably change the same code.
@@ -146,9 +155,13 @@ pub enum Edit {
         paths: Vec<String>,
         #[serde(default)]
         agent_review: bool,
+        /// Does not replace what the user chose.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        model: Option<Named>,
     },
     /// Replaces a task by parts with the same scope. The parts inherit its place, its
-    /// dependencies, its images and that it is on hold. What depended on the task depends on all parts.
+    /// dependencies, its images, the model that the user chose and that it is on hold. What depended
+    /// on the task depends on all parts.
     SplitTask { task: Reference, into: Vec<Part> },
     /// Changes when a task starts. It is placed in front of `before`, or at the end.
     MoveTask {
@@ -167,6 +180,12 @@ pub enum Edit {
     SetImages {
         task: Reference,
         images: Vec<ImageId>,
+    },
+    /// Chooses the model for the user, or the setting for workers. Agents name one in
+    /// `SetSpecification` instead.
+    SetModel {
+        task: Reference,
+        model: Option<String>,
     },
 }
 
@@ -315,10 +334,11 @@ impl Graph {
         }
     }
 
-    /// Makes all edits, or none. A task that is not open cannot be changed any more.
+    /// Makes all edits of `author`, or none. A task that is not open cannot be changed any more.
     pub fn apply(
         &self,
         edits: &[Edit],
+        author: Author,
         progress: &ProgressOf<'_>,
         numbers: &mut dyn Numbers,
     ) -> Result<Graph, String> {
@@ -329,6 +349,7 @@ impl Graph {
             graph: self.clone(),
             tasks: BTreeMap::new(),
             milestones: BTreeMap::new(),
+            author,
             progress,
         };
         // First give everything new a number, so that edits can refer to it in any order.
@@ -646,6 +667,9 @@ impl Graph {
                 paths.join(", ")
             )));
         }
+        if let Some(choice) = &task.model {
+            lines.push(Detail::Line(format!("Model: {choice}")));
+        }
         if !task.images.is_empty() {
             let images = task.images.iter();
             let images: Vec<_> = images
@@ -672,6 +696,7 @@ struct Change<'a> {
     /// The numbers of what this change adds, by the key that the author chose.
     tasks: BTreeMap<String, TaskId>,
     milestones: BTreeMap<String, MilestoneId>,
+    author: Author,
     progress: &'a ProgressOf<'a>,
 }
 
@@ -748,6 +773,7 @@ impl Change<'_> {
                     specification: None,
                     paths: BTreeSet::new(),
                     agent_review: false,
+                    model: None,
                     depends_on: self.ids(depends_on)?,
                     on_hold: None,
                     images: Vec::new(),
@@ -791,6 +817,7 @@ impl Change<'_> {
                 specification,
                 paths,
                 agent_review,
+                model,
             } => {
                 let index = self.open_task(task)?;
                 let task = &mut self.graph.tasks[index];
@@ -800,6 +827,16 @@ impl Change<'_> {
                     .map(|path| clean_path(path))
                     .collect::<Result<_, _>>()?;
                 task.agent_review = *agent_review;
+                if model.is_some() && self.author == Author::User || !task.has_choice_of_user() {
+                    let choice = model.as_ref().map(|named| {
+                        Ok::<_, String>(Choice {
+                            name: Some(filled(&named.name)?),
+                            by: self.author,
+                            reason: one_line(&filled(&named.reason)?),
+                        })
+                    });
+                    task.model = choice.transpose()?;
+                }
             }
             Edit::SplitTask { task, into } => self.split(task, into)?,
             Edit::MoveTask { task, before } => {
@@ -817,9 +854,7 @@ impl Change<'_> {
             }
             Edit::HoldTask { task, reason } => {
                 let index = self.open_task(task)?;
-                // It is shown in one line.
-                let words: Vec<_> = reason.split_whitespace().collect();
-                self.graph.tasks[index].on_hold = Some(words.join(" "));
+                self.graph.tasks[index].on_hold = Some(one_line(reason));
             }
             Edit::ReleaseTask { task } => {
                 // Only an open task can be on hold, and a task that is not can stay as it is.
@@ -842,6 +877,19 @@ impl Change<'_> {
                     }
                 }
                 task.images = found;
+            }
+            Edit::SetModel { task, model } => {
+                if self.author != Author::User {
+                    return Err("only the user can use set_model. Name the model in \
+                                set_specification instead"
+                        .into());
+                }
+                let index = self.open_task(task)?;
+                self.graph.tasks[index].model = Some(Choice {
+                    name: model.clone(),
+                    by: Author::User,
+                    reason: String::new(),
+                });
             }
         }
         Ok(())
@@ -874,6 +922,7 @@ impl Change<'_> {
                 specification: None,
                 paths: BTreeSet::new(),
                 agent_review: false,
+                model: whole.model.clone().filter(Choice::is_of_user),
                 depends_on,
                 on_hold: whole.on_hold.clone(),
                 images: whole.images.clone(),
@@ -946,6 +995,11 @@ impl Change<'_> {
             .transpose()?;
         Ok(index.map(|index| self.graph.milestones[index].id))
     }
+}
+
+/// For a text that is shown in one line.
+fn one_line(text: &str) -> String {
+    text.split_whitespace().collect::<Vec<_>>().join(" ")
 }
 
 fn filled(text: &str) -> Result<String, String> {
@@ -1043,7 +1097,12 @@ mod tests {
         progress: &ProgressOf<'_>,
     ) -> Result<Graph, String> {
         let highest = graph.tasks.iter().map(|task| task.id.0).max();
-        graph.apply(edits, progress, &mut Counter(highest.unwrap_or(0)))
+        graph.apply(
+            edits,
+            Author::Planner,
+            progress,
+            &mut Counter(highest.unwrap_or(0)),
+        )
     }
 
     /// Tasks 1 <- 2 <- 3.
@@ -1104,6 +1163,7 @@ mod tests {
             specification,
             paths: Vec::new(),
             agent_review: false,
+            model: None,
         };
         let graph = apply(&chain(), &[edit]).unwrap();
         let readiness = |first| {
@@ -1143,6 +1203,7 @@ mod tests {
                 specification: "New".into(),
                 paths: Vec::new(),
                 agent_review: false,
+                model: None,
             },
             needs(1, &[]),
         ] {
@@ -1256,6 +1317,7 @@ mod tests {
             specification: "Do it".into(),
             paths: vec!["src".into()],
             agent_review: true,
+            model: None,
         };
         let old = apply(&chain(), &[specified]).unwrap();
         let next = apply(&old, &[place(3, Some(1))]).unwrap();
@@ -1314,6 +1376,7 @@ mod tests {
             specification: "Do it".into(),
             paths: vec!["src".into()],
             agent_review: true,
+            model: None,
         };
         let old = apply(&chain(), &[specified]).unwrap();
         for edit in [hold(2, ""), release(2)] {
@@ -1382,6 +1445,7 @@ mod tests {
             specification: "Old".into(),
             paths: vec!["src".into()],
             agent_review: false,
+            model: None,
         };
         let update = Edit::UpdateTask {
             task: task(),
@@ -1591,6 +1655,7 @@ mod tests {
             specification: "Do it".into(),
             paths: paths.iter().map(|&path| path.into()).collect(),
             agent_review: false,
+            model: None,
         };
         assert!(!edit.needs_approval());
         Ok(apply(&chain(), &[edit])?.tasks.remove(0))

@@ -281,6 +281,14 @@ impl Agent {
         Ok(command)
     }
 
+    /// An error of the agent in words that help the user.
+    pub fn explain(&self, role: Role, error: String) -> String {
+        match self {
+            Self::Claude(settings) => claude::explain(settings, role, error),
+            Self::Codex(_) => error,
+        }
+    }
+
     /// Whether the agent could not continue a session because it does not know it.
     pub fn lost_session(&self, errors: &str) -> bool {
         errors.contains(match self {

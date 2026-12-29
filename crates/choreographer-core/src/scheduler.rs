@@ -257,6 +257,7 @@ mod tests {
             specification: Some("Do it".into()),
             paths: paths.iter().map(|&path| path.into()).collect(),
             agent_review: false,
+            model: None,
             depends_on: Default::default(),
             on_hold: None,
             images: Vec::new(),

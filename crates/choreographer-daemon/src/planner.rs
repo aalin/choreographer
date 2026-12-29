@@ -12,7 +12,8 @@ use crate::{Error, Result};
 use choreographer_client::Paths;
 use choreographer_core::activity::{CallState, Log};
 use choreographer_core::assignment::{AssignmentId, RunEnd};
-use choreographer_core::graph::{Author, Graph, Progress, Readiness, Task, TaskId};
+use choreographer_core::graph::{Author, Edit, Graph, Progress, Readiness, Task, TaskId};
+use choreographer_core::model::Offered;
 use choreographer_core::project::{Intent, ProjectId};
 use choreographer_core::protocol::{
     ChatMessage, Event, Plan, PlanCall, Speaker, TalkCall, TaskState,
@@ -257,6 +258,11 @@ impl State {
                  withdraw_question what is settled by now:\n\n{}",
                 list_questions(&open)
             ));
+        }
+        // Not in the instructions, because a change there makes the cache of the session useless.
+        let offered = self.global.config.offered_models();
+        if !offered.is_empty() && (session.is_none() || !wanted.is_empty()) {
+            parts.push(offer(offered));
         }
         let view = self.view(&project)?;
         let (revision, _) = self.store.graph(id)?;
@@ -713,6 +719,14 @@ impl State {
                 if reason.is_empty() {
                     return Err(Error("the reason is empty".into()));
                 }
+                for edit in &edits {
+                    if let Edit::SetSpecification {
+                        model: Some(named), ..
+                    } = edit
+                    {
+                        self.global.config.offered_model(named.name.trim())?;
+                    }
+                }
                 let decision = self.store.change(&Change {
                     project,
                     base: revision,
@@ -749,6 +763,21 @@ impl State {
             }
         }
     }
+}
+
+/// Tells the planner which models it can choose for a task.
+fn offer(models: &[Offered]) -> String {
+    let models = models.iter();
+    let models: Vec<_> = models
+        .map(|offered| format!("- {}: {}", offered.name, offered.good_for))
+        .collect();
+    format!(
+        "The user offers these models for tasks:\n\n{}\n\n\
+         You can name one as model in set_specification, with a short reason. Choose a cheaper one \
+         only for a small, clear task with little risk. Otherwise leave it out, and the task gets \
+         the user's default for workers.",
+        models.join("\n")
+    )
 }
 
 /// What a worker did, in one text for each entry and without results.
@@ -936,6 +965,72 @@ mod tests {
             assert!(planner.state.runs.is_empty(), "it is not tried in a loop");
             job = planner.turn(Some(MAX_CONTEXT + 1)).unwrap();
         }
+    }
+
+    #[test]
+    fn the_planner_chooses_a_model_unless_the_user_did() {
+        let temp = tempfile::tempdir().unwrap();
+        let mut planner = Planner::new(temp.path());
+        planner.say(Speaker::User, "Hello");
+        assert!(!planner.start().prompt.contains("offers these models"));
+        let offered = Offered {
+            name: "small".into(),
+            model: "haiku".into(),
+            effort: None,
+            good_for: "cheap, for small tasks".into(),
+        };
+        planner.state.global.config.claude.models = vec![offered];
+        assert!(
+            planner
+                .start()
+                .prompt
+                .contains("- small: cheap, for small tasks")
+        );
+        // The session knows it already, and no task needs a specification.
+        planner.turn(Some(1));
+        planner.say(Speaker::User, "Hello again");
+        assert!(!planner.start().prompt.contains("offers these models"));
+
+        let project = planner.project;
+        let state = &mut planner.state;
+        let change = |state: &mut State, author, edit: Value| {
+            let (revision, _) = state.store.graph(project).unwrap();
+            let call = PlanCall::ChangePlan {
+                revision,
+                reason: "Test".into(),
+                edits: vec![serde_json::from_value(edit).unwrap()],
+            };
+            state.plan_call(project, author, None, call)
+        };
+        let add = json!({ "edit": "add_task", "key": "a", "title": "New" });
+        change(state, Author::User, add).unwrap();
+        let specify = |model: Value| json!({ "edit": "set_specification", "task": 1, "specification": "x", "model": model });
+        let named = |name: &str| specify(json!({ "name": name, "reason": "only a text" }));
+        let chosen = |state: &State| {
+            let (_, graph) = state.store.graph(project).unwrap();
+            graph.tasks[0].model.as_ref().map(ToString::to_string)
+        };
+
+        let error = change(state, Author::Planner, named("tiny")).unwrap_err();
+        assert!(
+            error.0.contains("\"tiny\"") && error.0.ends_with("offer: small"),
+            "{error}"
+        );
+        let answer = change(state, Author::Planner, named("small")).unwrap();
+        assert!(answer.starts_with("Applied"), "{answer}");
+        let by_planner = "small, chosen by the planner: only a text";
+        assert_eq!(chosen(state).as_deref(), Some(by_planner));
+        change(state, Author::Planner, specify(Value::Null)).unwrap();
+        assert_eq!(chosen(state), None);
+
+        let task = TaskId(1);
+        state.store.choose_model(project, task, None).unwrap();
+        change(state, Author::Planner, named("small")).unwrap();
+        assert_eq!(chosen(state).as_deref(), Some("default, chosen by you"));
+        let set = json!({ "edit": "set_model", "task": 1, "model": "small" });
+        assert!(change(state, Author::Planner, set).is_err());
+        let choices = state.store.unread_choices(project).unwrap();
+        assert_eq!(choices, ["Chose the default model for task 1 (New)"]);
     }
 
     #[test]
