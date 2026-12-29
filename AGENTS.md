@@ -103,7 +103,7 @@ Search in them for your topic instead of reading them as a whole.
 - `docs/quirks.md`: surprises with agents, processes, git, terminals and tests. Before you work on one of these, or when something behaves strangely.
 - `docs/mcp.md`: setup, tools and limits of connected agents. When you change their tools.
 - `docs/lessons-risks-questions.md`: known risks and open questions. When you make a decision about the product.
-- `docs/decisions/`: experiments with Claude Code (0001), Codex (0002), stopping agents (0003) and worktrees with build output (0004). Before you change those parts.
+- `docs/decisions/`: experiments with Claude Code (0001), Codex (0002), stopping agents (0003), worktrees with build output (0004), and weave and sem (0005). Before you change those parts.
 - `README.md`: how the program is used. When the user will see your change.
 
 ## Keep this file up to date
