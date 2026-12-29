@@ -1,7 +1,7 @@
 //! What unfinished work has changed so far.
 
 use super::review::{NEW, draw_changes};
-use super::{cut, draw_lines};
+use super::{cut, draw_rows};
 use crate::app::App;
 use crate::review::Kind;
 use crate::so_far::Shown;
@@ -43,7 +43,7 @@ pub fn draw_so_far(frame: &mut Frame<'_>, app: &App, work: &Assignment, area: Re
     }
     let top: Vec<Line<'_>> = vec![cut(&count, width).into(), below.into()];
     let Some(shown) = shown.filter(|shown| !shown.reviewing.rows.is_empty()) else {
-        draw_lines(frame, top, 0, area);
+        draw_rows(frame, top, area);
         return;
     };
     let reviewing = &shown.reviewing;

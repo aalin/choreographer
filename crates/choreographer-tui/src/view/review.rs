@@ -3,6 +3,7 @@
 use super::code::mark;
 use super::{UNSENT, cut, draw_recorded, draw_scrollbar, from_edge, wrap, wrap_lines};
 use crate::app::App;
+use crate::app::scrollbars::Scrolled;
 use crate::form::Purpose;
 use crate::mouse::Target;
 use crate::review::{Kind, Reviewing};
@@ -18,6 +19,8 @@ use std::collections::BTreeMap;
 
 /// The columns for a line number and the sign of a change.
 const MARGIN: usize = 8;
+/// How many rows above and below the cursor are checked for their height. It is more than a page.
+const NEAR: usize = 12;
 /// Marks what the user has not seen before.
 pub const NEW: &str = "\u{258c}";
 
@@ -55,6 +58,25 @@ pub fn draw_changes(
     // Only what can be visible is wrapped, because a diff can be very long.
     let cursor = reviewing.cursor;
     let row_with_comment = |index| row_with_comment(app, reviewing, drafts, index, width);
+    // Rows that need more lines than there are. No key moves over more than these at once.
+    let near = cursor.saturating_sub(NEAR)..(cursor + NEAR + 1).min(reviewing.rows.len());
+    let hidden = |index: usize| {
+        // Every line has at least one character, apart from a few empty ones.
+        let comments = [reviewing.comments.get(&index), drafts.get(&index)];
+        let comments = comments.into_iter().flatten().map(String::len);
+        let length = reviewing.rows[index].text.len() + comments.sum::<usize>();
+        let is_summary = reviewing.rows[index].kind == Kind::Summary;
+        if height == 0 || length + 4 < height && !is_summary {
+            return None;
+        }
+        let hidden = row_with_comment(index).len().saturating_sub(height);
+        (hidden > 0).then_some((index, hidden))
+    };
+    let mut high: BTreeMap<_, _> = near.filter_map(hidden).collect();
+    let inside = high.get(&cursor).copied().unwrap_or(0);
+    let inside = inside.min(reviewing.inside.get());
+    reviewing.inside.set(inside);
+    reviewing.height.set(height);
     if reviewing.holds.take() {
         let mut above = 0;
         let fits = |index: &usize| {
@@ -95,12 +117,16 @@ pub fn draw_changes(
     reviewing.above.set(above.count());
 
     let wide = from_edge(inner);
-    for (row, (index, _)) in wide.rows().zip(&lines) {
+    for (row, (index, _)) in wide.rows().zip(lines.iter().skip(inside)) {
         let row = Rect::new(row.x, row.y, row.width + 1, 1);
         app.hits.borrow_mut().add(row, Target::Row(*index));
     }
     // A row can be too long to be visible completely.
-    let cut = lines.get(height).map(|(index, _)| *index);
+    let cut = lines.get(inside + height).map(|(index, _)| *index);
+    let rest = cut.and_then(hidden);
+    high.extend(rest);
+    reviewing.high.replace(high);
+    reviewing.cut.set(rest.map(|(index, _)| index));
     let end = cut.or_else(|| lines.last().map(|(index, _)| index + 1));
     let end = end.unwrap_or(reviewing.rows.len());
     let visible = (end - top).max(1);
@@ -111,7 +137,7 @@ pub fn draw_changes(
     let with_index = |index| row_with_comment(index).into_iter().map(move |l| (index, l));
     let before: Vec<_> = (anchor.min(top)..top).flat_map(with_index).collect();
     let after = last + 1..(anchor + 1).min(reviewing.rows.len());
-    let first = before.len();
+    let first = before.len() + inside;
     let lines = before
         .into_iter()
         .chain(lines)
@@ -131,7 +157,26 @@ pub fn draw_changes(
     });
     let lines: Vec<_> = lines.collect();
     draw_recorded(frame, app, Region::Details, &lines, first, wide);
-    draw_scrollbar(frame, inner, top, visible, reviewing.rows.len());
+    // A line that goes on beyond an edge says so there.
+    let goes_on = |line: usize| {
+        let pair = lines.get(line.wrapping_sub(1)).zip(lines.get(line));
+        pair.is_some_and(|((above, _), (below, _))| above.0 == below.0)
+    };
+    for (line, y, symbol) in [
+        (first, wide.y, "\u{2191}"),
+        (first + height, wide.bottom().wrapping_sub(1), "\u{2193}"),
+    ] {
+        if height > 0 && goes_on(line) {
+            let cell = &mut frame.buffer_mut()[(wide.x, y)];
+            cell.set_symbol(symbol).set_fg(theme::HEADING);
+        }
+    }
+    // The handle only touches an end if there is nothing more in that direction.
+    let above = usize::from(inside > 0);
+    let below = usize::from(cut == Some(top) && top + 1 == reviewing.rows.len());
+    let count = above + reviewing.rows.len() + below;
+    let part = [above + top, visible, count];
+    draw_scrollbar(frame, &app.hits, Scrolled::Changes, inner, part);
 }
 
 /// Says if other work was merged since, and it is not sure that this work still fits.

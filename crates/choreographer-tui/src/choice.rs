@@ -2,8 +2,9 @@
 //! nothing about who asks, and `view/choice.rs` draws it.
 
 use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
-use std::cell::Cell;
+use std::cell::{Cell, RefCell};
 use std::collections::BTreeSet;
+use std::ops::Range;
 use std::time::{Duration, Instant};
 
 /// One of the questions.
@@ -114,6 +115,8 @@ pub struct Choice {
     /// How many lines of each are visible, so that no step skips any.
     pub question_room: Cell<usize>,
     pub option_room: Cell<usize>,
+    /// The lines of each option, one after another.
+    pub option_lines: RefCell<Vec<Range<usize>>>,
 }
 
 impl Choice {
@@ -134,6 +137,7 @@ impl Choice {
             option_hidden: Cell::new(0),
             question_room: Cell::new(0),
             option_room: Cell::new(0),
+            option_lines: RefCell::default(),
         }
     }
 
@@ -328,6 +332,37 @@ impl Choice {
                 return;
             }
         }
+    }
+
+    /// Shows a line of the options at the top. The current option stays visible, so another one
+    /// becomes the current one if that has to be.
+    pub fn show_option_line(&mut self, line: usize) {
+        let Some(state) = self.states.get_mut(self.current) else {
+            // The overview has no current row.
+            self.option_scroll.set(line);
+            return;
+        };
+        let lines = self.option_lines.borrow();
+        let room = self.option_room.get().max(1);
+        let count = lines.last().map_or(0, |last| last.end);
+        let line = line.min(count.saturating_sub(room));
+        let is_inside =
+            |index: &usize| line <= lines[*index].start && lines[*index].end <= line + room;
+        let inside = (0..lines.len()).filter(is_inside);
+        let closest = inside.min_by_key(|index| index.abs_diff(state.cursor));
+        let at = lines.partition_point(|lines| lines.end <= line);
+        let (row, scroll) = match lines.get(at) {
+            // Only a part of an option fits.
+            Some(option) if line + room <= option.end && option.len() > room => {
+                (at, line - option.start)
+            }
+            _ => (closest.unwrap_or(at + 1), 0),
+        };
+        if row < lines.len() {
+            state.cursor = row;
+        }
+        self.option_scroll.set(scroll);
+        self.top.set(line);
     }
 
     /// Chooses a row, or switches it on or off if several can be chosen.

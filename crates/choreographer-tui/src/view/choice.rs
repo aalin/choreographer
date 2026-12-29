@@ -3,6 +3,7 @@
 
 use super::style::{self, CURRENT, Look};
 use super::{UNSENT, cut, draw_rows, draw_scrollbar, wrap};
+use crate::app::scrollbars::Scrolled;
 use crate::choice::{Choice, Item, Spot, Topic, Writing};
 use crate::markdown::Markdown;
 use crate::mouse::{Area, Hits, Target};
@@ -408,7 +409,8 @@ pub fn draw(
     let mut selecting = setting.selecting.borrow_mut();
     selecting.record(frame.buffer_mut(), Region::Question, place, &lines, first);
     drop(selecting);
-    draw_scrollbar(frame, place, first, question, count);
+    let lines = [first, question, count];
+    draw_scrollbar(frame, setting.hits, Scrolled::Question, place, lines);
     setting.hits.borrow_mut().add_area(place, Area::Question);
 
     take(gap);
@@ -487,12 +489,15 @@ fn draw_options(
     let current = choice.position().map(|_| Spot::Row(choice.cursor()));
     let mut start = 0;
     let (mut from, mut size) = (0, arranged.options());
+    let mut option_lines = Vec::with_capacity(arranged.rows.len());
     for (spot, lines) in &arranged.rows {
         if Some(*spot) == current {
             (from, size) = (start, lines.len());
         }
+        option_lines.push(start..start + lines.len());
         start += lines.len();
     }
+    choice.option_lines.replace(option_lines);
     let hidden = size.saturating_sub(height);
     choice.option_hidden.set(hidden);
     choice.option_room.set(height);
@@ -534,7 +539,8 @@ fn draw_options(
         }
         start += lines.len();
     }
-    draw_scrollbar(frame, inner, first, height, start);
+    let lines = [first, height, start];
+    draw_scrollbar(frame, setting.hits, Scrolled::Options, inner, lines);
 }
 
 #[cfg(test)]

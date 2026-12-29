@@ -136,6 +136,13 @@ impl Watched {
             reviewing.above.set(above);
             reviewing.holds.set(true);
         }
+        // A long line stays where it is, too.
+        if let Some(shown) = &self.shown {
+            let before = &shown.reviewing;
+            if before.rows.get(before.cursor) == reviewing.rows.get(reviewing.cursor) {
+                reviewing.inside.set(before.inside.get());
+            }
+        }
         match seen {
             Some(seen) => reviewing.new = new_rows(&seen.rows, &reviewing.rows).collect(),
             // What is there at the first look is not marked, because that would be everything.

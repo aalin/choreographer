@@ -1,8 +1,11 @@
 //! How to use this.
 
 use super::state::State;
-use super::{MORE, draw_background, draw_keys, draw_lines, draw_usage, from_top, style, wrap};
+use super::{
+    MORE, draw_background, draw_keys, draw_rows, draw_scrollbar, draw_usage, from_top, style, wrap,
+};
 use crate::app::App;
+use crate::app::scrollbars::Scrolled;
 use crate::mouse::Area;
 use crate::theme;
 use choreographer_core::graph::TaskId;
@@ -516,7 +519,20 @@ const KEYS: [(&str, &[(&str, &str)]); 11] = [
                 "with the terminal",
                 "its own key and click open a link, too. You may have to hold shift as well",
             ),
-            ("wheel", "scroll, or move in a list"),
+            (
+                "wheel",
+                "scroll what is under the mouse, or move in a list, also while you write",
+            ),
+            (
+                "drag \u{2590}",
+                "scroll with the bar at the right edge. A click on the bar beside the handle moves \
+                 it there. At the end, the conversation and the output follow new lines again",
+            ),
+            (
+                "\u{2191} \u{2193}",
+                "at the left edge of a review, a long line goes on there. The arrows, page \
+                 up/down and the wheel show the rest. Shift and the wheel stay in this line",
+            ),
             (
                 "drag",
                 "move the graph. Shift and the wheel move it sideways",
@@ -601,7 +617,11 @@ pub fn draw_help(frame: &mut Frame<'_>, app: &App, area: Rect) {
         }
     }
     let first = from_top(lines.len(), &app.help_scroll, inner);
-    let hint = draw_lines(frame, lines, first, inner);
+    let (count, visible) = (lines.len(), usize::from(inner.height));
+    draw_rows(frame, lines.split_off(first), inner);
+    let part = [first, visible, count];
+    draw_scrollbar(frame, &app.hits, Scrolled::Help, inner, part);
+    let hint = (count > visible).then_some(MORE.0);
     let mut hints = vec![("esc", "close the help"), ("\u{2191}\u{2193}", "scroll")];
     hints.extend(hint.map(|_| MORE));
     let room = area.width.saturating_sub(draw_usage(frame, app, area));

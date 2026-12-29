@@ -3,10 +3,11 @@
 use super::related::{Linked, list_lines, reveal};
 use super::state::{self, State};
 use super::{
-    SELECTED, UNSENT, cut, draw_lines, draw_rows, draw_scrollbar, draw_selectable, from_edge,
-    from_top, is_unsent, mark_place, style, usage, with_bar, wrap, wrap_lines,
+    SELECTED, UNSENT, cut, draw_rows, draw_scrollbar, draw_selectable, from_edge, from_top,
+    is_unsent, mark_place, style, usage, with_bar, wrap, wrap_lines,
 };
 use crate::app::related::{List, Related};
+use crate::app::scrollbars::Scrolled;
 use crate::app::{App, Selection};
 use crate::mouse::Target;
 use crate::queue::{Queue, ordinal};
@@ -73,7 +74,8 @@ pub fn draw_tasks(frame: &mut Frame<'_>, app: &App, area: Rect) -> Option<&'stat
     }
     if rows.is_empty() {
         app.tasks_top.set(0);
-        return draw_lines(frame, first_step(app, inner.width as usize), 0, inner);
+        draw_rows(frame, first_step(app, inner.width as usize), inner);
+        return None;
     }
 
     let is_selected = |row: &Row| row.1.is_some() && row.1 == app.selection;
@@ -82,8 +84,8 @@ pub fn draw_tasks(frame: &mut Frame<'_>, app: &App, area: Rect) -> Option<&'stat
     let start = start.map_or(0, |start| if start <= 2 { 0 } else { start });
     let end = rows.iter().rposition(is_selected).unwrap_or(start);
     let visible = area.height as usize;
-    let first = if app.writes_beside_details() {
-        // The wheel moves the list without selecting anything.
+    let first = if app.keeps_tasks() {
+        // The wheel or the scrollbar moves the list without selecting anything.
         app.tasks_top.get().min(rows.len().saturating_sub(visible))
     } else {
         first_visible(app.tasks_top.get(), start, end, rows.len(), visible)
@@ -103,7 +105,8 @@ pub fn draw_tasks(frame: &mut Frame<'_>, app: &App, area: Rect) -> Option<&'stat
         rows.into_iter().map(|(line, _)| line).collect(),
         area,
     );
-    draw_scrollbar(frame, area, first, visible, count);
+    let lines = [first, visible, count];
+    draw_scrollbar(frame, &app.hits, Scrolled::Tasks, area, lines);
     (count > visible).then_some(" more: \u{2191}\u{2193} ")
 }
 

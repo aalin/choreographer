@@ -21,6 +21,8 @@ pub struct Ready {
     chosen: Option<AssignmentId>,
     /// The first visible row.
     pub top: Cell<usize>,
+    /// How many rows were visible.
+    pub visible: Cell<usize>,
     /// The daemon has not answered yet.
     pub is_promoting: bool,
     /// How the last promote ended, and whether the main branch has moved.
@@ -139,6 +141,20 @@ impl App {
         let last = ready.work.len().saturating_sub(1);
         let row = list.row(&ready.work).saturating_add_signed(step).min(last);
         list.chosen = ready.work.get(row).map(|work| work.assignment);
+    }
+
+    /// Shows a row at the top. The chosen one stays visible.
+    pub(super) fn show_ready_line(&mut self, line: usize) {
+        let project = self.project.as_ref();
+        let ready = project.and_then(|project| project.ready_for_main.as_ref());
+        let (Some(list), Some(ready)) = (&mut self.ready, ready) else {
+            return;
+        };
+        let visible = list.visible.get().max(1);
+        let line = line.min(ready.work.len().saturating_sub(visible));
+        let row = list.row(&ready.work).clamp(line, line + visible - 1);
+        list.chosen = ready.work.get(row).map(|work| work.assignment);
+        list.top.set(line);
     }
 
     /// Asks about exactly what the user sees now.

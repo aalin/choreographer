@@ -3,6 +3,7 @@
 use super::{SELECTED, cut, draw_background, draw_keys, draw_scrollbar, style};
 use crate::app::App;
 use crate::app::finding::{Find, Goal, Row};
+use crate::app::scrollbars::Scrolled;
 use crate::mouse::{Area, Target};
 use crate::theme;
 use choreographer_core::search::{Hit, Kind};
@@ -152,6 +153,12 @@ fn items(find: &Find) -> Vec<Item<'_>> {
     items
 }
 
+/// What each part of the list leads to, and how many lines it needs.
+pub fn heights(find: &Find) -> Vec<(Option<Goal>, usize)> {
+    let items = items(find).into_iter();
+    items.map(|item| (item.goal(), item.height())).collect()
+}
+
 fn draw_rows(frame: &mut Frame<'_>, app: &App, find: &Find, area: Rect) {
     let items = items(find);
     if items.is_empty() {
@@ -212,7 +219,9 @@ fn draw_rows(frame: &mut Frame<'_>, app: &App, find: &Find, area: Rect) {
         y += place.height;
     }
     let first = sizes[..top].iter().sum();
-    draw_scrollbar(frame, area, first, visible, sizes.iter().sum());
+    find.visible.set(visible);
+    let lines = [first, visible, sizes.iter().sum()];
+    draw_scrollbar(frame, &app.hits, Scrolled::Find, area, lines);
 }
 
 /// The passage of a text, with its task before it and its age at the end.

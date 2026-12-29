@@ -8,6 +8,7 @@ use crate::find::{Entry, Found, Query};
 use crate::mouse::{Area, Target};
 use crate::panes::Pane;
 use crate::queue::Queue;
+use crate::view::find::heights;
 use crate::view::state::{self, State};
 use choreographer_core::protocol::Command;
 use choreographer_core::search::{Hit, Kind};
@@ -105,6 +106,8 @@ pub struct Find {
     pub state: Option<&'static str>,
     /// The first visible row.
     pub top: Cell<usize>,
+    /// How many lines were visible.
+    pub visible: Cell<usize>,
 }
 
 impl Find {
@@ -128,6 +131,40 @@ impl Find {
         let current = goals.iter().position(|goal| Some(*goal) == self.chosen);
         let next = current.map_or(0, |index| index.saturating_add_signed(step).min(last));
         self.chosen = Some(goals[next]);
+    }
+
+    /// Shows a line at the top, or the next one with which a result starts. The chosen result
+    /// stays visible, so another one is chosen if that has to be.
+    pub(super) fn show_line(&mut self, line: usize) {
+        let items = heights(self);
+        let mut count = 0;
+        let mut starts = Vec::with_capacity(items.len());
+        for (_, height) in &items {
+            starts.push(count);
+            count += height;
+        }
+        let line = line.min(count.saturating_sub(self.visible.get()));
+        let Some(top) = starts.iter().position(|start| *start >= line) else {
+            return;
+        };
+        self.top.set(top);
+        let bottom = starts[top] + self.visible.get();
+        let is_visible = |index: &usize| {
+            // The heading above a result is shown with it.
+            let has_heading = *index > 0 && items[index - 1].0.is_none();
+            let (goal, height) = items[*index];
+            goal.is_some()
+                && index - usize::from(has_heading) >= top
+                && starts[*index] + height <= bottom
+        };
+        let chosen = items
+            .iter()
+            .position(|(goal, _)| goal.is_some() && *goal == self.chosen);
+        let chosen = chosen.unwrap_or(0);
+        let visible = (0..items.len()).filter(is_visible);
+        if let Some(next) = visible.min_by_key(|index| index.abs_diff(chosen)) {
+            self.chosen = items[next].0;
+        }
     }
 
     /// Whether the daemon has not answered for the current text.
@@ -160,6 +197,7 @@ impl App {
             chosen: None,
             state: None,
             top: Cell::new(0),
+            visible: Cell::new(0),
         });
     }
 
@@ -327,8 +365,15 @@ impl App {
         }
         find.answered = Some(text);
         find.hits = hits;
-        if find.rows.is_empty() {
-            find.chosen = find.hits.first().map(Goal::of);
+        // The scrollbar can have led to a text that was found for the text before.
+        let is_gone = matches!(find.chosen, Some(Goal::Text(..)))
+            && !find
+                .hits
+                .iter()
+                .any(|hit| Some(Goal::of(hit)) == find.chosen);
+        if find.rows.is_empty() || is_gone {
+            let first = find.rows.first().map(|row| Goal::Show(row.selection));
+            find.chosen = first.or_else(|| find.hits.first().map(Goal::of));
         }
     }
 

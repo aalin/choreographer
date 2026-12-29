@@ -348,6 +348,12 @@ impl Editor {
         self.reveals.set(false);
     }
 
+    /// Shows a row at the top, like [`Self::scroll`].
+    pub fn show_line(&self, line: usize) {
+        self.top.set(line);
+        self.reveals.set(false);
+    }
+
     /// Draws the text, and the cursor if it has the focus. Returns the first visible row and how
     /// many there are.
     pub fn draw(&self, frame: &mut Frame<'_>, area: Rect, has_focus: bool) -> (usize, usize) {

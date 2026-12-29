@@ -7,10 +7,11 @@
 use super::choice::option_lines;
 use super::output::status_line;
 use super::{
-    cut, draw_lines, draw_message, draw_text, form_height, from_edge, mark, message_form, style,
+    cut, draw_message, draw_rows, draw_text, form_height, from_edge, mark, message_form, style,
     wrap,
 };
 use crate::activity::doing;
+use crate::app::scrollbars::Scrolled;
 use crate::app::sent::Sent;
 use crate::app::{App, WRITING};
 use crate::choice;
@@ -137,7 +138,8 @@ pub fn draw_planner(frame: &mut Frame<'_>, app: &App, area: Rect) -> Option<&'st
         let lines = lines
             .map(|line| Line::from(line.fg(theme::SECONDARY)))
             .collect();
-        return draw_lines(frame, lines, 0, area);
+        draw_rows(frame, lines, area);
+        return None;
     }
     let area = from_edge(area);
     let height = area.height as usize;
@@ -185,7 +187,8 @@ pub fn draw_planner(frame: &mut Frame<'_>, app: &App, area: Rect) -> Option<&'st
         }
         lines
     };
-    let hint = draw_text(frame, app, Region::Conversation, &sizes, first, area, build);
+    let place = (Region::Conversation, Scrolled::Conversation);
+    let hint = draw_text(frame, app, place, &sizes, first, area, build);
     let visible = first..first + area.height as usize;
     let mut start = 0;
     for entry in &entries {

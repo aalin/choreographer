@@ -2,6 +2,7 @@
 
 use super::style::CURRENT;
 use super::{cut, draw_scrollbar, state};
+use crate::app::scrollbars::Scrolled;
 use crate::app::{App, Selection};
 use crate::graph::{BOX_HEIGHT, BOX_WIDTH, Layout, Node};
 use crate::mouse::{Area, Target};
@@ -89,7 +90,8 @@ pub fn draw_graph(frame: &mut Frame<'_>, app: &App, inner: Rect) -> Option<&'sta
             .borrow_mut()
             .add(visible, Target::Select(Selection::Task(node.task)));
     }
-    draw_scrollbar(frame, inner, top, height, layout.height);
+    let lines = [top, height, layout.height];
+    draw_scrollbar(frame, &app.hits, Scrolled::Graph, inner, lines);
     let is_cut = layout.width > width || layout.height > height;
     is_cut.then_some(" drag to move ")
 }

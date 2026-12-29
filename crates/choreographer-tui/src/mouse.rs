@@ -2,6 +2,7 @@
 
 use crate::app::finding::Goal;
 use crate::app::related;
+use crate::app::scrollbars::{Scrollbars, Scrolled};
 use crate::app::{Selection, View};
 use crate::board::Column;
 use crate::choice::Spot;
@@ -53,6 +54,8 @@ pub enum Target {
     Border(Pane),
     /// Hides or shows a side pane.
     Toggle(Pane),
+    /// Scrolls, as long as the button is pressed.
+    Scrollbar(Scrolled),
     /// Goes to the first new message of the conversation, or to its end.
     Newest,
     /// Chooses an answer in the list.
@@ -112,6 +115,7 @@ pub struct Hits {
     last: Seen,
     /// What the user saw before panes began to slide, and how long this matters.
     unmoved: Option<(Seen, Instant)>,
+    pub scrollbars: Scrollbars,
 }
 
 /// What was where in an earlier drawing.
@@ -130,6 +134,7 @@ impl Hits {
         self.targets.clear();
         self.areas.clear();
         self.links.clear();
+        self.scrollbars.clear();
         self.arriving.clear();
         self.decisions_before = std::mem::take(&mut self.decisions);
     }

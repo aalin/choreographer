@@ -1,5 +1,6 @@
 //! Looking at the changes of unfinished work, and going on to its review.
 
+use super::scrollbars::Scrolled;
 use super::{App, Confirm, View};
 use crate::panes::Pane;
 use crate::review::Reviewing;
@@ -31,8 +32,11 @@ impl App {
             };
             self.so_far.keep_seen(is_known);
         }
-        // New text must not move what the user is selecting.
-        if self.selecting.get_mut().dragged() != Some(Region::Details) {
+        // New text must not move what the user is selecting or scrolls with its bar.
+        let held = self.hits.get_mut().scrollbars.held();
+        if self.selecting.get_mut().dragged() != Some(Region::Details)
+            && held != Some(Scrolled::Changes)
+        {
             self.so_far.update();
         }
         has_changed.then_some(Command::LookAt {

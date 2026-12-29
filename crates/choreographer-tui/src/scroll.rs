@@ -12,6 +12,8 @@ pub struct Follow {
     held: Cell<Option<Option<(i64, usize)>>>,
     /// How far the user moved since the last drawing. A positive step shows what is further down.
     step: Cell<isize>,
+    /// The next drawing begins with this line of the whole text, or shows the end.
+    line: Cell<Option<usize>>,
     /// What was at the top of the last drawing, also at the end of the text.
     seen: Cell<Option<(i64, usize)>>,
 }
@@ -26,12 +28,14 @@ impl Follow {
         self.seen.set(None);
         self.top.set(None);
         self.step.set(0);
+        self.line.set(None);
     }
 
     /// Shows a line of an entry near the top, with a little of what is before it.
     pub fn go_to(&self, entry: i64, line: usize) {
         const BEFORE: isize = 2;
         self.held.set(None);
+        self.line.set(None);
         self.top.set(Some((entry, line)));
         self.step.set(-BEFORE);
     }
@@ -64,6 +68,14 @@ impl Follow {
         self.held.set(self.held.get().map(|end| end.map(renamed)));
     }
 
+    /// Shows a line of the whole text at the top.
+    pub fn show_line(&self, line: usize) {
+        self.line.set(Some(line));
+        self.step.set(0);
+        // The user has scrolled, so the text does not go back to where it was.
+        self.held.set(self.held.get().map(|_| None));
+    }
+
     pub fn move_by(&self, step: isize) {
         self.step.set(self.step.get().saturating_add(step));
     }
@@ -87,6 +99,7 @@ impl Follow {
             }
             hidden
         });
+        let first = self.line.take().map_or(first, |line| line.min(hidden));
         let first = first.saturating_add_signed(self.step.take()).min(hidden);
         let mut start = 0;
         let mut at = |(entry, lines): &(i64, usize)| {
@@ -172,6 +185,10 @@ impl Reading {
 
     pub fn move_by(&self, step: isize) {
         self.top.set(self.top.get().saturating_add_signed(step));
+    }
+
+    pub fn show_line(&self, line: usize) {
+        self.top.set(line);
     }
 
     pub fn next_page(&self) {

@@ -3,6 +3,7 @@
 use super::{SELECTED, cut, draw_keys, draw_scrollbar, find, style, wrap};
 use crate::app::App;
 use crate::app::ready::{main_name, selection};
+use crate::app::scrollbars::Scrolled;
 use crate::mouse::{Area, Target};
 use crate::theme;
 use choreographer_core::project::ReadyForMain;
@@ -118,7 +119,9 @@ pub fn draw_ready(frame: &mut Frame<'_>, app: &App) {
         let mut hits = app.hits.borrow_mut();
         hits.add(place, Target::Show(selection(one)));
     }
-    draw_scrollbar(frame, rows, first, visible, work.len());
+    list.visible.set(visible);
+    let lines = [first, visible, work.len()];
+    draw_scrollbar(frame, &app.hits, Scrolled::Ready, rows, lines);
     for (line, place) in note.into_iter().zip(notes.rows()) {
         frame.render_widget(Line::from(line.fg(color).bold()), place);
     }

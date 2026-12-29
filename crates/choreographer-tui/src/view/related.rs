@@ -135,6 +135,7 @@ pub fn reveal(app: &App, lines: &[Linked], area: Rect) {
 mod tests {
     use super::*;
     use crate::app::related::Trail;
+    use crate::app::scrollbars::Scrolled;
     use crate::app::tests::{event, press};
     use crate::app::{Message, Selection, View};
     use crate::board::tests::{hold, planned, work};
@@ -379,6 +380,9 @@ mod tests {
                     // In a narrow pane, the first visible line can be the one with the words.
                     assert!(text.contains(&format!("Task {}", task.0)) || size.0 < 120);
                     let hits = |x| app.hits.borrow().target((x, y).into());
+                    // The scrollbar is in the last column.
+                    let bar = Some(Target::Scrollbar(Scrolled::Details));
+                    let width = width - u16::from(hits(x + width - 1) == bar);
                     assert_eq!(hits(x + width - 1), Some(Target::Related(row)));
                     assert_ne!(hits(x + width), Some(Target::Related(row)));
                     click_at(&mut app, x + width - 1, y);

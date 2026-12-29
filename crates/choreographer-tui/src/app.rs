@@ -6,6 +6,7 @@ pub mod finding;
 pub mod place;
 pub mod ready;
 pub mod related;
+pub mod scrollbars;
 pub mod sent;
 mod so_far;
 
@@ -15,6 +16,7 @@ use self::finding::{Find, opens_find};
 use self::place::Place;
 use self::ready::Ready;
 use self::related::Trail;
+use self::scrollbars::Scrolled;
 use self::sent::Sent;
 use crate::animation::Animations;
 use crate::board::{Board, Cards, Step};
@@ -304,6 +306,8 @@ pub struct App {
     pub help_scroll: Cell<usize>,
     /// The first visible line of the list of tasks.
     pub tasks_top: Cell<usize>,
+    /// The list stays where the scrollbar has put it, as long as this is selected.
+    pub tasks_stay: Cell<Option<Option<Selection>>>,
     /// Which items the rows at the top show.
     pub needs_pages: Pages,
     pub now_pages: Pages,
@@ -411,6 +415,7 @@ impl App {
             markdown,
             help_scroll: Cell::new(0),
             tasks_top: Cell::new(0),
+            tasks_stay: Cell::new(None),
             needs_pages: Pages::default(),
             now_pages: Pages::default(),
             notices: Reading::default(),
@@ -462,18 +467,21 @@ impl App {
         if shown != self.shown {
             self.shown = shown;
             self.selecting.get_mut().clear_details();
+            self.hits.get_mut().scrollbars.leave_details();
             self.trail.start();
             self.details_scroll.set(0);
             self.details_follow.reset();
         }
         self.check_place();
-        // New text must not move what the user is selecting.
+        // New text must not move what the user is selecting, or a text whose scrollbar they hold.
         let dragged = self.selecting.get_mut().dragged();
-        let holds_chat = dragged == Some(Region::Conversation);
+        let held = self.hits.get_mut().scrollbars.held();
+        let holds_chat =
+            dragged == Some(Region::Conversation) || held == Some(Scrolled::Conversation);
         self.chat_follow.hold_while(holds_chat);
         self.writing.get_mut().hold(holds_chat);
         self.details_follow
-            .hold_while(dragged == Some(Region::Details));
+            .hold_while(dragged == Some(Region::Details) || held == Some(Scrolled::Output));
         if self.board.is_open() {
             self.board.follow(&Cards::of(self), self.selection);
         }
@@ -561,6 +569,7 @@ impl App {
 
     fn key(&mut self, key: KeyEvent) -> Vec<Action> {
         self.copied = None;
+        self.hits.get_mut().scrollbars.let_go_on();
         if self.find.is_some() {
             return self.find_key(key);
         }
@@ -1072,6 +1081,8 @@ impl App {
             Area::Column(self.board.current(&Cards::of(self), self.selection))
         } else if is_message && self.panes.is_visible(Pane::Planner) {
             Area::Pane(Pane::Planner)
+        } else if self.choosing().is_some() {
+            Area::Question
         } else {
             Area::Pane(Pane::Details)
         };
@@ -1292,6 +1303,9 @@ impl App {
     }
 
     fn mouse(&mut self, mouse: MouseEvent) -> Vec<Action> {
+        if self.drags_scrollbar(mouse) {
+            return Vec::new();
+        }
         if self.find.is_some() {
             return self.find_mouse(mouse);
         }
@@ -1570,6 +1584,7 @@ impl App {
             | Target::Border(_)
             | Target::Choice(_)
             | Target::Newest
+            | Target::Scrollbar(_)
             | Target::Toggle(_) => {}
         }
         match target {
@@ -1579,7 +1594,7 @@ impl App {
             Target::Toggle(pane) => self.toggle_pane(pane),
             Target::Newest => self.show_newest(),
             // The mouse holds it, which is no click.
-            Target::Border(_) => {}
+            Target::Border(_) | Target::Scrollbar(_) => {}
             Target::View(view) => self.show_view(view),
             Target::Proposal(id) => {
                 self.open_question = None;
@@ -1640,7 +1655,7 @@ impl App {
                 let can_comment = self.view() == View::Review;
                 match self.shown_diff() {
                     Some(reviewing) if reviewing.cursor != row => {
-                        reviewing.cursor = row.min(reviewing.rows.len().saturating_sub(1));
+                        reviewing.go_to(row);
                     }
                     _ if !can_comment => {}
                     _ => {
@@ -1656,6 +1671,7 @@ impl App {
         if self.confirming.is_some() {
             return;
         }
+        let has_details = self.hits.get_mut().scrollbars.has_details();
         match area {
             Some(Area::Help) => scroll(&self.help_scroll, y),
             Some(Area::Notice) => self.notices.move_by(y),
@@ -1663,8 +1679,10 @@ impl App {
             Some(Area::Column(column)) => self.board.scroll(column, y),
             Some(Area::Question) => self.scroll_question(y),
             Some(Area::Options) => self.wheel_over_options(y),
-            // The keys for scrolling while the user writes below the list.
-            Some(Area::Pane(Pane::Details)) if self.choosing().is_some() && self.form.is_some() => {
+            // Usually the list takes all of the pane while the user writes below it.
+            Some(Area::Pane(Pane::Details))
+                if self.choosing().is_some() && self.form.is_some() && !has_details =>
+            {
                 self.scroll_question(y);
             }
             Some(Area::Form) => self.form.iter().for_each(|form| form.editor.scroll(y)),
@@ -1673,7 +1691,7 @@ impl App {
                 draft.iter().for_each(|draft| draft.editor.scroll(y));
             }
             // The middle must go on showing what the user writes about.
-            Some(Area::Pane(Pane::Tasks)) if self.writes_beside_details() => {
+            Some(Area::Pane(Pane::Tasks)) if self.keeps_tasks() => {
                 scroll(&self.tasks_top, y);
             }
             Some(Area::Pane(Pane::Tasks)) if y != 0 => self.select_next(y.signum()),
@@ -1681,8 +1699,10 @@ impl App {
             Some(Area::Pane(Pane::Details))
                 if matches!(self.view(), View::Review | View::SoFar) =>
             {
-                if let Some(reviewing) = self.shown_diff() {
-                    reviewing.scroll_by(y);
+                match self.shown_diff() {
+                    Some(reviewing) if x != 0 => reviewing.scroll_line(x),
+                    Some(reviewing) => reviewing.scroll_by(y),
+                    None => {}
                 }
             }
             Some(Area::Pane(Pane::Details)) => self.scroll_details(y),
@@ -1695,6 +1715,11 @@ impl App {
     pub fn writes_beside_details(&self) -> bool {
         let form = self.form.as_ref();
         form.is_some_and(|form| form.purpose != Purpose::Message)
+    }
+
+    /// Whether the list of tasks can be scrolled away from the selected one.
+    pub fn keeps_tasks(&self) -> bool {
+        self.writes_beside_details() || self.tasks_stay.get() == Some(self.selection)
     }
 
     /// The text that the user has left there.
@@ -2042,6 +2067,7 @@ impl App {
     /// Selects something in the list of tasks, and shows it next to the list.
     fn select_in_list(&mut self, selection: Selection) {
         self.uncover();
+        self.tasks_stay.set(None);
         self.select(selection);
         if self.panes.columns.get() != Columns::One {
             self.panes.show(Pane::Details);
@@ -2259,7 +2285,7 @@ impl App {
                 _ => None,
             })?;
         let reviewing = self.reviews.get_mut(work)?;
-        reviewing.cursor = row;
+        reviewing.go_to(row);
         let place = reviewing.place(row);
         Some(format!("First finish your comment on {place}: esc, then c"))
     }

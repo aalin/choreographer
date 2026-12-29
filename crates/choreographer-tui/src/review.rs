@@ -6,7 +6,7 @@ mod code;
 use crate::markdown::visible_lines;
 use choreographer_core::assignment::Review;
 pub use code::{Code, Marks};
-use std::cell::Cell;
+use std::cell::{Cell, RefCell};
 use std::collections::{BTreeMap, BTreeSet};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -49,6 +49,15 @@ pub struct Reviewing {
     pub above: Cell<usize>,
     /// Drawing has to keep that many lines above the cursor, because the rows are new.
     pub holds: Cell<bool>,
+    /// How many lines of the row of the cursor are above the screen, if it is too high for it.
+    /// Drawing limits it.
+    pub inside: Cell<usize>,
+    /// How many lines are left out of the rows near the cursor that are too high for the screen.
+    pub high: RefCell<BTreeMap<usize, usize>>,
+    /// Such a row at the lower edge, whose rest is not visible.
+    pub cut: Cell<Option<usize>>,
+    /// How many lines are visible.
+    pub height: Cell<usize>,
     /// Comments by row.
     pub comments: BTreeMap<usize, String>,
     /// Rows with a mark, because the user has not seen them before.
@@ -111,6 +120,10 @@ impl Reviewing {
             top: Cell::new(0),
             above: Cell::new(0),
             holds: Cell::new(false),
+            inside: Cell::new(0),
+            high: RefCell::default(),
+            cut: Cell::new(None),
+            height: Cell::new(0),
             comments: BTreeMap::new(),
             new: BTreeSet::new(),
         }
@@ -121,15 +134,74 @@ impl Reviewing {
         self.code.marks(&self.rows, row)
     }
 
+    /// Moves the cursor. A row that is too high for the screen is scrolled to its end first, and
+    /// none is passed without showing it.
     pub fn move_by(&mut self, step: isize) {
+        if self.move_inside(step) {
+            return;
+        }
+        let high = self.high.borrow();
+        // What is next to a high row was not visible yet.
+        let step = match high.contains_key(&self.cursor) {
+            true => step.signum(),
+            false => step,
+        };
         let last = self.rows.len().saturating_sub(1);
-        self.cursor = self.cursor.saturating_add_signed(step).min(last);
+        let target = self.cursor.saturating_add_signed(step).min(last);
+        let next = if target > self.cursor {
+            high.range(self.cursor + 1..=target).next()
+        } else {
+            high.range(target..self.cursor).next_back()
+        };
+        let target = next.map_or(target, |(row, _)| *row);
+        if target != self.cursor {
+            self.cursor = target;
+            // From below, its end comes first.
+            self.inside.set(if step < 0 { usize::MAX } else { 0 });
+        }
+    }
+
+    /// Scrolls within the row of the cursor. Returns whether there was anything left to show.
+    fn move_inside(&self, step: isize) -> bool {
+        let hidden = self.high.borrow().get(&self.cursor).copied();
+        let hidden = hidden.unwrap_or(0);
+        // No line is skipped, however low the place is.
+        let most = self.height.get().max(1) as isize;
+        let before = self.inside.get().min(hidden);
+        let now = before.saturating_add_signed(step.clamp(-most, most));
+        self.inside.set(now.min(hidden));
+        self.inside.get() != before
+    }
+
+    /// Scrolls only within a long line, that of the cursor or the one that is cut off below it.
+    pub fn scroll_line(&mut self, step: isize) {
+        if self.high.borrow().contains_key(&self.cursor) {
+            self.move_inside(step);
+        } else if let Some(row) = self.cut.get().filter(|_| step > 0) {
+            self.go_to(row);
+        }
     }
 
     /// Moves the text below the cursor, which stays at the same place of the screen.
     pub fn scroll_by(&mut self, step: isize) {
-        self.top.set(self.top.get().saturating_add_signed(step));
+        let before = self.cursor;
         self.move_by(step);
+        let top = self.top.get() + self.cursor;
+        self.top.set(top.saturating_sub(before));
+    }
+
+    /// Moves the cursor to a row.
+    pub fn go_to(&mut self, row: usize) {
+        self.cursor = row.min(self.rows.len().saturating_sub(1));
+        self.inside.set(0);
+    }
+
+    /// Shows a row at the top, or the end of the last one. The cursor goes along, because it is
+    /// always visible.
+    pub fn show_row(&mut self, row: usize) {
+        self.go_to(row);
+        self.top.set(self.cursor);
+        self.inside.set(if row == usize::MAX { row } else { 0 });
     }
 
     /// Moves to the next or previous file. Before the first file is the text about the work.
@@ -142,6 +214,7 @@ impl Reviewing {
             (0..self.cursor).rev().find(is_file).unwrap_or(0)
         };
         self.top.set(self.cursor);
+        self.inside.set(0);
     }
 
     /// The file that a row belongs to.

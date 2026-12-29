@@ -259,6 +259,14 @@ impl App {
         }
     }
 
+    pub(super) fn show_option_line(&mut self, line: usize) {
+        if let Some(open) = self.choices.open
+            && let Some(kept) = self.choices.get(open)
+        {
+            kept.choice.show_option_line(line);
+        }
+    }
+
     pub(super) fn choice_click(&mut self, spot: Spot) -> Vec<Action> {
         let Some(open) = self.choices.open else {
             return Vec::new();

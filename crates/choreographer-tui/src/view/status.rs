@@ -1,7 +1,8 @@
 //! The top of the screen: the project with its limits, what needs the user, and what happens now.
 
-use super::{cut, decision, idle, model, progress, ready, state, style, wrap};
+use super::{cut, decision, draw_scrollbar, idle, model, progress, ready, state, style, wrap};
 use crate::activity::short;
+use crate::app::scrollbars::Scrolled;
 use crate::app::{App, Connection, is_running};
 use crate::mouse::{Area, Target};
 use crate::panes::Pane;
@@ -55,6 +56,7 @@ pub struct Status {
     pub needs: Labelled,
     pub now: Labelled,
     notices: Vec<String>,
+    notice_width: u16,
     /// With a line that says what to do.
     pub notice_height: u16,
 }
@@ -63,16 +65,24 @@ impl Status {
     pub fn new(app: &App, screen: Rect) -> Self {
         let width = screen.width as usize;
         let lines = if screen.height >= TALL { 2 } else { 1 };
-        let notices = wrap(&app.notice_text(), width.saturating_sub(2));
+        // Long lists must not push everything else away.
+        let most = (screen.height / 2).max(2);
+        let mut notice_width = screen.width.saturating_sub(2);
+        let mut notices = wrap(&app.notice_text(), notice_width.into());
+        if notices.len() >= most.into() {
+            // The scrollbar needs a column.
+            notice_width = notice_width.saturating_sub(1);
+            notices = wrap(&app.notice_text(), notice_width.into());
+        }
         let notice_height = match notices.len() as u16 {
             0 => 0,
-            // Long lists must not push everything else away.
-            count => (count + 1).min((screen.height / 2).max(2)),
+            count => (count + 1).min(most),
         };
         Self {
             needs: needs(app, width, lines),
             now: now(app, width, lines),
             notices,
+            notice_width,
             notice_height,
         }
     }
@@ -225,7 +235,7 @@ pub fn draw_status(frame: &mut Frame<'_>, app: &App, status: &Status, areas: [Re
     };
     let label = label.bold();
     draw_row(frame, app, &status.needs, label, needs, Row::Needs);
-    draw_notices(frame, app, &status.notices, notices);
+    draw_notices(frame, app, status, notices);
     let label = Style::new().fg(theme::WORKING).bold();
     draw_row(frame, app, &status.now, label, now, Row::Now);
 }
@@ -316,12 +326,13 @@ fn draw_row(frame: &mut Frame<'_>, app: &App, row: &Labelled, label: Style, area
 
 /// Shows what is wrong with the project and which commands need consent. All of it can be read,
 /// and the commands can only be allowed after that. Nothing here reacts to a click.
-fn draw_notices(frame: &mut Frame<'_>, app: &App, lines: &[String], area: Rect) {
+fn draw_notices(frame: &mut Frame<'_>, app: &App, status: &Status, area: Rect) {
+    let lines = &status.notices;
     if lines.is_empty() {
         return;
     }
     app.hits.borrow_mut().add_area(area, Area::Notice);
-    let width = area.width.saturating_sub(2);
+    let width = status.notice_width;
     let height = area.height.saturating_sub(1);
     let text = app.notice_text();
     let (visible, count) = (height as usize, lines.len());
@@ -332,6 +343,8 @@ fn draw_notices(frame: &mut Frame<'_>, app: &App, lines: &[String], area: Rect) 
         .collect();
     let place = Rect::new(area.x + area.width.min(2), area.y, width, height);
     frame.render_widget(Paragraph::new(shown), place);
+    let part = [first, visible, count];
+    draw_scrollbar(frame, &app.hits, Scrolled::Notices, place, part);
 
     let is_long = count > visible;
     let part = format!(

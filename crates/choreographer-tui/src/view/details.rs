@@ -2,10 +2,9 @@
 
 use super::state::{self, State};
 use super::{
-    cut, decision, draw_form, draw_growing, draw_lines, draw_notes, draw_rows, draw_selectable,
-    find::age, form_height, from_edge, from_top, graph, help, mark, mark_place, model, notes,
-    output, plan, progress, question, question_lines, review, so_far, style, usage, with_bar, wrap,
-    wrap_lines,
+    cut, decision, draw_form, draw_growing, draw_notes, draw_rows, draw_selectable, find::age,
+    form_height, from_edge, from_top, graph, help, mark, mark_place, model, notes, output, plan,
+    progress, question, question_lines, review, so_far, style, usage, with_bar, wrap, wrap_lines,
 };
 use crate::app::choosing::Asked;
 use crate::app::{App, Selection, View};
@@ -133,7 +132,8 @@ pub fn draw_details(frame: &mut Frame<'_>, app: &App, area: Rect) -> Option<&'st
                 let lines: Vec<_> = lines
                     .map(|line| Line::from(line.fg(theme::SECONDARY)))
                     .collect();
-                draw_lines(frame, lines, 0, area)
+                draw_rows(frame, lines, area);
+                None
             }
         },
         View::Graph => draw_graph(frame, app, area),
@@ -353,7 +353,8 @@ fn draw_output(
             .map(|line| Line::from(line.fg(theme::SECONDARY)))
             .chain(model)
             .collect();
-        return draw_lines(frame, hint, 0, area);
+        draw_rows(frame, hint, area);
+        return None;
     }
     result.extend(model);
     let kinds = [Kind::Questions, Kind::Reviews, Kind::Summaries];

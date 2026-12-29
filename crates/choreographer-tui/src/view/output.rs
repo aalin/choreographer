@@ -4,6 +4,7 @@
 use super::code::mark;
 use super::{cut, draw_recorded, draw_scrollbar, style, wrap_lines, wrap_marked};
 use crate::activity::{doing, relative};
+use crate::app::scrollbars::Scrolled;
 use crate::app::{App, is_running};
 use crate::mouse::Target;
 use crate::output::{Block, Changes};
@@ -142,7 +143,8 @@ pub fn draw(
     show(i64::MAX, rest.len(), &|_| rest.clone());
     let before = first - window.start;
     draw_recorded(frame, app, Region::Details, &lines, before, area);
-    draw_scrollbar(frame, area, first, height, count);
+    let lines = [first, height, count];
+    draw_scrollbar(frame, &app.hits, Scrolled::Output, area, lines);
     (count > height).then_some(super::MORE.0)
 }
 

@@ -8,6 +8,7 @@ use super::style::{self, CURRENT};
 use super::{
     Hint, SELECTED, UNSENT, cut, draw_keys, draw_scrollbar, help, hold_hint, is_unsent, wrap,
 };
+use crate::app::scrollbars::Scrolled;
 use crate::app::{App, Selection};
 use crate::board::{Card, Cards, Column, GAP, Place, Shape};
 use crate::mouse::{Area, Target};
@@ -233,7 +234,8 @@ fn draw_cards(frame: &mut Frame<'_>, app: &App, column: Column, cards: &[Card], 
         frame.render_widget(line, row);
         app.hits.borrow_mut().add(row, Target::Select(selection));
     }
-    draw_scrollbar(frame, area, first, visible, count);
+    let lines = [first, visible, count];
+    draw_scrollbar(frame, &app.hits, Scrolled::Column(column), area, lines);
 }
 
 fn is(app: &App) -> impl Fn(Selection) -> bool {

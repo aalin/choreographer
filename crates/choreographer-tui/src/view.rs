@@ -7,7 +7,7 @@ mod choice;
 mod code;
 mod decision;
 mod details;
-mod find;
+pub mod find;
 mod graph;
 mod help;
 mod idle;
@@ -28,12 +28,13 @@ mod style;
 use self::question::question_lines;
 use crate::app::choosing::Asked;
 use crate::app::related::Row;
+use crate::app::scrollbars::Scrolled;
 use crate::app::{App, Connection, Selection, View};
 use crate::choice::Writing;
 use crate::form::{Form, Purpose};
-use crate::mouse::{Area, Target};
+use crate::mouse::{Area, Hits, Target};
 use crate::panes::{self, Columns, Pane, Place};
-use crate::scroll::{Follow, thumb};
+use crate::scroll::Follow;
 use crate::selection::{Key, Region, decoration, line_break};
 use crate::theme;
 use choreographer_core::assignment::{Assignment, AssignmentState};
@@ -44,6 +45,7 @@ use ratatui::layout::{Constraint, Layout, Margin, Rect};
 use ratatui::style::{Style, Stylize};
 use ratatui::text::{Line, Span};
 use ratatui::widgets::Paragraph;
+use std::cell::RefCell;
 
 /// Tasks and work are marked with this symbol when they are selected.
 const SELECTED: &str = "\u{258c}";
@@ -263,16 +265,30 @@ fn draw_rows(frame: &mut Frame<'_>, lines: Vec<Line<'_>>, area: Rect) {
     frame.render_widget(Paragraph::new(lines), area);
 }
 
-/// Shows which part of `count` lines is visible, in the free column next to an area. Draws
-/// nothing if everything is.
-fn draw_scrollbar(frame: &mut Frame<'_>, area: Rect, first: usize, visible: usize, count: usize) {
+/// Shows which part of `count` lines is visible, in the free column next to an area, and records
+/// it so that the mouse can move it. Draws nothing if everything is visible.
+fn draw_scrollbar(
+    frame: &mut Frame<'_>,
+    hits: &RefCell<Hits>,
+    scrolled: Scrolled,
+    area: Rect,
+    [first, visible, count]: [usize; 3],
+) {
     let bar = Rect::new(area.right(), area.y, 1, area.height).intersection(frame.area());
-    let Some((start, size)) = thumb(first, visible, count, bar.height.into()) else {
+    let mut hits = hits.borrow_mut();
+    let handle = hits.scrollbars.add(scrolled, bar, first, visible, count);
+    let Some((start, size, is_held)) = handle else {
         return;
+    };
+    hits.add(bar, Target::Scrollbar(scrolled));
+    let handle = if is_held {
+        theme::TEXT
+    } else {
+        theme::SCROLLBAR
     };
     for (index, position) in bar.positions().enumerate() {
         let (symbol, color) = if (start..start + size).contains(&index) {
-            ("\u{2590}", theme::SCROLLBAR)
+            ("\u{2590}", handle)
         } else {
             ("\u{2595}", theme::LINE)
         };
@@ -359,7 +375,8 @@ fn draw_growing(
         .collect();
     let first = follow.first(&sizes, area.height as usize);
     let lines: Vec<_> = entries.into_iter().flat_map(|(_, lines)| lines).collect();
-    draw_text(frame, app, Region::Details, &sizes, first, area, |range| {
+    let place = (Region::Details, Scrolled::Output);
+    draw_text(frame, app, place, &sizes, first, area, |range| {
         lines[range].to_vec()
     })
 }
@@ -376,7 +393,7 @@ fn draw_selectable(
     draw_text(
         frame,
         app,
-        region,
+        (region, Scrolled::Details),
         &[(0, lines.len())],
         first,
         area,
@@ -389,7 +406,7 @@ fn draw_selectable(
 fn draw_text(
     frame: &mut Frame<'_>,
     app: &App,
-    region: Region,
+    (region, scrolled): (Region, Scrolled),
     entries: &[(i64, usize)],
     first: usize,
     area: Rect,
@@ -405,7 +422,7 @@ fn draw_text(
     let keys = keys.skip(start);
     let lines: Vec<_> = keys.zip(lines(range)).collect();
     draw_recorded(frame, app, region, &lines, first - start, area);
-    draw_scrollbar(frame, area, first, height, count);
+    draw_scrollbar(frame, &app.hits, scrolled, area, [first, height, count]);
     (count > height).then_some(MORE.0)
 }
 
@@ -429,19 +446,6 @@ fn from_top(lines: usize, scroll: &std::cell::Cell<usize>, area: Rect) -> usize 
     let hidden = lines.saturating_sub(area.height as usize);
     scroll.set(scroll.get().min(hidden));
     scroll.get()
-}
-
-/// Draws the lines from `first` on, and returns a hint if there are more than fit.
-fn draw_lines(
-    frame: &mut Frame<'_>,
-    mut lines: Vec<Line<'_>>,
-    first: usize,
-    area: Rect,
-) -> Option<&'static str> {
-    let (count, visible) = (lines.len(), area.height as usize);
-    draw_rows(frame, lines.split_off(first), area);
-    draw_scrollbar(frame, area, first, visible, count);
-    (count > visible).then_some(MORE.0)
 }
 
 /// Shows for a moment that a line is what the user has opened from the search.
@@ -590,8 +594,12 @@ fn draw_form(frame: &mut Frame<'_>, app: &App, form: &Form, has_focus: bool, are
     // The cursor cannot be cut off at the edge of the screen.
     let is_moving = form.purpose == Purpose::Message && app.panes.is_moving(Pane::Planner);
     let (first, count) = form.editor.draw(frame, inner, has_cursor && !is_moving);
-    draw_scrollbar(frame, inner, first, inner.height.into(), count);
-    let kind = if has_focus { Area::Form } else { Area::Draft };
+    let (kind, scrolled) = match has_focus {
+        true => (Area::Form, Scrolled::Form),
+        false => (Area::Draft, Scrolled::Draft),
+    };
+    let lines = [first, inner.height.into(), count];
+    draw_scrollbar(frame, &app.hits, scrolled, inner, lines);
     app.hits.borrow_mut().add_area(area, kind);
     if has_cursor && area.height >= 3 {
         let line = Rect::new(inner.x, area.bottom() - 1, inner.width, 1);
