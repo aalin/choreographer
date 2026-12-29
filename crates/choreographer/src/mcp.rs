@@ -16,6 +16,8 @@ pub enum Role {
     Worker,
     Planner,
     Reviewer,
+    /// Compares adapted work with what the user approved.
+    Comparer,
     /// An agent that the user connected.
     User,
 }
@@ -123,10 +125,10 @@ fn read_call(params: &Value, role: Role) -> Result<Call, String> {
         }
         Role::Worker => from_value(call).map(|call| Call::Agent(AgentCall::Worker(call))),
         Role::Planner => from_value(call).map(|call| Call::Agent(AgentCall::Plan(call))),
-        Role::Reviewer if params["name"] == "submit_review" => {
+        Role::Reviewer | Role::Comparer if params["name"] == "submit_review" => {
             from_value(call).map(|verdict| Call::Agent(AgentCall::Review(verdict)))
         }
-        Role::Reviewer => return Err("unknown tool".into()),
+        Role::Reviewer | Role::Comparer => return Err("unknown tool".into()),
         Role::User => {
             let project = call.as_object_mut().and_then(|call| call.remove("project"));
             let project = project.map(from_value).transpose();
@@ -201,6 +203,18 @@ fn tools(role: Role) -> Value {
                 "properties": {
                     "approved": { "type": "boolean", "description": "true: the changes are merged. false: they go back to the worker." },
                     "comment": { "type": "string", "description": "Everything that has to change, with files and lines. The worker reads it." }
+                },
+                "required": ["approved", "comment"]
+            }
+        }]),
+        Role::Comparer => json!([{
+            "name": "submit_review",
+            "description": "Report your decision. End your turn after this call.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "approved": { "type": "boolean", "description": "true: the adapted version does the same as the approved one, and is merged without the user. false: it does not, or you are not sure, and the user decides." },
+                    "comment": { "type": "string", "description": "The reason in one or two sentences, for a user who has not seen the adapted version. If false, say first what is different now." }
                 },
                 "required": ["approved", "comment"]
             }
@@ -596,6 +610,7 @@ mod tests {
         let worker = ["report_progress", "submit_work", "ask_question"];
         assert_eq!(names(Role::Worker), worker);
         assert_eq!(names(Role::Reviewer), ["submit_review"]);
+        assert_eq!(names(Role::Comparer), ["submit_review"]);
         for role in [Role::Planner, Role::User] {
             let names = names(role);
             assert!(names.contains(&"read_plan".into()));

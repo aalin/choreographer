@@ -178,7 +178,7 @@ mod tests {
     fn each_role_gets_its_tools_and_the_token_stays_in_a_private_file() {
         use std::os::unix::fs::PermissionsExt;
         let temp = tempfile::tempdir().unwrap();
-        for role in [Role::Worker, Role::Planner, Role::Reviewer] {
+        for role in [Role::Worker, Role::Planner, Role::Reviewer, Role::Comparer] {
             let mut launch = launch(role, temp.path());
             launch.session = Some("s-1");
             let line = arguments(&command(&Claude::default(), &launch).unwrap());

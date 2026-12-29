@@ -122,7 +122,7 @@ impl Server {
         let (agent, owner) = (&context.agent, context.owner);
         // A reviewer starts anew each time, and the assignment's session is the worker's.
         let remember = |session: Option<&str>| match context.role {
-            Role::Reviewer => Ok(()),
+            role if role.is_judge() => Ok(()),
             _ => (self.state().store).set_session(owner, agent.provider(), session),
         };
         let new_session = agent.new_session();

@@ -1,5 +1,6 @@
 //! The SQLite database. Only the daemon opens it.
 
+mod approval;
 mod fit;
 mod limits;
 mod plan;
@@ -7,6 +8,7 @@ mod planner;
 mod progress;
 mod usage;
 
+pub use approval::Approval;
 pub use fit::{Compared, may_go_back};
 pub use plan::{Change, Decision};
 pub use planner::{PlannerEnd, StoredPlanner};
@@ -15,7 +17,8 @@ use crate::process::Process;
 use crate::{Error, Result};
 use choreographer_core::assignment::{
     Assignment, AssignmentId, AssignmentState, CONTINUE, Check, Fit, Found, Outcome, Past,
-    Question, Respondent, RunEnd, after_merge, after_review, after_run, changes as changes_prompt,
+    Question, Respondent, RunEnd, after_comparison, after_merge, after_review, after_run,
+    changes as changes_prompt,
 };
 use choreographer_core::graph::TaskId;
 use choreographer_core::progress::{Note, WorkProgress};
@@ -260,6 +263,11 @@ const MIGRATIONS: &[&str] = &[
     ALTER TABLE runs DROP COLUMN kind;
     ALTER TABLE runs RENAME COLUMN new_kind TO kind;
 ",
+    "
+    -- What the user approved, as JSON, while that work is adapted because it did not fit the
+    -- merged work. Empty for work that the user has to review in any case.
+    ALTER TABLE assignments ADD COLUMN approval TEXT;
+",
 ];
 
 const ALREADY_ANSWERED: &str = "this question was already answered";
@@ -307,6 +315,8 @@ pub struct StoredAssignment {
     pub compared: Option<Compared>,
     /// How often the work did not fit since the user's last decision about it.
     pub misfits: u32,
+    /// What the user approved, if the work had to be adapted since.
+    pub approval: Option<Approval>,
 }
 
 impl StoredAssignment {
@@ -551,7 +561,7 @@ impl Store {
         let changed = transaction.execute(
             "UPDATE assignments SET state = ?3, prompt = coalesce(?4, prompt), problem = NULL,
                  reminded = 0, crashes = 0, misfits = 0, outdated = outdated OR ?5,
-                 compared = CASE WHEN ?6 THEN NULL ELSE compared END
+                 compared = CASE WHEN ?6 THEN NULL ELSE compared END, approval = NULL
              WHERE id = ?1 AND state = 'in_review' AND work_commit = ?2",
             params![
                 id.0,
@@ -616,12 +626,16 @@ impl Store {
         }
         // Otherwise the run was about finished work, whose summary has to stay.
         let by_worker = state == AssignmentState::Running;
+        let sql = "SELECT approval IS NOT NULL FROM assignments WHERE id = ?1";
+        let is_comparison = transaction.query_row(sql, [id], |row| row.get(0))?;
         let mut next = match state {
             AssignmentState::Approved => after_merge(end.clone(), past),
+            AssignmentState::Reviewing if is_comparison => after_comparison(end.clone(), past),
             AssignmentState::Reviewing => after_review(end.clone(), past),
             _ => after_run(end.clone(), past),
         };
         let is_outdated = matches!(end, RunEnd::Outdated(..));
+        let is_adapted = matches!(end, RunEnd::Adapted(..));
         if next.prompt.as_deref() == Some(CONTINUE) {
             next.prompt = Some(continued(&prompt));
         }
@@ -651,14 +665,24 @@ impl Store {
                 },
                 by_worker,
                 is_outdated && next.state == AssignmentState::Queued,
-                is_outdated,
+                is_outdated || is_adapted,
                 next.state.is_finished(),
             ],
         )?;
+        if let RunEnd::Outdated(_, misfit) = end {
+            let is_approved = state == AssignmentState::Approved;
+            approval::does_not_fit(&transaction, AssignmentId(id), misfit, is_approved)?;
+        }
+        if next.state == AssignmentState::InReview {
+            approval::waits(&transaction, AssignmentId(id))?;
+        }
         let mut message = None;
         match (end, report) {
             (
-                RunEnd::Submitted | RunEnd::ForReview { .. } | RunEnd::Outdated(..),
+                RunEnd::Submitted
+                | RunEnd::ForReview { .. }
+                | RunEnd::Adapted(_)
+                | RunEnd::Outdated(..),
                 Some(WorkerCall::SubmitWork { outcome, summary }),
             ) => {
                 // Handing in the work finishes the last step, so the worker need not report it.
@@ -772,6 +796,8 @@ impl Store {
             "UPDATE assignments SET state = 'queued', prompt = ?2 WHERE id = ?1",
             params![id.0, format!("The answer to your question: {answer}")],
         )?;
+        let reason = "its worker got an answer to a question meanwhile";
+        approval::needs_user(&transaction, id, reason)?;
         transaction.commit()?;
         Ok(())
     }
@@ -779,7 +805,8 @@ impl Store {
     /// Queues a failed assignment again.
     pub fn retry(&mut self, id: AssignmentId) -> Result<()> {
         let prompt = continued(&self.assignment(id)?.prompt);
-        let changed = self.db.execute(
+        let transaction = self.db.transaction()?;
+        let changed = transaction.execute(
             "UPDATE assignments SET state = 'queued', prompt = ?2, reminded = 0, crashes = 0,
                  misfits = 0
              WHERE id = ?1 AND state = 'failed'",
@@ -788,6 +815,8 @@ impl Store {
         if changed == 0 {
             return Err(Error("only failed work can be retried".into()));
         }
+        approval::needs_user(&transaction, id, "the work failed meanwhile")?;
+        transaction.commit()?;
         Ok(())
     }
 
@@ -832,6 +861,17 @@ fn read_assignment(row: &Row<'_>) -> rusqlite::Result<StoredAssignment> {
     let waits_for: Option<String> = row.get("waits_for")?;
     let recommendation = row.get("recommendation")?;
     let compared = Compared::parse(row.get("compared")?);
+    let approval = Approval::parse(row.get("approval")?);
+    let mut problem: Option<String> = row.get("problem")?;
+    if let Some(approval) = &approval
+        && state == AssignmentState::InReview.as_str()
+    {
+        let introduction = approval.introduction();
+        problem = Some(match problem {
+            Some(problem) => format!("{introduction} {problem}"),
+            None => introduction,
+        });
+    }
     Ok(StoredAssignment {
         project: ProjectId(row.get("project_id")?),
         description: row.get("description")?,
@@ -851,7 +891,7 @@ fn read_assignment(row: &Row<'_>) -> rusqlite::Result<StoredAssignment> {
             state: AssignmentState::parse(&state).expect("the schema only allows known states"),
             outcome: outcome.as_deref().and_then(Outcome::parse),
             summary: row.get("summary")?,
-            problem: row.get("problem")?,
+            problem,
             question: question.zip(options).map(|(question, options)| Question {
                 question,
                 options: serde_json::from_str(&options).unwrap_or_default(),
@@ -871,6 +911,7 @@ fn read_assignment(row: &Row<'_>) -> rusqlite::Result<StoredAssignment> {
             }),
         },
         compared,
+        approval,
     })
 }
 

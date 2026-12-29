@@ -169,7 +169,9 @@ impl Misfit {
             }
             Found::AfterApproval => {
                 "Your work was approved, but other work was merged in the meantime and yours does \
-                 not fit it any more. Your changes were applied again on top of the new state."
+                 not fit it any more. Your changes were applied again on top of the new state. \
+                 Change only what is necessary to fit it, because everything else needs a new \
+                 approval."
             }
             Found::NewOnMain => {
                 "The new commits do not fit the integrated work. They were merged into your files, \
@@ -266,6 +268,8 @@ pub enum RunEnd {
     ForReview {
         by_agent: bool,
     },
+    /// The worker adapted work that the user had approved, because it did not fit the merged work.
+    Adapted(Adapted),
     /// The reviewing agent accepts the work.
     Accepted,
     /// The reviewing agent wants changes.
@@ -286,6 +290,17 @@ pub enum RunEnd {
     Crashed,
     Failed(String),
     Cancelled,
+}
+
+/// How work goes on that was adapted after the user approved it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Adapted {
+    /// It makes exactly the changes that the user approved, so nobody has to look at it.
+    Same,
+    /// An agent finds out whether it still does what the user approved.
+    ForAgent,
+    /// The user has to look at it again, for this reason.
+    ForUser(String),
 }
 
 /// How an assignment continues.
@@ -358,7 +373,12 @@ pub fn after_run(end: RunEnd, past: Past) -> Next {
         RunEnd::Submitted | RunEnd::Merged => state(AssignmentState::Done),
         RunEnd::ForReview { by_agent: true } => state(AssignmentState::Reviewing),
         RunEnd::ForReview { by_agent: false } => state(AssignmentState::InReview),
-        RunEnd::Accepted => state(AssignmentState::Approved),
+        RunEnd::Accepted | RunEnd::Adapted(Adapted::Same) => state(AssignmentState::Approved),
+        RunEnd::Adapted(Adapted::ForAgent) => state(AssignmentState::Reviewing),
+        RunEnd::Adapted(Adapted::ForUser(problem)) => Next {
+            problem: Some(problem),
+            ..state(AssignmentState::InReview)
+        },
         RunEnd::Outdated(found, misfit) => after_misfit(found, &misfit, past.misfits),
         RunEnd::StillFits => state(AssignmentState::InReview),
         RunEnd::ChangesRequested(comment) => queued(&changes(&comment)),
@@ -416,6 +436,29 @@ pub fn after_review(end: RunEnd, past: Past) -> Next {
         RunEnd::Incomplete => undecided("the reviewer ended without a decision"),
         RunEnd::Failed(problem) => undecided(&problem),
         end => after_run(end, past),
+    }
+}
+
+/// The same for a run in which an agent compares adapted work with what the user approved. It
+/// replaces a decision of the user, so everything but a clear yes leads to the user. Only a run
+/// that we stopped ourselves starts again.
+pub fn after_comparison(end: RunEnd, past: Past) -> Next {
+    let undecided = |problem: String| Next {
+        state: AssignmentState::InReview,
+        prompt: None,
+        problem: Some(problem),
+    };
+    match end {
+        RunEnd::Interrupted => after_review(end, past),
+        RunEnd::Accepted | RunEnd::Adapted(_) | RunEnd::Cancelled => after_run(end, past),
+        RunEnd::ChangesRequested(comment) => undecided(format!(
+            "An agent compared both versions and leaves the decision to you: {comment}"
+        )),
+        RunEnd::Crashed => undecided("The agent that compared both versions crashed.".into()),
+        RunEnd::Failed(problem) => {
+            undecided(format!("No agent could compare both versions: {problem}"))
+        }
+        _ => undecided("The agent that compared both versions ended without a decision.".into()),
     }
 }
 
@@ -579,6 +622,40 @@ mod tests {
         let changes = after_review(RunEnd::ChangesRequested("Shorter".into()), Past::default());
         assert_eq!(changes.state, AssignmentState::Queued);
         assert!(changes.prompt.unwrap().contains("Shorter"));
+    }
+
+    #[test]
+    fn adapted_work_needs_the_user_only_if_something_else_changed() {
+        let next = |adapted| after_run(RunEnd::Adapted(adapted), Past::default());
+        assert_eq!(next(Adapted::Same).state, AssignmentState::Approved);
+        assert_eq!(next(Adapted::ForAgent).state, AssignmentState::Reviewing);
+        let user = next(Adapted::ForUser("`test` fails".into()));
+        assert_eq!(
+            (user.state, user.problem.as_deref()),
+            (AssignmentState::InReview, Some("`test` fails"))
+        );
+    }
+
+    #[test]
+    fn only_a_clear_yes_replaces_the_second_approval() {
+        let next = |end| after_comparison(end, Past::default());
+        assert_eq!(next(RunEnd::Accepted).state, AssignmentState::Approved);
+        assert_eq!(next(RunEnd::Interrupted).state, AssignmentState::Reviewing);
+        assert_eq!(next(RunEnd::Cancelled).state, AssignmentState::Cancelled);
+        for end in [
+            RunEnd::ChangesRequested("It lost a test".into()),
+            RunEnd::Crashed,
+            RunEnd::Incomplete,
+            RunEnd::Failed("x".into()),
+            RunEnd::Submitted,
+            RunEnd::Merged,
+        ] {
+            let next = next(end.clone());
+            assert_eq!(next.state, AssignmentState::InReview, "{end:?}");
+            assert!(next.problem.is_some() && next.prompt.is_none(), "{end:?}");
+        }
+        let no = next(RunEnd::ChangesRequested("It lost a test".into()));
+        assert!(no.problem.unwrap().contains("It lost a test"));
     }
 
     #[test]

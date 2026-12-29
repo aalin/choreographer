@@ -1,5 +1,6 @@
 //! The background daemon: storage, processes, git and agent adapters.
 
+mod adapted;
 pub mod agent;
 pub mod config;
 mod planner;

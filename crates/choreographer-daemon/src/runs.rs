@@ -1,5 +1,6 @@
 //! Work on assignments: preparing a worktree, running the worker and saving the result.
 
+use crate::adapted::{self, Judged};
 use crate::agent::Role;
 use crate::config::ProjectConfig;
 use crate::process;
@@ -124,18 +125,33 @@ impl Server {
             "{title}\n\n{summary}\n\nChoreographer-Task: {}",
             job.assignment.task.0
         );
-        let base = self.state().store.assignment(job.id())?.base;
+        let stored = self.state().store.assignment(job.id())?;
+        let (base, approval) = (stored.base, stored.approval);
         let base = base.ok_or_else(|| Error("the work has no starting point".into()))?;
         // Trust the files more than the report.
         let merges = job.assignment.merges.as_deref();
-        let Some(mut commit) = slot.finish(&base, merges, &message)? else {
+        let path = &job.context.path;
+        // Changes that the user approved must not disappear without a word.
+        let is_lost = |integrated: &str| match &approval {
+            Some(approval) => adapted::is_merged(path, integrated, approval).map(|is| !is),
+            None => Ok(false),
+        };
+        let finished = match slot.finish(&base, merges, &message)? {
+            None if is_lost(&base)? => {
+                let tree = worktree::tree(path, &base)?;
+                let empty = worktree::commit_tree(&job.slot, &tree, &[&base], &message)?;
+                slot.detach(&empty)?;
+                Some(empty)
+            }
+            finished => finished,
+        };
+        let Some(mut commit) = finished else {
             if *outcome == Outcome::Changed {
                 *outcome = Outcome::NoChange;
             }
             return Ok(RunEnd::Submitted);
         };
         *outcome = Outcome::Changed;
-        let path = &job.context.path;
         let old_base = base;
         let mut base = old_base.clone();
         // The results for `commit`, once there are any.
@@ -156,7 +172,10 @@ impl Server {
                         return self.goes_back(job, &old_base, [&base, &commit], &checks, compared);
                     }
                 };
-                if merges.is_none() && tree == worktree::tree(path, &integrated)? {
+                if merges.is_none()
+                    && tree == worktree::tree(path, &integrated)?
+                    && !is_lost(&integrated)?
+                {
                     *outcome = Outcome::NoChange;
                     return Ok(RunEnd::Submitted);
                 }
@@ -210,6 +229,13 @@ impl Server {
         }
         let checks = checks.unwrap_or_default();
         self.keep(job, &old_base, [&base, &commit], &checks, None)?;
+        if let Some(approval) = approval {
+            // The history names both versions, so both have to stay.
+            worktree::keep(path, &commit)?;
+            let work = self.state().store.assignment(job.id())?;
+            let judged = adapted::judge(path, &job.context.config.review, &work, &approval);
+            return Ok(RunEnd::Adapted(judged.end()));
+        }
         let by_agent = self.agent_may_review(job, &base, &commit)?;
         Ok(RunEnd::ForReview { by_agent })
     }
@@ -267,7 +293,10 @@ impl Server {
     pub(crate) fn run_review(&self, job: &Job) {
         let id = job.id();
         let mut cost = None;
-        let reviewed = self.agent_review(job, &mut cost);
+        let reviewed = match job.context.role {
+            Role::Comparer => self.agent_comparison(job, &mut cost),
+            _ => self.agent_review(job, &mut cost),
+        };
         let end = match (self.stopped(&job.context), reviewed) {
             (Some(stopped), _) => stopped,
             (None, Ok(end)) => end,
@@ -309,6 +338,40 @@ impl Server {
             ))
         } else {
             RunEnd::ChangesRequested(verdict.comment)
+        })
+    }
+
+    /// Lets an agent compare adapted work with what the user approved.
+    fn agent_comparison(&self, job: &Job, cost: &mut Option<f64>) -> Result<RunEnd> {
+        let (work, context) = (&job.assignment, &job.context);
+        let (Some(approval), Some(base), Some(commit)) = (&work.approval, &work.base, &work.commit)
+        else {
+            return Err(Error("the approved version is not known any more".into()));
+        };
+        // Found out again, because the settings or the commits can have changed since.
+        let comparison = match adapted::judge(&context.path, &context.config.review, work, approval)
+        {
+            Judged::ForAgent(comparison) => comparison,
+            judged => return Ok(RunEnd::Adapted(judged.end())),
+        };
+        // Without the changes of the worker, which could include instructions for agents.
+        job.slot()
+            .show(base, &context.config.workspace, job.max_build_output)?;
+        let mark = uuid::Uuid::new_v4().to_string();
+        let prompt = adapted::prompt(work, approval, &comparison, &mark);
+        let end = self.converse(context, None, &job.slot, &prompt, cost)?;
+        let verdict = self.state().runs[&context.owner].verdict.clone();
+        // A decision counts only if the turn also ended normally.
+        let Some(verdict) = verdict.filter(|_| end == RunEnd::Incomplete) else {
+            return Ok(end);
+        };
+        if self.stopped(context).is_none() {
+            let store = &mut self.state().store;
+            store.agent_review(job.id(), commit, &verdict)?;
+        }
+        Ok(match verdict.approved {
+            true => RunEnd::Accepted,
+            false => RunEnd::ChangesRequested(verdict.comment),
         })
     }
 
@@ -544,6 +607,8 @@ impl Server {
             None => compare(path, integrated, commit, work)?,
         };
         let is_merged = work.merges.is_none()
+            // Otherwise the user has to see that nothing is left of what they approved.
+            && work.approval.is_none()
             && compared.tree.as_deref() == Some(&*worktree::tree(path, integrated)?);
         let mut state = self.state();
         if state.runs.contains_key(&Owner::Assignment(id)) {
@@ -575,6 +640,12 @@ impl Server {
         let id = job.id();
         let (workspace, limit) = (&job.context.config.workspace, job.max_build_output);
         let commit = job.assignment.commit.as_deref();
+        if let Some(approval) = &job.assignment.approval {
+            // The branch is about to leave it. Without it, the user decides later.
+            if let Err(error) = worktree::keep(&job.context.path, &approval.commit) {
+                warn!(%error, assignment = id.0, "could not keep the approved version");
+            }
+        }
         if let Some(commit) = commit.filter(|_| job.assignment.outdated) {
             let merges = job.assignment.merges.as_deref();
             let base = job.slot().replay(id, commit, merges, workspace, limit)?;
@@ -676,7 +747,7 @@ impl Server {
                 Ok(Some(job)) => {
                     let server = self.clone();
                     thread::spawn(move || match job.context.role {
-                        Role::Reviewer => server.run_review(&job),
+                        role if role.is_judge() => server.run_review(&job),
                         _ => server.run(&job),
                     });
                 }

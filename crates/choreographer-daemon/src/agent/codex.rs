@@ -49,7 +49,7 @@ pub fn command(codex: &Codex, launch: &Launch<'_>) -> Result<Command> {
 fn settings(launch: &Launch<'_>, others: Vec<String>) -> [(&'static str, Setting); 6] {
     let sandbox = match launch.role {
         Role::Worker => "workspace-write",
-        Role::Planner | Role::Reviewer => "read-only",
+        Role::Planner | Role::Reviewer | Role::Comparer => "read-only",
     };
     let mut servers = Table::new();
     for name in others {
@@ -238,6 +238,7 @@ mod tests {
             (Role::Worker, "workspace-write"),
             (Role::Planner, "read-only"),
             (Role::Reviewer, "read-only"),
+            (Role::Comparer, "read-only"),
         ] {
             let line = arguments(&command(&codex, &launch(role, temp.path())).unwrap());
             assert_eq!(line[..2], ["exec", "--json"]);

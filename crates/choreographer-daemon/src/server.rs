@@ -3,6 +3,7 @@
 //! Each connection has a reading and a writing thread. All state sits behind one lock, so
 //! commands are handled one at a time.
 
+use crate::adapted;
 use crate::agent::{AgentEvent, Reader, Role};
 use crate::config::{GlobalConfig, ProjectConfig, Provider};
 use crate::process::{self, Process};
@@ -14,7 +15,7 @@ use crate::worktree::{self, Slot};
 use crate::{Error, Result};
 use choreographer_client::Paths;
 use choreographer_core::assignment::{
-    Assignment, AssignmentId, AssignmentState, Fit, Misfit, Outcome, Review, RunEnd,
+    Adapted, Assignment, AssignmentId, AssignmentState, Fit, Misfit, Outcome, Review, RunEnd,
 };
 use choreographer_core::graph::{Author, TaskId};
 use choreographer_core::limits::Limits;
@@ -840,7 +841,10 @@ impl State {
             self.publish(active.project, Event::Chat { message });
         }
         let message = match end {
+            // It took the place of a second approval, so the history says how it ended.
+            end if active.role == Role::Comparer => comparison_message(end, &active),
             RunEnd::Submitted => "Finished".into(),
+            RunEnd::Adapted(adapted) => adapted_message(adapted),
             RunEnd::ForReview { by_agent: true } => "Finished, and an agent reviews it".into(),
             RunEnd::ForReview { by_agent: false } => "Finished and waits for your review".into(),
             RunEnd::Accepted => "Approved by an agent".into(),
@@ -862,7 +866,33 @@ impl State {
             RunEnd::Cancelled => "Cancelled".into(),
         };
         self.assignment_changed(id, &message)?;
+        self.keep_approved(id, end)?;
         self.work_ended(id, end)
+    }
+
+    /// Makes sure that the version which the user approved can be compared later, and says how.
+    fn keep_approved(&mut self, id: AssignmentId, end: &RunEnd) -> Result<()> {
+        let work = self.store.assignment(id)?;
+        let Some(approval) = &work.approval else {
+            return Ok(());
+        };
+        match (end, &work.commit) {
+            (RunEnd::Outdated(..), _) => {
+                let path = self.store.project(work.project)?.path;
+                // The worker's next run tries it again.
+                if let Err(error) = worktree::keep(&path, &approval.commit) {
+                    warn!(%error, assignment = id.0, "could not keep the approved version");
+                }
+            }
+            (RunEnd::Adapted(Adapted::ForAgent | Adapted::ForUser(_)), Some(commit)) => {
+                let command = adapted::command(&approval.commit, commit);
+                let name = self.work_name(id)?;
+                let text = format!("{name}: To see what differs from what you approved: {command}");
+                self.log(work.project, &text)?;
+            }
+            _ => {}
+        }
+        Ok(())
     }
 
     /// Marks and returns the agents that have to end now.
@@ -1024,6 +1054,10 @@ impl State {
         let (role, kind, what) = match (slot, assignment.shown.state) {
             (None, AssignmentState::InReview) => (Role::Worker, RunKind::Check, ""),
             (None, _) => (Role::Worker, RunKind::Merge, "Merging"),
+            (_, AssignmentState::Reviewing) if assignment.approval.is_some() => {
+                let what = "Being compared with what you approved";
+                (Role::Comparer, RunKind::Review, what)
+            }
             (_, AssignmentState::Reviewing) => (Role::Reviewer, RunKind::Review, "Being reviewed"),
             _ => (Role::Worker, RunKind::Work, "Started"),
         };
@@ -1082,11 +1116,21 @@ impl State {
             (Owner::Assignment(id), AgentCall::Progress(report)) if active.role == Role::Worker => {
                 self.progress(id, report)
             }
-            (Owner::Assignment(_), AgentCall::Review(verdict)) if active.role == Role::Reviewer => {
-                if verdict.comment.trim().is_empty() && !verdict.approved {
-                    return Err(Error("say what has to change".into()));
+            (Owner::Assignment(_), AgentCall::Review(verdict)) if active.role.is_judge() => {
+                let is_comparer = active.role == Role::Comparer;
+                if verdict.comment.trim().is_empty() && (is_comparer || !verdict.approved) {
+                    let what = if is_comparer {
+                        "give the reason"
+                    } else {
+                        "say what has to change"
+                    };
+                    return Err(Error(what.into()));
                 }
                 let active = self.runs.get_mut(&owner).expect("the run was just found");
+                // Every doubt counts if it replaces a decision of the user.
+                if is_comparer && !verdict.approved {
+                    active.verdict.take_if(|earlier| earlier.approved);
+                }
                 active.verdict.get_or_insert(verdict);
                 Ok(Reply::Done)
             }
@@ -1201,6 +1245,59 @@ pub(crate) fn misfit_message(misfit: &Misfit, goes_back: bool) -> String {
         "again, so you have to decide"
     };
     format!("Does not fit the merged work {what}: {misfit}")
+}
+
+/// What the history says about work that was adapted after the user approved it.
+fn adapted_message(adapted: &Adapted) -> String {
+    match adapted {
+        Adapted::Same => {
+            "Adapted after your approval. It makes exactly the changes that you approved, so you \
+             are not asked again"
+                .into()
+        }
+        Adapted::ForAgent => {
+            "Adapted after your approval, and an agent compares it with what you approved".into()
+        }
+        Adapted::ForUser(reason) => {
+            format!("Adapted after your approval and waits for your review. {reason}")
+        }
+    }
+}
+
+/// What the history says after an agent compared adapted work with what the user approved.
+fn comparison_message(end: &RunEnd, active: &Active) -> String {
+    let comment = active.verdict.as_ref().map(|verdict| &*verdict.comment);
+    let comment = short(comment.unwrap_or_default());
+    match end {
+        RunEnd::Accepted => format!(
+            "An agent found that it still does what you approved, so you are not asked again: \
+             {comment}"
+        ),
+        RunEnd::ChangesRequested(_) => {
+            format!(
+                "An agent compared it with what you approved, and you have to decide: {comment}"
+            )
+        }
+        RunEnd::Adapted(adapted) => adapted_message(adapted),
+        RunEnd::Interrupted => "Interrupted".into(),
+        RunEnd::Cancelled => "Cancelled".into(),
+        RunEnd::Failed(problem) => format!(
+            "No agent could compare it with what you approved, so you have to decide: {problem}"
+        ),
+        _ => "The agent that compared it with what you approved gave no answer, so you have to \
+              decide"
+            .into(),
+    }
+}
+
+/// The beginning of a text, in one line.
+fn short(text: &str) -> String {
+    const LENGTH: usize = 300;
+    let text = text.split_whitespace().collect::<Vec<_>>().join(" ");
+    match text.char_indices().nth(LENGTH) {
+        Some((end, _)) => format!("{}…", &text[..end]),
+        None => text,
+    }
 }
 
 fn unknown(path: &Path) -> Error {

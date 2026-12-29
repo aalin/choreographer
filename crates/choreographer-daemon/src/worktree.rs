@@ -125,20 +125,88 @@ pub fn tree(project: &Path, commit: &str) -> Result<String> {
 /// Finds out what a merge of finished work would result in. It needs no worktree and changes no
 /// branch, so it is quick and possible at any time.
 pub fn combine(directory: &Path, integrated: &str, commit: &str) -> Result<Combined> {
+    let applied = apply(directory, integrated, commit)?;
+    Ok(match applied.conflicts.is_empty() {
+        true => Combined::Tree(applied.tree),
+        false => Combined::Conflict(applied.conflicts),
+    })
+}
+
+/// What git makes of a commit and the integrated work by itself.
+pub struct Applied {
+    /// The files. Those with conflicts have conflict markers, if that is possible.
+    pub tree: String,
+    pub conflicts: Vec<String>,
+}
+
+/// Merges a commit into the integrated work like [`combine`], and keeps the files if there are
+/// conflicts.
+pub fn apply(directory: &Path, integrated: &str, commit: &str) -> Result<Applied> {
     let args = ["merge-tree", "--write-tree", "-z", "--name-only"];
     let mut git = Command::new("git");
     git.arg("-C").arg(directory).args(args);
     let output = start::output(git.args(["--no-messages", integrated, commit]))?;
     let text = String::from_utf8_lossy(&output.stdout);
     let mut parts = text.split('\0').filter(|part| !part.is_empty());
-    match (output.status.code(), parts.next()) {
-        (Some(0), Some(tree)) => Ok(Combined::Tree(tree.to_owned())),
-        (Some(1), Some(_)) => Ok(Combined::Conflict(parts.map(str::to_owned).collect())),
-        _ => {
-            let reason = String::from_utf8_lossy(&output.stderr);
-            Err(Error(format!("git merge-tree failed: {}", reason.trim())))
-        }
+    let (tree, conflicts) = match (output.status.code(), parts.next()) {
+        (Some(0), Some(tree)) => (tree.to_owned(), Vec::new()),
+        (Some(1), Some(tree)) => (tree.to_owned(), parts.map(str::to_owned).collect()),
+        _ => (String::new(), Vec::new()),
+    };
+    if tree.is_empty() || output.status.code() == Some(1) && conflicts.is_empty() {
+        let reason = String::from_utf8_lossy(&output.stderr);
+        return Err(Error(format!("git merge-tree failed: {}", reason.trim())));
     }
+    Ok(Applied { tree, conflicts })
+}
+
+/// Keeps a commit when no branch has it any more, also when git cleans up. The name of the
+/// reference follows from the commit, so it is safe to repeat.
+pub fn keep(project: &Path, commit: &str) -> Result<()> {
+    let reference = format!("refs/choreographer/kept/{commit}");
+    run(project, &["update-ref", &reference, commit])?;
+    Ok(())
+}
+
+/// The commit before this one, if there is exactly one.
+pub fn only_parent(project: &Path, commit: &str) -> Result<Option<String>> {
+    let line = run(project, &["rev-list", "--parents", "-1", commit])?;
+    let mut parents = line.split(' ').skip(1);
+    let parent = parents.next().map(str::to_owned);
+    Ok(parent.filter(|_| parents.next().is_none()))
+}
+
+/// Everything that differs between two commits or trees, or only in these files. No setting of the
+/// user can hide a part of it.
+pub fn full_diff(project: &Path, from: &str, to: &str, files: &[String]) -> Result<String> {
+    let args = ["--literal-pathspecs", "diff-tree", "-r", "-p"];
+    let complete = [
+        "--no-color",
+        "--no-ext-diff",
+        "--no-textconv",
+        "--no-renames",
+        "--ignore-submodules=none",
+    ];
+    let mut args = [&args[..], &complete[..], &[from, to, "--"]].concat();
+    args.extend(files.iter().map(String::as_str));
+    run(project, &args)
+}
+
+/// The files between two commits or trees whose changes git cannot show as text.
+pub fn binary_files(project: &Path, from: &str, to: &str) -> Result<Vec<String>> {
+    let args = [
+        "diff-tree",
+        "-r",
+        "--numstat",
+        "-z",
+        "--no-renames",
+        from,
+        to,
+    ];
+    let lines = run(project, &args)?;
+    let lines = lines.split('\0');
+    let files = lines.filter_map(|line| line.strip_prefix("-\t-\t"));
+    Ok(files.map(str::to_owned).collect())
 }
 
 /// Makes a commit that is on no branch yet.
@@ -581,6 +649,22 @@ mod tests {
         assert_eq!(setup.read("code"), "original");
         assert_eq!(setup.read("deps/library"), "v1");
         assert_eq!(setup.read(".env"), "SECRET");
+    }
+
+    #[test]
+    fn a_kept_commit_survives_when_git_cleans_up() {
+        let setup = Setup::new();
+        let project = &setup.project;
+        let tree = tree(project, "HEAD").unwrap();
+        let commit = |message| commit_tree(project, &tree, &["HEAD"], message).unwrap();
+        let (kept, lost) = (commit("kept"), commit("lost"));
+        keep(project, &kept).unwrap();
+        keep(project, &kept).unwrap();
+        run_git(project, &["gc", "--quiet", "--prune=now"]);
+        let head = run(project, &["rev-parse", "HEAD"]).unwrap();
+        assert_eq!(only_parent(project, &kept).unwrap(), Some(head.clone()));
+        assert_eq!(only_parent(project, &head).unwrap(), None);
+        assert!(only_parent(project, &lost).is_err());
     }
 
     #[test]

@@ -1,6 +1,6 @@
 //! Whether finished work fits what was merged since it was finished.
 
-use super::{Store, plan};
+use super::{Store, approval, plan};
 use crate::Result;
 use choreographer_core::assignment::{
     AssignmentId, AssignmentState, Check, Fit, Found, MAX_CRASHES, MAX_MISFITS, Misfit, Next, Past,
@@ -73,6 +73,7 @@ impl Store {
         let misfits = transaction.query_row(sql, [id.0], |row| row.get(0))?;
         let next = after_misfit(Found::BeforeApproval, misfit, misfits);
         follow(&transaction, id, &next)?;
+        approval::does_not_fit(&transaction, id, misfit, false)?;
         transaction.commit()?;
         Ok(next.state == AssignmentState::Queued)
     }
@@ -97,6 +98,13 @@ pub(super) fn end_check(
 ) -> Result<()> {
     if let Some(next) = after_check(end.clone(), state, past) {
         follow(transaction, id, &next)?;
+        if let RunEnd::Outdated(_, misfit) = end {
+            let is_approved = state == AssignmentState::Approved;
+            approval::does_not_fit(transaction, id, misfit, is_approved)?;
+        }
+        if next.state == AssignmentState::InReview {
+            approval::waits(transaction, id)?;
+        }
         if next.state == AssignmentState::Cancelled {
             plan::reopen(transaction, id)?;
         }

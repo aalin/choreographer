@@ -99,7 +99,7 @@ fn fit_lines(app: &App, reviewing: &Reviewing, width: usize) -> Vec<Line<'static
         return Vec::new();
     };
     let (text, color) = match (&*work.fit, &work.problem) {
-        (Fit::Fits, _) | (Fit::Misfit(_), None) => return Vec::new(),
+        (Fit::Fits | Fit::Misfit(_), None) => return Vec::new(),
         (Fit::Unknown, _) => (
             "Other work was merged since. Whether this still fits is not checked yet.".into(),
             theme::SECONDARY,
@@ -111,11 +111,17 @@ fn fit_lines(app: &App, reviewing: &Reviewing, width: usize) -> Vec<Line<'static
             ),
             theme::NEEDS_YOU,
         ),
-        (Fit::Misfit(_), Some(problem)) => (problem.clone(), theme::FAILED),
+        (Fit::Fits | Fit::Misfit(_), Some(problem)) => (problem.clone(), theme::FAILED),
+    };
+    // Why the user has to look at it, maybe not for the first time, comes before everything else.
+    let (text, most) = match (&*work.fit, &work.problem) {
+        (Fit::Unknown | Fit::Unchecked(_), Some(problem)) => (format!("{problem} {text}"), 5),
+        (_, Some(_)) => (text, 5),
+        (_, None) => (text, MOST),
     };
     let mut lines = wrap(&text, width);
-    if lines.len() > MOST {
-        let last = lines.split_off(MOST - 1).join(" ");
+    if lines.len() > most {
+        let last = lines.split_off(most - 1).join(" ");
         lines.push(cut(&last, width));
     }
     let lines = lines.into_iter();
@@ -229,6 +235,12 @@ mod tests {
     fn the_review_says_if_it_is_not_sure_that_the_work_fits() {
         let mut app = reviewing();
         assert!(!sized(&app, 80, 24).contains("Other work was merged"));
+        app.assignments[0].problem = Some("You approved this work before.".into());
+        for fit in [Fit::Fits, Fit::Unknown] {
+            *app.assignments[0].fit = fit;
+            assert!(sized(&app, 80, 24).contains("You approved this work before."));
+        }
+        app.assignments[0].problem = None;
         *app.assignments[0].fit = Fit::Unknown;
         assert!(sized(&app, 80, 24).contains("Other work was merged since."));
         *app.assignments[0].fit = Fit::Unchecked("word ".repeat(200));

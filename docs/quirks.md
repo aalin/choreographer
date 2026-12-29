@@ -22,6 +22,7 @@ What a contributor can trip over. The linked records and code comments have the 
 ## Git and worktrees
 
 - **Clone `target` before checking out files, and never share it.** Otherwise Cargo silently runs code from another worktree. See [decision 4](decisions/0004-worktrees-and-build-output.md).
+- **`refs/choreographer/kept/` holds versions of approved work** that was adapted later. `git log --all` shows them. The commands in the history need them.
 - **The integration branch starts at your current commit**, whichever branch that is on. It is created when the planner or a worker first needs it.
 - **Do not check out `choreographer/integration`.** Merges fail while it is checked out in a worktree, because its files would silently stay behind.
 - **Your git hooks and commit signing are off** for commits and merges by the daemon. They can ask questions or refuse unfinished work.
