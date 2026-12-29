@@ -191,8 +191,16 @@ pub fn prompt(
             Misfit::Conflicts(files) => {
                 format!("Conflicts with the merged work in: {}", files.join(", "))
             }
-            Misfit::Check { command, output } => {
-                format!("`{command}` failed together with the merged work:\n{output}")
+            Misfit::Check {
+                command,
+                output,
+                alone,
+            } => {
+                let what = match alone {
+                    true => "on an adapted version",
+                    false => "together with the merged work",
+                };
+                format!("`{command}` failed {what}:\n{output}")
             }
         })
         .collect();

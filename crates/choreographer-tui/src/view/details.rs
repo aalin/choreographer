@@ -279,7 +279,10 @@ fn draw_output(
     if let Fit::Misfit(misfit) = &*assignment.fit
         && !waits_for_user
     {
-        let text = format!("It does not fit the merged work: {misfit}. Its worker adapts it.");
+        let text = match misfit.is_alone() {
+            true => format!("A check failed: {misfit}. Its worker fixes it."),
+            false => format!("It does not fit the merged work: {misfit}. Its worker adapts it."),
+        };
         result.extend(wrap_lines(&text, width, secondary));
     }
     let entries = app.output.log().entries();

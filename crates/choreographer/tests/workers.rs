@@ -1377,7 +1377,8 @@ fn approved_work_is_merged_and_starts_what_depends_on_it() {
     approve(&mut client, &review);
     wait(&mut client, &workers, AssignmentState::Done);
     let lines = shown(&mut client, assignment);
-    assert_eq!(lines[0], "turn 1", "what the worker did stays visible");
+    // The failed check sent it back once.
+    assert_eq!(lines[0], "turn 2", "what the worker did stays visible");
     assert_eq!(workers.git(&["rev-parse", INTEGRATION]), review.commit);
     assert_eq!(
         workers.git(&["branch", "--list", "choreographer/work/*"]),
@@ -1742,22 +1743,73 @@ fn a_check_that_fails_only_together_goes_back_before_the_review() {
 }
 
 #[test]
-fn a_failed_check_is_reviewed_as_before_if_nothing_was_merged() {
+fn a_failed_check_goes_back_to_its_worker_once() {
+    let workers = Workers::with_settings("[checks]\ncommands = [\"echo broken; test -e fixed\"]");
+    let mut client = workers.setup.open();
+    trust(&mut client, &workers);
+    let id = AssignmentId(1);
+    let mut watching = workers.setup.open();
+    open(&mut watching, &workers.setup.project());
+    let script = "[ $turn = 1 ] || touch fixed; touch a; submit changed Done";
+    add(&mut client, &workers, "Work", script);
+    use AssignmentState::{InReview, Queued, Running};
+    let states = seen(&mut watching, id, InReview);
+    assert_eq!(states, [Queued, Running, Queued, Running, InReview]);
+    let fixed = review(&mut client, &workers, 0);
+    assert!(fixed.checks[0].passed && fixed.diff.contains("fixed"));
+    let message = &workers.messages()[0];
+    let (first, second) = message.split_once("Choreographer ran").unwrap();
+    assert!(first.contains("a failure comes back to you:\n\necho broken; test -e fixed\n\n"));
+    assert!(second.contains("fails now:\n\nbroken"), "{second}");
+    assert!(!second.contains("merged"), "{second}");
+    let work = assignments(&mut client, &workers).swap_remove(0);
+    assert_eq!((work.problem, *work.fit), (None, Fit::Fits));
+}
+
+#[test]
+fn a_check_that_fails_again_reaches_the_review_and_is_accepted_there() {
     let workers = Workers::with_settings("[checks]\ncommands = [\"echo broken; exit 1\"]");
     let mut client = workers.setup.open();
     trust(&mut client, &workers);
+    let script = "echo $turn > a; submit changed \"Turn $turn\"";
+    add(&mut client, &workers, "Work", script);
+    let twice = review(&mut client, &workers, 0);
+    assert!(!twice.checks[0].passed && twice.diff.contains("+2"));
+    let work = assignments(&mut client, &workers).swap_remove(0);
+    let problem = work.problem.unwrap();
+    assert!(
+        problem.contains("went back to its worker once"),
+        "{problem}"
+    );
+    assert_eq!(work.summary.as_deref(), Some("Turn 2"));
+
+    // The user has seen the failure, so it does not go back because of it again.
+    request_changes(&mut client, &twice, "Rename it");
+    let mut again = None;
+    eventually("the changes are made", || {
+        let state = assignments(&mut client, &workers)[0].state;
+        again = (state == AssignmentState::InReview).then(|| review(&mut client, &workers, 0));
+        again.is_some()
+    });
+    let again = again.unwrap();
+    assert!(again.diff.contains("+3"), "{}", again.diff);
+    approve(&mut client, &again);
+    wait(&mut client, &workers, AssignmentState::Done);
+}
+
+#[test]
+fn a_worker_without_checks_hears_nothing_about_them() {
+    let workers = Workers::new();
+    let mut client = workers.setup.open();
     add(
         &mut client,
         &workers,
         "Work",
         "touch a; submit changed Done",
     );
-    let review = review(&mut client, &workers, 0);
-    assert!(!review.checks[0].passed);
-    assert!(
-        workers.messages()[0].lines().count() < 5,
-        "nobody told the worker"
-    );
+    review(&mut client, &workers, 0);
+    let messages = workers.messages();
+    assert_eq!(messages[0].trim(), "Work\n\ntouch a; submit changed Done");
 }
 
 /// A check that says that it runs, and waits until it may go on. It does so only for the files of

@@ -859,6 +859,9 @@ impl State {
             RunEnd::Adapted(adapted) => adapted_message(adapted),
             RunEnd::ForReview { by_agent: true } => "Finished, and an agent reviews it".into(),
             RunEnd::ForReview { by_agent: false } => "Finished and waits for your review".into(),
+            RunEnd::StillFails { command, .. } => {
+                format!("Finished, but a check failed again: `{command}`")
+            }
             RunEnd::Accepted => "Approved by an agent".into(),
             RunEnd::ChangesRequested(_) => "An agent requested changes".into(),
             RunEnd::Merged => "Merged".into(),
@@ -1275,6 +1278,9 @@ fn entry(event: AgentEvent) -> Option<Entry> {
 
 /// What the history says about work that does not fit.
 pub(crate) fn misfit_message(misfit: &Misfit, goes_back: bool) -> String {
+    if misfit.is_alone() {
+        return format!("Goes back to its worker, because a check failed: {misfit}");
+    }
     let what = if goes_back {
         "and goes back to its worker"
     } else {

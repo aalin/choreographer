@@ -645,8 +645,8 @@ impl Store {
             AssignmentState::Reviewing => after_review(end.clone(), past),
             _ => after_run(end.clone(), past),
         };
-        let is_outdated = matches!(end, RunEnd::Outdated(..));
-        let is_adapted = matches!(end, RunEnd::Adapted(..));
+        let is_outdated = matches!(end, RunEnd::Outdated(_, misfit) if !misfit.is_alone());
+        let has_problem = matches!(end, RunEnd::Adapted(..) | RunEnd::StillFails { .. });
         if next.prompt.as_deref() == Some(CONTINUE) {
             next.prompt = Some(continued(&prompt));
         }
@@ -676,7 +676,7 @@ impl Store {
                 },
                 by_worker,
                 is_outdated && next.state == AssignmentState::Queued,
-                is_outdated || is_adapted,
+                is_outdated || has_problem,
                 next.state.is_finished(),
             ],
         )?;
@@ -692,6 +692,7 @@ impl Store {
             (
                 RunEnd::Submitted
                 | RunEnd::ForReview { .. }
+                | RunEnd::StillFails { .. }
                 | RunEnd::Adapted(_)
                 | RunEnd::Outdated(..),
                 Some(WorkerCall::SubmitWork { outcome, summary }),

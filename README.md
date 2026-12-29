@@ -103,7 +103,8 @@ clone = ["node_modules"]        # directories to clone without using extra space
 env = { NODE_ENV = "test" }
 setup = ["npm install"]
 
-[checks]                        # run on finished work, together with all merged work
+[checks]                        # run on finished work, together with all merged work. A failure
+                                # goes back to the worker once, before you see it
 commands = ["npm test"]
 
 [review]                        # when an agent must not review instead of you

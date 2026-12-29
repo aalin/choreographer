@@ -128,7 +128,7 @@ impl Server {
             job.assignment.task.0
         );
         let stored = self.state().store.assignment(job.id())?;
-        let (base, approval) = (stored.base, stored.approval);
+        let (base, approval) = (stored.base.clone(), stored.approval.clone());
         let base = base.ok_or_else(|| Error("the work has no starting point".into()))?;
         // Trust the files more than the report.
         let merges = job.assignment.merges.as_deref();
@@ -214,12 +214,16 @@ impl Server {
                 let Some(checked) = checked else {
                     return Ok(self.stopped(&job.context).unwrap_or(RunEnd::Interrupted));
                 };
-                let failed = checked.iter().find(|check| !check.passed);
-                if let Some(failed) = failed.filter(|_| is_combined) {
+                // After a second failure in a row, the reviewer decides.
+                let failed = match returned_for(&stored) {
+                    Some(_) => None,
+                    None => new_failure(&stored, &checked),
+                };
+                if let Some(failed) = failed {
                     let compared = Compared {
                         integrated: base.clone(),
                         tree: Some(worktree::tree(path, &commit)?),
-                        fit: Fit::Misfit(failure(failed)),
+                        fit: Fit::Misfit(failure(failed, !is_combined)),
                         checks: Some(checked.clone()),
                     };
                     return self.goes_back(job, &old_base, [&base, &commit], &checked, compared);
@@ -237,7 +241,19 @@ impl Server {
             return Ok(RunEnd::Adapted(judged.end()));
         }
         let by_agent = self.agent_may_review(job, &base, &commit)?;
-        Ok(RunEnd::ForReview { by_agent })
+        let still_fails = returned_for(&stored).and_then(|command| {
+            let mut failed = checks.iter().filter(|check| !check.passed);
+            failed
+                .find(|check| check.command == command)
+                .or_else(|| new_failure(&stored, &checks))
+        });
+        Ok(match still_fails {
+            Some(check) => RunEnd::StillFails {
+                by_agent,
+                command: check.command.clone(),
+            },
+            None => RunEnd::ForReview { by_agent },
+        })
     }
 
     /// Records finished work. `work` is what it is based on now, and its commit.
@@ -261,7 +277,7 @@ impl Server {
         Ok(())
     }
 
-    /// Records work that does not fit what was merged since it started.
+    /// Records work that does not fit what was merged since it started, or that fails a check.
     fn goes_back(
         &self,
         job: &Job,
@@ -503,7 +519,7 @@ impl Server {
                 }
             };
             compared.tree = Some(tree);
-            let failed = new_failure(work, &checks).map(failure);
+            let failed = new_failure(work, &checks).map(|check| failure(check, false));
             compared.checks = Some(checks);
             if let Some(misfit) = failed {
                 compared.fit = Fit::Misfit(misfit.clone());
@@ -666,7 +682,8 @@ impl Server {
             // Only now, so that an interrupted setup starts from the beginning.
             self.state().store.set_base(id, &base)?;
         }
-        let prompt = prompt(&job.assignment, &self.state().store.answers(id)?);
+        let checks = &job.context.config.checks.commands;
+        let prompt = prompt(&job.assignment, checks, &self.state().store.answers(id)?);
         let session = job.assignment.session.as_deref();
         self.converse(&job.context, session, &job.slot, &prompt, cost)
     }
@@ -877,7 +894,7 @@ fn compare(
         let misfit = known
             .as_deref()
             .and_then(|checks| new_failure(work, checks));
-        compared.fit = misfit.map_or(Fit::Fits, |check| Fit::Misfit(failure(check)));
+        compared.fit = misfit.map_or(Fit::Fits, |check| Fit::Misfit(failure(check, false)));
         compared.checks = known;
     }
     compared.tree = Some(tree);
@@ -913,10 +930,21 @@ fn new_failure<'a>(work: &StoredAssignment, checks: &'a [Check]) -> Option<&'a C
         .find(|check| !check.passed && !accepted(check))
 }
 
-fn failure(check: &Check) -> Misfit {
+/// The check because of which the worker got its work back, if that was the reason. A review since
+/// then starts from the beginning.
+fn returned_for(work: &StoredAssignment) -> Option<&str> {
+    match work.compared.as_ref()?.misfit()? {
+        Misfit::Check { command, .. } => Some(command),
+        Misfit::Conflicts(_) => None,
+    }
+}
+
+/// `alone` says that no other work was merged.
+fn failure(check: &Check, alone: bool) -> Misfit {
     Misfit::Check {
         command: check.command.clone(),
         output: check.output.clone(),
+        alone,
     }
 }
 
@@ -936,12 +964,17 @@ fn review_prompt(assignment: &StoredAssignment, review: &Review, requests: &[Str
             false => format!("The check `{command}` failed:\n\n{output}"),
         });
     }
+    parts.extend(shown.problem.clone());
     parts.push(format!("The changes:\n\n{}", review.diff));
     parts.join("\n\n")
 }
 
 /// What the agent reads. A new session needs everything that is known about the task.
-fn prompt(assignment: &StoredAssignment, answers: &[(String, String)]) -> String {
+fn prompt(
+    assignment: &StoredAssignment,
+    checks: &[String],
+    answers: &[(String, String)],
+) -> String {
     if assignment.session.is_some() {
         return assignment.prompt.clone();
     }
@@ -949,6 +982,15 @@ fn prompt(assignment: &StoredAssignment, answers: &[(String, String)]) -> String
         assignment.shown.title.clone(),
         assignment.description.clone(),
     ];
+    if !checks.is_empty() {
+        parts.push(format!(
+            "Choreographer runs these checks when you hand in the work, and a failure comes back \
+             to you:\n\n{}\n\nWhile you work, run only the tests that belong to your change, and \
+             not these complete commands, unless the task is about them or its instructions ask \
+             for it.",
+            checks.join("\n")
+        ));
+    }
     for (question, answer) in answers {
         parts.push(format!("Earlier question: {question}\nAnswer: {answer}"));
     }

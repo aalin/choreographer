@@ -124,7 +124,13 @@ pub enum Misfit {
     /// Both change the same places of these files.
     Conflicts(Vec<String>),
     /// There are no conflicts, but this command fails on both together.
-    Check { command: String, output: String },
+    Check {
+        command: String,
+        output: String,
+        /// Nothing else was merged, so it fails on the work itself.
+        #[serde(default)]
+        alone: bool,
+    },
 }
 
 impl fmt::Display for Misfit {
@@ -143,6 +149,11 @@ impl fmt::Display for Misfit {
                     more => write!(f, " and {more} more"),
                 }
             }
+            Self::Check {
+                command,
+                alone: true,
+                ..
+            } => write!(f, "`{command}` fails"),
             Self::Check { command, .. } => {
                 write!(f, "`{command}` fails together with the merged work")
             }
@@ -161,9 +172,15 @@ pub enum Found {
 }
 
 impl Misfit {
+    /// Whether a check failed without other merged work.
+    pub fn is_alone(&self) -> bool {
+        matches!(self, Self::Check { alone: true, .. })
+    }
+
     /// What the worker is told. Its changes were applied again before it reads this.
     pub fn prompt(&self, found: Found) -> String {
         let intro = match found {
+            _ if self.is_alone() => "Choreographer ran the project's checks on your work.",
             Found::BeforeApproval => {
                 "Other work was merged since you started, and yours does not fit it. Your changes \
                  were applied again on top of the new state."
@@ -185,9 +202,22 @@ impl Misfit {
                  changes keep their purpose. Then check the result",
                 files.join(", ")
             ),
-            Self::Check { command, output } => format!(
-                "There are no conflicts, but `{command}` fails now:\n\n{output}\n\nFix this"
-            ),
+            Self::Check {
+                command,
+                output,
+                alone,
+            } => {
+                let start = if *alone {
+                    ""
+                } else {
+                    "There are no conflicts, but "
+                };
+                format!(
+                    "{start}`{command}` fails now:\n\n{output}\n\nFix this. If you are sure that your \
+                     change is not the cause, leave it as it is and say so in your summary. Then \
+                     finish the work"
+                )
+            }
         };
         format!(
             "{intro}\n\n{what}, and call submit_work again, with a summary of the whole task and \
@@ -286,6 +316,11 @@ pub enum RunEnd {
     ForReview {
         by_agent: bool,
     },
+    /// The same, but a check failed again after the work had gone back because of one.
+    StillFails {
+        by_agent: bool,
+        command: String,
+    },
     /// The worker adapted work that the user had approved, because it did not fit the merged work.
     Adapted(Adapted),
     /// The reviewing agent accepts the work.
@@ -294,7 +329,8 @@ pub enum RunEnd {
     ChangesRequested(String),
     /// The approved work is part of the integration branch.
     Merged,
-    /// The finished work does not fit the integration branch. The worker is told why.
+    /// The finished work does not fit the integration branch, or a check fails. The worker is
+    /// told why.
     Outdated(Found, Misfit),
     /// The work that waits for a review still fits the integration branch.
     StillFits,
@@ -391,12 +427,20 @@ pub fn after_run(end: RunEnd, past: Past) -> Next {
         RunEnd::Submitted | RunEnd::Merged => state(AssignmentState::Done),
         RunEnd::ForReview { by_agent: true } => state(AssignmentState::Reviewing),
         RunEnd::ForReview { by_agent: false } => state(AssignmentState::InReview),
+        RunEnd::StillFails { by_agent, command } => Next {
+            problem: Some(format!(
+                "A check failed, so the work went back to its worker once. Now `{command}` fails."
+            )),
+            ..after_run(RunEnd::ForReview { by_agent }, past)
+        },
         RunEnd::Accepted | RunEnd::Adapted(Adapted::Same) => state(AssignmentState::Approved),
         RunEnd::Adapted(Adapted::ForAgent) => state(AssignmentState::Reviewing),
         RunEnd::Adapted(Adapted::ForUser(problem)) => Next {
             problem: Some(problem),
             ..state(AssignmentState::InReview)
         },
+        // It only happens once in a row, so it needs no limit.
+        RunEnd::Outdated(found, misfit) if misfit.is_alone() => queued(&misfit.prompt(found)),
         RunEnd::Outdated(found, misfit) => after_misfit(found, &misfit, past.misfits),
         RunEnd::StillFits => state(AssignmentState::InReview),
         RunEnd::ChangesRequested(comment) => queued(&changes(&comment)),
@@ -591,6 +635,25 @@ mod tests {
         let last = next(2);
         assert_eq!((last.state, last.prompt), (AssignmentState::InReview, None));
         assert!(last.problem.unwrap().contains("conflicts in src/a.rs"));
+    }
+
+    #[test]
+    fn a_failed_check_goes_back_without_a_word_about_other_work() {
+        let failure = Misfit::Check {
+            command: "make test".into(),
+            output: "broken".into(),
+            alone: true,
+        };
+        // Work that did not fit before still gets its attempt.
+        let past = Past {
+            misfits: MAX_MISFITS,
+            ..Past::default()
+        };
+        let next = after_run(RunEnd::Outdated(Found::BeforeApproval, failure), past);
+        assert_eq!(next.state, AssignmentState::Queued);
+        let prompt = next.prompt.unwrap();
+        assert!(prompt.contains("`make test` fails now:\n\nbroken"));
+        assert!(!prompt.contains("merged"), "{prompt}");
     }
 
     #[test]

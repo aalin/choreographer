@@ -64,8 +64,11 @@ Specifications:
 - A task that is not on hold starts by itself when its dependencies are merged and it has a \
 specification.
 - The worker sees only the title and the specification, so include: the goal, the context, the \
-relevant files, how to recognise that the work is complete, which checks to run, and what is out \
-of scope.
+relevant files, how to recognise that the work is complete, and what is out of scope.
+- Ask for few, focused tests that would find a real mistake. Do not ask for the complete checks \
+from choreographer.toml, because Choreographer runs them when the work is handed in. Ask for a \
+look at the running program only where the result is visible, and only in as many variants as \
+matter for this change.
 - In paths, list the files and directories where the main changes will be, not every file that \
 might be touched. A task does not start while a worker changes the same paths, so a list that is \
 too broad holds others back without need.

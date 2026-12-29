@@ -30,7 +30,7 @@ What a contributor can trip over. The linked records and code comments have the 
 - **`copy` and `clone` only take what git ignores.** Any other file under `copy` is an error, because a worker could commit a secret. Any other directory under `clone` is skipped without a message.
 - **The size limit of a slot only counts directories under `clone`.** Other build output is neither counted nor cleared.
 - **The files count more than the worker's report.** Research that changed a file is reviewed and merged like other changes.
-- **A failed check does not block a merge if it had already failed in the review.** The reviewer accepted it. When work is handed in on top of newly merged work, any failed check sends it back once more, because nobody has seen it yet.
+- **A failed check does not block a merge if it had already failed in the review.** The reviewer accepted it. For the same reason it does not send work back when it is handed in again. Only if the work had a conflict in between is that forgotten, and the failure goes back to the worker once more.
 - **The review of a merge commit shows only what differs from git's own result.**
 
 ## Settings and data

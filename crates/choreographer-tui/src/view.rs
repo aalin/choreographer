@@ -3039,13 +3039,13 @@ pub(crate) mod tests {
         use theme::Mode;
         use theme::tests::{DEFAULT, is_exact};
         for app in screens() {
+            // Drawn only once, because some marks change with the time.
+            let mut terminal = Terminal::new(TestBackend::new(120, 40)).unwrap();
+            let frame = terminal.draw(|frame| draw(frame, &app)).unwrap();
             let drawn = |mode: Mode| {
-                let mut terminal = Terminal::new(TestBackend::new(120, 40)).unwrap();
-                let frame = terminal.draw(|frame| {
-                    draw(frame, &app);
-                    mode.apply(frame.buffer_mut());
-                });
-                frame.unwrap().buffer.content.clone()
+                let mut buffer = frame.buffer.clone();
+                mode.apply(&mut buffer);
+                buffer.content
             };
             let [full, basic, none] = [Mode::Full, Mode::Basic, Mode::None].map(drawn);
             for ((full, basic), none) in full.iter().zip(&basic).zip(&none) {
