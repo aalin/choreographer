@@ -13,6 +13,7 @@ use choreographer_core::limits::{FIVE_HOUR, Limits, SEVEN_DAY};
 use choreographer_core::project::ProjectState;
 use choreographer_core::protocol::{Command, Event, Opened, Reply, Speaker};
 use choreographer_core::question::{Answer, Part, Pointer, QuestionId};
+use choreographer_core::so_far::SoFar;
 use choreographer_core::usage::RunKind;
 use rustix::process::{Pid, Signal, test_kill_process};
 use std::fs;
@@ -3859,4 +3860,63 @@ fn changes_of_commands_are_diffs_for_every_agent_and_after_a_restart() {
         let mut client = restart(client, workers, false);
         assert_eq!(entries(&mut client, id), before);
     }
+}
+
+/// Waits until the daemon sends changes that fit.
+fn so_far(client: &mut Client, fits: impl Fn(&SoFar) -> bool) -> SoFar {
+    let mut found = None;
+    eventually("the changes so far arrive", || {
+        let event = client.wait(std::time::Duration::from_millis(100)).unwrap();
+        if let Some(Event::SoFar { changes, .. }) = event {
+            let changes = changes.as_ref().unwrap();
+            found = fits(changes).then(|| changes.as_ref().clone());
+        }
+        found.is_some()
+    });
+    found.unwrap()
+}
+
+#[test]
+fn a_client_sees_the_changes_of_a_worker_while_it_works() {
+    at_once([Workers::new(), Workers::with_codex()], |workers| {
+        let project = workers.setup.project();
+        fs::write(project.join(".gitignore"), "ignored\n").unwrap();
+        fs::write(project.join("gone"), "old\n").unwrap();
+        workers.git(&["add", "."]);
+        workers.git(&["commit", "--quiet", "--message", "files"]);
+        let [ready, go] = ["ready", "go"].map(|name| workers.file(name));
+        let script = format!(
+            "if [ $turn = 1 ]; then echo one > new; rm gone; ask 'Continue?'
+            else echo two > late; echo x > ignored; touch {ready:?}
+            until [ -e {go:?} ]; do sleep 0.1; done
+            submit changed Done; fi"
+        );
+        let mut client = workers.setup.open();
+        add(&mut client, &workers, "Works slowly", &script);
+        let work = wait(&mut client, &workers, AssignmentState::NeedsInput);
+        let look = |assignment| Command::LookAt { assignment };
+        done(&mut client, look(Some(work.id)));
+        let first = so_far(&mut client, |_| true);
+        assert_eq!((first.added, first.removed), (1, 1));
+        done(&mut client, look(None));
+        let looks = || {
+            let files = fs::read_dir(workers.setup.paths.snapshots()).unwrap();
+            let names = files.map(|file| file.unwrap().file_name().into_string().unwrap());
+            names.filter(|name| name.starts_with("look-")).count()
+        };
+        eventually("nobody looks any more", || looks() == 0);
+
+        done(&mut client, answer(&work, "yes"));
+        eventually("the worker goes on", || ready.exists());
+        assert_eq!(looks(), 0, "nothing is compared without a viewer");
+        done(&mut client, look(Some(work.id)));
+        let now = so_far(&mut client, |now| now.diff.contains("+two"));
+        for text in ["+one", "-old", "b/late"] {
+            assert!(now.diff.contains(text), "{text} is missing in {}", now.diff);
+        }
+        assert!(!now.diff.contains("ignored"));
+        fs::write(&go, "").unwrap();
+        let review = review(&mut client, &workers, 0);
+        assert_eq!(review.diff, now.diff);
+    });
 }

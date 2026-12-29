@@ -28,6 +28,7 @@ mod rows;
 mod scroll;
 mod selection;
 mod slide;
+mod so_far;
 mod theme;
 mod view;
 

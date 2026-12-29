@@ -257,14 +257,20 @@ pub fn changed_files(project: &Path, base: &str, commit: &str) -> Result<Vec<Str
 
 pub fn diff(project: &Path, base: &str, commit: &str) -> Result<String> {
     let parents = run(project, &["rev-list", "--parents", "-1", commit])?;
-    // The user's settings could add colours or start another program.
-    let plain = ["--no-color", "--no-ext-diff"];
-    if parents.split(' ').count() > 2 {
+    let is_merge = parents.split(' ').count() > 2;
+    run(project, &diff_args(base, commit, is_merge))
+}
+
+/// How git shows the changes of work, whether it is finished or not.
+pub(crate) fn diff_args<'a>(base: &'a str, commit: &'a str, is_merge: bool) -> Vec<&'a str> {
+    let mut args = match is_merge {
         // Of a merge, only show what differs from git's own result. The rest is not new.
-        let show = ["show", "--remerge-diff", "--format=", commit];
-        return run(project, &[&show[..], &plain[..]].concat());
-    }
-    run(project, &[&["diff", base, commit][..], &plain[..]].concat())
+        true => vec!["show", "--remerge-diff", "--format=", commit],
+        false => vec!["diff", base, commit],
+    };
+    // The user's settings could add colours or start another program.
+    args.extend(["--no-color", "--no-ext-diff"]);
+    args
 }
 
 impl Slot<'_> {

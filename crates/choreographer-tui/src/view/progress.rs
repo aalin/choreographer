@@ -326,6 +326,7 @@ pub mod tests {
             let mut app = reported(AssignmentState::Running, 2);
             press(&mut app, '2');
             press(&mut app, 'v');
+            press(&mut app, 'v');
             assert_eq!(app.view(), View::Progress);
             if height >= 24 {
                 button(&app, (width, height), " \u{25b8}Progress ");
@@ -471,8 +472,10 @@ pub mod tests {
         let mut app = reported(AssignmentState::Running, 2);
         let text = "I changed `a.rs`, see [the docs](https://a.example/docs).";
         app.assignments[0].progress.notes = vec![note(0, text)];
-        for key in [' ', 'v'] {
-            press(&mut app, key);
+        for view in [View::Output, View::Progress] {
+            while app.view() != view {
+                press(&mut app, 'v');
+            }
             let shown = sized(&app, 200, 60);
             position(&shown, "I changed a.rs, see the docs.");
         }

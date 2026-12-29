@@ -252,6 +252,13 @@ while [ "$number" -le 600 ]; do
 	pause 3
 	id=r$number
 	begin $id-1 Edit "{\"file_path\":\"$PWD/src/receipt.rs\"}"
+	# The file grows at both ends, so that "Changes so far" has something new all the time.
+	{
+		echo "// Template $number"
+		[ ! -e src/receipt.rs ] || cat src/receipt.rs
+		printf 'pub fn try_%s() -> Mail {\n    Mail::new("Try %s")\n}\n' "$number" "$number"
+	} >receipt.new
+	mv receipt.new src/receipt.rs
 	pause 1
 	result $id-1 '"Done"' "$(cat "$sessions/../work/receipt.edit")"
 	begin $id-2 Bash '{"command":"cargo test receipt"}'
@@ -263,7 +270,7 @@ while [ "$number" -le 600 ]; do
 	fi
 	number=$((number + 1))
 done
-submit no_change "Nothing to do."
+submit changed "The receipt is sent."
 END
 cat >"$temp/work/search" <<'END'
 use_model claude-sonnet-5-6-20261015

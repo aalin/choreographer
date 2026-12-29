@@ -11,11 +11,12 @@ use crate::limits::Limits;
 use crate::progress::ProgressReport;
 use crate::project::{Project, ProjectId};
 use crate::question::{Answer, Part, Pointer, QuestionId};
+use crate::so_far::SoFar;
 use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
 
 /// Increase this whenever a message changes in a way that older programs cannot read.
-pub const PROTOCOL: u32 = 11;
+pub const PROTOCOL: u32 = 12;
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Hello {
@@ -92,6 +93,11 @@ pub enum Command {
     /// Read the changes that wait for a review.
     ReadReview {
         assignment: AssignmentId,
+    },
+    /// The client shows what this unfinished work has changed so far, or nothing of that kind any
+    /// more. Until it says something else, it gets [`Event::SoFar`] at first and after changes.
+    LookAt {
+        assignment: Option<AssignmentId>,
     },
     /// Merge the work, exactly as it is in `commit`.
     Approve {
@@ -327,6 +333,12 @@ pub enum Event {
     Activity {
         assignment: AssignmentId,
         entry: Box<Entry>,
+    },
+    /// What the work has changed that this client looks at, see [`Command::LookAt`], or why that is
+    /// not known. Other clients do not get it.
+    SoFar {
+        assignment: AssignmentId,
+        changes: Result<Box<SoFar>, String>,
     },
     /// Something that the planner just did, apart from what it wrote in the conversation.
     PlannerActivity {

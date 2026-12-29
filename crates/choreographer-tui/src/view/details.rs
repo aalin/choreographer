@@ -4,7 +4,7 @@ use super::state::{self, State};
 use super::{
     cut, decision, draw_form, draw_growing, draw_lines, draw_notes, draw_rows, draw_selectable,
     form_height, from_edge, from_top, graph, help, model, notes, output, plan, progress, question,
-    question_lines, review, style, usage, with_bar, wrap, wrap_lines,
+    question_lines, review, so_far, style, usage, with_bar, wrap, wrap_lines,
 };
 use crate::app::choosing::Asked;
 use crate::app::{App, Selection, View};
@@ -95,6 +95,10 @@ pub fn draw_details(frame: &mut Frame<'_>, app: &App, area: Rect) -> Option<&'st
             let work = app.work()?;
             let area = progress::draw_above(frame, app, work, area);
             draw_output(frame, app, work, is_cut, area)
+        }
+        View::SoFar => {
+            so_far::draw_so_far(frame, app, app.work()?, area);
+            None
         }
         View::Progress => {
             let work = app.work()?;
@@ -199,7 +203,7 @@ fn tabs(app: &App, width: u16, is_low: bool) -> Vec<Tab> {
     let mut buttons = Vec::new();
     for view in app.views() {
         let key = (view == View::Graph).then_some("g");
-        let button = style::switch(key, &format!("{view:?}"), view == app.view());
+        let button = style::switch(key, &view.name(), view == app.view());
         buttons.push((Target::View(view), button));
     }
     if let Some(task) = app.way_back() {
@@ -315,7 +319,7 @@ fn draw_output(
             _ => "There is no output yet. It appears here as soon as the agent does something.",
         });
         if app.views().contains(&View::Instructions) {
-            hint += " Press v to read the instructions.";
+            hint += " Press v until you see the instructions.";
         }
         let hint = wrap(&hint, width).into_iter();
         let hint = hint

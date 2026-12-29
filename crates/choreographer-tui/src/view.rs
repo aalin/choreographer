@@ -17,6 +17,7 @@ mod question;
 mod related;
 mod review;
 mod slide;
+mod so_far;
 pub mod state;
 mod status;
 mod style;
@@ -669,7 +670,7 @@ fn notes(app: &App) -> Vec<Note> {
             notes.extend(note.or_else(|| app.has_planner_choice(id).then(unsent_choice)));
         } else if matches!(
             app.view(),
-            View::Output | View::Progress | View::Instructions
+            View::Output | View::SoFar | View::Progress | View::Instructions
         ) {
             if let Some(work) = app.work() {
                 let mut forms = app.unsent_about(work.id);
@@ -992,13 +993,14 @@ fn work_hints(app: &App) -> Vec<Hint> {
     if app.shown_proposal().is_some() || app.shown_question().is_some() {
         return vec![("esc", "put aside")];
     }
+    // The arrows belong to the pane with the focus, and the brackets work everywhere.
+    let keys = match app.panes.focused() {
+        Pane::Details => "\u{2190} \u{2192}",
+        Pane::Tasks | Pane::Planner => "[ or ]",
+    };
+    let files = (keys, "prev/next file");
     if app.reviewing().is_some() {
-        // The arrows belong to the pane with the focus, and the brackets work everywhere.
-        let keys = match app.panes.focused() {
-            Pane::Details => "\u{2190} \u{2192}",
-            Pane::Tasks | Pane::Planner => "[ or ]",
-        };
-        return vec![("c", "comment"), (keys, "prev/next file"), ("esc", "back")];
+        return vec![("c", "comment"), files, ("esc", "back")];
     }
     let work = app.work();
     let hints = match app.view() {
@@ -1012,25 +1014,29 @@ fn work_hints(app: &App) -> Vec<Hint> {
         View::Graph | View::Changes | View::Question | View::Review => {
             return vec![("esc", "back")];
         }
-        View::Output | View::Progress | View::Instructions => match work.map(|work| work.state) {
-            // Otherwise these are large buttons.
-            Some(AssignmentState::NeedsInput) if app.deciding().is_none() => {
-                vec![("a", "answer"), ("c", "cancel")]
+        View::Output | View::SoFar | View::Progress | View::Instructions => {
+            match work.map(|work| work.state) {
+                // Otherwise these are large buttons.
+                Some(AssignmentState::NeedsInput) if app.deciding().is_none() => {
+                    vec![("a", "answer"), ("c", "cancel")]
+                }
+                Some(AssignmentState::InReview) if app.has_read_changes() => {
+                    vec![("enter", "review"), ("c", "reject")]
+                }
+                Some(AssignmentState::InReview) => vec![("c", "reject")],
+                Some(
+                    AssignmentState::Queued
+                    | AssignmentState::Running
+                    | AssignmentState::Reviewing
+                    | AssignmentState::Approved,
+                ) => vec![("c", "cancel")],
+                _ => Vec::new(),
             }
-            Some(AssignmentState::InReview) if app.has_read_changes() => {
-                vec![("enter", "review"), ("c", "reject")]
-            }
-            Some(AssignmentState::InReview) => vec![("c", "reject")],
-            Some(
-                AssignmentState::Queued
-                | AssignmentState::Running
-                | AssignmentState::Reviewing
-                | AssignmentState::Approved,
-            ) => vec![("c", "cancel")],
-            _ => Vec::new(),
-        },
+        }
     };
-    hints.into_iter().chain([("esc", "close")]).collect()
+    let has_files = app.view() == View::SoFar && app.so_far.shown().is_some();
+    let hints = hints.into_iter().chain(has_files.then_some(files));
+    hints.chain([("esc", "close")]).collect()
 }
 
 #[cfg(test)]
@@ -1489,9 +1495,9 @@ pub(crate) mod tests {
         press(&mut app, 'j');
         let shown = sized(&app, 120, 30);
         assert!(shown.contains("There is no output yet."), "{shown}");
-        assert!(shown.contains("Press v to read"), "{shown}");
+        assert!(shown.contains("Press v until"), "{shown}");
         let app = working(vec![assignment(1, AssignmentState::Running)]);
-        assert!(!sized(&app, 120, 30).contains("Press v to read"));
+        assert!(!sized(&app, 120, 30).contains("Press v until"));
     }
 
     #[test]
@@ -1499,7 +1505,7 @@ pub(crate) mod tests {
         let mut app = opened(ProjectState::Active, &[]);
         app.help = true;
         for width in [120, 40] {
-            let shown = sized(&app, width, 400);
+            let shown = sized(&app, width, 500);
             for text in [
                 "\u{25c6} needs your review",
                 "\u{25cb} after 2, 3",

@@ -7,7 +7,7 @@ use crate::process;
 use crate::repository;
 use crate::server::{Server, misfit_message};
 use crate::store::{Compared, Owner, StoredAssignment, StoredProject, may_go_back};
-use crate::supervise::{Context, ERRORS, GRACE, Stop, tail};
+use crate::supervise::{Changes, Context, ERRORS, GRACE, Stop, tail};
 use crate::text::Collected;
 use crate::turns;
 use crate::worktree::{self, Combined, Merge, Slot};
@@ -148,6 +148,12 @@ impl Server {
             }
             finished => finished,
         };
+        let saved = finished.clone().unwrap_or_else(|| base.clone());
+        let saved = Changes::Saved {
+            base: base.clone(),
+            commit: saved,
+        };
+        self.state().set_changes(job.context.owner, saved);
         let Some(mut commit) = finished else {
             if *outcome == Outcome::Changed {
                 *outcome = Outcome::NoChange;

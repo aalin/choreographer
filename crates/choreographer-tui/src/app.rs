@@ -4,6 +4,7 @@ pub mod choosing;
 pub mod decision;
 pub mod finding;
 pub mod related;
+mod so_far;
 
 use self::choosing::{Asked, Choices};
 use self::decision::{After, Decided};
@@ -25,6 +26,7 @@ use crate::rows::{Pages, Row};
 use crate::scroll::{Follow, Reading};
 use crate::selection::{Region, Released, STEP, Selecting};
 use crate::slide::Slides;
+use crate::so_far::Watched;
 use choreographer_core::activity::{EntryId, What};
 use choreographer_core::assignment::{
     Assignment, AssignmentId, AssignmentState, Fit, Question, Respondent,
@@ -138,6 +140,8 @@ pub enum View {
     Question,
     /// What the worker did.
     Output,
+    /// What unfinished work has changed.
+    SoFar,
     /// The steps of the worker, and its notes.
     Progress,
     /// What the worker has to do.
@@ -154,6 +158,16 @@ type Shown = (
     Option<ProposalId>,
     Option<QuestionId>,
 );
+
+impl View {
+    /// The name on its button.
+    pub fn name(self) -> String {
+        match self {
+            Self::SoFar => "Changes so far".into(),
+            _ => format!("{self:?}"),
+        }
+    }
+}
 
 /// The button was pressed here. What is there reacts when the button is released, unless the mouse
 /// has moved.
@@ -285,6 +299,10 @@ pub struct App {
     /// Reviews with comments whose work went back to its worker because it did not fit the merged
     /// work. The comments move to its next version.
     returned: BTreeMap<AssignmentId, Reviewing>,
+    /// The changes of unfinished work.
+    pub so_far: Watched,
+    /// The work whose review took the place of its changes so far, and when.
+    led: Option<(AssignmentId, i64)>,
     /// The review that was requested last.
     requested: Option<AssignmentId>,
     /// Something went wrong with the last action.
@@ -357,6 +375,8 @@ impl App {
             copied: None,
             reviews: BTreeMap::new(),
             returned: BTreeMap::new(),
+            so_far: Watched::default(),
+            led: None,
             requested: None,
             notice: None,
             confirming: None,
@@ -411,6 +431,7 @@ impl App {
             self.requested = work;
             commands.extend(work.map(|assignment| Command::ReadReview { assignment }));
         }
+        commands.extend(self.follow_changes());
         if self.connection != Connection::Connected {
             // The answer to `Open` asks again.
             return Vec::new();
@@ -741,7 +762,7 @@ impl App {
         if self.shows_details() && is_covered {
             return None;
         }
-        let views = [View::Output, View::Instructions, View::Review];
+        let views = [View::Output, View::SoFar, View::Instructions, View::Review];
         let has_details = self.shows_details() && views.contains(&self.view());
         let target = Target::Select(Selection::Task(task));
         if !has_details && !self.hits.borrow().shows(target) {
@@ -819,8 +840,14 @@ impl App {
         if view == View::Review {
             return self.review_key(key).then(Vec::new);
         }
+        if view == View::SoFar && self.changes_key(key) {
+            return Some(Vec::new());
+        }
         // The graph and the log do not show the work of one task.
-        let shows_work = matches!(view, View::Output | View::Progress | View::Instructions);
+        let shows_work = matches!(
+            view,
+            View::Output | View::SoFar | View::Progress | View::Instructions
+        );
         let work = self.work().filter(|_| shows_work)?;
         let (assignment, state) = (work.id, work.state);
         match key {
@@ -849,6 +876,10 @@ impl App {
         let Some(work) = self.work().map(|work| work.id) else {
             return false;
         };
+        let decides = matches!(key, KeyCode::Char('a' | 'r' | 'c'));
+        if decides && self.reviews.contains_key(&work) && self.was_led_here() {
+            return true;
+        }
         let has_focus = self.panes.focused() == Pane::Details;
         let has_draft = self.unsent_about(work).next().is_some();
         let Some(reviewing) = self.reviews.get_mut(&work) else {
@@ -936,10 +967,8 @@ impl App {
     /// A positive step shows what is further down.
     fn scroll_details(&mut self, step: isize) {
         match self.view() {
-            View::Review => {
-                let work = self.work().map(|work| work.id);
-                let reviewing = work.and_then(|id| self.reviews.get_mut(&id));
-                if let Some(reviewing) = reviewing {
+            View::Review | View::SoFar => {
+                if let Some(reviewing) = self.shown_diff() {
                     reviewing.move_by(step);
                 }
             }
@@ -1483,9 +1512,12 @@ impl App {
             Target::More(Row::Needs) => self.needs_pages.next(),
             Target::More(Row::Now) => self.now_pages.next(),
             Target::Row(row) => {
-                let work = self.work().map(|work| work.id);
-                match work.and_then(|id| self.reviews.get_mut(&id)) {
-                    Some(reviewing) if reviewing.cursor != row => reviewing.cursor = row,
+                let can_comment = self.view() == View::Review;
+                match self.shown_diff() {
+                    Some(reviewing) if reviewing.cursor != row => {
+                        reviewing.cursor = row.min(reviewing.rows.len().saturating_sub(1));
+                    }
+                    _ if !can_comment => {}
                     _ => {
                         self.review_key(KeyCode::Char('c'));
                     }
@@ -1521,9 +1553,10 @@ impl App {
             }
             Some(Area::Pane(Pane::Tasks)) if y != 0 => self.select_next(y.signum()),
             Some(Area::Pane(Pane::Planner)) => self.chat_follow.move_by(y),
-            Some(Area::Pane(Pane::Details)) if self.view() == View::Review => {
-                let work = self.work().map(|work| work.id);
-                if let Some(reviewing) = work.and_then(|id| self.reviews.get_mut(&id)) {
+            Some(Area::Pane(Pane::Details))
+                if matches!(self.view(), View::Review | View::SoFar) =>
+            {
+                if let Some(reviewing) = self.shown_diff() {
                     reviewing.scroll_by(y);
                 }
             }
@@ -1680,6 +1713,7 @@ impl App {
         self.reveal.set(true);
         let views = [
             View::Output,
+            View::SoFar,
             View::Progress,
             View::Instructions,
             View::Review,
@@ -1700,6 +1734,9 @@ impl App {
             let work = self.work();
             if work.is_some() {
                 views.push(View::Output);
+            }
+            if work.is_some_and(crate::so_far::is_unfinished) {
+                views.push(View::SoFar);
             }
             if work.is_some_and(|work| !work.progress.steps.is_empty()) {
                 views.push(View::Progress);
@@ -2140,6 +2177,10 @@ impl App {
                 self.check_reviews();
                 self.forget_ended();
             }
+            Event::SoFar {
+                assignment,
+                changes,
+            } => self.so_far.arrived(assignment, changes),
             Event::PlannerActivity { line } => self.planner_activity = Some(line),
             Event::LimitsChanged { limits } => self.limits = limits,
             Event::Activity { assignment, entry } => {
@@ -2211,6 +2252,7 @@ impl App {
                 self.questions = opened.questions;
                 self.set_plan(opened.plan);
                 self.followed = None;
+                self.so_far.forget_request();
                 self.latest.clear();
                 self.latest_entries.clear();
                 // What is selected is requested anyway.
@@ -3482,6 +3524,8 @@ pub mod tests {
     fn a_proposal_does_not_cover_what_the_user_reads() {
         let mut app = planned_work(&[AssignmentState::NeedsInput]);
         press(&mut app, 'j');
+        press(&mut app, 'v');
+        assert_eq!(app.view(), View::SoFar);
         press(&mut app, 'v');
         propose(&mut app, 7);
         assert_eq!(app.view(), View::Instructions);

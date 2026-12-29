@@ -1,5 +1,6 @@
 //! Reading finished work and collecting comments on it.
 
+pub mod align;
 mod code;
 
 use crate::markdown::visible_lines;
@@ -7,9 +8,9 @@ use choreographer_core::assignment::Review;
 use code::Code;
 pub use code::Marks;
 use std::cell::Cell;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Kind {
     /// A line of the summary, which is Markdown.
     Summary,
@@ -45,8 +46,14 @@ pub struct Reviewing {
     pub cursor: usize,
     /// The first visible row. Drawing moves it so that the cursor is visible.
     pub top: Cell<usize>,
+    /// How many lines of the screen are above the row of the cursor. Drawing finds it out.
+    pub above: Cell<usize>,
+    /// Drawing has to keep that many lines above the cursor, because the rows are new.
+    pub holds: Cell<bool>,
     /// Comments by row.
     pub comments: BTreeMap<usize, String>,
+    /// Rows with a mark, because the user has not seen them before.
+    pub new: BTreeSet<usize>,
 }
 
 impl Reviewing {
@@ -82,14 +89,31 @@ impl Reviewing {
         rows.push(row(Kind::Text, &total));
         rows.extend(diff);
         Self {
+            summary: summary.into(),
+            summary_lines,
+            ..Self::with_rows(review, rows)
+        }
+    }
+
+    /// Only the changes, without anything about the work.
+    pub fn only_changes(review: Review) -> Self {
+        let rows = parse(&review.diff);
+        Self::with_rows(review, rows)
+    }
+
+    fn with_rows(review: Review, rows: Vec<Row>) -> Self {
+        Self {
             review,
             code: Code::new(&rows),
             rows,
-            summary: summary.into(),
-            summary_lines,
+            summary: String::new(),
+            summary_lines: Vec::new(),
             cursor: 0,
             top: Cell::new(0),
+            above: Cell::new(0),
+            holds: Cell::new(false),
             comments: BTreeMap::new(),
+            new: BTreeSet::new(),
         }
     }
 

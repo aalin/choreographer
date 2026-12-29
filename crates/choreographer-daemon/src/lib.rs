@@ -11,6 +11,7 @@ pub mod repository;
 mod runs;
 pub mod server;
 mod snapshot;
+mod so_far;
 pub mod store;
 mod supervise;
 mod text;

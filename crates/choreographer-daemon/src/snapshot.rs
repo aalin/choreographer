@@ -4,7 +4,7 @@
 //! branches and the locks of the worktree are never touched, and nothing stays in the repository.
 
 use crate::agent::calls::{change, hunk};
-use crate::{Error, Result};
+use crate::{Error, Result, worktree};
 use choreographer_client::start;
 use choreographer_core::activity::{ChangeKind, DiffLine, FileChange};
 use rustix::process::{Pid, Signal, kill_process_group};
@@ -158,6 +158,45 @@ impl Snapshots {
             }
         });
         Ok(Some(changes.collect()))
+    }
+
+    /// The files of a commit or a branch.
+    pub fn of(&self, commit: &str, gives_up: &dyn Fn() -> bool) -> Result<Option<Snapshot>> {
+        let tree = format!("{commit}^{{tree}}");
+        let args = ["rev-parse", "--verify", &tree].map(OsStr::new);
+        let tree = self.git(&args, &[0], gives_up)?;
+        Ok(tree.map(|tree| Snapshot(String::from_utf8_lossy(&tree).trim().to_owned())))
+    }
+
+    /// The diff that a review would show if these files were the finished work, which brings in
+    /// the commit `merges` if there is one.
+    pub fn review(
+        &self,
+        base: &str,
+        merges: Option<&str>,
+        files: &Snapshot,
+        gives_up: &dyn Fn() -> bool,
+    ) -> Result<Option<String>> {
+        let mut result = files.0.clone();
+        if let Some(merges) = merges {
+            // Git compares a merge only as a commit. This one is with our own objects.
+            let author = [
+                "-c",
+                "user.name=Choreographer",
+                "-c",
+                "user.email=none@example.invalid",
+            ];
+            let commit = ["commit-tree", &files.0, "-p", base, "-p", merges, "-m", "x"];
+            let args: Vec<_> = author.iter().chain(&commit).map(OsStr::new).collect();
+            let Some(commit) = self.git(&args, &[0], gives_up)? else {
+                return Ok(None);
+            };
+            result = String::from_utf8_lossy(&commit).trim().to_owned();
+        }
+        let args = worktree::diff_args(base, &result, merges.is_some());
+        let args: Vec<_> = args.into_iter().map(OsStr::new).collect();
+        let diff = self.git(&args, &[0], gives_up)?;
+        Ok(diff.map(|diff| String::from_utf8_lossy(&diff).trim_end().to_owned()))
     }
 
     /// Whether the newest snapshot has this file. It has none that git ignores.
@@ -472,5 +511,37 @@ pub(crate) mod tests {
         fs::write(project.join("z"), "z\n").unwrap();
         let changes = compare(&snapshots, &first, &take(&snapshots));
         assert!(changes.iter().any(|change| change.path == "z"));
+    }
+
+    #[test]
+    fn unfinished_work_looks_like_its_review() {
+        let temp = tempfile::tempdir().unwrap();
+        let (project, files) = project(temp.path());
+        let run = |args: &[&str]| run_git(&project, args);
+        let commit = |name: &str, text: &str| {
+            fs::write(project.join(name), text).unwrap();
+            run(&["add", "--all"]);
+            run(&["commit", "--quiet", "--message", name]);
+            git(&project, &["rev-parse", "HEAD"]).unwrap().unwrap()
+        };
+        let start = commit("a", "one\n");
+        let base = commit("a", "two\n");
+        run(&["checkout", "--quiet", "-b", "other", &start]);
+        let merges = commit("a", "three\n");
+        run(&["checkout", "--quiet", "--detach", &base]);
+        fs::rename(project.join("a"), project.join("b")).unwrap();
+        fs::write(project.join("a"), "two\nthree\n").unwrap();
+        let snapshots = Snapshots::begin(&project, files).unwrap();
+        let now = take(&snapshots);
+        for merges in [None, Some(&*merges)] {
+            let parents: Vec<_> = [&*base].into_iter().chain(merges).collect();
+            run(&["add", "--all"]);
+            let tree = git(&project, &["write-tree"]).unwrap().unwrap();
+            let commit = worktree::commit_tree(&project, &tree, &parents, "work").unwrap();
+            let review = worktree::diff(&project, &base, &commit).unwrap();
+            let so_far = snapshots.review(&base, merges, &now, &|| false);
+            assert!(!review.is_empty());
+            assert_eq!(so_far.unwrap().unwrap(), review);
+        }
     }
 }

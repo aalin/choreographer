@@ -18,6 +18,8 @@ use unicode_segmentation::UnicodeSegmentation;
 
 /// The columns for a line number and the sign of a change.
 const MARGIN: usize = 8;
+/// Marks what the user has not seen before.
+pub const NEW: &str = "\u{258c}";
 /// How many spaces [`wrap`] shows for a tab.
 const TAB: usize = 4;
 
@@ -35,17 +37,35 @@ pub fn draw_review(frame: &mut Frame<'_>, app: &App, reviewing: &Reviewing, area
         let file = cut(file, area.width as usize);
         frame.render_widget(Line::from(file.fg(theme::HEADING)), top);
     }
-    let (width, height) = (inner.width as usize, inner.height as usize);
-
-    // Only what can be visible is wrapped, because a diff can be very long.
-    let cursor = reviewing.cursor;
     let drafts = app.unsent_about(reviewing.review.assignment);
     let drafts = drafts.filter_map(|draft| match draft.purpose {
         Purpose::Comment { row, .. } => Some((row, draft.text())),
         _ => None,
     });
-    let drafts: BTreeMap<_, _> = drafts.collect();
-    let row_with_comment = |index| row_with_comment(app, reviewing, &drafts, index, width);
+    draw_changes(frame, app, reviewing, &drafts.collect(), inner);
+}
+
+/// Draws the rows. `drafts` are the unsent comments by row.
+pub fn draw_changes(
+    frame: &mut Frame<'_>,
+    app: &App,
+    reviewing: &Reviewing,
+    drafts: &BTreeMap<usize, String>,
+    inner: Rect,
+) {
+    let (width, height) = (inner.width as usize, inner.height as usize);
+    // Only what can be visible is wrapped, because a diff can be very long.
+    let cursor = reviewing.cursor;
+    let row_with_comment = |index| row_with_comment(app, reviewing, drafts, index, width);
+    if reviewing.holds.take() {
+        let mut above = 0;
+        let fits = |index: &usize| {
+            above += row_with_comment(*index).len();
+            above <= reviewing.above.get()
+        };
+        let top = (0..cursor).rev().take_while(fits).last();
+        reviewing.top.set(top.unwrap_or(cursor));
+    }
     let mut top = reviewing.top.get().min(cursor);
     let mut used = 0;
     for index in (top..=cursor).rev() {
@@ -73,6 +93,8 @@ pub fn draw_review(frame: &mut Frame<'_>, app: &App, reviewing: &Reviewing, area
         lines.splice(0..0, row.into_iter().map(|line| (top, line)));
     }
     reviewing.top.set(top);
+    let above = lines.iter().take_while(|(index, _)| *index < cursor);
+    reviewing.above.set(above.count());
 
     let wide = from_edge(inner);
     for (row, (index, _)) in wide.rows().zip(&lines) {
@@ -100,7 +122,13 @@ pub fn draw_review(frame: &mut Frame<'_>, app: &App, reviewing: &Reviewing, area
     let lines = lines.map(|(index, mut line)| {
         let same = previous.0 == index;
         previous = (index, if same { previous.1 + 1 } else { 0 });
-        line.spans.insert(0, decoration(" "));
+        // The first line of a file is empty.
+        let is_title = reviewing.rows[index].kind != Kind::File || previous.1 > 0;
+        let edge = match reviewing.new.contains(&index) && is_title {
+            true => decoration(NEW.fg(theme::WORKING)),
+            false => decoration(" "),
+        };
+        line.spans.insert(0, edge);
         ((index as i64, previous.1), line)
     });
     let lines: Vec<_> = lines.collect();

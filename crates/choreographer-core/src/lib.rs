@@ -9,4 +9,5 @@ pub mod project;
 pub mod protocol;
 pub mod question;
 pub mod scheduler;
+pub mod so_far;
 pub mod usage;

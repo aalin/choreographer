@@ -9,8 +9,9 @@ use crate::config::{GlobalConfig, ProjectConfig, Provider};
 use crate::process::{self, Process};
 use crate::repository;
 use crate::runs::Job;
+use crate::so_far::Look;
 use crate::store::{Owner, RunId, Store, StoredAssignment, StoredProject};
-use crate::supervise::{Active, Context, OUTPUT, Stop, mark};
+use crate::supervise::{Active, Changes, Context, OUTPUT, Stop, mark};
 use crate::turns::Turns;
 use crate::worktree::{self, Slot};
 use crate::{Error, Result};
@@ -212,6 +213,8 @@ struct Connection {
     outbox: Sender<ServerMessage>,
     /// The project that this connection keeps active.
     project: Option<ProjectId>,
+    /// The unfinished work whose changes it shows.
+    look: Option<Look>,
 }
 
 impl Server {
@@ -270,6 +273,12 @@ impl Server {
 
     fn handle(&self, connection: u64, request: Request) {
         let shutdown = request.command == Command::Shutdown;
+        let looks = matches!(
+            request.command,
+            Command::LookAt {
+                assignment: Some(_)
+            }
+        );
         let mut state = self.state();
         let result = state
             .execute(connection, request.command)
@@ -277,6 +286,9 @@ impl Server {
         let id = request.id;
         state.send(connection, ServerMessage::Response { id, result });
         drop(state);
+        if looks {
+            self.show_changes(connection);
+        }
         if shutdown {
             let _ = self.stop.send(());
         } else {
@@ -309,8 +321,12 @@ impl State {
         self.writers.retain(|writer| !writer.is_finished());
         self.writers
             .push(thread::spawn(move || deliver(stream, &messages)));
-        let project = None;
-        self.connections.insert(id, Connection { outbox, project });
+        let connection = Connection {
+            outbox,
+            project: None,
+            look: None,
+        };
+        self.connections.insert(id, connection);
         id
     }
 
@@ -401,6 +417,15 @@ impl State {
             Command::ReadReview { assignment } => {
                 let review = self.review(assignment)?;
                 Ok(Reply::Review(Box::new(review)))
+            }
+            Command::LookAt { assignment } => {
+                if let Some(id) = assignment {
+                    self.store.assignment(id)?;
+                }
+                if let Some(connection) = self.connections.get_mut(&connection) {
+                    connection.look = assignment.map(Look::new);
+                }
+                Ok(Reply::Done)
             }
             Command::Approve { assignment, commit } => {
                 self.store.review(assignment, &commit, None)?;
@@ -849,6 +874,17 @@ impl State {
         self.tell_planner(assignment.project, &text)
     }
 
+    /// The unfinished work whose changes a client shows.
+    pub(crate) fn look(&self, connection: u64) -> Option<&Look> {
+        self.connections.get(&connection)?.look.as_ref()
+    }
+
+    pub(crate) fn set_changes(&mut self, owner: Owner, changes: Changes) {
+        if let Some(active) = self.runs.get_mut(&owner) {
+            active.changes = changes;
+        }
+    }
+
     pub(crate) fn set_process(&mut self, owner: Owner, process: &Process) -> Result<()> {
         let active = self.runs.get_mut(&owner).expect("the run has not ended");
         active.process = Some(process.clone());
@@ -1290,7 +1326,7 @@ impl State {
         }
     }
 
-    fn send(&self, connection: u64, message: ServerMessage) {
+    pub(crate) fn send(&self, connection: u64, message: ServerMessage) {
         if let Some(connection) = self.connections.get(&connection) {
             let _ = connection.outbox.send(message);
         }

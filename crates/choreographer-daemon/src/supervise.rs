@@ -34,6 +34,18 @@ pub(crate) const GRACE: Duration = Duration::from_secs(10);
 const TICK: Duration = Duration::from_secs(1);
 const FAMILY_INTERVAL: Duration = Duration::from_secs(5);
 
+/// Where the changes of a worker are during its run.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub enum Changes {
+    /// The worktree is being prepared, so its files can belong to other work.
+    #[default]
+    Unknown,
+    /// In the files of this worktree.
+    Files(PathBuf),
+    /// In a commit, while the finished work is checked.
+    Saved { base: String, commit: String },
+}
+
 /// A run that has not ended yet.
 pub struct Active {
     pub run: RunId,
@@ -59,6 +71,7 @@ pub struct Active {
     pub log: Log,
     /// When something was last added to it, in milliseconds since the Unix epoch.
     pub changed: i64,
+    pub changes: Changes,
 }
 
 impl Active {
@@ -79,6 +92,7 @@ impl Active {
             read: None,
             log: Log::default(),
             changed: now(),
+            changes: Changes::default(),
         }
     }
 
@@ -133,6 +147,8 @@ impl Server {
         if context.role != Role::Worker {
             return self.take_turn(context, session, directory, prompt, cost, None);
         }
+        self.state()
+            .set_changes(context.owner, Changes::Files(directory.to_owned()));
         let watch = Watch::default();
         let files = self.paths.snapshots().join(context.run.0.to_string());
         let end = thread::scope(|scope| {
@@ -144,6 +160,8 @@ impl Server {
             self.take_turn(context, session, directory, prompt, cost, Some(&watch))
         });
         self.show_notes(context, &watch);
+        // From here on, the worktree is used for saving and checking the work.
+        self.state().set_changes(context.owner, Changes::Unknown);
         end
     }
 

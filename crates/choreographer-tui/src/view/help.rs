@@ -206,7 +206,7 @@ fn states() -> Vec<(State, &'static str)> {
     ]
 }
 
-const KEYS: [(&str, &[(&str, &str)]); 9] = [
+const KEYS: [(&str, &[(&str, &str)]); 10] = [
     (
         "Everywhere",
         &[
@@ -326,7 +326,7 @@ const KEYS: [(&str, &[(&str, &str)]); 9] = [
         &[
             (
                 "v",
-                "next view: output, progress, instructions, review, graph",
+                "next view: output, changes so far, progress, instructions, review, graph",
             ),
             (
                 "e",
@@ -360,6 +360,19 @@ const KEYS: [(&str, &[(&str, &str)]); 9] = [
         &[
             ("a, x", "accept or reject it"),
             ("esc", "put it aside. o shows it again"),
+        ],
+    ),
+    (
+        "Changes so far: everything that unfinished work has changed",
+        &[
+            (
+                "\u{2191} \u{2193}, [ or ]",
+                "move by line or by file, like in a review. You can comment when it is finished",
+            ),
+            (
+                "\u{258c}",
+                "new since you last looked. It goes away when you leave the view and come back",
+            ),
         ],
     ),
     (
