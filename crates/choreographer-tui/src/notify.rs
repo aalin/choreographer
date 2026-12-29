@@ -62,7 +62,7 @@ const SAVE_TITLE: &str = "\x1b[22;2t";
 const RESTORE_TITLE: &str = "\x1b[23;2t";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Subject {
+pub enum Subject {
     /// The same work can wait first for an answer and later for a review.
     Decision(Kind, Target),
     Problem,
@@ -186,7 +186,7 @@ impl Notifier {
     /// The daemon has sent everything, at the start or after a new connection. Nothing in it is
     /// news.
     pub fn opened(&mut self, app: &App) {
-        self.known = subjects(&waiting(app));
+        self.known = subjects(app);
     }
 
     /// How long nothing has to be written, if nothing happens.
@@ -197,7 +197,7 @@ impl Notifier {
     /// What to write now. Call it after every change and when the time of [`Self::idle`] is over.
     pub fn update(&mut self, app: &App, now: Instant) -> String {
         let waiting = waiting(app);
-        let before = std::mem::replace(&mut self.known, subjects(&waiting));
+        let before = std::mem::replace(&mut self.known, subjects_of(&waiting));
         if self.enabled && self.is_focused != Some(true) {
             let new = self.known.iter().filter(|now| !before.contains(now));
             self.unsaid.extend(new);
@@ -250,7 +250,12 @@ impl Notifier {
     }
 }
 
-fn subjects(waiting: &[Waiting]) -> Vec<Subject> {
+/// Everything that waits for the user.
+pub fn subjects(app: &App) -> Vec<Subject> {
+    subjects_of(&waiting(app))
+}
+
+fn subjects_of(waiting: &[Waiting]) -> Vec<Subject> {
     waiting.iter().map(|waiting| waiting.subject).collect()
 }
 

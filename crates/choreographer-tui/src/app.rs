@@ -17,6 +17,7 @@ use crate::markdown::{self, Markdown};
 use crate::mouse::{Area, Hits, Target};
 use crate::output::Output;
 use crate::panes::{Columns, Pane, Panes};
+use crate::pulse::Pulse;
 use crate::review::Reviewing;
 use crate::rows::{Pages, Row};
 use crate::scroll::{Follow, Reading};
@@ -204,6 +205,7 @@ pub struct App {
     pub panes: Panes,
     pub animations: Animations,
     pub slides: Slides,
+    pub pulse: Pulse,
     /// Covers the panes when it is open.
     pub board: Board,
     /// The view that the user chose for the selection. Otherwise its state decides.
@@ -291,6 +293,7 @@ impl App {
             panes: Panes::default(),
             animations: Animations::default(),
             slides: Slides::default(),
+            pulse: Pulse::default(),
             board: Board::default(),
             chosen: None,
             as_graph: false,

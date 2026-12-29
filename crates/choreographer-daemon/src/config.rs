@@ -20,7 +20,7 @@ pub struct GlobalConfig {
     pub max_build_output_gb: u64,
     /// The terminal tells the user when something needs them. Only the TUI uses this.
     pub notifications: bool,
-    /// Panes slide in and out. Only the TUI uses this.
+    /// Panes slide in and out, and NEEDS YOU pulses. Only the TUI uses this.
     pub animations: bool,
     /// Runs the workers, the reviewers and the planner.
     pub provider: Provider,

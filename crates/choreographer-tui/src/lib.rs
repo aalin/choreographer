@@ -20,6 +20,7 @@ mod notify;
 mod opener;
 mod output;
 mod panes;
+mod pulse;
 mod queue;
 mod review;
 mod rows;
@@ -63,7 +64,7 @@ const REDRAW_RUNNING: Duration = Duration::from_secs(1);
 pub struct Settings {
     /// The terminal tells the user when something needs them.
     pub notifications: bool,
-    /// Panes slide in and out.
+    /// Panes slide in and out, and NEEDS YOU pulses.
     pub animations: bool,
 }
 
@@ -129,6 +130,7 @@ fn run_in(paths: &Paths, client: Client, mut app: App, notifier: &mut Notifier) 
     thread::spawn(move || read_terminal(&keys));
 
     let mode = theme::Mode::detect(|name| std::env::var(name).ok());
+    app.pulse.has_shades = mode == theme::Mode::Full;
     let mut layout = Keeper::new(paths);
     let backend = LinkBackend::new(io::stdout(), app.markdown.links().clone());
     let mut terminal = Terminal::new(backend)?;
@@ -161,6 +163,7 @@ fn run_in(paths: &Paths, client: Client, mut app: App, notifier: &mut Notifier) 
             Input::Redraw => Vec::new(),
             Input::Focus(is_focused) => {
                 notifier.focus(is_focused);
+                app.pulse.is_away = !is_focused;
                 Vec::new()
             }
             Input::Connected(connected) => {
@@ -176,6 +179,7 @@ fn run_in(paths: &Paths, client: Client, mut app: App, notifier: &mut Notifier) 
                 let actions = app.update(*message);
                 if has_opened {
                     notifier.opened(&app);
+                    app.pulse.opened(&app);
                 }
                 actions
             }

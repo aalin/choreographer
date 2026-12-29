@@ -44,6 +44,9 @@ pub const SELECTION: Color = Color::from_u32(0x00b4_c2f0);
 pub const BUTTON: Color = Color::from_u32(0x0031_457a);
 /// The rows about what needs the user.
 pub const NEEDS_YOU_ROW: Color = Color::from_u32(0x0040_2a1c);
+/// The label of these rows and its text at the height of a flash.
+const FLASH: Color = Color::from_u32(0x00a0_501a);
+const FLASH_TEXT: Color = Color::from_u32(0x00ff_ece0);
 /// The place for a decision about something that failed, and what is said after a decision.
 pub const FAILED_ROW: Color = Color::from_u32(0x0041_2230);
 pub const DONE_ROW: Color = Color::from_u32(0x001f_3529);
@@ -153,6 +156,24 @@ pub fn link(number: u32) -> Style {
 /// Marks a text that does something else, with a number like that of a link.
 pub fn mark(number: u32) -> Style {
     Style::new().underline_color(Color::from_u32(number))
+}
+
+/// The label NEEDS YOU, from still at 0 to the height of a flash at 1.
+pub fn needs_you(strength: f32) -> Style {
+    Style::new()
+        .fg(between(NEEDS_YOU, FLASH_TEXT, strength))
+        .bg(between(NEEDS_YOU_ROW, FLASH, strength))
+}
+
+fn between(from: Color, to: Color, part: f32) -> Color {
+    let (Color::Rgb(r1, g1, b1), Color::Rgb(r2, g2, b2)) = (from, to) else {
+        return from;
+    };
+    let mix = |from: u8, to: u8| {
+        let (from, to) = (f32::from(from), f32::from(to));
+        (from + (to - from) * part).round() as u8
+    };
+    Color::Rgb(mix(r1, r2), mix(g1, g2), mix(b1, b2))
 }
 
 pub fn selection() -> Style {
@@ -380,6 +401,10 @@ pub mod tests {
         add(&[ADDED_WORD, REMOVED_WORD], &code);
         add(&[BUTTON], &[TEXT, KEY]);
         add(&[ACCENT, NEEDS_YOU, FAILED, DONE], &[INVERSE]);
+        pairs.extend((0..=100).map(|percent| {
+            let style = needs_you(percent as f32 / 100.0);
+            (style.fg.unwrap(), style.bg.unwrap())
+        }));
         for (text, background) in pairs {
             let contrast = contrast(text, background);
             assert!(contrast >= 4.5, "{text} on {background}: {contrast:.2}");

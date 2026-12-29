@@ -15,7 +15,7 @@ choreographer
 ```
 
 - `m` writes to the planner. It proposes a plan. `o` shows the proposal, and `a` accepts it.
-- The top of the screen says what goes on. **NEEDS YOU** has a button for every decision that waits for you, and **NOW** says what each running agent does, or why nothing runs. For a worker that reports its progress this is its current step, such as `Task 3: 3/6 Write the tests`. If a worker is free although there are tasks to start, it also says why. Click an item to go there. If not all fit, `+2 more` shows the others.
+- The top of the screen says what goes on. **NEEDS YOU** has a button for every decision that waits for you. It pulses softly while something waits, flashes when something new arrives, and stays still while you have one of the decisions open or write a text. It only does so with 24-bit colors. **NOW** says what each running agent does, or why nothing runs. For a worker that reports its progress this is its current step, such as `Task 3: 3/6 Write the tests`. If a worker is free although there are tasks to start, it also says why. Click an item to go there. If not all fit, `+2 more` shows the others.
 - The symbol of a task says whether it needs you: `?` a question, `◆` a review and `✗` a failure do. `●` goes on by itself, `○` waits, `■` is on hold and `✓` is done. The words next to it say what for.
 - If a project wants to run commands, they are listed below NEEDS YOU. `t` allows them, but only after you have seen all of them.
 - Tasks then start by themselves, in the order of the plan. A task that has to wait, for another task or because a worker changes the same files, lets the next one go first. New tasks are at the end. A number such as `1st` or `2nd` shows the place of a task in the expected order, and the words next to it say what it waits for. To change the order, tell the planner. `o` also takes you to a question of a worker, or to finished work that needs a review.
@@ -125,7 +125,7 @@ max_workers = 4
 min_free_disk_gb = 5
 max_build_output_gb = 10
 notifications = true            # the terminal tells you when something needs you
-animations = true               # panes slide in and out
+animations = true               # panes slide in and out, NEEDS YOU pulses
 provider = "claude"             # or "codex", for workers, reviewers and the planner
 
 [claude]

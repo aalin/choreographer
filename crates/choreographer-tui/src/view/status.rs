@@ -202,16 +202,18 @@ pub fn latest(app: &App, work: &Assignment) -> Option<String> {
 pub fn draw_status(frame: &mut Frame<'_>, app: &App, status: &Status, areas: [Rect; 3]) {
     let [needs, notices, now] = areas;
     let is_urgent = !status.needs.items.is_empty();
-    let color = if is_urgent {
+    // Also if nothing waits, so that it knows what is new later.
+    let strength = app.pulse.strength(app);
+    let label = if is_urgent {
         for area in [needs, notices] {
             let background = Style::new().bg(theme::NEEDS_YOU_ROW);
             frame.buffer_mut().set_style(area, background);
         }
-        theme::NEEDS_YOU
+        theme::needs_you(strength)
     } else {
-        theme::SECONDARY
+        Style::new().fg(theme::SECONDARY)
     };
-    let label = Style::new().fg(color).bold();
+    let label = label.bold();
     draw_row(frame, app, &status.needs, label, needs, Row::Needs);
     draw_notices(frame, app, &status.notices, notices);
     let label = Style::new().fg(theme::WORKING).bold();
@@ -225,7 +227,11 @@ fn draw_row(frame: &mut Frame<'_>, app: &App, row: &Labelled, label: Style, area
         width: area.width - start,
         ..area
     };
-    frame.render_widget(Line::styled(row.label.clone(), label), area);
+    let place = Rect {
+        width: start,
+        ..area
+    };
+    frame.render_widget(Line::styled(row.label.clone(), label), place);
     if row.items.is_empty() {
         let lines = row
             .empty
