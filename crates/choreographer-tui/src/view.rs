@@ -5,6 +5,7 @@ mod borders;
 mod choice;
 mod decision;
 mod details;
+mod find;
 mod graph;
 mod help;
 mod idle;
@@ -75,6 +76,7 @@ pub fn draw(frame: &mut Frame<'_>, app: &App) {
         status::draw_header(frame, app, header);
         help::draw_help(frame, app, body);
         draw_footer(frame, app, footer);
+        find::draw_find(frame, app);
         decision::draw_box(frame, app);
         return;
     }
@@ -116,6 +118,7 @@ pub fn draw(frame: &mut Frame<'_>, app: &App) {
         draw_message(frame, app, line);
     }
     draw_footer(frame, app, footer);
+    find::draw_find(frame, app);
     decision::draw_box(frame, app);
     app.hits.borrow_mut().add_links(frame.buffer_mut());
 }
@@ -805,7 +808,8 @@ fn draw_footer(frame: &mut Frame<'_>, app: &App, area: Rect) {
         frame.render_widget(Paragraph::new(lines), area);
     }
     // The help explains all other keys, so it is always there.
-    let has_help = app.form.is_none() && app.confirming.is_none() && !app.help;
+    let is_covered = app.confirming.is_some() || app.find.is_some();
+    let has_help = app.form.is_none() && !is_covered && !app.help;
     let help_width = if has_help { 8 } else { 0 };
     let line = Rect::new(area.x, area.bottom().saturating_sub(1), area.width, 1);
     let line = line.intersection(area);
@@ -836,6 +840,9 @@ fn footer_message(app: &App, screen: Rect) -> (Vec<Line<'static>>, Vec<Hint>) {
     let (message, color) = match &app.notice {
         Some(notice) => (notice.as_str(), theme::FAILED),
         None if app.stop_request.is_some() => ("Stopping...", theme::NEEDS_YOU),
+        None if app.find.is_some() => {
+            return quiet(" All keys go to the search. esc closes it and changes nothing.");
+        }
         None if app.form.is_some() => {
             return quiet(" All keys go to the text box. esc keeps your text.");
         }
@@ -925,7 +932,8 @@ fn hints(app: &App) -> Vec<Hint> {
 /// after everything else was drawn, see [`hold_hint`].
 fn pane_hints(app: &App, pane: Pane, has_more: bool) -> Vec<Hint> {
     // All of them go to the text box, to the question or to the list of answers.
-    if app.form.is_some() || app.confirming.is_some() || app.choosing().is_some() {
+    let is_covered = app.confirming.is_some() || app.find.is_some();
+    if app.form.is_some() || is_covered || app.choosing().is_some() {
         return Vec::new();
     }
     let mut hints = match pane {

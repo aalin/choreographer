@@ -38,7 +38,7 @@ impl Column {
         Self::Done,
     ];
     /// What matters most to the user comes first.
-    const BY_URGENCY: [Self; 5] = [
+    pub const BY_URGENCY: [Self; 5] = [
         Self::NeedsYou,
         Self::Working,
         Self::Next,

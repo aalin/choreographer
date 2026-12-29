@@ -72,6 +72,9 @@ pub enum Area {
     Options,
     /// Problems of the project, and commands that the user has to allow.
     Notice,
+    /// The search, and the field in it.
+    Find,
+    FindText,
 }
 
 /// A button that must not react to a click that was meant for what was there before.
@@ -170,6 +173,12 @@ impl Hits {
     pub fn cover(&mut self, area: Rect) {
         self.targets.push((area, None));
         self.areas.push((area, None));
+    }
+
+    /// Hides everything from the mouse. What decides about something is new when it is back.
+    pub fn cover_all(&mut self, screen: Rect) {
+        self.cover(screen);
+        self.decisions.clear();
     }
 
     /// Panes slide, and what they change is new to the user until the given time.

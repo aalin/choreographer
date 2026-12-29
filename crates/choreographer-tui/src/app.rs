@@ -2,10 +2,12 @@
 
 pub mod choosing;
 pub mod decision;
+pub mod finding;
 pub mod related;
 
 use self::choosing::{Asked, Choices};
 use self::decision::{After, Decided};
+use self::finding::{Find, opens_find};
 use self::related::Trail;
 use crate::animation::Animations;
 use crate::board::{Board, Cards, Step};
@@ -263,6 +265,10 @@ pub struct App {
     pub reveal: Cell<bool>,
     /// The help covers the screen.
     pub help: bool,
+    /// The search for a task. It covers everything else and gets all keys.
+    pub find: Option<Find>,
+    /// What the user looked at in this session, the newest first.
+    recent: Vec<Selection>,
     /// What the last drawing showed where.
     pub hits: RefCell<Hits>,
     /// Where the mouse was when it last moved with a pressed button.
@@ -340,6 +346,8 @@ impl App {
             pan: Cell::new((0, 0)),
             reveal: Cell::new(false),
             help: false,
+            find: None,
+            recent: Vec::new(),
             hits: RefCell::default(),
             dragged: Position::ORIGIN,
             selects_text: false,
@@ -371,6 +379,8 @@ impl App {
         self.check_texts();
         self.check_after();
         self.trail.check(self.selection);
+        self.remember_selection();
+        self.refresh_find();
         let shown = self.showing();
         if shown != self.shown {
             self.shown = shown;
@@ -419,6 +429,10 @@ impl App {
         match message {
             Message::Key(key) => self.key(key),
             Message::Mouse(mouse) => self.mouse(mouse),
+            Message::Paste(text) if self.find.is_some() => {
+                self.find_paste(&text);
+                Vec::new()
+            }
             Message::Paste(text) => {
                 // A question is open, and the text is no answer to it.
                 let form = self.form.as_mut().filter(|_| self.confirming.is_none());
@@ -462,6 +476,9 @@ impl App {
 
     fn key(&mut self, key: KeyEvent) -> Vec<Action> {
         self.copied = None;
+        if self.find.is_some() {
+            return self.find_key(key);
+        }
         // A question gets the keys first. The text box stays as it is.
         let writes = self.form.is_some() && self.confirming.is_none();
         if key.modifiers.contains(KeyModifiers::CONTROL) && key.code == KeyCode::Char('c') {
@@ -504,6 +521,10 @@ impl App {
                 KeyCode::Char('y') => self.confirmed(confirm),
                 _ => Vec::new(),
             };
+        }
+        if opens_find(key) {
+            self.open_find();
+            return Vec::new();
         }
         if self.help {
             match key.code {
@@ -1149,6 +1170,9 @@ impl App {
     }
 
     fn mouse(&mut self, mouse: MouseEvent) -> Vec<Action> {
+        if self.find.is_some() {
+            return self.find_mouse(mouse);
+        }
         let position = Position::new(mouse.column, mouse.row);
         let area = self.hits.borrow().area(position);
         match mouse.kind {
@@ -1347,6 +1371,11 @@ impl App {
         if let Some(Target::Typed(key)) = target {
             return self.key(key);
         }
+        if matches!(target, Some(Target::Key(key)) if opens_find(key)) {
+            // The text box stays open below it.
+            self.open_find();
+            return Vec::new();
+        }
         self.notice = None;
         self.leave();
         self.click_beside_choice(area, target);
@@ -1363,7 +1392,9 @@ impl App {
                 | Area::Form
                 | Area::Draft
                 | Area::Question
-                | Area::Options,
+                | Area::Options
+                | Area::Find
+                | Area::FindText,
             )
             | None => {}
         }
@@ -1497,7 +1528,8 @@ impl App {
                 }
             }
             Some(Area::Pane(Pane::Details)) => self.scroll_details(y),
-            Some(Area::Pane(Pane::Tasks)) | None => {}
+            // The search handles the mouse itself.
+            Some(Area::Pane(Pane::Tasks) | Area::Find | Area::FindText) | None => {}
         }
     }
 

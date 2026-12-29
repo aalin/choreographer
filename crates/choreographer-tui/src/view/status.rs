@@ -12,6 +12,7 @@ use choreographer_core::limits::{FIVE_HOUR, Limits, SEVEN_DAY, Window};
 use choreographer_core::project::ProjectState;
 use jiff::{Timestamp, Zoned};
 use ratatui::Frame;
+use ratatui::crossterm::event::KeyCode;
 use ratatui::layout::Rect;
 use ratatui::style::{Style, Stylize};
 use ratatui::text::{Line, Span};
@@ -378,8 +379,18 @@ pub fn draw_header(frame: &mut Frame<'_>, app: &App, area: Rect) {
     let mut free = width.saturating_sub(columns(&state) + name_width);
 
     // The longest text that fits.
-    let limits = limits(&app.limits, &Zoned::now()).into_iter();
-    let mut limits = limits.filter(|line| line.width() < free);
+    let limits = limits(&app.limits, &Zoned::now());
+    // The button is only its key if the limits need the space.
+    let long = style::action("/", "find");
+    let short = vec![style::key("/").bg(theme::BUTTON)];
+    let mut buttons = [long, short].into_iter().filter(|button| {
+        let left = free.saturating_sub(columns(button));
+        columns(button) <= free && (limits.is_empty() || limits.iter().any(|l| l.width() < left))
+    });
+    let find = buttons.next().unwrap_or_default();
+    let find_width = columns(&find);
+    free -= find_width;
+    let mut limits = limits.into_iter().filter(|line| line.width() < free);
     let limits = limits.next().unwrap_or_default();
     free = free.saturating_sub(limits.width());
     let workers = workers
@@ -400,8 +411,15 @@ pub fn draw_header(frame: &mut Frame<'_>, app: &App, area: Rect) {
     spans.extend(state);
     spans.push(workers.fg(theme::SECONDARY));
     frame.render_widget(Line::from(spans), area);
+    let end = area.right() - find_width as u16;
+    if find_width > 0 {
+        let place = Rect::new(end, area.y, find_width as u16, area.height);
+        let key = KeyCode::Char('/').into();
+        app.hits.borrow_mut().add(place, Target::Key(key));
+        frame.render_widget(Line::from(find), place);
+    }
     let size = (limits.width() as u16).min(area.width);
-    let place = Rect::new(area.right() - size, area.y, size, area.height);
+    let place = Rect::new(end - size, area.y, size, area.height);
     frame.render_widget(limits, place);
 }
 

@@ -212,6 +212,12 @@ const KEYS: [(&str, &[(&str, &str)]); 9] = [
         &[
             ("o", "go to what needs a decision"),
             ("b", "show all tasks as a board, or go back to the panes"),
+            (
+                "/",
+                "find a task by its number, words of its title or description, or a state such as \
+                 running, next, on hold, review, failed or merged. \u{2191} \u{2193} and the \
+                 wheel move, enter or a click goes to the task, and esc closes it",
+            ),
             ("m", "write to the planner"),
             ("n", "add a task yourself, without the planner"),
             (

@@ -10,6 +10,7 @@ mod board;
 mod choice;
 mod clipboard;
 mod editor;
+mod find;
 mod form;
 mod graph;
 mod layout;
