@@ -131,7 +131,9 @@ pub fn draw_planner(frame: &mut Frame<'_>, app: &App, area: Rect) -> Option<&'st
         draw_message(frame, app, bottom);
     }
     let width = area.width as usize;
+    let now = app.animations.now().filter(|_| app.pulse.has_shades);
     if app.chat.is_empty() && app.sent.is_empty() {
+        app.appearing.advance(std::iter::empty(), now);
         let hint = "There is no conversation yet. Press m and tell the planner what you want to \
                     build.";
         let style = Style::new().fg(theme::SECONDARY);
@@ -187,8 +189,17 @@ pub fn draw_planner(frame: &mut Frame<'_>, app: &App, area: Rect) -> Option<&'st
         lines
     };
     let place = (Region::Conversation, Scrolled::Conversation);
+    let behind = frame.buffer_mut().cell(area.as_position()).map(|c| c.bg);
     let hint = draw_text(frame, app, place, &sizes, first, area, build);
     let visible = first..first + area.height as usize;
+    let mut start = 0;
+    let messages = entries.iter().filter_map(|entry| {
+        let lines = start..start + entry.height();
+        start = lines.end;
+        let is_visible = lines.start < visible.end && lines.end > visible.start;
+        (!matches!(entry.body, Body::Status(_))).then_some((entry.id, is_visible))
+    });
+    app.appearing.advance(messages, now);
     let mut start = 0;
     for entry in &entries {
         let lines = start..start + entry.height();
@@ -201,6 +212,17 @@ pub fn draw_planner(frame: &mut Frame<'_>, app: &App, area: Rect) -> Option<&'st
             app.chat_seen.set(app.chat_seen.get().max(entry.id));
         }
         if lines.end > visible.start {
+            if let Some(behind) = behind {
+                let top = lines.start.max(visible.start) - visible.start;
+                let bottom = lines.end.min(visible.end) - visible.start;
+                let rows = Rect {
+                    y: area.y + top as u16,
+                    height: (bottom - top) as u16,
+                    ..area
+                };
+                let buffer = frame.buffer_mut();
+                (app.appearing).draw(buffer, entry.id, rows, behind, &app.animations);
+            }
             add_target(app, entry, lines, width, area, &visible);
         }
     }

@@ -6,6 +6,7 @@
 mod activity;
 mod animation;
 mod app;
+mod appearing;
 mod arrival;
 mod bars;
 mod board;

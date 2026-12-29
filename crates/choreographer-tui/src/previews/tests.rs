@@ -1,4 +1,5 @@
 use super::*;
+use crate::animation::Animations;
 use crate::app::related::Row;
 use crate::app::tests::{opened, planned_work, press};
 use crate::app::{Action, App, Confirm, Message, Selection, View};
@@ -11,13 +12,14 @@ use crate::view::tests::{cells, click_at, sized};
 use choreographer_core::assignment::AssignmentState;
 use choreographer_core::image::{Image, ImageId};
 use choreographer_core::project::ProjectState;
-use choreographer_core::protocol::{ChatMessage, Speaker};
+use choreographer_core::protocol::{ChatMessage, Event, ServerMessage, Speaker};
 use image::{ImageFormat, Rgba, RgbaImage};
 use ratatui::crossterm::event::KeyCode;
 use ratatui::layout::Rect;
 use ratatui::{Terminal, TerminalOptions, Viewport};
 use std::io::{self, Write};
 use std::rc::Rc;
+use std::time::Instant;
 use tempfile::TempDir;
 
 const SIZE: (u16, u16) = (120, 40);
@@ -375,4 +377,40 @@ fn an_image_of_a_task_is_opened_or_removed() {
     assert_eq!(actions, [open]);
     press(&mut app, 'x');
     assert_eq!(app.confirming, remove);
+}
+
+#[test]
+fn links_and_previews_work_while_their_message_appears() {
+    let (temp, mut app) = chat(vec![message(1, "Earlier", Vec::new())]);
+    write(temp.path(), "a.png");
+    app.animations = Animations::new(true);
+    app.pulse.has_shades = true;
+    let start = Instant::now();
+    app.animations.set_time(start);
+    settle(&app);
+    let text = "See [the docs](https://a.example/x)";
+    let message = message(2, text, vec![attached(1, "a.png")]);
+    app.update(Message::Server(ServerMessage::Event(Event::Chat {
+        message,
+    })));
+    settle(&app);
+    let new = cells(&app, SIZE.0, SIZE.1).concat();
+    let (x, y) = find(&app, "the docs");
+    click_at(&mut app, x, y);
+    // The text is not the address, so the user is asked.
+    assert!(matches!(app.confirming.take(), Some(Confirm::Open(_))));
+
+    app.animations.set_time(start + Duration::from_secs(1));
+    let finished = cells(&app, SIZE.0, SIZE.1).concat();
+    assert_ne!(new, finished, "it was appearing");
+    let mut previews = 0;
+    for (new, finished) in new.iter().zip(&finished) {
+        assert_eq!(new.symbol(), finished.symbol());
+        assert_eq!(new.underline_color, finished.underline_color);
+        if graphics::is_placeholder(new.symbol()) {
+            assert_eq!(new, finished);
+            previews += 1;
+        }
+    }
+    assert_eq!(previews, 30 * 8);
 }

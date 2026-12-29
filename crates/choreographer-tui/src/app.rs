@@ -27,6 +27,7 @@ use self::related::Trail;
 use self::scrollbars::Scrolled;
 use self::sent::Sent;
 use crate::animation::Animations;
+use crate::appearing::Appearing;
 use crate::arrival::Arrived;
 use crate::bars::Bars;
 use crate::board::{Board, Cards, Step};
@@ -312,6 +313,8 @@ pub struct App {
     pub glides: Glides,
     pub bars: Bars,
     pub signs: Signs,
+    /// The new messages of the conversation.
+    pub appearing: Appearing,
     /// Covers the panes when it is open.
     pub board: Board,
     /// The card of the board that the user moves.
@@ -449,6 +452,7 @@ impl App {
             glides: Glides::default(),
             bars: Bars::default(),
             signs: Signs::default(),
+            appearing: Appearing::default(),
             board: Board::default(),
             dragging: Dragging::default(),
             chosen: None,
@@ -2502,6 +2506,7 @@ impl App {
                 if message.speaker == Speaker::Planner && message.asks.is_empty() {
                     // It takes the place of the text that has grown until now.
                     self.chat_follow.rename(WRITING, message.id);
+                    self.appearing.rename(WRITING, message.id);
                     let selecting = self.selecting.get_mut();
                     selecting.rename(Region::Conversation, WRITING, message.id);
                     self.writing.get_mut().clear();
@@ -2584,6 +2589,7 @@ impl App {
                 self.log = opened.history;
                 opened.chat.iter().for_each(|one| self.confirm_sent(one));
                 self.chat = opened.chat;
+                self.appearing.opened();
                 self.chat_gap = None;
                 self.planner_read = opened.planner_read.unwrap_or(0);
                 if let Some(find) = &mut self.find {

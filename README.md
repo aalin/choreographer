@@ -198,7 +198,7 @@ max_build_output_gb = 10
 max_heavy_commands = 2          # builds and tests that run at the same time
 heavy_commands = ["cargo test", "make", "bin/build"]   # replaces the list for workers
 notifications = true            # the terminal tells you when something needs you
-animations = true               # panes slide, cards of the board glide, bars grow, the signs of running agents move, NEEDS YOU pulses
+animations = true               # panes slide, cards of the board glide, new messages appear softly, bars grow, the signs of running agents move, NEEDS YOU pulses
 provider = "claude"             # or "codex", for everything that names no other
 
 [claude]

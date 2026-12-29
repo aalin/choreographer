@@ -55,7 +55,7 @@ pub fn draw_glides(
         for position in spot.part().positions() {
             let cell = &mut buffer[position];
             match glide.kind {
-                Kind::New => theme::appear(cell, glide.done(now)),
+                Kind::New => theme::appear(cell, theme::PANE, glide.done(now)),
                 _ => theme::land(cell, glide.faded(now), has_shades),
             }
         }

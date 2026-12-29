@@ -8,7 +8,7 @@ use choreographer_core::protocol::{ChatMessage, Command, Speaker};
 
 /// The numbers of these messages begin here. They come after all others, but before the message that
 /// the planner writes now.
-const FIRST: i64 = 1 << 62;
+pub const FIRST: i64 = 1 << 62;
 
 /// A message that the daemon has not confirmed.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -107,6 +107,7 @@ impl App {
         };
         let sent = self.sent.remove(index);
         self.chat_follow.rename(sent.id, message.id);
+        self.appearing.rename(sent.id, message.id);
         let selecting = self.selecting.get_mut();
         selecting.rename(Region::Conversation, sent.id, message.id);
     }

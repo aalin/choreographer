@@ -82,6 +82,7 @@ fn draw_screen(frame: &mut Frame<'_>, app: &App) {
     app.previews.start_frame();
     app.animations.start_frame();
     app.bars.start_frame();
+    app.appearing.start_frame();
     let base = Style::new().fg(theme::TEXT).bg(theme::BACKGROUND);
     let area = frame.area();
     frame.buffer_mut().set_style(area, base);
