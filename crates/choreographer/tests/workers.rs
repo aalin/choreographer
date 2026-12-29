@@ -54,7 +54,7 @@ impl Workers {
         workers
     }
 
-    /// Selects the provider in the global settings. A daemon that already runs keeps its own.
+    /// Selects the provider in the global settings.
     fn choose(&self, provider: &str) {
         let mut config = format!("min_free_disk_gb = 0\nprovider = \"{provider}\"\n");
         for name in ["claude", "codex"] {
@@ -64,7 +64,7 @@ impl Workers {
         fs::write(self.setup.paths.config(), config).unwrap();
     }
 
-    /// Limits the runs of all projects together. Has no effect on a daemon that already runs.
+    /// Limits the runs of all projects together. Call it once.
     fn limit_all_projects(&self, max_workers: usize) {
         let config = fs::read_to_string(self.setup.paths.config()).unwrap();
         let config = format!("max_workers = {max_workers}\n{config}");
@@ -1673,8 +1673,16 @@ fn create(workers: &Workers, name: &str) {
     fs::write(workers.file(name), "").unwrap();
 }
 
-fn wait_for_file(workers: &Workers, name: &str) {
-    eventually(&format!("{name} exists"), || workers.file(name).exists());
+/// Reads what the daemon sends in the meantime, because it leaves a client that does not. A socket
+/// only has room for a few changes.
+fn wait_for_file(client: &mut Client, workers: &Workers, name: &str) {
+    eventually(&format!("{name} exists"), || {
+        let exists = workers.file(name).exists();
+        if !exists {
+            client.wait(std::time::Duration::from_millis(50)).unwrap();
+        }
+        exists
+    });
 }
 
 /// The states that the user sees one after the other.
@@ -1706,7 +1714,7 @@ fn work_is_fitted_to_other_work_before_the_review() {
     trust(&mut client, &workers);
     let slow = slowly(&workers, "go", "echo two > two", "true");
     add(&mut client, &workers, "Slow", &slow);
-    wait_for_file(&workers, "worker-waits");
+    wait_for_file(&mut client, &workers, "worker-waits");
     add(
         &mut client,
         &workers,
@@ -1753,7 +1761,7 @@ fn a_worker_solves_a_conflict_before_the_user_sees_the_work() {
     );
     let slow = slowly(&workers, "go", "echo two > file; echo x > more", &later);
     add(&mut client, &workers, "Slow", &slow);
-    wait_for_file(&workers, "worker-waits");
+    wait_for_file(&mut client, &workers, "worker-waits");
     merge(
         &mut client,
         &workers,
@@ -1806,7 +1814,7 @@ fn a_check_that_fails_only_together_goes_back_before_the_review() {
     trust(&mut client, &workers);
     let slow = slowly(&workers, "go", "touch b", "touch both");
     add(&mut client, &workers, "Slow", &slow);
-    wait_for_file(&workers, "worker-waits");
+    wait_for_file(&mut client, &workers, "worker-waits");
     merge(&mut client, &workers, 1, "touch a; submit changed Done");
     create(&workers, "go");
     let review = review(&mut client, &workers, 0);
@@ -1913,7 +1921,7 @@ fn work_is_fitted_again_if_other_work_is_merged_during_its_checks() {
         "Slow",
         "echo x > slow; submit changed Done",
     );
-    wait_for_file(&workers, "checks-slow");
+    wait_for_file(&mut client, &workers, "checks-slow");
     merge(
         &mut client,
         &workers,
@@ -1947,7 +1955,7 @@ fn the_user_decides_when_work_does_not_fit_again_and_again() {
     );
     add(&mut client, &workers, "Slow", &script);
     for turn in 1..=3 {
-        wait_for_file(&workers, &format!("waits-{turn}"));
+        wait_for_file(&mut client, &workers, &format!("waits-{turn}"));
         let fast = format!("echo 'fast {turn}' > file; submit changed Done");
         merge(&mut client, &workers, turn, &fast);
         create(&workers, &format!("go-{turn}"));
@@ -2018,7 +2026,7 @@ fn waiting_work_that_still_fits_needs_no_other_approval() {
     let all = reviews(&mut client, &workers, &["touch a", "touch b"]);
     approve(&mut client, &all[0]);
     wait(&mut client, &workers, AssignmentState::Done);
-    wait_for_file(&workers, "checks-both");
+    wait_for_file(&mut client, &workers, "checks-both");
     let unsure = wait_for(&mut client, &workers, 1, AssignmentState::InReview);
     assert_eq!(
         *unsure.fit,
@@ -2104,7 +2112,7 @@ fn an_approval_while_waiting_work_is_checked_uses_the_result() {
             &["touch a", "touch b; [ $turn = 1 ] || touch both"],
         );
         approve(&mut client, &all[0]);
-        wait_for_file(&workers, "started");
+        wait_for_file(&mut client, &workers, "started");
         approve(&mut client, &all[1]);
         create(&workers, "go");
         if fits {
@@ -2130,7 +2138,7 @@ fn approved_work_does_not_wait_for_a_check_of_other_work() {
     trust(&mut client, &workers);
     let all = reviews(&mut client, &workers, &["touch a", "touch b", "touch c"]);
     approve(&mut client, &all[0]);
-    wait_for_file(&workers, "checks-both");
+    wait_for_file(&mut client, &workers, "checks-both");
     approve(&mut client, &all[2]);
     wait_for(&mut client, &workers, 2, AssignmentState::Done);
     // The check starts again with the newest state, in which it does not have to wait.
@@ -2149,7 +2157,7 @@ fn a_decision_ends_the_check_of_waiting_work() {
         let scripts = ["touch a", "touch b; [ $turn = 1 ] || touch c"];
         let all = reviews(&mut client, &workers, &scripts);
         approve(&mut client, &all[0]);
-        wait_for_file(&workers, "checks-both");
+        wait_for_file(&mut client, &workers, "checks-both");
         if cancel {
             let assignment = all[1].assignment;
             done(&mut client, Command::Cancel { assignment });
@@ -2172,7 +2180,7 @@ fn a_check_of_waiting_work_starts_again_after_the_daemon_was_killed() {
     trust(&mut client, &workers);
     let all = reviews(&mut client, &workers, &["touch a", "touch b"]);
     approve(&mut client, &all[0]);
-    wait_for_file(&workers, "checks-both");
+    wait_for_file(&mut client, &workers, "checks-both");
     kill(workers.setup.pid(), Signal::KILL);
     eventually("the connection is closed", || {
         client.request(Command::Status { path: None }).is_err()
@@ -2196,10 +2204,10 @@ fn work_that_is_fitted_when_the_daemon_is_killed_is_not_lost() {
     trust(&mut client, &workers);
     let slow = slowly(&workers, "go", "touch b", "true");
     add(&mut client, &workers, "Slow", &slow);
-    wait_for_file(&workers, "worker-waits");
+    wait_for_file(&mut client, &workers, "worker-waits");
     merge(&mut client, &workers, 1, "touch a; submit changed Done");
     create(&workers, "go");
-    wait_for_file(&workers, "checks-both");
+    wait_for_file(&mut client, &workers, "checks-both");
     kill(workers.setup.pid(), Signal::KILL);
     eventually("the connection is closed", || {
         client.request(Command::Status { path: None }).is_err()
@@ -2259,7 +2267,7 @@ fn work_that_was_merged_in_another_way_is_done() {
     let mut client = workers.setup.open();
     let slow = slowly(&workers, "go", "echo same > file", "true");
     add(&mut client, &workers, "Slow", &slow);
-    wait_for_file(&workers, "worker-waits");
+    wait_for_file(&mut client, &workers, "worker-waits");
     let same = "echo same > file; submit changed Done";
     add(&mut client, &workers, "Waits", same);
     let _ = review(&mut client, &workers, 1);
@@ -2506,7 +2514,7 @@ fn work_that_does_not_fit_again_is_compared_again_until_the_limit() {
     slow_comparer(&workers);
     let all = approved_conflict(&mut client, &workers, "echo \"two $turn\" > file");
     for round in 1..=2 {
-        wait_for_file(&workers, &format!("compares-{round}"));
+        wait_for_file(&mut client, &workers, &format!("compares-{round}"));
         let other = format!("echo 'other {round}' > file; submit changed Done");
         merge(&mut client, &workers, round + 1, &other);
         create(&workers, &format!("agree-{round}"));
@@ -2524,7 +2532,7 @@ fn work_that_does_not_fit_again_is_compared_again_until_the_limit() {
 
     // The user's decision starts again.
     approve(&mut client, &last);
-    wait_for_file(&workers, "compares-3");
+    wait_for_file(&mut client, &workers, "compares-3");
     create(&workers, "agree-3");
     wait_for(&mut client, &workers, 1, AssignmentState::Done);
     let log = history(&mut client, &workers);
@@ -2577,7 +2585,7 @@ fn restart_at(step: &str, kills: bool) {
             // The merge was not checked without other work in between.
             break;
         }
-        wait_for_file(&workers, reached);
+        wait_for_file(&mut client, &workers, reached);
         if reached == "compares-1" {
             merge(&mut client, &workers, 2, "touch third; submit changed Done");
         }
@@ -2593,7 +2601,7 @@ fn restart_at(step: &str, kills: bool) {
         assert!(problem.contains("crashed"), "{problem}");
         return;
     }
-    wait_for_file(&workers, "merges");
+    wait_for_file(&mut client, &workers, "merges");
     if step == "merges" {
         client = restart(client, &workers, kills);
     }
@@ -2683,7 +2691,7 @@ fn work_that_only_an_agent_approved_is_reviewed_like_before() {
     fs::write(workers.file("reviewer"), script).unwrap();
     let script = "echo \"agent $turn\" > file; submit changed Done";
     agent_reviewed(&mut client, &workers, script);
-    wait_for_file(&workers, "reviews");
+    wait_for_file(&mut client, &workers, "reviews");
     merge(
         &mut client,
         &workers,
@@ -3655,6 +3663,35 @@ fn two_projects_take_turns_under_the_global_limit() {
         fs::read_to_string(log).unwrap(),
         "first\nsecond\n".repeat(3)
     );
+}
+
+#[test]
+fn a_higher_global_limit_applies_without_a_restart() {
+    let workers = Workers::new();
+    let settings = fs::read_to_string(workers.setup.paths.config()).unwrap();
+    workers.limit_all_projects(1);
+    let go = workers.file("go");
+    let mut client = workers.setup.open();
+    let pid = workers.setup.pid();
+    add(
+        &mut client,
+        &workers,
+        "First",
+        &after(&go, "submit no_change Done"),
+    );
+    add(&mut client, &workers, "Second", "submit no_change Done");
+    let now = |client: &mut Client| states(client, &workers.setup.project());
+    let expected = [AssignmentState::Running, AssignmentState::Queued];
+    assert_eq!(now(&mut client), expected);
+
+    let settings = format!("max_workers = 2\n{settings}");
+    fs::write(workers.setup.paths.config(), settings).unwrap();
+    // The first one still runs.
+    wait_for(&mut client, &workers, 1, AssignmentState::Done);
+    assert_eq!(now(&mut client)[0], AssignmentState::Running);
+    assert_eq!(workers.setup.pid(), pid);
+    fs::write(&go, "").unwrap();
+    wait_for(&mut client, &workers, 0, AssignmentState::Done);
 }
 
 #[test]

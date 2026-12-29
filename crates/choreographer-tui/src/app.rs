@@ -37,7 +37,7 @@ use choreographer_core::graph::{Graph, Progress, Proposal, ProposalId, Readiness
 use choreographer_core::limits::Limits;
 use choreographer_core::project::{Project, ProjectState};
 use choreographer_core::protocol::{
-    ChatMessage, Command, Event, LogEntry, Plan, Reply, ServerMessage, Speaker,
+    ChatMessage, ClientSettings, Command, Event, LogEntry, Plan, Reply, ServerMessage, Speaker,
 };
 use choreographer_core::question::QuestionId;
 use choreographer_core::usage::{Cost, RunKind};
@@ -246,6 +246,8 @@ pub struct App {
     choices: Choices,
     pub panes: Panes,
     pub animations: Animations,
+    /// Whether the terminal tells the user what waits for them. `notify.rs` does it.
+    pub notifications: bool,
     pub slides: Slides,
     pub pulse: Pulse,
     /// Covers the panes when it is open.
@@ -350,6 +352,7 @@ impl App {
             choices: Choices::default(),
             panes: Panes::default(),
             animations: Animations::default(),
+            notifications: true,
             slides: Slides::default(),
             pulse: Pulse::default(),
             board: Board::default(),
@@ -766,10 +769,18 @@ impl App {
         self.send(|path| Command::Trust { path, commands })
     }
 
+    fn apply(&mut self, settings: ClientSettings) {
+        self.notifications = settings.notifications;
+        self.animations.turn(settings.animations);
+        // What arrived while nothing could move is not news any more.
+        self.pulse.opened(self);
+    }
+
     /// What is wrong with the project, and the commands that need consent. Empty if nothing is.
     pub fn notice_text(&self) -> String {
         let problem = self.project.as_ref().and_then(|p| p.problem.as_ref());
-        let mut lines: Vec<_> = problem.into_iter().cloned().collect();
+        let mistakes = self.project.iter().flat_map(|project| &project.mistakes);
+        let mut lines: Vec<_> = problem.into_iter().chain(mistakes).cloned().collect();
         if !self.untrusted().is_empty() {
             lines.push("choreographer.toml wants to run these commands:".into());
             let commands = self.untrusted().iter();
@@ -2212,6 +2223,7 @@ impl App {
             } => self.so_far.arrived(assignment, changes),
             Event::PlannerActivity { line } => self.planner_activity = Some(line),
             Event::LimitsChanged { limits } => self.limits = limits,
+            Event::SettingsChanged { settings } => self.apply(settings),
             Event::Activity { assignment, entry } => {
                 let known = self.latest_entries.get(&assignment);
                 if known.is_none_or(|known| *known <= entry.id) {
@@ -2271,6 +2283,7 @@ impl App {
                 self.planner_activity = opened.planner_activity;
                 self.set_project(opened.project);
                 self.limits = opened.limits;
+                self.apply(opened.settings);
                 self.assignments = opened.assignments;
                 // Other work may be ready now, so only comments are worth keeping.
                 self.reviews.retain(|_, r| !r.comments.is_empty());
@@ -2408,9 +2421,15 @@ pub mod tests {
     use choreographer_core::assignment::Question;
     use choreographer_core::graph::{Author, Graph};
     use choreographer_core::project::ProjectId;
-    use choreographer_core::protocol::{Opened, Speaker, TaskState};
+    use choreographer_core::protocol::{ClientSettings, Opened, Speaker, TaskState};
     use choreographer_core::question::{Answer, Part, QuestionId};
     use choreographer_core::usage::{ProjectUsage, Usage};
+
+    /// Tests that need animations turn them on.
+    pub const STILL: ClientSettings = ClientSettings {
+        notifications: true,
+        animations: false,
+    };
 
     pub fn project(state: ProjectState) -> Project {
         Project {
@@ -2425,6 +2444,7 @@ pub mod tests {
             planner_model: None,
             usage: ProjectUsage::default(),
             problem: None,
+            mistakes: Vec::new(),
             untrusted: Vec::new(),
             ready_for_main: None,
         }
@@ -2464,6 +2484,7 @@ pub mod tests {
                 questions: Vec::new(),
                 planner_activity: None,
                 limits: Limits::default(),
+                settings: STILL,
             })),
         );
         app
@@ -3016,6 +3037,7 @@ pub mod tests {
             questions: Vec::new(),
             planner_activity: Some("> read_plan".into()),
             limits: Limits::default(),
+            settings: STILL,
         };
         let requests = respond(&mut app, 1, Reply::Opened(Box::new(opened)));
         // The last one is selected. Each is asked for once.

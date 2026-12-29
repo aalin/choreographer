@@ -91,7 +91,7 @@ While the TUI is open and you look at something else, the terminal tells you whe
   set -g allow-passthrough all
   ```
 
-Turn notifications off with `notifications = false` in `~/.config/choreographer/config.toml`, and start the TUI again. The title stays.
+Turn notifications off with `notifications = false` in `~/.config/choreographer/config.toml`. The title stays.
 
 ## Settings
 
@@ -143,7 +143,14 @@ program = "codex"
 model = "..."                   # otherwise from your Codex settings
 ```
 
-The TUI reads `notifications` and `animations` when it starts. Everything else is for the daemon, which reads this file when it starts. Run `choreographer daemon stop` after a change. This interrupts current work, which continues afterwards. If the provider changed, open work continues in a new session that is told everything about the task.
+Changes in both files apply within a few seconds, without a restart. A deleted file means the defaults.
+
+- **Work that runs goes on with the settings that it started with**, such as its provider, model, checks and limits. New runs use the new ones. With fewer workers, nothing is stopped, but nothing starts until there is room.
+- **If the provider changed**, running agents finish with the old one. After that, open work continues in a new session that is told everything about the task.
+- **With fewer turns for heavy commands**, those that run keep theirs. New ones start when there is room. A command that already waits gets its turn under the new number.
+- **A change of `heavy_commands` also applies to agents that run, with one exception:** a script with a path, such as `bin/build`, is only noticed by workers that start later, because their shell gets the names of such scripts at the start.
+- **If a file has a mistake**, the TUI says which one and what is wrong, and the last valid settings stay in use. Without valid settings since the start of the daemon, a mistake in `choreographer.toml` keeps new work from starting, and one in `config.toml` keeps the daemon from starting. Only `choreographer promote` in a shell stops at a mistake in `choreographer.toml`, because it works without the daemon. `P` in the TUI goes on.
+- **New commands still need your consent**, also if there is a mistake in the file after you added them.
 
 Builds and tests take turns, in all projects together, so that they do not use up your computer. They also run with a lower priority. The default is two at a time: one build can use every processor, but with a single turn, a long one would hold up all others.
 

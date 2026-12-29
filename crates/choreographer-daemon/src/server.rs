@@ -5,7 +5,7 @@
 
 use crate::adapted;
 use crate::agent::{AgentEvent, Reader, Role};
-use crate::config::{GlobalConfig, ProjectConfig, Provider};
+use crate::config::{GlobalConfig, LastValid, ProjectConfig, ProjectConfigs, Provider};
 use crate::process::{self, Process};
 use crate::repository;
 use crate::runs::Job;
@@ -27,8 +27,8 @@ use choreographer_core::project::{
     Intent, MergedWork, Project, ProjectId, ProjectState, ReadyForMain,
 };
 use choreographer_core::protocol::{
-    AgentCall, Command, ConnectedCall, ControlCall, Event, Hello, Opened, PROTOCOL, Reply, Request,
-    ServerMessage, Speaker, Welcome, WorkerCall,
+    AgentCall, ClientSettings, Command, ConnectedCall, ControlCall, Event, Hello, Opened, PROTOCOL,
+    Reply, Request, ServerMessage, Speaker, Welcome, WorkerCall,
 };
 use choreographer_core::question;
 use choreographer_core::scheduler::{self, Candidate, Slots, Work};
@@ -66,8 +66,8 @@ pub fn run(paths: &Paths) -> Result<()> {
     let mut store = Store::open(&paths.database())?;
     recover(&mut store, paths)?;
     let global = GlobalConfig::load(paths.config())?;
-    store.forget_other_sessions(global.provider)?;
-    let turns = std::env::current_exe().and_then(|us| Turns::new(paths).prepare(&global, &us));
+    let turns = Turns::new(paths);
+    let turns = std::env::current_exe().and_then(|us| turns.prepare(&global, &us));
     if let Err(error) = turns {
         warn!(%error, "heavy commands do not take turns");
     }
@@ -80,7 +80,8 @@ pub fn run(paths: &Paths) -> Result<()> {
         announced: HashMap::new(),
         merged: HashMap::new(),
         closing: false,
-        global,
+        global: LastValid::new(global),
+        projects: ProjectConfigs::default(),
         connections: HashMap::new(),
         writers: Vec::new(),
         next_connection: 0,
@@ -108,6 +109,7 @@ pub fn run(paths: &Paths) -> Result<()> {
     thread::spawn(move || {
         loop {
             thread::sleep(TICK);
+            ticking.state().reload(&ticking.paths);
             ticking.state().announce_changes();
             ticking.follow_main();
             ticking.compare_all();
@@ -208,7 +210,9 @@ pub(crate) struct State {
     pub(crate) merged: HashMap<ProjectId, (Branches, Option<ReadyForMain>)>,
     /// The daemon is about to end, so nothing may start.
     pub(crate) closing: bool,
-    pub(crate) global: GlobalConfig,
+    /// Runs that go on keep a copy of what they need, so a change applies to new ones.
+    pub(crate) global: LastValid<GlobalConfig>,
+    pub(crate) projects: ProjectConfigs,
     connections: HashMap<u64, Connection>,
     writers: Vec<JoinHandle<()>>,
     next_connection: u64,
@@ -375,7 +379,7 @@ impl State {
             Command::Stop { path } => self.change_intent(&path, Intent::Stop, "Stopped"),
             Command::Trust { path, commands } => {
                 let project = self.locate(&path)?;
-                if commands != ProjectConfig::load(&project.path)?.commands() {
+                if commands != self.projects.load(&project.path)?.config.commands() {
                     self.announce(project.id)?;
                     let message = "choreographer.toml has changed. Look at its commands again.";
                     return Err(Error(message.into()));
@@ -714,7 +718,8 @@ impl State {
             chat: self.store.chat(project.id, HISTORY_LENGTH)?,
             questions: self.store.open_questions(project.id)?,
             planner_activity: self.planner_activity(project.id),
-            limits: self.store.limits(self.global.provider)?,
+            limits: self.store.limits(self.global.config.provider)?,
+            settings: self.client_settings(),
         })))
     }
 
@@ -750,14 +755,17 @@ impl State {
             .filter(|run| run.project == project.id)
             .count();
         let planning = self.runs.contains_key(&Owner::Planner(project.id));
-        let (config, problem) = match ProjectConfig::load(&project.path) {
-            _ if !project.path.is_dir() => (
-                ProjectConfig::default(),
-                Some(format!("{} no longer exists", project.path.display())),
-            ),
-            Ok(config) => (config, None),
-            Err(error) => (ProjectConfig::default(), Some(error.0)),
+        let loaded = if project.path.is_dir() {
+            self.projects.load(&project.path)
+        } else {
+            let path = project.path.display();
+            Err(Error(format!("{path} no longer exists")))
         };
+        let (LastValid { config, mistake }, problem) = match loaded {
+            Ok(valid) => (valid, None),
+            Err(error) => (LastValid::new(ProjectConfig::default()), Some(error.0)),
+        };
+        let mistakes = self.global.mistake.iter().cloned().chain(mistake).collect();
         let problem = problem.or_else(|| self.disk_problem());
         let untrusted = config.untrusted(&project.trusted_commands);
         Ok(Project {
@@ -769,14 +777,15 @@ impl State {
             planning,
             planner_model: self.store.planner_model(project.id)?,
             usage: self.store.project_usage(project.id)?,
-            max_workers: config.max_workers.min(self.global.max_workers),
-            all_busy: self.used_slots() >= self.global.max_workers,
+            max_workers: config.max_workers.min(self.global.config.max_workers),
+            all_busy: self.used_slots() >= self.global.config.max_workers,
             problem,
+            mistakes,
             untrusted,
             ready_for_main: self
                 .merged
                 .get(&project.id)
-                .and_then(|(_, ready)| ready.clone()),
+                .and_then(|(_, ready)| ready.clone().map(Box::new)),
         })
     }
 
@@ -792,6 +801,42 @@ impl State {
         self.announced.insert(id, project.clone());
         self.publish(id, Event::ProjectChanged { project });
         Ok(())
+    }
+
+    /// Reads the global settings again. What runs already goes on as it started.
+    fn reload(&mut self, paths: &Paths) {
+        let before = self.global.config.clone();
+        let file = paths.config();
+        self.global.update(GlobalConfig::load(file), file);
+        let now = &self.global.config;
+        if *now == before {
+            return;
+        }
+        info!("the global settings have changed");
+        if now.max_heavy_commands != before.max_heavy_commands
+            || now.heavy_commands != before.heavy_commands
+        {
+            let turns = Turns::new(paths);
+            let changed = std::env::current_exe().and_then(|us| turns.change(now, &us));
+            if let Err(error) = changed {
+                warn!(%error, "could not change the turns of heavy commands");
+            }
+        }
+        if now.provider != before.provider {
+            match self.store.limits(now.provider) {
+                Ok(limits) => self.publish_to_all(&Event::LimitsChanged { limits }),
+                Err(error) => warn!(%error, "could not read the limits of the provider"),
+            }
+        }
+        let settings = self.client_settings();
+        self.publish_to_all(&Event::SettingsChanged { settings });
+    }
+
+    fn client_settings(&self) -> ClientSettings {
+        ClientSettings {
+            notifications: self.global.config.notifications,
+            animations: self.global.config.animations,
+        }
     }
 
     /// Tells clients about changes that nobody asked for, such as an edited settings file.
@@ -820,7 +865,7 @@ impl State {
     fn disk_problem(&self) -> Option<String> {
         let space = rustix::fs::statvfs(&self.home).ok()?;
         let free = space.f_bavail * space.f_frsize / 1_000_000_000;
-        let min = self.global.min_free_disk_gb;
+        let min = self.global.config.min_free_disk_gb;
         (free < min).then(|| {
             format!("Only {free} GB of disk space is free. New work starts when it is {min} GB.")
         })
@@ -1064,7 +1109,7 @@ impl State {
     /// Reserves a slot for the next assignment, if one may start now.
     pub(crate) fn start_next(&mut self, paths: &Paths) -> Result<Option<Job>> {
         let used = self.used_slots();
-        let max = self.global.max_workers;
+        let max = self.global.config.max_workers;
         if self.closing || used >= max {
             return Ok(None);
         }
@@ -1170,7 +1215,7 @@ impl State {
         &mut self,
         paths: &Paths,
         project: StoredProject,
-        assignment: StoredAssignment,
+        mut assignment: StoredAssignment,
         slot: Option<usize>,
     ) -> Result<Job> {
         let id = assignment.shown.id;
@@ -1186,16 +1231,21 @@ impl State {
         };
         let name = slot.map_or("merge".into(), |slot| slot.to_string());
         let directory = paths.worktrees().join(project.id.0.to_string()).join(name);
-        let config = ProjectConfig::load(&project.path)?;
+        let config = self.projects.load(&project.path)?.config;
         // The file may have changed since the project was found ready to start something.
         if !config.untrusted(&project.trusted_commands).is_empty() {
             return Err(Error(
                 "choreographer.toml has changed and needs trust".into(),
             ));
         }
+        let owner = Owner::Assignment(id);
+        let provider = self.global.config.provider;
+        // Other runs leave the session of the worker alone.
+        if kind == RunKind::Work && self.store.forget_other_session(owner, provider)? {
+            assignment.session = None;
+        }
         let run = self.store.start_run(id, kind)?;
         let token = uuid::Uuid::new_v4().to_string();
-        let owner = Owner::Assignment(id);
         let mut active = Active::new(run, project.id, slot, token.clone());
         active.merging = kind == RunKind::Merge;
         active.checking = kind == RunKind::Check;
@@ -1216,12 +1266,12 @@ impl State {
                 project: project.id,
                 path: project.path,
                 config,
-                agent: self.global.agent(),
+                agent: self.global.config.agent(),
                 mark: mark(paths, run),
                 token,
             },
             assignment,
-            max_build_output: self.global.max_build_output_gb * 1_000_000_000,
+            max_build_output: self.global.config.max_build_output_gb * 1_000_000_000,
             slot: directory,
         })
     }
@@ -1352,14 +1402,20 @@ impl State {
 
     /// Keeps what an agent reported about the limits, and tells the clients of all projects.
     pub(crate) fn limits_reported(&mut self, provider: Provider, report: &Limits) -> Result<()> {
-        if let Some(limits) = self.store.update_limits(provider, report)? {
-            for connection in self.connections.values().filter(|c| c.project.is_some()) {
-                let limits = limits.clone();
-                let event = ServerMessage::Event(Event::LimitsChanged { limits });
-                let _ = connection.outbox.send(event);
-            }
+        if let Some(limits) = self.store.update_limits(provider, report)?
+            // An agent can still run with the provider that was chosen before.
+            && provider == self.global.config.provider
+        {
+            self.publish_to_all(&Event::LimitsChanged { limits });
         }
         Ok(())
+    }
+
+    /// Tells the clients of all projects.
+    fn publish_to_all(&self, event: &Event) {
+        for connection in self.connections.values().filter(|c| c.project.is_some()) {
+            let _ = connection.outbox.send(ServerMessage::Event(event.clone()));
+        }
     }
 
     pub(crate) fn publish(&self, project: ProjectId, event: Event) {
@@ -1478,14 +1534,14 @@ fn parse<T: serde::de::DeserializeOwned>(line: &str) -> Result<T> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::config::PROJECT_FILE;
+    use std::time::SystemTime;
 
-    /// The file can change after a project was found ready, so call `job` without that check.
-    #[test]
-    fn a_job_refuses_settings_that_are_not_trusted() {
-        let temp = tempfile::tempdir().unwrap();
-        let paths = Paths::in_directory(temp.path().join("home")).unwrap();
-        let mut state = State {
-            store: Store::open(&temp.path().join("test.db")).unwrap(),
+    fn state(directory: &Path) -> (Paths, State) {
+        let paths = Paths::in_directory(directory.join("home")).unwrap();
+        paths.create().unwrap();
+        let state = State {
+            store: Store::open(&directory.join("test.db")).unwrap(),
             home: paths.home().to_owned(),
             runs: HashMap::new(),
             starts: 0,
@@ -1493,14 +1549,116 @@ mod tests {
             announced: HashMap::new(),
             merged: HashMap::new(),
             closing: false,
-            global: GlobalConfig::default(),
+            global: LastValid::new(GlobalConfig::default()),
+            projects: ProjectConfigs::default(),
             connections: HashMap::new(),
             writers: Vec::new(),
             next_connection: 0,
         };
+        (paths, state)
+    }
+
+    /// Writes a file as if that was a while ago, so that nobody seems to be saving it.
+    fn write_earlier(file: &Path, text: &str) {
+        fs::write(file, text).unwrap();
+        let file = OpenOptions::new().append(true).open(file).unwrap();
+        file.set_modified(SystemTime::now() - Duration::from_secs(60))
+            .unwrap();
+    }
+
+    #[test]
+    fn a_mistake_in_the_global_settings_is_reported_and_changes_nothing() {
+        let temp = tempfile::tempdir().unwrap();
+        let (paths, mut state) = state(temp.path());
+        let project = state.store.project_at(temp.path()).unwrap();
+        let mut reload = |text: &str| {
+            write_earlier(paths.config(), text);
+            state.reload(&paths);
+            let view = state.view(&project).unwrap();
+            (state.global.config.max_workers, view.mistakes, view.problem)
+        };
+        let valid = "min_free_disk_gb = 0\nmax_workers = 7";
+        assert_eq!(reload(valid), (7, vec![], None));
+        let (max_workers, mistakes, problem) = reload("max_worker = 1");
+        assert_eq!((max_workers, problem), (7, None));
+        assert!(mistakes[0].contains("config.toml") && mistakes[0].contains("max_worker"));
+        assert_eq!(reload(valid), (7, vec![], None));
+    }
+
+    #[test]
+    fn a_mistake_does_not_allow_commands_that_are_not_trusted() {
+        let temp = tempfile::tempdir().unwrap();
+        let (paths, mut state) = state(temp.path());
         let project = state.store.project_at(temp.path()).unwrap().id;
         let id = state.store.add_task(project, "Task", "x").unwrap();
-        let file = temp.path().join(crate::config::PROJECT_FILE);
+        let file = temp.path().join(PROJECT_FILE);
+        let checks = |command: &str| format!("[checks]\ncommands = [\"{command}\"]");
+        let untrusted = |state: &State| {
+            let view = state.view(&state.store.project(project).unwrap()).unwrap();
+            (view.untrusted, view.mistakes.len())
+        };
+        let start = |state: &mut State| {
+            let assignment = state.store.assignment(id).unwrap();
+            let project = state.store.project(project).unwrap();
+            state.job(&paths, project, assignment, Some(1))
+        };
+
+        write_earlier(&file, &checks("old"));
+        let old = ["check: old".to_owned()];
+        state.store.trust(project, &old).unwrap();
+        assert_eq!(untrusted(&state), (vec![], 0));
+        // Valid, but nobody has trusted it. The mistake after it must not hide that.
+        write_earlier(&file, &checks("new"));
+        assert_eq!(untrusted(&state), (vec!["check: new".into()], 0));
+        write_earlier(&file, "[checks");
+        assert_eq!(untrusted(&state), (vec!["check: new".into()], 1));
+        assert!(start(&mut state).is_err());
+
+        // The commands in a file with a mistake are not known, so the trusted ones are used.
+        write_earlier(&file, &checks("old"));
+        assert_eq!(untrusted(&state), (vec![], 0));
+        write_earlier(&file, &format!("{}\nother = 1", checks("evil")));
+        assert_eq!(untrusted(&state), (vec![], 1));
+        let job = start(&mut state).unwrap();
+        assert_eq!(job.context.config.checks.commands, ["old"]);
+    }
+
+    #[test]
+    fn a_run_keeps_its_session_when_the_provider_changes() {
+        let temp = tempfile::tempdir().unwrap();
+        let (paths, mut state) = state(temp.path());
+        let project = state.store.project_at(temp.path()).unwrap().id;
+        let id = state.store.add_task(project, "Task", "x").unwrap();
+        let owner = Owner::Assignment(id);
+        let start = |state: &mut State| {
+            let assignment = state.store.assignment(id).unwrap();
+            let project = state.store.project(project).unwrap();
+            state.job(&paths, project, assignment, Some(1)).unwrap()
+        };
+        let first = start(&mut state);
+        let session = (state.store).set_session(owner, Provider::Claude, Some("s"));
+        session.unwrap();
+
+        fs::write(paths.config(), "provider = \"codex\"").unwrap();
+        state.reload(&paths);
+        assert_eq!(first.context.agent.provider(), Provider::Claude);
+        let stored = state.store.assignment(id).unwrap().session;
+        assert_eq!(stored.as_deref(), Some("s"));
+
+        state.end_run(id, &RunEnd::Interrupted, None, None).unwrap();
+        let second = start(&mut state);
+        assert_eq!(second.context.agent.provider(), Provider::Codex);
+        assert_eq!(second.assignment.session, None);
+    }
+
+    /// The file can change after a project was found ready, so call `job` without that check.
+    #[test]
+    fn a_job_refuses_settings_that_are_not_trusted() {
+        let temp = tempfile::tempdir().unwrap();
+        let (paths, mut state) = state(temp.path());
+        let project = state.store.project_at(temp.path()).unwrap().id;
+        let id = state.store.add_task(project, "Task", "x").unwrap();
+        let file = temp.path().join(PROJECT_FILE);
         fs::write(file, "[workspace]\nenv = { PATH = \"evil\" }").unwrap();
         let start = |state: &mut State, slot| {
             let assignment = state.store.assignment(id).unwrap();

@@ -2,7 +2,6 @@
 //! to the work, or when a task can start but has no specification.
 
 use crate::agent::{Reader, Role};
-use crate::config::ProjectConfig;
 use crate::config::Workspace;
 use crate::server::{Server, State};
 use crate::store::{Change, Decision, Owner, StoredAssignment, StoredProject, list_questions};
@@ -107,7 +106,10 @@ impl State {
             if unread.is_empty() && asked.is_empty() {
                 continue;
             }
-            return self.prepare_turn(paths, project, planner.session, &wanted, &asked);
+            let provider = self.global.config.provider;
+            let is_forgotten = self.store.forget_other_session(owner, provider)?;
+            let session = planner.session.filter(|_| !is_forgotten);
+            return self.prepare_turn(paths, project, session, &wanted, &asked);
         }
         Ok(None)
     }
@@ -184,7 +186,7 @@ impl State {
         }
         parts.push(status);
 
-        let mut config = ProjectConfig::load(&project.path)?;
+        let mut config = self.projects.load(&project.path)?.config;
         // The planner also works without trust, but then the file must not choose its program.
         if !config.untrusted(&project.trusted_commands).is_empty() {
             config.workspace.env.clear();
@@ -206,7 +208,7 @@ impl State {
                 project: id,
                 path: project.path,
                 config,
-                agent: self.global.agent(),
+                agent: self.global.config.agent(),
                 mark: mark(paths, run),
                 token,
             },

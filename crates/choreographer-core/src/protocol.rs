@@ -16,7 +16,7 @@ use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
 
 /// Increase this whenever a message changes in a way that older programs cannot read.
-pub const PROTOCOL: u32 = 13;
+pub const PROTOCOL: u32 = 14;
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Hello {
@@ -359,6 +359,10 @@ pub enum Event {
     LimitsChanged {
         limits: Limits,
     },
+    /// The user changed what clients need to know of the global settings.
+    SettingsChanged {
+        settings: ClientSettings,
+    },
     PlanChanged {
         plan: Plan,
     },
@@ -387,6 +391,17 @@ pub struct Opened {
     /// What the planner did last in its current turn.
     pub planner_activity: Option<String>,
     pub limits: Limits,
+    pub settings: ClientSettings,
+}
+
+/// The global settings for clients. They come from the daemon, so that a mistake in the file has
+/// the same effect everywhere.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ClientSettings {
+    /// The terminal tells the user when something needs them.
+    pub notifications: bool,
+    /// Panes slide in and out, and NEEDS YOU pulses.
+    pub animations: bool,
 }
 
 /// The newest graph, and what waits for a decision about it.

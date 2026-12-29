@@ -32,7 +32,6 @@ mod so_far;
 mod theme;
 mod view;
 
-use animation::Animations;
 use app::{Action, App, Message};
 use choreographer_client::{Client, ConnectError, Paths, Receiver, Sender};
 use choreographer_core::protocol::{Command, Reply, ServerMessage};
@@ -61,20 +60,10 @@ const REDRAW: Duration = Duration::from_secs(30);
 /// The same while the screen shows for how long something runs.
 const REDRAW_RUNNING: Duration = Duration::from_secs(1);
 
-/// What the user can turn off.
-#[derive(Debug, Clone, Copy)]
-pub struct Settings {
-    /// The terminal tells the user when something needs them.
-    pub notifications: bool,
-    /// Panes slide in and out, and NEEDS YOU pulses.
-    pub animations: bool,
-}
-
 /// Shows the project at `path` until the user leaves.
-pub fn run(paths: &Paths, client: Client, path: PathBuf, settings: Settings) -> io::Result<()> {
-    let mut notifier = Notifier::new(&path, settings.notifications, |name| {
-        std::env::var(name).ok()
-    });
+pub fn run(paths: &Paths, client: Client, path: PathBuf) -> io::Result<()> {
+    // The daemon tells the settings when the project is open. There is nothing to notify before.
+    let mut notifier = Notifier::new(&path, true, |name| std::env::var(name).ok());
     ratatui::try_init()?;
     // Without this, every line break in pasted text looks like the enter key.
     let _ = execute!(
@@ -94,8 +83,7 @@ pub fn run(paths: &Paths, client: Client, path: PathBuf, settings: Settings) -> 
         let _ = leave(&end);
         hook(info);
     }));
-    let mut app = App::new(path);
-    app.animations = Animations::new(settings.animations);
+    let app = App::new(path);
     let result = run_in(paths, client, app, &mut notifier);
     let _ = leave(&notifier.end());
     ratatui::restore();
@@ -179,6 +167,7 @@ fn run_in(paths: &Paths, client: Client, mut app: App, notifier: &mut Notifier) 
                 };
                 let has_opened = matches!(result, Some(Reply::Opened(_)));
                 let actions = app.update(*message);
+                notifier.enable(app.notifications);
                 if has_opened {
                     notifier.opened(&app);
                     app.pulse.opened(&app);

@@ -4,8 +4,10 @@ use crate::agent::Agent;
 use crate::{Error, Result};
 use serde::Deserialize;
 use serde::de::DeserializeOwned;
-use std::collections::BTreeMap;
-use std::path::{Component, Path};
+use std::cell::RefCell;
+use std::collections::{BTreeMap, HashMap};
+use std::path::{Component, Path, PathBuf};
+use std::time::Duration;
 
 pub const PROJECT_FILE: &str = "choreographer.toml";
 
@@ -23,9 +25,9 @@ pub struct GlobalConfig {
     /// Which commands of workers count as heavy: a program, and arguments that must follow it.
     /// Checks and setup commands always count.
     pub heavy_commands: Vec<String>,
-    /// The terminal tells the user when something needs them. Only the TUI uses this.
+    /// The terminal tells the user when something needs them. The daemon passes it on to the TUI.
     pub notifications: bool,
-    /// Panes slide in and out, and NEEDS YOU pulses. Only the TUI uses this.
+    /// Panes slide in and out, and NEEDS YOU pulses. The daemon passes it on to the TUI.
     pub animations: bool,
     /// Runs the workers, the reviewers and the planner.
     pub provider: Provider,
@@ -279,7 +281,8 @@ impl GlobalConfig {
 
 impl ProjectConfig {
     /// Reads the settings from the user's own checkout. Never pass a worker's worktree:
-    /// a worker could then change the commands that the daemon runs.
+    /// a worker could then change the commands that the daemon runs. The daemon itself uses
+    /// [`ProjectConfigs`].
     pub fn load(project: &Path) -> Result<Self> {
         let file = project.join(PROJECT_FILE);
         let config: Self = read(&file)?;
@@ -317,6 +320,72 @@ impl ProjectConfig {
             commands.clear();
         }
         commands
+    }
+}
+
+/// An editor that is just saving can leave a file incomplete, empty or missing for this long.
+const SAVING: Duration = Duration::from_secs(1);
+
+/// The last valid settings from a file, and what is wrong with the file since then.
+#[derive(Debug, Clone, PartialEq)]
+pub struct LastValid<T> {
+    pub config: T,
+    pub mistake: Option<String>,
+}
+
+impl<T: Default + PartialEq> LastValid<T> {
+    pub fn new(config: T) -> Self {
+        Self {
+            config,
+            mistake: None,
+        }
+    }
+
+    /// Takes over what was just read from the file.
+    pub fn update(&mut self, loaded: Result<T>, file: &Path) {
+        // An empty or missing file means defaults.
+        let may_be_incomplete = !matches!(&loaded, Ok(config) if *config != T::default());
+        if may_be_incomplete && has_just_changed(file) {
+            return;
+        }
+        match loaded {
+            Ok(config) => *self = Self::new(config),
+            Err(error) => {
+                let error = error.0.trim_end();
+                self.mistake = Some(format!("{error}\nThe last valid settings stay in use."));
+            }
+        }
+    }
+}
+
+/// Whether the file was written or removed a moment ago.
+fn has_just_changed(file: &Path) -> bool {
+    let changed = std::fs::metadata(file)
+        .or_else(|error| file.parent().map_or(Err(error), std::fs::metadata))
+        .and_then(|found| found.modified());
+    changed.is_ok_and(|changed| changed.elapsed().is_ok_and(|passed| passed < SAVING))
+}
+
+/// The settings of all projects. Everything in the daemon that needs them asks here, so that all
+/// use the same ones while a file has a mistake.
+#[derive(Default)]
+pub struct ProjectConfigs(RefCell<HashMap<PathBuf, LastValid<ProjectConfig>>>);
+
+impl ProjectConfigs {
+    /// Reads the file of a project again. Fails if it has a mistake and was never valid before.
+    ///
+    /// The settings can contain commands that nobody has trusted, also if they are not the newest.
+    /// So check [`ProjectConfig::untrusted`] of the result before anything runs them.
+    pub fn load(&self, project: &Path) -> Result<LastValid<ProjectConfig>> {
+        let loaded = ProjectConfig::load(project);
+        let mut known = self.0.borrow_mut();
+        if let Some(last) = known.get_mut(project) {
+            last.update(loaded, &project.join(PROJECT_FILE));
+            return Ok(last.clone());
+        }
+        let first = LastValid::new(loaded?);
+        known.insert(project.to_owned(), first.clone());
+        Ok(first)
     }
 }
 
@@ -441,6 +510,45 @@ mod tests {
         let message = |text| load(text).unwrap_err().to_string();
         assert!(message("max_worker = 2").contains("max_worker"));
         assert!(message("max_workers = 0").contains("at least 1"));
+    }
+
+    /// Writes a file as if that was a while ago.
+    fn write_earlier(file: &Path, text: &str) {
+        std::fs::write(file, text).unwrap();
+        let earlier = std::time::SystemTime::now() - 2 * SAVING;
+        let file = std::fs::File::options().append(true).open(file).unwrap();
+        file.set_modified(earlier).unwrap();
+    }
+
+    #[test]
+    fn a_mistake_keeps_the_last_valid_settings_until_it_is_corrected() {
+        let temp = tempfile::tempdir().unwrap();
+        let file = temp.path().join(PROJECT_FILE);
+        let configs = ProjectConfigs::default();
+        write_earlier(&file, "max_worker = 1");
+        assert!(configs.load(temp.path()).is_err(), "nothing was valid yet");
+
+        write_earlier(&file, "max_workers = 7");
+        let valid = configs.load(temp.path()).unwrap();
+        assert_eq!((valid.config.max_workers, &valid.mistake), (7, &None));
+
+        // An editor is just saving.
+        for text in ["", "max_wor"] {
+            std::fs::write(&file, text).unwrap();
+            assert_eq!(configs.load(temp.path()).unwrap(), valid, "{text}");
+        }
+        write_earlier(&file, "max_worker = 1");
+        let broken = configs.load(temp.path()).unwrap();
+        assert_eq!(broken.config, valid.config);
+        let mistake = broken.mistake.unwrap();
+        assert!(mistake.contains(PROJECT_FILE) && mistake.contains("max_worker"));
+
+        std::fs::write(&file, "max_workers = 8").unwrap();
+        let corrected = configs.load(temp.path()).unwrap();
+        assert_eq!((corrected.config.max_workers, corrected.mistake), (8, None));
+        write_earlier(&file, "");
+        let empty = configs.load(temp.path()).unwrap();
+        assert_eq!(empty, LastValid::new(ProjectConfig::default()));
     }
 
     #[test]

@@ -107,6 +107,9 @@ fn needs(app: &App, width: usize, lines: usize) -> Labelled {
     if app.project.as_ref().is_some_and(|p| p.problem.is_some()) {
         note("! Problem, see below");
     }
+    if app.project.as_ref().is_some_and(|p| !p.mistakes.is_empty()) {
+        note("! Mistake in the settings, see below");
+    }
     if !app.untrusted().is_empty() {
         note("! Allow commands, see below");
     }

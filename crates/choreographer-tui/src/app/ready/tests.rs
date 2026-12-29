@@ -13,11 +13,13 @@ fn wait(app: &mut App, commits: usize, titles: &[&str]) {
         title: (*title).into(),
     });
     let mut project = project(ProjectState::Active);
-    project.ready_for_main = (commits > 0).then(|| ReadyForMain {
-        main: Some("main".into()),
-        commit: "abc".into(),
-        commits,
-        work: work.collect(),
+    project.ready_for_main = (commits > 0).then(|| {
+        Box::new(ReadyForMain {
+            main: Some("main".into()),
+            commit: "abc".into(),
+            commits,
+            work: work.collect(),
+        })
     });
     event(app, Event::ProjectChanged { project });
 }

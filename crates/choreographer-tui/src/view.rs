@@ -2182,6 +2182,31 @@ pub(crate) mod tests {
     }
 
     #[test]
+    fn a_mistake_in_the_settings_is_shown_until_it_is_corrected() {
+        let mut app = opened(ProjectState::Active, &[]);
+        let mut project = app.project.clone().unwrap();
+        project.mistakes = vec![
+            "config.toml: wrong".into(),
+            "choreographer.toml: bad".into(),
+        ];
+        let change = |app: &mut App, project: &_| {
+            let project = Clone::clone(project);
+            event(app, Event::ProjectChanged { project });
+            sized(app, 80, 24)
+        };
+        let shown = change(&mut app, &project);
+        for text in [
+            "Mistake in the settings",
+            "config.toml: wrong",
+            "choreographer.toml: bad",
+        ] {
+            assert!(shown.contains(text), "{shown}");
+        }
+        project.mistakes.clear();
+        assert!(!change(&mut app, &project).contains("istake"));
+    }
+
+    #[test]
     fn does_not_show_an_outdated_state() {
         let mut app = opened(ProjectState::Active, &[]);
         app.update(Message::Disconnected);

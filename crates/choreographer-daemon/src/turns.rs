@@ -3,6 +3,9 @@
 //! A turn is a lock on one of a few files. The system releases it when the process that holds it
 //! ends, however that happens. The files are only opened for reading, because the sandboxes of
 //! the agents allow no more. See `docs/architecture.md`.
+//!
+//! The user can change the number of turns while commands have or want one. So the files stay, and
+//! `max` says how many commands may have one. Whoever takes a turn reads it each time.
 
 pub mod command;
 
@@ -84,24 +87,24 @@ impl Turns {
         if bin.exists() {
             fs::remove_dir_all(&bin)?;
         }
+        self.change(config, program)
+    }
+
+    /// Applies other settings while commands have or want turns.
+    pub fn change(&self, config: &GlobalConfig, program: &Path) -> io::Result<()> {
+        let bin = self.0.join("bin");
         for directory in [&bin, &self.slots()] {
             let mut builder = DirBuilder::new();
             builder.recursive(true).mode(0o700).create(directory)?;
         }
-        // A file that is replaced would lose its locks, so they stay.
+        // A file that is removed or replaced would lose its locks, so all of them stay.
         for slot in 0..config.max_heavy_commands {
             create(&self.slots().join(slot.to_string()))?;
         }
-        for slot in fs::read_dir(self.slots())? {
-            let slot = slot?;
-            let number = slot.file_name().to_string_lossy().parse::<usize>();
-            if number.is_ok_and(|number| number >= config.max_heavy_commands) {
-                fs::remove_file(slot.path())?;
-            }
-        }
         create(&self.gate(true))?;
         create(&self.gate(false))?;
-        fs::write(self.0.join("commands"), config.heavy_commands.join("\n"))?;
+        self.replace("max", &config.max_heavy_commands.to_string())?;
+        self.replace("commands", &config.heavy_commands.join("\n"))?;
         let programs = config.heavy_commands.iter();
         let programs = programs.filter_map(|command| command.split_whitespace().next());
         let mut programs: Vec<_> = programs.filter(|name| !name.contains('/')).collect();
@@ -109,10 +112,22 @@ impl Turns {
         programs.extend([TAKE, TAKE_IF_HEAVY, KEEPER]);
         programs.sort_unstable();
         programs.dedup();
+        // Links of commands that are not heavy any more do no harm, because these programs look at
+        // the list. Without a link, a command that starts at this moment would get no turn.
         for name in programs {
-            symlink(program, bin.join(name))?;
+            match symlink(program, bin.join(name)) {
+                Err(error) if error.kind() != io::ErrorKind::AlreadyExists => return Err(error),
+                _ => {}
+            }
         }
         Ok(())
+    }
+
+    /// Writes a file in one step, because commands can read it at any time.
+    fn replace(&self, name: &str, text: &str) -> io::Result<()> {
+        let new = self.0.join(format!("{name}.new"));
+        fs::write(&new, text)?;
+        fs::rename(new, self.0.join(name))
     }
 
     fn slots(&self) -> PathBuf {
@@ -125,16 +140,32 @@ impl Turns {
         self.0.join(if is_check { "next-check" } else { "next" })
     }
 
+    /// Takes a turn if one is free now.
+    fn try_take(&self) -> io::Result<Option<Lock>> {
+        let max = fs::read_to_string(self.0.join("max"))?;
+        let max: usize = max.trim().parse().map_err(io::Error::other)?;
+        let mut own = None;
+        let mut taken = 0;
+        for slot in fs::read_dir(self.slots())? {
+            let slot = slot?;
+            let number = slot.file_name().to_string_lossy().parse::<usize>();
+            let is_in_use = number.is_ok_and(|number| number < max);
+            if own.is_none() && is_in_use {
+                let file = File::open(slot.path())?;
+                if try_lock(&file)? {
+                    own = Some(Lock(Some(file)));
+                    continue;
+                }
+            }
+            taken += usize::from(is_locked(&slot.path())?);
+        }
+        // If there were more turns before, commands can still have those. They count, too.
+        Ok(own.filter(|_| taken < max))
+    }
+
     /// Waits for a turn. If none is free, `go_on` is called again and again until there is one, and
     /// says whether to wait any longer.
     pub fn take(&self, is_check: bool, mut go_on: impl FnMut() -> bool) -> io::Result<Taken> {
-        let mut slots = Vec::new();
-        for slot in fs::read_dir(self.slots())? {
-            slots.push(File::open(slot?.path())?);
-        }
-        if slots.is_empty() {
-            return Err(io::Error::other("there are no files for turns"));
-        }
         let began = Instant::now();
         let gate = File::open(self.gate(is_check))?;
         let _gate = if try_lock(&gate)? {
@@ -167,13 +198,10 @@ impl Turns {
         };
         let first = Instant::now();
         loop {
-            if is_check || first.elapsed() > YIELD || !is_locked(&self.gate(true))? {
-                for index in 0..slots.len() {
-                    if try_lock(&slots[index])? {
-                        let slot = slots.swap_remove(index);
-                        return Ok(Taken::Turn(Lock(Some(slot))));
-                    }
-                }
+            if (is_check || first.elapsed() > YIELD || !is_locked(&self.gate(true))?)
+                && let Some(turn) = self.try_take()?
+            {
+                return Ok(Taken::Turn(turn));
             }
             if !go_on() {
                 return Ok(Taken::Stopped);
@@ -324,6 +352,34 @@ mod tests {
         let _copy = first.0.as_ref().unwrap().try_clone().unwrap();
         drop(first);
         assert!(now(&turns, false).is_some());
+    }
+
+    #[test]
+    fn the_number_of_turns_can_change_while_some_are_taken() {
+        let (_temp, turns) = turns(3);
+        let change = |count| {
+            let config = GlobalConfig {
+                max_heavy_commands: count,
+                ..GlobalConfig::default()
+            };
+            turns.change(&config, Path::new("/missing")).unwrap();
+        };
+        let mut taken: Vec<_> = (0..2).map(|_| now(&turns, false).unwrap()).collect();
+        change(1);
+        while let Some(turn) = taken.pop() {
+            assert!(now(&turns, false).is_none(), "those that go on count");
+            drop(turn);
+        }
+        let first = now(&turns, false).unwrap();
+        assert!(now(&turns, true).is_none());
+
+        // A command that waits already gets one of the new turns.
+        let second = turns.take(false, || {
+            change(2);
+            true
+        });
+        assert!(matches!(second.unwrap(), Taken::Turn(_)));
+        drop(first);
     }
 
     #[test]

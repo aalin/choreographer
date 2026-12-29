@@ -2,7 +2,6 @@
 
 use crate::adapted::{self, Judged};
 use crate::agent::Role;
-use crate::config::ProjectConfig;
 use crate::process;
 use crate::promote;
 use crate::repository;
@@ -635,7 +634,10 @@ impl Server {
         let compared = match known {
             // A crash kept it from going back.
             Some(known) => known.clone(),
-            None => compare(path, integrated, commit, work)?,
+            None => {
+                let config = self.state().projects.load(path)?.config;
+                compare(path, integrated, commit, work, &config.checks.commands)?
+            }
         };
         let is_merged = work.merges.is_none()
             // Otherwise the user has to see that nothing is left of what they approved.
@@ -812,7 +814,7 @@ impl Server {
     /// Finds out what the main branch and the integration branch do not have of each other.
     pub(crate) fn follow_main_of(&self, project: &StoredProject) -> Result<()> {
         let path = &project.path;
-        let config = ProjectConfig::load(path)?;
+        let config = self.state().projects.load(path)?.config;
         let main = repository::main_branch(path, config.main_branch.as_deref())?;
         let on_main = match &main {
             Some(main) => worktree::tip(path, main)?,
@@ -858,7 +860,11 @@ impl Server {
     /// Brings merged work into the main branch for the user, without the state's lock.
     pub(crate) fn promote(&self, path: &Path, commit: &str) -> Result<Reply> {
         let project = self.state().locate(path)?;
-        let promoted = promote::promote(&project.path, Some(commit));
+        let valid = self.state().projects.load(&project.path);
+        let promoted = valid.and_then(|valid| {
+            let main = valid.config.main_branch;
+            promote::promote(&project.path, main.as_deref(), Some(commit))
+        });
         let reply = match promoted {
             Ok(promoted) => {
                 let text = promoted.to_string();
@@ -955,6 +961,7 @@ fn compare(
     integrated: &str,
     commit: &str,
     work: &StoredAssignment,
+    checks: &[String],
 ) -> Result<Compared> {
     let mut compared = Compared {
         integrated: integrated.to_owned(),
@@ -973,9 +980,8 @@ fn compare(
             return Ok(compared);
         }
     };
-    let config = ProjectConfig::load(path)?;
-    let known = known_checks(work, path, &tree, &config.checks.commands)?;
-    if known.is_some() || config.checks.commands.is_empty() {
+    let known = known_checks(work, path, &tree, checks)?;
+    if known.is_some() || checks.is_empty() {
         let misfit = known
             .as_deref()
             .and_then(|checks| new_failure(work, checks));

@@ -29,12 +29,18 @@ impl fmt::Display for Promoted {
     }
 }
 
-/// Moves the main branch forward to the integrated work, or only up to the commit that the user
-/// has `seen`, if more was merged since.
-pub fn promote(path: &Path, seen: Option<&str>) -> Result<Promoted> {
+/// Does it without the daemon, with everything that is merged.
+pub fn promote_all(path: &Path) -> Result<Promoted> {
     let project = repository::resolve(path)?;
     let config = ProjectConfig::load(&project)?;
-    let main = repository::main_branch(&project, config.main_branch.as_deref())?;
+    promote(&project, config.main_branch.as_deref(), None)
+}
+
+/// Moves the main branch forward to the integrated work, or only up to the commit that the user
+/// has `seen`, if more was merged since. `main` is the branch from the settings.
+pub fn promote(path: &Path, main: Option<&str>, seen: Option<&str>) -> Result<Promoted> {
+    let project = repository::resolve(path)?;
+    let main = repository::main_branch(&project, main)?;
     let main = main.ok_or_else(|| {
         Error(
             "The main branch is unknown. Set `main_branch` in choreographer.toml, and try again."

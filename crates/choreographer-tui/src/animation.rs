@@ -20,11 +20,18 @@ pub struct Animations {
 }
 
 impl Animations {
+    #[cfg(test)]
     pub fn new(is_on: bool) -> Self {
         Self {
             is_on,
             ..Self::default()
         }
+    }
+
+    /// Turns all movements on or off. What moves now ends at its target with the next drawing.
+    pub fn turn(&mut self, is_on: bool) {
+        self.is_on = is_on;
+        self.next.set(None);
     }
 
     /// Everything that is drawn or clicked from now on happens at this time.

@@ -49,7 +49,7 @@ pub fn selection(work: &MergedWork) -> Selection {
 impl App {
     /// What waits for the main branch, if anything does.
     pub fn ready_for_main(&self) -> Option<&ReadyForMain> {
-        self.project.as_ref()?.ready_for_main.as_ref()
+        self.project.as_ref()?.ready_for_main.as_deref()
     }
 
     pub(super) fn open_ready(&mut self) {

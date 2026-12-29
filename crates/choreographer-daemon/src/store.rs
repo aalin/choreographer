@@ -1066,9 +1066,10 @@ mod tests {
         store
             .set_session(owner, Provider::Codex, Some("t"))
             .unwrap();
-        store.forget_other_sessions(Provider::Codex).unwrap();
+        let mut forget = |provider| store.forget_other_session(owner, provider).unwrap();
+        assert!(!forget(Provider::Codex));
         assert_eq!(session(&store).as_deref(), Some("t"));
-        store.forget_other_sessions(Provider::Claude).unwrap();
+        assert!(store.forget_other_session(owner, Provider::Claude).unwrap());
         assert_eq!(session(&store), None);
     }
 
@@ -1084,7 +1085,8 @@ mod tests {
         .unwrap();
         migrate(&mut db, MIGRATIONS).unwrap();
         let mut store = Store { db };
-        store.forget_other_sessions(Provider::Claude).unwrap();
+        let owner = Owner::Assignment(AssignmentId(1));
+        assert!(!store.forget_other_session(owner, Provider::Claude).unwrap());
         let sql = "SELECT session FROM assignments";
         let session: Option<String> = store.db.query_row(sql, [], |row| row.get(0)).unwrap();
         assert_eq!(session.as_deref(), Some("s"));

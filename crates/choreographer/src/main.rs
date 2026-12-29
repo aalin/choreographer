@@ -95,13 +95,14 @@ fn run(cli: Cli) -> Result<()> {
             if !stdin().is_terminal() || !stdout().is_terminal() {
                 return Err("the TUI needs a terminal. See `choreographer --help`.".into());
             }
-            let config = GlobalConfig::load(paths.config())?;
-            let settings = choreographer_tui::Settings {
-                notifications: config.notifications,
-                animations: config.animations,
-            };
-            let client = connect(&paths)?;
-            Ok(choreographer_tui::run(&paths, client, path()?, settings)?)
+            let client = connect(&paths).map_err(|error| {
+                // A mistake in this file is the likely reason why the daemon did not start.
+                match GlobalConfig::load(paths.config()) {
+                    Err(mistake) => mistake.into(),
+                    Ok(_) => error,
+                }
+            })?;
+            Ok(choreographer_tui::run(&paths, client, path()?)?)
         }
         Some(Action::Add { title, description }) => {
             let path = path()?;
@@ -115,10 +116,7 @@ fn run(cli: Cli) -> Result<()> {
             )
         }
         Some(Action::Promote) => {
-            println!(
-                "{}",
-                choreographer_daemon::promote::promote(&path()?, None)?
-            );
+            println!("{}", choreographer_daemon::promote::promote_all(&path()?)?);
             Ok(())
         }
         Some(Action::Plan) => plan(&paths, path()?),
@@ -249,6 +247,9 @@ fn print_project(project: &Project) {
     println!("{line}");
     if let Some(problem) = &project.problem {
         println!("  {problem}");
+    }
+    for mistake in &project.mistakes {
+        println!("  {mistake}");
     }
     if !project.untrusted.is_empty() {
         println!("  choreographer.toml has new commands. Run `choreographer trust` there.");

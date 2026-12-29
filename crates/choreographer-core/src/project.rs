@@ -106,13 +106,15 @@ pub struct Project {
     #[serde(default)]
     pub planner_model: Option<String>,
     pub usage: ProjectUsage,
-    /// Why new work cannot start, such as a mistake in `choreographer.toml`.
+    /// Why new work cannot start, such as too little disk space.
     pub problem: Option<String>,
+    /// What is wrong in the settings files. Work goes on with the last valid settings.
+    pub mistakes: Vec<String>,
     /// Commands from `choreographer.toml` that the user has not agreed to run.
     pub untrusted: Vec<String>,
     /// Merged work that the main branch does not have yet, if there is any.
     #[serde(default)]
-    pub ready_for_main: Option<ReadyForMain>,
+    pub ready_for_main: Option<Box<ReadyForMain>>,
 }
 
 /// What a promote would bring into the main branch.

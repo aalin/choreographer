@@ -66,6 +66,7 @@ pub enum Subject {
     /// The same work can wait first for an answer and later for a review.
     Decision(Kind, Target),
     Problem,
+    Mistake,
     Commands,
 }
 
@@ -95,6 +96,12 @@ fn waiting(app: &App) -> Vec<Waiting> {
         all.push(Waiting {
             subject: Subject::Problem,
             text: format!("Problem: {}", printable(problem)),
+        });
+    }
+    if let Some(mistake) = app.project.as_ref().and_then(|p| p.mistakes.first()) {
+        all.push(Waiting {
+            subject: Subject::Mistake,
+            text: format!("Settings: {}", printable(mistake)),
         });
     }
     if !app.untrusted().is_empty() {
@@ -167,12 +174,22 @@ impl Notifier {
     /// What the terminal gets at the end. One that cannot restore its title keeps the project's
     /// name, without a number that would soon be wrong.
     pub fn end(&self) -> String {
-        let clear = if self.enabled && self.terminal == Terminal::Rex {
+        let is_used = self.enabled || self.has_status;
+        let clear = if is_used && self.terminal == Terminal::Rex {
             CLEAR_STATUS
         } else {
             ""
         };
         format!("{}{RESTORE_TITLE}{clear}", title(&self.project))
+    }
+
+    /// The user can turn notifications on and off at any time. What waits already is not news.
+    pub fn enable(&mut self, enabled: bool) {
+        self.enabled = enabled;
+        if !enabled {
+            self.unsaid.clear();
+            self.due = None;
+        }
     }
 
     /// The user begins or stops to look at the TUI.
@@ -226,8 +243,8 @@ impl Notifier {
             if !items.is_empty() {
                 output += &self.notify(&summary(&items));
             }
-        } else if self.has_status && before != self.known {
-            if waiting.is_empty() {
+        } else if self.has_status && (before != self.known || !self.enabled) {
+            if waiting.is_empty() || !self.enabled {
                 output += CLEAR_STATUS;
                 self.has_status = false;
             } else if self.is_focused == Some(true) {
@@ -286,7 +303,7 @@ pub fn base64(bytes: &[u8]) -> String {
 mod tests {
     use super::*;
     use crate::app::Message;
-    use crate::app::tests::{assignment, event, opened, project, respond, working};
+    use crate::app::tests::{STILL, assignment, event, opened, project, respond, working};
     use choreographer_core::assignment::AssignmentState::{
         Done, Failed, InReview, NeedsInput, Running,
     };
@@ -396,6 +413,18 @@ mod tests {
     }
 
     #[test]
+    fn notifications_can_be_turned_off_and_on_while_something_waits() {
+        let mut tui = Tui::new(working(vec![]), true, &[("TERM_PROGRAM", "rex")]);
+        assert!(tui.set(1, InReview).contains("state=blocked"));
+        tui.notifier.enable(false);
+        assert_eq!(tui.settle(), CLEAR_STATUS);
+        assert_eq!(tui.set(2, InReview), "");
+        tui.notifier.enable(true);
+        assert_eq!(tui.settle(), "", "this is not news");
+        assert!(tui.set(3, InReview).contains("state=blocked"));
+    }
+
+    #[test]
     fn a_change_of_what_waits_already_does_not_notify() {
         let mut tui = quiet();
         tui.set(1, InReview);
@@ -476,6 +505,7 @@ mod tests {
             questions: Vec::new(),
             planner_activity: None,
             limits: Default::default(),
+            settings: STILL,
         };
         respond(app, 1, Reply::Opened(Box::new(opened)));
     }

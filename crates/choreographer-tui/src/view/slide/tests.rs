@@ -3,14 +3,14 @@
 use super::*;
 use crate::animation::Animations;
 use crate::app::Message;
-use crate::app::tests::{planned_work, press, says};
+use crate::app::tests::{event, planned_work, press, says};
 use crate::board::tests::planned;
 use crate::layout::PaneLayout;
 use crate::mouse::Target;
 use crate::view::draw;
 use crate::view::tests::drag;
 use choreographer_core::assignment::AssignmentState::Running;
-use choreographer_core::protocol::Speaker;
+use choreographer_core::protocol::{ClientSettings, Event, Speaker};
 use ratatui::Terminal;
 use ratatui::backend::TestBackend;
 use ratatui::crossterm::event::{KeyCode, MouseButton, MouseEventKind};
@@ -525,6 +525,37 @@ fn other_changes_of_the_layout_end_a_movement_and_start_none() {
     });
     stage.draw();
     assert!(!stage.is_moving(), "an earlier layout appears at once");
+}
+
+#[test]
+fn a_movement_ends_at_its_target_if_animations_are_turned_off() {
+    let begun = || {
+        let mut stage = Stage::new(full(), (120, 40));
+        stage.press('<');
+        stage.after(50);
+        stage
+    };
+    let mut stage = begun();
+    assert!(stage.is_moving());
+    let animate = |stage: &mut Stage, animations| {
+        let settings = ClientSettings {
+            animations,
+            notifications: true,
+        };
+        event(&mut stage.app, Event::SettingsChanged { settings });
+    };
+    animate(&mut stage, false);
+    let now = unnumbered(stage.draw());
+    assert_eq!(stage.app.panes.moving.get(), [false; 2]);
+    assert_eq!(stage.app.animations.idle(stage.start), None);
+    let mut target = begun();
+    assert!(now == unnumbered(target.after(1000)));
+
+    animate(&mut stage, true);
+    stage.draw();
+    assert!(!stage.is_moving(), "nothing has changed since");
+    stage.press('<');
+    assert!(stage.is_moving());
 }
 
 #[test]

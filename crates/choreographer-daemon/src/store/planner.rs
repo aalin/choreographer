@@ -206,10 +206,7 @@ impl Store {
         provider: Provider,
         session: Option<&str>,
     ) -> Result<()> {
-        let (table, key, id) = match owner {
-            Owner::Assignment(id) => ("assignments", "id", id.0),
-            Owner::Planner(id) => ("planners", "project_id", id.0),
-        };
+        let (table, key, id) = place(owner);
         let sql =
             format!("UPDATE {table} SET session = ?2, session_provider = ?3 WHERE {key} = ?1");
         self.db
@@ -217,13 +214,25 @@ impl Store {
         Ok(())
     }
 
-    /// Forgets the sessions that `provider` cannot continue. Their work starts a new session.
-    pub fn forget_other_sessions(&mut self, provider: Provider) -> Result<()> {
-        for table in ["assignments", "planners"] {
-            let sql = format!("UPDATE {table} SET session = NULL WHERE session_provider <> ?1");
-            self.db.execute(&sql, [provider.as_str()])?;
-        }
-        Ok(())
+    /// Forgets a session that `provider` cannot continue, and returns whether it did. Call this
+    /// when the next run starts, and not when the settings change: a run that goes on keeps its
+    /// session, and so does work that waits if the user changes their mind.
+    pub fn forget_other_session(&mut self, owner: Owner, provider: Provider) -> Result<bool> {
+        let (table, key, id) = place(owner);
+        let sql = format!(
+            "UPDATE {table} SET session = NULL
+             WHERE {key} = ?1 AND session IS NOT NULL AND session_provider <> ?2"
+        );
+        let count = self.db.execute(&sql, params![id, provider.as_str()])?;
+        Ok(count > 0)
+    }
+}
+
+/// The table with the session of an owner, the name of its key, and the key.
+fn place(owner: Owner) -> (&'static str, &'static str, i64) {
+    match owner {
+        Owner::Assignment(id) => ("assignments", "id", id.0),
+        Owner::Planner(id) => ("planners", "project_id", id.0),
     }
 }
 

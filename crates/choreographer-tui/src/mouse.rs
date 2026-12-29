@@ -198,7 +198,11 @@ impl Hits {
         if target == Some(None) {
             return true;
         }
-        let Some((before, _)) = self.unmoved.as_ref().filter(|one| now < Some(one.1)) else {
+        let Some((before, _)) = self
+            .unmoved
+            .as_ref()
+            .filter(|one| now.is_some_and(|now| now < one.1))
+        else {
             return false;
         };
         let mark = |links: &[(Position, Color, String)]| {
