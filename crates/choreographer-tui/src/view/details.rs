@@ -3,8 +3,9 @@
 use super::state::{self, State};
 use super::{
     cut, decision, draw_form, draw_growing, draw_lines, draw_notes, draw_rows, draw_selectable,
-    form_height, from_edge, from_top, graph, help, model, notes, output, plan, progress, question,
-    question_lines, review, so_far, style, usage, with_bar, wrap, wrap_lines,
+    find::age, form_height, from_edge, from_top, graph, help, mark, mark_place, model, notes,
+    output, plan, progress, question, question_lines, review, so_far, style, usage, with_bar, wrap,
+    wrap_lines,
 };
 use crate::app::choosing::Asked;
 use crate::app::{App, Selection, View};
@@ -14,6 +15,7 @@ use crate::selection::{Region, decoration};
 use crate::theme;
 use choreographer_core::assignment::{Assignment, AssignmentState, Fit};
 use choreographer_core::protocol::LogEntry;
+use choreographer_core::search::Kind;
 use jiff::{Timestamp, tz::TimeZone};
 use ratatui::Frame;
 use ratatui::crossterm::event::KeyCode;
@@ -240,7 +242,20 @@ fn draw_tabs(frame: &mut Frame<'_>, app: &App, tabs: Vec<Tab>, area: Rect) {
 fn draw_log(frame: &mut Frame<'_>, app: &App, area: Rect) -> Option<&'static str> {
     let area = help::draw_start(frame, app, area);
     let entries = app.log.iter();
-    let entries = entries.map(|entry| (entry.id, log_lines(entry, area.width as usize)));
+    let entries = entries.map(|entry| {
+        let mut lines = log_lines(entry, area.width as usize);
+        let place = app.place.as_ref();
+        let place = place.filter(|one| (one.kind, one.id) == (Kind::Log, entry.id));
+        if let Some(place) = place {
+            if place.arrive((app.clock)()) {
+                app.details_follow.go_to(entry.id, 0);
+            }
+            if place.is_marked((app.clock)()) {
+                lines.iter_mut().for_each(mark);
+            }
+        }
+        (entry.id, lines)
+    });
     draw_growing(frame, app, entries.collect(), &app.details_follow, area)
 }
 
@@ -284,6 +299,18 @@ fn draw_output(
             question,
             width,
         ));
+    }
+    let found = app.place.as_ref();
+    if let Some((place, (at, text))) = found.and_then(|one| Some((one, one.text.as_ref()?))) {
+        let what = match place.kind {
+            Kind::Questions => "Earlier question",
+            _ => "Earlier review",
+        };
+        let title = format!("{what}, {}", age((app.clock)() - at));
+        result.push(cut(&title, width).fg(theme::HEADING).bold().into());
+        let lines = app.markdown.format(text, width.saturating_sub(2));
+        result.extend(with_bar(lines.to_vec(), theme::HEADING));
+        result.push(Line::default());
     }
     if let Some(summary) = &assignment.summary {
         let color = state::of_work(app, assignment).color();
@@ -329,6 +356,18 @@ fn draw_output(
         return draw_lines(frame, hint, 0, area);
     }
     result.extend(model);
+    let kinds = [Kind::Questions, Kind::Reviews, Kind::Summaries];
+    let is_there = found.is_some_and(|place| match place.kind {
+        Kind::Reviews => place.text.is_some(),
+        Kind::Questions => {
+            let question = assignment.question.as_ref();
+            place.text.is_some() || question.is_some_and(|question| question.id.0 == place.id)
+        }
+        _ => true,
+    });
+    if is_there && let Some(line) = mark_place(app, &mut result, &kinds) {
+        app.details_follow.go_to(i64::MAX, line);
+    }
     output::draw(frame, app, assignment, result, area)
 }
 

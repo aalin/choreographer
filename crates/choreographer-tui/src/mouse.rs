@@ -1,5 +1,6 @@
 //! What the mouse can reach. Drawing records it, so that a click always means what is visible.
 
+use crate::app::finding::Goal;
 use crate::app::related;
 use crate::app::{Selection, View};
 use crate::board::Column;
@@ -36,6 +37,8 @@ pub enum Target {
     Select(Selection),
     /// Shows a task or work, from anywhere.
     Show(Selection),
+    /// Goes to a result of the search.
+    Found(Goal),
     /// Opens a column of the board.
     Column(Column),
     /// Shows the items that did not fit into a row at the top.

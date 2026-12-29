@@ -231,8 +231,10 @@ const KEYS: [(&str, &[(&str, &str)]); 10] = [
             (
                 "/",
                 "find a task by its number, words of its title or description, or a state such as \
-                 running, next, on hold, review, failed or merged. \u{2191} \u{2193} and the \
-                 wheel move, enter or a click goes to the task, and esc closes it",
+                 running, next, on hold, review, failed or merged. Below the tasks are all other \
+                 texts with these words: the conversation, instructions, questions, reviews, \
+                 summaries and the log. \u{2191} \u{2193} and the wheel move, enter or a click \
+                 goes there, and esc closes it",
             ),
             (
                 "P",

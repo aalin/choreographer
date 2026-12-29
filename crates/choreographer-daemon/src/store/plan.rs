@@ -484,12 +484,15 @@ fn add_revision(transaction: &Transaction<'_>, change: &Change<'_>, graph: &Grap
             now()
         ],
     )?;
-    let sql = "UPDATE tasks SET title = ?2, description = ?3 WHERE id = ?1";
-    let mut update = transaction.prepare(sql)?;
+    let mut update = transaction.prepare(
+        "UPDATE tasks SET title = ?2, description = ?3,
+             changed_at = CASE WHEN description = ?3 THEN changed_at ELSE ?4 END
+         WHERE id = ?1",
+    )?;
     for task in &graph.tasks {
         // The specification is what a worker gets. It includes the description.
         let text = task.specification.as_ref().unwrap_or(&task.description);
-        update.execute(params![task.id.0, task.title, text])?;
+        update.execute(params![task.id.0, task.title, text, now()])?;
     }
     Ok(number)
 }

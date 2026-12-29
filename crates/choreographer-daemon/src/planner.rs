@@ -18,6 +18,8 @@ use choreographer_core::protocol::{
 };
 use choreographer_core::question;
 use choreographer_core::scheduler;
+use choreographer_core::search::Hit;
+use jiff::{Timestamp, tz::TimeZone};
 use serde_json::json;
 use std::collections::HashMap;
 use std::sync::Mutex;
@@ -447,6 +449,7 @@ impl State {
                 let revisions = self.store.revisions(project)?;
                 Ok(json!({ "revisions": revisions }).to_string())
             }
+            PlanCall::Search { text } => Ok(listed(&self.store.search(project, &text)?)),
             PlanCall::CancelWork { task, reason } => {
                 only_planner(author, "only the planner can cancel work by its task")?;
                 let assignment = self.store.task_assignments(project)?.remove(&task);
@@ -576,6 +579,22 @@ fn readable(log: &Log) -> Vec<String> {
         }
     });
     lines.collect()
+}
+
+/// What was found, for an agent: one line for each.
+fn listed(hits: &[Hit]) -> String {
+    if hits.is_empty() {
+        return "Nothing has all of these words. Try fewer or shorter ones.".into();
+    }
+    let lines = hits.iter().map(|hit| {
+        let time = Timestamp::from_millisecond(hit.at).unwrap_or_default();
+        let date = time.to_zoned(TimeZone::system()).strftime("%Y-%m-%d %H:%M");
+        let task = hit
+            .task
+            .map_or(String::new(), |task| format!(", task {}", task.0));
+        format!("{:?}{task}, {date}: {}", hit.kind, hit.passage)
+    });
+    lines.collect::<Vec<_>>().join("\n")
 }
 
 /// Refuses what connected agents must not do, although they share the planning tools.

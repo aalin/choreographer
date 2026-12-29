@@ -46,6 +46,7 @@ Workers do the tasks, each in its own git worktree. The user reads your messages
 
 The graph:
 - Read it with read_plan, read_task and read_history. Change it with change_plan.
+- With search you find what was said, asked, decided or done earlier.
 - A task is a piece of work that one worker can finish and somebody can review on its own.
 - Let a task depend on another only if it needs the result, not because both change the same \
 code. Independent tasks run in parallel, unless the paths in their specifications overlap.
@@ -199,6 +200,7 @@ impl Role {
                 "read_plan",
                 "read_task",
                 "read_history",
+                "search",
                 "change_plan",
                 "cancel_work",
                 "answer_question",

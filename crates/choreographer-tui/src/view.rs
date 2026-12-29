@@ -36,6 +36,7 @@ use crate::scroll::{Follow, thumb};
 use crate::selection::{Key, Region, decoration, line_break};
 use crate::theme;
 use choreographer_core::assignment::{Assignment, AssignmentState};
+use choreographer_core::search;
 use ratatui::Frame;
 use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use ratatui::layout::{Constraint, Layout, Margin, Rect};
@@ -438,6 +439,26 @@ fn draw_lines(
     draw_rows(frame, lines.split_off(first), area);
     draw_scrollbar(frame, area, first, visible, count);
     (count > visible).then_some(MORE.0)
+}
+
+/// Shows for a moment that a line is what the user has opened from the search.
+fn mark(line: &mut Line<'static>) {
+    let spans = std::mem::take(&mut line.spans).into_iter();
+    line.spans = spans.map(|span| span.bg(theme::SELECTED)).collect();
+    line.style = line.style.bg(theme::SELECTED);
+}
+
+/// Marks the line that the user has opened from the search, if it is one of these kinds. Returns
+/// it when the text has to be scrolled there.
+fn mark_place(app: &App, lines: &mut [Line<'static>], kinds: &[search::Kind]) -> Option<usize> {
+    let place = app.place.as_ref()?;
+    let place = Some(place).filter(|place| kinds.contains(&place.kind))?;
+    let index = place.line(lines)?;
+    let is_new = place.arrive((app.clock)());
+    if place.is_marked((app.clock)()) {
+        mark(&mut lines[index]);
+    }
+    is_new.then_some(index)
 }
 
 /// What the runs of an assignment used, once one has ended. With a subscription, an amount would

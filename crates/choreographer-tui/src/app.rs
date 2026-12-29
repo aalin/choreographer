@@ -3,6 +3,7 @@
 pub mod choosing;
 pub mod decision;
 pub mod finding;
+pub mod place;
 pub mod ready;
 pub mod related;
 mod so_far;
@@ -10,6 +11,7 @@ mod so_far;
 use self::choosing::{Asked, Choices};
 use self::decision::{After, Decided};
 use self::finding::{Find, opens_find};
+use self::place::Place;
 use self::ready::Ready;
 use self::related::Trail;
 use crate::animation::Animations;
@@ -272,6 +274,10 @@ pub struct App {
     open_question: Option<QuestionId>,
     pub plan: Plan,
     pub chat: Vec<ChatMessage>,
+    /// The message that stands for those left out between an older part and the newest ones.
+    chat_gap: Option<i64>,
+    /// What the user has opened last from the search.
+    pub place: Option<Place>,
     /// The questions of the planner that wait for the user.
     pub questions: Vec<Question>,
     /// How many lines the user scrolled away from the start of a text. Drawing limits it to what
@@ -375,6 +381,8 @@ impl App {
             open_question: None,
             plan: Plan::default(),
             chat: Vec::new(),
+            chat_gap: None,
+            place: None,
             questions: Vec::new(),
             details_scroll: Cell::new(0),
             details_follow: Follow::default(),
@@ -436,6 +444,7 @@ impl App {
             self.details_scroll.set(0);
             self.details_follow.reset();
         }
+        self.check_place();
         // New text must not move what the user is selecting.
         let dragged = self.selecting.get_mut().dragged();
         let holds_chat = dragged == Some(Region::Conversation);
@@ -460,6 +469,7 @@ impl App {
             commands.extend(work.map(|assignment| Command::ReadReview { assignment }));
         }
         commands.extend(self.follow_changes());
+        commands.extend(self.search_texts());
         if self.connection != Connection::Connected {
             // The answer to `Open` asks again.
             return Vec::new();
@@ -1243,7 +1253,10 @@ impl App {
     /// How long nothing has to move, if nothing happens.
     pub fn idle(&self, now: Instant) -> Option<Duration> {
         if self.selecting.borrow().beyond() == 0 {
-            return None;
+            // The mark of a place ends.
+            let place = self.place.as_ref();
+            let left = place.and_then(|place| place.left((self.clock)()));
+            return left.map(Duration::from_millis);
         }
         let since = self.moved.map(|at| now.duration_since(at));
         Some(since.map_or(Duration::ZERO, |since| STEP.saturating_sub(since)))
@@ -1492,7 +1505,8 @@ impl App {
             | Target::Proposal(_)
             | Target::Question(_)
             | Target::Decide(_)
-            | Target::Show(_) => self.board.close(),
+            | Target::Show(_)
+            | Target::Found(_) => self.board.close(),
             Target::Key(_)
             | Target::Typed(_)
             | Target::Select(_)
@@ -1559,6 +1573,8 @@ impl App {
                 self.select_in_list(selection);
                 self.panes.show(Pane::Details);
             }
+            // The search handles the mouse itself.
+            Target::Found(_) => {}
             Target::Related(row) => self.follow_related(row),
             Target::Fold(entry) => {
                 self.details_follow.hold();
@@ -2326,6 +2342,10 @@ impl App {
                 self.check_reviews();
                 self.log = opened.history;
                 self.chat = opened.chat;
+                self.chat_gap = None;
+                if let Some(find) = &mut self.find {
+                    find.ask_again();
+                }
                 self.questions = opened.questions;
                 self.set_plan(opened.plan);
                 self.followed = None;
@@ -2387,6 +2407,9 @@ impl App {
                 }
             }
             Reply::Promoted { has_moved, text } => self.promoted(has_moved, text),
+            Reply::Hits { text, hits } => self.texts_found(text, hits),
+            Reply::Found(whole) => self.text_read(whole),
+            Reply::Messages(around) => self.messages_read(around),
             Reply::Done | Reply::Projects { .. } | Reply::Plan(_) | Reply::Text { .. } => {}
         }
         Vec::new()

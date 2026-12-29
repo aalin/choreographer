@@ -8,6 +8,7 @@ mod plan;
 mod planner;
 mod progress;
 mod question;
+mod search;
 mod usage;
 
 pub use approval::Approval;
@@ -290,6 +291,7 @@ const MIGRATIONS: &[&str] = &[
     -- The planner was interrupted while it wrote this message.
     ALTER TABLE messages ADD COLUMN unfinished INTEGER NOT NULL DEFAULT 0;
 ",
+    include_str!("store/search.sql"),
 ];
 
 const ALREADY_ANSWERED: &str = "this question was already answered";

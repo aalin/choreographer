@@ -6,8 +6,8 @@ use super::related::{Linked, list_lines, reveal};
 use super::state::{self, State};
 use super::{
     SELECTED, UNSENT, cut, draw_lines, draw_message, draw_rows, draw_scrollbar, draw_selectable,
-    draw_text, form_height, from_edge, from_top, is_unsent, message_form, style, usage, with_bar,
-    wrap, wrap_lines,
+    draw_text, form_height, from_edge, from_top, is_unsent, mark, mark_place, message_form, style,
+    usage, with_bar, wrap, wrap_lines,
 };
 use crate::activity::doing;
 use crate::app::related::{List, Related};
@@ -21,6 +21,7 @@ use crate::theme;
 use choreographer_core::graph::{Detail, Kind, MilestoneId, Progress, Proposal, Task};
 use choreographer_core::protocol::{ChatMessage, Speaker, TaskState};
 use choreographer_core::question::{QuestionId, title};
+use choreographer_core::search;
 use ratatui::Frame;
 use ratatui::layout::{Constraint, Layout, Rect};
 use ratatui::style::{Style, Stylize};
@@ -333,6 +334,10 @@ pub fn draw_task(
     }
     app.trail.is_drawn.set(true);
     reveal(app, &lines, area);
+    let mut all: Vec<_> = lines.iter().map(|(line, _)| line.clone()).collect();
+    if let Some(line) = mark_place(app, &mut all, &[search::Kind::Instructions]) {
+        app.details_scroll.set(line.saturating_sub(2));
+    }
     let first = from_top(lines.len(), &app.details_scroll, area);
     for (row, (_, related)) in area.rows().zip(&lines[first..]) {
         if let Some(related) = related {
@@ -341,8 +346,7 @@ pub fn draw_task(
             app.hits.borrow_mut().add(row, Target::Related(*related));
         }
     }
-    let lines: Vec<_> = lines.into_iter().map(|(line, _)| line).collect();
-    draw_selectable(frame, app, Region::Details, &lines, first, area)
+    draw_selectable(frame, app, Region::Details, &all, first, area)
 }
 
 pub fn draw_proposal(
@@ -489,6 +493,17 @@ pub fn draw_planner(frame: &mut Frame<'_>, app: &App, area: Rect) -> Option<&'st
     } else if let Some((_, size)) = sizes.last_mut() {
         *size -= 1;
     }
+    let place = app.place.as_ref();
+    let place = place.filter(|place| place.kind == search::Kind::Conversation);
+    if let Some(place) = place
+        && let Some(index) = app.chat.iter().position(|message| message.id == place.id)
+        && place.arrive((app.clock)())
+    {
+        // The passage can be far down in a long message.
+        let lines = message_lines(app, index, width, 0..usize::MAX);
+        let line = place.line(&lines).unwrap_or(0);
+        app.chat_follow.go_to(place.id, line);
+    }
     let first = app.chat_follow.first(&sizes, height);
     // Only what is visible is built, because a conversation can have many thousand lines.
     let build = |needed: Range<usize>| {
@@ -503,7 +518,13 @@ pub fn draw_planner(frame: &mut Frame<'_>, app: &App, area: Rect) -> Option<&'st
             }
             let end = lines.len() + visible.len();
             match app.chat.get(index) {
-                Some(_) => lines.extend(message_lines(app, index, width, visible)),
+                Some(message) => {
+                    let mut message_lines = message_lines(app, index, width, visible);
+                    if place.is_some_and(|p| p.id == message.id && p.is_marked((app.clock)())) {
+                        message_lines.iter_mut().for_each(mark);
+                    }
+                    lines.extend(message_lines);
+                }
                 None if writing.is_empty() => lines.extend(status.clone()),
                 None => lines.extend(framed(Speaker::Planner, writing.lines(), visible)),
             }
@@ -545,7 +566,7 @@ fn planner_status(app: &App, width: usize) -> Option<Line<'static>> {
 fn message_height(app: &App, index: usize, width: usize) -> usize {
     let message = &app.chat[index];
     match message.speaker {
-        Speaker::Event => event_lines(message, width).len(),
+        Speaker::Event => event_lines(app, message, width).len(),
         _ => match question_text(app, index, width) {
             Some(lines) => lines.len() + 1,
             None => {
@@ -606,7 +627,13 @@ fn question_text(app: &App, index: usize, width: usize) -> Option<Vec<Line<'stat
     Some(lines)
 }
 
-fn event_lines(message: &ChatMessage, width: usize) -> Vec<Line<'static>> {
+fn event_lines(app: &App, message: &ChatMessage, width: usize) -> Vec<Line<'static>> {
+    let place = app.place.as_ref();
+    if place.is_some_and(|one| (one.kind, one.id) == (search::Kind::Conversation, message.id)) {
+        // The user looks for something in it.
+        let text = format!("* {}", message.text);
+        return wrap_lines(&text, width, Style::new().fg(theme::SECONDARY));
+    }
     // The work itself shows the whole report.
     let first = message.text.lines().next().unwrap_or_default();
     let text = cut(&format!("* {first}"), EVENT_LENGTH);
@@ -622,7 +649,7 @@ fn message_lines(
 ) -> Vec<Line<'static>> {
     let message = &app.chat[index];
     if message.speaker == Speaker::Event {
-        let lines = event_lines(message, width).into_iter();
+        let lines = event_lines(app, message, width).into_iter();
         return lines
             .skip(visible.start)
             .take(visible.len())

@@ -1,4 +1,5 @@
-//! The search for a task: what can be found, which result is chosen, and going there.
+//! The search: what can be found, which result is chosen, and going there. Tasks are found here and
+//! at once. The daemon finds all other texts, and they arrive below the tasks.
 
 use super::{Action, App, Pressed, PressedOn, Selection, View};
 use crate::board::{Cards, Column};
@@ -8,6 +9,8 @@ use crate::mouse::{Area, Target};
 use crate::panes::Pane;
 use crate::queue::Queue;
 use crate::view::state::{self, State};
+use choreographer_core::protocol::Command;
+use choreographer_core::search::{Hit, Kind};
 use ratatui::crossterm::event::{
     KeyCode, KeyEvent, KeyModifiers, MouseButton, MouseEvent, MouseEventKind,
 };
@@ -71,14 +74,33 @@ pub struct Row {
     pub found: Found,
 }
 
+/// What the user can choose.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Goal {
+    Show(Selection),
+    /// A text that the daemon found.
+    Text(Kind, i64),
+}
+
+impl Goal {
+    pub fn of(hit: &Hit) -> Self {
+        Self::Text(hit.kind, hit.id)
+    }
+}
+
 #[derive(Debug)]
 pub struct Find {
     pub editor: Editor,
     /// The text that the rows belong to.
     text: Option<String>,
     pub rows: Vec<Row>,
+    /// The other texts, grouped by kind. They stay visible until those for a new text arrive.
+    pub hits: Vec<Hit>,
+    /// The texts that the daemon was asked for last, and that it answered last.
+    asked: Option<String>,
+    answered: Option<String>,
     /// It stays the same when the plan changes.
-    pub chosen: Option<Selection>,
+    pub chosen: Option<Goal>,
     /// The word in the text that means a state.
     pub state: Option<&'static str>,
     /// The first visible row.
@@ -91,13 +113,31 @@ impl Find {
     }
 
     fn move_by(&mut self, step: isize) {
-        let Some(last) = self.rows.len().checked_sub(1) else {
+        let mut goals: Vec<_> = self
+            .rows
+            .iter()
+            .map(|row| Goal::Show(row.selection))
+            .collect();
+        // What belongs to an older text is about to disappear.
+        if !self.is_waiting() {
+            goals.extend(self.hits.iter().map(Goal::of));
+        }
+        let Some(last) = goals.len().checked_sub(1) else {
             return;
         };
-        let mut rows = self.rows.iter();
-        let current = rows.position(|row| Some(row.selection) == self.chosen);
+        let current = goals.iter().position(|goal| Some(*goal) == self.chosen);
         let next = current.map_or(0, |index| index.saturating_add_signed(step).min(last));
-        self.chosen = Some(self.rows[next].selection);
+        self.chosen = Some(goals[next]);
+    }
+
+    /// Whether the daemon has not answered for the current text.
+    pub fn is_waiting(&self) -> bool {
+        !self.is_empty() && self.answered != self.text
+    }
+
+    /// Asks again for what was not answered, because the connection was lost.
+    pub(super) fn ask_again(&mut self) {
+        self.asked.clone_from(&self.answered);
     }
 }
 
@@ -114,6 +154,9 @@ impl App {
             editor: Editor::new(""),
             text: None,
             rows: Vec::new(),
+            hits: Vec::new(),
+            asked: None,
+            answered: None,
             chosen: None,
             state: None,
             top: Cell::new(0),
@@ -242,11 +285,15 @@ impl App {
         rows.sort_by_key(|row| places[&key_of(row.selection)]);
 
         if is_new {
-            find.chosen = rows.first().map(|row| row.selection);
+            find.chosen = rows.first().map(|row| Goal::Show(row.selection));
             find.top.set(0);
-        } else if let Some(chosen) = find.chosen.map(|chosen| self.current(chosen)) {
+            if query.is_empty() {
+                find.hits.clear();
+            }
+        } else if let Some(Goal::Show(chosen)) = find.chosen {
+            let chosen = self.current(chosen);
             let is_there = rows.iter().any(|row| row.selection == chosen);
-            find.chosen = is_there.then_some(chosen);
+            find.chosen = is_there.then_some(Goal::Show(chosen));
             if !is_there {
                 self.notice = Some("The chosen task is not in the plan any more".into());
             }
@@ -255,6 +302,34 @@ impl App {
         find.state = query.state();
         find.text = Some(text);
         self.find = Some(find);
+    }
+
+    /// Asks the daemon for the other texts, once for each text that the user types.
+    pub(super) fn search_texts(&mut self) -> Option<Command> {
+        let path = self.path.clone();
+        let find = self.find.as_mut().filter(|find| !find.is_empty())?;
+        if find.asked == find.text {
+            return None;
+        }
+        find.asked.clone_from(&find.text);
+        let text = find.text.clone()?;
+        Some(Command::Search { path, text })
+    }
+
+    /// Shows what the daemon found, unless the user has typed something else since. The tasks above
+    /// stay where they are.
+    pub(super) fn texts_found(&mut self, text: String, hits: Vec<Hit>) {
+        let Some(find) = &mut self.find else {
+            return;
+        };
+        if find.editor.text() != text || find.answered.as_ref() == Some(&text) {
+            return;
+        }
+        find.answered = Some(text);
+        find.hits = hits;
+        if find.rows.is_empty() {
+            find.chosen = find.hits.first().map(Goal::of);
+        }
     }
 
     pub(super) fn find_paste(&mut self, text: &str) {
@@ -278,7 +353,7 @@ impl App {
             KeyCode::Esc => self.close_find(),
             KeyCode::Enter => {
                 if let Some(chosen) = find.chosen {
-                    self.go_to_found(chosen);
+                    return self.go_to(chosen);
                 }
             }
             KeyCode::Down => find.move_by(1),
@@ -324,7 +399,7 @@ impl App {
                 };
                 match (pressed.on, target) {
                     (PressedOn::Target(before), now) if before != now => {}
-                    (_, Some(Target::Show(selection))) => self.go_to_found(selection),
+                    (_, Some(Target::Found(goal))) => return self.go_to(goal),
                     (_, Some(Target::Key(key))) => return self.find_key(key),
                     _ if pressed.area.is_none() => self.close_find(),
                     _ => {}
@@ -335,6 +410,21 @@ impl App {
             _ => {}
         }
         Vec::new()
+    }
+
+    fn go_to(&mut self, goal: Goal) -> Vec<Action> {
+        let Goal::Text(kind, id) = goal else {
+            if let Goal::Show(selection) = goal {
+                self.go_to_found(selection);
+            }
+            return Vec::new();
+        };
+        let hits = self.find.as_ref().map_or(&[][..], |find| &find.hits);
+        let hit = hits.iter().find(|hit| (hit.kind, hit.id) == (kind, id));
+        match hit.cloned() {
+            Some(hit) => self.open_text(&hit),
+            None => Vec::new(),
+        }
     }
 
     /// Selects a result where the user is, if it is visible there, or else in the list.

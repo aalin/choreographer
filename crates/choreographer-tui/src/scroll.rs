@@ -28,6 +28,14 @@ impl Follow {
         self.step.set(0);
     }
 
+    /// Shows a line of an entry near the top, with a little of what is before it.
+    pub fn go_to(&self, entry: i64, line: usize) {
+        const BEFORE: isize = 2;
+        self.held.set(None);
+        self.top.set(Some((entry, line)));
+        self.step.set(-BEFORE);
+    }
+
     /// Keeps the text where it is while something new arrives, or lets it go on afterwards.
     pub fn hold_while(&self, holds: bool) {
         if holds == self.held.get().is_some() {

@@ -32,6 +32,7 @@ use choreographer_core::protocol::{
 };
 use choreographer_core::question;
 use choreographer_core::scheduler::{self, Candidate, Slots, Work};
+use choreographer_core::search::Kind;
 use choreographer_core::usage::RunKind;
 use std::collections::HashMap;
 use std::fs::{self, File, OpenOptions, Permissions, TryLockError};
@@ -285,6 +286,8 @@ impl Server {
 
     fn handle(&self, connection: u64, request: Request) {
         let shutdown = request.command == Command::Shutdown;
+        // It comes with every key that the user types, and changes nothing.
+        let searches = matches!(request.command, Command::Search { .. });
         let looks = matches!(
             request.command,
             Command::LookAt {
@@ -311,7 +314,7 @@ impl Server {
         }
         if shutdown {
             let _ = self.stop.send(());
-        } else {
+        } else if !searches {
             self.reconcile();
         }
     }
@@ -553,6 +556,17 @@ impl State {
             Command::ReadPlan { path } => {
                 let project = self.locate(&path)?;
                 Ok(Reply::Plan(Box::new(self.plan(project.id)?)))
+            }
+            Command::Search { path, text } => {
+                let hits = self.store.search(self.locate(&path)?.id, &text)?;
+                Ok(Reply::Hits { text, hits })
+            }
+            Command::ReadFound { path, kind, id } => {
+                let project = self.locate(&path)?.id;
+                Ok(match kind {
+                    Kind::Conversation => Reply::Messages(self.store.chat_around(project, id)?),
+                    _ => Reply::Found(self.store.found(project, kind, id)?),
+                })
             }
             Command::Agent { token, call } => self.agent_call(&token, call),
             Command::Connected { path, call } => {

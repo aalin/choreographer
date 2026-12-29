@@ -524,6 +524,15 @@ fn planning_tools() -> Value {
                 },
                 "required": ["revision", "reason", "edits"]
             }
+        },
+        {
+            "name": "search",
+            "description": "Find what was written in the project: the conversation with the planner, instructions of tasks, questions of workers with their answers, comments of reviews, summaries of finished work, and the log. It returns the best passages of each kind that have all words, with the number of the task and the date. Use read_task for more about a task.",
+            "inputSchema": {
+                "type": "object",
+                "properties": { "text": { "type": "string", "description": "Words, or their beginnings, in any order. Nothing else has a meaning." } },
+                "required": ["text"]
+            }
         }
     ])
 }
@@ -756,6 +765,7 @@ mod tests {
         for role in [Role::Planner, Role::User] {
             let names = names(role);
             assert!(names.contains(&"read_plan".into()));
+            assert!(names.contains(&"search".into()));
             assert!(worker.iter().all(|name| !names.contains(&(*name).into())));
         }
     }

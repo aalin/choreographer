@@ -1,10 +1,11 @@
-//! The search for a task, above everything else.
+//! The search, above everything else.
 
 use super::{SELECTED, cut, draw_background, draw_keys, draw_scrollbar, style};
 use crate::app::App;
-use crate::app::finding::{Find, Row};
+use crate::app::finding::{Find, Goal, Row};
 use crate::mouse::{Area, Target};
 use crate::theme;
+use choreographer_core::search::{Hit, Kind};
 use ratatui::Frame;
 use ratatui::layout::{Constraint, Layout, Rect};
 use ratatui::style::{Style, Stylize};
@@ -27,11 +28,16 @@ pub fn draw_find(frame: &mut Frame<'_>, app: &App) {
     };
     let screen = frame.area();
     let height = (screen.height * 2 / 3).max(HEIGHT);
-    let (area, inner) = draw_panel(frame, app, "Find a task", height, Area::Find);
+    let (area, inner) = draw_panel(frame, app, "Find", height, Area::Find);
     if !find.is_empty() {
         let title = Rect::new(area.x + 1, area.y, area.width.saturating_sub(2), 1);
         let title = title.intersection(area);
-        let count = format!(" {} found ", find.rows.len()).fg(theme::TEXT);
+        let count = match find.hits.len() {
+            0 => format!(" {} found ", find.rows.len()),
+            // They can be further down.
+            texts => format!(" {} tasks, {texts} texts ", find.rows.len()),
+        };
+        let count = count.fg(theme::TEXT);
         frame.render_widget(Line::from(count).right_aligned(), title);
     }
 
@@ -111,23 +117,61 @@ fn explanation(find: &Find) -> String {
     }
 }
 
+/// A part of the list.
+enum Item<'a> {
+    Task(&'a Row),
+    Heading(Kind),
+    Text(&'a Hit),
+}
+
+impl Item<'_> {
+    fn goal(&self) -> Option<Goal> {
+        match self {
+            Self::Task(row) => Some(Goal::Show(row.selection)),
+            Self::Heading(_) => None,
+            Self::Text(hit) => Some(Goal::of(hit)),
+        }
+    }
+
+    /// How many lines it needs.
+    fn height(&self) -> usize {
+        match self {
+            Self::Task(row) => 1 + usize::from(row.found.excerpt.is_some()),
+            Self::Heading(_) | Self::Text(_) => 1,
+        }
+    }
+}
+
+/// The tasks, and below them the other texts by their kind.
+fn items(find: &Find) -> Vec<Item<'_>> {
+    let mut items: Vec<_> = find.rows.iter().map(Item::Task).collect();
+    for hits in find.hits.chunk_by(|one, other| one.kind == other.kind) {
+        items.push(Item::Heading(hits[0].kind));
+        items.extend(hits.iter().map(Item::Text));
+    }
+    items
+}
+
 fn draw_rows(frame: &mut Frame<'_>, app: &App, find: &Find, area: Rect) {
-    if find.rows.is_empty() {
+    let items = items(find);
+    if items.is_empty() {
         let text = match find.is_empty() {
-            true => "Nothing runs or comes next. Type to find other tasks",
-            false => "No task matches. Try fewer letters or another word",
+            true => "Nothing runs or comes next. Type to find other tasks and texts",
+            false if find.is_waiting() => "No task matches. Looking in all other texts...",
+            false => "No task matches. No other text does, either. Try fewer letters",
         };
         let text = cut(text, area.width.into());
         frame.render_widget(Line::from(text), area);
         return;
     }
     let visible = usize::from(area.height);
-    let sizes: Vec<_> = find.rows.iter().map(height).collect();
-    let mut rows = find.rows.iter();
-    let chosen = rows.position(|row| Some(row.selection) == find.chosen);
+    let sizes: Vec<_> = items.iter().map(Item::height).collect();
+    let is_chosen = |item: &Item<'_>| item.goal().is_some() && item.goal() == find.chosen;
     let mut top = find.top.get().min(sizes.len() - 1);
-    if let Some(chosen) = chosen {
-        top = top.min(chosen);
+    if let Some(chosen) = items.iter().position(is_chosen) {
+        // The heading above it is worth seeing, too.
+        let has_heading = chosen > 0 && matches!(items[chosen - 1], Item::Heading(_));
+        top = top.min(chosen - usize::from(has_heading));
         while top < chosen && sizes[top..=chosen].iter().sum::<usize>() > visible {
             top += 1;
         }
@@ -137,33 +181,69 @@ fn draw_rows(frame: &mut Frame<'_>, app: &App, find: &Find, area: Rect) {
         top -= 1;
     }
     find.top.set(top);
+    let width = area.width.into();
     let mut y = area.y;
-    for row in &find.rows[top..] {
-        let place = Rect::new(area.x, y, area.width, height(row) as u16).intersection(area);
+    for item in &items[top..] {
+        let place = Rect::new(area.x, y, area.width, item.height() as u16).intersection(area);
         if place.is_empty() {
             break;
         }
-        let is_chosen = Some(row.selection) == find.chosen;
+        let is_chosen = is_chosen(item);
         if is_chosen {
             let style = Style::new().bg(theme::SELECTED);
             frame.buffer_mut().set_style(place, style);
         }
-        let lines = lines(row, is_chosen, area.width.into());
+        let lines = match item {
+            Item::Task(row) => lines(row, is_chosen, width),
+            Item::Heading(kind) => {
+                let style = Style::new().bg(theme::SECTION);
+                frame.buffer_mut().set_style(place, style);
+                let title = cut(&format!(" {kind:?}"), width);
+                vec![title.fg(theme::HEADING).bold().into()]
+            }
+            Item::Text(hit) => vec![text_line(hit, is_chosen, (app.clock)(), width)],
+        };
         for (line, place) in lines.into_iter().zip(place.rows()) {
             frame.render_widget(line, place);
         }
-        app.hits
-            .borrow_mut()
-            .add(place, Target::Show(row.selection));
+        if let Some(goal) = item.goal() {
+            app.hits.borrow_mut().add(place, Target::Found(goal));
+        }
         y += place.height;
     }
     let first = sizes[..top].iter().sum();
     draw_scrollbar(frame, area, first, visible, sizes.iter().sum());
 }
 
-/// How many lines a result needs.
-fn height(row: &Row) -> usize {
-    1 + usize::from(row.found.excerpt.is_some())
+/// The passage of a text, with its task before it and its age at the end.
+fn text_line(hit: &Hit, is_chosen: bool, now: i64, width: usize) -> Line<'static> {
+    let bar = if is_chosen { SELECTED } else { " " };
+    let mut spans = vec![bar.fg(theme::ACCENT)];
+    if let Some(task) = hit.task {
+        spans.push(format!("{} ", task.0).fg(theme::NUMBER).bold());
+    }
+    let age = match width {
+        ..NARROW => String::new(),
+        _ => format!("  {}", age(now - hit.at)),
+    };
+    let columns = |spans: &[Span<'_>]| spans.iter().map(Span::width).sum::<usize>();
+    let room = width.saturating_sub(columns(&spans) + age.len());
+    spans.extend(marked(&hit.passage, &hit.marks, room, theme::TEXT));
+    let free = width.saturating_sub(columns(&spans) + age.len());
+    spans.push(" ".repeat(free).into());
+    spans.push(age.fg(theme::SECONDARY));
+    spans.into()
+}
+
+/// How long ago something was, given in milliseconds.
+pub fn age(milliseconds: i64) -> String {
+    let minutes = milliseconds / 60_000;
+    match minutes {
+        ..1 => "now".into(),
+        1..120 => format!("{minutes} min ago"),
+        120..2880 => format!("{} h ago", minutes / 60),
+        _ => format!("{} days ago", minutes / 1440),
+    }
 }
 
 fn lines(row: &Row, is_chosen: bool, width: usize) -> Vec<Line<'static>> {

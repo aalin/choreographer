@@ -24,7 +24,7 @@ pub fn short(line: &str, project: &Path) -> String {
         "Read" => with("reads"),
         "Write" => with("writes"),
         "Edit" | "MultiEdit" => with("edits"),
-        "Grep" => with("searches for"),
+        "Grep" | "search" => with("searches for"),
         "Glob" => with("looks for files:"),
         "WebSearch" | "Search" => with("searches the web for"),
         "WebFetch" => with("reads"),

@@ -11,12 +11,13 @@ use crate::limits::Limits;
 use crate::progress::ProgressReport;
 use crate::project::{Project, ProjectId};
 use crate::question::{Answer, Part, Pointer, QuestionId};
+use crate::search::{Around, Hit, Kind, Whole};
 use crate::so_far::SoFar;
 use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
 
 /// Increase this whenever a message changes in a way that older programs cannot read.
-pub const PROTOCOL: u32 = 15;
+pub const PROTOCOL: u32 = 16;
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Hello {
@@ -168,6 +169,17 @@ pub enum Command {
         path: PathBuf,
         commit: String,
     },
+    /// Find what was written in a project.
+    Search {
+        path: PathBuf,
+        text: String,
+    },
+    /// Read the whole text of something that was found, or a message with those around it.
+    ReadFound {
+        path: PathBuf,
+        kind: Kind,
+        id: i64,
+    },
     /// A call from an agent, through its MCP server.
     Agent {
         token: String,
@@ -236,6 +248,10 @@ pub enum PlanCall {
         task: TaskId,
     },
     ReadHistory,
+    /// Find what was written in the project.
+    Search {
+        text: String,
+    },
     ChangePlan {
         /// The revision that the author looked at.
         revision: i64,
@@ -319,6 +335,14 @@ pub enum Reply {
         has_moved: bool,
         text: String,
     },
+    /// The best results for a text, grouped by kind. The client may have typed more since.
+    Hits {
+        text: String,
+        hits: Vec<Hit>,
+    },
+    Found(Whole),
+    /// The same for a message.
+    Messages(Around),
     /// The answer to an agent's call.
     Text {
         text: String,

@@ -321,7 +321,7 @@ pub(super) fn send_question(
     add_message(transaction, project, Speaker::Event, &text).map(Some)
 }
 
-fn read_message(row: &Row<'_>) -> rusqlite::Result<ChatMessage> {
+pub(super) fn read_message(row: &Row<'_>) -> rusqlite::Result<ChatMessage> {
     let speaker: String = row.get("speaker")?;
     let asks: Option<String> = row.get("asks")?;
     let closes: Option<i64> = row.get("closes")?;
