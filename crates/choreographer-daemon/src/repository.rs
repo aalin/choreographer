@@ -11,6 +11,11 @@ pub fn resolve(path: &Path) -> Result<PathBuf> {
     if !path.is_dir() {
         return Err(Error(format!("{shown} is not a directory")));
     }
+    // Every command of a client comes here, so the usual case starts git only once.
+    let found = git(path, &["rev-parse", "--show-toplevel", "HEAD"])?;
+    if let Some((root, _commit)) = found.as_deref().and_then(|text| text.rsplit_once('\n')) {
+        return Ok(Path::new(root).canonicalize()?);
+    }
     let root = git(path, &["rev-parse", "--show-toplevel"])?.ok_or_else(|| {
         Error(format!(
             "{shown} is not in a git repository. Run `git init` and make a first commit."

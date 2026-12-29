@@ -19,7 +19,7 @@ use std::fs;
 use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::process::{Command as Process, Stdio};
-use support::{Setup, eventually, kill, open};
+use support::{Setup, at_once, eventually, happens, happens_after, kill, open};
 
 struct Workers {
     setup: Setup,
@@ -143,6 +143,10 @@ fn assignments_of(client: &mut Client, project: &Path) -> Vec<Assignment> {
     }
 }
 
+fn is_assignment(event: &Event) -> bool {
+    matches!(event, Event::AssignmentChanged { .. })
+}
+
 /// Waits until the first assignment is in the state.
 fn wait(client: &mut Client, workers: &Workers, state: AssignmentState) -> Assignment {
     wait_for(client, workers, 0, state)
@@ -155,20 +159,25 @@ fn wait_for(
     state: AssignmentState,
 ) -> Assignment {
     let mut last = None;
-    eventually(&format!("assignment {index} is {state:?}"), || {
-        last = Some(assignments(client, workers)[index].clone());
-        let last = last.as_ref().unwrap();
-        let ended = [
-            AssignmentState::Done,
-            AssignmentState::Failed,
-            AssignmentState::Cancelled,
-        ];
-        assert!(
-            last.state == state || !ended.contains(&last.state),
-            "{last:?}"
-        );
-        last.state == state
-    });
+    happens_after(
+        client,
+        &format!("assignment {index} is {state:?}"),
+        is_assignment,
+        |client| {
+            last = Some(assignments(client, workers)[index].clone());
+            let last = last.as_ref().unwrap();
+            let ended = [
+                AssignmentState::Done,
+                AssignmentState::Failed,
+                AssignmentState::Cancelled,
+            ];
+            assert!(
+                last.state == state || !ended.contains(&last.state),
+                "{last:?}"
+            );
+            last.state == state
+        },
+    );
     last.unwrap()
 }
 
@@ -362,8 +371,8 @@ fn a_worker_without_a_result_is_reminded_once_and_can_be_retried() {
 
     let assignment = failed.id;
     done(&mut client, Command::Retry { assignment });
-    eventually("the retry succeeds", || {
-        assignments(&mut client, &workers)[0].state == AssignmentState::Done
+    happens(&mut client, "the retry succeeds", |client| {
+        assignments(client, &workers)[0].state == AssignmentState::Done
     });
 }
 
@@ -468,8 +477,8 @@ fn stopping_a_project_ends_its_processes_and_keeps_the_work() {
     let path = workers.setup.project();
     done(&mut client, Command::Stop { path });
     wait_until_gone(process);
-    eventually("the run has ended", || {
-        workers.setup.status(&mut client).runs == 0
+    happens(&mut client, "the run has ended", |client| {
+        workers.setup.status(client).runs == 0
     });
     assert_eq!(workers.setup.state(&mut client), ProjectState::Stopped);
     assert_eq!(
@@ -539,7 +548,8 @@ const IMPATIENT: &str = "[limits]\nfinish_seconds = 1";
 fn a_worker_that_continues_after_an_empty_turn_is_not_stopped() {
     let workers = Workers::with_settings(IMPATIENT);
     let mut client = workers.setup.open();
-    let script = "finish_turn 0; start_turn; pause 4; echo x > new; submit changed Done";
+    // In one piece, or a busy computer could take a second between the two.
+    let script = "both=$(finish_turn 0; start_turn); echo \"$both\"; pause 3; echo x > new; submit changed Done";
     add(&mut client, &workers, "Resumed", script);
     let assignment = wait(&mut client, &workers, AssignmentState::InReview);
     let runs: Vec<_> = assignment.runs.iter().map(ToString::to_string).collect();
@@ -683,7 +693,7 @@ fn chat(client: &mut Client, workers: &Workers, speaker: Speaker) -> Vec<String>
 
 /// Waits until the planner is not working and has nothing to read.
 fn wait_for_planner(client: &mut Client, workers: &Workers, replies: usize) {
-    eventually("the planner is done", || {
+    happens(client, "the planner is done", |client| {
         let planning = workers.setup.status(client).planning;
         !planning && chat(client, workers, Speaker::Planner).len() >= replies
     });
@@ -721,14 +731,14 @@ fn a_conversation_becomes_a_plan_that_runs_after_approval() {
         revision: 0,
     };
     done(&mut client, accept);
-    eventually("the second task started", || {
-        assignments(&mut client, &workers).len() == 2
+    happens(&mut client, "the second task started", |client| {
+        assignments(client, &workers).len() == 2
     });
     let work = review(&mut client, &workers, 1);
     approve(&mut client, &work);
     wait_for(&mut client, &workers, 1, AssignmentState::Done);
-    eventually("the planner heard about both", || {
-        let events = chat(&mut client, &workers, Speaker::Event).join("\n");
+    happens(&mut client, "the planner heard about both", |client| {
+        let events = chat(client, &workers, Speaker::Event).join("\n");
         events.contains("Base-is-done") && events.contains("Top-is-done")
     });
     let plan = opened(&mut client, &workers).plan;
@@ -820,8 +830,8 @@ fn a_failing_planner_waits_for_the_user() {
     workers.planner("[ $turn = 2 ] || { echo 'not logged in' >&2; exit 1; }; say Hello");
     let mut client = workers.setup.open();
     tell(&mut client, &workers, "One");
-    eventually("the failure is reported", || {
-        let history = opened(&mut client, &workers).history;
+    happens(&mut client, "the failure is reported", |client| {
+        let history = opened(client, &workers).history;
         history
             .iter()
             .any(|entry| entry.message.contains("not logged in"))
@@ -945,8 +955,8 @@ fn a_connected_agent_can_stop_a_project_and_the_work_is_kept() {
     let answer = connected(&workers, "stop_project", "{}");
     assert!(answer.contains("work is kept"), "{answer}");
     wait_until_gone(process);
-    eventually("the run has ended", || {
-        workers.setup.status(&mut client).runs == 0
+    happens(&mut client, "the run has ended", |client| {
+        workers.setup.status(client).runs == 0
     });
     assert_eq!(workers.setup.state(&mut client), ProjectState::Stopped);
     assert_eq!(
@@ -1003,8 +1013,8 @@ fn a_connected_agent_can_retry_failed_work_of_the_same_project() {
 
     let answer = connected(&workers, "retry_work", r#"{"assignment":1}"#);
     assert!(answer.contains("is queued"), "{answer}");
-    eventually("the retry succeeds", || {
-        assignments(&mut client, &workers)[0].state == AssignmentState::Done
+    happens(&mut client, "the retry succeeds", |client| {
+        assignments(client, &workers)[0].state == AssignmentState::Done
     });
     assert_eq!(workers.messages().len(), 1, "it was the same session");
     let log = history(&mut client, &workers);
@@ -1047,8 +1057,8 @@ fn the_planner_can_cancel_work_and_hears_when_it_ended() {
     tell(&mut client, &workers, "Stop it");
     wait(&mut client, &workers, AssignmentState::Cancelled);
     wait_until_gone(process);
-    eventually("the planner was told", || {
-        chat(&mut client, &workers, Speaker::Event)
+    happens(&mut client, "the planner was told", |client| {
+        chat(client, &workers, Speaker::Event)
             .join("\n")
             .contains("was cancelled")
     });
@@ -1081,7 +1091,7 @@ fn answer_question(answer: &str, log: &Path) -> String {
 /// Waits until the question belongs to the user.
 fn wait_for_question(client: &mut Client, workers: &Workers) -> Question {
     let mut question = None;
-    eventually("the question waits for the user", || {
+    happens(client, "the question waits for the user", |client| {
         let asking = assignments(client, workers).remove(0);
         question = asking.question;
         question
@@ -1219,8 +1229,8 @@ fn several_questions_with_options_are_answered_together() {
 
         // The same work asks again, and the old answer does not reach the new question.
         let mut next = QuestionId(0);
-        eventually("the second question", || {
-            let asking = assignments(&mut client, &workers).remove(0);
+        happens(&mut client, "the second question", |client| {
+            let asking = assignments(client, &workers).remove(0);
             next = asking.question.map_or(question.id, |question| question.id);
             next != question.id
         });
@@ -1397,9 +1407,9 @@ fn requested_changes_go_to_the_same_session_and_need_a_new_review() {
     let first = review(&mut client, &workers, 0);
     request_changes(&mut client, &first, "Use a better number");
     let mut second = None;
-    eventually("the work was changed", || {
-        let state = assignments(&mut client, &workers)[0].state;
-        second = (state == AssignmentState::InReview).then(|| review(&mut client, &workers, 0));
+    happens(&mut client, "the work was changed", |client| {
+        let state = assignments(client, &workers)[0].state;
+        second = (state == AssignmentState::InReview).then(|| review(client, &workers, 0));
         second.is_some()
     });
     let second = second.unwrap();
@@ -1439,9 +1449,9 @@ fn a_conflict_goes_back_to_the_worker_and_is_reviewed_again() {
     approve_all(&mut client, &workers, &[&one, &two]);
     wait_for(&mut client, &workers, 0, AssignmentState::Done);
     let mut again = None;
-    eventually("the conflict is resolved", || {
-        let state = assignments(&mut client, &workers)[1].state;
-        again = (state == AssignmentState::InReview).then(|| review(&mut client, &workers, 1));
+    happens(&mut client, "the conflict is resolved", |client| {
+        let state = assignments(client, &workers)[1].state;
+        again = (state == AssignmentState::InReview).then(|| review(client, &workers, 1));
         again
             .as_ref()
             .is_some_and(|again| again.commit != two.commit)
@@ -1503,9 +1513,9 @@ fn work_that_breaks_the_checks_together_with_other_work_goes_back() {
         "nothing broken is merged"
     );
     let mut again = None;
-    eventually("the work is fixed", || {
-        let state = assignments(&mut client, &workers)[1].state;
-        again = (state == AssignmentState::InReview).then(|| review(&mut client, &workers, 1));
+    happens(&mut client, "the work is fixed", |client| {
+        let state = assignments(client, &workers)[1].state;
+        again = (state == AssignmentState::InReview).then(|| review(client, &workers, 1));
         again.is_some()
     });
     approve(&mut client, &again.unwrap());
@@ -1517,7 +1527,7 @@ fn work_that_breaks_the_checks_together_with_other_work_goes_back() {
 fn a_merge_continues_after_the_daemon_was_killed() {
     let (started, go) = ("../../../../started", "../../../../go");
     let settings = format!(
-        "[checks]\ncommands = [\"[ ! -e a ] || [ ! -e b ] || {{ touch {started}; \
+        "[checks]\ncommands = [\"{INTERRUPTIBLE}; [ ! -e a ] || [ ! -e b ] || {{ touch {started}; \
          while [ ! -e {go} ]; do sleep 0.05; done; }}\"]"
     );
     let workers = Workers::with_settings(&settings);
@@ -1786,9 +1796,9 @@ fn a_check_that_fails_again_reaches_the_review_and_is_accepted_there() {
     // The user has seen the failure, so it does not go back because of it again.
     request_changes(&mut client, &twice, "Rename it");
     let mut again = None;
-    eventually("the changes are made", || {
-        let state = assignments(&mut client, &workers)[0].state;
-        again = (state == AssignmentState::InReview).then(|| review(&mut client, &workers, 0));
+    happens(&mut client, "the changes are made", |client| {
+        let state = assignments(client, &workers)[0].state;
+        again = (state == AssignmentState::InReview).then(|| review(client, &workers, 0));
         again.is_some()
     });
     let again = again.unwrap();
@@ -1812,11 +1822,15 @@ fn a_worker_without_checks_hears_nothing_about_them() {
     assert_eq!(messages[0].trim(), "Work\n\ntouch a; submit changed Done");
 }
 
+/// Belongs into every check that waits. A shell that waits for a program ignores an interrupt
+/// otherwise, and the daemon only kills it after 10 seconds.
+const INTERRUPTIBLE: &str = "trap 'exit 130' INT";
+
 /// A check that says that it runs, and waits until it may go on. It does so only for the files of
 /// this name.
 fn gate(file: &str) -> String {
     format!(
-        "{COUNT}; [ ! -e {file} ] || {{ touch ../../../../checks-{file}; \
+        "{INTERRUPTIBLE}; {COUNT}; [ ! -e {file} ] || {{ touch ../../../../checks-{file}; \
          while [ ! -e ../../../../go-{file} ]; do sleep 0.05; done; }}"
     )
 }
@@ -1887,8 +1901,8 @@ fn the_user_decides_when_work_does_not_fit_again_and_again() {
     // The user's comment reaches the worker together with the conflict.
     request_changes(&mut client, &shown, "Take yours");
     let mut again = None;
-    eventually("the conflict is solved", || {
-        let work = assignments(&mut client, &workers).swap_remove(0);
+    happens(&mut client, "the conflict is solved", |client| {
+        let work = assignments(client, &workers).swap_remove(0);
         again = (work.state == AssignmentState::InReview).then_some(work);
         again.is_some()
     });
@@ -1919,9 +1933,12 @@ fn reviews(client: &mut Client, workers: &Workers, scripts: &[&str]) -> Vec<Revi
 }
 
 fn wait_for_fit(client: &mut Client, workers: &Workers, index: usize, fit: &Fit) {
-    eventually(&format!("assignment {index}: {fit:?}"), || {
-        assignments(client, workers)[index].fit.as_ref() == fit
-    });
+    happens_after(
+        client,
+        &format!("assignment {index}: {fit:?}"),
+        is_assignment,
+        |client| assignments(client, workers)[index].fit.as_ref() == fit,
+    );
 }
 
 #[test]
@@ -1980,14 +1997,18 @@ fn waiting_work_that_does_not_fit_any_more_goes_back_by_itself() {
         (2, "fails now:\n\ntogether"),
     ] {
         let mut again = None;
-        eventually(&format!("assignment {index} is adapted"), || {
-            let state = assignments(&mut client, &workers)[index].state;
-            let is_waiting = state == AssignmentState::InReview;
-            again = is_waiting.then(|| review(&mut client, &workers, index));
-            again
-                .as_ref()
-                .is_some_and(|again| again.commit != all[index].commit)
-        });
+        happens(
+            &mut client,
+            &format!("assignment {index} is adapted"),
+            |client| {
+                let state = assignments(client, &workers)[index].state;
+                let is_waiting = state == AssignmentState::InReview;
+                again = is_waiting.then(|| review(client, &workers, index));
+                again
+                    .as_ref()
+                    .is_some_and(|again| again.commit != all[index].commit)
+            },
+        );
         assert!(workers.messages().iter().any(|m| m.contains(reason)));
         // An approval of what the user saw before does not count for the new version.
         let (assignment, commit) = (all[index].assignment, all[index].commit.clone());
@@ -2005,7 +2026,7 @@ fn waiting_work_that_does_not_fit_any_more_goes_back_by_itself() {
 fn an_approval_while_waiting_work_is_checked_uses_the_result() {
     for fits in [true, false] {
         let check = format!(
-            "{COUNT}; [ ! -e a ] || [ ! -e b ] || [ -e both ] || {{ touch ../../../../started; \
+            "{INTERRUPTIBLE}; {COUNT}; [ ! -e a ] || [ ! -e b ] || [ -e both ] || {{ touch ../../../../started; \
              while [ ! -e ../../../../go ]; do sleep 0.05; done; {fits}; }}"
         );
         let workers = Workers::with_settings(&format!("[checks]\ncommands = [\"{check}\"]"));
@@ -2140,8 +2161,8 @@ fn waiting_work_is_compared_with_new_commits_on_main() {
     ];
     let all = reviews(&mut client, &workers, &scripts);
     commit_on_main(&workers, "file", "user\n");
-    eventually("the second is adapted", || {
-        let work = assignments(&mut client, &workers).swap_remove(1);
+    happens(&mut client, "the second is adapted", |client| {
+        let work = assignments(client, &workers).swap_remove(1);
         work.state == AssignmentState::InReview && work.summary.as_deref() == Some("Turn 2")
     });
     assert_eq!(
@@ -2221,7 +2242,7 @@ const BOTH: &str = "printf 'one\\ntwo\\n' > file";
 /// Waits until the user is asked about the adapted version, and returns why.
 fn asked_again(client: &mut Client, workers: &Workers, approved: &Review) -> (String, Review) {
     let mut again = None;
-    eventually("the user is asked again", || {
+    happens(client, "the user is asked again", |client| {
         let work = assignments(client, workers).swap_remove(1);
         assert_ne!(work.state, AssignmentState::Done, "the user was not asked");
         again = (work.state == AssignmentState::InReview)
@@ -2296,7 +2317,7 @@ fn work_that_an_agent_finds_unchanged_needs_no_second_approval() {
 
 #[test]
 fn the_user_decides_unless_the_agent_clearly_agrees() {
-    for (script, reason) in [
+    let cases = [
         ("review false 'It lost a line'", "It lost a line"),
         ("kill -9 $$", "crashed"),
         ("true", "without a decision"),
@@ -2304,7 +2325,8 @@ fn the_user_decides_unless_the_agent_clearly_agrees() {
         ("review true ''", "without a decision"),
         ("review true Good; review false 'Not sure'", "Not sure"),
         ("review false 'Not sure'; review true Good", "Not sure"),
-    ] {
+    ];
+    at_once(cases, |(script, reason)| {
         let workers = Workers::new();
         let mut client = workers.setup.open();
         comparer(&workers, script);
@@ -2318,7 +2340,7 @@ fn the_user_decides_unless_the_agent_clearly_agrees() {
         assert_eq!(workers.git(&["rev-parse", INTEGRATION]), all[0].commit);
         approve(&mut client, &again);
         wait_for(&mut client, &workers, 1, AssignmentState::Done);
-    }
+    });
 }
 
 #[test]
@@ -2327,7 +2349,7 @@ fn some_adapted_work_goes_to_the_user_without_an_agent() {
     let secret = format!("{BOTH}; mkdir secret; echo x > secret/file");
     let long = format!("{BOTH}; seq 1 9000 > long");
     let binary = format!("{BOTH}; printf 'a\\0b' > binary");
-    for (settings, later, reason) in [
+    let cases = [
         (
             "[checks]\ncommands = [\"! grep -q broken file\"]",
             "echo broken > file",
@@ -2346,7 +2368,8 @@ fn some_adapted_work_goes_to_the_user_without_an_agent() {
         ("", &*long, "too much for an agent"),
         ("", &*binary, "shown as text"),
         ("", "echo one > file", "nothing is left"),
-    ] {
+    ];
+    at_once(cases, |(settings, later, reason)| {
         let workers = Workers::with_settings(settings);
         let mut client = workers.setup.open();
         trust(&mut client, &workers);
@@ -2357,7 +2380,7 @@ fn some_adapted_work_goes_to_the_user_without_an_agent() {
         assert_eq!(compared(&workers).len(), 0);
         approve(&mut client, &again);
         wait_for(&mut client, &workers, 1, AssignmentState::Done);
-    }
+    });
 }
 
 #[test]
@@ -2465,7 +2488,9 @@ fn restart_at(step: &str, kills: bool) {
                  while [ ! -e ../../../../go-checks ]; do sleep 0.05; done; }; \
                  [ ! -e adapted ] || [ ! -e third ] || { touch ../../../../merges; \
                  while [ ! -e ../../../../go-merges ]; do sleep 0.05; done; }";
-    let workers = Workers::with_settings(&format!("[checks]\ncommands = [\"{gates}\"]"));
+    let workers = Workers::with_settings(&format!(
+        "[checks]\ncommands = [\"{INTERRUPTIBLE}; {gates}\"]"
+    ));
     let mut client = workers.setup.open();
     trust(&mut client, &workers);
     slow_comparer(&workers);
@@ -2518,26 +2543,22 @@ fn restart_at(step: &str, kills: bool) {
 
 #[test]
 fn adapting_approved_work_goes_on_after_a_restart() {
-    restart_at("worker-waits", true);
-    restart_at("worker-waits", false);
+    at_once([true, false], |kills| restart_at("worker-waits", kills));
 }
 
 #[test]
 fn checking_adapted_work_goes_on_after_a_restart() {
-    restart_at("checks", true);
-    restart_at("checks", false);
+    at_once([true, false], |kills| restart_at("checks", kills));
 }
 
 #[test]
 fn a_comparison_starts_again_after_a_stop_but_not_after_a_crash() {
-    restart_at("compares-1", true);
-    restart_at("compares-1", false);
+    at_once([true, false], |kills| restart_at("compares-1", kills));
 }
 
 #[test]
 fn merging_adapted_work_goes_on_after_a_restart() {
-    restart_at("merges", true);
-    restart_at("merges", false);
+    at_once([true, false], |kills| restart_at("merges", kills));
 }
 
 #[test]
@@ -2551,8 +2572,8 @@ fn changes_that_the_user_asked_for_need_their_own_approval() {
     comparer(&workers, "review true Good");
     request_changes(&mut client, &again, "Shorter");
     let mut changed = None;
-    eventually("the work was changed", || {
-        let work = assignments(&mut client, &workers).swap_remove(1);
+    happens(&mut client, "the work was changed", |client| {
+        let work = assignments(client, &workers).swap_remove(1);
         assert_ne!(work.state, AssignmentState::Done);
         changed = (work.state == AssignmentState::InReview).then_some(work);
         changed.is_some()
@@ -2573,9 +2594,9 @@ fn an_approval_after_requested_changes_counts_for_that_version() {
     );
     request_changes(&mut client, &all[1], "Shorter");
     let mut second = None;
-    eventually("the work was changed", || {
-        let state = assignments(&mut client, &workers)[1].state;
-        second = (state == AssignmentState::InReview).then(|| review(&mut client, &workers, 1));
+    happens(&mut client, "the work was changed", |client| {
+        let state = assignments(client, &workers)[1].state;
+        second = (state == AssignmentState::InReview).then(|| review(client, &workers, 1));
         second.is_some()
     });
     approve_all(&mut client, &workers, &[&all[0], &second.unwrap()]);
@@ -2662,7 +2683,7 @@ fn agent_reviewed(client: &mut Client, workers: &Workers, script: &str) {
             revision: 0,
         },
     );
-    eventually("the task started", || {
+    happens(client, "the task started", |client| {
         !assignments(client, workers).is_empty()
     });
 }
@@ -2789,8 +2810,8 @@ fn tasks_that_change_the_same_code_run_one_after_the_other() {
     assert!(answer.contains(r#"\"paths\":[\"src/new\"]"#), "{answer}");
 
     fs::write(workers.file("go"), "").unwrap();
-    eventually("the second task started", || {
-        assignments(&mut client, &workers).len() == 3
+    happens(&mut client, "the second task started", |client| {
+        assignments(client, &workers).len() == 3
     });
     let first = &assignments(&mut client, &workers)[0];
     assert_eq!(first.state, AssignmentState::Done);
@@ -2829,15 +2850,15 @@ fn a_task_that_waits_for_an_overlap_does_not_keep_the_planner_from_preparing_oth
 
     // Two tasks are prepared, as many as there are workers, but both wait for the first one.
     eventually("the first task runs", || workers.file("started").exists());
-    eventually("the fourth task is done", || {
-        opened(&mut client, &workers).plan.states[3].progress == Progress::Satisfied
+    happens(&mut client, "the fourth task is done", |client| {
+        opened(client, &workers).plan.states[3].progress == Progress::Satisfied
     });
     let progress = opened(&mut client, &workers).plan.states[0].progress;
     assert_eq!(progress, Progress::Assigned);
 
     fs::write(workers.file("go"), "").unwrap();
-    eventually("all tasks are done", || {
-        let states = opened(&mut client, &workers).plan.states;
+    happens(&mut client, "all tasks are done", |client| {
+        let states = opened(client, &workers).plan.states;
         states.iter().all(|s| s.progress == Progress::Satisfied)
     });
     let messages = workers.messages().join("\n");
@@ -2893,7 +2914,7 @@ fn a_task_that_the_user_moved_up_starts_first() {
 
 /// Waits until so many tasks are done.
 fn wait_for_progress(client: &mut Client, workers: &Workers, count: usize) {
-    eventually(&format!("{count} tasks are done"), || {
+    happens(client, &format!("{count} tasks are done"), |client| {
         let states = opened(client, workers).plan.states.into_iter();
         states.filter(|s| s.progress == Progress::Satisfied).count() == count
     });
@@ -3077,8 +3098,8 @@ fn merged_work_reaches_the_main_branch_only_through_promote() {
     let (promoted, text) = promote();
     assert!(!promoted && text.contains("Open the project"), "{text}");
     done(&mut client, Command::Resume { path });
-    eventually("the new commit was noticed", || {
-        assignments(&mut client, &workers).len() > 1
+    happens(&mut client, "the new commit was noticed", |client| {
+        assignments(client, &workers).len() > 1
     });
     wait_for(&mut client, &workers, 1, AssignmentState::Done);
     assert_eq!(
@@ -3136,8 +3157,8 @@ fn a_worker_resolves_a_conflict_with_the_main_branch() {
     workers.git(&["add", "other"]);
     commit_on_main(&workers, "file", "user\n");
     let main = workers.git(&["rev-parse", "HEAD"]);
-    eventually("the new commits were noticed", || {
-        assignments(&mut client, &workers).len() > 1
+    happens(&mut client, "the new commits were noticed", |client| {
+        assignments(client, &workers).len() > 1
     });
     let review = review(&mut client, &workers, 1);
     let seen = fs::read_to_string(workers.file("seen")).unwrap();
@@ -3410,8 +3431,8 @@ fn progress_arrives_while_the_worker_goes_on_and_stays_for_the_next_run() {
     let kept = assignments(&mut client, &workers).remove(0);
     assert_eq!(kept.progress, finished.progress);
     request_changes(&mut client, &reviewed, "Improve it");
-    eventually("the second run is finished", || {
-        let work = assignments(&mut client, &workers).remove(0);
+    happens(&mut client, "the second run is finished", |client| {
+        let work = assignments(client, &workers).remove(0);
         work.summary.as_deref() == Some("Again") && work.state == AssignmentState::InReview
     });
     let progress = assignments(&mut client, &workers).remove(0).progress;
@@ -3547,8 +3568,8 @@ fn a_paused_project_starts_nothing_while_another_continues() {
     for _ in 0..2 {
         add_to(&mut client, &project, "Continues", script);
     }
-    eventually("the other project is done", || {
-        states(&mut client, &project) == [AssignmentState::Done; 2]
+    happens(&mut client, "the other project is done", |client| {
+        states(client, &project) == [AssignmentState::Done; 2]
     });
     assert_eq!(
         states(&mut paused_client, &paused),
@@ -3581,8 +3602,8 @@ fn a_failed_run_frees_its_slot() {
     assert_eq!(states(&mut client, &project), [AssignmentState::Queued]);
 
     fs::write(&go, "").unwrap();
-    eventually("the slot was used again", || {
-        states(&mut client, &project) == [AssignmentState::Done]
+    happens(&mut client, "the slot was used again", |client| {
+        states(client, &project) == [AssignmentState::Done]
             && states(&mut failing_client, &failing)
                 == [AssignmentState::Failed, AssignmentState::Done]
     });
@@ -3641,8 +3662,8 @@ fn an_interrupted_codex_turn_is_not_a_failure() {
     let path = workers.setup.project();
     done(&mut client, Command::Stop { path });
     wait_until_gone(process);
-    eventually("the run has ended", || {
-        workers.setup.status(&mut client).runs == 0
+    happens(&mut client, "the run has ended", |client| {
+        workers.setup.status(client).runs == 0
     });
     let state = assignments(&mut client, &workers)[0].state;
     assert_eq!(state, AssignmentState::Queued);
@@ -3665,8 +3686,8 @@ fn codex_starts_again_if_it_crashed_before_it_had_a_session() {
     fs::remove_file(crash).unwrap();
     let assignment = failed.id;
     done(&mut client, Command::Retry { assignment });
-    eventually("the retry succeeds", || {
-        assignments(&mut client, &workers)[0].state == AssignmentState::Done
+    happens(&mut client, "the retry succeeds", |client| {
+        assignments(client, &workers)[0].state == AssignmentState::Done
     });
     assert!(workers.messages()[0].starts_with("Unlucky"));
 }

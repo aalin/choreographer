@@ -33,6 +33,9 @@ pub struct Output {
     /// Formatting takes time, so it is only done again when something changes. The theme does not
     /// change as long as the program runs.
     blocks: RefCell<HashMap<EntryId, Rc<Block>>>,
+    /// How many blocks were formatted, and how many lines were copied to draw them.
+    #[cfg(test)]
+    pub work: std::cell::Cell<(usize, usize)>,
 }
 
 impl Output {
@@ -108,6 +111,8 @@ impl Output {
             return block.clone();
         }
         let block = Rc::new(format(is_open));
+        #[cfg(test)]
+        self.count_work(1, 0);
         blocks.insert(entry.id, block.clone());
         block
     }
@@ -157,6 +162,11 @@ pub mod tests {
     }
 
     impl Output {
+        pub fn count_work(&self, blocks: usize, lines: usize) {
+            let (formatted, copied) = self.work.get();
+            self.work.set((formatted + blocks, copied + lines));
+        }
+
         /// Replaces everything by entries with these short texts.
         pub fn show<T: AsRef<str>>(&mut self, lines: impl IntoIterator<Item = T>) {
             let entries = (0..).zip(lines);

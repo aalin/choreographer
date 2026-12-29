@@ -5,7 +5,8 @@
 
 use crate::Result;
 use choreographer_client::start;
-use rustix::process::{Pid, Signal, kill_process};
+use rustix::io::Errno;
+use rustix::process::{Pid, Signal, kill_process, test_kill_process};
 use std::collections::HashSet;
 use std::process::Command;
 use std::thread::sleep;
@@ -25,9 +26,31 @@ struct Row {
 
 /// All processes that are alive.
 fn table() -> Result<Vec<Row>> {
+    list(&["-ax"])
+}
+
+/// Those of these processes that are alive. Most have usually ended, so this often needs no `ps`.
+fn only(pids: impl IntoIterator<Item = i32>) -> Result<Vec<Row>> {
+    let exists = |pid: &i32| {
+        let found = Pid::from_raw(*pid).map(test_kill_process);
+        found.is_some_and(|found| found != Err(Errno::SRCH))
+    };
+    let pids: HashSet<i32> = pids.into_iter().filter(exists).collect();
+    let mut rows = match Vec::from_iter(&pids)[..] {
+        [] => return Ok(Vec::new()),
+        [pid] => list(&["-p", &pid.to_string()])?,
+        // On macOS, `ps` needs much longer for two processes than for all of them.
+        _ => table()?,
+    };
+    rows.retain(|row| pids.contains(&row.process.pid));
+    Ok(rows)
+}
+
+fn list(which: &[&str]) -> Result<Vec<Row>> {
     let output = start::output(
         Command::new("ps")
-            .args(["-axo", "pid=,ppid=,stat=,lstart="])
+            .args(which)
+            .args(["-o", "pid=,ppid=,stat=,lstart="])
             .env("LC_ALL", "C"),
     )?;
     Ok(String::from_utf8_lossy(&output.stdout)
@@ -53,9 +76,8 @@ fn parse(line: &str) -> Option<Row> {
 
 /// Identifies a process that is running now.
 pub fn identify(pid: u32) -> Result<Option<Process>> {
-    let rows = table()?.into_iter();
-    let mut processes = rows.map(|row| row.process);
-    Ok(processes.find(|process| process.pid as u32 == pid))
+    let found = only([pid as i32])?.into_iter().next();
+    Ok(found.map(|row| row.process))
 }
 
 /// The process and everything below it. Empty if it has ended.
@@ -89,8 +111,7 @@ pub fn marked(mark: &str) -> Result<Vec<Process>> {
         .filter(|line| line.split(' ').any(|word| word == mark))
         .filter_map(|line| line.split_whitespace().next()?.parse().ok())
         .collect();
-    let rows = table()?.into_iter().map(|row| row.process);
-    Ok(rows.filter(|process| pids.contains(&process.pid)).collect())
+    Ok(only(pids)?.into_iter().map(|row| row.process).collect())
 }
 
 /// Gives the agent up to `grace` to end its turn, and then terminates everything it left.
@@ -118,7 +139,8 @@ pub fn terminate(processes: &[Process]) -> Result<()> {
 }
 
 fn alive(processes: &[Process]) -> Result<Vec<Process>> {
-    let running: HashSet<Process> = table()?.into_iter().map(|row| row.process).collect();
+    let rows = only(processes.iter().map(|process| process.pid))?;
+    let running: HashSet<Process> = rows.into_iter().map(|row| row.process).collect();
     let alive = processes.iter().filter(|process| running.contains(process));
     Ok(alive.cloned().collect())
 }
@@ -141,20 +163,33 @@ fn signal(process: &Process, signal: Signal) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use rustix::process::kill_process_group;
+    use std::os::unix::process::CommandExt;
     use std::process::{Child, Stdio};
     use std::sync::atomic::{AtomicBool, Ordering};
     use std::thread;
 
-    fn shell(script: &str) -> (Child, Process) {
+    /// Ends all processes of the group when the test is over, also when it fails or `ps` does.
+    struct Group(Child);
+
+    impl Drop for Group {
+        fn drop(&mut self) {
+            let group = Pid::from_child(&self.0);
+            let _ = kill_process_group(group, Signal::KILL);
+            let _ = self.0.wait();
+        }
+    }
+
+    fn shell(script: &str) -> (Group, Process) {
         let mut command = Command::new("sh");
         command.args(["-c", script]).stdout(Stdio::null());
-        let child = start::spawn(&mut command).unwrap();
-        let process = identify(child.id()).unwrap().unwrap();
-        (child, process)
+        let group = Group(start::spawn(command.process_group(0)).unwrap());
+        let process = identify(group.0.id()).unwrap().unwrap();
+        (group, process)
     }
 
     fn family(root: &Process, size: usize) -> Vec<Process> {
-        let deadline = Instant::now() + Duration::from_secs(5);
+        let deadline = Instant::now() + Duration::from_secs(60);
         loop {
             let family = tree(root).unwrap();
             if family.len() == size || Instant::now() > deadline {
@@ -199,35 +234,30 @@ mod tests {
     #[test]
     fn stopping_reaches_children_that_ignore_the_first_signal() {
         let script = "trap '' INT; (trap '' INT TERM; while :; do sleep 0.2; done) & wait";
-        let (mut child, root) = shell(script);
-        sleep(Duration::from_millis(300));
-        let family = tree(&root).unwrap();
-        assert!(family.len() >= 2, "{family:?}");
-        let reaper = std::thread::spawn(move || child.wait());
+        let (_group, root) = shell(script);
+        // With the first `sleep`, the signals are ignored.
+        let family = family(&root, 3);
         stop(&root, Duration::from_millis(200)).unwrap();
-        reaper.join().unwrap().unwrap();
         assert_eq!(alive(&family).unwrap(), []);
     }
 
     #[test]
     fn leftovers_do_not_use_up_the_patience_for_the_agent() {
         // Perl can handle the signal even if the test itself was started with it ignored.
-        let script =
-            "(trap '' INT; sleep 30; true) & exec perl -e '$SIG{INT} = sub { exit }; sleep 30'";
-        let (mut child, root) = shell(script);
-        sleep(Duration::from_millis(300));
-        let family = tree(&root).unwrap();
-        let reaper = std::thread::spawn(move || child.wait());
+        // It starts its own `sleep` when it can.
+        let script = "(trap '' INT; sleep 300; true) & exec perl -e \
+                      '$SIG{INT} = sub { exit }; fork or exec \"sleep\", \"300\"; sleep 300'";
+        let (_group, root) = shell(script);
+        let family = family(&root, 4);
         let started = Instant::now();
-        stop(&root, Duration::from_secs(20)).unwrap();
-        assert!(started.elapsed() < Duration::from_secs(10));
-        reaper.join().unwrap().unwrap();
+        stop(&root, Duration::from_secs(120)).unwrap();
+        assert!(started.elapsed() < Duration::from_secs(60));
         assert_eq!(alive(&family).unwrap(), []);
     }
 
     #[test]
     fn a_process_with_a_reused_id_is_left_alone() {
-        let (mut child, process) = shell("sleep 30");
+        let (group, process) = shell("sleep 30");
         let earlier = Process {
             started: "Mon Jan 1 00:00:00 2001".into(),
             ..process.clone()
@@ -235,8 +265,7 @@ mod tests {
         stop(&earlier, Duration::ZERO).unwrap();
         terminate(&[earlier]).unwrap();
         assert_eq!(family(&process, 1)[0], process);
-        child.kill().unwrap();
-        child.wait().unwrap();
+        drop(group);
         assert_eq!(tree(&process).unwrap(), []);
     }
 }

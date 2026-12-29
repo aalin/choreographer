@@ -3,9 +3,9 @@
 
 use choreographer_client::{Client, Paths, start};
 use choreographer_core::project::{Project, ProjectState};
-use choreographer_core::protocol::{Command, PROTOCOL, Reply, Welcome};
+use choreographer_core::protocol::{Command, Event, PROTOCOL, Reply, Welcome};
 use rustix::process::{Pid, Signal, kill_process};
-use std::fs;
+use std::fs::{self, OpenOptions};
 use std::io::{BufRead, BufReader, Write};
 use std::os::unix::net::UnixStream;
 use std::path::{Path, PathBuf};
@@ -37,8 +37,13 @@ impl Setup {
             assert!(start::spawn(&mut git).unwrap().wait().unwrap().success());
         };
         git(&["init", "--quiet"]);
-        git(&["config", "user.name", "Test"]);
-        git(&["config", "user.email", "test@example.invalid"]);
+        let config = OpenOptions::new()
+            .append(true)
+            .open(path.join(".git/config"));
+        // Cleaning up in the background is not worth it here, and doubles the time of a commit.
+        let settings = "[user]\nname = Test\nemail = test@example.invalid\n\
+                        [maintenance]\nauto = false\n";
+        config.unwrap().write_all(settings.as_bytes()).unwrap();
         git(&["commit", "--quiet", "--allow-empty", "--message", "start"]);
         path.canonicalize().unwrap()
     }
@@ -90,6 +95,11 @@ impl Setup {
 
 impl Drop for Setup {
     fn drop(&mut self) {
+        if thread::panicking() {
+            // The test may have killed the daemon. A new one ends what that one left behind.
+            let program = env!("CARGO_BIN_EXE_choreographer");
+            let _ = Client::connect_or_start_with(&self.paths, program);
+        }
         self.run(&["daemon", "stop"]);
     }
 }
@@ -116,12 +126,59 @@ pub fn kill(pid: u32, signal: Signal) {
     kill_process(Pid::from_raw(pid as i32).unwrap(), signal).unwrap();
 }
 
+/// Runs the cases of a long test at the same time. Each needs a [`Setup`] of its own.
+pub fn at_once<T: Send>(cases: impl IntoIterator<Item = T>, test: impl Fn(T) + Sync) {
+    let test = &test;
+    thread::scope(|scope| {
+        for case in cases {
+            scope.spawn(move || test(case));
+        }
+    });
+}
+
+/// Only matters when something is broken, so it is long enough for a very busy computer.
+const PATIENCE: Duration = Duration::from_secs(120);
+
+/// Waits for something that the daemon does not announce, such as a file or the end of a process.
+/// Use [`happens`] to ask the daemon.
 pub fn eventually(what: &str, mut check: impl FnMut() -> bool) {
-    let deadline = Instant::now() + Duration::from_secs(30);
+    let deadline = Instant::now() + PATIENCE;
+    let mut pause = Duration::from_millis(5);
     while !check() {
         assert!(Instant::now() < deadline, "timed out: {what}");
-        // Most checks ask the daemon, which starts git each time. Asking more often slows down
-        // all tests that run at the same time.
-        thread::sleep(Duration::from_millis(100));
+        thread::sleep(pause);
+        pause = (pause * 2).min(Duration::from_millis(100));
+    }
+}
+
+/// Asks the daemon again each time it announces a change, until the check succeeds. The client
+/// must have opened the project, or it hears nothing.
+pub fn happens(client: &mut Client, what: &str, check: impl FnMut(&mut Client) -> bool) {
+    let is_news = |event: &Event| !matches!(event, Event::Activity { .. });
+    happens_after(client, what, is_news, check);
+}
+
+/// The same, but only asks again after events that can make a difference.
+pub fn happens_after(
+    client: &mut Client,
+    what: &str,
+    is_news: impl Fn(&Event) -> bool,
+    mut check: impl FnMut(&mut Client) -> bool,
+) {
+    let deadline = Instant::now() + PATIENCE;
+    while !check(client) {
+        assert!(Instant::now() < deadline, "timed out: {what}");
+        // Each question makes the daemon start git, so it is only asked when there is news. The
+        // limit is for the few things that it does not announce.
+        let until = Instant::now() + Duration::from_secs(1);
+        loop {
+            let left = until.saturating_duration_since(Instant::now());
+            // Zero would mean no limit.
+            if left.is_zero() || client.wait(left).unwrap().is_some_and(&is_news) {
+                break;
+            }
+        }
+        // Several events often belong together.
+        thread::sleep(Duration::from_millis(20));
     }
 }

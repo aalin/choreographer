@@ -1,5 +1,5 @@
 use super::*;
-use crate::app::tests::{assignment, event, press, working};
+use crate::app::tests::{NOW, assignment, event, press, working};
 use crate::app::{Action, Message};
 use crate::output::tests::{did, entry};
 use crate::view::tests::{cells, click, sized, texts as rows_of};
@@ -353,14 +353,13 @@ fn the_last_line_says_what_happens_now() {
         AssignmentState::Running,
     );
     let mut running = app.output.log().entries()[0].clone();
-    running.since = Some(Timestamp::now().as_millisecond() - 72_500);
+    running.since = Some(NOW - 72_500);
     app.output.add(running, 0);
     check(&app, &["Running cargo test, 1m 12s"]);
     app.output.clear();
     check(&app, &["There is no output yet"]);
 
-    app.output
-        .add(entry(0, did("Hm")), Timestamp::now().as_millisecond());
+    app.output.add(entry(0, did("Hm")), NOW);
     check(&app, &["Thinking, 0s"]);
     assert!(app.shows_running());
     app.assignments[0] = assignment(1, AssignmentState::Done);
@@ -427,10 +426,11 @@ fn only_changed_entries_are_formatted_and_only_visible_lines_are_drawn() {
     let mut app = app_with(entries, AssignmentState::Done);
     press(&mut app, 'e');
     sized(&app, 120, 40);
-    let start = std::time::Instant::now();
-    for _ in 0..10 {
-        sized(&app, 120, 40);
-    }
-    let time = start.elapsed() / 10;
-    assert!(time.as_millis() < 250, "a frame took {time:?}");
+    let (formatted, _) = app.output.work.take();
+    assert_eq!(formatted, 1000);
+    sized(&app, 120, 40);
+    let (formatted, copied) = app.output.work.take();
+    assert_eq!(formatted, 0);
+    // All entries together have more than 200000 lines.
+    assert!((40..1000).contains(&copied), "{copied} lines");
 }

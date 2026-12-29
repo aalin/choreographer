@@ -75,3 +75,26 @@ debug = "line-tables-only"
 
 [profile.dev.package."*"]
 debug = false
+
+# The TUI tests draw thousands of screens, which takes most of their time without optimization.
+# Only these libraries matter for that. All of them would make a clean build twice as long.
+[profile.dev.package.compact_str]
+opt-level = 1
+
+[profile.dev.package.hashbrown]
+opt-level = 1
+
+[profile.dev.package.kasuari]
+opt-level = 1
+
+[profile.dev.package.ratatui-core]
+opt-level = 1
+
+[profile.dev.package.ratatui-widgets]
+opt-level = 1
+
+[profile.dev.package.unicode-segmentation]
+opt-level = 1
+
+[profile.dev.package.unicode-width]
+opt-level = 1

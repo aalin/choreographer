@@ -89,3 +89,10 @@ Tried on 2026-12-28 with the real Claude Code 2.1.358 and codex-cli 0.180.0 on m
 ## Tests
 
 - **The description of a task is the script** that the [fake agents](../crates/choreographer/tests/support/fake-agent) play. The planner and reviewers play files instead.
+- **Up to three workers run the tests at the same time**, next to builds. A test must therefore not depend on how fast something is:
+  - **Set the time** where code measures it, such as `clock` and `caution` in the TUI's `App`. Do not draw twice and compare if the screen contains a time.
+  - **Wait for an event.** `happens` asks the daemon again when it announces a change, and `eventually` waits for files and processes. Do not sleep and hope. Their limit is long, because it only matters when something is broken.
+  - **Count work instead of measuring time**, such as how many blocks were formatted.
+- **Starting programs is what costs time** in the integration tests, mostly git and `ps`. Opening a project starts git, so do not ask in a loop. `at_once` runs the cases of a long test side by side.
+- **A check that waits needs `INTERRUPTIBLE`.** A shell that waits for a program ignores an interrupt, and the daemon only kills it after 10 seconds.
+- **A few libraries are optimized in `Cargo.toml`**, because the TUI tests draw thousands of screens. All of them would double the time of a clean build.

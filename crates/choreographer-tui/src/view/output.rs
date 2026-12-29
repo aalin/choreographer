@@ -13,7 +13,6 @@ use choreographer_core::activity::{
     What,
 };
 use choreographer_core::assignment::Assignment;
-use jiff::Timestamp;
 use ratatui::Frame;
 use ratatui::layout::Rect;
 use ratatui::style::{Style, Stylize};
@@ -118,6 +117,8 @@ pub fn draw(
                 Some(lines) => all.extend(lines.iter().cloned()),
                 None => all.extend(message(app, entry, width)),
             }
+            #[cfg(test)]
+            app.output.count_work(0, all.len());
             all
         });
         for switch in block.switches.iter().map(|switch| begin + above + switch) {
@@ -177,7 +178,7 @@ fn status(app: &App, width: usize) -> Line<'static> {
         None => "Thinking".into(),
     };
     let since = running.map_or(app.output.since, |entry| entry.since);
-    let now = Timestamp::now().as_millisecond();
+    let now = (app.clock)();
     let time = since.map_or(String::new(), |since| {
         format!(", {}", duration(now - since))
     });

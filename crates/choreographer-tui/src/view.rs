@@ -1336,15 +1336,19 @@ pub(crate) mod tests {
             let start = symbols.windows(wanted.len()).position(|w| w == wanted)?;
             Some((start, start + wanted.len() - 1, row))
         });
-        let shown = sized(app, size.0, size.1);
-        let (first, last, row) = found.unwrap_or_else(|| panic!("no {text:?} in\n{shown}"));
+        let shown = || sized(app, size.0, size.1);
+        let (first, last, row) = found.unwrap_or_else(|| panic!("no {text:?} in\n{}", shown()));
         let has_color = |column: usize| {
             let cell = rows[row].get(column);
             cell.is_some_and(|cell| theme::BUTTONS.contains(&cell.bg))
         };
-        assert!((first..=last).all(has_color), "{text:?} in\n{shown}");
-        assert!(first == 0 || !has_color(first - 1), "{text:?} in\n{shown}");
-        assert!(!has_color(last + 1), "{text:?} in\n{shown}");
+        assert!((first..=last).all(has_color), "{text:?} in\n{}", shown());
+        assert!(
+            first == 0 || !has_color(first - 1),
+            "{text:?} in\n{}",
+            shown()
+        );
+        assert!(!has_color(last + 1), "{text:?} in\n{}", shown());
         (first as u16, last as u16, row as u16)
     }
 

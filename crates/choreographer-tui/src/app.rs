@@ -268,6 +268,8 @@ pub struct App {
     pub after: Option<After>,
     /// How long a button of a decision has to be visible before it reacts to a click.
     pub caution: Duration,
+    /// The time in milliseconds since the Unix epoch. Tests stop it.
+    pub clock: fn() -> i64,
     /// The request that stops the project before the TUI closes.
     pub stop_request: Option<u64>,
 }
@@ -328,6 +330,7 @@ impl App {
             confirming: None,
             after: None,
             caution: CAUTION,
+            clock: now,
             stop_request: None,
         }
     }
@@ -2051,7 +2054,7 @@ impl App {
                     self.forget_ended();
                 }
                 if self.followed == Some(assignment) {
-                    self.output.add(*entry, now());
+                    self.output.add(*entry, (self.clock)());
                 }
             }
             Event::PlanChanged { plan } => self.set_plan(plan),
@@ -2265,12 +2268,16 @@ pub mod tests {
         }
     }
 
+    /// The time in all tests.
+    pub const NOW: i64 = 1_800_000_000_000;
+
     pub fn opened(state: ProjectState, untrusted: &[&str]) -> App {
         let mut app = App::new("/work/demo".into());
         // Tests click faster than anybody.
         app.caution = Duration::ZERO;
         // Tests can be slow when the computer is busy.
         app.selecting.get_mut().again = Duration::from_secs(3600);
+        app.clock = || NOW;
         app.update(Message::Connected);
         let mut project = project(state);
         project.untrusted = untrusted.iter().map(|c| (*c).to_owned()).collect();

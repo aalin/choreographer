@@ -161,6 +161,28 @@ impl Client {
         }
     }
 
+    /// Waits for an event that has not arrived yet, but not longer than `patience`. Events that
+    /// arrived before the last reply are older than that reply, so they do not count.
+    /// [`Self::next_event`] still returns all of them.
+    pub fn wait(&mut self, patience: Duration) -> io::Result<Option<&Event>> {
+        let stream = &self.sender.stream;
+        stream.set_read_timeout(Some(patience))?;
+        // This takes nothing away, so an event that arrives in parts is not lost.
+        let arrived = self.receiver.0.fill_buf().map(|_| ());
+        stream.set_read_timeout(None)?;
+        match arrived {
+            Err(error) if matches!(error.kind(), ErrorKind::WouldBlock | ErrorKind::TimedOut) => {
+                return Ok(None);
+            }
+            other => other?,
+        }
+        match self.receiver.next()? {
+            ServerMessage::Event(event) => self.events.push_back(event),
+            ServerMessage::Response { .. } => return Ok(None),
+        }
+        Ok(self.events.back())
+    }
+
     /// Separates sending from receiving, for clients that do both at the same time.
     pub fn split(self) -> (Sender, Receiver) {
         (self.sender, self.receiver)

@@ -152,6 +152,12 @@ impl Choice {
         self.since = Instant::now();
     }
 
+    /// As if the current topic had been there for this much longer.
+    #[cfg(test)]
+    pub fn pass(&mut self, time: Duration) {
+        self.since -= time;
+    }
+
     pub fn topics(&self) -> &[Topic] {
         &self.topics
     }
@@ -471,13 +477,14 @@ mod tests {
     #[test]
     fn enter_does_nothing_just_after_the_question_has_appeared() {
         let mut choice = Choice::new(vec![topic(&["a"], false), topic(&["b"], false)]);
-        let caution = Duration::from_millis(40);
+        // Longer than any test takes.
+        let caution = Duration::from_secs(3600);
         for _ in 0..3 {
             assert_eq!(choice.key(KeyCode::Enter.into(), caution), Outcome::TooSoon);
-            std::thread::sleep(caution / 4);
+            choice.pass(caution / 2);
         }
         assert_eq!(choice.chosen(0), None);
-        std::thread::sleep(caution);
+        choice.pass(caution);
         assert_eq!(choice.key(KeyCode::Enter.into(), caution), Outcome::Done);
         // The next question has just appeared, too.
         assert_eq!(choice.key(KeyCode::Enter.into(), caution), Outcome::TooSoon);

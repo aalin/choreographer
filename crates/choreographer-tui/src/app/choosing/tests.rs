@@ -107,8 +107,9 @@ fn a_key_from_before_the_question_sends_nothing() {
     // The same after the help or a confirmation has covered it.
     for (open, close) in [('?', KeyCode::Enter), ('S', KeyCode::Enter)] {
         let mut app = asking(simple());
-        app.caution = Duration::from_millis(100);
-        std::thread::sleep(app.caution);
+        app.caution = Duration::from_secs(3600);
+        let asked = app.choices.open.unwrap();
+        app.choices.get(asked).unwrap().choice.pass(app.caution);
         press(&mut app, open);
         key(&mut app, close);
         assert_eq!(key(&mut app, KeyCode::Enter), [], "{open}");
