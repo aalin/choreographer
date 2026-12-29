@@ -1,0 +1,109 @@
+# Choreographer
+
+Choreographer runs several coding agents in parallel. A planner keeps a graph of tasks, workers do them in separate git worktrees, and reviewed work is merged into the branch `choreographer/integration`. A background daemon owns the agents and all data. The TUI, the commands and the MCP server are its clients.
+
+## How to find your way
+
+- Start with the map below, then search for the symbol and read only that part. `rg '^//!' crates/<crate>/src` shows what each module is for.
+- Never read these files as a whole: `workers.rs` (integration tests), `app.rs` and `view.rs` in the TUI, `server.rs`, `store.rs`, `runs.rs` and `worktree.rs` in the daemon, `graph.rs` in the core, `mcp.rs`.
+- Unit tests are in `mod tests` at the end of a file, or in `tests.rs` in the directory of the module. In `app.rs` and `view.rs` they are more than half of the file.
+
+## Crates
+
+All are in `crates/`.
+
+- `choreographer-core`: domain types, graph rules, scheduling and the protocol. No I/O.
+- `choreographer-daemon`: storage, processes, git, worktrees, settings, and the adapters for Claude Code and Codex.
+- `choreographer-client`: connects to the daemon and starts it, knows where files are (`paths.rs`), starts programs (`start.rs`).
+- `choreographer-syntax`: finds keywords, strings and so on in code. It knows no colors.
+- `choreographer-tui`: the terminal client.
+- `choreographer`: the binary with its commands (`main.rs`), the MCP server (`mcp.rs`) and the integration tests.
+
+## Where changes begin
+
+### TUI (`crates/choreographer-tui/src`)
+
+`App` in `app.rs` has the state and reacts, without terminal or network. `view.rs` draws it. `lib.rs` connects both to the terminal and the daemon, and carries out each `Action`.
+
+- **Key:** `App::key` in `app.rs`, or what it calls: `decide` (answers to what needs the user), `review_key`, `board_key`. Keys of a text box are in `form.rs` and `editor.rs`. The hints at the bottom come from `hints`, `pane_hints`, `details_hints`, `work_hints` and `form_hints` in `view.rs`.
+- **Button:** draw it with the styles in `view/style.rs` and record its place with `app.hits.borrow_mut().add(area, Target::...)`. `Target` is in `mouse.rs`, and `App::activate` does what a click means. `Target::Key` does the same as a key.
+- **Question before an action:** `Confirm` and `App::confirmed` in `app.rs`, drawn by `view/decision.rs`.
+- **View in the middle pane:** `View` with `View::name`, `App::views` and `App::show_view` in `app.rs`, then `draw_details` in `view/details.rs`. Search for `View::SoFar` to see every place that a view needs.
+- **Other parts of the screen:** `view/status.rs` (top), `view/plan.rs` (list of tasks), `view/chat.rs` (conversation), `view/board.rs`, `view/graph.rs`, `view/review.rs`, `view/output.rs`, `view/find.rs` (search). The state of most is in a module of the same or a similar name next to `view.rs` or in `app/`.
+- **Names and symbols of states:** `view/state.rs`. **Text boxes:** `Purpose` in `form.rs` and `App::submit`.
+- **Colors:** `theme.rs`. **Help:** `view/help.rs`. **Movement:** `animation.rs`. **Markdown:** `markdown.rs`.
+- **What arrives from the daemon:** `App::event` for events, `App::response` for replies.
+
+### Between client and daemon
+
+- **Command, reply or event:** `Command`, `Reply` and `Event` in `crates/choreographer-core/src/protocol.rs`. `State::execute` in the daemon's `server.rs` handles commands. `State::publish` sends events.
+- **Command of the program**, such as `choreographer status`: `Action` in `crates/choreographer/src/main.rs`.
+
+### Tools for agents
+
+1. The schema: `worker_tools`, `planning_tools` (planner and connected agents) or `user_tools` (only connected agents) in `crates/choreographer/src/mcp.rs`. `tools` chooses by role and has those that only the planner gets, and `read_call` turns a call into a message.
+2. The message in `protocol.rs`: `WorkerCall`, `PlanCall`, `TalkCall` or `ControlCall`.
+3. What it does in the daemon: `State::report` and `State::control_call` in `server.rs`, `State::plan_call` and `State::talk_call` in `planner.rs`.
+4. `Role::tools` in the daemon's `agent.rs` allows it. Tools for connected agents are described in `docs/mcp.md`.
+
+A new kind of change to the plan is an `Edit` in the core's `graph.rs`, which also decides if it needs approval.
+
+### Daemon (`crates/choreographer-daemon/src`)
+
+- **What agents are told:** `WORKER`, `PLANNER`, `REVIEWER` and `COMPARER` in `agent.rs`. The message of a single run is made by `prompt` and `review_prompt` in `runs.rs`, and by `prepare_turn` in `planner.rs`.
+- **How agents are started and their output is read:** `agent/claude.rs` and `agent/codex.rs`, with what they share in `agent.rs`. `supervise.rs` watches a run, with limits and stopping. `process.rs` finds and ends its processes.
+- **Runs:** `runs.rs` works, checks, reviews and merges. `start_next` and `start_merge` in `server.rs` start them. What follows when a run ends is in the core's `assignment.rs` (`after_run`, `after_review`, `after_merge`), and what starts next in its `scheduler.rs`.
+- **Git:** `worktree.rs` (worktrees, diffs, merging), `commits.rs` (messages), `promote.rs` (from the integration branch to main).
+- **Database:** `store.rs` and `store/`. For a change of the schema, add an entry at the end of `MIGRATIONS`. Never change an existing one.
+- **Settings:** `GlobalConfig` and `ProjectConfig` in `config.rs`. What the TUI needs of them goes through `ClientSettings` in `protocol.rs`. README, "Settings", lists all of them.
+- **Turns for heavy commands:** `turns.rs`.
+
+## Rules
+
+- **Raise `PROTOCOL` in `protocol.rs` by one** if older programs cannot read a changed message, and say in the summary that the daemon must be restarted. Git reports no conflict if two changes raise it to the same number, so compare it with the merged work when yours is adapted.
+- **Colors are constants in `theme.rs`**, named by what they mean. No other file mentions a concrete color.
+- **What looks like a button must react, and every action has a key.** The hints, `view/help.rs` and the README change with it.
+- **Texts for the user are plain and short**, with the same words everywhere. Take the names of states from `view/state.rs`.
+- **Start programs only with `choreographer_client::start`**, also in tests. Clippy rejects other ways, and `start.rs` says why.
+- **The core does no I/O**, and only the daemon opens the database.
+- **Texts of agents and commands can contain anything.** Clean them with `text.rs` in the daemon before they reach a client.
+- **Nothing may depend on how fast a test runs.** Set the time or wait for an event. See "Tests" in `docs/quirks.md`.
+
+## Tests
+
+Write few and focused tests, and run only those of your change. One passing run is enough: Choreographer runs the complete `bin/check` when you hand in the work, so do not run it yourself.
+
+Everything printed stays in your context. `-q` and `tail` leave only failures and the end:
+
+```sh
+# one unit test, by a part of its name
+timeout 600 cargo test -q -p choreographer-tui --lib exactly_what_looks_like 2>&1 | tail -n 40
+# one integration test: starts a real daemon with a scripted agent, so only if you need it
+timeout 600 cargo test -q -p choreographer --test daemon files_are_only_accessible 2>&1 | tail -n 40
+# the lints of one crate, and the format
+timeout 600 cargo clippy -q -p choreographer-tui --all-targets -- -D warnings 2>&1 | tail -n 40
+cargo fmt --all
+```
+
+- The binary `choreographer` has no library: use `--bins` instead of `--lib` for `mcp.rs`.
+- Integration tests are in `crates/choreographer/tests`: `daemon.rs`, `workers.rs` (from a task to a commit) and `turns.rs`. The scripted agents are in `support/`. In the sandbox of Claude Code they fail with "it did not start", because the daemon cannot open its socket. That is no mistake in your change.
+- Useful for tests of the TUI: `app::tests` creates states (`opened`, `working`, `press`), and `view::tests` draws and clicks (`sized`, `click`).
+- `bin/try-tui` shows the TUI with sample data in a temporary home. Use it only if the result is visible.
+- Never touch the user's own daemon or data: do not run `choreographer` without a `CHOREOGRAPHER_HOME` of your own.
+- Do not create other build directories. Each takes gigabytes.
+- Put temporary files into your own directory from `mktemp -d`. The temporary directory is shared with other sessions.
+
+## Documents
+
+Search in them for your topic instead of reading them as a whole.
+
+- `docs/architecture.md`: terms, and why things are as they are. Before you change how something works.
+- `docs/quirks.md`: surprises with agents, processes, git, terminals and tests. Before you work on one of these, or when something behaves strangely.
+- `docs/mcp.md`: setup, tools and limits of connected agents. When you change their tools.
+- `docs/lessons-risks-questions.md`: known risks and open questions. When you make a decision about the product.
+- `docs/decisions/`: experiments with Claude Code (0001), Codex (0002), stopping agents (0003) and worktrees with build output (0004). Before you change those parts.
+- `README.md`: how the program is used. When the user will see your change.
+
+## Keep this file up to date
+
+If you move, rename or add something that is named here, change its line in the same work. Nothing about single tasks or history belongs here. Every agent reads this file at every step, so keep it below 120 lines and 1,500 words.
