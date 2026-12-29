@@ -4,18 +4,21 @@ use super::{UNSENT, cut, draw_rows, draw_scrollbar, from_edge, wrap};
 use crate::app::App;
 use crate::form::Purpose;
 use crate::mouse::Target;
-use crate::review::{Kind, Reviewing};
-use crate::theme;
+use crate::review::{Kind, Marks, Reviewing};
+use crate::theme::{self, Color};
 use choreographer_core::assignment::Fit;
 use ratatui::Frame;
 use ratatui::layout::{Constraint, Layout, Rect};
 use ratatui::style::{Style, Stylize};
-use ratatui::text::Line;
+use ratatui::text::{Line, Span};
 use ratatui::widgets::Paragraph;
 use std::collections::BTreeMap;
+use unicode_segmentation::UnicodeSegmentation;
 
 /// The columns for a line number and the sign of a change.
 const MARGIN: usize = 8;
+/// How many spaces [`wrap`] shows for a tab.
+const TAB: usize = 4;
 
 pub fn draw_review(frame: &mut Frame<'_>, app: &App, reviewing: &Reviewing, area: Rect) {
     // The file of the cursor stays visible, also in the middle of a long change.
@@ -138,10 +141,12 @@ fn row_with_comment(
 ) -> Vec<Line<'static>> {
     let mut lines = row_lines(app, reviewing, index, width);
     if index == reviewing.cursor {
-        lines = lines
-            .into_iter()
-            .map(|line| line.bg(theme::CURSOR))
-            .collect();
+        for line in &mut lines {
+            line.style.bg = Some(theme::CURSOR);
+            for span in line.spans.iter_mut().filter(|span| is_changed(span)) {
+                span.style.bg = Some(theme::CURSOR_WORD);
+            }
+        }
     }
     let mut add = |comment: &str, style: Style| {
         let comment = wrap(comment, width.saturating_sub(MARGIN + 2)).into_iter();
@@ -180,7 +185,7 @@ fn summary_lines(
 
 fn row_lines(app: &App, reviewing: &Reviewing, index: usize, width: usize) -> Vec<Line<'static>> {
     let row = &reviewing.rows[index];
-    let (sign, color, style) = match row.kind {
+    let (sign, color, style, changed) = match row.kind {
         Kind::Summary => return summary_lines(app, reviewing, index, width),
         Kind::Text => return plain(&row.text, width, Style::new()),
         Kind::Passed => return plain(&row.text, width, Style::new().fg(theme::DONE)),
@@ -193,14 +198,23 @@ fn row_lines(app: &App, reviewing: &Reviewing, index: usize, width: usize) -> Ve
         }
         Kind::Hunk => return plain(&row.text, width, Style::new().fg(theme::LOCATION)),
         Kind::Note => return plain(&row.text, width, Style::new().fg(theme::SECONDARY)),
-        Kind::Added => ('+', theme::ADDED, Style::new().bg(theme::ADDED_LINE)),
-        Kind::Removed => ('-', theme::REMOVED, Style::new().bg(theme::REMOVED_LINE)),
-        Kind::Context => (' ', theme::TEXT, Style::new()),
+        Kind::Added => {
+            let style = Style::new().bg(theme::ADDED_LINE);
+            ('+', theme::ADDED, style, theme::ADDED_WORD)
+        }
+        Kind::Removed => {
+            let style = Style::new().bg(theme::REMOVED_LINE);
+            ('-', theme::REMOVED, style, theme::REMOVED_WORD)
+        }
+        Kind::Context => (' ', theme::TEXT, Style::new(), theme::PANE),
     };
     let number = row.number.map(|number| number.to_string());
     let mut number = format!("{:>5} ", number.unwrap_or_default());
     let mut sign = format!("{sign} ");
-    let text = plain(&row.text, width.saturating_sub(MARGIN), style);
+    let mut text = plain(&row.text, width.saturating_sub(MARGIN), style);
+    if let Some(marks) = reviewing.marks(index) {
+        mark(&mut text, &row.text, marks, changed);
+    }
     let text = text.into_iter().map(|line| {
         let mut line = line;
         let margin = |text: &mut String| {
@@ -225,11 +239,61 @@ fn plain(text: &str, width: usize, style: Style) -> Vec<Line<'static>> {
     lines.map(|line| Line::styled(line, style)).collect()
 }
 
+/// Whether these are words that changed within a line.
+fn is_changed(span: &Span<'_>) -> bool {
+    [Some(theme::ADDED_WORD), Some(theme::REMOVED_WORD)].contains(&span.style.bg)
+}
+
+/// Colors the lines that a line of code was broken into. `changed` is the background of the words
+/// that changed.
+fn mark(lines: &mut [Line<'static>], code: &str, marks: &Marks, changed: Color) {
+    if marks.tokens.is_empty() && marks.changed.is_empty() {
+        return;
+    }
+    let mut place = 0;
+    let mut spaces = 0;
+    for line in lines {
+        let text = std::mem::take(&mut line.spans);
+        let text: String = text.iter().map(|span| &*span.content).collect();
+        for symbol in text.graphemes(true) {
+            let mut style = Style::new();
+            let next = marks.tokens.partition_point(|t| t.range.end <= place);
+            let token = marks.tokens.get(next);
+            if let Some(token) = token.filter(|token| token.range.start <= place) {
+                style = style.fg(theme::syntax(token.kind));
+            }
+            if marks.changed.iter().any(|range| range.contains(&place)) {
+                style = style.bg(changed);
+            }
+            match line.spans.last_mut() {
+                Some(last) if last.style == style => last.content.to_mut().push_str(symbol),
+                _ => line.spans.push(Span::styled(symbol.to_owned(), style)),
+            }
+            // A tab became several spaces.
+            if code.as_bytes().get(place) == Some(&b'\t') {
+                spaces += 1;
+                if spaces == TAB {
+                    (place, spaces) = (place + 1, 0);
+                }
+            } else {
+                place += symbol.len();
+            }
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
+    use crate::app::App;
     use crate::app::tests::reviewing;
+    use crate::review::{Kind, Reviewing};
+    use crate::theme::{self, Color, Mode};
     use crate::view::tests::sized;
     use choreographer_core::assignment::{Fit, Misfit};
+    use ratatui::Terminal;
+    use ratatui::backend::TestBackend;
+    use ratatui::buffer::{Buffer, Cell};
+    use ratatui::style::Modifier;
 
     #[test]
     fn the_review_says_if_it_is_not_sure_that_the_work_fits() {
@@ -254,5 +318,145 @@ mod tests {
         *app.assignments[0].fit = Fit::Misfit(Misfit::Conflicts(vec!["src/a.rs".into()]));
         app.assignments[0].problem = Some("It did not fit 3 times.".into());
         assert!(sized(&app, 80, 24).contains("It did not fit 3 times."));
+    }
+
+    /// A review of this change, with the cursor on the file.
+    fn changing(file: &str, hunk: &str) -> App {
+        let mut app = reviewing();
+        let id = app.assignments[0].id;
+        let mut review = app.reviews[&id].review.clone();
+        review.diff = format!("diff --git a/{file} b/{file}\n{hunk}");
+        let mut reviewing = Reviewing::new(review, "Done");
+        reviewing.move_to_file(true);
+        app.reviews.insert(id, reviewing);
+        app
+    }
+
+    fn drawn(app: &App, width: u16) -> Buffer {
+        let mut terminal = Terminal::new(TestBackend::new(width, 40)).unwrap();
+        terminal
+            .draw(|frame| crate::view::draw(frame, app))
+            .unwrap();
+        terminal.backend().buffer().clone()
+    }
+
+    /// The cells of the first place with this text.
+    fn cells<'a>(buffer: &'a Buffer, text: &str) -> &'a [Cell] {
+        let symbols: Vec<_> = text.chars().map(String::from).collect();
+        let mut places = buffer.content.windows(symbols.len());
+        let place = places.find(|cells| cells.iter().zip(&symbols).all(|(c, s)| c.symbol() == s));
+        place.unwrap_or_else(|| panic!("{text} is not in {buffer:?}"))
+    }
+
+    fn colors(buffer: &Buffer, text: &str) -> (Color, Color) {
+        let cells = cells(buffer, text);
+        let colors = (cells[0].fg, cells[0].bg);
+        let same = cells.iter().all(|cell| (cell.fg, cell.bg) == colors);
+        assert!(same, "{text} has several colors: {cells:?}");
+        colors
+    }
+
+    const SAVE: &str = "@@ -4,3 +4,3 @@\n fn other() {\n-\tsave(\"größe\", 12);\n+\tsave(\"größe\", 345);\n+\tlet all = 6;";
+
+    #[test]
+    fn code_has_colors_on_the_background_of_its_change() {
+        let app = changing("src/a.rs", SAVE);
+        let buffer = drawn(&app, 160);
+        let color = |kind| theme::syntax(kind);
+        use choreographer_syntax::Kind::{Function, Keyword, Literal, String};
+        assert_eq!(colors(&buffer, "fn").0, color(Keyword));
+        for (text, expected) in [
+            ("save", (color(Function), theme::REMOVED_LINE)),
+            ("\"größe\"", (color(String), theme::REMOVED_LINE)),
+            ("12", (color(Literal), theme::REMOVED_WORD)),
+            ("345", (color(Literal), theme::ADDED_WORD)),
+            ("let", (color(Keyword), theme::ADDED_LINE)),
+            ("- ", (theme::REMOVED, theme::REMOVED_LINE)),
+        ] {
+            assert_eq!(colors(&buffer, text), expected, "{text}");
+        }
+        // Without a known language, only the change has colors.
+        let buffer = drawn(&changing("src/a.txt", SAVE), 160);
+        assert_eq!(colors(&buffer, "save"), (theme::TEXT, theme::REMOVED_LINE));
+        assert_eq!(colors(&buffer, "345"), (theme::TEXT, theme::ADDED_WORD));
+    }
+
+    #[test]
+    fn the_cursor_is_visible_on_the_whole_line() {
+        let mut app = changing("src/a.rs", SAVE);
+        let id = app.assignments[0].id;
+        app.reviews.get_mut(&id).unwrap().move_by(3);
+        for (mode, marks) in [(Mode::Full, 0), (Mode::Basic, 1), (Mode::None, 1)] {
+            let mut buffer = drawn(&app, 160);
+            assert_eq!(colors(&buffer, "save").1, theme::CURSOR);
+            assert_eq!(colors(&buffer, "12").1, theme::CURSOR_WORD);
+            mode.apply(&mut buffer);
+            for text in ["save(\"größe\", ", "12", ");      "] {
+                let cells = cells(&buffer, text).iter();
+                let marked = cells.filter(|c| c.modifier.contains(Modifier::REVERSED));
+                assert_eq!(marked.count(), marks * text.chars().count(), "{text}");
+            }
+        }
+    }
+
+    #[test]
+    fn with_few_colors_only_the_change_is_visible() {
+        for mode in [Mode::Basic, Mode::None] {
+            // The same without colors for the code.
+            let [mut code, mut text] =
+                ["src/a.rs", "src/a.zz"].map(|file| drawn(&changing(file, SAVE), 160));
+            mode.apply(&mut code);
+            mode.apply(&mut text);
+            for (code, text) in code.content.iter().zip(&text.content) {
+                assert_eq!((code.fg, code.bg), (text.fg, text.bg));
+                assert_eq!(code.modifier, text.modifier);
+            }
+            let is_bold = |text| {
+                let modifier = cells(&code, text)[0].modifier;
+                modifier.contains(Modifier::BOLD)
+            };
+            assert!(is_bold("345") && is_bold("+ ") && !is_bold("save"));
+        }
+        let mut buffer = drawn(&changing("src/a.rs", SAVE), 160);
+        Mode::Basic.apply(&mut buffer);
+        let [removed, added] = ["save", "let"].map(|text| colors(&buffer, text));
+        assert_ne!(removed, added);
+    }
+
+    #[test]
+    fn a_long_line_keeps_its_colors_when_it_wraps() {
+        let string = format!("\"{}\"", "\t日本 größe".repeat(12));
+        let hunk = format!("@@ -4 +4 @@\n+\tlet name = {string};\n+\tlet z = 1;");
+        for file in ["src/a.rs", "src/a.zz"] {
+            let app = changing(file, &hunk);
+            let reviewing = &app.reviews[&app.assignments[0].id];
+            let is_added = |index: &usize| reviewing.rows[*index].kind == Kind::Added;
+            let index = (0..reviewing.rows.len()).find(is_added).unwrap();
+            let text = &reviewing.rows[index].text;
+            for width in [9, 20, 33, 60, 500] {
+                let lines = super::row_lines(&app, reviewing, index, width);
+                let wrapped = super::wrap(text, width - super::MARGIN);
+                assert_eq!(lines.len(), wrapped.len());
+                let mut colored = String::new();
+                for (line, wrapped) in lines.iter().zip(&wrapped) {
+                    let spans = &line.spans[2..];
+                    let shown: String = spans.iter().map(|span| &*span.content).collect();
+                    assert_eq!(shown, *wrapped, "the text is the same as before");
+                    let color = theme::syntax(choreographer_syntax::Kind::String);
+                    let strings = spans.iter().filter(|span| span.style.fg == Some(color));
+                    colored.extend(strings.map(|span| &*span.content));
+                }
+                let expected = if file.ends_with("rs") { &*string } else { "" };
+                assert_eq!(colored, expected.replace('\t', "    "));
+            }
+        }
+    }
+
+    #[test]
+    fn code_sends_nothing_to_the_terminal() {
+        let hunk = "@@ -4 +4 @@\n+let a = \"\u{1b}[31m\u{7}\u{202e}x\u{9b}\";\u{0}";
+        let buffer = drawn(&changing("src/a.rs", hunk), 160);
+        let mut symbols = buffer.content.iter().flat_map(|cell| cell.symbol().chars());
+        assert!(!symbols.any(crate::links::is_unsafe));
     }
 }

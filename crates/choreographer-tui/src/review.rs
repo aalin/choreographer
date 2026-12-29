@@ -1,7 +1,11 @@
 //! Reading finished work and collecting comments on it.
 
+mod code;
+
 use crate::markdown::visible_lines;
 use choreographer_core::assignment::Review;
+use code::Code;
+pub use code::Marks;
 use std::cell::Cell;
 use std::collections::BTreeMap;
 
@@ -34,6 +38,7 @@ pub struct Row {
 pub struct Reviewing {
     pub review: Review,
     pub rows: Vec<Row>,
+    code: Code,
     pub summary: String,
     /// The lines of the summary with which the first rows start.
     pub summary_lines: Vec<usize>,
@@ -78,6 +83,7 @@ impl Reviewing {
         rows.extend(diff);
         Self {
             review,
+            code: Code::new(&rows),
             rows,
             summary: summary.into(),
             summary_lines,
@@ -85,6 +91,11 @@ impl Reviewing {
             top: Cell::new(0),
             comments: BTreeMap::new(),
         }
+    }
+
+    /// What is special in a line of code.
+    pub fn marks(&self, row: usize) -> Option<&Marks> {
+        self.code.marks(&self.rows, row)
     }
 
     pub fn move_by(&mut self, step: isize) {

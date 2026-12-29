@@ -54,7 +54,7 @@ cd "$temp/shop"
 git init --quiet
 git config user.name "Sample"
 git config user.email "sample@example.invalid"
-mkdir src
+mkdir src web scripts
 cat >src/orders.rs <<'END'
 pub struct Order {
     pub id: u64,
@@ -64,6 +64,27 @@ pub struct Order {
 pub fn save(order: &Order) {
     todo!()
 }
+END
+# Changed later, so that a review has several languages.
+cat >web/orders.js <<'END'
+// Shows the orders of a customer.
+export async function show(customer) {
+  const response = await fetch("/orders?customer=" + customer.id);
+  const orders = await response.json();
+  return orders.map((order) => `<li>${order.id}</li>`);
+}
+END
+cat >shop.toml <<'END'
+# The settings of the shop.
+name = "Shop"
+storage = "memory"
+max_orders = 100
+END
+cat >scripts/backup <<'END'
+#!/bin/sh
+# Copies all orders.
+set -e
+cp orders.txt "backup/orders.txt"
 END
 cat >check <<'END'
 #!/bin/sh
@@ -107,6 +128,40 @@ pub fn load(database: &Database, id: u64) -> Option<Order> {
     let total = database.find("orders", id)?;
     Some(Order { id, total })
 }
+CODE
+	cat > web/orders.js <<'CODE'
+// Shows the last orders of a customer.
+export async function show(customer, limit = 20) {
+  const response = await fetch(`/orders?customer=${customer.id}&limit=${limit}`);
+  if (!response.ok) {
+    throw new Error("The orders could not be loaded");
+  }
+  const orders = await response.json();
+  return orders.map((order) => `<li>${order.id}: ${order.total}</li>`);
+}
+CODE
+	cat > shop.toml <<'CODE'
+# The settings of the shop.
+name = "Shop"
+storage = "sqlite"
+max_orders = 5000
+
+[database]
+path = "data/shop.db"
+read_only = false
+CODE
+	cat > scripts/backup <<'CODE'
+#!/bin/sh
+# Copies the database with all orders.
+set -eu
+target="backup/$(date +%F).db"
+sqlite3 data/shop.db ".backup '$target'" || exit 1
+echo "Saved $target"
+CODE
+	cat > src/totals.py <<'CODE'
+def total(orders, tax=0.19):
+    """Returns the sum of all orders, with tax."""
+    return round(sum(order["total"] for order in orders) * (1 + tax), 2)
 CODE
 else
 	report "$steps,\"Make the changes from your review\"" 3 "I read your comments and start with the first one." >/dev/null
@@ -254,6 +309,21 @@ I propose **one more task**, and a *small* change to ~~all orders~~ the refund i
 fn total(order: &Order, coupon: Coupon) -> u64 {
     order.total.saturating_sub(coupon.value)
 }
+```
+
+A coupon looks like this, and `./shop coupons` lists all of them:
+
+```json
+{ "code": "SUMMER", "value": 5, "valid": true }
+```
+
+```sh
+# Only those that nobody used yet
+./shop coupons --unused | sort | head -n 5
+```
+
+```
+SUMMER  5
 ```
 
 | Order | Coupon | What the customer pays |

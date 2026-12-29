@@ -2956,7 +2956,8 @@ pub(crate) mod tests {
                 let is_button = theme::BUTTONS.contains(&full.bg);
                 assert_eq!(basic.bg != DEFAULT, is_button);
                 assert_eq!((none.fg, none.bg), (DEFAULT, DEFAULT));
-                let is_marked = [theme::CURSOR, theme::SELECTED_TEXT].contains(&full.bg);
+                let is_marked =
+                    [theme::CURSOR, theme::CURSOR_WORD, theme::SELECTED_TEXT].contains(&full.bg);
                 let is_reversed = none.modifier.contains(Modifier::REVERSED);
                 assert_eq!(is_reversed, is_button || is_marked);
             }
@@ -3221,7 +3222,10 @@ pub(crate) mod tests {
         let shown = cells(&app, 120, 40);
         let is_added = |row: &Vec<ratatui::buffer::Cell>| row[31].bg == theme::ADDED_LINE;
         let row = shown.iter().position(is_added).unwrap();
-        assert!(shown[row][31..81].iter().all(|c| c.bg == theme::ADDED_LINE));
+        // Words that changed have another shade.
+        let shades = [theme::ADDED_LINE, theme::ADDED_WORD];
+        assert!(shown[row][31..81].iter().all(|c| shades.contains(&c.bg)));
+        assert!([31, 80].map(|column| shown[row][column].bg) == [theme::ADDED_LINE; 2]);
         for column in [31, 80] {
             let mut app = reviewing();
             press(&mut app, '2');

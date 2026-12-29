@@ -461,3 +461,49 @@ fn a_text_is_formatted_once_and_forgotten_when_it_is_not_drawn() {
     assert!(markdown.links().find(mark).is_none());
     assert!(!Rc::ptr_eq(&first, &format()));
 }
+
+#[test]
+fn code_blocks_use_the_language_of_their_fence() {
+    use choreographer_syntax::Kind::{Keyword, Literal};
+    let colored = |source: &str| {
+        let parts = styled(source).into_iter();
+        let parts = parts.filter(|(_, color, _)| {
+            ![Some(theme::CODE), Some(theme::TEXT), Some(theme::SECONDARY)].contains(color)
+        });
+        let parts = parts.map(|(text, color, _)| (text, color.unwrap()));
+        parts.collect::<Vec<_>>()
+    };
+    let expected = [
+        ("let".to_owned(), theme::syntax(Keyword)),
+        ("12".to_owned(), theme::syntax(Literal)),
+    ];
+    for info in ["rust", "rs", "Rust,ignore", "rust title=\"x\"", " rust"] {
+        let source = format!("```{info}\nlet größe = 12;\n```");
+        assert_eq!(colored(&source), expected, "{info}");
+        // The text stays the same.
+        assert_eq!(lines(&source, 40), lines("```\nlet größe = 12;\n```", 40));
+    }
+    for source in [
+        "```\nlet a = 12;\n```",
+        "```cobol\nlet a = 12;\n```",
+        "    let a = 12;",
+    ] {
+        assert_eq!(colored(source), [], "{source}");
+    }
+    // A block that was never closed, and one in a list.
+    assert_eq!(colored("```rust\nlet größe = 12;"), expected);
+    assert_eq!(
+        colored("- a\n  ```rust\n  let größe = 12;\n  ```"),
+        expected
+    );
+}
+
+#[test]
+fn colored_code_wraps_like_other_code() {
+    let code = "\tlet name = \"日本 größe\"; // a longer comment\n\n\tlet b = 1;";
+    for width in [3, 9, 16, 40] {
+        let [colored, plain] =
+            ["rust", ""].map(|info| lines(&format!("```{info}\n{code}\n```"), width));
+        assert_eq!(colored, plain);
+    }
+}

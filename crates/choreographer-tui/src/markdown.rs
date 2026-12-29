@@ -9,6 +9,7 @@ mod layout;
 
 use crate::links::{Address, Links, is_unsafe};
 use crate::theme;
+use choreographer_syntax::{Language, Lines, Token, highlight};
 use layout::Spans;
 use pulldown_cmark::{
     Alignment, CodeBlockKind, Event, HeadingLevel, LinkType, Options, Parser, Tag, TagEnd,
@@ -121,6 +122,7 @@ fn format(source: &str, width: usize, links: &Links) -> Text {
         address_end: 0,
         definitions,
         code: None,
+        has_slow_code: false,
         table: None,
     };
     for (event, range) in parser.into_offset_iter() {
@@ -134,6 +136,21 @@ fn format(source: &str, width: usize, links: &Links) -> Text {
         links: formatter.numbers,
         is_used: true,
     }
+}
+
+/// A line of code in its colors.
+fn code_spans(line: &str, tokens: &[Token]) -> Spans {
+    let style = Style::new().fg(theme::TEXT);
+    let mut spans = Spans::new();
+    let mut end = 0;
+    for token in tokens {
+        spans.push(Span::styled(line[end..token.range.start].to_owned(), style));
+        let text = line[token.range.clone()].to_owned();
+        spans.push(text.fg(theme::syntax(token.kind)));
+        end = token.range.end;
+    }
+    spans.push(Span::styled(line[end..].to_owned(), style));
+    spans
 }
 
 /// What gives all lines inside it something at their start.
@@ -153,6 +170,12 @@ struct OpenLink {
     address: String,
     /// It has an address that may be opened.
     is_link: bool,
+    text: String,
+}
+
+struct Code {
+    first_line: usize,
+    language: Option<Language>,
     text: String,
 }
 
@@ -187,8 +210,9 @@ struct Formatter<'a> {
     /// Definitions of links that were not reached yet, from the last to the first. The parser
     /// leaves them out, but no text may disappear.
     definitions: Vec<Range<usize>>,
-    /// The first line of a code block, and its text.
-    code: Option<(usize, String)>,
+    code: Option<Code>,
+    /// The code of a block took too long, so the next ones are not tried any more.
+    has_slow_code: bool,
     table: Option<Table>,
 }
 
@@ -198,7 +222,7 @@ impl Formatter<'_> {
             Event::Start(tag) => self.start(tag, range),
             Event::End(tag) => self.end(tag, range),
             Event::Text(text) => match &mut self.code {
-                Some((_, code)) => code.push_str(&text),
+                Some(code) => code.text.push_str(&text),
                 None => self.text(&text, range),
             },
             Event::Code(code) => {
@@ -259,9 +283,20 @@ impl Formatter<'_> {
             Tag::CodeBlock(kind) => {
                 self.flush();
                 self.reach(range.start);
-                let has_fence = matches!(kind, CodeBlockKind::Fenced(_));
-                let line = self.line_at(range.start) + usize::from(has_fence);
-                self.code = Some((line, String::new()));
+                let line = self.line_at(range.start);
+                let (first_line, language) = match &kind {
+                    // More can follow the name, such as in `rust,ignore`.
+                    CodeBlockKind::Fenced(info) => {
+                        let name = info.split([' ', ',', '{']).next().unwrap_or_default();
+                        (line + 1, Language::from_name(name))
+                    }
+                    CodeBlockKind::Indented => (line, None),
+                };
+                self.code = Some(Code {
+                    first_line,
+                    language,
+                    text: String::new(),
+                });
             }
             Tag::List(first) => {
                 self.flush();
@@ -343,15 +378,19 @@ impl Formatter<'_> {
                 self.containers.pop();
             }
             TagEnd::CodeBlock => {
-                let (first, code) = self.code.take().unwrap_or_default();
-                let code = code.replace(|c| c != '\n' && is_unsafe(c), "");
+                let Some(block) = self.code.take() else {
+                    return;
+                };
+                let code = block.text.replace(|c| c != '\n' && is_unsafe(c), "");
                 let room = self.room().saturating_sub(BAR.chars().count());
                 let mut lines = Vec::new();
                 let code = code.strip_suffix('\n').unwrap_or(&code);
+                let tokens = self.tokens(block.language, code);
                 for (index, line) in code.split('\n').enumerate() {
-                    for mut spans in layout::wrap_code(line, Style::new().fg(theme::TEXT), room) {
+                    let tokens = tokens.get(index).map_or(&[][..], Vec::as_slice);
+                    for mut spans in layout::wrap_code(&code_spans(line, tokens), room) {
                         spans.insert(0, BAR.fg(theme::CODE));
-                        lines.push((first + index, spans));
+                        lines.push((block.first_line + index, spans));
                     }
                 }
                 self.add(lines);
@@ -401,6 +440,15 @@ impl Formatter<'_> {
             TagEnd::Link | TagEnd::Image => self.close_link(range),
             _ => {}
         }
+    }
+
+    fn tokens(&mut self, language: Option<Language>, code: &str) -> Lines {
+        let Some(language) = language.filter(|_| !self.has_slow_code) else {
+            return Lines::new();
+        };
+        let tokens = highlight(language, code);
+        self.has_slow_code = tokens.is_none();
+        tokens.unwrap_or_default()
     }
 
     /// Returns the style of a new link, if the address may be opened.

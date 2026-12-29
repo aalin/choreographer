@@ -36,6 +36,7 @@ You describe what you want to a planner, which maintains a graph of tasks. Worke
 | `choreographer-core` | Domain types, graph rules, what follows when a run ends, and the client protocol. No I/O |
 | `choreographer-daemon` | Scheduling, storage, processes, git, worktrees, settings and the adapters for Claude Code and Codex |
 | `choreographer-client` | Connects to the daemon, starts it if necessary, and knows where files are |
+| `choreographer-syntax` | Finds keywords, strings, comments and more in code, with tree-sitter. It knows no colors, no terminal and no diffs |
 | `choreographer-tui` | The terminal client |
 | `choreographer` | The binary: commands, the MCP server and the daemon's entry point |
 
@@ -108,6 +109,12 @@ Good places to start reading:
 - **We call the `git` binary**, not a library, so your configuration and merge drivers work. It needs version 2.38 or newer for `git merge-tree --write-tree`.
 - **One provider for all roles**, chosen in the global settings. The database remembers which provider a session belongs to. When the daemon starts with another one, it forgets the session, and the work continues like after a lost session.
 - **Clients show the model that the agent reports**, not the one from the settings, because the provider can choose or change it. The daemon stores it with the run and tells clients as soon as it changes. How to shorten its name is up to the client.
+- **Code gets its colors from tree-sitter**, with the grammars and queries that others maintain. `choreographer-syntax` returns ranges with a kind, and `theme.rs` in the TUI chooses the colors. A client parses a part of a diff when it is drawn for the first time, and the old and the new version separately.
+- **Parts of files are enough for the colors.** A diff has only three lines around each change, so a part can start inside a comment or a string. This is noticed for block comments and for the long strings of Python, if they end in the same part. Otherwise a part can have wrong colors, but never a wrong text. We compared parts of 8 and 30 lines with their whole files: in Rust 97%, in JavaScript 94% and in Python 91% of them had nearly the same colors. Whole files would need more from the daemon.
+- **Syntax colors have limits, because the code can come from anybody.** Above them, the text stays as it is.
+  - 100,000 bytes for one part or code block, which take about 10 ms, and 2,000 bytes for a line. Longer lines were mostly written by a program.
+  - Parsing stops after 50 ms, and nobody waits for it longer than 250 ms. It runs in a thread of its own, because a few signs that make no sense can keep the parser busy for seconds before it looks at the time. After three such parts, the rest of a review is not parsed.
+  - `guard.rs` refuses texts with hundreds of open blocks in Python, Ruby and YAML. The C code of these grammars can write past the end of a buffer there, which ends the whole program. Check it again when you update one of them.
 - **No general "executor" layer in advance.** The worktree code stays in one module, `worktree.rs`. A second environment, such as a container, can shape the interface when we add it.
 
 ## Not built yet

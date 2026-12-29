@@ -90,10 +90,9 @@ pub fn wrap(spans: &[Span<'static>], width: usize) -> Vec<Spans> {
 }
 
 /// Breaks a line of code. It keeps its spaces, and an arrow marks the lines that follow.
-pub fn wrap_code(line: &str, style: Style, width: usize) -> Vec<Spans> {
+pub fn wrap_code(spans: &[Span<'static>], width: usize) -> Vec<Spans> {
     const MARK: &str = "\u{21b3} ";
-    let spans = [Span::styled(line.to_owned(), style)];
-    let symbols = symbols(&spans);
+    let symbols = symbols(spans);
     let mut lines = Vec::new();
     let mut start = 0;
     loop {

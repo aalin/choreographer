@@ -3,6 +3,7 @@
 //! Everything is drawn with 24-bit colors. [`Mode::apply`] then changes the finished frame for
 //! terminals with fewer colors.
 
+use choreographer_syntax::Kind;
 use ratatui::buffer::Buffer;
 pub use ratatui::style::Color;
 use ratatui::style::{Modifier, Style};
@@ -52,6 +53,11 @@ pub const PLANNER_MESSAGE: Color = Color::from_u32(0x0033_2850);
 pub const AGENT_MESSAGE: Color = Color::from_u32(0x0045_2540);
 pub const ADDED_LINE: Color = Color::from_u32(0x001d_3b2a);
 pub const REMOVED_LINE: Color = Color::from_u32(0x0045_202d);
+/// Words that changed, in a line that stayed similar.
+pub const ADDED_WORD: Color = Color::from_u32(0x0026_5438);
+pub const REMOVED_WORD: Color = Color::from_u32(0x0070_2e3d);
+/// Such words in the current line, on [`CURSOR`].
+pub const CURSOR_WORD: Color = Color::from_u32(0x0036_467c);
 
 pub const TEXT: Color = Color::from_u32(0x00c8_d3f5);
 /// Hints and details that matter less than the text next to them.
@@ -95,6 +101,24 @@ pub const LOCATION: Color = Color::from_u32(0x007d_cfff);
 pub const LINK: Color = Color::from_u32(0x0086_c8ff);
 /// Code inside a text.
 pub const CODE: Color = Color::from_u32(0x00b8_db87);
+
+// Code in its colors. They are only for 24-bit colors, so none is the same as another color here.
+const SYNTAX_KEYWORD: Color = Color::from_u32(0x00c9_b0ff);
+const SYNTAX_LITERAL: Color = Color::from_u32(0x00e8_c48c);
+const SYNTAX_COMMENT: Color = Color::from_u32(0x00b4_bcd8);
+const SYNTAX_TYPE: Color = Color::from_u32(0x008d_dcd3);
+const SYNTAX_NAME: Color = Color::from_u32(0x009c_cbff);
+
+/// The color of a part of the code. Few colors stay calm, so some kinds share one.
+pub fn syntax(kind: Kind) -> Color {
+    match kind {
+        Kind::Keyword | Kind::Tag => SYNTAX_KEYWORD,
+        Kind::String | Kind::Literal => SYNTAX_LITERAL,
+        Kind::Comment => SYNTAX_COMMENT,
+        Kind::Type | Kind::Attribute => SYNTAX_TYPE,
+        Kind::Function | Kind::Property | Kind::Title => SYNTAX_NAME,
+    }
+}
 
 /// Lines between boxes, and the part of a bar that is empty. Never for text.
 pub const LINE: Color = Color::from_u32(0x0056_5f89);
@@ -165,14 +189,19 @@ impl Mode {
         }
         for cell in &mut buffer.content {
             let is_button = BUTTONS.contains(&cell.bg);
-            if [CURSOR, SELECTED_TEXT].contains(&cell.bg) || (self == Self::None && is_button) {
+            if [CURSOR, CURSOR_WORD, SELECTED_TEXT].contains(&cell.bg)
+                || (self == Self::None && is_button)
+            {
                 cell.modifier.insert(Modifier::REVERSED);
             }
             // A color does not say it here.
             if self == Self::None && cell.bg == FAILED_BUTTON {
                 cell.modifier.insert(Modifier::UNDERLINED);
             }
-            if self == Self::None && cell.fg == CODE {
+            // Without this, only the signs at the start would show what changed in a line.
+            if [ADDED_WORD, REMOVED_WORD, CURSOR_WORD].contains(&cell.bg)
+                || (self == Self::None && cell.fg == CODE)
+            {
                 cell.modifier.insert(Modifier::BOLD);
             }
             (cell.fg, cell.bg) = match self {
@@ -195,8 +224,8 @@ fn basic(text: Color, background: Color) -> (Color, Color) {
         FAILED_BUTTON => return (Color::White, Color::Red),
         BUTTON if text == KEY => return (Color::Cyan, Color::DarkGray),
         BUTTON => return (Color::White, Color::DarkGray),
-        ADDED_LINE => return (Color::Green, Color::Reset),
-        REMOVED_LINE => return (Color::Red, Color::Reset),
+        ADDED_LINE | ADDED_WORD => return (Color::Green, Color::Reset),
+        REMOVED_LINE | REMOVED_WORD => return (Color::Red, Color::Reset),
         _ => {}
     }
     let text = match text {
@@ -316,6 +345,19 @@ pub mod tests {
         add(&[AGENT_MESSAGE], &[TEXT, AGENT]);
         add(&[ADDED_LINE], &[TEXT, SECONDARY, ADDED]);
         add(&[REMOVED_LINE], &[TEXT, SECONDARY, REMOVED]);
+        let code = [
+            TEXT,
+            SYNTAX_KEYWORD,
+            SYNTAX_LITERAL,
+            SYNTAX_COMMENT,
+            SYNTAX_TYPE,
+            SYNTAX_NAME,
+        ];
+        add(&panes, &code);
+        add(&[USER_MESSAGE, PLANNER_MESSAGE, AGENT_MESSAGE], &code);
+        add(&[RAISED, CURSOR, CURSOR_WORD], &code);
+        add(&[ADDED_LINE, REMOVED_LINE], &code);
+        add(&[ADDED_WORD, REMOVED_WORD], &code);
         add(&[BUTTON], &[TEXT, KEY]);
         add(&[ACCENT, NEEDS_YOU, FAILED, DONE], &[INVERSE]);
         for (text, background) in pairs {
