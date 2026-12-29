@@ -254,6 +254,9 @@ pub enum PlanCall {
     /// The newest graph without the long texts, or a whole earlier one.
     ReadPlan {
         revision: Option<i64>,
+        /// Also the finished tasks of the newest graph, and not only their numbers.
+        #[serde(default)]
+        all: bool,
     },
     ReadTask {
         task: TaskId,

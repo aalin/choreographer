@@ -7,6 +7,7 @@ use crate::adapted;
 use crate::agent::{AgentEvent, Reader, Role};
 use crate::config::{GlobalConfig, LastValid, ProjectConfig, ProjectConfigs, Provider};
 use crate::images::{self, Attached};
+use crate::planner::HANDS_OVER;
 use crate::process::{self, Process};
 use crate::repository;
 use crate::runs::Job;
@@ -150,6 +151,9 @@ fn recover(store: &mut Store, paths: &Paths) -> Result<()> {
         match owner {
             Owner::Assignment(_) => {
                 store.end_run(run, &RunEnd::Crashed, None, None)?;
+            }
+            Owner::Planner(project) if store.is_handover(run)? => {
+                store.end_handover(run, project, &RunEnd::Crashed, None, None)?;
             }
             Owner::Planner(project) => {
                 store.end_planner_run(run, project, &RunEnd::Crashed, None, None)?;
@@ -1363,6 +1367,10 @@ impl State {
                 active.verdict.get_or_insert(verdict);
                 Ok(Reply::Done)
             }
+            (Owner::Planner(_), AgentCall::Plan(_)) if active.handover.is_some() => Err(Error(
+                "this turn is only for the handover. Call no tools, and write it as your message"
+                    .into(),
+            )),
             (Owner::Planner(project), AgentCall::Plan(call)) => {
                 let text = self.plan_call(project, Author::Planner, Some(run), call)?;
                 Ok(Reply::Text { text })
@@ -1446,7 +1454,11 @@ impl State {
 
     /// What the planner did last, if it is working.
     fn planner_activity(&self, project: ProjectId) -> Option<String> {
-        let run = self.runs.get(&Owner::Planner(project))?.run;
+        let active = self.runs.get(&Owner::Planner(project))?;
+        if active.handover.is_some() {
+            return Some(HANDS_OVER.into());
+        }
+        let run = active.run;
         let events = self.events(run, Reader::new(run.0).with_whole_messages())?;
         let log: Log = events.into_iter().filter_map(entry).collect();
         let mut entries = log.entries().iter().rev();

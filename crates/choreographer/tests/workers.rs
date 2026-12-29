@@ -809,6 +809,50 @@ fn a_lost_planner_session_is_rebuilt_from_the_conversation() {
     );
 }
 
+#[test]
+fn a_planner_with_a_large_context_hands_over_to_a_new_session() {
+    let workers = Workers::new();
+    let (answer, go) = (workers.file("answer"), workers.file("go"));
+    workers.planner(&format!(
+        "case $message in
+        *'Write the handover'*)
+            plan 0 Sneaky > '{}'
+            {}
+            say 'They like oat milk' ;;
+        *'They like oat milk'*) say 'Noted again' ;;
+        *) read_context 200000; say 'Noted' ;;
+        esac",
+        answer.display(),
+        after(&go, "true"),
+    ));
+    let mut client = workers.setup.open();
+    tell(&mut client, &workers, "Remember the milk");
+    eventually("the handover began and its call was refused", || {
+        fs::read_to_string(&answer).is_ok_and(|text| text.contains("only for the handover"))
+    });
+    let now = opened(&mut client, &workers);
+    assert_eq!(now.planner_activity.as_deref(), Some("> tidy_notes"));
+    assert!(now.planner_now.is_some());
+    tell(&mut client, &workers, "And bread");
+    fs::write(go, "").unwrap();
+    wait_for_planner(&mut client, &workers, 2);
+
+    let replies = chat(&mut client, &workers, Speaker::Planner);
+    assert_eq!(replies, ["Noted", "Noted again"]);
+    let mut messages = workers.messages();
+    messages.sort_by_key(|session| !session.contains("Write the handover"));
+    let [old, new] = &messages[..] else {
+        panic!("{messages:?}");
+    };
+    assert!(!old.contains("And bread"), "{old}");
+    for text in ["They like oat milk", "user: Remember the milk", "And bread"] {
+        assert_eq!(new.matches(text).count(), 1, "{new}");
+    }
+    // Two turns of the old session and one of the new, each for $0.25.
+    let usage = workers.setup.status(&mut client).usage;
+    assert_eq!(usage.planner.to_string(), "$0.75");
+}
+
 /// Asks something in the first turn, and takes back question `$old` when it is told to.
 const ASKING_PLANNER: &str = r#"
     options='[{"title":"SQLite","recommendation":"Simple"},"Postgres"]'

@@ -71,6 +71,7 @@ Turns:
 - **An unknown session** ends with exit code 1 and `no rollout found for thread id` on stderr.
 - **The model is not reported** in any event that we recorded, so clients show none.
 - **Changed files have no diff.** `file_change` has only paths and whether a file was added, changed or deleted. The daemon compares the files itself and shows a diff. Commands have their output and exit code, but not when they began, so the times are ours.
+- **The size of the context is not reported.** Only `turn.completed` has `usage`, and none of its fields is the size after the last step. A planner that uses Codex therefore keeps its session.
 - **There is no cost**, only tokens. `cost_usd` in `[limits]` has no effect, and the usage of these runs is shown as unknown.
 
 ## Not tested

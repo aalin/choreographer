@@ -278,6 +278,17 @@ mod tests {
         runs.plan("planner", Some(0.3));
         assert_eq!(runs.project(), ("$1.80".into(), "$0.30".into()));
 
+        // The session is handed over, and the new one counts from zero.
+        let (project, store) = (runs.project, &mut runs.store);
+        let run = store.start_handover(project).unwrap();
+        store.set_run_session(run, Some("planner")).unwrap();
+        let (end, text) = (RunEnd::Incomplete, Some("Notes"));
+        let ended = store.end_handover(run, project, &end, text, Some(0.35));
+        ended.unwrap();
+        runs.plan("planner 2", Some(0.05));
+        runs.plan("planner 2", Some(0.45));
+        assert_eq!(runs.project(), ("$2.30".into(), "$0.80".into()));
+
         let other = runs.store.project_at(Path::new("/other")).unwrap().id;
         assert!(runs.store.project_usage(other).unwrap().total.is_empty());
     }

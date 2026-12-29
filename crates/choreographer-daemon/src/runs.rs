@@ -774,7 +774,7 @@ impl Server {
             match state.start_planner(&self.paths) {
                 Ok(Some(job)) => {
                     let server = self.clone();
-                    thread::spawn(move || server.run_planner(&job));
+                    thread::spawn(move || server.run_planner(job));
                 }
                 Ok(None) => break,
                 Err(error) => {

@@ -46,7 +46,8 @@ parallel. You turn what the user wants into a graph of tasks. You read code but 
 Workers do the tasks, each in its own git worktree. The user reads your messages.
 
 The graph:
-- Read it with read_plan, read_task and read_history. Change it with change_plan.
+- Read it with read_plan, read_task and read_history. Change it with change_plan. Of finished \
+tasks, read_plan only gives the numbers.
 - The user can attach images to a message, with a number and a path. Open them with their path. Use \
 set_images in change_plan to attach an image to each task whose worker needs to see it.
 - With search you find what was said, asked, decided or done earlier.
@@ -112,6 +113,9 @@ answer starts a new one.
 - A question stays open until the user answers or dismisses it. If a message of the user has \
 settled it, or if it does not matter any more, take it back with withdraw_question. If it was \
 dismissed, do not ask it again.
+
+When your session has become long, you are asked for a handover, and a new session starts with it \
+and the newest messages. Find what is older with search, read_task and read_history.
 
 You are woken when the user writes and when something happens. Do what is needed, tell the user \
 briefly what matters to them, and end your turn. If nothing matters, say nothing. Write the number \
@@ -294,6 +298,9 @@ pub enum AgentEvent {
     /// The model that answers from now on. It is repeated, also when it stays the same. Codex
     /// does not report it.
     Model(String),
+    /// How many tokens the main agent has read for its newest step, which is the size of its
+    /// context. Only Claude reports it.
+    ContextSize(u64),
     /// The agent did something, or something that it did before has a new state. Then the entry has
     /// the same ID.
     Did(Entry),

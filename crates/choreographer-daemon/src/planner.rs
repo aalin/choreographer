@@ -6,14 +6,14 @@ use crate::config::Workspace;
 use crate::images::{self, Attached};
 use crate::server::{Server, State};
 use crate::store::{Change, Decision, Owner, StoredAssignment, StoredProject, list_questions};
-use crate::supervise::{Active, Context, mark};
+use crate::supervise::{Active, Context, mark, now};
 use crate::worktree::Slot;
 use crate::{Error, Result};
 use choreographer_client::Paths;
 use choreographer_core::activity::{CallState, Log};
 use choreographer_core::assignment::{AssignmentId, RunEnd};
 use choreographer_core::graph::{Author, Graph, Progress, Readiness, Task, TaskId};
-use choreographer_core::project::ProjectId;
+use choreographer_core::project::{Intent, ProjectId};
 use choreographer_core::protocol::{
     ChatMessage, Event, Plan, PlanCall, Speaker, TalkCall, TaskState,
 };
@@ -21,7 +21,7 @@ use choreographer_core::question;
 use choreographer_core::scheduler;
 use choreographer_core::search::Hit;
 use jiff::{Timestamp, tz::TimeZone};
-use serde_json::json;
+use serde_json::{Value, json};
 use std::collections::HashMap;
 use std::sync::Mutex;
 use tracing::{info, warn};
@@ -33,6 +33,39 @@ const REMEMBERED: usize = 30;
 const ACTIVITY_LINES: usize = 500;
 const ACTIVITY_LINE: usize = 2_000;
 
+/// Above this many tokens, the planner writes a handover and starts a new session. Every step reads
+/// the whole context again, and after a pause the provider has forgotten it, so that it has to be
+/// written again for much more. A new session needs a few ten thousand tokens for instructions, the
+/// handover and the plan. The limit leaves room for many turns above that, so that a handover,
+/// which reads everything once more, stays rare.
+const MAX_CONTEXT: u64 = 120_000;
+
+/// What clients show during a handover, in the form of a call.
+pub(crate) const HANDS_OVER: &str = "> tidy_notes";
+
+/// Asks for the handover.
+const HANDOVER: &str = "\
+This session has become long, so a new one starts after this turn. Write the handover for it now. \
+The new session gets your instructions, this text and the newest messages, and nothing \
+else of what you know. The user does not see the text.
+
+Write at most 1,500 words, and leave out a part that has nothing:
+
+1. What the user wants: the wishes and decisions that still hold. Use the user's own words where the \
+wording matters.
+2. How you work in this project, for example rules for tests, for specifications and for paths that \
+overlap.
+3. What is open: questions, offers of yours that the user has not answered, what you promised to do, \
+and notes for tasks that have no specification yet, with their numbers.
+
+If this session began with a handover, carry over everything in it that still holds, because the \
+new text replaces it. Leave out what the graph, the code or search tell anyway, such as the state \
+of tasks and what finished work changed. Do not write down wishes that are settled or that the user \
+took back.
+
+Only write this text, as one message. Call no tools, and do not answer or do anything else: messages \
+that arrive meanwhile are for the next turn.";
+
 const ONLY_ANSWERED_BY: &str = "only the planner and the user can deal with questions";
 
 pub struct PlannerJob {
@@ -41,12 +74,31 @@ pub struct PlannerJob {
     pub(crate) prompt: String,
     /// The newest message that the prompt contains.
     last: Option<i64>,
+    /// The turn is only for the handover to a new session.
+    is_handover: bool,
 }
 
 impl Server {
-    pub(crate) fn run_planner(&self, job: &PlannerJob) {
+    /// Runs a turn of the planner. If its session is too large after that, the handover follows at
+    /// once, while the provider still has the context in its cache.
+    pub(crate) fn run_planner(&self, job: PlannerJob) {
+        let mut next = Some(job);
+        while let Some(job) = next {
+            next = self.run_planner_turn(&job);
+        }
+        self.reconcile();
+    }
+
+    /// Runs one turn, and returns the handover if it has to follow.
+    fn run_planner_turn(&self, job: &PlannerJob) -> Option<PlannerJob> {
         let (project, run) = (job.context.project, job.context.run);
-        info!(project = project.0, run = run.0, "planner turn started");
+        let is_handover = job.is_handover;
+        info!(
+            project = project.0,
+            run = run.0,
+            is_handover,
+            "planner turn started"
+        );
         let slot = Slot {
             project: &job.context.path,
             directory: self
@@ -71,10 +123,15 @@ impl Server {
         let end = end.unwrap_or_else(|error| RunEnd::Failed(error.0));
         let end = self.stopped(&job.context).unwrap_or(end);
         info!(project = project.0, run = run.0, ?end, "planner turn ended");
-        if let Err(error) = self.state().end_planner(job, &end, cost) {
+        let next = if is_handover {
+            self.state().end_handover(job, &end, cost).map(|()| None)
+        } else {
+            self.state().end_planner(job, &end, cost)
+        };
+        next.unwrap_or_else(|error| {
             warn!(%error, project = project.0, "could not record the end of a planner turn");
-        }
-        self.reconcile();
+            None
+        })
     }
 }
 
@@ -138,14 +195,22 @@ impl State {
             parts.collect::<Vec<_>>().join("\n\n")
         };
         if session.is_none() {
-            let first = unread.first().map_or(i64::MAX, |message| message.id);
+            let handover = self.store.planner(id)?.and_then(|planner| planner.handover);
+            if let Some(handover) = handover {
+                parts.push(format!(
+                    "The handover that you wrote in your last session:\n\n{handover}\n\n\
+                     End of the handover."
+                ));
+            }
+            // An answer of the planner can be newer than something that it has not read.
+            let is_unread = |id| unread.iter().any(|message| message.id == id);
             let chat = self.store.chat(id, REMEMBERED + unread.len())?;
             let earlier: Vec<_> = chat
                 .iter()
                 .filter(|message| {
                     // How a question ended belongs to it.
                     let is_said = message.speaker != Speaker::Event || message.closes.is_some();
-                    message.id < first && is_said
+                    !is_unread(message.id) && is_said
                 })
                 .map(|message| {
                     let end = match message.is_unfinished {
@@ -245,7 +310,79 @@ impl State {
             session,
             prompt: parts.join("\n\n"),
             last,
+            is_handover: false,
         }))
+    }
+
+    /// Prepares the turn for the handover if a turn has completed and the session is too large.
+    /// It belongs to that turn, so it also follows if the project was paused meanwhile.
+    fn start_handover(&mut self, job: &PlannerJob, end: &RunEnd) -> Result<Option<PlannerJob>> {
+        let id = job.context.project;
+        let project = self.store.project(id)?;
+        if *end != RunEnd::Incomplete || self.closing || project.intent == Intent::Stop {
+            return Ok(None);
+        }
+        let Some(planner) = self.store.planner(id)? else {
+            return Ok(None);
+        };
+        if planner.session.is_none() || planner.context.is_none_or(|size| size <= MAX_CONTEXT) {
+            return Ok(None);
+        }
+        let run = self.store.start_handover(id)?;
+        let token = uuid::Uuid::new_v4().to_string();
+        let owner = job.context.owner;
+        let mut active = Active::new(run, id, None, token.clone());
+        active.handover = Some(String::new());
+        active.writing.does(Some(HANDS_OVER.into()), now());
+        let doing = active.writing.now();
+        self.runs.insert(owner, active);
+        let line = HANDS_OVER.into();
+        self.publish(id, Event::PlannerActivity { line });
+        if let Some(now) = doing {
+            self.publish(id, Event::PlannerNow { now });
+        }
+        Ok(Some(PlannerJob {
+            context: Context {
+                reader: Mutex::new(Reader::new(run.0).with_whole_messages()),
+                owner,
+                // With other tools or instructions, the provider could not use its cache.
+                role: Role::Planner,
+                run,
+                project: id,
+                path: job.context.path.clone(),
+                config: job.context.config.clone(),
+                agent: job.context.agent.clone(),
+                mark: mark(&self.paths, run),
+                token,
+                images: Attached {
+                    all_in: Some(images::directory(&self.paths, id)),
+                    ..Attached::new(&self.paths, id, &[])
+                },
+            },
+            session: planner.session,
+            prompt: HANDOVER.into(),
+            last: None,
+            is_handover: true,
+        }))
+    }
+
+    /// Keeps the handover, so that the next turn starts a new session with it. If there is none,
+    /// the session goes on, and the next completed turn tries again.
+    fn end_handover(&mut self, job: &PlannerJob, end: &RunEnd, cost: Option<f64>) -> Result<()> {
+        let (project, run) = (job.context.project, job.context.run);
+        let active = self.runs.remove(&job.context.owner);
+        let handover = active.and_then(|active| active.handover);
+        let handover = handover.filter(|text| *end == RunEnd::Incomplete && !text.is_empty());
+        if handover.is_none() {
+            warn!(
+                project = project.0,
+                ?end,
+                "the planner wrote no handover, so its session goes on"
+            );
+        }
+        self.store
+            .end_handover(run, project, end, handover.as_deref(), cost)?;
+        self.announce(project)
     }
 
     /// Tasks that the planner should specify now, in the order of the graph: only those that can start, and only as many as
@@ -268,12 +405,19 @@ impl State {
         Ok(scheduler::startable(&graph, &work).first().copied())
     }
 
-    fn end_planner(&mut self, job: &PlannerJob, end: &RunEnd, cost: Option<f64>) -> Result<()> {
+    /// Records the end of a turn. Returns the handover if it has to follow.
+    fn end_planner(
+        &mut self,
+        job: &PlannerJob,
+        end: &RunEnd,
+        cost: Option<f64>,
+    ) -> Result<Option<PlannerJob>> {
         let project = job.context.project;
         if let Err(error) = self.keep_unfinished(project) {
             warn!(%error, project = project.0, "could not keep an unfinished message");
         }
-        self.runs.remove(&job.context.owner);
+        let active = self.runs.remove(&job.context.owner);
+        let size = active.and_then(|active| active.context_size);
         let run = job.context.run;
         let ended = self
             .store
@@ -291,7 +435,15 @@ impl State {
         for id in ended.left_to_user {
             self.assignment_changed(id, "The planner did not answer, so the question is yours")?;
         }
-        self.announce(project)
+        if *end == RunEnd::Incomplete {
+            self.store.set_context(project, size)?;
+        }
+        let handover = self.start_handover(job, end).unwrap_or_else(|error| {
+            warn!(%error, project = project.0, "could not start the handover of the planner");
+            None
+        });
+        self.announce(project)?;
+        Ok(handover)
     }
 
     /// Adds a message to the conversation with the planner.
@@ -418,15 +570,20 @@ impl State {
         call: PlanCall,
     ) -> Result<String> {
         match call {
-            PlanCall::ReadPlan { revision: None } => {
+            PlanCall::ReadPlan {
+                revision: None,
+                all,
+            } => {
                 let plan = self.plan(project)?;
+                let is_left_out = |state: &TaskState| !all && state.progress == Progress::Satisfied;
                 let tasks: Vec<_> = plan
                     .graph
                     .tasks
                     .iter()
                     .zip(&plan.states)
+                    .filter(|(_, state)| !is_left_out(state))
                     .map(|(task, state)| {
-                        json!({
+                        without_empty(json!({
                             "id": task.id,
                             "title": task.title,
                             "milestone": task.milestone,
@@ -437,7 +594,7 @@ impl State {
                             "readiness": state.readiness,
                             "held_back_by": state.held_back_by,
                             "on_hold": task.on_hold,
-                        })
+                        }))
                     })
                     .collect();
                 let open: Vec<_> = plan
@@ -445,16 +602,20 @@ impl State {
                     .iter()
                     .map(|p| json!({ "id": p.id, "reason": p.reason, "edits": p.edits }))
                     .collect();
-                Ok(json!({
+                let finished = plan.states.iter().filter(|state| is_left_out(state));
+                let finished: Vec<_> = finished.map(|state| state.task).collect();
+                Ok(without_empty(json!({
                     "revision": plan.revision,
                     "milestones": plan.graph.milestones,
                     "tasks": tasks,
+                    "finished_tasks": finished,
                     "proposals_waiting_for_the_user": open,
-                })
+                }))
                 .to_string())
             }
             PlanCall::ReadPlan {
                 revision: Some(revision),
+                ..
             } => {
                 let graph = self.store.graph_at(project, revision)?;
                 Ok(json!({ "revision": revision, "graph": graph }).to_string())
@@ -610,6 +771,16 @@ fn readable(log: &Log) -> Vec<String> {
     lines.collect()
 }
 
+/// Leaves out fields that are null or an empty list. An empty text stays, because it is the reason
+/// of a task that is on hold without one.
+fn without_empty(mut object: Value) -> Value {
+    if let Some(fields) = object.as_object_mut() {
+        fields
+            .retain(|_, value| !value.is_null() && value.as_array().is_none_or(|a| !a.is_empty()));
+    }
+    object
+}
+
 /// What was found, for an agent: one line for each.
 fn listed(hits: &[Hit]) -> String {
     if hits.is_empty() {
@@ -631,5 +802,200 @@ fn only_planner(author: Author, refusal: &str) -> Result<()> {
     match author {
         Author::Planner => Ok(()),
         _ => Err(Error(refusal.into())),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::server::tests::state;
+    use choreographer_core::assignment::Outcome;
+    use choreographer_core::protocol::WorkerCall;
+    use choreographer_core::usage::RunKind;
+    use std::path::Path;
+
+    struct Planner {
+        state: State,
+        paths: Paths,
+        project: ProjectId,
+    }
+
+    impl Planner {
+        fn new(temp: &Path) -> Self {
+            let (paths, mut state) = state(temp);
+            let project = state.store.project_at(temp).unwrap().id;
+            Self {
+                state,
+                paths,
+                project,
+            }
+        }
+
+        fn say(&mut self, speaker: Speaker, text: &str) {
+            self.state.say(self.project, speaker, text).unwrap();
+        }
+
+        fn planner(&self) -> crate::store::StoredPlanner {
+            self.state.store.planner(self.project).unwrap().unwrap()
+        }
+
+        fn unread(&self) -> usize {
+            self.state.store.unread(self.project).unwrap().len()
+        }
+
+        fn start(&mut self) -> PlannerJob {
+            let project = self.state.store.project(self.project).unwrap();
+            let session = self.planner().session;
+            let job = self
+                .state
+                .prepare_turn(&self.paths, project, session, &[], &[]);
+            job.unwrap().unwrap()
+        }
+
+        /// Completes a turn of session `s` whose last step had this size.
+        fn turn(&mut self, size: Option<u64>) -> Option<PlannerJob> {
+            let job = self.start();
+            let owner = job.context.owner;
+            let provider = job.context.agent.provider();
+            let session = Some("s");
+            self.state
+                .store
+                .set_session(owner, provider, session)
+                .unwrap();
+            self.state.runs.get_mut(&owner).unwrap().context_size = size;
+            let end = RunEnd::Incomplete;
+            self.state.end_planner(&job, &end, None).unwrap()
+        }
+
+        fn hand_over(&mut self, job: &PlannerJob, end: &RunEnd, text: &str) {
+            let active = self.state.runs.get_mut(&job.context.owner).unwrap();
+            active.handover = Some(text.into());
+            self.state.end_handover(job, end, None).unwrap();
+        }
+    }
+
+    #[test]
+    fn a_large_session_is_handed_over_to_a_new_one() {
+        let temp = tempfile::tempdir().unwrap();
+        let mut planner = Planner::new(temp.path());
+        planner.say(Speaker::User, "Remember the milk");
+        let job = planner.turn(Some(MAX_CONTEXT + 1)).unwrap();
+        assert_eq!(job.session.as_deref(), Some("s"));
+        assert_eq!(job.prompt, HANDOVER);
+        // The user writes meanwhile, and the planner had said something before.
+        planner.say(Speaker::User, "And bread");
+        planner.say(Speaker::Planner, "Milk is noted");
+        planner.hand_over(&job, &RunEnd::Incomplete, "They like oat milk");
+        assert_eq!((planner.planner().session, planner.unread()), (None, 1));
+
+        let next = planner.start();
+        assert_eq!(next.session, None);
+        let places = [
+            "session:\n\nThey like oat milk",
+            "user: Remember the milk",
+            "planner: Milk is noted",
+            "The user writes:\n\nAnd bread",
+        ]
+        .map(|text| next.prompt.find(text).expect(text));
+        assert!(places.is_sorted(), "{}", next.prompt);
+        assert_eq!(next.prompt.matches("And bread").count(), 1);
+    }
+
+    #[test]
+    fn a_session_below_the_limit_or_of_unknown_size_goes_on() {
+        let temp = tempfile::tempdir().unwrap();
+        let mut planner = Planner::new(temp.path());
+        planner.say(Speaker::User, "Hello");
+        for size in [Some(MAX_CONTEXT), None] {
+            assert!(planner.turn(size).is_none());
+            assert_eq!(planner.planner().session.as_deref(), Some("s"));
+            assert_eq!(planner.planner().context, size);
+        }
+    }
+
+    #[test]
+    fn a_handover_that_fails_changes_nothing_and_is_tried_after_the_next_turn() {
+        let temp = tempfile::tempdir().unwrap();
+        let mut planner = Planner::new(temp.path());
+        planner.say(Speaker::User, "Hello");
+        let mut job = planner.turn(Some(MAX_CONTEXT + 1)).unwrap();
+        for (end, text) in [
+            (RunEnd::Failed("limit reached".into()), "You hit your limit"),
+            (RunEnd::Crashed, "Half a"),
+            (RunEnd::Crashed, ""),
+            (RunEnd::Crashed, ""),
+            (RunEnd::Interrupted, ""),
+            (RunEnd::Incomplete, ""),
+        ] {
+            planner.say(Speaker::User, "News");
+            planner.hand_over(&job, &end, text);
+            let stored = planner.planner();
+            assert_eq!(stored.session.as_deref(), Some("s"), "{end:?}");
+            assert_eq!((stored.handover, stored.stuck), (None, false));
+            assert_eq!(planner.unread(), 1);
+            assert!(planner.state.runs.is_empty(), "it is not tried in a loop");
+            job = planner.turn(Some(MAX_CONTEXT + 1)).unwrap();
+        }
+    }
+
+    #[test]
+    fn the_plan_only_has_the_numbers_of_finished_tasks_unless_all_are_wanted() {
+        let temp = tempfile::tempdir().unwrap();
+        let mut planner = Planner::new(temp.path());
+        let project = planner.project;
+        let state = &mut planner.state;
+        let old = state.store.add_task(project, "Old", "x").unwrap();
+        let run = state.store.start_run(old, RunKind::Work).unwrap();
+        let report = WorkerCall::SubmitWork {
+            outcome: Outcome::NoChange,
+            summary: "Done".into(),
+            commit_text: None,
+        };
+        let end = RunEnd::Submitted;
+        let ended = state.store.end_run(run, &end, Some(&report), None);
+        ended.unwrap();
+        let edit = json!({ "edit": "add_task", "key": "a", "title": "New", "description": "x" });
+        let call = PlanCall::ChangePlan {
+            revision: 1,
+            reason: "Test".into(),
+            edits: vec![serde_json::from_value(edit).unwrap()],
+        };
+        state.plan_call(project, Author::User, None, call).unwrap();
+
+        let mut read = |all| {
+            let call = PlanCall::ReadPlan {
+                revision: None,
+                all,
+            };
+            let text = state.plan_call(project, Author::Planner, None, call);
+            serde_json::from_str::<Value>(&text.unwrap()).unwrap()
+        };
+        let plan = read(false);
+        assert_eq!(plan["finished_tasks"], json!([1]));
+        assert_eq!(plan["tasks"].as_array().unwrap().len(), 1);
+        assert_eq!(plan["tasks"][0]["title"], "New");
+        for missing in [
+            "milestone",
+            "depends_on",
+            "paths",
+            "held_back_by",
+            "on_hold",
+        ] {
+            assert_eq!(plan["tasks"][0].get(missing), None, "{missing}");
+        }
+        assert_eq!(plan.get("proposals_waiting_for_the_user"), None);
+        let plan = read(true);
+        assert_eq!(plan["tasks"].as_array().unwrap().len(), 2);
+        assert_eq!(plan.get("finished_tasks"), None);
+
+        // On hold without a reason is not the same as not on hold.
+        let held = state.store.hold_task(project, TaskId(2), "");
+        held.unwrap();
+        let call = PlanCall::ReadPlan {
+            revision: None,
+            all: false,
+        };
+        let text = state.plan_call(project, Author::Planner, None, call);
+        assert!(text.unwrap().contains(r#""on_hold":"""#));
     }
 }
