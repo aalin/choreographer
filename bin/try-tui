@@ -438,6 +438,53 @@ SUMMER  5
 Shall I plan it like this?
 END
 
+# A longer one, which the planner writes slowly.
+as_json >"$temp/work/mail" <<'END'
+## Sending mail
+
+A **local mail server** is enough for now. The task for the receipt says so already, so nothing in the plan has to change. I looked at `src/orders.rs`, and nothing there sends anything yet. These are the ways that I compared:
+
+| Way | Cost | What it needs |
+|:--|--:|---|
+| A local server | 0 | `sendmail` on the same computer |
+| A service for mail | about 10 a month | an account, and a **key** that nobody may see |
+| The mailbox of the shop | 0 | its password, and it stops after 500 mails a day |
+
+What the receipt has to do:
+
+1. Wait until the order is stored
+   - a mail about a lost order is worse than none
+   - a second try must not send it *twice*
+2. Send the mail in the background, so that the customer does not wait
+3. Write to the log what went wrong
+
+```rust
+pub fn send(order: &Order, server: &Server) -> Result<(), Error> {
+    let mail = receipt(order);
+    // The customer sees the order even if this fails.
+    for attempt in 1..=3 {
+        if server.send(&mail).is_ok() {
+            return Ok(());
+        }
+        wait(attempt);
+    }
+    Err(Error::NotSent(order.id))
+}
+```
+
+If there are more customers later, a service is easy to add, see [how receipts reach the customer](https://example.com/mail/receipts). Only `Server` changes then:
+
+```toml
+[mail]
+server = "localhost"
+from = "shop@example.com"
+```
+
+> A mail can still end up in the spam folder. No program can prevent that completely.
+
+Tell me if you want to begin with a service instead.
+END
+
 # The planner proposes the plan, writes the specifications that are asked for, and proposes one
 # more change at the end.
 cat >"$temp/planner" <<END
@@ -501,7 +548,7 @@ case $message in
 	call ask_user "$(cat "$work/currency.questions")" >/dev/null
 	# It takes a while, so that you see what the planner does.
 	round=1
-	while [ "$round" -le 5 ]; do
+	while [ "$round" -le 2 ]; do
 		use_tool Read file_path "$PWD/src/orders.rs"
 		pause 4
 		use_tool Grep pattern "smtp"
@@ -510,7 +557,7 @@ case $message in
 		pause 4
 		round=$((round + 1))
 	done
-	say "A local mail server is enough for now. The task for the receipt says so already." ;;
+	write "$(cat "$work/mail")" 0.08 ;;
 *"task 5 "*"asks:"* | *"task 14 "*"asks:"*)
 	# Both can arrive in the same turn.
 	case $message in *"task 5 "*"asks:"*)
@@ -520,6 +567,13 @@ case $message in
 		call pass_on_question '{"task":14,"recommendation":"Start small: opening hours are what customers look for.","options":[{"question":1,"option":1},{"question":2,"option":1}]}' >/dev/null ;;
 	esac ;;
 *"specification"*) say "The next tasks have instructions." ;;
+# Write anything to see how an answer grows.
+*"The user writes"*)
+	use_tool Read file_path "$PWD/src/orders.rs"
+	pause 3
+	use_tool Grep pattern "total"
+	pause 3
+	write "$(cat "$work/mail")" 0.08 ;;
 *) say "Noted." ;;
 esac
 END

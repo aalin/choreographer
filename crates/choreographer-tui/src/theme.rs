@@ -388,7 +388,7 @@ pub mod tests {
         add(&panes, &formatted);
         add(&[USER_MESSAGE, PLANNER_MESSAGE, AGENT_MESSAGE], &formatted);
         add(&[USER_MESSAGE], &[TEXT, USER]);
-        add(&[PLANNER_MESSAGE], &[TEXT, PLANNER]);
+        add(&[PLANNER_MESSAGE], &[TEXT, PLANNER, WARNING]);
         add(&[AGENT_MESSAGE], &[TEXT, AGENT]);
         add(&[ADDED_LINE], &[TEXT, SECONDARY, ADDED]);
         add(&[REMOVED_LINE], &[TEXT, SECONDARY, REMOVED]);

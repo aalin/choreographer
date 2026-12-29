@@ -6,6 +6,7 @@ mod claude;
 mod codex;
 
 use crate::config::{Claude, Codex, Provider};
+use crate::writing::Step;
 use crate::{Result, text};
 use calls::{Calls, Origin};
 use choreographer_core::activity::{Entry, EntryId, What};
@@ -289,6 +290,9 @@ pub enum AgentEvent {
     /// The agent did something, or something that it did before has a new state. Then the entry has
     /// the same ID.
     Did(Entry),
+    /// The main agent writes a message, which follows as a whole. Only the planner of Claude reports
+    /// it.
+    Writes(Step),
     /// The command of this call goes on in the background, although the call has ended. Only Claude
     /// reports it.
     Background(EntryId),
@@ -304,6 +308,19 @@ pub enum AgentEvent {
         /// Actions that were not allowed.
         denied: Vec<String>,
     },
+}
+
+/// Whether a line only has a piece of something that follows as a whole. The files of a run do not
+/// keep these, because each needs many times more space than its text.
+pub fn is_piece(line: &str) -> bool {
+    #[derive(serde::Deserialize)]
+    struct Kind<'a> {
+        #[serde(rename = "type")]
+        kind: std::borrow::Cow<'a, str>,
+    }
+    // Nearly all other lines need no second look.
+    line.contains(claude::PIECE)
+        && serde_json::from_str::<Kind<'_>>(line).is_ok_and(|line| line.kind == claude::PIECE)
 }
 
 /// Marks our own lines in the output of an agent.

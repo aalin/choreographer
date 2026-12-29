@@ -1,6 +1,7 @@
 //! The plan, proposals to change it, and the conversation with the planner.
 
 use super::choice::option_lines;
+use super::output::status_line;
 use super::related::{Linked, list_lines, reveal};
 use super::state::{self, State};
 use super::{
@@ -8,8 +9,9 @@ use super::{
     draw_text, form_height, from_edge, from_top, is_unsent, message_form, style, usage, with_bar,
     wrap, wrap_lines,
 };
+use crate::activity::doing;
 use crate::app::related::{List, Related};
-use crate::app::{App, Selection};
+use crate::app::{App, Selection, WRITING};
 use crate::choice;
 use crate::mouse::Target;
 use crate::panes::Columns;
@@ -477,7 +479,12 @@ pub fn draw_planner(frame: &mut Frame<'_>, app: &App, area: Rect) -> Option<&'st
     let sizes = app.chat.iter().enumerate();
     let sizes = sizes.map(|(index, message)| (message.id, message_height(app, index, width) + 1));
     let mut sizes: Vec<_> = sizes.collect();
-    if app.project.as_ref().is_some_and(|project| project.planning) {
+    let mut writing = app.writing.borrow_mut();
+    writing.format(width);
+    let status = planner_status(app, width);
+    if !writing.is_empty() {
+        sizes.push((WRITING, writing.lines().len() + 1));
+    } else if status.is_some() {
         sizes.push((i64::MAX, 1));
     } else if let Some((_, size)) = sizes.last_mut() {
         *size -= 1;
@@ -497,7 +504,8 @@ pub fn draw_planner(frame: &mut Frame<'_>, app: &App, area: Rect) -> Option<&'st
             let end = lines.len() + visible.len();
             match app.chat.get(index) {
                 Some(_) => lines.extend(message_lines(app, index, width, visible)),
-                None => lines.push(" The planner is working...".fg(theme::PLANNER).into()),
+                None if writing.is_empty() => lines.extend(status.clone()),
+                None => lines.extend(framed(Speaker::Planner, writing.lines(), visible)),
             }
             lines.resize(end, Line::default());
         }
@@ -521,6 +529,18 @@ pub fn draw_planner(frame: &mut Frame<'_>, app: &App, area: Rect) -> Option<&'st
     hint
 }
 
+/// What the planner does while it writes nothing, and for how long.
+fn planner_status(app: &App, width: usize) -> Option<Line<'static>> {
+    let project = app.project.as_ref().filter(|project| project.planning)?;
+    let now = app.planner_now.as_ref()?;
+    let text = match &now.running {
+        Some(line) => doing(line, &project.path),
+        None => "Thinking".into(),
+    };
+    let color = theme::PLANNER;
+    Some(status_line(app, &text, Some(now.since), color, width))
+}
+
 /// The number of lines of a message.
 fn message_height(app: &App, index: usize, width: usize) -> usize {
     let message = &app.chat[index];
@@ -528,7 +548,10 @@ fn message_height(app: &App, index: usize, width: usize) -> usize {
         Speaker::Event => event_lines(message, width).len(),
         _ => match question_text(app, index, width) {
             Some(lines) => lines.len() + 1,
-            None => app.markdown.format(&message.text, width).len() + 1,
+            None => {
+                let text = app.markdown.format(&message.text, width).len();
+                text + usize::from(message.is_unfinished) + 1
+            }
         },
     }
 }
@@ -590,8 +613,7 @@ fn event_lines(message: &ChatMessage, width: usize) -> Vec<Line<'static>> {
     wrap_lines(&text, width, Style::new().fg(theme::QUIET))
 }
 
-/// A message has a bar and a background in the colors of its speaker on every line. `width` is
-/// what is left for the text. Returns only the visible lines.
+/// `width` is what is left for the text. Returns only the visible lines.
 fn message_lines(
     app: &App,
     index: usize,
@@ -599,24 +621,33 @@ fn message_lines(
     visible: Range<usize>,
 ) -> Vec<Line<'static>> {
     let message = &app.chat[index];
-    let (name, color, background) = match message.speaker {
+    if message.speaker == Speaker::Event {
+        let lines = event_lines(message, width).into_iter();
+        return lines
+            .skip(visible.start)
+            .take(visible.len())
+            .map(|mut line| {
+                line.spans.insert(0, decoration(" "));
+                line
+            })
+            .collect();
+    }
+    let mut text = question_text(app, index, width)
+        .unwrap_or_else(|| app.markdown.format(&message.text, width).to_vec());
+    if message.is_unfinished {
+        text.push(decoration("\u{25cb} Not finished".fg(theme::WARNING)).into());
+    }
+    framed(message.speaker, &text, visible)
+}
+
+/// A message has a bar and a background in the colors of its speaker on every line.
+fn framed(speaker: Speaker, text: &[Line<'static>], visible: Range<usize>) -> Vec<Line<'static>> {
+    let (name, color, background) = match speaker {
         Speaker::User => ("You", theme::USER, theme::USER_MESSAGE),
         Speaker::Planner => ("Planner", theme::PLANNER, theme::PLANNER_MESSAGE),
         Speaker::Mcp => ("Connected agent", theme::AGENT, theme::AGENT_MESSAGE),
-        Speaker::Event => {
-            let lines = event_lines(message, width).into_iter();
-            return lines
-                .skip(visible.start)
-                .take(visible.len())
-                .map(|mut line| {
-                    line.spans.insert(0, decoration(" "));
-                    line
-                })
-                .collect();
-        }
+        Speaker::Event => ("", theme::QUIET, theme::SECTION),
     };
-    let text = question_text(app, index, width)
-        .unwrap_or_else(|| app.markdown.format(&message.text, width).to_vec());
     let name = vec![name.fg(color).bold()];
     let lines = once(&name).chain(text.iter().map(|line| &line.spans));
     lines
@@ -629,3 +660,6 @@ fn message_lines(
         })
         .collect()
 }
+
+#[cfg(test)]
+mod tests;

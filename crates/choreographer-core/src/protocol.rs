@@ -16,7 +16,7 @@ use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
 
 /// Increase this whenever a message changes in a way that older programs cannot read.
-pub const PROTOCOL: u32 = 14;
+pub const PROTOCOL: u32 = 15;
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Hello {
@@ -355,6 +355,16 @@ pub enum Event {
     PlannerActivity {
         line: String,
     },
+    /// What the planner does from now on, until it writes a message or its turn ends.
+    PlannerNow {
+        now: PlannerNow,
+    },
+    /// The planner writes. What clients have of its text is valid up to the byte `from`, and `text`
+    /// follows there. It is no message yet: the next [`Event::Chat`] of the planner replaces it.
+    PlannerText {
+        from: usize,
+        text: String,
+    },
     /// An agent reported how much of the provider's limits is used. All projects share them.
     LimitsChanged {
         limits: Limits,
@@ -366,7 +376,7 @@ pub enum Event {
     PlanChanged {
         plan: Plan,
     },
-    /// A new message in the conversation with the planner.
+    /// A new message in the conversation with the planner, or a new state of one with the same ID.
     Chat {
         message: ChatMessage,
     },
@@ -390,6 +400,10 @@ pub struct Opened {
     pub questions: Vec<Question>,
     /// What the planner did last in its current turn.
     pub planner_activity: Option<String>,
+    pub planner_now: Option<PlannerNow>,
+    /// What the planner has written of a message that is not complete.
+    #[serde(default)]
+    pub planner_text: String,
     pub limits: Limits,
     pub settings: ClientSettings,
 }
@@ -402,6 +416,15 @@ pub struct ClientSettings {
     pub notifications: bool,
     /// Panes slide in and out, and NEEDS YOU pulses.
     pub animations: bool,
+}
+
+/// What the planner does while it writes nothing.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PlannerNow {
+    /// The call that runs, in one line. Without one, it thinks.
+    pub running: Option<String>,
+    /// Milliseconds since the Unix epoch.
+    pub since: i64,
 }
 
 /// The newest graph, and what waits for a decision about it.
@@ -468,6 +491,9 @@ pub struct ChatMessage {
     /// because it was dismissed or withdrawn.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub closes: Option<QuestionId>,
+    /// The planner was interrupted while it wrote this.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub is_unfinished: bool,
 }
 
 /// A line in a project's history.

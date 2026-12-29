@@ -17,6 +17,7 @@ mod supervise;
 mod text;
 pub mod turns;
 pub mod worktree;
+mod writing;
 
 /// An error that is shown to the user as it is.
 #[derive(Debug)]

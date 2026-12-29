@@ -7,6 +7,7 @@ pub use results::call;
 use super::calls::{Calls, Origin};
 use super::{AgentEvent, Launch, Role, describe};
 use crate::config::Claude;
+use crate::writing::Step;
 use crate::{Result, text};
 use choreographer_core::limits::{Limits, Window};
 use serde_json::{Value, json};
@@ -18,6 +19,9 @@ use std::process::Command;
 
 /// The MCP server name, which is part of the tool names that Claude sees.
 const SERVER: &str = "choreographer";
+
+/// The type of events with a part of a message.
+pub const PIECE: &str = "stream_event";
 
 pub const LOST_SESSION: &str = "No conversation found";
 
@@ -46,6 +50,10 @@ pub fn command(claude: &Claude, launch: &Launch<'_>) -> Result<Command> {
     if launch.role != Role::Worker {
         // It cannot change anything, not even with a command.
         command.args(["--tools", "Read,Grep,Glob"]);
+    }
+    if launch.role == Role::Planner {
+        // The user reads its messages while it writes them.
+        command.arg("--include-partial-messages");
     }
     if let Some(model) = &claude.model {
         command.args(["--model", model]);
@@ -118,9 +126,31 @@ pub fn events(event: &Value, calls: &mut Calls) -> Vec<AgentEvent> {
             let started = [AgentEvent::Started].into_iter();
             started.chain(model(&event["model"])).collect()
         }
+        Some(PIECE) if origin.parent.is_none() => step(&event["event"])
+            .map(AgentEvent::Writes)
+            .into_iter()
+            .collect(),
         Some("result") => vec![finished(event)],
         Some("rate_limit_event") => limits(&event["rate_limit_info"]).into_iter().collect(),
         _ => Vec::new(),
+    }
+}
+
+/// Reads an event of the API. Thoughts and the input of tools come in pieces, too, but only text is
+/// of interest.
+fn step(event: &Value) -> Option<Step> {
+    match event["type"].as_str()? {
+        // An answer begins again if the connection was lost.
+        "message_start" | "content_block_start" => Some(Step::New),
+        "content_block_delta" if event["delta"]["type"] == "text_delta" => {
+            Some(Step::Piece(event["delta"]["text"].as_str()?.to_owned()))
+        }
+        // After an interruption, Claude Code reports the text so far like a whole message. Only
+        // this says that it is not.
+        "message_delta" if event["delta"].get("stop_reason") == Some(&Value::Null) => {
+            Some(Step::Cut)
+        }
+        _ => None,
     }
 }
 
@@ -223,6 +253,8 @@ mod tests {
             assert_eq!(after("--session-id").as_deref(), Some("s-1"));
             assert_eq!(after("--resume"), None);
             assert_eq!(after("--tools").is_some(), role != Role::Worker);
+            let has_pieces = line.iter().any(|a| a == "--include-partial-messages");
+            assert_eq!(has_pieces, role == Role::Planner);
             let tools = after("--allowedTools").unwrap();
             assert_eq!(tools.split(',').count(), role.tools().len());
             let reports = tools.contains("mcp__choreographer__report_progress");
@@ -377,6 +409,37 @@ mod tests {
                 format!(r#"{{"type":"assistant","message":{{"model":{name},"content":[]}}}}"#);
             assert_eq!(read(&message), [], "{name}");
         }
+    }
+
+    // Shortened from the output of Claude Code 2.1.358, which got a SIGINT.
+    #[test]
+    fn reads_the_pieces_of_an_interrupted_message() {
+        let output = r#"
+{"type":"stream_event","event":{"type":"message_start","message":{"content":[]}},"parent_tool_use_id":null}
+{"type":"stream_event","event":{"type":"content_block_start","index":0,"content_block":{"type":"thinking","thinking":""}},"parent_tool_use_id":null}
+{"type":"stream_event","event":{"type":"content_block_delta","index":0,"delta":{"type":"thinking_delta","thinking":"Secret"}},"parent_tool_use_id":null}
+{"type":"stream_event","event":{"type":"content_block_start","index":1,"content_block":{"type":"text","text":""}},"parent_tool_use_id":null}
+{"type":"stream_event","event":{"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"every evening at d"}},"parent_tool_use_id":null}
+{"type":"stream_event","event":{"type":"content_block_delta","index":2,"delta":{"type":"input_json_delta","partial_json":"{}"}},"parent_tool_use_id":null}
+{"type":"stream_event","event":{"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"A subagent"}},"parent_tool_use_id":"toolu_1"}
+{"type":"stream_event","event":{"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"\ud83d"}},"parent_tool_use_id":null}
+{"type":"assistant","message":{"content":[{"type":"text","text":"every evening at d"}]},"parent_tool_use_id":null}
+{"type":"stream_event","event":{"type":"content_block_stop","index":1},"parent_tool_use_id":null}
+{"type":"stream_event","event":{"type":"message_delta","delta":{"stop_reason":null}},"parent_tool_use_id":null}
+{"type":"stream_event","event":{"type":"message_delta","delta":{"stop_reason":"end_turn"}},"parent_tool_use_id":null}"#;
+        let events = read(output);
+        let steps = events.iter().filter_map(|event| match event {
+            AgentEvent::Writes(step) => Some(step.clone()),
+            _ => None,
+        });
+        let piece = Step::Piece("every evening at d".into());
+        let expected = [Step::New, Step::New, Step::New, piece, Step::Cut];
+        assert_eq!(steps.collect::<Vec<_>>(), expected);
+        // Without the pieces, which are not kept, the entries are the same.
+        let kept = output.lines().filter(|line| !super::super::is_piece(line));
+        let kept: Vec<_> = kept.collect();
+        assert_eq!(kept.len(), 2, "an empty line and the whole message");
+        assert_eq!(log(&kept.join("\n")), log(output));
     }
 
     // Shortened from the output of a session whose last process left a command running.

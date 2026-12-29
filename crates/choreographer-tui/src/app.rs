@@ -18,6 +18,7 @@ use crate::clipboard;
 use crate::form::{Form, Outcome, Purpose};
 use crate::graph::{Direction, Layout};
 use crate::links::Address;
+use crate::markdown::growing::Growing;
 use crate::markdown::{self, Markdown};
 use crate::mouse::{Area, Hits, Target};
 use crate::output::Output;
@@ -37,7 +38,8 @@ use choreographer_core::graph::{Graph, Progress, Proposal, ProposalId, Readiness
 use choreographer_core::limits::Limits;
 use choreographer_core::project::{Project, ProjectState};
 use choreographer_core::protocol::{
-    ChatMessage, ClientSettings, Command, Event, LogEntry, Plan, Reply, ServerMessage, Speaker,
+    ChatMessage, ClientSettings, Command, Event, LogEntry, Plan, PlannerNow, Reply, ServerMessage,
+    Speaker,
 };
 use choreographer_core::question::QuestionId;
 use choreographer_core::usage::{Cost, RunKind};
@@ -219,6 +221,10 @@ pub struct Decision {
     pub is_open: bool,
 }
 
+/// The number of the message that the planner writes now, for its place in the conversation. It gets
+/// its own one when it is complete.
+pub const WRITING: i64 = i64::MAX - 1;
+
 pub struct App {
     path: PathBuf,
     pub connection: Connection,
@@ -237,6 +243,10 @@ pub struct App {
     latest_entries: BTreeMap<AssignmentId, EntryId>,
     /// The same for the planner.
     pub planner_activity: Option<String>,
+    /// What the planner does while it writes nothing.
+    pub planner_now: Option<PlannerNow>,
+    /// The message that the planner writes now.
+    pub writing: RefCell<Growing>,
     pub limits: Limits,
     /// What the user writes now. It gets all keys.
     pub form: Option<Form>,
@@ -334,6 +344,7 @@ pub struct App {
 
 impl App {
     pub fn new(path: PathBuf) -> Self {
+        let markdown = Markdown::default();
         Self {
             path,
             connection: Connection::Reconnecting,
@@ -346,6 +357,8 @@ impl App {
             latest: BTreeMap::new(),
             latest_entries: BTreeMap::new(),
             planner_activity: None,
+            planner_now: None,
+            writing: RefCell::new(Growing::new(markdown.links().clone())),
             limits: Limits::default(),
             form: None,
             drafts: Vec::new(),
@@ -366,7 +379,7 @@ impl App {
             details_scroll: Cell::new(0),
             details_follow: Follow::default(),
             chat_follow: Follow::default(),
-            markdown: Markdown::default(),
+            markdown,
             help_scroll: Cell::new(0),
             tasks_top: Cell::new(0),
             needs_pages: Pages::default(),
@@ -425,8 +438,9 @@ impl App {
         }
         // New text must not move what the user is selecting.
         let dragged = self.selecting.get_mut().dragged();
-        self.chat_follow
-            .hold_while(dragged == Some(Region::Conversation));
+        let holds_chat = dragged == Some(Region::Conversation);
+        self.chat_follow.hold_while(holds_chat);
+        self.writing.get_mut().hold(holds_chat);
         self.details_follow
             .hold_while(dragged == Some(Region::Details));
         if self.board.is_open() {
@@ -685,7 +699,8 @@ impl App {
 
     /// Whether the screen says for how long something runs.
     pub fn shows_running(&self) -> bool {
-        self.shows_output() && self.work().is_some_and(is_running)
+        let shows_planner = self.planner_now.is_some() && self.panes.is_visible(Pane::Planner);
+        shows_planner || self.shows_output() && self.work().is_some_and(is_running)
     }
 
     fn open_board(&mut self) {
@@ -2222,6 +2237,8 @@ impl App {
                 changes,
             } => self.so_far.arrived(assignment, changes),
             Event::PlannerActivity { line } => self.planner_activity = Some(line),
+            Event::PlannerNow { now } => self.planner_now = Some(now),
+            Event::PlannerText { from, text } => self.writing.get_mut().update(from, &text),
             Event::LimitsChanged { limits } => self.limits = limits,
             Event::SettingsChanged { settings } => self.apply(settings),
             Event::Activity { assignment, entry } => {
@@ -2237,6 +2254,19 @@ impl App {
             }
             Event::PlanChanged { plan } => self.set_plan(plan),
             Event::Chat { message } => {
+                let mut known = self.chat.iter_mut().rev();
+                if let Some(known) = known.find(|known| known.id == message.id) {
+                    *known = message;
+                    return;
+                }
+                if message.speaker == Speaker::Planner && message.asks.is_empty() {
+                    // It takes the place of the text that has grown until now.
+                    self.chat_follow.rename(WRITING, message.id);
+                    let selecting = self.selecting.get_mut();
+                    selecting.rename(Region::Conversation, WRITING, message.id);
+                    self.writing.get_mut().clear();
+                    self.planner_now = None;
+                }
                 if message.speaker == Speaker::Planner {
                     self.planner_activity = Some(message.text.clone());
                 }
@@ -2254,6 +2284,8 @@ impl App {
     fn set_project(&mut self, project: Project) {
         if !project.planning {
             self.planner_activity = None;
+            self.planner_now = None;
+            self.writing.get_mut().clear();
         }
         self.project = Some(project);
     }
@@ -2281,6 +2313,9 @@ impl App {
                 // Anything can have happened in the meantime.
                 self.after = None;
                 self.planner_activity = opened.planner_activity;
+                self.planner_now = opened.planner_now;
+                self.writing.get_mut().clear();
+                self.writing.get_mut().update(0, &opened.planner_text);
                 self.set_project(opened.project);
                 self.limits = opened.limits;
                 self.apply(opened.settings);
@@ -2483,6 +2518,8 @@ pub mod tests {
                 chat: Vec::new(),
                 questions: Vec::new(),
                 planner_activity: None,
+                planner_now: None,
+                planner_text: String::new(),
                 limits: Limits::default(),
                 settings: STILL,
             })),
@@ -3036,6 +3073,8 @@ pub mod tests {
             chat: Vec::new(),
             questions: Vec::new(),
             planner_activity: Some("> read_plan".into()),
+            planner_now: None,
+            planner_text: String::new(),
             limits: Limits::default(),
             settings: STILL,
         };
@@ -3190,6 +3229,7 @@ pub mod tests {
             at: 0,
             asks: Vec::new(),
             closes: None,
+            is_unfinished: false,
         };
         event(app, Event::Chat { message });
     }

@@ -3341,6 +3341,93 @@ fn what_the_planner_does_is_shown_but_is_no_message() {
     assert_eq!((now.planner_activity, now.chat.len()), (None, 2));
 }
 
+/// Reads events until the planner has written this, and applies them like a client.
+fn read_until(client: &mut Client, seen: &mut String, text: &str) {
+    while seen != text {
+        if let Event::PlannerText { from, text } = client.next_event().unwrap() {
+            seen.truncate(from);
+            seen.push_str(&text);
+        }
+    }
+}
+
+#[test]
+fn the_text_of_the_planner_arrives_while_it_is_written() {
+    let workers = Workers::new();
+    let (go, end) = (workers.file("go"), workers.file("end"));
+    // A control sequence is split, and the whole message differs from the pieces.
+    let script = format!(
+        "use_tool Read file_path a.rs; begin_text; piece 'One \\u001b[3'; piece '1mtwo'; {}; {}",
+        after(&go, "piece ' three'"),
+        after(&end, "say 'One, two, three'"),
+    );
+    workers.planner(&script);
+    let mut client = workers.setup.open();
+    tell(&mut client, &workers, "Hello");
+    let mut seen = String::new();
+    read_until(&mut client, &mut seen, "One two");
+
+    // Somebody who connects now has the same, and gets the rest.
+    let mut other = workers.setup.start();
+    let now = opened(&mut other, &workers);
+    assert_eq!((now.planner_text.as_str(), now.chat.len()), ("One two", 1));
+    fs::write(go, "").unwrap();
+    let mut seen_by_other = now.planner_text;
+    read_until(&mut other, &mut seen_by_other, "One two three");
+    read_until(&mut client, &mut seen, "One two three");
+    fs::write(end, "").unwrap();
+    for client in [&mut client, &mut other] {
+        let message = loop {
+            match client.next_event().unwrap() {
+                Event::Chat { message } => break message,
+                Event::PlannerText { text, .. } => panic!("{text:?} came again"),
+                _ => {}
+            }
+        };
+        assert_eq!(message.text, "One, two, three");
+        assert!(!message.is_unfinished);
+    }
+    wait_for_planner(&mut client, &workers, 1);
+    let now = opened(&mut client, &workers);
+    assert_eq!((now.planner_text.as_str(), now.planner_now), ("", None));
+    // The files of the run have the message, but not its pieces.
+    let runs = fs::read_dir(workers.setup.paths.runs()).unwrap();
+    let outputs: Vec<_> = runs
+        .map(|run| fs::read_to_string(run.unwrap().path().join("output.jsonl")).unwrap())
+        .collect();
+    assert_eq!(outputs.len(), 1);
+    assert!(outputs[0].contains("One, two, three") && !outputs[0].contains("stream_event"));
+}
+
+#[test]
+fn an_interrupted_answer_stays_and_is_marked() {
+    // Claude Code can still report the text so far as a message, or end without a word.
+    let reported = "trap \"say 'Half an'; stream '{\\\"type\\\":\\\"message_delta\\\",\\\"delta\\\":{\\\"stop_reason\\\":null}}'; exit 0\" INT;";
+    at_once(["", reported], |on_stop| {
+        let workers = Workers::new();
+        workers.planner(&format!(
+            "[ $turn = 1 ] || {{ say Done; return; }}; {on_stop} begin_text; piece 'Half an'; hang"
+        ));
+        let mut client = workers.setup.open();
+        tell(&mut client, &workers, "Hello");
+        read_until(&mut client, &mut String::new(), "Half an");
+        // The next turn begins when a client is there again.
+        workers.setup.run(&["daemon", "stop"]);
+        let mut client = workers.setup.open();
+        wait_for_planner(&mut client, &workers, 2);
+        let chat = opened(&mut client, &workers).chat;
+        let chat: Vec<_> = chat
+            .iter()
+            .map(|message| (message.text.as_str(), message.is_unfinished))
+            .collect();
+        let expected = [("Hello", false), ("Half an", true), ("Done", false)];
+        assert_eq!(chat, expected, "{on_stop}");
+        let messages = &workers.messages()[0];
+        assert_eq!(messages.matches("Hello").count(), 2, "{messages}");
+        assert!(!messages.contains("Half an"), "{messages}");
+    });
+}
+
 /// The entries of a client that saw all events, of one that connected while the agent worked, of
 /// one that asks after the end, and of one that asks after a restart.
 fn seen_by_everybody(workers: &Workers, script: &str) -> [Vec<Entry>; 4] {

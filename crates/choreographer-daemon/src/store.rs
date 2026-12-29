@@ -286,6 +286,10 @@ const MIGRATIONS: &[&str] = &[
     ALTER TABLE messages ADD COLUMN closes INTEGER REFERENCES messages (id);
     CREATE UNIQUE INDEX one_end_per_question ON messages (closes) WHERE closes IS NOT NULL;
 ",
+    "
+    -- The planner was interrupted while it wrote this message.
+    ALTER TABLE messages ADD COLUMN unfinished INTEGER NOT NULL DEFAULT 0;
+",
 ];
 
 const ALREADY_ANSWERED: &str = "this question was already answered";

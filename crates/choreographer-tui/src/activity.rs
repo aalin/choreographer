@@ -36,6 +36,8 @@ pub fn short(line: &str, project: &Path) -> String {
         "change_plan" => Some("changes the plan".into()),
         "cancel_work" => Some("cancels work".into()),
         "answer_question" => Some("answers a worker".into()),
+        "ask_user" => Some("asks you".into()),
+        "withdraw_question" => Some("takes back a question".into()),
         "pass_on_question" => Some("passes a question on to you".into()),
         _ => None,
     };
@@ -56,6 +58,12 @@ pub fn doing(line: &str, project: &Path) -> String {
         ("hands in ", "Handing in "),
         ("asks: ", "Asking: "),
         ("decides ", "Deciding "),
+        ("changes ", "Changing "),
+        ("cancels ", "Cancelling "),
+        ("answers ", "Answering "),
+        ("passes ", "Passing "),
+        ("asks you", "Asking you"),
+        ("takes back ", "Taking back "),
     ];
     let known = now
         .iter()
@@ -129,6 +137,8 @@ mod tests {
             ("$ ./check", "Running ./check"),
             ("> Edit: /work/demo/src/a.rs", "Editing src/a.rs"),
             ("> Grep: fn x", "Searching for fn x"),
+            ("> change_plan", "Changing the plan"),
+            ("> ask_user", "Asking you"),
             ("> Agent: Look around", "Using Agent: Look around"),
         ] {
             assert_eq!(doing(line, Path::new("/work/demo")), expected);

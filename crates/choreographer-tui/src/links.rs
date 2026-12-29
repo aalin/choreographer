@@ -114,6 +114,19 @@ impl Links {
         Some((number, address))
     }
 
+    /// Removes the links of a text that is about to be formatted again. If they are the newest
+    /// ones, it gets the same numbers again, so that a button stays the same between two frames.
+    pub fn replace(&self, numbers: &[u32]) {
+        numbers.iter().for_each(|number| self.remove(*number));
+        let mut links = self.0.borrow_mut();
+        if let (Some(first), Some(last)) = (numbers.first(), numbers.last())
+            && *last == links.last
+            && first <= last
+        {
+            links.last = first - 1;
+        }
+    }
+
     pub fn remove(&self, number: u32) {
         let mut links = self.0.borrow_mut();
         links.addresses.remove(&number);

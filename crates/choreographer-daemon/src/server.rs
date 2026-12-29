@@ -710,6 +710,9 @@ impl State {
         self.announce(project.id)?;
 
         let project = self.store.project(project.id)?;
+        let planner = self.runs.get(&Owner::Planner(project.id));
+        let planner_now = planner.and_then(|active| active.writing.now());
+        let planner_text = planner.map_or("", |active| active.writing.text()).into();
         Ok(Reply::Opened(Box::new(Opened {
             project: self.view(&project)?,
             assignments: self.shown_assignments(project.id)?,
@@ -718,6 +721,8 @@ impl State {
             chat: self.store.chat(project.id, HISTORY_LENGTH)?,
             questions: self.store.open_questions(project.id)?,
             planner_activity: self.planner_activity(project.id),
+            planner_now,
+            planner_text,
             limits: self.store.limits(self.global.config.provider)?,
             settings: self.client_settings(),
         })))

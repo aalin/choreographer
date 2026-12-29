@@ -6,7 +6,9 @@
 
 pub mod addresses;
 mod code;
+pub mod growing;
 mod layout;
+mod open;
 
 use crate::links::{Address, Links, is_unsafe};
 use crate::selection::{decoration, is_decoration, is_line_break};

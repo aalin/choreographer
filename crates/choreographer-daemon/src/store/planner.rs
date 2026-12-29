@@ -50,6 +50,12 @@ impl Store {
         Ok(message)
     }
 
+    /// Notes that the planner could not finish a message.
+    pub fn mark_unfinished(&mut self, message: i64) -> Result<ChatMessage> {
+        let sql = "UPDATE messages SET unfinished = 1 WHERE id = ?1 RETURNING *";
+        Ok(self.db.query_row(sql, [message], read_message)?)
+    }
+
     /// The newest messages, oldest first.
     pub fn chat(&self, project: ProjectId, limit: usize) -> Result<Vec<ChatMessage>> {
         let sql = "SELECT * FROM messages WHERE project_id = ?1 ORDER BY id DESC LIMIT ?2";
@@ -278,6 +284,7 @@ fn add_message(
         at,
         asks: Vec::new(),
         closes: None,
+        is_unfinished: false,
     })
 }
 
@@ -325,6 +332,7 @@ fn read_message(row: &Row<'_>) -> rusqlite::Result<ChatMessage> {
         at: row.get("created_at")?,
         asks: asks.map_or_else(Vec::new, |asks| asking::parse(&asks)),
         closes: closes.map(QuestionId),
+        is_unfinished: row.get("unfinished")?,
     })
 }
 

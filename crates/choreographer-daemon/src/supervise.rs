@@ -1,12 +1,13 @@
 //! Running an agent for one turn, whoever it works for.
 
-use crate::agent::{Agent, AgentEvent, Launch, Reader, Role, own_line};
+use crate::agent::{Agent, AgentEvent, Launch, Reader, Role, is_piece, own_line};
 use crate::changed::Watch;
 use crate::config::{ProjectConfig, Provider};
 use crate::process::{self, Process};
 use crate::server::{Server, State};
 use crate::store::{Owner, RunId};
 use crate::turns::{self, Access, Lock, Taken, Turns};
+use crate::writing::{Step, Writing};
 use crate::{Error, Result, text};
 use choreographer_client::{Paths, start};
 use choreographer_core::activity::{CallState, Entry, Log, What};
@@ -67,6 +68,8 @@ pub struct Active {
     pub verdict: Option<Verdict>,
     /// The newest message that a turn of the planner began with.
     pub read: Option<i64>,
+    /// What the planner writes and does now.
+    pub writing: Writing,
     /// What happened in this run.
     pub log: Log,
     /// When something was last added to it, in milliseconds since the Unix epoch.
@@ -90,6 +93,7 @@ impl Active {
             report: None,
             verdict: None,
             read: None,
+            writing: Writing::default(),
             log: Log::default(),
             changed: now(),
             changes: Changes::default(),
@@ -286,6 +290,7 @@ impl Server {
                     }
                     AgentEvent::Model(_)
                     | AgentEvent::Did(_)
+                    | AgentEvent::Writes(_)
                     | AgentEvent::Background(_)
                     | AgentEvent::Limits(_) => {}
                 }
@@ -461,9 +466,13 @@ impl Server {
         let waiting = directory.join(turns::WAITING_FILE);
         let (mut waits, mut last_tick) = (false, started);
         loop {
-            match lines.recv_timeout(TICK) {
+            // Pieces of a text that came quickly are shown together, a little later.
+            let shown_later = self.state().show_text(context.owner);
+            match lines.recv_timeout(shown_later.unwrap_or(TICK)) {
                 Ok(line) => {
-                    log.write_all(format!("{line}\n").as_bytes())?;
+                    if !is_piece(&line) {
+                        log.write_all(format!("{line}\n").as_bytes())?;
+                    }
                     last_output = Instant::now();
                     if on_line(&line) {
                         finished.get_or_insert(last_output);
@@ -472,6 +481,7 @@ impl Server {
                     }
                 }
                 Err(RecvTimeoutError::Disconnected) => break,
+                Err(RecvTimeoutError::Timeout) if shown_later.is_some() => continue,
                 // Something that the agent started may keep its output open.
                 Err(RecvTimeoutError::Timeout) if child.try_wait()?.is_some() => break,
                 Err(RecvTimeoutError::Timeout) => {}
@@ -563,20 +573,112 @@ impl State {
                 self.did(context.owner, entry.clone());
             }
             // Messages of the planner are its side of the conversation.
-            (Owner::Planner(project), AgentEvent::Did(entry)) => match &entry.what {
-                What::Message { text } => {
-                    if let Err(error) = self.say(project, Speaker::Planner, text) {
+            (owner @ Owner::Planner(project), AgentEvent::Did(entry)) => match &entry.what {
+                // Only what the planner itself writes.
+                What::Message { text } if entry.subagent.is_none() => {
+                    if let Err(error) = self.planner_wrote(project, text) {
                         warn!(%error, "could not store a message of the planner");
                     }
                 }
-                What::Call(call) if call.state == CallState::Running => {
-                    let line = entry.line();
-                    self.publish(project, Event::PlannerActivity { line });
+                What::Call(call) => {
+                    if call.state == CallState::Running {
+                        let line = entry.line();
+                        self.publish(project, Event::PlannerActivity { line });
+                    }
+                    if let Some(active) = self.runs.get_mut(&owner) {
+                        active.log.add(entry.clone());
+                    }
+                    self.planner_does(project);
                 }
                 _ => {}
             },
+            (Owner::Planner(project), AgentEvent::Writes(step)) => {
+                if let Err(error) = self.planner_writes(project, step) {
+                    warn!(%error, "could not mark a message of the planner");
+                }
+            }
             _ => {}
         }
+    }
+
+    /// Stores a whole message of the planner, in place of the text that clients have seen of it.
+    fn planner_wrote(&mut self, project: ProjectId, text: &str) -> Result<()> {
+        let message = self.store.say(project, Speaker::Planner, text)?;
+        let id = message.id;
+        self.publish(project, Event::Chat { message });
+        let Some(active) = self.runs.get_mut(&Owner::Planner(project)) else {
+            return Ok(());
+        };
+        active.writing.complete(id);
+        if !active.writing.rest() {
+            self.planner_does(project);
+        }
+        Ok(())
+    }
+
+    fn planner_writes(&mut self, project: ProjectId, step: &Step) -> Result<()> {
+        let Some(active) = self.runs.get_mut(&Owner::Planner(project)) else {
+            return Ok(());
+        };
+        match step {
+            Step::New => {
+                active.writing.restart();
+                if active.writing.is_quiet() {
+                    self.planner_does(project);
+                }
+            }
+            Step::Piece(piece) => active.writing.add(piece),
+            Step::Cut => {
+                if let Some(id) = active.writing.stored() {
+                    let message = self.store.mark_unfinished(id)?;
+                    self.publish(project, Event::Chat { message });
+                }
+            }
+        }
+        Ok(())
+    }
+
+    /// Tells the clients what the planner does now, if it is something else than before.
+    pub(crate) fn planner_does(&mut self, project: ProjectId) {
+        let Some(active) = self.runs.get_mut(&Owner::Planner(project)) else {
+            return;
+        };
+        let running = active.log.running();
+        let since = running.and_then(|entry| entry.since).unwrap_or_else(now);
+        let running = running.map(Entry::line);
+        if active.writing.does(running, since)
+            && let Some(now) = active.writing.now()
+        {
+            self.publish(project, Event::PlannerNow { now });
+        }
+    }
+
+    /// Sends the clients what the planner has written since the last time. Returns how long to
+    /// wait if that was only a moment ago.
+    fn show_text(&mut self, owner: Owner) -> Option<Duration> {
+        let Owner::Planner(project) = owner else {
+            return None;
+        };
+        let active = self.runs.get_mut(&owner)?;
+        match active.writing.update(Instant::now())? {
+            Ok((from, text)) => {
+                self.publish(project, Event::PlannerText { from, text });
+                None
+            }
+            Err(left) => Some(left),
+        }
+    }
+
+    /// Keeps what the planner has written of a message that it will not finish.
+    pub(crate) fn keep_unfinished(&mut self, project: ProjectId) -> Result<()> {
+        let active = self.runs.get_mut(&Owner::Planner(project));
+        let Some(text) = active.and_then(|active| active.writing.unfinished()) else {
+            return Ok(());
+        };
+        let message = self.store.say(project, Speaker::Planner, &text)?;
+        let message = self.store.mark_unfinished(message.id)?;
+        self.publish(project, Event::Chat { message });
+        Ok(())
     }
 
     /// Keeps the model that an agent uses, and tells the clients if it is new.

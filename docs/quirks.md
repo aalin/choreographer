@@ -11,6 +11,8 @@ What a contributor can trip over. The linked records and code comments have the 
 - **A resumed Codex session forgets its sandbox**, so every turn passes all settings again.
 - **A lost session is recognised by the agent's error text**, `No conversation found` for Claude and `no rollout found` for Codex. The next run then starts a new session with everything that is known about the task.
 - **`output.jsonl` has lines of ours**, with the type `choreographer`: setup commands, checks and notes, and calls again together with the files that they changed. The rest is what the agent wrote, unchanged.
+- **`output.jsonl` lacks the pieces of messages** that Claude reports for the planner (`stream_event`). They only go to the clients.
+- **A whole message of the planner can be incomplete.** After an interruption, Claude reports the text so far like any other message, and says only in the next `message_delta` that it is cut off. See [decision 1](decisions/0001-controlling-claude.md).
 - **Silence counts as inactivity.** A long test run gives no output, so `idle_minutes` must be longer than that.
 
 ## Processes
@@ -89,6 +91,7 @@ Tried on 2026-12-28 with the real Claude Code 2.1.358 and codex-cli 0.180.0 on m
 
 ## Tests
 
+- **`write` in the script of a fake planner streams a message** word by word, and `begin_text` and `piece` send single pieces.
 - **The description of a task is the script** that the [fake agents](../crates/choreographer/tests/support/fake-agent) play. The planner and reviewers play files instead.
 - **Up to three workers run the tests at the same time**, next to builds. A test must therefore not depend on how fast something is:
   - **Set the time** where code measures it, such as `clock` and `caution` in the TUI's `App`. Do not draw twice and compare if the screen contains a time.

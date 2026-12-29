@@ -36,6 +36,34 @@ say() {
 	echo "{\"type\":\"assistant\",\"message\":{$named\"content\":[{\"type\":\"text\",\"text\":\"$1\"}]}}"
 }
 
+# Begins a message that is written piece by piece. `piece` adds one, and `say` with the whole text
+# ends it, as Claude Code does with `--include-partial-messages`.
+begin_text() {
+	stream '{"type":"message_start","message":{"content":[]}}'
+	stream '{"type":"content_block_start","index":0,"content_block":{"type":"text","text":""}}'
+}
+
+piece() {
+	stream "{\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"text_delta\",\"text\":\"$1\"}}"
+}
+
+stream() {
+	printf '{"type":"stream_event","event":%s,"parent_tool_use_id":null}\n' "$1"
+}
+
+# Writes a message word by word, with a pause of some seconds after each.
+write() {
+	begin_text
+	printf '%s\n' "$1" | awk -F '[ ]' '{ for (i = 1; i <= NF; i++) print (i > 1 ? " " : "") $i }' |
+		while IFS= read -r word; do
+			piece "$word"
+			sleep "$2"
+		done
+	say "$1"
+	stream '{"type":"content_block_stop","index":0}'
+	stream '{"type":"message_delta","delta":{"stop_reason":"end_turn"}}'
+}
+
 # Shows that the agent uses a tool: its name, and the name and value of one argument.
 use_tool() {
 	echo "{\"type\":\"assistant\",\"message\":{$named\"content\":[{\"type\":\"tool_use\",\"name\":\"$1\",\"input\":{\"$2\":\"$3\"}}]}}"

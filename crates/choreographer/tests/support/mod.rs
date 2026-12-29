@@ -154,7 +154,9 @@ pub fn eventually(what: &str, mut check: impl FnMut() -> bool) {
 /// Asks the daemon again each time it announces a change, until the check succeeds. The client
 /// must have opened the project, or it hears nothing.
 pub fn happens(client: &mut Client, what: &str, check: impl FnMut(&mut Client) -> bool) {
-    let is_news = |event: &Event| !matches!(event, Event::Activity { .. });
+    let is_noise =
+        |event: &Event| matches!(event, Event::Activity { .. } | Event::PlannerText { .. });
+    let is_news = |event: &Event| !is_noise(event);
     happens_after(client, what, is_news, check);
 }
 

@@ -48,6 +48,14 @@ impl Follow {
         }
     }
 
+    /// An entry has another number from now on.
+    pub fn rename(&self, from: i64, to: i64) {
+        let renamed = |(entry, line)| (if entry == from { to } else { entry }, line);
+        self.top.set(self.top.get().map(renamed));
+        self.seen.set(self.seen.get().map(renamed));
+        self.held.set(self.held.get().map(|end| end.map(renamed)));
+    }
+
     pub fn move_by(&self, step: isize) {
         self.step.set(self.step.get().saturating_add(step));
     }

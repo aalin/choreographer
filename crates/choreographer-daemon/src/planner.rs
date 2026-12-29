@@ -135,7 +135,13 @@ impl State {
                     let is_said = message.speaker != Speaker::Event || message.closes.is_some();
                     message.id < first && is_said
                 })
-                .map(|message| format!("{}: {}", message.speaker.as_str(), message.text))
+                .map(|message| {
+                    let end = match message.is_unfinished {
+                        true => " (interrupted before the end)",
+                        false => "",
+                    };
+                    format!("{}{end}: {}", message.speaker.as_str(), message.text)
+                })
                 .collect();
             if !earlier.is_empty() {
                 let earlier = earlier.join("\n\n");
@@ -199,6 +205,7 @@ impl State {
         active.read = last;
         self.runs.insert(owner, active);
         self.announce(id)?;
+        self.planner_does(id);
         Ok(Some(PlannerJob {
             context: Context {
                 reader: Mutex::new(Reader::new(run.0).with_whole_messages()),
@@ -240,6 +247,9 @@ impl State {
 
     fn end_planner(&mut self, job: &PlannerJob, end: &RunEnd, cost: Option<f64>) -> Result<()> {
         let project = job.context.project;
+        if let Err(error) = self.keep_unfinished(project) {
+            warn!(%error, project = project.0, "could not keep an unfinished message");
+        }
         self.runs.remove(&job.context.owner);
         let run = job.context.run;
         let ended = self

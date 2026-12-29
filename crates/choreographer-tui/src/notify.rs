@@ -504,6 +504,8 @@ mod tests {
             chat: Vec::new(),
             questions: Vec::new(),
             planner_activity: None,
+            planner_now: None,
+            planner_text: String::new(),
             limits: Default::default(),
             settings: STILL,
         };

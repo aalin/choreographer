@@ -215,18 +215,28 @@ fn status(app: &App, width: usize) -> Line<'static> {
         None => "Thinking".into(),
     };
     let since = running.map_or(app.output.since, |entry| entry.since);
+    status_line(app, &text, since, theme::WORKING, width)
+}
+
+/// Says what an agent does, and since when. It moves once a second.
+pub fn status_line(
+    app: &App,
+    text: &str,
+    since: Option<i64>,
+    color: Color,
+    width: usize,
+) -> Line<'static> {
     let now = (app.clock)();
     let time = since.map_or(String::new(), |since| {
         format!(", {}", duration(now - since))
     });
-    // It moves once a second, together with the time.
     let marks = [MARK, "\u{2022}"];
     let mark = marks[(now / 1000).rem_euclid(2) as usize];
-    let text = cut(&text, width.saturating_sub(time.len() + 2));
+    let text = cut(text, width.saturating_sub(time.len() + 2));
     Line::from(vec![
-        mark.fg(theme::WORKING),
+        mark.fg(color),
         " ".into(),
-        text.fg(theme::WORKING).bold(),
+        text.fg(color).bold(),
         time.fg(theme::SECONDARY),
     ])
 }

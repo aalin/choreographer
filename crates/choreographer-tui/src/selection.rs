@@ -358,6 +358,38 @@ impl Selecting {
         self.pages.clear();
     }
 
+    /// An entry of a text has another number from now on.
+    pub fn rename(&mut self, region: Region, from: i64, to: i64) {
+        let rename = |key: &mut Key| {
+            if key.0 == from {
+                key.0 = to;
+            }
+        };
+        let pages = self.pages.iter_mut().filter(|page| page.region == region);
+        for line in pages.flat_map(|page| &mut page.lines) {
+            rename(&mut line.key);
+        }
+        if let Some(press) = self.press.as_mut().filter(|press| press.region == region) {
+            rename(&mut press.place.0);
+        }
+        if let Some((_, _, place, _)) = self.last.as_mut().filter(|last| last.1 == region) {
+            rename(&mut place.0);
+        }
+        if let Some(selected) = self.selected.as_mut().filter(|one| one.region == region) {
+            rename(&mut selected.anchor.0);
+            if let Some((start, end)) = &mut selected.range {
+                rename(&mut start.0);
+                rename(&mut end.0);
+            }
+            let known = std::mem::take(&mut selected.known).into_iter();
+            let known = known.map(|(mut key, line)| {
+                rename(&mut key);
+                (key, line)
+            });
+            selected.known = known.collect();
+        }
+    }
+
     fn page(&self, region: Region) -> Option<&Page> {
         self.pages.iter().find(|page| page.region == region)
     }
