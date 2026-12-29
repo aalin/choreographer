@@ -55,6 +55,8 @@ pub struct ProjectUsage {
 pub enum RunKind {
     Work,
     Review,
+    /// The checks run again on finished work, together with what was merged since.
+    Check,
     Merge,
 }
 
@@ -63,12 +65,13 @@ impl RunKind {
         match self {
             Self::Work => "work",
             Self::Review => "review",
+            Self::Check => "check",
             Self::Merge => "merge",
         }
     }
 
     pub fn parse(text: &str) -> Option<Self> {
-        [Self::Work, Self::Review, Self::Merge]
+        [Self::Work, Self::Review, Self::Check, Self::Merge]
             .into_iter()
             .find(|kind| kind.as_str() == text)
     }

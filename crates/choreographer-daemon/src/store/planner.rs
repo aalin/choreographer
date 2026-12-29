@@ -306,7 +306,7 @@ fn read_message(row: &Row<'_>) -> rusqlite::Result<ChatMessage> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use choreographer_core::assignment::Respondent;
+    use choreographer_core::assignment::{Found, Misfit, Respondent};
     use choreographer_core::protocol::WorkerCall;
     use choreographer_core::usage::RunKind;
     use std::path::Path;
@@ -402,7 +402,7 @@ mod tests {
         let work = store.sync(project, "main", "abc").unwrap();
         // The user's commits do not fit, so a worker has to look at them.
         let run = store.start_run(work, RunKind::Merge).unwrap();
-        let end = RunEnd::Outdated("Conflict".into());
+        let end = RunEnd::Outdated(Found::AfterApproval, Misfit::Conflicts(vec!["file".into()]));
         store.end_run(run, &end, None, None).unwrap();
         ask(&mut store, project, Some(work));
         assert_eq!(waits_for(&store, work), Respondent::User);

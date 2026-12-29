@@ -4,15 +4,18 @@ use crate::agent::Role;
 use crate::config::ProjectConfig;
 use crate::process;
 use crate::repository;
-use crate::server::Server;
-use crate::store::{StoredAssignment, StoredProject};
+use crate::server::{Server, misfit_message};
+use crate::store::{Compared, Owner, StoredAssignment, StoredProject, may_go_back};
 use crate::supervise::{Context, ERRORS, GRACE, Stop, tail};
-use crate::worktree::{self, Merge, Slot};
+use crate::worktree::{self, Combined, Merge, Slot};
 use crate::{Error, Result};
-use choreographer_core::assignment::{AssignmentId, Check, Outcome, Review, RunEnd};
+use choreographer_core::assignment::{
+    AssignmentId, AssignmentState, Check, Fit, Found, Misfit, Outcome, Review, RunEnd,
+};
+use choreographer_core::project::ProjectId;
 use choreographer_core::protocol::WorkerCall;
 use std::collections::VecDeque;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::thread;
 use std::time::{Duration, Instant};
@@ -27,11 +30,23 @@ const MAX_DIFF: usize = 200_000;
 /// How often an agent can send work back before the user has to look at it.
 const MAX_ROUNDS: usize = 3;
 
-const NEW_ON_MAIN: &str = "The new commits do not fit the integrated work. They were merged into your \
-    files, but not committed.";
+/// How often the checks run when work is handed in, if other work is merged each time meanwhile.
+/// After that, the work is compared again while it waits for its review.
+const MAX_CHECKS: usize = 3;
 
-const OUTDATED: &str = "Your work was approved, but other work was merged in the meantime and yours \
-    does not fit it any more. Your changes were applied again on top of the new state.";
+/// What came out of trying to merge finished work, before anything has moved.
+enum Tried {
+    /// It is part of the integration branch already.
+    Merged,
+    Fits {
+        /// Where the integration branch was.
+        integrated: String,
+        /// Where it can move.
+        merged: String,
+    },
+    Misfit(Misfit),
+    Stopped,
+}
 
 /// Everything that the work needs, so that it does not have to ask the shared state.
 pub struct Job {
@@ -84,6 +99,7 @@ impl Server {
         if let Err(error) = self.state().end_run(id, &end, report.as_ref(), cost) {
             warn!(%error, assignment = id.0, "could not record the end of a run");
         }
+        self.compare_waiting(job.context.project);
         self.reconcile();
     }
 
@@ -99,7 +115,8 @@ impl Server {
         saved
     }
 
-    /// Turns the work into the commit that is reviewed, and returns how the run ended.
+    /// Turns the work into the commit that is reviewed, and returns how the run ended. If other work
+    /// was merged since the work started, both are combined before anybody sees it.
     fn freeze(&self, job: &Job, outcome: &mut Outcome, summary: &str) -> Result<RunEnd> {
         let slot = job.slot();
         let title = &job.assignment.shown.title;
@@ -111,22 +128,125 @@ impl Server {
         let base = base.ok_or_else(|| Error("the work has no starting point".into()))?;
         // Trust the files more than the report.
         let merges = job.assignment.merges.as_deref();
-        let Some(commit) = slot.finish(&base, merges, &message)? else {
+        let Some(mut commit) = slot.finish(&base, merges, &message)? else {
             if *outcome == Outcome::Changed {
                 *outcome = Outcome::NoChange;
             }
             return Ok(RunEnd::Submitted);
         };
         *outcome = Outcome::Changed;
-        let checks = self.check(job)?;
-        // What the checks left behind was not made by the worker.
-        slot.discard()?;
-        let Some(checks) = checks else {
-            return Ok(self.stopped(&job.context).unwrap_or(RunEnd::Interrupted));
-        };
-        self.state().store.set_work(job.id(), &commit, &checks)?;
+        let path = &job.context.path;
+        let old_base = base;
+        let mut base = old_base.clone();
+        // The results for `commit`, once there are any.
+        let mut checks: Option<Vec<Check>> = None;
+        for round in 0.. {
+            let integrated = worktree::integration(path)?;
+            if integrated != base {
+                let tree = match worktree::combine(&job.slot, &integrated, &commit)? {
+                    Combined::Tree(tree) => tree,
+                    Combined::Conflict(files) => {
+                        let checks = checks.unwrap_or_default();
+                        let compared = Compared {
+                            integrated,
+                            tree: None,
+                            fit: Fit::Misfit(Misfit::Conflicts(files)),
+                            checks: None,
+                        };
+                        return self.goes_back(job, &old_base, [&base, &commit], &checks, compared);
+                    }
+                };
+                if merges.is_none() && tree == worktree::tree(path, &integrated)? {
+                    *outcome = Outcome::NoChange;
+                    return Ok(RunEnd::Submitted);
+                }
+                let is_checked = checks.is_some();
+                let is_same = tree == worktree::tree(path, &commit)?;
+                if is_checked && !is_same && round >= MAX_CHECKS {
+                    break;
+                }
+                let parents: Vec<_> = [&*integrated].into_iter().chain(merges).collect();
+                commit = worktree::commit_tree(&job.slot, &tree, &parents, &message)?;
+                // The branch keeps the work as it was handed in until this is recorded.
+                slot.detach(&commit)?;
+                base = integrated;
+                if !is_same {
+                    checks = None;
+                }
+            } else if checks.is_some() {
+                break;
+            }
+            if checks.is_none() {
+                let is_combined = base != old_base;
+                if is_combined {
+                    self.state().activity(
+                        job.id(),
+                        "Other work was merged, so both are checked".into(),
+                    );
+                    if let Err(error) = self.setup(job) {
+                        slot.discard()?;
+                        let stopped = self.stopped(&job.context);
+                        return Ok(stopped.unwrap_or(RunEnd::Failed(error.0)));
+                    }
+                }
+                let checked = self.check(job)?;
+                // What the checks left behind was not made by the worker.
+                slot.discard()?;
+                let Some(checked) = checked else {
+                    return Ok(self.stopped(&job.context).unwrap_or(RunEnd::Interrupted));
+                };
+                let failed = checked.iter().find(|check| !check.passed);
+                if let Some(failed) = failed.filter(|_| is_combined) {
+                    let compared = Compared {
+                        integrated: base.clone(),
+                        tree: Some(worktree::tree(path, &commit)?),
+                        fit: Fit::Misfit(failure(failed)),
+                        checks: Some(checked.clone()),
+                    };
+                    return self.goes_back(job, &old_base, [&base, &commit], &checked, compared);
+                }
+                checks = Some(checked);
+            }
+        }
+        let checks = checks.unwrap_or_default();
+        self.keep(job, &old_base, [&base, &commit], &checks, None)?;
         let by_agent = self.agent_may_review(job, &base, &commit)?;
         Ok(RunEnd::ForReview { by_agent })
+    }
+
+    /// Records finished work. `work` is what it is based on now, and its commit.
+    fn keep(
+        &self,
+        job: &Job,
+        old_base: &str,
+        work: [&str; 2],
+        checks: &[Check],
+        compared: Option<&Compared>,
+    ) -> Result<()> {
+        let [base, commit] = work;
+        let id = job.id();
+        self.state()
+            .store
+            .set_work(id, base, commit, checks, compared)?;
+        // After a crash at this point, the next run of the worker does it.
+        if base != old_base {
+            worktree::move_work_branch(&job.context.path, id, commit)?;
+        }
+        Ok(())
+    }
+
+    /// Records work that does not fit what was merged since it started.
+    fn goes_back(
+        &self,
+        job: &Job,
+        old_base: &str,
+        work: [&str; 2],
+        checks: &[Check],
+        compared: Compared,
+    ) -> Result<RunEnd> {
+        self.keep(job, old_base, work, checks, Some(&compared))?;
+        let misfit = compared.misfit().expect("it does not fit").clone();
+        Ok(RunEnd::Outdated(Found::BeforeApproval, misfit))
     }
 
     /// Whether the work can be merged without the user. The planner only suggests it.
@@ -157,6 +277,7 @@ impl Server {
         if let Err(error) = self.state().end_run(id, &end, None, cost) {
             warn!(%error, assignment = id.0, "could not record the end of a review");
         }
+        self.compare_waiting(job.context.project);
         self.reconcile();
     }
 
@@ -239,25 +360,54 @@ impl Server {
         if let Err(error) = self.state().end_run(id, &end, None, None) {
             warn!(%error, assignment = id.0, "could not record the end of a merge");
         }
+        self.compare_waiting(job.context.project);
         self.reconcile();
     }
 
     /// Brings approved work into the integration branch. Safe to repeat after a crash.
     fn merge(&self, job: &Job) -> Result<RunEnd> {
+        let work = &job.assignment;
+        match self.try_merge(job)? {
+            Tried::Merged => {}
+            Tried::Fits { integrated, merged } => {
+                worktree::move_integration(&job.context.path, &integrated, &merged)?;
+            }
+            Tried::Misfit(misfit) => {
+                let found = if work.merges.is_some() && work.merges == work.commit {
+                    Found::NewOnMain
+                } else {
+                    Found::AfterApproval
+                };
+                return Ok(RunEnd::Outdated(found, misfit));
+            }
+            Tried::Stopped => return Ok(RunEnd::Interrupted),
+        }
+        Ok(RunEnd::Merged)
+    }
+
+    /// Finds out in the worktree for merges whether finished work can be merged, and records it.
+    fn try_merge(&self, job: &Job) -> Result<Tried> {
         let (slot, context) = (job.slot(), &job.context);
+        let path = &context.path;
         let work = &job.assignment;
         let commit = work.commit.as_deref();
         let commit = commit.ok_or_else(|| Error("there is no finished work".into()))?;
         let workspace = &context.config.workspace;
-        let tip = slot.show_integration(workspace, job.max_build_output)?;
-        if slot.contains(commit)? {
-            return Ok(RunEnd::Merged);
-        }
-        let outdated = if work.merges.as_deref() == Some(commit) {
-            NEW_ON_MAIN
-        } else {
-            OUTDATED
+        let integrated = slot.show_integration(workspace, job.max_build_output)?;
+        let mut compared = Compared {
+            integrated: integrated.clone(),
+            tree: None,
+            fit: Fit::Fits,
+            checks: None,
         };
+        let record = |compared: &Compared| {
+            let mut state = self.state();
+            state.store.set_compared(job.id(), commit, compared)
+        };
+        if slot.contains(commit)? {
+            record(&compared)?;
+            return Ok(Tried::Merged);
+        }
         let message = format!(
             "Merge \"{}\"\n\nChoreographer-Task: {}",
             work.shown.title, work.task.0
@@ -265,37 +415,160 @@ impl Server {
         let merged = match slot.merge(commit, &message)? {
             Merge::Commit(merged) => merged,
             Merge::Conflict(files) => {
-                return Ok(RunEnd::Outdated(format!(
-                    "{outdated}\n\nThese files have conflict markers now: {}\n\nResolve the \
-                     conflicts so that both changes keep their purpose. Then check the result \
-                     and call submit_work again.",
-                    files.join(", ")
-                )));
+                let misfit = Misfit::Conflicts(files);
+                compared.fit = Fit::Misfit(misfit.clone());
+                record(&compared)?;
+                return Ok(Tried::Misfit(misfit));
             }
         };
         // Without other work in between, this is what was checked before the review.
         if merged != commit && !context.config.checks.commands.is_empty() {
-            self.setup(job)?;
-            let Some(checks) = self.check(job)? else {
-                return Ok(RunEnd::Interrupted);
+            let tree = worktree::tree(path, &merged)?;
+            let adds_nothing = tree == worktree::tree(path, &integrated)?;
+            let known = known_checks(work, path, &tree, &context.config.checks.commands)?;
+            let checks = match known {
+                _ if adds_nothing => Vec::new(),
+                Some(known) => known,
+                None => {
+                    self.setup(job)?;
+                    let Some(checks) = self.check(job)? else {
+                        return Ok(Tried::Stopped);
+                    };
+                    checks
+                }
             };
-            // The reviewer accepted what had already failed.
-            let accepted = |check: &Check| {
-                (work.checks.iter()).any(|c| !c.passed && c.command == check.command)
-            };
-            if let Some(check) = checks
-                .iter()
-                .find(|check| !check.passed && !accepted(check))
-            {
-                return Ok(RunEnd::Outdated(format!(
-                    "{outdated}\n\nThere are no conflicts, but `{}` fails now:\n\n{}\n\nFix \
-                     this, and call submit_work again.",
-                    check.command, check.output
-                )));
+            compared.tree = Some(tree);
+            let failed = new_failure(work, &checks).map(failure);
+            compared.checks = Some(checks);
+            if let Some(misfit) = failed {
+                compared.fit = Fit::Misfit(misfit.clone());
+                record(&compared)?;
+                return Ok(Tried::Misfit(misfit));
             }
         }
-        worktree::move_integration(&context.path, &tip, &merged)?;
-        Ok(RunEnd::Merged)
+        record(&compared)?;
+        Ok(Tried::Fits { integrated, merged })
+    }
+
+    /// Checks work that waits for the user's review together with what was merged since.
+    pub(crate) fn run_check(&self, job: &Job) {
+        let id = job.id();
+        let tried = self.try_merge(job);
+        let end = match (self.stopped(&job.context), tried) {
+            (Some(stopped), _) => stopped,
+            (None, Ok(Tried::Fits { .. } | Tried::Merged)) => RunEnd::StillFits,
+            (None, Ok(Tried::Misfit(misfit))) => RunEnd::Outdated(Found::BeforeApproval, misfit),
+            (None, Ok(Tried::Stopped)) => RunEnd::Interrupted,
+            (None, Err(error)) => RunEnd::Failed(error.0),
+        };
+        info!(assignment = id.0, ?end, "check of waiting work ended");
+        if let RunEnd::Failed(problem) = &end
+            && let Err(error) = self.not_checked(&job.assignment, problem)
+        {
+            warn!(%error, assignment = id.0, "could not record a failed check");
+        }
+        if let Err(error) = self.state().end_run(id, &end, None, None) {
+            warn!(%error, assignment = id.0, "could not record the end of a check");
+        }
+        self.compare_waiting(job.context.project);
+        self.reconcile();
+    }
+
+    /// Keeps why work could not be checked. It is tried again when something else is merged.
+    fn not_checked(&self, work: &StoredAssignment, problem: &str) -> Result<()> {
+        if let (Some(commit), Some(mut compared)) = (&work.commit, work.compared.clone()) {
+            compared.fit = Fit::Unchecked(problem.to_owned());
+            let mut state = self.state();
+            (state.store).set_compared(work.shown.id, commit, &compared)?;
+        }
+        Ok(())
+    }
+
+    /// Compares finished work in all open projects with what was merged since.
+    pub(crate) fn compare_all(&self) {
+        let projects = self.state().open_projects();
+        for project in projects {
+            self.compare_waiting(project);
+        }
+    }
+
+    /// Finds out which work that waits for the user's review does not fit the integration branch
+    /// any more. Conflicts are found at once. Whether the checks still pass is only known after a
+    /// run. Safe to repeat, and does nothing if the branch did not move.
+    pub(crate) fn compare_waiting(&self, project: ProjectId) {
+        if let Err(error) = self.try_compare(project) {
+            warn!(%error, project = project.0, "could not compare the waiting work");
+        }
+    }
+
+    fn try_compare(&self, project: ProjectId) -> Result<()> {
+        let (path, waiting) = {
+            let state = self.state();
+            let assignments = state.store.assignments(project)?.into_iter();
+            let waiting = assignments.filter(|work| {
+                work.shown.state == AssignmentState::InReview
+                    // It is compared again when this run ends.
+                    && !state.runs.contains_key(&Owner::Assignment(work.shown.id))
+            });
+            let waiting: Vec<_> = waiting.collect();
+            (state.store.project(project)?.path, waiting)
+        };
+        if waiting.is_empty() {
+            return Ok(());
+        }
+        let integrated = worktree::integration(&path)?;
+        for work in waiting {
+            let id = work.shown.id;
+            if let Err(error) = self.compare(&path, &integrated, &work) {
+                warn!(%error, assignment = id.0, "could not compare finished work");
+            }
+        }
+        Ok(())
+    }
+
+    fn compare(&self, path: &Path, integrated: &str, work: &StoredAssignment) -> Result<()> {
+        let id = work.shown.id;
+        let (Some(base), Some(commit)) = (&work.base, &work.commit) else {
+            return Ok(());
+        };
+        let known = work.compared.as_ref();
+        let known = known.filter(|known| known.integrated == integrated);
+        if known.is_some_and(|known| known.misfit().is_none() || !may_go_back(work.misfits))
+            || known.is_none() && base == integrated
+        {
+            return Ok(());
+        }
+        let compared = match known {
+            // A crash kept it from going back.
+            Some(known) => known.clone(),
+            None => compare(path, integrated, commit, work)?,
+        };
+        let is_merged = work.merges.is_none()
+            && compared.tree.as_deref() == Some(&*worktree::tree(path, integrated)?);
+        let mut state = self.state();
+        if state.runs.contains_key(&Owner::Assignment(id)) {
+            return Ok(());
+        }
+        if is_merged {
+            if state.store.already_merged(id, commit)? {
+                state.assignment_changed(id, "All its changes are merged already")?;
+                state.work_ended(id, &RunEnd::Submitted)?;
+            }
+            return Ok(());
+        }
+        let Some(misfit) = compared.misfit() else {
+            if state.store.set_compared(id, commit, &compared)? {
+                state.assignment_updated(id)?;
+            }
+            return Ok(());
+        };
+        let goes_back = state.store.misfit(id, commit, &compared)?;
+        let now = state.store.assignment(id)?;
+        // Otherwise the user decided in the meantime, or knows about it already.
+        if goes_back || now.shown.problem.is_some() && work.shown.problem != now.shown.problem {
+            state.assignment_changed(id, &misfit_message(misfit, goes_back))?;
+        }
+        Ok(())
     }
 
     fn work(&self, job: &Job, cost: &mut Option<f64>) -> Result<RunEnd> {
@@ -309,7 +582,10 @@ impl Server {
                 self.setup(job)?;
             }
             self.state().store.set_base(id, &base)?;
-        } else if job.assignment.base.is_some() {
+        } else if let Some(base) = &job.assignment.base {
+            if let Some(commit) = commit {
+                worktree::repair_work_branch(&job.context.path, id, base, commit)?;
+            }
             job.slot().resume(id, workspace, limit)?;
         } else {
             let base = job.slot().start(id, workspace, limit)?;
@@ -383,7 +659,10 @@ impl Server {
             match state.start_merge(&self.paths) {
                 Ok(Some(job)) => {
                     let server = self.clone();
-                    thread::spawn(move || server.run_merge(&job));
+                    thread::spawn(move || match job.assignment.shown.state {
+                        AssignmentState::InReview => server.run_check(&job),
+                        _ => server.run_merge(&job),
+                    });
                 }
                 Ok(None) => break,
                 Err(error) => {
@@ -447,6 +726,80 @@ impl Server {
         while !self.state().runs.is_empty() && Instant::now() < deadline {
             thread::sleep(Duration::from_millis(20));
         }
+    }
+}
+
+/// Finds out what is known about finished work and the newest integrated commit without running
+/// anything.
+fn compare(
+    path: &Path,
+    integrated: &str,
+    commit: &str,
+    work: &StoredAssignment,
+) -> Result<Compared> {
+    let mut compared = Compared {
+        integrated: integrated.to_owned(),
+        tree: None,
+        fit: Fit::Unknown,
+        checks: None,
+    };
+    let tree = match worktree::combine(path, integrated, commit) {
+        Ok(Combined::Tree(tree)) => tree,
+        Ok(Combined::Conflict(files)) => {
+            compared.fit = Fit::Misfit(Misfit::Conflicts(files));
+            return Ok(compared);
+        }
+        Err(error) => {
+            compared.fit = Fit::Unchecked(error.0);
+            return Ok(compared);
+        }
+    };
+    let config = ProjectConfig::load(path)?;
+    let known = known_checks(work, path, &tree, &config.checks.commands)?;
+    if known.is_some() || config.checks.commands.is_empty() {
+        let misfit = known
+            .as_deref()
+            .and_then(|checks| new_failure(work, checks));
+        compared.fit = misfit.map_or(Fit::Fits, |check| Fit::Misfit(failure(check)));
+        compared.checks = known;
+    }
+    compared.tree = Some(tree);
+    Ok(compared)
+}
+
+/// The results of these commands for the same files, if they ran before.
+fn known_checks(
+    work: &StoredAssignment,
+    path: &Path,
+    tree: &str,
+    commands: &[String],
+) -> Result<Option<Vec<Check>>> {
+    let compared = work.compared.as_ref();
+    let compared = compared.filter(|compared| compared.tree.as_deref() == Some(tree));
+    let mut known = compared.and_then(|compared| compared.checks.as_ref());
+    if known.is_none()
+        && let Some(commit) = &work.commit
+        && worktree::tree(path, commit)? == tree
+    {
+        known = Some(&work.checks);
+    }
+    let known = known.filter(|checks| checks.iter().map(|check| &check.command).eq(commands));
+    Ok(known.cloned())
+}
+
+/// A failure that the reviewer did not see. All others were accepted with the work.
+fn new_failure<'a>(work: &StoredAssignment, checks: &'a [Check]) -> Option<&'a Check> {
+    let accepted =
+        |check: &Check| (work.checks.iter()).any(|c| !c.passed && c.command == check.command);
+    checks
+        .iter()
+        .find(|check| !check.passed && !accepted(check))
+}
+
+fn failure(check: &Check) -> Misfit {
+    Misfit::Check {
+        command: check.command.clone(),
+        output: check.output.clone(),
     }
 }
 

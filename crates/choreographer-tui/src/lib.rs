@@ -96,7 +96,7 @@ fn leave(end: &str) -> io::Result<()> {
 }
 
 enum Input {
-    Message(Message),
+    Message(Box<Message>),
     Connected(Sender),
     Focus(bool),
     Redraw,
@@ -141,12 +141,12 @@ fn run_in(paths: &Paths, client: Client, path: PathBuf, notifier: &mut Notifier)
                 app.update(Message::Connected)
             }
             Input::Message(message) => {
-                let result = match &message {
+                let result = match &*message {
                     Message::Server(ServerMessage::Response { result, .. }) => Some(result),
                     _ => None,
                 };
                 let has_opened = matches!(result, Some(Reply::Opened(_)));
-                let actions = app.update(message);
+                let actions = app.update(*message);
                 if has_opened {
                     notifier.opened(&app);
                 }
@@ -174,7 +174,7 @@ fn run_in(paths: &Paths, client: Client, path: PathBuf, notifier: &mut Notifier)
                     opener::open(&address.clone(), move |error| {
                         let message = Message::NotOpened { address, error };
                         // Nobody receives it if the TUI has ended.
-                        let _ = outbox.send(Input::Message(message));
+                        let _ = outbox.send(Input::Message(Box::new(message)));
                     });
                 }
                 Action::Reconnect { start } => {
@@ -190,14 +190,14 @@ fn read_terminal(outbox: &Outbox<Input>) {
     while let Ok(event) = event::read() {
         let input = match event {
             TerminalEvent::Key(key) if key.kind != KeyEventKind::Release => match as_before(key) {
-                Some(key) => Input::Message(Message::Key(key)),
+                Some(key) => Input::Message(Box::new(Message::Key(key))),
                 None => continue,
             },
             // Movements without a button are frequent and mean nothing here.
             TerminalEvent::Mouse(mouse) if mouse.kind != MouseEventKind::Moved => {
-                Input::Message(Message::Mouse(mouse))
+                Input::Message(Box::new(Message::Mouse(mouse)))
             }
-            TerminalEvent::Paste(text) => Input::Message(Message::Paste(text)),
+            TerminalEvent::Paste(text) => Input::Message(Box::new(Message::Paste(text))),
             TerminalEvent::Resize(..) => Input::Redraw,
             TerminalEvent::FocusGained => Input::Focus(true),
             TerminalEvent::FocusLost => Input::Focus(false),
@@ -239,13 +239,13 @@ fn listen(client: Client, outbox: &Outbox<Input>) -> Sender {
 fn forward(mut receiver: Receiver, outbox: &Outbox<Input>) {
     while let Ok(message) = receiver.next() {
         if outbox
-            .send(Input::Message(Message::Server(message)))
+            .send(Input::Message(Box::new(Message::Server(message))))
             .is_err()
         {
             return;
         }
     }
-    let _ = outbox.send(Input::Message(Message::Disconnected));
+    let _ = outbox.send(Input::Message(Box::new(Message::Disconnected)));
 }
 
 /// Tries to reach the daemon until it works. Only starts one if `start` is set.
@@ -263,7 +263,7 @@ fn reconnect(paths: Paths, start: bool, outbox: Outbox<Input>) {
                     return;
                 }
                 Err(ConnectError::NotRunning) => Input::Redraw,
-                Err(error) => Input::Message(Message::ConnectFailed(error.to_string())),
+                Err(error) => Input::Message(Box::new(Message::ConnectFailed(error.to_string()))),
             };
             // The TUI has ended when nobody receives this.
             if outbox.send(input).is_err() {

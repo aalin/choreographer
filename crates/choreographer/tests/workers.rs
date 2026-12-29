@@ -5,7 +5,7 @@ mod support;
 
 use choreographer_client::{Client, start};
 use choreographer_core::assignment::{
-    Assignment, AssignmentId, AssignmentState, Outcome, Question, Respondent, Review,
+    Assignment, AssignmentId, AssignmentState, Fit, Misfit, Outcome, Question, Respondent, Review,
 };
 use choreographer_core::graph::{Author, Progress, Readiness, TaskId};
 use choreographer_core::limits::{FIVE_HOUR, Limits, SEVEN_DAY};
@@ -167,6 +167,14 @@ fn review(client: &mut Client, workers: &Workers, index: usize) -> Review {
 fn approve(client: &mut Client, review: &Review) {
     let (assignment, commit) = (review.assignment, review.commit.clone());
     done(client, Command::Approve { assignment, commit });
+}
+
+/// Approves work before any of it is merged.
+fn approve_all(client: &mut Client, workers: &Workers, reviews: &[&Review]) {
+    let path = workers.setup.project();
+    done(client, Command::Pause { path: path.clone() });
+    reviews.iter().for_each(|review| approve(client, review));
+    done(client, Command::Resume { path });
 }
 
 fn request_changes(client: &mut Client, review: &Review, comment: &str) {
@@ -1319,9 +1327,9 @@ fn a_conflict_goes_back_to_the_worker_and_is_reviewed_again() {
     add(&mut client, &workers, "Two", &script("two"));
     let one = review(&mut client, &workers, 0);
     let two = review(&mut client, &workers, 1);
-    approve(&mut client, &one);
+    // The second is approved before the first is merged, so the merge has to find it.
+    approve_all(&mut client, &workers, &[&one, &two]);
     wait_for(&mut client, &workers, 0, AssignmentState::Done);
-    approve(&mut client, &two);
     let mut again = None;
     eventually("the conflict is resolved", || {
         let state = assignments(&mut client, &workers)[1].state;
@@ -1372,9 +1380,9 @@ fn work_that_breaks_the_checks_together_with_other_work_goes_back() {
         review(&mut client, &workers, 0),
         review(&mut client, &workers, 1),
     );
-    approve(&mut client, &one);
+    // The second is approved before the first is merged, so the merge has to find it.
+    approve_all(&mut client, &workers, &[&one, &two]);
     wait_for(&mut client, &workers, 0, AssignmentState::Done);
-    approve(&mut client, &two);
     eventually("the worker was told", || {
         workers
             .messages()
@@ -1420,9 +1428,9 @@ fn a_merge_continues_after_the_daemon_was_killed() {
         review(&mut client, &workers, 0),
         review(&mut client, &workers, 1),
     );
-    approve(&mut client, &one);
+    // The second is approved before the first is merged, so the merge has to find it.
+    approve_all(&mut client, &workers, &[&one, &two]);
     wait_for(&mut client, &workers, 0, AssignmentState::Done);
-    approve(&mut client, &two);
     eventually("the merged work is checked", || {
         workers.file("started").exists()
     });
@@ -1465,6 +1473,563 @@ fn finished_work_can_be_rejected() {
         workers.git(&["rev-parse", "choreographer/work/1"]),
         review.commit
     );
+}
+
+/// A script that does something in its first turn, but hands it in only after `go` exists.
+fn slowly(workers: &Workers, go: &str, first: &str, later: &str) -> String {
+    let go = after(&workers.file(go), "");
+    format!(
+        "if [ $turn = 1 ]; then {first}; touch '{}'; {go}
+        else {later}; fi; submit changed \"All of it, turn $turn\"",
+        workers.file("worker-waits").display()
+    )
+}
+
+fn create(workers: &Workers, name: &str) {
+    fs::write(workers.file(name), "").unwrap();
+}
+
+fn wait_for_file(workers: &Workers, name: &str) {
+    eventually(&format!("{name} exists"), || workers.file(name).exists());
+}
+
+/// The states that the user sees one after the other.
+fn seen(watching: &mut Client, id: AssignmentId, last: AssignmentState) -> Vec<AssignmentState> {
+    let mut states = Vec::new();
+    while states.last() != Some(&last) {
+        if let Event::AssignmentChanged { assignment } = watching.next_event().unwrap()
+            && assignment.id == id
+            && states.last() != Some(&assignment.state)
+        {
+            states.push(assignment.state);
+        }
+    }
+    states
+}
+
+/// How often the checks ran. Each run adds a line to this file.
+const COUNT: &str = "echo x >> ../../../../count";
+
+fn checks_run(workers: &Workers) -> usize {
+    let count = fs::read_to_string(workers.file("count")).unwrap_or_default();
+    count.lines().count()
+}
+
+#[test]
+fn work_is_fitted_to_other_work_before_the_review() {
+    let workers = Workers::with_settings(&format!("[checks]\ncommands = [\"{COUNT}\"]"));
+    let mut client = workers.setup.open();
+    trust(&mut client, &workers);
+    let slow = slowly(&workers, "go", "echo two > two", "true");
+    add(&mut client, &workers, "Slow", &slow);
+    wait_for_file(&workers, "worker-waits");
+    add(
+        &mut client,
+        &workers,
+        "Fast",
+        "echo one > one; submit changed Done",
+    );
+    let fast = review(&mut client, &workers, 1);
+    approve(&mut client, &fast);
+    wait_for(&mut client, &workers, 1, AssignmentState::Done);
+    assert_eq!(checks_run(&workers), 1);
+
+    create(&workers, "go");
+    let slow = review(&mut client, &workers, 0);
+    assert!(
+        slow.diff.contains("+two") && !slow.diff.contains("one"),
+        "{}",
+        slow.diff
+    );
+    let parent = workers.git(&["rev-parse", &format!("{}^", slow.commit)]);
+    assert_eq!(parent, fast.commit);
+    assert_eq!(
+        workers.git(&["rev-parse", "choreographer/work/1"]),
+        slow.commit
+    );
+    assert_eq!(
+        checks_run(&workers),
+        2,
+        "only the combined result was checked"
+    );
+    // Exactly what was reviewed is merged, with one approval and without another check.
+    approve(&mut client, &slow);
+    wait(&mut client, &workers, AssignmentState::Done);
+    assert_eq!(workers.git(&["rev-parse", INTEGRATION]), slow.commit);
+    assert_eq!(checks_run(&workers), 2);
+}
+
+#[test]
+fn a_worker_solves_a_conflict_before_the_user_sees_the_work() {
+    let workers = Workers::new();
+    let mut client = workers.setup.open();
+    let later = format!(
+        "cp file '{}'; printf 'one\\ntwo\\n' > file",
+        workers.file("seen").display()
+    );
+    let slow = slowly(&workers, "go", "echo two > file; echo x > more", &later);
+    add(&mut client, &workers, "Slow", &slow);
+    wait_for_file(&workers, "worker-waits");
+    merge(
+        &mut client,
+        &workers,
+        1,
+        "echo one > file; submit changed Done",
+    );
+
+    let id = assignments(&mut client, &workers)[0].id;
+    let mut watching = workers.setup.open();
+    create(&workers, "go");
+    let states = seen(&mut watching, id, AssignmentState::InReview);
+    use AssignmentState::{InReview, Queued, Running};
+    assert_eq!(states, [Queued, Running, InReview]);
+    let seen = fs::read_to_string(workers.file("seen")).unwrap();
+    assert!(seen.contains("<<<<<<<"), "{seen}");
+    let messages = workers.messages().join("\n");
+    assert!(
+        messages.contains("conflict markers now: file"),
+        "{messages}"
+    );
+    assert!(messages.contains("summary of the whole task"));
+    assert!(!messages.contains("approved"), "{messages}");
+
+    let work = wait(&mut client, &workers, InReview);
+    assert_eq!(work.summary.as_deref(), Some("All of it, turn 2"));
+    assert_eq!((work.problem, *work.fit), (None, Fit::Fits));
+    let log = history(&mut client, &workers);
+    assert!(
+        log.contains("goes back to its worker: conflicts in file"),
+        "{log}"
+    );
+    let review = review(&mut client, &workers, 0);
+    assert!(review.diff.contains("+two") && review.diff.contains("more"));
+    approve(&mut client, &review);
+    wait(&mut client, &workers, AssignmentState::Done);
+    assert_eq!(
+        workers.git(&["show", &format!("{INTEGRATION}:file")]),
+        "one\ntwo"
+    );
+}
+
+/// Fails if both files exist without a third one.
+const NOT_TOGETHER: &str = "[ ! -e a ] || [ ! -e b ] || test -e both || { echo together; exit 1; }";
+
+#[test]
+fn a_check_that_fails_only_together_goes_back_before_the_review() {
+    let settings = format!("[checks]\ncommands = [\"{NOT_TOGETHER}\"]");
+    let workers = Workers::with_settings(&settings);
+    let mut client = workers.setup.open();
+    trust(&mut client, &workers);
+    let slow = slowly(&workers, "go", "touch b", "touch both");
+    add(&mut client, &workers, "Slow", &slow);
+    wait_for_file(&workers, "worker-waits");
+    merge(&mut client, &workers, 1, "touch a; submit changed Done");
+    create(&workers, "go");
+    let review = review(&mut client, &workers, 0);
+    assert!(review.checks.iter().all(|check| check.passed));
+    let messages = workers.messages().join("\n");
+    assert!(messages.contains("fails now:\n\ntogether"), "{messages}");
+    assert!(!messages.contains("approved"), "{messages}");
+    approve(&mut client, &review);
+    wait(&mut client, &workers, AssignmentState::Done);
+}
+
+#[test]
+fn a_failed_check_is_reviewed_as_before_if_nothing_was_merged() {
+    let workers = Workers::with_settings("[checks]\ncommands = [\"echo broken; exit 1\"]");
+    let mut client = workers.setup.open();
+    trust(&mut client, &workers);
+    add(
+        &mut client,
+        &workers,
+        "Work",
+        "touch a; submit changed Done",
+    );
+    let review = review(&mut client, &workers, 0);
+    assert!(!review.checks[0].passed);
+    assert!(
+        workers.messages()[0].lines().count() < 5,
+        "nobody told the worker"
+    );
+}
+
+/// A check that says that it runs, and waits until it may go on. It does so only for the files of
+/// this name.
+fn gate(file: &str) -> String {
+    format!(
+        "{COUNT}; [ ! -e {file} ] || {{ touch ../../../../checks-{file}; \
+         while [ ! -e ../../../../go-{file} ]; do sleep 0.05; done; }}"
+    )
+}
+
+#[test]
+fn work_is_fitted_again_if_other_work_is_merged_during_its_checks() {
+    let settings = format!("[checks]\ncommands = [\"{}\"]", gate("slow"));
+    let workers = Workers::with_settings(&settings);
+    let mut client = workers.setup.open();
+    trust(&mut client, &workers);
+    add(
+        &mut client,
+        &workers,
+        "Slow",
+        "echo x > slow; submit changed Done",
+    );
+    wait_for_file(&workers, "checks-slow");
+    merge(
+        &mut client,
+        &workers,
+        1,
+        "echo x > fast; submit changed Done",
+    );
+    let fast = workers.git(&["rev-parse", INTEGRATION]);
+    create(&workers, "go-slow");
+    let review = review(&mut client, &workers, 0);
+    assert_eq!(
+        workers.git(&["rev-parse", &format!("{}^", review.commit)]),
+        fast
+    );
+    assert!(!review.diff.contains("fast"));
+    assert_eq!(checks_run(&workers), 3);
+    approve(&mut client, &review);
+    wait(&mut client, &workers, AssignmentState::Done);
+}
+
+#[test]
+fn the_user_decides_when_work_does_not_fit_again_and_again() {
+    let workers = Workers::new();
+    let mut client = workers.setup.open();
+    // Each turn is based on the newest state, and waits for the next merge.
+    let script = format!(
+        "echo \"slow $turn\" > file; touch '{0}'-$turn
+        while [ $turn -le 3 ] && [ ! -e '{1}'-$turn ]; do sleep 0.05; done
+        submit changed \"Turn $turn\"",
+        workers.file("waits").display(),
+        workers.file("go").display()
+    );
+    add(&mut client, &workers, "Slow", &script);
+    for turn in 1..=3 {
+        wait_for_file(&workers, &format!("waits-{turn}"));
+        let fast = format!("echo 'fast {turn}' > file; submit changed Done");
+        merge(&mut client, &workers, turn, &fast);
+        create(&workers, &format!("go-{turn}"));
+    }
+    let work = wait(&mut client, &workers, AssignmentState::InReview);
+    let problem = work.problem.unwrap();
+    assert!(
+        problem.contains("3 times") && problem.contains("conflicts in file"),
+        "{problem}"
+    );
+    assert_eq!(work.summary.as_deref(), Some("Turn 3"));
+    let conflict = Fit::Misfit(Misfit::Conflicts(vec!["file".into()]));
+    assert_eq!(*work.fit, conflict);
+    let shown = review(&mut client, &workers, 0);
+    assert!(shown.diff.contains("+slow 3"), "{}", shown.diff);
+
+    // The user's comment reaches the worker together with the conflict.
+    request_changes(&mut client, &shown, "Take yours");
+    let mut again = None;
+    eventually("the conflict is solved", || {
+        let work = assignments(&mut client, &workers).swap_remove(0);
+        again = (work.state == AssignmentState::InReview).then_some(work);
+        again.is_some()
+    });
+    let again = again.unwrap();
+    assert_eq!((again.problem, *again.fit), (None, Fit::Fits));
+    assert!(workers.messages().iter().any(|m| m.contains("Take yours")));
+    let last = review(&mut client, &workers, 0);
+    approve(&mut client, &last);
+    wait(&mut client, &workers, AssignmentState::Done);
+}
+
+/// Finishes these scripts at the same time, so that each starts without the others.
+fn reviews(client: &mut Client, workers: &Workers, scripts: &[&str]) -> Vec<Review> {
+    let gate = workers.file("all");
+    for script in scripts {
+        let script = format!(
+            "if [ $turn = 1 ]; then echo x >> '{gate}'
+            while [ $(wc -l < '{gate}') -lt {count} ]; do sleep 0.05; done; fi
+            {script}; submit changed \"Turn $turn\"",
+            gate = gate.display(),
+            count = scripts.len()
+        );
+        add(client, workers, "Work", &script);
+    }
+    (0..scripts.len())
+        .map(|index| review(client, workers, index))
+        .collect()
+}
+
+fn wait_for_fit(client: &mut Client, workers: &Workers, index: usize, fit: &Fit) {
+    eventually(&format!("assignment {index}: {fit:?}"), || {
+        assignments(client, workers)[index].fit.as_ref() == fit
+    });
+}
+
+#[test]
+fn waiting_work_that_still_fits_needs_no_other_approval() {
+    let settings = format!("[checks]\ncommands = [\"{}\"]", gate("both"));
+    // The gate is only for the third file, which both have together.
+    let settings = settings.replace("[ ! -e both ]", "[ ! -e a ] || [ ! -e b ]");
+    let workers = Workers::with_settings(&settings);
+    let mut client = workers.setup.open();
+    trust(&mut client, &workers);
+    let all = reviews(&mut client, &workers, &["touch a", "touch b"]);
+    approve(&mut client, &all[0]);
+    wait(&mut client, &workers, AssignmentState::Done);
+    wait_for_file(&workers, "checks-both");
+    let unsure = wait_for(&mut client, &workers, 1, AssignmentState::InReview);
+    assert_eq!(
+        *unsure.fit,
+        Fit::Unknown,
+        "the review says that it is not known yet"
+    );
+    create(&workers, "go-both");
+    wait_for_fit(&mut client, &workers, 1, &Fit::Fits);
+    assert_eq!(checks_run(&workers), 3);
+    let runs = assignments(&mut client, &workers)[1].runs.clone();
+    assert_eq!(runs.last().unwrap().kind, RunKind::Check);
+
+    // The commit that the user looked at is still the right one, and nothing is checked twice.
+    let same = review(&mut client, &workers, 1);
+    assert_eq!(same, all[1]);
+    approve(&mut client, &same);
+    wait_for(&mut client, &workers, 1, AssignmentState::Done);
+    assert_eq!(checks_run(&workers), 3);
+    workers.git(&["cat-file", "-e", &format!("{INTEGRATION}:a")]);
+    workers.git(&["cat-file", "-e", &format!("{INTEGRATION}:b")]);
+}
+
+#[test]
+fn waiting_work_that_does_not_fit_any_more_goes_back_by_itself() {
+    let settings = format!("[checks]\ncommands = [\"{NOT_TOGETHER}\"]");
+    let workers = Workers::with_settings(&settings);
+    let mut client = workers.setup.open();
+    trust(&mut client, &workers);
+    let all = reviews(
+        &mut client,
+        &workers,
+        &[
+            "touch a; echo 1 > file",
+            "[ $turn = 1 ] && echo 2 > file || echo 12 > file",
+            "[ $turn = 1 ] && touch b || touch both",
+        ],
+    );
+    approve(&mut client, &all[0]);
+    wait(&mut client, &workers, AssignmentState::Done);
+    for (index, reason) in [
+        (1, "conflict markers now: file"),
+        (2, "fails now:\n\ntogether"),
+    ] {
+        let mut again = None;
+        eventually(&format!("assignment {index} is adapted"), || {
+            let state = assignments(&mut client, &workers)[index].state;
+            let is_waiting = state == AssignmentState::InReview;
+            again = is_waiting.then(|| review(&mut client, &workers, index));
+            again
+                .as_ref()
+                .is_some_and(|again| again.commit != all[index].commit)
+        });
+        assert!(workers.messages().iter().any(|m| m.contains(reason)));
+        // An approval of what the user saw before does not count for the new version.
+        let (assignment, commit) = (all[index].assignment, all[index].commit.clone());
+        let old = client
+            .request(Command::Approve { assignment, commit })
+            .unwrap();
+        assert!(matches!(old, Reply::Error { .. }), "{old:?}");
+        approve(&mut client, &again.unwrap());
+        wait_for(&mut client, &workers, index, AssignmentState::Done);
+    }
+    assert!(!workers.messages().join("\n").contains("was approved"));
+}
+
+#[test]
+fn an_approval_while_waiting_work_is_checked_uses_the_result() {
+    for fits in [true, false] {
+        let check = format!(
+            "{COUNT}; [ ! -e a ] || [ ! -e b ] || [ -e both ] || {{ touch ../../../../started; \
+             while [ ! -e ../../../../go ]; do sleep 0.05; done; {fits}; }}"
+        );
+        let workers = Workers::with_settings(&format!("[checks]\ncommands = [\"{check}\"]"));
+        let mut client = workers.setup.open();
+        trust(&mut client, &workers);
+        let all = reviews(
+            &mut client,
+            &workers,
+            &["touch a", "touch b; [ $turn = 1 ] || touch both"],
+        );
+        approve(&mut client, &all[0]);
+        wait_for_file(&workers, "started");
+        approve(&mut client, &all[1]);
+        create(&workers, "go");
+        if fits {
+            wait_for(&mut client, &workers, 1, AssignmentState::Done);
+            assert_eq!(checks_run(&workers), 3, "the merge did not check it again");
+        } else {
+            let again = review(&mut client, &workers, 1);
+            assert_ne!(again.commit, all[1].commit);
+            assert!(workers.messages().join("\n").contains("was approved"));
+            approve(&mut client, &again);
+            wait_for(&mut client, &workers, 1, AssignmentState::Done);
+        }
+    }
+}
+
+#[test]
+fn approved_work_does_not_wait_for_a_check_of_other_work() {
+    // Only the second one is stopped at the gate.
+    let settings = format!("[checks]\ncommands = [\"{}\"]", gate("both"));
+    let settings = settings.replace("[ ! -e both ]", "[ ! -e a ] || [ ! -e b ] || [ -e c ]");
+    let workers = Workers::with_settings(&settings);
+    let mut client = workers.setup.open();
+    trust(&mut client, &workers);
+    let all = reviews(&mut client, &workers, &["touch a", "touch b", "touch c"]);
+    approve(&mut client, &all[0]);
+    wait_for_file(&workers, "checks-both");
+    approve(&mut client, &all[2]);
+    wait_for(&mut client, &workers, 2, AssignmentState::Done);
+    // The check starts again with the newest state, in which it does not have to wait.
+    wait_for_fit(&mut client, &workers, 1, &Fit::Fits);
+    assert_eq!(review(&mut client, &workers, 1).commit, all[1].commit);
+}
+
+#[test]
+fn a_decision_ends_the_check_of_waiting_work() {
+    let settings = format!("[checks]\ncommands = [\"{}\"]", gate("both"));
+    let settings = settings.replace("[ ! -e both ]", "[ ! -e a ] || [ ! -e b ] || [ -e c ]");
+    for cancel in [true, false] {
+        let workers = Workers::with_settings(&settings);
+        let mut client = workers.setup.open();
+        trust(&mut client, &workers);
+        let scripts = ["touch a", "touch b; [ $turn = 1 ] || touch c"];
+        let all = reviews(&mut client, &workers, &scripts);
+        approve(&mut client, &all[0]);
+        wait_for_file(&workers, "checks-both");
+        if cancel {
+            let assignment = all[1].assignment;
+            done(&mut client, Command::Cancel { assignment });
+            wait_for(&mut client, &workers, 1, AssignmentState::Cancelled);
+        } else {
+            request_changes(&mut client, &all[1], "Add c");
+            let again = review(&mut client, &workers, 1);
+            assert!(again.diff.contains("b/c"), "{}", again.diff);
+            assert!(workers.messages().join("\n").contains("Add c"));
+        }
+    }
+}
+
+#[test]
+fn a_check_of_waiting_work_starts_again_after_the_daemon_was_killed() {
+    let settings = format!("[checks]\ncommands = [\"{}\"]", gate("both"));
+    let settings = settings.replace("[ ! -e both ]", "[ ! -e a ] || [ ! -e b ]");
+    let workers = Workers::with_settings(&settings);
+    let mut client = workers.setup.open();
+    trust(&mut client, &workers);
+    let all = reviews(&mut client, &workers, &["touch a", "touch b"]);
+    approve(&mut client, &all[0]);
+    wait_for_file(&workers, "checks-both");
+    kill(workers.setup.pid(), Signal::KILL);
+    eventually("the connection is closed", || {
+        client.request(Command::Status { path: None }).is_err()
+    });
+    create(&workers, "go-both");
+    let mut client = workers.setup.open();
+    let work = wait_for(&mut client, &workers, 1, AssignmentState::InReview);
+    assert_eq!(work.problem, None);
+    wait_for_fit(&mut client, &workers, 1, &Fit::Fits);
+    assert_eq!(review(&mut client, &workers, 1), all[1]);
+    approve(&mut client, &all[1]);
+    wait_for(&mut client, &workers, 1, AssignmentState::Done);
+}
+
+#[test]
+fn work_that_is_fitted_when_the_daemon_is_killed_is_not_lost() {
+    let settings = format!("[checks]\ncommands = [\"{}\"]", gate("both"));
+    let settings = settings.replace("[ ! -e both ]", "[ ! -e a ] || [ ! -e b ]");
+    let workers = Workers::with_settings(&settings);
+    let mut client = workers.setup.open();
+    trust(&mut client, &workers);
+    let slow = slowly(&workers, "go", "touch b", "true");
+    add(&mut client, &workers, "Slow", &slow);
+    wait_for_file(&workers, "worker-waits");
+    merge(&mut client, &workers, 1, "touch a; submit changed Done");
+    create(&workers, "go");
+    wait_for_file(&workers, "checks-both");
+    kill(workers.setup.pid(), Signal::KILL);
+    eventually("the connection is closed", || {
+        client.request(Command::Status { path: None }).is_err()
+    });
+    create(&workers, "go-both");
+    let mut client = workers.setup.open();
+    let review = review(&mut client, &workers, 0);
+    assert!(
+        review.diff.contains("b/b") && !review.diff.contains("b/a"),
+        "{}",
+        review.diff
+    );
+    approve(&mut client, &review);
+    wait(&mut client, &workers, AssignmentState::Done);
+    workers.git(&["cat-file", "-e", &format!("{INTEGRATION}:a")]);
+}
+
+#[test]
+fn waiting_work_is_compared_with_new_commits_on_main() {
+    let workers = Workers::new();
+    let mut client = workers.setup.open();
+    let scripts = [
+        "echo x > new",
+        "[ $turn = 1 ] && echo 2 > file || echo both > file",
+    ];
+    let all = reviews(&mut client, &workers, &scripts);
+    commit_on_main(&workers, "file", "user\n");
+    eventually("the second is adapted", || {
+        let work = assignments(&mut client, &workers).swap_remove(1);
+        work.state == AssignmentState::InReview && work.summary.as_deref() == Some("Turn 2")
+    });
+    assert_eq!(
+        review(&mut client, &workers, 0),
+        all[0],
+        "the first still fits"
+    );
+    let second = review(&mut client, &workers, 1);
+    assert!(
+        second.diff.contains("-user") && second.diff.contains("+both"),
+        "{}",
+        second.diff
+    );
+    approve(&mut client, &all[0]);
+    approve(&mut client, &second);
+    for index in 0..3 {
+        wait_for(&mut client, &workers, index, AssignmentState::Done);
+    }
+    assert_eq!(
+        workers.git(&["show", &format!("{INTEGRATION}:file")]),
+        "both"
+    );
+}
+
+#[test]
+fn work_that_was_merged_in_another_way_is_done() {
+    let workers = Workers::new();
+    let mut client = workers.setup.open();
+    let slow = slowly(&workers, "go", "echo same > file", "true");
+    add(&mut client, &workers, "Slow", &slow);
+    wait_for_file(&workers, "worker-waits");
+    let same = "echo same > file; submit changed Done";
+    add(&mut client, &workers, "Waits", same);
+    let _ = review(&mut client, &workers, 1);
+    merge(
+        &mut client,
+        &workers,
+        2,
+        "echo same > file; echo x > more; submit changed Done",
+    );
+    create(&workers, "go");
+    for index in [0, 1] {
+        let work = wait_for(&mut client, &workers, index, AssignmentState::Done);
+        assert_eq!(work.outcome, Some(Outcome::NoChange));
+        assert_eq!((work.problem, *work.fit), (None, Fit::Fits));
+    }
+    assert_eq!(workers.git(&["rev-list", "--count", INTEGRATION]), "2");
 }
 
 /// Plans one task whose work an agent may review.
@@ -2259,7 +2824,10 @@ fn two_projects_take_turns_under_the_global_limit() {
     fs::write(&go, "").unwrap();
     let done = [AssignmentState::Done; 3];
     eventually("all tasks are done", || {
-        states(&mut first_client, &first) == done && states(&mut second_client, &second) == done
+        // Both every time, because the daemon leaves a client that does not read its messages.
+        let first = states(&mut first_client, &first);
+        let second = states(&mut second_client, &second);
+        first == done && second == done
     });
     assert_eq!(
         fs::read_to_string(log).unwrap(),

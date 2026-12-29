@@ -31,6 +31,15 @@ pub enum Merge {
     Conflict(Vec<String>),
 }
 
+/// What both the integrated and other finished work result in.
+#[derive(Debug, PartialEq, Eq)]
+pub enum Combined {
+    /// The files, as a tree of git.
+    Tree(String),
+    /// Both change the same places of these files.
+    Conflict(Vec<String>),
+}
+
 pub fn work_branch(id: AssignmentId) -> String {
     format!("choreographer/work/{}", id.0)
 }
@@ -98,6 +107,70 @@ pub fn move_integration(project: &Path, from: &str, to: &str) -> Result<()> {
         )));
     }
     run(project, &["update-ref", &reference, to, from])?;
+    Ok(())
+}
+
+/// The newest integrated commit.
+pub fn integration(project: &Path) -> Result<String> {
+    ensure_integration(project)?;
+    let reference = format!("refs/heads/{INTEGRATION}");
+    run(project, &["rev-parse", "--verify", &reference])
+}
+
+/// The files of a commit, as a tree of git. Commits with the same files have the same tree.
+pub fn tree(project: &Path, commit: &str) -> Result<String> {
+    run(project, &["rev-parse", &format!("{commit}^{{tree}}")])
+}
+
+/// Finds out what a merge of finished work would result in. It needs no worktree and changes no
+/// branch, so it is quick and possible at any time.
+pub fn combine(directory: &Path, integrated: &str, commit: &str) -> Result<Combined> {
+    let args = ["merge-tree", "--write-tree", "-z", "--name-only"];
+    let mut git = Command::new("git");
+    git.arg("-C").arg(directory).args(args);
+    let output = start::output(git.args(["--no-messages", integrated, commit]))?;
+    let text = String::from_utf8_lossy(&output.stdout);
+    let mut parts = text.split('\0').filter(|part| !part.is_empty());
+    match (output.status.code(), parts.next()) {
+        (Some(0), Some(tree)) => Ok(Combined::Tree(tree.to_owned())),
+        (Some(1), Some(_)) => Ok(Combined::Conflict(parts.map(str::to_owned).collect())),
+        _ => {
+            let reason = String::from_utf8_lossy(&output.stderr);
+            Err(Error(format!("git merge-tree failed: {}", reason.trim())))
+        }
+    }
+}
+
+/// Makes a commit that is on no branch yet.
+pub fn commit_tree(
+    directory: &Path,
+    tree: &str,
+    parents: &[&str],
+    message: &str,
+) -> Result<String> {
+    let mut args = vec!["commit-tree", tree, "-m", message];
+    args.extend(parents.iter().flat_map(|parent| ["-p", *parent]));
+    run(directory, &args)
+}
+
+/// Moves the branch of an assignment, which must not be checked out.
+pub fn move_work_branch(project: &Path, id: AssignmentId, commit: &str) -> Result<()> {
+    let reference = format!("refs/heads/{}", work_branch(id));
+    run(project, &["update-ref", &reference, commit])?;
+    Ok(())
+}
+
+/// Completes what a crash cut off after finished work got a new base: its branch follows.
+/// Otherwise the worker would go on without what was merged, and undo it.
+pub fn repair_work_branch(
+    project: &Path,
+    id: AssignmentId,
+    base: &str,
+    commit: &str,
+) -> Result<()> {
+    if !is_ancestor(project, base, &format!("refs/heads/{}", work_branch(id)))? {
+        move_work_branch(project, id, commit)?;
+    }
     Ok(())
 }
 
@@ -237,7 +310,8 @@ impl Slot<'_> {
         self.detach(commit)
     }
 
-    fn detach(&self, commit: &str) -> Result<()> {
+    /// Shows a commit without a branch. The slot must have no other changes.
+    pub fn detach(&self, commit: &str) -> Result<()> {
         run(
             &self.directory,
             &["checkout", "--quiet", "--detach", commit],
@@ -270,10 +344,8 @@ impl Slot<'_> {
         run(&self.directory, &["reset", "--quiet", "--soft", base])?;
         self.commit(message)?;
         if let Some(merges) = merges {
-            let parents = ["-p", base, "-p", merges];
-            let mut args = vec!["commit-tree", "HEAD^{tree}", "-m", message];
-            args.extend(parents);
-            let commit = run(&self.directory, &args)?;
+            let parents = [base, merges];
+            let commit = commit_tree(&self.directory, "HEAD^{tree}", &parents, message)?;
             run(&self.directory, &["reset", "--quiet", "--soft", &commit])?;
         }
         let commit = self.head()?;
@@ -600,6 +672,90 @@ mod tests {
         let range = format!("{base}..{}", work_branch(ONE));
         let files = run(&setup.project, &["diff", "--name-only", &range]).unwrap();
         assert_eq!(files, "code");
+    }
+
+    impl Setup {
+        /// Finishes work that writes these files, and returns its base and its commit.
+        fn finished(&self, id: AssignmentId, files: &[(&str, &str)]) -> (String, String) {
+            let base = self.start(id);
+            for (name, content) in files {
+                self.write(name, content);
+            }
+            let commit = self.slot().finish(&base, None, "Work").unwrap().unwrap();
+            self.slot().release().unwrap();
+            (base, commit)
+        }
+    }
+
+    #[test]
+    fn work_is_combined_without_touching_a_branch_or_a_worktree() {
+        let setup = Setup::new();
+        let project = &setup.project;
+        let (base, one) = setup.finished(ONE, &[("one", "1")]);
+        let (_, two) = setup.finished(TWO, &[("two", "2")]);
+        move_integration(project, &base, &one).unwrap();
+        let head = run(&setup.slot, &["rev-parse", "HEAD"]).unwrap();
+
+        assert_eq!(integration(project).unwrap(), one);
+        let Combined::Tree(both) = combine(project, &one, &two).unwrap() else {
+            panic!("there is no conflict");
+        };
+        let commit = commit_tree(project, &both, &[&one], "Both").unwrap();
+        assert_eq!(tree(project, &commit).unwrap(), both);
+        let files = changed_files(project, &one, &commit).unwrap();
+        assert_eq!(files, ["two"], "other work is not part of the changes");
+        assert_eq!(
+            run(project, &["show", &format!("{commit}:one")]).unwrap(),
+            "1"
+        );
+
+        assert_eq!(integration(project).unwrap(), one);
+        assert_eq!(run(&setup.slot, &["rev-parse", "HEAD"]).unwrap(), head);
+        assert_eq!(run(project, &["status", "--porcelain"]).unwrap(), "");
+    }
+
+    #[test]
+    fn conflicts_name_their_files() {
+        let setup = Setup::new();
+        let files = |text| [("code", text), ("with space", text), ("same", "same")];
+        let (_, one) = setup.finished(ONE, &files("1"));
+        let (_, two) = setup.finished(TWO, &files("2"));
+        assert_eq!(
+            combine(&setup.project, &one, &two).unwrap(),
+            Combined::Conflict(vec!["code".into(), "with space".into()])
+        );
+        let error = combine(&setup.project, &one, "missing").unwrap_err();
+        assert!(error.to_string().contains("merge-tree"), "{error}");
+    }
+
+    #[test]
+    fn work_that_was_merged_in_another_way_adds_nothing() {
+        let setup = Setup::new();
+        let (_, one) = setup.finished(ONE, &[("code", "same"), ("more", "x")]);
+        let (_, two) = setup.finished(TWO, &[("code", "same")]);
+        let same = tree(&setup.project, &one).unwrap();
+        for commit in [&one, &two] {
+            let combined = combine(&setup.project, &one, commit).unwrap();
+            assert_eq!(combined, Combined::Tree(same.clone()));
+        }
+    }
+
+    #[test]
+    fn a_branch_that_stayed_behind_its_new_base_is_moved() {
+        let setup = Setup::new();
+        let project = &setup.project;
+        let (base, one) = setup.finished(ONE, &[("one", "1")]);
+        let (_, two) = setup.finished(TWO, &[("two", "2")]);
+        let head = || run(project, &["rev-parse", &work_branch(TWO)]).unwrap();
+        repair_work_branch(project, TWO, &base, "unused").unwrap();
+        assert_eq!(head(), two, "nothing was cut off");
+
+        let Combined::Tree(both) = combine(project, &one, &two).unwrap() else {
+            panic!("there is no conflict");
+        };
+        let commit = commit_tree(project, &both, &[&one], "Both").unwrap();
+        repair_work_branch(project, TWO, &one, &commit).unwrap();
+        assert_eq!(head(), commit);
     }
 
     #[test]

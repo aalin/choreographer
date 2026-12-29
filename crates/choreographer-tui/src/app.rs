@@ -13,14 +13,14 @@ use crate::panes::{Columns, Pane, Panes};
 use crate::review::Reviewing;
 use crate::rows::{Pages, Row};
 use crate::scroll::{Follow, Reading};
-use choreographer_core::assignment::{Assignment, AssignmentId, AssignmentState, Respondent};
+use choreographer_core::assignment::{Assignment, AssignmentId, AssignmentState, Fit, Respondent};
 use choreographer_core::graph::{Graph, Progress, Proposal, ProposalId, Readiness, Task, TaskId};
 use choreographer_core::limits::Limits;
 use choreographer_core::project::{Project, ProjectState};
 use choreographer_core::protocol::{
     ChatMessage, Command, Event, LogEntry, Plan, Reply, ServerMessage, Speaker,
 };
-use choreographer_core::usage::Cost;
+use choreographer_core::usage::{Cost, RunKind};
 use ratatui::crossterm::event::{
     KeyCode, KeyEvent, KeyModifiers, MouseButton, MouseEvent, MouseEventKind,
 };
@@ -39,6 +39,7 @@ const CARDS: isize = 4;
 /// How many lines one step of the mouse wheel moves.
 const WHEEL: isize = 3;
 const DECIDED: &str = "This work does not wait for a review any more";
+const MISFIT: &str = "This work does not fit the merged work any more and goes back to its worker";
 
 #[derive(Debug)]
 pub enum Message {
@@ -215,6 +216,9 @@ pub struct App {
     pressed: Option<Pressed>,
     /// Finished work that was read. Comments stay here while the user looks at something else.
     pub reviews: BTreeMap<AssignmentId, Reviewing>,
+    /// Reviews with comments whose work went back to its worker because it did not fit the merged
+    /// work. The comments move to its next version.
+    returned: BTreeMap<AssignmentId, Reviewing>,
     /// The review that was requested last.
     requested: Option<AssignmentId>,
     /// Something went wrong with the last action.
@@ -267,6 +271,7 @@ impl App {
             selects_text: false,
             pressed: None,
             reviews: BTreeMap::new(),
+            returned: BTreeMap::new(),
             requested: None,
             notice: None,
             confirming: None,
@@ -873,7 +878,7 @@ impl App {
             | Purpose::Changes { assignment, commit } => {
                 let work = work(assignment);
                 if work.is_none_or(|work| work.state != AssignmentState::InReview) {
-                    return Some(DECIDED);
+                    return Some(work.map_or(DECIDED, not_waiting));
                 }
                 let known = self.reviews.get(assignment);
                 let is_same = known.is_none_or(|known| {
@@ -1421,7 +1426,7 @@ impl App {
 
     /// Whether the user has written comments that were not sent yet.
     pub fn has_comments(&self) -> bool {
-        let mut reviews = self.reviews.values();
+        let mut reviews = self.reviews.values().chain(self.returned.values());
         reviews.any(|reviewing| !reviewing.comments.is_empty())
     }
 
@@ -1570,10 +1575,53 @@ impl App {
             let mut assignments = assignments.iter();
             assignments.any(|a| a.id == id && a.state == AssignmentState::InReview)
         };
-        self.reviews.retain(|id, _| is_waiting(*id));
         if self.requested.is_some_and(|id| !is_waiting(id)) {
             self.requested = None;
         }
+        let gone = self.reviews.extract_if(.., |id, _| !is_waiting(*id));
+        let gone: Vec<_> = gone.collect();
+        for (id, reviewing) in gone {
+            self.leave_review(id, reviewing);
+        }
+        // Without another review, nobody would see the comments again.
+        let is_over = |id: AssignmentId| {
+            let mut assignments = self.assignments.iter();
+            let work = assignments.find(|a| a.id == id);
+            work.is_none_or(|a| a.state == AssignmentState::Approved || a.state.is_finished())
+        };
+        let over = self.returned.extract_if(.., |id, _| is_over(*id));
+        if let Some((_, reviewing)) = over.last() {
+            let comments: Vec<_> = reviewing.comments.values().cloned().collect();
+            self.notice = Some(format!("{DECIDED}. Dropped: {}", comments.join(", ")));
+        }
+    }
+
+    /// Keeps the comments on work that went back to its worker without a decision.
+    fn leave_review(&mut self, id: AssignmentId, mut reviewing: Reviewing) {
+        let mut assignments = self.assignments.iter();
+        let work = assignments.find(|work| work.id == id);
+        let Some(Fit::Misfit(misfit)) = work.map(|work| &*work.fit) else {
+            return;
+        };
+        let is_shown = self.work().is_some_and(|work| work.id == id);
+        let mut notice = format!("{MISFIT}: {misfit}");
+        for draft in std::mem::take(&mut self.drafts) {
+            match draft.purpose {
+                Purpose::Comment {
+                    assignment, row, ..
+                } if assignment == id => {
+                    reviewing.comments.insert(row, draft.text());
+                }
+                _ => self.drafts.push(draft),
+            }
+        }
+        if !reviewing.comments.is_empty() {
+            notice += ". Your comments are kept for its next version";
+            self.returned.insert(id, reviewing);
+        } else if !is_shown {
+            return;
+        }
+        self.notice = Some(notice);
     }
 
     fn submit(&mut self) -> Vec<Action> {
@@ -1824,7 +1872,13 @@ impl App {
                     .is_some_and(|r| !r.comments.is_empty());
                 if let Some(assignment) = waiting.filter(|_| !has_comments) {
                     let summary = assignment.summary.clone().unwrap_or_default();
-                    self.reviews.insert(id, Reviewing::new(*review, &summary));
+                    let mut reviewing = Reviewing::new(*review, &summary);
+                    if let Some(earlier) = self.returned.remove(&id) {
+                        reviewing.take_comments(&earlier);
+                        let text = "Your comments moved to this new version. Read them again.";
+                        self.notice = Some(text.into());
+                    }
+                    self.reviews.insert(id, reviewing);
                 }
             }
             Reply::Done | Reply::Projects { .. } | Reply::Plan(_) | Reply::Text { .. } => {}
@@ -1840,6 +1894,14 @@ fn answer(work: &Assignment) -> Purpose {
         assignment: work.id,
         question: question.map_or_else(String::new, |asked| asked.question.clone()),
         options: question.map_or_else(Vec::new, |asked| asked.options.clone()),
+    }
+}
+
+/// Why nobody can review this work now.
+fn not_waiting(work: &Assignment) -> &'static str {
+    match *work.fit {
+        Fit::Misfit(_) => MISFIT,
+        _ => DECIDED,
     }
 }
 
@@ -1880,7 +1942,9 @@ pub fn is_with_planner(assignment: &Assignment) -> bool {
 pub fn is_running(assignment: &Assignment) -> bool {
     let last = assignment.runs.last();
     assignment.state == AssignmentState::Running
-        || !assignment.state.is_finished() && last.is_some_and(|run| run.cost == Cost::Running)
+        // Checking work again is not worth a look as long as it fits.
+        || !assignment.state.is_finished()
+            && last.is_some_and(|run| run.cost == Cost::Running && run.kind != RunKind::Check)
 }
 
 /// Drawing limits the result to what exists.
@@ -1892,6 +1956,7 @@ fn scroll(position: &Cell<usize>, step: isize) {
 pub mod tests {
     use super::*;
     use crate::view::tests::sized;
+    use choreographer_core::assignment::Misfit;
     use choreographer_core::graph::{Author, Graph};
     use choreographer_core::project::ProjectId;
     use choreographer_core::protocol::{Opened, Speaker, TaskState};
@@ -2043,6 +2108,7 @@ pub mod tests {
             usage: Usage::default(),
             runs: Vec::new(),
             progress: Box::default(),
+            fit: Box::default(),
         }
     }
 
@@ -2819,6 +2885,71 @@ pub mod tests {
         app.update(Message::Disconnected);
         app.update(Message::Connected);
         assert!(app.has_comments());
+    }
+
+    #[test]
+    fn comments_on_work_that_does_not_fit_any_more_move_to_its_next_version() {
+        let returned = || {
+            let mut app = reviewing();
+            press(&mut app, ']');
+            press(&mut app, 'c');
+            enter(&mut app, "Split this");
+            press(&mut app, ']');
+            press(&mut app, 'c');
+            paste(&mut app, "Too large");
+            key(&mut app, KeyCode::Esc);
+            let mut assignment = assignment(1, AssignmentState::Queued);
+            *assignment.fit = Fit::Misfit(Misfit::Conflicts(vec!["src/a.rs".into()]));
+            event(&mut app, Event::AssignmentChanged { assignment });
+            let notice = app.notice.take().unwrap();
+            assert!(notice.contains("conflicts in src/a.rs") && notice.contains("kept"));
+            assert!(app.has_comments() && app.drafts.is_empty() && app.reviews.is_empty());
+            app
+        };
+        let mut app = returned();
+        let work = assignment(1, AssignmentState::InReview);
+        event(&mut app, Event::AssignmentChanged { assignment: work });
+        let mut newer = crate::review::tests::review();
+        newer.commit = "def".into();
+        respond(&mut app, 9, Reply::Review(Box::new(newer)));
+        press(&mut app, 'r');
+        let sent = key(&mut app, KeyCode::Enter);
+        let [
+            Action::Send(Command::RequestChanges {
+                commit, comment, ..
+            }),
+        ] = &sent[..]
+        else {
+            panic!("{sent:?}");
+        };
+        assert_eq!(commit, "def");
+        assert!(comment.contains("Split this") && comment.contains("Too large"));
+
+        // An agent can approve the next version.
+        let mut app = returned();
+        let work = assignment(1, AssignmentState::Approved);
+        event(&mut app, Event::AssignmentChanged { assignment: work });
+        let notice = app.notice.clone().unwrap();
+        assert!(
+            notice.contains("Dropped: Split this, Too large"),
+            "{notice}"
+        );
+        assert!(!app.has_comments());
+    }
+
+    #[test]
+    fn the_user_hears_why_a_review_that_is_open_goes_away() {
+        let mut app = reviewing();
+        let mut work = assignment(1, AssignmentState::Queued);
+        *work.fit = Fit::Misfit(Misfit::Conflicts(vec!["src/a.rs".into()]));
+        event(&mut app, Event::AssignmentChanged { assignment: work });
+        assert!(
+            app.notice
+                .clone()
+                .unwrap()
+                .contains("conflicts in src/a.rs")
+        );
+        assert!(sized(&app, 120, 40).contains("Its worker adapts it"));
     }
 
     #[test]
