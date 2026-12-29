@@ -194,6 +194,15 @@ impl Reading {
     pub fn next_page(&self) {
         self.move_by(self.height.get() as isize);
     }
+
+    /// Like [`Self::next_page`] for a text that was read, which starts again after its end.
+    pub fn turn_page(&self) {
+        if self.top.get() + self.height.get() >= self.seen.get() {
+            self.top.set(0);
+        } else {
+            self.next_page();
+        }
+    }
 }
 
 #[cfg(test)]

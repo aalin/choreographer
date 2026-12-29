@@ -8,8 +8,8 @@ use super::choice::option_lines;
 use super::output::status_line;
 use super::related::image_label;
 use super::{
-    cut, draw_message, draw_rows, draw_text, form_height, from_edge, mark, message_form, style,
-    wrap,
+    cut, draw_message, draw_rows, draw_text, form_height, from_edge, mark, message_form, sentence,
+    style, wrap,
 };
 use crate::activity::doing;
 use crate::app::scrollbars::Scrolled;
@@ -135,10 +135,9 @@ pub fn draw_planner(frame: &mut Frame<'_>, app: &App, area: Rect) -> Option<&'st
     if app.chat.is_empty() && app.sent.is_empty() {
         let hint = "There is no conversation yet. Press m and tell the planner what you want to \
                     build.";
-        let lines = wrap(hint, width).into_iter();
-        let lines = lines
-            .map(|line| Line::from(line.fg(theme::SECONDARY)))
-            .collect();
+        let style = Style::new().fg(theme::SECONDARY);
+        let lines = sentence::lines(app, &wrap(hint, width), style);
+        sentence::add_buttons(app, &lines, area);
         draw_rows(frame, lines, area);
         return None;
     }
@@ -352,7 +351,7 @@ fn said(app: &App, text: &str, images: Vec<String>, room: usize) -> Text<'static
         false => formatted.to_vec(),
     };
     let images = images.iter().map(|image| cut(image, room));
-    lines.extend(images.map(|image| Line::from(image.fg(theme::KEY))));
+    lines.extend(images.map(|image| Line::from(image.fg(theme::SECONDARY))));
     Text::Own(lines)
 }
 

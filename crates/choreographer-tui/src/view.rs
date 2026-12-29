@@ -14,11 +14,13 @@ mod idle;
 mod model;
 pub mod output;
 mod plan;
+mod pointed;
 mod progress;
 mod question;
 mod ready;
 mod related;
 mod review;
+mod sentence;
 mod slide;
 mod so_far;
 pub mod state;
@@ -60,6 +62,12 @@ const USAGE_RUNS: usize = 8;
 const MORE: Hint = ("page up/down", "scroll");
 
 pub fn draw(frame: &mut Frame<'_>, app: &App) {
+    draw_screen(frame, app);
+    pointed::draw_linked(frame, app);
+    pointed::draw_pointed(frame, app);
+}
+
+fn draw_screen(frame: &mut Frame<'_>, app: &App) {
     app.hits.borrow_mut().clear();
     app.selecting.borrow_mut().start_frame();
     app.trail.is_drawn.set(false);
@@ -307,7 +315,7 @@ fn draw_keys(frame: &mut Frame<'_>, app: &App, area: Rect, room: u16, hints: &[H
     draw_hints(frame, app, hints, line.intersection(area), Target::Key);
 }
 
-/// Draws as many hints as fit completely. Those with a single key are buttons.
+/// Draws as many hints as fit completely, as buttons.
 fn draw_hints(
     frame: &mut Frame<'_>,
     app: &App,
@@ -317,11 +325,16 @@ fn draw_hints(
 ) {
     let mut x = area.x;
     for (name, text) in hints {
-        let key = key(name);
-        // What cannot be clicked does not look like a button.
-        let hint = match key {
-            Some(_) => style::action(name, text),
-            None => vec![style::key(name), format!("{text} ").fg(theme::SECONDARY)],
+        let keys = sentence::keys(name);
+        let hint = match keys.as_slice() {
+            [_] => style::action(name, text),
+            // Each key is a button, and the text belongs to all of them.
+            several => {
+                let keys = several.iter();
+                let keys =
+                    keys.flat_map(|(name, _)| [style::key(name).bg(theme::BUTTON), " ".into()]);
+                keys.chain([text.fg(theme::SECONDARY)]).collect()
+            }
         };
         let width = style::width(&hint);
         // Half a hint is worse than none.
@@ -329,8 +342,15 @@ fn draw_hints(
             continue;
         }
         let place = Rect::new(x, area.y, width, 1).intersection(area);
-        if let Some(key) = key {
-            app.hits.borrow_mut().add(place, target(key));
+        let mut start = x;
+        for (name, key) in &keys {
+            let size = match keys.len() {
+                1 => width,
+                _ => style::width(&[style::key(name)]),
+            };
+            let button = Rect::new(start, area.y, size, 1).intersection(area);
+            app.hits.borrow_mut().add(button, target(*key));
+            start += size + 1;
         }
         frame.render_widget(Line::from(hint), place);
         x += width + 1;
@@ -580,7 +600,13 @@ fn draw_form(frame: &mut Frame<'_>, app: &App, form: &Form, has_focus: bool, are
     let spans = match form.over {
         _ if !has_focus => {
             let mut spans = vec![" Unsent message ".fg(theme::HEADING).bold()];
-            spans.extend(style::action("m", "continue"));
+            let start = style::width(&spans);
+            let button = style::action("m", "continue");
+            let place = Rect::new(title.x + start, title.y, style::width(&button), 1);
+            let key = KeyCode::Char('m').into();
+            let mut hits = app.hits.borrow_mut();
+            hits.add(place.intersection(title), Target::Key(key));
+            spans.extend(button);
             spans
         }
         Some(reason) => vec![cut(&format!(" {reason} "), width).fg(theme::FAILED).bold()],
@@ -884,7 +910,7 @@ fn cut(text: &str, width: usize) -> String {
 /// A key with what it does, such as `("a", "accept")`.
 type Hint = (&'static str, &'static str);
 
-/// The key that a click on a hint presses. Hints for several keys have none.
+/// The key with this name, which a click on it presses. See [`sentence::keys`] for several.
 fn key(name: &str) -> Option<KeyEvent> {
     let mut characters = name.chars();
     if let (Some(character), None) = (characters.next(), characters.next()) {
@@ -905,6 +931,7 @@ fn key(name: &str) -> Option<KeyEvent> {
 fn draw_footer(frame: &mut Frame<'_>, app: &App, area: Rect) {
     let (lines, hints) = footer_message(app, frame.area());
     if !lines.is_empty() {
+        sentence::add_buttons(app, &lines, area);
         frame.render_widget(Paragraph::new(lines), area);
     }
     // The help explains all other keys, so it is always there.
@@ -931,7 +958,7 @@ fn footer_message(app: &App, screen: Rect) -> (Vec<Line<'static>>, Vec<Hint>) {
         (vec![Line::from(text.fg(theme::SECONDARY))], Vec::new())
     };
     if app.confirming.is_some() {
-        return quiet(" y answers the question with yes, and any other key with no.");
+        return quiet(" Please answer the question first. Any other key or click means no.");
     }
     if let Some(copied) = &app.copied {
         let text = cut(&format!(" {copied}"), screen.width.into());
@@ -941,13 +968,13 @@ fn footer_message(app: &App, screen: Rect) -> (Vec<Line<'static>>, Vec<Hint>) {
         Some(notice) => (notice.as_str(), theme::FAILED),
         None if app.stop_request.is_some() => ("Stopping...", theme::NEEDS_YOU),
         None if app.find.is_some() => {
-            return quiet(" All keys go to the search. esc closes it and changes nothing.");
+            return quiet(" All keys go to the search. Closing it changes nothing.");
         }
         None if app.ready.is_some() => {
-            return quiet(" All keys go to the list. esc closes it and changes nothing.");
+            return quiet(" All keys go to the list. Closing it changes nothing.");
         }
         None if app.form.is_some() => {
-            return quiet(" All keys go to the text box. esc keeps your text.");
+            return quiet(" All keys go to the text box. It keeps your text when you leave it.");
         }
         None if app.help => return (vec![Line::default()], Vec::new()),
         None => return (Vec::new(), hints(app)),
@@ -961,9 +988,9 @@ fn footer_message(app: &App, screen: Rect) -> (Vec<Line<'static>>, Vec<Hint>) {
         let hidden: usize = hidden.map(|line| line.chars().count()).sum();
         lines.push(format!("... {hidden} more characters"));
     }
-    let lines = lines.into_iter();
-    let lines = lines.map(|line| Line::from(format!(" {line}").fg(color).bold()));
-    (lines.collect(), Vec::new())
+    let lines: Vec<_> = lines.iter().map(|line| format!(" {line}")).collect();
+    let style = Style::new().fg(color).bold();
+    (sentence::lines(app, &lines, style), Vec::new())
 }
 
 /// The keys of the text box in which the user writes.
@@ -1042,7 +1069,16 @@ fn pane_hints(app: &App, pane: Pane, has_more: bool) -> Vec<Hint> {
     if app.form.is_some() || is_covered || app.choosing().is_some() {
         return Vec::new();
     }
-    let mut hints = match pane {
+    let mut hints = Vec::new();
+    if let Some(verb) = app.linked_verb().filter(|_| app.panes.focused() == pane) {
+        hints.extend([
+            ("enter", verb),
+            ("L", "next link"),
+            ("esc", "leave the links"),
+        ]);
+        return hints;
+    }
+    hints.extend(match pane {
         Pane::Details => details_hints(app),
         Pane::Tasks if !app.panes.is_visible(Pane::Details) => {
             let mut hints: Vec<_> = hold_hint(app).into_iter().collect();
@@ -1052,9 +1088,9 @@ fn pane_hints(app: &App, pane: Pane, has_more: bool) -> Vec<Hint> {
             hints
         }
         Pane::Tasks | Pane::Planner => Vec::new(),
-    };
+    });
     if has_more && pane == Pane::Tasks {
-        hints.push(("more:", "\u{2191}\u{2193}"));
+        hints.push(("\u{2191}\u{2193}", "more"));
     } else if has_more {
         hints.push(MORE);
     }
@@ -1597,7 +1633,7 @@ pub(crate) mod tests {
             assert!(shown.contains(text), "{text} is missing in\n{shown}");
         }
         let mut app = planned_work(&[AssignmentState::Running]);
-        assert!(sized(&app, 120, 30).contains("Select a task with"));
+        assert!(sized(&app, 120, 30).contains("Select a task in the list"));
         press(&mut app, 'j');
         let shown = sized(&app, 120, 30);
         assert!(shown.contains("There is no output yet."), "{shown}");
@@ -1899,11 +1935,27 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn a_click_never_allows_commands() {
+    fn a_click_never_allows_commands_by_itself() {
         let mut app = opened(ProjectState::Active, &["setup: a"]);
-        assert_eq!(click(&mut app, "Press t to allow"), []);
-        assert_eq!(click(&mut app, "setup: a"), []);
-        assert_eq!(click(&mut app, "Allow commands"), []);
+        for text in ["setup: a", "Allow commands", " t allow these"] {
+            assert_eq!(click(&mut app, text), []);
+        }
+        // The button only asks, and the answer allows what was shown.
+        assert_eq!(click(&mut app, "n No"), []);
+        click(&mut app, " t allow these");
+        let mut project = app.project.clone().unwrap();
+        project.untrusted.push("setup: evil".into());
+        event(&mut app, Event::ProjectChanged { project });
+        let (path, commands) = ("/work/demo".into(), vec!["setup: a".into()]);
+        let trust = Action::Send(Command::Trust { path, commands });
+        assert_eq!(click(&mut app, "y Yes"), [trust]);
+
+        // Until everything was read, it only reads on.
+        let commands: Vec<_> = (1..=40).map(|id| format!("check: n{id}")).collect();
+        let commands: Vec<_> = commands.iter().map(String::as_str).collect();
+        let mut app = opened(ProjectState::Active, &commands);
+        click(&mut app, " t read on ");
+        assert_eq!(app.confirming, None);
     }
 
     #[test]
@@ -3156,7 +3208,7 @@ pub(crate) mod tests {
     }
 
     /// Many different screens.
-    fn screens() -> Vec<App> {
+    pub fn screens() -> Vec<App> {
         use AssignmentState::{Cancelled, Done, Failed, InReview, NeedsInput, Queued, Running};
         let states = [
             Queued, Running, NeedsInput, InReview, Done, Failed, Cancelled,
@@ -3520,7 +3572,7 @@ pub(crate) mod tests {
         // The list starts at its first line, and the texts at their last.
         let all = |app: &App| COLUMNS.map(|column| ends(app, column));
         assert_eq!(all(&app), [(true, false), (false, true), (false, true)]);
-        assert!(sized(&app, SIZE.0, SIZE.1).contains(" more: \u{2191}\u{2193} "));
+        assert!(sized(&app, SIZE.0, SIZE.1).contains(" \u{2191}   \u{2193}  more"));
         (0..15).for_each(|_| drop(press(&mut app, 'j')));
         app.output.show((1..=60).map(|id| format!("Output {id}.")));
         press(&mut app, '2');

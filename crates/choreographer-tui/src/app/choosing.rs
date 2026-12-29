@@ -117,7 +117,8 @@ pub fn topics(asked: Asked, question: &Question) -> Vec<Topic> {
                 marks,
             }
         });
-        let note = recommendation.filter(|_| !is_about_one);
+        // It is about all parts, and the user reads them one after the other.
+        let note = recommendation.filter(|_| !is_about_one && index == 0);
         Topic {
             question: part.question.clone(),
             note: note.map(|note| format!("**The planner recommends:**{}{note}", gap(note))),

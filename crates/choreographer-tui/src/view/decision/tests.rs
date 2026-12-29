@@ -704,7 +704,7 @@ fn the_line_at_the_bottom_only_has_keys_that_work_everywhere() {
     // The arrows only work with the focus.
     let mut app = waiting_in(AssignmentState::InReview);
     for size in [(80, 24), (120, 40)] {
-        for (pane, keys) in [('1', " [ or ] "), ('2', " \u{2190} \u{2192} ")] {
+        for (pane, keys) in [('1', " [   ]  "), ('2', " \u{2190}   \u{2192}  ")] {
             press(&mut app, pane);
             let shown = sized(&app, size.0, size.1);
             for text in [&format!("{keys}prev/next file "), " esc back "] {

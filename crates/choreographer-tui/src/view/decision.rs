@@ -160,6 +160,7 @@ fn target(confirm: &Confirm) -> Option<Target> {
         | Confirm::Quit
         | Confirm::Open(_)
         | Confirm::RemoveImage(..)
+        | Confirm::Trust(_)
         | Confirm::Promote { .. } => None,
     }
 }
@@ -242,6 +243,15 @@ fn question(app: &App, confirm: &Confirm) -> Place {
                 "No, keep it",
             )
         }
+        Confirm::Trust(commands) => (
+            match commands.len() {
+                1 => "Allow this command of choreographer.toml?".into(),
+                count => format!("Allow these {count} commands of choreographer.toml?"),
+            },
+            theme::NEEDS_YOU,
+            ("Yes, allow", Look::Likely),
+            "No",
+        ),
         Confirm::Promote { main, commits, .. } => (
             format!(
                 "Bring {} into {main}? Nothing is pushed.",

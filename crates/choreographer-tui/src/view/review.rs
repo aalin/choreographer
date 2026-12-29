@@ -34,10 +34,10 @@ pub fn draw_review(frame: &mut Frame<'_>, app: &App, reviewing: &Reviewing, area
     ])
     .areas(area);
     frame.render_widget(Paragraph::new(about_fit), fit);
-    if let Some(file) = reviewing.file(reviewing.cursor) {
-        let file = cut(file, area.width as usize);
-        frame.render_widget(Line::from(file.fg(theme::HEADING)), top);
-    }
+    // Always a line, so that the text does not jump at the first file.
+    let file = reviewing.file(reviewing.cursor);
+    let title = cut(file.unwrap_or("Summary and checks"), area.width as usize);
+    frame.render_widget(Line::from(title.fg(theme::HEADING)), top);
     let drafts = app.unsent_about(reviewing.review.assignment);
     let drafts = drafts.filter_map(|draft| match draft.purpose {
         Purpose::Comment { row, .. } => Some((row, draft.text())),

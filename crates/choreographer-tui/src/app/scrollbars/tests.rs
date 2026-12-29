@@ -309,7 +309,7 @@ fn a_text_that_was_dragged_over_quickly_is_not_read() {
     let area = bar(&app, Scrolled::Notices).area;
     act(&mut app, DOWN, (area.x, area.y));
     let shown = act(&mut app, DRAG, (area.x, SIZE.1));
-    assert!(shown.contains("Line 40.") && shown.contains("before you can allow them"));
+    assert!(shown.contains("Line 40.") && shown.contains(" t read on "));
     act(&mut app, UP, (area.x, SIZE.1));
     let text = app.notice_text();
     assert!(!app.notices.is_complete(&text));

@@ -2,6 +2,7 @@
 
 use super::plan::first_step;
 use super::progress;
+use super::sentence;
 use super::state::State;
 use super::status::latest;
 use super::style::{self, CURRENT};
@@ -62,6 +63,7 @@ fn draw_first_step(frame: &mut Frame<'_>, app: &App, area: Rect) -> Rect {
         let lines = first_step(app, inner.width.into());
         let height = (lines.len() as u16).min(area.height);
         let place = Rect { height, ..inner };
+        sentence::add_buttons(app, &lines, place);
         frame.render_widget(Paragraph::new(lines), place);
         height
     } else {
@@ -394,7 +396,7 @@ fn hints(app: &App) -> Vec<Hint> {
     }
     hints.push(("b", "close board"));
     if !cards.is_empty() {
-        hints.push(("arrows", "move"));
+        hints.push(("\u{2190}\u{2191}\u{2193}\u{2192}", "move"));
     }
     hints
 }

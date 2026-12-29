@@ -1,6 +1,8 @@
 //! The top of the screen: the project with its limits, what needs the user, and what happens now.
 
-use super::{cut, decision, draw_scrollbar, idle, model, progress, ready, state, style, wrap};
+use super::{
+    cut, decision, draw_scrollbar, idle, model, progress, ready, sentence, state, style, wrap,
+};
 use crate::activity::short;
 use crate::app::scrollbars::Scrolled;
 use crate::app::{App, Connection, is_running};
@@ -100,7 +102,7 @@ fn needs(app: &App, width: usize, lines: usize) -> Labelled {
         }
     });
     let mut items: Vec<_> = decisions.collect();
-    // These are explained below the row. A click must not allow commands.
+    // These are explained below the row, with a button. A click here must not allow commands.
     let mut note = |text: &str| {
         let text = text.into();
         items.insert(
@@ -177,7 +179,7 @@ fn now(app: &App, width: usize, lines: usize) -> Labelled {
     let mut empty = wrap(&reason, room);
     if empty.len() > lines {
         let rest = empty.split_off(lines - 1).concat();
-        empty.push(cut(&rest, room));
+        empty.push(sentence::fit(&rest, room));
     }
     Labelled {
         label: LABEL.into(),
@@ -253,24 +255,22 @@ fn draw_row(frame: &mut Frame<'_>, app: &App, row: &Labelled, label: Style, area
     };
     frame.render_widget(Line::styled(row.label.clone(), label), place);
     if row.items.is_empty() {
-        let lines = row
-            .empty
-            .iter()
-            .map(|line| line.clone().fg(theme::SECONDARY).into());
-        frame.render_widget(Paragraph::new(lines.collect::<Vec<Line<'_>>>()), inner);
+        let lines = sentence::lines(app, &row.empty, Style::new().fg(theme::SECONDARY));
+        sentence::add_buttons(app, &lines, inner);
+        frame.render_widget(Paragraph::new(lines), inner);
         return;
     }
     if let Some((what, why)) = &row.note {
         let y = inner.y + row.packed.lines as u16;
         let place = Rect::new(inner.x, y, inner.width, 1).intersection(inner);
         let room = usize::from(place.width).saturating_sub(what.len() + 1);
-        let line = vec![
-            what.clone().fg(theme::WARNING).bold(),
-            " ".into(),
-            cut(why, room).fg(theme::SECONDARY),
-        ];
+        let why = [sentence::fit(why, room)];
+        let mut line = sentence::lines(app, &why, Style::new().fg(theme::SECONDARY));
+        let what = [what.clone().fg(theme::WARNING).bold(), " ".into()];
+        line[0].spans.splice(0..0, what);
+        sentence::add_buttons(app, &line, place);
         if !place.is_empty() {
-            frame.render_widget(Line::from(line), place);
+            frame.render_widget(Paragraph::new(line), place);
         }
     }
     let mut draw = |line: usize, x: usize, button: Vec<Span<'static>>, target| {
@@ -325,7 +325,7 @@ fn draw_row(frame: &mut Frame<'_>, app: &App, row: &Labelled, label: Style, area
 }
 
 /// Shows what is wrong with the project and which commands need consent. All of it can be read,
-/// and the commands can only be allowed after that. Nothing here reacts to a click.
+/// and the commands can only be allowed after that.
 fn draw_notices(frame: &mut Frame<'_>, app: &App, status: &Status, area: Rect) {
     let lines = &status.notices;
     if lines.is_empty() {
@@ -352,17 +352,30 @@ fn draw_notices(frame: &mut Frame<'_>, app: &App, status: &Status, area: Rect) {
         first + 1,
         (first + visible).min(count)
     );
-    let hint = match (app.notices.is_complete(&text), app.untrusted().is_empty()) {
+    let (button, about) = match (app.notices.is_complete(&text), app.untrusted().is_empty()) {
         (true, true) if !is_long => return,
-        (true, true) => format!("{part}. The wheel scrolls."),
-        (true, false) if is_long => format!("Press t to allow these commands. {part}."),
-        (true, false) => "Press t to allow these commands.".into(),
-        (false, true) => format!("Press t to read on. {part}."),
-        (false, false) => format!("Press t to read on before you can allow them. {part}."),
+        (true, false) if is_long => ("allow these commands", part),
+        (true, false) => ("allow these commands", String::new()),
+        (_, true) => ("read on", part),
+        (false, false) => (
+            "read on",
+            format!("You can allow the commands when you have read them all. {part}"),
+        ),
     };
     let place = Rect::new(place.x, area.y + height, width, area.height - height);
-    let hint = cut(&hint, width as usize);
-    frame.render_widget(Line::from(hint.fg(theme::NEEDS_YOU).bold()), place);
+    let mut line = style::action("t", button);
+    let size = style::width(&line);
+    // A click that was meant for reading on must not allow anything.
+    let reacts = Rect {
+        width: size,
+        ..place
+    }
+    .intersection(place);
+    let mut hits = app.hits.borrow_mut();
+    hits.add_decision(reacts, Target::Trust, &format!("{button} {text}"));
+    let about = cut(&about, usize::from(width.saturating_sub(size + 1)));
+    line.extend([" ".into(), about.fg(theme::NEEDS_YOU).bold()]);
+    frame.render_widget(Line::from(line), place);
 }
 
 pub fn draw_header(frame: &mut Frame<'_>, app: &App, area: Rect) {
@@ -591,7 +604,7 @@ mod tests {
                 "{top:?}"
             );
             assert!(
-                top[1].starts_with(" NOW Nothing runs: there is no"),
+                top[1].starts_with(" NOW Nothing runs: there is "),
                 "{top:?}"
             );
             assert!(top.len() <= 3, "{top:?}");
@@ -611,7 +624,7 @@ mod tests {
             }
             let top = top(&app(), size);
             assert!(top[0].starts_with(" NEEDS YOU 1  ?"), "{top:?}");
-            assert!(top[1].contains("everything waits for you"), "{top:?}");
+            assert!(top[1].contains("everything waits for "), "{top:?}");
         }
     }
 

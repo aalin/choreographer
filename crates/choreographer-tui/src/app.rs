@@ -4,7 +4,9 @@ pub mod choosing;
 pub mod decision;
 pub mod finding;
 pub mod images;
+pub mod linked;
 pub mod place;
+pub mod pointer;
 pub mod ready;
 pub mod related;
 pub mod scrollbars;
@@ -14,7 +16,9 @@ mod so_far;
 use self::choosing::{Asked, Choices};
 use self::decision::{After, Decided};
 use self::finding::{Find, opens_find};
+use self::linked::Linked;
 use self::place::Place;
+use self::pointer::Pointer;
 use self::ready::Ready;
 use self::related::Trail;
 use self::scrollbars::Scrolled;
@@ -144,6 +148,8 @@ pub enum Confirm {
     Open(Address),
     /// Take an image away from a task.
     RemoveImage(TaskId, ImageId),
+    /// Allow these commands of the project. Only a click asks, because it can be an accident.
+    Trust(Vec<String>),
     /// Bring the merged work up to this commit into the main branch.
     Promote {
         main: String,
@@ -209,7 +215,7 @@ struct Pressed {
     on: PressedOn,
 }
 
-#[derive(Debug)]
+#[derive(Debug, PartialEq)]
 enum PressedOn {
     /// The user could read the whole address, or has to be asked.
     Link {
@@ -345,6 +351,9 @@ pub struct App {
     recent: Vec<Selection>,
     /// What the last drawing showed where.
     pub hits: RefCell<Hits>,
+    pub pointer: Pointer,
+    /// The link that the keys have selected.
+    pub linked: Option<Linked>,
     /// Where the mouse was when it last moved with a pressed button.
     dragged: Position,
     /// The button was pressed in the text box, so the mouse selects text.
@@ -442,6 +451,8 @@ impl App {
             ready: None,
             recent: Vec::new(),
             hits: RefCell::default(),
+            pointer: Pointer::default(),
+            linked: None,
             dragged: Position::ORIGIN,
             selects_text: false,
             pressed: None,
@@ -530,8 +541,14 @@ impl App {
 
     fn react(&mut self, message: Message) -> Vec<Action> {
         match message {
-            Message::Key(key) => self.key(key),
-            Message::Mouse(mouse) => self.mouse(mouse),
+            Message::Key(key) => {
+                self.pointer.leave();
+                self.key(key)
+            }
+            Message::Mouse(mouse) => {
+                self.pointer.follow(&mouse);
+                self.mouse(mouse)
+            }
             Message::Paste(text) if self.find.is_some() => {
                 self.find_paste(&text);
                 Vec::new()
@@ -657,6 +674,9 @@ impl App {
                 _ => self.help = false,
             }
             return Vec::new();
+        }
+        if let Some(actions) = self.link_key(key) {
+            return actions;
         }
         if let Some(actions) = self.choice_key(key) {
             return actions;
@@ -838,6 +858,7 @@ impl App {
             return Vec::new();
         }
         if self.untrusted().is_empty() {
+            self.notices.turn_page();
             return Vec::new();
         }
         let commands = self.untrusted().to_vec();
@@ -923,6 +944,7 @@ impl App {
             }
             Confirm::Open(address) => vec![Action::Open(address)],
             Confirm::RemoveImage(task, image) => self.remove_image(task, image),
+            Confirm::Trust(commands) => self.send(|path| Command::Trust { path, commands }),
             Confirm::Promote { commit, .. } => self.promote(commit),
         }
     }
@@ -1026,10 +1048,11 @@ impl App {
             }
             // An approval would drop the comments.
             KeyCode::Char('a') if !reviewing.comments.is_empty() => {
-                self.notice = Some("Send your comments with r, or drop them with esc".into());
+                self.notice =
+                    Some("Press r to send your comments, or press esc to drop them".into());
             }
             KeyCode::Char('a') if has_draft => {
-                let text = "You have unsent text about this work. Send it, or empty it with ctrl+u";
+                let text = "You have unsent text about this work. Send it, or empty its box";
                 self.notice = Some(text.into());
             }
             KeyCode::Char('a') => {
@@ -1322,7 +1345,8 @@ impl App {
             // The mark of a place ends.
             let place = self.place.as_ref();
             let left = place.and_then(|place| place.left((self.clock)()));
-            return left.map(Duration::from_millis);
+            let left = left.map(Duration::from_millis);
+            return left.into_iter().chain(self.pointer_idle()).min();
         }
         let since = self.moved.map(|at| now.duration_since(at));
         Some(since.map_or(Duration::ZERO, |since| STEP.saturating_sub(since)))
@@ -1356,6 +1380,9 @@ impl App {
                     return Vec::new();
                 }
                 let target = self.hits.borrow().target(position);
+                // The keys for the selected link are buttons, too.
+                self.linked
+                    .take_if(|_| !matches!(target, Some(Target::Key(_))));
                 match target {
                     // This is about the panes and nothing in them, so everything else stays.
                     Some(Target::Border(pane)) => {
@@ -1386,7 +1413,9 @@ impl App {
                 if self.confirming.is_none() && mouse.modifiers.is_empty() {
                     self.pressed = Some(self.press(position, area, target));
                     // The user can go on writing after a drag, but sees at once that it reacts.
-                    if let (None, Some(Area::Pane(pane))) = (&self.form, area) {
+                    // The keys of a pane depend on the focus, and must not change below it.
+                    let is_key = matches!(target, Some(Target::Key(_)));
+                    if let (None, Some(Area::Pane(pane)), false) = (&self.form, area, is_key) {
                         self.panes.focus(pane);
                     }
                     return Vec::new();
@@ -1510,6 +1539,11 @@ impl App {
         if self.form.is_none() {
             self.click(pressed.area, None);
         }
+        self.follow(target)
+    }
+
+    /// Does what a link, the number of a task or the button for code is for.
+    fn follow(&mut self, target: PressedOn) -> Vec<Action> {
         match target {
             PressedOn::Code(code) => return self.copy(&code),
             PressedOn::Task(task) => self.open_task(task),
@@ -1616,6 +1650,7 @@ impl App {
             | Target::Choice(_)
             | Target::Image(_)
             | Target::Newest
+            | Target::Trust
             | Target::Scrollbar(_)
             | Target::Toggle(_) => {}
         }
@@ -1626,6 +1661,13 @@ impl App {
             Target::Pane(pane) => self.panes.focus(pane),
             Target::Toggle(pane) => self.toggle_pane(pane),
             Target::Newest => self.show_newest(),
+            Target::Trust => {
+                let is_read = self.notices.is_complete(&self.notice_text());
+                if !is_read || self.untrusted().is_empty() {
+                    return self.trust();
+                }
+                self.confirming = Some(Confirm::Trust(self.untrusted().to_vec()));
+            }
             // The mouse holds it, which is no click.
             Target::Border(_) | Target::Scrollbar(_) => {}
             Target::View(view) => self.show_view(view),

@@ -22,6 +22,7 @@ mod notify;
 mod opener;
 mod output;
 mod panes;
+mod pointer;
 mod pulse;
 mod queue;
 mod review;
@@ -32,6 +33,8 @@ mod slide;
 mod so_far;
 mod theme;
 mod view;
+#[cfg(test)]
+mod walk;
 
 use app::{Action, App, Message};
 use arrival::Pasted;
@@ -51,11 +54,12 @@ use ratatui::crossterm::event::{
 use ratatui::crossterm::execute;
 use ratatui::crossterm::style::{Attribute, Print, ResetColor, SetAttribute};
 use ratatui::crossterm::terminal::{BeginSynchronizedUpdate, EndSynchronizedUpdate};
+use ratatui::layout::Position;
 use std::collections::VecDeque;
 use std::io;
 use std::path::PathBuf;
-use std::sync::Arc;
 use std::sync::mpsc::{RecvTimeoutError, Sender as Outbox, channel};
+use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -106,6 +110,8 @@ fn leave(end: &str) -> io::Result<()> {
         EndSynchronizedUpdate,
         PopKeyboardEnhancementFlags,
         Print(end),
+        // Each screen of kitty has its own shape, so this has to come before the other screen.
+        Print(pointer::END),
         DisableFocusChange,
         DisableMouseCapture,
         DisableBracketedPaste
@@ -116,13 +122,33 @@ enum Input {
     Message(Box<Message>),
     Connected(Sender),
     Focus(bool),
+    /// The mouse has moved, see [`Moved`].
+    Moved,
     Redraw,
+}
+
+/// Where the mouse is after a movement without a button. Movements are frequent, so at most one
+/// waits, and a newer one replaces it. A key therefore never waits for a queue of them.
+#[derive(Clone, Default)]
+struct Moved(Arc<Mutex<Option<Position>>>);
+
+impl Moved {
+    /// Returns whether the last movement was taken, so that this one has to be announced.
+    fn set(&self, position: Position) -> bool {
+        self.0.lock().unwrap().replace(position).is_none()
+    }
+
+    fn take(&self) -> Option<Position> {
+        self.0.lock().unwrap().take()
+    }
 }
 
 fn run_in(paths: &Paths, client: Client, mut app: App, notifier: &mut Notifier) -> io::Result<()> {
     let (outbox, inputs) = channel();
     let keys = outbox.clone();
-    thread::spawn(move || read_terminal(&keys));
+    let moved = Moved::default();
+    let movements = moved.clone();
+    thread::spawn(move || read_terminal(&keys, &movements));
 
     let mode = theme::Mode::detect(|name| std::env::var(name).ok());
     app.pulse.has_shades = mode == theme::Mode::Full;
@@ -131,6 +157,7 @@ fn run_in(paths: &Paths, client: Client, mut app: App, notifier: &mut Notifier) 
     let mut terminal = Terminal::new(backend)?;
     let mut sender = None;
     let drafts = Arc::new(Drafts::new(paths));
+    let mut shape = pointer::Shown::default();
     let _ = outbox.send(Input::Connected(listen(client, &outbox)));
 
     loop {
@@ -143,23 +170,38 @@ fn run_in(paths: &Paths, client: Client, mut app: App, notifier: &mut Notifier) 
         })?;
         execute!(io::stdout(), EndSynchronizedUpdate)?;
         let now = Instant::now();
-        execute!(io::stdout(), Print(notifier.update(&app, now)))?;
+        execute!(
+            io::stdout(),
+            Print(notifier.update(&app, now)),
+            Print(shape.update(app.pointer.shape()))
+        )?;
         let redraw = match app.shows_running() {
             true => REDRAW_RUNNING,
             false => REDRAW,
         };
         let waits = [notifier.idle(now), app.idle(now), app.animations.idle(now)];
         let idle = waits.into_iter().flatten().fold(redraw, Duration::min);
-        let input = match inputs.recv_timeout(idle) {
-            Err(RecvTimeoutError::Timeout) => Input::Redraw,
-            other => other.map_err(io::Error::other)?,
+        let input = loop {
+            // Movements do not put off what has to be drawn.
+            match inputs.recv_timeout(idle.saturating_sub(now.elapsed())) {
+                Err(RecvTimeoutError::Timeout) => break Input::Redraw,
+                Ok(Input::Moved) => {
+                    if moved.take().is_some_and(|position| app.point(position)) {
+                        break Input::Redraw;
+                    }
+                }
+                other => break other.map_err(io::Error::other)?,
+            }
         };
         app.animations.set_time(Instant::now());
         let actions = match input {
-            Input::Redraw => Vec::new(),
+            Input::Redraw | Input::Moved => Vec::new(),
             Input::Focus(is_focused) => {
                 notifier.focus(is_focused);
                 app.pulse.is_away = !is_focused;
+                if !is_focused {
+                    app.pointer.leave();
+                }
                 Vec::new()
             }
             Input::Connected(connected) => {
@@ -241,17 +283,20 @@ fn run_in(paths: &Paths, client: Client, mut app: App, notifier: &mut Notifier) 
     }
 }
 
-fn read_terminal(outbox: &Outbox<Input>) {
+fn read_terminal(outbox: &Outbox<Input>, moved: &Moved) {
     while let Ok(event) = event::read() {
         let input = match event {
             TerminalEvent::Key(key) if key.kind != KeyEventKind::Release => match as_before(key) {
                 Some(key) => Input::Message(Box::new(Message::Key(key))),
                 None => continue,
             },
-            // Movements without a button are frequent and mean nothing here.
-            TerminalEvent::Mouse(mouse) if mouse.kind != MouseEventKind::Moved => {
-                Input::Message(Box::new(Message::Mouse(mouse)))
+            TerminalEvent::Mouse(mouse) if mouse.kind == MouseEventKind::Moved => {
+                match moved.set(Position::new(mouse.column, mouse.row)) {
+                    true => Input::Moved,
+                    false => continue,
+                }
             }
+            TerminalEvent::Mouse(mouse) => Input::Message(Box::new(Message::Mouse(mouse))),
             TerminalEvent::Paste(text) => Input::Message(Box::new(Message::Paste(text))),
             TerminalEvent::Resize(..) => Input::Redraw,
             TerminalEvent::FocusGained => Input::Focus(true),

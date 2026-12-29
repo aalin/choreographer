@@ -2,7 +2,8 @@
 
 use super::state::State;
 use super::{
-    MORE, draw_background, draw_keys, draw_rows, draw_scrollbar, draw_usage, from_top, style, wrap,
+    MORE, draw_background, draw_keys, draw_rows, draw_scrollbar, draw_usage, from_top, sentence,
+    style, wrap,
 };
 use crate::app::App;
 use crate::app::scrollbars::Scrolled;
@@ -13,12 +14,12 @@ use choreographer_core::protocol::Speaker;
 use ratatui::Frame;
 use ratatui::layout::{Constraint, Layout, Rect};
 use ratatui::style::{Style, Stylize};
-use ratatui::text::Line;
+use ratatui::text::{Line, Span};
 use ratatui::widgets::Paragraph;
 
 const STEPS: [&str; 5] = [
     "Press m and tell the planner what you want to build.",
-    "The planner proposes tasks. Press o to read the proposal, then a to accept it.",
+    "The planner proposes tasks. Press o to read the proposal and to decide.",
     "Workers do the tasks by themselves, each in its own copy of the project.",
     "Press o when something needs you: a question, or finished work to review.",
     "Press P to see what is merged, and to bring it into your main branch.",
@@ -245,6 +246,11 @@ const KEYS: [(&str, &[(&str, &str)]); 11] = [
                  after a question. Nothing is pushed. `choreographer promote` does the same in a \
                  shell",
             ),
+            (
+                "L",
+                "go to the next link that is visible in the pane with the focus: an address, a \
+                 task such as #85, or a button that copies code. enter opens it, and esc leaves",
+            ),
             ("m", "write to the planner"),
             ("n", "add a task yourself, without the planner"),
             (
@@ -263,7 +269,8 @@ const KEYS: [(&str, &[(&str, &str)]); 11] = [
             ("S", "stop all work and leave"),
             (
                 "t",
-                "allow the commands of the project, after you have seen all of them",
+                "allow the commands of the project, after you have seen all of them. The button \
+                 does the same, but asks once more",
             ),
         ],
     ),
@@ -486,7 +493,10 @@ const KEYS: [(&str, &[(&str, &str)]); 11] = [
                 "Copy",
                 "the button above a block of code copies all of it, exactly as it was written",
             ),
-            ("C", "copy the newest code of the conversation"),
+            (
+                "C",
+                "copy the newest code of the conversation. For other code, go to its button with L",
+            ),
             (
                 "drag",
                 "select text in the conversation, the details or a review. It is copied when you \
@@ -511,6 +521,11 @@ const KEYS: [(&str, &[(&str, &str)]); 11] = [
     (
         "Mouse",
         &[
+            (
+                "move",
+                "what a click would press is a little brighter, and the pointer changes its shape \
+                 if the terminal can do that",
+            ),
             (
                 "click",
                 "panes, tasks, cards, lines of a review, boxes of the graph, and every button. \u{25b8} marks what \
@@ -590,8 +605,17 @@ pub fn draw_help(frame: &mut Frame<'_>, app: &App, area: Rect) {
     let mut add = |heading: &str, keys: &[(&str, &str)]| {
         lines.push(Line::default());
         lines.push(format!(" {heading}").fg(theme::HEADING).bold().into());
+        let longest = keys.iter().map(|(key, _)| key.chars().count()).max();
+        let column = longest.unwrap_or_default().max(12) + 2;
+        // A narrow screen needs its columns for the text.
+        let column = if width < 80 { 14 } else { column };
         for (key, text) in keys {
-            let mut key = format!("  {key:<14}");
+            let mut name = key.to_string();
+            if name.chars().count() >= column {
+                lines.push(format!("  {name}").fg(theme::KEY).into());
+                name.clear();
+            }
+            let mut key = format!("  {name:<column$}");
             let text = wrap(text, width.saturating_sub(key.chars().count()));
             for line in text {
                 let empty = " ".repeat(key.chars().count());
@@ -668,9 +692,11 @@ pub fn draw_start(frame: &mut Frame<'_>, app: &App, area: Rect) -> Rect {
             std::cmp::Ordering::Greater => (" ", Style::new().fg(theme::SECONDARY)),
         };
         let mut start = format!("{mark} {} ", index + 1);
-        for line in wrap(text, (area.width as usize).saturating_sub(4)) {
+        let text = wrap(text, (area.width as usize).saturating_sub(4));
+        for mut line in sentence::lines(app, &text, color) {
             let start = std::mem::replace(&mut start, "    ".into());
-            lines.push(Line::styled(format!("{start}{line}"), color));
+            line.spans.insert(0, Span::styled(start, color));
+            lines.push(line);
         }
     }
     lines.push(Line::default());
@@ -681,6 +707,7 @@ pub fn draw_start(frame: &mut Frame<'_>, app: &App, area: Rect) -> Rect {
     }
     let [top, rest] =
         Layout::vertical([Constraint::Length(height), Constraint::Fill(1)]).areas(area);
+    sentence::add_buttons(app, &lines, top);
     frame.render_widget(Paragraph::new(lines), top);
     rest
 }

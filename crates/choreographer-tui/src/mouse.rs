@@ -62,6 +62,8 @@ pub enum Target {
     Choice(Spot),
     /// Removes this image from the message that the user writes.
     Image(usize),
+    /// Reads on in the notices, or asks whether their commands are allowed.
+    Trust,
 }
 
 /// What the wheel moves.
@@ -241,6 +243,22 @@ impl Hits {
 
     /// The mark of the link at a position, and as much of its text as can be read there.
     pub fn link(&self, position: Position) -> Option<(Color, String)> {
+        let (mark, cells) = self.link_at(position)?;
+        Some((mark, cells.map(|(_, _, text)| text.as_str()).collect()))
+    }
+
+    /// The cells of the link at a position.
+    pub fn link_cells(&self, position: Position) -> Vec<Rect> {
+        let cells = self.link_at(position).into_iter().flat_map(|link| link.1);
+        cells
+            .map(|cell| Rect::from((cell.0, (1, 1).into())))
+            .collect()
+    }
+
+    fn link_at(
+        &self,
+        position: Position,
+    ) -> Option<(Color, impl Iterator<Item = &(Position, Color, String)>)> {
         let mark = self.links.iter().find(|link| link.0 == position)?.1;
         let cells = || self.links.iter().filter(|link| link.1 == mark);
         // The same text can be on the screen twice. The rows of one link follow each other.
@@ -252,8 +270,11 @@ impl Hits {
         while has_row(last + 1) {
             last += 1;
         }
-        let cells = cells().filter(|(cell, _, _)| (first..=last).contains(&cell.y));
-        Some((mark, cells.map(|(_, _, text)| text.as_str()).collect()))
+        let cells = self
+            .links
+            .iter()
+            .filter(move |link| link.1 == mark && (first..=last).contains(&link.0.y));
+        Some((mark, cells))
     }
 
     pub fn target(&self, position: Position) -> Option<Target> {
@@ -264,6 +285,50 @@ impl Hits {
     pub fn shows(&self, target: Target) -> bool {
         let mut targets = self.targets.iter();
         targets.any(|(_, shown)| *shown == Some(target)) || self.arriving.contains(&target)
+    }
+
+    /// All of what is at a position: the lines below each other that do the same.
+    pub fn region(&self, position: Position, target: Target) -> Vec<Rect> {
+        let same = self.targets.iter().filter(|(_, one)| *one == Some(target));
+        let same = same.map(|(area, _)| *area);
+        if let Target::Border(_) = target {
+            // The free cells next to it belong to it, too, but not to what it looks like.
+            return same.take(1).collect();
+        }
+        let same: Vec<_> = same.collect();
+        let Some(here) = same.iter().rev().find(|area| area.contains(position)) else {
+            return Vec::new();
+        };
+        let mut region = vec![*here];
+        let (mut top, mut bottom) = (here.y, here.bottom());
+        let is_beside = |area: &&Rect| (area.x, area.width) == (here.x, here.width);
+        while let Some(next) = same
+            .iter()
+            .filter(is_beside)
+            .find(|area| area.bottom() == top || area.y == bottom)
+        {
+            region.push(*next);
+            (top, bottom) = (top.min(next.y), bottom.max(next.bottom()));
+        }
+        region
+    }
+
+    /// The first cell of every link that is in such an area, from the top to the bottom.
+    pub fn links(&self, is_inside: impl Fn(Option<Area>) -> bool) -> Vec<(Position, Color)> {
+        let mut links: Vec<(Position, Color)> = Vec::new();
+        for (position, mark, _) in &self.links {
+            let is_known = links.iter().any(|(_, known)| known == mark);
+            if !is_known && is_inside(self.area(*position)) {
+                links.push((*position, *mark));
+            }
+        }
+        links
+    }
+
+    /// Where the link with this mark is.
+    pub fn marked(&self, mark: Color) -> impl Iterator<Item = Position> {
+        let cells = self.links.iter().filter(move |link| link.1 == mark);
+        cells.map(|link| link.0)
     }
 
     pub fn area(&self, position: Position) -> Option<Area> {

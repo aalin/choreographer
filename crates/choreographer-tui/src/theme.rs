@@ -4,7 +4,7 @@
 //! terminals with fewer colors.
 
 use choreographer_syntax::Kind;
-use ratatui::buffer::Buffer;
+use ratatui::buffer::{Buffer, Cell};
 pub use ratatui::style::Color;
 use ratatui::style::{Modifier, Style};
 
@@ -133,6 +133,12 @@ pub fn syntax(kind: Kind) -> Color {
 pub const LINE: Color = Color::from_u32(0x0056_5f89);
 pub const SCROLLBAR: Color = Color::from_u32(0x008f_a8e8);
 
+/// What is below the pointer is mixed with this color, its background less than its text. It stays
+/// close to the color that it had, and is no blue like the selection and the focus.
+const POINTER: Color = Color::from_u32(0x00ff_ffff);
+const POINTED_BACKGROUND: f32 = 0.1;
+const POINTED_TEXT: f32 = 0.4;
+
 /// The backgrounds of everything that looks like a button.
 pub const BUTTONS: [Color; 7] = [
     ACCENT,
@@ -177,6 +183,19 @@ fn between(from: Color, to: Color, part: f32) -> Color {
         (from + (to - from) * part).round() as u8
     };
     Color::Rgb(mix(r1, r2), mix(g1, g2), mix(b1, b2))
+}
+
+/// Makes a cell below the pointer a little brighter. Without shades it is underlined.
+pub fn point(cell: &mut Cell, has_shades: bool) {
+    if !has_shades {
+        cell.modifier.insert(Modifier::UNDERLINED);
+        return;
+    }
+    // Dark text is on a bright button.
+    if cell.fg != INVERSE {
+        cell.fg = between(cell.fg, POINTER, POINTED_TEXT);
+    }
+    cell.bg = between(cell.bg, POINTER, POINTED_BACKGROUND);
 }
 
 pub fn selection() -> Style {

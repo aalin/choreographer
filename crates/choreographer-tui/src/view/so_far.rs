@@ -3,7 +3,7 @@
 use super::review::{NEW, draw_changes};
 use super::{cut, draw_rows};
 use crate::app::App;
-use crate::review::Kind;
+use crate::review::{Kind, changed};
 use crate::so_far::Shown;
 use crate::theme;
 use choreographer_core::assignment::{Assignment, AssignmentState};
@@ -70,6 +70,5 @@ fn count(shown: &Shown) -> String {
         1 => "1 file".into(),
         files => format!("{files} files"),
     };
-    let (added, removed) = (shown.added, shown.removed);
-    format!("{files}, {added} lines added, {removed} removed")
+    format!("{files}, {}", changed(shown.added, shown.removed))
 }

@@ -4,7 +4,7 @@ use super::related::{Linked, image_lines, list_lines, reveal};
 use super::state::{self, State};
 use super::{
     SELECTED, UNSENT, cut, draw_rows, draw_scrollbar, draw_selectable, from_edge, from_top,
-    is_unsent, mark_place, style, usage, with_bar, wrap, wrap_lines,
+    is_unsent, mark_place, sentence, style, usage, with_bar, wrap, wrap_lines,
 };
 use crate::app::related::{List, Related};
 use crate::app::scrollbars::Scrolled;
@@ -74,7 +74,9 @@ pub fn draw_tasks(frame: &mut Frame<'_>, app: &App, area: Rect) -> Option<&'stat
     }
     if rows.is_empty() {
         app.tasks_top.set(0);
-        draw_rows(frame, first_step(app, inner.width as usize), inner);
+        let lines = first_step(app, inner.width as usize);
+        sentence::add_buttons(app, &lines, inner);
+        draw_rows(frame, lines, inner);
         return None;
     }
 
@@ -107,7 +109,7 @@ pub fn draw_tasks(frame: &mut Frame<'_>, app: &App, area: Rect) -> Option<&'stat
     );
     let lines = [first, visible, count];
     draw_scrollbar(frame, &app.hits, Scrolled::Tasks, area, lines);
-    (count > visible).then_some(" more: \u{2191}\u{2193} ")
+    (count > visible).then_some("\u{2191}\u{2193}")
 }
 
 /// What to do as long as there are no tasks.
@@ -115,10 +117,10 @@ pub fn first_step(app: &App, width: usize) -> Vec<Line<'static>> {
     let hint = if app.plan.proposals.is_empty() {
         "There are no tasks yet. Press m and tell the planner what you want."
     } else {
-        "The planner proposes tasks. Press o to read the proposal, then a to accept it."
+        "The planner proposes tasks. Press o to read the proposal and to decide."
     };
-    let hint = wrap(hint, width).into_iter();
-    hint.map(|line| line.fg(theme::SECONDARY).into()).collect()
+    let style = Style::new().fg(theme::SECONDARY);
+    sentence::lines(app, &wrap(hint, width), style)
 }
 
 fn add_heading(rows: &mut Vec<Row>, title: &str, width: usize) {

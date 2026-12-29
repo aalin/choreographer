@@ -4,7 +4,8 @@ use super::state::{self, State};
 use super::{
     cut, decision, draw_form, draw_growing, draw_notes, draw_rows, draw_selectable, find::age,
     form_height, from_edge, from_top, graph, help, mark, mark_place, model, notes, output, plan,
-    progress, question, question_lines, review, so_far, style, usage, with_bar, wrap, wrap_lines,
+    progress, question, question_lines, review, sentence, so_far, style, usage, with_bar, wrap,
+    wrap_lines,
 };
 use crate::app::choosing::Asked;
 use crate::app::{App, Selection, View};
@@ -128,10 +129,9 @@ pub fn draw_details(frame: &mut Frame<'_>, app: &App, area: Rect) -> Option<&'st
             }
             None => {
                 let text = "Reading the changes... If this takes long, press enter to try again.";
-                let lines = wrap(text, area.width as usize).into_iter();
-                let lines: Vec<_> = lines
-                    .map(|line| Line::from(line.fg(theme::SECONDARY)))
-                    .collect();
+                let style = Style::new().fg(theme::SECONDARY);
+                let lines = sentence::lines(app, &wrap(text, area.width as usize), style);
+                sentence::add_buttons(app, &lines, area);
                 draw_rows(frame, lines, area);
                 None
             }
@@ -181,7 +181,7 @@ fn heading(app: &App, width: usize, rows: usize, is_low: bool) -> (Vec<Line<'sta
             state(found, work.map_or("", |work| &work.title).into())
         }
         None if !is_low && rows > 1 && !app.plan.graph.tasks.is_empty() => {
-            let hint = "Select a task with \u{2191} \u{2193} or a click to see its details.";
+            let hint = "Select a task in the list to see its details.";
             let lines = vec![
                 cut("Activity of the project", width).bold().into(),
                 cut(hint, width).fg(theme::SECONDARY).into(),
@@ -348,11 +348,9 @@ fn draw_output(
         if app.views().contains(&View::Instructions) {
             hint += " Press v until you see the instructions.";
         }
-        let hint = wrap(&hint, width).into_iter();
-        let hint = hint
-            .map(|line| Line::from(line.fg(theme::SECONDARY)))
-            .chain(model)
-            .collect();
+        let mut hint = sentence::lines(app, &wrap(&hint, width), secondary);
+        hint.extend(model);
+        sentence::add_buttons(app, &hint, area);
         draw_rows(frame, hint, area);
         return None;
     }

@@ -91,6 +91,11 @@ Tried on 2026-12-28 with the real Claude Code 2.1.358 and codex-cli 0.180.0 on m
 - **`pbcopy` is not used**, also not on macOS. In a session on another machine it would reach the clipboard of that machine, and both ways together would write twice.
 - **The limit is 100 KB**, which is 134 KB as a sequence, so no terminal gets it in parts or drops it.
 
+`pointer.rs` sets the shape of the pointer with OSC 22. This is from the documentation in December 2026, and was not tried.
+
+- **[kitty](https://sw.kovidgoyal.net/kitty/pointer-shapes/) has a shape for each screen**, and an empty name brings back the default one. So the shape is reset before the alternate screen is left. [Ghostty](https://ghostty.org/docs/vt/osc/22) does not document an empty name, so `default` is sent as well.
+- **Terminals do not report that the pointer leaves the window.** The highlight stays until the terminal loses the focus, a key is pressed, or the pointer comes back.
+
 ## Tests
 
 - **`write` in the script of a fake planner streams a message** word by word, and `begin_text` and `piece` send single pieces.

@@ -64,6 +64,12 @@ pub struct Reviewing {
     pub new: BTreeSet<usize>,
 }
 
+/// How many lines were changed.
+pub fn changed(added: usize, removed: usize) -> String {
+    let lines = if added == 1 { "line" } else { "lines" };
+    format!("{added} {lines} added, {removed} removed")
+}
+
 impl Reviewing {
     pub fn new(review: Review, summary: &str) -> Self {
         let row = |kind, text: &str| Row {
@@ -75,7 +81,9 @@ impl Reviewing {
         let lines: Vec<_> = summary.lines().collect();
         let shown = summary_lines.iter().filter_map(|line| lines.get(*line));
         let mut rows: Vec<_> = shown.map(|line| row(Kind::Summary, line)).collect();
-        rows.push(row(Kind::Text, ""));
+        if !rows.is_empty() {
+            rows.push(row(Kind::Text, ""));
+        }
         for check in &review.checks {
             if check.passed {
                 rows.push(row(Kind::Passed, &format!("passed: {}", check.command)));
@@ -89,10 +97,9 @@ impl Reviewing {
         let count = |kind| diff.iter().filter(|row| row.kind == kind).count();
         let files = count(Kind::File);
         let total = format!(
-            "{files} {}, {} lines added, {} removed",
+            "{files} {}, {}",
             if files == 1 { "file" } else { "files" },
-            count(Kind::Added),
-            count(Kind::Removed)
+            changed(count(Kind::Added), count(Kind::Removed))
         );
         rows.push(row(Kind::Text, &total));
         rows.extend(diff);
