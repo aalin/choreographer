@@ -68,6 +68,9 @@ impl Column {
             | State::Paused
             | State::CannotStart => Self::Next,
             State::Working
+            | State::ResolvesConflicts
+            | State::FixesChecksAfterMerge
+            | State::FixesCheck
             | State::AgentReviews
             | State::WaitsForReviewer
             | State::AsksPlanner
@@ -548,6 +551,9 @@ pub mod tests {
             (State::Paused, Some(Next)),
             (State::CannotStart, Some(Next)),
             (State::Working, Some(Working)),
+            (State::ResolvesConflicts, Some(Working)),
+            (State::FixesChecksAfterMerge, Some(Working)),
+            (State::FixesCheck, Some(Working)),
             (State::AgentReviews, Some(Working)),
             (State::WaitsForReviewer, Some(Working)),
             (State::AsksPlanner, Some(Working)),

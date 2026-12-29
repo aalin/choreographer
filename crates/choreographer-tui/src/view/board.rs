@@ -361,6 +361,8 @@ fn says(app: &App, card: &Card) -> String {
     let latest = work.and_then(|work| progress::short(app, work).or_else(|| latest(app, work)));
     match (&card.state, latest) {
         (State::Working, Some(latest)) => latest,
+        // The state comes first, because the end is cut.
+        (state, Some(latest)) if state.is_adapting() => format!("{}: {latest}", state.words()),
         (State::AgentReviews, Some(latest)) => format!("reviewer: {latest}"),
         (state, _) => state.words(),
     }
@@ -405,7 +407,7 @@ mod tests {
     use crate::board::tests::{hold, planned, work};
     use crate::panes::Pane;
     use crate::view::tests::{answers, button, cells, click_at, sized};
-    use choreographer_core::assignment::{AssignmentId, AssignmentState};
+    use choreographer_core::assignment::{AssignmentId, AssignmentState, Fit, Misfit};
     use choreographer_core::graph::{Milestone, MilestoneId, TaskId};
     use choreographer_core::project::ProjectState;
     use choreographer_core::protocol::Command;
@@ -678,6 +680,29 @@ mod tests {
             activity(11, &format!("> Bash: {}", "word ".repeat(30))),
         );
         assert_eq!(find(&app, (80, 24), "2 Task 2"), before);
+    }
+
+    #[test]
+    fn a_card_says_that_its_worker_resolves_conflicts_whatever_it_did_last() {
+        let mut app = planned(&[&[], &[]]);
+        work(&mut app, 1, AssignmentState::Running);
+        work(&mut app, 2, AssignmentState::Running);
+        let conflicts = Misfit::Conflicts(vec!["src/a.rs".into()]);
+        *app.assignments[0].fit = Fit::Misfit(conflicts);
+        event(&mut app, activity(11, "> Bash: ls"));
+        press(&mut app, 'b');
+        assert_eq!(Cards::of(&app).column(Column::Working).len(), 2);
+        let shown = sized(&app, 200, 60);
+        assert!(shown.contains("resolving conflicts: "), "{shown}");
+        // The narrowest cards have no room for both.
+        for (width, height) in SIZES {
+            let shown = sized(&app, width, height);
+            assert!(shown.contains("\u{25cf} resolving conf"), "{shown}");
+        }
+        // NOW says it, too.
+        press(&mut app, 'b');
+        let shown = sized(&app, 120, 40);
+        assert!(shown.contains("Task 1 resolving conflicts: "), "{shown}");
     }
 
     #[test]

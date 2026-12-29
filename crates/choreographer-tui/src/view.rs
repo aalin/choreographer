@@ -1499,7 +1499,7 @@ pub(crate) mod tests {
         let mut app = opened(ProjectState::Active, &[]);
         app.help = true;
         for width in [120, 40] {
-            let shown = sized(&app, width, 400);
+            let shown = sized(&app, width, 500);
             for text in [
                 "\u{25c6} needs your review",
                 "\u{25cb} after 2, 3",
