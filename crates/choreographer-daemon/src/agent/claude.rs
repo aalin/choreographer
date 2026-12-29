@@ -106,7 +106,8 @@ pub fn events(event: &Value, calls: &mut Calls) -> Vec<AgentEvent> {
             // A subagent can use another model than the agent that started it.
             let model = model(&message["model"]).filter(|_| origin.parent.is_none());
             let blocks = blocks.filter_map(|one| block(one, origin, calls));
-            model.into_iter().chain(blocks).collect()
+            let size = context_size(&message["usage"]).filter(|_| origin.parent.is_none());
+            model.into_iter().chain(size).chain(blocks).collect()
         }
         // The results of tools. What else is in it was not written by the user.
         Some("user") => {
@@ -178,6 +179,18 @@ fn model(name: &Value) -> Option<AgentEvent> {
     };
     let is_model = !name.is_empty() && !name.starts_with('<');
     is_model.then(|| AgentEvent::Model(name.to_owned()))
+}
+
+/// The size of the context in one step. The `result` at the end has sums over all steps instead.
+fn context_size(usage: &Value) -> Option<AgentEvent> {
+    let parts = [
+        "input_tokens",
+        "cache_read_input_tokens",
+        "cache_creation_input_tokens",
+    ];
+    let size = parts.iter().filter_map(|part| usage[part].as_u64()).sum();
+    // Messages that Claude Code wrote itself have zeros.
+    (size > 0).then_some(AgentEvent::ContextSize(size))
 }
 
 fn block(block: &Value, origin: Origin<'_>, calls: &mut Calls) -> Option<AgentEvent> {
@@ -432,6 +445,20 @@ mod tests {
             ]
         );
         assert_eq!(shown(output), ["Hi."]);
+    }
+
+    #[test]
+    fn the_size_of_the_context_is_that_of_the_last_own_step() {
+        let output = r#"
+{"type":"assistant","message":{"content":[],"usage":{"input_tokens":5,"cache_read_input_tokens":100,"cache_creation_input_tokens":20,"output_tokens":7}},"parent_tool_use_id":null}
+{"type":"assistant","message":{"content":[],"usage":{"input_tokens":3,"cache_read_input_tokens":125}}}
+{"type":"assistant","message":{"content":[],"usage":{"input_tokens":9000}},"parent_tool_use_id":"toolu_1"}
+{"type":"assistant","message":{"model":"<synthetic>","content":[],"usage":{"input_tokens":0,"cache_read_input_tokens":0}}}
+{"type":"result","subtype":"success","is_error":false,"usage":{"input_tokens":8,"cache_read_input_tokens":225}}"#;
+        let mut events = read(output);
+        events.retain(|event| matches!(event, AgentEvent::ContextSize(_)));
+        let expected = [125, 128].map(AgentEvent::ContextSize);
+        assert_eq!(events, expected);
     }
 
     #[test]

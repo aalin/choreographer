@@ -313,6 +313,14 @@ const MIGRATIONS: &[&str] = &[
     ) STRICT;
     ALTER TABLE messages ADD COLUMN images TEXT NOT NULL DEFAULT '[]';
 ",
+    "
+    -- How many tokens the planner's session had after its last completed turn, if it is known.
+    ALTER TABLE planners ADD COLUMN context INTEGER;
+    -- What the planner wrote for the sessions after the one that it handed over.
+    ALTER TABLE planners ADD COLUMN handover TEXT;
+    -- The planner only wrote its handover in this run.
+    ALTER TABLE runs ADD COLUMN is_handover INTEGER NOT NULL DEFAULT 0;
+",
 ];
 
 const ALREADY_ANSWERED: &str = "this question was already answered";

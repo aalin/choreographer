@@ -25,7 +25,7 @@ All tools use the project in the current directory, unless the agent passes anot
 | Tool | Effect |
 |---|---|
 | `list_projects` | Lists the known projects and their state |
-| `read_plan`, `read_task`, `read_history` | Read the graph, one task with its work, and all revisions |
+| `read_plan`, `read_task`, `read_history` | Read the graph, one task with its work, and all revisions. Of finished tasks, `read_plan` only gives the numbers, unless `all` is true. It leaves out fields without a value |
 | `search` | Finds what was written in the project: the conversation, instructions, questions, reviews, summaries and the log. It returns the best passages with their kind, task and date |
 | `change_plan` | Changes the graph, also the order in which tasks start and which are on hold. `read_plan` lists them in this order |
 | `tell_planner`, `read_conversation` | Write to the planner, and read its answers |

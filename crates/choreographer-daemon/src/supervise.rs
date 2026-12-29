@@ -69,6 +69,10 @@ pub struct Active {
     pub verdict: Option<Verdict>,
     /// The newest message that a turn of the planner began with.
     pub read: Option<i64>,
+    /// The size of the planner's context in its newest step, if the agent reports it.
+    pub context_size: Option<u64>,
+    /// What the planner has written of its handover, if this run is only for that.
+    pub handover: Option<String>,
     /// What the planner writes and does now.
     pub writing: Writing,
     /// What happened in this run.
@@ -94,6 +98,8 @@ impl Active {
             report: None,
             verdict: None,
             read: None,
+            context_size: None,
+            handover: None,
             writing: Writing::default(),
             log: Log::default(),
             changed: now(),
@@ -292,6 +298,7 @@ impl Server {
                         }
                     }
                     AgentEvent::Model(_)
+                    | AgentEvent::ContextSize(_)
                     | AgentEvent::Did(_)
                     | AgentEvent::Writes(_)
                     | AgentEvent::Background(_)
@@ -572,6 +579,19 @@ impl State {
                     warn!(%error, run = context.run.0, "could not store the model of a run");
                 }
             }
+            (owner @ Owner::Planner(_), AgentEvent::ContextSize(size)) => {
+                if let Some(active) = self.runs.get_mut(&owner) {
+                    active.context_size = Some(*size);
+                }
+            }
+            (Owner::Planner(_), AgentEvent::Did(_) | AgentEvent::Writes(_))
+                if self
+                    .runs
+                    .get(&context.owner)
+                    .is_some_and(|run| run.handover.is_some()) =>
+            {
+                self.hands_over(context.owner, event);
+            }
             (Owner::Assignment(_), AgentEvent::Did(entry)) => {
                 self.did(context.owner, entry.clone());
             }
@@ -601,6 +621,21 @@ impl State {
                 }
             }
             _ => {}
+        }
+    }
+
+    /// Keeps what the planner writes in its handover. Nothing of it is part of the conversation.
+    fn hands_over(&mut self, owner: Owner, event: &AgentEvent) {
+        let handover = self.runs.get_mut(&owner);
+        let handover = handover.and_then(|active| active.handover.as_mut());
+        if let (Some(handover), AgentEvent::Did(entry)) = (handover, event)
+            && let What::Message { text } = &entry.what
+            && entry.subagent.is_none()
+        {
+            if !handover.is_empty() {
+                handover.push_str("\n\n");
+            }
+            handover.push_str(text.trim());
         }
     }
 

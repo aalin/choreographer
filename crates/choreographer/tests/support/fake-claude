@@ -37,6 +37,11 @@ say() {
 	echo "{\"type\":\"assistant\",\"message\":{$named\"content\":[{\"type\":\"text\",\"text\":\"$1\"}]}}"
 }
 
+# A step of the model for which it read this many tokens.
+read_context() {
+	echo "{\"type\":\"assistant\",\"message\":{$named\"content\":[],\"usage\":{\"input_tokens\":0,\"cache_read_input_tokens\":$1}}}"
+}
+
 # Begins a message that is written piece by piece. `piece` adds one, and `say` with the whole text
 # ends it, as Claude Code does with `--include-partial-messages`.
 begin_text() {

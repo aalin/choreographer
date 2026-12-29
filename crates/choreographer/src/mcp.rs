@@ -499,11 +499,12 @@ fn planning_tools() -> Value {
     json!([
         {
             "name": "read_plan",
-            "description": "Read the graph: milestones, tasks, dependencies, progress, the paths that tasks will probably change, and proposals that wait for the user. The order of tasks is the order in which they start, as soon as each can. held_back_by is the task that a ready task waits for because their paths overlap. on_hold is the reason why somebody keeps a task from starting, which can be empty, or null if the task is not on hold.",
+            "description": "Read the graph: milestones, tasks that are not finished, dependencies, progress, the paths that tasks will probably change, and proposals that wait for the user. The order of tasks is the order in which they start, as soon as each can. held_back_by is the task that a ready task waits for because their paths overlap. on_hold is the reason why somebody keeps a task from starting, which can be empty. finished_tasks has the numbers of the tasks that are finished and merged, so nothing waits for them any more. Fields without a value are left out: a task without on_hold is not on hold, and one without depends_on needs no other.",
             "inputSchema": {
                 "type": "object",
                 "properties": {
-                    "revision": { "type": "integer", "description": "An earlier revision to read instead of the newest." }
+                    "revision": { "type": "integer", "description": "An earlier revision to read instead of the newest." },
+                    "all": { "type": "boolean", "description": "Return the finished tasks like the others instead of only their numbers. The default is false." }
                 }
             }
         },

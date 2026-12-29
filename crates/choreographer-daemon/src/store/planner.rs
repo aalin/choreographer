@@ -17,6 +17,10 @@ const MAX_CRASHES: u32 = 3;
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct StoredPlanner {
     pub session: Option<String>,
+    /// How many tokens the session had after its last completed turn, if the agent reports it.
+    pub context: Option<u64>,
+    /// What the planner wrote for a new session, when it handed over the last time.
+    pub handover: Option<String>,
     /// The planner failed, and waits for a message from the user.
     pub stuck: bool,
 }
@@ -33,11 +37,13 @@ pub struct PlannerEnd {
 impl Store {
     /// The planner, if the user has ever talked to it.
     pub fn planner(&self, project: ProjectId) -> Result<Option<StoredPlanner>> {
-        let sql = "SELECT session, stuck FROM planners WHERE project_id = ?1";
+        let sql = "SELECT session, stuck, context, handover FROM planners WHERE project_id = ?1";
         let read = |row: &Row<'_>| {
             Ok(StoredPlanner {
                 session: row.get(0)?,
                 stuck: row.get(1)?,
+                context: row.get::<_, Option<i64>>(2)?.map(|size| size as u64),
+                handover: row.get(3)?,
             })
         };
         Ok(self.db.query_row(sql, [project.0], read).optional()?)
@@ -181,6 +187,54 @@ impl Store {
             stuck,
             left_to_user,
         })
+    }
+
+    /// Keeps how large the planner's session is.
+    pub fn set_context(&mut self, project: ProjectId, size: Option<u64>) -> Result<()> {
+        let sql = "UPDATE planners SET context = ?2 WHERE project_id = ?1";
+        let size = size.map(|size| size as i64);
+        self.db.execute(sql, params![project.0, size])?;
+        Ok(())
+    }
+
+    /// Starts a run in which the planner only writes its handover.
+    pub fn start_handover(&mut self, project: ProjectId) -> Result<RunId> {
+        let sql = "INSERT INTO runs (planner_of, started_at, is_handover) VALUES (?1, ?2, 1)";
+        self.db.execute(sql, params![project.0, now()])?;
+        Ok(RunId(self.db.last_insert_rowid()))
+    }
+
+    pub fn is_handover(&self, run: RunId) -> Result<bool> {
+        let sql = "SELECT is_handover FROM runs WHERE id = ?1";
+        Ok(self.db.query_row(sql, [run.0], |row| row.get(0))?)
+    }
+
+    /// Ends a run for a handover. With a text, the next turn starts a new session. Without one,
+    /// the session goes on. No message counts as read, and a failure is no crash of the planner.
+    pub fn end_handover(
+        &mut self,
+        run: RunId,
+        project: ProjectId,
+        end: &RunEnd,
+        handover: Option<&str>,
+        cost_usd: Option<f64>,
+    ) -> Result<()> {
+        let transaction = self.db.transaction()?;
+        // Not the same as after a turn, because `unread_choices` looks for the last completed one.
+        let ending = format!("Handover: {end:?}");
+        transaction.execute(
+            "UPDATE runs SET ended_at = ?2, ending = ?3, cost_usd = ?4 WHERE id = ?1",
+            params![run.0, now(), ending, cost_usd],
+        )?;
+        if let Some(handover) = handover {
+            transaction.execute(
+                "UPDATE planners SET handover = ?2, session = NULL, context = NULL
+                 WHERE project_id = ?1",
+                params![project.0, handover],
+            )?;
+        }
+        transaction.commit()?;
+        Ok(())
     }
 
     /// The work whose open question the planner means. `read` is the newest message that its

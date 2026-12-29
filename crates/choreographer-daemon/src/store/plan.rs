@@ -773,6 +773,14 @@ mod tests {
         turn(&mut plan.store, RunEnd::Incomplete);
         let moves = plan.store.unread_choices(project).unwrap();
         assert_eq!(moves, ["Moved task 2 (b) before task 1 (a)"]);
+        // The planner does not hear about it in a run for the handover.
+        pause();
+        let run = plan.store.start_handover(project).unwrap();
+        assert!(plan.store.is_handover(run).unwrap());
+        let (end, text) = (RunEnd::Incomplete, Some("Notes"));
+        let ended = plan.store.end_handover(run, project, &end, text, None);
+        ended.unwrap();
+        assert_eq!(plan.store.unread_choices(project).unwrap(), moves);
     }
 
     #[test]
