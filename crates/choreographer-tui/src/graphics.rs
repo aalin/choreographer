@@ -13,10 +13,8 @@
 use crate::links::END;
 use crate::notify::base64;
 use crate::theme::{self, Color};
-use ratatui::crossterm::event::{Event, KeyCode, KeyModifiers};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU8, Ordering};
-use std::time::Duration;
 
 const PLACEHOLDER: char = '\u{10eeee}';
 
@@ -198,82 +196,8 @@ impl Used {
     }
 }
 
-/// How long the rest of an answer may take.
-pub const PATIENCE: Duration = Duration::from_millis(100);
-/// Answers are shorter. More than that are keys.
-const LONGEST: usize = 300;
-
-/// Finds the answers of the terminal among the keys. Crossterm does not know them, and reports
-/// `ESC _ G` as alt+_ and G, and every other character as a key as well.
-#[derive(Debug, Default)]
-pub struct Answers {
-    /// The keys that are or could be the start of an answer.
-    held: Vec<Event>,
-    text: String,
-}
-
-/// What came out of an event.
-#[derive(Debug, Default, PartialEq, Eq)]
-pub struct Sorted {
-    /// These were no answer, and mean what they always do.
-    pub events: Vec<Event>,
-    /// The terminal has said whether it knows placeholders.
-    pub answer: Option<bool>,
-}
-
-impl Answers {
-    /// Whether something is held back that must not wait for longer than [`PATIENCE`].
-    pub fn waits(&self) -> bool {
-        !self.held.is_empty()
-    }
-
-    /// Takes the next event, or nothing if none has come in time.
-    pub fn sort(&mut self, event: Option<Event>) -> Sorted {
-        let Some(event) = event else {
-            return self.give_back(None);
-        };
-        let Event::Key(key) = &event else {
-            // The size of the window can change in between.
-            return Sorted {
-                events: vec![event],
-                answer: None,
-            };
-        };
-        let is_alt = key.modifiers == KeyModifiers::ALT;
-        let is_plain = (key.modifiers - KeyModifiers::SHIFT).is_empty();
-        match (self.held.len(), key.code) {
-            (0, KeyCode::Char('_')) if is_alt => self.held.push(event),
-            (0, _) => return self.give_back(Some(event)),
-            (1, KeyCode::Char('G')) if is_plain => self.held.push(event),
-            (2.., KeyCode::Char('\\')) if is_alt => {
-                self.held.clear();
-                let text = std::mem::take(&mut self.text);
-                return Sorted {
-                    events: Vec::new(),
-                    answer: Some(knows_placeholders(&text)),
-                };
-            }
-            (2..LONGEST, KeyCode::Char(character)) if is_plain => {
-                self.text.push(character);
-                self.held.push(event);
-            }
-            _ => return self.give_back(Some(event)),
-        }
-        Sorted::default()
-    }
-
-    fn give_back(&mut self, event: Option<Event>) -> Sorted {
-        self.text.clear();
-        let mut events = std::mem::take(&mut self.held);
-        events.extend(event);
-        Sorted {
-            events,
-            answer: None,
-        }
-    }
-}
-
-fn knows_placeholders(answer: &str) -> bool {
+/// What the terminal has answered to [`QUERY`], without the start and the end.
+pub fn knows_placeholders(answer: &str) -> bool {
     let (keys, message) = answer.split_once(';').unwrap_or((answer, ""));
     let has = |wanted: &str| keys.split(',').any(|key| key == wanted);
     message.contains(REFUSED) || (message == "OK" && has("e=T") && has("U=1"))
@@ -282,69 +206,7 @@ fn knows_placeholders(answer: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use ratatui::crossterm::event::KeyEvent;
     use ratatui::text::Span;
-
-    /// The events that crossterm makes of these bytes.
-    fn typed(text: &str) -> Vec<Event> {
-        let mut events = Vec::new();
-        let mut modifiers = KeyModifiers::NONE;
-        for character in text.chars() {
-            if character == '\x1b' {
-                modifiers = KeyModifiers::ALT;
-                continue;
-            }
-            if character.is_uppercase() {
-                modifiers |= KeyModifiers::SHIFT;
-            }
-            let key = KeyEvent::new(KeyCode::Char(character), modifiers);
-            events.push(Event::Key(key));
-            modifiers = KeyModifiers::NONE;
-        }
-        events
-    }
-
-    /// The keys that are left, and the answers.
-    fn sort(events: Vec<Event>) -> (Vec<Event>, Vec<bool>) {
-        let (mut answers, mut left, mut found) = (Answers::default(), Vec::new(), Vec::new());
-        for event in events.into_iter().map(Some).chain([None]) {
-            let sorted = answers.sort(event);
-            left.extend(sorted.events);
-            found.extend(sorted.answer);
-        }
-        assert!(!answers.waits());
-        (left, found)
-    }
-
-    #[test]
-    fn an_answer_is_found_between_keys() {
-        // What Rex 1.0.1 answers. kitty has a few more words.
-        let rex = "\x1b_Gi=1;EINVAL: virtual placement cannot refer to a parent\x1b\\";
-        for (answer, expected) in [
-            (rex, true),
-            ("\x1b_Gi=1,e=T,U=1;OK\x1b\\", true),
-            ("\x1b_Gi=1,e=T;OK\x1b\\", false),
-            ("\x1b_Gi=1;EINVAL: dimensions required\x1b\\", false),
-            ("\x1b_Gi=1;ENOENT: image not found\x1b\\", false),
-        ] {
-            let (keys, answers) = sort(typed(&format!("ab{answer}Cd")));
-            assert_eq!((keys, answers), (typed("abCd"), vec![expected]), "{answer}");
-        }
-        let mut events = typed(rex);
-        events.insert(9, Event::Resize(80, 24));
-        assert_eq!(sort(events), (vec![Event::Resize(80, 24)], vec![true]));
-    }
-
-    #[test]
-    fn keys_that_only_look_like_an_answer_are_not_lost() {
-        let long = format!("\x1b_G{}", "a".repeat(2 * LONGEST));
-        for text in ["\x1b_", "\x1b_x", "\x1b_G", "\x1b_Gi=1", "a\x1b\\b", &long] {
-            assert_eq!(sort(typed(text)), (typed(text), Vec::new()), "{text:?}");
-        }
-        let mut events = typed("\x1b_Gi");
-        events.push(Event::Key(KeyCode::Enter.into()));
-        assert_eq!(sort(events.clone()), (events, Vec::new()));
-    }
 
     #[test]
     fn a_picture_is_sent_in_parts_and_removed_at_the_end() {

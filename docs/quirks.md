@@ -109,7 +109,9 @@ Tried on 2026-12-28 with the real Claude Code 2.1.358 and codex-cli 0.180.0 on m
 | Ghostty | Yes, our query works in 1.3.1 and later | Not found in its source code |
 
 - **A placement that must fail shows the support.** The query for features is too new. All three refuse a placeholder with a parent, with an error that says "virtual placement", before they look for the image. So nothing is stored.
-- **Crossterm reports the answer as keys**, beginning with alt+_ and G. `Answers` takes them out again. Everything else that we send has `q=2`, so there are no more answers.
+- **Crossterm reports the answer as keys**, beginning with alt+_ and G. `Answers` in `answers.rs` takes them out again. Everything else that we send has `q=2`, so there are no more answers.
+- **The color of the background** (OSC 11) comes back as keys as well, beginning with alt+]. Crossterm 0.29 cannot ask for it.
+- **Terminals can announce a change between light and dark** (mode 2031), but crossterm 0.29 must not get that: after `CSI ? 997 ; 1 n`, it takes all keys up to the next `u` or `c` for the rest of the sequence. So we ask again when the window gets the focus.
 - **The color of the text has only the lower 24 bits of the number of an image.** The upper 8 are a third mark in the cell, so the color of the underline stays free for the marks of links.
 - **Clearing the screen keeps the images**, also after the size of the window has changed. They have to be deleted by their numbers. Each screen of kitty has its own, so this happens before the alternate screen is left.
 - **Tmux takes the query for a title**, so it is not sent there.

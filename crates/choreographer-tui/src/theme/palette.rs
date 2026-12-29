@@ -1,9 +1,10 @@
 //! How the few colors of a palette become the color of every meaning.
 
-use super::{Color, Colors, mix, readable};
+use super::{Color, Colors, link_number, mix, readable};
 
 /// The colors that a palette is known for, as they are published. [`Palette::colors`] mixes the
 /// others from them.
+#[derive(Clone)]
 pub struct Palette {
     pub id: &'static str,
     pub name: &'static str,
@@ -33,7 +34,80 @@ pub struct Palette {
 const BLACK: Color = Color::from_u32(0);
 const WHITE: Color = Color::from_u32(0x00ff_ffff);
 
+/// The names of the colors for a theme of the user's own.
+pub const NAMES: [&str; 17] = [
+    "back",
+    "card",
+    "pane",
+    "raised",
+    "line",
+    "text",
+    "secondary",
+    "quiet",
+    "red",
+    "orange",
+    "yellow",
+    "green",
+    "teal",
+    "sky",
+    "blue",
+    "purple",
+    "pink",
+];
+
 impl Palette {
+    /// The palette that is closest to the default theme, for themes that are based on it.
+    pub fn of_default() -> Self {
+        let default = Colors::DEFAULT;
+        let number = |color| link_number(color).expect("the default has 24-bit colors");
+        Self {
+            id: "choreographer",
+            name: "Choreographer",
+            is_light: false,
+            back: number(default.BACKGROUND),
+            card: number(default.CARD),
+            pane: number(default.PANE),
+            raised: number(default.RAISED),
+            line: number(default.LINE),
+            text: number(default.TEXT),
+            secondary: number(default.SECONDARY),
+            quiet: number(default.QUIET),
+            red: number(default.FAILED),
+            orange: number(default.NEEDS_YOU),
+            yellow: number(default.WARNING),
+            green: number(default.DONE),
+            teal: number(default.USER),
+            sky: number(default.WORKING),
+            blue: number(default.ACCENT),
+            purple: number(default.PLANNER),
+            pink: number(default.AGENT),
+        }
+    }
+
+    /// The color with one of the [`NAMES`].
+    pub fn color_mut(&mut self, name: &str) -> Option<&mut u32> {
+        Some(match name {
+            "back" => &mut self.back,
+            "card" => &mut self.card,
+            "pane" => &mut self.pane,
+            "raised" => &mut self.raised,
+            "line" => &mut self.line,
+            "text" => &mut self.text,
+            "secondary" => &mut self.secondary,
+            "quiet" => &mut self.quiet,
+            "red" => &mut self.red,
+            "orange" => &mut self.orange,
+            "yellow" => &mut self.yellow,
+            "green" => &mut self.green,
+            "teal" => &mut self.teal,
+            "sky" => &mut self.sky,
+            "blue" => &mut self.blue,
+            "purple" => &mut self.purple,
+            "pink" => &mut self.pink,
+            _ => return None,
+        })
+    }
+
     /// The colors by the numbers of their meanings. Texts that would be too weak on one of their
     /// backgrounds are a little stronger than in the palette.
     pub fn colors(&self) -> Vec<Color> {

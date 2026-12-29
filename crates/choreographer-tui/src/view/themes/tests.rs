@@ -1,5 +1,5 @@
 use crate::app::tests::{opened, planned_work, press};
-use crate::app::{App, Message};
+use crate::app::{Action, App, Message};
 use crate::theme::{self, Color, Mode, Theme};
 use crate::view::draw;
 use crate::view::tests::{button, click_at, screens, sized};
@@ -38,8 +38,8 @@ fn a_frame_has_only_colors_of_its_theme_and_keeps_its_marks() {
     // All of them are the same kind of cells, so a few are enough.
     apps.truncate(12);
     for app in &mut apps {
-        for theme in theme::all() {
-            app.theme = theme;
+        for theme in theme::built_in() {
+            app.themes.keep(theme);
             let (names, colors) = frames(app);
             for (name, color) in names.content.iter().zip(&colors.content) {
                 assert_eq!(
@@ -60,8 +60,8 @@ fn colors_are_mixed_from_the_theme() {
     let (column, _, row) = button(&app, SIZE, " b Board ");
     app.point(Position::new(column, row));
     let mut seen = HashSet::new();
-    for theme in theme::all() {
-        app.theme = theme;
+    for theme in theme::built_in() {
+        app.themes.keep(theme);
         let (_, colors) = frames(&app);
         let plain = theme.color(theme::BUTTON);
         let pointed = colors[(column, row)].bg;
@@ -70,7 +70,7 @@ fn colors_are_mixed_from_the_theme() {
         assert!(brightness(pointed) < brightness(plain), "{}", theme.name);
         seen.insert(pointed);
     }
-    assert_eq!(seen.len(), theme::all().len());
+    assert_eq!(seen.len(), theme::built_in().len());
 }
 
 #[test]
@@ -78,7 +78,7 @@ fn moving_shows_a_theme_and_only_enter_or_a_click_keeps_it() {
     let mut app = opened(ProjectState::Active, &[]);
     app.pulse.has_shades = true;
     let of = |theme: &Theme| theme.color(theme::HEADER);
-    let themes = theme::all();
+    let themes = theme::built_in();
     press(&mut app, 'T');
     assert!(sized(&app, SIZE.0, SIZE.1).contains("in use"));
     press(&mut app, 'j');
@@ -91,8 +91,8 @@ fn moving_shows_a_theme_and_only_enter_or_a_click_keeps_it() {
     press(&mut app, 'j');
     key(&mut app, KeyCode::Enter);
     assert_eq!(
-        (app.theme.id, app.theme_list.is_none()),
-        (themes[1].id, true)
+        (&app.themes.used().id, app.theme_list.is_none()),
+        (&themes[1].id, true)
     );
     assert_eq!(background(&app), of(&themes[1]));
 
@@ -107,14 +107,15 @@ fn moving_shows_a_theme_and_only_enter_or_a_click_keeps_it() {
         .position(|line| line.contains("Nord"))
         .unwrap();
     click_at(&mut app, 100, row as u16);
-    assert_eq!((app.theme.name, app.theme_list.is_none()), ("Nord", true));
+    assert_eq!(app.themes.used().name, "Nord");
+    assert!(app.theme_list.is_none());
     // A click beside the list leaves it.
     press(&mut app, 'T');
     press(&mut app, 'k');
     sized(&app, SIZE.0, SIZE.1);
     click_at(&mut app, 10, 20);
-    assert_eq!(background(&app), of(app.theme));
-    assert_eq!(app.theme.name, "Nord");
+    assert_eq!(background(&app), of(app.themes.used()));
+    assert_eq!(app.themes.used().name, "Nord");
 
     app.pulse.has_shades = false;
     press(&mut app, 'T');
@@ -141,4 +142,85 @@ fn the_default_theme_looks_as_before() {
         }
     }
     assert_eq!(seen, 0x001d_2030 | 0x001a_1b26 | 0x003b_579e | 0x0040_2a1c);
+}
+
+#[test]
+fn the_switch_and_own_themes_work_with_keys_and_the_mouse() {
+    let mut app = opened(ProjectState::Active, &[]);
+    app.pulse.has_shades = true;
+    app.themes.file = "/files/themes.toml".into();
+    let line = |app: &App, text: &str| {
+        let shown = sized(app, SIZE.0, SIZE.1);
+        let mut lines = shown.lines().enumerate();
+        let found = lines.find(|(_, line)| line.contains(text));
+        found.map(|(row, line)| (row as u16, line.to_owned()))
+    };
+    press(&mut app, 'T');
+    assert!(line(&app, "[ ]  a Follow light and dark").is_some());
+    assert!(line(&app, "Your own themes: /files/themes.toml").is_some());
+    app.own_themes(Ok(
+        "[mine]\nname = \"My \\u001bNord\"\nbased_on = \"nord\"".into()
+    ));
+    assert!(line(&app, "Your own themes").is_none());
+
+    let actions = app.update(Message::Key(KeyCode::Char('a').into()));
+    assert_eq!(actions, [Action::AskBackground]);
+    assert!(line(&app, "[x]  a Follow light and dark").is_some());
+    assert!(line(&app, "The terminal does not tell").is_some());
+    assert!(
+        line(&app, "Choreographer  ")
+            .unwrap()
+            .1
+            .contains("\u{2713} dark")
+    );
+    let (_, latte) = line(&app, "Catppuccin Latte").unwrap();
+    assert!(latte.contains("light") && !latte.contains('\u{2713}'));
+
+    let (row, mine) = line(&app, "My Nord").unwrap();
+    assert!(mine.contains("yours"), "{mine}");
+    click_at(&mut app, 100, row);
+    assert_eq!(
+        (app.themes.used().id.as_str(), &app.notice),
+        ("mine", &None)
+    );
+    // A light one waits until the terminal is light.
+    press(&mut app, 'T');
+    let (row, _) = line(&app, "Gruvbox light").unwrap();
+    click_at(&mut app, 100, row);
+    assert_eq!(app.themes.used().id, "mine");
+    assert!(app.notice.as_ref().unwrap().contains("terminal is light"));
+    app.background(true);
+    assert_eq!(app.themes.used().id, "gruvbox-light");
+
+    // A changed file shows at once, and the list stays at its theme.
+    app.background(false);
+    press(&mut app, 'T');
+    app.own_themes(Ok(
+        "[a]\nbased_on = \"nord\"\n[mine]\nbased_on = \"dracula\"".into(),
+    ));
+    assert_eq!(app.shown_theme().id, "mine");
+    let dracula = theme::built_in().iter().find(|one| one.id == "dracula");
+    assert_eq!(background(&app), dracula.unwrap().color(theme::HEADER));
+    // In a small window, the list scrolls to its last row, and the switch stays.
+    let small = sized(&app, 60, 12);
+    assert!(
+        small.contains("mine") && small.contains("Follow light"),
+        "{small}"
+    );
+    app.own_themes(Ok("[mine]\nblu = \"\"".into()));
+    assert!(
+        app.notice
+            .as_ref()
+            .unwrap()
+            .starts_with("themes.toml: \"mine\" ")
+    );
+    app.own_themes(Ok(String::new()));
+    assert_eq!(
+        (app.notice.clone(), app.shown_theme().id.as_str()),
+        (None, "choreographer")
+    );
+
+    let (column, _, row) = button(&app, SIZE, " a Follow light and dark ");
+    click_at(&mut app, column, row);
+    assert!(!app.themes.choice.follows && app.theme_list.is_some());
 }

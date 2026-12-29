@@ -8,15 +8,17 @@
 
 mod builtin;
 pub mod kept;
+pub mod own;
 mod palette;
 mod readable;
 
 use choreographer_syntax::Kind;
+use palette::Palette;
 use ratatui::buffer::{Buffer, Cell};
 pub use ratatui::style::Color;
 use ratatui::style::{Modifier, Style};
-use std::cell::Cell as Shared;
-use std::sync::LazyLock;
+use std::cell::RefCell;
+use std::sync::{Arc, LazyLock};
 
 /// Defines the meanings with their colors in the default theme. A constant is only the name of a
 /// color: its number stands in the frame until [`Mode::apply`] looks it up in the theme. The
@@ -183,31 +185,45 @@ const POINTED_BACKGROUND: f32 = 0.1;
 const POINTED_TEXT: f32 = 0.4;
 
 /// A set of colors that the user can choose.
+#[derive(Debug)]
 pub struct Theme {
     /// It stands in the file that keeps the choice, so it never changes.
-    pub id: &'static str,
-    pub name: &'static str,
+    pub id: String,
+    pub name: String,
+    pub is_light: bool,
+    /// The user has defined it, see [`own`].
+    pub is_own: bool,
+    /// The built-in theme with the original of its colors, which can be itself.
+    base: &'static str,
     /// By the numbers of the meanings.
     colors: Vec<Color>,
 }
 
-static THEMES: LazyLock<Vec<Theme>> = LazyLock::new(|| {
-    let default = Theme {
-        id: "choreographer",
-        name: "Choreographer",
-        colors: Colors::DEFAULT.list(),
+static BUILT_IN: LazyLock<Vec<Arc<Theme>>> = LazyLock::new(|| {
+    let theme = |palette: &Palette, colors| {
+        Arc::new(Theme {
+            id: palette.id.into(),
+            name: palette.name.into(),
+            is_light: palette.is_light,
+            is_own: false,
+            base: palette.id,
+            colors,
+        })
     };
-    let others = builtin::PALETTES.iter().map(|palette| Theme {
-        id: palette.id,
-        name: palette.name,
-        colors: palette.colors(),
-    });
+    let default = theme(&Palette::of_default(), Colors::DEFAULT.list());
+    let others = builtin::PALETTES.iter();
+    let others = others.map(|palette| theme(palette, palette.colors()));
     std::iter::once(default).chain(others).collect()
 });
 
-/// All themes. The first one is the default.
-pub fn all() -> &'static [Theme] {
-    &THEMES
+/// The themes that everybody has. The first one is the default.
+pub fn built_in() -> &'static [Arc<Theme>] {
+    &BUILT_IN
+}
+
+/// Whether a color is closer to white than to black. Each part is between 0 and 1.
+pub fn is_bright([red, green, blue]: [f32; 3]) -> bool {
+    0.299 * red + 0.587 * green + 0.114 * blue > 0.5
 }
 
 impl Theme {
@@ -218,19 +234,37 @@ impl Theme {
             _ => color,
         }
     }
+
+    /// The built-in theme for the other kind of background.
+    pub fn counterpart(&self) -> &'static Theme {
+        let others = || {
+            built_in()
+                .iter()
+                .filter(|one| one.is_light != self.is_light)
+        };
+        let known = builtin::COUNTERPARTS.iter().find_map(|(light, dark)| {
+            let is_one = [light, dark].contains(&&self.base);
+            is_one.then_some(if self.is_light { dark } else { light })
+        });
+        let known = known.and_then(|id| others().find(|one| one.id == *id));
+        // The default is the first dark one, and Catppuccin Latte the first light one.
+        known
+            .or_else(|| others().next())
+            .expect("there are both kinds")
+    }
 }
 
 thread_local! {
-    static CURRENT: Shared<Option<&'static Theme>> = const { Shared::new(None) };
+    static CURRENT: RefCell<Option<Arc<Theme>>> = const { RefCell::new(None) };
 }
 
 /// Sets the theme for the frame that is drawn next on this thread.
-pub fn draw_with(theme: &'static Theme) {
+pub fn draw_with(theme: Arc<Theme>) {
     CURRENT.set(Some(theme));
 }
 
-fn current() -> &'static Theme {
-    CURRENT.get().unwrap_or(&all()[0])
+fn current() -> Arc<Theme> {
+    CURRENT.with_borrow(|theme| theme.as_ref().unwrap_or(&built_in()[0]).clone())
 }
 
 /// The backgrounds of everything that looks like a button.
@@ -486,15 +520,15 @@ pub mod tests {
 
     #[test]
     fn text_is_readable_on_its_background() {
-        for theme in all() {
-            draw_with(theme);
+        for theme in built_in() {
+            draw_with(theme.clone());
             let label = (0..=100).map(|percent| {
                 let style = needs_you(percent as f32 / 100.0);
                 (style.fg.unwrap(), style.bg.unwrap())
             });
             for (text, background) in readable::pairs().into_iter().chain(label) {
                 let contrast = contrast(theme.color(text), theme.color(background));
-                let name = theme.name;
+                let name = &theme.name;
                 assert!(
                     contrast >= readable::ENOUGH,
                     "{name}: {text} on {background} has {contrast:.2}"

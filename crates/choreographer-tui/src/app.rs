@@ -27,7 +27,7 @@ use self::ready::Ready;
 use self::related::Trail;
 use self::scrollbars::Scrolled;
 use self::sent::Sent;
-use self::themes::ThemeList;
+use self::themes::{ThemeList, Themes};
 use crate::animation::Animations;
 use crate::appearing::Appearing;
 use crate::arrival::Arrived;
@@ -52,7 +52,6 @@ use crate::selection::{Region, Released, STEP, Selecting};
 use crate::signs::Signs;
 use crate::slide::Slides;
 use crate::so_far::Watched;
-use crate::theme::{self, Theme};
 use choreographer_core::activity::{EntryId, What};
 use choreographer_core::assignment::{
     Assignment, AssignmentId, AssignmentState, Fit, Question, Respondent,
@@ -133,6 +132,8 @@ pub enum Action {
         text: String,
     },
     ReadClipboard(images::Place),
+    /// Ask the terminal for the color of its background.
+    AskBackground,
     Quit,
     /// Connect again, and start the daemon if `start` is set.
     Reconnect {
@@ -380,8 +381,8 @@ pub struct App {
     pub find: Option<Find>,
     /// The list of what waits for the main branch. It covers everything else, too.
     pub ready: Option<Ready>,
-    /// The color theme that the user has chosen, and the list to choose another one.
-    pub theme: &'static Theme,
+    /// The color themes with the choice of the user, and the list to choose another one.
+    pub themes: Themes,
     pub theme_list: Option<ThemeList>,
     /// What the user looked at in this session, the newest first.
     recent: Vec<Selection>,
@@ -494,7 +495,7 @@ impl App {
             help: false,
             find: None,
             ready: None,
-            theme: &theme::all()[0],
+            themes: Themes::default(),
             theme_list: None,
             recent: Vec::new(),
             hits: RefCell::default(),
@@ -620,7 +621,9 @@ impl App {
             Message::Server(ServerMessage::Response { id, result }) => self.response(id, result),
             Message::Connected => {
                 self.connection = Connection::Connected;
-                self.notice = None;
+                // A mistake in the file of the themes has nothing to do with the connection.
+                let mistake = self.themes.mistake.as_ref();
+                self.notice = self.notice.take().filter(|text| Some(text) == mistake);
                 vec![Action::Send(Command::Open {
                     path: self.path.clone(),
                 })]

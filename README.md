@@ -63,6 +63,8 @@ choreographer
 - Next to each agent that runs, NOW shows its model, such as `Task 3, Opus 5.6`, if there is room. The output of a task shows the model of its current or last run, and which others earlier runs used. The title of the conversation shows that of the planner. It is the model that the agent reports, which can differ from your settings. Codex does not report one, and runs from before this was recorded have none.
 - Without known limits you see the usage instead, such as `$1.20`. It is what the agents report for their runs, and with a subscription not what you pay. `$1.20+` means at least this much, because some runs ended without a report. Codex never reports a cost, so its usage is `unknown`. `choreographer status` always shows the usage of each project.
 - `T`, or the button **T themes** in the help, opens the list of color themes: Choreographer (the default), Catppuccin Latte, Frappé, Macchiato and Mocha, Gruvbox dark and light, Tokyo Night, Nord, Dracula, Rosé Pine, and Solarized dark and light. The whole screen shows each theme while you move through the list. `enter` or a click keeps one, and `esc` or a click beside the list goes back to the one before. The choice is kept for all projects in `~/.local/share/choreographer/theme.json`. Without the file, you get the default. Colors that would be hard to read are a little stronger than in the original palette.
+- `a` in this list, or the button **a Follow light and dark**, uses one light and one dark theme. The list marks them with `light` and `dark`. A light theme that you keep replaces the light one, and a dark theme the dark one. Choreographer asks the terminal for its background at the start and when the window gets the focus. If the terminal does not tell it, such as in tmux, the dark theme is used, and the list says so. The switch is off by default.
+- You can define themes of your own, see [Your own themes](#your-own-themes).
 - The colors and the themes need a terminal with 24-bit colors, such as kitty or Ghostty (`COLORTERM=truecolor`). Others get the 16 terminal colors on their own background, without colors for code, and `NO_COLOR=1` turns all colors off.
 - `q` leaves. Work that has started finishes in the background, but nothing new starts until you come back.
 - Merged work stays on the branch `choreographer/integration` until you promote it. The first line shows how much waits, such as **5 tasks ready for main**. `P`, or a click there, lists these tasks and the number of commits, and `enter` or a click opens one. `P` again, or the button **Promote**, asks once and then moves your main branch forward by exactly these commits. If that is not possible, for example because of changes that you have not committed, the list says why and what to do, and nothing is changed.
@@ -266,6 +268,24 @@ Changes in both files apply within a few seconds, without a restart. A deleted f
 - **A change of `heavy_commands` also applies to agents that run, with one exception:** a script with a path, such as `bin/build`, is only noticed by workers that start later, because their shell gets the names of such scripts at the start.
 - **If a file has a mistake**, the TUI says which one and what is wrong, and the last valid settings stay in use. Without valid settings since the start of the daemon, a mistake in `choreographer.toml` keeps new work from starting, and one in `config.toml` keeps the daemon from starting. Only `choreographer promote` in a shell stops at a mistake in `choreographer.toml`, because it works without the daemon. `P` in the TUI goes on.
 - **New commands still need your consent**, also if there is a mistake in the file after you added them.
+
+### Your own themes
+
+`~/.config/choreographer/themes.toml` has one table for each theme, usually a built-in one with a few other colors:
+
+```toml
+[my-gruvbox]
+name = "My Gruvbox"        # optional, otherwise the ID
+based_on = "gruvbox-dark"  # the ID of a built-in theme
+blue = "#83a598"
+pane = "#1d2021"
+```
+
+- **The colors** are `back` (between the panes), `card`, `pane`, `raised` (what stands out of a pane), `line`, `text`, `secondary`, `quiet`, `red`, `orange`, `yellow`, `green`, `teal`, `sky`, `blue` (the focus, the selection and buttons), `purple` and `pink`. All others are mixed from them, and weak texts get stronger until they are readable.
+- **The built-in themes** are `choreographer`, `catppuccin-latte`, `catppuccin-frappe`, `catppuccin-macchiato`, `catppuccin-mocha`, `gruvbox-dark`, `gruvbox-light`, `tokyo-night`, `nord`, `dracula`, `rose-pine`, `solarized-dark` and `solarized-light`. `based_on` can be left out if all 17 colors are there.
+- **`is_light = true` or `false`** says for which background the theme is. Without it, it is as in the theme that yours is based on. Set it if you turn a dark theme into a light one.
+- **Your themes are at the end of the list** that `T` opens, marked with `yours`. A saved change shows within about two seconds, without a restart.
+- **If the file has a mistake**, the TUI names it once. The theme stays as it was, and all others still work. If the theme that you use is gone, you get the default until it is back.
 
 Builds and tests take turns, in all projects together, so that they do not use up your computer. They also run with a lower priority. The default is two at a time: one build can use every processor, but with a single turn, a long one would hold up all others.
 

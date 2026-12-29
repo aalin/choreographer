@@ -5,6 +5,7 @@
 
 mod activity;
 mod animation;
+mod answers;
 mod app;
 mod appearing;
 mod arrival;
@@ -42,6 +43,7 @@ mod view;
 #[cfg(test)]
 mod walk;
 
+use answers::{Answer, Answers};
 use app::{Action, App, Message};
 use arrival::Pasted;
 use choreographer_client::images::{self, Drafts};
@@ -77,6 +79,8 @@ const RETRY: Duration = Duration::from_millis(500);
 const REDRAW: Duration = Duration::from_secs(30);
 /// The same while the screen shows for how long something runs.
 const REDRAW_RUNNING: Duration = Duration::from_secs(1);
+/// How often the file with the themes of the user is looked at.
+const LOOK: Duration = Duration::from_secs(1);
 
 /// Shows the project at `path` until the user leaves.
 pub fn run(paths: &Paths, client: Client, path: PathBuf) -> io::Result<()> {
@@ -95,11 +99,15 @@ pub fn run(paths: &Paths, client: Client, path: PathBuf) -> io::Result<()> {
         PushKeyboardEnhancementFlags(KeyboardEnhancementFlags::DISAMBIGUATE_ESCAPE_CODES)
     );
     let app = App::new(path);
-    let asks = mode() != theme::Mode::None && std::env::var_os("TMUX").is_none();
-    if asks {
+    if asks() {
         // Nobody waits for the answer. A terminal that does not know the question may show it, so
         // the screen is cleared. Tmux would take it for a title.
-        let _ = execute!(io::stdout(), Print(graphics::QUERY), Clear(ClearType::All));
+        let _ = execute!(
+            io::stdout(),
+            Print(graphics::QUERY),
+            Print(answers::ASK_BACKGROUND),
+            Clear(ClearType::All)
+        );
     }
     // Otherwise a crash leaves a shell that prints something for every movement of the mouse.
     let hook = std::panic::take_hook();
@@ -148,6 +156,10 @@ enum Input {
     /// The terminal can show images.
     Previews,
     Preview(previews::Loaded),
+    /// Whether the background of the terminal is light.
+    Background(bool),
+    /// The file with the themes of the user has changed.
+    Themes(io::Result<String>),
     /// The mouse has moved, see [`Moved`].
     Moved,
     Redraw,
@@ -173,6 +185,11 @@ fn mode() -> theme::Mode {
     theme::Mode::detect(|name| std::env::var(name).ok())
 }
 
+/// Whether the terminal is asked what it can do and how it looks.
+fn asks() -> bool {
+    mode() != theme::Mode::None && std::env::var_os("TMUX").is_none()
+}
+
 fn run_in(paths: &Paths, client: Client, mut app: App, notifier: &mut Notifier) -> io::Result<()> {
     let (outbox, inputs) = channel();
     let keys = outbox.clone();
@@ -184,6 +201,22 @@ fn run_in(paths: &Paths, client: Client, mut app: App, notifier: &mut Notifier) 
     app.pulse.has_shades = mode == theme::Mode::Full;
     let mut layout = Keeper::new(paths);
     let mut theme = theme::kept::Keeper::new(paths, &mut app);
+    app.themes.file = paths.themes();
+    let mut watcher = theme::own::Watcher::new(paths.themes());
+    if let Some(file) = watcher.look() {
+        app.own_themes(file);
+    }
+    let changes = outbox.clone();
+    thread::spawn(move || {
+        loop {
+            thread::sleep(LOOK);
+            if let Some(file) = watcher.look()
+                && changes.send(Input::Themes(file)).is_err()
+            {
+                return;
+            }
+        }
+    });
     let backend = LinkBackend::new(io::stdout(), app.markdown.links().clone());
     let mut terminal = Terminal::new(backend)?;
     let mut sender = None;
@@ -251,6 +284,17 @@ fn run_in(paths: &Paths, client: Client, mut app: App, notifier: &mut Notifier) 
                 if !is_focused {
                     app.pointer.leave();
                 }
+                match is_focused && app.themes.choice.follows {
+                    true => vec![Action::AskBackground],
+                    false => Vec::new(),
+                }
+            }
+            Input::Background(is_light) => {
+                app.background(is_light);
+                Vec::new()
+            }
+            Input::Themes(file) => {
+                app.own_themes(file);
                 Vec::new()
             }
             Input::Previews => {
@@ -338,6 +382,11 @@ fn run_in(paths: &Paths, client: Client, mut app: App, notifier: &mut Notifier) 
                 Action::Copy(text) => {
                     execute!(io::stdout(), Print(clipboard::sequence(&text)))?;
                 }
+                Action::AskBackground => {
+                    if asks() {
+                        execute!(io::stdout(), Print(answers::ASK_BACKGROUND))?;
+                    }
+                }
                 Action::Reconnect { start } => {
                     sender = None;
                     reconnect(paths.clone(), start, outbox.clone());
@@ -358,10 +407,10 @@ fn not_opened(outbox: &Outbox<Input>, address: String) -> impl FnOnce(String) + 
 }
 
 fn read_terminal(outbox: &Outbox<Input>, moved: &Moved) {
-    let mut answers = graphics::Answers::default();
+    let mut answers = Answers::default();
     loop {
         // Only the start of an answer waits for the rest, and not for long.
-        let is_late = answers.waits() && matches!(event::poll(graphics::PATIENCE), Ok(false));
+        let is_late = answers.waits() && matches!(event::poll(answers::PATIENCE), Ok(false));
         let event = match is_late {
             true => None,
             false => match event::read() {
@@ -370,7 +419,12 @@ fn read_terminal(outbox: &Outbox<Input>, moved: &Moved) {
             },
         };
         let sorted = answers.sort(event);
-        if sorted.answer == Some(true) && outbox.send(Input::Previews).is_err() {
+        let input = match sorted.answer {
+            Some(Answer::Previews(true)) => Some(Input::Previews),
+            Some(Answer::Background(is_light)) => Some(Input::Background(is_light)),
+            Some(Answer::Previews(false)) | None => None,
+        };
+        if input.is_some_and(|input| outbox.send(input).is_err()) {
             return;
         }
         for event in sorted.events {

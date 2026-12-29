@@ -5,6 +5,13 @@
 
 use super::palette::Palette;
 
+/// Themes that belong together, the light one first.
+pub const COUNTERPARTS: [(&str, &str); 3] = [
+    ("catppuccin-latte", "catppuccin-mocha"),
+    ("gruvbox-light", "gruvbox-dark"),
+    ("solarized-light", "solarized-dark"),
+];
+
 pub const PALETTES: [Palette; 12] = [
     Palette {
         id: "catppuccin-latte",

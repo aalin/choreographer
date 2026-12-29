@@ -1,6 +1,6 @@
 //! The file that keeps which theme the user has chosen, for all projects.
 
-use super::{Theme, all};
+use super::built_in;
 use crate::app::App;
 use crate::layout::replace;
 use choreographer_client::Paths;
@@ -8,48 +8,58 @@ use serde::{Deserialize, Serialize};
 use std::fs;
 use std::path::PathBuf;
 
-#[derive(Serialize, Deserialize)]
-struct Kept {
-    theme: String,
+/// What the user has chosen. The themes are named by their IDs, and stay chosen if they are gone.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Choice {
+    /// The only one if the theme does not follow the terminal. Older programs read nothing else.
+    pub theme: String,
+    /// The background of the terminal decides between the next two.
+    #[serde(default)]
+    pub follows: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub light: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub dark: Option<String>,
+}
+
+impl Default for Choice {
+    fn default() -> Self {
+        Self {
+            theme: built_in()[0].id.clone(),
+            follows: false,
+            light: None,
+            dark: None,
+        }
+    }
 }
 
 pub struct Keeper {
     file: PathBuf,
     /// What the user would find at the next start.
-    kept: &'static str,
+    kept: Choice,
 }
 
 impl Keeper {
-    /// Loads the theme. Without a file that can be used, it is the default.
+    /// Loads the choice. Without a file that can be used, it is the default.
     pub fn new(paths: &Paths, app: &mut App) -> Self {
         let file = paths.theme();
-        app.theme = load(&fs::read(&file).unwrap_or_default()).unwrap_or(&all()[0]);
-        Self {
-            file,
-            kept: app.theme.id,
-        }
+        let text = fs::read(&file).unwrap_or_default();
+        let kept: Choice = serde_json::from_slice(&text).unwrap_or_default();
+        app.themes.choice = kept.clone();
+        Self { file, kept }
     }
 
     /// Writes the choice when it has changed.
     pub fn update(&mut self, app: &mut App) {
-        let theme = app.theme.id;
-        if theme == self.kept {
+        if app.themes.choice == self.kept {
             return;
         }
         // Another attempt only makes sense after another choice.
-        self.kept = theme;
-        let kept = Kept {
-            theme: theme.into(),
-        };
-        if let Err(error) = replace(&self.file, &kept) {
+        self.kept = app.themes.choice.clone();
+        if let Err(error) = replace(&self.file, &self.kept) {
             app.notice = Some(format!("The theme is not kept: {error}"));
         }
     }
-}
-
-fn load(text: &[u8]) -> Option<&'static Theme> {
-    let kept: Kept = serde_json::from_slice(text).ok()?;
-    all().iter().find(|theme| theme.id == kept.theme)
 }
 
 #[cfg(test)]
@@ -71,17 +81,52 @@ mod tests {
         let (mut app, mut keeper) = start(&paths);
         keeper.update(&mut app);
         assert!(!paths.theme().exists(), "nothing has changed");
-        for theme in [&all()[5], &all()[0]] {
-            app.theme = theme;
+        for theme in [&built_in()[5], &built_in()[0]] {
+            app.themes.keep(theme);
             keeper.update(&mut app);
             assert_eq!(app.notice, None);
-            assert_eq!(start(&paths).0.theme.id, theme.id);
+            assert_eq!(start(&paths).0.themes.used().id, theme.id);
         }
+        app.themes.switch();
+        app.themes.keep(&built_in()[1]);
+        keeper.update(&mut app);
+        assert_eq!(start(&paths).0.themes.choice, app.themes.choice);
+        let text = fs::read_to_string(paths.theme()).unwrap();
+        assert!(text.starts_with("{\"theme\":\"choreographer\","), "{text}");
         for text in ["", "{\"theme\":", "[1]", "{\"theme\":\"gone\"}", "\u{0}"] {
             fs::write(paths.theme(), text).unwrap();
             let (app, _) = start(&paths);
-            assert_eq!(app.theme.id, all()[0].id, "{text}");
+            assert_eq!(app.themes.used().id, built_in()[0].id, "{text}");
             assert_eq!(app.notice, None);
+        }
+        // From a version that only knew this.
+        fs::write(paths.theme(), "{\"theme\":\"nord\"}").unwrap();
+        let (app, _) = start(&paths);
+        assert_eq!(
+            (app.themes.used().id.as_str(), app.themes.choice.follows),
+            ("nord", false)
+        );
+    }
+
+    #[test]
+    fn a_theme_that_is_gone_stays_chosen() {
+        let directory = tempfile::tempdir().unwrap();
+        let paths = Paths::in_directory(directory.path().join("home")).unwrap();
+        paths.create().unwrap();
+        let text = "{\"theme\":\"mine\"}";
+        fs::write(paths.theme(), text).unwrap();
+        let (mut app, mut keeper) = start(&paths);
+        let mine = || Ok("[mine]\nbased_on = \"nord\"".into());
+        for (file, used) in [
+            (mine(), "mine"),
+            (Ok(String::new()), "choreographer"),
+            (mine(), "mine"),
+            (Ok("[mine".into()), "mine"),
+        ] {
+            app.own_themes(file);
+            keeper.update(&mut app);
+            assert_eq!(app.themes.used().id, used);
+            assert_eq!(fs::read_to_string(paths.theme()).unwrap(), text);
         }
     }
 }

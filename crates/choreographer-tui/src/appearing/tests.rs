@@ -181,9 +181,9 @@ fn a_message_that_is_complete_early_goes_on_appearing() {
 
 #[test]
 fn a_new_message_gets_its_colors_from_the_theme() {
-    for theme in theme::all() {
+    for theme in theme::built_in() {
         let mut stage = Stage::new();
-        stage.app.theme = theme;
+        stage.app.themes.keep(theme);
         stage.draw();
         stage.says(11, "Fresh words");
         let behind = theme.color(stage.colors("Fresh words").1);
@@ -191,7 +191,7 @@ fn a_new_message_gets_its_colors_from_the_theme() {
         let (text, background) = stage.colors("Fresh words");
         // It is on the way from the pane to the bubble of this theme.
         let distance = |color| theme::tests::contrast(theme.color(color), behind);
-        let name = theme.name;
+        let name = &theme.name;
         for (now, end) in [(text, FINISHED.0), (background, FINISHED.1)] {
             assert!(theme::tests::is_exact(now), "{name}: it is no mixture");
             assert!(

@@ -443,7 +443,7 @@ fn the_list_is_readable_in_every_state() {
                     // Scrollbars, bars and edges are no text.
                     let is_text = cell.symbol().chars().all(|c| c.is_alphanumeric());
                     if is_text && cell.bg != theme::BACKGROUND {
-                        let theme = &theme::all()[0];
+                        let theme = &theme::built_in()[0];
                         let contrast = contrast(theme.color(cell.fg), theme.color(cell.bg));
                         assert!(contrast >= 4.4, "{cell:?}: {contrast}");
                     }

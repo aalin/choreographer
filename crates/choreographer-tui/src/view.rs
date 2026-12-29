@@ -68,7 +68,7 @@ const USAGE_RUNS: usize = 8;
 const MORE: Hint = ("page up/down", "scroll");
 
 pub fn draw(frame: &mut Frame<'_>, app: &App) {
-    theme::draw_with(app.shown_theme());
+    theme::draw_with(app.shown_theme().clone());
     draw_screen(frame, app);
     signs::draw(frame.buffer_mut(), app);
     pointed::draw_linked(frame, app);
@@ -3383,11 +3383,11 @@ pub(crate) mod tests {
             // Lines, bars and arrows are no text.
             let is_line = ('\u{2500}'..'\u{25a0}').contains(&symbol) || symbol == '\u{25b6}';
             if symbol != ' ' && !is_line {
-                for theme in theme::all() {
+                for theme in theme::built_in() {
                     let (text, background) = (theme.color(text), theme.color(background));
                     let contrast = theme::tests::contrast(text, background);
                     if contrast < 4.5 {
-                        let name = theme.name;
+                        let name = &theme.name;
                         weak.insert(format!("{name}: {text} on {background} has {contrast:.2}"));
                     }
                 }

@@ -271,7 +271,9 @@ const KEYS: [(&str, &[(&str, &str)]); 11] = [
             (
                 "T",
                 "choose the colors of the screen. It shows each theme while you move through the \
-                 list. enter or a click keeps one for all projects, and esc goes back",
+                 list. enter or a click keeps one for all projects, and esc goes back. With a, one \
+                 light and one dark theme follow the background of the terminal. Your own themes \
+                 are in themes.toml, next to config.toml",
             ),
             (
                 "p",

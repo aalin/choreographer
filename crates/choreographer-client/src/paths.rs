@@ -107,6 +107,11 @@ impl Paths {
         self.home.join("theme.json")
     }
 
+    /// The color themes that the user has defined, next to the settings.
+    pub fn themes(&self) -> PathBuf {
+        self.config.with_file_name("themes.toml")
+    }
+
     /// What the user attached to messages and tasks, with one directory per project.
     pub fn images(&self) -> PathBuf {
         self.home.join("images")
