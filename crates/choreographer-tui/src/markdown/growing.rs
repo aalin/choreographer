@@ -21,6 +21,8 @@ pub struct Growing {
     /// The links in the finished blocks and in the rest.
     finished_links: Vec<u32>,
     open_links: Vec<u32>,
+    /// The tasks that existed when the lines were made, see [`Links::task_changes`].
+    task_changes: u64,
     /// The source has changed since the lines were made.
     is_old: bool,
     /// The lines stay as they are, although the source grows.
@@ -79,12 +81,18 @@ impl Growing {
 
     /// Brings the lines up to date.
     pub fn format(&mut self, width: usize) {
+        let task_changes = self.links.task_changes();
         if self.width != width {
             self.width = width;
             self.start_again();
-        } else if !self.is_old || (self.is_held && !self.lines.is_empty()) {
+        } else if self.is_held && !self.lines.is_empty() {
+            return;
+        } else if self.task_changes != task_changes {
+            self.start_again();
+        } else if !self.is_old {
             return;
         }
+        self.task_changes = task_changes;
         self.is_old = false;
         self.links.replace(&self.open_links);
         self.open_links.clear();
@@ -102,17 +110,18 @@ impl Growing {
         };
         if split > 0 {
             let block = self.source[self.end..self.end + split].to_owned();
-            let numbers = self.add(&block);
+            let numbers = self.add(&block, false);
             self.finished_links.extend(numbers);
             self.finished = self.lines.len();
             self.end += split;
         }
         let rest = self.source[self.end..].to_owned();
-        self.open_links = self.add(&prepare(&rest));
+        let has_open_number = rest.ends_with(|c: char| c.is_ascii_digit());
+        self.open_links = self.add(&prepare(&rest), has_open_number);
     }
 
     /// Adds a part of the text, and returns its links.
-    fn add(&mut self, source: &str) -> Vec<u32> {
+    fn add(&mut self, source: &str, has_open_number: bool) -> Vec<u32> {
         if source.trim().is_empty() {
             return Vec::new();
         }
@@ -120,7 +129,7 @@ impl Growing {
         {
             self.formatted += source.len();
         }
-        let Text { lines, links, .. } = format(source, self.width, &self.links);
+        let Text { lines, links, .. } = format(source, self.width, &self.links, has_open_number);
         if self.finished > 0 {
             // The empty lines between two blocks are in neither of them.
             let before = &self.source[..self.end];
@@ -209,6 +218,30 @@ mod tests {
                 assert_eq!(shown(growing.lines()), whole(TEXT, width));
             }
         }
+    }
+
+    #[test]
+    fn a_number_becomes_a_link_when_it_is_complete() {
+        use choreographer_core::graph::TaskId;
+        let links = Links::default();
+        links.know_tasks([TaskId(8), TaskId(85)].into_iter());
+        let mut growing = Growing::new(links.clone());
+        let mut seen = Vec::new();
+        for (at, character) in "See **task 85**, #8 now".char_indices() {
+            growing.update(at, character.encode_utf8(&mut [0; 4]));
+            growing.format(40);
+            let spans = growing.lines().iter().flat_map(|line| line.spans.iter());
+            let marks = spans.filter_map(|span| span.style.underline_color);
+            let tasks: Vec<_> = marks.filter_map(|m| links.task(m)).map(|t| t.0).collect();
+            if seen.last() != Some(&tasks) {
+                seen.push(tasks);
+            }
+        }
+        assert_eq!(seen, [vec![], vec![85], vec![85, 8]]);
+        // The text on the screen follows the plan, although nothing is added to it.
+        links.know_tasks([TaskId(8)].into_iter());
+        growing.format(40);
+        assert_eq!(growing.open_links.len(), 1);
     }
 
     #[test]

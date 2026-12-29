@@ -197,6 +197,8 @@ enum PressedOn {
         address: Address,
         is_readable: bool,
     },
+    /// The number of a task in a text.
+    Task(TaskId),
     /// The button that copies this code.
     Code(Rc<str>),
     Target(Option<Target>),
@@ -1402,12 +1404,15 @@ impl App {
         }
     }
 
-    /// The link or the button for code at a position.
+    /// The link, the number of a task or the button for code at a position.
     fn marked_at(&self, position: Position) -> Option<PressedOn> {
         let (mark, text) = self.hits.borrow().link(position)?;
         let links = self.markdown.links();
         if let Some(code) = links.code(mark) {
             return Some(PressedOn::Code(code));
+        }
+        if let Some(task) = links.task(mark) {
+            return Some(PressedOn::Task(task));
         }
         let (_, address) = links.find(mark)?;
         let is_readable = text == address.as_str();
@@ -1440,6 +1445,7 @@ impl App {
         }
         match target {
             PressedOn::Code(code) => return self.copy(&code),
+            PressedOn::Task(task) => self.open_task(task),
             PressedOn::Link {
                 address,
                 is_readable: true,
@@ -1448,6 +1454,20 @@ impl App {
             PressedOn::Target(_) => {}
         }
         Vec::new()
+    }
+
+    /// Shows the task whose number was clicked in a text.
+    fn open_task(&mut self, task: TaskId) {
+        if self.plan.graph.task(task).is_none() {
+            self.notice = Some(format!("Task {} is not in the plan any more", task.0));
+            return;
+        }
+        // The middle must go on showing what the user writes about, so such a text becomes a draft.
+        if self.writes_beside_details() {
+            self.leave();
+        }
+        self.as_graph = false;
+        self.activate(Target::Show(Selection::Task(task)));
     }
 
     #[cfg(test)]

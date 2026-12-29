@@ -60,6 +60,8 @@ pub fn draw(frame: &mut Frame<'_>, app: &App) {
     app.hits.borrow_mut().clear();
     app.selecting.borrow_mut().start_frame();
     app.trail.is_drawn.set(false);
+    let tasks = app.plan.graph.tasks.iter();
+    app.markdown.know_tasks(tasks.map(|task| task.id));
     app.markdown.start_frame();
     app.animations.start_frame();
     let base = Style::new().fg(theme::TEXT).bg(theme::BACKGROUND);
@@ -2988,6 +2990,78 @@ pub(crate) mod tests {
             assert_eq!(press(&mut app, answer).len(), expected);
             assert!(has_text(&app), "the key was for the question");
         }
+    }
+
+    #[test]
+    fn a_click_on_the_number_of_a_task_opens_it() {
+        let start = || {
+            let mut app = planned_work(&[AssignmentState::Done, AssignmentState::Done]);
+            says(&mut app, 1, Speaker::Planner, "See tasks 1 and #2, not #3");
+            app
+        };
+        let details = |app: &App| (app.selected_id(), app.shows_details(), app.view());
+        let opened = (Some(TaskId(2)), true, View::Output);
+        let mut app = start();
+        press(&mut app, 'm');
+        app.update(Message::Paste("My text".into()));
+        let mut actions = press_link(&mut app, SIZE, "#2,").into_iter().flatten();
+        assert!(!actions.any(|action| matches!(action, Action::Open(_))));
+        assert_eq!(details(&app), opened);
+        assert_eq!(app.form.as_ref().unwrap().text(), "My text");
+
+        // The graph covers the details.
+        let mut app = start();
+        press(&mut app, 'g');
+        assert_eq!(app.view(), View::Graph);
+        press_link(&mut app, SIZE, "#2,");
+        assert_eq!(details(&app), opened);
+
+        // A text about something else in the middle is kept as a draft.
+        let mut app = start();
+        press_link(&mut app, SIZE, "1 and");
+        assert_eq!(app.selected_id(), Some(TaskId(1)));
+        press(&mut app, 'n');
+        app.update(Message::Paste("My title".into()));
+        press_link(&mut app, SIZE, "#2,");
+        assert_eq!(details(&app), opened);
+        assert!(app.form.is_none());
+        assert_eq!(app.draft(&Purpose::Title).unwrap().text(), "My title");
+    }
+
+    #[test]
+    fn numbers_in_a_text_follow_the_tasks_that_exist() {
+        let mut app = planned_work(&[AssignmentState::Done]);
+        says(&mut app, 1, Speaker::Planner, "See #1 and #2");
+        let place = |app: &App| {
+            let rows = texts(&cells(app, SIZE.0, SIZE.1));
+            let row = rows.iter().position(|row| row.contains("and #2")).unwrap();
+            let start = rows[row].find("#2").unwrap();
+            (rows[row][..start].chars().count(), row)
+        };
+        let (column, row) = place(&app);
+        let cell = &cells(&app, SIZE.0, SIZE.1)[row][column];
+        assert_ne!(cell.fg, theme::LINK, "it does not exist yet");
+        let mut plan = app.plan.clone();
+        let mut task = plan.graph.tasks[0].clone();
+        task.id = TaskId(2);
+        plan.graph.tasks.push(task);
+        app.update(Message::Server(ServerMessage::Event(Event::PlanChanged {
+            plan: plan.clone(),
+        })));
+        press_link(&mut app, SIZE, "#2");
+        assert_eq!(app.selected_id(), Some(TaskId(2)));
+
+        // It is removed after the last drawing.
+        plan.graph.tasks.pop();
+        let (column, row) = place(&app);
+        app.update(Message::Server(ServerMessage::Event(Event::PlanChanged {
+            plan,
+        })));
+        click_at(&mut app, column as u16, row as u16);
+        assert_eq!(
+            app.notice.as_deref(),
+            Some("Task 2 is not in the plan any more")
+        );
     }
 
     #[test]

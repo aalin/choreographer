@@ -3,15 +3,17 @@
 //! Ratatui knows nothing about them. A link is a part of the style instead: its cells have a mark
 //! in place of the color of the underline, see [`theme::link_mark`]. So a link moves, wraps and
 //! disappears with its text, and Ratatui finds the cells that change as always. [`LinkBackend`]
-//! replaces the marks by the addresses when it writes the cells to the terminal.
+//! replaces the marks by the addresses when it writes the cells to the terminal. A link to a task
+//! has a mark, too, but the terminal never hears of it.
 
 use crate::theme::{self, Color};
+use choreographer_core::graph::TaskId;
 use ratatui::backend::{Backend, ClearType, CrosstermBackend, WindowSize};
 use ratatui::buffer::Cell;
 use ratatui::layout::{Position, Size};
 use ratatui::style::Style;
 use std::cell::RefCell;
-use std::collections::HashMap;
+use std::collections::{BTreeSet, HashMap};
 use std::io::{self, Write};
 use std::rc::Rc;
 
@@ -66,7 +68,12 @@ struct Numbered {
     addresses: HashMap<u32, Address>,
     /// The code that a button copies. These have numbers of the same kind.
     codes: HashMap<u32, Rc<str>>,
+    /// The tasks that links open, also with numbers of the same kind.
+    tasks: HashMap<u32, TaskId>,
     last: u32,
+    /// All tasks that exist, and how often this has changed.
+    known: BTreeSet<TaskId>,
+    changes: u64,
 }
 
 impl Numbered {
@@ -74,8 +81,10 @@ impl Numbered {
     fn next(&mut self) -> u32 {
         loop {
             self.last = self.last % theme::MAX_LINK + 1;
-            let is_used = self.addresses.contains_key(&self.last);
-            if !is_used && !self.codes.contains_key(&self.last) {
+            let is_used = self.addresses.contains_key(&self.last)
+                || self.codes.contains_key(&self.last)
+                || self.tasks.contains_key(&self.last);
+            if !is_used {
                 return self.last;
             }
         }
@@ -100,14 +109,49 @@ impl Links {
         (theme::mark(number), number)
     }
 
+    /// Like [`Links::add`], for a link that opens a task. Nothing if the task does not exist.
+    pub fn add_task(&self, task: TaskId) -> Option<(Style, u32)> {
+        let mut links = self.0.borrow_mut();
+        if !links.known.contains(&task) {
+            return None;
+        }
+        let number = links.next();
+        links.tasks.insert(number, task);
+        Some((theme::link(number), number))
+    }
+
+    /// Says which tasks exist. Returns whether they are others than before, so that texts have to
+    /// be formatted again.
+    pub fn know_tasks(&self, tasks: impl Iterator<Item = TaskId>) -> bool {
+        let tasks: BTreeSet<_> = tasks.collect();
+        let mut links = self.0.borrow_mut();
+        let has_changed = links.known != tasks;
+        if has_changed {
+            links.known = tasks;
+            links.changes += 1;
+        }
+        has_changed
+    }
+
+    /// Another number each time when other tasks exist.
+    pub fn task_changes(&self) -> u64 {
+        self.0.borrow().changes
+    }
+
+    /// The task that a text with this color of the underline opens.
+    pub fn task(&self, underline: Color) -> Option<TaskId> {
+        let number = theme::link_number(underline)?;
+        self.0.borrow().tasks.get(&number).copied()
+    }
+
     /// The code that a text with this color of the underline copies.
     pub fn code(&self, underline: Color) -> Option<Rc<str>> {
         let number = theme::link_number(underline)?;
         self.0.borrow().codes.get(&number).cloned()
     }
 
-    /// The link that a cell or a text with this color of the underline belongs to: its number and
-    /// where it leads.
+    /// The link to an address that a cell or a text with this color of the underline belongs to: its
+    /// number and where it leads.
     pub fn find(&self, underline: Color) -> Option<(u32, Address)> {
         let number = theme::link_number(underline)?;
         let address = self.0.borrow().addresses.get(&number)?.clone();
@@ -131,6 +175,7 @@ impl Links {
         let mut links = self.0.borrow_mut();
         links.addresses.remove(&number);
         links.codes.remove(&number);
+        links.tasks.remove(&number);
     }
 }
 
@@ -376,6 +421,21 @@ mod tests {
             found,
             [link("id=1;https://a.example", "link ofseveral日本 words")]
         );
+    }
+
+    #[test]
+    fn a_link_to_a_task_is_not_written() {
+        let markdown = Markdown::default();
+        markdown.know_tasks([TaskId(85)].into_iter());
+        let mut screen = Screen::new(markdown.links());
+        let text = markdown.format("See #85", 20);
+        let mark = text[0].spans[1].style.underline_color.unwrap();
+        assert_eq!(markdown.links().task(mark), Some(TaskId(85)));
+        let written =
+            screen.draw(|frame| frame.render_widget(Paragraph::new(text.to_vec()), frame.area()));
+        assert!(written.contains("#85"), "{written:?}");
+        assert!(!written.contains("\x1b]8"), "{written:?}");
+        assert!(!written.contains("\x1b[58"), "{written:?}");
     }
 
     #[test]

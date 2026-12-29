@@ -111,7 +111,8 @@ settled it, or if it does not matter any more, take it back with withdraw_questi
 dismissed, do not ask it again.
 
 You are woken when the user writes and when something happens. Do what is needed, tell the user \
-briefly what matters to them, and end your turn. If nothing matters, say nothing.";
+briefly what matters to them, and end your turn. If nothing matters, say nothing. Write the number \
+of a task as #85 in your messages, because it becomes a link.";
 
 const REVIEWER: &str = "You are a reviewer in Choreographer, which runs several coding agents in \
 parallel. You decide whether a worker's changes can be merged. No human looks at them after you. \

@@ -9,10 +9,12 @@ mod code;
 pub mod growing;
 mod layout;
 mod open;
+mod tasks;
 
 use crate::links::{Address, Links, is_unsafe};
 use crate::selection::{decoration, is_decoration, is_line_break};
 use crate::theme;
+use choreographer_core::graph::TaskId;
 use choreographer_syntax::{Language, Lines, Token, highlight};
 use layout::Spans;
 use pulldown_cmark::{
@@ -50,6 +52,16 @@ impl Markdown {
         &self.links
     }
 
+    /// Says which tasks exist. Only their numbers become links, so if there are others than before,
+    /// all texts are formatted again.
+    pub fn know_tasks(&self, tasks: impl Iterator<Item = TaskId>) {
+        if self.links.know_tasks(tasks) {
+            let texts = self.texts.take().into_values();
+            let links = texts.flat_map(HashMap::into_values).flat_map(|t| t.links);
+            links.for_each(|link| self.links.remove(link));
+        }
+    }
+
     /// Forgets what the last frame did not show. Call it before each frame.
     pub fn start_frame(&self) {
         let mut texts = self.texts.borrow_mut();
@@ -82,7 +94,7 @@ impl Markdown {
             text.is_used = true;
             return (text.lines.clone(), text.origins.clone());
         }
-        let text = format(source, width, &self.links);
+        let text = format(source, width, &self.links, false);
         let result = (text.lines.clone(), text.origins.clone());
         texts.insert(source.to_owned(), text);
         result
@@ -93,7 +105,9 @@ impl Markdown {
 /// block, only say how something looks.
 pub fn visible_lines(source: &str) -> Vec<usize> {
     // Which lines these are does not depend on the width.
-    let mut lines = format(source, 80, &Links::default()).origins.to_vec();
+    let mut lines = format(source, 80, &Links::default(), false)
+        .origins
+        .to_vec();
     lines.dedup();
     lines
 }
@@ -101,12 +115,41 @@ pub fn visible_lines(source: &str) -> Vec<usize> {
 /// The code of the last block in a text, as it was written.
 pub fn last_code(source: &str) -> Option<Rc<str>> {
     let links = Links::default();
-    let text = format(source, 80, &links);
+    let text = format(source, 80, &links, false);
     let mut numbers = text.links.iter().rev();
     numbers.find_map(|number| links.code(theme::mark(*number).underline_color?))
 }
 
-fn format(source: &str, width: usize, links: &Links) -> Text {
+/// What stands in a text without any Markdown and becomes a link.
+#[derive(Debug, Clone, Copy)]
+enum Plain {
+    Address,
+    Task(TaskId),
+}
+
+/// The places of all addresses and numbers of tasks, in their order.
+fn find_plain(source: &str, has_open_number: bool) -> Vec<(Range<usize>, Plain)> {
+    let addresses = addresses::find(source);
+    let mut tasks = tasks::find(source);
+    if has_open_number {
+        // Signs at the end were only added to close what is open.
+        let is_end = |end: usize| source[end..].trim_matches(['*', '_', '~']).is_empty();
+        tasks.pop_if(|(range, _)| is_end(range.end));
+    }
+    tasks.retain(|(task, _)| {
+        let next = addresses.partition_point(|address| address.end <= task.start);
+        let next = addresses.get(next);
+        next.is_none_or(|address| task.end <= address.start)
+    });
+    let tasks = tasks.into_iter();
+    let mut found: Vec<_> = tasks.map(|(at, task)| (at, Plain::Task(task))).collect();
+    found.extend(addresses.into_iter().map(|at| (at, Plain::Address)));
+    found.sort_by_key(|(range, _)| range.start);
+    found
+}
+
+/// Formats a text. If it is still being written, more digits can follow the number at its end.
+fn format(source: &str, width: usize, links: &Links, has_open_number: bool) -> Text {
     let written = source;
     let source = source.replace("\r\n", "\n").replace('\t', "    ");
     let source = source.replace(|c| c != '\n' && is_unsafe(c), "");
@@ -132,8 +175,8 @@ fn format(source: &str, width: usize, links: &Links) -> Text {
         containers: Vec::new(),
         lists: Vec::new(),
         open_links: Vec::new(),
-        addresses: addresses::find(&source),
-        address_end: 0,
+        plain: find_plain(&source, has_open_number),
+        plain_end: 0,
         definitions,
         code: None,
         has_slow_code: false,
@@ -220,9 +263,9 @@ struct Formatter<'a> {
     /// The number of the next item in each open list. Nothing if it has bullets.
     lists: Vec<Option<u64>>,
     open_links: Vec<OpenLink>,
-    /// Addresses in the text without any Markdown, and the end of the last one that was added.
-    addresses: Vec<Range<usize>>,
-    address_end: usize,
+    /// Links in the text without any Markdown, and the end of the last one that was added.
+    plain: Vec<(Range<usize>, Plain)>,
+    plain_end: usize,
     /// Definitions of links that were not reached yet, from the last to the first. The parser
     /// leaves them out, but no text may disappear.
     definitions: Vec<Range<usize>>,
@@ -483,6 +526,13 @@ impl Formatter<'_> {
         Some(style)
     }
 
+    /// Returns the style of a new link to a task, if it exists.
+    fn task_link(&mut self, task: TaskId) -> Option<Style> {
+        let (style, number) = self.links.add_task(task)?;
+        self.numbers.push(number);
+        Some(style)
+    }
+
     fn open_link(&mut self, address: String) {
         let style = self.link(&address);
         self.styles.push(style.unwrap_or_default());
@@ -513,31 +563,34 @@ impl Formatter<'_> {
         }
     }
 
-    /// Adds text, and turns addresses in it into links.
+    /// Adds text, and turns addresses and numbers of tasks in it into links.
     fn text(&mut self, text: &str, range: Range<usize>) {
         let source = self.source;
         if text != &source[range.clone()] {
             // An entity such as `&amp;` can be a part of an address.
-            if range.start >= self.address_end {
+            if range.start >= self.plain_end {
                 self.push(text, Style::new(), range);
             }
             return;
         }
-        let mut start = range.start.max(self.address_end.min(range.end));
+        let mut start = range.start.max(self.plain_end.min(range.end));
         while self.open_links.is_empty() {
-            let next = self.addresses.partition_point(|a| a.start < start);
-            let next = self.addresses.get(next).cloned();
-            let Some(address) = next.filter(|address| address.start < range.end) else {
+            let next = self.plain.partition_point(|(at, _)| at.start < start);
+            let next = self.plain.get(next).cloned();
+            let Some((place, plain)) = next.filter(|(at, _)| at.start < range.end) else {
                 break;
             };
-            let before = start..address.start;
+            let before = start..place.start;
             self.push(&source[before.clone()], Style::new(), before);
-            let text = &source[address.clone()];
-            let style = self.link(text).unwrap_or_default();
-            self.push(text, style, address.clone());
+            let text = &source[place.clone()];
+            let style = match plain {
+                Plain::Address => self.link(text),
+                Plain::Task(task) => self.task_link(task),
+            };
+            self.push(text, style.unwrap_or_default(), place.clone());
             // The parser can take a part of it for Markdown, and tells about that later.
-            self.address_end = address.end;
-            start = address.end.min(range.end);
+            self.plain_end = place.end;
+            start = place.end.min(range.end);
         }
         self.push(&source[start..range.end], Style::new(), start..range.end);
     }
