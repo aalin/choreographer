@@ -3001,7 +3001,7 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn a_message_that_is_cut_leaves_no_style_behind() {
+    fn a_long_message_leaves_no_style_behind() {
         let mut app = opened(ProjectState::Active, &[]);
         let line = "**bold and [link](https://a.example)\n";
         let text = format!("{}end**\n\nThe rest", line.repeat(60));
@@ -3022,9 +3022,83 @@ pub(crate) mod tests {
                 cell.modifier.is_empty() && theme::link_number(cell.underline_color).is_none()
             })
         };
-        assert!(plain(find("... 23 more lines")));
+        assert!(plain(find("The rest")));
         assert!(plain(find("Next")));
         assert!(!plain(find("bold and link")));
+    }
+
+    /// A message with 100 lines between two short ones.
+    fn long_conversation() -> App {
+        let mut app = opened(ProjectState::Active, &[]);
+        let lines: Vec<_> = (1..=100).map(|line| format!("Line {line}.")).collect();
+        says(&mut app, 1, Speaker::User, "Before");
+        says(&mut app, 2, Speaker::Planner, &lines.join("\n"));
+        says(&mut app, 3, Speaker::User, "After");
+        press(&mut app, '3');
+        app
+    }
+
+    const SIZES: [(u16, u16); 4] = [(200, 60), (120, 40), (80, 24), (50, 24)];
+
+    #[test]
+    fn every_line_of_a_long_message_can_be_reached() {
+        let page_up = |app: &mut App, _| drop(app.update(Message::Key(KeyCode::PageUp.into())));
+        let page_down = |app: &mut App, _| drop(app.update(Message::Key(KeyCode::PageDown.into())));
+        let wheel = |app: &mut App, kind, place| (0..3).for_each(|_| drag(app, kind, place));
+        let wheel_up = |app: &mut App, place| wheel(app, MouseEventKind::ScrollUp, place);
+        let wheel_down = |app: &mut App, place| wheel(app, MouseEventKind::ScrollDown, place);
+        type Move<'a> = &'a dyn Fn(&mut App, (u16, u16));
+        let moves: [(Move<'_>, Move<'_>); 2] = [(&page_up, &page_down), (&wheel_up, &wheel_down)];
+        for (width, height) in SIZES {
+            for (writes, (up, down)) in [false, true]
+                .into_iter()
+                .flat_map(|w| moves.map(|m| (w, m)))
+            {
+                let mut app = long_conversation();
+                if writes {
+                    press(&mut app, 'm');
+                }
+                let mut seen = std::collections::BTreeSet::new();
+                let mut scroll = |app: &mut App, step: Move<'_>, last: &str| {
+                    for _ in 0..200 {
+                        let shown = sized(app, width, height);
+                        seen.extend((1..=100).filter(|l| shown.contains(&format!("Line {l}."))));
+                        assert!(!shown.contains("more lines"), "{shown}");
+                        if shown.contains(last) {
+                            return;
+                        }
+                        step(app, (width - 5, 5));
+                    }
+                    panic!("{last} is not reached at {width}, writes: {writes}");
+                };
+                scroll(&mut app, up, "Before");
+                scroll(&mut app, down, "After");
+                assert_eq!(seen.len(), 100, "at {width}, writes: {writes}");
+            }
+        }
+    }
+
+    #[test]
+    fn a_long_message_stays_in_place_while_messages_arrive() {
+        let top = |app: &App, width, height| {
+            let shown = sized(app, width, height);
+            let start = shown.find("Line ").expect("the message is visible");
+            shown[start..].split('.').next().unwrap().to_owned()
+        };
+        for (width, height) in SIZES {
+            let mut app = long_conversation();
+            says(&mut app, 4, Speaker::Planner, "Newest");
+            assert!(sized(&app, width, height).contains("Newest"));
+
+            app.chat_follow.move_by(-90);
+            let before = top(&app, width, height);
+            says(&mut app, 5, Speaker::Planner, &"More. ".repeat(500));
+            assert_eq!(top(&app, width, height), before);
+            // These lines are short enough for all widths.
+            for (width, height) in SIZES {
+                assert_eq!(top(&app, width, height), before, "at {width}");
+            }
+        }
     }
 
     /// The cells of the scrollbar in a column: whether each of them is a part of the thumb.
