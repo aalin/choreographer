@@ -47,7 +47,8 @@ Workers do the tasks, each in its own git worktree. The user reads your messages
 
 The graph:
 - Read it with read_plan, read_task and read_history. Change it with change_plan. Of finished \
-tasks, read_plan only gives the numbers.
+tasks, read_plan only gives the numbers. If the graph may have changed since you read it, \
+read_history with since returns only the changes.
 - The user can attach images to a message, with a number and a path. Open them with their path. Use \
 set_images in change_plan to attach an image to each task whose worker needs to see it.
 - With search you find what was said, asked, decided or done earlier.

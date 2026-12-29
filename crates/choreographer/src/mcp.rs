@@ -544,8 +544,15 @@ fn planning_tools() -> Value {
         },
         {
             "name": "read_history",
-            "description": "Read all changes to the graph, with their authors and reasons.",
-            "inputSchema": { "type": "object", "properties": {} }
+            "description": "Read the changes to the graph with their authors, reasons and edits, the newest first. It returns at most 20 revisions, and fewer if they are long. If older ones are left out, more says how to go on. Long texts are replaced by their length: read_task has the current ones of a task, and read_plan with a revision has all of that time. In move_task, before is null for the end of the order. The parameters can be combined.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "since": { "type": "integer", "description": "Only revisions after this number. Use the revision that you read last to see what has changed." },
+                    "before": { "type": "integer", "description": "Only revisions before this number, to go further back." },
+                    "task": { "type": "integer", "description": "Only revisions with an edit about this task, including the one that added it." }
+                }
+            }
         },
         {
             "name": "change_plan",
@@ -712,9 +719,11 @@ mod tests {
     use super::*;
     use choreographer_core::assignment::AssignmentId;
     use choreographer_core::assignment::{Outcome, TaskResult};
+    use choreographer_core::graph::TaskId;
     use choreographer_core::progress::ProgressReport;
     use choreographer_core::protocol::ControlCall;
     use std::cell::RefCell;
+    use std::collections::BTreeSet;
 
     fn call(role: Role, name: &str, arguments: Value) -> (Value, Option<Call>) {
         let received = RefCell::new(None);
@@ -913,7 +922,11 @@ mod tests {
         ] {
             let (_, call) = call(Role::User, "read_history", arguments);
             let project = expected;
-            let call_expected = ConnectedCall::Plan(PlanCall::ReadHistory);
+            let call_expected = ConnectedCall::Plan(PlanCall::ReadHistory {
+                since: None,
+                before: None,
+                task: None,
+            });
             let expected = Call::Connected {
                 project,
                 call: call_expected,
@@ -922,6 +935,25 @@ mod tests {
         }
         let (_, call) = call(Role::User, "submit_work", json!({}));
         assert_eq!(call, None);
+    }
+
+    #[test]
+    fn the_history_can_be_limited() {
+        let tools = planning_tools();
+        let mut tools = tools.as_array().unwrap().iter();
+        let tool = tools.find(|tool| tool["name"] == "read_history").unwrap();
+        let properties = tool["inputSchema"]["properties"].as_object().unwrap();
+        let names: BTreeSet<_> = properties.keys().map(String::as_str).collect();
+        assert_eq!(names, BTreeSet::from(["before", "since", "task"]));
+
+        let arguments = json!({ "since": 3, "before": 9, "task": 5 });
+        let (_, call) = call(Role::Planner, "read_history", arguments);
+        let expected = PlanCall::ReadHistory {
+            since: Some(3),
+            before: Some(9),
+            task: Some(TaskId(5)),
+        };
+        assert_eq!(call, Some(Call::Agent(AgentCall::Plan(expected))));
     }
 
     #[test]

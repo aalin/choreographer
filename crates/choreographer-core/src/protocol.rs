@@ -274,7 +274,15 @@ pub enum PlanCall {
     ReadTask {
         task: TaskId,
     },
-    ReadHistory,
+    /// The newest revisions in short form. The fields can be combined.
+    ReadHistory {
+        /// Only revisions after this number.
+        since: Option<i64>,
+        /// Only revisions before this number.
+        before: Option<i64>,
+        /// Only revisions with an edit about this task.
+        task: Option<TaskId>,
+    },
     /// Find what was written in the project.
     Search {
         text: String,

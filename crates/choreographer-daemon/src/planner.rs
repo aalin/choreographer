@@ -3,9 +3,12 @@
 
 use crate::agent::{Reader, Role};
 use crate::config::Workspace;
+use crate::history;
 use crate::images::{self, Attached};
 use crate::server::{Server, State};
-use crate::store::{Change, Decision, Owner, StoredAssignment, StoredProject, list_questions};
+use crate::store::{
+    Change, Decision, Owner, StoredAssignment, StoredProject, Wanted, list_questions,
+};
 use crate::supervise::{Active, Context, mark, now};
 use crate::worktree::Slot;
 use crate::{Error, Result};
@@ -639,9 +642,17 @@ impl State {
                 }
                 Ok(answer.to_string())
             }
-            PlanCall::ReadHistory => {
-                let revisions = self.store.revisions(project)?;
-                Ok(json!({ "revisions": revisions }).to_string())
+            PlanCall::ReadHistory {
+                since,
+                before,
+                task,
+            } => {
+                let wanted = Wanted {
+                    since,
+                    before,
+                    task,
+                };
+                history::read(&self.store, project, wanted)
             }
             PlanCall::Search { text } => Ok(listed(&self.store.search(project, &text)?)),
             PlanCall::CancelWork { task, reason } => {
@@ -809,14 +820,20 @@ fn without_empty(mut object: Value) -> Value {
     object
 }
 
+/// A time in milliseconds since 1970, for an agent.
+pub(crate) fn date(at: i64) -> String {
+    let time = Timestamp::from_millisecond(at).unwrap_or_default();
+    let time = time.to_zoned(TimeZone::system());
+    time.strftime("%Y-%m-%d %H:%M").to_string()
+}
+
 /// What was found, for an agent: one line for each.
 fn listed(hits: &[Hit]) -> String {
     if hits.is_empty() {
         return "Nothing has all of these words. Try fewer or shorter ones.".into();
     }
     let lines = hits.iter().map(|hit| {
-        let time = Timestamp::from_millisecond(hit.at).unwrap_or_default();
-        let date = time.to_zoned(TimeZone::system()).strftime("%Y-%m-%d %H:%M");
+        let date = date(hit.at);
         let task = hit
             .task
             .map_or(String::new(), |task| format!(", task {}", task.0));

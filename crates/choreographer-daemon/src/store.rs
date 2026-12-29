@@ -3,6 +3,7 @@
 mod approval;
 mod asking;
 mod fit;
+mod history;
 mod images;
 mod limits;
 mod plan;
@@ -15,6 +16,7 @@ mod usage;
 pub use approval::Approval;
 pub use asking::list as list_questions;
 pub use fit::{Compared, may_go_back};
+pub use history::Wanted;
 pub use plan::{Change, Decision};
 pub use planner::{PlannerEnd, StoredPlanner};
 

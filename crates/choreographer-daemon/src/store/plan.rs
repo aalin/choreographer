@@ -112,8 +112,9 @@ impl Store {
         let (revision, graph) = newest(&transaction, change.project)?;
         if change.base != revision {
             return Err(Error(format!(
-                "the graph has changed since revision {}. Read revision {revision} first",
-                change.base
+                "the graph has changed since revision {base}. Read revision {revision} first: \
+                 read_history with since: {base} returns only what changed",
+                base = change.base
             )));
         }
         let next = apply(
@@ -707,7 +708,7 @@ fn name_moved(graph: &Graph, id: TaskId) -> String {
     }
 }
 
-fn author(row: &Row<'_>) -> Result<Author> {
+pub(super) fn author(row: &Row<'_>) -> Result<Author> {
     known_author(&row.get::<_, String>("author")?)
 }
 
@@ -723,7 +724,7 @@ fn to_json(value: &(impl serde::Serialize + ?Sized)) -> String {
     serde_json::to_string(value).expect("a graph is valid JSON")
 }
 
-fn from_json<T: serde::de::DeserializeOwned>(text: &str) -> Result<T> {
+pub(super) fn from_json<T: serde::de::DeserializeOwned>(text: &str) -> Result<T> {
     serde_json::from_str(text)
         .map_err(|error| Error(format!("the stored plan is damaged: {error}")))
 }
@@ -830,7 +831,8 @@ mod tests {
     fn changes_to_an_old_revision_are_refused() {
         let mut plan = Plan::new();
         plan.change(Author::User, 0, &[add("a")]).unwrap();
-        assert!(plan.change(Author::User, 0, &[add("b")]).is_err());
+        let refused = plan.change(Author::User, 0, &[add("b")]).unwrap_err();
+        assert!(refused.0.contains("read_history with since: 0"));
         let decision = plan.change(Author::Mcp, 1, &[add("c")]).unwrap();
         let Decision::NeedsApproval(id) = decision else {
             panic!("{decision:?}");

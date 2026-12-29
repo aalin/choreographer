@@ -25,7 +25,7 @@ All tools use the project in the current directory, unless the agent passes anot
 | Tool | Effect |
 |---|---|
 | `list_projects` | Lists the known projects and their state |
-| `read_plan`, `read_task`, `read_history` | Read the graph, one task with its work, and all revisions. Of finished tasks, `read_plan` only gives the numbers, unless `all` is true. It leaves out fields without a value |
+| `read_plan`, `read_task`, `read_history` | Read the graph, one task with its work, and the changes to the graph. Of finished tasks, `read_plan` only gives the numbers, unless `all` is true. It leaves out fields without a value. `read_history` is described below |
 | `search` | Finds what was written in the project: the conversation, instructions, questions, reviews, summaries and the log. It returns the best passages with their kind, task and date |
 | `change_plan` | Changes the graph, also the order in which tasks start, which are on hold, and which one worker does together as a group (`group_tasks`, `ungroup_tasks`). `read_plan` lists them in this order |
 | `tell_planner`, `read_conversation` | Write to the planner, and read its answers |
@@ -37,6 +37,12 @@ All tools use the project in the current directory, unless the agent passes anot
 | `retry_work` | Continues an assignment that failed |
 
 `read_work`, `cancel_work` and `retry_work` take the number of an assignment, not of a task. `read_task` shows it as the `id` in `work`.
+
+`read_history` returns the newest 20 revisions, the newest first, and at most about 20,000 characters. If older ones are left out, `more` in the answer says with which number to go on. Long texts such as specifications are replaced by their length, and `read_task` has them. The parameters can be combined:
+
+- `since`: only revisions after this number, to see what has changed.
+- `before`: only revisions before this number, to go further back.
+- `task`: only revisions with an edit about this task, including the one that added it.
 
 ## Limits
 
