@@ -37,6 +37,9 @@ pub const DONE_BAND: Color = Color::from_u32(0x0026_4229);
 pub const INPUT: Color = Color::from_u32(0x0030_3654);
 /// Selected text in it.
 pub const SELECTED_TEXT: Color = Color::from_u32(0x0045_5396);
+/// What the mouse has selected in any other text. It is light, so that it differs from every other
+/// background. The text on it is [`INVERSE`].
+pub const SELECTION: Color = Color::from_u32(0x00b4_c2f0);
 /// A button that is not the current one of several.
 pub const BUTTON: Color = Color::from_u32(0x0031_457a);
 /// The rows about what needs the user.
@@ -147,6 +150,15 @@ pub fn link(number: u32) -> Style {
     style.add_modifier(Modifier::UNDERLINED)
 }
 
+/// Marks a text that does something else, with a number like that of a link.
+pub fn mark(number: u32) -> Style {
+    Style::new().underline_color(Color::from_u32(number))
+}
+
+pub fn selection() -> Style {
+    Style::new().fg(INVERSE).bg(SELECTION)
+}
+
 /// The number of the link that a cell with this color of the underline belongs to.
 pub fn link_number(underline: Color) -> Option<u32> {
     match underline {
@@ -194,6 +206,11 @@ impl Mode {
             {
                 cell.modifier.insert(Modifier::REVERSED);
             }
+            // Different from the current line of a review, which is reversed, too.
+            if self == Self::None && cell.bg == SELECTION {
+                cell.modifier
+                    .insert(Modifier::REVERSED | Modifier::UNDERLINED);
+            }
             // A color does not say it here.
             if self == Self::None && cell.bg == FAILED_BUTTON {
                 cell.modifier.insert(Modifier::UNDERLINED);
@@ -216,6 +233,7 @@ impl Mode {
 /// do not exist there.
 fn basic(text: Color, background: Color) -> (Color, Color) {
     match background {
+        SELECTION => return (Color::Black, Color::Magenta),
         ACCENT => return (Color::Black, Color::Cyan),
         NEEDS_YOU => return (Color::Black, Color::Yellow),
         FAILED => return (Color::Black, Color::Red),
@@ -318,6 +336,7 @@ pub mod tests {
         add(&[RAISED], &states);
         add(&[RAISED], &[TEXT, SECONDARY, HEADING, KEY]);
         add(&[SELECTED_TEXT], &[TEXT]);
+        add(&[SELECTION], &[INVERSE]);
         add(&[ON_HOLD_BAND], &[ON_HOLD]);
         add(&[PLACE_BAND], &[PLACE]);
         add(&[NEXT_BAND], &[NEXT]);

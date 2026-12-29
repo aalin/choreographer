@@ -1,12 +1,13 @@
 //! The lists of tasks that belong to the shown one. Each row leads to its task.
 
 use super::state::State;
-use super::{SELECTED, cut, wrap};
+use super::{SELECTED, cut, wrap, wrap_lines};
 use crate::app::App;
 use crate::app::related::{List, Related, Row};
+use crate::selection::decoration;
 use crate::theme;
 use ratatui::layout::Rect;
-use ratatui::style::Stylize;
+use ratatui::style::{Style, Stylize};
 use ratatui::text::{Line, Span};
 
 /// Below this width, the words of a state have a line of their own.
@@ -50,7 +51,7 @@ pub fn list_lines(app: &App, related: &Related, width: usize) -> Vec<Linked> {
         };
         let mark = || mark(is_selected);
         let mut add = |spans| lines.push((style(Line::from(spans), is_selected), Some(row)));
-        let arrow = format!(" {ARROW}").fg(theme::KEY);
+        let arrow = decoration(format!(" {ARROW}").fg(theme::KEY));
         let symbol = format!("{symbol} ").fg(color);
         if width < NARROW {
             add(vec![mark(), symbol, title(width.saturating_sub(5)), arrow]);
@@ -86,14 +87,15 @@ pub fn list_lines(app: &App, related: &Related, width: usize) -> Vec<Linked> {
         lines.push((style(line, is_selected), Some(row)));
     }
     if related.list == List::WaitsFor {
-        let text = wrap("Both change the same code.", width).into_iter();
-        lines.extend(text.map(|line| (line.into(), None)));
+        let text = "Both change the same code.";
+        let text = wrap_lines(text, width, Style::new()).into_iter();
+        lines.extend(text.map(|line| (line, None)));
     }
     lines
 }
 
 fn mark(is_selected: bool) -> Span<'static> {
-    if is_selected { SELECTED } else { " " }.fg(theme::ACCENT)
+    decoration(if is_selected { SELECTED } else { " " }.fg(theme::ACCENT))
 }
 
 fn style(line: Line<'static>, is_selected: bool) -> Line<'static> {

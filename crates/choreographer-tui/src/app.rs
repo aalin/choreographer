@@ -6,16 +6,18 @@ pub mod related;
 use self::decision::{After, Decided};
 use self::related::Trail;
 use crate::board::{Board, Cards, Step};
+use crate::clipboard;
 use crate::form::{Form, Outcome, Purpose};
 use crate::graph::{Direction, Layout};
 use crate::links::Address;
-use crate::markdown::Markdown;
+use crate::markdown::{self, Markdown};
 use crate::mouse::{Area, Hits, Target};
 use crate::output::Output;
 use crate::panes::{Columns, Pane, Panes};
 use crate::review::Reviewing;
 use crate::rows::{Pages, Row};
 use crate::scroll::{Follow, Reading};
+use crate::selection::{Region, Released, STEP, Selecting};
 use choreographer_core::activity::{EntryId, What};
 use choreographer_core::assignment::{Assignment, AssignmentId, AssignmentState, Fit, Respondent};
 use choreographer_core::graph::{Graph, Progress, Proposal, ProposalId, Readiness, Task, TaskId};
@@ -32,6 +34,7 @@ use ratatui::layout::Position;
 use std::cell::{Cell, RefCell};
 use std::collections::BTreeMap;
 use std::path::PathBuf;
+use std::rc::Rc;
 use std::time::{Duration, Instant};
 
 /// Older lines are dropped, so that a long session does not use more and more memory.
@@ -69,6 +72,8 @@ pub enum Action {
     Send(Command),
     /// Open a link in the browser.
     Open(Address),
+    /// Put a text into the clipboard. It is clean, see [`clipboard::clean`].
+    Copy(String),
     Quit,
     /// Connect again, and start the daemon if `start` is set.
     Reconnect {
@@ -128,13 +133,25 @@ pub enum View {
     Graph,
 }
 
-/// A link on which the button was pressed. It opens when the button is released there.
+/// The button was pressed here. What is there reacts when the button is released, unless the mouse
+/// has moved.
 #[derive(Debug)]
 struct Pressed {
     position: Position,
-    address: Address,
-    /// The user could read the whole address.
-    is_readable: bool,
+    area: Option<Area>,
+    on: PressedOn,
+}
+
+#[derive(Debug)]
+enum PressedOn {
+    /// The user could read the whole address, or has to be asked.
+    Link {
+        address: Address,
+        is_readable: bool,
+    },
+    /// The button that copies this code.
+    Code(Rc<str>),
+    Target(Option<Target>),
 }
 
 /// What the user has to decide about.
@@ -221,6 +238,10 @@ pub struct App {
     /// The button was pressed in the text box, so the mouse selects text.
     selects_text: bool,
     pressed: Option<Pressed>,
+    /// Texts that the user selects with the mouse.
+    pub selecting: RefCell<Selecting>,
+    /// When the text moved last because the mouse is beyond its edge.
+    moved: Option<Instant>,
     /// Finished work that was read. Comments stay here while the user looks at something else.
     pub reviews: BTreeMap<AssignmentId, Reviewing>,
     /// Reviews with comments whose work went back to its worker because it did not fit the merged
@@ -230,6 +251,8 @@ pub struct App {
     requested: Option<AssignmentId>,
     /// Something went wrong with the last action.
     pub notice: Option<String>,
+    /// What was just sent to the clipboard.
+    pub copied: Option<String>,
     pub confirming: Option<Confirm>,
     /// What the user has just decided.
     pub after: Option<After>,
@@ -281,6 +304,9 @@ impl App {
             dragged: Position::ORIGIN,
             selects_text: false,
             pressed: None,
+            selecting: RefCell::default(),
+            moved: None,
+            copied: None,
             reviews: BTreeMap::new(),
             returned: BTreeMap::new(),
             requested: None,
@@ -306,10 +332,17 @@ impl App {
         let shown = self.showing();
         if shown != self.shown {
             self.shown = shown;
+            self.selecting.get_mut().clear_details();
             self.trail.start();
             self.details_scroll.set(0);
             self.details_follow.reset();
         }
+        // New text must not move what the user is selecting.
+        let dragged = self.selecting.get_mut().dragged();
+        self.chat_follow
+            .hold_while(dragged == Some(Region::Conversation));
+        self.details_follow
+            .hold_while(dragged == Some(Region::Details));
         if self.board.is_open() {
             self.board.follow(&Cards::of(self), self.selection);
         }
@@ -385,12 +418,22 @@ impl App {
     }
 
     fn key(&mut self, key: KeyEvent) -> Vec<Action> {
-        if key.modifiers.contains(KeyModifiers::CONTROL) && key.code == KeyCode::Char('c') {
-            return vec![Action::Quit];
-        }
-        self.pressed = None;
+        self.copied = None;
         // A question gets the keys first. The text box stays as it is.
         let writes = self.form.is_some() && self.confirming.is_none();
+        if key.modifiers.contains(KeyModifiers::CONTROL) && key.code == KeyCode::Char('c') {
+            let form = self.form.as_ref().filter(|_| writes);
+            return match form.and_then(|form| form.editor.selected_text()) {
+                Some(text) => self.copy(&text),
+                None => vec![Action::Quit],
+            };
+        }
+        self.pressed = None;
+        self.selecting.get_mut().cancel_press();
+        if key.code == KeyCode::Esc && self.confirming.is_none() && self.selecting.get_mut().clear()
+        {
+            return Vec::new();
+        }
         if writes && matches!(key.code, KeyCode::PageUp | KeyCode::PageDown) {
             self.scroll_beside(page(key.code));
             return Vec::new();
@@ -492,6 +535,7 @@ impl App {
                 self.output.toggle_all();
             }
             KeyCode::Char('H') => return self.toggle_hold(),
+            KeyCode::Char('C') => return self.copy_newest_code(),
             KeyCode::Char('m') => self.open_form(Purpose::Message),
             KeyCode::Char('n') => self.open_form(Purpose::Title),
             KeyCode::Enter if self.panes.focused() == Pane::Planner => {
@@ -979,6 +1023,68 @@ impl App {
         }
     }
 
+    /// Copies a text, and says so. No terminal tells whether it has done it.
+    fn copy(&mut self, text: &str) -> Vec<Action> {
+        let text = clipboard::clean(text);
+        if text.trim().is_empty() {
+            return Vec::new();
+        }
+        if text.len() > clipboard::LIMIT {
+            self.notice = Some(format!(
+                "Nothing was copied, because {} are {} KB and the limit is {} KB",
+                clipboard::size(&text),
+                text.len().div_ceil(1000),
+                clipboard::LIMIT / 1000,
+            ));
+            return Vec::new();
+        }
+        self.notice = None;
+        self.copied = Some(format!("Sent {} to the clipboard", clipboard::size(&text)));
+        vec![Action::Copy(text)]
+    }
+
+    /// Copies the last block of code in the conversation.
+    fn copy_newest_code(&mut self) -> Vec<Action> {
+        let messages = self.chat.iter().rev();
+        let mut messages = messages.filter(|message| message.speaker != Speaker::Event);
+        match messages.find_map(|message| markdown::last_code(&message.text)) {
+            Some(code) => self.copy(&code),
+            None => {
+                self.notice = Some("There is no code in the conversation".into());
+                Vec::new()
+            }
+        }
+    }
+
+    /// Moves the text while the mouse selects beyond its edge. Call it again and again, see
+    /// [`Self::idle`].
+    pub fn scroll_selection(&mut self, now: Instant) {
+        let selecting = self.selecting.get_mut();
+        let (region, step) = (selecting.dragged(), selecting.beyond());
+        if step == 0 {
+            self.moved = None;
+            return;
+        }
+        if self.moved.is_some_and(|at| now.duration_since(at) < STEP) {
+            return;
+        }
+        self.moved = Some(now);
+        let pane = match region {
+            Some(Region::Conversation) => Pane::Planner,
+            _ => Pane::Details,
+        };
+        self.wheel(Some(Area::Pane(pane)), 0, step);
+    }
+
+    /// How long nothing has to move, if nothing happens.
+    pub fn idle(&self, now: Instant) -> Option<Duration> {
+        if self.selecting.borrow().beyond() == 0 {
+            return None;
+        }
+        let since = self.moved.map(|at| now.duration_since(at));
+        Some(since.map_or(Duration::ZERO, |since| STEP.saturating_sub(since)))
+    }
+
     fn mouse(&mut self, mouse: MouseEvent) -> Vec<Action> {
         let position = Position::new(mouse.column, mouse.row);
         let area = self.hits.borrow().area(position);
@@ -988,6 +1094,8 @@ impl App {
                 self.selects_text = false;
                 self.panes.release();
                 self.pressed = None;
+                self.copied = None;
+                self.selecting.get_mut().clear();
                 if self.hits.borrow().is_new(position, self.caution) {
                     return Vec::new();
                 }
@@ -1020,12 +1128,10 @@ impl App {
                 }
                 // With another key, the click is for the terminal.
                 if self.confirming.is_none() && mouse.modifiers.is_empty() {
-                    self.pressed = self.link_at(position);
-                }
-                if self.pressed.is_some() {
-                    // The user goes on writing after a look at the link.
-                    if self.form.is_none() {
-                        return self.click(area, None);
+                    self.pressed = Some(self.press(position, area, target));
+                    // The user can go on writing after a drag, but sees at once that it reacts.
+                    if let (None, Some(Area::Pane(pane))) = (&self.form, area) {
+                        self.panes.focus(pane);
                     }
                     return Vec::new();
                 }
@@ -1034,23 +1140,25 @@ impl App {
             MouseEventKind::Up(MouseButton::Left) => {
                 self.panes.release();
                 let pressed = self.pressed.take();
-                if let Some(link) = pressed.filter(|link| link.position == position) {
-                    if link.is_readable {
-                        return vec![Action::Open(link.address)];
-                    }
-                    self.confirming = Some(Confirm::Open(link.address));
+                if let Released::Text(text) = self.selecting.get_mut().release(position) {
+                    return self.copy(&text);
+                }
+                if let Some(pressed) = pressed.filter(|pressed| pressed.position == position) {
+                    return self.released(pressed);
                 }
             }
             MouseEventKind::Drag(MouseButton::Left) if self.panes.grabbed().is_some() => {
                 self.panes.drag_to(position.x);
             }
             MouseEventKind::Drag(MouseButton::Left) => {
-                self.pressed.take_if(|link| link.position != position);
+                self.pressed.take_if(|pressed| pressed.position != position);
                 let from = std::mem::replace(&mut self.dragged, position);
                 if self.selects_text {
                     if let Some(form) = &mut self.form {
                         form.editor.click(position, true);
                     }
+                } else if self.selecting.get_mut().drag(position) {
+                    // It selects text, and drawing shows it.
                 } else if area == Some(Area::Graph) {
                     let moved = |from: u16, to: u16| from as isize - to as isize;
                     self.pan_by(moved(from.x, position.x), moved(from.y, position.y));
@@ -1082,14 +1190,76 @@ impl App {
         self.panes.toggle(pane);
     }
 
-    fn link_at(&self, position: Position) -> Option<Pressed> {
-        let (mark, text) = self.hits.borrow().link(position)?;
-        let (_, address) = self.markdown.links().find(mark)?;
-        Some(Pressed {
+    /// What happens when the button is released at the same place. Until then, a drag can begin.
+    fn press(&mut self, position: Position, area: Option<Area>, target: Option<Target>) -> Pressed {
+        let marked = self.marked_at(position);
+        let selecting = self.selecting.get_mut();
+        // Everything else in a text is a button.
+        let is_row = matches!(
+            target,
+            None | Some(Target::Row(_) | Target::Related(_) | Target::Fold(_))
+        );
+        if marked.is_some() || is_row {
+            selecting.press(position, Instant::now());
+        }
+        if marked.is_some() || !matches!(target, None | Some(Target::Row(_))) {
+            // The next click is no second one, because this one does something else.
+            selecting.forget_clicks();
+        }
+        Pressed {
             position,
-            is_readable: text == address.as_str(),
+            area,
+            on: marked.unwrap_or(PressedOn::Target(target)),
+        }
+    }
+
+    /// The link or the button for code at a position.
+    fn marked_at(&self, position: Position) -> Option<PressedOn> {
+        let (mark, text) = self.hits.borrow().link(position)?;
+        let links = self.markdown.links();
+        if let Some(code) = links.code(mark) {
+            return Some(PressedOn::Code(code));
+        }
+        let (_, address) = links.find(mark)?;
+        let is_readable = text == address.as_str();
+        Some(PressedOn::Link {
             address,
+            is_readable,
         })
+    }
+
+    /// A click is complete.
+    fn released(&mut self, pressed: Pressed) -> Vec<Action> {
+        let target = match pressed.on {
+            // Something else can be there by now.
+            PressedOn::Target(target) => {
+                if self.hits.borrow().is_new(pressed.position, self.caution) {
+                    return Vec::new();
+                }
+                let now = self.hits.borrow().target(pressed.position);
+                return self.click(pressed.area, target.filter(|_| now == target));
+            }
+            on => on,
+        };
+        // The user goes on writing after a look at a link.
+        if self.form.is_none() {
+            self.click(pressed.area, None);
+        }
+        match target {
+            PressedOn::Code(code) => return self.copy(&code),
+            PressedOn::Link {
+                address,
+                is_readable: true,
+            } => return vec![Action::Open(address)],
+            PressedOn::Link { address, .. } => self.confirming = Some(Confirm::Open(address)),
+            PressedOn::Target(_) => {}
+        }
+        Vec::new()
+    }
+
+    #[cfg(test)]
+    pub fn last_pressed(&self) -> Position {
+        self.dragged
     }
 
     fn click(&mut self, area: Option<Area>, target: Option<Target>) -> Vec<Action> {
@@ -2060,6 +2230,8 @@ pub mod tests {
         let mut app = App::new("/work/demo".into());
         // Tests click faster than anybody.
         app.caution = Duration::ZERO;
+        // Tests can be slow when the computer is busy.
+        app.selecting.get_mut().again = Duration::from_secs(3600);
         app.update(Message::Connected);
         let mut project = project(state);
         project.untrusted = untrusted.iter().map(|c| (*c).to_owned()).collect();

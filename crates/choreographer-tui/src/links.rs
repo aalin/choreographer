@@ -12,7 +12,6 @@ use ratatui::layout::{Position, Size};
 use ratatui::style::Style;
 use std::cell::RefCell;
 use std::collections::HashMap;
-use std::collections::hash_map::Entry;
 use std::io::{self, Write};
 use std::rc::Rc;
 
@@ -65,7 +64,22 @@ pub struct Links(Rc<RefCell<Numbered>>);
 #[derive(Debug, Default)]
 struct Numbered {
     addresses: HashMap<u32, Address>,
+    /// The code that a button copies. These have numbers of the same kind.
+    codes: HashMap<u32, Rc<str>>,
     last: u32,
+}
+
+impl Numbered {
+    /// A number that is free.
+    fn next(&mut self) -> u32 {
+        loop {
+            self.last = self.last % theme::MAX_LINK + 1;
+            let is_used = self.addresses.contains_key(&self.last);
+            if !is_used && !self.codes.contains_key(&self.last) {
+                return self.last;
+            }
+        }
+    }
 }
 
 impl Links {
@@ -73,14 +87,23 @@ impl Links {
     /// is the same link, also on several lines.
     pub fn add(&self, address: Address) -> (Style, u32) {
         let mut links = self.0.borrow_mut();
-        loop {
-            links.last = links.last % theme::MAX_LINK + 1;
-            let number = links.last;
-            if let Entry::Vacant(free) = links.addresses.entry(number) {
-                free.insert(address);
-                return (theme::link(number), number);
-            }
-        }
+        let number = links.next();
+        links.addresses.insert(number, address);
+        (theme::link(number), number)
+    }
+
+    /// Returns the style that turns text into a button that copies this code, and its number.
+    pub fn add_code(&self, code: &str) -> (Style, u32) {
+        let mut links = self.0.borrow_mut();
+        let number = links.next();
+        links.codes.insert(number, code.into());
+        (theme::mark(number), number)
+    }
+
+    /// The code that a text with this color of the underline copies.
+    pub fn code(&self, underline: Color) -> Option<Rc<str>> {
+        let number = theme::link_number(underline)?;
+        self.0.borrow().codes.get(&number).cloned()
     }
 
     /// The link that a cell or a text with this color of the underline belongs to: its number and
@@ -92,7 +115,9 @@ impl Links {
     }
 
     pub fn remove(&self, number: u32) {
-        self.0.borrow_mut().addresses.remove(&number);
+        let mut links = self.0.borrow_mut();
+        links.addresses.remove(&number);
+        links.codes.remove(&number);
     }
 }
 

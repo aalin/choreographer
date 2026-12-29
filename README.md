@@ -43,7 +43,7 @@ choreographer
 - `esc`, or a click on something else, leaves a text box and keeps the text as a draft. A mark shows where unsent text is, and the key that opened the box, or a click, continues it. Drafts are lost when you leave the TUI, so `q` asks first. If the question, the review or the proposal is gone, its draft is dropped with a notice and never sent to anything else.
 - `esc` goes back. A proposal that you put aside like this still waits, and `o` shows it again.
 - `?` explains the steps, all keys and the states of a task.
-- The mouse works too: click panes, tasks, views, lines of a review, boxes of the graph and every button. `▸` marks what is open. Click again to open what is selected. Drag the graph to move it, or a border to resize the panes. To select text, hold shift, or option or fn in some terminals.
+- The mouse works too: click panes, tasks, views, lines of a review, boxes of the graph and every button. `▸` marks what is open. Click again to open what is selected. Drag the graph to move it, or a border to resize the panes. What you click reacts when you release the button, so that a drag does nothing by accident.
 - With a Claude subscription, the first line shows what is left of its limits for five hours and seven days, and when they reset. This is the last report from Claude, which comes while agents work. Your other programs use the same limits, so less can be left by now. An old report shows its age.
 - Next to each agent that runs, NOW shows its model, such as `Task 3, Opus 5.6`, if there is room. The output of a task shows the model of its current or last run, and which others earlier runs used. The title of the conversation shows that of the planner. It is the model that the agent reports, which can differ from your settings. Codex does not report one, and runs from before this was recorded have none.
 - Without known limits you see the usage instead, such as `$1.20`. It is what the agents report for their runs, and with a subscription not what you pay. `$1.20+` means at least this much, because some runs ended without a report. Codex never reports a cost, so its usage is `unknown`. `choreographer status` always shows the usage of each project.
@@ -54,6 +54,24 @@ choreographer
 `choreographer --help` lists the other commands. To plan from another Claude Code or Codex session, see [docs/mcp.md](docs/mcp.md).
 
 **Workers are not isolated from your computer.** They run with Claude Code's `auto` permission mode, which is a check and not a container, or in Codex's `workspace-write` sandbox, which still lets them read your files. Use Choreographer only on projects that you trust.
+
+## Copying text
+
+- Every block of code has a button **Copy** above it. It copies all of the code exactly as it was written, with its tabs, also what is not visible. `C` copies the newest code of the conversation. There is no line break at the end, so a shell does not run the last command by itself.
+- Drag over text to select it, in the conversation, in the details and in a review. It is copied when you release the button. A double click copies a word, where a path, an address or an option such as `--release` is one word, and a third click copies the whole line. Go beyond the upper or lower edge of the pane to scroll.
+- You get the text without bars, line numbers and the signs of a diff, and without line breaks that are only there because the pane is narrow. A table stays as it is shown, and tabs in selected text are spaces.
+- In the output, a click on the title of a block opens or closes it, so drag over a command to copy it. What is hidden behind `+ 34 lines` is not copied, so open the block first.
+- `esc` or the next click removes the selection. It also ends when the width of the pane changes or when its text changes.
+- In a text box, `ctrl+c` copies what is selected. Selecting alone copies nothing there, so that you can replace it with what is in the clipboard. Without a selection, `ctrl+c` leaves the TUI as always.
+- More than 100 KB is not copied, and the last line says so.
+
+The terminal puts the text into the clipboard (OSC 52), so this also works over SSH. It does not say whether it did, so the TUI only says that it sent the text. If nothing arrives:
+
+- **kitty**: `clipboard_control` must contain `write-clipboard`, as it does by default.
+- **Ghostty**: `clipboard-write` must be `allow`, as it is by default, or `ask`.
+- **Rex** documents a permission only for reading the clipboard, which is not needed here.
+- **tmux** needs `set -g set-clipboard on` in `~/.tmux.conf`.
+- **Other terminals**, such as Terminal on macOS, may not support it. Hold shift, or option or fn in some terminals, to select with the terminal itself. That takes whole lines of the screen, over all panes.
 
 ## Notifications
 

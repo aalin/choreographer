@@ -59,6 +59,18 @@ What a contributor can trip over. The linked records and code comments have the 
 - **Rex does not restore a saved title**, but tmux does. The title is therefore first set to the project's name, without the number.
 - **`TERM_PROGRAM` decides, not `REX_BLOCK`.** Programs inherit `REX_BLOCK`, also in a tmux that runs in Rex.
 
+`clipboard.rs` copies with OSC 52. Nothing here was tried with a window of these terminals.
+
+| Terminal | Writing to the clipboard | Longest sequence |
+| --- | --- | --- |
+| kitty 0.49 | Allowed by default, see [`clipboard_control`](https://sw.kovidgoyal.net/kitty/conf/#opt-kitty.clipboard_control) | Splits OSC 52 after 256 KiB and puts the parts together (`vt-parser.c`). `clipboard_max_size` is 512 MB |
+| Ghostty 1.4 | Allowed by default, see `clipboard-write` | 8 MiB (`osc.zig`) |
+| Rex | Its documentation has a permission only for reading, and an event `terminal.clipboard_written` for writing. It uses the parser of Ghostty | Not documented |
+| tmux | Only with `set-clipboard on`. The default `external` drops it | 1 MiB (`tmux.h`) |
+
+- **`pbcopy` is not used**, also not on macOS. In a session on another machine it would reach the clipboard of that machine, and both ways together would write twice.
+- **The limit is 100 KB**, which is 134 KB as a sequence, so no terminal gets it in parts or drops it.
+
 ## Tests
 
 - **The description of a task is the script** that the [fake agents](../crates/choreographer/tests/support/fake-agent) play. The planner and reviewers play files instead.

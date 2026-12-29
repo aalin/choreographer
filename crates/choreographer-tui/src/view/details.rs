@@ -4,11 +4,12 @@ use super::state::{self, State};
 use super::{
     cut, decision, draw_form, draw_growing, draw_lines, draw_notes, draw_rows, form_height,
     from_edge, graph, help, model, notes, output, plan, progress, question_lines, review, style,
-    usage, with_bar, wrap,
+    usage, with_bar, wrap, wrap_lines,
 };
 use crate::app::{App, Selection, View};
 use crate::mouse::Target;
 use crate::queue::Queue;
+use crate::selection::decoration;
 use crate::theme;
 use choreographer_core::assignment::{Assignment, AssignmentState, Fit};
 use choreographer_core::protocol::LogEntry;
@@ -16,7 +17,7 @@ use jiff::{Timestamp, tz::TimeZone};
 use ratatui::Frame;
 use ratatui::crossterm::event::KeyCode;
 use ratatui::layout::{Constraint, Layout, Rect};
-use ratatui::style::Stylize;
+use ratatui::style::{Style, Stylize};
 use ratatui::text::{Line, Span};
 use ratatui::widgets::Paragraph;
 
@@ -219,18 +220,21 @@ fn draw_log(frame: &mut Frame<'_>, app: &App, area: Rect) -> Option<&'static str
     let area = help::draw_start(frame, app, area);
     let entries = app.log.iter();
     let entries = entries.map(|entry| (entry.id, log_lines(entry, area.width as usize)));
-    draw_growing(frame, entries.collect(), &app.details_follow, area)
+    draw_growing(frame, app, entries.collect(), &app.details_follow, area)
 }
 
 fn log_lines(entry: &LogEntry, width: usize) -> Vec<Line<'static>> {
     let time = Timestamp::from_millisecond(entry.at).unwrap_or_default();
     let time = time.to_zoned(TimeZone::system());
-    let mut time = time.strftime("%b %d %H:%M ").to_string();
+    let time = time.strftime("%b %d %H:%M ").to_string();
     let empty = " ".repeat(time.len());
-    let text = wrap(&entry.message, width.saturating_sub(time.len()));
-    let text = text.into_iter().map(|line| {
-        let time = std::mem::replace(&mut time, empty.clone());
-        Line::from(vec![time.fg(theme::QUIET), line.into()])
+    let width = width.saturating_sub(time.len());
+    let mut start = time.fg(theme::QUIET);
+    let text = wrap_lines(&entry.message, width, Style::new());
+    let text = text.into_iter().map(|mut line| {
+        let empty = decoration(empty.clone());
+        line.spans.insert(0, std::mem::replace(&mut start, empty));
+        line
     });
     text.collect()
 }
@@ -245,10 +249,10 @@ fn draw_output(
     area: Rect,
 ) -> Option<&'static str> {
     let width = area.width as usize;
+    let secondary = Style::new().fg(theme::SECONDARY);
     let mut result = Vec::new();
     if is_cut && !app.views().contains(&View::Instructions) {
-        let title = wrap(&assignment.title, width).into_iter();
-        result.extend(title.map(|line| Line::from(line.bold())));
+        result.extend(wrap_lines(&assignment.title, width, Style::new().bold()));
     }
     if let Some(question) = &assignment.question {
         result.extend(question_lines(app, question, width));
@@ -259,29 +263,24 @@ fn draw_output(
         result.extend(with_bar(lines.to_vec(), color));
     }
     if let Some(problem) = &assignment.problem {
-        let lines = wrap(problem, width).into_iter();
-        result.extend(lines.map(|line| Line::from(line.fg(theme::FAILED))));
+        result.extend(wrap_lines(problem, width, Style::new().fg(theme::FAILED)));
     }
     let waits_for_user = assignment.state == AssignmentState::InReview;
     if let Fit::Misfit(misfit) = &*assignment.fit
         && !waits_for_user
     {
         let text = format!("It does not fit the merged work: {misfit}. Its worker adapts it.");
-        let lines = wrap(&text, width).into_iter();
-        result.extend(lines.map(|line| Line::from(line.fg(theme::SECONDARY))));
+        result.extend(wrap_lines(&text, width, secondary));
     }
     let entries = app.output.log().entries();
     if !result.is_empty() && !entries.is_empty() {
         result.insert(0, Line::default());
     }
     if let Some(usage) = usage(app, assignment) {
-        let usage = wrap(&format!("Usage: {usage}"), width).into_iter();
-        result.extend(usage.map(|line| Line::from(line.fg(theme::SECONDARY))));
+        result.extend(wrap_lines(&format!("Usage: {usage}"), width, secondary));
     }
-    let model = model::of_work(assignment).map_or(Vec::new(), |model| {
-        let lines = wrap(&model, width).into_iter();
-        lines.map(|line| line.fg(theme::SECONDARY).into()).collect()
-    });
+    let model =
+        model::of_work(assignment).map_or(Vec::new(), |model| wrap_lines(&model, width, secondary));
     if entries.is_empty() && result.is_empty() {
         let mut hint = String::from(match assignment.state {
             AssignmentState::Queued => "There is no output yet, because no worker has started.",

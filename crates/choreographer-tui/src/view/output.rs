@@ -1,11 +1,12 @@
 //! The output of an agent, as blocks: messages, calls of tools with their results, changed files
 //! and lists of steps.
 
-use super::{cut, draw_rows, draw_scrollbar, style, wrap};
+use super::{cut, draw_recorded, draw_scrollbar, style, wrap_lines, wrap_marked};
 use crate::activity::{doing, relative};
 use crate::app::{App, is_running};
 use crate::mouse::Target;
 use crate::output::Block;
+use crate::selection::{Key, Region, decoration, left_out, line_break};
 use crate::theme::{self, Color};
 use choreographer_core::activity::{
     Call, CallState, ChangeKind, DiffLine, Entry, EntryId, FileChange, Output, StepState, Subagent,
@@ -78,34 +79,38 @@ pub fn draw(
     let count: usize = sizes.iter().map(|(_, lines)| lines).sum();
     let first = app.details_follow.first(&sizes, height);
 
-    // Only what is visible is copied, so that a long output costs nothing.
-    let mut lines: Vec<Line<'static>> = Vec::with_capacity(height);
+    // Only what is visible is copied, and what the mouse can select around it, so that a long
+    // output costs nothing.
+    let window = (app.selecting.borrow()).window(Region::Details, &sizes, first, height);
+    let mut lines: Vec<(Key, Line<'static>)> = Vec::with_capacity(window.len());
     let mut start = 0;
-    let mut show = |lines: &mut Vec<Line<'static>>, count: usize, get: &dyn Fn() -> Vec<_>| {
-        let from = first.saturating_sub(start).min(count);
-        let to = (first + height).saturating_sub(start).min(count);
-        let row = (start + from).saturating_sub(first);
-        start += count;
+    let mut show = |id: i64, count: usize, get: &dyn Fn() -> Vec<Line<'static>>| {
+        let from = window.start.saturating_sub(start).min(count);
+        let to = window.end.saturating_sub(start).min(count);
         if from < to {
-            lines.extend(get().drain(from..to));
+            let keys = (from..to).map(|line| (id, line));
+            lines.extend(keys.zip(get().drain(from..to)));
         }
-        (from..to, row)
+        let begin = start;
+        start += count;
+        begin
     };
     if dropped > 0 {
         let text = format!("{dropped} earlier entries are not shown");
-        show(&mut lines, 1, &|| {
-            vec![cut(&text, width).fg(theme::QUIET).into()]
+        show(-1, 1, &|| {
+            let text = cut(&text, width).fg(theme::QUIET);
+            vec![vec![left_out(), decoration(text)].into()]
         });
     }
     for (entry, block, label, has_gap) in &placed {
         let above = usize::from(*has_gap) + usize::from(label.is_some());
-        let (visible, row) = show(&mut lines, above + block.count, &|| {
+        let begin = show(key(entry.id), above + block.count, &|| {
             let mut all = Vec::with_capacity(above + block.count);
             all.extend(has_gap.then(Line::default));
             all.extend(label.iter().map(|text| {
                 let text = cut(text, width.saturating_sub(2));
                 Line::from(vec![
-                    SUBAGENT_BAR.fg(theme::NEXT),
+                    decoration(SUBAGENT_BAR.fg(theme::NEXT)),
                     text.fg(theme::NEXT).bold(),
                 ])
             }));
@@ -115,16 +120,17 @@ pub fn draw(
             }
             all
         });
-        for switch in block.switches.iter().map(|switch| switch + above) {
-            if visible.contains(&switch) {
-                let y = area.y + (row + switch - visible.start) as u16;
+        for switch in block.switches.iter().map(|switch| begin + above + switch) {
+            if (first..first + height).contains(&switch) {
+                let y = area.y + (switch - first) as u16;
                 let place = Rect::new(area.x, y, area.width, 1);
                 app.hits.borrow_mut().add(place, Target::Fold(entry.id));
             }
         }
     }
-    show(&mut lines, rest.len(), &|| rest.clone());
-    draw_rows(frame, lines, area);
+    show(i64::MAX, rest.len(), &|| rest.clone());
+    let before = first - window.start;
+    draw_recorded(frame, app, Region::Details, &lines, before, area);
     draw_scrollbar(frame, area, first, height, count);
     (count > height).then_some(super::MORE.0)
 }
@@ -250,7 +256,8 @@ fn indent(entry: &Entry) -> usize {
 fn mark_subagent(entry: &Entry, lines: &mut [Line<'static>]) {
     if entry.subagent.is_some() {
         for line in lines {
-            line.spans.insert(0, SUBAGENT_BAR.fg(theme::NEXT));
+            let bar = decoration(SUBAGENT_BAR.fg(theme::NEXT));
+            line.spans.insert(0, bar);
         }
     }
 }
@@ -263,7 +270,8 @@ fn message(app: &App, entry: &Entry, width: usize) -> Vec<Line<'static>> {
     let mut lines = app.markdown.format(text, room).to_vec();
     for (index, line) in lines.iter_mut().enumerate() {
         let start = if index == 0 { MARK } else { " " };
-        line.spans.insert(0, format!("{start} ").fg(theme::TEXT));
+        let start = format!("{start} ").fg(theme::TEXT);
+        line.spans.insert(0, decoration(start));
     }
     mark_subagent(entry, &mut lines);
     lines
@@ -278,9 +286,8 @@ struct Parts {
 
 impl Parts {
     fn plain(text: &str, color: Color, width: usize) -> Self {
-        let lines = wrap(text, width).into_iter();
         Self {
-            lines: lines.map(|line| line.fg(color).into()).collect(),
+            lines: wrap_lines(text, width, Style::new().fg(color)),
             switches: Vec::new(),
         }
     }
@@ -376,7 +383,7 @@ fn format_call(call: &Call, project: &Path, width: usize, is_open: bool) -> Part
 /// A call whose result is not worth more than its title.
 fn one_line(title: &Title<'_>, has_more: bool, width: usize) -> Parts {
     let button = if has_more {
-        vec![" ".into(), switch(" + show ")]
+        vec![decoration(" "), switch(" + show ")]
     } else {
         Vec::new()
     };
@@ -402,7 +409,12 @@ fn limits(state: CallState, limit: usize) -> [usize; 2] {
 
 fn switch(text: &str) -> Span<'static> {
     let style = Style::new().fg(theme::KEY).bg(theme::BUTTON);
-    Span::styled(text.to_owned(), style)
+    decoration(Span::styled(text.to_owned(), style))
+}
+
+/// A row that has only a switch.
+fn switch_row(text: &str) -> Line<'static> {
+    vec![left_out(), switch(text)].into()
 }
 
 /// The title in at most so many rows, and how many lines of the target are not completely there.
@@ -431,9 +443,9 @@ fn heading(title: &Title<'_>, width: usize, rows: usize) -> (Vec<Line<'static>>,
         } else {
             line.to_owned()
         };
-        let mut wrapped = wrap(&line, room);
+        let mut wrapped = wrap_marked(&line, room);
         if wrapped.is_empty() {
-            wrapped.push(String::new());
+            wrapped.push((String::new(), false));
         }
         let free = rows.saturating_sub(texts.len());
         if wrapped.len() > free {
@@ -443,7 +455,7 @@ fn heading(title: &Title<'_>, width: usize, rows: usize) -> (Vec<Line<'static>>,
         texts.extend(wrapped);
     }
     if hidden > 0
-        && let Some(last) = texts.last_mut()
+        && let Some((last, goes_on)) = texts.last_mut()
     {
         let is_full = last_width(last) >= room;
         let end = if is_full {
@@ -453,21 +465,33 @@ fn heading(title: &Title<'_>, width: usize, rows: usize) -> (Vec<Line<'static>>,
         };
         // `cut` makes room for the mark in a full row.
         *last = cut(&format!("{last}{end}"), room);
+        *goes_on = false;
     }
     let mut lines = vec![Line::from(vec![
-        mark.fg(color).bold(),
-        " ".into(),
+        decoration(mark.fg(color).bold()),
+        decoration(" "),
         cut(&title.name, room).bold(),
     ])];
     let mut texts = texts.into_iter();
-    if !is_wide && let Some(first) = texts.next() {
+    if is_wide {
+        // The target stands below only because there is no room.
+        lines[0]
+            .spans
+            .extend((texts.len() > 0).then(|| line_break(true)));
+    } else if let Some((first, goes_on)) = texts.next() {
         let text = first.get(filler.len()..).unwrap_or_default().to_owned();
-        if !text.is_empty() {
+        let is_empty = text.is_empty();
+        if !is_empty {
             lines[0].push_span(" ");
             lines[0].push_span(text);
         }
+        lines[0].spans.extend(goes_on.then(|| line_break(is_empty)));
     }
-    lines.extend(texts.map(|text| Line::from(vec!["  ".into(), text.into()])));
+    lines.extend(texts.map(|(text, goes_on)| {
+        let mut line = Line::from(vec![decoration("  "), text.into()]);
+        line.spans.extend(goes_on.then(|| line_break(false)));
+        line
+    }));
     (lines, hidden)
 }
 
@@ -567,12 +591,12 @@ fn format(
         }
         if hidden > 0 {
             let plural = if hidden == 1 { "" } else { "s" };
-            let button = switch(&format!(" + {hidden} line{plural} "));
+            let button = switch_row(&format!(" + {hidden} line{plural} "));
             match fold {
-                Some(row) => result[row] = button.into(),
+                Some(row) => result[row] = button,
                 None => {
                     fold = Some(result.len());
-                    result.push(button.into());
+                    result.push(button);
                 }
             }
         }
@@ -586,7 +610,7 @@ fn format(
 
     if is_open && (title.is_alone && !body.is_empty() || is_longer()) {
         fold = Some(result.len());
-        result.push(switch(" \u{2212} show less ").into());
+        result.push(switch_row(" \u{2212} show less "));
     }
     let count = lines.len();
     for (index, mut line) in result.into_iter().enumerate() {
@@ -594,7 +618,7 @@ fn format(
             (0, 4) => format!("  {RESULT_MARK}"),
             _ => " ".repeat(indent),
         };
-        line.spans.insert(0, space.fg(theme::QUIET));
+        line.spans.insert(0, decoration(space.fg(theme::QUIET)));
         lines.push(line);
     }
     let switches = fold.map(|row| vec![0, count + row]);
@@ -617,20 +641,19 @@ fn number(line: &DiffLine) -> Option<u32> {
 impl Body<'_> {
     fn rows(&self, width: usize) -> Vec<Line<'static>> {
         let plain = |text: &str, color: Color| {
-            let mut lines = wrap(text, width);
+            let mut lines = wrap_lines(text, width, Style::new().fg(color));
             if lines.is_empty() {
-                lines.push(String::new());
+                lines.push(Line::default());
             }
-            let lines = lines.into_iter();
-            lines.map(|line| line.fg(color).into()).collect()
+            lines
         };
-        let left_out = |lines: usize| {
+        let missing = |lines: usize| {
             let text = format!("\u{2026} {lines} lines are only in the files of the run");
             plain(&text, theme::QUIET)
         };
         match self {
             Self::Text(text, color) => plain(text, *color),
-            Self::LeftOut(lines) | Self::Diff(DiffLine::LeftOut(lines), _) => left_out(*lines),
+            Self::LeftOut(lines) | Self::Diff(DiffLine::LeftOut(lines), _) => missing(*lines),
             Self::MoreFiles(1) => plain("1 more file changed", theme::SECONDARY),
             Self::MoreFiles(files) => {
                 plain(&format!("{files} more files changed"), theme::SECONDARY)
@@ -644,11 +667,13 @@ impl Body<'_> {
                     StepState::Open => ("\u{25cb}", theme::WAITING, theme::SECONDARY),
                 };
                 let mut mark = mark;
-                let lines = wrap(text, width.saturating_sub(2)).into_iter();
-                let lines = lines.map(|line| {
+                let style = Style::new().fg(text_color);
+                let lines = wrap_lines(text, width.saturating_sub(2), style).into_iter();
+                let lines = lines.map(|mut line| {
                     let mark = std::mem::replace(&mut mark, " ");
-                    let mark = mark.fg(color).bold();
-                    Line::from(vec![mark, " ".into(), line.fg(text_color)])
+                    let mark = decoration(mark.fg(color).bold());
+                    line.spans.splice(0..0, [mark, decoration(" ")]);
+                    line
                 });
                 lines.collect()
             }
@@ -688,7 +713,8 @@ fn diff_rows(line: &DiffLine, columns: usize, width: usize) -> Vec<Line<'static>
         DiffLine::Same(_, text) => (" ", text, theme::SECONDARY, None),
         DiffLine::Gap | DiffLine::LeftOut(_) => {
             let space = " ".repeat(columns.saturating_sub(1));
-            return vec![format!("{space}\u{22ee}").fg(theme::QUIET).into()];
+            let mark = format!("{space}\u{22ee}").fg(theme::QUIET);
+            return vec![vec![left_out(), decoration(mark)].into()];
         }
     };
     // Without any numbers, there is no column for them.
@@ -699,30 +725,28 @@ fn diff_rows(line: &DiffLine, columns: usize, width: usize) -> Vec<Line<'static>
         None => " ".repeat(columns),
     };
     let mut sign = sign;
-    let mut texts = wrap(text, room);
+    let mut texts = wrap_marked(text, room);
     if texts.is_empty() {
-        texts.push(String::new());
+        texts.push((String::new(), false));
     }
-    let rows = texts.into_iter().map(|text| {
-        // The space after the last word can be outside of the row.
-        let is_wide = last_width(&text) > room;
-        let text = if is_wide { text.trim_end() } else { &text };
-
+    let rows = texts.into_iter().map(|(text, goes_on)| {
         let start = std::mem::replace(&mut start, " ".repeat(columns));
         let sign = std::mem::replace(&mut sign, " ");
-        let free = room.saturating_sub(last_width(text));
+        // The space after the last word can be outside of the row.
+        let free = room.saturating_sub(last_width(&text));
         let style = match background {
             Some(background) => Style::new().bg(background),
             None => Style::new(),
         };
-        Line::from(vec![
-            Span::styled(
-                format!("{start}{}", " ".repeat(gap)),
-                style.fg(theme::SECONDARY),
-            ),
-            Span::styled(format!("{sign} "), style.fg(color)),
-            Span::styled(format!("{text}{}", " ".repeat(free)), style.fg(theme::TEXT)),
-        ])
+        let number = format!("{start}{}", " ".repeat(gap));
+        let mut line = Line::from(vec![
+            decoration(Span::styled(number, style.fg(theme::SECONDARY))),
+            decoration(Span::styled(format!("{sign} "), style.fg(color))),
+            Span::styled(text, style.fg(theme::TEXT)),
+            decoration(Span::styled(" ".repeat(free), style)),
+        ]);
+        line.spans.extend(goes_on.then(|| line_break(false)));
+        line
     });
     rows.collect()
 }

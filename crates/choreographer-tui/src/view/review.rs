@@ -1,10 +1,11 @@
 //! Finished work, and the user's comments on it.
 
-use super::{UNSENT, cut, draw_rows, draw_scrollbar, from_edge, wrap};
+use super::{UNSENT, cut, draw_recorded, draw_scrollbar, from_edge, wrap, wrap_lines};
 use crate::app::App;
 use crate::form::Purpose;
 use crate::mouse::Target;
 use crate::review::{Kind, Marks, Reviewing};
+use crate::selection::{Region, decoration, is_line_break, left_out};
 use crate::theme::{self, Color};
 use choreographer_core::assignment::Fit;
 use ratatui::Frame;
@@ -83,12 +84,27 @@ pub fn draw_review(frame: &mut Frame<'_>, app: &App, reviewing: &Reviewing, area
     let end = cut.or_else(|| lines.last().map(|(index, _)| index + 1));
     let end = end.unwrap_or(reviewing.rows.len());
     let visible = (end - top).max(1);
-    let lines = lines.into_iter().map(|(_, line)| {
-        let mut line = line;
-        line.spans.insert(0, " ".into());
-        line
+    // The rows up to the start of a selection, which can be far away.
+    let anchor = app.selecting.borrow().anchor(Region::Details);
+    let last = lines.last().map_or(top, |(index, _)| *index);
+    let anchor = anchor.map_or(top, |(row, _)| row as usize);
+    let with_index = |index| row_with_comment(index).into_iter().map(move |l| (index, l));
+    let before: Vec<_> = (anchor.min(top)..top).flat_map(with_index).collect();
+    let after = last + 1..(anchor + 1).min(reviewing.rows.len());
+    let first = before.len();
+    let lines = before
+        .into_iter()
+        .chain(lines)
+        .chain(after.flat_map(with_index));
+    let mut previous = (usize::MAX, 0);
+    let lines = lines.map(|(index, mut line)| {
+        let same = previous.0 == index;
+        previous = (index, if same { previous.1 + 1 } else { 0 });
+        line.spans.insert(0, decoration(" "));
+        ((index as i64, previous.1), line)
     });
-    draw_rows(frame, lines.collect(), wide);
+    let lines: Vec<_> = lines.collect();
+    draw_recorded(frame, app, Region::Details, &lines, first, wide);
     draw_scrollbar(frame, inner, top, visible, reviewing.rows.len());
 }
 
@@ -149,10 +165,12 @@ fn row_with_comment(
         }
     }
     let mut add = |comment: &str, style: Style| {
-        let comment = wrap(comment, width.saturating_sub(MARGIN + 2)).into_iter();
-        lines.extend(comment.map(|line| {
-            let bar = "\u{2503}";
-            Line::from(format!("{:MARGIN$}{bar} {line}", "")).style(style)
+        let width = width.saturating_sub(MARGIN + 2);
+        let comment = wrap_lines(comment, width, Style::new()).into_iter();
+        lines.extend(comment.map(|mut line| {
+            let bar = decoration(format!("{:MARGIN$}\u{2503} ", ""));
+            line.spans.insert(0, bar);
+            line.style(style)
         }));
     };
     if let Some(comment) = reviewing.comments.get(&index) {
@@ -193,7 +211,7 @@ fn row_lines(app: &App, reviewing: &Reviewing, index: usize, width: usize) -> Ve
         Kind::File => {
             let style = Style::new().fg(theme::HEADING).bg(theme::SECTION).bold();
             let mut lines = plain(&row.text, width, style);
-            lines.insert(0, Line::default());
+            lines.insert(0, left_out().into());
             return lines;
         }
         Kind::Hunk => return plain(&row.text, width, Style::new().fg(theme::LOCATION)),
@@ -223,7 +241,8 @@ fn row_lines(app: &App, reviewing: &Reviewing, index: usize, width: usize) -> Ve
         };
         let number = margin(&mut number).fg(theme::SECONDARY);
         let sign = margin(&mut sign).fg(color).bold();
-        line.spans.splice(0..0, [number, sign]);
+        line.spans
+            .splice(0..0, [decoration(number), decoration(sign)]);
         line
     });
     text.collect()
@@ -231,12 +250,11 @@ fn row_lines(app: &App, reviewing: &Reviewing, index: usize, width: usize) -> Ve
 
 /// An empty text is still a line.
 fn plain(text: &str, width: usize, style: Style) -> Vec<Line<'static>> {
-    let mut lines = wrap(text, width);
+    let mut lines = wrap_lines(text, width, Style::new());
     if lines.is_empty() {
-        lines.push(String::new());
+        lines.push(Line::default());
     }
-    let lines = lines.into_iter();
-    lines.map(|line| Line::styled(line, style)).collect()
+    lines.into_iter().map(|line| line.style(style)).collect()
 }
 
 /// Whether these are words that changed within a line.
@@ -253,7 +271,8 @@ fn mark(lines: &mut [Line<'static>], code: &str, marks: &Marks, changed: Color) 
     let mut place = 0;
     let mut spaces = 0;
     for line in lines {
-        let text = std::mem::take(&mut line.spans);
+        let mut text = std::mem::take(&mut line.spans);
+        let goes_on = text.pop_if(|span| is_line_break(span));
         let text: String = text.iter().map(|span| &*span.content).collect();
         for symbol in text.graphemes(true) {
             let mut style = Style::new();
@@ -279,6 +298,7 @@ fn mark(lines: &mut [Line<'static>], code: &str, marks: &Marks, changed: Color) 
                 place += symbol.len();
             }
         }
+        line.spans.extend(goes_on);
     }
 }
 

@@ -10,7 +10,11 @@ fn lines(source: &str, width: usize) -> Vec<String> {
 fn styled(source: &str) -> Vec<(String, Option<theme::Color>, Modifier)> {
     let lines = Markdown::default().format(source, 80);
     let spans = lines.iter().flat_map(|line| line.spans.iter());
-    let spans = spans.filter(|span| span.style != Style::new());
+    // What marks a line for copying changes nothing on the screen.
+    let spans = spans.filter(|span| {
+        let style = span.style;
+        style.fg.is_some() || !style.add_modifier.is_empty()
+    });
     let parts = spans.map(|span| {
         let style = span.style;
         (span.content.to_string(), style.fg, style.add_modifier)
@@ -27,8 +31,12 @@ fn links(source: &str, width: usize) -> Vec<(String, String)> {
         let Some(mark) = span.style.underline_color else {
             continue;
         };
+        // The others are buttons.
+        let Some((number, address)) = markdown.links().find(mark) else {
+            assert!(markdown.links().code(mark).is_some());
+            continue;
+        };
         assert!(span.style.add_modifier.contains(Modifier::UNDERLINED));
-        let (number, address) = markdown.links().find(mark).unwrap();
         match found.iter_mut().find(|link| link.0 == number) {
             Some(link) => link.1 = format!("{}/{}", link.1, span.content),
             None => found.push((number, span.content.to_string(), address.as_str().into())),
@@ -157,6 +165,7 @@ fn code_keeps_its_spaces_and_shows_where_it_wraps() {
         lines(source, 12),
         [
             "Run:",
+            "\u{2502}  Copy ",
             "\u{2502} if a:",
             "\u{2502}     b  c",
             "\u{2502} ",
@@ -170,6 +179,7 @@ fn code_keeps_its_spaces_and_shows_where_it_wraps() {
         lines("- a\n  ```\n  **b**\n\n  <c>", 20),
         [
             "\u{2022} a",
+            "  \u{2502}  Copy ",
             "  \u{2502} **b**",
             "  \u{2502} ",
             "  \u{2502} <c>"
@@ -430,7 +440,8 @@ fn every_line_knows_where_it_comes_from() {
         .map(|line| line.trim_matches([' ', '\u{2502}']).to_owned());
     let shown: Vec<_> = shown.zip(found.iter().copied()).collect();
     let source: Vec<_> = source.lines().collect();
-    for (line, origin) in &shown {
+    let has_text = |line: &&(String, usize)| line.0 != "Copy";
+    for (line, origin) in shown.iter().filter(has_text) {
         let word = line.split(' ').next_back().unwrap_or_default();
         let is_rule = line.contains('\u{2500}');
         assert!(is_rule || source[*origin].contains(word), "{shown:?}");
@@ -506,4 +517,37 @@ fn colored_code_wraps_like_other_code() {
             ["rust", ""].map(|info| lines(&format!("```{info}\n{code}\n```"), width));
         assert_eq!(colored, plain);
     }
+}
+
+/// What the buttons for code copy.
+fn codes(source: &str, width: usize) -> Vec<String> {
+    let markdown = Markdown::default();
+    let lines = markdown.format(source, width);
+    let spans = lines.iter().flat_map(|line| line.spans.iter());
+    let marks = spans.filter_map(|span| span.style.underline_color);
+    let codes = marks.filter_map(|mark| markdown.links().code(mark));
+    codes.map(|code| code.to_string()).collect()
+}
+
+#[test]
+fn a_button_copies_code_as_it_was_written() {
+    let long = "x".repeat(300);
+    let code = format!("if a:\n\tb\t c\n\n  日本\t🎉  \n{long}\n    \tend");
+    for width in [200, 40, 12, 3] {
+        let fenced = format!("Run:\n```sh\n{code}\n```\nand\n\n```\n\n```");
+        assert_eq!(codes(&fenced, width), [code.as_str()], "{width}");
+        assert_eq!(codes(&fenced.replace('\n', "\r\n"), width), [code.as_str()]);
+        // The spaces of the list and the bar of the quote are no part of it.
+        for start in ["  ", "> "] {
+            let inside = code.replace('\n', &format!("\n{start}"));
+            let inside = format!("{start}```\n{start}{inside}\n{start}```");
+            let source = inside.replacen("  ", "- ", usize::from(start == "  "));
+            assert_eq!(codes(&source, width), [code.as_str()], "{source}");
+        }
+    }
+    assert_eq!(codes("a\n\n    one\n    \ttwo\n\nb", 40), ["one\n\ttwo"]);
+    assert_eq!(codes("```\na\x1b[1m\u{202e}b\n```", 40), ["a[1mb"]);
+    let last = last_code("```\none\n```\n```\ntwo\n```\n[a](https://a.example)");
+    assert_eq!(last.as_deref(), Some("two"));
+    assert_eq!(last_code("no `code`"), None);
 }

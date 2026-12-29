@@ -6,6 +6,7 @@
 mod activity;
 mod app;
 mod board;
+mod clipboard;
 mod editor;
 mod form;
 mod graph;
@@ -21,6 +22,7 @@ mod queue;
 mod review;
 mod rows;
 mod scroll;
+mod selection;
 mod theme;
 mod view;
 
@@ -133,6 +135,7 @@ fn run_in(paths: &Paths, client: Client, path: PathBuf, notifier: &mut Notifier)
             false => REDRAW,
         };
         let idle = notifier.idle(now).unwrap_or(redraw);
+        let idle = app.idle(now).map_or(idle, |moves| idle.min(moves));
         let input = match inputs.recv_timeout(idle.min(redraw)) {
             Err(RecvTimeoutError::Timeout) => Input::Redraw,
             other => other.map_err(io::Error::other)?,
@@ -165,6 +168,7 @@ fn run_in(paths: &Paths, client: Client, path: PathBuf, notifier: &mut Notifier)
             app.panes.release();
         }
         layout.update(&mut app);
+        app.scroll_selection(Instant::now());
         for action in actions {
             match action {
                 Action::Quit => return Ok(()),
@@ -183,6 +187,9 @@ fn run_in(paths: &Paths, client: Client, path: PathBuf, notifier: &mut Notifier)
                         // Nobody receives it if the TUI has ended.
                         let _ = outbox.send(Input::Message(Box::new(message)));
                     });
+                }
+                Action::Copy(text) => {
+                    execute!(io::stdout(), Print(clipboard::sequence(&text)))?;
                 }
                 Action::Reconnect { start } => {
                     sender = None;

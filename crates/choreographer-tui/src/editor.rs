@@ -85,6 +85,21 @@ impl Editor {
         self.area.lines().join("\n")
     }
 
+    pub fn selected_text(&self) -> Option<String> {
+        let ((first, start), (last, end)) = self.selection()?;
+        let lines = self.area.lines()[first..=last].iter().enumerate();
+        let lines = lines.map(|(index, line)| {
+            let to = if first + index == last {
+                end
+            } else {
+                usize::MAX
+            };
+            let from = if index == 0 { start } else { 0 };
+            line.chars().take(to).skip(from).collect::<String>()
+        });
+        Some(lines.collect::<Vec<_>>().join("\n"))
+    }
+
     /// Puts text in the place of the selection, or at the cursor.
     pub fn insert(&mut self, text: &str) {
         self.changed();

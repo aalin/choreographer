@@ -173,7 +173,7 @@ fn states() -> Vec<(State, &'static str)> {
     ]
 }
 
-const KEYS: [(&str, &[(&str, &str)]); 8] = [
+const KEYS: [(&str, &[(&str, &str)]); 9] = [
     (
         "Everywhere",
         &[
@@ -347,6 +347,35 @@ const KEYS: [(&str, &[(&str, &str)]); 8] = [
         ],
     ),
     (
+        "Copy text",
+        &[
+            (
+                "Copy",
+                "the button above a block of code copies all of it, exactly as it was written",
+            ),
+            ("C", "copy the newest code of the conversation"),
+            (
+                "drag",
+                "select text in the conversation, the details or a review. It is copied when you \
+                 release the button. Go beyond the edge of the pane to scroll",
+            ),
+            (
+                "double click",
+                "copy a word, a path or an option. A third click copies the whole line",
+            ),
+            ("esc, click", "remove the selection"),
+            (
+                "ctrl+c",
+                "copy what is selected in a text box. Without a selection, it leaves",
+            ),
+            (
+                "nothing arrives",
+                "the terminal must allow programs to write to the clipboard, see the README. \
+                 Otherwise select with the terminal, see below",
+            ),
+        ],
+    ),
+    (
         "Mouse",
         &[
             (
@@ -354,7 +383,11 @@ const KEYS: [(&str, &[(&str, &str)]); 8] = [
                 "panes, tasks, cards, lines of a review, boxes of the graph, and every button. \u{25b8} marks what \
                  is open",
             ),
-            ("click again", "open what is selected"),
+            (
+                "click again",
+                "open what is selected. In a review, wait a moment, because a double click selects \
+                 a word",
+            ),
             (
                 "click + 34 lines",
                 "in the output, open this result. A click on its title or on show less closes it",
@@ -387,8 +420,8 @@ const KEYS: [(&str, &[(&str, &str)]); 8] = [
                 "in the title of a pane, hide it. At the edge of the screen, show it again",
             ),
             (
-                "select text",
-                "hold shift, or option or fn in some terminals",
+                "with the terminal",
+                "hold shift, or option or fn in some terminals, to select whole lines of the screen",
             ),
         ],
     ),

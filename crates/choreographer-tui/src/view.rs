@@ -23,6 +23,7 @@ use crate::form::{Form, Purpose};
 use crate::mouse::{Area, Target};
 use crate::panes::{self, Columns, Pane, Place};
 use crate::scroll::{Follow, thumb};
+use crate::selection::{Key, Region, decoration, line_break};
 use crate::theme;
 use choreographer_core::assignment::{Assignment, AssignmentState, Question, Respondent};
 use ratatui::Frame;
@@ -46,6 +47,7 @@ const MORE: Hint = ("page up/down", "scroll");
 
 pub fn draw(frame: &mut Frame<'_>, app: &App) {
     app.hits.borrow_mut().clear();
+    app.selecting.borrow_mut().start_frame();
     app.trail.is_drawn.set(false);
     app.markdown.start_frame();
     let base = Style::new().fg(theme::TEXT).bg(theme::BACKGROUND);
@@ -321,7 +323,8 @@ fn draw_usage(frame: &mut Frame<'_>, app: &App, area: Rect) -> u16 {
 /// number that grows and never changes.
 fn draw_growing(
     frame: &mut Frame<'_>,
-    entries: Vec<(i64, Vec<Line<'_>>)>,
+    app: &App,
+    entries: Vec<(i64, Vec<Line<'static>>)>,
     follow: &Follow,
     area: Rect,
 ) -> Option<&'static str> {
@@ -330,8 +333,70 @@ fn draw_growing(
         .map(|(id, lines)| (*id, lines.len()))
         .collect();
     let first = follow.first(&sizes, area.height as usize);
-    let lines = entries.into_iter().flat_map(|(_, lines)| lines).collect();
-    draw_lines(frame, lines, first, area)
+    let lines: Vec<_> = entries.into_iter().flat_map(|(_, lines)| lines).collect();
+    draw_text(frame, app, Region::Details, &sizes, first, area, |range| {
+        lines[range].to_vec()
+    })
+}
+
+/// Like [`draw_lines`], for a text that the mouse can select.
+fn draw_selectable(
+    frame: &mut Frame<'_>,
+    app: &App,
+    region: Region,
+    lines: &[Line<'static>],
+    first: usize,
+    area: Rect,
+) -> Option<&'static str> {
+    draw_text(
+        frame,
+        app,
+        region,
+        &[(0, lines.len())],
+        first,
+        area,
+        |range| lines[range].to_vec(),
+    )
+}
+
+/// Draws a text that the mouse can select. `entries` have a number that never changes and a count
+/// of lines, and `lines` builds the lines that are needed.
+fn draw_text(
+    frame: &mut Frame<'_>,
+    app: &App,
+    region: Region,
+    entries: &[(i64, usize)],
+    first: usize,
+    area: Rect,
+    lines: impl FnOnce(std::ops::Range<usize>) -> Vec<Line<'static>>,
+) -> Option<&'static str> {
+    let height = area.height as usize;
+    let count: usize = entries.iter().map(|(_, lines)| lines).sum();
+    let range = (app.selecting.borrow()).window(region, entries, first, height);
+    let start = range.start;
+    let keys = entries
+        .iter()
+        .flat_map(|(id, lines)| (0..*lines).map(|line| (*id, line)));
+    let keys = keys.skip(start);
+    let lines: Vec<_> = keys.zip(lines(range)).collect();
+    draw_recorded(frame, app, region, &lines, first - start, area);
+    draw_scrollbar(frame, area, first, height, count);
+    (count > height).then_some(MORE.0)
+}
+
+/// Draws lines from `first` on, and records all of them for the mouse.
+fn draw_recorded(
+    frame: &mut Frame<'_>,
+    app: &App,
+    region: Region,
+    lines: &[(Key, Line<'static>)],
+    first: usize,
+    area: Rect,
+) {
+    let visible = lines.iter().skip(first).take(area.height.into());
+    draw_rows(frame, visible.map(|(_, line)| line.clone()).collect(), area);
+    let mut selecting = app.selecting.borrow_mut();
+    selecting.record(frame.buffer_mut(), region, area, lines, first);
 }
 
 /// Where a text starts that is read from its start. This also limits how far one can scroll.
@@ -384,7 +449,8 @@ fn question_lines(app: &App, question: &Question, width: usize) -> Vec<Line<'sta
         }
         for mut line in option {
             let empty = Span::raw(" ".repeat(indent));
-            line.spans.insert(0, std::mem::replace(&mut number, empty));
+            let number = std::mem::replace(&mut number, decoration(empty));
+            line.spans.insert(0, number);
             lines.push(line);
         }
     }
@@ -402,8 +468,7 @@ fn question_lines(app: &App, question: &Question, width: usize) -> Vec<Line<'sta
         Respondent::User => theme::NEEDS_YOU,
         Respondent::Planner => {
             let text = "The planner looks at this first, but you can answer too.";
-            let text = wrap(text, width).into_iter();
-            lines.extend(text.map(|line| Line::from(line.fg(theme::WORKING))));
+            lines.extend(wrap_lines(text, width, Style::new().fg(theme::WORKING)));
             theme::WORKING
         }
     };
@@ -413,7 +478,7 @@ fn question_lines(app: &App, question: &Question, width: usize) -> Vec<Line<'sta
 /// Marks all lines of a text with a bar, whose color has a meaning. It takes two columns.
 fn with_bar(mut lines: Vec<Line<'static>>, color: theme::Color) -> Vec<Line<'static>> {
     for line in &mut lines {
-        line.spans.insert(0, "\u{258e} ".fg(color));
+        line.spans.insert(0, decoration("\u{258e} ".fg(color)));
     }
     lines
 }
@@ -655,6 +720,24 @@ fn is_unsent(app: &App, selection: Selection) -> bool {
 
 /// Breaks text into lines of at most `width` columns, between words if possible.
 fn wrap(text: &str, width: usize) -> Vec<String> {
+    let lines = wrap_marked(text, width).into_iter();
+    lines.map(|(line, _)| line).collect()
+}
+
+/// Like [`wrap`], for a text that the mouse can select.
+fn wrap_lines(text: &str, width: usize, style: Style) -> Vec<Line<'static>> {
+    let lines = wrap_marked(text, width).into_iter();
+    let lines = lines.map(|(line, goes_on)| {
+        let mut line = Line::from(Span::styled(line, style));
+        // The space at which it was broken is still there.
+        line.spans.extend(goes_on.then(|| line_break(false)));
+        line
+    });
+    lines.collect()
+}
+
+/// The lines, and whether each goes on in the next one.
+fn wrap_marked(text: &str, width: usize) -> Vec<(String, bool)> {
     let columns = |text: &str| Span::raw(text).width();
     let mut lines = Vec::new();
     for line in text.replace('\t', "    ").lines() {
@@ -662,7 +745,7 @@ fn wrap(text: &str, width: usize) -> Vec<String> {
         for word in line.split_inclusive(' ') {
             let fits = |current: &str| columns(current) + columns(word.trim_end()) <= width;
             if !current.is_empty() && !fits(&current) {
-                lines.push(std::mem::take(&mut current));
+                lines.push((std::mem::take(&mut current), true));
             }
             if fits(&current) {
                 current.push_str(word);
@@ -672,12 +755,12 @@ fn wrap(text: &str, width: usize) -> Vec<String> {
                 let next = columns(character.encode_utf8(&mut [0; 4]));
                 let is_full = columns(&current) + next > width && !current.is_empty();
                 if is_full && character != ' ' {
-                    lines.push(std::mem::take(&mut current));
+                    lines.push((std::mem::take(&mut current), true));
                 }
                 current.push(character);
             }
         }
-        lines.push(current);
+        lines.push((current, false));
     }
     lines
 }
@@ -746,6 +829,10 @@ fn footer_message(app: &App, screen: Rect) -> (Vec<Line<'static>>, Vec<Hint>) {
     };
     if app.confirming.is_some() {
         return quiet(" y answers the question with yes, and any other key with no.");
+    }
+    if let Some(copied) = &app.copied {
+        let text = cut(&format!(" {copied}"), screen.width.into());
+        return (vec![text.fg(theme::DONE).bold().into()], Vec::new());
     }
     let (message, color) = match &app.notice {
         Some(notice) => (notice.as_str(), theme::FAILED),
@@ -1188,7 +1275,11 @@ pub(crate) mod tests {
 
     /// Clicks in the middle of a text on the screen.
     pub fn click(app: &mut App, text: &str) -> Vec<Action> {
-        mouse(app, text, MouseEventKind::Down(MouseButton::Left))
+        let mut actions = mouse(app, text, MouseEventKind::Down(MouseButton::Left));
+        let button = MouseEventKind::Up(MouseButton::Left);
+        let position = app.last_pressed();
+        actions.extend(app.update(at((position.x, position.y), button)));
+        actions
     }
 
     fn mouse(app: &mut App, text: &str, kind: MouseEventKind) -> Vec<Action> {
@@ -1263,12 +1354,10 @@ pub(crate) mod tests {
     }
 
     pub fn click_at(app: &mut App, column: u16, row: u16) -> Vec<Action> {
-        app.update(Message::Mouse(MouseEvent {
-            kind: MouseEventKind::Down(MouseButton::Left),
-            column,
-            row,
-            modifiers: KeyModifiers::NONE,
-        }))
+        let button = MouseButton::Left;
+        let kinds = [MouseEventKind::Down(button), MouseEventKind::Up(button)].into_iter();
+        let actions = kinds.flat_map(|kind| app.update(at((column, row), kind)));
+        actions.collect()
     }
 
     #[test]
@@ -1384,7 +1473,7 @@ pub(crate) mod tests {
         let mut app = opened(ProjectState::Active, &[]);
         app.help = true;
         for width in [120, 40] {
-            let shown = sized(&app, width, 350);
+            let shown = sized(&app, width, 400);
             for text in [
                 "\u{25c6} needs your review",
                 "\u{25cb} after 2, 3",
@@ -1685,6 +1774,8 @@ pub(crate) mod tests {
         click(&mut app, "11 + -- new");
         assert!(app.form.is_none());
         let cursor = app.reviewing().unwrap().cursor;
+        // A second click at once would select a word.
+        app.selecting.get_mut().forget_clicks();
         click(&mut app, "11 + -- new");
         let purpose = app.form.map(|form| form.purpose);
         assert_eq!(
@@ -2548,7 +2639,7 @@ pub(crate) mod tests {
             .map(|kind| app.update(at(place, kind(MouseButton::Left))))
     }
 
-    fn at((column, row): (u16, u16), kind: MouseEventKind) -> Message {
+    pub fn at((column, row): (u16, u16), kind: MouseEventKind) -> Message {
         let modifiers = KeyModifiers::NONE;
         Message::Mouse(MouseEvent {
             kind,
@@ -2749,7 +2840,8 @@ pub(crate) mod tests {
         ] {
             let events = events.into_iter();
             let actions = events.flat_map(|(place, kind)| app.update(at(place, kind)));
-            assert_eq!(actions.count(), expected);
+            let opened = actions.filter(|action| matches!(action, Action::Open(_)));
+            assert_eq!(opened.count(), expected);
         }
         // With a key, the click belongs to the terminal.
         for kind in [MouseEventKind::Down(button), MouseEventKind::Up(button)] {

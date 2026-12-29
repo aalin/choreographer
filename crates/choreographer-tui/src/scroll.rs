@@ -8,6 +8,8 @@ use std::cell::{Cell, RefCell};
 pub struct Follow {
     /// The entry at the top and the line in it. Nothing if the newest lines are shown.
     top: Cell<Option<(i64, usize)>>,
+    /// The text does not move by itself. If it was at the end before, this is where that was.
+    held: Cell<Option<Option<(i64, usize)>>>,
     /// How far the user moved since the last drawing. A positive step shows what is further down.
     step: Cell<isize>,
     /// What was at the top of the last drawing, also at the end of the text.
@@ -24,6 +26,26 @@ impl Follow {
         self.seen.set(None);
         self.top.set(None);
         self.step.set(0);
+    }
+
+    /// Keeps the text where it is while something new arrives, or lets it go on afterwards.
+    pub fn hold_while(&self, holds: bool) {
+        if holds == self.held.get().is_some() {
+            return;
+        }
+        if holds {
+            let end = self.seen.get().filter(|_| self.top.get().is_none());
+            self.held.set(Some(end));
+            self.top.set(self.top.get().or(end));
+        } else if self
+            .held
+            .take()
+            .flatten()
+            .is_some_and(|end| self.top.get() == Some(end))
+        {
+            // Nobody has scrolled.
+            self.top.set(None);
+        }
     }
 
     pub fn move_by(&self, step: isize) {
@@ -57,7 +79,8 @@ impl Follow {
         };
         let top = entries.iter().find_map(&mut at);
         self.seen.set(top);
-        self.top.set(top.filter(|_| first < hidden));
+        let is_held = self.held.get().is_some();
+        self.top.set(top.filter(|_| is_held || first < hidden));
         first
     }
 }

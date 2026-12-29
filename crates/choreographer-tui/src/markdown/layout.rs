@@ -1,5 +1,6 @@
 //! Breaks formatted text into lines, and puts tables into the available width.
 
+use crate::selection::{decoration, is_line_break, line_break};
 use crate::theme;
 use pulldown_cmark::Alignment;
 use ratatui::style::{Style, Stylize};
@@ -70,14 +71,18 @@ pub fn wrap(spans: &[Span<'static>], width: usize) -> Vec<Spans> {
     for word in symbols.split_inclusive(Symbol::is_space) {
         let size = columns(trimmed(word));
         if !line.is_empty() && used + size > width {
-            lines.push(joined(trimmed(&line)));
+            let mut full = joined(trimmed(&line));
+            full.push(line_break(true));
+            lines.push(full);
             line.clear();
             used = 0;
         }
         for symbol in word {
             // Only a word that is too long for a line gets here with a full one.
             if used > 0 && used + symbol.width > width && !symbol.is_space() {
-                lines.push(joined(&line));
+                let mut full = joined(&line);
+                full.push(line_break(false));
+                lines.push(full);
                 line.clear();
                 used = 0;
             }
@@ -108,13 +113,15 @@ pub fn wrap_code(spans: &[Span<'static>], width: usize) -> Vec<Spans> {
         let end = start + fits.count().max(1).min(rest.len());
         let mut spans = joined(&symbols[start..end]);
         if !mark.is_empty() {
-            spans.insert(0, mark.fg(theme::SECONDARY));
+            spans.insert(0, decoration(mark.fg(theme::SECONDARY)));
         }
-        lines.push(spans);
         start = end;
         if start >= symbols.len() {
+            lines.push(spans);
             return lines;
         }
+        spans.push(line_break(false));
+        lines.push(spans);
     }
 }
 
@@ -176,7 +183,9 @@ pub fn table(
                 if index > 0 {
                     spans.push(SEPARATOR.fg(theme::SECONDARY));
                 }
-                let text = cell.get(line).cloned().unwrap_or_default();
+                let mut text = cell.get(line).cloned().unwrap_or_default();
+                // The other columns are between its lines.
+                text.retain(|span| !is_line_break(span));
                 let free = widths[index].saturating_sub(width(&text));
                 let left = match alignments.get(index) {
                     Some(Alignment::Right) => free,
@@ -223,7 +232,7 @@ fn records(rows: &[Vec<Spans>], room: usize) -> Vec<(usize, Spans)> {
                 .enumerate()
             {
                 if part > 0 {
-                    line.insert(0, " ".repeat(INDENT).into());
+                    line.insert(0, decoration(" ".repeat(INDENT)));
                 }
                 lines.push((index, line));
             }

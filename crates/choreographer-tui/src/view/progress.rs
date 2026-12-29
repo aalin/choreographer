@@ -2,15 +2,16 @@
 //! wrapped or cut here.
 
 use super::style::CURRENT;
-use super::{cut, draw_lines, from_top, wrap};
+use super::{cut, draw_selectable, from_top, wrap_lines};
 use crate::app::App;
+use crate::selection::{Region, decoration};
 use crate::theme;
 use choreographer_core::assignment::{Assignment, AssignmentState};
 use choreographer_core::progress::{Note, WorkProgress};
 use jiff::{Timestamp, tz::TimeZone};
 use ratatui::Frame;
 use ratatui::layout::{Constraint, Layout, Rect};
-use ratatui::style::Stylize;
+use ratatui::style::{Style, Stylize};
 use ratatui::text::{Line, Span};
 
 /// The columns of a bar. Every step gets the same share, so few steps can make it shorter.
@@ -49,10 +50,10 @@ pub fn draw_above(frame: &mut Frame<'_>, app: &App, work: &Assignment, area: Rec
         return area;
     }
     let line = "\u{2500}".repeat(area.width.into());
-    lines.push(line.fg(theme::LINE).into());
+    lines.push(decoration(line.fg(theme::LINE)).into());
     let height = Constraint::Length(lines.len() as u16);
     let [top, rest] = Layout::vertical([height, Constraint::Fill(1)]).areas(area);
-    draw_lines(frame, lines, 0, top);
+    draw_selectable(frame, app, Region::Progress, &lines, 0, top);
     rest
 }
 
@@ -112,7 +113,7 @@ pub fn draw_progress(
     let notes = work.progress.notes.iter().rev();
     lines.extend(notes.flat_map(|note| note_lines(app, note, &time, width, usize::MAX)));
     let first = from_top(lines.len(), &app.details_scroll, area);
-    draw_lines(frame, lines, first, area)
+    draw_selectable(frame, app, Region::Details, &lines, first, area)
 }
 
 fn heading(app: &App, work: &Assignment, width: usize) -> Option<Line<'static>> {
@@ -139,9 +140,9 @@ fn bar(app: &App, work: &Assignment, width: usize) -> Line<'static> {
         return cut(&text, width).fg(theme::SECONDARY).into();
     }
     Line::from(vec![
-        "\u{2588}".repeat(share * done).fg(color),
-        "\u{2591}".repeat(share * (count - done)).fg(theme::LINE),
-        " ".into(),
+        decoration("\u{2588}".repeat(share * done).fg(color)),
+        decoration("\u{2591}".repeat(share * (count - done)).fg(theme::LINE)),
+        decoration(" "),
         text.fg(theme::SECONDARY),
     ])
 }
@@ -191,7 +192,7 @@ fn note_lines(
     for (index, line) in lines.iter_mut().enumerate() {
         let start = match index {
             0 => format!("{time} ").fg(theme::HEADING),
-            _ => empty.clone().into(),
+            _ => decoration(empty.clone()),
         };
         line.spans.insert(0, start);
     }
@@ -208,11 +209,13 @@ fn beside(
     let start = mark.width() + 1;
     let text = text.replace(char::is_control, " ");
     let width = width.saturating_sub(start);
-    let lines = wrap(&text, width).into_iter();
-    let mut mark = Some(mark);
-    let lines = lines.map(|line| {
-        let mark = mark.take().unwrap_or_else(|| " ".repeat(start - 1).into());
-        Line::from(vec![mark, " ".into(), line.fg(color)])
+    let lines = wrap_lines(&text, width, Style::new().fg(color)).into_iter();
+    let mut mark = Some([mark, " ".into()]);
+    let lines = lines.map(|mut line| {
+        let empty = || [decoration(" ".repeat(start - 1)), decoration(" ")];
+        let mark = mark.take().unwrap_or_else(empty);
+        line.spans.splice(0..0, mark);
+        line
     });
     lines.collect()
 }

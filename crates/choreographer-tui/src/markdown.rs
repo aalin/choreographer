@@ -4,10 +4,12 @@
 //! a part of their styles, see [`crate::links`]. Text without Markdown looks as it was written:
 //! line breaks and empty lines stay.
 
-mod addresses;
+pub mod addresses;
+mod code;
 mod layout;
 
 use crate::links::{Address, Links, is_unsafe};
+use crate::selection::{decoration, is_decoration, is_line_break};
 use crate::theme;
 use choreographer_syntax::{Language, Lines, Token, highlight};
 use layout::Spans;
@@ -94,7 +96,16 @@ pub fn visible_lines(source: &str) -> Vec<usize> {
     lines
 }
 
+/// The code of the last block in a text, as it was written.
+pub fn last_code(source: &str) -> Option<Rc<str>> {
+    let links = Links::default();
+    let text = format(source, 80, &links);
+    let mut numbers = text.links.iter().rev();
+    numbers.find_map(|number| links.code(theme::mark(*number).underline_color?))
+}
+
 fn format(source: &str, width: usize, links: &Links) -> Text {
+    let written = source;
     let source = source.replace("\r\n", "\n").replace('\t', "    ");
     let source = source.replace(|c| c != '\n' && is_unsafe(c), "");
     let options =
@@ -104,6 +115,7 @@ fn format(source: &str, width: usize, links: &Links) -> Text {
     let mut definitions: Vec<_> = definitions.map(|(_, found)| found.span.clone()).collect();
     definitions.sort_by_key(|span| std::cmp::Reverse(span.start));
     let mut formatter = Formatter {
+        written,
         source: &source,
         breaks: source.match_indices('\n').map(|(at, _)| at).collect(),
         width,
@@ -185,6 +197,8 @@ struct Table {
 }
 
 struct Formatter<'a> {
+    /// Before anything was replaced. It has the same lines.
+    written: &'a str,
     source: &'a str,
     /// Where its lines end.
     breaks: Vec<usize>,
@@ -243,7 +257,7 @@ impl Formatter<'_> {
             Event::Rule => {
                 self.flush();
                 self.reach(range.start);
-                let line = "\u{2500}".repeat(self.room()).fg(theme::SECONDARY);
+                let line = decoration("\u{2500}".repeat(self.room()).fg(theme::SECONDARY));
                 self.add(vec![(self.line_at(range.start), vec![line])]);
                 self.finish(range);
             }
@@ -383,13 +397,19 @@ impl Formatter<'_> {
                 };
                 let code = block.text.replace(|c| c != '\n' && is_unsafe(c), "");
                 let room = self.room().saturating_sub(BAR.chars().count());
-                let mut lines = Vec::new();
                 let code = code.strip_suffix('\n').unwrap_or(&code);
                 let tokens = self.tokens(block.language, code);
+                let mut lines = Vec::new();
+                if !code.trim().is_empty() {
+                    let code = code::as_written(self.written, block.first_line, code);
+                    let (style, number) = self.links.add_code(&code);
+                    self.numbers.push(number);
+                    lines.push((block.first_line, code::button(style, room)));
+                }
                 for (index, line) in code.split('\n').enumerate() {
                     let tokens = tokens.get(index).map_or(&[][..], Vec::as_slice);
                     for mut spans in layout::wrap_code(&code_spans(line, tokens), room) {
-                        spans.insert(0, BAR.fg(theme::CODE));
+                        spans.insert(0, decoration(BAR.fg(theme::CODE)));
                         lines.push((block.first_line + index, spans));
                     }
                 }
@@ -609,16 +629,21 @@ impl Formatter<'_> {
     /// Adds finished lines with their origins, and with what the containers put before them.
     fn add(&mut self, lines: Vec<(usize, Spans)>) {
         let hidden = self.hidden_containers();
+        let mut goes_on = false;
         for (origin, line) in lines {
+            // Below a line that was broken, and before code, the space is not a part of the text.
+            let is_text = !goes_on && !line.first().is_some_and(is_decoration);
+            goes_on = line.iter().any(is_line_break);
             let last = self.origins.last().copied().unwrap_or(0);
             self.origins.push(origin.max(last));
             let mut spans = Vec::new();
             for (index, container) in self.containers.iter_mut().enumerate() {
                 let start = match container {
-                    Container::Quote => QUOTE.fg(theme::SECONDARY),
+                    Container::Quote => decoration(QUOTE.fg(theme::SECONDARY)),
                     Container::Item { marker, width } => match marker.take() {
                         Some(marker) => marker.fg(theme::SECONDARY),
-                        None => " ".repeat(*width).into(),
+                        None if is_text => " ".repeat(*width).into(),
+                        None => decoration(" ".repeat(*width)),
                     },
                 };
                 if index >= hidden {

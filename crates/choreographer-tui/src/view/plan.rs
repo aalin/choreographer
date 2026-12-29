@@ -3,14 +3,16 @@
 use super::related::{Linked, list_lines, reveal};
 use super::state::{self, State};
 use super::{
-    MORE, SELECTED, UNSENT, cut, draw_lines, draw_message, draw_rows, draw_scrollbar, form_height,
-    from_edge, from_top, is_unsent, message_form, style, usage, with_bar, wrap,
+    SELECTED, UNSENT, cut, draw_lines, draw_message, draw_rows, draw_scrollbar, draw_selectable,
+    draw_text, form_height, from_edge, from_top, is_unsent, message_form, style, usage, with_bar,
+    wrap, wrap_lines,
 };
 use crate::app::related::{List, Related};
 use crate::app::{App, Selection};
 use crate::mouse::Target;
 use crate::panes::Columns;
 use crate::queue::{Queue, ordinal};
+use crate::selection::{Region, decoration};
 use crate::theme;
 use choreographer_core::graph::{Detail, Kind, MilestoneId, Progress, Proposal, Task};
 use choreographer_core::protocol::{ChatMessage, Speaker, TaskState};
@@ -248,18 +250,19 @@ pub fn draw_task(
     let width = area.width as usize;
     let mut lines: Vec<Linked> = Vec::new();
     if let Some(title) = title {
-        let title = wrap(title, width).into_iter();
-        lines.extend(title.map(|line| (line.bold().into(), None)));
+        let title = wrap_lines(title, width, Style::new().bold()).into_iter();
+        lines.extend(title.map(|line| (line, None)));
         lines.push((Line::default(), None));
     }
     if let Some(usage) = app.work_on(task.id).and_then(|work| usage(app, work)) {
-        let usage = wrap(&format!("Usage: {usage}"), width).into_iter();
-        lines.extend(usage.map(|line| (line.fg(theme::SECONDARY).into(), None)));
+        let style = Style::new().fg(theme::SECONDARY);
+        let usage = wrap_lines(&format!("Usage: {usage}"), width, style).into_iter();
+        lines.extend(usage.map(|line| (line, None)));
         lines.push((Line::default(), None));
     }
     let plain = |text: &str| -> Vec<Linked> {
-        let lines = wrap(text, width).into_iter();
-        lines.map(|line| (line.into(), None)).collect()
+        let lines = wrap_lines(text, width, Style::new()).into_iter();
+        lines.map(|line| (line, None)).collect()
     };
     let formatted = |text: &str| -> Vec<Linked> {
         let lines = app.markdown.format(text, width);
@@ -332,8 +335,8 @@ pub fn draw_task(
             app.hits.borrow_mut().add(row, Target::Related(*related));
         }
     }
-    let lines = lines.into_iter().map(|(line, _)| line).collect();
-    draw_lines(frame, lines, first, area)
+    let lines: Vec<_> = lines.into_iter().map(|(line, _)| line).collect();
+    draw_selectable(frame, app, Region::Details, &lines, first, area)
 }
 
 pub fn draw_proposal(
@@ -343,17 +346,13 @@ pub fn draw_proposal(
     area: Rect,
 ) -> Option<&'static str> {
     let width = area.width as usize;
-    let mut lines: Vec<Line<'_>> = Vec::new();
+    let mut lines: Vec<Line<'static>> = Vec::new();
     lines.extend(app.markdown.format(&proposal.reason, width).iter().cloned());
     lines.push(Line::default());
     match &proposal.result {
         Err(problem) => {
             let text = format!("It does not fit the plan any more: {problem}");
-            lines.extend(
-                wrap(&text, width)
-                    .into_iter()
-                    .map(|line| line.fg(theme::FAILED).into()),
-            );
+            lines.extend(wrap_lines(&text, width, Style::new().fg(theme::FAILED)));
         }
         Ok(next) => {
             for difference in app.plan.graph.differences(next) {
@@ -363,11 +362,7 @@ pub fn draw_proposal(
                     Kind::Removed => ("-", theme::REMOVED),
                 };
                 let title = format!("{mark} {}", difference.title);
-                lines.extend(
-                    wrap(&title, width)
-                        .into_iter()
-                        .map(|line| line.fg(color).bold().into()),
-                );
+                lines.extend(wrap_lines(&title, width, Style::new().fg(color).bold()));
                 // The bar shows how far the difference reaches, also below a long text.
                 let mut add = |details| lines.extend(with_bar(details, color));
                 let width = width.saturating_sub(2);
@@ -377,7 +372,7 @@ pub fn draw_proposal(
                         Detail::Line(line)
                             if difference.kind == Kind::Added && line.starts_with("Title: ") => {}
                         Detail::Line(line) => {
-                            add(wrap(line, width).into_iter().map(Line::from).collect());
+                            add(wrap_lines(line, width, Style::new()));
                         }
                         Detail::Text { name, text, old } => {
                             if let Some(name) = name {
@@ -391,7 +386,7 @@ pub fn draw_proposal(
         }
     }
     let first = from_top(lines.len(), &app.details_scroll, area);
-    draw_lines(frame, lines, first, area)
+    draw_selectable(frame, app, Region::Details, &lines, first, area)
 }
 
 /// A text in a proposal. If it replaces another one, only the lines that are new are shown, but
@@ -405,10 +400,12 @@ fn text_lines(app: &App, text: &str, old: &str, width: usize) -> Vec<Line<'stati
     let content = |line: &Line<'static>| -> Vec<_> {
         let spans = line.spans.iter().map(|span| {
             let mut style = span.style;
-            let link = style.underline_color.take();
-            let link = link.and_then(|mark| app.markdown.links().find(mark));
+            let mark = style.underline_color.take();
+            let link = mark.and_then(|mark| app.markdown.links().find(mark));
             let address = link.map(|(_, address)| address.as_str().to_owned());
-            (span.content.clone(), style, address)
+            // A block that has changed keeps its button.
+            let code = mark.and_then(|mark| app.markdown.links().code(mark));
+            (span.content.clone(), style, address, code)
         });
         spans.collect()
     };
@@ -438,8 +435,8 @@ fn text_lines(app: &App, text: &str, old: &str, width: usize) -> Vec<Line<'stati
         }
     }
     if shown.is_empty() {
-        let hint = wrap("Nothing new. Something was removed or moved.", width).into_iter();
-        return hint.map(|line| line.fg(theme::SECONDARY).into()).collect();
+        let hint = "Nothing new. Something was removed or moved.";
+        return wrap_lines(hint, width, Style::new().fg(theme::SECONDARY));
     }
     if has_gap {
         shown.push(more());
@@ -483,25 +480,27 @@ pub fn draw_planner(frame: &mut Frame<'_>, app: &App, area: Rect) -> Option<&'st
     }
     let first = app.chat_follow.first(&sizes, height);
     // Only what is visible is built, because a conversation can have many thousand lines.
-    let mut lines = Vec::new();
-    let mut count = 0;
-    for (index, (_, size)) in sizes.into_iter().enumerate() {
-        let line = |line: usize| line.saturating_sub(count).min(size);
-        let visible = line(first)..line(first + height);
-        count += size;
-        if visible.is_empty() {
-            continue;
+    let build = |needed: Range<usize>| {
+        let mut lines = Vec::new();
+        let mut count = 0;
+        for (index, (_, size)) in sizes.iter().enumerate() {
+            let line = |line: usize| line.saturating_sub(count).min(*size);
+            let visible = line(needed.start)..line(needed.end);
+            count += size;
+            if visible.is_empty() {
+                continue;
+            }
+            let end = lines.len() + visible.len();
+            match app.chat.get(index) {
+                Some(message) => lines.extend(message_lines(app, message, width, visible)),
+                None => lines.push(" The planner is working...".fg(theme::PLANNER).into()),
+            }
+            lines.resize(end, Line::default());
         }
-        let end = lines.len() + visible.len();
-        match app.chat.get(index) {
-            Some(message) => lines.extend(message_lines(app, message, width, visible)),
-            None => lines.push(" The planner is working...".fg(theme::PLANNER).into()),
-        }
-        lines.resize(end, Line::default());
-    }
-    draw_rows(frame, lines, area);
-    draw_scrollbar(frame, area, first, height, count);
-    (count > height).then_some(MORE.0)
+        lines
+    };
+    let region = Region::Conversation;
+    draw_text(frame, app, region, &sizes, first, area, build)
 }
 
 /// The number of lines of a message.
@@ -512,10 +511,11 @@ fn message_height(app: &App, message: &ChatMessage, width: usize) -> usize {
     }
 }
 
-fn event_lines(message: &ChatMessage, width: usize) -> Vec<String> {
+fn event_lines(message: &ChatMessage, width: usize) -> Vec<Line<'static>> {
     // The work itself shows the whole report.
     let first = message.text.lines().next().unwrap_or_default();
-    wrap(&cut(&format!("* {first}"), EVENT_LENGTH), width)
+    let text = cut(&format!("* {first}"), EVENT_LENGTH);
+    wrap_lines(&text, width, Style::new().fg(theme::QUIET))
 }
 
 /// A message has a bar and a background in the colors of its speaker on every line. `width` is
@@ -535,7 +535,10 @@ fn message_lines(
             return lines
                 .skip(visible.start)
                 .take(visible.len())
-                .map(|line| format!(" {line}").fg(theme::QUIET).into())
+                .map(|mut line| {
+                    line.spans.insert(0, decoration(" "));
+                    line
+                })
                 .collect();
         }
     };
@@ -547,7 +550,7 @@ fn message_lines(
         .take(visible.len())
         .map(|spans| {
             let mut spans = spans.clone();
-            spans.insert(0, "\u{258e}".fg(color));
+            spans.insert(0, decoration("\u{258e}".fg(color)));
             Line::from(spans).style(Style::new().bg(background))
         })
         .collect()
