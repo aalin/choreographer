@@ -23,7 +23,9 @@ use choreographer_core::assignment::{
 use choreographer_core::graph::{Author, TaskId};
 use choreographer_core::limits::Limits;
 use choreographer_core::progress::ProgressReport;
-use choreographer_core::project::{Intent, Project, ProjectId, ProjectState};
+use choreographer_core::project::{
+    Intent, MergedWork, Project, ProjectId, ProjectState, ReadyForMain,
+};
 use choreographer_core::protocol::{
     AgentCall, Command, ConnectedCall, ControlCall, Event, Hello, Opened, PROTOCOL, Reply, Request,
     ServerMessage, Speaker, Welcome, WorkerCall,
@@ -76,6 +78,7 @@ pub fn run(paths: &Paths) -> Result<()> {
         starts: 0,
         last_starts: HashMap::new(),
         announced: HashMap::new(),
+        merged: HashMap::new(),
         closing: false,
         global,
         connections: HashMap::new(),
@@ -201,6 +204,8 @@ pub(crate) struct State {
     last_starts: HashMap<ProjectId, u64>,
     /// What clients were told last, to notice changes.
     announced: HashMap<ProjectId, Project>,
+    /// What waits for the main branch, and the branches for which this was found out.
+    pub(crate) merged: HashMap<ProjectId, (Branches, Option<ReadyForMain>)>,
     /// The daemon is about to end, so nothing may start.
     pub(crate) closing: bool,
     pub(crate) global: GlobalConfig,
@@ -208,6 +213,9 @@ pub(crate) struct State {
     writers: Vec<JoinHandle<()>>,
     next_connection: u64,
 }
+
+/// The name of the main branch, its newest commit and the newest integrated one.
+pub(crate) type Branches = (Option<String>, Option<String>, Option<String>);
 
 struct Connection {
     outbox: Sender<ServerMessage>,
@@ -279,10 +287,18 @@ impl Server {
                 assignment: Some(_)
             }
         );
-        let mut state = self.state();
-        let result = state
-            .execute(connection, request.command)
-            .unwrap_or_else(|error| Reply::Error { message: error.0 });
+        let (state, result) = match request.command {
+            Command::Promote { path, commit } => {
+                let result = self.promote(&path, &commit);
+                (self.state(), result)
+            }
+            command => {
+                let mut state = self.state();
+                let result = state.execute(connection, command);
+                (state, result)
+            }
+        };
+        let result = result.unwrap_or_else(|error| Reply::Error { message: error.0 });
         let id = request.id;
         state.send(connection, ServerMessage::Response { id, result });
         drop(state);
@@ -546,6 +562,7 @@ impl State {
                 };
                 Ok(Reply::Text { text })
             }
+            Command::Promote { .. } => unreachable!("it runs without the lock"),
             Command::Shutdown => {
                 info!("shutdown requested");
                 Ok(Reply::Done)
@@ -713,7 +730,7 @@ impl State {
 
     /// Finds a known project. It must stay reachable when its directory is gone, so that it
     /// can still be stopped.
-    fn locate(&self, path: &Path) -> Result<StoredProject> {
+    pub(crate) fn locate(&self, path: &Path) -> Result<StoredProject> {
         let root = repository::resolve(path).unwrap_or_else(|_| path.to_owned());
         self.store.find_project(&root)?.ok_or_else(|| unknown(path))
     }
@@ -756,6 +773,10 @@ impl State {
             all_busy: self.used_slots() >= self.global.max_workers,
             problem,
             untrusted,
+            ready_for_main: self
+                .merged
+                .get(&project.id)
+                .and_then(|(_, ready)| ready.clone()),
         })
     }
 
@@ -840,6 +861,29 @@ impl State {
         // New commits on the main branch are not part of the plan.
         let task = task.filter(|(task, _)| graph.task(*task).is_some());
         Ok(task.map(|(task, _)| task))
+    }
+
+    /// The work with these numbers. Commits can also name tasks that this project does not have,
+    /// for example of another installation.
+    pub(crate) fn merged_work(&self, id: ProjectId, tasks: &[TaskId]) -> Result<Vec<MergedWork>> {
+        let assignments = self.store.task_assignments(id)?;
+        let (_, graph) = self.store.graph(id)?;
+        let work = tasks.iter().filter_map(|task| {
+            let assignment = *assignments.get(task)?;
+            Some(match graph.task(*task) {
+                Some(planned) => Ok(MergedWork {
+                    assignment,
+                    task: Some(*task),
+                    title: planned.title.clone(),
+                }),
+                None => self.store.assignment(assignment).map(|work| MergedWork {
+                    assignment,
+                    task: None,
+                    title: work.shown.title,
+                }),
+            })
+        });
+        work.collect()
     }
 
     /// What the log calls an assignment. The user knows tasks, not the numbers of assignments.
@@ -1447,6 +1491,7 @@ mod tests {
             starts: 0,
             last_starts: HashMap::new(),
             announced: HashMap::new(),
+            merged: HashMap::new(),
             closing: false,
             global: GlobalConfig::default(),
             connections: HashMap::new(),

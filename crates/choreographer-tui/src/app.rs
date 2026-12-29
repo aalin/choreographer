@@ -3,12 +3,14 @@
 pub mod choosing;
 pub mod decision;
 pub mod finding;
+pub mod ready;
 pub mod related;
 mod so_far;
 
 use self::choosing::{Asked, Choices};
 use self::decision::{After, Decided};
 use self::finding::{Find, opens_find};
+use self::ready::Ready;
 use self::related::Trail;
 use crate::animation::Animations;
 use crate::board::{Board, Cards, Step};
@@ -119,6 +121,12 @@ pub enum Confirm {
     LeaveReview(AssignmentId),
     /// Open a link whose text does not say where it leads.
     Open(Address),
+    /// Bring the merged work up to this commit into the main branch.
+    Promote {
+        main: String,
+        commits: usize,
+        commit: String,
+    },
 }
 
 /// What the user looks at. The work on a task follows from the task.
@@ -281,6 +289,8 @@ pub struct App {
     pub help: bool,
     /// The search for a task. It covers everything else and gets all keys.
     pub find: Option<Find>,
+    /// The list of what waits for the main branch. It covers everything else, too.
+    pub ready: Option<Ready>,
     /// What the user looked at in this session, the newest first.
     recent: Vec<Selection>,
     /// What the last drawing showed where.
@@ -307,7 +317,7 @@ pub struct App {
     requested: Option<AssignmentId>,
     /// Something went wrong with the last action.
     pub notice: Option<String>,
-    /// What was just sent to the clipboard.
+    /// What has just worked, such as sending a text to the clipboard.
     pub copied: Option<String>,
     pub confirming: Option<Confirm>,
     /// What the user has just decided.
@@ -365,6 +375,7 @@ impl App {
             reveal: Cell::new(false),
             help: false,
             find: None,
+            ready: None,
             recent: Vec::new(),
             hits: RefCell::default(),
             dragged: Position::ORIGIN,
@@ -476,6 +487,9 @@ impl App {
             }
             Message::Disconnected => {
                 self.stop_request = None;
+                if let Some(list) = &mut self.ready {
+                    list.is_promoting = false;
+                }
                 // The daemon announced it when it was stopped on purpose.
                 let start = self.connection != Connection::DaemonStopped;
                 if start {
@@ -543,6 +557,9 @@ impl App {
                 _ => Vec::new(),
             };
         }
+        if self.ready.is_some() {
+            return self.ready_key(key);
+        }
         if opens_find(key) {
             self.open_find();
             return Vec::new();
@@ -556,6 +573,10 @@ impl App {
                 KeyCode::Char('b') => {
                     self.help = false;
                     self.open_board();
+                }
+                KeyCode::Char('P') => {
+                    self.help = false;
+                    self.open_ready();
                 }
                 _ => self.help = false,
             }
@@ -589,6 +610,7 @@ impl App {
             KeyCode::Char('q') if self.has_unsent() => self.confirming = Some(Confirm::Quit),
             KeyCode::Char('q') => return vec![Action::Quit],
             KeyCode::Char('S') => self.confirming = Some(Confirm::Stop),
+            KeyCode::Char('P') => self.open_ready(),
             KeyCode::Char('1') => self.panes.focus(Pane::Tasks),
             KeyCode::Char('2') => self.panes.focus(Pane::Details),
             KeyCode::Char('3') => self.panes.focus(Pane::Planner),
@@ -690,7 +712,9 @@ impl App {
                 self.board.close();
                 return false;
             }
-            KeyCode::Char('?' | 'q' | 'S' | 'o' | 'm' | 'n' | 'p' | 'g' | 'H') => return false,
+            KeyCode::Char('?' | 'q' | 'S' | 'P' | 'o' | 'm' | 'n' | 'p' | 'g' | 'H') => {
+                return false;
+            }
             _ => {}
         }
         true
@@ -812,6 +836,7 @@ impl App {
                 Vec::new()
             }
             Confirm::Open(address) => vec![Action::Open(address)],
+            Confirm::Promote { commit, .. } => self.promote(commit),
         }
     }
 
@@ -1202,6 +1227,9 @@ impl App {
         if self.find.is_some() {
             return self.find_mouse(mouse);
         }
+        if self.ready.is_some() && self.confirming.is_none() {
+            return self.ready_mouse(mouse);
+        }
         let position = Position::new(mouse.column, mouse.row);
         let area = self.hits.borrow().area(position);
         match mouse.kind {
@@ -1423,7 +1451,8 @@ impl App {
                 | Area::Question
                 | Area::Options
                 | Area::Find
-                | Area::FindText,
+                | Area::FindText
+                | Area::Ready,
             )
             | None => {}
         }
@@ -1561,8 +1590,8 @@ impl App {
                 }
             }
             Some(Area::Pane(Pane::Details)) => self.scroll_details(y),
-            // The search handles the mouse itself.
-            Some(Area::Pane(Pane::Tasks) | Area::Find | Area::FindText) | None => {}
+            // The search and the list for the main branch handle the mouse themselves.
+            Some(Area::Pane(Pane::Tasks) | Area::Find | Area::FindText | Area::Ready) | None => {}
         }
     }
 
@@ -2309,6 +2338,7 @@ impl App {
                     self.reviews.insert(id, reviewing);
                 }
             }
+            Reply::Promoted { has_moved, text } => self.promoted(has_moved, text),
             Reply::Done | Reply::Projects { .. } | Reply::Plan(_) | Reply::Text { .. } => {}
         }
         Vec::new()
@@ -2396,6 +2426,7 @@ pub mod tests {
             usage: ProjectUsage::default(),
             problem: None,
             untrusted: Vec::new(),
+            ready_for_main: None,
         }
     }
 

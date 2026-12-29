@@ -53,7 +53,8 @@ choreographer
 - Without known limits you see the usage instead, such as `$1.20`. It is what the agents report for their runs, and with a subscription not what you pay. `$1.20+` means at least this much, because some runs ended without a report. Codex never reports a cost, so its usage is `unknown`. `choreographer status` always shows the usage of each project.
 - The colors need a terminal with 24-bit colors, such as kitty or Ghostty (`COLORTERM=truecolor`). Others get the 16 terminal colors on their own background, without colors for code, and `NO_COLOR=1` turns all colors off.
 - `q` leaves. Work that has started finishes in the background, but nothing new starts until you come back.
-- `choreographer promote` moves your main branch forward to the merged work. Nothing else touches your branches, and nothing is ever pushed.
+- Merged work stays on the branch `choreographer/integration` until you promote it. The first line shows how much waits, such as **5 tasks ready for main**. `P`, or a click there, lists these tasks and the number of commits, and `enter` or a click opens one. `P` again, or the button **Promote**, asks once and then moves your main branch forward by exactly these commits. If that is not possible, for example because of changes that you have not committed, the list says why and what to do, and nothing is changed.
+- `choreographer promote` does the same in a shell, with everything that is merged. Nothing else touches your branches, and nothing is ever pushed.
 
 `choreographer --help` lists the other commands. To plan from another Claude Code or Codex session, see [docs/mcp.md](docs/mcp.md).
 

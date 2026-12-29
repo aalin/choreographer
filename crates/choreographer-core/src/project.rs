@@ -1,5 +1,7 @@
 //! Project identity and run states.
 
+use crate::assignment::AssignmentId;
+use crate::graph::TaskId;
 use crate::usage::ProjectUsage;
 use serde::{Deserialize, Serialize};
 use std::fmt;
@@ -108,6 +110,29 @@ pub struct Project {
     pub problem: Option<String>,
     /// Commands from `choreographer.toml` that the user has not agreed to run.
     pub untrusted: Vec<String>,
+    /// Merged work that the main branch does not have yet, if there is any.
+    #[serde(default)]
+    pub ready_for_main: Option<ReadyForMain>,
+}
+
+/// What a promote would bring into the main branch.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ReadyForMain {
+    /// Unknown if the branch has an unusual name that is not in `choreographer.toml`.
+    pub main: Option<String>,
+    /// The newest merged commit.
+    pub commit: String,
+    pub commits: usize,
+    /// The work that these commits belong to, the newest first.
+    pub work: Vec<MergedWork>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct MergedWork {
+    pub assignment: AssignmentId,
+    /// Work outside of the plan has none.
+    pub task: Option<TaskId>,
+    pub title: String,
 }
 
 #[cfg(test)]

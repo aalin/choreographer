@@ -26,28 +26,11 @@ pub fn draw_find(frame: &mut Frame<'_>, app: &App) {
         return;
     };
     let screen = frame.area();
-    app.hits.borrow_mut().cover_all(screen);
-    // What was there before stays visible around it.
-    let width = screen.width.saturating_sub(4).min(WIDTH);
     let height = (screen.height * 2 / 3).max(HEIGHT);
-    let height = height.min(screen.height.saturating_sub(2));
-    let area = Rect::new((screen.width - width) / 2, 1, width, height).intersection(screen);
-    let around = Rect::new(
-        area.x.saturating_sub(1),
-        area.y,
-        area.width + 2,
-        area.height + 1,
-    );
-    let around = around.intersection(screen);
-    frame.render_widget(Clear, around);
-    let free = Style::new().bg(theme::BACKGROUND).fg(theme::TEXT);
-    frame.buffer_mut().set_style(around, free);
-    let inner = draw_background(frame, area, true);
-    app.hits.borrow_mut().add_area(area, Area::Find);
-    let title = Rect::new(area.x + 1, area.y, area.width.saturating_sub(2), 1);
-    let title = title.intersection(area);
-    frame.render_widget(Line::from(style::focused_title("Find a task")), title);
+    let (area, inner) = draw_panel(frame, app, "Find a task", height, Area::Find);
     if !find.is_empty() {
+        let title = Rect::new(area.x + 1, area.y, area.width.saturating_sub(2), 1);
+        let title = title.intersection(area);
         let count = format!(" {} found ", find.rows.len()).fg(theme::TEXT);
         frame.render_widget(Line::from(count).right_aligned(), title);
     }
@@ -77,6 +60,44 @@ pub fn draw_find(frame: &mut Frame<'_>, app: &App) {
         ("esc", "close"),
     ];
     draw_keys(frame, app, area, area.width, &hints);
+}
+
+/// The width of a panel that covers everything else.
+pub fn width(screen: Rect) -> u16 {
+    screen.width.saturating_sub(4).min(WIDTH)
+}
+
+/// Draws an empty panel above everything else, and hides that from the mouse. Returns the whole
+/// panel and what is inside.
+pub fn draw_panel(
+    frame: &mut Frame<'_>,
+    app: &App,
+    title: &str,
+    height: u16,
+    kind: Area,
+) -> (Rect, Rect) {
+    let screen = frame.area();
+    app.hits.borrow_mut().cover_all(screen);
+    // What was there before stays visible around it.
+    let width = width(screen);
+    let height = height.min(screen.height.saturating_sub(2));
+    let area = Rect::new((screen.width - width) / 2, 1, width, height).intersection(screen);
+    let around = Rect::new(
+        area.x.saturating_sub(1),
+        area.y,
+        area.width + 2,
+        area.height + 1,
+    );
+    let around = around.intersection(screen);
+    frame.render_widget(Clear, around);
+    let free = Style::new().bg(theme::BACKGROUND).fg(theme::TEXT);
+    frame.buffer_mut().set_style(around, free);
+    let inner = draw_background(frame, area, true);
+    app.hits.borrow_mut().add_area(area, kind);
+    let place = Rect::new(area.x + 1, area.y, area.width.saturating_sub(2), 1);
+    let title = Line::from(style::focused_title(title));
+    frame.render_widget(title, place.intersection(area));
+    (area, inner)
 }
 
 /// What the results are.

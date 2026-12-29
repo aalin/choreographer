@@ -4,20 +4,21 @@ use crate::adapted::{self, Judged};
 use crate::agent::Role;
 use crate::config::ProjectConfig;
 use crate::process;
+use crate::promote;
 use crate::repository;
-use crate::server::{Server, misfit_message};
+use crate::server::{Branches, Server, misfit_message};
 use crate::store::{Compared, Owner, StoredAssignment, StoredProject, may_go_back};
 use crate::supervise::{Changes, Context, ERRORS, GRACE, Stop, tail};
 use crate::text::Collected;
 use crate::turns;
-use crate::worktree::{self, Combined, Merge, Slot};
+use crate::worktree::{self, Combined, INTEGRATION, Merge, Slot};
 use crate::{Error, Result, text};
 use choreographer_core::activity::{CallState, Entry, Output, What};
 use choreographer_core::assignment::{
     AssignmentId, AssignmentState, Check, Fit, Found, Misfit, Outcome, Review, RunEnd,
 };
-use choreographer_core::project::ProjectId;
-use choreographer_core::protocol::WorkerCall;
+use choreographer_core::project::{ProjectId, ReadyForMain};
+use choreographer_core::protocol::{Reply, WorkerCall};
 use std::collections::VecDeque;
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -447,6 +448,12 @@ impl Server {
         if let Err(error) = self.state().end_run(id, &end, None, None) {
             warn!(%error, assignment = id.0, "could not record the end of a merge");
         }
+        let project = self.state().store.project(job.context.project);
+        if end == RunEnd::Merged
+            && let Err(error) = project.and_then(|project| self.follow_main_of(&project))
+        {
+            warn!(%error, "could not look at the main branch");
+        }
         self.compare_waiting(job.context.project);
         self.reconcile();
     }
@@ -802,16 +809,77 @@ impl Server {
         }
     }
 
-    fn follow_main_of(&self, project: &StoredProject) -> Result<()> {
-        let config = ProjectConfig::load(&project.path)?;
-        let main = repository::main_branch(&project.path, config.main_branch.as_deref())?;
-        let Some(main) = main else {
-            return Ok(());
+    /// Finds out what the main branch and the integration branch do not have of each other.
+    pub(crate) fn follow_main_of(&self, project: &StoredProject) -> Result<()> {
+        let path = &project.path;
+        let config = ProjectConfig::load(path)?;
+        let main = repository::main_branch(path, config.main_branch.as_deref())?;
+        let on_main = match &main {
+            Some(main) => worktree::tip(path, main)?,
+            None => None,
         };
-        let Some(commit) = worktree::new_on_main(&project.path, &main)? else {
+        let integrated = worktree::tip(path, INTEGRATION)?;
+        // Without an integration branch, the next work starts from the newest commit anyway.
+        if let (Some(main), Some(commit), Some(integrated)) = (&main, &on_main, &integrated)
+            && !worktree::is_ancestor(path, commit, integrated)?
+        {
+            self.state().sync(project.id, main, commit)?;
+        }
+        self.look_at_merged(project, (main, on_main, integrated))
+    }
+
+    /// Tells the clients what waits for the main branch, if one of the two branches has moved.
+    fn look_at_merged(&self, project: &StoredProject, branches: Branches) -> Result<()> {
+        if self.state().merged.get(&project.id).map(|(known, _)| known) == Some(&branches) {
             return Ok(());
+        }
+        let (main, on_main, integrated) = &branches;
+        let found = match integrated {
+            Some(commit) => promote::missing(&project.path, on_main.as_deref(), commit)?,
+            None => None,
         };
-        self.state().sync(project.id, &main, &commit)
+        let mut state = self.state();
+        let ready = match (found, integrated) {
+            (Some(missing), Some(commit)) => Some(ReadyForMain {
+                main: main.clone(),
+                commit: commit.clone(),
+                commits: missing.commits,
+                work: state.merged_work(project.id, &missing.tasks)?,
+            }),
+            _ => None,
+        };
+        let before = state.merged.insert(project.id, (branches, ready.clone()));
+        if before.and_then(|(_, ready)| ready) != ready {
+            state.announce(project.id)?;
+        }
+        Ok(())
+    }
+
+    /// Brings merged work into the main branch for the user, without the state's lock.
+    pub(crate) fn promote(&self, path: &Path, commit: &str) -> Result<Reply> {
+        let project = self.state().locate(path)?;
+        let promoted = promote::promote(&project.path, Some(commit));
+        let reply = match promoted {
+            Ok(promoted) => {
+                let text = promoted.to_string();
+                if promoted.commits > 0 {
+                    self.state()
+                        .log(project.id, &format!("You promoted: {text}"))?;
+                }
+                Reply::Promoted {
+                    has_moved: promoted.commits > 0,
+                    text,
+                }
+            }
+            Err(error) => Reply::Promoted {
+                has_moved: false,
+                text: error.0,
+            },
+        };
+        if let Err(error) = self.follow_main_of(&project) {
+            warn!(%error, project = project.id.0, "could not look at the main branch");
+        }
+        Ok(reply)
     }
 
     /// Ends all runs and waits for them. They continue when the daemon runs again.

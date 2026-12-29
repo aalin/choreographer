@@ -75,6 +75,8 @@ pub enum Area {
     /// The search, and the field in it.
     Find,
     FindText,
+    /// The list of what waits for the main branch.
+    Ready,
 }
 
 /// A button that must not react to a click that was meant for what was there before.

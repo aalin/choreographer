@@ -16,7 +16,7 @@ use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
 
 /// Increase this whenever a message changes in a way that older programs cannot read.
-pub const PROTOCOL: u32 = 12;
+pub const PROTOCOL: u32 = 13;
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Hello {
@@ -161,6 +161,12 @@ pub enum Command {
     /// Read the newest plan.
     ReadPlan {
         path: PathBuf,
+    },
+    /// Bring the merged work into the main branch, up to the commit that the user saw. Only for
+    /// the user, so agents have no call for it.
+    Promote {
+        path: PathBuf,
+        commit: String,
     },
     /// A call from an agent, through its MCP server.
     Agent {
@@ -308,6 +314,11 @@ pub enum Reply {
     },
     Plan(Box<Plan>),
     Review(Box<Review>),
+    /// How a promote ended. If the main branch did not move, the text says why.
+    Promoted {
+        has_moved: bool,
+        text: String,
+    },
     /// The answer to an agent's call.
     Text {
         text: String,

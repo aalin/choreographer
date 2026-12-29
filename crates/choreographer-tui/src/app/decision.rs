@@ -79,6 +79,9 @@ impl App {
     /// The daemon has refused something. If that was the decision, it still waits.
     pub(super) fn refused(&mut self) {
         self.after.take_if(|after| !after.is_done);
+        if let Some(list) = &mut self.ready {
+            list.is_promoting = false;
+        }
     }
 
     /// The user goes on with this key. Returns whether the key has done its work with that,

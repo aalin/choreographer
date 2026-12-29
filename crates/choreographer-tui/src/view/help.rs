@@ -18,7 +18,7 @@ const STEPS: [&str; 5] = [
     "The planner proposes tasks. Press o to read the proposal, then a to accept it.",
     "Workers do the tasks by themselves, each in its own copy of the project.",
     "Press o when something needs you: a question, or finished work to review.",
-    "Run `choreographer promote` in a shell to move your main branch to the approved work.",
+    "Press P to see what is merged, and to bring it into your main branch.",
 ];
 
 /// Shown before the keys, because it explains what is always visible.
@@ -40,6 +40,10 @@ const SCREEN: (&str, &[(&str, &str)]) = (
         (
             "1 worker free",
             "why no other work starts, although tasks are left",
+        ),
+        (
+            "5 tasks ready",
+            "merged work that your main branch does not have yet. Click it, or press P",
         ),
         (
             "+2 more",
@@ -229,6 +233,12 @@ const KEYS: [(&str, &[(&str, &str)]); 10] = [
                 "find a task by its number, words of its title or description, or a state such as \
                  running, next, on hold, review, failed or merged. \u{2191} \u{2193} and the \
                  wheel move, enter or a click goes to the task, and esc closes it",
+            ),
+            (
+                "P",
+                "list the merged work that is not in your main branch yet. P again promotes it, \
+                 after a question. Nothing is pushed. `choreographer promote` does the same in a \
+                 shell",
             ),
             ("m", "write to the planner"),
             ("n", "add a task yourself, without the planner"),

@@ -115,7 +115,10 @@ fn run(cli: Cli) -> Result<()> {
             )
         }
         Some(Action::Promote) => {
-            println!("{}", choreographer_daemon::promote::promote(&path()?)?);
+            println!(
+                "{}",
+                choreographer_daemon::promote::promote(&path()?, None)?
+            );
             Ok(())
         }
         Some(Action::Plan) => plan(&paths, path()?),

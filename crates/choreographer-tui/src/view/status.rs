@@ -1,6 +1,6 @@
 //! The top of the screen: the project with its limits, what needs the user, and what happens now.
 
-use super::{cut, decision, idle, model, progress, state, style, wrap};
+use super::{cut, decision, idle, model, progress, ready, state, style, wrap};
 use crate::activity::short;
 use crate::app::{App, Connection, is_running};
 use crate::mouse::{Area, Target};
@@ -396,6 +396,16 @@ pub fn draw_header(frame: &mut Frame<'_>, app: &App, area: Rect) {
     let find = buttons.next().unwrap_or_default();
     let find_width = columns(&find);
     free -= find_width;
+    // It gives way to everything but the directory, the workers and long texts about the limits.
+    let shortest = limits.last().map_or(0, |line| line.width() + 1);
+    let ready = app
+        .ready_for_main()
+        .filter(|_| app.connection == Connection::Connected);
+    let buttons = ready.map(ready::buttons).into_iter().flatten();
+    let mut buttons = buttons.filter(|button| columns(button) + 1 + shortest <= free);
+    let ready = buttons.next().unwrap_or_default();
+    let ready_width = columns(&ready);
+    free -= ready_width + usize::from(ready_width > 0);
     let mut limits = limits.into_iter().filter(|line| line.width() < free);
     let limits = limits.next().unwrap_or_default();
     free = free.saturating_sub(limits.width());
@@ -416,6 +426,13 @@ pub fn draw_header(frame: &mut Frame<'_>, app: &App, area: Rect) {
     ];
     spans.extend(state);
     spans.push(workers.fg(theme::SECONDARY));
+    if ready_width > 0 {
+        let start = area.x + columns(&spans) as u16;
+        let place = Rect::new(start, area.y, ready_width as u16, area.height);
+        let key = KeyCode::Char('P').into();
+        app.hits.borrow_mut().add(place, Target::Key(key));
+        spans.extend(ready);
+    }
     frame.render_widget(Line::from(spans), area);
     let end = area.right() - find_width as u16;
     if find_width > 0 {

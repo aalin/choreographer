@@ -232,7 +232,7 @@ impl App {
         }
         match key.code {
             // These do not change what the pane shows.
-            KeyCode::Char('?' | 'q' | 'S' | '<' | '>' | '+' | '-' | '=') => None,
+            KeyCode::Char('?' | 'q' | 'S' | 'P' | '<' | '>' | '+' | '-' | '=') => None,
             KeyCode::Tab | KeyCode::BackTab | KeyCode::Char('o' | 'b' | 'g' | 'm' | 'n') => {
                 self.leave_choice();
                 None

@@ -3144,6 +3144,7 @@ fn merged_work_reaches_the_main_branch_only_through_promote() {
     let workers = Workers::new();
     let mut client = workers.setup.open();
     let start = workers.git(&["rev-parse", "HEAD"]);
+    let main = workers.git(&["branch", "--show-current"]);
     merge(
         &mut client,
         &workers,
@@ -3156,6 +3157,18 @@ fn merged_work_reaches_the_main_branch_only_through_promote() {
         let text = [output.stdout, output.stderr].concat();
         (output.status.success(), String::from_utf8(text).unwrap())
     };
+
+    let is_ready = |client: &mut Client, commits: usize, titles: &[&str]| {
+        happens(client, "the daemon counts what waits", |client| {
+            let ready = workers.setup.status(client).ready_for_main;
+            let Some(ready) = ready else {
+                return commits == 0;
+            };
+            let found: Vec<_> = ready.work.iter().map(|work| work.title.as_str()).collect();
+            ready.commits == commits && found == titles
+        });
+    };
+    is_ready(&mut client, 1, &["Work"]);
 
     // New commits of the user come in by themselves, and have to be there first.
     let path = workers.setup.project();
@@ -3185,6 +3198,20 @@ fn merged_work_reaches_the_main_branch_only_through_promote() {
     fs::write(&mine, "unfinished").unwrap();
     let (promoted, text) = promote();
     assert!(!promoted && text.contains("not committed"), "{text}");
+    // A client gets the same reason.
+    let sync = format!("Bring in new commits from {main}");
+    is_ready(&mut client, 2, &[&sync, "Work"]);
+    let ready = workers.setup.status(&mut client).ready_for_main.unwrap();
+    let promote_here = |client: &mut Client| {
+        let path = workers.setup.project();
+        let commit = ready.commit.clone();
+        match client.request(Command::Promote { path, commit }).unwrap() {
+            Reply::Promoted { has_moved, text } => (has_moved, text),
+            other => panic!("{other:?}"),
+        }
+    };
+    let (has_moved, text) = promote_here(&mut client);
+    assert!(!has_moved && text.contains("Commit or stash"), "{text}");
     assert_eq!(fs::read_to_string(&mine).unwrap(), "unfinished");
 
     workers.git(&["checkout", "--quiet", "mine"]);
@@ -3196,6 +3223,16 @@ fn merged_work_reaches_the_main_branch_only_through_promote() {
     assert!(workers.setup.project().join("new").exists());
     assert_eq!(workers.git(&["status", "--porcelain"]), "");
     assert!(promote().1.contains("already has all"));
+    is_ready(&mut client, 0, &[]);
+
+    // Back to where it was, to promote it from a client.
+    workers.git(&["reset", "--quiet", "--hard", "HEAD^2"]);
+    is_ready(&mut client, 2, &[&sync, "Work"]);
+    let (has_moved, text) = promote_here(&mut client);
+    assert!(has_moved && text.contains("by 2 commits"), "{text}");
+    assert_eq!(workers.setup.status(&mut client).ready_for_main, None);
+    let log = history(&mut client, &workers);
+    assert!(log.contains("You promoted: "), "{log}");
 }
 
 #[test]

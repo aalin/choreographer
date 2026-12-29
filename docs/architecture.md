@@ -66,7 +66,7 @@ Good places to start reading:
    - The comparer says no or is not sure, or one of the cases below applies: you review it again, and the review begins with why.
 
    Work that only an agent had approved is reviewed again as in step 6.
-8. **Promote.** `choreographer promote` moves your main branch forward. If main has commits that the integration branch lacks, it refuses. The daemon brings such commits in by itself while the project is open.
+8. **Promote.** `P` in the client or `choreographer promote` moves your main branch forward. The client shows which tasks and how many commits wait: the daemon reads this from git when the main branch or the integration branch has moved, and finds the tasks by the line `Choreographer-Task` in the commits. Agents cannot promote. If main has commits that the integration branch lacks, it refuses. The daemon brings such commits in by itself while the project is open.
 
 ## Product decisions
 

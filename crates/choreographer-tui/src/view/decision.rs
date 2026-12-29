@@ -3,7 +3,7 @@
 //! nothing in this pane have a box in the middle of the screen.
 
 use super::style::{self, CURRENT, Look};
-use super::{cut, key, wrap};
+use super::{cut, key, ready, wrap};
 use crate::app::choosing::{self, Asked, Kept};
 use crate::app::decision::{After, Decided};
 use crate::app::{App, Confirm, Decision, Kind, View};
@@ -156,7 +156,7 @@ fn target(confirm: &Confirm) -> Option<Target> {
         Confirm::Cancel(id) | Confirm::Approve(id, _) | Confirm::LeaveReview(id) => {
             Some(Target::Decide(*id))
         }
-        Confirm::Stop | Confirm::Quit | Confirm::Open(_) => None,
+        Confirm::Stop | Confirm::Quit | Confirm::Open(_) | Confirm::Promote { .. } => None,
     }
 }
 
@@ -226,6 +226,15 @@ fn question(app: &App, confirm: &Confirm) -> Place {
             format!("Open this address?\n{}", address.as_str()),
             theme::NEEDS_YOU,
             ("Yes, open it", Look::Likely),
+            "No",
+        ),
+        Confirm::Promote { main, commits, .. } => (
+            format!(
+                "Bring {} into {main}? Nothing is pushed.",
+                ready::commits(*commits)
+            ),
+            theme::NEEDS_YOU,
+            ("Yes, promote", Look::Likely),
             "No",
         ),
     };

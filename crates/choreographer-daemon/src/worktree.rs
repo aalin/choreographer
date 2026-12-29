@@ -78,18 +78,10 @@ pub fn checkout_of(project: &Path, branch: &str) -> Result<Option<PathBuf>> {
     Ok(None)
 }
 
-/// The newest commit of the main branch, if the integration branch does not have it.
-pub fn new_on_main(project: &Path, main: &str) -> Result<Option<String>> {
-    let commit = |branch: &str| {
-        let reference = format!("refs/heads/{branch}");
-        git(project, &["rev-parse", "--verify", "--quiet", &reference])
-    };
-    // Without an integration branch, the next work starts from the newest commit anyway.
-    let (Some(main), Some(integration)) = (commit(main)?, commit(INTEGRATION)?) else {
-        return Ok(None);
-    };
-    let is_known = is_ancestor(project, &main, &integration)?;
-    Ok((!is_known).then_some(main))
+/// The newest commit of a branch, if it exists.
+pub fn tip(project: &Path, branch: &str) -> Result<Option<String>> {
+    let reference = format!("refs/heads/{branch}");
+    git(project, &["rev-parse", "--verify", "--quiet", &reference])
 }
 
 pub fn is_ancestor(directory: &Path, older: &str, newer: &str) -> Result<bool> {

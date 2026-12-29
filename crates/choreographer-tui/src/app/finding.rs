@@ -338,7 +338,7 @@ impl App {
     }
 
     /// Selects a result where the user is, if it is visible there, or else in the list.
-    fn go_to_found(&mut self, selection: Selection) {
+    pub(super) fn go_to_found(&mut self, selection: Selection) {
         self.find = None;
         self.help = false;
         self.after = None;
