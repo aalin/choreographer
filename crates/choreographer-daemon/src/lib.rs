@@ -18,6 +18,7 @@ mod so_far;
 pub mod store;
 mod supervise;
 mod text;
+mod tokens;
 pub mod turns;
 pub mod worktree;
 mod writing;

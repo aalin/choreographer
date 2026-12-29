@@ -110,6 +110,8 @@ pub fn run(paths: &Paths) -> Result<()> {
 
     let accepting = server.clone();
     thread::spawn(move || accepting.accept(&listener));
+    let counting = server.clone();
+    thread::spawn(move || counting.count_earlier_runs());
     let ticking = server.clone();
     thread::spawn(move || {
         loop {
@@ -200,9 +202,9 @@ fn lock(path: &Path) -> Result<Option<File>> {
 
 #[derive(Clone)]
 pub(crate) struct Server {
-    state: Arc<Mutex<State>>,
+    pub(crate) state: Arc<Mutex<State>>,
     pub(crate) paths: Arc<Paths>,
-    stop: Sender<()>,
+    pub(crate) stop: Sender<()>,
 }
 
 pub(crate) struct State {

@@ -6,10 +6,12 @@ pub use results::call;
 
 use super::calls::{Calls, Origin};
 use super::{AgentEvent, Launch, Role, describe};
+use crate::tokens::PerModel;
 use crate::writing::Step;
 use crate::{Result, text};
 use choreographer_core::limits::{Limits, Window};
 use choreographer_core::model::Effort;
+use choreographer_core::usage::Tokens;
 use serde_json::{Value, json};
 use std::fs::OpenOptions;
 use std::io::Write;
@@ -149,10 +151,12 @@ pub fn events(event: &Value, calls: &mut Calls) -> Vec<AgentEvent> {
     match event["type"].as_str() {
         Some("assistant") => {
             // A subagent can use another model than the agent that started it.
-            let model = model(&message["model"]).filter(|_| origin.parent.is_none());
+            let model = model_event(&message["model"]).filter(|_| origin.parent.is_none());
             let blocks = blocks.filter_map(|one| block(one, origin, calls));
             let size = context_size(&message["usage"]).filter(|_| origin.parent.is_none());
-            model.into_iter().chain(size).chain(blocks).collect()
+            let tokens = step_tokens(message);
+            let known = model.into_iter().chain(size).chain(tokens);
+            known.chain(blocks).collect()
         }
         // The results of tools. What else is in it was not written by the user.
         Some("user") => {
@@ -178,13 +182,16 @@ pub fn events(event: &Value, calls: &mut Calls) -> Vec<AgentEvent> {
         // Comes first in every turn, before the model answers.
         Some("system") if event["subtype"] == "init" => {
             let started = [AgentEvent::Started].into_iter();
-            started.chain(model(&event["model"])).collect()
+            started.chain(model_event(&event["model"])).collect()
         }
         Some(PIECE) if origin.parent.is_none() => step(&event["event"])
             .map(AgentEvent::Writes)
             .into_iter()
             .collect(),
-        Some("result") => vec![finished(event)],
+        Some("result") => {
+            let tokens = session_tokens(&event["modelUsage"]);
+            tokens.into_iter().chain([finished(event)]).collect()
+        }
         Some("rate_limit_event") => limits(&event["rate_limit_info"]).into_iter().collect(),
         _ => Vec::new(),
     }
@@ -215,15 +222,54 @@ fn milliseconds(time: &str) -> Option<i64> {
 
 /// The name of a model. Messages that Claude Code wrote itself have a placeholder instead, such as
 /// `<synthetic>`.
-fn model(name: &Value) -> Option<AgentEvent> {
-    let name = name.as_str()?.trim();
+fn model(name: &str) -> Option<&str> {
+    let name = name.trim();
     // `[1m]` at the end chooses the size of the context, and is not part of the name.
     let name = match name.split_once('[') {
         Some((name, option)) if option.ends_with(']') => name,
         _ => name,
     };
     let is_model = !name.is_empty() && !name.starts_with('<');
-    is_model.then(|| AgentEvent::Model(name.to_owned()))
+    is_model.then_some(name)
+}
+
+fn model_event(name: &Value) -> Option<AgentEvent> {
+    Some(AgentEvent::Model(model(name.as_str()?)?.to_owned()))
+}
+
+/// The tokens of one step. The output is not final, and usually too low.
+fn step_tokens(message: &Value) -> Option<AgentEvent> {
+    let usage = &message["usage"];
+    let count = |name: &str| usage[name].as_u64().unwrap_or(0);
+    let tokens = Tokens {
+        input: count("input_tokens"),
+        cache_write: count("cache_creation_input_tokens"),
+        cache_read: count("cache_read_input_tokens"),
+        output: count("output_tokens"),
+    };
+    // Without an ID, a repeated step would count twice.
+    let (id, model) = (message["id"].as_str()?, model(message["model"].as_str()?)?);
+    (!tokens.is_empty()).then(|| AgentEvent::StepTokens {
+        message: id.to_owned(),
+        model: model.to_owned(),
+        tokens,
+    })
+}
+
+/// The sums of the session so far, with all subagents.
+fn session_tokens(models: &Value) -> Option<AgentEvent> {
+    let mut all = PerModel::default();
+    for (name, usage) in models.as_object()? {
+        let count = |name: &str| usage[name].as_u64().unwrap_or(0);
+        let tokens = Tokens {
+            input: count("inputTokens"),
+            cache_write: count("cacheCreationInputTokens"),
+            cache_read: count("cacheReadInputTokens"),
+            output: count("outputTokens"),
+        };
+        all.add(model(name).unwrap_or(name), tokens);
+    }
+    (!all.is_empty()).then_some(AgentEvent::SessionTokens(all))
 }
 
 /// The size of the context in one step. The `result` at the end has sums over all steps instead.

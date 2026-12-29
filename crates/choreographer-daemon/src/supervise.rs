@@ -7,6 +7,7 @@ use crate::images::Attached;
 use crate::process::{self, Process};
 use crate::server::{Server, State};
 use crate::store::{Owner, RunId};
+use crate::tokens::Counted;
 use crate::turns::{self, Access, Lock, Taken, Turns};
 use crate::writing::{Step, Writing};
 use crate::{Error, Result, text};
@@ -260,6 +261,7 @@ impl Server {
             command.env(turns::WAITING, &access.waiting);
             command.env(turns::command::ENV_FILE, &access.script);
         }
+        let mut counted = Counted::default();
         let status = self.supervise(context, command, prompt, OUTPUT, |line| {
             if !has_agent {
                 has_agent = true;
@@ -268,6 +270,7 @@ impl Server {
             let events = context.reader().read(line, Some(now()));
             for event in events {
                 self.state().happened(context, &event);
+                counted.add(&event);
                 if let Some(watch) = watch {
                     watch.saw(&event);
                 }
@@ -299,6 +302,8 @@ impl Server {
                     }
                     AgentEvent::Model(_)
                     | AgentEvent::ContextSize(_)
+                    | AgentEvent::StepTokens { .. }
+                    | AgentEvent::SessionTokens(_)
                     | AgentEvent::Did(_)
                     | AgentEvent::Writes(_)
                     | AgentEvent::Background(_)
@@ -309,7 +314,12 @@ impl Server {
                 self.show_notes(context, watch);
             }
             turn.finished
-        })?;
+        });
+        // Also if something went wrong, because the tokens are used.
+        if let Err(error) = self.state().store.set_tokens(context.run, &counted) {
+            warn!(%error, run = context.run.0, "could not store the tokens of a run");
+        }
+        let status = status?;
         // Without a status the run was stopped before the agent started.
         let Some(status) = status else {
             return Ok(RunEnd::Interrupted);

@@ -27,7 +27,7 @@ You describe what you want to a planner, which maintains a graph of tasks. Worke
 - **Group**: 2 or more open tasks that one worker does together, with one review and one commit. A task is in at most one group. The planner makes it, and you can dissolve it.
 - **Slot**: a worktree that workers and reviewers take turns in.
 - **Progress**: the steps of an assignment as its worker lists them, how many are finished, and the worker's notes.
-- **Run**: one attempt to work on, review, check or merge an assignment, or one turn of the planner. The database keeps its cost and the model that the agent reported last.
+- **Run**: one attempt to work on, review, check or merge an assignment, or one turn of the planner. The database keeps its cost, its tokens and the model that the agent reported last.
 - **Client**: a program that has a project open. Today this is only the TUI.
 
 ## Crates
@@ -159,6 +159,11 @@ Good places to start reading:
   - *An editor that is saving can leave a file incomplete, empty or missing.* Such a file only counts one second after its last change.
   - *Clients get their settings from the daemon*, with `Opened` and `SettingsChanged`, and do not read the file.
 - **Clients show the model that the agent reports**, not the one from the settings, because the provider can choose or change it. The daemon stores it with the run and tells clients as soon as it changes. How to shorten its name is up to the client.
+- **Each run has its own tokens**, for each model: new input, written to the cache, read from the cache, and output with thoughts. No token is in two of these. `tokens.rs` reads them from the output, and `Store::token_runs` returns them with the purpose and the task of the run.
+  - *The table `tokens` has what the agent reported, not the result.* Agents report sums over the session, so the tokens of a run are the difference to the run before. This is found when it is read, so runs can be filled in in any order.
+  - *Unknown is not zero.* A run that was cut off has the tokens of its steps and is marked as incomplete. Its output is too low. If the next sum of the session includes these steps, they are taken off there. If a run is unknown, the next run of the session can include its tokens.
+  - *Earlier runs are filled in from their saved output*, once, in a thread of the daemon. `has_counted` says which are done, also if nothing was found. A run whose daemon crashed is counted the same way.
+  - *Work remembers its task* in `for_task`, also after another attempt has replaced it. The tokens of a group belong to all its tasks together and are not divided. Attempts that were replaced before this was recorded have no task.
 - **The graph keeps the name of the model for a task, not the model.** The settings of the user say what the name means, and are asked for each run. So a wrong model can be corrected, and `choreographer.toml` cannot choose one.
   - *The choice of the planner belongs to the specification* and goes with it. That of the user stays.
   - *A group uses a model only if it was chosen for all its tasks*, because one worker does them. Otherwise it gets the setting for workers, and the log and the details say so.

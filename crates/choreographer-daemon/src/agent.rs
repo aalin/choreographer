@@ -7,11 +7,13 @@ mod codex;
 
 use crate::config::{Codex, Provider};
 use crate::images::Attached;
+use crate::tokens::PerModel;
 use crate::writing::Step;
 use crate::{Result, text};
 use calls::{Calls, Origin};
 use choreographer_core::activity::{Entry, EntryId, What};
 use choreographer_core::limits::Limits;
+use choreographer_core::usage::Tokens;
 use serde_json::{Value, json};
 use std::path::Path;
 use std::process::Command;
@@ -315,6 +317,14 @@ pub enum AgentEvent {
     /// How many tokens the main agent has read for its newest step, which is the size of its
     /// context. Only Claude reports it.
     ContextSize(u64),
+    /// The tokens of one step, also of a subagent. A step can be reported several times.
+    StepTokens {
+        message: String,
+        model: String,
+        tokens: Tokens,
+    },
+    /// The tokens of the whole session so far, for each model. Codex does not name it.
+    SessionTokens(PerModel),
     /// The agent did something, or something that it did before has a new state. Then the entry has
     /// the same ID.
     Did(Entry),

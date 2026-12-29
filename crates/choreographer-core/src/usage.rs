@@ -1,5 +1,7 @@
-//! What agents report that their runs cost. With a subscription it is not what the user pays.
+//! What agents report that their runs cost, and the tokens that they used. With a subscription the
+//! cost is not what the user pays.
 
+use crate::graph::TaskId;
 use serde::{Deserialize, Serialize};
 use std::fmt;
 
@@ -115,6 +117,113 @@ impl fmt::Display for RunUsage {
             }
         }
     }
+}
+
+/// Tokens, each counted in exactly one of the fields.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Tokens {
+    /// Input that has nothing to do with the cache of the provider.
+    pub input: u64,
+    /// Input that was written to the cache.
+    pub cache_write: u64,
+    /// Input that came from the cache.
+    pub cache_read: u64,
+    /// Everything that the model wrote, including its thoughts.
+    pub output: u64,
+}
+
+impl Tokens {
+    pub fn is_empty(self) -> bool {
+        self == Self::default()
+    }
+
+    /// Everything that the model read.
+    pub fn all_input(self) -> u64 {
+        let cached = self.cache_write.saturating_add(self.cache_read);
+        self.input.saturating_add(cached)
+    }
+
+    pub fn total(self) -> u64 {
+        self.all_input().saturating_add(self.output)
+    }
+
+    /// Combines each field with the same one of `other`.
+    pub fn with(self, other: Self, combine: impl Fn(u64, u64) -> u64) -> Self {
+        Self {
+            input: combine(self.input, other.input),
+            cache_write: combine(self.cache_write, other.cache_write),
+            cache_read: combine(self.cache_read, other.cache_read),
+            output: combine(self.output, other.output),
+        }
+    }
+}
+
+/// What a run was for.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Purpose {
+    Work,
+    Review,
+    Check,
+    Merge,
+    /// A turn of the planner.
+    Planning,
+    /// The planner wrote down what its next session needs to know.
+    Handover,
+}
+
+impl From<RunKind> for Purpose {
+    fn from(kind: RunKind) -> Self {
+        match kind {
+            RunKind::Work => Self::Work,
+            RunKind::Review => Self::Review,
+            RunKind::Check => Self::Check,
+            RunKind::Merge => Self::Merge,
+        }
+    }
+}
+
+/// The tokens that a run used of one model.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ModelTokens {
+    /// Missing if the agent does not say which model it uses, such as Codex.
+    pub model: Option<String>,
+    pub tokens: Tokens,
+}
+
+/// What is known about the tokens of a single run.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum RunTokens {
+    /// They are saved at the end.
+    Running,
+    /// Nothing used tokens, such as in a merge.
+    NoAgent,
+    Unknown,
+    Known {
+        /// Subagents can use other models than the agent that started them.
+        models: Vec<ModelTokens>,
+        /// The run was cut off, so it used at least this much.
+        is_incomplete: bool,
+    },
+}
+
+/// A run of a project with its own tokens, without those of earlier runs in the same session.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TokenRun {
+    pub purpose: Purpose,
+    /// Several if one worker did them together. Nobody knows how much each of them used. Empty for
+    /// the planner, for commits that were brought in from the main branch, and for work that
+    /// another attempt had replaced before this was recorded.
+    pub tasks: Vec<TaskId>,
+    /// In milliseconds since the Unix epoch.
+    pub started_at: i64,
+    pub ended_at: Option<i64>,
+    /// The last model of the main agent, if it named one.
+    pub model: Option<String>,
+    pub tokens: RunTokens,
+    /// How large the context of the main agent became, in tokens. Codex does not report it.
+    pub largest_context: Option<u64>,
 }
 
 #[cfg(test)]

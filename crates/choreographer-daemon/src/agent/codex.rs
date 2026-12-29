@@ -3,9 +3,11 @@
 use super::calls::{Calls, Origin, add_changes, change};
 use super::{AgentEvent, Launch, Role};
 use crate::config::Codex;
+use crate::tokens::PerModel;
 use crate::{Error, Result, text};
 use choreographer_client::{RUN_VARIABLE, TOKEN_VARIABLE, start};
 use choreographer_core::activity::{Call, CallState, ChangeKind, Step, StepState};
+use choreographer_core::usage::Tokens;
 use serde_json::Value;
 use std::ffi::OsString;
 use std::process::Command;
@@ -146,7 +148,10 @@ pub fn events(event: &Value, calls: &mut Calls, denied: &mut Vec<String>) -> Vec
         // Only lists of steps change on the way.
         Some("item.started" | "item.updated") => begin(item, calls),
         Some("item.completed") => return completed(item, calls, denied),
-        Some("turn.completed") => Some(finished(None, denied)),
+        Some("turn.completed") => {
+            let tokens = session_tokens(&event["usage"]).into_iter();
+            return tokens.chain([finished(None, denied)]).collect();
+        }
         Some("turn.failed") => {
             let error = event["error"]["message"].as_str();
             let error = reason(error.unwrap_or("unknown error"));
@@ -249,6 +254,25 @@ fn finished(error: Option<String>, denied: &mut Vec<String>) -> AgentEvent {
         cost_usd: None,
         denied: std::mem::take(denied),
     }
+}
+
+/// The sums of the session so far. Their input includes what was read from the cache or written to
+/// it. A turn without an answer of the model reports zeros, which say nothing about the session.
+fn session_tokens(usage: &Value) -> Option<AgentEvent> {
+    let count = |name: &str| usage[name].as_u64().unwrap_or(0);
+    let cache_write = count("cache_write_input_tokens");
+    let cache_read = count("cached_input_tokens");
+    let tokens = Tokens {
+        input: count("input_tokens")
+            .saturating_sub(cache_write)
+            .saturating_sub(cache_read),
+        cache_write,
+        cache_read,
+        output: count("output_tokens"),
+    };
+    let mut all = PerModel::default();
+    all.add("", tokens);
+    (!all.is_empty()).then_some(AgentEvent::SessionTokens(all))
 }
 
 /// Errors from the API arrive as JSON inside the message.

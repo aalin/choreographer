@@ -547,10 +547,11 @@ fn assign(
     });
     let members: Vec<_> = members.collect();
     transaction.execute(
-        "INSERT INTO assignments (project_id, prompt, members, group_text, created_at)
-         VALUES (?1, '', ?2, ?3, ?4)",
+        "INSERT INTO assignments (project_id, for_task, prompt, members, group_text, created_at)
+         VALUES (?1, ?2, '', ?3, ?4, ?5)",
         params![
             project.0,
+            group.is_none().then_some(task.0),
             to_json(&members),
             group.map_or("", |group| &group.text),
             now()
@@ -1106,6 +1107,24 @@ mod tests {
                 .filter(|task| task.specification.is_some());
             tasks.map(|task| task.id.0).collect()
         }
+    }
+
+    #[test]
+    fn a_run_for_a_group_belongs_to_all_its_tasks_also_after_a_cancellation() {
+        let (mut plan, id) = Plan::with_group();
+        let run = plan.store.start_run(id, RunKind::Work).unwrap();
+        let end = RunEnd::Interrupted;
+        plan.store.end_run(run, &end, None, None).unwrap();
+        plan.store.cancel(id).unwrap();
+        plan.change(Author::Planner, 3, &[specify(1)]).unwrap();
+        let again = plan.store.assign(plan.project, TaskId(1)).unwrap();
+        plan.store.start_run(again, RunKind::Work).unwrap();
+        let runs = plan.store.token_runs(plan.project).unwrap();
+        let tasks: Vec<_> = runs.into_iter().map(|run| run.tasks).collect();
+        assert_eq!(
+            tasks,
+            [vec![TaskId(1), TaskId(2), TaskId(3)], vec![TaskId(1)]]
+        );
     }
 
     #[test]

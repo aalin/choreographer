@@ -1,15 +1,73 @@
-//! What the runs of agents cost, and which models they used.
+//! What the runs of agents cost, and which models and how many tokens they used.
 
-use super::{RunId, Store};
+use super::{RunId, Store, plan::from_json};
 use crate::Result;
-use choreographer_core::assignment::AssignmentId;
+use crate::tokens::{Counted, PerModel};
+use choreographer_core::assignment::{AssignmentId, Member};
+use choreographer_core::graph::TaskId;
 use choreographer_core::project::ProjectId;
-use choreographer_core::usage::{Cost, ProjectUsage, RunKind, RunUsage};
+use choreographer_core::usage::{
+    Cost, ModelTokens, ProjectUsage, Purpose, RunKind, RunTokens, RunUsage, TokenRun, Tokens,
+};
 use rusqlite::{OptionalExtension, params};
 use std::collections::HashMap;
 
 /// A run, and its assignment unless it is a turn of the planner.
 type OwnedRun = (Option<AssignmentId>, RunUsage);
+
+/// What the agent of a run reported, as it is stored.
+#[derive(Default)]
+struct Reported {
+    session: PerModel,
+    before: PerModel,
+    after: PerModel,
+}
+
+/// What is known about a session after some of its runs.
+#[derive(Default)]
+struct SessionSoFar {
+    /// The last sum that the agent reported.
+    total: PerModel,
+    /// The steps since then, which the next sum can include.
+    cut_off: PerModel,
+}
+
+impl SessionSoFar {
+    /// Finds the tokens of the next run alone.
+    fn next(&mut self, run: Reported) -> RunTokens {
+        let is_incomplete = !run.after.is_empty();
+        if run.session.is_empty() && !is_incomplete {
+            return RunTokens::Unknown;
+        }
+        let mut own = PerModel::default();
+        if !run.session.is_empty() {
+            // A smaller sum means that the agent started to count from zero.
+            own = match run.session.continues(&self.total) {
+                true => run.session.without(&self.total),
+                false => run.session.clone(),
+            };
+            // An agent that was killed may have lost what it used. The sum includes it if the
+            // steps of this run leave about that much unexplained. Only the input can tell,
+            // because the output of steps is not final.
+            let unexplained = own.all_input().saturating_sub(run.before.all_input());
+            if unexplained >= self.cut_off.all_input().div_ceil(2) {
+                own = own.without(&self.cut_off);
+            }
+            self.cut_off = PerModel::default();
+            self.total = run.session;
+        }
+        own.add_all(&run.after);
+        self.cut_off.add_all(&run.after);
+        let models = own.0.into_iter().map(|(model, tokens)| ModelTokens {
+            model: Some(model).filter(|model| !model.is_empty()),
+            tokens,
+        });
+        RunTokens::Known {
+            models: models.collect(),
+            is_incomplete,
+        }
+    }
+}
 
 impl Store {
     /// Records that the agent of a run has started, or that it had none after all. The cost
@@ -31,6 +89,133 @@ impl Store {
         let sql = "SELECT model FROM runs WHERE planner_of = ?1 ORDER BY id DESC LIMIT 1";
         let model = self.db.query_row(sql, [project.0], |row| row.get(0));
         Ok(model.optional()?.flatten())
+    }
+
+    /// Keeps what the output of a run says about its tokens.
+    pub fn set_tokens(&mut self, run: RunId, counted: &Counted) -> Result<()> {
+        // SQLite has no larger numbers.
+        let number = |count: u64| i64::try_from(count).unwrap_or(i64::MAX);
+        let transaction = self.db.transaction()?;
+        transaction.execute("DELETE FROM tokens WHERE run_id = ?1", [run.0])?;
+        let after = counted.after();
+        let parts = [
+            ("session", &counted.session),
+            ("before", &counted.before),
+            ("after", &after),
+        ];
+        for (part, models) in parts {
+            for (model, tokens) in &models.0 {
+                transaction.execute(
+                    "INSERT INTO tokens (run_id, part, model, input, cache_write, cache_read,
+                         output) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+                    params![
+                        run.0,
+                        part,
+                        model,
+                        number(tokens.input),
+                        number(tokens.cache_write),
+                        number(tokens.cache_read),
+                        number(tokens.output),
+                    ],
+                )?;
+            }
+        }
+        transaction.execute(
+            "UPDATE runs SET largest_context = ?2, has_counted = 1 WHERE id = ?1",
+            params![run.0, counted.largest_context.map(number)],
+        )?;
+        transaction.commit()?;
+        Ok(())
+    }
+
+    /// Ended runs of agents whose output was not searched for tokens yet, oldest first.
+    pub fn uncounted_runs(&self) -> Result<Vec<RunId>> {
+        let sql = "SELECT id FROM runs WHERE has_counted = 0 AND ended_at IS NOT NULL
+                   AND session IS NOT NULL ORDER BY id";
+        let mut query = self.db.prepare(sql)?;
+        let runs = query.query_map([], |row| Ok(RunId(row.get(0)?)))?;
+        Ok(runs.collect::<rusqlite::Result<_>>()?)
+    }
+
+    /// All runs of a project with their own tokens, oldest first. While earlier runs are filled
+    /// in, a later run of the same session can have too many.
+    pub fn token_runs(&self, project: ProjectId) -> Result<Vec<TokenRun>> {
+        let mut reported = self.reported_tokens(project)?;
+        let mut query = self.db.prepare(
+            "SELECT r.id, r.kind, r.is_handover, r.planner_of IS NOT NULL, r.session, a.for_task,
+                 r.started_at, r.ended_at, r.model, r.largest_context, a.members
+             FROM runs r LEFT JOIN assignments a ON a.id = r.assignment_id
+             WHERE a.project_id = ?1 OR r.planner_of = ?1 ORDER BY r.id",
+        )?;
+        let mut rows = query.query([project.0])?;
+        let mut sessions: HashMap<String, SessionSoFar> = HashMap::new();
+        let mut runs = Vec::new();
+        while let Some(row) = rows.next()? {
+            let kind: Option<String> = row.get(1)?;
+            let kind = kind.as_deref().and_then(RunKind::parse);
+            let purpose = match (row.get(2)?, row.get(3)?) {
+                (true, _) => Purpose::Handover,
+                (false, true) => Purpose::Planning,
+                (false, false) => kind.unwrap_or(RunKind::Work).into(),
+            };
+            let ended_at: Option<i64> = row.get(7)?;
+            let session: Option<String> = row.get(4)?;
+            let tokens = match session {
+                _ if ended_at.is_none() => RunTokens::Running,
+                None => RunTokens::NoAgent,
+                Some(session) => {
+                    let reported = reported.remove(&row.get(0)?).unwrap_or_default();
+                    sessions.entry(session).or_default().next(reported)
+                }
+            };
+            let context: Option<i64> = row.get(9)?;
+            let members: Option<String> = row.get(10)?;
+            let members: Vec<Member> = members.map_or(Ok(Vec::new()), |json| from_json(&json))?;
+            let task: Option<i64> = row.get(5)?;
+            let tasks = task.map(TaskId).into_iter();
+            let tasks = tasks.chain(members.into_iter().map(|member| member.task));
+            let tasks = tasks.collect();
+            runs.push(TokenRun {
+                purpose,
+                tasks,
+                started_at: row.get(6)?,
+                ended_at,
+                model: row.get(8)?,
+                tokens,
+                largest_context: context.map(|size| size as u64),
+            });
+        }
+        Ok(runs)
+    }
+
+    /// What the agents of a project reported, by the ID of the run.
+    fn reported_tokens(&self, project: ProjectId) -> Result<HashMap<i64, Reported>> {
+        let mut query = self.db.prepare(
+            "SELECT t.run_id, t.part, t.model, t.input, t.cache_write, t.cache_read, t.output
+             FROM runs r LEFT JOIN assignments a ON a.id = r.assignment_id
+             JOIN tokens t ON t.run_id = r.id
+             WHERE a.project_id = ?1 OR r.planner_of = ?1",
+        )?;
+        let mut rows = query.query([project.0])?;
+        let mut reported: HashMap<i64, Reported> = HashMap::new();
+        while let Some(row) = rows.next()? {
+            let number = |column| row.get::<_, i64>(column).map(|count| count as u64);
+            let tokens = Tokens {
+                input: number(3)?,
+                cache_write: number(4)?,
+                cache_read: number(5)?,
+                output: number(6)?,
+            };
+            let run = reported.entry(row.get(0)?).or_default();
+            let part: String = row.get(1)?;
+            let part = match part.as_str() {
+                "session" => &mut run.session,
+                "before" => &mut run.before,
+                _ => &mut run.after,
+            };
+            part.add(&row.get::<_, String>(2)?, tokens);
+        }
+        Ok(reported)
     }
 
     /// The sum of everything that ever ran in a project.

@@ -57,6 +57,7 @@ A new kind of change to the plan is an `Edit` in the core's `graph.rs`, which al
 - **Git:** `worktree.rs` (worktrees, diffs, merging), `commits.rs` (messages), `promote.rs` (from the integration branch to main).
 - **Database:** `store.rs` and `store/`. For a change of the schema, add an entry at the end of `MIGRATIONS`. Never change an existing one.
 - **Settings:** `GlobalConfig` and `ProjectConfig` in `config.rs`. What the TUI needs of them goes through `ClientSettings` in `protocol.rs`. README, "Settings", lists all of them.
+- **Tokens of runs:** `tokens.rs` reads them from the output, also of earlier runs, and `store/usage.rs` finds what each run used.
 - **Turns for heavy commands:** `turns.rs`.
 
 ## Rules

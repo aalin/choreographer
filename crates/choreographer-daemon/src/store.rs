@@ -324,6 +324,33 @@ const MIGRATIONS: &[&str] = &[
     ALTER TABLE runs ADD COLUMN is_handover INTEGER NOT NULL DEFAULT 0;
 ",
     include_str!("store/groups.sql"),
+    "
+    -- The tokens that the agent of a run reported, for each model. `store/usage.rs` finds out
+    -- which of them belong to the run alone.
+    CREATE TABLE tokens (
+        run_id INTEGER NOT NULL REFERENCES runs (id),
+        -- session: the last sum over the session so far. before: the steps of this run up to that
+        -- report. after: the steps that no report includes, because the run was cut off.
+        part TEXT NOT NULL CHECK (part IN ('session', 'before', 'after')),
+        -- Empty if the agent did not name it.
+        model TEXT NOT NULL,
+        input INTEGER NOT NULL,
+        cache_write INTEGER NOT NULL,
+        cache_read INTEGER NOT NULL,
+        output INTEGER NOT NULL,
+        PRIMARY KEY (run_id, part, model)
+    ) STRICT, WITHOUT ROWID;
+    -- The largest size of the main agent's context, if it is known.
+    ALTER TABLE runs ADD COLUMN largest_context INTEGER;
+    -- Whether the output of the run was searched for its tokens.
+    ALTER TABLE runs ADD COLUMN has_counted INTEGER NOT NULL DEFAULT 0;
+
+    -- `tasks` only knows the newest work on a task, but its tokens include those of all attempts.
+    -- Empty for commits of the main branch, and for a group, whose tasks are in `members`.
+    ALTER TABLE assignments ADD COLUMN for_task INTEGER REFERENCES tasks (id);
+    UPDATE assignments SET for_task = (SELECT id FROM tasks WHERE assignment_id = assignments.id)
+    WHERE merges IS NULL AND members = '[]';
+",
 ];
 
 const ALREADY_ANSWERED: &str = "this question was already answered";
