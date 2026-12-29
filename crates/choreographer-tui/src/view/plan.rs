@@ -2,8 +2,8 @@
 
 use super::state::{self, State};
 use super::{
-    SELECTED, UNSENT, cut, draw_growing, draw_lines, draw_message, draw_rows, draw_scrollbar,
-    form_height, from_edge, from_top, is_unsent, message_form, style, usage, with_bar, wrap,
+    MORE, SELECTED, UNSENT, cut, draw_lines, draw_message, draw_rows, draw_scrollbar, form_height,
+    from_edge, from_top, is_unsent, message_form, style, usage, with_bar, wrap,
 };
 use crate::app::{App, Selection};
 use crate::mouse::Target;
@@ -17,10 +17,10 @@ use ratatui::layout::{Constraint, Layout, Rect};
 use ratatui::style::{Style, Stylize};
 use ratatui::text::Line;
 use std::collections::HashSet;
+use std::iter::once;
+use std::ops::Range;
 
-/// A longer message, such as an imported document, is cut.
-const MESSAGE_LINES: usize = 40;
-/// Reports are cut much sooner, so that they do not hide what was said.
+/// Reports are cut, so that they do not hide what was said.
 const EVENT_LENGTH: usize = 90;
 
 /// A line of the list of tasks, with what a click on it selects.
@@ -453,48 +453,83 @@ pub fn draw_planner(frame: &mut Frame<'_>, app: &App, area: Rect) -> Option<&'st
             .collect();
         return draw_lines(frame, lines, 0, area);
     }
-    let messages = app.chat.iter().map(|message| {
-        let mut lines = message_lines(app, message, width);
-        lines.push(Line::default());
-        (message.id, lines)
-    });
-    let mut entries: Vec<_> = messages.collect();
+    let area = from_edge(area);
+    let height = area.height as usize;
+    // An empty line follows each message.
+    let sizes = app.chat.iter();
+    let sizes = sizes.map(|message| (message.id, message_height(app, message, width) + 1));
+    let mut sizes: Vec<_> = sizes.collect();
     if app.project.as_ref().is_some_and(|project| project.planning) {
-        entries.push((
-            i64::MAX,
-            vec![" The planner is working...".fg(theme::PLANNER).into()],
-        ));
-    } else if let Some((_, lines)) = entries.last_mut() {
-        lines.pop();
+        sizes.push((i64::MAX, 1));
+    } else if let Some((_, size)) = sizes.last_mut() {
+        *size -= 1;
     }
-    draw_growing(frame, entries, &app.chat_follow, from_edge(area))
+    let first = app.chat_follow.first(&sizes, height);
+    // Only what is visible is built, because a conversation can have many thousand lines.
+    let mut lines = Vec::new();
+    let mut count = 0;
+    for (index, (_, size)) in sizes.into_iter().enumerate() {
+        let line = |line: usize| line.saturating_sub(count).min(size);
+        let visible = line(first)..line(first + height);
+        count += size;
+        if visible.is_empty() {
+            continue;
+        }
+        let end = lines.len() + visible.len();
+        match app.chat.get(index) {
+            Some(message) => lines.extend(message_lines(app, message, width, visible)),
+            None => lines.push(" The planner is working...".fg(theme::PLANNER).into()),
+        }
+        lines.resize(end, Line::default());
+    }
+    draw_rows(frame, lines, area);
+    draw_scrollbar(frame, area, first, height, count);
+    (count > height).then_some(MORE)
+}
+
+/// The number of lines of a message.
+fn message_height(app: &App, message: &ChatMessage, width: usize) -> usize {
+    match message.speaker {
+        Speaker::Event => event_lines(message, width).len(),
+        _ => app.markdown.format(&message.text, width).len() + 1,
+    }
+}
+
+fn event_lines(message: &ChatMessage, width: usize) -> Vec<String> {
+    // The work itself shows the whole report.
+    let first = message.text.lines().next().unwrap_or_default();
+    wrap(&cut(&format!("* {first}"), EVENT_LENGTH), width)
 }
 
 /// A message has a bar and a background in the colors of its speaker on every line. `width` is
-/// what is left for the text.
-fn message_lines(app: &App, message: &ChatMessage, width: usize) -> Vec<Line<'static>> {
+/// what is left for the text. Returns only the visible lines.
+fn message_lines(
+    app: &App,
+    message: &ChatMessage,
+    width: usize,
+    visible: Range<usize>,
+) -> Vec<Line<'static>> {
     let (name, color, background) = match message.speaker {
         Speaker::User => ("You", theme::USER, theme::USER_MESSAGE),
         Speaker::Planner => ("Planner", theme::PLANNER, theme::PLANNER_MESSAGE),
         Speaker::Mcp => ("Connected agent", theme::AGENT, theme::AGENT_MESSAGE),
         Speaker::Event => {
-            // The work itself shows the whole report.
-            let first = message.text.lines().next().unwrap_or_default();
-            let text = wrap(&cut(&format!("* {first}"), EVENT_LENGTH), width);
-            let lines = text.into_iter();
+            let lines = event_lines(message, width).into_iter();
             return lines
+                .skip(visible.start)
+                .take(visible.len())
                 .map(|line| format!(" {line}").fg(theme::QUIET).into())
                 .collect();
         }
     };
     let text = app.markdown.format(&message.text, width);
-    let excess = text.len().saturating_sub(MESSAGE_LINES);
-    let rest = (excess > 0).then(|| vec![format!("... {excess} more lines").into()]);
-    let name = [vec![name.fg(color).bold()]].into_iter();
-    let text = text.iter().take(MESSAGE_LINES);
-    let lines = name.chain(text.map(|line| line.spans.clone())).chain(rest);
+    let name = vec![name.fg(color).bold()];
+    let lines = once(&name).chain(text.iter().map(|line| &line.spans));
     lines
-        .map(|mut spans| {
+        .skip(visible.start)
+        .take(visible.len())
+        .map(|spans| {
+            let mut spans = spans.clone();
             spans.insert(0, "\u{258e}".fg(color));
             Line::from(spans).style(Style::new().bg(background))
         })

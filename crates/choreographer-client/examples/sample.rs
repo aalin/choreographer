@@ -87,7 +87,7 @@ fn main() -> Result<()> {
         &[&["-c", "commit.gpgsign=false"], commit.as_slice()].concat(),
     )?;
     // The project looks for new commits when something happens.
-    sample.tell("We also want coupons.")?;
+    sample.tell(&coupons())?;
     sample.wait("the new commit and another proposal", |opened| {
         let mut work = opened.assignments.iter();
         !opened.plan.proposals.is_empty()
@@ -137,6 +137,16 @@ impl Sample {
             sleep(Duration::from_millis(100));
         }
     }
+}
+
+/// A message that is longer than any screen.
+fn coupons() -> String {
+    let rules = (1..=80).map(|rule| format!("{rule}. Coupon {rule} lowers the total by {rule}."));
+    let rules: Vec<_> = rules.collect();
+    format!(
+        "We also want coupons. These are all of them:\n\n{}\n\nThis is the last line.",
+        rules.join("\n")
+    )
 }
 
 fn work<'a>(opened: &'a Opened, title: &str) -> Option<&'a Assignment> {
