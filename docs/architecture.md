@@ -146,7 +146,11 @@ Good places to start reading:
   - *Connected agents cannot ask you.* They see the planner's questions and your answers only as text in the conversation.
 - **The daemon makes the commits.** They are consistent and do not depend on how an agent is configured.
 - **We call the `git` binary**, not a library, so your configuration and merge drivers work. It needs version 2.38 or newer for `git merge-tree --write-tree`.
-- **One provider for all roles**, chosen in the global settings. Roles and offered models can name a provider there, so that the format can stay when they can have different ones. Until then, `GlobalConfig::load` refuses what would have no effect. The database remembers which provider a session belongs to. When a run starts with another one, the daemon forgets the session, and the work continues like after a lost session. It does not do this when the settings change, because a run that goes on still needs its session.
+- **Each run has its own provider, model and effort.** Only `GlobalConfig::agent` decides them: from the chosen model for work on a task, otherwise from the role, otherwise from the general provider. The result, `Agent`, belongs to the run, and everything that needs the provider of a run asks it.
+  - *The database remembers which provider a session belongs to.* When a run starts with another one, the daemon forgets the session, and the work continues like after a lost session. It does not do this when the settings change, because a run that goes on still needs its session. Reviews have no session, so another provider for them does not touch that of the worker.
+  - *Each provider keeps its own protection for each role.* Nothing is adapted for mixed setups.
+  - *Limits are stored for each provider*, and clients get those of the general one.
+  - *The settings refuse an effort that the provider does not know*, because Codex accepts any text and only the model complains.
 - **The planner starts a new session when its context is large.** Every step reads the whole context again, and after a long pause the provider has to write it to its cache again, which costs many times more. So when a turn ends with more than 120,000 tokens (`MAX_CONTEXT` in `planner.rs`), the planner writes a handover, and its next turn starts a new session with this text, the newest messages and what is new.
   - *The handover follows at once, as a part of the turn*, while the context is still in the cache. Waiting for the next event would mean the expensive case. It has the same instructions and tools as every turn, because others would make the cache useless. The daemon refuses calls of the tools instead.
   - *It is a run of its own*, with its own cost. Its text is stored with the planner, replaces the one before, and is not part of the conversation. Clients only see that the planner tidies its notes. Nothing counts as read, so messages that arrive meanwhile start the next turn.
@@ -195,5 +199,4 @@ Good places to start reading:
 
 ## Not built yet
 
-- **Another provider for each role or task.**
 - **The desktop app.** The TUI, with a simple graph and diff view, came first. The plan is to use gpui, in a crate outside `default-members` so that normal builds never compile it. gpui is not at 1.0 yet, so its version has to be pinned. The documentation of gpui-kit lists no graph or diff view, so we would have to build both.

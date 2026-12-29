@@ -44,7 +44,7 @@ choreographer
 - `/`, or the button **/ find** in the first line, finds a task while you type: by its number, by parts of words in its title or description in any order, and also with a small typing mistake. The best match is at the top. A word such as `running`, `next`, `on hold`, `needs you`, `review`, `conflicts`, `fixing`, `failed`, `merged` or `cancelled` limits the list to tasks in this state, followed by those with the word in their title, and works together with other words, as in `running colors`. The arrows and the wheel move, and `enter` or a click goes to the task: on the board and in the graph if it is visible there, otherwise in the list and the details. `esc` or a click beside it closes the search, and nothing has changed. Without a text, it offers the tasks that you looked at last, and then what runs and comes next.
 - The same field finds everything else that was written in the project: messages of the conversation, instructions, questions of workers with their answers, comments of reviews, summaries of finished work, and the log. The results are below the tasks, grouped by kind, each with its passage, its task and its age. All words have to be in the same text, in any order and without regard to case and accents, and the beginning of a word is enough. Words for states limit only the tasks. `enter` or a click opens the text at the passage and marks it for a moment, also in an old part of the conversation. A log entry opens the task that it names. Of the instructions, only the newest version is found, and what belongs to a cancelled attempt is not found any more once a new one has started.
 - `H`, or the button in the details, puts the selected task on hold, so that it does not start. You can say why, or leave that empty. `H` again releases it at once.
-- If your settings offer models for tasks, the instructions of a task say which one it uses, who chose it and why, such as `Model: small (Haiku 5.5), chosen by the planner: only a text changes`. `M`, or the button **M model**, opens the list to choose another one or the default, until a worker has the task.
+- If your settings offer models for tasks, the instructions of a task say which one it uses, who chose it and why, such as `Model: small (Claude, Haiku 5.5), chosen by the planner: only a text changes`. `M`, or the button **M model**, opens the list to choose another one or the default, until a worker has the task.
 - The planner can give several small, related tasks to one worker as a group. You then review and approve them once, and they become one commit. The details of each task link to the others under **One worker, together with**, and its card on the board says “with 5 and 6”. All tasks of a group have the same state, and they move together when you change the order. The summary begins with the result of each task. One that was not done opens again when the rest is merged. If you cancel the work, all of them open again. `U` dissolves a group that has not started, and each task then starts on its own.
 - What needs you is decided in one place, at the top of the details. It has the color, the symbol and the title of the open item in NEEDS YOU, says what to do, and has a large button for each answer: `a` accepts, answers or approves, `r` requests changes or tries failed work again, `x` rejects a proposal or dismisses a question of the planner, and `c` cancels work. The most likely answer is green, and one that throws something away is dark red. The place stays while you scroll and while you switch the view. If checks failed, or if an answer is not possible now, it says so.
 - A question of a worker opens as a list of answers, with what follows from each. `★` marks what the worker or the planner recommends, and why. The arrows move, and a number or a click chooses. Only `enter`, or a click on its button, sends. If you can choose several, `space` or a click switches an answer on or off. The last entry is always **Write my own answer**, and `c` adds a comment. Several questions come one after another, `←` goes back, and you see all answers before you send them together. `esc` leaves the list and keeps what you have chosen until you leave the TUI. The text of the question can be selected and copied, but the answers are buttons. A question without answers to choose from opens a text box.
@@ -218,43 +218,50 @@ provider = "claude"             # or "codex", for everything that names no other
 
 [claude]
 program = "claude"
-model = "claude-opus-5-6"       # for all roles, otherwise Claude's own default
+model = "claude-opus-5-6"       # for roles that have none of their own, otherwise Claude's default
 
-[roles.planner]                 # each role can have its own model and effort
-effort = "high"                 # low, medium, high, xhigh or max
+[codex]
+program = "codex"
+model = "..."                   # the same for Codex, otherwise from your Codex settings
+
+[roles.planner]                 # each role can have its own provider, model and effort
+effort = "high"
 
 [roles.worker]
 model = "claude-opus-5-6"
 
 [roles.reviewer]
-provider = "claude"             # if you want to name it, see below
-model = "claude-opus-5-6"
-effort = "medium"
+provider = "codex"              # otherwise the general one
+effort = "high"
 
 [[models]]                      # can be chosen for single tasks, as many as you like
 name = "small"
-provider = "claude"             # needed if the general provider is "codex"
+provider = "claude"             # otherwise the general one
 model = "claude-haiku-5-5"
 effort = "low"                  # if it needs one
 good_for = "cheap, for small and clear tasks"
 
-[codex]
-program = "codex"
-model = "..."                   # otherwise from your Codex settings
+[[models]]
+name = "blender"
+provider = "codex"
+model = "..."
+good_for = "3D modelling and animation with Blender"
 ```
 
 Changes in both files apply within a few seconds, without a restart. A deleted file means the defaults.
 
-- **Without a setting for the model or the effort, Claude gets no option for it** and uses its own default.
-- **The planner can choose one of `[[models]]` for a task**, and gives a reason. It is told to choose a cheaper one only for small, clear tasks with little risk. All other tasks use the setting for workers. What you choose yourself with `M` stays, also if the planner writes new instructions. Reviewers always use their own setting.
+- **Each run gets its provider from the model of its task, otherwise from its role, otherwise from the general `provider`.** The agent that compares adapted work with what you approved uses the setting for reviewers.
+- **A role without a model uses the one in the section of its provider**, `[claude]` or `[codex]`. Without one there, and without an effort, the agent gets no option for it and uses its own default.
+- **The effort is `low`, `medium`, `high`, `xhigh` or `max`.** Codex also knows `ultra` and `persistent`, but not each of its models supports all of them. If one does not, the work fails with Codex's message.
+- **Each provider keeps its own protection.** Reviewers and planners cannot change files with either of them.
+- **The limits at the top are those of the general provider**, also if some agents run with the other one.
+- **The planner can choose one of `[[models]]` for a task**, and gives a reason. It is told to choose one if the task is what the model is good for, as `good_for` says, and one that is only cheaper just for small, clear tasks with little risk. All other tasks use the setting for workers. What you choose yourself with `M` stays, also if the planner writes new instructions. Reviewers always use their own setting.
 - **An entry replaces both settings for workers.** Without an `effort` in it, none is passed.
 - **All tasks of a group need the same model**, because one worker does them. If they differ, the group uses the default, and the log says so.
 - **A task keeps the choice in all its runs**, also after comments and conflicts. The name is looked up for each run, so a change of its entry applies to the next one. If the name is gone, the task uses the default, and the log says so.
-- **If a model does not exist**, the work fails with a message and does not start again by itself. Correct the name in the file and press `r`.
-- **All roles still run with the general `provider`.** Another one in `[roles.*]` is a mistake.
-- **With Codex, set the model for all roles under `[codex]`.** A `model` or `effort` in `[roles.*]` is a mistake then. No models are offered for tasks. `[[models]]` can only have Claude models so far, and with Codex as the general provider, each entry needs `provider = "claude"`.
+- **If a model or a program does not exist**, the work fails with a message that names the provider, and does not start again by itself. Correct the setting and press `r`. If it was a review, the decision is yours.
 - **Work that runs goes on with the settings that it started with**, such as its provider, model, checks and limits. New runs use the new ones. With fewer workers, nothing is stopped, but nothing starts until there is room.
-- **If the provider changed**, running agents finish with the old one. After that, open work continues in a new session that is told everything about the task.
+- **If the provider of a task or role changed**, running agents finish with the old one. After that, open work continues in a new session that is told everything about the task.
 - **With fewer turns for heavy commands**, those that run keep theirs. New ones start when there is room. A command that already waits gets its turn under the new number.
 - **A change of `heavy_commands` also applies to agents that run, with one exception:** a script with a path, such as `bin/build`, is only noticed by workers that start later, because their shell gets the names of such scripts at the start.
 - **If a file has a mistake**, the TUI says which one and what is wrong, and the last valid settings stay in use. Without valid settings since the start of the daemon, a mistake in `choreographer.toml` keeps new work from starting, and one in `config.toml` keeps the daemon from starting. Only `choreographer promote` in a shell stops at a mistake in `choreographer.toml`, because it works without the daemon. `P` in the TUI goes on.

@@ -5,7 +5,42 @@ use crate::graph::Author;
 use serde::{Deserialize, Serialize};
 use std::fmt;
 
-/// How much Claude thinks, as its option `--effort` knows it.
+/// Whose program and models an agent runs with.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Provider {
+    #[default]
+    Claude,
+    Codex,
+}
+
+impl Provider {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Claude => "claude",
+            Self::Codex => "codex",
+        }
+    }
+
+    /// The name in texts.
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Claude => "Claude",
+            Self::Codex => "Codex",
+        }
+    }
+
+    /// What its option `--effort` knows. With Codex, a single model can support less.
+    pub fn efforts(self) -> &'static [Effort] {
+        use Effort::*;
+        match self {
+            Self::Claude => &[Low, Medium, High, Xhigh, Max],
+            Self::Codex => &[Low, Medium, High, Xhigh, Max, Ultra, Persistent],
+        }
+    }
+}
+
+/// How much an agent thinks. [`Provider::efforts`] says who knows which.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Effort {
@@ -14,6 +49,8 @@ pub enum Effort {
     High,
     Xhigh,
     Max,
+    Ultra,
+    Persistent,
 }
 
 impl Effort {
@@ -24,6 +61,8 @@ impl Effort {
             Self::High => "high",
             Self::Xhigh => "xhigh",
             Self::Max => "max",
+            Self::Ultra => "ultra",
+            Self::Persistent => "persistent",
         }
     }
 }
@@ -33,6 +72,7 @@ impl Effort {
 #[serde(deny_unknown_fields)]
 pub struct Offered {
     pub name: String,
+    pub provider: Provider,
     pub model: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub effort: Option<Effort>,

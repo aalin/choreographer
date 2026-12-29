@@ -170,7 +170,7 @@ impl State {
             if unread.is_empty() && asked.is_empty() {
                 continue;
             }
-            let provider = self.global.config.provider;
+            let provider = self.global.config.agent(Role::Planner, None).provider;
             let is_forgotten = self.store.forget_other_session(owner, provider)?;
             let session = planner.session.filter(|_| !is_forgotten);
             return self.prepare_turn(paths, project, session, &wanted, &asked);
@@ -308,7 +308,7 @@ impl State {
                 project: id,
                 path: project.path,
                 config,
-                agent: self.global.config.agent(),
+                agent: self.global.config.agent(Role::Planner, None),
                 mark: mark(paths, run),
                 token,
                 images: Attached {
@@ -778,13 +778,17 @@ impl State {
 fn offer(models: &[Offered]) -> String {
     let models = models.iter();
     let models: Vec<_> = models
-        .map(|offered| format!("- {}: {}", offered.name, offered.good_for))
+        .map(|offered| {
+            let provider = offered.provider.name();
+            format!("- {} ({provider}): {}", offered.name, offered.good_for)
+        })
         .collect();
     format!(
         "The user offers these models for tasks:\n\n{}\n\n\
-         You can name one as model in set_specification, with a short reason. Choose a cheaper one \
-         only for a small, clear task with little risk. Otherwise leave it out, and the task gets \
-         the user's default for workers. All tasks of a group need the same model, because one \
+         You can name one as model in set_specification, with a short reason. Choose one if \
+         the task is what the model is good for, such as a special kind of work. Choose one that \
+         is only cheaper just for a small, clear task with little risk. Otherwise leave it out, \
+         and the task gets the user's default for workers. All tasks of a group need the same model, because one \
          worker does them. If they differ, the group gets the default.",
         models.join("\n")
     )
@@ -901,7 +905,7 @@ mod tests {
         fn turn(&mut self, size: Option<u64>) -> Option<PlannerJob> {
             let job = self.start();
             let owner = job.context.owner;
-            let provider = job.context.agent.provider();
+            let provider = job.context.agent.provider;
             let session = Some("s");
             self.state
                 .store
@@ -991,7 +995,7 @@ mod tests {
         assert!(!planner.start().prompt.contains("offers these models"));
         let offered = crate::config::Model {
             name: "small".into(),
-            provider: None,
+            provider: Some(crate::config::Provider::Codex),
             model: "haiku".into(),
             effort: None,
             good_for: "cheap, for small tasks".into(),
@@ -1001,7 +1005,7 @@ mod tests {
             planner
                 .start()
                 .prompt
-                .contains("- small: cheap, for small tasks")
+                .contains("- small (Codex): cheap, for small tasks")
         );
         // The session knows it already, and no task needs a specification.
         planner.turn(Some(1));

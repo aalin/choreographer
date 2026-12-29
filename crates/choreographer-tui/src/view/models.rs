@@ -51,12 +51,13 @@ fn is_over(app: &App, task: &Task) -> bool {
     now.is_some_and(|now| now.progress == Progress::Satisfied)
 }
 
-/// The model and its effort, such as "Haiku 5.5, low effort".
+/// The provider, the model and its effort, such as "Claude, Haiku 5.5, low effort".
 fn what(offered: &Offered) -> String {
+    let provider = offered.provider.name();
     let name = model::name(&offered.model).unwrap_or_default();
     match offered.effort {
-        Some(effort) => format!("{name}, {} effort", effort.as_str()),
-        None => name,
+        Some(effort) => format!("{provider}, {name}, {} effort", effort.as_str()),
+        None => format!("{provider}, {name}"),
     }
 }
 
@@ -119,23 +120,35 @@ mod tests {
     use crate::board::tests::planned;
     use crate::view::tests::{button, click_at, sized};
     use choreographer_core::graph::{Author, Group, TaskId};
-    use choreographer_core::model::Choice;
+    use choreographer_core::model::{Choice, Provider};
     use choreographer_core::protocol::{Command, Event};
     use ratatui::crossterm::event::KeyCode;
 
     const SIZE: (u16, u16) = (120, 40);
 
     fn offer(app: &mut App) {
-        let offered = |name: &str, model: &str, good_for: &str| Offered {
+        let offered = |name: &str, provider, model: &str, good_for: &str| Offered {
             name: name.into(),
+            provider,
             model: model.into(),
             effort: None,
             good_for: good_for.into(),
         };
         let mut settings = STILL;
         settings.models = vec![
-            offered("small", "claude-haiku-5-5", "Cheap, for clear tasks"),
-            offered("middle", "claude-sonnet-5-6", "For most tasks"),
+            offered(
+                "small",
+                Provider::Claude,
+                "claude-haiku-5-5",
+                "Cheap, for clear tasks",
+            ),
+            offered(
+                "middle",
+                Provider::Claude,
+                "claude-sonnet-5-6",
+                "For most tasks",
+            ),
+            offered("blender", Provider::Codex, "gpt-6-sol", "3D modelling"),
         ];
         event(app, Event::SettingsChanged { settings });
     }
@@ -166,7 +179,7 @@ mod tests {
             by: Author::Planner,
             reason: "a text".into(),
         });
-        let line = "Model: small (Haiku 5.5), chosen by the planner: a text";
+        let line = "Model: small (Claude, Haiku 5.5), chosen by the planner: a text";
         let text = |app: &App| {
             let lines = lines(app, &app.plan.graph.tasks[0], 200);
             lines.iter().map(ToString::to_string).collect::<String>()
@@ -194,7 +207,12 @@ mod tests {
         let mut app = with_task();
         assert_eq!(press(&mut app, 'M'), []);
         let shown = sized(&app, SIZE.0, SIZE.1);
-        for text in ["default", "small (Haiku 5.5)", "Cheap, for clear tasks"] {
+        for text in [
+            "default",
+            "small (Claude, Haiku 5.5)",
+            "Cheap, for clear tasks",
+            "blender (Codex, gpt-6-sol)",
+        ] {
             assert!(shown.contains(text), "{text} is missing in\n{shown}");
         }
         press(&mut app, 'j');

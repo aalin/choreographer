@@ -1,8 +1,7 @@
 //! Running Codex. See `docs/decisions/0002-controlling-codex.md`.
 
 use super::calls::{Calls, Origin, add_changes, change};
-use super::{AgentEvent, Launch, Role};
-use crate::config::Codex;
+use super::{Agent, AgentEvent, Launch, Role};
 use crate::tokens::PerModel;
 use crate::{Error, Result, text};
 use choreographer_client::{RUN_VARIABLE, TOKEN_VARIABLE, start};
@@ -25,7 +24,21 @@ const BLOCKED: &str = "Command denied by sandbox";
 /// Plugins and apps can bring MCP servers, which cannot be switched off one by one.
 const WITHOUT: [&str; 4] = ["--disable", "plugins", "--disable", "apps"];
 
-pub fn command(codex: &Codex, launch: &Launch<'_>) -> Result<Command> {
+/// Says what the user can do about an error. Codex passes on what the API answers, which differs
+/// between kinds of login, so its own words stay.
+pub fn explain(codex: &Agent, error: String) -> String {
+    let model = codex.model.as_deref();
+    let what = match codex.effort {
+        Some(effort) if error.contains("reasoning") => format!("the effort {:?}", effort.as_str()),
+        _ => match model.filter(|model| error.contains(model)) {
+            Some(model) => format!("the model {model:?}"),
+            None => return error,
+        },
+    };
+    format!("Codex cannot use {what}: {error} Correct this in your config.toml, then try again.")
+}
+
+pub fn command(codex: &Agent, launch: &Launch<'_>) -> Result<Command> {
     let others = configured_servers(codex, launch)?;
     let mut command = Command::new(&codex.program);
     command.arg("exec");
@@ -42,6 +55,9 @@ pub fn command(codex: &Codex, launch: &Launch<'_>) -> Result<Command> {
     }
     if let Some(model) = &codex.model {
         command.args(["--model", model]);
+    }
+    if let Some(effort) = codex.effort {
+        command.args(["--effort", effort.as_str()]);
     }
     // A resumed session does not keep these.
     for (name, value) in settings(launch, others) {
@@ -115,15 +131,14 @@ fn table<'a>(entries: impl IntoIterator<Item = (&'a str, Setting)>) -> Setting {
 
 /// The MCP servers from the settings of the user and the project. They have to be switched off:
 /// they run outside the sandbox, and `choreographer mcp` could not see that it is inside a run.
-fn configured_servers(codex: &Codex, launch: &Launch<'_>) -> Result<Vec<String>> {
+fn configured_servers(codex: &Agent, launch: &Launch<'_>) -> Result<Vec<String>> {
     let failed =
         |reason: String| Error(format!("could not list the MCP servers of Codex: {reason}"));
     let mut list = Command::new(&codex.program);
     list.args(["mcp", "list", "--json"])
         .args(WITHOUT)
         .current_dir(launch.directory);
-    let output = start::output(&mut list)
-        .map_err(|error| failed(format!("could not start `{}`: {error}", codex.program)))?;
+    let output = start::output(&mut list).map_err(|error| codex.not_started(&error))?;
     if !output.status.success() {
         let errors = String::from_utf8_lossy(&output.stderr);
         return Err(failed(errors.trim().into()));
@@ -330,22 +345,25 @@ fn script(command: &str) -> &str {
 
 #[cfg(test)]
 mod tests {
-    use super::super::tests::{arguments, call, launch, log, read, shown};
+    use super::super::tests::{agent, arguments, call, launch, log, read, shown};
     use super::*;
+    use crate::config::Provider;
     use crate::images::Attached;
     use choreographer_core::activity::{Entry, What};
+    use choreographer_core::model::Effort;
     use std::fs::{self, Permissions};
     use std::os::unix::fs::PermissionsExt;
     use std::path::Path;
 
     /// A program that only knows its MCP servers.
-    fn codex(directory: &Path, answer: &str) -> Codex {
+    fn codex(directory: &Path, answer: &str) -> Agent {
         let program = directory.join("codex");
         fs::write(&program, format!("#!/bin/sh\n{answer}\n")).unwrap();
         fs::set_permissions(&program, Permissions::from_mode(0o755)).unwrap();
-        Codex {
+        Agent {
             program: program.to_str().unwrap().into(),
             model: Some("m".into()),
+            ..agent(Provider::Codex)
         }
     }
 
@@ -416,6 +434,44 @@ mod tests {
         assert_eq!(resumed[..3], ["exec", "resume", "--json"]);
         assert_eq!(resumed[resumed.len() - 2..], ["t-1", "-"]);
         assert_eq!(resumed[2..resumed.len() - 2], new[1..new.len() - 1]);
+    }
+
+    #[test]
+    fn the_effort_is_only_passed_if_it_is_set() {
+        let temp = tempfile::tempdir().unwrap();
+        let mut codex = codex(temp.path(), NO_SERVERS);
+        let line = |codex: &Agent| {
+            let command = command(codex, &launch(Role::Reviewer, temp.path()));
+            arguments(&command.unwrap())
+        };
+        assert!(!line(&codex).contains(&"--effort".into()));
+        codex.effort = Some(Effort::Ultra);
+        let options = ["--model", "m", "--effort", "ultra"];
+        assert!(line(&codex).windows(4).any(|part| part == options));
+    }
+
+    #[test]
+    fn a_wrong_model_and_a_missing_program_are_explained() {
+        let temp = tempfile::tempdir().unwrap();
+        let mut codex = codex(temp.path(), NO_SERVERS);
+        codex.model = Some("no-such-model".into());
+        // Reported by codex-cli 0.180.0 with a real login.
+        let error = "The 'no-such-model' model is not supported when using Codex with a ChatGPT \
+                     account.";
+        let explained = explain(&codex, error.into());
+        let expected = format!("Codex cannot use the model \"no-such-model\": {error} Correct");
+        assert!(explained.starts_with(&expected), "{explained}");
+        let error = "[ReasoningEffortParam] [reasoning.effort] [invalid_enum_value] Invalid value";
+        let mut other = codex.clone();
+        (other.model, other.effort) = (None, Some(Effort::Ultra));
+        let explained = explain(&other, error.into());
+        let expected = "Codex cannot use the effort \"ultra\": [Reasoning";
+        assert!(explained.starts_with(expected), "{explained}");
+        assert_eq!(explain(&codex, "other".into()), "other");
+        codex.program = "/nowhere/codex".into();
+        let error = command(&codex, &launch(Role::Worker, temp.path())).unwrap_err();
+        assert!(error.0.contains("could not start Codex"), "{error}");
+        assert!(error.0.contains("[codex] in your config.toml"), "{error}");
     }
 
     #[test]

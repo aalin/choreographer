@@ -4,7 +4,7 @@
 //! commands are handled one at a time.
 
 use crate::adapted;
-use crate::agent::{Agent, AgentEvent, Reader, Role};
+use crate::agent::{AgentEvent, Reader, Role};
 use crate::config::{GlobalConfig, LastValid, ProjectConfig, ProjectConfigs, Provider};
 use crate::images::{self, Attached};
 use crate::planner::HANDS_OVER;
@@ -25,6 +25,7 @@ use choreographer_core::assignment::{
 };
 use choreographer_core::graph::{Author, TaskId, listed};
 use choreographer_core::limits::Limits;
+use choreographer_core::model::Offered;
 use choreographer_core::progress::ProgressReport;
 use choreographer_core::project::{
     Intent, MergedWork, Project, ProjectId, ProjectState, ReadyForMain,
@@ -1329,9 +1330,16 @@ impl State {
             ));
         }
         let owner = Owner::Assignment(id);
-        let provider = self.global.config.provider;
+        let chosen = match kind {
+            RunKind::Work => {
+                let tasks: Vec<_> = assignment.tasks.iter().map(|task| task.id).collect();
+                self.chosen_model(project.id, &tasks)?
+            }
+            _ => None,
+        };
+        let agent = self.global.config.agent(role, chosen.as_ref());
         // Other runs leave the session of the worker alone.
-        if kind == RunKind::Work && self.store.forget_other_session(owner, provider)? {
+        if kind == RunKind::Work && self.store.forget_other_session(owner, agent.provider)? {
             assignment.session = None;
         }
         let mut images = Vec::new();
@@ -1353,13 +1361,6 @@ impl State {
                 false => images::of_group(paths, project.id, &tasks),
             };
         }
-        let agent = match kind {
-            RunKind::Work => {
-                let tasks: Vec<_> = assignment.tasks.iter().map(|task| task.id).collect();
-                self.agent_for(project.id, &tasks)?
-            }
-            _ => self.global.config.agent(),
-        };
         let run = self.store.start_run(id, kind)?;
         let token = uuid::Uuid::new_v4().to_string();
         let mut active = Active::new(run, project.id, slot, token.clone());
@@ -1394,38 +1395,32 @@ impl State {
         })
     }
 
-    /// The agent for work on these tasks, with the model that was chosen for all of them. The name
-    /// is looked up for each run, so that the user can correct a model that does not exist.
-    fn agent_for(&mut self, project: ProjectId, tasks: &[TaskId]) -> Result<Agent> {
-        let config = &self.global.config;
-        let default = config.agent();
+    /// The model that was chosen for all of these tasks. Nothing means the setting for workers. The
+    /// name is looked up for each run, so that the user can correct a model that does not exist.
+    fn chosen_model(&mut self, project: ProjectId, tasks: &[TaskId]) -> Result<Option<Offered>> {
         let (_, graph) = self.store.graph(project)?;
         let who = match tasks {
             [id] => format!("Task {} uses", id.0),
             _ => format!("Tasks {} use", listed(tasks)),
         };
         let models = graph.models_of(tasks);
-        // The names are only about Claude.
-        if config.provider != Provider::Claude {
-            return Ok(default);
-        }
         if models.len() > 1 {
             let text = format!(
                 "{who} the default model, because one worker does them and their models differ"
             );
             self.log(project, &text)?;
-            return Ok(default);
+            return Ok(None);
         }
         let Some(name) = models.into_iter().next().flatten() else {
-            return Ok(default);
+            return Ok(None);
         };
-        if let Ok(offered) = config.offered_model(name) {
-            return Ok(config.agent_with(offered));
+        if let Ok(offered) = self.global.config.offered_model(name) {
+            return Ok(Some(offered));
         }
         let text =
             format!("{who} the default model, because your settings have no model {name} any more");
         self.log(project, &text)?;
-        Ok(default)
+        Ok(None)
     }
 
     /// Answers an agent. Its token says who it is, and so what it may do.
@@ -1568,7 +1563,7 @@ impl State {
     /// Keeps what an agent reported about the limits, and tells the clients of all projects.
     pub(crate) fn limits_reported(&mut self, provider: Provider, report: &Limits) -> Result<()> {
         if let Some(limits) = self.store.update_limits(provider, report)?
-            // An agent can still run with the provider that was chosen before.
+            // Clients only show those of the general one, but others can run too.
             && provider == self.global.config.provider
         {
             self.publish_to_all(&Event::LimitsChanged { limits });
@@ -1808,14 +1803,65 @@ pub(crate) mod tests {
 
         fs::write(paths.config(), "provider = \"codex\"").unwrap();
         state.reload(&paths);
-        assert_eq!(first.context.agent.provider(), Provider::Claude);
+        assert_eq!(first.context.agent.provider, Provider::Claude);
         let stored = state.store.assignment(id).unwrap().session;
         assert_eq!(stored.as_deref(), Some("s"));
 
         state.end_run(id, &RunEnd::Interrupted, None, None).unwrap();
         let second = start(&mut state);
-        assert_eq!(second.context.agent.provider(), Provider::Codex);
+        assert_eq!(second.context.agent.provider, Provider::Codex);
         assert_eq!(second.assignment.session, None);
+    }
+
+    #[test]
+    fn a_worker_with_another_provider_keeps_its_session_until_that_changes() {
+        let temp = tempfile::tempdir().unwrap();
+        let (paths, mut state) = state(temp.path());
+        let project = state.store.project_at(temp.path()).unwrap().id;
+        let settings = |provider: &str| {
+            format!(
+                "[roles.reviewer]\nprovider = 'claude'\n[[models]]\nname = 'blender'\n\
+                 provider = '{provider}'\nmodel = 'm'\ngood_for = '3D'"
+            )
+        };
+        write_earlier(paths.config(), &settings("codex"));
+        state.reload(&paths);
+        let edits = [
+            r#"{"edit":"add_task","key":"a","title":"Task"}"#,
+            r#"{"edit":"set_specification","task":"a","specification":"x"}"#,
+        ];
+        let edits = edits.map(|edit| serde_json::from_str(edit).unwrap());
+        let change = crate::store::Change {
+            project,
+            base: 0,
+            edits: &edits,
+            reason: "Test",
+            author: Author::User,
+            run: None,
+        };
+        state.store.change(&change).unwrap();
+        let name = Some("blender".to_owned());
+        state.store.choose_model(project, TaskId(1), name).unwrap();
+        let id = state.store.assign(project, TaskId(1)).unwrap();
+        let owner = Owner::Assignment(id);
+        let run = |state: &mut State| {
+            let assignment = state.store.assignment(id).unwrap();
+            let stored = state.store.project(project).unwrap();
+            let job = state.job(&paths, stored, assignment, Some(1)).unwrap();
+            state.end_run(id, &RunEnd::Interrupted, None, None).unwrap();
+            (job.context.agent.provider, job.assignment.session)
+        };
+        assert_eq!(run(&mut state), (Provider::Codex, None));
+        let session = Some("t".to_owned());
+        (state.store)
+            .set_session(owner, Provider::Codex, session.as_deref())
+            .unwrap();
+        for _ in 0..2 {
+            assert_eq!(run(&mut state), (Provider::Codex, session.clone()));
+        }
+        write_earlier(paths.config(), &settings("claude"));
+        state.reload(&paths);
+        assert_eq!(run(&mut state), (Provider::Claude, None));
     }
 
     #[test]
@@ -1852,10 +1898,8 @@ pub(crate) mod tests {
             let stored = state.store.project(project).unwrap();
             let job = state.job(&paths, stored, assignment, Some(1)).unwrap();
             state.end_run(id, &RunEnd::Interrupted, None, None).unwrap();
-            let Agent::Claude(claude) = job.context.agent else {
-                panic!("it is Claude");
-            };
-            [Role::Worker, Role::Reviewer].map(|role| claude.options(role).model.clone().unwrap())
+            let reviewer = state.global.config.agent(Role::Reviewer, None);
+            [job.context.agent, reviewer].map(|agent| agent.model.unwrap())
         };
         for _ in 0..2 {
             assert_eq!(run(&mut state), ["haiku", "opus"]);
@@ -1899,11 +1943,9 @@ pub(crate) mod tests {
             let chose = state.store.choose_model(project, TaskId(task), small);
             assert!(chose.unwrap().is_some());
             let both = [TaskId(1), TaskId(2)];
-            let Agent::Claude(claude) = state.agent_for(project, &both).unwrap() else {
-                panic!("it is Claude");
-            };
-            let model = claude.options(Role::Worker).model.as_deref();
-            assert_eq!(model, Some(expected));
+            let chosen = state.chosen_model(project, &both).unwrap();
+            let agent = state.global.config.agent(Role::Worker, chosen.as_ref());
+            assert_eq!(agent.model.as_deref(), Some(expected));
         }
         let log = state.store.history(project, 10).unwrap();
         let expected = "Tasks 1 and 2 use the default model, because one worker does them and \

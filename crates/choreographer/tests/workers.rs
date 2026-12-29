@@ -4112,6 +4112,30 @@ fn codex_can_plan_and_review() {
 }
 
 #[test]
+fn codex_reviews_what_claude_did() {
+    let workers = Workers::new();
+    let config = fs::read_to_string(workers.setup.paths.config()).unwrap();
+    let config = format!("{config}[roles.reviewer]\nprovider = \"codex\"\neffort = \"high\"\n");
+    fs::write(workers.setup.paths.config(), config).unwrap();
+    let mut client = workers.setup.open();
+    // Only Codex has a sandbox.
+    fs::write(
+        workers.file("reviewer"),
+        "case $sandbox in *read-only*) ;; *) exit 1 ;; esac
+        case $message in *+2*) review true Good ;; *) review false 'Use 2' ;; esac",
+    )
+    .unwrap();
+    let script = "[ -z \"$sandbox\" ] || exit 1; echo $turn > new; submit changed \"Turn $turn\"";
+    agent_reviewed(&mut client, &workers, script);
+    let finished = wait(&mut client, &workers, AssignmentState::Done);
+    // The worker went on with its session after the review.
+    assert_eq!(finished.summary.as_deref(), Some("Turn 2"));
+    assert_eq!(workers.git(&["show", &format!("{INTEGRATION}:new")]), "2");
+    let arguments = fs::read_to_string(workers.file("arguments")).unwrap();
+    assert_eq!(arguments.matches("--effort high").count(), 2, "{arguments}");
+}
+
+#[test]
 fn changes_of_commands_are_diffs_for_every_agent_and_after_a_restart() {
     let (claude, codex) = (Workers::new(), Workers::with_codex());
     let change = "printf 'one\\ntwo\\n' > new";

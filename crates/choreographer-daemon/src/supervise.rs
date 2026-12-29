@@ -202,7 +202,7 @@ impl Server {
         // A reviewer starts anew each time, and the assignment's session is the worker's.
         let remember = |session: Option<&str>| match context.role {
             role if role.is_judge() => Ok(()),
-            _ => (self.state().store).set_session(owner, agent.provider(), session),
+            _ => (self.state().store).set_session(owner, agent.provider, session),
         };
         let new_session = agent.new_session();
         let mut variables = BLOCK_PUSH.to_vec();
@@ -224,10 +224,7 @@ impl Server {
             variables.push((turns::WAITING, waiting));
         }
         // Claude replaces it, so it has a script instead.
-        if let Some(path) = path
-            .as_ref()
-            .filter(|_| agent.provider() == Provider::Codex)
-        {
+        if let Some(path) = path.as_ref().filter(|_| agent.provider == Provider::Codex) {
             variables.push(("PATH", path));
         }
         let launch = Launch {
@@ -331,7 +328,7 @@ impl Server {
             return Ok(RunEnd::Crashed);
         }
         Ok(match &turn.error {
-            Some(error) => RunEnd::Failed(agent.explain(context.role, error.clone())),
+            Some(error) => RunEnd::Failed(agent.explain(error.clone())),
             None if turn.finished => RunEnd::Incomplete,
             // Shells and agents report a signal as 128 plus its number.
             None if status.signal().is_some() || status.code() > Some(128) => RunEnd::Crashed,
@@ -454,8 +451,13 @@ impl Server {
             return Ok(None);
         }
         let program = command.get_program().to_string_lossy().into_owned();
-        let mut child = start::spawn(&mut command)
-            .map_err(|error| Error(format!("could not start `{program}`: {error}")))?;
+        let mut child = start::spawn(&mut command).map_err(|error| {
+            // Checks and setup commands come here too.
+            match program == context.agent.program {
+                true => context.agent.not_started(&error),
+                false => Error(format!("could not start `{program}`: {error}")),
+            }
+        })?;
         let process = process::identify(child.id())?;
         if let Some(process) = &process {
             self.state().set_process(context.owner, process)?;
@@ -580,7 +582,7 @@ impl State {
     fn happened(&mut self, context: &Context, event: &AgentEvent) {
         match (context.owner, event) {
             (_, AgentEvent::Limits(report)) => {
-                if let Err(error) = self.limits_reported(context.agent.provider(), report) {
+                if let Err(error) = self.limits_reported(context.agent.provider, report) {
                     warn!(%error, "could not store the limits of the provider");
                 }
             }

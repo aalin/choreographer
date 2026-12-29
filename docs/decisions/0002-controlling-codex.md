@@ -64,6 +64,12 @@ Images:
 - **`--image=<file>` attaches an image** to `codex exec` and `codex exec resume`, once for each file. The form with `=` matters: with a space, the option also takes the arguments after it, such as the session. We found this in the help text, and tests with a scripted agent check the command. No real turn was tried.
 - The prompt also names the paths, because both sandbox modes can read files outside of the worktree. An agent can therefore read other files, too.
 
+Model and effort, tried on 2026-12-29 with codex-cli 0.180.0, first without a login, then with three short real turns:
+
+- **`--effort <LEVEL>` sets the effort** for `codex exec` and `codex exec resume`. `-c model_reasoning_effort=...` works too, but prints a warning that it is deprecated.
+- **Codex does not check the value.** With `--effort banana` the turn starts and only the API refuses it, with `[ReasoningEffortParam] [reasoning.effort] [invalid_enum_value] Invalid value: 'banana'` and a list of values. Our settings therefore check it before.
+- **The valid values depend on the model.** `codex debug models --bundled` lists them: `low`, `medium`, `high` and `xhigh` for all, `max` and `ultra` for most, and `persistent` for one. We accept all of these. The API also names `none` and `minimal`, which no listed model has, but not `ultra` and `persistent`. We tried only `low` in a real turn.
+- **A model that does not exist is only noticed by the API.** Codex first gives a warning about missing metadata as an item of type `error`, and then ends the turn with `turn.failed` and `The 'no-such-model' model is not supported when using Codex with a ChatGPT account.` The text can differ with an API key, so we look for the name of the model in the error and keep Codex's own words.
 
 Turns:
 

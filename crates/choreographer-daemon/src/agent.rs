@@ -5,14 +5,15 @@ pub(crate) mod calls;
 pub mod claude;
 mod codex;
 
-use crate::config::{Codex, Provider};
+use crate::config::Provider;
 use crate::images::Attached;
 use crate::tokens::PerModel;
 use crate::writing::Step;
-use crate::{Result, text};
+use crate::{Error, Result, text};
 use calls::{Calls, Origin};
 use choreographer_core::activity::{Entry, EntryId, What};
 use choreographer_core::limits::Limits;
+use choreographer_core::model::Effort;
 use choreographer_core::usage::Tokens;
 use serde_json::{Value, json};
 use std::path::Path;
@@ -228,11 +229,14 @@ impl Role {
     }
 }
 
-/// The program that runs the agents, with its settings.
+/// What one run uses. Only `GlobalConfig::agent` makes it from the settings.
 #[derive(Debug, Clone, PartialEq)]
-pub enum Agent {
-    Claude(claude::Settings),
-    Codex(Codex),
+pub struct Agent {
+    pub provider: Provider,
+    pub program: String,
+    /// Without a value, no option is passed. The same is true for the effort.
+    pub model: Option<String>,
+    pub effort: Option<Effort>,
 }
 
 pub struct Launch<'a> {
@@ -257,27 +261,20 @@ pub struct Launch<'a> {
 }
 
 impl Agent {
-    pub fn provider(&self) -> Provider {
-        match self {
-            Self::Claude(_) => Provider::Claude,
-            Self::Codex(_) => Provider::Codex,
-        }
-    }
-
     /// The ID for a new session, if we can choose it. Otherwise the agent reports it with
     /// [`AgentEvent::Session`].
     pub fn new_session(&self) -> Option<String> {
-        match self {
-            Self::Claude(_) => Some(uuid::Uuid::new_v4().to_string()),
-            Self::Codex(_) => None,
+        match self.provider {
+            Provider::Claude => Some(uuid::Uuid::new_v4().to_string()),
+            Provider::Codex => None,
         }
     }
 
     /// Prepares a turn. The prompt goes to standard input.
     pub fn command(&self, launch: &Launch<'_>) -> Result<Command> {
-        let mut command = match self {
-            Self::Claude(settings) => claude::command(settings, launch)?,
-            Self::Codex(settings) => codex::command(settings, launch)?,
+        let mut command = match self.provider {
+            Provider::Claude => claude::command(self, launch)?,
+            Provider::Codex => codex::command(self, launch)?,
         };
         command.current_dir(launch.directory);
         // The daemon may have been started from a Claude session.
@@ -290,18 +287,28 @@ impl Agent {
     }
 
     /// An error of the agent in words that help the user.
-    pub fn explain(&self, role: Role, error: String) -> String {
-        match self {
-            Self::Claude(settings) => claude::explain(settings, role, error),
-            Self::Codex(_) => error,
+    pub fn explain(&self, error: String) -> String {
+        match self.provider {
+            Provider::Claude => claude::explain(self, error),
+            Provider::Codex => codex::explain(self, error),
         }
+    }
+
+    /// Says what the user can do if the program did not start.
+    pub fn not_started(&self, error: &std::io::Error) -> Error {
+        let (name, section) = (self.provider.name(), self.provider.as_str());
+        Error(format!(
+            "could not start {name} with `{}`: {error}. Install it, or correct the program under \
+             [{section}] in your config.toml, then try again.",
+            self.program
+        ))
     }
 
     /// Whether the agent could not continue a session because it does not know it.
     pub fn lost_session(&self, errors: &str) -> bool {
-        errors.contains(match self {
-            Self::Claude(_) => claude::LOST_SESSION,
-            Self::Codex(_) => codex::LOST_SESSION,
+        errors.contains(match self.provider {
+            Provider::Claude => claude::LOST_SESSION,
+            Provider::Codex => codex::LOST_SESSION,
         })
     }
 }
@@ -497,6 +504,16 @@ pub(crate) mod tests {
         let mut reader = Reader::new(1);
         let lines = lines.lines();
         lines.flat_map(|line| reader.read(line, None)).collect()
+    }
+
+    /// What a run uses without any settings.
+    pub(super) fn agent(provider: Provider) -> Agent {
+        Agent {
+            provider,
+            program: provider.as_str().into(),
+            model: None,
+            effort: None,
+        }
     }
 
     /// The entries at the end.
