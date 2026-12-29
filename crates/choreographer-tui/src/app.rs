@@ -7,6 +7,7 @@ pub mod related;
 use self::choosing::Choices;
 use self::decision::{After, Decided};
 use self::related::Trail;
+use crate::animation::Animations;
 use crate::board::{Board, Cards, Step};
 use crate::clipboard;
 use crate::form::{Form, Outcome, Purpose};
@@ -20,6 +21,7 @@ use crate::review::Reviewing;
 use crate::rows::{Pages, Row};
 use crate::scroll::{Follow, Reading};
 use crate::selection::{Region, Released, STEP, Selecting};
+use crate::slide::Slides;
 use choreographer_core::activity::{EntryId, What};
 use choreographer_core::assignment::{Assignment, AssignmentId, AssignmentState, Fit, Respondent};
 use choreographer_core::graph::{Graph, Progress, Proposal, ProposalId, Readiness, Task, TaskId};
@@ -200,6 +202,8 @@ pub struct App {
     /// What the user chose for the questions of workers.
     choices: Choices,
     pub panes: Panes,
+    pub animations: Animations,
+    pub slides: Slides,
     /// Covers the panes when it is open.
     pub board: Board,
     /// The view that the user chose for the selection. Otherwise its state decides.
@@ -285,6 +289,8 @@ impl App {
             drafts: Vec::new(),
             choices: Choices::default(),
             panes: Panes::default(),
+            animations: Animations::default(),
+            slides: Slides::default(),
             board: Board::default(),
             chosen: None,
             as_graph: false,
@@ -1115,6 +1121,10 @@ impl App {
                 self.pressed = None;
                 self.copied = None;
                 self.selecting.get_mut().clear();
+                let now = self.animations.now();
+                if self.hits.borrow().has_slid(position, now) {
+                    return Vec::new();
+                }
                 if self.hits.borrow().is_new(position, self.caution) {
                     return Vec::new();
                 }
@@ -1253,6 +1263,10 @@ impl App {
             // Something else can be there by now.
             PressedOn::Target(target) => {
                 if self.hits.borrow().is_new(pressed.position, self.caution) {
+                    return Vec::new();
+                }
+                let time = self.animations.now();
+                if self.hits.borrow().has_slid(pressed.position, time) {
                     return Vec::new();
                 }
                 let now = self.hits.borrow().target(pressed.position);

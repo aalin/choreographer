@@ -124,6 +124,7 @@ max_workers = 4
 min_free_disk_gb = 5
 max_build_output_gb = 10
 notifications = true            # the terminal tells you when something needs you
+animations = true               # panes slide in and out
 provider = "claude"             # or "codex", for workers, reviewers and the planner
 
 [claude]
@@ -135,7 +136,7 @@ program = "codex"
 model = "..."                   # otherwise from your Codex settings
 ```
 
-The TUI reads `notifications` when it starts. Everything else is for the daemon, which reads this file when it starts. Run `choreographer daemon stop` after a change. This interrupts current work, which continues afterwards. If the provider changed, open work continues in a new session that is told everything about the task.
+The TUI reads `notifications` and `animations` when it starts. Everything else is for the daemon, which reads this file when it starts. Run `choreographer daemon stop` after a change. This interrupts current work, which continues afterwards. If the provider changed, open work continues in a new session that is told everything about the task.
 
 With Codex, workers have no network access, so they cannot download dependencies. You can allow it with `network_access = true` under `[sandbox_workspace_write]` in your Codex settings. Your MCP servers, plugins and apps for Codex are off in Choreographer.
 

@@ -4,6 +4,7 @@
 //! connects both to the terminal and the daemon.
 
 mod activity;
+mod animation;
 mod app;
 mod board;
 mod choice;
@@ -24,9 +25,11 @@ mod review;
 mod rows;
 mod scroll;
 mod selection;
+mod slide;
 mod theme;
 mod view;
 
+use animation::Animations;
 use app::{Action, App, Message};
 use choreographer_client::{Client, ConnectError, Paths, Receiver, Sender};
 use choreographer_core::protocol::{Command, Reply, ServerMessage};
@@ -55,10 +58,20 @@ const REDRAW: Duration = Duration::from_secs(30);
 /// The same while the screen shows for how long something runs.
 const REDRAW_RUNNING: Duration = Duration::from_secs(1);
 
-/// Shows the project at `path` until the user leaves. The terminal tells the user when something
-/// needs them, if `notifications` is set.
-pub fn run(paths: &Paths, client: Client, path: PathBuf, notifications: bool) -> io::Result<()> {
-    let mut notifier = Notifier::new(&path, notifications, |name| std::env::var(name).ok());
+/// What the user can turn off.
+#[derive(Debug, Clone, Copy)]
+pub struct Settings {
+    /// The terminal tells the user when something needs them.
+    pub notifications: bool,
+    /// Panes slide in and out.
+    pub animations: bool,
+}
+
+/// Shows the project at `path` until the user leaves.
+pub fn run(paths: &Paths, client: Client, path: PathBuf, settings: Settings) -> io::Result<()> {
+    let mut notifier = Notifier::new(&path, settings.notifications, |name| {
+        std::env::var(name).ok()
+    });
     ratatui::try_init()?;
     // Without this, every line break in pasted text looks like the enter key.
     let _ = execute!(
@@ -78,7 +91,9 @@ pub fn run(paths: &Paths, client: Client, path: PathBuf, notifications: bool) ->
         let _ = leave(&end);
         hook(info);
     }));
-    let result = run_in(paths, client, path, &mut notifier);
+    let mut app = App::new(path);
+    app.animations = Animations::new(settings.animations);
+    let result = run_in(paths, client, app, &mut notifier);
     let _ = leave(&notifier.end());
     ratatui::restore();
     result
@@ -108,13 +123,12 @@ enum Input {
     Redraw,
 }
 
-fn run_in(paths: &Paths, client: Client, path: PathBuf, notifier: &mut Notifier) -> io::Result<()> {
+fn run_in(paths: &Paths, client: Client, mut app: App, notifier: &mut Notifier) -> io::Result<()> {
     let (outbox, inputs) = channel();
     let keys = outbox.clone();
     thread::spawn(move || read_terminal(&keys));
 
     let mode = theme::Mode::detect(|name| std::env::var(name).ok());
-    let mut app = App::new(path);
     let mut layout = Keeper::new(paths);
     let backend = LinkBackend::new(io::stdout(), app.markdown.links().clone());
     let mut terminal = Terminal::new(backend)?;
@@ -123,6 +137,7 @@ fn run_in(paths: &Paths, client: Client, path: PathBuf, notifier: &mut Notifier)
 
     loop {
         // The terminal shows the frame only when it is complete, so that it does not flicker.
+        app.animations.set_time(Instant::now());
         execute!(io::stdout(), BeginSynchronizedUpdate)?;
         terminal.draw(|frame| {
             view::draw(frame, &app);
@@ -135,12 +150,13 @@ fn run_in(paths: &Paths, client: Client, path: PathBuf, notifier: &mut Notifier)
             true => REDRAW_RUNNING,
             false => REDRAW,
         };
-        let idle = notifier.idle(now).unwrap_or(redraw);
-        let idle = app.idle(now).map_or(idle, |moves| idle.min(moves));
-        let input = match inputs.recv_timeout(idle.min(redraw)) {
+        let waits = [notifier.idle(now), app.idle(now), app.animations.idle(now)];
+        let idle = waits.into_iter().flatten().fold(redraw, Duration::min);
+        let input = match inputs.recv_timeout(idle) {
             Err(RecvTimeoutError::Timeout) => Input::Redraw,
             other => other.map_err(io::Error::other)?,
         };
+        app.animations.set_time(Instant::now());
         let actions = match input {
             Input::Redraw => Vec::new(),
             Input::Focus(is_focused) => {

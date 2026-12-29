@@ -15,6 +15,7 @@ mod progress;
 mod question;
 mod related;
 mod review;
+mod slide;
 pub mod state;
 mod status;
 mod style;
@@ -54,12 +55,16 @@ pub fn draw(frame: &mut Frame<'_>, app: &App) {
     app.selecting.borrow_mut().start_frame();
     app.trail.is_drawn.set(false);
     app.markdown.start_frame();
+    app.animations.start_frame();
     let base = Style::new().fg(theme::TEXT).bg(theme::BACKGROUND);
     let area = frame.area();
     frame.buffer_mut().set_style(area, base);
     app.panes.columns.set(Columns::of(frame.area().width));
     let (message, _) = footer_message(app, area);
     let footer_height = message.len().max(1) as u16;
+    if app.help || app.board.is_open() {
+        app.slides.stop(&app.panes);
+    }
     if app.help {
         let rows = [1, 0, footer_height].map(|height| match height {
             0 => Constraint::Fill(1),
@@ -115,9 +120,12 @@ pub fn draw(frame: &mut Frame<'_>, app: &App) {
 }
 
 fn draw_panes(frame: &mut Frame<'_>, app: &App, area: Rect) {
+    app.slides
+        .advance(&app.panes, frame.area().as_size(), &app.animations);
+    let sheets = slide::draw_sheets(frame, app, area);
     let places = app.panes.places();
     let columns = app.panes.columns.get();
-    let (tasks, planner) = app.panes.widths(area.width);
+    let (tasks, planner) = app.panes.settled_widths();
     let widths = places.iter().map(|place| match (place.shown, columns) {
         (Pane::Tasks, Columns::Two | Columns::Three) => Constraint::Length(tasks),
         (Pane::Planner, Columns::Three) => Constraint::Length(planner),
@@ -149,6 +157,7 @@ fn draw_panes(frame: &mut Frame<'_>, app: &App, area: Rect) {
         );
     }
     borders::draw_borders(frame, app, &areas);
+    slide::lay_over(frame, app, area, sheets);
 }
 
 /// Draws the background and the title of a pane, and returns what is inside.
@@ -544,7 +553,9 @@ fn draw_form(frame: &mut Frame<'_>, app: &App, form: &Form, has_focus: bool, are
     frame.render_widget(Line::from(spans), title);
     // An open question gets the keys.
     let has_cursor = has_focus && app.confirming.is_none();
-    let (first, count) = form.editor.draw(frame, inner, has_cursor);
+    // The cursor cannot be cut off at the edge of the screen.
+    let is_moving = form.purpose == Purpose::Message && app.panes.is_moving(Pane::Planner);
+    let (first, count) = form.editor.draw(frame, inner, has_cursor && !is_moving);
     draw_scrollbar(frame, inner, first, inner.height.into(), count);
     let kind = if has_focus { Area::Form } else { Area::Draft };
     app.hits.borrow_mut().add_area(area, kind);

@@ -83,25 +83,46 @@ struct Fresh {
 
 #[derive(Debug, Default)]
 pub struct Hits {
-    targets: Vec<(Rect, Target)>,
-    areas: Vec<(Rect, Area)>,
+    /// Nothing is where a pane slides, because a click there does nothing.
+    targets: Vec<(Rect, Option<Target>)>,
+    areas: Vec<(Rect, Option<Area>)>,
     /// The buttons of decisions, also those of the drawing before.
     decisions: Vec<Fresh>,
     decisions_before: Vec<Fresh>,
     /// All cells of links with their marks and texts, row by row.
     links: Vec<(Position, Color, String)>,
+    /// Where the parts of a pane that slides begin.
+    sheet: (usize, usize),
+    /// What a pane shows that slides in. Keys can be about it already.
+    arriving: Vec<Target>,
+    /// The drawing before.
+    last: Seen,
+    /// What the user saw before panes began to slide, and how long this matters.
+    unmoved: Option<(Seen, Instant)>,
+}
+
+/// What was where in an earlier drawing.
+#[derive(Debug, Default)]
+struct Seen {
+    targets: Vec<(Rect, Option<Target>)>,
+    areas: Vec<(Rect, Option<Area>)>,
+    links: Vec<(Position, Color, String)>,
 }
 
 impl Hits {
     pub fn clear(&mut self) {
+        std::mem::swap(&mut self.targets, &mut self.last.targets);
+        std::mem::swap(&mut self.areas, &mut self.last.areas);
+        std::mem::swap(&mut self.links, &mut self.last.links);
         self.targets.clear();
         self.areas.clear();
         self.links.clear();
+        self.arriving.clear();
         self.decisions_before = std::mem::take(&mut self.decisions);
     }
 
     pub fn add(&mut self, area: Rect, target: Target) {
-        self.targets.push((area, target));
+        self.targets.push((area, Some(target)));
     }
 
     /// Adds a button that decides about something.
@@ -125,7 +146,57 @@ impl Hits {
     }
 
     pub fn add_area(&mut self, place: Rect, area: Area) {
-        self.areas.push((place, area));
+        self.areas.push((place, Some(area)));
+    }
+
+    /// What is added from now on belongs to a pane that slides.
+    pub fn start_sheet(&mut self) {
+        self.sheet = (self.targets.len(), self.areas.len());
+    }
+
+    /// The pane is drawn, but not at the place where it will be visible.
+    pub fn end_sheet(&mut self, arrives: bool) {
+        let (targets, areas) = self.sheet;
+        let targets = self.targets.drain(targets..);
+        let arriving = targets.filter_map(|(_, target)| target.filter(|_| arrives));
+        self.arriving.extend(arriving);
+        self.areas.truncate(areas);
+    }
+
+    /// Hides everything below from the mouse.
+    pub fn cover(&mut self, area: Rect) {
+        self.targets.push((area, None));
+        self.areas.push((area, None));
+    }
+
+    /// Panes slide, and what they change is new to the user until the given time.
+    pub fn slide(&mut self, now: Instant, until: Instant) {
+        self.unmoved = match self.unmoved.take() {
+            Some((seen, before)) if now < before => Some((seen, until.max(before))),
+            _ => Some((std::mem::take(&mut self.last), until)),
+        };
+    }
+
+    /// Whether a click here would hit something that slides, or something that a sliding pane has
+    /// just brought here or uncovered. The user cannot have aimed at it.
+    pub fn has_slid(&self, position: Position, now: Option<Instant>) -> bool {
+        let target = topmost(&self.targets, position);
+        if target == Some(None) {
+            return true;
+        }
+        let Some((before, _)) = self.unmoved.as_ref().filter(|one| now < Some(one.1)) else {
+            return false;
+        };
+        let mark = |links: &[(Position, Color, String)]| {
+            let link = links.iter().find(|link| link.0 == position);
+            link.map(|link| link.1)
+        };
+        let is_same = target == topmost(&before.targets, position)
+            && mark(&self.links) == mark(&before.links)
+            // A button is the same one wherever it belongs to.
+            && (target.is_some()
+                || topmost(&self.areas, position) == topmost(&before.areas, position));
+        !is_same
     }
 
     /// Records all links of a frame that is complete.
@@ -156,21 +227,22 @@ impl Hits {
     }
 
     pub fn target(&self, position: Position) -> Option<Target> {
-        find(&self.targets, position)
+        topmost(&self.targets, position).flatten()
     }
 
     /// Whether the last drawing showed something that does this.
     pub fn shows(&self, target: Target) -> bool {
-        self.targets.iter().any(|(_, shown)| *shown == target)
+        let mut targets = self.targets.iter();
+        targets.any(|(_, shown)| *shown == Some(target)) || self.arriving.contains(&target)
     }
 
     pub fn area(&self, position: Position) -> Option<Area> {
-        find(&self.areas, position)
+        topmost(&self.areas, position).flatten()
     }
 }
 
 /// What was drawn last is on top.
-fn find<T: Copy>(areas: &[(Rect, T)], position: Position) -> Option<T> {
+fn topmost<T: Copy>(areas: &[(Rect, T)], position: Position) -> Option<T> {
     let mut areas = areas.iter().rev();
     let found = areas.find(|(area, _)| area.contains(position));
     found.map(|(_, value)| *value)

@@ -20,6 +20,8 @@ pub struct GlobalConfig {
     pub max_build_output_gb: u64,
     /// The terminal tells the user when something needs them. Only the TUI uses this.
     pub notifications: bool,
+    /// Panes slide in and out. Only the TUI uses this.
+    pub animations: bool,
     /// Runs the workers, the reviewers and the planner.
     pub provider: Provider,
     pub claude: Claude,
@@ -85,6 +87,7 @@ impl Default for GlobalConfig {
             min_free_disk_gb: 5,
             max_build_output_gb: 10,
             notifications: true,
+            animations: true,
             provider: Provider::default(),
             claude: Claude::default(),
             codex: Codex::default(),
@@ -273,6 +276,16 @@ mod tests {
         );
         let global = GlobalConfig::load(&temp.path().join("config.toml")).unwrap();
         assert_eq!(global, GlobalConfig::default());
+    }
+
+    #[test]
+    fn animations_can_be_turned_off() {
+        let temp = tempfile::tempdir().unwrap();
+        let file = temp.path().join("config.toml");
+        for (text, expected) in [("", true), ("animations = false", false)] {
+            std::fs::write(&file, text).unwrap();
+            assert_eq!(GlobalConfig::load(&file).unwrap().animations, expected);
+        }
     }
 
     #[test]
