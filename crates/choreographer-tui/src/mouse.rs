@@ -11,6 +11,7 @@ use choreographer_core::graph::ProposalId;
 use ratatui::buffer::Buffer;
 use ratatui::crossterm::event::KeyEvent;
 use ratatui::layout::{Position, Rect};
+use std::time::{Duration, Instant};
 
 /// What a click does.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -61,10 +62,23 @@ pub enum Area {
     Notice,
 }
 
+/// A button that must not react to a click that was meant for what was there before.
+#[derive(Debug)]
+struct Fresh {
+    area: Rect,
+    target: Target,
+    /// The same key can decide about something else.
+    about: String,
+    since: Instant,
+}
+
 #[derive(Debug, Default)]
 pub struct Hits {
     targets: Vec<(Rect, Target)>,
     areas: Vec<(Rect, Area)>,
+    /// The buttons of decisions, also those of the drawing before.
+    decisions: Vec<Fresh>,
+    decisions_before: Vec<Fresh>,
     /// All cells of links with their marks and texts, row by row.
     links: Vec<(Position, Color, String)>,
 }
@@ -74,10 +88,31 @@ impl Hits {
         self.targets.clear();
         self.areas.clear();
         self.links.clear();
+        self.decisions_before = std::mem::take(&mut self.decisions);
     }
 
     pub fn add(&mut self, area: Rect, target: Target) {
         self.targets.push((area, target));
+    }
+
+    /// Adds a button that decides about something.
+    pub fn add_decision(&mut self, area: Rect, target: Target, about: &str) {
+        let mut before = self.decisions_before.iter();
+        let same =
+            before.find(|one| (one.area, one.target) == (area, target) && one.about == about);
+        self.decisions.push(Fresh {
+            area,
+            target,
+            about: about.into(),
+            since: same.map_or_else(Instant::now, |one| one.since),
+        });
+        self.add(area, target);
+    }
+
+    /// Whether a button that decides about something has appeared here a moment ago.
+    pub fn is_new(&self, position: Position, moment: Duration) -> bool {
+        let mut here = self.decisions.iter();
+        here.any(|one| one.area.contains(position) && one.since.elapsed() < moment)
     }
 
     pub fn add_area(&mut self, place: Rect, area: Area) {

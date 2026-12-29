@@ -49,13 +49,49 @@ pub fn action(name: &str, text: &str) -> Vec<Span<'static>> {
 }
 
 /// A button for something that waits for the user. `text` is cut already, and `color` is the one
-/// of its state.
+/// of its state. The open one looks like the title of the place where the user decides about it.
 pub fn decision(text: &str, color: Color, is_current: bool) -> Span<'static> {
     if is_current {
-        Span::styled(format!(" {CURRENT}{text} "), ACCENT)
-    } else {
-        Span::styled(format!(" {text} "), strong(color))
+        return Span::styled(format!(" {CURRENT}{text} "), strong(color));
     }
+    let background = match color {
+        theme::FAILED => theme::FAILED_BUTTON,
+        _ => theme::NEEDS_YOU_BUTTON,
+    };
+    let style = Style::new().fg(theme::TEXT).bg(background).bold();
+    Span::styled(format!(" {text} "), style)
+}
+
+/// The title of what the user decides about, in a color that has a meaning.
+pub fn title(color: Color) -> Style {
+    strong(color)
+}
+
+/// What an answer means for the user.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Look {
+    /// What the user probably wants.
+    Likely,
+    Plain,
+    /// It throws something away.
+    Drops,
+}
+
+/// A button for a possible answer, with free columns on both sides.
+pub fn answer(name: &str, text: &str, look: Look, free: usize) -> Vec<Span<'static>> {
+    let style = match look {
+        Look::Likely => strong(theme::DONE),
+        Look::Plain => PLAIN,
+        Look::Drops => Style::new().fg(theme::TEXT).bg(theme::FAILED_BUTTON),
+    };
+    let free = " ".repeat(free);
+    let key = Span::styled(format!("{free} {name} "), style.bold());
+    let key = if look == Look::Plain {
+        key.fg(theme::KEY)
+    } else {
+        key
+    };
+    vec![key, Span::styled(format!("{text} {free}"), style)]
 }
 
 /// The place of a task that starts soon, such as "2nd". It does nothing, and has a color of its own.

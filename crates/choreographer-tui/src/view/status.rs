@@ -1,8 +1,8 @@
 //! The top of the screen: the project with its limits, what needs the user, and what happens now.
 
-use super::{cut, idle, model, progress, style, wrap};
+use super::{cut, decision, idle, model, progress, style, wrap};
 use crate::activity::short;
-use crate::app::{App, Connection, Kind, is_running};
+use crate::app::{App, Connection, is_running};
 use crate::mouse::{Area, Target};
 use crate::panes::Pane;
 use crate::rows::{Packed, Row, pack};
@@ -79,14 +79,9 @@ impl Status {
 
 fn needs(app: &App, width: usize, lines: usize) -> Labelled {
     let decisions = app.decisions().into_iter().map(|decision| {
-        let (what, color) = match decision.kind {
-            Kind::Proposal => ("\u{25c6} New plan", theme::NEEDS_YOU),
-            Kind::Question => ("? Answer", theme::NEEDS_YOU),
-            Kind::Review => ("\u{25c6} Review", theme::NEEDS_YOU),
-            Kind::Failure => ("\u{2717} Failed", theme::FAILED),
-        };
+        let (text, color) = decision::name(&decision);
         Item {
-            text: format!("{what}: {}", decision.title),
+            text,
             model: None,
             color,
             target: Some(decision.target),

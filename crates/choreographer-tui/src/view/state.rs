@@ -367,10 +367,10 @@ mod tests {
         let shown = sized(&app, 120, 30);
         assert!(shown.contains("\u{25c6} 1 InReview"), "{shown}");
         assert!(
-            shown.contains("\u{25c6} needs your review  1 InReview"),
+            shown.contains("\u{25b8}\u{25c6} Review: InReview"),
             "{shown}"
         );
-        assert_eq!(shown.matches("needs your review").count(), 2, "{shown}");
+        assert_eq!(shown.matches("needs your review").count(), 1, "{shown}");
         press(&mut app, 'g');
         let shown = sized(&app, 120, 30);
         assert!(shown.contains("1 \u{25c6} needs your review"), "{shown}");

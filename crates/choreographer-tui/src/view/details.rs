@@ -2,15 +2,15 @@
 
 use super::state::{self, State};
 use super::{
-    cut, draw_form, draw_growing, draw_lines, draw_notes, draw_rows, form_height, from_edge, graph,
-    help, model, notes, plan, progress, question_lines, review, style, usage, with_bar, wrap,
+    cut, decision, draw_form, draw_growing, draw_lines, draw_notes, draw_rows, form_height,
+    from_edge, graph, help, model, notes, plan, progress, question_lines, review, style, usage,
+    with_bar, wrap,
 };
 use crate::app::{App, Selection, View};
 use crate::mouse::Target;
 use crate::queue::Queue;
 use crate::theme;
 use choreographer_core::assignment::{Assignment, AssignmentState, Fit};
-use choreographer_core::graph::Author;
 use choreographer_core::protocol::LogEntry;
 use jiff::{Timestamp, tz::TimeZone};
 use ratatui::Frame;
@@ -37,21 +37,45 @@ pub fn draw_details(frame: &mut Frame<'_>, app: &App, area: Rect) -> Option<&'st
         Some(form) => draw_form(frame, app, form, true, bottom),
         None => draw_notes(frame, app, notes, bottom),
     }
-    let heading = heading(
-        app,
-        area.width as usize,
-        if area.height < 12 { 1 } else { 2 },
-    );
-    let tabs = tabs(app, area.width, area.height < 12);
+    let is_low = area.height < 12;
+    let tabs = tabs(app, area.width, is_low);
     // In a low pane the current text matters more than all switches.
     let rows = tabs.last().map_or(1, |(place, _, _)| place.y + 1);
-    let rows = if area.height < 12 { 1 } else { rows };
-    let [top, place, area] = Layout::vertical([
+    let rows = if is_low { 1 } else { rows };
+    // At least half of the pane, with its edges, is for the text.
+    let text = (area.height + bottom.height + 2).div_ceil(2);
+    let most = area.height.saturating_sub(text + rows).max(3);
+    let place = decision::place(app);
+    let decision = place.as_ref().map(|place| {
+        // From the edge of the pane to the scrollbar.
+        decision::arrange(
+            place,
+            area.width + 2,
+            most,
+            area.height.saturating_sub(rows + 2),
+        )
+    });
+    let height = decision.as_ref().map_or(0, decision::Arranged::height);
+    let (heading, is_cut) = match (&decision, &place) {
+        (Some(decision), Some(place)) if place.has_title() => (Vec::new(), decision.is_cut),
+        _ => {
+            let most = most.saturating_sub(height).max(1);
+            heading(app, area.width.into(), most.into(), is_low)
+        }
+    };
+    let [decision_area, top, place, area] = Layout::vertical([
+        Constraint::Length(height),
         Constraint::Length(heading.len() as u16),
         Constraint::Length(rows),
         Constraint::Fill(1),
     ])
     .areas(area);
+    if let Some(decision) = decision {
+        let wide = from_edge(decision_area);
+        let wide = Rect::new(wide.x, wide.y, wide.width + 1, wide.height);
+        let wide = wide.intersection(frame.area());
+        decision::draw(frame, app, &decision, wide);
+    }
     frame.render_widget(Paragraph::new(heading), top);
     draw_tabs(frame, app, tabs, place);
     match app.view() {
@@ -59,7 +83,7 @@ pub fn draw_details(frame: &mut Frame<'_>, app: &App, area: Rect) -> Option<&'st
         View::Output => {
             let work = app.work()?;
             let area = progress::draw_above(frame, app, work, area);
-            draw_output(frame, app, work, area)
+            draw_output(frame, app, work, is_cut, area)
         }
         View::Progress => {
             let work = app.work()?;
@@ -67,7 +91,8 @@ pub fn draw_details(frame: &mut Frame<'_>, app: &App, area: Rect) -> Option<&'st
         }
         View::Instructions => {
             let task = app.selected_task()?;
-            plan::draw_task(frame, app, task, area)
+            let title = format!("{} {}", task.id.0, task.title);
+            plan::draw_task(frame, app, task, is_cut.then_some(&*title), area)
         }
         View::Changes => {
             let proposal = app.shown_proposal()?;
@@ -91,16 +116,14 @@ pub fn draw_details(frame: &mut Frame<'_>, app: &App, area: Rect) -> Option<&'st
     }
 }
 
-/// What the pane is about, in at most `rows` lines.
-fn heading(app: &App, width: usize, rows: usize) -> Vec<Line<'static>> {
+/// What the pane is about, in at most `rows` lines, and whether that is not all of it.
+fn heading(app: &App, width: usize, rows: usize, is_low: bool) -> (Vec<Line<'static>>, bool) {
     let state = |state: Option<State>, title: String| {
         let label = state.as_ref().map_or(String::new(), State::text);
         let color = state.map_or(theme::TEXT, |state| state.color());
         let mut lines = wrap(&format!("{label}  {title}"), width);
-        if lines.len() > rows {
-            let last = lines.split_off(rows - 1).concat();
-            lines.push(cut(&last, width));
-        }
+        let is_cut = lines.len() > rows;
+        decision::shorten(&mut lines, rows, width);
         let mut lines = lines.into_iter();
         let first = lines.next().unwrap_or_default();
         // A very narrow pane can break the state, too.
@@ -111,24 +134,11 @@ fn heading(app: &App, width: usize, rows: usize) -> Vec<Line<'static>> {
         };
         let mut result = vec![first];
         result.extend(lines.map(|line| Line::from(line.bold())));
-        result
+        (result, is_cut)
     };
-    if let Some(proposal) = app.shown_proposal() {
-        let who = match proposal.author {
-            Author::User => "you",
-            Author::Planner => "the planner",
-            Author::Mcp => "a connected agent",
-        };
-        let more = match app.plan.proposals.len() {
-            1 => String::new(),
-            count => format!(" (1 of {count})"),
-        };
-        let title = format!("Proposal {} by {who}{more}", proposal.id.0);
-        return vec![cut(&title, width).bold().into()];
-    }
     if app.view() == View::Graph {
         let title = format!("Plan, revision {}", app.plan.revision);
-        return vec![cut(&title, width).bold().into()];
+        return (vec![cut(&title, width).bold().into()], false);
     }
     match app.selection {
         Some(Selection::Task(id)) => {
@@ -146,14 +156,18 @@ fn heading(app: &App, width: usize, rows: usize) -> Vec<Line<'static>> {
             let found = work.map(|work| state::of_work(app, work));
             state(found, work.map_or("", |work| &work.title).into())
         }
-        None if rows > 1 && !app.plan.graph.tasks.is_empty() => {
+        None if !is_low && rows > 1 && !app.plan.graph.tasks.is_empty() => {
             let hint = "Select a task with \u{2191} \u{2193} or a click to see its details.";
-            vec![
+            let lines = vec![
                 cut("Activity of the project", width).bold().into(),
                 cut(hint, width).fg(theme::SECONDARY).into(),
-            ]
+            ];
+            (lines, false)
         }
-        None => vec![cut("Activity of the project", width).bold().into()],
+        None => {
+            let line = cut("Activity of the project", width).bold();
+            (vec![line.into()], false)
+        }
     }
 }
 
@@ -221,15 +235,21 @@ fn log_lines(entry: &LogEntry, width: usize) -> Vec<Line<'static>> {
     text.collect()
 }
 
-/// What the worker did, and below it what came of it.
+/// What the worker did, and below it what came of it. Work without instructions has its whole title
+/// here, if there is no room for it above.
 fn draw_output(
     frame: &mut Frame<'_>,
     app: &App,
     assignment: &Assignment,
+    is_cut: bool,
     area: Rect,
 ) -> Option<&'static str> {
     let width = area.width as usize;
     let mut result = Vec::new();
+    if is_cut && !app.views().contains(&View::Instructions) {
+        let title = wrap(&assignment.title, width).into_iter();
+        result.extend(title.map(|line| Line::from(line.bold())));
+    }
     if let Some(question) = &assignment.question {
         result.extend(question_lines(app, question, width));
     }
@@ -314,13 +334,12 @@ fn draw_graph(frame: &mut Frame<'_>, app: &App, area: Rect) -> Option<&'static s
         Constraint::Percentage(40),
     ])
     .areas(area);
-    let title = cut(
-        &format!("{} {}", task.id.0, task.title),
-        area.width as usize,
-    );
+    let whole = format!("{} {}", task.id.0, task.title);
+    let title = cut(&whole, area.width as usize);
+    let is_cut = title != whole;
     let title = Line::from(vec![" ".into(), title.fg(theme::HEADING).bold()]);
     let title = title.bg(theme::SECTION);
     draw_rows(frame, vec![title], from_edge(line));
-    let more = plan::draw_task(frame, app, task, bottom);
+    let more = plan::draw_task(frame, app, task, is_cut.then_some(&*whole), bottom);
     graph::draw_graph(frame, app, top).or(more)
 }

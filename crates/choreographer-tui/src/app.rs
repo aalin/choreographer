@@ -1,7 +1,9 @@
 //! What the TUI knows and how it reacts. Nothing here touches the terminal or the network.
 
+pub mod decision;
 pub mod related;
 
+use self::decision::{After, Decided};
 use self::related::Trail;
 use crate::board::{Board, Cards, Step};
 use crate::form::{Form, Outcome, Purpose};
@@ -28,7 +30,7 @@ use ratatui::layout::Position;
 use std::cell::{Cell, RefCell};
 use std::collections::BTreeMap;
 use std::path::PathBuf;
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 /// Older lines are dropped, so that a long session does not use more and more memory.
 const LOG_LENGTH: usize = 1000;
@@ -38,6 +40,9 @@ const PAGE: isize = 10;
 const CARDS: isize = 4;
 /// How many lines one step of the mouse wheel moves.
 const WHEEL: isize = 3;
+/// A click on a button of a decision that has appeared so recently was meant for something else, or
+/// is the second one of a double click.
+pub const CAUTION: Duration = Duration::from_millis(400);
 const DECIDED: &str = "This work does not wait for a review any more";
 const MISFIT: &str = "This work does not fit the merged work any more and goes back to its worker";
 
@@ -224,6 +229,10 @@ pub struct App {
     /// Something went wrong with the last action.
     pub notice: Option<String>,
     pub confirming: Option<Confirm>,
+    /// What the user has just decided.
+    pub after: Option<After>,
+    /// How long a button of a decision has to be visible before it reacts to a click.
+    pub caution: Duration,
     /// The request that stops the project before the TUI closes.
     pub stop_request: Option<u64>,
 }
@@ -275,6 +284,8 @@ impl App {
             requested: None,
             notice: None,
             confirming: None,
+            after: None,
+            caution: CAUTION,
             stop_request: None,
         }
     }
@@ -288,6 +299,7 @@ impl App {
     /// Asks for what the middle pane shows now, and starts new content at its beginning.
     fn settle(&mut self) -> Vec<Action> {
         self.check_texts();
+        self.check_after();
         self.trail.check(self.selection);
         let shown = self.showing();
         if shown != self.shown {
@@ -417,6 +429,9 @@ impl App {
             }
             return Vec::new();
         }
+        if self.goes_on(key.code) {
+            return Vec::new();
+        }
         // Nothing else can be done without the daemon.
         if key.code == KeyCode::Char('r') && self.connection == Connection::DaemonStopped {
             self.connection = Connection::Reconnecting;
@@ -458,8 +473,9 @@ impl App {
             }
             KeyCode::Char('=') => self.panes.reset(),
             KeyCode::Char('o') => {
-                let decisions = self.decisions();
-                if let Some(decision) = decisions.iter().find(|decision| !decision.is_open) {
+                let next = self.next_decision();
+                self.after = None;
+                if let Some(decision) = next {
                     return self.activate(decision.target);
                 }
             }
@@ -623,12 +639,17 @@ impl App {
         match confirm {
             Confirm::Stop => self.send(|path| Command::Stop { path }),
             Confirm::Quit => vec![Action::Quit],
-            Confirm::Cancel(assignment) => self.send(|_| Command::Cancel { assignment }),
+            Confirm::Cancel(assignment) => {
+                let sent = self.send(|_| Command::Cancel { assignment });
+                self.decided(Decided::Cancelled, Target::Decide(assignment), sent)
+            }
             Confirm::Accept(proposal, revision) => {
-                self.send(|_| Command::Accept { proposal, revision })
+                let sent = self.send(|_| Command::Accept { proposal, revision });
+                self.decided(Decided::Accepted, Target::Proposal(proposal), sent)
             }
             Confirm::Approve(assignment, commit) => {
-                self.send(|_| Command::Approve { assignment, commit })
+                let sent = self.send(|_| Command::Approve { assignment, commit });
+                self.decided(Decided::Approved, Target::Decide(assignment), sent)
             }
             Confirm::LeaveReview(assignment) => {
                 self.reviews.remove(&assignment);
@@ -662,6 +683,11 @@ impl App {
         let work = self.work().filter(|_| shows_work)?;
         let (assignment, state) = (work.id, work.state);
         match key {
+            // The buttons are visible in all views of the task. Without the changes there is
+            // nothing to approve.
+            KeyCode::Char('a' | 'r') if state == AssignmentState::InReview => {
+                return self.review_key(key).then(Vec::new);
+            }
             KeyCode::Char('a') if state == AssignmentState::NeedsInput => {
                 self.open_form(answer(work));
             }
@@ -669,7 +695,8 @@ impl App {
                 self.confirming = Some(Confirm::Cancel(assignment));
             }
             KeyCode::Char('r') if state == AssignmentState::Failed => {
-                return Some(self.send(|_| Command::Retry { assignment }));
+                let sent = self.send(|_| Command::Retry { assignment });
+                return Some(self.decided(Decided::Retried, Target::Decide(assignment), sent));
             }
             _ => return None,
         }
@@ -799,6 +826,7 @@ impl App {
     /// Opens a form next to what it is about, with the text that the user has left there.
     fn open_form(&mut self, purpose: Purpose) {
         self.leave();
+        self.after = None;
         match purpose {
             // It has a place for them of its own.
             _ if self.board.is_open() => {}
@@ -808,6 +836,7 @@ impl App {
                 self.details_follow.reset();
                 self.panes.show(Pane::Details);
             }
+            Purpose::Changes { .. } => self.show_view(View::Review),
             _ => self.panes.show(Pane::Details),
         }
         let mut drafts = self.drafts.iter();
@@ -945,6 +974,9 @@ impl App {
                 self.selects_text = false;
                 self.panes.release();
                 self.pressed = None;
+                if self.hits.borrow().is_new(position, self.caution) {
+                    return Vec::new();
+                }
                 let target = self.hits.borrow().target(position);
                 match target {
                     // This is about the panes and nothing in them, so everything else stays.
@@ -958,7 +990,9 @@ impl App {
                     }
                     _ => {}
                 }
-                let is_text = matches!(area, Some(Area::Form | Area::Draft));
+                // The box has buttons for its keys, too.
+                let is_text = matches!(area, Some(Area::Form | Area::Draft))
+                    && !matches!(target, Some(Target::Typed(_)));
                 if is_text && self.confirming.is_none() {
                     if area == Some(Area::Draft) {
                         self.notice = None;
@@ -1058,6 +1092,9 @@ impl App {
         }
         self.notice = None;
         self.leave();
+        if target != Some(Target::Key(KeyCode::Char('o').into())) {
+            self.after = None;
+        }
         match area {
             Some(Area::Pane(pane)) => self.panes.focus(pane),
             Some(Area::Graph) => self.panes.focus(Pane::Details),
@@ -1200,25 +1237,14 @@ impl App {
 
     /// Everything that waits for a decision of the user, most important first.
     pub fn decisions(&self) -> Vec<Decision> {
-        let is_visible = self.shows_details();
-        let shown = self.shown_proposal().filter(|_| is_visible);
-        let shown = shown.map(|proposal| proposal.id);
         let proposals = self.plan.proposals.iter().map(|proposal| Decision {
             kind: Kind::Proposal,
             title: proposal.reason.lines().next().unwrap_or_default().into(),
             target: Target::Proposal(proposal.id),
-            is_open: Some(proposal.id) == shown,
+            is_open: self.is_shown(Kind::Proposal, Target::Proposal(proposal.id)),
         });
         let mut decisions: Vec<_> = proposals.collect();
 
-        let read = self
-            .reviewing()
-            .map(|reviewing| reviewing.review.assignment);
-        let shows_work = matches!(
-            self.view(),
-            View::Output | View::Progress | View::Instructions
-        );
-        let selected = self.work().filter(|_| shows_work).map(|work| work.id);
         for (kind, state) in [
             (Kind::Question, AssignmentState::NeedsInput),
             (Kind::Review, AssignmentState::InReview),
@@ -1230,13 +1256,7 @@ impl App {
                 kind,
                 title: work.title.clone(),
                 target: Target::Decide(work.id),
-                is_open: is_visible
-                    && match kind {
-                        Kind::Review => read == Some(work.id),
-                        Kind::Failure => selected == Some(work.id),
-                        // Opening it asks for the answer.
-                        Kind::Question | Kind::Proposal => false,
-                    },
+                is_open: self.is_shown(kind, Target::Decide(work.id)),
             }));
         }
         decisions
@@ -1556,11 +1576,12 @@ impl App {
             }
         }
         if self.open_proposal.is_some() {
-            // The next one follows when the user has decided.
+            // After a decision, the next one is only offered. A new version of the same follows.
             if self.shown_proposal().is_none() {
-                self.open_proposal = first(&self.plan);
+                let next = first(&self.plan);
+                self.open_proposal = next.filter(|_| self.after.is_none());
             }
-        } else if is_new && self.view() == View::Log {
+        } else if is_new && self.after.is_none() && self.view() == View::Log {
             // Nothing else is shown that it could cover.
             self.open_proposal = first(&self.plan);
         }
@@ -1680,16 +1701,20 @@ impl App {
                     return Vec::new();
                 }
                 // The comments stay until the daemon confirms the new state.
-                self.send(|_| Command::RequestChanges {
+                let sent = self.send(|_| Command::RequestChanges {
                     assignment,
                     commit,
                     comment,
-                })
+                });
+                self.decided(Decided::ChangesRequested, Target::Decide(assignment), sent)
             }
-            Purpose::Rejection { proposal } => self.send(|_| Command::Reject {
-                proposal,
-                comment: text,
-            }),
+            Purpose::Rejection { proposal } => {
+                let sent = self.send(|_| Command::Reject {
+                    proposal,
+                    comment: text,
+                });
+                self.decided(Decided::Rejected, Target::Proposal(proposal), sent)
+            }
             Purpose::Hold { task } => self.send(|path| Command::HoldTask {
                 path,
                 task,
@@ -1701,7 +1726,8 @@ impl App {
                 ..
             } => {
                 let answer = option(&options, &text).unwrap_or(text);
-                self.send(|_| Command::Answer { assignment, answer })
+                let sent = self.send(|_| Command::Answer { assignment, answer });
+                self.decided(Decided::Answered, Target::Decide(assignment), sent)
             }
         }
     }
@@ -1822,8 +1848,13 @@ impl App {
             .take_if(|request| *request == id)
             .is_some();
         match result {
-            Reply::Error { message } => self.notice = Some(message),
+            Reply::Error { message } => {
+                self.notice = Some(message);
+                self.refused();
+            }
             Reply::Opened(opened) => {
+                // Anything can have happened in the meantime.
+                self.after = None;
                 self.planner_activity = opened.planner_activity;
                 self.set_project(opened.project);
                 self.limits = opened.limits;
@@ -1990,6 +2021,8 @@ pub mod tests {
 
     pub fn opened(state: ProjectState, untrusted: &[&str]) -> App {
         let mut app = App::new("/work/demo".into());
+        // Tests click faster than anybody.
+        app.caution = Duration::ZERO;
         app.update(Message::Connected);
         let mut project = project(state);
         project.untrusted = untrusted.iter().map(|c| (*c).to_owned()).collect();
@@ -2598,6 +2631,8 @@ pub mod tests {
         assert_eq!(press(&mut app, 'y'), [Action::Send(accept)]);
         next.proposals.truncate(1);
         event(&mut app, Event::PlanChanged { plan: next.clone() });
+        assert!(app.shown_proposal().is_none(), "it does not jump to it");
+        press(&mut app, 'o');
         assert_eq!(app.shown_proposal().unwrap().id, ProposalId(7));
         next.proposals.clear();
         event(&mut app, Event::PlanChanged { plan: next });

@@ -5,7 +5,9 @@ use super::progress;
 use super::state::State;
 use super::status::latest;
 use super::style::{self, CURRENT};
-use super::{Hint, SELECTED, UNSENT, cut, draw_scrollbar, help, hold_hint, is_unsent, wrap};
+use super::{
+    Hint, SELECTED, UNSENT, cut, draw_keys, draw_scrollbar, help, hold_hint, is_unsent, wrap,
+};
 use crate::app::{App, Selection};
 use crate::board::{Card, Cards, Column, GAP, Place, Shape};
 use crate::mouse::{Area, Target};
@@ -23,6 +25,10 @@ const EDGE: &str = "\u{258e}";
 
 pub fn draw_board(frame: &mut Frame<'_>, app: &App, area: Rect) {
     let cards = Cards::of(app);
+    // The last line has the keys of the board.
+    let keys = if area.height >= 6 { 1 } else { 0 };
+    let [area, keys] =
+        Layout::vertical([Constraint::Fill(1), Constraint::Length(keys)]).areas(area);
     let area = if cards.is_empty() {
         draw_first_step(frame, app, area)
     } else {
@@ -39,6 +45,8 @@ pub fn draw_board(frame: &mut Frame<'_>, app: &App, area: Rect) {
         }
     }
     app.board.drawn();
+    // Some depend on what is visible.
+    draw_keys(frame, app, keys, keys.width, &hints(app));
 }
 
 /// Says how to start, and returns the area that is left.
@@ -360,7 +368,11 @@ fn wrap_at_most(text: &str, width: usize, most: usize) -> Vec<String> {
 }
 
 /// The keys that only the board has.
-pub fn hints(app: &App) -> Vec<Hint> {
+fn hints(app: &App) -> Vec<Hint> {
+    // All of them go to the text box or to the question.
+    if app.form.is_some() || app.confirming.is_some() {
+        return Vec::new();
+    }
     let cards = Cards::of(app);
     let mut hints = Vec::new();
     if cards.find(app.selection).is_some() {
@@ -370,9 +382,6 @@ pub fn hints(app: &App) -> Vec<Hint> {
     hints.push(("b", "close board"));
     if !cards.is_empty() {
         hints.push(("arrows", "move"));
-    }
-    if !app.decisions().is_empty() {
-        hints.push(("o", "decide"));
     }
     hints
 }

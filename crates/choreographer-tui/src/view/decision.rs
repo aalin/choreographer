@@ -1,0 +1,651 @@
+//! The one place where the user decides, at the top of the middle pane: what there is to do, and
+//! the possible answers as buttons. Confirmations replace the answers. Those that are about
+//! nothing in this pane have a box in the middle of the screen.
+
+use super::style::{self, CURRENT, Look};
+use super::{cut, key, wrap};
+use crate::app::decision::{After, Decided};
+use crate::app::{App, Confirm, Decision, Kind, View};
+use crate::form::Purpose;
+use crate::mouse::Target;
+use crate::theme::{self, Color};
+use choreographer_core::assignment::{AssignmentId, AssignmentState, Fit};
+use choreographer_core::graph::{Author, ProposalId};
+use ratatui::Frame;
+use ratatui::layout::Rect;
+use ratatui::style::{Style, Stylize};
+use ratatui::text::{Line, Span};
+use ratatui::widgets::Clear;
+
+/// The bar on the left and the free column on the right.
+const EDGES: usize = 3;
+/// The free columns in a large button.
+const FREE: usize = 2;
+/// With less room for the place, its buttons have a single line.
+const LARGE: usize = 9;
+/// The box for a confirmation is not wider, so that it can be read at a glance.
+const BOX: u16 = 76;
+
+/// A possible answer, which is a button.
+struct Answer {
+    /// The key that does the same.
+    key: &'static str,
+    text: String,
+    look: Look,
+}
+
+fn answer(key: &'static str, text: impl Into<String>, look: Look) -> Answer {
+    let text = text.into();
+    Answer { key, text, look }
+}
+
+/// Everything that the place says.
+pub struct Place {
+    /// The same words as in NEEDS YOU.
+    title: Option<String>,
+    /// The color of the item in NEEDS YOU, also while a question has another one.
+    title_color: Color,
+    color: Color,
+    background: Color,
+    /// What the user has to do, and the same in a few words for a low pane.
+    task: [String; 2],
+    /// What the user must not miss, such as a question, or why an answer is not possible.
+    notes: Vec<(String, Color)>,
+    answers: Vec<Answer>,
+    /// The notes ask for a yes or a no.
+    is_question: bool,
+}
+
+impl Place {
+    fn new(color: Color) -> Self {
+        Self {
+            title: None,
+            title_color: color,
+            color,
+            background: match color {
+                theme::FAILED => theme::FAILED_ROW,
+                theme::DONE => theme::DONE_ROW,
+                _ => theme::NEEDS_YOU_ROW,
+            },
+            task: Default::default(),
+            notes: Vec::new(),
+            answers: Vec::new(),
+            is_question: false,
+        }
+    }
+
+    pub fn has_title(&self) -> bool {
+        self.title.is_some()
+    }
+
+    fn task(&mut self, text: impl Into<String>, short: impl Into<String>) {
+        self.task = [text.into(), short.into()];
+    }
+}
+
+/// How a decision is called, with the symbol of its state, and its color.
+pub fn name(decision: &Decision) -> (String, Color) {
+    let (what, color) = match decision.kind {
+        Kind::Proposal => ("\u{25c6} New plan", theme::NEEDS_YOU),
+        Kind::Question => ("? Answer", theme::NEEDS_YOU),
+        Kind::Review => ("\u{25c6} Review", theme::NEEDS_YOU),
+        Kind::Failure => ("\u{2717} Failed", theme::FAILED),
+    };
+    (format!("{what}: {}", decision.title), color)
+}
+
+/// The title of the place, which looks like the open item in NEEDS YOU.
+fn title(decision: &Decision) -> String {
+    format!("{CURRENT}{}", name(decision).0)
+}
+
+/// What the middle pane shows at its top now, if there is something to decide or to confirm.
+pub fn place(app: &App) -> Option<Place> {
+    let deciding = app.deciding();
+    if let Some(confirm) = app.confirming.as_ref().filter(|_| is_in_pane(app)) {
+        let mut place = question(app, confirm);
+        // Something else can be open by now.
+        let same = deciding.filter(|one| Some(one.target) == target(confirm));
+        if let Some(one) = same {
+            place.title = Some(title(&one));
+            place.title_color = name(&one).1;
+        }
+        return Some(place);
+    }
+    if app.writes_beside_details() {
+        return deciding.map(|one| writing(app, &one));
+    }
+    if let Some(after) = &app.after {
+        return Some(decided(app, after));
+    }
+    deciding.map(|one| waiting(app, &one))
+}
+
+/// What a confirmation is about, if the middle pane can show it.
+fn target(confirm: &Confirm) -> Option<Target> {
+    match confirm {
+        Confirm::Accept(id, _) => Some(Target::Proposal(*id)),
+        Confirm::Cancel(id) | Confirm::Approve(id, _) | Confirm::LeaveReview(id) => {
+            Some(Target::Decide(*id))
+        }
+        Confirm::Stop | Confirm::Quit | Confirm::Open(_) => None,
+    }
+}
+
+/// Whether the open confirmation is about the middle pane, and the user sees that pane.
+fn is_in_pane(app: &App) -> bool {
+    let target = app.confirming.as_ref().and_then(target);
+    target.is_some() && app.shows_details() && !app.help
+}
+
+/// Asks once more. The question replaces the answers.
+fn question(app: &App, confirm: &Confirm) -> Place {
+    let name = |id: &AssignmentId| cut(&app.name(*id), 40);
+    let drops = |text: String, yes: &'static str, no: &'static str| {
+        (text, theme::FAILED, (yes, Look::Drops), no)
+    };
+    let (text, color, (yes, look), no) = match confirm {
+        Confirm::Stop if app.has_unsent() => drops(
+            "Stop all work, leave, and drop your unsent text?".into(),
+            "Yes, stop everything",
+            "No",
+        ),
+        Confirm::Stop => drops(
+            "Stop all work in this project and leave?".into(),
+            "Yes, stop everything",
+            "No",
+        ),
+        Confirm::Quit => drops(
+            "Leave and drop your unsent text?".into(),
+            "Yes, leave",
+            "No, stay",
+        ),
+        Confirm::Cancel(id) => drops(
+            format!("Cancel the work on {}? Its branch is kept.", name(id)),
+            "Yes, cancel it",
+            "No, keep it",
+        ),
+        Confirm::LeaveReview(_) => drops(
+            "Leave the review and drop your comments?".into(),
+            "Yes, drop them",
+            "No, stay",
+        ),
+        Confirm::Accept(id, _) => (
+            format!("Accept proposal {}? Its tasks can start then.", id.0),
+            theme::NEEDS_YOU,
+            ("Yes, accept", Look::Likely),
+            "No",
+        ),
+        Confirm::Approve(id, _) => {
+            let failed = app.reviews.get(id).map_or(0, |r| r.failed_checks());
+            let (although, color, look) = match failed {
+                0 => ("", theme::NEEDS_YOU, Look::Likely),
+                _ => (" although checks failed", theme::FAILED, Look::Plain),
+            };
+            (
+                format!("Approve and merge {}{although}?", name(id)),
+                color,
+                ("Yes, approve", look),
+                "No",
+            )
+        }
+        Confirm::Open(address) => (
+            format!("Open this address?\n{}", address.as_str()),
+            theme::NEEDS_YOU,
+            ("Yes, open it", Look::Likely),
+            "No",
+        ),
+    };
+    let mut place = Place::new(color);
+    place.is_question = true;
+    place.notes.push((text, color));
+    place.answers = vec![answer("y", yes, look), answer("n", no, Look::Plain)];
+    place
+}
+
+/// The user writes in the box below, which gets all keys. So there are no buttons.
+fn writing(app: &App, decision: &Decision) -> Place {
+    let mut place = Place::new(name(decision).1);
+    place.title = Some(title(decision));
+    match app.form.as_ref().map(|form| &form.purpose) {
+        Some(Purpose::Answer { options, .. }) if !options.is_empty() => place.task(
+            "Write your answer in the box below, or the number of an option.",
+            "Write an answer or a number below.",
+        ),
+        Some(Purpose::Answer { .. }) => place.task(
+            "Write your answer in the box below.",
+            "Write your answer below.",
+        ),
+        Some(Purpose::Changes { .. }) => place.task(
+            "Write in the box below what the worker has to change.",
+            "Write below what has to change.",
+        ),
+        Some(Purpose::Rejection { .. }) => place.task(
+            "Write in the box below why you reject this. It may stay empty.",
+            "Write below why you reject this.",
+        ),
+        _ => {}
+    }
+    place
+}
+
+/// What happens now, and what comes next.
+fn decided(app: &App, after: &After) -> Place {
+    let mut assignments = app.assignments.iter();
+    let work = assignments.find(|work| after.target == Target::Decide(work.id));
+    let is_over = work.is_some_and(|work| work.state == AssignmentState::Done);
+    // An approval ends like this if other work was merged first.
+    let is_back = work.is_some_and(|work| {
+        matches!(*work.fit, Fit::Misfit(_))
+            && matches!(
+                work.state,
+                AssignmentState::Queued | AssignmentState::Running
+            )
+    });
+    let text = match after.decided {
+        Decided::Accepted => "Accepted. The tasks start as soon as they can.",
+        Decided::Rejected => "Rejected. The plan stays as it is.",
+        Decided::Answered => "Answered. The worker goes on.",
+        Decided::Approved if is_over => "Approved. It is done.",
+        Decided::Approved if is_back => {
+            "It does not fit the merged work any more. Its worker adapts it."
+        }
+        Decided::Approved => "Approved. It is being merged.",
+        Decided::ChangesRequested => "Sent. The worker makes the changes.",
+        Decided::Retried => "It is tried again when a worker is free.",
+        Decided::Cancelled => "Cancelled. Its branch is kept.",
+    };
+    let mut place = Place::new(theme::DONE);
+    place.notes.push((text.into(), theme::DONE));
+    match app.next_decision() {
+        Some(next) => {
+            let text = format!("Next: {}", what(app, &next));
+            place.answers.push(answer("o", text, Look::Likely));
+        }
+        None if app.notice_text().is_empty() => {
+            place.task("Nothing else needs you now.", "Nothing else needs you.");
+        }
+        None => place.task(
+            "The project still needs you. See the top of the screen.",
+            "See the top of the screen.",
+        ),
+    }
+    place
+}
+
+/// What the user has to do, such as "answer task 53".
+fn what(app: &App, decision: &Decision) -> String {
+    let name = match decision.target {
+        Target::Decide(id) => app.name(id),
+        _ => String::new(),
+    };
+    match decision.kind {
+        Kind::Proposal => "read a new plan".into(),
+        Kind::Question => format!("answer {name}"),
+        Kind::Review => format!("review {name}"),
+        Kind::Failure => format!("look at {name}, which failed"),
+    }
+}
+
+/// Something needs the user, who sees it.
+fn waiting(app: &App, decision: &Decision) -> Place {
+    let mut place = Place::new(name(decision).1);
+    place.title = Some(title(decision));
+    match decision.target {
+        Target::Decide(_) if app.view() == View::Graph => {
+            place.answers = vec![answer("enter", "Open it to decide", Look::Likely)];
+        }
+        Target::Decide(id) => match decision.kind {
+            Kind::Question => about_question(app, id, &mut place),
+            Kind::Failure => about_failure(app, id, &mut place),
+            _ => about_review(app, id, &mut place),
+        },
+        Target::Proposal(id) => about_proposal(app, id, &mut place),
+        _ => {}
+    }
+    if !app.can_decide() {
+        let text = "There is no connection to the daemon, so you cannot decide now.";
+        place.notes = vec![(text.into(), theme::WARNING)];
+        place.answers.clear();
+    }
+    place
+}
+
+/// The name of work at the start of a sentence.
+fn start(app: &App, id: AssignmentId) -> String {
+    match app.task_of(id) {
+        Some(task) => format!("Task {}", task.0),
+        None => "This work".into(),
+    }
+}
+
+fn about_proposal(app: &App, id: ProposalId, place: &mut Place) {
+    let mut proposals = app.plan.proposals.iter();
+    let Some(proposal) = proposals.find(|proposal| proposal.id == id) else {
+        return;
+    };
+    let who = match proposal.author {
+        Author::User => "You propose",
+        Author::Planner => "The planner proposes",
+        Author::Mcp => "A connected agent proposes",
+    };
+    if proposal.result.is_ok() {
+        place.task(
+            format!("{who} to change the plan. Read what changes, then accept or reject it."),
+            "Read it, then accept or reject it.",
+        );
+        place.answers.push(answer("a", "Accept", Look::Likely));
+    } else {
+        place.task(
+            format!("{who} a change that does not fit the plan any more. The reason is below."),
+            "The reason is below.",
+        );
+        let text = "It cannot be accepted, only rejected.";
+        place.notes.push((text.into(), theme::WARNING));
+    }
+    place.answers.push(answer("x", "Reject", Look::Drops));
+}
+
+fn about_question(app: &App, id: AssignmentId, place: &mut Place) {
+    let name = start(app, id);
+    place.task(
+        format!("{name} waits for your answer. Read the question below, then answer it."),
+        "Read the question, then answer it.",
+    );
+    place.answers = vec![
+        answer("a", "Answer", Look::Likely),
+        answer("c", "Cancel this work", Look::Drops),
+    ];
+}
+
+fn about_failure(app: &App, id: AssignmentId, place: &mut Place) {
+    let name = start(app, id);
+    place.task(
+        format!("{name} has failed. Read why below, then try again or cancel this work."),
+        "Try again, or cancel this work.",
+    );
+    place.answers = vec![
+        answer("r", "Try again", Look::Likely),
+        answer("c", "Cancel this work", Look::Drops),
+    ];
+}
+
+fn about_review(app: &App, id: AssignmentId, place: &mut Place) {
+    let name = start(app, id);
+    let Some(reviewing) = app.reviews.get(&id) else {
+        let (text, button) = if app.view() == View::Review {
+            place.task(
+                format!("{name} is finished. You can decide as soon as you see the changes."),
+                "",
+            );
+            ("The changes are still being read.", "Read them again")
+        } else {
+            place.task(
+                format!("{name} is finished. Look at the changes first."),
+                "",
+            );
+            ("You can decide when you see them.", "Look at the changes")
+        };
+        place.notes.push((text.into(), theme::WARNING));
+        place.answers = vec![answer("enter", button, Look::Likely)];
+        return;
+    };
+    let failed = reviewing.failed_checks();
+    if failed > 0 {
+        let mut checks = reviewing.review.checks.iter();
+        let command = checks.find(|check| !check.passed);
+        let command = command.map_or("", |check| check.command.as_str());
+        let text = match failed {
+            1 => format!("A check failed: {command}"),
+            _ => format!("{failed} checks failed: {command}, ..."),
+        };
+        place.notes.push((text, theme::FAILED));
+    }
+    let comments = reviewing.comments.len();
+    if comments > 0 || app.unsent_about(id).next().is_some() {
+        // An approval would drop them.
+        place.task(
+            format!("{name} is finished. Send your comments to the worker."),
+            "Send your comments.",
+        );
+        let text = if comments > 0 {
+            "You cannot approve while there are comments."
+        } else {
+            "You cannot approve while you have unsent text."
+        };
+        place.notes.push((text.into(), theme::WARNING));
+        place.answers = vec![answer("r", "Request changes", Look::Likely)];
+        return;
+    }
+    place.task(
+        format!("{name} is finished. Look at the changes, then approve them or ask for changes."),
+        "Approve the changes, or ask for others.",
+    );
+    place.answers = if failed > 0 {
+        vec![
+            answer("a", "Approve anyway", Look::Plain),
+            answer("r", "Request changes", Look::Likely),
+        ]
+    } else {
+        vec![
+            answer("a", "Approve", Look::Likely),
+            answer("r", "Request changes", Look::Plain),
+        ]
+    };
+}
+
+/// A place whose texts are wrapped.
+pub struct Arranged {
+    title_color: Color,
+    color: Color,
+    background: Color,
+    title: Vec<String>,
+    /// Not all of the title fits.
+    pub is_cut: bool,
+    text: Vec<(String, Color, bool)>,
+    /// The rows with their buttons: the key and the button.
+    buttons: Vec<Vec<(&'static str, Vec<Span<'static>>)>>,
+    /// Large buttons have an edge above and below.
+    is_large: bool,
+    /// What it is about, so that no click for something else hits a button.
+    about: String,
+}
+
+impl Arranged {
+    pub fn height(&self) -> u16 {
+        let button = if self.is_large { 3 } else { 1 };
+        (self.title.len() + self.text.len() + self.buttons.len() * button) as u16
+    }
+}
+
+/// Fits a place into `most` lines. The buttons come first, then what must not be missed, then what
+/// to do, and at last the whole title. If there are not even `room` lines, the title is left out,
+/// which NEEDS YOU shows as well, and all buttons share a line.
+pub fn arrange(place: &Place, width: u16, most: u16, room: u16) -> Arranged {
+    let (width, most) = (usize::from(width).saturating_sub(EDGES), usize::from(most));
+    // Large buttons need room on all sides.
+    let rows = |free: usize| {
+        let mut rows: Vec<Vec<_>> = Vec::new();
+        let mut used = 0;
+        for one in &place.answers {
+            let room = width.saturating_sub(one.key.len() + 3 + 2 * free);
+            let button = style::answer(one.key, &cut(&one.text, room), one.look, free);
+            let size = usize::from(style::width(&button));
+            match rows.last_mut() {
+                Some(row) if used + 1 + size <= width => {
+                    used += 1 + size;
+                    row.push((one.key, button));
+                }
+                _ => {
+                    used = size;
+                    rows.push(vec![(one.key, button)]);
+                }
+            }
+        }
+        rows
+    };
+    let mut small = rows(0);
+    let title = place.title.as_ref();
+    let title = title.map_or_else(Vec::new, |title| wrap(title, width));
+    let is_tight = small.len() + title.len().min(1) + place.notes.len() > usize::from(room);
+    if is_tight && small.len() > 1 {
+        let share = (width + 1) / place.answers.len();
+        let buttons = place.answers.iter().map(|one| {
+            let text = cut(&one.text, share.saturating_sub(one.key.len() + 4));
+            (one.key, style::answer(one.key, &text, one.look, 0))
+        });
+        small = vec![buttons.collect()];
+    }
+    let mut left = most.saturating_sub(small.len() + title.len().min(1));
+    let mut text = Vec::new();
+    for (index, (note, color)) in place.notes.iter().enumerate() {
+        let mut lines = wrap(note, width);
+        // A question is never cut, and every other note has a line, also if there is no room.
+        let later = place.notes.len() - index - 1;
+        let room = left.saturating_sub(later).max(1);
+        if !place.is_question {
+            shorten(&mut lines, room, width);
+        }
+        left = left.saturating_sub(lines.len());
+        text.extend(lines.into_iter().map(|line| (line, *color, true)));
+    }
+    let tasks = place.task.iter().map(|task| wrap(task, width));
+    let task = tasks.into_iter().find(|lines| lines.len() <= left);
+    let task = task.unwrap_or_default();
+    left -= task.len();
+    let task = task.into_iter().map(|line| (line, theme::TEXT, false));
+    // What to do comes first, except after a decision, which is said first.
+    if place.color == theme::DONE {
+        text.extend(task);
+    } else {
+        text.splice(0..0, task);
+    }
+    let mut shown = title.clone();
+    shorten(&mut shown, if is_tight { 0 } else { 1 + left }, width);
+    left = (1 + left).saturating_sub(shown.len().max(1));
+    let large = rows(FREE);
+    let is_large =
+        !small.is_empty() && most >= LARGE && large.len() == small.len() && left >= 3 * small.len();
+    Arranged {
+        title_color: place.title_color,
+        color: place.color,
+        background: place.background,
+        is_cut: shown.len() < title.len(),
+        about: format!("{:?} {:?}", place.title, place.notes),
+        title: shown,
+        text,
+        buttons: if is_large { large } else { small },
+        is_large,
+    }
+}
+
+/// Keeps at most `most` lines, and marks the last one if some are left out.
+pub fn shorten(lines: &mut Vec<String>, most: usize, width: usize) {
+    if lines.len() > most {
+        lines.truncate(most);
+        if let Some(last) = lines.last_mut() {
+            let text = cut(last.trim_end(), width.saturating_sub(1));
+            *last = format!("{}\u{2026}", text.trim_end_matches('\u{2026}'));
+        }
+    }
+}
+
+/// Draws the place from the left edge of the pane to its right edge.
+pub fn draw(frame: &mut Frame<'_>, app: &App, place: &Arranged, area: Rect) {
+    let style = Style::new().bg(place.background).fg(theme::TEXT);
+    frame.buffer_mut().set_style(area, style);
+    let mut rows = area.rows();
+    for title in &place.title {
+        let Some(row) = rows.next() else { return };
+        let style = style::title(place.title_color);
+        frame.buffer_mut().set_style(row, style);
+        frame.render_widget(Line::styled(format!(" {title}"), style), row);
+    }
+    let bar = || "\u{258c}".fg(place.color);
+    for (text, color, is_bold) in &place.text {
+        let Some(row) = rows.next() else { return };
+        let mut text = text.clone().fg(*color);
+        if *is_bold {
+            text = text.bold();
+        }
+        frame.render_widget(Line::from(vec![bar(), text]), row);
+    }
+    for buttons in &place.buttons {
+        let height = if place.is_large { 3 } else { 1 };
+        let lines: Vec<_> = rows.by_ref().take(height).collect();
+        for line in &lines {
+            frame.render_widget(Line::from(bar()), *line);
+        }
+        let mut x = area.x + 1;
+        for (name, button) in buttons {
+            let width = style::width(button);
+            for (index, line) in lines.iter().enumerate() {
+                let part = Rect::new(x, line.y, width, 1).intersection(*line);
+                if part.is_empty() {
+                    continue;
+                }
+                if height == 1 || index == 1 {
+                    frame.render_widget(Line::from(button.clone()), part);
+                } else {
+                    // Half of a line, so that the button is not too heavy.
+                    let edge = if index == 0 { "\u{2584}" } else { "\u{2580}" };
+                    let color = button[0].style.bg.unwrap_or(theme::BUTTON);
+                    let edge = edge.repeat(part.width.into()).fg(color);
+                    frame.render_widget(Line::from(edge), part);
+                }
+                if let Some(key) = key(name) {
+                    let mut hits = app.hits.borrow_mut();
+                    hits.add_decision(part, Target::Key(key), &place.about);
+                }
+            }
+            x += width + 1;
+        }
+    }
+}
+
+/// Asks in the middle of the screen if the question belongs to nothing in the middle pane, or if
+/// that pane is not visible.
+pub fn draw_box(frame: &mut Frame<'_>, app: &App) {
+    let Some(confirm) = app.confirming.as_ref().filter(|_| !is_in_pane(app)) else {
+        return;
+    };
+    let screen = frame.area();
+    let mut place = question(app, confirm);
+    place.title = Some("Please answer first".into());
+    let width = screen.width.saturating_sub(2).min(BOX);
+    let inner = usize::from(width).saturating_sub(EDGES);
+    // An address must be readable, so a very long one says how much is missing.
+    let most = usize::from(screen.height).saturating_sub(4).max(1);
+    if let Some((text, _)) = place.notes.first_mut() {
+        let mut lines = wrap(text, inner);
+        if lines.len() > most {
+            let hidden = lines.drain(most - 1..);
+            let hidden: usize = hidden.map(|line| line.chars().count()).sum();
+            lines.push(format!("... {hidden} more characters"));
+        }
+        *text = lines.join("\n");
+    }
+    let arranged = arrange(&place, width, screen.height, screen.height);
+    let height = arranged.height().min(screen.height);
+    let area = Rect {
+        x: screen.x + (screen.width - width) / 2,
+        y: screen.y + (screen.height - height) / 2,
+        width,
+        height,
+    };
+    // Free space around it separates it from the text behind.
+    let around = Rect {
+        x: area.x.saturating_sub(1),
+        y: area.y.saturating_sub(1),
+        width: area.width + 2,
+        height: area.height + 2,
+    };
+    let around = around.intersection(screen);
+    frame.render_widget(Clear, around);
+    let style = Style::new().bg(theme::BACKGROUND).fg(theme::TEXT);
+    frame.buffer_mut().set_style(around, style);
+    draw(frame, app, &arranged, area);
+}
+
+#[cfg(test)]
+mod tests;

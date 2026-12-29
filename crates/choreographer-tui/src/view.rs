@@ -2,6 +2,7 @@
 
 mod board;
 mod borders;
+mod decision;
 mod details;
 mod graph;
 mod help;
@@ -16,7 +17,7 @@ mod status;
 mod style;
 
 use crate::app::related::Row;
-use crate::app::{App, Confirm, Connection, Selection, View};
+use crate::app::{App, Connection, Selection, View};
 use crate::form::{Form, Purpose};
 use crate::mouse::{Area, Target};
 use crate::panes::{self, Columns, Pane, Place};
@@ -39,7 +40,8 @@ const UNSENT: &str = "\u{270e}";
 /// The activity matters more than a long list of runs.
 const USAGE_RUNS: usize = 8;
 
-const MORE: &str = " page up/down ";
+/// Shown if a text has more lines than fit.
+const MORE: Hint = ("page up/down", "scroll");
 
 pub fn draw(frame: &mut Frame<'_>, app: &App) {
     app.hits.borrow_mut().clear();
@@ -50,7 +52,7 @@ pub fn draw(frame: &mut Frame<'_>, app: &App) {
     frame.buffer_mut().set_style(area, base);
     app.panes.columns.set(Columns::of(frame.area().width));
     let (message, _) = footer_message(app, area);
-    let footer_height = message.len() as u16;
+    let footer_height = message.len().max(1) as u16;
     if app.help {
         let rows = [1, 0, footer_height].map(|height| match height {
             0 => Constraint::Fill(1),
@@ -59,8 +61,8 @@ pub fn draw(frame: &mut Frame<'_>, app: &App) {
         let [header, body, footer] = Layout::vertical(rows).areas(frame.area());
         status::draw_header(frame, app, header);
         help::draw_help(frame, app, body);
-        draw_usage(frame, app, body);
         draw_footer(frame, app, footer);
+        decision::draw_box(frame, app);
         return;
     }
     let status = status::Status::new(app, frame.area());
@@ -101,6 +103,7 @@ pub fn draw(frame: &mut Frame<'_>, app: &App) {
         draw_message(frame, app, line);
     }
     draw_footer(frame, app, footer);
+    decision::draw_box(frame, app);
     app.hits.borrow_mut().add_links(frame.buffer_mut());
 }
 
@@ -114,6 +117,7 @@ fn draw_panes(frame: &mut Frame<'_>, app: &App, area: Rect) {
         _ => Constraint::Fill(1),
     });
     let areas = Layout::horizontal(widths).spacing(panes::GAP).split(area);
+    let mut all_keys = Vec::new();
     for (place, area) in places.iter().zip(areas.iter()) {
         let inner = draw_frame(frame, app, place, *area);
         let hint = match place.shown {
@@ -121,12 +125,21 @@ fn draw_panes(frame: &mut Frame<'_>, app: &App, area: Rect) {
             Pane::Details => details::draw_details(frame, app, inner),
             Pane::Planner => plan::draw_planner(frame, app, inner),
         };
-        if let Some(hint) = hint {
-            draw_hint(frame, *area, hint);
-        }
+        all_keys.push((place, *area, hint.is_some()));
+    }
+    // Some keys depend on what is visible, so everything else is drawn before.
+    for (place, area, has_more) in all_keys {
+        let mut room = area.width;
         if place.tabs.contains(&Pane::Details) {
-            draw_usage(frame, app, *area);
+            room -= draw_usage(frame, app, area).min(room);
         }
+        draw_keys(
+            frame,
+            app,
+            area,
+            room,
+            &pane_hints(app, place.shown, has_more),
+        );
     }
     borders::draw_borders(frame, app, &areas);
 }
@@ -241,35 +254,66 @@ fn draw_scrollbar(frame: &mut Frame<'_>, area: Rect, first: usize, visible: usiz
     }
 }
 
-/// Shows how to see the rest of a pane, in its last line.
-fn draw_hint(frame: &mut Frame<'_>, area: Rect, hint: &str) {
-    let width = hint.len() as u16;
-    if area.height >= 2 && area.width >= width + 2 {
-        let place = Rect::new(area.x + 1, area.bottom() - 1, width, 1);
-        frame.render_widget(Line::from(hint.fg(theme::SECONDARY)), place);
+/// Shows the keys of a pane in the first `room` columns of its last line.
+fn draw_keys(frame: &mut Frame<'_>, app: &App, area: Rect, room: u16, hints: &[Hint]) {
+    if area.is_empty() {
+        return;
+    }
+    let line = Rect::new(area.x + 1, area.bottom() - 1, room.saturating_sub(2), 1);
+    draw_hints(frame, app, hints, line.intersection(area), Target::Key);
+}
+
+/// Draws as many hints as fit completely. Those with a single key are buttons.
+fn draw_hints(
+    frame: &mut Frame<'_>,
+    app: &App,
+    hints: &[Hint],
+    area: Rect,
+    target: fn(KeyEvent) -> Target,
+) {
+    let mut x = area.x;
+    for (name, text) in hints {
+        let key = key(name);
+        // What cannot be clicked does not look like a button.
+        let hint = match key {
+            Some(_) => style::action(name, text),
+            None => vec![style::key(name), format!("{text} ").fg(theme::SECONDARY)],
+        };
+        let width = style::width(&hint);
+        // Half a hint is worse than none.
+        if x + width > area.right() {
+            continue;
+        }
+        let place = Rect::new(x, area.y, width, 1).intersection(area);
+        if let Some(key) = key {
+            app.hits.borrow_mut().add(place, target(key));
+        }
+        frame.render_widget(Line::from(hint), place);
+        x += width + 1;
     }
 }
 
 /// Shows what the whole project used if there are no limits of a subscription, in the last line of
-/// the middle pane, where it takes no space from anything else.
-fn draw_usage(frame: &mut Frame<'_>, app: &App, area: Rect) {
+/// the middle pane, where it takes no space from anything but keys. Returns how much it takes.
+fn draw_usage(frame: &mut Frame<'_>, app: &App, area: Rect) -> u16 {
     let Some(usage) = app.project.as_ref().map(|project| project.usage) else {
-        return;
+        return 0;
     };
     if usage.total.is_empty() || app.limits.are_known() {
-        return;
+        return 0;
     }
     let mut text = format!(" usage {} ", usage.total);
     if !usage.planner.is_empty() {
         text = format!(" usage {}, planner {} ", usage.total, usage.planner);
     }
     let width = text.len() as u16;
-    // The left side can show how to scroll.
-    if area.height < 2 || area.width < width + MORE.len() as u16 + 3 {
-        return;
+    // The most important key needs some room, too.
+    if area.height < 2 || area.width < width + 17 {
+        return 0;
     }
     let place = Rect::new(area.right() - width - 1, area.bottom() - 1, width, 1);
     frame.render_widget(Line::from(text.fg(theme::SECONDARY)), place);
+    width
 }
 
 /// Draws the end of a text that grows, or what the user scrolled back to. Every entry has a
@@ -306,7 +350,7 @@ fn draw_lines(
     let (count, visible) = (lines.len(), area.height as usize);
     draw_rows(frame, lines.split_off(first), area);
     draw_scrollbar(frame, area, first, visible, count);
-    (count > visible).then_some(MORE)
+    (count > visible).then_some(MORE.0)
 }
 
 /// What the runs of an assignment used, once one has ended. With a subscription, an amount would
@@ -391,7 +435,10 @@ fn form_title(app: &App, form: &Form) -> String {
             };
             format!(" Your comment on {place}{or} ")
         }
-        Purpose::Changes { .. } => " What has to change? Comments are sent too ".into(),
+        Purpose::Changes { assignment, .. } => {
+            let name = app.name(*assignment);
+            format!(" What must change in {name}? Comments are sent too ")
+        }
         Purpose::Rejection { .. } => " Why not? The planner reads your comment ".into(),
         Purpose::Hold { task } => {
             format!(" Why put task {} on hold? This may stay empty ", task.0)
@@ -428,7 +475,7 @@ fn form_height(app: &App, form: &Form, has_focus: bool, area: Rect) -> u16 {
 /// Draws a text box. Only the one with the focus has a cursor and a strong edge and title.
 fn draw_form(frame: &mut Frame<'_>, app: &App, form: &Form, has_focus: bool, area: Rect) {
     let (background, edge) = match has_focus {
-        true => (theme::INPUT, theme::ACCENT),
+        true => (theme::INPUT, form_color(form)),
         false => (theme::RAISED, theme::LINE),
     };
     frame
@@ -454,9 +501,11 @@ fn draw_form(frame: &mut Frame<'_>, app: &App, form: &Form, has_focus: bool, are
             spans
         }
         Some(reason) => vec![cut(&format!(" {reason} "), width).fg(theme::FAILED).bold()],
-        None => vec![style::focused_title(
-            cut(form_title(app, form).trim(), width.saturating_sub(2)).as_str(),
-        )],
+        None => {
+            let title = cut(form_title(app, form).trim(), width.saturating_sub(2));
+            let title = Span::styled(format!(" {title} "), style::title(form_color(form)));
+            vec![title]
+        }
     };
     frame.render_widget(Line::from(spans), title);
     // An open question gets the keys.
@@ -465,6 +514,20 @@ fn draw_form(frame: &mut Frame<'_>, app: &App, form: &Form, has_focus: bool, are
     draw_scrollbar(frame, inner, first, inner.height.into(), count);
     let kind = if has_focus { Area::Form } else { Area::Draft };
     app.hits.borrow_mut().add_area(area, kind);
+    if has_cursor && area.height >= 3 {
+        let line = Rect::new(inner.x, area.bottom() - 1, inner.width, 1);
+        draw_hints(frame, app, &form_hints(form), line, Target::Typed);
+    }
+}
+
+/// A text that decides about something has the color of the place for decisions.
+fn form_color(form: &Form) -> theme::Color {
+    match form.purpose {
+        Purpose::Answer { .. } | Purpose::Changes { .. } | Purpose::Rejection { .. } => {
+            theme::NEEDS_YOU
+        }
+        _ => theme::ACCENT,
+    }
 }
 
 /// What is in the place for messages, and whether the user writes there now.
@@ -650,42 +713,20 @@ fn key(name: &str) -> Option<KeyEvent> {
     }
 }
 
-/// Shows a message and the keys that can be used. The keys are buttons, too.
+/// Shows a message, or the keys that work everywhere. They are buttons, too.
 fn draw_footer(frame: &mut Frame<'_>, app: &App, area: Rect) {
-    let (mut lines, hints) = footer_message(app, frame.area());
-    let mut line = lines.pop().unwrap_or_default();
-    let [top, area] = Layout::vertical([Constraint::Fill(1), Constraint::Length(1)]).areas(area);
-    frame.render_widget(Paragraph::new(lines), top);
+    let (lines, hints) = footer_message(app, frame.area());
+    if !lines.is_empty() {
+        frame.render_widget(Paragraph::new(lines), area);
+    }
     // The help explains all other keys, so it is always there.
     let has_help = app.form.is_none() && app.confirming.is_none() && !app.help;
     let help_width = if has_help { 8 } else { 0 };
+    let line = Rect::new(area.x, area.bottom().saturating_sub(1), area.width, 1);
+    let line = line.intersection(area);
     let [left, right] =
-        Layout::horizontal([Constraint::Fill(1), Constraint::Length(help_width)]).areas(area);
-    for (name, text) in hints {
-        let key = key(name);
-        // What cannot be clicked does not look like a button.
-        let hint = match key {
-            Some(_) => style::action(name, text),
-            None => vec![style::key(name), format!("{text} ").fg(theme::SECONDARY)],
-        };
-        let width = style::width(&hint);
-        let start = line.width() as u16 + u16::from(line.width() > 0);
-        // Half a hint is worse than none.
-        if start + width > left.width {
-            break;
-        }
-        if line.width() > 0 {
-            line.push_span(" ");
-        }
-        if let Some(key) = key {
-            let button = Rect::new(left.x + start, left.y, width, 1);
-            let is_typed = app.form.is_some() && app.confirming.is_none();
-            let target = if is_typed { Target::Typed } else { Target::Key };
-            app.hits.borrow_mut().add(button, target(key));
-        }
-        line.spans.extend(hint);
-    }
-    frame.render_widget(line, left);
+        Layout::horizontal([Constraint::Fill(1), Constraint::Length(help_width)]).areas(line);
+    draw_hints(frame, app, &hints, left, Target::Key);
     if has_help {
         frame.render_widget(Line::from(style::action("?", "help")), right);
         let key = KeyCode::Char('?').into();
@@ -693,155 +734,78 @@ fn draw_footer(frame: &mut Frame<'_>, app: &App, area: Rect) {
     }
 }
 
-/// The lines of the message at the bottom of a screen, and the hints that follow the last one. An
-/// address must be readable, so a link and a notice can take several lines.
+/// The lines at the bottom of a screen, or the keys that are there instead. A notice must be
+/// readable, so it can take several lines.
 fn footer_message(app: &App, screen: Rect) -> (Vec<Line<'static>>, Vec<Hint>) {
-    let (message, hints) = footer(app);
-    let Some(message) = message else {
-        return (vec![Line::default()], hints);
+    let quiet = |text: &str| {
+        let text = cut(text, screen.width.into());
+        (vec![Line::from(text.fg(theme::SECONDARY))], Vec::new())
     };
-    let width = usize::from(screen.width);
-    let buttons = hints.iter().map(|(key, text)| style::action(key, text));
-    let buttons: u16 = buttons.map(|button| style::width(&button) + 1).sum();
-    let fits = |text: &str| Span::raw(text).width() + usize::from(buttons) <= width;
-    let is_link = matches!(app.confirming, Some(Confirm::Open(_)));
-    if fits(&message.content) || !(is_link || hints.is_empty()) {
-        return (vec![message.into()], hints);
+    if app.confirming.is_some() {
+        return quiet(" y answers the question with yes, and any other key with no.");
     }
-    let mut lines = wrap(message.content.trim_start(), width.saturating_sub(1));
-    let most = usize::from(screen.height / 2).max(2) - usize::from(is_link);
+    let (message, color) = match &app.notice {
+        Some(notice) => (notice.as_str(), theme::FAILED),
+        None if app.stop_request.is_some() => ("Stopping...", theme::NEEDS_YOU),
+        None if app.form.is_some() => {
+            return quiet(" All keys go to the text box. esc keeps your text.");
+        }
+        None if app.help => return (vec![Line::default()], Vec::new()),
+        None => return (Vec::new(), hints(app)),
+    };
+    let has_help = app.form.is_none() && !app.help;
+    let width = usize::from(screen.width).saturating_sub(if has_help { 10 } else { 1 });
+    let mut lines = wrap(message, width);
+    let most = usize::from(screen.height / 2).max(2);
     if lines.len() > most {
-        let hidden: usize = lines
-            .drain(most - 1..)
-            .map(|line| line.chars().count())
-            .sum();
+        let hidden = lines.drain(most - 1..);
+        let hidden: usize = hidden.map(|line| line.chars().count()).sum();
         lines.push(format!("... {hidden} more characters"));
     }
-    if lines.last().is_some_and(|line| !fits(&format!(" {line}"))) {
-        lines.push(String::new());
-    }
     let lines = lines.into_iter();
-    let lines = lines.map(|line| Span::styled(format!(" {line}"), message.style).into());
-    (lines.collect(), hints)
+    let lines = lines.map(|line| Line::from(format!(" {line}").fg(color).bold()));
+    (lines.collect(), Vec::new())
 }
 
-fn footer(app: &App) -> (Option<Span<'static>>, Vec<Hint>) {
-    if let Some(confirm) = &app.confirming {
-        let question = match confirm {
-            Confirm::Stop if app.has_unsent() => {
-                " Stop all work, leave, and drop your unsent text?"
-                    .fg(theme::FAILED)
-                    .bold()
-            }
-            Confirm::Stop => " Stop all work in this project and leave?"
-                .fg(theme::FAILED)
-                .bold(),
-            Confirm::Quit => " Leave and drop your unsent text?".fg(theme::FAILED).bold(),
-            Confirm::Cancel(id) => {
-                format!(" Cancel {}? Its branch is kept.", cut(&app.name(*id), 40))
-                    .fg(theme::FAILED)
-                    .bold()
-            }
-            Confirm::Accept(id, _) => format!(" Accept proposal {}?", id.0)
-                .fg(theme::NEEDS_YOU)
-                .bold(),
-            Confirm::Approve(id, _) => {
-                let failed = app.reviews.get(id).map_or(0, |r| r.failed_checks());
-                let name = cut(&app.name(*id), 30);
-                if failed == 0 {
-                    format!(" Approve and merge {name}?")
-                        .fg(theme::NEEDS_YOU)
-                        .bold()
-                } else {
-                    format!(" Approve and merge {name} although checks failed?")
-                        .fg(theme::FAILED)
-                        .bold()
-                }
-            }
-            Confirm::LeaveReview(_) => " Leave the review and drop your comments?"
-                .fg(theme::FAILED)
-                .bold(),
-            Confirm::Open(address) => format!(" Open this address? {}", address.as_str())
-                .fg(theme::NEEDS_YOU)
-                .bold(),
-        };
-        return (Some(question), vec![("y", "yes"), ("n", "no")]);
+/// The keys of the text box in which the user writes.
+fn form_hints(form: &Form) -> Vec<Hint> {
+    let enter = match form.purpose {
+        Purpose::Title => "continue",
+        Purpose::Hold { .. } => "put on hold",
+        Purpose::Comment { .. } => "add",
+        _ => "send",
+    };
+    let mut hints = vec![("enter", enter), ("esc", "leave")];
+    if !matches!(form.purpose, Purpose::Title | Purpose::Hold { .. }) {
+        hints.push(("ctrl+j", "new line"));
     }
-    if let Some(notice) = &app.notice {
-        return (
-            Some(format!(" {notice}").fg(theme::FAILED).bold()),
-            Vec::new(),
-        );
-    }
-    if app.stop_request.is_some() {
-        return (Some(" Stopping...".fg(theme::NEEDS_YOU).bold()), Vec::new());
-    }
-    (None, hints(app))
+    hints.push(("ctrl+u", "empty"));
+    hints
 }
 
+/// The keys that work everywhere, the most important first.
 fn hints(app: &App) -> Vec<Hint> {
-    if let Some(form) = &app.form {
-        return match form.purpose {
-            Purpose::Title => vec![
-                ("enter", "continue"),
-                ("esc", "leave, keep text"),
-                ("ctrl+u", "empty"),
-            ],
-            Purpose::Hold { .. } => vec![
-                ("enter", "put on hold"),
-                ("esc", "leave, keep text"),
-                ("ctrl+u", "empty"),
-            ],
-            _ => vec![
-                match form.purpose {
-                    Purpose::Comment { .. } => ("enter", "add"),
-                    _ => ("enter", "send"),
-                },
-                ("ctrl+j", "new line"),
-                ("esc", "leave, keep text"),
-                ("ctrl+u", "empty"),
-                ("page up/down", "scroll"),
-            ],
-        };
-    }
-    if app.help {
-        return vec![("esc", "close the help"), ("\u{2191}\u{2193}", "scroll")];
-    }
     let mut hints = Vec::new();
     if app.connection == Connection::DaemonStopped {
         hints.push(("r", "start the daemon"));
     }
-    if app.board.is_open() {
-        hints.extend(board::hints(app));
-    } else if app.panes.is_visible(Pane::Details) {
-        match app.related_row() {
-            Some(Row::Task(..)) => hints.push(("enter", "open task")),
-            Some(Row::Fold(_)) => hints.push(("enter", "more or fewer")),
-            None => {}
-        }
-        hints.extend(decision_hints(app));
-        if app.has_related() {
-            hints.push(("[ ]", "linked tasks"));
-        }
-        hints.extend(hold_hint(app));
-        hints.extend(view_hints(app));
-        hints.push(("b", "board"));
-    } else if app.panes.focused() == Pane::Tasks && app.selection.is_some() {
-        hints.push(("enter", "details"));
-        hints.extend(hold_hint(app));
-        hints.push(("b", "board"));
-    } else {
-        hints.extend(hold_hint(app));
+    if app.decisions().iter().any(|one| !one.is_open) {
+        hints.push(("o", "decide"));
+    }
+    let is_connected = app.connection == Connection::Connected;
+    let has_panes = !app.board.is_open();
+    // Otherwise the box for messages is visible anyway.
+    if is_connected && app.panes.columns.get() == Columns::Three && has_panes {
+        hints.push(match app.draft(&Purpose::Message) {
+            Some(_) => ("m", "continue message"),
+            None => ("m", "write to planner"),
+        });
+    }
+    if has_panes {
         hints.push(("b", "board"));
     }
     hints.push(("q", "leave"));
-    if app.connection == Connection::Connected {
-        if app.panes.columns.get() == Columns::Three && !app.board.is_open() {
-            hints.push(match app.draft(&Purpose::Message) {
-                Some(_) => ("m", "continue message"),
-                None => ("m", "write to planner"),
-            });
-        }
+    if is_connected {
         hints.push(match app.draft(&Purpose::Title) {
             Some(_) => ("n", "continue new task"),
             None => ("n", "new task"),
@@ -850,16 +814,57 @@ fn hints(app: &App) -> Vec<Hint> {
             true => ("p", "pause"),
             false => ("p", "resume"),
         });
-    }
-    if !app.board.is_open() {
-        hints.push(("tab", "next pane"));
-    }
-    if app.connection == Connection::Connected {
         hints.push(("S", "stop"));
+    }
+    if has_panes {
+        hints.push(("tab", "next pane"));
     }
     hints
 }
 
+/// The keys that only work in this pane, or that are about what it shows. This has to be called
+/// after everything else was drawn, see [`hold_hint`].
+fn pane_hints(app: &App, pane: Pane, has_more: bool) -> Vec<Hint> {
+    // All of them go to the text box or to the question.
+    if app.form.is_some() || app.confirming.is_some() {
+        return Vec::new();
+    }
+    let mut hints = match pane {
+        Pane::Details => details_hints(app),
+        Pane::Tasks if !app.panes.is_visible(Pane::Details) => {
+            let mut hints: Vec<_> = hold_hint(app).into_iter().collect();
+            if app.panes.focused() == Pane::Tasks && app.selection.is_some() {
+                hints.push(("enter", "details"));
+            }
+            hints
+        }
+        Pane::Tasks | Pane::Planner => Vec::new(),
+    };
+    if has_more && pane == Pane::Tasks {
+        hints.push(("more:", "\u{2191}\u{2193}"));
+    } else if has_more {
+        hints.push(MORE);
+    }
+    hints
+}
+
+fn details_hints(app: &App) -> Vec<Hint> {
+    let mut hints = Vec::new();
+    match app.related_row() {
+        Some(Row::Task(..)) => hints.push(("enter", "open task")),
+        Some(Row::Fold(_)) => hints.push(("enter", "more or fewer")),
+        None => {}
+    }
+    hints.extend(work_hints(app));
+    hints.extend(hold_hint(app));
+    if app.has_related() {
+        hints.push(("[ ]", "linked tasks"));
+    }
+    if app.views().len() > 2 {
+        hints.push(("v", "next view"));
+    }
+    hints
+}
 /// The key that puts the selected task on hold or releases it, if that is possible. This has to
 /// be called after everything else was drawn, because it depends on what is visible.
 fn hold_hint(app: &App) -> Option<Hint> {
@@ -868,64 +873,44 @@ fn hold_hint(app: &App) -> Option<Hint> {
     Some(("H", text))
 }
 
-/// The keys that decide about what the middle pane shows.
-fn decision_hints(app: &App) -> Vec<Hint> {
-    if let Some(proposal) = app.shown_proposal() {
-        let mut hints = vec![("x", "reject"), ("esc", "put aside")];
-        if proposal.result.is_ok() {
-            hints.insert(0, ("a", "accept"));
-        }
-        return hints;
+/// The keys that act on what the middle pane shows. Those that decide about something that needs
+/// the user are in the place for decisions.
+fn work_hints(app: &App) -> Vec<Hint> {
+    if app.shown_proposal().is_some() {
+        return vec![("esc", "put aside")];
     }
     if app.reviewing().is_some() {
-        return vec![
-            ("a", "approve"),
-            ("r", "request changes"),
-            ("c", "comment"),
-            ("[ ]", "file"),
-            ("esc", "back"),
-        ];
+        return vec![("c", "comment"), ("[ ]", "file"), ("esc", "back")];
     }
-    let work = app.work().map(|work| work.state);
-    match (app.view(), work) {
-        (View::Log, _) => Vec::new(),
-        (View::Graph | View::Instructions, _) if app.related_row().is_some() => {
-            vec![("esc", "leave the list")]
+    let work = app.work();
+    let hints = match app.view() {
+        View::Log => return Vec::new(),
+        View::Graph | View::Instructions if app.related_row().is_some() => {
+            return vec![("esc", "leave the list")];
         }
-        (View::Graph, _) if app.selected_task().is_some() => vec![("enter", "details")],
-        (View::Graph | View::Changes | View::Review, _) => vec![("esc", "back")],
-        (View::Output | View::Progress | View::Instructions, work) => {
-            let mut hints = match work {
-                Some(AssignmentState::NeedsInput) => vec![("a", "answer"), ("c", "cancel")],
-                Some(AssignmentState::InReview) => vec![("enter", "review"), ("c", "reject")],
-                Some(AssignmentState::Failed) => vec![("r", "retry"), ("c", "cancel")],
-                Some(
-                    AssignmentState::Queued
-                    | AssignmentState::Running
-                    | AssignmentState::Reviewing
-                    | AssignmentState::Approved,
-                ) => vec![("c", "cancel")],
-                Some(AssignmentState::Done | AssignmentState::Cancelled) | None => Vec::new(),
-            };
-            hints.push(("esc", "close"));
-            hints
+        View::Graph if app.deciding().is_none() && app.selected_task().is_some() => {
+            return vec![("enter", "details")];
         }
-    }
-}
-
-fn view_hints(app: &App) -> Vec<Hint> {
-    let views = app.views();
-    let mut hints = Vec::new();
-    if views.contains(&View::Graph) {
-        hints.push(match app.view() {
-            View::Graph => ("g", "details"),
-            _ => ("g", "graph"),
-        });
-    }
-    if views.len() > 2 {
-        hints.push(("v", "next view"));
-    }
-    hints
+        View::Graph | View::Changes | View::Review => return vec![("esc", "back")],
+        View::Output | View::Progress | View::Instructions => match work.map(|work| work.state) {
+            // Otherwise these are large buttons.
+            Some(AssignmentState::NeedsInput) if app.deciding().is_none() => {
+                vec![("a", "answer"), ("c", "cancel")]
+            }
+            Some(AssignmentState::InReview) if app.has_read_changes() => {
+                vec![("enter", "review"), ("c", "reject")]
+            }
+            Some(AssignmentState::InReview) => vec![("c", "reject")],
+            Some(
+                AssignmentState::Queued
+                | AssignmentState::Running
+                | AssignmentState::Reviewing
+                | AssignmentState::Approved,
+            ) => vec![("c", "cancel")],
+            _ => Vec::new(),
+        },
+    };
+    hints.into_iter().chain([("esc", "close")]).collect()
 }
 
 #[cfg(test)]
@@ -935,7 +920,7 @@ pub(crate) mod tests {
         assignment, choose, entry, event, opened, planned_work, press, propose, proposing,
         reviewing, says, working,
     };
-    use crate::app::{Action, Message};
+    use crate::app::{Action, Confirm, Message};
     use crate::board::tests::{hold, planned as with_needs};
     use crate::layout::{PaneLayout, Share};
     use choreographer_core::assignment::AssignmentId;
@@ -984,12 +969,12 @@ pub(crate) mod tests {
             "\u{2713} Task 1",
             "\u{258c}? Task 2",
             "    needs your answer",
-            "? needs your answer  Task 2",
+            "\u{25b8}? Answer: Task 2",
             "> Bash: ls",
             "Which one?",
             "2 right",
             "The planner recommends: right, it is shorter",
-            "a answer",
+            "a Answer",
         ] {
             assert!(screen.contains(text), "{text} is missing in\n{screen}");
         }
@@ -1104,11 +1089,16 @@ pub(crate) mod tests {
             });
             let mut app = working(vec![asking]);
             let shown = screen(&app);
-            assert!(shown.contains("a answer"), "{shown}");
+            let button = if waits { "a Answer" } else { "a answer" };
+            assert!(shown.contains(button), "{shown}");
             let has = |text| shown.contains(text);
-            assert_eq!(has("? needs your answer"), waits, "{shown}");
+            assert_eq!(has("Read the question, then answer it."), waits, "{shown}");
             assert_eq!(has("\u{25cf} asks the planner"), !waits, "{shown}");
-            assert_eq!(has("NEEDS YOU 1  ? Answer: Task 1 "), waits, "{shown}");
+            assert_eq!(
+                has("NEEDS YOU 1  \u{25b8}? Answer: Task 1 "),
+                waits,
+                "{shown}"
+            );
             assert_eq!(has("NEEDS YOU Nothing"), !waits, "{shown}");
             app.update(Message::Key(KeyCode::Char('o').into()));
             assert_eq!(app.form.is_some(), waits);
@@ -1129,7 +1119,7 @@ pub(crate) mod tests {
         app.update(Message::Key(KeyCode::Enter.into()));
         assert!(screen(&app).contains("Split this"));
         app.update(Message::Key(KeyCode::PageDown.into()));
-        let shown = screen(&app);
+        let shown = sized(&app, 90, 24);
         assert!(shown.contains("11 + -- new"), "{shown}");
     }
 
@@ -1148,11 +1138,11 @@ pub(crate) mod tests {
         let shown = screen(&app);
         assert!(shown.contains(OPEN), "it is shown:\n{shown}");
         for text in [
-            "by the planner",
+            "Read it, then accept or reject it.",
             "It is needed",
             "+ 2 Extra",
             "About Extra",
-            "a accept",
+            "a Accept",
         ] {
             assert!(shown.contains(text), "{text} is missing in\n{shown}");
         }
@@ -1385,7 +1375,7 @@ pub(crate) mod tests {
         let mut app = opened(ProjectState::Active, &[]);
         app.help = true;
         for width in [120, 40] {
-            let shown = sized(&app, width, 290);
+            let shown = sized(&app, width, 350);
             for text in [
                 "\u{25c6} needs your review",
                 "\u{25cb} after 2, 3",
@@ -1421,13 +1411,13 @@ pub(crate) mod tests {
         click(&mut app, "2 Details");
         assert_eq!(app.panes.focused(), Pane::Details);
         click(&mut app, "c cancel");
-        click(&mut app, "n no");
+        click(&mut app, "n No");
         assert_eq!(app.confirming, None);
         click(&mut app, "c cancel");
         let cancel = Command::Cancel {
             assignment: AssignmentId(1),
         };
-        assert_eq!(click(&mut app, "y yes"), [Action::Send(cancel)]);
+        assert_eq!(click(&mut app, "y Yes"), [Action::Send(cancel)]);
 
         let mut app = planned_work(&[AssignmentState::Running]);
         press(&mut app, 'j');
@@ -1952,13 +1942,13 @@ pub(crate) mod tests {
     #[test]
     fn a_proposal_can_be_shown_as_a_graph() {
         let mut app = proposing();
-        click(&mut app, "g graph");
+        click(&mut app, "g Graph");
         let shown = screen(&app);
         assert!(
             shown.contains("1 \u{25cb} needs instructions") && shown.contains("2 + new"),
             "{shown}"
         );
-        assert!(shown.contains("a accept"), "{shown}");
+        assert!(shown.contains("a Accept"), "{shown}");
     }
 
     #[test]
@@ -2389,7 +2379,7 @@ pub(crate) mod tests {
     }
 
     /// The texts of the rows.
-    fn texts(rows: &[Vec<ratatui::buffer::Cell>]) -> Vec<String> {
+    pub fn texts(rows: &[Vec<ratatui::buffer::Cell>]) -> Vec<String> {
         let rows = rows.iter();
         rows.map(|row| row.iter().map(ratatui::buffer::Cell::symbol).collect())
             .collect()
@@ -2527,6 +2517,17 @@ pub(crate) mod tests {
         assert!(row.iter().any(|cell| cell.bg == theme::CURSOR));
     }
 
+    /// Clicks the first letter of a text on a screen of this size.
+    pub fn click_text(app: &mut App, size: (u16, u16), text: &str) -> Vec<Action> {
+        let rows = texts(&cells(app, size.0, size.1));
+        let found = rows.iter().enumerate().find_map(|(row, line)| {
+            let start = line.find(text)?;
+            Some((line[..start].chars().count() as u16, row as u16))
+        });
+        let (column, row) = found.unwrap_or_else(|| panic!("{text} is missing in\n{rows:#?}"));
+        click_at(app, column, row)
+    }
+
     /// Presses and releases the button at the start of a text, and says what happened after each.
     fn press_link(app: &mut App, size: (u16, u16), text: &str) -> [Vec<Action>; 2] {
         let rows = texts(&cells(app, size.0, size.1));
@@ -2593,12 +2594,11 @@ pub(crate) mod tests {
                 let clicked = press_link(&mut app, SIZE, "https://good");
                 assert_eq!(clicked, NOTHING);
                 let shown = sized(&app, SIZE.0, SIZE.1);
-                let question = format!(" Open this address? {address}  y yes   n no ");
-                assert!(shown.contains(&question), "{shown}");
+                assert!(shown.contains("Open this address?"), "{shown}");
+                assert!(shown.contains(&format!("\u{258c}{address} ")), "{shown}");
                 let actions = if by_mouse {
-                    let (x, _, y) =
-                        button(&app, SIZE, if answer == 'y' { " y yes " } else { " n no " });
-                    app.update(at((x, y), MouseEventKind::Down(MouseButton::Left)))
+                    let text = if answer == 'y' { "y Yes" } else { "n No" };
+                    click_text(&mut app, SIZE, text)
                 } else {
                     press(&mut app, answer)
                 };
@@ -2607,6 +2607,24 @@ pub(crate) mod tests {
                 assert_eq!(app.confirming, None);
             }
         }
+    }
+
+    /// What the box in the middle of the screen says, without spaces.
+    pub fn in_box(app: &App, size: (u16, u16)) -> String {
+        let rows = texts(&cells(app, size.0, size.1));
+        let bar = |row: &String| row.chars().position(|symbol| symbol == '\u{258c}');
+        let title = rows
+            .iter()
+            .position(|row| row.contains("Please answer first"));
+        let title = title.unwrap_or_else(|| panic!("there is no box in\n{rows:#?}"));
+        let left = bar(&rows[title + 1]).unwrap();
+        let lines = rows[title + 1..].iter().map(|row| {
+            let mut row = row.chars().skip(left);
+            let is_inside = row.next() == Some('\u{258c}');
+            let inside = row.take(if is_inside { 75 } else { 0 });
+            inside.filter(|symbol| *symbol != ' ').collect::<String>()
+        });
+        lines.collect()
     }
 
     #[test]
@@ -2622,13 +2640,9 @@ pub(crate) mod tests {
         assert_eq!(press_link(&mut app, SIZE, "/end"), NOTHING);
         assert!(matches!(app.confirming, Some(Confirm::Open(_))));
         // The question shows all of it, on several lines, and still has its buttons.
-        let shown = texts(&cells(&app, 80, 24));
-        let start = shown
-            .iter()
-            .position(|row| row.contains(" Open this address?"));
-        let question = shown[start.unwrap()..].concat().replace(' ', "");
-        assert!(question.contains(&address), "{shown:#?}");
-        assert!(question.ends_with("yyesnno"), "{shown:#?}");
+        let question = in_box(&app, (80, 24));
+        assert!(question.contains(&address), "{question}");
+        assert!(question.contains("yYes,openitnNo"), "{question}");
 
         // The same address twice is two links.
         let mut app = chat("https://a.example\nhttps://a.example");
@@ -2645,7 +2659,7 @@ pub(crate) mod tests {
         assert_eq!(press_link(&mut app, SIZE, "https://"), NOTHING);
         let shown = sized(&app, SIZE.0, SIZE.1);
         assert!(
-            shown.contains("https://%D0%B0pple.example  y yes"),
+            shown.contains("\u{258c}https://%D0%B0pple.example "),
             "{shown}"
         );
     }
@@ -2655,8 +2669,9 @@ pub(crate) mod tests {
         let mut app = chat(&format!("[x](https://a.example/{})", "a".repeat(1900)));
         press_link(&mut app, (80, 24), "x ");
         let shown = sized(&app, 80, 24);
-        assert!(shown.contains(" more characters  y yes   n no "), "{shown}");
-        assert!(shown.contains(" https://a.example/aaa"), "{shown}");
+        assert!(shown.contains(" more characters "), "{shown}");
+        assert!(shown.contains(" y Yes, open it   n No "), "{shown}");
+        assert!(shown.contains("\u{258c}https://a.example/aaa"), "{shown}");
     }
 
     #[test]
@@ -3176,7 +3191,7 @@ pub(crate) mod tests {
         assert_eq!(ends(&app, 119), (true, false));
         let mut app = reviewing();
         press(&mut app, '2');
-        let size = (90, 12);
+        let size = (90, 18);
         let bar = scrollbar(&app, size, 89);
         assert!(bar[0] && !bar[bar.len() - 1], "{bar:?}");
         (0..30).for_each(|_| drop(press(&mut app, 'j')));

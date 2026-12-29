@@ -1,7 +1,7 @@
 //! How to use this.
 
 use super::state::State;
-use super::{draw_background, draw_hint, draw_lines, from_top, style, wrap};
+use super::{MORE, draw_background, draw_keys, draw_lines, draw_usage, from_top, style, wrap};
 use crate::app::App;
 use crate::mouse::Area;
 use crate::theme;
@@ -44,6 +44,43 @@ const SCREEN: (&str, &[(&str, &str)]) = (
         (
             "+2 more",
             "click to see the others. The list of tasks has them, too",
+        ),
+    ],
+);
+
+const DECISIONS: (&str, &[(&str, &str)]) = (
+    "What needs you: the colored place at the top of the details",
+    &[
+        (
+            "\u{25b8}\u{25c6} Review: ...",
+            "the open item of NEEDS YOU. The details start with the same title and color. Below it is \
+             what to do, and a button for each answer",
+        ),
+        (
+            "green",
+            "the most likely answer. A dark red one throws something away",
+        ),
+        (
+            "a",
+            "accept a proposal, answer a question, or approve and merge",
+        ),
+        (
+            "r",
+            "request changes with all your comments, or try failed work again",
+        ),
+        ("x", "reject a proposal"),
+        (
+            "c",
+            "cancel work that asks or has failed. In a review, c comments on the line",
+        ),
+        (
+            "y, n",
+            "answer a question that replaces the buttons, or that is in the middle of the screen. \
+             esc and all other keys mean no",
+        ),
+        (
+            "o",
+            "after a decision, go to the next one. The message goes away when you do something else",
         ),
     ],
 );
@@ -254,7 +291,10 @@ const KEYS: [(&str, &[(&str, &str)]); 8] = [
             ),
             ("g", "graph of all tasks, or back to the details"),
             ("arrows", "in the graph, select a task"),
-            ("enter", "answer the question, or review finished work"),
+            (
+                "enter",
+                "answer the question, or review finished work. In the graph, show the task",
+            ),
             (
                 "[ ]",
                 "move through the tasks under Needs, Waits for and Needed by. enter opens the \
@@ -264,9 +304,11 @@ const KEYS: [(&str, &[(&str, &str)]); 8] = [
                 "backspace",
                 "back to the task from which you opened this one, also over several steps",
             ),
-            ("a", "answer the question"),
-            ("r", "retry failed work"),
-            ("c", "cancel, or reject finished work"),
+            ("c", "cancel the work, or reject it when it is finished"),
+            (
+                "long title",
+                "in a low pane, the instructions start with the whole title",
+            ),
             ("esc", "back, and at last to the activity of the project"),
         ],
     ),
@@ -286,8 +328,14 @@ const KEYS: [(&str, &[(&str, &str)]); 8] = [
             ),
             ("[ ], \u{2190} \u{2192}", "move by file"),
             ("c", "comment on the line"),
-            ("r", "send your comments and request changes"),
-            ("a", "approve and merge"),
+            (
+                "r",
+                "send your comments and request changes, from every view",
+            ),
+            (
+                "a",
+                "approve and merge. This is not possible while there are comments",
+            ),
             (
                 "esc",
                 "leave. Comments are only kept if you do something else",
@@ -366,6 +414,7 @@ pub fn draw_help(frame: &mut Frame<'_>, app: &App, area: Rect) {
         }
     };
     add(SCREEN.0, SCREEN.1);
+    add(DECISIONS.0, DECISIONS.1);
     // An amount would look like a bill to somebody with a subscription.
     let numbers = if app.limits.are_known() {
         LIMITS
@@ -401,9 +450,10 @@ pub fn draw_help(frame: &mut Frame<'_>, app: &App, area: Rect) {
     }
     let first = from_top(lines.len(), &app.help_scroll, inner);
     let hint = draw_lines(frame, lines, first, inner);
-    if let Some(hint) = hint {
-        draw_hint(frame, area, hint);
-    }
+    let mut hints = vec![("esc", "close the help"), ("\u{2191}\u{2193}", "scroll")];
+    hints.extend(hint.map(|_| MORE));
+    let room = area.width.saturating_sub(draw_usage(frame, app, area));
+    draw_keys(frame, app, area, room, &hints);
 }
 
 /// Shows the first steps until there is work, and returns the area that is left.

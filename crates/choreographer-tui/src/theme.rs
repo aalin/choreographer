@@ -40,6 +40,13 @@ pub const SELECTED_TEXT: Color = Color::from_u32(0x0045_5396);
 pub const BUTTON: Color = Color::from_u32(0x0031_457a);
 /// The rows about what needs the user.
 pub const NEEDS_YOU_ROW: Color = Color::from_u32(0x0040_2a1c);
+/// The place for a decision about something that failed, and what is said after a decision.
+pub const FAILED_ROW: Color = Color::from_u32(0x0041_2230);
+pub const DONE_ROW: Color = Color::from_u32(0x001f_3529);
+/// A decision that is not open.
+pub const NEEDS_YOU_BUTTON: Color = Color::from_u32(0x007a_4a22);
+/// The same for a failure, and an answer that throws something away.
+pub const FAILED_BUTTON: Color = Color::from_u32(0x0080_3044);
 pub const USER_MESSAGE: Color = Color::from_u32(0x0015_3a3a);
 pub const PLANNER_MESSAGE: Color = Color::from_u32(0x0033_2850);
 pub const AGENT_MESSAGE: Color = Color::from_u32(0x0045_2540);
@@ -94,7 +101,15 @@ pub const LINE: Color = Color::from_u32(0x0056_5f89);
 pub const SCROLLBAR: Color = Color::from_u32(0x008f_a8e8);
 
 /// The backgrounds of everything that looks like a button.
-pub const BUTTONS: [Color; 4] = [ACCENT, NEEDS_YOU, FAILED, BUTTON];
+pub const BUTTONS: [Color; 7] = [
+    ACCENT,
+    NEEDS_YOU,
+    FAILED,
+    DONE,
+    BUTTON,
+    NEEDS_YOU_BUTTON,
+    FAILED_BUTTON,
+];
 
 /// The highest number of a link.
 pub const MAX_LINK: u32 = 0x00ff_ffff;
@@ -153,6 +168,10 @@ impl Mode {
             if [CURSOR, SELECTED_TEXT].contains(&cell.bg) || (self == Self::None && is_button) {
                 cell.modifier.insert(Modifier::REVERSED);
             }
+            // A color does not say it here.
+            if self == Self::None && cell.bg == FAILED_BUTTON {
+                cell.modifier.insert(Modifier::UNDERLINED);
+            }
             if self == Self::None && cell.fg == CODE {
                 cell.modifier.insert(Modifier::BOLD);
             }
@@ -171,6 +190,9 @@ fn basic(text: Color, background: Color) -> (Color, Color) {
         ACCENT => return (Color::Black, Color::Cyan),
         NEEDS_YOU => return (Color::Black, Color::Yellow),
         FAILED => return (Color::Black, Color::Red),
+        DONE => return (Color::Black, Color::Green),
+        NEEDS_YOU_BUTTON => return (Color::Black, Color::Gray),
+        FAILED_BUTTON => return (Color::White, Color::Red),
         BUTTON if text == KEY => return (Color::Cyan, Color::DarkGray),
         BUTTON => return (Color::White, Color::DarkGray),
         ADDED_LINE => return (Color::Green, Color::Reset),
@@ -183,8 +205,8 @@ fn basic(text: Color, background: Color) -> (Color, Color) {
         PLANNER | PLACE => Color::Magenta,
         AGENT => Color::Blue,
         NEEDS_YOU | WARNING => Color::Yellow,
-        FAILED => Color::Red,
-        SECONDARY | QUIET | WAITING | LINE | TITLE => Color::DarkGray,
+        FAILED | FAILED_BUTTON => Color::Red,
+        BUTTON | SECONDARY | QUIET | WAITING | LINE | TITLE => Color::DarkGray,
         _ => Color::Reset,
     };
     (text, Color::Reset)
@@ -281,6 +303,11 @@ pub mod tests {
             &[TEXT, SECONDARY, HEADING, KEY, NEEDS_YOU, WORKING, FAILED],
         );
         add(&[NEEDS_YOU_ROW], &[TEXT, NEEDS_YOU]);
+        add(
+            &[NEEDS_YOU_ROW, FAILED_ROW, DONE_ROW],
+            &[TEXT, SECONDARY, FAILED, WARNING],
+        );
+        add(&[NEEDS_YOU_BUTTON, FAILED_BUTTON], &[TEXT]);
         let formatted = [SECONDARY, HEADING, LINK, CODE];
         add(&panes, &formatted);
         add(&[USER_MESSAGE, PLANNER_MESSAGE, AGENT_MESSAGE], &formatted);
@@ -290,7 +317,7 @@ pub mod tests {
         add(&[ADDED_LINE], &[TEXT, SECONDARY, ADDED]);
         add(&[REMOVED_LINE], &[TEXT, SECONDARY, REMOVED]);
         add(&[BUTTON], &[TEXT, KEY]);
-        add(&[ACCENT, NEEDS_YOU, FAILED], &[INVERSE]);
+        add(&[ACCENT, NEEDS_YOU, FAILED, DONE], &[INVERSE]);
         for (text, background) in pairs {
             let contrast = contrast(text, background);
             assert!(contrast >= 4.5, "{text} on {background}: {contrast:.2}");

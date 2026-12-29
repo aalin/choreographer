@@ -237,14 +237,21 @@ fn tasks(app: &App, milestone: Option<MilestoneId>) -> impl Iterator<Item = (&Ta
     tasks.filter(move |(task, _)| task.milestone == milestone)
 }
 
+/// `title` is the whole title, if there is no room for it above.
 pub fn draw_task(
     frame: &mut Frame<'_>,
     app: &App,
     task: &Task,
+    title: Option<&str>,
     area: Rect,
 ) -> Option<&'static str> {
     let width = area.width as usize;
     let mut lines: Vec<Linked> = Vec::new();
+    if let Some(title) = title {
+        let title = wrap(title, width).into_iter();
+        lines.extend(title.map(|line| (line.bold().into(), None)));
+        lines.push((Line::default(), None));
+    }
     if let Some(usage) = app.work_on(task.id).and_then(|work| usage(app, work)) {
         let usage = wrap(&format!("Usage: {usage}"), width).into_iter();
         lines.extend(usage.map(|line| (line.fg(theme::SECONDARY).into(), None)));
@@ -494,7 +501,7 @@ pub fn draw_planner(frame: &mut Frame<'_>, app: &App, area: Rect) -> Option<&'st
     }
     draw_rows(frame, lines, area);
     draw_scrollbar(frame, area, first, height, count);
-    (count > height).then_some(MORE)
+    (count > height).then_some(MORE.0)
 }
 
 /// The number of lines of a message.
