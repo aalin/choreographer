@@ -964,6 +964,22 @@ fn footer_message(app: &App, screen: Rect) -> (Vec<Line<'static>>, Vec<Hint>) {
         let text = cut(&format!(" {copied}"), screen.width.into());
         return (vec![text.fg(theme::DONE).bold().into()], Vec::new());
     }
+    if app.notice.is_none()
+        && let Some(held) = app.dragging.held()
+    {
+        // The help keeps its button at the right edge.
+        let room = usize::from(screen.width).saturating_sub(9);
+        let (text, color) = match held.landing.map(|landing| landing.reason) {
+            Some(Some(reason)) => (reason, theme::NEEDS_YOU),
+            Some(None) => (
+                "Release to put it there. esc cancels.".into(),
+                theme::SECONDARY,
+            ),
+            None => ("Released here, nothing changes.".into(), theme::SECONDARY),
+        };
+        let text = cut(&format!(" {text}"), room);
+        return (vec![Line::from(text.fg(color))], Vec::new());
+    }
     let (message, color) = match &app.notice {
         Some(notice) => (notice.as_str(), theme::FAILED),
         None if app.stop_request.is_some() => ("Stopping...", theme::NEEDS_YOU),

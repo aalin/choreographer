@@ -12,6 +12,8 @@ pub enum Shape {
     /// A border that can be moved to the left and right.
     Resize,
     Text,
+    /// A card that the mouse has lifted.
+    Grabbing,
 }
 
 /// The shape that the terminal shows now.
@@ -29,6 +31,7 @@ impl Shown {
             Shape::Hand => "pointer",
             Shape::Resize => "ew-resize",
             Shape::Text => "text",
+            Shape::Grabbing => "grabbing",
         };
         format!("\x1b]22;{name}\x1b\\")
     }

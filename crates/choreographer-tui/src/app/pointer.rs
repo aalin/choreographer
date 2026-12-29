@@ -76,9 +76,15 @@ impl App {
         let Some(position) = self.pointer.position else {
             return Under::default();
         };
+        if self.dragging.held().is_some() {
+            return only(Shape::Grabbing);
+        }
         if self.pointer.is_dragging {
             // The shape stays while the mouse holds something.
-            return only(self.pointer.shape());
+            return only(match self.pointer.shape() {
+                Shape::Grabbing => Shape::Default,
+                shape => shape,
+            });
         }
         let hits = self.hits.borrow();
         let target = hits.target(position);

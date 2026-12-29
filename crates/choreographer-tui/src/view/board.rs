@@ -9,6 +9,7 @@ use super::style::{self, CURRENT};
 use super::{
     Hint, SELECTED, UNSENT, cut, draw_keys, draw_scrollbar, help, hold_hint, is_unsent, wrap,
 };
+use crate::app::dragging::Shown;
 use crate::app::scrollbars::Scrolled;
 use crate::app::{App, Selection};
 use crate::board::{Card, Cards, Column, GAP, Place, Shape};
@@ -18,7 +19,7 @@ use ratatui::Frame;
 use ratatui::layout::{Constraint, Layout, Rect};
 use ratatui::style::{Style, Stylize};
 use ratatui::text::{Line, Span};
-use ratatui::widgets::Paragraph;
+use ratatui::widgets::{Clear, Paragraph};
 
 /// Longer titles are cut.
 const TITLE_LINES: usize = 3;
@@ -27,6 +28,7 @@ const EDGE: &str = "\u{258e}";
 
 pub fn draw_board(frame: &mut Frame<'_>, app: &App, area: Rect) {
     let cards = Cards::of(app);
+    app.dragging.start_frame(frame.area().as_size());
     // The last line has the keys of the board.
     let keys = if area.height >= 6 { 1 } else { 0 };
     let [area, keys] =
@@ -46,6 +48,7 @@ pub fn draw_board(frame: &mut Frame<'_>, app: &App, area: Rect) {
             draw_column(frame, app, &cards, place, column);
         }
     }
+    draw_lifted(frame, app, &cards, area);
     app.board.drawn();
     // Some depend on what is visible.
     draw_keys(frame, app, keys, keys.width, &hints(app));
@@ -179,7 +182,7 @@ fn draw_column(frame: &mut Frame<'_>, app: &App, cards: &Cards, place: &Place, a
         frame.render_widget(Paragraph::new(lines.collect::<Vec<_>>()), inner);
     };
     match place.shape {
-        Shape::Cards => draw_cards(frame, app, column, cards, inner),
+        Shape::Cards => draw_cards(frame, app, column, cards, [area, inner]),
         Shape::Empty => quiet(
             frame,
             match column {
@@ -197,8 +200,15 @@ fn draw_column(frame: &mut Frame<'_>, app: &App, cards: &Cards, place: &Place, a
     }
 }
 
-fn draw_cards(frame: &mut Frame<'_>, app: &App, column: Column, cards: &[Card], area: Rect) {
+fn draw_cards(
+    frame: &mut Frame<'_>,
+    app: &App,
+    column: Column,
+    cards: &[Card],
+    [outer, area]: [Rect; 2],
+) {
     let mut rows: Vec<(Line<'static>, Option<Selection>)> = Vec::new();
+    let mut places = Vec::new();
     for card in cards {
         let lines = match column {
             Column::Done => small_card(app, card, area.width.into()),
@@ -207,6 +217,7 @@ fn draw_cards(frame: &mut Frame<'_>, app: &App, column: Column, cards: &[Card], 
         if column != Column::Done && !rows.is_empty() {
             rows.push((Line::default(), None));
         }
+        places.push((card.selection, rows.len()..rows.len() + lines.len()));
         rows.extend(lines.into_iter().map(|line| (line, Some(card.selection))));
     }
 
@@ -221,11 +232,23 @@ fn draw_cards(frame: &mut Frame<'_>, app: &App, column: Column, cards: &[Card], 
         first = first.max(end.saturating_sub(visible)).min(start);
     }
     top.set(first);
+    let lines_of = places.clone();
+    let landing = app.show_column(Shown {
+        column,
+        outer,
+        inner: area,
+        cards: places,
+        first,
+    });
+    let lifted = app.dragging.held().map(|held| Selection::Task(held.task));
     for ((line, selection), row) in rows.into_iter().skip(first).zip(area.rows()) {
         let Some(selection) = selection else {
             continue;
         };
-        let background = if is(app)(selection) {
+        let is_lifted = lifted == Some(selection);
+        let background = if is_lifted {
+            theme::PANE
+        } else if is(app)(selection) {
             theme::SELECTED
         } else {
             theme::RAISED
@@ -234,10 +257,67 @@ fn draw_cards(frame: &mut Frame<'_>, app: &App, column: Column, cards: &[Card], 
             .buffer_mut()
             .set_style(row, Style::new().bg(background));
         frame.render_widget(line, row);
+        if is_lifted {
+            // The card itself is at the pointer.
+            let quiet = Style::new().fg(theme::LINE).not_bold();
+            frame.buffer_mut().set_style(row, quiet);
+        }
         app.hits.borrow_mut().add(row, Target::Select(selection));
+    }
+    let here = lines_of.iter().position(|(one, _)| Some(*one) == lifted);
+    if let (Some(landing), Some(here)) = (landing, here)
+        && (landing.index != here || landing.reason.is_some())
+    {
+        // The line is in the free line above a card, or below the last one.
+        let below = landing.index + usize::from(landing.index > here);
+        let line = match lines_of.get(below) {
+            Some((_, lines)) => lines.start as isize - 1,
+            None => count as isize,
+        };
+        let line = (line - first as isize).clamp(-1, area.height as isize - 1);
+        let y = area.y.saturating_add_signed(line as i16);
+        let row = Rect::new(area.x, y, area.width, 1).intersection(outer);
+        let line = "\u{2501}".repeat(area.width.into());
+        let style = Style::new().fg(theme::ACCENT).bg(theme::PANE).bold();
+        frame.render_widget(Line::styled(line, style), row);
     }
     let lines = [first, visible, count];
     draw_scrollbar(frame, &app.hits, Scrolled::Column(column), area, lines);
+}
+
+/// Draws the card that the mouse holds, above everything else. It is a little to the right, so that
+/// the line at its new place stays visible beside it.
+fn draw_lifted(frame: &mut Frame<'_>, app: &App, cards: &Cards, board: Rect) {
+    const INDENT: i32 = 3;
+    let Some(held) = app.dragging.held() else {
+        return;
+    };
+    let card = cards.column(held.column).iter();
+    let card = card
+        .clone()
+        .find(|card| card.selection == Selection::Task(held.task));
+    let (Some(card), Some(inner)) = (card, app.dragging.inner(held.column)) else {
+        return;
+    };
+    let moved = i32::from(held.pointer.x) - i32::from(held.from.x);
+    let x = (i32::from(inner.x) + INDENT + moved).clamp(board.x.into(), board.right().into());
+    let top = i32::from(held.pointer.y) - held.line as i32;
+    for (index, line) in card_lines(app, card, inner.width.into())
+        .into_iter()
+        .enumerate()
+    {
+        let Ok(y) = u16::try_from(top + index as i32) else {
+            continue;
+        };
+        let row = Rect::new(x as u16, y, inner.width, 1).intersection(board);
+        if row.is_empty() {
+            continue;
+        }
+        frame.render_widget(Clear, row);
+        frame.render_widget(line, row);
+        let style = Style::new().bg(theme::LIFTED).fg(theme::TEXT);
+        frame.buffer_mut().set_style(row, style);
+    }
 }
 
 fn is(app: &App) -> impl Fn(Selection) -> bool {
@@ -397,6 +477,9 @@ fn hints(app: &App) -> Vec<Hint> {
     hints.push(("b", "close board"));
     if !cards.is_empty() {
         hints.push(("\u{2190}\u{2191}\u{2193}\u{2192}", "move"));
+    }
+    if app.can_move_card(&cards) {
+        hints.push(("shift+\u{2191}\u{2193}", "change order"));
     }
     hints
 }

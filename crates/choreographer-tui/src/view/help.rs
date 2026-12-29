@@ -346,6 +346,15 @@ const KEYS: [(&str, &[(&str, &str)]); 11] = [
                 "enter",
                 "show the card in the panes, where you can decide about it",
             ),
+            (
+                "drag a card",
+                "in Next or On hold, change when its task starts. A line shows where it will be, \
+                 and below the board is why it cannot go further. esc cancels",
+            ),
+            (
+                "shift+\u{2191} \u{2193}",
+                "the same with the selected card, by one place",
+            ),
             ("b, esc", "close the board"),
         ],
     ),

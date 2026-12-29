@@ -2,6 +2,7 @@
 
 pub mod choosing;
 pub mod decision;
+pub mod dragging;
 pub mod finding;
 pub mod images;
 pub mod linked;
@@ -15,6 +16,7 @@ mod so_far;
 
 use self::choosing::{Asked, Choices};
 use self::decision::{After, Decided};
+use self::dragging::Dragging;
 use self::finding::{Find, opens_find};
 use self::linked::Linked;
 use self::place::Place;
@@ -291,6 +293,8 @@ pub struct App {
     pub pulse: Pulse,
     /// Covers the panes when it is open.
     pub board: Board,
+    /// The card of the board that the user moves.
+    pub dragging: Dragging,
     /// The view that the user chose for the selection. Otherwise its state decides.
     chosen: Option<View>,
     /// The middle pane shows a graph instead of details.
@@ -418,6 +422,7 @@ impl App {
             slides: Slides::default(),
             pulse: Pulse::default(),
             board: Board::default(),
+            dragging: Dragging::default(),
             chosen: None,
             as_graph: false,
             open_proposal: None,
@@ -488,6 +493,7 @@ impl App {
         self.trail.check(self.selection);
         self.remember_selection();
         self.refresh_find();
+        self.check_drag();
         let shown = self.showing();
         if shown != self.shown {
             self.shown = shown;
@@ -543,6 +549,9 @@ impl App {
         match message {
             Message::Key(key) => {
                 self.pointer.leave();
+                if self.key_ends_drag(key) {
+                    return Vec::new();
+                }
                 self.key(key)
             }
             Message::Mouse(mouse) => {
@@ -575,6 +584,7 @@ impl App {
             Message::Disconnected => {
                 self.stop_request = None;
                 self.lose_sent();
+                self.lose_moves();
                 if let Some(list) = &mut self.ready {
                     list.is_promoting = false;
                 }
@@ -688,6 +698,11 @@ impl App {
         if key.code == KeyCode::Char('r') && self.connection == Connection::DaemonStopped {
             self.connection = Connection::Reconnecting;
             return vec![Action::Reconnect { start: true }];
+        }
+        if self.board.is_open()
+            && let Some(actions) = self.move_card_key(key)
+        {
+            return actions;
         }
         if self.board.is_open() && self.board_key(key.code) {
             return Vec::new();
@@ -1321,6 +1336,7 @@ impl App {
     /// Moves the text while the mouse selects beyond its edge. Call it again and again, see
     /// [`Self::idle`].
     pub fn scroll_selection(&mut self, now: Instant) {
+        self.scroll_dragged(now);
         let selecting = self.selecting.get_mut();
         let (region, step) = (selecting.dragged(), selecting.beyond());
         if step == 0 {
@@ -1346,7 +1362,8 @@ impl App {
             let place = self.place.as_ref();
             let left = place.and_then(|place| place.left((self.clock)()));
             let left = left.map(Duration::from_millis);
-            return left.into_iter().chain(self.pointer_idle()).min();
+            let waits = [left, self.pointer_idle(), self.drag_idle(now)];
+            return waits.into_iter().flatten().min();
         }
         let since = self.moved.map(|at| now.duration_since(at));
         Some(since.map_or(Duration::ZERO, |since| STEP.saturating_sub(since)))
@@ -1355,6 +1372,9 @@ impl App {
     fn mouse(&mut self, mouse: MouseEvent) -> Vec<Action> {
         if self.drags_scrollbar(mouse) {
             return Vec::new();
+        }
+        if let Some(actions) = self.drags_card(mouse) {
+            return actions;
         }
         if self.find.is_some() {
             return self.find_mouse(mouse);
@@ -2178,6 +2198,7 @@ impl App {
     fn set_plan(&mut self, plan: Plan) {
         let first = |plan: &Plan| plan.proposals.first().map(|proposal| proposal.id);
         let is_new = first(&plan) != first(&self.plan);
+        let plan = self.dragging.with_moves(plan);
         let before = std::mem::replace(&mut self.plan, plan);
         // A cancelled attempt is history when the task gets new work.
         for old in &before.states {
@@ -2385,6 +2406,7 @@ impl App {
     }
 
     fn event(&mut self, event: Event) {
+        self.dragging.forget_reach();
         match event {
             Event::ProjectChanged { project } => self.set_project(project),
             Event::Logged { entry } => {
@@ -2484,6 +2506,9 @@ impl App {
             Reply::Error { message } => Some(message.as_str()),
             _ => None,
         };
+        if self.move_answered(id, problem) {
+            return Vec::new();
+        }
         let was_message = self.answered(id, problem);
         match result {
             Reply::Error { message } if was_message => {
