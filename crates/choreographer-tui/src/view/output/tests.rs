@@ -6,6 +6,7 @@ use crate::view::tests::{cells, click, sized, texts as rows_of};
 use choreographer_core::activity::Step;
 use choreographer_core::assignment::{AssignmentId, AssignmentState};
 use choreographer_core::protocol::Event;
+use ratatui::buffer::Cell;
 use ratatui::crossterm::event::KeyCode;
 
 fn lines(from: usize, to: usize) -> Output {
@@ -433,4 +434,104 @@ fn only_changed_entries_are_formatted_and_only_visible_lines_are_drawn() {
     assert_eq!(formatted, 0);
     // All entries together have more than 200000 lines.
     assert!((40..1000).contains(&copied), "{copied} lines");
+}
+
+/// The cells of the first place with this text.
+fn cells_of(rows: &[Vec<Cell>], text: &str) -> Vec<Cell> {
+    let symbols: Vec<_> = text.chars().map(String::from).collect();
+    let mut places = rows.iter().flat_map(|row| row.windows(symbols.len()));
+    let place = places.find(|cells| cells.iter().zip(&symbols).all(|(c, s)| c.symbol() == s));
+    place
+        .unwrap_or_else(|| panic!("{text} is missing in {:?}", rows_of(rows)))
+        .to_vec()
+}
+
+fn edited(file: &str, lines: Vec<DiffLine>) -> Call {
+    let path = format!("/work/demo/{file}");
+    let mut edit = call("Edit", &path, CallState::Worked);
+    edit.changes = vec![change(ChangeKind::Changed, lines)];
+    edit.changes[0].path = path;
+    edit
+}
+
+#[test]
+fn a_changed_line_looks_like_in_a_review() {
+    use choreographer_syntax::Kind::{Function, Keyword, Literal, String};
+    let filler = "\"größe 日本\", ".repeat(12);
+    let line = |number| format!("\tlet all = save({filler}{number});");
+    let diff = vec![
+        DiffLine::Same(Some(3), "fn other() {".into()),
+        DiffLine::Removed(Some(4), line(778)),
+        DiffLine::Added(Some(4), line(345)),
+    ];
+    let mut app = calls([edited("src/a.rs", diff.clone())]);
+    press(&mut app, 'e');
+    let same = |rows: &[Vec<Cell>], text: &str, fg, bg| {
+        let cells = cells_of(rows, text);
+        assert!(
+            cells.iter().all(|cell| (cell.fg, cell.bg) == (fg, bg)),
+            "{text}: {cells:?}"
+        );
+    };
+    // The numbers are not in the first row of their line.
+    for width in [120, 90] {
+        let rows = cells(&app, width, 40);
+        let shown = rows_of(&rows);
+        let last = shown.iter().find(|row| row.contains("778")).unwrap();
+        assert!(!last.contains("save"), "it wraps: {last}");
+        let removed = theme::REMOVED_LINE;
+        same(&rows, "fn", theme::syntax(Keyword), theme::PANE);
+        same(&rows, "save", theme::syntax(Function), removed);
+        same(&rows, "\"größe", theme::syntax(String), removed);
+        same(&rows, "778", theme::syntax(Literal), theme::REMOVED_WORD);
+        same(&rows, "345", theme::syntax(Literal), theme::ADDED_WORD);
+        same(&rows, "); ", theme::TEXT, removed);
+        same(&rows, "4 ", theme::SECONDARY, removed);
+    }
+    // Without a known language, only the change has colors.
+    let mut app = calls([edited("a.txt", diff)]);
+    press(&mut app, 'e');
+    let rows = cells(&app, 120, 40);
+    same(&rows, "save", theme::TEXT, theme::REMOVED_LINE);
+    same(&rows, "345", theme::TEXT, theme::ADDED_WORD);
+}
+
+#[test]
+fn only_visible_changes_are_parsed_and_only_once() {
+    // Each call has many parts.
+    let diff = (1..=100).flat_map(|line| {
+        let text = |value| format!("let a{line} = {value};");
+        [
+            DiffLine::Removed(Some(line), text(1)),
+            DiffLine::Added(Some(line), text(2)),
+            DiffLine::Gap,
+        ]
+    });
+    let edit = edited("src/a.rs", diff.collect());
+    let entries = (0..100).map(|_| What::Call(Box::new(edit.clone())));
+    let mut app = app_with(entries, AssignmentState::Running);
+    press(&mut app, 'e');
+    sized(&app, 120, 40);
+    let parsed = app.output.parsed();
+    assert!((5..=14).contains(&parsed), "{parsed} parts");
+    // Neither a new entry far below nor another width needs more.
+    press(&mut app, '2');
+    app.update(Message::Key(KeyCode::PageUp.into()));
+    sized(&app, 120, 40);
+    let parsed = app.output.parsed();
+    assert!(parsed <= 28, "{parsed} parts");
+    let new = Event::Activity {
+        assignment: AssignmentId(1),
+        entry: Box::new(entry(100, What::Call(Box::new(edit.clone())))),
+    };
+    event(&mut app, new);
+    // The same entry again, with nothing new in its files.
+    let again = Event::Activity {
+        assignment: AssignmentId(1),
+        entry: Box::new(entry(99, What::Call(Box::new(edit)))),
+    };
+    event(&mut app, again);
+    sized(&app, 120, 40);
+    sized(&app, 118, 40);
+    assert_eq!(app.output.parsed(), parsed);
 }

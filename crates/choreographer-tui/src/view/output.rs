@@ -1,11 +1,13 @@
 //! The output of an agent, as blocks: messages, calls of tools with their results, changed files
 //! and lists of steps.
 
+use super::code::mark;
 use super::{cut, draw_recorded, draw_scrollbar, style, wrap_lines, wrap_marked};
 use crate::activity::{doing, relative};
 use crate::app::{App, is_running};
 use crate::mouse::Target;
-use crate::output::Block;
+use crate::output::{Block, Changes};
+use crate::review::Kind;
 use crate::selection::{Key, Region, decoration, left_out, line_break};
 use crate::theme::{self, Color};
 use choreographer_core::activity::{
@@ -17,6 +19,7 @@ use ratatui::Frame;
 use ratatui::layout::Rect;
 use ratatui::style::{Style, Stylize};
 use ratatui::text::{Line, Span};
+use std::ops::Range;
 use std::path::Path;
 
 /// How many rows of a closed block are visible: of a result, of an error at its start and at its
@@ -83,12 +86,14 @@ pub fn draw(
     let window = (app.selecting.borrow()).window(Region::Details, &sizes, first, height);
     let mut lines: Vec<(Key, Line<'static>)> = Vec::with_capacity(window.len());
     let mut start = 0;
-    let mut show = |id: i64, count: usize, get: &dyn Fn() -> Vec<Line<'static>>| {
+    // `get` is told which of its lines are on the screen.
+    let mut show = |id: i64, count: usize, get: &dyn Fn(Range<usize>) -> Vec<Line<'static>>| {
         let from = window.start.saturating_sub(start).min(count);
         let to = window.end.saturating_sub(start).min(count);
         if from < to {
             let keys = (from..to).map(|line| (id, line));
-            lines.extend(keys.zip(get().drain(from..to)));
+            let visible = first.saturating_sub(start)..(first + height).saturating_sub(start);
+            lines.extend(keys.zip(get(visible).drain(from..to)));
         }
         let begin = start;
         start += count;
@@ -96,14 +101,14 @@ pub fn draw(
     };
     if dropped > 0 {
         let text = format!("{dropped} earlier entries are not shown");
-        show(-1, 1, &|| {
+        show(-1, 1, &|_| {
             let text = cut(&text, width).fg(theme::QUIET);
             vec![vec![left_out(), decoration(text)].into()]
         });
     }
     for (entry, block, label, has_gap) in &placed {
         let above = usize::from(*has_gap) + usize::from(label.is_some());
-        let begin = show(key(entry.id), above + block.count, &|| {
+        let begin = show(key(entry.id), above + block.count, &|visible| {
             let mut all = Vec::with_capacity(above + block.count);
             all.extend(has_gap.then(Line::default));
             all.extend(label.iter().map(|text| {
@@ -114,7 +119,12 @@ pub fn draw(
                 ])
             }));
             match &block.lines {
-                Some(lines) => all.extend(lines.iter().cloned()),
+                Some(lines) => {
+                    all.extend(lines.iter().cloned());
+                    let visible =
+                        visible.start.saturating_sub(above)..visible.end.saturating_sub(above);
+                    color(app, entry, block, &mut all[above..], visible);
+                }
                 None => all.extend(message(app, entry, width)),
             }
             #[cfg(test)]
@@ -129,11 +139,38 @@ pub fn draw(
             }
         }
     }
-    show(i64::MAX, rest.len(), &|| rest.clone());
+    show(i64::MAX, rest.len(), &|_| rest.clone());
     let before = first - window.start;
     draw_recorded(frame, app, Region::Details, &lines, before, area);
     draw_scrollbar(frame, area, first, height, count);
     (count > height).then_some(super::MORE.0)
+}
+
+/// Colors the changed code in the visible lines of a block. The rest is not even parsed.
+fn color(
+    app: &App,
+    entry: &Entry,
+    block: &Block,
+    lines: &mut [Line<'static>],
+    visible: Range<usize>,
+) {
+    // A line of code can need several rows, and its first one can be above the screen.
+    for rows in block.code.chunk_by(|(_, one), (_, other)| one == other) {
+        let (Some((first, index)), Some((last, _))) = (rows.first(), rows.last()) else {
+            continue;
+        };
+        if *last < visible.start || visible.end <= *first {
+            continue;
+        }
+        let changes = app.output.changes(entry);
+        if let Some((row, marks)) = changes.line(*index) {
+            let changed = match row.kind {
+                Kind::Removed => theme::REMOVED_WORD,
+                _ => theme::ADDED_WORD,
+            };
+            mark(&mut lines[*first..=*last], &row.text, marks, changed);
+        }
+    }
 }
 
 /// A number for the position in the text, which grows from entry to entry.
@@ -215,6 +252,7 @@ fn block(app: &App, entry: &Entry, width: usize) -> std::rc::Rc<Block> {
                 lines: None,
                 switches: Vec::new(),
                 is_short: false,
+                code: Vec::new(),
             };
         }
         let project = app.project.as_ref().map(|project| &*project.path);
@@ -246,6 +284,7 @@ fn block(app: &App, entry: &Entry, width: usize) -> std::rc::Rc<Block> {
             is_short: parts.lines.len() == 1,
             lines: Some(parts.lines),
             switches: parts.switches,
+            code: parts.code,
         }
     })
 }
@@ -283,13 +322,15 @@ fn message(app: &App, entry: &Entry, width: usize) -> Vec<Line<'static>> {
 struct Parts {
     lines: Vec<Line<'static>>,
     switches: Vec<usize>,
+    /// The same as in [`Block`].
+    code: Vec<(usize, usize)>,
 }
 
 impl Parts {
     fn plain(text: &str, color: Color, width: usize) -> Self {
         Self {
             lines: wrap_lines(text, width, Style::new().fg(color)),
-            switches: Vec::new(),
+            ..Self::default()
         }
     }
 }
@@ -353,6 +394,7 @@ fn format_call(call: &Call, project: &Path, width: usize, is_open: bool) -> Part
         let text = "Another command may have changed these files";
         body.push(Body::Text(text, theme::QUIET));
     }
+    let mut index = 0;
     for change in &call.changes {
         let path = relative(&change.path, project);
         // The title has the name already, if this is the only file.
@@ -360,7 +402,10 @@ fn format_call(call: &Call, project: &Path, width: usize, is_open: bool) -> Part
         body.push(Body::File(change, name));
         let columns = change.lines.iter().filter_map(number).max();
         let columns = columns.map_or(0, |last| last.to_string().len());
-        body.extend(change.lines.iter().map(|line| Body::Diff(line, columns)));
+        index += Changes::HEAD;
+        let lines = (index..).zip(&change.lines);
+        body.extend(lines.map(|(index, line)| Body::Diff(line, columns, index)));
+        index += change.lines.len();
     }
     if call.more_changes > 0 {
         body.push(Body::MoreFiles(call.more_changes));
@@ -445,6 +490,7 @@ fn one_line(title: &Title<'_>, has_more: bool, width: usize) -> Parts {
     Parts {
         lines,
         switches: if has_more { vec![0] } else { Vec::new() },
+        code: Vec::new(),
     }
 }
 
@@ -554,8 +600,8 @@ enum Body<'a> {
     Text(&'a str, Color),
     LeftOut(usize),
     File(&'a FileChange, Option<String>),
-    /// A line, and the columns for the numbers of the file.
-    Diff(&'a DiffLine, usize),
+    /// A line, the columns for the numbers of the file, and the index in [`Changes`].
+    Diff(&'a DiffLine, usize, usize),
     MoreFiles(usize),
     Step(&'a str, StepState),
 }
@@ -591,8 +637,16 @@ fn format(
     let (mut lines, mut hidden) = heading(title, width, most);
     let indent = indent_of(width);
     let room = width.saturating_sub(indent).max(1);
-    let rows = |body: &Body<'_>| body.rows(room);
-    let mut result: Vec<Line<'static>> = Vec::new();
+    // Each row with the index of its code.
+    let rows = |body: &Body<'_>| -> Vec<(Line<'static>, Option<usize>)> {
+        let index = match body {
+            Body::Diff(_, _, index) => Some(*index),
+            _ => None,
+        };
+        let rows = body.rows(room).into_iter();
+        rows.map(|row| (row, index)).collect()
+    };
+    let mut result: Vec<(Line<'static>, Option<usize>)> = Vec::new();
     let mut fold = None;
     if is_open {
         result.extend(body.iter().flat_map(rows));
@@ -631,22 +685,22 @@ fn format(
                 counted += 1;
             }
             let left_out = body.iter().map(|part| match part {
-                Body::LeftOut(lines) | Body::Diff(DiffLine::LeftOut(lines), _) => lines - 1,
+                Body::LeftOut(lines) | Body::Diff(DiffLine::LeftOut(lines), ..) => lines - 1,
                 _ => 0,
             });
             hidden += body.len() - counted + left_out.sum::<usize>();
             fold = Some(result.len());
-            result.push(Line::default());
+            result.push((Line::default(), None));
             result.extend(last.into_iter().rev());
         }
         if hidden > 0 {
             let plural = if hidden == 1 { "" } else { "s" };
             let button = switch_row(&format!(" + {hidden} line{plural} "));
             match fold {
-                Some(row) => result[row] = button,
+                Some(row) => result[row] = (button, None),
                 None => {
                     fold = Some(result.len());
-                    result.push(button);
+                    result.push((button, None));
                 }
             }
         }
@@ -660,21 +714,24 @@ fn format(
 
     if is_open && (title.is_alone && !body.is_empty() || is_longer()) {
         fold = Some(result.len());
-        result.push(switch_row(" \u{2212} show less "));
+        result.push((switch_row(" \u{2212} show less "), None));
     }
     let count = lines.len();
-    for (index, mut line) in result.into_iter().enumerate() {
+    let mut code = Vec::new();
+    for (index, (mut line, code_index)) in result.into_iter().enumerate() {
         let space = match (index, indent) {
             (0, 4) => format!("  {RESULT_MARK}"),
             _ => " ".repeat(indent),
         };
         line.spans.insert(0, decoration(space.fg(theme::QUIET)));
+        code.extend(code_index.map(|code_index| (lines.len(), code_index)));
         lines.push(line);
     }
     let switches = fold.map(|row| vec![0, count + row]);
     Parts {
         lines,
         switches: switches.unwrap_or_default(),
+        code,
     }
 }
 
@@ -703,13 +760,13 @@ impl Body<'_> {
         };
         match self {
             Self::Text(text, color) => plain(text, *color),
-            Self::LeftOut(lines) | Self::Diff(DiffLine::LeftOut(lines), _) => missing(*lines),
+            Self::LeftOut(lines) | Self::Diff(DiffLine::LeftOut(lines), ..) => missing(*lines),
             Self::MoreFiles(1) => plain("1 more file changed", theme::SECONDARY),
             Self::MoreFiles(files) => {
                 plain(&format!("{files} more files changed"), theme::SECONDARY)
             }
             Self::File(change, name) => plain(&summary(change, name.as_deref()), theme::SECONDARY),
-            Self::Diff(line, columns) => diff_rows(line, *columns, width),
+            Self::Diff(line, columns, _) => diff_rows(line, *columns, width),
             Self::Step(text, state) => {
                 let (mark, color, text_color) = match state {
                     StepState::Done => ("\u{2713}", theme::DONE, theme::SECONDARY),

@@ -5,8 +5,7 @@ mod code;
 
 use crate::markdown::visible_lines;
 use choreographer_core::assignment::Review;
-use code::Code;
-pub use code::Marks;
+pub use code::{Code, Marks};
 use std::cell::Cell;
 use std::collections::{BTreeMap, BTreeSet};
 

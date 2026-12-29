@@ -1,7 +1,8 @@
 //! What the middle pane knows about the output of an agent: the entries, which of them are open,
 //! and how they look. [`crate::view`] draws them.
 
-use choreographer_core::activity::{Entry, EntryId, Log};
+use crate::review::{Code, Kind, Marks, Row};
+use choreographer_core::activity::{DiffLine, Entry, EntryId, FileChange, Log, What};
 use ratatui::text::Line;
 use std::cell::RefCell;
 use std::collections::{BTreeSet, HashMap};
@@ -20,6 +21,56 @@ pub struct Block {
     pub switches: Vec<usize>,
     /// It has a single line, so that several of them need no space in between.
     pub is_short: bool,
+    /// The rows with changed code, and the index of each in [`Changes`].
+    pub code: Vec<(usize, usize)>,
+}
+
+/// The changed files of an entry, in the form of a review.
+#[derive(Debug)]
+pub struct Changes {
+    rows: Vec<Row>,
+    code: Code,
+}
+
+impl Changes {
+    /// The rows before the lines of each file: its name and the start of the first part.
+    pub const HEAD: usize = 2;
+
+    fn new(changes: &[FileChange]) -> Self {
+        let row = |kind, text: &str, number: Option<u32>| Row {
+            kind,
+            text: text.to_owned(),
+            number: number.map(|number| number as usize),
+        };
+        let mut rows = Vec::new();
+        for change in changes {
+            rows.push(row(Kind::File, &change.path, None));
+            rows.push(row(Kind::Hunk, "", None));
+            rows.extend(change.lines.iter().map(|line| match line {
+                DiffLine::Added(number, text) => row(Kind::Added, text, *number),
+                DiffLine::Removed(number, text) => row(Kind::Removed, text, *number),
+                DiffLine::Same(number, text) => row(Kind::Context, text, *number),
+                // What follows is somewhere else in the file.
+                DiffLine::Gap | DiffLine::LeftOut(_) => row(Kind::Hunk, "", None),
+            }));
+        }
+        Self {
+            code: Code::new(&rows),
+            rows,
+        }
+    }
+
+    /// A line, and what is special in it. This parses the part of the file around it.
+    pub fn line(&self, index: usize) -> Option<(&Row, &Marks)> {
+        Some((self.rows.get(index)?, self.code.marks(&self.rows, index)?))
+    }
+}
+
+fn changes(entry: &Entry) -> &[FileChange] {
+    match &entry.what {
+        What::Call(call) => &call.changes,
+        _ => &[],
+    }
 }
 
 #[derive(Debug, Default)]
@@ -33,6 +84,8 @@ pub struct Output {
     /// Formatting takes time, so it is only done again when something changes. The theme does not
     /// change as long as the program runs.
     blocks: RefCell<HashMap<EntryId, Rc<Block>>>,
+    /// The changes that were visible. They do not depend on the width or on what is open.
+    changes: RefCell<HashMap<EntryId, Rc<Changes>>>,
     /// How many blocks were formatted, and how many lines were copied to draw them.
     #[cfg(test)]
     pub work: std::cell::Cell<(usize, usize)>,
@@ -49,18 +102,25 @@ impl Output {
         self.log = entries.into_iter().collect();
         self.since = since;
         self.blocks.borrow_mut().clear();
+        self.changes.borrow_mut().clear();
     }
 
     /// Adds an entry, or a new state of one.
     pub fn add(&mut self, entry: Entry, now: i64) {
         self.since = Some(now);
         self.blocks.borrow_mut().remove(&entry.id);
+        let entries = self.log.entries();
+        let known = entries.binary_search_by_key(&entry.id, |known| known.id);
+        if known.is_ok_and(|known| changes(&entries[known]) != changes(&entry)) {
+            self.changes.borrow_mut().remove(&entry.id);
+        }
         let first = |log: &Log| log.entries().first().map(|entry| entry.id);
         let before = first(&self.log);
         self.log.add(entry);
         let first = first(&self.log);
         if let Some(first) = first.filter(|_| first != before) {
             self.blocks.borrow_mut().retain(|id, _| *id >= first);
+            self.changes.borrow_mut().retain(|id, _| *id >= first);
             self.exceptions = self.exceptions.split_off(&first);
         }
     }
@@ -116,6 +176,13 @@ impl Output {
         blocks.insert(entry.id, block.clone());
         block
     }
+
+    /// The changes of an entry that is visible.
+    pub fn changes(&self, entry: &Entry) -> Rc<Changes> {
+        let mut known = self.changes.borrow_mut();
+        let new = || Rc::new(Changes::new(changes(entry)));
+        known.entry(entry.id).or_insert_with(new).clone()
+    }
 }
 
 #[cfg(test)]
@@ -162,6 +229,12 @@ pub mod tests {
     }
 
     impl Output {
+        /// How many parts of changed files were parsed.
+        pub fn parsed(&self) -> usize {
+            let changes = self.changes.borrow();
+            changes.values().map(|changes| changes.code.parsed()).sum()
+        }
+
         pub fn count_work(&self, blocks: usize, lines: usize) {
             let (formatted, copied) = self.work.get();
             self.work.set((formatted + blocks, copied + lines));
@@ -196,6 +269,7 @@ pub mod tests {
                         lines: None,
                         switches: Vec::new(),
                         is_short: true,
+                        code: Vec::new(),
                     }
                 });
             }

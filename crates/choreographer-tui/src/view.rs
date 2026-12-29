@@ -3,6 +3,7 @@
 mod board;
 mod borders;
 mod choice;
+mod code;
 mod decision;
 mod details;
 mod find;

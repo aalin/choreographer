@@ -94,6 +94,13 @@ impl Code {
         marks.get(at)
     }
 
+    /// How many parts were looked at.
+    #[cfg(test)]
+    pub fn parsed(&self) -> usize {
+        let parsed = self.parts.iter().filter(|part| part.marks.get().is_some());
+        parsed.count()
+    }
+
     /// The old and the new version are parsed separately, because together they make no sense.
     fn add_tokens(&self, language: Option<Language>, rows: &[Row], marks: &mut [Marks]) {
         let Some(language) = language else {

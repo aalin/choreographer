@@ -1,12 +1,13 @@
 //! Finished work, and the user's comments on it.
 
+use super::code::mark;
 use super::{UNSENT, cut, draw_recorded, draw_scrollbar, from_edge, wrap, wrap_lines};
 use crate::app::App;
 use crate::form::Purpose;
 use crate::mouse::Target;
-use crate::review::{Kind, Marks, Reviewing};
-use crate::selection::{Region, decoration, is_line_break, left_out};
-use crate::theme::{self, Color};
+use crate::review::{Kind, Reviewing};
+use crate::selection::{Region, decoration, left_out};
+use crate::theme;
 use choreographer_core::assignment::Fit;
 use ratatui::Frame;
 use ratatui::layout::{Constraint, Layout, Rect};
@@ -14,14 +15,11 @@ use ratatui::style::{Style, Stylize};
 use ratatui::text::{Line, Span};
 use ratatui::widgets::Paragraph;
 use std::collections::BTreeMap;
-use unicode_segmentation::UnicodeSegmentation;
 
 /// The columns for a line number and the sign of a change.
 const MARGIN: usize = 8;
 /// Marks what the user has not seen before.
 pub const NEW: &str = "\u{258c}";
-/// How many spaces [`wrap`] shows for a tab.
-const TAB: usize = 4;
 
 pub fn draw_review(frame: &mut Frame<'_>, app: &App, reviewing: &Reviewing, area: Rect) {
     // The file of the cursor stays visible, also in the middle of a long change.
@@ -288,46 +286,6 @@ fn plain(text: &str, width: usize, style: Style) -> Vec<Line<'static>> {
 /// Whether these are words that changed within a line.
 fn is_changed(span: &Span<'_>) -> bool {
     [Some(theme::ADDED_WORD), Some(theme::REMOVED_WORD)].contains(&span.style.bg)
-}
-
-/// Colors the lines that a line of code was broken into. `changed` is the background of the words
-/// that changed.
-fn mark(lines: &mut [Line<'static>], code: &str, marks: &Marks, changed: Color) {
-    if marks.tokens.is_empty() && marks.changed.is_empty() {
-        return;
-    }
-    let mut place = 0;
-    let mut spaces = 0;
-    for line in lines {
-        let mut text = std::mem::take(&mut line.spans);
-        let goes_on = text.pop_if(|span| is_line_break(span));
-        let text: String = text.iter().map(|span| &*span.content).collect();
-        for symbol in text.graphemes(true) {
-            let mut style = Style::new();
-            let next = marks.tokens.partition_point(|t| t.range.end <= place);
-            let token = marks.tokens.get(next);
-            if let Some(token) = token.filter(|token| token.range.start <= place) {
-                style = style.fg(theme::syntax(token.kind));
-            }
-            if marks.changed.iter().any(|range| range.contains(&place)) {
-                style = style.bg(changed);
-            }
-            match line.spans.last_mut() {
-                Some(last) if last.style == style => last.content.to_mut().push_str(symbol),
-                _ => line.spans.push(Span::styled(symbol.to_owned(), style)),
-            }
-            // A tab became several spaces.
-            if code.as_bytes().get(place) == Some(&b'\t') {
-                spaces += 1;
-                if spaces == TAB {
-                    (place, spaces) = (place + 1, 0);
-                }
-            } else {
-                place += symbol.len();
-            }
-        }
-        line.spans.extend(goes_on);
-    }
 }
 
 #[cfg(test)]
