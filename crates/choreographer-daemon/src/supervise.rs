@@ -1,6 +1,7 @@
 //! Running an agent for one turn, whoever it works for.
 
 use crate::agent::{Agent, AgentEvent, Launch, Reader, Role, own_line};
+use crate::changed::Watch;
 use crate::config::ProjectConfig;
 use crate::process::{self, Process};
 use crate::server::{Server, State};
@@ -118,8 +119,7 @@ struct Turn {
 }
 
 impl Server {
-    /// Runs an agent for one prompt. It can add turns of its own, and the last one counts. A turn
-    /// that ends normally is incomplete until the caller finds that the agent reported something.
+    /// Runs an agent for one prompt, and shows what the calls of a worker changed.
     pub(crate) fn converse(
         &self,
         context: &Context,
@@ -127,6 +127,42 @@ impl Server {
         directory: &Path,
         prompt: &str,
         cost: &mut Option<f64>,
+    ) -> Result<RunEnd> {
+        if context.role != Role::Worker {
+            return self.take_turn(context, session, directory, prompt, cost, None);
+        }
+        let watch = Watch::default();
+        let files = self.paths.snapshots().join(context.run.0.to_string());
+        let end = thread::scope(|scope| {
+            let keep = |entry: &Entry| self.update_note(context, entry);
+            let watching = &watch;
+            scope.spawn(move || watching.follow(directory, files, &keep));
+            let _ending = watch.ends_here();
+            watch.wait_for_start();
+            self.take_turn(context, session, directory, prompt, cost, Some(&watch))
+        });
+        self.show_notes(context, &watch);
+        end
+    }
+
+    /// An entry gets the same number when the output is read again only if everything before it
+    /// was read. So these are shown between two lines of the agent.
+    fn show_notes(&self, context: &Context, watch: &Watch) {
+        for text in watch.notes() {
+            self.note(context, What::Note { text });
+        }
+    }
+
+    /// Runs an agent for one prompt. It can add turns of its own, and the last one counts. A turn
+    /// that ends normally is incomplete until the caller finds that the agent reported something.
+    fn take_turn(
+        &self,
+        context: &Context,
+        session: Option<&str>,
+        directory: &Path,
+        prompt: &str,
+        cost: &mut Option<f64>,
+        watch: Option<&Watch>,
     ) -> Result<RunEnd> {
         let files = self.run_directory(context.run)?;
         let (agent, owner) = (&context.agent, context.owner);
@@ -170,6 +206,9 @@ impl Server {
             let events = context.reader().read(line, Some(now()));
             for event in events {
                 self.state().happened(context, &event);
+                if let Some(watch) = watch {
+                    watch.saw(&event);
+                }
                 match event {
                     AgentEvent::Session(session) => {
                         record(Some(&session));
@@ -196,8 +235,14 @@ impl Server {
                             *cost = cost_usd;
                         }
                     }
-                    AgentEvent::Model(_) | AgentEvent::Did(_) | AgentEvent::Limits(_) => {}
+                    AgentEvent::Model(_)
+                    | AgentEvent::Did(_)
+                    | AgentEvent::Background(_)
+                    | AgentEvent::Limits(_) => {}
                 }
+            }
+            if let Some(watch) = watch {
+                self.show_notes(context, watch);
             }
             turn.finished
         })?;
@@ -235,7 +280,8 @@ impl Server {
             let mut options = OpenOptions::new();
             options.create(true).append(true).mode(0o600);
             let mut log = options.open(directory.join(OUTPUT))?;
-            Ok(writeln!(log, "{}", own_line(entry))?)
+            // In one piece, because the output of the agent goes to the same file meanwhile.
+            Ok(log.write_all((own_line(entry) + "\n").as_bytes())?)
         });
         if let Err(error) = written {
             warn!(%error, run = context.run.0, "could not keep what happens in a run");
@@ -327,7 +373,7 @@ impl Server {
         loop {
             match lines.recv_timeout(TICK) {
                 Ok(line) => {
-                    writeln!(log, "{line}")?;
+                    log.write_all(format!("{line}\n").as_bytes())?;
                     last_output = Instant::now();
                     if on_line(&line) {
                         finished.get_or_insert(last_output);

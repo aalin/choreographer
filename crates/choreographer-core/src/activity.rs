@@ -84,6 +84,9 @@ pub struct Call {
     /// How many more files changed.
     #[serde(default)]
     pub more_changes: usize,
+    /// Something else ran at the same time, and can have made some of the changes.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub maybe_others: bool,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub steps: Vec<Step>,
 }
@@ -106,7 +109,7 @@ pub struct FileChange {
     /// How many lines were added and removed, also those that are left out below.
     pub added: usize,
     pub removed: usize,
-    /// Empty if the agent only reported that the file changed.
+    /// Empty if it is only known that the file changed, such as for a binary file.
     pub lines: Vec<DiffLine>,
 }
 
@@ -156,6 +159,7 @@ impl Call {
             output: Output::default(),
             changes: Vec::new(),
             more_changes: 0,
+            maybe_others: false,
             steps: Vec::new(),
         }
     }

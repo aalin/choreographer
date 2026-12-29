@@ -4,7 +4,7 @@
 mod support;
 
 use choreographer_client::{Client, start};
-use choreographer_core::activity::{CallState, Entry, Log, What};
+use choreographer_core::activity::{CallState, DiffLine, Entry, Log, What};
 use choreographer_core::assignment::{
     Assignment, AssignmentId, AssignmentState, Fit, Misfit, Outcome, Question, Respondent, Review,
 };
@@ -3741,4 +3741,36 @@ fn codex_can_plan_and_review() {
     let (work, review) = ("work unknown", "review unknown");
     assert_eq!(runs, [work, review, work, review, "merge"]);
     assert_eq!(workers.git(&["show", &format!("{INTEGRATION}:new")]), "2");
+}
+
+#[test]
+fn changes_of_commands_are_diffs_for_every_agent_and_after_a_restart() {
+    let (claude, codex) = (Workers::new(), Workers::with_codex());
+    let change = "printf 'one\\ntwo\\n' > new";
+    let finish = "submit changed Done";
+    let scripts = [
+        format!(r#"begin a Bash '{{"command":"x"}}'; {change}; result a '""'; {finish}"#),
+        format!(
+            r#"{change}; item completed "{{\"id\":\"a\",\"type\":\"file_change\",\"changes\":[{{\"path\":\"$PWD/new\",\"kind\":\"add\"}}],\"status\":\"completed\"}}"; {finish}"#
+        ),
+    ];
+    for (workers, script) in [&claude, &codex].into_iter().zip(scripts) {
+        let mut client = workers.setup.open();
+        add(&mut client, workers, "Change", &script);
+        let id = wait(&mut client, workers, AssignmentState::InReview).id;
+        let before = entries(&mut client, id);
+        let mut calls = before.iter().filter_map(|entry| match &entry.what {
+            What::Call(call) => Some(call),
+            _ => None,
+        });
+        let changes = &calls.next().unwrap().changes;
+        assert_eq!(changes.len(), 1);
+        assert!(changes[0].path.ends_with("/new"), "{changes:?}");
+        let line = |number, text: &str| DiffLine::Added(Some(number), text.into());
+        assert_eq!(changes[0].lines, [line(1, "one"), line(2, "two")]);
+        let left = fs::read_dir(workers.setup.paths.snapshots()).unwrap();
+        assert_eq!(left.count(), 0, "the snapshots are removed");
+        let mut client = restart(client, workers, false);
+        assert_eq!(entries(&mut client, id), before);
+    }
 }

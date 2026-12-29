@@ -2,6 +2,7 @@
 
 mod adapted;
 pub mod agent;
+mod changed;
 pub mod config;
 mod planner;
 pub mod process;
@@ -9,6 +10,7 @@ pub mod promote;
 pub mod repository;
 mod runs;
 pub mod server;
+mod snapshot;
 pub mod store;
 mod supervise;
 mod text;

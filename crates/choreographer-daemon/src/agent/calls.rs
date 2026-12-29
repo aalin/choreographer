@@ -9,7 +9,7 @@ use serde_json::Value;
 use std::collections::HashMap;
 
 /// More changed files of one call are only counted.
-const FILES: usize = 20;
+pub const FILES: usize = 20;
 /// The lines of all files of one call, in bytes.
 const BYTES: usize = 16_000;
 
@@ -150,6 +150,39 @@ fn size(line: &DiffLine) -> usize {
             text.len()
         }
         DiffLine::Gap | DiffLine::LeftOut(_) => 0,
+    }
+}
+
+/// Adds a part of a patch. `old` and `new` are the numbers of its first line, if they are known.
+/// Each line begins with its sign.
+pub fn hunk<'a>(
+    result: &mut Vec<DiffLine>,
+    mut old: Option<u32>,
+    mut new: Option<u32>,
+    lines: impl Iterator<Item = &'a str>,
+) {
+    if !result.is_empty() {
+        result.push(DiffLine::Gap);
+    }
+    let next = |line: &mut Option<u32>| {
+        let now = *line;
+        *line = now.map(|now| now.saturating_add(1));
+        now
+    };
+    for line in lines {
+        let mut rest = line.chars();
+        let sign = rest.next();
+        let text = rest.as_str().to_owned();
+        result.push(match sign {
+            Some('+') => DiffLine::Added(next(&mut new), text),
+            Some('-') => DiffLine::Removed(next(&mut old), text),
+            // It only says that the file does not end with a line break.
+            Some('\\') => continue,
+            _ => {
+                next(&mut old);
+                DiffLine::Same(next(&mut new), text)
+            }
+        });
     }
 }
 

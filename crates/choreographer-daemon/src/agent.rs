@@ -1,14 +1,14 @@
 //! What agents are told, and what the daemon needs from the program that runs them. Everything
 //! that is specific to one program is in its own module.
 
-mod calls;
+pub(crate) mod calls;
 mod claude;
 mod codex;
 
 use crate::config::{Claude, Codex, Provider};
 use crate::{Result, text};
 use calls::{Calls, Origin};
-use choreographer_core::activity::{Entry, What};
+use choreographer_core::activity::{Entry, EntryId, What};
 use choreographer_core::limits::Limits;
 use serde_json::{Value, json};
 use std::path::Path;
@@ -272,6 +272,9 @@ pub enum AgentEvent {
     /// The agent did something, or something that it did before has a new state. Then the entry has
     /// the same ID.
     Did(Entry),
+    /// The command of this call goes on in the background, although the call has ended. Only Claude
+    /// reports it.
+    Background(EntryId),
     /// How much of the subscription is used. When it was reported is not part of it.
     Limits(Limits),
     /// A turn began. Only Claude reports it, because only Claude can begin another turn after

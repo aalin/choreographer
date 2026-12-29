@@ -10,7 +10,7 @@ What a contributor can trip over. The linked records and code comments have the 
 - **Your own hooks and settings apply** to all agents. MCP servers do not, and with Codex neither do plugins and apps.
 - **A resumed Codex session forgets its sandbox**, so every turn passes all settings again.
 - **A lost session is recognised by the agent's error text**, `No conversation found` for Claude and `no rollout found` for Codex. The next run then starts a new session with everything that is known about the task.
-- **`output.jsonl` has lines of ours**, with the type `choreographer`: setup commands, checks and notes. The rest is what the agent wrote, unchanged.
+- **`output.jsonl` has lines of ours**, with the type `choreographer`: setup commands, checks and notes, and calls again together with the files that they changed. The rest is what the agent wrote, unchanged.
 - **Silence counts as inactivity.** A long test run gives no output, so `idle_minutes` must be longer than that.
 
 ## Processes
@@ -24,6 +24,7 @@ What a contributor can trip over. The linked records and code comments have the 
 
 - **Clone `target` before checking out files, and never share it.** Otherwise Cargo silently runs code from another worktree. See [decision 4](decisions/0004-worktrees-and-build-output.md).
 - **`refs/choreographer/kept/` holds versions of approved work** that was adapted later. `git log --all` shows them. The commands in the history need them.
+- **Filters of git run more often**, such as those of Git LFS, because each comparison of a worker's files runs `git add` with an index of its own. Files of LFS go to the directory of the snapshots, and not to your repository.
 - **The integration branch starts at your current commit**, whichever branch that is on. It is created when the planner or a worker first needs it.
 - **Do not check out `choreographer/integration`.** Merges fail while it is checked out in a worktree, because its files would silently stay behind.
 - **Your git hooks and commit signing are off** for commits and merges by the daemon. They can ask questions or refuse unfinished work.

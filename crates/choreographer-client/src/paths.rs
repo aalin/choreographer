@@ -91,6 +91,12 @@ impl Paths {
         self.home.join("runs")
     }
 
+    /// What the daemon needs to compare the files of a worker, with one directory per run. They
+    /// are removed when the run ends.
+    pub fn snapshots(&self) -> PathBuf {
+        self.home.join("snapshots")
+    }
+
     /// How the user has arranged the panes of the TUI, with one file per project.
     pub fn layouts(&self) -> PathBuf {
         self.home.join("layouts")

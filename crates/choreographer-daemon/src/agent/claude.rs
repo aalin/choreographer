@@ -95,13 +95,23 @@ pub fn events(event: &Value, calls: &mut Calls) -> Vec<AgentEvent> {
         // The results of tools. What else is in it was not written by the user.
         Some("user") => {
             let results = blocks.filter(|block| block["type"] == "tool_result");
-            let results = results.filter_map(|block| {
-                let id = block["tool_use_id"].as_str()?;
-                calls.end(id, |call, input| {
-                    results::finish(call, input, block, &event["tool_use_result"]);
-                })
-            });
-            results.collect()
+            let mut events = Vec::new();
+            for block in results {
+                let id = block["tool_use_id"].as_str().unwrap_or_default();
+                let extra = &event["tool_use_result"];
+                let mut goes_on = extra["backgroundTaskId"].is_string();
+                let ended = calls.end(id, |call, input| {
+                    goes_on |= input["run_in_background"] == true;
+                    results::finish(call, input, block, extra);
+                });
+                let Some(AgentEvent::Did(entry)) = ended else {
+                    continue;
+                };
+                let id = entry.id;
+                events.push(AgentEvent::Did(entry));
+                events.extend(goes_on.then_some(AgentEvent::Background(id)));
+            }
+            events
         }
         // Comes first in every turn, before the model answers.
         Some("system") if event["subtype"] == "init" => {

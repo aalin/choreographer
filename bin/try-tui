@@ -106,13 +106,18 @@ cat >"$temp/work/database" <<'END'
 item() {
 	printf '{"type":"item.%s","item":%s}\n' "$1" "$2"
 }
-item completed '{"id":"c1","type":"agent_message","text":"I add the database. This run looks like one of **Codex**: it reports no diffs."}'
+item completed '{"id":"c1","type":"agent_message","text":"I add the database. This run looks like one of **Codex**."}'
 item completed '{"id":"c2","type":"command_execution","command":"/bin/zsh -lc '"'rg -n order'"'","aggregated_output":"src/orders.rs:1:pub struct Order {\nsrc/orders.rs:6:pub fn save(order: &Order) {","exit_code":0,"status":"completed"}'
+# Real agents think between two calls. Without a pause, these would be compared together.
+pause 1
+item started '{"id":"c3","type":"file_change","changes":[{"path":"schema.sql","kind":"add"},{"path":"src/orders.rs","kind":"update"}],"status":"in_progress"}'
+echo "create table orders (id integer primary key, total integer);" > schema.sql
+sed 's/total: u64/total: i64/' src/orders.rs > orders.new
+mv orders.new src/orders.rs
 item completed '{"id":"c3","type":"file_change","changes":[{"path":"schema.sql","kind":"add"},{"path":"src/orders.rs","kind":"update"}],"status":"completed"}'
 item completed '{"id":"c4","type":"command_execution","command":"/bin/zsh -lc '"'sqlite3 shop.db < schema.sql'"'","aggregated_output":"zsh: command not found: sqlite3","exit_code":127,"status":"failed"}'
 item completed '{"id":"c5","type":"mcp_tool_call","server":"docs","tool":"search_docs","arguments":{"query":"sqlite integer primary key"},"result":{"content":[{"type":"text","text":"A column with this type is the ID of the row."}]},"status":"completed"}'
 item completed '{"id":"c6","type":"todo_list","items":[{"text":"Create the table","completed":true},{"text":"Try it","completed":false}]}'
-echo "create table orders (id integer primary key, total integer);" > schema.sql
 submit changed "The database has a table for orders."
 END
 cat >"$temp/work/orders" <<'END'
@@ -122,23 +127,9 @@ if [ "$turn" = 1 ]; then
 	. "$sessions/../work/orders.start"
 	report "$steps" 0 "Orders only exist in memory so far. I look at who uses them." >/dev/null
 	report "$steps" 1 "Only the checkout uses \`orders.rs\`, so the change stays small. Next I write save and load." >/dev/null
-	cat > src/orders.rs <<'CODE'
-use crate::database::Database;
-
-pub struct Order {
-    pub id: u64,
-    pub total: u64,
-}
-
-pub fn save(database: &Database, order: &Order) {
-    database.insert("orders", order.id, order.total);
-}
-
-pub fn load(database: &Database, id: u64) -> Option<Order> {
-    let total = database.find("orders", id)?;
-    Some(Order { id, total })
-}
-CODE
+	pause 1
+	# It changes files without saying which, like most scripts.
+	begin s1 Bash '{"command":"./scripts/use-database --limit 20"}'
 	cat > web/orders.js <<'CODE'
 // Shows the last orders of a customer.
 export async function show(customer, limit = 20) {
@@ -173,6 +164,8 @@ def total(orders, tax=0.19):
     """Returns the sum of all orders, with tax."""
     return round(sum(order["total"] for order in orders) * (1 + tax), 2)
 CODE
+	result s1 '""' '{"stdout":"Changed the page and the settings\nChanged the backup\nAdded the totals","stderr":""}'
+	pause 1
 else
 	report "$steps,\"Make the changes from your review\"" 3 "I read your comments and start with the first one." >/dev/null
 	echo "// Changed after your review, turn $turn" >> src/orders.rs
@@ -211,9 +204,28 @@ result o6 '"Updated"'
 begin p1 mcp__choreographer__report_progress '{"steps":["Read how orders are used","Write save and load","Run the tests"],"done":1,"note":"Only the checkout uses `orders.rs`, so the change stays small. Next I write save and load."}'
 result p1 '"Noted. Go on with your work."'
 begin o7 Edit "{\"file_path\":\"$PWD/src/orders.rs\"}"
+cat > src/orders.rs <<'CODE'
+use crate::database::Database;
+
+pub struct Order {
+    pub id: u64,
+    pub total: u64,
+}
+
+pub fn save(database: &Database, order: &Order) {
+    database.insert("orders", order.id, order.total);
+}
+
+pub fn load(database: &Database, id: u64) -> Option<Order> {
+    let total = database.find("orders", id)?;
+    Some(Order { id, total })
+}
+CODE
 result o7 '"Done"' "{\"filePath\":\"$PWD/src/orders.rs\",\"structuredPatch\":[{\"oldStart\":1,\"oldLines\":8,\"newStart\":1,\"newLines\":12,\"lines\":[\"+use crate::database::Database;\",\"+\",\" pub struct Order {\",\"     pub id: u64,\",\"     pub total: u64,\",\" }\",\" \",\"-pub fn save(order: &Order) {\",\"-    todo!()\",\"+pub fn save(database: &Database, order: &Order) {\",\"+    database.insert(\\\"orders\\\", order.id, order.total);\",\" }\"]}]}"
 content='#[test]\nfn an_order_is_kept() {\n    let database = Database::in_memory();\n    save(&database, &Order { id: 42, total: 7 });\n    assert_eq!(load(&database, 42).unwrap().total, 7);\n}\n'
 begin o8 Write "{\"file_path\":\"$PWD/tests/orders.rs\",\"content\":\"$content\"}"
+mkdir -p tests
+printf "$content" > tests/orders.rs
 result o8 '"Created"' "{\"type\":\"create\",\"filePath\":\"$PWD/tests/orders.rs\",\"content\":\"$content\"}"
 begin o9 Bash '{"command":"cargo test"}'
 failure o9 "\"$(cat "$sessions/../work/receipt.error")\""

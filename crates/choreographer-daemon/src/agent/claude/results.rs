@@ -1,7 +1,7 @@
 //! What the tools of Claude Code were used on, and what came out. The model reads the content of a
 //! result. Next to it is mostly `tool_use_result`, which says more. All of it can be missing.
 
-use crate::agent::calls::{add_changes, change};
+use crate::agent::calls::{self, add_changes, change};
 use crate::agent::{OUR_TOOLS, target};
 use crate::text;
 use choreographer_core::activity::{
@@ -217,32 +217,10 @@ fn changed(file: &Value) -> Option<FileChange> {
 fn hunks(hunks: &Value) -> Vec<DiffLine> {
     let mut result = Vec::new();
     for hunk in hunks.as_array().into_iter().flatten() {
-        if !result.is_empty() {
-            result.push(DiffLine::Gap);
-        }
         let start = |key: &str| hunk[key].as_u64().and_then(|line| u32::try_from(line).ok());
-        let (mut old, mut new) = (start("oldStart"), start("newStart"));
-        let next = |line: &mut Option<u32>| {
-            let now = *line;
-            *line = now.map(|now| now.saturating_add(1));
-            now
-        };
         let lines = hunk["lines"].as_array().into_iter().flatten();
-        for line in lines.filter_map(Value::as_str) {
-            let mut rest = line.chars();
-            let sign = rest.next();
-            let text = rest.as_str().to_owned();
-            result.push(match sign {
-                Some('+') => DiffLine::Added(next(&mut new), text),
-                Some('-') => DiffLine::Removed(next(&mut old), text),
-                // It only says that the file does not end with a line break.
-                Some('\\') => continue,
-                _ => {
-                    next(&mut old);
-                    DiffLine::Same(next(&mut new), text)
-                }
-            });
-        }
+        let lines = lines.filter_map(Value::as_str);
+        calls::hunk(&mut result, start("oldStart"), start("newStart"), lines);
     }
     result
 }

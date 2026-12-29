@@ -186,6 +186,9 @@ fn finish(call: &mut Call, item: &Value) {
         || item["error"].is_object();
     if has_failed {
         call.state = CallState::Failed;
+        // It has changed nothing.
+        call.changes.clear();
+        call.more_changes = 0;
     }
     match item["type"].as_str() {
         Some("command_execution") => {

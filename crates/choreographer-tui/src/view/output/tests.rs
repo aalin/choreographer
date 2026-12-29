@@ -149,6 +149,53 @@ fn an_edit_is_a_diff_with_the_reported_numbers() {
 }
 
 #[test]
+fn a_closed_command_names_all_files_and_shows_the_end_of_its_output() {
+    let file = |name: &str, count: u32| {
+        let lines = (1..=count).map(|line| DiffLine::Added(Some(line), format!("{name} {line}")));
+        let mut change = change(ChangeKind::Changed, lines.collect());
+        change.path = format!("/work/demo/{name}");
+        change
+    };
+    for state in [CallState::Worked, CallState::Failed] {
+        let mut command = call("Bash", "./generate", state);
+        command.output = lines(1, 40);
+        command.changes = vec![file("a.rs", 30), file("b.rs", 1), file("c.rs", 3)];
+        command.maybe_others = true;
+        let mut app = calls([command]);
+        check(
+            &app,
+            &[
+                "Another command may have changed these files",
+                "a.rs: Added 30 lines",
+                "b.rs: Added 1 line",
+                "c.rs: Added 3 lines",
+                "line 37 ",
+                "line 40 ",
+            ],
+        );
+        assert!(!sized(&app, 120, 40).contains("+ a.rs 1 "));
+        press(&mut app, 'e');
+        let shown = sized(&app, 120, 120);
+        let place = |text: &str| {
+            shown
+                .find(text)
+                .unwrap_or_else(|| panic!("{text}: {shown}"))
+        };
+        assert!(place("+ a.rs 30") < place("b.rs: Added 1"));
+        assert!(place("+ c.rs 3") < place("line 1 "));
+        place("show less");
+    }
+    // The diff of a single file is visible at once.
+    let mut command = call("Bash", "./generate", CallState::Worked);
+    command.output = lines(1, 40);
+    command.changes = vec![file("a.rs", 30)];
+    check(
+        &calls([command]),
+        &["a.rs: Added 30 lines", "+ a.rs 15 ", "line 40 "],
+    );
+}
+
+#[test]
 fn steps_are_a_checklist() {
     let steps = [StepState::Done, StepState::Current, StepState::Open];
     let mut report = call("report_progress", "", CallState::Worked);

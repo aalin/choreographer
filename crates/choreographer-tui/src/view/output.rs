@@ -348,9 +348,11 @@ fn format_call(call: &Call, project: &Path, width: usize, is_open: bool) -> Part
     for step in &call.steps {
         body.push(Body::Step(&step.text, step.state));
     }
-    // A failed edit has changed nothing.
-    let changes = call.changes.iter();
-    for change in changes.filter(|_| call.state != CallState::Failed) {
+    if call.maybe_others && !call.changes.is_empty() {
+        let text = "Another command may have changed these files";
+        body.push(Body::Text(text, theme::QUIET));
+    }
+    for change in &call.changes {
         let path = relative(&change.path, project);
         // The title has the name already, if this is the only file.
         let name = (path != target).then_some(path);
@@ -377,7 +379,54 @@ fn format_call(call: &Call, project: &Path, width: usize, is_open: bool) -> Part
             return one_line(&title, !body.is_empty(), width);
         }
     }
-    format(&title, &body, limits(call.state, limit), width, is_open)
+    let mut limits = limits(call.state, limit);
+    if has_changes {
+        limits = fold_changes(&mut body, limits, width, is_open);
+    }
+    format(&title, &body, limits, width, is_open)
+}
+
+/// Chooses what a closed block shows of changed files, if there is no room for everything: the
+/// names of all files, or the diff of a single one, and the end of the output.
+fn fold_changes(
+    body: &mut [Body<'_>],
+    [start, end]: [usize; 2],
+    width: usize,
+    is_open: bool,
+) -> [usize; 2] {
+    let room = width.saturating_sub(indent_of(width)).max(1);
+    let rows = |is_counted: fn(&Body<'_>) -> bool| -> usize {
+        let counted = body.iter().filter(|part| is_counted(part));
+        counted.map(|part| part.rows(room).len()).sum()
+    };
+    // The note about other commands comes before the files, and the output after them.
+    let is_file = |part: &Body<'_>| matches!(part, Body::File(..));
+    let first = body.iter().position(is_file).unwrap_or(0);
+    let last = body
+        .iter()
+        .rposition(|part| matches!(part, Body::File(..) | Body::Diff(..) | Body::MoreFiles(_)));
+    let output = body[last.map_or(0, |last| last + 1)..].iter();
+    let output: usize = output.map(|part| part.rows(room).len()).sum();
+    if rows(|_| true) <= start + end + 1 {
+        return [start, end];
+    }
+    let end = end.max(RESULT).min(output);
+    if body.iter().filter(|part| is_file(part)).count() < 2 {
+        return [start, end];
+    }
+    let names = rows(|part| matches!(part, Body::File(..) | Body::MoreFiles(_)));
+    let above: usize = body[..first].iter().map(|part| part.rows(room).len()).sum();
+    if !is_open {
+        let is_name = |part: &Body<'_>| matches!(part, Body::File(..) | Body::MoreFiles(_));
+        // Only the order between names and the rest changes.
+        body[first..].sort_by_key(|part| !is_name(part));
+    }
+    [above + names, end]
+}
+
+/// The columns before a result.
+fn indent_of(width: usize) -> usize {
+    if width >= 30 { 4 } else { 2 }
 }
 
 /// A call whose result is not worth more than its title.
@@ -539,7 +588,7 @@ fn format(
 ) -> Parts {
     let most = if is_open { usize::MAX } else { TARGET };
     let (mut lines, mut hidden) = heading(title, width, most);
-    let indent = if width >= 30 { 4 } else { 2 };
+    let indent = indent_of(width);
     let room = width.saturating_sub(indent).max(1);
     let rows = |body: &Body<'_>| body.rows(room);
     let mut result: Vec<Line<'static>> = Vec::new();

@@ -142,6 +142,12 @@ fn recover(store: &mut Store, paths: &Paths) -> Result<()> {
         }
         warn!(run = run.0, ?owner, "recovered an interrupted run");
     }
+    match fs::remove_dir_all(paths.snapshots()) {
+        Err(error) if error.kind() != ErrorKind::NotFound => {
+            warn!(%error, "could not remove old snapshots");
+        }
+        _ => {}
+    }
     for project in store.projects()? {
         let slots = fs::read_dir(paths.worktrees().join(project.id.0.to_string()));
         for slot in slots.into_iter().flatten().flatten() {
