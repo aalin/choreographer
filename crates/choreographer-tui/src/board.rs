@@ -5,7 +5,7 @@ use crate::app::{App, Selection};
 use crate::queue::Queue;
 use crate::view::state::{self, State};
 use choreographer_core::assignment::{Assignment, AssignmentState};
-use choreographer_core::graph::{Progress, Task};
+use choreographer_core::graph::{Graph, Progress};
 use choreographer_core::protocol::TaskState;
 use std::cell::Cell;
 
@@ -54,6 +54,11 @@ impl Column {
             Self::NeedsYou => "Needs you",
             Self::Done => "Done",
         }
+    }
+
+    /// Whether the user can change the order of its tasks. In the others, work goes on or is over.
+    pub fn has_order(self) -> bool {
+        matches!(self, Self::OnHold | Self::Next)
     }
 
     /// Nothing for cancelled work, which is not shown.
@@ -110,7 +115,7 @@ impl Cards {
                 place: queue.place(task.id),
             };
             if let Some(column) = Column::of(&card.state) {
-                let rank = of_task(app, &card, column, index, task, now);
+                let rank = of_task(app, &card.state, card.place, column, index, now);
                 columns[column as usize].push((rank, card));
             }
         }
@@ -128,6 +133,29 @@ impl Cards {
             cards.sort_by_key(|(rank, _)| *rank);
             cards.into_iter().map(|(_, card)| card).collect()
         }))
+    }
+
+    /// The order of a column if the tasks of the plan had the order of this graph. Each card stays
+    /// in its column, because that follows from the state of its work.
+    pub fn order(&self, app: &App, queue: &Queue, column: Column, graph: &Graph) -> Vec<Selection> {
+        let order = queue.order_in(graph);
+        let rank = |card: &Card| {
+            let id = match card.selection {
+                Selection::Task(id) => id,
+                Selection::Work(id) => {
+                    let mut work = app.assignments.iter();
+                    return of_work(column, work.find(|work| work.id == id)?).into();
+                }
+            };
+            let index = graph.tasks.iter().position(|task| task.id == id)?;
+            let place = order.iter().position(|one| *one == id);
+            let now = app.plan.states.iter().find(|now| now.task == id)?;
+            Some(of_task(app, &card.state, place, column, index, now))
+        };
+        let cards = self.column(column).iter();
+        let mut cards: Vec<_> = cards.map(|card| (rank(card), card.selection)).collect();
+        cards.sort_by_key(|(rank, _)| *rank);
+        cards.into_iter().map(|(_, selection)| selection).collect()
     }
 
     pub fn column(&self, column: Column) -> &[Card] {
@@ -162,26 +190,26 @@ impl Cards {
 /// The rank of a task. `index` is its position in the plan.
 fn of_task(
     app: &App,
-    card: &Card,
+    state: &State,
+    place: Option<usize>,
     column: Column,
     index: usize,
-    task: &Task,
     now: &TaskState,
 ) -> Rank {
     let index = index as i64;
-    match (column, app.work_on(task.id)) {
+    match (column, app.work_on(now.task)) {
         (Column::OnHold, _) => {
-            let is_behind = matches!(card.state, State::BehindHold(_));
+            let is_behind = matches!(state, State::BehindHold(_));
             (usize::from(is_behind), index)
         }
         // The daemon continues work that exists before it starts a new task.
         (Column::Next, Some(work)) if now.progress != Progress::Open => of_work(column, work),
-        (Column::Next, _) => match card.place {
+        (Column::Next, _) => match place {
             Some(place) => (1, place as i64),
             None => (2, index),
         },
         // Nobody records when work was finished.
-        (Column::Done, _) => (0, -task.id.0),
+        (Column::Done, _) => (0, -now.task.0),
         (Column::Working | Column::NeedsYou, Some(work)) => of_work(column, work),
         // Such work is always known. If it were not, it would be the newest.
         (Column::Working | Column::NeedsYou, None) => (usize::MAX, index),
@@ -396,6 +424,11 @@ impl Board {
     /// Whether this drawing has to move the selection into view.
     pub fn reveals(&self) -> bool {
         self.reveal.get()
+    }
+
+    /// Moves the selection into view with the next drawing.
+    pub fn reveal(&self) {
+        self.reveal.set(true);
     }
 
     pub fn drawn(&self) {

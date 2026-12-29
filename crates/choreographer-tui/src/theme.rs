@@ -27,6 +27,8 @@ pub const CURSOR: Color = Color::from_u32(0x002b_3862);
 pub const CARD: Color = Color::from_u32(0x0016_161e);
 /// A card of the board, on [`PANE`].
 pub const RAISED: Color = Color::from_u32(0x0029_2d42);
+/// A card of the board that the mouse holds.
+pub const LIFTED: Color = Color::from_u32(0x003d_4468);
 /// The bands with the titles of the columns of the board.
 pub const ON_HOLD_BAND: Color = Color::from_u32(0x002c_3150);
 pub const NEXT_BAND: Color = Color::from_u32(0x003d_2f62);
@@ -244,7 +246,7 @@ impl Mode {
         }
         for cell in &mut buffer.content {
             let is_button = BUTTONS.contains(&cell.bg);
-            if [CURSOR, CURSOR_WORD, SELECTED_TEXT].contains(&cell.bg)
+            if [CURSOR, CURSOR_WORD, SELECTED_TEXT, LIFTED].contains(&cell.bg)
                 || (self == Self::None && is_button)
             {
                 cell.modifier.insert(Modifier::REVERSED);
@@ -388,6 +390,7 @@ pub mod tests {
         // The cards of the board, and the rows of the list of tasks.
         add(&panes, &[NUMBER]);
         add(&[RAISED, SELECTED], &[NUMBER]);
+        add(&[LIFTED], &[TEXT, NUMBER]);
         add(&[RAISED], &[TEXT, SECONDARY, HEADING, KEY]);
         add(&[SELECTED_TEXT], &[TEXT]);
         add(&[SELECTION], &[INVERSE]);

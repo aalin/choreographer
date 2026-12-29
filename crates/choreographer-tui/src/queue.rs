@@ -2,7 +2,7 @@
 
 use crate::app::App;
 use choreographer_core::assignment::AssignmentState;
-use choreographer_core::graph::{Progress, Readiness, Task, TaskId};
+use choreographer_core::graph::{Graph, Progress, Readiness, Task, TaskId};
 use choreographer_core::scheduler::{self, WorkStates};
 use std::collections::BTreeSet;
 
@@ -42,6 +42,11 @@ impl Queue {
             startable,
             work,
         }
+    }
+
+    /// The same as `order`, if the plan were this one. The same tasks have work.
+    pub fn order_in(&self, graph: &Graph) -> Vec<TaskId> {
+        scheduler::expected_order(graph, &self.work)
     }
 
     /// 1 is the next task to start.
