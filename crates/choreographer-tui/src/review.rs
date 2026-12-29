@@ -1,11 +1,14 @@
 //! Reading finished work and collecting comments on it.
 
+use crate::markdown::visible_lines;
 use choreographer_core::assignment::Review;
 use std::cell::Cell;
 use std::collections::BTreeMap;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Kind {
+    /// A line of the summary, which is Markdown.
+    Summary,
     /// About the work as a whole.
     Text,
     Passed,
@@ -31,6 +34,9 @@ pub struct Row {
 pub struct Reviewing {
     pub review: Review,
     pub rows: Vec<Row>,
+    pub summary: String,
+    /// The lines of the summary with which the first rows start.
+    pub summary_lines: Vec<usize>,
     pub cursor: usize,
     /// The first visible row. Drawing moves it so that the cursor is visible.
     pub top: Cell<usize>,
@@ -45,7 +51,10 @@ impl Reviewing {
             text: text.to_owned(),
             number: None,
         };
-        let mut rows: Vec<_> = summary.lines().map(|line| row(Kind::Text, line)).collect();
+        let summary_lines = visible_lines(summary);
+        let lines: Vec<_> = summary.lines().collect();
+        let shown = summary_lines.iter().filter_map(|line| lines.get(*line));
+        let mut rows: Vec<_> = shown.map(|line| row(Kind::Summary, line)).collect();
         rows.push(row(Kind::Text, ""));
         for check in &review.checks {
             if check.passed {
@@ -70,6 +79,8 @@ impl Reviewing {
         Self {
             review,
             rows,
+            summary: summary.into(),
+            summary_lines,
             cursor: 0,
             top: Cell::new(0),
             comments: BTreeMap::new(),

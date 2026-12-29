@@ -3,7 +3,7 @@
 use super::state::{self, State};
 use super::{
     cut, draw_form, draw_growing, draw_lines, draw_notes, draw_rows, form_height, from_edge, graph,
-    help, model, notes, plan, question_lines, review, style, usage, wrap,
+    help, model, notes, plan, question_lines, review, style, usage, with_bar, wrap,
 };
 use crate::app::{App, Selection, View};
 use crate::mouse::Target;
@@ -215,12 +215,12 @@ fn draw_output(
     let width = area.width as usize;
     let mut result = Vec::new();
     if let Some(question) = &assignment.question {
-        result.extend(question_lines(question, width));
+        result.extend(question_lines(app, question, width));
     }
     if let Some(summary) = &assignment.summary {
         let color = state::of_work(app, assignment).color();
-        let lines = wrap(summary, width).into_iter();
-        result.extend(lines.map(|line| Line::from(line.fg(color))));
+        let lines = app.markdown.format(summary, width.saturating_sub(2));
+        result.extend(with_bar(lines.to_vec(), color));
     }
     if let Some(problem) = &assignment.problem {
         let lines = wrap(problem, width).into_iter();
@@ -228,10 +228,16 @@ fn draw_output(
     }
     let start = app.activity_dropped as i64;
     let activity = (start..).zip(&app.activity).map(|(number, text)| {
+        // Tools, commands and what the system says about a turn are no Markdown.
         let color = if text.starts_with("> ") {
             theme::QUIET
-        } else {
+        } else if ["$ ", "Turn ended", "Turn failed"]
+            .iter()
+            .any(|start| text.starts_with(start))
+        {
             theme::TEXT
+        } else {
+            return (number, app.markdown.format(text, width).to_vec());
         };
         let text = wrap(text, width).into_iter();
         (

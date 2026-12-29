@@ -287,6 +287,15 @@ const KEYS: [(&str, &[(&str, &str)]); 8] = [
                  is open",
             ),
             ("click again", "open what is selected"),
+            (
+                "click a link",
+                "open it in the browser. If its text is not the address, you see the address first \
+                 and are asked",
+            ),
+            (
+                "with the terminal",
+                "its own key and click open a link, too. You may have to hold shift as well",
+            ),
             ("wheel", "scroll, or move in a list"),
             (
                 "drag",

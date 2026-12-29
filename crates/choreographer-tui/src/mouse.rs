@@ -4,8 +4,10 @@ use crate::app::{Selection, View};
 use crate::board::Column;
 use crate::panes::Pane;
 use crate::rows::Row as ItemRow;
+use crate::theme::{self, Color};
 use choreographer_core::assignment::AssignmentId;
 use choreographer_core::graph::ProposalId;
+use ratatui::buffer::Buffer;
 use ratatui::crossterm::event::KeyEvent;
 use ratatui::layout::{Position, Rect};
 
@@ -60,12 +62,15 @@ pub enum Area {
 pub struct Hits {
     targets: Vec<(Rect, Target)>,
     areas: Vec<(Rect, Area)>,
+    /// All cells of links with their marks and texts, row by row.
+    links: Vec<(Position, Color, String)>,
 }
 
 impl Hits {
     pub fn clear(&mut self) {
         self.targets.clear();
         self.areas.clear();
+        self.links.clear();
     }
 
     pub fn add(&mut self, area: Rect, target: Target) {
@@ -74,6 +79,33 @@ impl Hits {
 
     pub fn add_area(&mut self, place: Rect, area: Area) {
         self.areas.push((place, area));
+    }
+
+    /// Records all links of a frame that is complete.
+    pub fn add_links(&mut self, buffer: &Buffer) {
+        for (position, cell) in buffer.area.positions().zip(&buffer.content) {
+            let mark = cell.underline_color;
+            if theme::link_number(mark).is_some() {
+                self.links.push((position, mark, cell.symbol().into()));
+            }
+        }
+    }
+
+    /// The mark of the link at a position, and as much of its text as can be read there.
+    pub fn link(&self, position: Position) -> Option<(Color, String)> {
+        let mark = self.links.iter().find(|link| link.0 == position)?.1;
+        let cells = || self.links.iter().filter(|link| link.1 == mark);
+        // The same text can be on the screen twice. The rows of one link follow each other.
+        let has_row = |row: u16| cells().any(|(cell, _, _)| cell.y == row);
+        let (mut first, mut last) = (position.y, position.y);
+        while first > 0 && has_row(first - 1) {
+            first -= 1;
+        }
+        while has_row(last + 1) {
+            last += 1;
+        }
+        let cells = cells().filter(|(cell, _, _)| (first..=last).contains(&cell.y));
+        Some((mark, cells.map(|(_, _, text)| text.as_str()).collect()))
     }
 
     pub fn target(&self, position: Position) -> Option<Target> {

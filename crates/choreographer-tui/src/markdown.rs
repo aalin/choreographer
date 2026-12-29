@@ -10,7 +10,9 @@ mod layout;
 use crate::links::{Address, Links, is_unsafe};
 use crate::theme;
 use layout::Spans;
-use pulldown_cmark::{Alignment, Event, HeadingLevel, LinkType, Options, Parser, Tag, TagEnd};
+use pulldown_cmark::{
+    Alignment, CodeBlockKind, Event, HeadingLevel, LinkType, Options, Parser, Tag, TagEnd,
+};
 use ratatui::style::{Style, Stylize};
 use ratatui::text::{Line, Span};
 use std::cell::RefCell;
@@ -29,6 +31,8 @@ pub struct Markdown {
 #[derive(Debug)]
 struct Text {
     lines: Rc<[Line<'static>]>,
+    /// For each line, the line of the source where it comes from. These numbers never fall.
+    origins: Rc<[usize]>,
     /// The numbers of its links.
     links: Vec<u32>,
     /// It was needed since the last [`Markdown::start_frame`].
@@ -58,25 +62,38 @@ impl Markdown {
     /// Returns the lines of a text, each with at most `width` columns. Text without a color of its
     /// own gets the one of the place where it is drawn.
     pub fn format(&self, source: &str, width: usize) -> Rc<[Line<'static>]> {
+        self.format_with_origins(source, width).0
+    }
+
+    /// Like [`Markdown::format`]. The numbers say from which line of the source each line comes.
+    pub fn format_with_origins(
+        &self,
+        source: &str,
+        width: usize,
+    ) -> (Rc<[Line<'static>]>, Rc<[usize]>) {
         let mut texts = self.texts.borrow_mut();
         let texts = texts.entry(width).or_default();
         if let Some(text) = texts.get_mut(source) {
             text.is_used = true;
-            return text.lines.clone();
+            return (text.lines.clone(), text.origins.clone());
         }
-        let (lines, links) = format(source, width, &self.links);
-        let text = Text {
-            lines: lines.into(),
-            links,
-            is_used: true,
-        };
-        let lines = text.lines.clone();
+        let text = format(source, width, &self.links);
+        let result = (text.lines.clone(), text.origins.clone());
         texts.insert(source.to_owned(), text);
-        lines
+        result
     }
 }
 
-fn format(source: &str, width: usize, links: &Links) -> (Vec<Line<'static>>, Vec<u32>) {
+/// The lines of a text that are visible when it is formatted. Others, such as the fence of a code
+/// block, only say how something looks.
+pub fn visible_lines(source: &str) -> Vec<usize> {
+    // Which lines these are does not depend on the width.
+    let mut lines = format(source, 80, &Links::default()).origins.to_vec();
+    lines.dedup();
+    lines
+}
+
+fn format(source: &str, width: usize, links: &Links) -> Text {
     let source = source.replace("\r\n", "\n").replace('\t', "    ");
     let source = source.replace(|c| c != '\n' && is_unsafe(c), "");
     let options =
@@ -87,11 +104,14 @@ fn format(source: &str, width: usize, links: &Links) -> (Vec<Line<'static>>, Vec
     definitions.sort_by_key(|span| std::cmp::Reverse(span.start));
     let mut formatter = Formatter {
         source: &source,
+        breaks: source.match_indices('\n').map(|(at, _)| at).collect(),
         width,
         links,
         numbers: Vec::new(),
         lines: Vec::new(),
+        origins: Vec::new(),
         current: Vec::new(),
+        current_line: 0,
         position: 0,
         styles: Vec::new(),
         containers: Vec::new(),
@@ -108,7 +128,12 @@ fn format(source: &str, width: usize, links: &Links) -> (Vec<Line<'static>>, Vec
     }
     formatter.flush();
     formatter.add_definitions(source.len());
-    (formatter.lines, formatter.numbers)
+    Text {
+        lines: formatter.lines.into(),
+        origins: formatter.origins.into(),
+        links: formatter.numbers,
+        is_used: true,
+    }
 }
 
 /// What gives all lines inside it something at their start.
@@ -138,12 +163,17 @@ struct Table {
 
 struct Formatter<'a> {
     source: &'a str,
+    /// Where its lines end.
+    breaks: Vec<usize>,
     width: usize,
     links: &'a Links,
     numbers: Vec<u32>,
     lines: Vec<Line<'static>>,
+    origins: Vec<usize>,
     /// The text since the last line break.
     current: Spans,
+    /// The line of the source where it starts.
+    current_line: usize,
     /// Where the source continues after what is in the lines and in `current`.
     position: usize,
     styles: Vec<Style>,
@@ -157,7 +187,8 @@ struct Formatter<'a> {
     /// Definitions of links that were not reached yet, from the last to the first. The parser
     /// leaves them out, but no text may disappear.
     definitions: Vec<Range<usize>>,
-    code: Option<String>,
+    /// The first line of a code block, and its text.
+    code: Option<(usize, String)>,
     table: Option<Table>,
 }
 
@@ -167,7 +198,7 @@ impl Formatter<'_> {
             Event::Start(tag) => self.start(tag, range),
             Event::End(tag) => self.end(tag, range),
             Event::Text(text) => match &mut self.code {
-                Some(code) => code.push_str(&text),
+                Some((_, code)) => code.push_str(&text),
                 None => self.text(&text, range),
             },
             Event::Code(code) => {
@@ -189,7 +220,7 @@ impl Formatter<'_> {
                 self.flush();
                 self.reach(range.start);
                 let line = "\u{2500}".repeat(self.room()).fg(theme::SECONDARY);
-                self.add(vec![vec![line]]);
+                self.add(vec![(self.line_at(range.start), vec![line])]);
                 self.finish(range);
             }
             Event::TaskListMarker(is_done) => {
@@ -225,10 +256,12 @@ impl Formatter<'_> {
                 self.containers.push(Container::Quote);
                 self.styles.push(Style::new().fg(theme::SECONDARY));
             }
-            Tag::CodeBlock(_) => {
+            Tag::CodeBlock(kind) => {
                 self.flush();
                 self.reach(range.start);
-                self.code = Some(String::new());
+                let has_fence = matches!(kind, CodeBlockKind::Fenced(_));
+                let line = self.line_at(range.start) + usize::from(has_fence);
+                self.code = Some((line, String::new()));
             }
             Tag::List(first) => {
                 self.flush();
@@ -310,14 +343,15 @@ impl Formatter<'_> {
                 self.containers.pop();
             }
             TagEnd::CodeBlock => {
-                let code = self.code.take().unwrap_or_default();
+                let (first, code) = self.code.take().unwrap_or_default();
                 let code = code.replace(|c| c != '\n' && is_unsafe(c), "");
                 let room = self.room().saturating_sub(BAR.chars().count());
                 let mut lines = Vec::new();
-                for line in code.strip_suffix('\n').unwrap_or(&code).split('\n') {
+                let code = code.strip_suffix('\n').unwrap_or(&code);
+                for (index, line) in code.split('\n').enumerate() {
                     for mut spans in layout::wrap_code(line, Style::new().fg(theme::TEXT), room) {
                         spans.insert(0, BAR.fg(theme::CODE));
-                        lines.push(spans);
+                        lines.push((first + index, spans));
                     }
                 }
                 self.add(lines);
@@ -334,7 +368,7 @@ impl Formatter<'_> {
                     marker: Some(_), ..
                 }) = self.containers.last()
                 {
-                    self.add(vec![Vec::new()]);
+                    self.add(vec![(self.line_at(range.start), Vec::new())]);
                     self.finish(range);
                 }
                 self.containers.pop();
@@ -342,7 +376,11 @@ impl Formatter<'_> {
             TagEnd::Table => {
                 if let Some(table) = self.table.take() {
                     let room = self.room();
-                    self.add(layout::table(&table.alignments, table.rows, room));
+                    let first = self.line_at(range.start);
+                    let lines = layout::table(&table.alignments, table.rows, room).into_iter();
+                    // Below the names is a line that only says how the columns look.
+                    let lines = lines.map(|(row, line)| (first + row + usize::from(row > 0), line));
+                    self.add(lines.collect());
                 }
                 self.finish(range);
             }
@@ -456,6 +494,7 @@ impl Formatter<'_> {
         }
         if self.current.is_empty() && self.table.is_none() {
             self.reach(range.start);
+            self.current_line = self.line_at(range.start);
             if self.containers.is_empty() {
                 let line = self.source[..range.start]
                     .rfind('\n')
@@ -482,7 +521,8 @@ impl Formatter<'_> {
     fn flush(&mut self) {
         if !self.current.is_empty() && self.table.is_none() {
             let current = std::mem::take(&mut self.current);
-            self.add(layout::wrap(&current, self.room()));
+            let lines = layout::wrap(&current, self.room()).into_iter();
+            self.add(lines.map(|line| (self.current_line, line)).collect());
         }
     }
 
@@ -493,7 +533,9 @@ impl Formatter<'_> {
         let between = self.source.get(self.position..offset).unwrap_or_default();
         let breaks = between.matches('\n').count();
         if !self.lines.is_empty() {
-            self.add(vec![Vec::new(); breaks.saturating_sub(1)]);
+            let first = self.line_at(self.position) + 1;
+            let empty = (first..).take(breaks.saturating_sub(1));
+            self.add(empty.map(|line| (line, Vec::new())).collect());
         }
         self.position = self.position.max(offset);
     }
@@ -511,10 +553,17 @@ impl Formatter<'_> {
         self.position = self.position.max(range.start + length);
     }
 
-    /// Adds finished lines, with what the containers put before them.
-    fn add(&mut self, lines: Vec<Spans>) {
+    /// The number of the line with this place in the source.
+    fn line_at(&self, offset: usize) -> usize {
+        self.breaks.partition_point(|end| *end < offset)
+    }
+
+    /// Adds finished lines with their origins, and with what the containers put before them.
+    fn add(&mut self, lines: Vec<(usize, Spans)>) {
         let hidden = self.hidden_containers();
-        for line in lines {
+        for (origin, line) in lines {
+            let last = self.origins.last().copied().unwrap_or(0);
+            self.origins.push(origin.max(last));
             let mut spans = Vec::new();
             for (index, container) in self.containers.iter_mut().enumerate() {
                 let start = match container {

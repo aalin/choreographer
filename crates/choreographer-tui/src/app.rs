@@ -3,6 +3,7 @@
 use crate::board::{Board, Cards, Step};
 use crate::form::{Form, Outcome, Purpose};
 use crate::graph::{Direction, Layout};
+use crate::links::Address;
 use crate::markdown::Markdown;
 use crate::mouse::{Area, Hits, Target};
 use crate::panes::{Columns, Pane, Panes};
@@ -45,11 +46,18 @@ pub enum Message {
     Connected,
     Disconnected,
     ConnectFailed(String),
+    /// The program that opens links failed.
+    NotOpened {
+        address: Address,
+        error: String,
+    },
 }
 
 #[derive(Debug, PartialEq, Eq)]
 pub enum Action {
     Send(Command),
+    /// Open a link in the browser.
+    Open(Address),
     Quit,
     /// Connect again, and start the daemon if `start` is set.
     Reconnect {
@@ -79,6 +87,8 @@ pub enum Confirm {
     Approve(AssignmentId, String),
     /// Leave the review and lose its comments.
     LeaveReview(AssignmentId),
+    /// Open a link whose text does not say where it leads.
+    Open(Address),
 }
 
 /// What the user looks at. The work on a task follows from the task.
@@ -103,6 +113,15 @@ pub enum View {
     Review,
     /// The plan, or what a proposal would make of it.
     Graph,
+}
+
+/// A link on which the button was pressed. It opens when the button is released there.
+#[derive(Debug)]
+struct Pressed {
+    position: Position,
+    address: Address,
+    /// The user could read the whole address.
+    is_readable: bool,
 }
 
 /// What the user has to decide about.
@@ -186,6 +205,7 @@ pub struct App {
     dragged: Position,
     /// The button was pressed in the text box, so the mouse selects text.
     selects_text: bool,
+    pressed: Option<Pressed>,
     /// Finished work that was read. Comments stay here while the user looks at something else.
     pub reviews: BTreeMap<AssignmentId, Reviewing>,
     /// The review that was requested last.
@@ -237,6 +257,7 @@ impl App {
             hits: RefCell::default(),
             dragged: Position::ORIGIN,
             selects_text: false,
+            pressed: None,
             reviews: BTreeMap::new(),
             requested: None,
             notice: None,
@@ -290,7 +311,9 @@ impl App {
             Message::Key(key) => self.key(key),
             Message::Mouse(mouse) => self.mouse(mouse),
             Message::Paste(text) => {
-                if let Some(form) = &mut self.form {
+                // A question is open, and the text is no answer to it.
+                let form = self.form.as_mut().filter(|_| self.confirming.is_none());
+                if let Some(form) = form {
                     form.insert(&text);
                 }
                 Vec::new()
@@ -320,6 +343,11 @@ impl App {
                 self.notice = Some(error);
                 Vec::new()
             }
+            Message::NotOpened { address, error } => {
+                let address = address.as_str();
+                self.notice = Some(format!("Could not open {address} because {error}"));
+                Vec::new()
+            }
         }
     }
 
@@ -327,11 +355,15 @@ impl App {
         if key.modifiers.contains(KeyModifiers::CONTROL) && key.code == KeyCode::Char('c') {
             return vec![Action::Quit];
         }
-        if self.form.is_some() && matches!(key.code, KeyCode::PageUp | KeyCode::PageDown) {
+        self.pressed = None;
+        // A question gets the keys first. The text box stays as it is.
+        let writes = self.form.is_some() && self.confirming.is_none();
+        if writes && matches!(key.code, KeyCode::PageUp | KeyCode::PageDown) {
             self.scroll_beside(page(key.code));
             return Vec::new();
         }
-        let outcome = self.form.as_mut().map(|form| form.key(key));
+        let form = self.form.as_mut().filter(|_| writes);
+        let outcome = form.map(|form| form.key(key));
         if outcome == Some(Outcome::Editing) {
             // A notice stays, because it could be missed while writing.
             return Vec::new();
@@ -579,6 +611,7 @@ impl App {
                 self.chosen = Some(View::Output);
                 Vec::new()
             }
+            Confirm::Open(address) => vec![Action::Open(address)],
         }
     }
 
@@ -886,6 +919,7 @@ impl App {
                 self.dragged = position;
                 self.selects_text = false;
                 self.panes.release();
+                self.pressed = None;
                 let target = self.hits.borrow().target(position);
                 match target {
                     // This is about the panes and nothing in them, so everything else stays.
@@ -911,13 +945,34 @@ impl App {
                     }
                     return Vec::new();
                 }
+                // With another key, the click is for the terminal.
+                if self.confirming.is_none() && mouse.modifiers.is_empty() {
+                    self.pressed = self.link_at(position);
+                }
+                if self.pressed.is_some() {
+                    // The user goes on writing after a look at the link.
+                    if self.form.is_none() {
+                        return self.click(area, None);
+                    }
+                    return Vec::new();
+                }
                 return self.click(area, target);
             }
-            MouseEventKind::Up(MouseButton::Left) => self.panes.release(),
+            MouseEventKind::Up(MouseButton::Left) => {
+                self.panes.release();
+                let pressed = self.pressed.take();
+                if let Some(link) = pressed.filter(|link| link.position == position) {
+                    if link.is_readable {
+                        return vec![Action::Open(link.address)];
+                    }
+                    self.confirming = Some(Confirm::Open(link.address));
+                }
+            }
             MouseEventKind::Drag(MouseButton::Left) if self.panes.grabbed().is_some() => {
                 self.panes.drag_to(position.x);
             }
             MouseEventKind::Drag(MouseButton::Left) => {
+                self.pressed.take_if(|link| link.position != position);
                 let from = std::mem::replace(&mut self.dragged, position);
                 if self.selects_text {
                     if let Some(form) = &mut self.form {
@@ -952,6 +1007,16 @@ impl App {
             self.leave();
         }
         self.panes.toggle(pane);
+    }
+
+    fn link_at(&self, position: Position) -> Option<Pressed> {
+        let (mark, text) = self.hits.borrow().link(position)?;
+        let (_, address) = self.markdown.links().find(mark)?;
+        Some(Pressed {
+            position,
+            is_readable: text == address.as_str(),
+            address,
+        })
     }
 
     fn click(&mut self, area: Option<Area>, target: Option<Target>) -> Vec<Action> {

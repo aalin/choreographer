@@ -3,19 +3,20 @@
 use super::state::{self, State};
 use super::{
     SELECTED, UNSENT, cut, draw_growing, draw_lines, draw_message, draw_rows, draw_scrollbar,
-    form_height, from_edge, from_top, is_unsent, message_form, style, usage, wrap,
+    form_height, from_edge, from_top, is_unsent, message_form, style, usage, with_bar, wrap,
 };
 use crate::app::{App, Selection};
 use crate::mouse::Target;
 use crate::panes::Columns;
 use crate::queue::{Queue, ordinal};
 use crate::theme;
-use choreographer_core::graph::{Kind, MilestoneId, Progress, Proposal, Task, TaskId};
+use choreographer_core::graph::{Detail, Kind, MilestoneId, Progress, Proposal, Task, TaskId};
 use choreographer_core::protocol::{ChatMessage, Speaker, TaskState};
 use ratatui::Frame;
 use ratatui::layout::{Constraint, Layout, Rect};
 use ratatui::style::{Style, Stylize};
 use ratatui::text::Line;
+use std::collections::HashSet;
 
 /// A longer message, such as an imported document, is cut.
 const MESSAGE_LINES: usize = 40;
@@ -247,9 +248,11 @@ pub fn draw_task(
         lines.extend(usage.map(|line| line.fg(theme::SECONDARY).into()));
         lines.push(Line::default());
     }
-    let mut add = |heading: &'static str, text: &str| {
+    let plain = |text: &str| wrap(text, width).into_iter().map(Line::from).collect();
+    let formatted = |text: &str| app.markdown.format(text, width).to_vec();
+    let mut add = |heading: &'static str, text: Vec<Line<'static>>| {
         lines.push(heading.fg(theme::HEADING).bold().into());
-        lines.extend(wrap(text, width).into_iter().map(Line::from));
+        lines.extend(text);
         lines.push(Line::default());
     };
     let queue = Queue::new(app);
@@ -269,11 +272,11 @@ pub fn draw_task(
                 reason => reason,
             };
             let release = "It starts only after it is released with H.";
-            add("On hold", &format!("{reason}\n{release}"));
+            add("On hold", plain(&format!("{reason}\n{release}")));
         }
         Some(State::BehindHold(held)) => {
             let held: Vec<_> = held.iter().map(named).collect();
-            add("Waits for what is on hold", &held.join("\n"));
+            add("Waits for what is on hold", plain(&held.join("\n")));
         }
         Some(state) => {
             if let Some(place) = queue.place(task.id) {
@@ -281,32 +284,32 @@ pub fn draw_task(
                 let words = state.words();
                 add(
                     "Starts",
-                    &format!("{place} of {count} coming tasks: {words}"),
+                    plain(&format!("{place} of {count} coming tasks: {words}")),
                 );
             }
         }
         None => {}
     }
     if !task.description.is_empty() {
-        add("Description", &task.description);
+        add("Description", formatted(&task.description));
     }
     if !task.depends_on.is_empty() {
         let needs = task.depends_on.iter().map(named);
-        add("Needs", &needs.collect::<Vec<_>>().join("\n"));
+        add("Needs", plain(&needs.collect::<Vec<_>>().join("\n")));
     }
     if let Some(State::HeldBack(other)) = &state {
         let text = format!("{}\nBoth change the same code.", named(other));
-        add("Waits for", &text);
+        add("Waits for", plain(&text));
     }
     if !task.paths.is_empty() {
         let paths: Vec<_> = task.paths.iter().map(String::as_str).collect();
-        add("Likely changes", &paths.join("\n"));
+        add("Likely changes", plain(&paths.join("\n")));
     }
     match &task.specification {
-        Some(specification) => add("Instructions", specification),
+        Some(specification) => add("Instructions", formatted(specification)),
         None => add(
             "Instructions",
-            "The planner writes it shortly before the task starts.",
+            plain("The planner writes it shortly before the task starts."),
         ),
     }
     if task.agent_review {
@@ -324,7 +327,7 @@ pub fn draw_proposal(
 ) -> Option<&'static str> {
     let width = area.width as usize;
     let mut lines: Vec<Line<'_>> = Vec::new();
-    lines.extend(wrap(&proposal.reason, width).into_iter().map(Line::from));
+    lines.extend(app.markdown.format(&proposal.reason, width).iter().cloned());
     lines.push(Line::default());
     match &proposal.result {
         Err(problem) => {
@@ -348,19 +351,83 @@ pub fn draw_proposal(
                         .into_iter()
                         .map(|line| line.fg(color).bold().into()),
                 );
+                // The bar shows how far the difference reaches, also below a long text.
+                let mut add = |details| lines.extend(with_bar(details, color));
+                let width = width.saturating_sub(2);
                 for detail in &difference.details {
-                    // The heading already shows the title.
-                    if difference.kind == Kind::Added && detail.starts_with("Title: ") {
-                        continue;
+                    match detail {
+                        // The heading already shows the title.
+                        Detail::Line(line)
+                            if difference.kind == Kind::Added && line.starts_with("Title: ") => {}
+                        Detail::Line(line) => {
+                            add(wrap(line, width).into_iter().map(Line::from).collect());
+                        }
+                        Detail::Text { name, text, old } => {
+                            if let Some(name) = name {
+                                add(vec![format!("{name}:").fg(theme::HEADING).bold().into()]);
+                            }
+                            add(text_lines(app, text, old, width));
+                        }
                     }
-                    let detail = wrap(detail, width.saturating_sub(4)).into_iter();
-                    lines.extend(detail.map(|line| Line::from(format!("    {line}"))));
                 }
             }
         }
     }
     let first = from_top(lines.len(), &app.details_scroll, area);
     draw_lines(frame, lines, first, area)
+}
+
+/// A text in a proposal. If it replaces another one, only the lines that are new are shown, but
+/// formatted as a part of the whole text.
+fn text_lines(app: &App, text: &str, old: &str, width: usize) -> Vec<Line<'static>> {
+    let lines = app.markdown.format(text, width);
+    if old.is_empty() {
+        return lines.to_vec();
+    }
+    // Two links with the same address have different marks, and the other way round.
+    let content = |line: &Line<'static>| -> Vec<_> {
+        let spans = line.spans.iter().map(|span| {
+            let mut style = span.style;
+            let link = style.underline_color.take();
+            let link = link.and_then(|mark| app.markdown.links().find(mark));
+            let address = link.map(|(_, address)| address.as_str().to_owned());
+            (span.content.clone(), style, address)
+        });
+        spans.collect()
+    };
+    let old: HashSet<_> = app
+        .markdown
+        .format(old, width)
+        .iter()
+        .map(content)
+        .collect();
+    let more = || Line::from("\u{2026}".fg(theme::QUIET));
+    let mut shown: Vec<Line<'_>> = Vec::new();
+    // What was left out since the last line that is shown.
+    let (mut has_gap, mut has_empty) = (false, false);
+    for line in lines.iter() {
+        if line.width() == 0 {
+            has_empty = true;
+        } else if old.contains(&content(line)) {
+            has_gap = true;
+        } else {
+            if has_gap {
+                shown.push(more());
+            } else if has_empty && !shown.is_empty() {
+                shown.push(Line::default());
+            }
+            shown.push(line.clone());
+            (has_gap, has_empty) = (false, false);
+        }
+    }
+    if shown.is_empty() {
+        let hint = wrap("Nothing new. Something was removed or moved.", width).into_iter();
+        return hint.map(|line| line.fg(theme::SECONDARY).into()).collect();
+    }
+    if has_gap {
+        shown.push(more());
+    }
+    shown
 }
 
 /// The conversation. With three panes, the box for messages is below it.

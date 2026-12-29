@@ -45,8 +45,10 @@ pub fn draw(frame: &mut Frame<'_>, app: &App) {
     let area = frame.area();
     frame.buffer_mut().set_style(area, base);
     app.panes.columns.set(Columns::of(frame.area().width));
+    let (message, _) = footer_message(app, area);
+    let footer_height = message.len() as u16;
     if app.help {
-        let rows = [1, 0, 1].map(|height| match height {
+        let rows = [1, 0, footer_height].map(|height| match height {
             0 => Constraint::Fill(1),
             height => Constraint::Length(height),
         });
@@ -78,7 +80,7 @@ pub fn draw(frame: &mut Frame<'_>, app: &App) {
         Constraint::Fill(1),
         Constraint::Length(notes.len() as u16),
         Constraint::Length(message_height),
-        Constraint::Length(1),
+        Constraint::Length(footer_height),
     ])
     .areas(frame.area());
 
@@ -95,6 +97,7 @@ pub fn draw(frame: &mut Frame<'_>, app: &App) {
         draw_message(frame, app, line);
     }
     draw_footer(frame, app, footer);
+    app.hits.borrow_mut().add_links(frame.buffer_mut());
 }
 
 fn draw_panes(frame: &mut Frame<'_>, app: &App, area: Rect) {
@@ -317,25 +320,53 @@ fn usage(app: &App, assignment: &Assignment) -> Option<String> {
     Some(format!("{} ({})", assignment.usage, runs.join(", ")))
 }
 
-fn question_lines(question: &Question, width: usize) -> Vec<Line<'static>> {
-    let mut lines = wrap(&question.question, width);
+fn question_lines(app: &App, question: &Question, width: usize) -> Vec<Line<'static>> {
+    let width = width.saturating_sub(2);
+    let mut lines = app.markdown.format(&question.question, width).to_vec();
     for (index, option) in question.options.iter().enumerate() {
-        lines.extend(wrap(&format!("  {} {option}", index + 1), width));
+        // The user types the number, so it does not look like a part of the text.
+        let mut number = style::key(&(index + 1).to_string());
+        let indent = number.width();
+        let option = app.markdown.format(option, width.saturating_sub(indent));
+        // An empty option still has its number.
+        let mut option = option.to_vec();
+        if option.is_empty() {
+            option.push(Line::default());
+        }
+        for mut line in option {
+            let empty = Span::raw(" ".repeat(indent));
+            line.spans.insert(0, std::mem::replace(&mut number, empty));
+            lines.push(line);
+        }
     }
     if let Some(recommendation) = &question.recommendation {
-        let text = format!("The planner recommends: {recommendation}");
-        lines.extend(wrap(&text, width));
+        // Something like a list has to start on a line of its own.
+        let gap = if recommendation.contains('\n') {
+            "\n\n"
+        } else {
+            " "
+        };
+        let text = format!("**The planner recommends:**{gap}{recommendation}");
+        lines.extend(app.markdown.format(&text, width).iter().cloned());
     }
     let color = match question.waits_for {
         Respondent::User => theme::NEEDS_YOU,
         Respondent::Planner => {
             let text = "The planner looks at this first, but you can answer too.";
-            lines.extend(wrap(text, width));
+            let text = wrap(text, width).into_iter();
+            lines.extend(text.map(|line| Line::from(line.fg(theme::WORKING))));
             theme::WORKING
         }
     };
-    let lines = lines.into_iter();
-    lines.map(|line| line.fg(color).into()).collect()
+    with_bar(lines, color)
+}
+
+/// Marks all lines of a text with a bar, whose color has a meaning. It takes two columns.
+fn with_bar(mut lines: Vec<Line<'static>>, color: theme::Color) -> Vec<Line<'static>> {
+    for line in &mut lines {
+        line.spans.insert(0, "\u{258e} ".fg(color));
+    }
+    lines
 }
 
 fn form_title(app: &App, form: &Form) -> String {
@@ -424,7 +455,9 @@ fn draw_form(frame: &mut Frame<'_>, app: &App, form: &Form, has_focus: bool, are
         )],
     };
     frame.render_widget(Line::from(spans), title);
-    let (first, count) = form.editor.draw(frame, inner, has_focus);
+    // An open question gets the keys.
+    let has_cursor = has_focus && app.confirming.is_none();
+    let (first, count) = form.editor.draw(frame, inner, has_cursor);
     draw_scrollbar(frame, inner, first, inner.height.into(), count);
     let kind = if has_focus { Area::Form } else { Area::Draft };
     app.hits.borrow_mut().add_area(area, kind);
@@ -612,11 +645,10 @@ fn key(name: &str) -> Option<KeyEvent> {
 
 /// Shows a message and the keys that can be used. The keys are buttons, too.
 fn draw_footer(frame: &mut Frame<'_>, app: &App, area: Rect) {
-    let (message, hints) = footer(app);
-    let mut line = Line::default();
-    if let Some(message) = message {
-        line.push_span(message);
-    }
+    let (mut lines, hints) = footer_message(app, frame.area());
+    let mut line = lines.pop().unwrap_or_default();
+    let [top, area] = Layout::vertical([Constraint::Fill(1), Constraint::Length(1)]).areas(area);
+    frame.render_widget(Paragraph::new(lines), top);
     // The help explains all other keys, so it is always there.
     let has_help = app.form.is_none() && app.confirming.is_none() && !app.help;
     let help_width = if has_help { 8 } else { 0 };
@@ -654,6 +686,38 @@ fn draw_footer(frame: &mut Frame<'_>, app: &App, area: Rect) {
     }
 }
 
+/// The lines of the message at the bottom of a screen, and the hints that follow the last one. An
+/// address must be readable, so a link and a notice can take several lines.
+fn footer_message(app: &App, screen: Rect) -> (Vec<Line<'static>>, Vec<Hint>) {
+    let (message, hints) = footer(app);
+    let Some(message) = message else {
+        return (vec![Line::default()], hints);
+    };
+    let width = usize::from(screen.width);
+    let buttons = hints.iter().map(|(key, text)| style::action(key, text));
+    let buttons: u16 = buttons.map(|button| style::width(&button) + 1).sum();
+    let fits = |text: &str| Span::raw(text).width() + usize::from(buttons) <= width;
+    let is_link = matches!(app.confirming, Some(Confirm::Open(_)));
+    if fits(&message.content) || !(is_link || hints.is_empty()) {
+        return (vec![message.into()], hints);
+    }
+    let mut lines = wrap(message.content.trim_start(), width.saturating_sub(1));
+    let most = usize::from(screen.height / 2).max(2) - usize::from(is_link);
+    if lines.len() > most {
+        let hidden: usize = lines
+            .drain(most - 1..)
+            .map(|line| line.chars().count())
+            .sum();
+        lines.push(format!("... {hidden} more characters"));
+    }
+    if lines.last().is_some_and(|line| !fits(&format!(" {line}"))) {
+        lines.push(String::new());
+    }
+    let lines = lines.into_iter();
+    let lines = lines.map(|line| Span::styled(format!(" {line}"), message.style).into());
+    (lines.collect(), hints)
+}
+
 fn footer(app: &App) -> (Option<Span<'static>>, Vec<Hint>) {
     if let Some(confirm) = &app.confirming {
         let question = match confirm {
@@ -689,6 +753,9 @@ fn footer(app: &App) -> (Option<Span<'static>>, Vec<Hint>) {
             }
             Confirm::LeaveReview(_) => " Leave the review and drop your comments?"
                 .fg(theme::FAILED)
+                .bold(),
+            Confirm::Open(address) => format!(" Open this address? {}", address.as_str())
+                .fg(theme::NEEDS_YOU)
                 .bold(),
         };
         return (Some(question), vec![("y", "yes"), ("n", "no")]);
@@ -2252,6 +2319,469 @@ pub(crate) mod tests {
         }
     }
 
+    /// Work that asks something, with Markdown everywhere.
+    fn asking() -> App {
+        let mut asking = assignment(1, AssignmentState::NeedsInput);
+        asking.question = Some(Question {
+            question: MARKDOWN.into(),
+            options: vec![
+                "Take `argon2`, which is described in [its **docs**](https://c.example)".into(),
+                "- a list".into(),
+                String::new(),
+            ],
+            waits_for: Respondent::User,
+            recommendation: Some("the *first*".into()),
+        });
+        working(vec![asking])
+    }
+
+    /// Screens with Markdown in all places but the conversation.
+    fn formatted() -> Vec<(&'static str, App)> {
+        let mut task = proposing();
+        task.plan.proposals.clear();
+        task.plan.graph.tasks[0].description = MARKDOWN.into();
+        press(&mut task, 'j');
+        let mut instructions = proposing();
+        instructions.plan.proposals.clear();
+        let task_with = &mut instructions.plan.graph.tasks[0];
+        task_with.description.clear();
+        task_with.specification = Some(MARKDOWN.into());
+        press(&mut instructions, 'j');
+        let mut reason = proposing();
+        reason.plan.proposals[0].reason = MARKDOWN.into();
+        let mut proposal = proposing();
+        proposal.plan.proposals[0].result.as_mut().unwrap().tasks[1].description = MARKDOWN.into();
+        let mut summary = working(vec![assignment(1, AssignmentState::Done)]);
+        summary.assignments[0].summary = Some(MARKDOWN.into());
+        let mut output = working(vec![assignment(1, AssignmentState::Running)]);
+        output.activity = vec![MARKDOWN.into()];
+        let mut review = working(vec![assignment(1, AssignmentState::InReview)]);
+        review.assignments[0].summary = Some(MARKDOWN.into());
+        let review = crate::app::tests::reviewed(review, 1);
+        vec![
+            ("description", task),
+            ("instructions", instructions),
+            ("reason", reason),
+            ("proposal", proposal),
+            ("summary", summary),
+            ("output", output),
+            ("review", review),
+            ("question", asking()),
+        ]
+    }
+
+    /// The texts of the rows.
+    fn texts(rows: &[Vec<ratatui::buffer::Cell>]) -> Vec<String> {
+        let rows = rows.iter();
+        rows.map(|row| row.iter().map(ratatui::buffer::Cell::symbol).collect())
+            .collect()
+    }
+
+    #[test]
+    fn markdown_is_formatted_in_all_places() {
+        for (place, app) in formatted() {
+            for (width, height) in [(200, 60), (120, 60), (80, 60)] {
+                let rows = cells(&app, width, height);
+                let shown = texts(&rows).join("\n");
+                for text in [
+                    "Title",
+                    "Some bold, italic, old and code, and",
+                    "1. one",
+                    "   [x] nested",
+                    "\u{2503} quoted",
+                    "\u{2502} let code = 1;",
+                    "a    \u{2502} 1",
+                ] {
+                    assert!(shown.contains(text), "{text} in the {place}:\n{shown}");
+                }
+                let mut cells = rows.iter().flatten();
+                assert!(
+                    cells.any(|cell| theme::link_number(cell.underline_color).is_some()),
+                    "{place}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn an_option_keeps_its_number_and_a_color_marks_who_has_to_answer() {
+        let app = asking();
+        let rows = cells(&app, 80, 60);
+        let texts = texts(&rows);
+        let find = |text: &str| {
+            let row = texts.iter().position(|row| row.contains(text));
+            row.unwrap_or_else(|| panic!("{text} in {texts:#?}"))
+        };
+        for (text, number) in [
+            ("1 Take argon2, which", "1"),
+            ("2 \u{2022} a list", "2"),
+            ("\u{258e}  3 ", "3"),
+        ] {
+            let row = &rows[find(text)];
+            let cell = row.iter().rfind(|cell| cell.symbol() == number).unwrap();
+            assert_eq!(cell.fg, theme::KEY, "{text}");
+        }
+        let marks = rows.iter().flatten().filter(|c| c.symbol() == "\u{258e}");
+        assert!(marks.clone().count() > 10);
+        assert!(marks.clone().all(|cell| cell.fg == theme::NEEDS_YOU));
+        find("The planner recommends: the first");
+        let text = &rows[find("Some bold")];
+        let cell = text.iter().rfind(|cell| cell.symbol() == "S").unwrap();
+        assert_eq!(cell.fg, theme::TEXT, "a long text is easy to read");
+    }
+
+    #[test]
+    fn tools_commands_and_errors_in_the_output_stay_plain() {
+        let mut app = working(vec![assignment(1, AssignmentState::Failed)]);
+        app.assignments[0].problem = Some("**It** broke in `x`".into());
+        let plain = [
+            "> Bash: ls **/*.rs `x`",
+            "$ test *a* _b_",
+            "Turn failed: `x` **y**",
+            "Turn ended. Not allowed: Shell: echo *a*",
+        ];
+        app.activity = plain.map(Into::into).to_vec();
+        app.activity.push("I **did** it".into());
+        let shown = sized(&app, 120, 30);
+        for text in plain {
+            assert!(shown.contains(text), "{text} in\n{shown}");
+        }
+        assert!(shown.contains("**It** broke in `x`"), "{shown}");
+        assert!(shown.contains("I did it"), "{shown}");
+        let rows = cells(&app, 120, 30);
+        let texts = texts(&rows);
+        let tool = texts.iter().position(|row| row.contains("> Bash")).unwrap();
+        let start = rows[tool].iter().position(|cell| cell.symbol() == ">");
+        assert_eq!(rows[tool][start.unwrap()].fg, theme::QUIET);
+    }
+
+    #[test]
+    fn a_changed_text_in_a_proposal_shows_what_is_new_as_a_part_of_the_whole() {
+        let mut app = proposing();
+        let old = "Intro\n\n- one\n- two\n\n```\nlet a = 1;\nlet b = 2;\n```\n\n\
+                   [docs](https://a.example)";
+        let new = "Intro\n\n- one\n- two\n  - *new* point\n\n```\nlet a = 1;\nlet b = 3;\n```\n\n\
+                   [docs](https://b.example)";
+        app.plan.graph.tasks[0].specification = Some(old.into());
+        let set = |app: &mut App, text: &str| {
+            let next = app.plan.proposals[0].result.as_mut().unwrap();
+            next.tasks[0].specification = Some(text.into());
+        };
+        set(&mut app, new);
+        let shown = sized(&app, 120, 40);
+        for text in [
+            "~ 1 Base",
+            "\u{258e} Specification:",
+            "\u{258e} \u{2026}",
+            "\u{258e}   \u{2022} new point",
+            "\u{258e} \u{2502} let b = 3;",
+            // It leads to another place, although the text is the same.
+            "\u{258e} docs",
+            "+ 2 Extra",
+        ] {
+            assert!(shown.contains(text), "{text} in\n{shown}");
+        }
+        for text in ["Intro", "let a", "let b = 2", "```"] {
+            assert!(!shown.contains(text), "{text} in\n{shown}");
+        }
+        set(&mut app, "Intro\n\n- one");
+        let shown = sized(&app, 120, 40);
+        assert!(shown.contains("Something was removed"), "{shown}");
+    }
+
+    #[test]
+    fn a_summary_in_a_review_can_be_read_line_by_line() {
+        let mut app = working(vec![assignment(1, AssignmentState::InReview)]);
+        let steps: Vec<_> = (1..=40).map(|step| format!("- step `{step}`")).collect();
+        let summary = format!("```\nfirst\n```\n{}", steps.join("\n"));
+        app.assignments[0].summary = Some(summary);
+        let mut app = crate::app::tests::reviewed(app, 1);
+        press(&mut app, '2');
+        assert!(sized(&app, 90, 20).contains("\u{2502} first"));
+        (0..30).for_each(|_| drop(press(&mut app, 'j')));
+        let rows = cells(&app, 90, 20);
+        let texts = texts(&rows);
+        // No row is empty, so 30 steps lead from the code to the 30th point.
+        let row = texts
+            .iter()
+            .position(|row| row.contains("\u{2022} step 30"));
+        let row = &rows[row.unwrap_or_else(|| panic!("{texts:#?}"))];
+        assert!(row.iter().any(|cell| cell.bg == theme::CURSOR));
+    }
+
+    /// Presses and releases the button at the start of a text, and says what happened after each.
+    fn press_link(app: &mut App, size: (u16, u16), text: &str) -> [Vec<Action>; 2] {
+        let rows = texts(&cells(app, size.0, size.1));
+        let found = rows.iter().enumerate().find_map(|(row, line)| {
+            let start = line.find(text)?;
+            Some((line[..start].chars().count() as u16, row as u16))
+        });
+        let place = found.unwrap_or_else(|| panic!("{text} is missing in\n{rows:#?}"));
+        [MouseEventKind::Down, MouseEventKind::Up]
+            .map(|kind| app.update(at(place, kind(MouseButton::Left))))
+    }
+
+    fn at((column, row): (u16, u16), kind: MouseEventKind) -> Message {
+        let modifiers = KeyModifiers::NONE;
+        Message::Mouse(MouseEvent {
+            kind,
+            column,
+            row,
+            modifiers,
+        })
+    }
+
+    fn opens(address: &str) -> [Vec<Action>; 2] {
+        let address = crate::links::Address::new(address).unwrap();
+        [Vec::new(), vec![Action::Open(address)]]
+    }
+
+    const NOTHING: [Vec<Action>; 2] = [Vec::new(), Vec::new()];
+    const SIZE: (u16, u16) = (120, 40);
+
+    /// A conversation with one message.
+    fn chat(text: &str) -> App {
+        let mut app = opened(ProjectState::Active, &[]);
+        says(&mut app, 1, Speaker::Planner, text);
+        press(&mut app, '3');
+        app
+    }
+
+    #[test]
+    fn a_click_on_an_address_opens_it_everywhere() {
+        for (place, mut app) in formatted() {
+            let (address, size) = ("https://b.example/a/long/path/that/wraps.", (200, 60));
+            let address = address.trim_end_matches('.');
+            // The part at the start of a line is a part of the same link.
+            let clicked = press_link(&mut app, size, "https://b.example/");
+            assert_eq!(clicked, opens(address), "{place}");
+            assert!(app.form.is_none() && app.confirming.is_none(), "{place}");
+        }
+        let mut app = chat("See https://a.example/x");
+        press(&mut app, '1');
+        assert_eq!(
+            press_link(&mut app, SIZE, "https://a"),
+            opens("https://a.example/x")
+        );
+        assert_eq!(app.panes.focused(), Pane::Planner);
+    }
+
+    #[test]
+    fn a_click_on_another_text_shows_the_address_and_asks() {
+        let address = "https://a.example/docs";
+        for answer in ['y', 'n'] {
+            for by_mouse in [true, false] {
+                let mut app = chat(&format!("Read [https://good.example]({address}) now"));
+                let clicked = press_link(&mut app, SIZE, "https://good");
+                assert_eq!(clicked, NOTHING);
+                let shown = sized(&app, SIZE.0, SIZE.1);
+                let question = format!(" Open this address? {address}  y yes   n no ");
+                assert!(shown.contains(&question), "{shown}");
+                let actions = if by_mouse {
+                    let (x, _, y) =
+                        button(&app, SIZE, if answer == 'y' { " y yes " } else { " n no " });
+                    app.update(at((x, y), MouseEventKind::Down(MouseButton::Left)))
+                } else {
+                    press(&mut app, answer)
+                };
+                let [none, open] = opens(address);
+                assert_eq!(actions, if answer == 'y' { open } else { none });
+                assert_eq!(app.confirming, None);
+            }
+        }
+    }
+
+    #[test]
+    fn an_address_on_several_lines_opens_only_if_all_of_it_can_be_read() {
+        let address = format!("https://a.example/{}/end", "long/".repeat(30));
+        let mut app = chat(&format!("{address}\n\nafter"));
+        assert_eq!(press_link(&mut app, SIZE, "https://a"), opens(&address));
+        assert_eq!(press_link(&mut app, SIZE, "/end"), opens(&address));
+
+        // Its start is not visible any more.
+        let mut app = chat(&format!("{address}{}", "\n\nafter".repeat(15)));
+        assert!(!sized(&app, SIZE.0, SIZE.1).contains("https://"));
+        assert_eq!(press_link(&mut app, SIZE, "/end"), NOTHING);
+        assert!(matches!(app.confirming, Some(Confirm::Open(_))));
+        // The question shows all of it, on several lines, and still has its buttons.
+        let shown = texts(&cells(&app, 80, 24));
+        let start = shown
+            .iter()
+            .position(|row| row.contains(" Open this address?"));
+        let question = shown[start.unwrap()..].concat().replace(' ', "");
+        assert!(question.contains(&address), "{shown:#?}");
+        assert!(question.ends_with("yyesnno"), "{shown:#?}");
+
+        // The same address twice is two links.
+        let mut app = chat("https://a.example\nhttps://a.example");
+        assert_eq!(
+            press_link(&mut app, SIZE, "https://a"),
+            opens("https://a.example")
+        );
+    }
+
+    #[test]
+    fn a_text_that_only_looks_like_the_address_does_not_open_it() {
+        // The first letter is Cyrillic.
+        let mut app = chat("https://\u{430}pple.example");
+        assert_eq!(press_link(&mut app, SIZE, "https://"), NOTHING);
+        let shown = sized(&app, SIZE.0, SIZE.1);
+        assert!(
+            shown.contains("https://%D0%B0pple.example  y yes"),
+            "{shown}"
+        );
+    }
+
+    #[test]
+    fn a_very_long_address_leaves_room_for_the_buttons() {
+        let mut app = chat(&format!("[x](https://a.example/{})", "a".repeat(1900)));
+        press_link(&mut app, (80, 24), "x ");
+        let shown = sized(&app, 80, 24);
+        assert!(shown.contains(" more characters  y yes   n no "), "{shown}");
+        assert!(shown.contains(" https://a.example/aaa"), "{shown}");
+    }
+
+    #[test]
+    fn links_do_not_react_while_a_question_is_open() {
+        let mut app = chat("https://a.example and [docs](https://b.example)");
+        press(&mut app, 'S');
+        assert_eq!(press_link(&mut app, SIZE, "https://a"), NOTHING);
+        assert_eq!(app.confirming, None, "the click has closed the question");
+        // The click that closes the question about a link does not open the link again.
+        press_link(&mut app, SIZE, "docs");
+        assert!(app.confirming.is_some());
+        assert_eq!(press_link(&mut app, SIZE, "docs"), NOTHING);
+        assert_eq!(app.confirming, None);
+        // The question came while the button was down.
+        let row = texts(&cells(&app, SIZE.0, SIZE.1));
+        let row = row
+            .iter()
+            .position(|row| row.contains("https://a"))
+            .unwrap() as u16;
+        let place = (100, row);
+        let button = MouseButton::Left;
+        app.update(at(place, MouseEventKind::Down(button)));
+        press(&mut app, 'S');
+        assert_eq!(app.update(at(place, MouseEventKind::Up(button))), []);
+        assert_eq!(app.confirming, Some(Confirm::Stop));
+    }
+
+    #[test]
+    fn only_a_plain_click_opens_a_link() {
+        let mut app = chat("https://a.example/some/path");
+        let rows = texts(&cells(&app, SIZE.0, SIZE.1));
+        let row = rows
+            .iter()
+            .position(|row| row.contains("https://a"))
+            .unwrap();
+        let column = rows[row][..rows[row].find("https").unwrap()]
+            .chars()
+            .count();
+        let (start, next) = ((column as u16, row as u16), (column as u16 + 1, row as u16));
+        let button = MouseButton::Left;
+        for (events, expected) in [
+            (
+                vec![
+                    (start, MouseEventKind::Down(button)),
+                    (start, MouseEventKind::Up(button)),
+                ],
+                1,
+            ),
+            // It was a drag, even if it ends where it started.
+            (
+                vec![
+                    (start, MouseEventKind::Down(button)),
+                    (next, MouseEventKind::Drag(button)),
+                    (start, MouseEventKind::Drag(button)),
+                    (start, MouseEventKind::Up(button)),
+                ],
+                0,
+            ),
+            (
+                vec![
+                    (start, MouseEventKind::Down(button)),
+                    (next, MouseEventKind::Up(button)),
+                ],
+                0,
+            ),
+            (vec![(start, MouseEventKind::Up(button))], 0),
+        ] {
+            let events = events.into_iter();
+            let actions = events.flat_map(|(place, kind)| app.update(at(place, kind)));
+            assert_eq!(actions.count(), expected);
+        }
+        // With a key, the click belongs to the terminal.
+        for kind in [MouseEventKind::Down(button), MouseEventKind::Up(button)] {
+            let actions = app.update(Message::Mouse(MouseEvent {
+                kind,
+                column: start.0,
+                row: start.1,
+                modifiers: KeyModifiers::CONTROL,
+            }));
+            assert_eq!(actions, []);
+        }
+    }
+
+    #[test]
+    fn a_border_that_is_dragged_over_a_link_opens_nothing() {
+        let address = "https://a.example/a/long/path/that/needs/more/than/one/line";
+        let mut app = chat(address);
+        let rows = texts(&cells(&app, SIZE.0, SIZE.1));
+        let row = rows.iter().position(|line| line.contains("https://a"));
+        let row = row.unwrap() as u16;
+        for (from, to) in [(81, 75), (75, 84)] {
+            sized(&app, SIZE.0, SIZE.1);
+            app.update(at((from, 20), MouseEventKind::Down(MouseButton::Left)));
+            assert_eq!(app.panes.grabbed(), Some(Pane::Planner));
+            for kind in [MouseEventKind::Drag, MouseEventKind::Up] {
+                assert_eq!(app.update(at((to, row), kind(MouseButton::Left))), []);
+                sized(&app, SIZE.0, SIZE.1);
+            }
+            assert_eq!(app.panes.grabbed(), None);
+            assert!(app.confirming.is_none());
+            assert_eq!(app.panes.widths(SIZE.0).1, SIZE.0 - to - 1);
+            // The link is found where it is now.
+            assert_eq!(press_link(&mut app, SIZE, "https://a"), opens(address));
+        }
+    }
+
+    #[test]
+    fn a_link_leaves_the_text_box_alone() {
+        let mut app = chat("https://a.example and [docs](https://b.example)");
+        press(&mut app, 'm');
+        app.update(Message::Paste("My text".into()));
+        let has_text = |app: &App| {
+            app.form
+                .as_ref()
+                .is_some_and(|form| form.text() == "My text")
+        };
+        assert_eq!(
+            press_link(&mut app, SIZE, "https://a"),
+            opens("https://a.example")
+        );
+        assert!(has_text(&app));
+        for (answer, expected) in [('n', 0), ('y', 1)] {
+            press_link(&mut app, SIZE, "docs");
+            app.update(Message::Paste("not here".into()));
+            assert_eq!(press(&mut app, answer).len(), expected);
+            assert!(has_text(&app), "the key was for the question");
+        }
+    }
+
+    #[test]
+    fn a_link_that_cannot_be_opened_is_shown_with_the_reason() {
+        let mut app = chat("Text");
+        let address = format!("https://a.example/{}end", "long/".repeat(20));
+        app.update(Message::NotOpened {
+            address: crate::links::Address::new(&address).unwrap(),
+            error: "xdg-open cannot be started: not found".into(),
+        });
+        let shown = texts(&cells(&app, 80, 24)).concat().replace(' ', "");
+        assert!(shown.contains("Couldnotopen"), "{shown}");
+        assert!(shown.contains(&address), "{shown}");
+        assert!(shown.contains("notfound"), "{shown}");
+    }
+
     /// Many different screens.
     fn screens() -> Vec<App> {
         use AssignmentState::{Cancelled, Done, Failed, InReview, NeedsInput, Queued, Running};
@@ -2324,6 +2854,7 @@ pub(crate) mod tests {
             review.update(Message::Key(KeyCode::Enter.into()));
             apps.push(review);
         }
+        apps.extend(formatted().into_iter().map(|(_, app)| app));
         for (state, steps) in [(ProjectState::Active, 0), (ProjectState::Paused, 2)] {
             for has_tasks in [true, false] {
                 let mut board = match has_tasks {

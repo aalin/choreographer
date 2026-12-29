@@ -419,6 +419,33 @@ fn any_text_can_be_formatted() {
 }
 
 #[test]
+fn every_line_knows_where_it_comes_from() {
+    let source = "# One\n\n\ntwo words\n- a\n  - b\n\n```rust\nx\n\ny\n```\n|N|M|\n|-|-|\n|1|2|\n|3|4|\n\n\
+                  [r]: https://a.example\n    code\n\n---\nend";
+    let origins = |width| Markdown::default().format_with_origins(source, width);
+    let (lines, found) = origins(80);
+    let shown: Vec<_> = lines.iter().map(ToString::to_string).collect();
+    let shown = shown
+        .iter()
+        .map(|line| line.trim_matches([' ', '\u{2502}']).to_owned());
+    let shown: Vec<_> = shown.zip(found.iter().copied()).collect();
+    let source: Vec<_> = source.lines().collect();
+    for (line, origin) in &shown {
+        let word = line.split(' ').next_back().unwrap_or_default();
+        let is_rule = line.contains('\u{2500}');
+        assert!(is_rule || source[*origin].contains(word), "{shown:?}");
+        assert_eq!(line.is_empty(), source[*origin].is_empty(), "{shown:?}");
+    }
+    // A narrow pane shows the same lines of the source.
+    let mut narrow = origins(6).1.to_vec();
+    narrow.dedup();
+    assert_eq!(narrow, visible_lines(&source.join("\n")));
+    // Not the fences and the line below the names.
+    let hidden = (0..source.len()).filter(|line| !narrow.contains(line));
+    assert_eq!(hidden.collect::<Vec<_>>(), [7, 11, 13]);
+}
+
+#[test]
 fn a_text_is_formatted_once_and_forgotten_when_it_is_not_drawn() {
     let markdown = Markdown::default();
     let format = || markdown.format("[a](https://a.example)", 40);

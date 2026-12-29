@@ -32,7 +32,7 @@ pub fn draw_review(frame: &mut Frame<'_>, app: &App, reviewing: &Reviewing, area
         _ => None,
     });
     let drafts: BTreeMap<_, _> = drafts.collect();
-    let row_with_comment = |index| row_with_comment(reviewing, &drafts, index, width);
+    let row_with_comment = |index| row_with_comment(app, reviewing, &drafts, index, width);
     let mut top = reviewing.top.get().min(cursor);
     let mut used = 0;
     for index in (top..=cursor).rev() {
@@ -82,12 +82,13 @@ pub fn draw_review(frame: &mut Frame<'_>, app: &App, reviewing: &Reviewing, area
 
 /// `drafts` are the unsent comments by row.
 fn row_with_comment(
+    app: &App,
     reviewing: &Reviewing,
     drafts: &BTreeMap<usize, String>,
     index: usize,
     width: usize,
 ) -> Vec<Line<'static>> {
-    let mut lines = row_lines(reviewing, index, width);
+    let mut lines = row_lines(app, reviewing, index, width);
     if index == reviewing.cursor {
         lines = lines
             .into_iter()
@@ -114,9 +115,25 @@ fn row_with_comment(
     lines
 }
 
-fn row_lines(reviewing: &Reviewing, index: usize, width: usize) -> Vec<Line<'static>> {
+/// The part of the formatted summary that belongs to a row.
+fn summary_lines(
+    app: &App,
+    reviewing: &Reviewing,
+    index: usize,
+    width: usize,
+) -> Vec<Line<'static>> {
+    let (lines, origins) = (app.markdown).format_with_origins(&reviewing.summary, width);
+    let start = |index: usize| match reviewing.summary_lines.get(index) {
+        Some(line) => origins.partition_point(|origin| origin < line),
+        None => lines.len(),
+    };
+    lines[start(index)..start(index + 1)].to_vec()
+}
+
+fn row_lines(app: &App, reviewing: &Reviewing, index: usize, width: usize) -> Vec<Line<'static>> {
     let row = &reviewing.rows[index];
     let (sign, color, style) = match row.kind {
+        Kind::Summary => return summary_lines(app, reviewing, index, width),
         Kind::Text => return plain(&row.text, width, Style::new()),
         Kind::Passed => return plain(&row.text, width, Style::new().fg(theme::DONE)),
         Kind::Failed => return plain(&row.text, width, Style::new().fg(theme::FAILED)),

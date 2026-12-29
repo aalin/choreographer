@@ -120,8 +120,12 @@ pub fn wrap_code(line: &str, style: Style, width: usize) -> Vec<Spans> {
 }
 
 /// Draws a table, whose first row is the heading. If its columns do not fit, every row becomes a
-/// list of its values with their names.
-pub fn table(alignments: &[Alignment], mut rows: Vec<Vec<Spans>>, room: usize) -> Vec<Spans> {
+/// list of its values with their names. Returns the number of the row with each line.
+pub fn table(
+    alignments: &[Alignment],
+    mut rows: Vec<Vec<Spans>>,
+    room: usize,
+) -> Vec<(usize, Spans)> {
     let count = rows.iter().map(Vec::len).max().unwrap_or(0);
     if count == 0 {
         return Vec::new();
@@ -161,9 +165,8 @@ pub fn table(alignments: &[Alignment], mut rows: Vec<Vec<Spans>>, room: usize) -
         // Without a line, it would not be clear where a row of several lines ends.
         if index == 1 || (index > 1 && !is_tight) {
             let parts: Vec<_> = widths.iter().map(|w| "\u{2500}".repeat(*w)).collect();
-            lines.push(vec![
-                parts.join("\u{2500}\u{253c}\u{2500}").fg(theme::SECONDARY),
-            ]);
+            let line = parts.join("\u{2500}\u{253c}\u{2500}");
+            lines.push((index - 1, vec![line.fg(theme::SECONDARY)]));
         }
         let cells = widths.iter().enumerate();
         let cells = cells.map(|(index, width)| row.get(index).map(|cell| wrap(cell, *width)));
@@ -187,21 +190,26 @@ pub fn table(alignments: &[Alignment], mut rows: Vec<Vec<Spans>>, room: usize) -
                     spans.push(" ".repeat(free - left).into());
                 }
             }
-            lines.push(spans);
+            lines.push((index, spans));
         }
     }
     lines
 }
 
-fn records(rows: &[Vec<Spans>], room: usize) -> Vec<Spans> {
+fn records(rows: &[Vec<Spans>], room: usize) -> Vec<(usize, Spans)> {
     const INDENT: usize = 2;
     let (names, rows) = rows.split_at(1);
     let mut lines = Vec::new();
     // Without any row, the names are all there is.
-    let rows = if rows.is_empty() { names } else { rows };
-    for (index, row) in rows.iter().enumerate() {
-        if index > 0 {
-            lines.push(vec!["\u{2500}".repeat(room).fg(theme::SECONDARY)]);
+    let (first, rows) = if rows.is_empty() {
+        (0, names)
+    } else {
+        (1, rows)
+    };
+    for (index, row) in (first..).zip(rows) {
+        if index > first {
+            let line = "\u{2500}".repeat(room).fg(theme::SECONDARY);
+            lines.push((index - 1, vec![line]));
         }
         for (column, cell) in row.iter().enumerate().filter(|(_, cell)| !cell.is_empty()) {
             let name = names[0].get(column).filter(|name| !name.is_empty());
@@ -211,14 +219,14 @@ fn records(rows: &[Vec<Spans>], room: usize) -> Vec<Spans> {
                 spans.push(": ".bold());
             }
             spans.extend(cell.iter().cloned());
-            for (index, mut line) in wrap(&spans, room.saturating_sub(INDENT))
+            for (part, mut line) in wrap(&spans, room.saturating_sub(INDENT))
                 .into_iter()
                 .enumerate()
             {
-                if index > 0 {
+                if part > 0 {
                     line.insert(0, " ".repeat(INDENT).into());
                 }
-                lines.push(line);
+                lines.push((index, line));
             }
         }
     }

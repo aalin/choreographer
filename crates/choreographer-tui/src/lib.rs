@@ -14,6 +14,7 @@ mod links;
 mod markdown;
 mod mouse;
 mod notify;
+mod opener;
 mod panes;
 mod queue;
 mod review;
@@ -167,6 +168,14 @@ fn run_in(paths: &Paths, client: Client, path: PathBuf, notifier: &mut Notifier)
                     if stops {
                         app.stop_request = sent;
                     }
+                }
+                Action::Open(address) => {
+                    let outbox = outbox.clone();
+                    opener::open(&address.clone(), move |error| {
+                        let message = Message::NotOpened { address, error };
+                        // Nobody receives it if the TUI has ended.
+                        let _ = outbox.send(Input::Message(message));
+                    });
                 }
                 Action::Reconnect { start } => {
                     sender = None;

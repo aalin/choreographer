@@ -447,27 +447,65 @@ pub enum Kind {
 pub struct Difference {
     pub kind: Kind,
     pub title: String,
-    pub details: Vec<String>,
+    pub details: Vec<Detail>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Detail {
+    /// Something in one line.
+    Line(String),
+    /// Markdown that somebody wrote.
+    Text {
+        /// Nothing if it is the description.
+        name: Option<&'static str>,
+        text: String,
+        /// The text that it replaces. Empty if there was none.
+        old: String,
+    },
+}
+
+impl Detail {
+    fn text(name: Option<&'static str>, text: &str) -> Option<Self> {
+        let (text, old) = (text.to_owned(), String::new());
+        (!text.is_empty()).then_some(Self::Text { name, text, old })
+    }
+
+    /// Returns nothing if `all` has the same. Otherwise a text gets the one that it replaces.
+    fn changed_since(mut self, all: &[Self]) -> Option<Self> {
+        if all.contains(&self) {
+            return None;
+        }
+        if let Self::Text { name, old, .. } = &mut self {
+            let before = all.iter().find_map(|detail| match detail {
+                Self::Text {
+                    name: other, text, ..
+                } if other == name => Some(text),
+                _ => None,
+            });
+            *old = before.cloned().unwrap_or_default();
+        }
+        Some(self)
+    }
 }
 
 impl Graph {
     /// What changes when `next` replaces this graph.
     pub fn differences(&self, next: &Graph) -> Vec<Difference> {
         let mut found = Vec::new();
-        let mut note = |old: Option<Vec<String>>,
-                        new: Option<Vec<String>>,
+        let mut note = |old: Option<Vec<Detail>>,
+                        new: Option<Vec<Detail>>,
                         title: String,
                         more: Vec<String>| {
             let (kind, mut details) = match (old, new) {
                 (None, Some(new)) => (Kind::Added, new),
                 (Some(_), None) => (Kind::Removed, Vec::new()),
                 (Some(old), Some(new)) if old != new || !more.is_empty() => {
-                    let changed = new.into_iter().filter(|line| !old.contains(line));
+                    let changed = new.into_iter().filter_map(|new| new.changed_since(&old));
                     (Kind::Changed, changed.collect())
                 }
                 _ => return,
             };
-            details.extend(more);
+            details.extend(more.into_iter().map(Detail::Line));
             found.push(Difference {
                 kind,
                 title,
@@ -475,8 +513,8 @@ impl Graph {
             });
         };
         let describe = |milestone: &Milestone| {
-            let goal = Some(milestone.goal.clone()).filter(|goal| !goal.is_empty());
-            let title = format!("Title: {}", milestone.title);
+            let goal = Detail::text(None, &milestone.goal);
+            let title = Detail::Line(format!("Title: {}", milestone.title));
             goal.into_iter().chain([title]).collect::<Vec<_>>()
         };
         for new in &next.milestones {
@@ -561,38 +599,40 @@ impl Graph {
         moved
     }
 
-    fn describe(&self, task: &Task) -> Vec<String> {
+    fn describe(&self, task: &Task) -> Vec<Detail> {
         let mut lines = Vec::new();
         let milestone = self
             .milestones
             .iter()
             .find(|m| Some(m.id) == task.milestone);
         if let Some(milestone) = milestone {
-            lines.push(format!("In {}", milestone.title));
+            lines.push(Detail::Line(format!("In {}", milestone.title)));
         }
         if !task.depends_on.is_empty() {
             let needs = task.depends_on.iter().map(|id| {
                 let title = self.task(*id).map_or("", |task| &task.title);
                 format!("{} {title}", id.0)
             });
-            lines.push(format!("Needs: {}", needs.collect::<Vec<_>>().join(", ")));
+            let needs = needs.collect::<Vec<_>>().join(", ");
+            lines.push(Detail::Line(format!("Needs: {needs}")));
         }
         if let Some(reason) = &task.on_hold {
             let mut text = on_hold(reason);
             text.replace_range(..1, "O");
-            lines.push(text);
+            lines.push(Detail::Line(text));
         }
-        lines.extend(task.description.lines().map(str::to_owned));
-        if let Some(specification) = &task.specification {
-            lines.push("Specification:".into());
-            lines.extend(specification.lines().map(str::to_owned));
-        }
+        lines.extend(Detail::text(None, &task.description));
+        let specification = task.specification.as_deref().unwrap_or_default();
+        lines.extend(Detail::text(Some("Specification"), specification));
         if !task.paths.is_empty() {
             let paths: Vec<_> = task.paths.iter().map(String::as_str).collect();
-            lines.push(format!("Likely changes: {}", paths.join(", ")));
+            lines.push(Detail::Line(format!(
+                "Likely changes: {}",
+                paths.join(", ")
+            )));
         }
         // A title that changed has to show up, although the heading has it too.
-        lines.push(format!("Title: {}", task.title));
+        lines.push(Detail::Line(format!("Title: {}", task.title)));
         lines
     }
 }
@@ -1234,11 +1274,12 @@ mod tests {
     fn differences_and_the_document_say_what_is_on_hold() {
         let details = |old: &Graph, next: &Graph| -> Vec<_> {
             let found = old.differences(next).into_iter();
-            found.map(|d| (d.kind, d.title, d.details)).collect()
+            found
+                .map(|d| (d.kind, d.title, shown(&d.details)))
+                .collect()
         };
-        let changed = |title: &str, detail: &str| {
-            vec![(Kind::Changed, title.to_owned(), vec![detail.to_owned()])]
-        };
+        let changed =
+            |title: &str, detail: &str| vec![(Kind::Changed, title.to_owned(), detail.to_owned())];
         let old = chain();
         let held = apply(&old, &[hold(2, "until Monday")]).unwrap();
         let expected = changed("2 b", "On hold: until Monday");
@@ -1331,8 +1372,37 @@ mod tests {
             expected.map(|(kind, title)| (kind, title.to_owned()))
         );
         let added = &old.differences(&next)[2];
-        assert_eq!(added.details, ["Needs: 5 e", "Title: d"]);
+        assert_eq!(shown(&added.details), "Needs: 5 e; Title: d");
         assert!(old.differences(&old).is_empty());
+    }
+
+    fn shown(details: &[Detail]) -> String {
+        let details = details.iter().map(|detail| match detail {
+            Detail::Line(line) => line.as_str(),
+            Detail::Text { text, .. } => text,
+        });
+        details.collect::<Vec<_>>().join("; ")
+    }
+
+    #[test]
+    fn a_text_that_changed_comes_with_the_one_that_it_replaces() {
+        let text = |name, text: &str, old: &str| Detail::Text {
+            name,
+            text: text.into(),
+            old: old.into(),
+        };
+        let mut old = chain();
+        old.tasks[0].description = "One\n\n- a".into();
+        let mut next = old.clone();
+        next.tasks[0].description = "One\n\n- a\n- b".into();
+        next.tasks[0].specification = Some("Do it".into());
+        let found = old.differences(&next);
+        let expected = [
+            text(None, "One\n\n- a\n- b", "One\n\n- a"),
+            text(Some("Specification"), "Do it", ""),
+        ];
+        assert_eq!(found.len(), 1);
+        assert_eq!(found[0].details, expected);
     }
 
     #[test]
@@ -1398,7 +1468,7 @@ mod tests {
             let next = apply(&old, &edits).unwrap();
             let found = old.differences(&next).into_iter();
             let found: Vec<_> = found
-                .map(|d| (d.kind, d.title, d.details.join("; ")))
+                .map(|d| (d.kind, d.title, shown(&d.details)))
                 .collect();
             let expected: Vec<_> = expected
                 .into_iter()
