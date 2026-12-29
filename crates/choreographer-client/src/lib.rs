@@ -85,14 +85,14 @@ impl Client {
 
     fn greet(paths: &Paths) -> Result<Self, ConnectError> {
         let mut stream = UnixStream::connect(paths.socket())?;
-        stream.set_read_timeout(Some(GREETING_TIMEOUT))?;
+        set_greeting_timeout(&stream, Some(GREETING_TIMEOUT))?;
         send(&mut stream, &Hello { protocol: PROTOCOL })?;
         let mut receiver = Receiver(BufReader::new(stream.try_clone()?));
         let welcome: Welcome = receiver.read()?;
         if welcome.protocol != PROTOCOL {
             return Err(ConnectError::Incompatible(welcome));
         }
-        stream.set_read_timeout(None)?;
+        set_greeting_timeout(&stream, None)?;
         Ok(Self {
             sender: Sender { stream, next_id: 1 },
             receiver,
@@ -229,6 +229,22 @@ fn is_gone(error: &io::Error) -> bool {
     }
 }
 
+/// Sets how long the greeting waits for the daemon.
+fn set_greeting_timeout(
+    stream: &UnixStream,
+    timeout: Option<Duration>,
+) -> Result<(), ConnectError> {
+    stream
+        .set_read_timeout(timeout)
+        .map_err(|error| match error.kind() {
+            // macOS refuses to set options of a socket that the other side has closed, so the
+            // daemon ended just now. This is not in `is_gone`, because a socket path that is too
+            // long gives the same kind of error.
+            ErrorKind::InvalidInput => ConnectError::NotRunning,
+            _ => ConnectError::Io(error),
+        })
+}
+
 fn send<T: Serialize>(stream: &mut UnixStream, message: &T) -> io::Result<()> {
     let mut line = serde_json::to_vec(message)?;
     line.push(b'\n');
@@ -272,4 +288,31 @@ pub fn terminate_daemon(paths: &Paths, daemon: &Welcome) -> io::Result<()> {
         sleep(Duration::from_millis(20));
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Only macOS reports the closed socket here. Elsewhere the next read or write does.
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn a_daemon_that_ends_before_a_timeout_is_set_is_gone() {
+        for timeout in [Some(GREETING_TIMEOUT), None] {
+            let (client, daemon) = UnixStream::pair().unwrap();
+            drop(daemon);
+            let result = set_greeting_timeout(&client, timeout);
+            assert!(
+                matches!(result, Err(ConnectError::NotRunning)),
+                "{timeout:?}: {result:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_socket_path_that_is_too_long_does_not_mean_that_the_daemon_is_gone() {
+        let error = UnixStream::connect(format!("/tmp/{}", "x".repeat(200))).unwrap_err();
+        assert_eq!(error.kind(), ErrorKind::InvalidInput);
+        assert!(!is_gone(&error));
+    }
 }
