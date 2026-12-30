@@ -5,7 +5,15 @@
 set -eu
 
 root=$(cd "$(dirname "$0")/.." && pwd)
-cargo build --quiet --locked --manifest-path "$root/Cargo.toml" \
+# In a terminal, the build shows its progress. Elsewhere it is quiet, because the output costs agents tokens.
+if [ -t 2 ]; then
+	echo "Building..." >&2
+	quiet=
+else
+	quiet=--quiet
+fi
+# shellcheck disable=SC2086 # $quiet is empty or --quiet, and must be left unquoted so that it vanishes.
+cargo build $quiet --locked --manifest-path "$root/Cargo.toml" \
 	--package choreographer --bin choreographer --package choreographer-client --example sample
 target=$(cargo metadata --format-version 1 --no-deps --offline --manifest-path "$root/Cargo.toml" |
 	sed 's/.*"target_directory":"\([^"]*\)".*/\1/')
