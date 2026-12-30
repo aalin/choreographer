@@ -102,7 +102,7 @@ choreographer
 
 - Drag an image into a message to the planner, or paste its path. The box shows it as `[image 1: name.png ✗]`. Several files at once work, too. A text that only mentions a path stays text.
 - `ctrl+v` adds the image from the clipboard, for example a screenshot that you copied. The clipboard is read only then, or when the terminal reports an empty paste. On macOS this needs nothing else. On Linux it needs `wl-paste` (Wayland) or `xclip` (X11).
-- A click on an image removes it, and so does `backspace` at the start of the text. A message can have images without a text, and a draft keeps them.
+- A click on the name of an image in the message box removes it, and so does `backspace` at the start of the text. If there is enough room, the message box shows a small preview above each name, and a click on it opens the image in your default program. A message can have images without a text, and a draft keeps them.
 - PNG, JPEG, GIF and WebP work, up to 10 MB each and 10 for a message.
 - The planner opens the images and attaches them to the tasks that need them. The workers and reviewers of a task are told about its images only.
 - The conversation and the instructions of a task show a small preview of each image, in terminals that support the [graphics protocol of kitty](https://sw.kovidgoyal.net/kitty/graphics-protocol/) with Unicode placeholders, such as Rex, kitty and Ghostty. Everywhere else, and in tmux, with `NO_COLOR` or for images with more than 50 million pixels, you see only the name.

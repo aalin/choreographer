@@ -1589,7 +1589,10 @@ impl App {
                 }
                 // The box has buttons for its keys, too.
                 let is_text = matches!(area, Some(Area::Form | Area::Draft))
-                    && !matches!(target, Some(Target::Typed(_) | Target::Image(_)));
+                    && !matches!(
+                        target,
+                        Some(Target::Typed(_) | Target::Image(_) | Target::Preview(_))
+                    );
                 if is_text && self.confirming.is_none() {
                     if area == Some(Area::Draft) {
                         self.notice = None;
@@ -1789,6 +1792,9 @@ impl App {
             self.remove_draft(index);
             return Vec::new();
         }
+        if let Some(Target::Preview(index)) = target {
+            return self.open_draft(index);
+        }
         if target == Some(Target::Newest) {
             // It only scrolls, so the text box stays open.
             self.show_newest();
@@ -1852,6 +1858,7 @@ impl App {
             | Target::Theme(_)
             | Target::File(_)
             | Target::Image(_)
+            | Target::Preview(_)
             | Target::Newest
             | Target::Trust
             | Target::Scrollbar(_)
@@ -1862,6 +1869,7 @@ impl App {
             Target::Choice(spot) => return self.choice_click(spot),
             Target::Model(row) => return self.click_model(row),
             Target::Image(index) => self.remove_draft(index),
+            Target::Preview(index) => return self.open_draft(index),
             Target::Pane(pane) => self.panes.focus(pane),
             Target::Toggle(pane) => self.toggle_pane(pane),
             Target::Newest => self.show_newest(),

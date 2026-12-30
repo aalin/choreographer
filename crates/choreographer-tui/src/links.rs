@@ -229,18 +229,23 @@ impl<W: Write> Backend for LinkBackend<W> {
             // Cells next to each other mostly belong together, so an address is not written for
             // each of them.
             let mark = first.underline_color;
+            let is_picture = graphics::is_placeholder(first.symbol());
+            let is_same = |cell: &Cell| {
+                cell.underline_color == mark
+                    && graphics::is_placeholder(cell.symbol()) == is_picture
+            };
             let mut cells = Vec::new();
-            while let Some(cell) = content.next_if(|(_, _, cell)| cell.underline_color == mark) {
+            while let Some(cell) = content.next_if(|(_, _, cell)| is_same(cell)) {
                 cells.push(cell);
             }
-            if theme::link_number(mark).is_none() {
+            if theme::link_number(mark).is_none() && !is_picture {
                 self.inner.draw(cells.into_iter())?;
                 continue;
             }
             let unmarked = cells.into_iter().map(|(x, y, cell)| {
                 let mut cell = cell.clone();
                 cell.underline_color = Cell::EMPTY.underline_color;
-                if graphics::is_placeholder(cell.symbol()) {
+                if is_picture {
                     cell.fg = graphics::color();
                     cell.modifier = Modifier::empty();
                 }
