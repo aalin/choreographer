@@ -975,3 +975,56 @@ details[open] > .tasks_finished::after {
   margin-top: auto;
   padding: 1.25rem 1.25rem calc(var(--safe-bottom) + 2rem);
 }
+
+/* src/unreached.module.css */
+.unreached_page {
+  display: flex;
+  flex-direction: column;
+  gap: 0.9rem;
+  height: 100dvh;
+  max-width: var(--column);
+  margin: 0 auto;
+  padding: calc(var(--safe-top) + 0.4rem) 1.25rem calc(var(--safe-bottom) + 1rem);
+  overflow-y: auto;
+}
+.unreached_page h1 {
+  font-size: 1.875rem;
+  text-wrap: balance;
+}
+.unreached_checks {
+  margin-top: 0.6rem;
+  padding: 1.1rem;
+  border-radius: 22px;
+  background: var(--sheet);
+}
+.unreached_checks li {
+  position: relative;
+  margin-top: 0.9rem;
+  padding-left: 1.9rem;
+}
+.unreached_checks li::before {
+  position: absolute;
+  top: 0.3rem;
+  left: 0;
+  z-index: 1;
+  width: 16px;
+  height: 16px;
+  border: 3px solid var(--edge);
+  border-radius: 50%;
+  background: var(--rest);
+  content: "";
+}
+.unreached_checks li:not(:last-child)::after {
+  position: absolute;
+  top: 0.8rem;
+  bottom: -1.7rem;
+  left: 5px;
+  width: 6px;
+  background: var(--rail);
+  content: "";
+}
+.unreached_trying {
+  margin-top: auto;
+  color: var(--quiet);
+  text-align: center;
+}

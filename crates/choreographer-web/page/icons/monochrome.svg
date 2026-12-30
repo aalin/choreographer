@@ -1,0 +1,16 @@
+<!-- icon.svg for themed icons: Android only takes its shape, and chooses the color. The stops
+     that are done are rings, and the one that needs you is full. -->
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <mask id="gaps">
+    <rect width="512" height="512" fill="#fff"/>
+    <circle cx="172" cy="120" r="24"/>
+    <circle cx="172" cy="252" r="24"/>
+    <circle cx="318" cy="354" r="92"/>
+  </mask>
+  <g mask="url(#gaps)">
+    <path d="M172 120V252L318 354" fill="none" stroke="#000" stroke-width="40"/>
+    <circle cx="172" cy="120" r="46"/>
+    <circle cx="172" cy="252" r="46"/>
+  </g>
+  <circle cx="318" cy="354" r="74"/>
+</svg>

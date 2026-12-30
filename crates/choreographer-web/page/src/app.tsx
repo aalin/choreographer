@@ -7,6 +7,8 @@ import { Pairing } from "./pairing";
 import { ProjectPage } from "./project";
 import { Projects } from "./projects";
 import { useRoute } from "./route";
+import { Unreached } from "./unreached";
+import { isCopy, startWorker } from "./worker";
 
 function App() {
   const [paired, setPaired] = useState(isPaired);
@@ -21,4 +23,5 @@ function App() {
   );
 }
 
-render(<App />, document.body);
+render(isCopy ? <Unreached /> : <App />, document.body);
+if (!isCopy) startWorker();

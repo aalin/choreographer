@@ -1,0 +1,12 @@
+<!-- A line with three stops, and the last one needs you. The colors are from src/base.css.
+     Everything is within 204 of the middle, because Android can cut off what is outside.
+     bin/build-icons makes the PNG files from this. -->
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <rect width="512" height="512" fill="#28398f"/>
+  <path d="M172 120V252L318 354" fill="none" stroke="#c3cae6" stroke-width="48"/>
+  <g stroke="#16182a" stroke-width="16">
+    <circle cx="172" cy="120" r="36" fill="#86d08a"/>
+    <circle cx="172" cy="252" r="36" fill="#86d08a"/>
+    <circle cx="318" cy="354" r="74" fill="#ff9e64"/>
+  </g>
+</svg>

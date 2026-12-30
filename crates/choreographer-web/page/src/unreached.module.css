@@ -1,0 +1,59 @@
+/* The button is at the bottom, where the thumb is. */
+.page {
+  display: flex;
+  flex-direction: column;
+  gap: 0.9rem;
+  height: 100dvh;
+  max-width: var(--column);
+  margin: 0 auto;
+  padding: calc(var(--safe-top) + 0.4rem) 1.25rem calc(var(--safe-bottom) + 1rem);
+  overflow-y: auto;
+}
+
+.page h1 {
+  font-size: 1.875rem;
+  text-wrap: balance;
+}
+
+.checks {
+  margin-top: 0.6rem;
+  padding: 1.1rem;
+  border-radius: 22px;
+  background: var(--sheet);
+}
+
+/* Stops on a line. */
+.checks li {
+  position: relative;
+  margin-top: 0.9rem;
+  padding-left: 1.9rem;
+}
+
+.checks li::before {
+  position: absolute;
+  top: 0.3rem;
+  left: 0;
+  z-index: 1;
+  width: 16px;
+  height: 16px;
+  border: 3px solid var(--edge);
+  border-radius: 50%;
+  background: var(--rest);
+  content: "";
+}
+
+.checks li:not(:last-child)::after {
+  position: absolute;
+  top: 0.8rem;
+  bottom: -1.7rem;
+  left: 5px;
+  width: 6px;
+  background: var(--rail);
+  content: "";
+}
+
+.trying {
+  margin-top: auto;
+  color: var(--quiet);
+  text-align: center;
+}

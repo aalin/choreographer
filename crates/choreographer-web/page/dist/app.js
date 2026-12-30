@@ -774,14 +774,14 @@ var tapped;
 function growFrom(element) {
   tapped = element.getBoundingClientRect();
 }
-function grow(page4) {
+function grow(page5) {
   if (!tapped) return;
   const from = tapped;
-  const to = page4.getBoundingClientRect();
+  const to = page5.getBoundingClientRect();
   tapped = void 0;
   const sides = [from.top - to.top, to.right - from.right, to.bottom - from.bottom, from.left - to.left];
   const inset = sides.map((side) => `${Math.max(0, side)}px`).join(" ");
-  move(page4, [{ clipPath: `inset(${inset} round 22px)` }, { clipPath: "inset(0 0 0 0 round 0)" }], 380);
+  move(page5, [{ clipPath: `inset(${inset} round 22px)` }, { clipPath: "inset(0 0 0 0 round 0)" }], 380);
 }
 
 // src/disc.module.css
@@ -1617,10 +1617,10 @@ function ProjectPage({ id, route, onNotPaired }) {
   const isOpen = project2 && project2.state !== "stopped";
   const [cards2, decide] = useDecided(overview?.needs ?? []);
   const [sheet2, frame] = useSheet(route, { project: id }, now);
-  const page4 = _2(null);
-  d2(() => grow(page4.current), []);
+  const page5 = _2(null);
+  d2(() => grow(page5.current), []);
   return /* @__PURE__ */ a3($, { children: [
-    /* @__PURE__ */ a3("main", { ref: page4, class: page2, children: [
+    /* @__PURE__ */ a3("main", { ref: page5, class: page2, children: [
       /* @__PURE__ */ a3("header", { class: title2, children: [
         /* @__PURE__ */ a3("h1", { children: project2 ? nameOf(project2) : "Project" }),
         project2 && now[0] !== "quiet" ? /* @__PURE__ */ a3("p", { class: `${state} ${COLORS[STATES[project2.state][0]]}`, children: stateOf(project2) }) : /* @__PURE__ */ a3("p", { class: `${state} ${COLORS.quiet}`, children: now[1] }),
@@ -1692,6 +1692,84 @@ function ProjectItem({ project: project2 }) {
   ] }) });
 }
 
+// src/unreached.module.css
+var page4 = "unreached_page";
+var checks = "unreached_checks";
+var trying = "unreached_trying";
+
+// src/unreached.tsx
+var WAIT = 5e3;
+var PATIENCE2 = 1e4;
+async function isReached() {
+  try {
+    const response = await fetch("/manifest.webmanifest", {
+      cache: "no-store",
+      signal: AbortSignal.timeout(PATIENCE2)
+    });
+    return ![502, 504].includes(response.status);
+  } catch {
+    return false;
+  }
+}
+function Unreached() {
+  const [isTrying, setIsTrying] = s2(false);
+  const tryAgain = async () => {
+    setIsTrying(true);
+    if (await isReached()) return location.reload();
+    setIsTrying(false);
+  };
+  y2(() => {
+    if (isTrying) return;
+    const again = () => {
+      if (document.visibilityState === "visible") void tryAgain();
+    };
+    const timer = setInterval(again, WAIT);
+    document.addEventListener("visibilitychange", again);
+    window.addEventListener("online", again);
+    return () => {
+      clearInterval(timer);
+      document.removeEventListener("visibilitychange", again);
+      window.removeEventListener("online", again);
+    };
+  }, [isTrying]);
+  return /* @__PURE__ */ a3("main", { class: page4, children: [
+    /* @__PURE__ */ a3("h1", { children: "Your computer cannot be reached" }),
+    /* @__PURE__ */ a3("div", { class: checks, children: [
+      /* @__PURE__ */ a3("p", { children: "Check this:" }),
+      /* @__PURE__ */ a3("ul", { children: [
+        /* @__PURE__ */ a3("li", { children: "Tailscale is connected on this phone." }),
+        /* @__PURE__ */ a3("li", { children: "Your computer is awake and online." }),
+        /* @__PURE__ */ a3("li", { children: [
+          /* @__PURE__ */ a3("code", { children: "choreographer web" }),
+          " runs on it."
+        ] }),
+        /* @__PURE__ */ a3("li", { children: [
+          /* @__PURE__ */ a3("code", { children: "tailscale serve 7433" }),
+          " runs on it."
+        ] })
+      ] })
+    ] }),
+    /* @__PURE__ */ a3("p", { class: trying, children: "This page tries again by itself." }),
+    /* @__PURE__ */ a3("button", { class: go, type: "button", "aria-disabled": isTrying, onClick: () => isTrying || tryAgain(), children: isTrying ? "Trying..." : "Try again" })
+  ] });
+}
+
+// src/worker.ts
+var WORKER = "/worker.js";
+var isCopy = document.querySelector('script[src$="?copy"]') !== null;
+function startWorker() {
+  const isLocal = /^(localhost|.*\.localhost|127\..*|\[::1\])$/.test(location.hostname);
+  if (location.protocol !== "https:" || isLocal || !("serviceWorker" in navigator)) return;
+  const { trustedTypes } = window;
+  const policy = trustedTypes?.createPolicy("worker", {
+    createScriptURL(address) {
+      if (address !== WORKER) throw new TypeError("This is not the address of the worker.");
+      return address;
+    }
+  });
+  navigator.serviceWorker.register(policy?.createScriptURL(WORKER) ?? WORKER).then((registration) => registration.update()).catch((error) => console.warn("The page cannot be kept for later:", error));
+}
+
 // src/app.tsx
 function App() {
   const [paired, setPaired] = s2(isPaired);
@@ -1701,4 +1779,5 @@ function App() {
   const onNotPaired = () => setPaired(false);
   return project2 === void 0 ? /* @__PURE__ */ a3(Projects, { onNotPaired }) : /* @__PURE__ */ a3(ProjectPage, { id: project2, route, onNotPaired }, project2);
 }
-J(/* @__PURE__ */ a3(App, {}), document.body);
+J(isCopy ? /* @__PURE__ */ a3(Unreached, {}) : /* @__PURE__ */ a3(App, {}), document.body);
+if (!isCopy) startWorker();

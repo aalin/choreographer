@@ -280,6 +280,7 @@ This stops an agent that takes the direct way, not one that hides. Agents run as
 - **A sheet above a project shares its live connection** (`project.tsx`, `sheet.tsx`), and has its own address (`route.ts`) with all IDs, so another question of the same work never takes the place of the one that is shown.
 - **The server parses Markdown** (`markdown.rs`) into a small tree, and the page draws elements from it (`markdown.tsx`). So no text becomes HTML, and only addresses with `http` and `https` become links.
 - **The list of projects opens nothing.** While a page shows it, the server reads `Status` every two seconds.
+- **A service worker shows a copy of the page if the computer cannot be reached** (`page/worker/worker.ts`). It always asks the server first, for 6 seconds, so the page is never older than the server. A 502 or 504 is from Tailscale and counts as no answer, and a refusal of ours stays visible. It keeps only the page, its script and its styles, and never touches `/api/`. The server adds a hash of all files to it, so that the browser copies them again after an update. It is not used at `localhost`, where it would answer for other programs that use the port later.
 - **The daemon is started only when `choreographer web` starts**, and never later, so the page does not undo `choreographer daemon stop`. The server waits until the daemon is back.
 
 Whoever reaches the page can control agents on your computer, so every request passes these checks (`guard.rs`), and gets the same plain refusal otherwise:
@@ -290,6 +291,7 @@ Whoever reaches the page can control agents on your computer, so every request p
 - **A local `Host` together with a header of a proxy is refused**, because Tailscale passes on the `Host` that a client chose.
 - **Each device needs its secret**, which it gets for a code from the terminal. This is what keeps out programs on the same computer, which can invent all headers. Only a hash is stored, in `web.json`.
 - **The secret is in `localStorage`, not in a cookie.** Browsers send a cookie to all ports of a host, so the test server of a worker would get it. A script in the page could read it, which the strict Content Security Policy prevents, and texts are never inserted as HTML.
+- **The policy allows a manifest, images and one service worker of our own**, so that the page can be an app on the home screen. The only policy for trusted types accepts nothing but the address of the worker.
 
 It does not protect against an agent that has left its sandbox, because it runs as the same user. The daemon refuses commands that such an agent sends to its socket, within the limits described in "Commands of agents". But the agent can change `web.json`. It could also listen on the port while the server does not run.
 

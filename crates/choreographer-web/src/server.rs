@@ -1,7 +1,7 @@
 //! Answers the requests of the page. Every one of them passes the [`Guard`] first.
 
 use crate::daemon;
-use crate::devices::{Attempt, Memory, Pairing};
+use crate::devices::{Attempt, Memory, Pairing, hex};
 use crate::guard::{Guard, Origin};
 use crate::messages::{FromPage, Live, Pair, Paired, ToPage};
 use crate::open::{OpenProject, OpenProjects};
@@ -12,6 +12,7 @@ use choreographer_core::project::ProjectId;
 use choreographer_core::protocol::Command;
 use serde::Serialize;
 use serde::de::DeserializeOwned;
+use sha2::{Digest, Sha256};
 use std::io::{self, Read, Write};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
@@ -29,13 +30,15 @@ const MAX_BODY: u64 = 64 * 1024;
 const MAX_REQUESTS: usize = 32;
 
 /// Applies to everything that we send. Nothing comes from other servers, no script can be part of
-/// the page itself, and texts cannot become HTML.
+/// the page itself, and texts cannot become HTML. The one policy for trusted types only accepts the
+/// address of the worker, see `page/src/worker.ts`.
 const HEADERS: &[(&str, &str)] = &[
     (
         "Content-Security-Policy",
         "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; \
+         img-src 'self'; manifest-src 'self'; \
          base-uri 'none'; form-action 'none'; frame-ancestors 'none'; \
-         require-trusted-types-for 'script'; trusted-types 'none'",
+         require-trusted-types-for 'script'; trusted-types worker",
     ),
     ("X-Content-Type-Options", "nosniff"),
     ("Referrer-Policy", "no-referrer"),
@@ -44,24 +47,63 @@ const HEADERS: &[(&str, &str)] = &[
     ("Cache-Control", "no-store"),
 ];
 
+const HTML: &str = "text/html; charset=utf-8";
+const SCRIPT: &str = "text/javascript; charset=utf-8";
+const STYLE: &str = "text/css; charset=utf-8";
+const MANIFEST: &str = "application/manifest+json";
+const PNG: &str = "image/png";
+
+/// Shows a copy of the page if we cannot be reached, see `page/worker/worker.ts`.
+const WORKER: &str = "/worker.js";
+
 /// The files of the page: path, type and content.
-const FILES: &[(&str, &str, &str)] = &[
+const FILES: &[(&str, &str, &[u8])] = &[
+    ("/", HTML, include_bytes!("../page/index.html")),
+    ("/app.js", SCRIPT, include_bytes!("../page/dist/app.js")),
+    ("/app.css", STYLE, include_bytes!("../page/dist/app.css")),
+    (WORKER, SCRIPT, include_bytes!("../page/dist/worker.js")),
     (
-        "/",
-        "text/html; charset=utf-8",
-        include_str!("../page/index.html"),
+        "/manifest.webmanifest",
+        MANIFEST,
+        include_bytes!("../page/manifest.webmanifest"),
     ),
     (
-        "/app.js",
-        "text/javascript; charset=utf-8",
-        include_str!("../page/dist/app.js"),
+        "/icon-192.png",
+        PNG,
+        include_bytes!("../page/icons/icon-192.png"),
     ),
     (
-        "/app.css",
-        "text/css; charset=utf-8",
-        include_str!("../page/dist/app.css"),
+        "/icon-512.png",
+        PNG,
+        include_bytes!("../page/icons/icon-512.png"),
+    ),
+    (
+        "/maskable-512.png",
+        PNG,
+        include_bytes!("../page/icons/maskable-512.png"),
+    ),
+    (
+        "/monochrome-512.png",
+        PNG,
+        include_bytes!("../page/icons/monochrome-512.png"),
+    ),
+    (
+        "/apple-touch-icon.png",
+        PNG,
+        include_bytes!("../page/icons/apple-touch-icon.png"),
     ),
 ];
+
+/// The worker with a line that changes with the files. The browser compares it when the page is
+/// opened, and only a different one copies the files again.
+fn worker(content: &[u8]) -> Vec<u8> {
+    let mut hash = Sha256::new();
+    for (.., content) in FILES {
+        hash.update(content);
+    }
+    let version = hex(&hash.finalize());
+    [content, format!("// {version}\n").as_bytes()].concat()
+}
 
 pub struct Site {
     pub paths: Paths,
@@ -119,7 +161,8 @@ impl Site {
         if !is_for_data {
             let file = FILES.iter().find(|(name, ..)| *name == path);
             return match file {
-                Some((_, kind, content)) => respond(request, 200, kind, content),
+                Some((WORKER, kind, content)) => respond(request, 200, kind, worker(content)),
+                Some((_, kind, content)) => respond(request, 200, kind, *content),
                 None => refuse(request, 404),
             };
         }
@@ -316,11 +359,16 @@ fn refuse(request: Request, status: u16) -> io::Result<()> {
 
 fn respond_json(request: Request, content: &impl Serialize) -> io::Result<()> {
     let content = serde_json::to_string(content)?;
-    respond(request, 200, "application/json", &content)
+    respond(request, 200, "application/json", content)
 }
 
-fn respond(request: Request, status: u16, kind: &str, content: &str) -> io::Result<()> {
-    let mut response = Response::from_string(content).with_status_code(status);
+fn respond(
+    request: Request,
+    status: u16,
+    kind: &str,
+    content: impl Into<Vec<u8>>,
+) -> io::Result<()> {
+    let mut response = Response::from_data(content).with_status_code(status);
     for (name, value) in HEADERS.iter().chain([&("Content-Type", kind)]) {
         let header = Header::from_bytes(*name, *value).expect("our headers are valid");
         response.add_header(header);

@@ -1,0 +1,64 @@
+import { useEffect, useState } from "preact/hooks";
+import * as keys from "./keys.module.css";
+import * as styles from "./unreached.module.css";
+
+const WAIT = 5_000;
+/** Without a connection, a phone would wait much longer than this for an answer. */
+const PATIENCE = 10_000;
+
+/** Whether our server answers. A refusal counts too, because the user has to see it. */
+async function isReached(): Promise<boolean> {
+  try {
+    // Any file that the worker does not answer.
+    const response = await fetch("/manifest.webmanifest", {
+      cache: "no-store",
+      signal: AbortSignal.timeout(PATIENCE),
+    });
+    // The same as in `worker.ts`.
+    return ![502, 504].includes(response.status);
+  } catch {
+    return false;
+  }
+}
+
+/** What to check if the computer cannot be reached. Loads the real page as soon as it can be. */
+export function Unreached() {
+  const [isTrying, setIsTrying] = useState(false);
+  const tryAgain = async () => {
+    setIsTrying(true);
+    if (await isReached()) return location.reload();
+    setIsTrying(false);
+  };
+  useEffect(() => {
+    if (isTrying) return;
+    const again = () => {
+      if (document.visibilityState === "visible") void tryAgain();
+    };
+    const timer = setInterval(again, WAIT);
+    document.addEventListener("visibilitychange", again);
+    window.addEventListener("online", again);
+    return () => {
+      clearInterval(timer);
+      document.removeEventListener("visibilitychange", again);
+      window.removeEventListener("online", again);
+    };
+  }, [isTrying]);
+  return (
+    <main class={styles.page}>
+      <h1>Your computer cannot be reached</h1>
+      <div class={styles.checks}>
+        <p>Check this:</p>
+        <ul>
+          <li>Tailscale is connected on this phone.</li>
+          <li>Your computer is awake and online.</li>
+          <li><code>choreographer web</code> runs on it.</li>
+          <li><code>tailscale serve 7433</code> runs on it.</li>
+        </ul>
+      </div>
+      <p class={styles.trying}>This page tries again by itself.</p>
+      <button class={keys.go} type="button" aria-disabled={isTrying} onClick={() => isTrying || tryAgain()}>
+        {isTrying ? "Trying..." : "Try again"}
+      </button>
+    </main>
+  );
+}

@@ -141,10 +141,17 @@ Do this once:
 
 After that, `choreographer web` and `tailscale serve 7433` are enough, and your phone needs no code. End both with `ctrl+c`, and together: while `choreographer web` does not run, another program could take its port and imitate the page.
 
+To open the page like an app, with its own icon and without the address bar, add it to the home screen:
+
+- **Chrome on Android**: open the menu `⋮`, tap "Add to home screen" or "Install app", and confirm. The app needs no new code, because it shares its data with Chrome. To make it, Chrome sends the address of the page to Google, with the name of your computer and your tailnet, and the icon. It sends nothing of your projects. If you do not want that, use the page in the browser.
+- **Safari on an iPhone**: tap the share button, then "Add to Home Screen". The app has its own data, so enter a new code once.
+
+If the app cannot reach your computer, it says what to check, and tries again by itself.
+
 - On the same computer, open `http://localhost:7433`. It needs a code as well.
 - `--port` chooses another port. If Tailscale does not listen on 443, add its port to the name, as in `--tailscale-host mac.tail1234.ts.net:8443`.
 - `choreographer web --forget-devices` removes all devices at once, for example after you lost your phone.
-- Safari may forget a device that has not opened the page for a week. Then enter a new code.
+- Safari may forget a device that has not opened the page for a week. Then enter a new code. This does not apply to the app on the home screen.
 - **A project that you open on the page stays open**, so new work starts, also while your phone is locked or the TUI is closed. It goes on until you pause the project or end `choreographer web`, which says in its terminal what it has opened. The list alone opens nothing.
 - A stopped project stays stopped until you tap "Start", or start it on your computer.
 - If the daemon was stopped, the page says so and connects again when it runs. After an update of Choreographer, end `choreographer web` and start it again.

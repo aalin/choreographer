@@ -208,6 +208,44 @@ fn only_the_user_gets_in() {
 }
 
 #[test]
+fn every_file_has_its_type_and_the_same_protection() {
+    let server = start();
+    let user = with(&server.through_tailscale(), "Origin", None);
+    let other = with(&user, "Tailscale-User-Login", Some("other@example.com"));
+    for (path, kind, _) in FILES {
+        let (status, mut response) = server.send(&format!("GET {path}"), &user, "");
+        assert_eq!(status, 200, "{path}");
+        let mut head = String::new();
+        while !head.ends_with("\r\n\r\n") {
+            assert_ne!(response.read_line(&mut head).unwrap(), 0, "{path}");
+        }
+        for (name, value) in HEADERS.iter().chain([&("Content-Type", *kind)]) {
+            assert!(head.contains(&format!("{name}: {value}\r\n")), "{head}");
+        }
+        assert_eq!(server.send(&format!("GET {path}"), &other, "").0, 403);
+    }
+}
+
+#[test]
+fn the_colors_around_the_page_are_those_of_its_ground() {
+    let styles = include_str!("../../page/src/base.css");
+    let ground = styles.split("--ground: light-dark(").nth(1).unwrap();
+    let (light, dark) = ground.split_once(')').unwrap().0.split_once(", ").unwrap();
+    let page = include_str!("../../page/index.html");
+    for (scheme, color) in [("light", light), ("dark", dark)] {
+        let line = format!(r#"content="{color}" media="(prefers-color-scheme: {scheme})""#);
+        assert!(page.contains(&line), "{line}");
+    }
+    let manifest = include_str!("../../page/manifest.webmanifest");
+    let manifest: Value = serde_json::from_str(manifest).unwrap();
+    assert_eq!(manifest["background_color"], dark);
+    assert_eq!(manifest["theme_color"], dark);
+    for icon in manifest["icons"].as_array().unwrap() {
+        assert!(FILES.iter().any(|(path, ..)| icon["src"] == *path));
+    }
+}
+
+#[test]
 fn a_code_lets_a_device_in_until_it_is_removed() {
     let server = start();
     let headers = with(&server.on_this_computer(), "Authorization", None);

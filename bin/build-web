@@ -25,6 +25,7 @@ fi
 	--manifest-path "$root/Cargo.toml" -p choreographer-web --lib the_types_of_the_page
 
 "$page/node_modules/.bin/tsc" --project "$page"
+"$page/node_modules/.bin/tsc" --project "$page/worker"
 
 out=$page/dist
 if [ -n "$check" ]; then
@@ -38,6 +39,8 @@ cd "$page"
 node_modules/.bin/esbuild src/app.tsx --bundle --format=esm --target=es2022 --charset=utf8 \
 	--jsx=automatic --jsx-import-source=preact --log-level=warning \
 	--log-override:import-is-undefined=error --outfile="$out/app.js"
+node_modules/.bin/esbuild worker/worker.ts --bundle --format=iife --target=es2022 --charset=utf8 \
+	--log-level=warning --outfile="$out/worker.js"
 
 if [ -n "$check" ] && ! diff -ru dist "$out" | head -n 20; then
 	echo "The built page is out of date. Run bin/build-web." >&2
