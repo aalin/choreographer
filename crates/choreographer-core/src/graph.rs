@@ -750,7 +750,14 @@ impl Graph {
         for new in &next.milestones {
             let old = self.milestones.iter().find(|old| old.id == new.id);
             let title = format!("Milestone: {}", new.title);
-            note(old.map(describe), Some(describe(new)), title, Vec::new());
+            let goal_gone = old.is_some_and(|old| !old.goal.is_empty() && new.goal.is_empty());
+            let more = goal_gone.then(|| "No goal any more".to_owned());
+            note(
+                old.map(describe),
+                Some(describe(new)),
+                title,
+                more.into_iter().collect(),
+            );
         }
         for old in &self.milestones {
             if !next.milestones.iter().any(|new| new.id == old.id) {
@@ -761,11 +768,9 @@ impl Graph {
         let moved = self.moved(next);
         for (index, new) in next.tasks.iter().enumerate() {
             let before = self.task(new.id);
-            let was_on_hold = before.is_some_and(|old| old.on_hold.is_some());
-            let released = was_on_hold && new.on_hold.is_none();
-            let had_images = before.is_some_and(|old| !old.images.is_empty());
-            let lost_images = had_images && new.images.is_empty();
-            let ungrouped = self.group_of(new.id).is_some() && next.group_of(new.id).is_none();
+            let lost = before
+                .map(|old| self.lost(old, next, new))
+                .unwrap_or_default();
             let old = before.map(|old| self.describe(old));
             let place = moved.contains(&new.id).then(|| {
                 let verb = if old.is_some() { "Moved" } else { "Placed" };
@@ -779,13 +784,7 @@ impl Graph {
                 old,
                 Some(next.describe(new)),
                 format!("{} {}", new.id.0, new.title),
-                released
-                    .then(|| "Not on hold any more".into())
-                    .into_iter()
-                    .chain(lost_images.then(|| "No images any more".into()))
-                    .chain(ungrouped.then(|| "Not in a group any more".into()))
-                    .chain(place)
-                    .collect(),
+                lost.into_iter().map(String::from).chain(place).collect(),
             );
         }
         for old in &self.tasks {
@@ -834,6 +833,86 @@ impl Graph {
         moved
     }
 
+    /// Names what `new` no longer has, compared with `old`, which is a task of this graph.
+    /// `next` is the graph that `new` belongs to.
+    fn lost(&self, old: &Task, next: &Graph, new: &Task) -> Vec<&'static str> {
+        // Every field is named, so a field that is added later has to be considered here.
+        let Task {
+            id: _,
+            milestone,
+            title: _,
+            description,
+            specification,
+            paths,
+            agent_review,
+            model,
+            approach_first,
+            depends_on,
+            on_hold,
+            images,
+            idea: _,
+        } = old;
+        let spec_gone = specification
+            .as_deref()
+            .is_some_and(|text| !text.is_empty())
+            && new.specification.as_deref().is_none_or(str::is_empty);
+        let group_text_gone = self
+            .group_of(new.id)
+            .is_some_and(|group| !group.text.is_empty())
+            && next
+                .group_of(new.id)
+                .is_some_and(|group| group.text.is_empty());
+        let lines = [
+            (
+                on_hold.is_some() && new.on_hold.is_none(),
+                "Not on hold any more",
+            ),
+            (
+                !images.is_empty() && new.images.is_empty(),
+                "No images any more",
+            ),
+            (
+                self.group_of(new.id).is_some() && next.group_of(new.id).is_none(),
+                "Not in a group any more",
+            ),
+            (
+                !depends_on.is_empty() && new.depends_on.is_empty(),
+                "Needs no other task any more",
+            ),
+            (
+                milestone.is_some() && new.milestone.is_none(),
+                "Not in a milestone any more",
+            ),
+            (
+                !description.is_empty() && new.description.is_empty(),
+                "No description any more",
+            ),
+            (spec_gone, "No specification any more"),
+            (
+                !paths.is_empty() && new.paths.is_empty(),
+                "No likely changes any more",
+            ),
+            (
+                model.is_some() && new.model.is_none(),
+                "No model of its own any more",
+            ),
+            (
+                approach_first.is_some() && new.approach_first.is_none(),
+                "No choice about the approach any more",
+            ),
+            (group_text_gone, "Nothing about the group any more"),
+            (
+                *agent_review && !new.agent_review,
+                "An agent does not review the work any more",
+            ),
+        ];
+        lines
+            .into_iter()
+            .filter(|(gone, _)| *gone)
+            .map(|(_, line)| line)
+            .collect()
+    }
+
     fn describe(&self, task: &Task) -> Vec<Detail> {
         let mut lines = Vec::new();
         let milestone = self
@@ -879,6 +958,9 @@ impl Graph {
         }
         if let Some(mark) = &task.approach_first {
             lines.push(Detail::Line(format!("Approach first: {mark}")));
+        }
+        if task.agent_review {
+            lines.push(Detail::Line("An agent reviews the work".into()));
         }
         if !task.images.is_empty() {
             let images = task.images.iter();
@@ -1790,6 +1872,112 @@ mod tests {
         assert!(text.contains("2. b (after 1) (on hold: until Monday)\n"));
         let text = no_reason.to_markdown(&|_| Progress::Open);
         assert!(text.contains("2. b (after 1) (on hold)\n"));
+    }
+
+    #[test]
+    fn differences_name_everything_a_task_loses() {
+        let details = |old: &Graph, next: &Graph| -> Vec<_> {
+            let found = old.differences(next).into_iter();
+            found
+                .map(|d| (d.kind, d.title, shown(&d.details)))
+                .collect()
+        };
+        let mut old = chain();
+        old.milestones.push(Milestone {
+            id: MilestoneId(1),
+            title: "First".into(),
+            goal: "Goal".into(),
+        });
+        old.groups = vec![Group {
+            tasks: BTreeSet::from([TaskId(2), TaskId(3)]),
+            text: "Shared".into(),
+        }];
+        let task = &mut old.tasks[1];
+        task.milestone = Some(MilestoneId(1));
+        task.description = "What b is".into();
+        task.specification = Some("Do it".into());
+        task.paths = BTreeSet::from(["src".to_owned()]);
+        task.model = Some(Choice {
+            name: Some("fast".into()),
+            by: Author::Planner,
+            reason: "Simple".into(),
+        });
+        task.approach_first = Some(ApproachMark {
+            is_wanted: true,
+            by: Author::Planner,
+        });
+        task.on_hold = Some("later".into());
+        task.images = vec![Image {
+            id: ImageId(1),
+            name: "a.png".into(),
+            file: "1.png".into(),
+        }];
+        task.agent_review = true;
+
+        let mut next = old.clone();
+        next.milestones[0].goal.clear();
+        next.groups[0].text.clear();
+        let task = &mut next.tasks[1];
+        task.milestone = None;
+        task.depends_on.clear();
+        task.description.clear();
+        task.specification = None;
+        task.paths.clear();
+        task.model = None;
+        task.approach_first = None;
+        task.on_hold = None;
+        task.images.clear();
+        task.agent_review = false;
+
+        let lines = [
+            "Not on hold any more",
+            "No images any more",
+            "Needs no other task any more",
+            "Not in a milestone any more",
+            "No description any more",
+            "No specification any more",
+            "No likely changes any more",
+            "No model of its own any more",
+            "No choice about the approach any more",
+            "Nothing about the group any more",
+            "An agent does not review the work any more",
+        ];
+        let expected = vec![
+            (
+                Kind::Changed,
+                "Milestone: First".to_owned(),
+                "No goal any more".to_owned(),
+            ),
+            (Kind::Changed, "2 b".to_owned(), lines.join("; ")),
+            // The group of task 3 lost its text as well.
+            (
+                Kind::Changed,
+                "3 c".to_owned(),
+                "Nothing about the group any more".to_owned(),
+            ),
+        ];
+        assert_eq!(details(&old, &next), expected);
+    }
+
+    #[test]
+    fn differences_announce_an_agent_review_when_it_is_set_or_taken_away() {
+        let details = |old: &Graph, next: &Graph| -> Vec<_> {
+            let found = old.differences(next).into_iter();
+            found
+                .map(|d| (d.kind, d.title, shown(&d.details)))
+                .collect()
+        };
+        let old = chain();
+        let mut set = old.clone();
+        set.tasks[2].agent_review = true;
+        let changed = |detail: &str| vec![(Kind::Changed, "3 c".to_owned(), detail.to_owned())];
+        assert_eq!(details(&old, &set), changed("An agent reviews the work"));
+        let taken = "An agent does not review the work any more";
+        assert_eq!(details(&set, &old), changed(taken));
+        let mut added = apply(&old, &[add("d", &[])]).unwrap();
+        added.tasks[3].agent_review = true;
+        let found = details(&old, &added);
+        assert_eq!(found[0].2, "An agent reviews the work; Title: d");
     }
 
     #[test]
