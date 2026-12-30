@@ -224,7 +224,7 @@ impl Looking {
             assignment: self.assignment,
             changes: changes.map(Box::new),
         };
-        state.send(self.connection, ServerMessage::Event(event));
+        state.send(self.connection, ServerMessage::Event(Box::new(event)));
     }
 }
 

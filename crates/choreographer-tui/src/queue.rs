@@ -3,7 +3,7 @@
 use crate::app::App;
 use choreographer_core::assignment::AssignmentState;
 use choreographer_core::graph::{Graph, Progress, Task, TaskId};
-use choreographer_core::scheduler::{self, WorkStates};
+use choreographer_core::scheduler::{self, WorkState, WorkStates};
 use std::collections::BTreeSet;
 
 pub struct Queue {
@@ -22,9 +22,10 @@ impl Queue {
         let states = app.plan.states.iter();
         let work: WorkStates = states
             .filter_map(|now| {
-                let known = app.work_on(now.task).map(|work| work.state);
+                let known = app.work_on(now.task).map(WorkState::from);
                 // Starting it failed before its work was announced.
-                let unknown = (now.progress != Progress::Open).then_some(AssignmentState::Queued);
+                let unknown =
+                    (now.progress != Progress::Open).then_some(AssignmentState::Queued.into());
                 Some((now.task, known.or(unknown)?))
             })
             .collect();

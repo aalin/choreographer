@@ -1,7 +1,7 @@
 //! What happens to an assignment when one of its runs ends.
 
 use crate::approach::{Approach, ApproachState};
-use crate::graph::{TaskId, listed};
+use crate::graph::{Author, TaskId, listed};
 use crate::progress::WorkProgress;
 use crate::question::{Part, Pointer, QuestionId};
 use crate::usage::{RunUsage, Usage};
@@ -56,6 +56,18 @@ impl Outcome {
 }
 
 impl AssignmentState {
+    /// Only work that an agent does or will do can be paused. Otherwise says why not.
+    pub fn may_be_paused(self) -> Result<(), String> {
+        let why = match self {
+            Self::Queued | Self::Running | Self::NeedsInput | Self::Reviewing => return Ok(()),
+            Self::InReview => "no worker is busy with this work, because it waits for your review",
+            Self::Approved => "this work is approved and is being merged",
+            Self::Failed => "no worker is busy with this work, because it has failed",
+            Self::Done | Self::Cancelled => "this work has already ended",
+        };
+        Err(why.into())
+    }
+
     const ALL: [(Self, &str); 9] = [
         (Self::Queued, "queued"),
         (Self::Running, "running"),
@@ -114,6 +126,17 @@ pub struct Assignment {
     /// The newest version of the approach, once there is one.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub approach: Option<Box<Approach>>,
+    /// The work does not go on until it is resumed. The state says what it waits for then.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pause: Option<Box<Pause>>,
+}
+
+/// Who stopped the work on an assignment without giving it up, and why.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Pause {
+    pub by: Author,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reason: Option<String>,
 }
 
 impl Assignment {

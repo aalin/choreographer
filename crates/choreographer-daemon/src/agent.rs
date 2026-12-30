@@ -72,6 +72,10 @@ could run in parallel without overlap, or so many that the review becomes hard. 
 its own specification, and a group starts when all of them have one.
 - A task that was given to a worker cannot be changed. Add a follow-up task instead. Only if the \
 work has become pointless or wrong, stop it with cancel_work.
+- Pause work with pause_work only if the user wants something else first, because the worker's \
+context may have to be read again at the full price later. Resume it with resume_work when the \
+reason is gone. Do not resume what the user paused, unless the user asks for it. For a task that \
+has not started, use hold_task.
 
 The order:
 - Tasks that can start do so in the order of tasks in read_plan. New tasks are at the end, and \
@@ -235,6 +239,8 @@ impl Role {
                 "search",
                 "change_plan",
                 "cancel_work",
+                "pause_work",
+                "resume_work",
                 "answer_question",
                 "pass_on_question",
                 "ask_user",

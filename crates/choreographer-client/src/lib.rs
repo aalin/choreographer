@@ -145,7 +145,7 @@ impl Client {
             match self.receiver.next()? {
                 ServerMessage::Response { id, result } if id == sent => return Ok(result),
                 ServerMessage::Response { .. } => {}
-                ServerMessage::Event(event) => self.events.push_back(event),
+                ServerMessage::Event(event) => self.events.push_back(*event),
             }
         }
     }
@@ -157,7 +157,7 @@ impl Client {
         }
         loop {
             if let ServerMessage::Event(event) = self.receiver.next()? {
-                return Ok(event);
+                return Ok(*event);
             }
         }
     }
@@ -178,7 +178,7 @@ impl Client {
             other => other?,
         }
         match self.receiver.next()? {
-            ServerMessage::Event(event) => self.events.push_back(event),
+            ServerMessage::Event(event) => self.events.push_back(*event),
             ServerMessage::Response { .. } => return Ok(None),
         }
         Ok(self.events.back())

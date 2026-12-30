@@ -21,7 +21,7 @@ use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
 
 /// Increase this whenever a message changes in a way that older programs cannot read.
-pub const PROTOCOL: u32 = 26;
+pub const PROTOCOL: u32 = 27;
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Hello {
@@ -107,6 +107,17 @@ pub enum Command {
         answers: Vec<Answer>,
     },
     Cancel {
+        assignment: AssignmentId,
+    },
+    /// Stop the work on an assignment, but keep its files, its session and what it waits for. It
+    /// goes on only after [`Command::ResumeWork`]. The reason may be empty. [`Command::Pause`] is
+    /// for a whole project instead.
+    PauseWork {
+        assignment: AssignmentId,
+        reason: String,
+    },
+    /// Let paused work go on when a slot is free.
+    ResumeWork {
         assignment: AssignmentId,
     },
     /// Continue an assignment that failed.
@@ -350,6 +361,15 @@ pub enum PlanCall {
         task: TaskId,
         reason: String,
     },
+    /// Stop the work on a task until it is resumed, and keep it. Only for the planner.
+    PauseWork {
+        task: TaskId,
+        reason: String,
+    },
+    /// Let paused work go on. Only for the planner.
+    ResumeWork {
+        task: TaskId,
+    },
     /// Answer the open question of a task's worker, with one text or with `answers` for all of
     /// its parts. Only for the planner.
     AnswerQuestion {
@@ -414,7 +434,7 @@ pub enum WorkerCall {
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum ServerMessage {
     Response { id: u64, result: Reply },
-    Event(Event),
+    Event(Box<Event>),
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -681,7 +701,7 @@ mod tests {
                 id: 1,
                 result: Reply::Done,
             },
-            ServerMessage::Event(Event::Logged { entry }),
+            ServerMessage::Event(Box::new(Event::Logged { entry })),
         ] {
             let line = serde_json::to_string(&message).unwrap();
             assert!(!line.contains('\n'));

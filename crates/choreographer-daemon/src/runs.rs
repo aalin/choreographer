@@ -359,6 +359,11 @@ impl Server {
             _ => self.agent_review(job, &mut cost),
         };
         let end = match (self.stopped(&job.context), reviewed) {
+            // A decision counts, even if the process had to be stopped afterwards.
+            (
+                Some(RunEnd::Interrupted),
+                Ok(end @ (RunEnd::Accepted | RunEnd::ChangesRequested(_))),
+            ) => end,
             (Some(stopped), _) => stopped,
             (None, Ok(end)) => end,
             (None, Err(error)) => RunEnd::Failed(error.0),
@@ -369,6 +374,10 @@ impl Server {
         }
         self.compare_waiting(job.context.project);
         self.reconcile();
+    }
+
+    fn decision_counts(&self, context: &Context) -> bool {
+        matches!(self.stopped(context), None | Some(RunEnd::Interrupted))
     }
 
     fn agent_review(&self, job: &Job, cost: &mut Option<f64>) -> Result<RunEnd> {
@@ -386,7 +395,7 @@ impl Server {
         let Some(verdict) = verdict else {
             return Ok(end);
         };
-        if self.stopped(context).is_none() {
+        if self.decision_counts(context) {
             let store = &mut self.state().store;
             store.agent_review(id, &review.commit, &verdict)?;
         }
@@ -426,7 +435,7 @@ impl Server {
         let Some(verdict) = verdict.filter(|_| end == RunEnd::Incomplete) else {
             return Ok(end);
         };
-        if self.stopped(context).is_none() {
+        if self.decision_counts(context) {
             let store = &mut self.state().store;
             store.agent_review(job.id(), commit, &verdict)?;
         }

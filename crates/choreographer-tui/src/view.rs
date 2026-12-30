@@ -2470,9 +2470,11 @@ pub(crate) mod tests {
     fn a_new_user_is_told_what_to_do() {
         let mut app = opened(ProjectState::Active, &[]);
         assert!(sized(&app, 90, 24).contains("\u{25b8} 1 Press m and tell"));
-        app.update(Message::Server(ServerMessage::Event(Event::PlanChanged {
-            plan: proposing().plan,
-        })));
+        app.update(Message::Server(ServerMessage::Event(Box::new(
+            Event::PlanChanged {
+                plan: proposing().plan,
+            },
+        ))));
         app.update(Message::Key(KeyCode::Esc.into()));
         let mut terminal = Terminal::new(TestBackend::new(90, 24)).unwrap();
         terminal.draw(|frame| draw(frame, &app)).unwrap();
@@ -3399,18 +3401,18 @@ pub(crate) mod tests {
         let mut task = plan.graph.tasks[0].clone();
         task.id = TaskId(2);
         plan.graph.tasks.push(task);
-        app.update(Message::Server(ServerMessage::Event(Event::PlanChanged {
-            plan: plan.clone(),
-        })));
+        app.update(Message::Server(ServerMessage::Event(Box::new(
+            Event::PlanChanged { plan: plan.clone() },
+        ))));
         press_link(&mut app, SIZE, "#2");
         assert_eq!(app.selected_id(), Some(TaskId(2)));
 
         // It is removed after the last drawing.
         plan.graph.tasks.pop();
         let (column, row) = place(&app);
-        app.update(Message::Server(ServerMessage::Event(Event::PlanChanged {
-            plan,
-        })));
+        app.update(Message::Server(ServerMessage::Event(Box::new(
+            Event::PlanChanged { plan },
+        ))));
         click_at(&mut app, column as u16, row as u16);
         assert_eq!(
             app.notice.as_deref(),

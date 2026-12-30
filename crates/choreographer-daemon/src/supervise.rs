@@ -66,6 +66,8 @@ pub struct Active {
     pub stop: Option<Stop>,
     /// The process is being stopped already.
     pub stopping: bool,
+    /// The work was paused during this run, and the history says so already.
+    pub was_paused: bool,
     pub report: Option<WorkerCall>,
     pub verdict: Option<Verdict>,
     /// The newest message that a turn of the planner began with.
@@ -96,6 +98,7 @@ impl Active {
             process: None,
             stop: None,
             stopping: false,
+            was_paused: false,
             report: None,
             verdict: None,
             read: None,

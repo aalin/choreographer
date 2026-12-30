@@ -11,7 +11,7 @@ use choreographer_core::graph::{
 };
 use choreographer_core::image::{Image, ImageId};
 use choreographer_core::project::ProjectId;
-use choreographer_core::scheduler::WorkStates;
+use choreographer_core::scheduler::{WorkState, WorkStates};
 use rusqlite::{Connection, OptionalExtension, Row, Transaction, params};
 use std::collections::HashMap;
 
@@ -678,20 +678,21 @@ pub(super) fn newest(db: &Connection, project: ProjectId) -> Result<(i64, Graph)
 fn progress(db: &Connection, project: ProjectId) -> Result<HashMap<TaskId, Progress>> {
     let states = work_states(db, project)?.into_iter();
     Ok(states
-        .map(|(task, state)| (task, Progress::of(Some(state))))
+        .map(|(task, work)| (task, Progress::of(Some(work.state))))
         .collect())
 }
 
 fn work_states(db: &Connection, project: ProjectId) -> Result<WorkStates> {
     let sql = format!(
-        "SELECT t.id, a.state FROM tasks t JOIN assignments a ON a.id = t.assignment_id
+        "SELECT t.id, a.state, a.paused_by IS NOT NULL FROM tasks t JOIN assignments a ON a.id = t.assignment_id
          WHERE t.project_id = ?1 AND NOT {OPEN_AGAIN}"
     );
     let mut query = db.prepare(&sql)?;
     let rows = query.query_map([project.0], |row| {
         let state: String = row.get(1)?;
         let state = AssignmentState::parse(&state).expect("the schema only allows known states");
-        Ok((TaskId(row.get(0)?), state))
+        let is_paused = row.get(2)?;
+        Ok((TaskId(row.get(0)?), WorkState { state, is_paused }))
     })?;
     Ok(rows.collect::<rusqlite::Result<_>>()?)
 }

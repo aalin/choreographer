@@ -7,6 +7,7 @@ mod fit;
 mod history;
 mod images;
 mod limits;
+mod pause;
 mod plan;
 mod planner;
 mod progress;
@@ -375,6 +376,12 @@ const MIGRATIONS: &[&str] = &[
     -- The commit that the worker last started from. `base` moves on when finished work is combined
     -- with other work, which the worker does not see.
     ALTER TABLE assignments ADD COLUMN read_base TEXT;
+",
+    "
+    -- Who paused the work, until it is resumed. It is no state, because work that waits for an
+    -- answer can be paused, too.
+    ALTER TABLE assignments ADD COLUMN paused_by TEXT CHECK (paused_by IN ('user', 'planner'));
+    ALTER TABLE assignments ADD COLUMN pause_reason TEXT;
 ",
 ];
 
@@ -867,6 +874,7 @@ impl Store {
         if next.state == AssignmentState::InReview {
             approval::waits(&transaction, AssignmentId(id))?;
         }
+        pause::end(&transaction, AssignmentId(id))?;
         let mut message = None;
         match (end, report) {
             (
@@ -1047,6 +1055,7 @@ impl Store {
         }
         let sql = "UPDATE questions SET answer = '' WHERE assignment_id = ?1 AND answer IS NULL";
         transaction.execute(sql, [id.0])?;
+        pause::end(&transaction, id)?;
         plan::reopen(&transaction, id)?;
         transaction.commit()?;
         Ok(())
@@ -1126,6 +1135,7 @@ fn read_assignment(row: &Row<'_>) -> rusqlite::Result<StoredAssignment> {
             approach_first: row.get("approach_first")?,
             // It comes from another table.
             approach: None,
+            pause: pause::read(row)?.map(Box::new),
         },
         tasks: vec![task],
         compared,

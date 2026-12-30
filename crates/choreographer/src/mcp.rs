@@ -205,6 +205,24 @@ fn tools(role: Role) -> Value {
                     }
                 },
                 {
+                    "name": "pause_work",
+                    "description": "Stop the work on a task for now, and keep its files, its session and its instructions. It does not go on until resume_work is called, and its slot is free for other work. If the task is in a group, this pauses all of the group.",
+                    "inputSchema": {
+                        "type": "object",
+                        "properties": { "task": { "type": "integer" }, "reason": { "type": "string", "description": "Why, in a few words. The user reads it." } },
+                        "required": ["task", "reason"]
+                    }
+                },
+                {
+                    "name": "resume_work",
+                    "description": "Let paused work go on, with the same session, as soon as a slot is free. If the task is in a group, this resumes all of the group.",
+                    "inputSchema": {
+                        "type": "object",
+                        "properties": { "task": { "type": "integer" } },
+                        "required": ["task"]
+                    }
+                },
+                {
                     "name": "answer_question",
                     "description": "Answer the open question of a task's worker, which then continues. Use answer for a single question, or answers for several, which are answered all at once. Only for what follows from the plan, the code or what the user has said. Never grant a permission.",
                     "inputSchema": {
@@ -546,7 +564,7 @@ fn planning_tools() -> Value {
     json!([
         {
             "name": "read_plan",
-            "description": "Read the graph: milestones, tasks that are not finished, dependencies, progress, the paths that tasks will probably change, and proposals that wait for the user. The order of tasks is the order in which they start, as soon as each can. held_back_by is the task that a ready task waits for because their paths overlap. on_hold is the reason why somebody keeps a task from starting, which can be empty. group has the tasks that one worker does together, and they start together. finished_tasks has the numbers of the tasks that are finished and merged, so nothing waits for them any more. Fields without a value are left out: a task without on_hold is not on hold, and one without depends_on needs no other.",
+            "description": "Read the graph: milestones, tasks that are not finished, dependencies, progress, the paths that tasks will probably change, and proposals that wait for the user. The order of tasks is the order in which they start, as soon as each can. held_back_by is the task that a ready task waits for because their paths overlap. on_hold is the reason why somebody keeps a task from starting, which can be empty. paused says who paused the work on a task, and why: it does not go on until it is resumed, and holds no other task back. group has the tasks that one worker does together, and they start together. finished_tasks has the numbers of the tasks that are finished and merged, so nothing waits for them any more. Fields without a value are left out: a task without on_hold is not on hold, and one without depends_on needs no other.",
             "inputSchema": {
                 "type": "object",
                 "properties": {
@@ -1100,8 +1118,10 @@ mod tests {
     }
 
     #[test]
-    fn only_the_planner_sees_the_tools_for_questions() {
+    fn only_the_planner_sees_the_tools_for_questions_and_pauses() {
         for (name, arguments) in [
+            ("pause_work", json!({"task": 1, "reason": "x"})),
+            ("resume_work", json!({"task": 1})),
             ("answer_question", json!({"task": 1, "answer": "x"})),
             (
                 "pass_on_question",

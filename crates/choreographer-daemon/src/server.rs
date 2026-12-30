@@ -359,7 +359,7 @@ impl Server {
         for connection in state.connections.values() {
             let _ = connection
                 .outbox
-                .send(ServerMessage::Event(Event::ShuttingDown));
+                .send(ServerMessage::Event(Box::new(Event::ShuttingDown)));
         }
         state.connections.clear();
         let writers = std::mem::take(&mut state.writers);
@@ -399,7 +399,7 @@ impl State {
         }
     }
 
-    fn execute(&mut self, connection: u64, command: Command) -> Result<Reply> {
+    pub(crate) fn execute(&mut self, connection: u64, command: Command) -> Result<Reply> {
         match command {
             Command::Open { path } => self.open(connection, &path),
             Command::Status { path } => {
@@ -488,6 +488,14 @@ impl State {
             }
             Command::Cancel { assignment } => {
                 self.cancel(assignment)?;
+                Ok(Reply::Done)
+            }
+            Command::PauseWork { assignment, reason } => {
+                self.pause_work(assignment, Author::User, &reason)?;
+                Ok(Reply::Done)
+            }
+            Command::ResumeWork { assignment } => {
+                self.resume_work(assignment, Author::User)?;
                 Ok(Reply::Done)
             }
             Command::Retry { assignment } => {
@@ -1157,6 +1165,13 @@ impl State {
         let Some(mut active) = self.runs.remove(&Owner::Assignment(id)) else {
             return Ok(());
         };
+        // It can be cancelled while an interrupted run is cleaned up, and must not start again.
+        let is_cancelled = *end == RunEnd::Interrupted && active.stop == Some(Stop::Cancel);
+        let end = if is_cancelled {
+            &RunEnd::Cancelled
+        } else {
+            end
+        };
         for entry in active.log.close() {
             let entry = Box::new(entry);
             let assignment = id;
@@ -1165,6 +1180,9 @@ impl State {
         let question = self.store.end_run(active.run, end, report, cost_usd)?;
         if active.checking && matches!(end, RunEnd::Interrupted | RunEnd::Crashed) {
             // It starts again by itself.
+            return self.assignment_updated(id);
+        }
+        if active.was_paused && *end == RunEnd::Interrupted {
             return self.assignment_updated(id);
         }
         if let Some(message) = question {
@@ -1333,7 +1351,8 @@ impl State {
             let assignments = self.store.assignments(id)?;
             let in_state = |state| {
                 let assignments = assignments.iter().map(|a| &a.shown);
-                assignments.filter(move |a| a.state == state).map(|a| a.id)
+                let waiting = assignments.filter(move |a| a.state == state && a.pause.is_none());
+                waiting.map(|a| a.id)
             };
             // An assignment stays in this state while an agent reviews it.
             candidate.review = in_state(AssignmentState::Reviewing)
@@ -1698,14 +1717,18 @@ impl State {
     /// Tells the clients of all projects.
     fn publish_to_all(&self, event: &Event) {
         for connection in self.connections.values().filter(|c| c.project.is_some()) {
-            let _ = connection.outbox.send(ServerMessage::Event(event.clone()));
+            let _ = connection
+                .outbox
+                .send(ServerMessage::Event(Box::new(event.clone())));
         }
     }
 
     pub(crate) fn publish(&self, project: ProjectId, event: Event) {
         for connection in self.connections.values() {
             if connection.project == Some(project) {
-                let _ = connection.outbox.send(ServerMessage::Event(event.clone()));
+                let _ = connection
+                    .outbox
+                    .send(ServerMessage::Event(Box::new(event.clone())));
             }
         }
     }
@@ -1862,6 +1885,16 @@ pub(crate) mod tests {
             has_old_images: true,
         };
         (paths, state)
+    }
+
+    /// Lets a client have the project open, so that work can start.
+    pub(crate) fn connect(state: &mut State, project: ProjectId) {
+        let connection = Connection {
+            outbox: channel().0,
+            project: Some(project),
+            look: None,
+        };
+        state.connections.insert(1, connection);
     }
 
     /// Writes a file as if that was a while ago, so that nobody seems to be saving it.

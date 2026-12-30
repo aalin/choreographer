@@ -10,6 +10,7 @@ mod context;
 mod history;
 mod images;
 mod instructions;
+mod pause;
 mod planner;
 pub mod process;
 pub mod promote;

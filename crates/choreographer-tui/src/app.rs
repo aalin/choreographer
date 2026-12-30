@@ -673,7 +673,7 @@ impl App {
                 Vec::new()
             }
             Message::Server(ServerMessage::Event(event)) => {
-                self.event(event);
+                self.event(*event);
                 Vec::new()
             }
             Message::Server(ServerMessage::Response { id, result }) => self.response(id, result),
@@ -3090,7 +3090,7 @@ pub mod tests {
     }
 
     pub fn event(app: &mut App, event: Event) {
-        app.update(Message::Server(ServerMessage::Event(event)));
+        app.update(Message::Server(ServerMessage::Event(Box::new(event))));
     }
 
     pub fn press(app: &mut App, key: char) -> Vec<Action> {
@@ -3188,6 +3188,7 @@ pub mod tests {
             fit: Box::default(),
             approach_first: false,
             approach: None,
+            pause: None,
         }
     }
 

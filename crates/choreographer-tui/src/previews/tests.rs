@@ -403,9 +403,9 @@ fn links_and_previews_work_while_their_message_appears() {
     settle(&app);
     let text = "See [the docs](https://a.example/x)";
     let message = message(2, text, vec![attached(1, "a.png")]);
-    app.update(Message::Server(ServerMessage::Event(Event::Chat {
-        message,
-    })));
+    app.update(Message::Server(ServerMessage::Event(Box::new(
+        Event::Chat { message },
+    ))));
     settle(&app);
     let new = cells(&app, SIZE.0, SIZE.1).concat();
     let (x, y) = find(&app, "the docs");

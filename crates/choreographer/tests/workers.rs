@@ -558,6 +558,31 @@ fn assert_continued(client: &mut Client, workers: &Workers) {
 }
 
 #[test]
+fn paused_work_leaves_its_slot_to_others_and_goes_on_when_it_is_resumed() {
+    let workers = Workers::with_settings("max_workers = 1");
+    let pid = workers.file("pid");
+    let mut client = workers.setup.open();
+    add(&mut client, &workers, "Long", &long_task(&pid));
+    let process = read_pid(&pid);
+    add(&mut client, &workers, "Other", "submit no_change Done");
+    let work = assignments(&mut client, &workers);
+    assert_eq!(work[1].state, AssignmentState::Queued);
+    let assignment = work[0].id;
+    let reason = "The other one goes first".into();
+    done(&mut client, Command::PauseWork { assignment, reason });
+    wait_until_gone(process);
+    wait_for(&mut client, &workers, 1, AssignmentState::Done);
+    let paused = wait(&mut client, &workers, AssignmentState::Queued);
+    assert!(paused.pause.is_some());
+
+    done(&mut client, Command::ResumeWork { assignment });
+    wait(&mut client, &workers, AssignmentState::InReview);
+    let content = workers.git(&["show", "choreographer/work/1:new"]);
+    assert_eq!(content, "unfinished\nfinished");
+    assert_eq!(workers.messages().len(), 2, "each has a single session");
+}
+
+#[test]
 fn stopping_a_project_ends_its_processes_and_keeps_the_work() {
     let workers = Workers::new();
     let pid = workers.file("pid");

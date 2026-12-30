@@ -3,7 +3,7 @@
 //!
 //! Workers and reviewers need a slot. Planner turns and merges do not, and are not counted.
 
-use crate::assignment::{AssignmentId, AssignmentState};
+use crate::assignment::{Assignment, AssignmentId, AssignmentState};
 use crate::graph::{Graph, Group, Progress, Readiness, Task, TaskId};
 use crate::project::ProjectId;
 use std::collections::{BTreeSet, HashMap};
@@ -64,18 +64,47 @@ pub fn next(slots: Slots, candidates: &[Candidate]) -> Option<(ProjectId, Work)>
         .map(|(c, work)| (c.project, work))
 }
 
-/// The state of the newest assignment of each task that ever had one.
-pub type WorkStates = HashMap<TaskId, AssignmentState>;
+/// What the order of tasks depends on in an assignment.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct WorkState {
+    pub state: AssignmentState,
+    pub is_paused: bool,
+}
+
+impl From<AssignmentState> for WorkState {
+    fn from(state: AssignmentState) -> Self {
+        Self {
+            state,
+            is_paused: false,
+        }
+    }
+}
+
+impl From<&Assignment> for WorkState {
+    fn from(work: &Assignment) -> Self {
+        Self {
+            state: work.state,
+            is_paused: work.pause.is_some(),
+        }
+    }
+}
+
+/// The newest assignment of each task that ever had one.
+pub type WorkStates = HashMap<TaskId, WorkState>;
+
+fn progress_of(work: &WorkStates, id: TaskId) -> Progress {
+    Progress::of(work.get(&id).map(|work| work.state))
+}
 
 /// Whether the work goes on without a person. Anything else could take hours, so it does not
-/// hold other tasks back, and a conflict is left to the merge.
-fn goes_on(state: AssignmentState) -> bool {
+/// hold other tasks back, and a conflict is left to the merge. Paused work waits for a person, too.
+fn goes_on(work: WorkState) -> bool {
     use AssignmentState::{Approved, Queued, Reviewing, Running};
-    matches!(state, Queued | Running | Reviewing | Approved)
+    !work.is_paused && matches!(work.state, Queued | Running | Reviewing | Approved)
 }
 
 fn is_ready(graph: &Graph, task: &Task, work: &WorkStates) -> bool {
-    let progress = |id: TaskId| Progress::of(work.get(&id).copied());
+    let progress = |id: TaskId| progress_of(work, id);
     graph.readiness(task, &progress) == Readiness::Ready
 }
 
@@ -84,7 +113,7 @@ fn is_ready(graph: &Graph, task: &Task, work: &WorkStates) -> bool {
 /// Specified tasks that still have to wait do not count, because they fill no slot. A group fills
 /// one, and gets all its specifications at once.
 pub fn wanted(graph: &Graph, work: &WorkStates, workers: usize) -> Vec<TaskId> {
-    let progress = |id: TaskId| Progress::of(work.get(&id).copied());
+    let progress = |id: TaskId| progress_of(work, id);
     let is_waiting =
         |task: &&Task| graph.readiness(task, &progress) == Readiness::NeedsSpecification;
     let mut room = workers.saturating_sub(startable(graph, work).len());
@@ -143,7 +172,7 @@ pub fn startable(graph: &Graph, work: &WorkStates) -> Vec<TaskId> {
 /// The tasks on hold that an open task waits for, directly, through other tasks or because one
 /// worker gets them together.
 pub fn waits_for_held(graph: &Graph, task: &Task, work: &WorkStates) -> BTreeSet<TaskId> {
-    let is_open = |id: &TaskId| Progress::of(work.get(id).copied()) == Progress::Open;
+    let is_open = |id: &TaskId| progress_of(work, *id) == Progress::Open;
     let mut held = BTreeSet::new();
     let mut seen = BTreeSet::new();
     let others = |id: TaskId| {
@@ -176,7 +205,7 @@ pub fn waits_for_held(graph: &Graph, task: &Task, work: &WorkStates) -> BTreeSet
 /// is what the scheduler would do if all work took the same time. Nobody knows how long work
 /// takes, so this is an estimate. The tasks of a group follow each other.
 pub fn expected_order(graph: &Graph, work: &WorkStates) -> Vec<TaskId> {
-    let is_open = |id: TaskId| Progress::of(work.get(&id).copied()) == Progress::Open;
+    let is_open = |id: TaskId| progress_of(work, id) == Progress::Open;
     let whole = |id: TaskId| graph.together(id).into_iter().map(|task| task.id);
     let first = startable(graph, work).into_iter();
     let mut order: Vec<_> = first.flat_map(whole).collect();
@@ -332,7 +361,7 @@ mod tests {
             AssignmentState::Reviewing,
             AssignmentState::Approved,
         ] {
-            let work = WorkStates::from([(TaskId(1), state)]);
+            let work = WorkStates::from([(TaskId(1), state.into())]);
             assert_eq!(startable_ids(&graph, &work), [3, 4], "{state:?}");
             let waits_for = |index: usize| held_back_by(&graph, &graph.tasks[index], &work);
             assert_eq!(waits_for(1), Some(TaskId(1)));
@@ -351,9 +380,27 @@ mod tests {
             // The first task is open again, and comes before the second.
             (AssignmentState::Cancelled, &[1]),
         ] {
-            let work = WorkStates::from([(TaskId(1), state)]);
+            let work = WorkStates::from([(TaskId(1), state.into())]);
             assert_eq!(startable_ids(&graph, &work), expected, "{state:?}");
             assert_eq!(held_back_by(&graph, &graph.tasks[1], &work), None);
+        }
+    }
+
+    #[test]
+    fn paused_work_holds_nothing_back() {
+        let graph = graph(&[&["src"], &["src"]]);
+        for state in [
+            AssignmentState::Queued,
+            AssignmentState::Running,
+            AssignmentState::Reviewing,
+        ] {
+            let paused = WorkState {
+                state,
+                is_paused: true,
+            };
+            let work = WorkStates::from([(TaskId(1), paused)]);
+            assert_eq!(startable_ids(&graph, &work), [2], "{state:?}");
+            assert_eq!(expected(&graph, &work), [2], "{state:?}");
         }
     }
 
@@ -382,14 +429,14 @@ mod tests {
         move_to_front(&mut plan, 2);
         // It now comes before the first task, which changes the same code.
         assert_eq!(startable_ids(&plan, &WorkStates::new()), [3, 2]);
-        let work = WorkStates::from([(TaskId(1), AssignmentState::Running)]);
+        let work = WorkStates::from([(TaskId(1), AssignmentState::Running.into())]);
         assert_eq!(startable_ids(&plan, &work), [2]);
 
         let mut plan = graph(&[&[], &[], &[]]);
         plan.tasks[2].depends_on.insert(TaskId(1));
         move_to_front(&mut plan, 2);
         assert_eq!(startable_ids(&plan, &WorkStates::new()), [1, 2]);
-        let work = WorkStates::from([(TaskId(1), AssignmentState::Done)]);
+        let work = WorkStates::from([(TaskId(1), AssignmentState::Done.into())]);
         assert_eq!(startable_ids(&plan, &work), [3, 2]);
     }
 
@@ -422,13 +469,13 @@ mod tests {
 
         // What is being worked on or done is not coming any more.
         let work = WorkStates::from([
-            (TaskId(1), AssignmentState::Running),
-            (TaskId(5), AssignmentState::InReview),
-            (TaskId(6), AssignmentState::Done),
+            (TaskId(1), AssignmentState::Running.into()),
+            (TaskId(5), AssignmentState::InReview.into()),
+            (TaskId(6), AssignmentState::Done.into()),
         ]);
         assert_eq!(expected(&graph, &work), [2, 3, 4]);
         // A cancelled task is open again.
-        let work = WorkStates::from([(TaskId(1), AssignmentState::Cancelled)]);
+        let work = WorkStates::from([(TaskId(1), AssignmentState::Cancelled.into())]);
         assert_eq!(expected(&graph, &work), [1, 5, 6, 2, 3, 4]);
     }
 
@@ -439,7 +486,7 @@ mod tests {
         needs(&mut graph, 1, &[2, 3]);
         needs(&mut graph, 2, &[4]);
         assert_eq!(expected(&graph, &WorkStates::new()), [3, 4, 2, 1]);
-        let work = WorkStates::from([(TaskId(4), AssignmentState::Running)]);
+        let work = WorkStates::from([(TaskId(4), AssignmentState::Running.into())]);
         assert_eq!(expected(&graph, &work), [3, 2, 1]);
     }
 
@@ -468,8 +515,8 @@ mod tests {
     fn an_assignment_is_never_held_back() {
         let graph = graph(&[&["src"], &["src"], &["src"]]);
         let work = WorkStates::from([
-            (TaskId(1), AssignmentState::Running),
-            (TaskId(2), AssignmentState::Queued),
+            (TaskId(1), AssignmentState::Running.into()),
+            (TaskId(2), AssignmentState::Queued.into()),
         ]);
         let mut project = candidate(1);
         project.runs = 1;
@@ -522,7 +569,7 @@ mod tests {
                 "3 is done",
                 |graph, work| {
                     needs(graph, 2, &[3]);
-                    work.insert(TaskId(3), AssignmentState::Done);
+                    work.insert(TaskId(3), AssignmentState::Done.into());
                 },
                 &[1],
                 &[1, 2],
@@ -543,7 +590,7 @@ mod tests {
                 "3 is being worked on and overlaps with 2",
                 |graph, work| {
                     graph.tasks[2].paths = graph.tasks[1].paths.clone();
-                    work.insert(TaskId(3), AssignmentState::Running);
+                    work.insert(TaskId(3), AssignmentState::Running.into());
                 },
                 &[],
                 &[1, 2],

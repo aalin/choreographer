@@ -84,7 +84,7 @@ fn the_numbers_are_read_again_when_a_run_has_ended() {
         });
         let event = Event::AssignmentChanged { assignment };
         app.update(Message::Server(
-            choreographer_core::protocol::ServerMessage::Event(event),
+            choreographer_core::protocol::ServerMessage::Event(Box::new(event)),
         ))
     };
     // There is only one request at a time.
@@ -101,7 +101,7 @@ fn the_numbers_are_read_again_when_a_run_has_ended() {
         project.planning = planning;
         let event = Event::ProjectChanged { project };
         app.update(Message::Server(
-            choreographer_core::protocol::ServerMessage::Event(event),
+            choreographer_core::protocol::ServerMessage::Event(Box::new(event)),
         ))
     };
     assert!(turn(&mut app, true).is_empty());

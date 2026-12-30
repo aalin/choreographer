@@ -495,7 +495,7 @@ impl State {
 
     fn task_states(&self, project: ProjectId, graph: &Graph) -> Result<Vec<TaskState>> {
         let work = self.store.work_states(project)?;
-        let of = |id: TaskId| Progress::of(work.get(&id).copied());
+        let of = |id: TaskId| Progress::of(work.get(&id).map(|work| work.state));
         let assignments: HashMap<_, _> = self.store.task_assignments(project)?;
         let states = graph.tasks.iter().map(|task| TaskState {
             task: task.id,
@@ -563,6 +563,11 @@ impl State {
         Ok(found)
     }
 
+    fn work_on(&self, project: ProjectId, task: TaskId) -> Result<AssignmentId> {
+        let assignment = self.store.task_assignments(project)?.remove(&task);
+        assignment.ok_or_else(|| Error(format!("nobody works on task {}", task.0)))
+    }
+
     /// Answers a call to one of the planning tools.
     pub(crate) fn plan_call(
         &mut self,
@@ -577,6 +582,7 @@ impl State {
                 all,
             } => {
                 let plan = self.plan(project)?;
+                let pauses = self.store.pauses(project)?;
                 let is_left_out = |state: &TaskState| !all && state.progress == Progress::Satisfied;
                 let tasks: Vec<_> = plan
                     .graph
@@ -596,6 +602,7 @@ impl State {
                             "readiness": state.readiness,
                             "held_back_by": state.held_back_by,
                             "on_hold": task.on_hold,
+                            "paused": state.assignment.and_then(|id| pauses.get(&id)),
                             "group": plan.graph.group_of(task.id).map(|group| &group.tasks),
                         }))
                     })
@@ -657,9 +664,7 @@ impl State {
             PlanCall::Search { text } => Ok(listed(&self.store.search(project, &text)?)),
             PlanCall::CancelWork { task, reason } => {
                 only_planner(author, "only the planner can cancel work by its task")?;
-                let assignment = self.store.task_assignments(project)?.remove(&task);
-                let assignment =
-                    assignment.ok_or_else(|| Error(format!("nobody works on task {}", task.0)))?;
+                let assignment = self.work_on(project, task)?;
                 self.cancel(assignment)?;
                 let reason = reason.trim();
                 self.log(
@@ -667,6 +672,29 @@ impl State {
                     &format!("The planner cancelled task {}: {reason}", task.0),
                 )?;
                 Ok("The work is being stopped. You are woken when the task is open again.".into())
+            }
+            PlanCall::PauseWork { task, reason } => {
+                only_planner(author, "only the planner can pause work by its task")?;
+                if reason.trim().is_empty() {
+                    return Err(Error("the reason is empty".into()));
+                }
+                let assignment = self.work_on(project, task)?;
+                self.pause_work(assignment, Author::Planner, &reason)?;
+                Ok(
+                    "The work is paused, and its files and session are kept. It goes on after \
+                    resume_work."
+                        .into(),
+                )
+            }
+            PlanCall::ResumeWork { task } => {
+                only_planner(author, "only the planner can resume work by its task")?;
+                let assignment = self.work_on(project, task)?;
+                self.resume_work(assignment, Author::Planner)?;
+                Ok(
+                    "The work is not paused any more. It goes on when a slot is free, or when it \
+                    has what it waits for."
+                        .into(),
+                )
             }
             PlanCall::AnswerQuestion {
                 task,
@@ -681,7 +709,14 @@ impl State {
                 let answers = answers.map_err(Error)?;
                 let answer = self.store.answer(id, question.id, &answers)?;
                 self.assignment_changed(id, &format!("The planner answered: {answer}"))?;
-                Ok("The worker continues with your answer.".into())
+                Ok(match self.store.assignment(id)?.shown.pause {
+                    Some(_) => {
+                        "The answer is kept. The work is paused, so the worker gets it after \
+                         the work is resumed."
+                    }
+                    None => "The worker continues with your answer.",
+                }
+                .into())
             }
             PlanCall::PassOnQuestion {
                 task,
