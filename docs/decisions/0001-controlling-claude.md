@@ -55,3 +55,4 @@ claude -p --verbose --input-format stream-json --output-format stream-json \
 - The process must be able to write to `~/.claude`. Without that a session runs normally, but cannot be resumed.
 - The cost of a run is the difference to the previous total of its session. The daemon stores the session of each run for this. A total that is lower than the previous one counts from zero.
 - Remove `CLAUDE*` variables from the environment, so that a daemon started from a Claude session does not pass them on.
+- A message to a running worker interrupts the turn with SIGINT and continues with `--resume`. Standard input still gets one prompt as text and is then closed. We did not test when Claude reads a message that arrives there during a turn.

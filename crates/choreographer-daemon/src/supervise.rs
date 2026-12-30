@@ -6,6 +6,7 @@ use crate::config::{ProjectConfig, Provider};
 use crate::images::Attached;
 use crate::process::{self, Process, Started};
 use crate::server::{Server, State};
+use crate::steer::{self, Reading};
 use crate::store::{Owner, RunId};
 use crate::tokens::Counted;
 use crate::turns::{self, Access, Lock, Taken, Turns};
@@ -68,6 +69,8 @@ pub struct Active {
     pub stopping: bool,
     /// The work was paused during this run, and the history says so already.
     pub was_paused: bool,
+    /// Whether a worker has read what this run began with.
+    pub reading: Reading,
     pub report: Option<WorkerCall>,
     pub verdict: Option<Verdict>,
     /// The newest message that a turn of the planner began with.
@@ -99,6 +102,7 @@ impl Active {
             stop: None,
             stopping: false,
             was_paused: false,
+            reading: Reading::default(),
             report: None,
             verdict: None,
             read: None,
@@ -122,6 +126,8 @@ impl Active {
 pub enum Stop {
     /// It continues later.
     Interrupt,
+    /// It continues at once with a message.
+    Message,
     Cancel,
     Limit(String),
 }
@@ -270,6 +276,9 @@ impl Server {
             let events = context.reader().read(line, Some(now()));
             for event in events {
                 self.state().happened(context, &event);
+                if steer::is_reaction(agent.provider, &event) && self.state().reacted(owner) {
+                    self.reconcile();
+                }
                 counted.add(&event);
                 if let Some(watch) = watch {
                     watch.saw(&event);
@@ -399,7 +408,7 @@ impl Server {
     pub(crate) fn stopped(&self, context: &Context) -> Option<RunEnd> {
         let stop = self.state().runs[&context.owner].stop.clone()?;
         Some(match stop {
-            Stop::Interrupt => RunEnd::Interrupted,
+            Stop::Interrupt | Stop::Message => RunEnd::Interrupted,
             Stop::Cancel => RunEnd::Cancelled,
             Stop::Limit(limit) => RunEnd::Failed(limit),
         })

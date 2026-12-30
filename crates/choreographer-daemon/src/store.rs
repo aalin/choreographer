@@ -14,6 +14,7 @@ mod planner;
 mod progress;
 mod question;
 mod search;
+mod steer;
 mod usage;
 
 pub use approval::Approval;
@@ -400,6 +401,7 @@ const MIGRATIONS: &[&str] = &[
     CREATE UNIQUE INDEX one_run_per_idea ON runs (idea_id)
         WHERE ended_at IS NULL AND idea_id IS NOT NULL;
 ",
+    include_str!("store/steer.sql"),
 ];
 
 const ALREADY_ANSWERED: &str = "this question was already answered";
@@ -618,6 +620,7 @@ impl Store {
         found.complete(self.runs_of(id)?, self.notes_of(id)?);
         self.read_group(&mut found)?;
         self.read_approach(&mut found)?;
+        self.read_messages(&mut found)?;
         Ok(found)
     }
 
@@ -634,6 +637,7 @@ impl Store {
             assignment.complete(runs.unwrap_or_default(), notes.unwrap_or_default());
             self.read_group(assignment)?;
             self.read_approach(assignment)?;
+            self.read_messages(assignment)?;
         }
         Ok(assignments)
     }
@@ -1157,6 +1161,8 @@ fn read_assignment(row: &Row<'_>) -> rusqlite::Result<StoredAssignment> {
             // It comes from another table.
             approach: None,
             pause: pause::read(row)?.map(Box::new),
+            // They come from another table.
+            messages: Vec::new(),
         },
         tasks: vec![task],
         compared,

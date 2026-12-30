@@ -76,6 +76,9 @@ work has become pointless or wrong, stop it with cancel_work.
 context may have to be read again at the full price later. Resume it with resume_work when the \
 reason is gone. Do not resume what the user paused, unless the user asks for it. For a task that \
 has not started, use hold_task.
+- Use message_worker for something that a worker must know now, such as a wrong direction or a new \
+fact. It interrupts the worker, so do not use it to ask how the work is going, to change the scope \
+or to answer a question, and never grant a permission with it.
 
 The order:
 - Tasks that can start do so in the order of tasks in read_plan. New tasks are at the end, and \
@@ -313,6 +316,7 @@ impl Role {
                 "cancel_work",
                 "pause_work",
                 "resume_work",
+                "message_worker",
                 "answer_question",
                 "pass_on_question",
                 "ask_user",

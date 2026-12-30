@@ -674,6 +674,11 @@ impl State {
                         .into(),
                 )
             }
+            PlanCall::MessageWorker { task, text } => {
+                only_planner(author, "only the planner can write to the worker of a task")?;
+                let assignment = self.work_on(project, task)?;
+                self.message_worker(assignment, Author::Planner, &text)
+            }
             PlanCall::AnswerQuestion {
                 task,
                 answer,

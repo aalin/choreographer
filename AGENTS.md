@@ -54,6 +54,7 @@ A new kind of change to the plan is an `Edit` in the core's `graph.rs`, which al
 - **How agents are started and their output is read:** `agent/claude.rs` and `agent/codex.rs`, with what they share in `agent.rs`. `supervise.rs` watches a run, with limits and stopping. `process.rs` finds and ends its processes.
 - **Runs:** `runs.rs` works, checks, reviews and merges. `start_next` and `start_merge` in `server.rs` start them. What follows when a run ends is in the core's `assignment.rs` (`after_run`, `after_review`, `after_merge`), and what starts next in its `scheduler.rs`. `reuse.rs` picks earlier sessions.
 - **Groups of tasks** (one worker, one assignment): `Group` and `Graph::together` in the core's `graph.rs`. `assign`, `set_results` and `reopen_undone` in `store/plan.rs`.
+- **Messages to workers:** `steer.rs`.
 - **Ideas** discussed before any task exists: `idea.rs` in the core and the daemon, `store/idea.rs`.
 - **Git:** `worktree.rs` (worktrees, diffs, merging), `commits.rs` (messages), `promote.rs` (from the integration branch to main).
 - **Database:** `store.rs` and `store/`. For a change of the schema, add an entry at the end of `MIGRATIONS`. Never change an existing one.
@@ -91,10 +92,10 @@ cargo fmt --all
 - The binary `choreographer` has no library: use `--bins` instead of `--lib` for `mcp.rs`.
 - Integration tests are in `crates/choreographer/tests`: `daemon.rs`, `workers.rs` (from a task to a commit) and `turns.rs`. The scripted agents are in `support/`. In the sandbox of Claude Code they fail with "it did not start", because the daemon cannot open its socket. That is no mistake in your change.
 - Useful for tests of the TUI: `app::tests` creates states (`opened`, `working`, `press`), and `view::tests` draws and clicks (`sized`, `click`).
-- `bin/try-tui` shows the TUI with sample data in a temporary home. Use it only if the result is visible.
-- Never touch the user's own daemon or data: do not run `choreographer` without a `CHOREOGRAPHER_HOME` of your own.
-- Do not create other build directories. Each takes gigabytes.
-- Put temporary files into your own directory from `mktemp -d`. The temporary directory is shared with other sessions.
+- `bin/try-tui` shows the TUI with sample data in a temporary home. Only if the result is visible.
+- Never touch the user's daemon or data: run `choreographer` only with a `CHOREOGRAPHER_HOME` of your own.
+- Create no other build directories: they take gigabytes.
+- Put temporary files into your own directory from `mktemp -d`, because other sessions share the temporary directory.
 
 ## Documents
 

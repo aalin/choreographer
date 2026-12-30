@@ -30,6 +30,7 @@ The settings are the same for both, because a resumed session does not keep them
 - **We cannot choose the session ID.** Codex reports it in the first event, `thread.started`. A crash before that event means starting over.
 - **The `workspace-write` sandbox allowed editing and running a test script in a worktree.** `git add` and `git commit` worked too in this test, but see below.
 - **SIGINT and SIGTERM** both ended the process with exit code 1 and without a closing `turn.*` event. Both sessions could be resumed and still knew what came before.
+  A message to a running worker therefore interrupts the turn and continues with `codex exec resume`.
 - **Your own Codex configuration applies**, including MCP servers. One of them was still starting and was left out of the turn, with a warning on stderr.
 - The help text calls `-c` deprecated for legacy configuration keys. We must watch this.
 
