@@ -121,6 +121,7 @@ impl Watched {
             commit: String::new(),
             checks: Vec::new(),
             diff: changes.diff,
+            was_reviewed: false,
         });
         // At first, the user goes on where they were when they left the view.
         let seen = self.seen.get(&id);

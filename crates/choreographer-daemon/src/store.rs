@@ -972,6 +972,14 @@ impl Store {
         Ok(())
     }
 
+    /// The commit that the user saw when they last decided about this work.
+    pub fn last_reviewed(&self, id: AssignmentId) -> Result<Option<String>> {
+        let sql = "SELECT work_commit FROM reviews WHERE assignment_id = ?1 AND reviewer = 'user'
+                   ORDER BY id DESC LIMIT 1";
+        let commit = self.db.query_row(sql, [id.0], |row| row.get(0));
+        Ok(commit.optional()?)
+    }
+
     /// The changes that agents have requested since the user last decided about this work.
     pub fn agent_requests(&self, id: AssignmentId) -> Result<Vec<String>> {
         let sql = "SELECT comment FROM reviews WHERE assignment_id = ?1 AND reviewer = 'agent'

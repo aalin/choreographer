@@ -2994,7 +2994,12 @@ impl App {
             Reply::Found(whole) => self.text_read(whole),
             Reply::Messages(around) => self.messages_read(around),
             Reply::Idea(whole) => self.idea_read(*whole, begins_idea),
-            Reply::Done | Reply::Projects { .. } | Reply::Plan(_) | Reply::Text { .. } => {}
+            // Only the web page asks for what is new since the last review.
+            Reply::Done
+            | Reply::Projects { .. }
+            | Reply::Plan(_)
+            | Reply::Since(_)
+            | Reply::Text { .. } => {}
         }
         Vec::new()
     }

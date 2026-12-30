@@ -2211,6 +2211,42 @@ details[open] > .map_summary::after {
   max-width: 36%;
 }
 
+/* src/since.module.css */
+.since_choice {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 0.25rem;
+  margin-top: 1.5rem;
+  padding: 0.25rem;
+  border-radius: 16px;
+  background: var(--raised);
+}
+.since_button {
+  min-height: 52px;
+  padding: 0.4rem 0.5rem;
+  border-radius: 12px;
+  color: var(--text);
+  font: 700 1rem/1.15 var(--din);
+  text-align: center;
+}
+.since_button[aria-pressed=true] {
+  color: var(--sheet);
+  background: var(--accent);
+}
+.since_size {
+  display: block;
+  margin-top: 0.15rem;
+  font: 400 0.875rem/1.2 system-ui, sans-serif;
+}
+.since_text {
+  margin-top: 1.5rem;
+}
+.since_failed {
+  display: grid;
+  gap: 0.6rem;
+  margin-top: 1.5rem;
+}
+
 /* src/tray.module.css */
 .tray_tray {
   position: relative;

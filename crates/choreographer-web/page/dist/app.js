@@ -448,12 +448,12 @@ async function send(message2, waiting2 = {}) {
     const init = { body: JSON.stringify(message2), signal: ending.signal };
     const response = await request("/api/send", init);
     const reader = response.body.pipeThrough(new TextDecoderStream()).getReader();
-    let text4 = "";
+    let text5 = "";
     for (; ; ) {
       wait();
       const { done: done2, value } = await reader.read();
-      if (done2) return JSON.parse(text4);
-      text4 += value;
+      if (done2) return JSON.parse(text5);
+      text5 += value;
     }
   } finally {
     clearTimeout(timer2);
@@ -647,8 +647,8 @@ function known(project2) {
   const list4 = Array.isArray(projects) && projects.every(isProject) ? projects : void 0;
   if (project2 === null) return { projects: list4 };
   const kept = read(keyOf(project2));
-  const listed = list4?.find((one) => one.id === project2);
-  const found = listed ?? (isProject(kept.project) && kept.project.id === project2 ? kept.project : void 0);
+  const listed2 = list4?.find((one) => one.id === project2);
+  const found = listed2 ?? (isProject(kept.project) && kept.project.id === project2 ? kept.project : void 0);
   if (!found) return {};
   return {
     project: found,
@@ -888,8 +888,8 @@ function partsOf(item3, [place4, window3, page8, face2]) {
   const to = place4.getBoundingClientRect();
   const x3 = from.left - to.left;
   const y3 = from.top - to.top;
-  const size = from.width / to.width;
-  const hidden = to.height - from.height / size;
+  const size2 = from.width / to.width;
+  const hidden = to.height - from.height / size2;
   const copy = item3.firstElementChild.cloneNode(true);
   copy.removeAttribute("data-touched");
   copy.inert = true;
@@ -898,12 +898,12 @@ function partsOf(item3, [place4, window3, page8, face2]) {
   Object.assign(face2.style, {
     width: `${from.width}px`,
     height: `${from.height}px`,
-    transform: `scale(${1 / size})`
+    transform: `scale(${1 / size2})`
   });
-  window3.style.borderRadius = page8.style.borderRadius = `${CORNER / size}px`;
+  window3.style.borderRadius = page8.style.borderRadius = `${CORNER / size2}px`;
   const moved = (transform) => (at4) => ({ transform: at4 === 1 ? "none" : transform(1 - at4) });
   return [
-    [place4, moved((left) => `translate(${x3 * left}px, ${y3 * left}px) scale(${1 - (1 - size) * left})`)],
+    [place4, moved((left) => `translate(${x3 * left}px, ${y3 * left}px) scale(${1 - (1 - size2) * left})`)],
     [window3, moved((left) => `translateY(${-hidden * left}px)`)],
     [page8, moved((left) => `translateY(${hidden * left}px)`)],
     [face2, (at4) => ({ opacity: `${Math.max(0, 1 - at4 / 0.4)}` })]
@@ -1086,8 +1086,8 @@ var CHANGED = "route-changed";
 function current() {
   const parts = new URLSearchParams(location.hash.slice(1));
   const number2 = (name4) => {
-    const text4 = parts.get(name4) ?? "";
-    return /^\d{1,15}$/.test(text4) ? Number(text4) : void 0;
+    const text5 = parts.get(name4) ?? "";
+    return /^\d{1,15}$/.test(text5) ? Number(text5) : void 0;
   };
   const project2 = number2("project");
   if (project2 === void 0) return {};
@@ -1350,16 +1350,66 @@ var place2 = "comment_place";
 var earlier = "comment_earlier";
 
 // src/placed.ts
-var keyOf2 = ({ commit, file: file2, line: line5 }) => `${commit} ${file2} ${line5}`;
+var prefixOf = ({ commit, isNew, file: file2 }) => `${commit} ${isNew ? "new " : ""}${file2} `;
+var keyOf2 = (place4) => `${prefixOf(place4)}${place4.line}`;
 var nameOf2 = ({ name: name4, number: number2 }) => number2 === null ? name4 : `${name4}:${number2}`;
 var find = (all2, place4) => all2.find((one) => keyOf2(one) === keyOf2(place4));
 function put(all2, comment3) {
-  const text4 = comment3.text.trim();
+  const text5 = comment3.text.trim();
   const others = all2.filter((one) => keyOf2(one) !== keyOf2(comment3));
-  return text4 ? [...others, { ...comment3, text: text4 }] : others;
+  return text5 ? [...others, { ...comment3, text: text5 }] : others;
 }
 function sorted(all2) {
-  return [...all2].sort((a4, b) => a4.file - b.file || (a4.line ?? -1) - (b.line ?? -1));
+  return [...all2].sort((a4, b) => Number(!!a4.isNew) - Number(!!b.isNew) || a4.file - b.file || (a4.line ?? -1) - (b.line ?? -1));
+}
+function placeIn(view, other2, place4) {
+  if (!!place4.isNew === view.isNew) return place4;
+  const file2 = view.files.findIndex((one) => one.name === place4.name);
+  if (file2 < 0) return void 0;
+  const there = { ...place4, isNew: view.isNew, file: file2 };
+  if (place4.line === null) return there;
+  const { lines: lines2 } = view.files[file2];
+  let line5 = -1;
+  if (!place4.isRemoved) {
+    line5 = lines2.findIndex(({ kind: kind3, number: number2 }) => kind3 !== "removed" && number2 === place4.number);
+  } else {
+    const others = other2?.files[place4.file]?.lines;
+    const text5 = others?.[place4.line]?.text;
+    if (!others || text5 === void 0) return void 0;
+    const gap = gapOf(others, place4.line);
+    line5 = lines2.findIndex((one, index) => one.kind === "removed" && one.text === text5 && gapOf(lines2, index) === gap);
+  }
+  return line5 < 0 ? void 0 : { ...there, line: line5 };
+}
+function gapOf(lines2, index) {
+  let same = 0;
+  let first2 = lines2[index];
+  for (let at4 = index - 1; at4 >= 0; at4--) {
+    const line5 = lines2[at4];
+    if (line5.kind === "note") continue;
+    if (line5.kind === "hunk") break;
+    if (line5.kind !== "removed") return `after ${line5.number}, ${same}`;
+    if (line5.text === lines2[index].text) same++;
+    first2 = line5;
+  }
+  return `from ${first2.number}, ${same}`;
+}
+function spread(all2, view, other2) {
+  const result3 = { shown: [], hidden: [], originals: /* @__PURE__ */ new Map() };
+  const taken = /* @__PURE__ */ new Set();
+  const here = all2.filter((one) => one.commit === view.commit);
+  const isOwn = (one) => !!one.isNew === view.isNew;
+  for (const one of [...here.filter(isOwn), ...here.filter((one2) => !isOwn(one2))]) {
+    const place4 = placeIn(view, other2, one);
+    if (!place4 || taken.has(keyOf2(place4))) {
+      result3.hidden.push(one);
+      continue;
+    }
+    taken.add(keyOf2(place4));
+    result3.shown.push(place4);
+    if (place4 !== one) result3.originals.set(keyOf2(place4), one);
+  }
+  return result3;
 }
 var isSame = (some, others) => some.length === others.length && some.every((one, index) => one === others[index]);
 var count2 = (comments) => `${comments} ${comments === 1 ? "comment" : "comments"}`;
@@ -1367,12 +1417,12 @@ function requested(all2, commit) {
   const now2 = all2.filter((one) => one.commit === commit);
   const earlier2 = sorted(all2.filter((one) => one.commit !== commit));
   return {
-    placed: now2.map(({ file: file2, line: line5, text: text4 }) => ({ file: file2, line: line5, text: text4 })),
-    earlier: earlier2.map(({ name: name4, number: number2, isRemoved, text: text4 }) => ({
+    placed: now2.map(({ file: file2, line: line5, text: text5, isNew = false }) => ({ file: file2, line: line5, text: text5, is_new: isNew })),
+    earlier: earlier2.map(({ name: name4, number: number2, isRemoved, text: text5 }) => ({
       file: name4,
       number: number2,
       is_removed: isRemoved,
-      text: text4
+      text: text5
     }))
   };
 }
@@ -1397,21 +1447,21 @@ function CommentBox({ label, value, isFixed, onChange }) {
     )
   ] });
 }
-function UnsentComment({ text: text4, count: count4 = 1 }) {
-  if (!text4.trim()) return null;
+function UnsentComment({ text: text5, count: count4 = 1 }) {
+  if (!text5.trim()) return null;
   return /* @__PURE__ */ a3("section", { class: unsent, children: [
     /* @__PURE__ */ a3("h2", { children: [
       count4 === 1 ? "Your comment was" : `Your ${count4} comments were`,
       " not sent"
     ] }),
-    /* @__PURE__ */ a3("p", { class: "can-select", children: text4 })
+    /* @__PURE__ */ a3("p", { class: "can-select", children: text5 })
   ] });
 }
-function EarlierComments({ comments, marked, onOpen }) {
+function OtherComments({ title: title7, about: about3, where = "", comments, marked, onOpen }) {
   if (comments.length === 0) return null;
   return /* @__PURE__ */ a3("section", { class: earlier, children: [
-    /* @__PURE__ */ a3("h2", { children: "Comments on the version before" }),
-    /* @__PURE__ */ a3("p", { children: "They are sent with the others." }),
+    /* @__PURE__ */ a3("h2", { children: title7 }),
+    /* @__PURE__ */ a3("p", { children: about3 }),
     sorted(comments).map((comment3) => /* @__PURE__ */ a3(
       "button",
       {
@@ -1422,7 +1472,7 @@ function EarlierComments({ comments, marked, onOpen }) {
         children: [
           /* @__PURE__ */ a3("span", { class: place2, children: [
             nameOf2(comment3),
-            " in the version before"
+            where
           ] }),
           comment3.text
         ]
@@ -1461,13 +1511,13 @@ function useDecision(props, isWaiting, words) {
     if (!canSend) return;
     setProblem("");
     setSending(true);
-    const failed3 = await decide2(about3, result3, () => carryOut(request2, NO_ANSWER));
-    if (failed3 === void 0) {
+    const failed4 = await decide2(about3, result3, () => carryOut(request2, NO_ANSWER));
+    if (failed4 === void 0) {
       onSent();
       if (isShown.current) frame.onLeave();
       return;
     }
-    setProblem(failed3);
+    setProblem(failed4);
     setSending(false);
   };
   const notice4 = isStopped ? words.stopped : isOver ? words.over : "";
@@ -1478,8 +1528,8 @@ function useDecision(props, isWaiting, words) {
 var EMPTY = { options: [], hasOwn: false, own: "", comment: "" };
 var keyOf3 = (place4) => `draft ${addressOf(place4)}`;
 function readDraft(place4) {
-  const text4 = sessionStorage.getItem(keyOf3(place4));
-  return text4 === null ? void 0 : JSON.parse(text4);
+  const text5 = sessionStorage.getItem(keyOf3(place4));
+  return text5 === null ? void 0 : JSON.parse(text5);
 }
 function keepDraft(place4, draft) {
   try {
@@ -1764,13 +1814,13 @@ var notice = "notice_notice";
 var bad4 = "notice_bad";
 
 // src/notice.tsx
-function Notice({ status: [kind3, text4] }) {
+function Notice({ status: [kind3, text5] }) {
   const isShown = kind3 === "bad" || kind3 === "warning";
   return (
     // Always there, so that screen readers notice a change.
     /* @__PURE__ */ a3("div", { role: "status", children: isShown && /* @__PURE__ */ a3("p", { class: `${notice} ${kind3 === "bad" ? bad4 : ""}`, children: [
       /* @__PURE__ */ a3(Disc, { icon: kind3 === "bad" ? "failed" : "warning" }),
-      /* @__PURE__ */ a3("span", { class: "can-select", children: text4 })
+      /* @__PURE__ */ a3("span", { class: "can-select", children: text5 })
     ] }) })
   );
 }
@@ -1994,7 +2044,7 @@ function ApproachSheet(props) {
         label: "What has to be different? The worker then hands in a new version.",
         value: comment3,
         isFixed: isSending,
-        onChange: (text4) => change2(parts, text4)
+        onChange: (text5) => change2(parts, text5)
       },
       "comment"
     ),
@@ -2089,9 +2139,9 @@ var LONGEST3 = 3e3;
 var SENT = 25;
 var FAILED = [40, 70, 40];
 async function feel(carryOut2) {
-  const failed3 = await carryOut2();
-  navigator.vibrate?.(failed3 === void 0 ? SENT : FAILED);
-  return failed3;
+  const failed4 = await carryOut2();
+  navigator.vibrate?.(failed4 === void 0 ? SENT : FAILED);
+  return failed4;
 }
 var sleep2 = (time) => new Promise((resolve) => setTimeout(resolve, time));
 function useDecided(needs2) {
@@ -2104,10 +2154,10 @@ function useDecided(needs2) {
     const others = (all2) => all2.filter((one) => one.key !== key2);
     const enter = (phase) => setDecided((all2) => [...others(all2), { key: key2, need, index, result: result3, phase }]);
     enter("sending");
-    const failed3 = await feel(carryOut2);
-    if (failed3 !== void 0) {
+    const failed4 = await feel(carryOut2);
+    if (failed4 !== void 0) {
       setDecided(others);
-      return failed3;
+      return failed4;
     }
     void (async () => {
       enter("decided");
@@ -2228,8 +2278,8 @@ function contentOf(blocks) {
 }
 function beginningOf(blocks) {
   for (const block of blocks) {
-    const text4 = firstText(block).trim();
-    if (text4) return text4;
+    const text5 = firstText(block).trim();
+    if (text5) return text5;
   }
   return "";
 }
@@ -3148,9 +3198,9 @@ function PlanSheet(props) {
       !notice4 && /* @__PURE__ */ a3("p", { class: COLORS.quiet, children: "The plan is not here yet." })
     ] });
   }
-  const write3 = (text4) => {
-    setComment(text4);
-    if (text4) keepDraft(place4, text4);
+  const write3 = (text5) => {
+    setComment(text5);
+    if (text5) keepDraft(place4, text5);
     else removeDraft(place4);
   };
   const forget2 = () => removeDraft(place4);
@@ -3270,11 +3320,11 @@ function ChangeCard({ change: { kind: kind3, task: task2, title: title7, details
 }
 function Detail({ kind: kind3, detail }) {
   if (detail.type === "line") return /* @__PURE__ */ a3("p", { class: `can-select ${line}`, children: detail.text });
-  const { name: name4, text: text4, old: old3 } = detail;
+  const { name: name4, text: text5, old: old3 } = detail;
   const isNew = kind3 === "changed" && old3.length === 0;
   const title7 = name4 ?? "Description";
   return /* @__PURE__ */ a3("div", { class: text3, children: [
-    name4 === null ? /* @__PURE__ */ a3(Markdown, { blocks: text4 }) : /* @__PURE__ */ a3(Fold, { title: old3.length > 0 ? `${title7}, changed` : isNew ? `${title7}, new` : title7, blocks: text4 }),
+    name4 === null ? /* @__PURE__ */ a3(Markdown, { blocks: text5 }) : /* @__PURE__ */ a3(Fold, { title: old3.length > 0 ? `${title7}, changed` : isNew ? `${title7}, new` : title7, blocks: text5 }),
     old3.length > 0 && /* @__PURE__ */ a3(Fold, { title: `${title7} until now`, blocks: old3 })
   ] });
 }
@@ -3319,11 +3369,11 @@ function ReportIcon({ icon }) {
   return /* @__PURE__ */ a3("span", { class: colorOf(icon), children: /* @__PURE__ */ a3(Drawing, {}) });
 }
 function Said({ project: project2, message: message2, isFirst: isFirst2, isOpen, state: state5 }) {
-  const { from, at: at4, text: text4, asks, answers, images } = message2;
+  const { from, at: at4, text: text5, asks, answers, images } = message2;
   if (from.type === "report") {
     return /* @__PURE__ */ a3("div", { class: report, children: [
       /* @__PURE__ */ a3(ReportIcon, { icon: from.icon }),
-      /* @__PURE__ */ a3(Markdown, { blocks: text4 }),
+      /* @__PURE__ */ a3(Markdown, { blocks: text5 }),
       /* @__PURE__ */ a3("time", { children: timeOf(at4) })
     ] });
   }
@@ -3332,7 +3382,7 @@ function Said({ project: project2, message: message2, isFirst: isFirst2, isOpen,
       "To: ",
       answers
     ] }),
-    text4.length > 0 && /* @__PURE__ */ a3(Markdown, { blocks: text4 }),
+    text5.length > 0 && /* @__PURE__ */ a3(Markdown, { blocks: text5 }),
     asks.map((part6, index) => /* @__PURE__ */ a3("div", { class: part3, children: [
       asks.length > 1 && /* @__PURE__ */ a3("h2", { children: [
         "Question ",
@@ -3362,7 +3412,7 @@ function Said({ project: project2, message: message2, isFirst: isFirst2, isOpen,
   ] });
 }
 function OnItsWay({ told, isFirst: isFirst2, onTakeBack }) {
-  const { phase, text: text4, at: at4, problem: problem5 } = told;
+  const { phase, text: text5, at: at4, problem: problem5 } = told;
   const again2 = /* @__PURE__ */ a3("button", { class: again, type: "button", onClick: onTakeBack, children: "Write again" });
   const foot2 = {
     sending: "○ Sending",
@@ -3379,16 +3429,16 @@ function OnItsWay({ told, isFirst: isFirst2, onTakeBack }) {
       again2
     ] })
   };
-  return /* @__PURE__ */ a3(Bubble, { from: "user", at: at4, isFirst: isFirst2, foot: foot2[phase], children: /* @__PURE__ */ a3("p", { class: `can-select ${source}`, children: text4 }) });
+  return /* @__PURE__ */ a3(Bubble, { from: "user", at: at4, isFirst: isFirst2, foot: foot2[phase], children: /* @__PURE__ */ a3("p", { class: `can-select ${source}`, children: text5 }) });
 }
 function Growing2({ blocks, isFirst: isFirst2 }) {
   return /* @__PURE__ */ a3(Bubble, { from: "planner", isFirst: isFirst2, children: /* @__PURE__ */ a3(Markdown, { blocks }) });
 }
 
 // src/outbox.ts
-var requestOf = (project2, text4) => ({ type: "tell_planner", project: project2, text: text4 });
-function isTooLong(project2, text4) {
-  return tooLongBy(requestOf(project2, text4.trim())) > 0;
+var requestOf = (project2, text5) => ({ type: "tell_planner", project: project2, text: text5 });
+function isTooLong(project2, text5) {
+  return tooLongBy(requestOf(project2, text5.trim())) > 0;
 }
 var Outbox = class extends Store {
   constructor(project2) {
@@ -3406,19 +3456,19 @@ var Outbox = class extends Store {
   place;
   /** One after the other, so that they arrive in their order. */
   queue = Promise.resolve();
-  write(text4) {
-    this.text = text4;
+  write(text5) {
+    this.text = text5;
     this.keep();
   }
   /** Sends the text. `newest` is the newest message of the conversation. */
   tell(newest3) {
-    const text4 = this.text.trim();
+    const text5 = this.text.trim();
     const key2 = Math.max(0, ...this.told.map((one) => one.key)) + 1;
-    this.told = [...this.told, { key: key2, text: text4, at: Date.now(), after: newest3, phase: "sending" }];
+    this.told = [...this.told, { key: key2, text: text5, at: Date.now(), after: newest3, phase: "sending" }];
     this.text = "";
     this.keep();
     this.queue = this.queue.then(async () => {
-      const result3 = await post(requestOf(this.project, text4));
+      const result3 = await post(requestOf(this.project, text5));
       this.told = this.told.map((one) => one.key === key2 ? { ...one, ...result3 } : one);
       this.keep();
     });
@@ -3428,7 +3478,7 @@ var Outbox = class extends Store {
     const one = this.told.find((one2) => one2.key === key2);
     if (!one) return;
     this.told = this.told.filter((other2) => other2 !== one);
-    this.text = [one.text, this.text].filter((text4) => text4.trim()).join("\n\n");
+    this.text = [one.text, this.text].filter((text5) => text5.trim()).join("\n\n");
     this.keep();
   }
   /** Forgets those that have arrived. */
@@ -3450,12 +3500,12 @@ var Outbox = class extends Store {
 function notIn(messages, told) {
   let rest4 = told;
   const order = [...told].sort((a4, b) => Number(a4.phase === "unknown") - Number(b.phase === "unknown"));
-  for (const { key: key2, text: text4 } of order) {
+  for (const { key: key2, text: text5 } of order) {
     const one = rest4.find((one2) => one2.key === key2);
     if (!one || one.phase === "failed") continue;
-    const found = messages.find(({ id, source: source2 }) => id > one.after && source2 === text4);
+    const found = messages.find(({ id, source: source2 }) => id > one.after && source2 === text5);
     if (!found) continue;
-    rest4 = rest4.filter((other2) => other2 !== one).map((other2) => other2.text === text4 ? { ...other2, after: Math.max(other2.after, found.id) } : other2);
+    rest4 = rest4.filter((other2) => other2 !== one).map((other2) => other2.text === text5 ? { ...other2, after: Math.max(other2.after, found.id) } : other2);
   }
   return rest4;
 }
@@ -3529,9 +3579,9 @@ function RunButton({ project: project2, isCurrent }) {
     setProblem("");
     setPressed({ action, from, isDone: false });
     const request2 = { type: action.request, project: project2.id };
-    const failed3 = await carryOut(request2, NO_ANSWER3);
-    if (failed3 !== void 0) {
-      setProblem(failed3);
+    const failed4 = await carryOut(request2, NO_ANSWER3);
+    if (failed4 !== void 0) {
+      setProblem(failed4);
       return setPressed(void 0);
     }
     const done2 = { action, from, isDone: true };
@@ -3609,9 +3659,9 @@ var send2 = "write_send";
 
 // src/write.tsx
 function Write({ project: project2, outbox, field: field2, isCurrent, onSend }) {
-  const { text: text4 } = outbox;
-  const isEmpty2 = !text4.trim();
-  const isLong = isTooLong(project2.id, text4);
+  const { text: text5 } = outbox;
+  const isEmpty2 = !text5.trim();
+  const isLong = isTooLong(project2.id, text5);
   const problem5 = isLong ? "This is too long to send at once. Send it in parts." : "";
   const why2 = isEmpty2 || isCurrent ? waitingFor(project2) : "You can send it when the page is connected.";
   return /* @__PURE__ */ a3(
@@ -3631,7 +3681,7 @@ function Write({ project: project2, outbox, field: field2, isCurrent, onSend }) 
             ref: field2,
             class: field,
             rows: 1,
-            value: text4,
+            value: text5,
             placeholder: "Write to the planner",
             "aria-label": "Write to the planner",
             onInput: (event) => outbox.write(event.currentTarget.value)
@@ -3909,7 +3959,7 @@ var ROOM = 240;
 var PART = 200;
 var AHEAD = "2500px";
 var LONG2 = 450;
-function Files({ commit, total: total2, files: files2, comments, marked, onComment }) {
+function Files({ commit, isNew, total: total2, files: files2, comments, marked, onComment }) {
   const [open2] = s2(() => openAtFirst(files2));
   const press = _2({ time: Infinity, hadSelection: false });
   const comment3 = (target) => {
@@ -3920,7 +3970,7 @@ function Files({ commit, total: total2, files: files2, comments, marked, onComme
     const at4 = element.dataset.at;
     const line5 = at4 === "file" ? null : Number(at4);
     const { number: number2 = null, kind: kind3 } = (line5 === null ? void 0 : about3.lines[line5]) ?? {};
-    onComment({ commit, file: file2, line: line5, name: about3.name, number: number2, isRemoved: kind3 === "removed" });
+    onComment({ commit, isNew, file: file2, line: line5, name: about3.name, number: number2, isRemoved: kind3 === "removed" });
   };
   return /* @__PURE__ */ a3(
     "section",
@@ -3953,7 +4003,7 @@ function Files({ commit, total: total2, files: files2, comments, marked, onComme
             index,
             isOpenAtFirst: open2[index] ?? false,
             comments: comments.filter((one) => one.file === index),
-            prefix: `${commit} ${index} `,
+            prefix: prefixOf({ commit, isNew, file: index }),
             marked
           },
           index
@@ -3991,16 +4041,16 @@ function File({ file: file2, index, isOpenAtFirst, comments, prefix, marked }) {
   const { name: name4, added: added3, removed: removed3, lines: lines2 } = file2;
   const [isOpen, setOpen] = s2(isOpenAtFirst);
   const place4 = _2(null);
-  const button3 = _2(null);
+  const button4 = _2(null);
   d2(() => {
-    if (isOpen || !place4.current || !button3.current) return;
+    if (isOpen || !place4.current || !button4.current) return;
     const isAbove = place4.current.dataset.wasAbove === "true";
     delete place4.current.dataset.wasAbove;
     if (isAbove) place4.current.scrollIntoView({ block: "start" });
   }, [isOpen]);
   const toggle = () => {
     const element = place4.current;
-    const isAbove = element.getBoundingClientRect().top < button3.current.getBoundingClientRect().top - 1;
+    const isAbove = element.getBoundingClientRect().top < button4.current.getBoundingClientRect().top - 1;
     element.dataset.wasAbove = `${isAbove}`;
     setOpen(!isOpen);
   };
@@ -4014,7 +4064,7 @@ function File({ file: file2, index, isOpenAtFirst, comments, prefix, marked }) {
   const at4 = marked?.startsWith(prefix) ? marked.slice(prefix.length) : void 0;
   return /* @__PURE__ */ a3("section", { ref: place4, class: file, "data-file": index, children: [
     /* @__PURE__ */ a3("div", { class: head2, "data-marked": isOpen && at4 === "null" ? "" : void 0, children: [
-      /* @__PURE__ */ a3("h3", { children: /* @__PURE__ */ a3("button", { ref: button3, class: button2, type: "button", "aria-expanded": isOpen, onClick: toggle, children: [
+      /* @__PURE__ */ a3("h3", { children: /* @__PURE__ */ a3("button", { ref: button4, class: button2, type: "button", "aria-expanded": isOpen, onClick: toggle, children: [
         /* @__PURE__ */ a3("span", { class: name3, children: [
           /* @__PURE__ */ a3("span", { class: directory, children: name4.slice(0, start) }),
           name4.slice(start),
@@ -4104,23 +4154,23 @@ var DEEPEST = 12;
 var GROUPS = [void 0, keyword, literal, remark, type, called];
 var CHANGED2 = 10;
 var classOf = (look) => look < CHANGED2 ? GROUPS[look] : [changed2, GROUPS[look - CHANGED2]].filter(Boolean).join(" ");
-function drawCode(text4, looks) {
+function drawCode(text5, looks) {
   const pieces = [];
   let start = 0;
   for (let index = 0; index < looks.length; index += 2) {
     const end2 = start + looks[index];
-    const piece = text4.slice(start, end2);
+    const piece = text5.slice(start, end2);
     const look = classOf(looks[index + 1]);
     pieces.push(look ? /* @__PURE__ */ a3("span", { class: look, children: piece }) : piece);
     start = end2;
   }
-  pieces.push(text4.slice(start));
+  pieces.push(text5.slice(start));
   return pieces;
 }
-function drawLine({ kind: kind3, number: number2, text: text4, looks }, key2, isFirst2, isMarked) {
-  if (kind3 === "note") return /* @__PURE__ */ a3("p", { class: `can-select ${note2}`, children: text4 }, key2);
+function drawLine({ kind: kind3, number: number2, text: text5, looks }, key2, isFirst2, isMarked) {
+  if (kind3 === "note") return /* @__PURE__ */ a3("p", { class: `can-select ${note2}`, children: text5 }, key2);
   if (kind3 === "hunk") {
-    const [, from, around = ""] = /^@@ -(\d+)\S* \S+ @@ ?(.*)$/.exec(text4) ?? [];
+    const [, from, around = ""] = /^@@ -(\d+)\S* \S+ @@ ?(.*)$/.exec(text5) ?? [];
     if (Number(from) <= 1 && !around) return null;
     return /* @__PURE__ */ a3("p", { class: hunk, children: [
       "⋯ ",
@@ -4128,7 +4178,7 @@ function drawLine({ kind: kind3, number: number2, text: text4, looks }, key2, is
     ] }, key2);
   }
   const [sign3, look] = LOOKS[kind3];
-  const space = /^[ \t]*/.exec(text4)[0];
+  const space = /^[ \t]*/.exec(text5)[0];
   const indent = Math.min(DEEPEST, space.length + space.split("	").length - 1);
   return /* @__PURE__ */ a3(
     "div",
@@ -4141,7 +4191,7 @@ function drawLine({ kind: kind3, number: number2, text: text4, looks }, key2, is
       children: [
         /* @__PURE__ */ a3("span", { class: at3, children: number2 }),
         /* @__PURE__ */ a3("span", { class: sign2, children: sign3 }),
-        /* @__PURE__ */ a3("span", { class: `can-select ${code2}`, style: indent > 0 ? { "--indent": indent } : void 0, children: looks ? drawCode(text4, looks) : text4 })
+        /* @__PURE__ */ a3("span", { class: `can-select ${code2}`, style: indent > 0 ? { "--indent": indent } : void 0, children: looks ? drawCode(text5, looks) : text5 })
       ]
     },
     key2
@@ -4171,6 +4221,29 @@ function useReading(project2, work, open2) {
   }, [JSON.stringify(open2), attempt]);
   return [reading, () => setAttempt((last) => last + 1)];
 }
+function useSince(project2, work, version2, isReadable) {
+  const commit = version2?.was_reviewed ? version2.commit : void 0;
+  const [last, setLast] = s2();
+  const [attempt, setAttempt] = s2(0);
+  const known2 = last?.commit === commit ? last?.since : void 0;
+  const isKnown = known2?.state === "read" || known2?.state === "none";
+  y2(() => {
+    if (!commit || !isReadable || isKnown) return;
+    setLast(void 0);
+    const leaving3 = new AbortController();
+    const { signal } = leaving3;
+    const read3 = async () => {
+      const answer2 = await send({ type: "read_since", project: project2, work, commit }, { patience: PATIENCE2, signal });
+      if (answer2.type !== "since") return { state: "failed", problem: problemIn(answer2)?.[1] ?? NO_ANSWER4 };
+      const { changes } = answer2;
+      return changes ? { state: "read", changes, problem: "" } : { state: "none", problem: "" };
+    };
+    void read3().catch(() => ({ state: "failed", problem: NO_ANSWER4 })).then((since2) => !signal.aborted && setLast({ commit, since: since2 }));
+    return () => leaving3.abort();
+  }, [commit, isReadable, attempt]);
+  const since = commit ? known2 ?? { state: "reading", problem: "" } : { state: "none", problem: "" };
+  return [since, () => setAttempt((last2) => last2 + 1)];
+}
 
 // src/review.module.css
 var why = "review_why";
@@ -4180,6 +4253,76 @@ var check = "review_check";
 var output2 = "review_output";
 var reject = "review_reject";
 var send3 = "review_send";
+
+// src/since.module.css
+var choice = "since_choice";
+var button3 = "since_button";
+var size = "since_size";
+var text4 = "since_text";
+var failed3 = "since_failed";
+
+// src/since.tsx
+var ALL = "All changes";
+var NEW2 = "New since your review";
+var countOf = (files2) => `${files2} ${files2 === 1 ? "file" : "files"}`;
+function sizeOf({ state: state5, changes }) {
+  if (state5 === "failed") return "not read";
+  if (!changes) return "reading...";
+  return changes.files.length === 0 ? "nothing" : countOf(changes.files.length);
+}
+function Choice({ isNew, files: files2, since, onChoose }) {
+  const button4 = (name4, size2, isButtonNew) => /* @__PURE__ */ a3(
+    "button",
+    {
+      class: button3,
+      type: "button",
+      "aria-pressed": isNew === isButtonNew,
+      onClick: () => onChoose(isButtonNew),
+      children: [
+        name4,
+        " ",
+        /* @__PURE__ */ a3("span", { class: size, children: size2 })
+      ]
+    }
+  );
+  return /* @__PURE__ */ a3("div", { class: choice, role: "group", "aria-label": "Which changes to show", children: [
+    button4(ALL, countOf(files2), false),
+    button4(NEW2, sizeOf(since), true)
+  ] });
+}
+function NewPart({ since, onRetry, children }) {
+  const { state: state5, changes, problem: problem5 } = since;
+  if (state5 === "failed") {
+    return /* @__PURE__ */ a3("div", { class: failed3, children: [
+      /* @__PURE__ */ a3("p", { class: COLORS.bad, role: "status", children: [
+        "The new changes could not be read. ",
+        problem5
+      ] }),
+      /* @__PURE__ */ a3("button", { class: key, type: "button", onClick: onRetry, children: "Try again" })
+    ] });
+  }
+  if (!changes) return /* @__PURE__ */ a3("p", { class: `${text4} ${COLORS.quiet}`, role: "status", children: "Reading the new changes..." });
+  if (changes.files.length === 0) {
+    return /* @__PURE__ */ a3("p", { class: text4, role: "status", children: "Nothing has changed since your review." });
+  }
+  const { conflicts } = changes;
+  return /* @__PURE__ */ a3($, { children: [
+    conflicts.length > 0 && /* @__PURE__ */ a3("p", { class: `can-select ${text4} ${COLORS.warning}`, children: [
+      listed(conflicts),
+      " ",
+      conflicts.length === 1 ? "also shows" : "also show",
+      " how the work was fitted to merged work, with the conflict markers of Git."
+    ] }),
+    children
+  ] });
+}
+var NAMES2 = 3;
+function listed(names) {
+  const shown = names.slice(0, names.length > NAMES2 ? NAMES2 - 1 : NAMES2);
+  const more2 = names.length - shown.length;
+  const all2 = more2 > 0 ? [...shown, `${more2} more files`] : shown;
+  return all2.length === 1 ? all2[0] : `${all2.slice(0, -1).join(", ")} and ${all2.at(-1)}`;
+}
 
 // src/review.tsx
 var NONE = [];
@@ -4217,20 +4360,61 @@ function ReviewSheet(props) {
   useInView(top, marked);
   const onComment = _2(() => {
   });
+  const [since, readSinceAgain] = useSince(project2.id, work, changes, isReadable && !!open2);
+  const { changes: fresh } = since;
+  const [wantsNew, setWantsNew] = s2(false);
+  const isNew = wantsNew && since.state !== "none";
+  const [hasSeenNew, setSeenNew] = s2(false);
+  const choose = (isNew2) => {
+    setWantsNew(isNew2);
+    if (isNew2) setSeenNew(true);
+  };
+  const views = A2(() => {
+    if (!changes) return void 0;
+    const { commit } = changes;
+    const all3 = { commit, isNew: false, files: changes.files };
+    const now3 = fresh && { commit, isNew: true, files: fresh.files };
+    return { all: all3, now: now3 };
+  }, [changes, fresh]);
+  const inAll = A2(() => views && spread(placed2, views.all, views.now), [placed2, views]);
+  const inNew = A2(() => views?.now && spread(placed2, views.now, views.all), [placed2, views]);
+  const [view, other2] = isNew ? [views?.now, views?.all] : [views?.all, views?.now];
+  const shownAt = writing && view && writing.commit === view.commit ? placeIn(view, other2, writing) : void 0;
+  const markedHere = shownAt && keyOf2(shownAt);
+  const markedInAll = isNew ? void 0 : markedHere;
   const files2 = A2(
-    () => changes && /* @__PURE__ */ a3(
+    () => changes && inAll && /* @__PURE__ */ a3(
       Files,
       {
         commit: changes.commit,
+        isNew: false,
         total: changes.total,
         files: changes.files,
-        comments: placed2.filter((one) => one.commit === changes.commit),
-        marked,
+        comments: inAll.shown,
+        marked: markedInAll,
         onComment: (place4) => onComment.current(place4)
       },
       changes.commit
     ),
-    [changes, placed2, marked]
+    [changes, inAll, markedInAll]
+  );
+  const unseen = (isNew ? inNew?.hidden : inAll?.hidden) ?? placed2.filter((one) => one.commit === changes?.commit);
+  const markedInNew = isNew ? markedHere : void 0;
+  const newFiles = A2(
+    () => changes && fresh && inNew && hasSeenNew && /* @__PURE__ */ a3(
+      Files,
+      {
+        commit: changes.commit,
+        isNew: true,
+        total: fresh.total,
+        files: fresh.files,
+        comments: inNew.shown,
+        marked: markedInNew,
+        onComment: (place4) => onComment.current(place4)
+      },
+      changes.commit
+    ),
+    [changes, fresh, inNew, markedInNew, hasSeenNew]
   );
   const all2 = writing ? put(placed2, writing) : placed2;
   const texts = [
@@ -4287,13 +4471,14 @@ ${one.text}`),
     if (isChanged) left.current.set(keyOf2(written), written.text);
     close2(placed2);
   };
-  onComment.current = (place4) => {
-    if (isOver || isSending || marked === keyOf2(place4)) return;
+  onComment.current = (tapped) => {
     const comments2 = writing ? put(placed2, writing) : placed2;
+    const place4 = (view && spread(comments2, view, other2).originals.get(keyOf2(tapped))) ?? tapped;
+    if (isOver || isSending || marked === keyOf2(place4)) return;
     if (writing) write3({ placed: comments2 });
-    const { commit, file: file2, line: line5, name: name4, number: number2, isRemoved } = place4;
-    const text4 = left.current.get(keyOf2(place4)) ?? find(comments2, place4)?.text ?? "";
-    setWriting({ commit, file: file2, line: line5, name: name4, number: number2, isRemoved, text: text4 });
+    const { commit, isNew: isNew2, file: file2, line: line5, name: name4, number: number2, isRemoved } = place4;
+    const text5 = left.current.get(keyOf2(place4)) ?? find(comments2, place4)?.text ?? "";
+    setWriting({ commit, isNew: isNew2, file: file2, line: line5, name: name4, number: number2, isRemoved, text: text5 });
   };
   const what2 = { type: "review", id: work };
   const forget2 = () => removeDraft(route);
@@ -4313,8 +4498,8 @@ ${one.text}`),
     setStep("look");
     top.current?.scrollIntoView();
   };
-  const failed3 = changes?.checks.filter((check2) => !check2.passed).length ?? 0;
-  const failure = failed3 === 1 ? "A check failed." : `${failed3} checks failed.`;
+  const failed4 = changes?.checks.filter((check2) => !check2.passed).length ?? 0;
+  const failure = failed4 === 1 ? "A check failed." : `${failed4} checks failed.`;
   const hasGeneral = comment3.trim() !== "";
   const comments = placed2.length + Number(hasGeneral);
   const hasComment = comments > 0;
@@ -4345,7 +4530,8 @@ ${one.text}`),
     if (hasComment) {
       return ["warning", comments === 1 ? "You have an unsent comment. Send it, or remove it to approve." : `You have ${comments} unsent comments. Send them, or remove them to approve.`];
     }
-    return failed3 > 0 ? ["bad", failure] : ["quiet", ""];
+    const whole2 = isNew ? "Approve means all changes, also those that are not shown here." : "";
+    return failed4 > 0 ? ["bad", `${failure} ${whole2}`.trim()] : ["quiet", whole2];
   })();
   const back = /* @__PURE__ */ a3("button", { class: key, type: "button", disabled: isSending, onClick: () => setStep("look"), children: "Back" }, "back");
   const buttons = () => {
@@ -4377,7 +4563,7 @@ ${one.text}`),
         ] });
       case "place": {
         const written = writing;
-        const isNew = !find(placed2, written);
+        const isNew2 = !find(placed2, written);
         const place4 = nameOf2(written).slice(written.name.lastIndexOf("/") + 1);
         const isEarlier = written.commit !== changes?.commit;
         return /* @__PURE__ */ a3($, { children: [
@@ -4387,13 +4573,13 @@ ${one.text}`),
               label: `Your comment on ${place4}${isEarlier ? " in the version before" : ""}`,
               value: written.text,
               isFixed: false,
-              onChange: (text4) => writePlaced({ ...written, text: text4 })
+              onChange: (text5) => writePlaced({ ...written, text: text5 })
             },
             `place ${marked}`
           ),
           /* @__PURE__ */ a3("button", { class: key, type: "button", onClick: () => leave(written), children: "Back" }, "leave"),
-          !isNew && /* @__PURE__ */ a3("button", { class: bad2, type: "button", onClick: () => add2({ ...written, text: "" }), children: "Remove" }, "remove"),
-          /* @__PURE__ */ a3("button", { class: go, type: "button", onClick: () => add2(written), children: isNew ? "Add" : "Change" }, "add")
+          !isNew2 && /* @__PURE__ */ a3("button", { class: bad2, type: "button", onClick: () => add2({ ...written, text: "" }), children: "Remove" }, "remove"),
+          /* @__PURE__ */ a3("button", { class: go, type: "button", onClick: () => add2(written), children: isNew2 ? "Add" : "Change" }, "add")
         ] });
       }
       case "reject":
@@ -4442,7 +4628,7 @@ ${one.text}`),
           isNewer ? /* @__PURE__ */ a3("button", { class: key, type: "button", onClick: showNewest, children: "Read the new version" }, "newer") : !changes && reading.state === "failed" ? /* @__PURE__ */ a3("button", { class: key, type: "button", onClick: readAgain, children: "Try again" }, "again") : /* @__PURE__ */ a3(
             "button",
             {
-              class: failed3 > 0 || hasComment ? go : key,
+              class: failed4 > 0 || hasComment ? go : key,
               type: "button",
               disabled: !canDecide,
               onClick: () => setStep("comment"),
@@ -4453,11 +4639,11 @@ ${one.text}`),
           /* @__PURE__ */ a3(
             "button",
             {
-              class: failed3 > 0 ? key : go,
+              class: failed4 > 0 ? key : go,
               type: "button",
               disabled: !canDecide || hasComment,
-              onClick: failed3 > 0 ? () => setStep("sure") : approve,
-              children: isSending ? "Sending..." : failed3 > 0 ? "Approve anyway" : "Approve"
+              onClick: failed4 > 0 ? () => setStep("sure") : approve,
+              children: isSending ? "Sending..." : failed4 > 0 ? "Approve anyway" : "Approve"
             },
             "approve"
           )
@@ -4473,15 +4659,30 @@ ${one.text}`),
     /* @__PURE__ */ a3("h1", { ref: top, children: /* @__PURE__ */ a3(WorkTitle, { title: about3.from, tasks: about3.tasks }) }),
     /* @__PURE__ */ a3(Summary, { about: about3 }),
     changes && /* @__PURE__ */ a3(Checks, { checks: changes.checks }),
+    changes && since.state !== "none" && /* @__PURE__ */ a3(Choice, { isNew, files: changes.files.length, since, onChoose: choose }),
     /* @__PURE__ */ a3(
-      EarlierComments,
+      OtherComments,
       {
+        title: "Comments on the version before",
+        about: "They are sent with the others.",
+        where: " in the version before",
         comments: changes ? placed2.filter((one) => one.commit !== changes.commit) : NONE,
         marked,
         onOpen: (place4) => onComment.current(place4)
       }
     ),
-    /* @__PURE__ */ a3("div", { role: "group", "aria-label": "Changes", "aria-disabled": isOver, children: files2 }),
+    /* @__PURE__ */ a3(
+      OtherComments,
+      {
+        title: `Comments in "${isNew ? ALL : NEW2}"`,
+        about: "Their lines are not shown here. They are sent with the others.",
+        comments: unseen,
+        marked,
+        onOpen: (place4) => onComment.current(place4)
+      }
+    ),
+    /* @__PURE__ */ a3("div", { role: "group", "aria-label": "Changes", "aria-disabled": isOver, hidden: isNew, children: files2 }),
+    hasSeenNew && /* @__PURE__ */ a3("div", { role: "group", "aria-label": NEW2, "aria-disabled": isOver, hidden: !isNew, children: /* @__PURE__ */ a3(NewPart, { since, onRetry: readSinceAgain, children: newFiles }) }),
     !changes && !isOver && reading.state === "reading" && /* @__PURE__ */ a3("p", { class: `${part5} ${COLORS.quiet}`, children: "Reading the changes..." })
   ] });
 }
@@ -4530,7 +4731,7 @@ function Summary({ about: { why: why2, summary: summary2, results, told } }) {
     ] }),
     told.length > 0 && /* @__PURE__ */ a3("section", { class: part5, children: [
       /* @__PURE__ */ a3("h2", { children: "Messages that the worker has read" }),
-      told.map(({ who, text: text4 }, index) => /* @__PURE__ */ a3(Fold, { title: who, blocks: text4 }, index))
+      told.map(({ who, text: text5 }, index) => /* @__PURE__ */ a3(Fold, { title: who, blocks: text5 }, index))
     ] })
   ] });
 }
@@ -4696,12 +4897,12 @@ function Projects({ isShown, onList, onNotPaired }) {
     if (last?.type === "projects") onList(last.projects);
   }, [last]);
   const now2 = status(connection, heard);
-  const [kind3, text4] = now2;
+  const [kind3, text5] = now2;
   return /* @__PURE__ */ a3("main", { class: page6, children: [
     /* @__PURE__ */ a3("header", { class: title6, children: [
       /* @__PURE__ */ a3("div", { class: line4, children: [
         /* @__PURE__ */ a3("h1", { children: "Projects" }),
-        kind3 === "quiet" && /* @__PURE__ */ a3("p", { class: COLORS.quiet, children: text4 })
+        kind3 === "quiet" && /* @__PURE__ */ a3("p", { class: COLORS.quiet, children: text5 })
       ] }),
       /* @__PURE__ */ a3(Notice, { status: now2 })
     ] }),

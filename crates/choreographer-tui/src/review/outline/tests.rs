@@ -47,6 +47,7 @@ fn reviewing(diff: String, files: &[FileVersions]) -> Reviewing {
             commit: "abc".into(),
             checks: Vec::new(),
             diff,
+            was_reviewed: false,
         },
         "Done",
         &[],

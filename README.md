@@ -127,13 +127,15 @@ For an approach, answer its questions, if it has any, and tap "Approve". Or tap 
 
 For finished work, you see its summary, the checks and then the changes, file by file. Tap the name of a file to open or close it, and a failed check to read its output. Long files are closed at first. Code has colors, as in the TUI. The background says which lines were added or removed, and is stronger behind the words that changed.
 
+If you have decided about an earlier version of the work, two buttons above the changes choose what you see: **All changes**, or **New since your review**, which is only what the worker has changed since then. What others merged in between is left out. If the merged work changed the same places, the page names these files: there you also see how the work was fitted to it, with the conflict markers of Git. The buttons are not there if there is nothing to compare, such as at your first review.
+
 Tap a line of the changes to comment on it, or the sign beside the name of an open file to comment on the whole file. "Add" keeps the comment, and shows it below its line. Tap it to change or remove it. A closed file says how many comments it has. A long press on a line still selects its code. With a keyboard, the tab key goes to the lines of a file, the arrow keys move between them, and `enter` comments. Then:
 
-- **Approve** merges the work exactly as you saw it. If a check has failed, the page asks once more.
+- **Approve** merges the whole work, whichever changes you look at. If a check has failed, the page asks once more.
 - **Request changes** sends all your comments to the worker at once, and asks for one about the work as a whole, which may stay empty if there are others. You cannot approve while you have an unsent comment.
 - **Reject** cancels the work and puts its tasks on hold until you release them in the TUI. The reason may stay empty.
 
-If there is a new version of the work while you read, the page says so, and you decide when to go to it. Your comments on lines do not move to the new version, because the lines can be different there. They are listed above the changes with their old places, and are sent with the others unless you remove them.
+If there is a new version of the work while you read, the page says so, and you decide when to go to it. Your comments on lines do not move to the new version, because the lines can be different there. They are listed above the changes with their old places, and are sent with the others unless you remove them. Comments on lines that only the other button shows are listed there, too.
 
 **Planner**, the third stop on the line at the bottom, is the conversation with the planner. You see its newest 200 messages, what the planner does now, and its text while it writes. Three dots at the stop say that it works, also while you are elsewhere. Reports about tasks are one line each, and "Answer" below a question opens it.
 

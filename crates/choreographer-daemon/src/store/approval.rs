@@ -193,6 +193,8 @@ mod tests {
             merge_fails(&mut store, id);
             assert_eq!(store.approval(id).unwrap().commit, "one");
         }
+        // The agent has decided about later versions.
+        assert_eq!(store.last_reviewed(id).unwrap().unwrap(), "one");
         assert_eq!(
             store.approval(id).unwrap().misfits.len(),
             MAX_MISFITS as usize

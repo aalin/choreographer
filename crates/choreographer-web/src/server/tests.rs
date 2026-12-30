@@ -447,6 +447,7 @@ impl Shared {
                     commit: "abc".into(),
                     checks: Vec::new(),
                     diff: String::new(),
+                    was_reviewed: false,
                 })),
                 "activity" => Reply::Activity {
                     assignment: AssignmentId(14),

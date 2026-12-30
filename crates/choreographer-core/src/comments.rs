@@ -11,6 +11,12 @@ pub enum Place<'a> {
         is_removed: bool,
         code: &'a str,
     },
+    /// A line that the version before had, and that is gone now. The number is the one that it had
+    /// there, on top of what is merged now.
+    Gone {
+        number: usize,
+        code: &'a str,
+    },
     /// Anything else, such as what git says about the file.
     Text(&'a str),
     /// A line in an earlier version of the work, or the whole file. Its code may be different now.
@@ -42,6 +48,11 @@ pub fn message<'a>(general: &str, comments: impl IntoIterator<Item = Comment<'a>
                 is_removed,
                 code,
             } => format!("{file}, {} {number}:\n> {code}\n{text}", line(is_removed)),
+            Place::Gone { number, code } => {
+                format!(
+                    "{file}, line {number} in the version before, now removed:\n> {code}\n{text}"
+                )
+            }
             Place::Text(about) => format!("{file}, {about}:\n{text}"),
             Place::Before {
                 number: Some(number),

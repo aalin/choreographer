@@ -3,7 +3,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import * as styles from "./changes.module.css";
 import * as comments from "./comment.module.css";
 import { CommentIcon } from "./icons";
-import { count as countOf, isSame, type Place, type Placed } from "./placed";
+import { count as countOf, isSame, type Place, type Placed, prefixOf } from "./placed";
 import type { ChangedFile, Line, LineKind } from "./types";
 
 /** A file with more lines is closed at first. */
@@ -17,9 +17,11 @@ const AHEAD = "2500px";
 
 type Props = {
   commit: string;
+  /** These are only the new changes since the last review. */
+  isNew: boolean;
   total: string;
   files: ChangedFile[];
-  /** Those on this commit. */
+  /** With their places in these changes. */
   comments: Placed[];
   /** What the user writes about now, as its key. */
   marked: string | undefined;
@@ -30,7 +32,7 @@ type Props = {
 const LONG = 450;
 
 /** The changed files. Give it another key for another version, so that it starts again. */
-export function Files({ commit, total, files, comments, marked, onComment }: Props) {
+export function Files({ commit, isNew, total, files, comments, marked, onComment }: Props) {
   const [open] = useState(() => openAtFirst(files));
   // The tap that ends a selection has already ended it when the click arrives.
   const press = useRef({ time: Infinity, hadSelection: false });
@@ -42,7 +44,7 @@ export function Files({ commit, total, files, comments, marked, onComment }: Pro
     const at = element.dataset.at!;
     const line = at === "file" ? null : Number(at);
     const { number = null, kind } = (line === null ? undefined : about.lines[line]) ?? {};
-    onComment({ commit, file, line, name: about.name, number, isRemoved: kind === "removed" });
+    onComment({ commit, isNew, file, line, name: about.name, number, isRemoved: kind === "removed" });
   };
   // One listener for all lines, because there can be thousands.
   return (
@@ -76,7 +78,7 @@ export function Files({ commit, total, files, comments, marked, onComment }: Pro
           index={index}
           isOpenAtFirst={open[index] ?? false}
           comments={comments.filter((one) => one.file === index)}
-          prefix={`${commit} ${index} `}
+          prefix={prefixOf({ commit, isNew, file: index })}
           marked={marked}
         />
       ))}

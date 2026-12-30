@@ -47,6 +47,7 @@ Tried on 2026-12-28 with the real Claude Code 2.1.358 and codex-cli 0.180.0 on m
 
 - **Clone `target` before checking out files, and never share it.** Otherwise Cargo silently runs code from another worktree. See [decision 4](decisions/0004-worktrees-and-build-output.md).
 - **`refs/choreographer/kept/` holds versions of approved work** that was adapted later. `git log --all` shows them. The commands in the history need them.
+- **`refs/choreographer/reviewed/<work>` holds the version for which you last requested changes**, so that the next one can be compared with it. There is at most one for each piece of work. It is removed when the work is merged or cancelled.
 - **Filters of git run more often**, such as those of Git LFS, because each comparison of a worker's files runs `git add` with an index of its own. Files of LFS go to the directory of the snapshots, and not to your repository.
 - **The integration branch starts at your current commit**, whichever branch that is on. It is created when the planner or a worker first needs it.
 - **Do not check out `choreographer/integration`.** Merges fail while it is checked out in a worktree, because its files would silently stay behind.

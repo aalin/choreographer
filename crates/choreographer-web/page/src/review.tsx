@@ -1,7 +1,7 @@
 import type { RefObject } from "preact";
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { Files } from "./changes";
-import { CommentBox, EarlierComments, UnsentComment } from "./comment";
+import { CommentBox, OtherComments, UnsentComment } from "./comment";
 import { type SheetProps, useDecision } from "./decision";
 import { Disc } from "./disc";
 import { keepDraft, readDraft, removeDraft } from "./drafts";
@@ -11,10 +11,25 @@ import { CrossIcon, TickIcon } from "./icons";
 import * as keys from "./keys.module.css";
 import { Markdown } from "./markdown";
 import { TaskNumber, textOf, WorkTitle } from "./number";
-import { count, find, keyOf, nameOf, type Place, type Placed, put, requested, sorted, tooLongBy } from "./placed";
-import { useReading, type Version } from "./reading";
+import {
+  count,
+  find,
+  keyOf,
+  nameOf,
+  type Place,
+  type Placed,
+  placeIn,
+  put,
+  requested,
+  sorted,
+  spread,
+  tooLongBy,
+  type View,
+} from "./placed";
+import { useReading, useSince, type Version } from "./reading";
 import * as styles from "./review.module.css";
 import type { Route } from "./route";
+import { ALL, Choice, NEW, NewPart } from "./since";
 import { Sheet } from "./sheet";
 import { COLORS, type Kind } from "./status";
 import type { About, AssignmentId, Check, FromPage, OpenReview, Section, TaskId, Weight } from "./types";
@@ -83,20 +98,65 @@ export function ReviewSheet(props: Props) {
   const marked = writing && keyOf(writing);
   useInView(top, marked);
   const onComment = useRef<(place: Place) => void>(() => {});
-  // The same element while the user writes, because there can be thousands of lines.
+
+  const [since, readSinceAgain] = useSince(project.id, work, changes, isReadable && !!open);
+  const { changes: fresh } = since;
+  const [wantsNew, setWantsNew] = useState(false);
+  const isNew = wantsNew && since.state !== "none";
+  // From then on both are there, and what the user has opened in each stays open.
+  const [hasSeenNew, setSeenNew] = useState(false);
+  const choose = (isNew: boolean) => {
+    setWantsNew(isNew);
+    if (isNew) setSeenNew(true);
+  };
+  const views = useMemo(() => {
+    if (!changes) return undefined;
+    const { commit } = changes;
+    const all: View = { commit, isNew: false, files: changes.files };
+    const now: View | undefined = fresh && { commit, isNew: true, files: fresh.files };
+    return { all, now };
+  }, [changes, fresh]);
+  const inAll = useMemo(() => views && spread(placed, views.all, views.now), [placed, views]);
+  const inNew = useMemo(() => views?.now && spread(placed, views.now, views.all), [placed, views]);
+  /** The one that the user sees, and the other. */
+  const [view, other] = isNew ? [views?.now, views?.all] : [views?.all, views?.now];
+  const shownAt = writing && view && writing.commit === view.commit ? placeIn(view, other, writing) : undefined;
+  const markedHere = shownAt && keyOf(shownAt);
+  // The same elements while the user writes, because there can be thousands of lines.
+  const markedInAll = isNew ? undefined : markedHere;
   const files = useMemo(
-    () => changes && (
+    () => changes && inAll && (
       <Files
         key={changes.commit}
         commit={changes.commit}
+        isNew={false}
         total={changes.total}
         files={changes.files}
-        comments={placed.filter((one) => one.commit === changes.commit)}
-        marked={marked}
+        comments={inAll.shown}
+        marked={markedInAll}
         onComment={(place) => onComment.current(place)}
       />
     ),
-    [changes, placed, marked],
+    [changes, inAll, markedInAll],
+  );
+  // Until the new changes are there, they show no comment.
+  const unseen = (isNew ? inNew?.hidden : inAll?.hidden) ??
+    placed.filter((one) => one.commit === changes?.commit);
+  const markedInNew = isNew ? markedHere : undefined;
+  const newFiles = useMemo(
+    () => changes && fresh && inNew && hasSeenNew && (
+      <Files
+        key={changes.commit}
+        commit={changes.commit}
+        isNew
+        total={fresh.total}
+        files={fresh.files}
+        comments={inNew.shown}
+        marked={markedInNew}
+        onComment={(place) => onComment.current(place)}
+      />
+    ),
+    [changes, fresh, inNew, markedInNew, hasSeenNew],
   );
 
   const all = writing ? put(placed, writing) : placed;
@@ -151,14 +211,16 @@ export function ReviewSheet(props: Props) {
     if (isChanged) left.current.set(keyOf(written), written.text);
     close(placed);
   };
-  onComment.current = (place) => {
-    if (isOver || isSending || marked === keyOf(place)) return;
+  onComment.current = (tapped) => {
     // The next line keeps the comment on the last one.
     const comments = writing ? put(placed, writing) : placed;
+    // It can be a comment that was written in the other view.
+    const place = (view && spread(comments, view, other).originals.get(keyOf(tapped))) ?? tapped;
+    if (isOver || isSending || marked === keyOf(place)) return;
     if (writing) write({ placed: comments });
-    const { commit, file, line, name, number, isRemoved } = place;
+    const { commit, isNew, file, line, name, number, isRemoved } = place;
     const text = left.current.get(keyOf(place)) ?? find(comments, place)?.text ?? "";
-    setWriting({ commit, file, line, name, number, isRemoved, text });
+    setWriting({ commit, isNew, file, line, name, number, isRemoved, text });
   };
   const what: About = { type: "review", id: work };
   const forget = () => removeDraft(route);
@@ -219,7 +281,8 @@ export function ReviewSheet(props: Props) {
         ? "You have an unsent comment. Send it, or remove it to approve."
         : `You have ${comments} unsent comments. Send them, or remove them to approve.`];
     }
-    return failed > 0 ? ["bad", failure] : ["quiet", ""];
+    const whole = isNew ? "Approve means all changes, also those that are not shown here." : "";
+    return failed > 0 ? ["bad", `${failure} ${whole}`.trim()] : ["quiet", whole];
   })();
 
   const back = (
@@ -363,13 +426,31 @@ export function ReviewSheet(props: Props) {
       <h1 ref={top}><WorkTitle title={about.from} tasks={about.tasks} /></h1>
       <Summary about={about} />
       {changes && <Checks checks={changes.checks} />}
-      <EarlierComments
+      {changes && since.state !== "none" && (
+        <Choice isNew={isNew} files={changes.files.length} since={since} onChoose={choose} />
+      )}
+      <OtherComments
+        title="Comments on the version before"
+        about="They are sent with the others."
+        where=" in the version before"
         comments={changes ? placed.filter((one) => one.commit !== changes.commit) : NONE}
         marked={marked}
         onOpen={(place) => onComment.current(place)}
       />
+      <OtherComments
+        title={`Comments in "${isNew ? ALL : NEW}"`}
+        about="Their lines are not shown here. They are sent with the others."
+        comments={unseen}
+        marked={marked}
+        onOpen={(place) => onComment.current(place)}
+      />
       {/* When it is over, the lines do not react any more. */}
-      <div role="group" aria-label="Changes" aria-disabled={isOver}>{files}</div>
+      <div role="group" aria-label="Changes" aria-disabled={isOver} hidden={isNew}>{files}</div>
+      {hasSeenNew && (
+        <div role="group" aria-label={NEW} aria-disabled={isOver} hidden={!isNew}>
+          <NewPart since={since} onRetry={readSinceAgain}>{newFiles}</NewPart>
+        </div>
+      )}
       {!changes && !isOver && reading.state === "reading" && (
         <p class={`${styles.part} ${COLORS.quiet}`}>Reading the changes...</p>
       )}

@@ -494,6 +494,28 @@ pub struct Review {
     pub commit: String,
     pub checks: Vec<Check>,
     pub diff: String,
+    /// The user has decided about another version before, so there may be a [`Since`].
+    pub was_reviewed: bool,
+}
+
+/// What is new in a [`Review`] since the user last decided about another version of the work.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Since {
+    pub assignment: AssignmentId,
+    pub commit: String,
+    /// Nothing if there is nothing to compare: the user has not decided about another version, or
+    /// that version is gone or a merge, or the work has another commit now.
+    pub changes: Option<NewChanges>,
+}
+
+/// What the worker did, without what others merged in between.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct NewChanges {
+    /// Empty if nothing differs.
+    pub diff: String,
+    /// The files in it that had conflicts with the merged work. There it contains conflict markers
+    /// that nobody wrote.
+    pub conflicts: Vec<String>,
 }
 
 /// Complete files of a [`Review`], because its diff only has the lines around each change.

@@ -39,8 +39,12 @@ export function UnsentComment({ text, count = 1 }: { text: string; count?: numbe
   );
 }
 
-/** Those on the version before. They stay there, because the same line can be somewhere else now. */
-export function EarlierComments({ comments, marked, onOpen }: {
+/** Comments whose lines are not shown now, so that none of them is invisible. */
+export function OtherComments({ title, about, where = "", comments, marked, onOpen }: {
+  title: string;
+  about: string;
+  /** Follows the name of each place. */
+  where?: string;
   comments: Placed[];
   /** The one that the user changes. */
   marked: string | undefined;
@@ -49,8 +53,8 @@ export function EarlierComments({ comments, marked, onOpen }: {
   if (comments.length === 0) return null;
   return (
     <section class={styles.earlier}>
-      <h2>Comments on the version before</h2>
-      <p>They are sent with the others.</p>
+      <h2>{title}</h2>
+      <p>{about}</p>
       {sorted(comments).map((comment) => (
         <button
           key={keyOf(comment)}
@@ -59,7 +63,7 @@ export function EarlierComments({ comments, marked, onOpen }: {
           data-marked={keyOf(comment) === marked ? "" : undefined}
           onClick={() => onOpen(comment)}
         >
-          <span class={styles.place}>{nameOf(comment)} in the version before</span>
+          <span class={styles.place}>{nameOf(comment)}{where}</span>
           {comment.text}
         </button>
       ))}

@@ -1375,6 +1375,7 @@ mod tests {
             commit: "c".into(),
             checks: Vec::new(),
             diff: "+new".into(),
+            was_reviewed: false,
         };
         let told = review_prompt(&job, &review, &[]);
         for text in [

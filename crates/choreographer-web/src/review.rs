@@ -3,10 +3,10 @@
 
 use crate::markdown;
 use crate::messages::{
-    ChangedFile, EarlierComment, Icon, Line, LineKind, OpenReview, PlacedComment, TaskOutcome,
-    ToPage, Told, WhyToLook,
+    ChangedFile, EarlierComment, Icon, Line, LineKind, NewChanges, OpenReview, PlacedComment,
+    TaskOutcome, ToPage, Told, WhyToLook,
 };
-use choreographer_core::assignment::{Assignment, Review, TaskResult};
+use choreographer_core::assignment::{self, Assignment, Review, Since, TaskResult};
 use choreographer_core::comments::{self, Comment, Place};
 use choreographer_core::diff::{self, Kind, Row};
 use choreographer_core::graph::{Author, Graph, TaskId};
@@ -64,6 +64,24 @@ pub fn read(review: Review) -> ToPage {
         checks,
         total: diff::total(&rows),
         files: files(&rows),
+        was_reviewed: review.was_reviewed,
+    }
+}
+
+/// What is new since the user last decided.
+pub fn read_since(since: Since) -> ToPage {
+    let changes = since.changes.map(|changes| {
+        let rows = diff::parse(&changes.diff);
+        let conflicts = changes.conflicts.iter();
+        NewChanges {
+            total: diff::total(&rows),
+            files: files(&rows),
+            conflicts: conflicts.map(|name| visible(name)).collect(),
+        }
+    });
+    ToPage::Since {
+        commit: since.commit,
+        changes,
     }
 }
 
@@ -158,10 +176,18 @@ fn looks(text: &str, marks: &Marks) -> (String, Option<Vec<usize>>) {
     (shown, Some(looks).filter(|looks| !looks.is_empty()))
 }
 
+/// The rows of each file, which begin with its name: the same files and lines as in [`files`].
+fn by_file(rows: &[Row]) -> Vec<&[Row]> {
+    let is_file = |row: &Row| row.kind == Kind::File;
+    let start = rows.iter().position(is_file).unwrap_or(rows.len());
+    rows[start..].chunk_by(|_, next| !is_file(next)).collect()
+}
+
 /// All comments as one message to the worker, with the code as it really is. Refuses them if they
-/// are not about these changes.
+/// are not about these changes. `new` is only needed for comments on the new changes.
 pub fn message(
     review: &Review,
+    new: Option<&assignment::NewChanges>,
     commit: &str,
     general: &str,
     placed: &[PlacedComment],
@@ -171,24 +197,33 @@ pub fn message(
         return Err("The work has changed since you read it. Nothing was sent.".into());
     }
     let rows = diff::parse(&review.diff);
-    // The same files and lines as in `files`.
-    let is_file = |row: &Row| row.kind == Kind::File;
-    let start = rows.iter().position(is_file).unwrap_or(rows.len());
-    let files: Vec<_> = rows[start..].chunk_by(|_, next| !is_file(next)).collect();
+    let new_rows = diff::parse(new.map_or("", |new| &new.diff));
+    let (files, new_files) = (by_file(&rows), by_file(&new_rows));
     let mut placed: Vec<_> = placed.iter().collect();
-    placed.sort_by_key(|comment| (comment.file, comment.line));
+    placed.sort_by_key(|comment| (comment.is_new, comment.file, comment.line));
     let mut all = Vec::new();
-    for PlacedComment { file, line, text } in placed {
+    for comment in placed {
+        let PlacedComment {
+            file,
+            line,
+            text,
+            is_new,
+        } = comment;
+        let files = if *is_new { &new_files } else { &files };
         let found = files.get(*file).and_then(|rows| {
             let (name, lines) = rows.split_first()?;
             let place = match line {
                 None => Place::File,
                 Some(line) => {
                     let row = lines.get(*line)?;
-                    Place::Line {
-                        number: row.number?,
-                        is_removed: row.kind == Kind::Removed,
-                        code: &row.text,
+                    let (number, code) = (row.number?, &*row.text);
+                    match row.kind == Kind::Removed {
+                        true if *is_new => Place::Gone { number, code },
+                        is_removed => Place::Line {
+                            number,
+                            is_removed,
+                            code,
+                        },
                     }
                 }
             };
@@ -253,11 +288,13 @@ mod tests {
             checks,
             total,
             files,
+            was_reviewed: true,
         } = read(Review {
             assignment: AssignmentId(1),
             commit: "abc".into(),
             checks: vec![check("lint", true), check("test", false)],
             diff: diff.into(),
+            was_reviewed: true,
         })
         else {
             panic!("no review");
@@ -324,11 +361,13 @@ mod tests {
             commit: "abc".into(),
             checks: Vec::new(),
             diff: DIFF.into(),
+            was_reviewed: false,
         };
         let placed = places.iter().map(|&(file, line)| PlacedComment {
             file,
             line,
             text: format!("On {file} {line:?}"),
+            is_new: false,
         });
         let earlier = EarlierComment {
             file: "c.rs".into(),
@@ -337,7 +376,39 @@ mod tests {
             text: "Still wrong".into(),
         };
         let placed: Vec<_> = placed.collect();
-        message(&review, commit, "Almost", &placed, &[earlier])
+        message(&review, None, commit, "Almost", &placed, &[earlier])
+    }
+
+    #[test]
+    fn comments_on_new_changes_are_checked_against_these() {
+        let review = Review {
+            assignment: AssignmentId(1),
+            commit: "abc".into(),
+            checks: Vec::new(),
+            diff: DIFF.into(),
+            was_reviewed: true,
+        };
+        // It was added in the version before, so all changes do not have it.
+        let new = assignment::NewChanges {
+            diff: "diff --git a/c.rs b/c.rs\nindex 1..2 100644\n--- a/c.rs\n+++ b/c.rs\n\
+                   @@ -4,2 +4 @@\n-gone\n same"
+                .into(),
+            conflicts: Vec::new(),
+        };
+        let on = |line, is_new| PlacedComment {
+            file: 0,
+            line: Some(line),
+            text: "Why?".into(),
+            is_new,
+        };
+        let send = |placed: &[_], new| message(&review, new, "abc", "", placed, &[]);
+        let expected = "a.rs, removed line 8:\n> old\nWhy?\n\n\
+                        c.rs, line 4 in the version before, now removed:\n> gone\nWhy?\n\n\
+                        c.rs, line 4:\n> same\nWhy?";
+        let placed = [on(2, true), on(1, true), on(2, false)];
+        assert_eq!(send(&placed, Some(&new)).as_deref(), Ok(expected));
+        assert!(send(&[on(3, true)], Some(&new)).is_err());
+        assert!(send(&[on(1, true)], None).is_err());
     }
 
     #[test]

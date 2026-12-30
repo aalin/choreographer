@@ -7,8 +7,8 @@ use crate::guard::{Guard, Origin};
 use crate::messages::{FromPage, Live, Pair, Paired, ToPage};
 use crate::open::{Now, OpenProject, OpenProjects};
 use crate::review;
-use choreographer_client::Paths;
-use choreographer_core::assignment::AssignmentId;
+use choreographer_client::{Client, Paths};
+use choreographer_core::assignment::{AssignmentId, Since};
 use choreographer_core::graph::ProposalId;
 use choreographer_core::project::ProjectId;
 use choreographer_core::protocol::{Command, Reply};
@@ -372,6 +372,15 @@ impl Site {
                     _ => Err(daemon::unexpected()),
                 }
             }
+            FromPage::ReadSince {
+                project,
+                work: assignment,
+                ref commit,
+            } => {
+                self.check_work(project, assignment)?;
+                let since = read_since(&mut client, assignment, commit)?;
+                Ok(review::read_since(since))
+            }
             FromPage::ApproveWork {
                 project,
                 work: assignment,
@@ -395,7 +404,13 @@ impl Site {
                 let Reply::Review(changes) = daemon::request(&mut client, read)? else {
                     return Err(daemon::unexpected());
                 };
-                let comment = review::message(&changes, commit, comment, placed, earlier)
+                let has_new = placed.iter().any(|comment| comment.is_new);
+                let new = match has_new {
+                    true => read_since(&mut client, assignment, commit)?.changes,
+                    false => None,
+                };
+                let new = new.as_ref();
+                let comment = review::message(&changes, new, commit, comment, placed, earlier)
                     .map_err(|message| ToPage::Failed { message })?;
                 let command = Command::RequestChanges {
                     assignment,
@@ -486,6 +501,18 @@ impl Site {
             page.show(now)?;
         }
         page.stream.end()
+    }
+}
+
+fn read_since(
+    client: &mut Client,
+    assignment: AssignmentId,
+    commit: &str,
+) -> Result<Since, ToPage> {
+    let commit = commit.to_owned();
+    match daemon::request(client, Command::ReadSince { assignment, commit })? {
+        Reply::Since(since) => Ok(*since),
+        _ => Err(daemon::unexpected()),
     }
 }
 

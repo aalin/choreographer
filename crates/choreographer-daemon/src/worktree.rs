@@ -160,6 +160,23 @@ pub fn keep(project: &Path, commit: &str) -> Result<()> {
     Ok(())
 }
 
+fn reviewed(id: AssignmentId) -> String {
+    format!("refs/choreographer/reviewed/{}", id.0)
+}
+
+/// Keeps the version of unfinished work that the user last decided about, instead of the one
+/// before. [`forget_reviewed`] ends that.
+pub fn keep_reviewed(project: &Path, id: AssignmentId, commit: &str) -> Result<()> {
+    run(project, &["update-ref", &reviewed(id), commit])?;
+    Ok(())
+}
+
+/// Does nothing if there is none.
+pub fn forget_reviewed(project: &Path, id: AssignmentId) -> Result<()> {
+    run(project, &["update-ref", "-d", &reviewed(id)])?;
+    Ok(())
+}
+
 /// The commit before this one, if there is exactly one.
 pub fn only_parent(project: &Path, commit: &str) -> Result<Option<String>> {
     let line = run(project, &["rev-list", "--parents", "-1", commit])?;
@@ -737,6 +754,19 @@ mod tests {
         assert_eq!(only_parent(project, &kept).unwrap(), Some(head.clone()));
         assert_eq!(only_parent(project, &head).unwrap(), None);
         assert!(only_parent(project, &lost).is_err());
+
+        // Of the reviewed versions of the same work, only the last one is needed.
+        let id = AssignmentId(1);
+        let (first, last) = (commit("first"), commit("last"));
+        keep_reviewed(project, id, &first).unwrap();
+        keep_reviewed(project, id, &last).unwrap();
+        run_git(project, &["gc", "--quiet", "--prune=now"]);
+        assert!(only_parent(project, &first).is_err());
+        assert!(only_parent(project, &last).is_ok());
+        forget_reviewed(project, id).unwrap();
+        forget_reviewed(project, id).unwrap();
+        run_git(project, &["gc", "--quiet", "--prune=now"]);
+        assert!(only_parent(project, &last).is_err());
     }
 
     #[test]

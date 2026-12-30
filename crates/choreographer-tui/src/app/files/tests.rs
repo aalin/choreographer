@@ -25,6 +25,7 @@ fn review(commit: &str) -> Review {
         commit: commit.into(),
         checks: Vec::new(),
         diff: changes().0,
+        was_reviewed: false,
     }
 }
 

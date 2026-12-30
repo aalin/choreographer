@@ -82,6 +82,12 @@ pub enum FromPage {
         project: ProjectId,
         work: AssignmentId,
     },
+    /// Read what is new in this commit since the user last decided about another version.
+    ReadSince {
+        project: ProjectId,
+        work: AssignmentId,
+        commit: String,
+    },
     /// Merge the work, exactly as it was shown in this commit.
     ApproveWork {
         project: ProjectId,
@@ -122,6 +128,9 @@ pub struct PlacedComment {
     /// Nothing for the whole file.
     pub line: Option<usize>,
     pub text: String,
+    /// The positions are those in [`ToPage::Since`], and not in [`ToPage::Review`].
+    #[serde(default)]
+    pub is_new: bool,
 }
 
 /// A comment that stays with its old place, because the work is different now.
@@ -191,6 +200,15 @@ pub enum ToPage {
         /// Such as "3 files, 12 lines added, 4 removed".
         total: String,
         files: Vec<ChangedFile>,
+        /// The user has decided about another version before, so [`FromPage::ReadSince`] may have
+        /// something.
+        was_reviewed: bool,
+    },
+    /// The answer to [`FromPage::ReadSince`].
+    Since {
+        commit: String,
+        /// Nothing if there is nothing to compare.
+        changes: Option<NewChanges>,
     },
     /// The answer to [`FromPage::ReadTask`].
     Task {
@@ -481,6 +499,18 @@ pub enum ChangeDetail {
         /// The text that it replaces. Empty if there was none.
         old: Vec<Block>,
     },
+}
+
+/// What the worker did since the user last decided, without what others merged in between.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+pub struct NewChanges {
+    /// Like that of a review.
+    pub total: String,
+    /// Empty if nothing differs.
+    pub files: Vec<ChangedFile>,
+    /// The files that also show how the work was fitted to the merged work, with conflict markers.
+    pub conflicts: Vec<String>,
 }
 
 /// One version of what a worker wants to do. It never changes.

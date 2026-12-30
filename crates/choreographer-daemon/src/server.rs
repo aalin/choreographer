@@ -347,6 +347,10 @@ impl Server {
                 let result = self.versions(assignment, commit, &files);
                 (self.state(), result)
             }
+            Command::ReadSince { assignment, commit } => {
+                let result = self.since(assignment, commit);
+                (self.state(), result)
+            }
             Command::ReadContext { path, of, session } => {
                 let result = self.read_context(&path, &of, session);
                 (self.state(), result)
@@ -556,6 +560,7 @@ impl State {
                     return Err(Error("say what has to change".into()));
                 }
                 self.store.review(assignment, &commit, Some(comment))?;
+                self.keep_reviewed(assignment, &commit)?;
                 // Whether the old state still fits does not matter any more.
                 if let Some(active) = self.runs.get_mut(&Owner::Assignment(assignment)) {
                     active.stop.get_or_insert(Stop::Interrupt);
@@ -780,6 +785,7 @@ impl State {
             }
             Command::Promote { .. }
             | Command::ReadVersions { .. }
+            | Command::ReadSince { .. }
             | Command::ReadContext { .. } => {
                 unreachable!("it runs without the lock")
             }
@@ -805,8 +811,11 @@ impl State {
             return Err(Error("this work has no changes yet".into()));
         };
         let project = self.store.project(work.project)?;
+        let last = self.store.last_reviewed(id)?;
         Ok(Review {
             assignment: id,
+            // A merge cannot be compared.
+            was_reviewed: work.merges.is_none() && last.is_some_and(|last| last != commit),
             diff: worktree::diff(&project.path, &base, &commit)?,
             commit,
             checks: work.checks,
@@ -1144,6 +1153,7 @@ impl State {
     /// Tells the clients about an assignment without an entry in the history.
     pub(crate) fn assignment_updated(&mut self, id: AssignmentId) -> Result<()> {
         let assignment = self.store.assignment(id)?;
+        self.forget_reviewed(&assignment)?;
         self.publish(
             assignment.project,
             Event::AssignmentChanged {

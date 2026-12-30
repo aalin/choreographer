@@ -80,7 +80,7 @@ export type Entry = {
  * Stays the same when the entry changes.
  */
 id: string, said: Said, };
-export type FromPage = { "type": "list_projects", } | { "type": "open_project", project: ProjectId, } | { "type": "pause_project", project: ProjectId, } | { "type": "resume_project", project: ProjectId, } | { "type": "answer_question", project: ProjectId, work: AssignmentId | null, question: QuestionId, answers: Array<Answer>, } | { "type": "dismiss_question", project: ProjectId, question: QuestionId, } | { "type": "accept_proposal", project: ProjectId, proposal: ProposalId, revision: number, } | { "type": "reject_proposal", project: ProjectId, proposal: ProposalId, comment: string, } | { "type": "approve_approach", project: ProjectId, work: AssignmentId, version: number, answers: Array<Answer>, } | { "type": "comment_approach", project: ProjectId, work: AssignmentId, version: number, comment: string, answers: Array<Answer>, } | { "type": "read_review", project: ProjectId, work: AssignmentId, } | { "type": "read_task", project: ProjectId, task: TaskId, } | { "type": "read_output", project: ProjectId, work: AssignmentId, } | { "type": "approve_work", project: ProjectId, work: AssignmentId, commit: string, } | { "type": "request_changes", project: ProjectId, work: AssignmentId, commit: string,
+export type FromPage = { "type": "list_projects", } | { "type": "open_project", project: ProjectId, } | { "type": "pause_project", project: ProjectId, } | { "type": "resume_project", project: ProjectId, } | { "type": "answer_question", project: ProjectId, work: AssignmentId | null, question: QuestionId, answers: Array<Answer>, } | { "type": "dismiss_question", project: ProjectId, question: QuestionId, } | { "type": "accept_proposal", project: ProjectId, proposal: ProposalId, revision: number, } | { "type": "reject_proposal", project: ProjectId, proposal: ProposalId, comment: string, } | { "type": "approve_approach", project: ProjectId, work: AssignmentId, version: number, answers: Array<Answer>, } | { "type": "comment_approach", project: ProjectId, work: AssignmentId, version: number, comment: string, answers: Array<Answer>, } | { "type": "read_review", project: ProjectId, work: AssignmentId, } | { "type": "read_task", project: ProjectId, task: TaskId, } | { "type": "read_output", project: ProjectId, work: AssignmentId, } | { "type": "read_since", project: ProjectId, work: AssignmentId, commit: string, } | { "type": "approve_work", project: ProjectId, work: AssignmentId, commit: string, } | { "type": "request_changes", project: ProjectId, work: AssignmentId, commit: string,
 /**
  * About the work as a whole. May be empty if there are others.
  */
@@ -174,6 +174,19 @@ tasks: Array<TaskId>, title: string,
  * What the user decides about. A note about the project has none.
  */
 about: About | null, };
+export type NewChanges = {
+/**
+ * Like that of a review.
+ */
+total: string,
+/**
+ * Empty if nothing differs.
+ */
+files: Array<ChangedFile>,
+/**
+ * The files that also show how the work was fitted to the merged work, with conflict markers.
+ */
+conflicts: Array<string>, };
 export type NoDaemon = "not_running" | "incompatible";
 export type OpenApproach = { work: AssignmentId, version: number,
 /**
@@ -246,7 +259,11 @@ export type PlacedComment = { file: number,
 /**
  * Nothing for the whole file.
  */
-line: number | null, text: string, };
+line: number | null, text: string,
+/**
+ * The positions are those in [`ToPage::Since`], and not in [`ToPage::Review`].
+ */
+is_new: boolean, };
 export type Project = { id: ProjectId, path: string, state: ProjectState, clients: number, runs: number, max_workers: number,
 /**
  * All projects together use as many workers as the global settings allow, so nothing can
@@ -441,7 +458,16 @@ checks: Array<Check>,
 /**
  * Such as "3 files, 12 lines added, 4 removed".
  */
-total: string, files: Array<ChangedFile>, } | { "type": "task", details: TaskDetails, } | { "type": "output", entries: Array<Entry>, } | { "type": "conversation",
+total: string, files: Array<ChangedFile>,
+/**
+ * The user has decided about another version before, so [`FromPage::ReadSince`] may have
+ * something.
+ */
+was_reviewed: boolean, } | { "type": "since", commit: string,
+/**
+ * Nothing if there is nothing to compare.
+ */
+changes: NewChanges | null, } | { "type": "task", details: TaskDetails, } | { "type": "output", entries: Array<Entry>, } | { "type": "conversation",
 /**
  * All messages, or only those that are new or have changed.
  */

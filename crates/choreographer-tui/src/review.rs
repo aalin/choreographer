@@ -381,6 +381,7 @@ Binary files /dev/null and b/image.png differ";
         Review {
             assignment: AssignmentId(1),
             commit: "abc".into(),
+            was_reviewed: false,
             checks: vec![Check {
                 command: "make test".into(),
                 passed: false,

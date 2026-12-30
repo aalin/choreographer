@@ -6,7 +6,9 @@
 
 use crate::activity::Entry;
 use crate::approach::ApproachSetting;
-use crate::assignment::{Assignment, AssignmentId, Member, Outcome, Question, Review, Versions};
+use crate::assignment::{
+    Assignment, AssignmentId, Member, Outcome, Question, Review, Since, Versions,
+};
 use crate::graph::{Edit, Graph, Progress, Proposal, ProposalId, Readiness, TaskId};
 use crate::idea::{Decider, Decision, DecisionId, Draft, Idea, IdeaId, IdeaSummary};
 use crate::image::{Image, ImageId, NewImage};
@@ -22,7 +24,7 @@ use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
 
 /// Increase this whenever a message changes in a way that older programs cannot read.
-pub const PROTOCOL: u32 = 33;
+pub const PROTOCOL: u32 = 34;
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Hello {
@@ -141,6 +143,12 @@ pub enum Command {
     /// Read the changes that wait for a review.
     ReadReview {
         assignment: AssignmentId,
+    },
+    /// Read what is new in the review of `commit` since the user last decided about another version
+    /// of the same work.
+    ReadSince {
+        assignment: AssignmentId,
+        commit: String,
     },
     /// Read some of the changed files completely, as they are in the review of `commit`.
     ReadVersions {
@@ -558,6 +566,7 @@ pub enum Reply {
     Usage(Box<Spending>),
     Idea(Box<Idea>),
     Versions(Box<Versions>),
+    Since(Box<Since>),
     /// Nothing if no agent has worked on it.
     Context {
         session: Option<Box<SessionContext>>,

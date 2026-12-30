@@ -139,16 +139,16 @@ fn compare(
     Ok(Judged::ForAgent(Box::new(comparison)))
 }
 
-/// Applies the approved changes to another base, like a merge does. Also returns the base that
-/// they were approved on.
-fn apply(project: &Path, base: &str, approved: &str) -> Result<(String, Applied)> {
-    let old_base = worktree::only_parent(project, approved)?;
-    let old_base = old_base.ok_or_else(|| Error("the approved version is a merge".into()))?;
+/// Applies the changes of an earlier version to another base, like a merge does. Also returns the
+/// base that they were made on.
+pub(crate) fn apply(project: &Path, base: &str, earlier: &str) -> Result<(String, Applied)> {
+    let old_base = worktree::only_parent(project, earlier)?;
+    let old_base = old_base.ok_or_else(|| Error("the earlier version is a merge".into()))?;
     // Otherwise git would compare both with an older state, and show the changes of others.
     if !worktree::is_ancestor(project, &old_base, base)? {
         return Err(Error("the integrated work was moved back".into()));
     }
-    let applied = worktree::apply(project, base, approved)?;
+    let applied = worktree::apply(project, base, earlier)?;
     Ok((old_base, applied))
 }
 
