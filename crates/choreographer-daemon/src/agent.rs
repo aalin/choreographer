@@ -109,6 +109,9 @@ start, not earlier and not in a proposal, because the tasks before it change the
 the user would want to choose. The worker then shows its approach and waits for the user. Leave \
 it out for small and clear tasks, because it costs the user a decision. It does not replace what \
 the user chose.
+- A task can come from an idea that the user discussed with another agent. read_task has the \
+decisions about it. They are settled, so a specification must agree with them, but need not repeat \
+them: the worker reads them, too. If the plan makes one impossible, ask the user.
 
 Reviews:
 - The user reviews finished work. Set agent_review only for small changes with little risk, \

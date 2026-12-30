@@ -3,6 +3,7 @@
 
 use crate::agent::{Reader, Role};
 use crate::config::{ProjectConfig, Workspace};
+use crate::decisions;
 use crate::history;
 use crate::images::{self, Attached};
 use crate::server::{Server, State};
@@ -580,6 +581,7 @@ impl State {
                             "readiness": state.readiness,
                             "held_back_by": state.held_back_by,
                             "on_hold": task.on_hold,
+                            "idea": task.idea,
                             "paused": state.assignment.and_then(|id| pauses.get(&id)),
                             "group": plan.graph.group_of(task.id).map(|group| &group.tasks),
                         }))
@@ -622,6 +624,9 @@ impl State {
                     json!({ "id": image.id, "name": image.name, "path": path })
                 });
                 answer["task"]["images"] = images.collect();
+                if let Some(idea) = decisions::of(&self.store, project, &[found])?.first() {
+                    answer["idea"] = idea.to_json();
+                }
                 if let Some(group) = group {
                     answer["group"] = json!(group);
                 }

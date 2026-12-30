@@ -6,6 +6,7 @@
 use crate::adapted;
 use crate::agent::{AgentEvent, Reader, Role};
 use crate::config::{GlobalConfig, LastValid, ProjectConfig, ProjectConfigs, Provider};
+use crate::decisions;
 use crate::idea;
 use crate::images::{self, Attached};
 use crate::instructions::Looked;
@@ -625,6 +626,10 @@ impl State {
             Command::CloseIdea { path, idea } => {
                 let project = self.locate(&path)?.id;
                 self.close_idea(project, idea)
+            }
+            Command::PlanIdea { path, idea, draft } => {
+                let project = self.locate(&path)?.id;
+                self.plan_idea(project, idea, &draft)
             }
             Command::ReopenIdea { path, idea } => {
                 let project = self.locate(&path)?.id;
@@ -1540,6 +1545,7 @@ impl State {
         }
         let mut images = Vec::new();
         let mut told = None;
+        let mut decided = None;
         // The others need no help from an agent, or only compare two versions of the work.
         if matches!(role, Role::Worker | Role::Reviewer)
             && !matches!(kind, RunKind::Merge | RunKind::Check)
@@ -1556,6 +1562,7 @@ impl State {
                 true => images::of_task(paths, project.id, &images),
                 false => images::of_group(paths, project.id, &tasks),
             };
+            decided = decisions::told(&decisions::of(&self.store, project.id, &tasks)?, role);
         }
         let run = self.store.start_run(id, kind)?;
         if kind == RunKind::Work {
@@ -1589,6 +1596,7 @@ impl State {
                 images: Attached::new(paths, project.id, &images),
             },
             images: told,
+            decisions: decided,
             assignment,
             max_build_output: self.global.config.max_build_output_gb * 1_000_000_000,
             slot: directory,

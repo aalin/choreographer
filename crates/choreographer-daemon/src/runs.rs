@@ -62,6 +62,8 @@ pub struct Job {
     pub assignment: StoredAssignment,
     /// What the agent is told about the images of the task, if there are any.
     pub images: Option<String>,
+    /// What was decided about the ideas that the tasks come from.
+    pub decisions: Option<String>,
     pub max_build_output: u64,
     pub slot: PathBuf,
 }
@@ -1167,6 +1169,7 @@ fn review_prompt(job: &Job, review: &Review, requests: &[String]) -> String {
     let shown = &assignment.shown;
     let mut parts = vec![format!("The task: {}", shown.title)];
     parts.push(assignment.description.clone());
+    parts.extend(job.decisions.clone());
     if !shown.group.is_empty() {
         parts.push(
             "One worker did these tasks together, and its report begins with the result of each. \
@@ -1222,6 +1225,7 @@ fn prompt(
     };
     parts.splice(0..0, introduction);
     parts.push(assignment.description.clone());
+    parts.extend(job.decisions.clone());
     parts.extend(job.images.clone());
     if !checks.is_empty() {
         parts.push(format!(
@@ -1259,8 +1263,10 @@ mod tests {
     use super::*;
     use crate::server::State;
     use crate::server::tests::state;
+    use crate::store::Change;
     use choreographer_client::Paths;
     use choreographer_core::approach::ApproachSetting;
+    use choreographer_core::graph::{Author, Edit, Part as GraphPart, Reference};
     use choreographer_core::question::{Answer, Part};
 
     struct Worker {
@@ -1379,6 +1385,70 @@ mod tests {
         ] {
             assert!(told.contains(text), "{text}: {told}");
         }
+    }
+
+    #[test]
+    fn a_worker_reads_the_decisions_of_an_idea_once() {
+        let mut worker = Worker::new();
+        let [_, without] = worker.prompts();
+        assert!(!without.contains("Decisions about"), "{without}");
+
+        let store = &mut worker.state.store;
+        let project = store.assignment(worker.id).unwrap().project;
+        let idea = store.start_idea(project, "Trains", &[]).unwrap();
+        for (text, by) in [
+            ("Only fast ones", Author::User),
+            ("SQLite", Author::Planner),
+        ] {
+            store.add_decision(project, idea, text, by, None).unwrap();
+        }
+        let draft = [Edit::AddTask {
+            key: "a".into(),
+            milestone: None,
+            title: "Whole".into(),
+            description: "x".into(),
+            depends_on: Vec::new(),
+        }];
+        store.set_idea_draft(project, idea, &draft).unwrap();
+        let task = store.plan_idea(project, idea, &draft).unwrap().tasks[0];
+        let part = |key: &str| GraphPart {
+            key: key.into(),
+            title: key.into(),
+            description: "Half".into(),
+            depends_on: Vec::new(),
+        };
+        let edits = [Edit::SplitTask {
+            task: Reference::Id(task.0),
+            into: vec![part("one"), part("two")],
+        }];
+        let change = Change {
+            project,
+            base: store.graph(project).unwrap().0,
+            edits: &edits,
+            reason: "x",
+            author: Author::User,
+            run: None,
+        };
+        store.change(&change).unwrap();
+        let part = store.graph(project).unwrap().1.tasks.last().unwrap().id;
+        let never = ApproachSetting::Never;
+        worker.id = store.assign(project, part, never, None).unwrap();
+
+        let [same, new] = worker.prompts();
+        assert!(!same.contains("Decisions about"), "{same}");
+        let places = [
+            "Half",
+            "# Decisions about the idea \"Trains\"",
+            "The user decided this.",
+            "- Only fast ones",
+            "An agent decided this",
+            "- SQLite",
+        ]
+        .map(|text| {
+            assert_eq!(new.matches(text).count(), 1, "{text}: {new}");
+            new.find(text).unwrap()
+        });
+        assert!(places.is_sorted(), "{new}");
     }
 
     #[test]

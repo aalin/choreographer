@@ -344,6 +344,7 @@ pub mod tests {
             depends_on: needs.iter().copied().map(TaskId).collect(),
             on_hold: None,
             images: Vec::new(),
+            idea: None,
         };
         Graph {
             milestones: Vec::new(),

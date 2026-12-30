@@ -35,7 +35,7 @@ pub struct PlannerEnd {
 }
 
 impl Store {
-    /// The planner, if the user has ever talked to it.
+    /// The planner, if the user has ever talked to it or put an idea into the plan.
     pub fn planner(&self, project: ProjectId) -> Result<Option<StoredPlanner>> {
         let sql = "SELECT session, stuck, context, handover FROM planners WHERE project_id = ?1";
         let read = |row: &Row<'_>| {
@@ -364,13 +364,17 @@ pub(super) fn add(
     text: &str,
 ) -> Result<ChatMessage> {
     if speaker == Speaker::User {
-        db.execute(
-            "INSERT INTO planners (project_id) VALUES (?1)
-             ON CONFLICT DO UPDATE SET stuck = 0, crashes = 0",
-            [project.0],
-        )?;
+        wake(db, project)?;
     }
     add_message(db, project, speaker, text)
+}
+
+/// Creates the planner, or lets it try again after a failure.
+pub(super) fn wake(db: &Connection, project: ProjectId) -> Result<()> {
+    let sql = "INSERT INTO planners (project_id) VALUES (?1)
+               ON CONFLICT DO UPDATE SET stuck = 0, crashes = 0";
+    db.execute(sql, [project.0])?;
+    Ok(())
 }
 
 fn add_message(

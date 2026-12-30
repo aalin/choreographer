@@ -7,6 +7,7 @@ mod changed;
 mod commits;
 pub mod config;
 mod context;
+mod decisions;
 mod history;
 mod idea;
 mod images;

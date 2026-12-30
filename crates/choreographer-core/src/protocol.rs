@@ -22,7 +22,7 @@ use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
 
 /// Increase this whenever a message changes in a way that older programs cannot read.
-pub const PROTOCOL: u32 = 31;
+pub const PROTOCOL: u32 = 32;
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Hello {
@@ -220,6 +220,13 @@ pub enum Command {
     CloseIdea {
         path: PathBuf,
         idea: IdeaId,
+    },
+    /// Put the draft of an idea into the plan, which ends the discussion. This fails if the draft is
+    /// not `draft` any more, which is what the user saw, or if it does not fit the newest graph.
+    PlanIdea {
+        path: PathBuf,
+        idea: IdeaId,
+        draft: Vec<Edit>,
     },
     /// Go on with an idea that is planned or closed.
     ReopenIdea {

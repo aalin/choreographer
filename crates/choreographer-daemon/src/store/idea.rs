@@ -25,19 +25,19 @@ const SUMMARIES: &str = "SELECT *, (SELECT count(*) FROM idea_messages q
     FROM ideas";
 
 /// A message that is not stored yet.
-struct New<'a> {
-    speaker: Speaker,
-    text: &'a str,
+pub(super) struct New<'a> {
+    pub(super) speaker: Speaker,
+    pub(super) text: &'a str,
     /// The agent needs no turn to read it.
-    is_known: bool,
-    asks: &'a [Part],
-    closes: Option<QuestionId>,
-    images: &'a [Image],
-    is_unfinished: bool,
+    pub(super) is_known: bool,
+    pub(super) asks: &'a [Part],
+    pub(super) closes: Option<QuestionId>,
+    pub(super) images: &'a [Image],
+    pub(super) is_unfinished: bool,
 }
 
 impl<'a> New<'a> {
-    fn by(speaker: Speaker, text: &'a str) -> Self {
+    pub(super) fn by(speaker: Speaker, text: &'a str) -> Self {
         Self {
             speaker,
             text,
@@ -450,7 +450,7 @@ impl Store {
         self.would_apply(project, edits, Author::Planner)
     }
 
-    fn check_open(&self, project: ProjectId, id: IdeaId) -> Result<()> {
+    pub(super) fn check_open(&self, project: ProjectId, id: IdeaId) -> Result<()> {
         let state = match self.idea_summary(project, id)?.state {
             IdeaState::Open => return Ok(()),
             IdeaState::Planned => "planned",
@@ -497,7 +497,7 @@ impl Store {
 }
 
 /// Adds a message. One from the user wakes the agent after a failure.
-fn add(db: &Connection, id: IdeaId, message: &New<'_>) -> Result<ChatMessage> {
+pub(super) fn add(db: &Connection, id: IdeaId, message: &New<'_>) -> Result<ChatMessage> {
     let text = message.text.trim();
     if text.is_empty() && message.images.is_empty() {
         return Err(Error("the message is empty".into()));

@@ -10,6 +10,7 @@ mod images;
 mod limits;
 mod pause;
 mod plan;
+mod planned;
 mod planner;
 mod progress;
 mod question;
@@ -22,6 +23,7 @@ pub use asking::list as list_questions;
 pub use fit::{Compared, may_go_back};
 pub use history::Wanted;
 pub use plan::{Change, Decision};
+pub use planned::Planned;
 pub use planner::{PlannerEnd, StoredPlanner};
 
 use crate::process::Process;

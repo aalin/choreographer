@@ -5,6 +5,7 @@
 
 use crate::approach::{ApproachMark, ApproachSetting};
 use crate::assignment::AssignmentState;
+use crate::idea::IdeaId;
 use crate::image::{Image, ImageId};
 use crate::model::{Choice, Named};
 use serde::{Deserialize, Serialize};
@@ -54,6 +55,9 @@ pub struct Task {
     /// What the user attached, or the planner from the conversation.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub images: Vec<Image>,
+    /// The idea that it comes from, whose decisions it has to follow. No edit changes it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub idea: Option<IdeaId>,
 }
 
 impl Task {
@@ -953,6 +957,7 @@ impl Change<'_> {
                     depends_on: self.ids(depends_on)?,
                     on_hold: None,
                     images: Vec::new(),
+                    idea: None,
                 };
                 self.graph.tasks.push(task);
             }
@@ -1174,6 +1179,7 @@ impl Change<'_> {
                 depends_on,
                 on_hold: whole.on_hold.clone(),
                 images: whole.images.clone(),
+                idea: whole.idea,
             });
         }
         self.graph.tasks.splice(index..index, parts);
@@ -2024,6 +2030,7 @@ mod tests {
         let graph: Graph = serde_json::from_str(json).unwrap();
         assert!(graph.tasks[0].paths.is_empty());
         assert_eq!(graph.tasks[0].on_hold, None);
+        assert_eq!(graph.tasks[0].idea, None);
         let json = r#"{"edit":"set_specification","task":1,"specification":"Do it"}"#;
         let edit: Edit = serde_json::from_str(json).unwrap();
         assert!(matches!(edit, Edit::SetSpecification { paths, .. } if paths.is_empty()));

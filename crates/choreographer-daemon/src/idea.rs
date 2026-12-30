@@ -12,8 +12,8 @@ use crate::supervise::{Active, Context, Stop, mark};
 use crate::{Error, Result};
 use choreographer_client::Paths;
 use choreographer_core::assignment::RunEnd;
-use choreographer_core::graph::Author;
-use choreographer_core::idea::{Idea, IdeaId};
+use choreographer_core::graph::{Author, Edit, Graph, listed};
+use choreographer_core::idea::{Draft, Idea, IdeaId};
 use choreographer_core::image::NewImage;
 use choreographer_core::project::ProjectId;
 use choreographer_core::protocol::{ChatMessage, Event, IdeaCall, PlanCall, Reply};
@@ -118,6 +118,55 @@ impl State {
 
     pub(crate) fn close_idea(&mut self, project: ProjectId, id: IdeaId) -> Result<Reply> {
         self.store.idea_summary(project, id)?;
+        self.stop_idea(id);
+        self.store.close_idea(project, id)?;
+        self.idea_changed(project, id)?;
+        Ok(Reply::Done)
+    }
+
+    /// Puts the draft that the user saw into the plan, and ends the discussion.
+    pub(crate) fn plan_idea(
+        &mut self,
+        project: ProjectId,
+        id: IdeaId,
+        draft: &[Edit],
+    ) -> Result<Reply> {
+        // The agent only stops if nothing speaks against it.
+        self.store.check_idea_plan(project, id, draft)?;
+        self.stop_idea(id);
+        let planned = self.store.plan_idea(project, id, draft)?;
+        if !planned.closed.is_empty() {
+            for message in planned.closed {
+                self.publish(project, Event::IdeaMessage { idea: id, message });
+            }
+            let questions = Vec::new();
+            let event = Event::IdeaQuestionsChanged {
+                idea: id,
+                questions,
+            };
+            self.publish(project, event);
+        }
+        let draft = Draft::default();
+        self.publish(project, Event::IdeaDraftChanged { idea: id, draft });
+        self.idea_changed(project, id)?;
+        let tasks = match &*planned.tasks {
+            [] => String::new(),
+            [task] => format!(" as task {}", task.0),
+            tasks => format!(" as tasks {}", listed(tasks)),
+        };
+        let line = format!(
+            "You put the idea \"{}\" into the plan{tasks}",
+            planned.title
+        );
+        self.log(project, &line)?;
+        let message = planned.told;
+        self.publish(project, Event::Chat { message });
+        self.plan_changed(project)?;
+        Ok(Reply::Done)
+    }
+
+    /// Ends the turn of an idea's agent before the idea is closed.
+    fn stop_idea(&mut self, id: IdeaId) {
         let owner = Owner::Idea(id);
         // The idea takes no message after it is closed.
         if let Err(error) = self.keep_unfinished(owner) {
@@ -127,9 +176,6 @@ impl State {
             // The next reconciliation ends the process.
             active.stop = Some(Stop::Cancel);
         }
-        self.store.close_idea(project, id)?;
-        self.idea_changed(project, id)?;
-        Ok(Reply::Done)
     }
 
     pub(crate) fn reopen_idea(&mut self, project: ProjectId, id: IdeaId) -> Result<Reply> {
@@ -163,6 +209,15 @@ impl State {
         id: IdeaId,
         call: IdeaCall,
     ) -> Result<String> {
+        let active = self.runs.get(&Owner::Idea(id));
+        if active.is_some_and(|active| active.stop.is_some()) {
+            // The idea can be open again before the process has ended.
+            return Err(Error(
+                "the idea was closed or put into the plan, or the project was stopped, so this \
+                 turn ends"
+                    .into(),
+            ));
+        }
         match call {
             IdeaCall::AskUser { parts } => {
                 let message = self.store.ask_in_idea(project, id, &parts)?;
@@ -300,6 +355,10 @@ impl State {
         if session.is_some() {
             parts.extend(misfit(&idea));
         }
+        if idea.summary.was_planned {
+            let (_, graph) = self.store.graph(project.id)?;
+            parts.push(planned(id, &graph));
+        }
         if !shown.is_empty() {
             parts.push(images::DATA.into());
         }
@@ -399,6 +458,21 @@ fn settled(idea: &Idea) -> Option<String> {
     (!parts.is_empty()).then(|| parts.join("\n\n"))
 }
 
+/// What the agent has to know if the idea was opened again after its draft became tasks.
+fn planned(id: IdeaId, graph: &Graph) -> String {
+    let tasks = graph.tasks.iter().filter(|task| task.idea == Some(id));
+    let tasks: Vec<_> = tasks.map(|task| task.id).collect();
+    let tasks = match tasks.is_empty() {
+        true => "none of its tasks is there any more".into(),
+        false => format!("these tasks come from it: {}", listed(&tasks)),
+    };
+    format!(
+        "The user has put an earlier draft of this idea into the plan, and {tasks}. Questions that \
+         were open then are closed. A new draft must only have what is still missing. The \
+         decisions also count for the tasks in the plan."
+    )
+}
+
 /// The plan can change after the draft was made, and the agent hears about that only here.
 fn misfit(idea: &Idea) -> Option<String> {
     let misfit = idea.draft.misfit.as_ref()?;
@@ -416,7 +490,7 @@ mod tests {
     use crate::writing::Step;
     use choreographer_core::activity::What;
     use choreographer_core::assignment::AssignmentId;
-    use choreographer_core::graph::{Edit, Reference, TaskId};
+    use choreographer_core::graph::{Reference, TaskId};
     use choreographer_core::protocol::{AgentCall, Command, ServerMessage, Speaker};
     use choreographer_core::question::Part;
     use choreographer_core::usage::{ContextOf, Purpose};
@@ -853,6 +927,77 @@ mod tests {
         ideas.state.close_idea(project, id).unwrap();
         let error = ideas.call(&job, draft(&[])).unwrap_err();
         assert!(error.0.contains("closed"), "{error}");
+    }
+
+    #[test]
+    fn putting_an_idea_into_the_plan_ends_its_turn_and_its_questions() {
+        let temp = tempfile::tempdir().unwrap();
+        let mut ideas = Ideas::new(temp.path());
+        let project = ideas.project;
+        let id = ideas.idea("Trains");
+        let job = ideas.start().unwrap();
+        let ask = json!({ "tool": "ask_user", "parts": [Part::new("Which one?", &["left"])] });
+        let record = json!({ "tool": "record_decision", "text": "Fast ones", "by": "user" });
+        for call in [ask, record, draft(&[])] {
+            ideas.call(&job, call).unwrap();
+        }
+        ideas.works(&job, "a", &[piece("Let us")]);
+        let accept = |edits: Vec<Edit>| Command::PlanIdea {
+            path: temp.path().to_owned(),
+            idea: id,
+            draft: edits,
+        };
+        // A refusal does not disturb the agent.
+        assert!(ideas.state.execute(1, accept(Vec::new())).is_err());
+        assert_eq!(ideas.state.runs[&job.context.owner].stop, None);
+        assert_eq!(ideas.texts(id).len(), 2);
+
+        let _ = ideas.received.try_iter().count();
+        ideas.state.execute(1, accept(vec![task(&[])])).unwrap();
+        let stop = ideas.state.runs[&job.context.owner].stop.clone();
+        assert_eq!(stop, Some(Stop::Cancel));
+        let idea = ideas.state.store.idea(project, id).unwrap();
+        assert!(idea.questions.is_empty() && idea.summary.open_questions == 0);
+        let last = idea.messages.last().unwrap();
+        assert!(last.text.contains("Which one?") && last.speaker == Speaker::Event);
+        let mut events = Vec::new();
+        for received in ideas.received.try_iter() {
+            let ServerMessage::Event(event) = received else {
+                panic!("unexpected message");
+            };
+            events.push(match *event {
+                Event::IdeaQuestionsChanged { questions, .. } if questions.is_empty() => {
+                    "questions"
+                }
+                Event::IdeaDraftChanged { draft, .. } if draft.edits.is_empty() => "draft",
+                Event::Chat { .. } => "chat",
+                Event::PlanChanged { plan } if plan.graph.tasks[0].idea == Some(id) => "plan",
+                _ => continue,
+            });
+        }
+        assert_eq!(events, ["questions", "draft", "chat", "plan"]);
+
+        // The user never wrote to the planner, but it hears about the tasks.
+        let planner = ideas.state.start_planner(&ideas.paths).unwrap().unwrap();
+        assert!(planner.prompt.contains("the idea \"Trains\""));
+        let read = PlanCall::ReadTask { task: TaskId(1) };
+        let read = ideas.state.plan_call(project, Author::Planner, None, read);
+        let read = read.unwrap();
+        assert!(
+            read.contains(r#""decided_by":"user","text":"Fast ones""#),
+            "{read}"
+        );
+
+        // The turn has not ended yet, but it is too late for another draft.
+        ideas.state.reopen_idea(project, id).unwrap();
+        assert!(ideas.call(&job, draft(&[])).is_err());
+        ideas.end(&job, &RunEnd::Cancelled);
+        let job = ideas.start().unwrap();
+        assert!(
+            job.prompt.contains("these tasks come from it: 1."),
+            "{}",
+            job.prompt
+        );
     }
 
     #[test]

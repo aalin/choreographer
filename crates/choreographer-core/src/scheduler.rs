@@ -340,6 +340,7 @@ mod tests {
             depends_on: Default::default(),
             on_hold: None,
             images: Vec::new(),
+            idea: None,
         };
         Graph {
             milestones: Vec::new(),

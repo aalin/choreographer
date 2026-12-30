@@ -712,7 +712,7 @@ fn work_states(db: &Connection, project: ProjectId) -> Result<WorkStates> {
     Ok(rows.collect::<rusqlite::Result<_>>()?)
 }
 
-fn apply(
+pub(super) fn apply(
     transaction: &Transaction<'_>,
     project: ProjectId,
     graph: &Graph,
@@ -771,7 +771,11 @@ impl Numbers for Rows<'_> {
     }
 }
 
-fn add_revision(transaction: &Transaction<'_>, change: &Change<'_>, graph: &Graph) -> Result<i64> {
+pub(super) fn add_revision(
+    transaction: &Transaction<'_>,
+    change: &Change<'_>,
+    graph: &Graph,
+) -> Result<i64> {
     // The planner may have been asked for a specification before the task was put on hold, and
     // then has to be asked again.
     let (_, before) = newest(transaction, change.project)?;

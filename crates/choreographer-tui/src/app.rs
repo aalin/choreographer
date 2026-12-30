@@ -3732,6 +3732,7 @@ pub mod tests {
             approach_first: None,
             depends_on: Default::default(),
             images: Vec::new(),
+            idea: None,
             on_hold: None,
         };
         Graph {
