@@ -4,7 +4,17 @@
 import { useEffect, useLayoutEffect, useReducer, useState } from "preact/hooks";
 import { NotPaired, request, send } from "./api";
 import { keep, known } from "./known";
-import type { Live, OpenQuestion, Overview, Project, ProjectId, Section, ToPage } from "./types";
+import type {
+  Live,
+  OpenApproach,
+  OpenProposal,
+  OpenQuestion,
+  Overview,
+  Project,
+  ProjectId,
+  Section,
+  ToPage,
+} from "./types";
 
 export type Connection = "connecting" | "connected" | "lost" | "not_paired";
 
@@ -15,14 +25,17 @@ const LONGEST_WAIT = 5_000;
 /** The newest of each part, because several messages can arrive before the page is drawn again. */
 export type Heard = {
   /**
-   * The newest message, except for questions and tasks: they say nothing about the connection. As
-   * long as there is none, everything else is only what this device has seen before.
+   * The newest message, except for the parts of a project that come on their own: they say nothing
+   * about the connection. As long as there is none, everything else is only what this device has
+   * seen before.
    */
   last?: ToPage;
   projects?: Project[];
   project?: Project;
   overview?: Overview;
   questions?: OpenQuestion[];
+  proposals?: OpenProposal[];
+  approaches?: OpenApproach[];
   sections?: Section[];
 };
 
@@ -31,6 +44,10 @@ function add(heard: Heard, message: ToPage | "nothing"): Heard {
   switch (message.type) {
     case "questions":
       return { ...heard, questions: message.questions };
+    case "proposals":
+      return { ...heard, proposals: message.proposals };
+    case "approaches":
+      return { ...heard, approaches: message.approaches };
     case "tasks":
       return { ...heard, sections: message.sections };
     case "projects":

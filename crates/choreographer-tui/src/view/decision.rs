@@ -12,7 +12,7 @@ use crate::form::Purpose;
 use crate::mouse::Target;
 use crate::theme::{self, Color};
 use choreographer_core::assignment::{AssignmentId, AssignmentState, Fit};
-use choreographer_core::graph::{Author, Edit, ProposalId};
+use choreographer_core::graph::{Edit, ProposalId};
 use choreographer_core::needs;
 use choreographer_core::question::Part;
 use ratatui::Frame;
@@ -532,11 +532,7 @@ fn about_proposal(app: &App, id: ProposalId, place: &mut Place) {
     let Some(proposal) = proposals.find(|proposal| proposal.id == id) else {
         return;
     };
-    let who = match proposal.author {
-        Author::User => "You propose",
-        Author::Planner => "The planner proposes",
-        Author::Mcp => "A connected agent proposes",
-    };
+    let who = proposal.author.proposes();
     if proposal.result.is_ok() {
         place.task(
             format!("{who} to change the plan. Read what changes, then accept or reject it."),

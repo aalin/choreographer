@@ -51,6 +51,14 @@ function NeedCard({ card, to }: { card: Card; to: Route | undefined }) {
 
 /** Where the user decides about this. Nothing if the page cannot do that yet. */
 function sheetOf(project: ProjectId, { about }: Need): Route | undefined {
-  if (about?.type !== "question") return undefined;
-  return { project, question: { work: about.work, id: about.id } };
+  switch (about?.type) {
+    case "question":
+      return { project, question: { work: about.work, id: about.id } };
+    case "proposal":
+      return { project, proposal: about.id };
+    case "approach":
+      return { project, approach: { work: about.id, version: about.version } };
+    default:
+      return undefined;
+  }
 }

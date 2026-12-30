@@ -3,12 +3,20 @@
 // leaves it. A new kind of sheet needs a field in `Route` here, and its place in `project.tsx`.
 
 import { useEffect, useState } from "preact/hooks";
-import type { AssignmentId, ProjectId, QuestionId } from "./types";
+import type { AssignmentId, ProjectId, ProposalId, QuestionId } from "./types";
 
 /** A question of the planner, or of the worker on `work`. */
 export type QuestionPlace = { work: AssignmentId | null; id: QuestionId };
 
-export type Route = { project?: ProjectId; question?: QuestionPlace };
+/** One version of what the worker on `work` wants to do. */
+export type ApproachPlace = { work: AssignmentId; version: number };
+
+export type Route = {
+  project?: ProjectId;
+  question?: QuestionPlace;
+  proposal?: ProposalId;
+  approach?: ApproachPlace;
+};
 
 const CHANGED = "route-changed";
 
@@ -19,9 +27,14 @@ function current(): Route {
     return /^\d{1,15}$/.test(text) ? Number(text) : undefined;
   };
   const project = number("project");
-  const id = number("question");
-  if (project === undefined || id === undefined) return { project };
+  if (project === undefined) return {};
   const work = number("work");
+  const proposal = number("proposal");
+  if (proposal !== undefined) return { project, proposal };
+  const version = number("approach");
+  if (version !== undefined && work !== undefined) return { project, approach: { work, version } };
+  const id = number("question");
+  if (id === undefined) return { project };
   // Otherwise a damaged address could lead to a question of somebody else.
   if (parts.has("work") && work === undefined) return { project };
   return { project, question: { work: work ?? null, id } };
@@ -42,11 +55,14 @@ export function mayMove(): boolean {
  * the history. So going back always leaves only one thing.
  */
 function addAbove() {
-  const { project, question } = current();
+  const route = current();
+  const { project } = route;
   if (project === undefined || history.state) return;
   history.replaceState(null, "", addressOf({}));
   history.pushState({ isFromAbove: true }, "", addressOf({ project }));
-  if (question) history.pushState({ isFromAbove: true }, "", addressOf({ project, question }));
+  if (addressOf(route) !== addressOf({ project })) {
+    history.pushState({ isFromAbove: true }, "", addressOf(route));
+  }
 }
 
 addAbove();
@@ -69,9 +85,11 @@ export function useRoute(): Route {
   return route;
 }
 
-export function addressOf({ project, question }: Route): string {
+export function addressOf({ project, question, proposal, approach }: Route): string {
   if (project === undefined) return location.pathname;
   const address = `#project=${project}`;
+  if (proposal !== undefined) return `${address}&proposal=${proposal}`;
+  if (approach) return `${address}&work=${approach.work}&approach=${approach.version}`;
   if (!question) return address;
   const work = question.work === null ? "" : `&work=${question.work}`;
   return `${address}${work}&question=${question.id}`;
@@ -80,6 +98,12 @@ export function addressOf({ project, question }: Route): string {
 /** Goes to something below what is shown now. */
 export function goTo(route: Route) {
   history.pushState({ isFromAbove: true }, "", addressOf(route));
+  dispatchEvent(new Event(CHANGED));
+}
+
+/** Goes to something in the place of what is shown now, so that going back leaves both. */
+export function goOver(route: Route) {
+  history.replaceState(history.state, "", addressOf(route));
   dispatchEvent(new Event(CHANGED));
 }
 

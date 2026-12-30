@@ -37,6 +37,33 @@ pub enum FromPage {
         project: ProjectId,
         question: QuestionId,
     },
+    /// Accept a proposal whose changes were shown for this revision of the plan.
+    AcceptProposal {
+        project: ProjectId,
+        proposal: ProposalId,
+        revision: i64,
+    },
+    /// The comment is for the planner, and may be empty.
+    RejectProposal {
+        project: ProjectId,
+        proposal: ProposalId,
+        comment: String,
+    },
+    /// Approve this version, with an answer to each of its questions.
+    ApproveApproach {
+        project: ProjectId,
+        work: AssignmentId,
+        version: u32,
+        answers: Vec<Answer>,
+    },
+    /// Say what has to be different in this version. Answers can be missing.
+    CommentApproach {
+        project: ProjectId,
+        work: AssignmentId,
+        version: u32,
+        comment: String,
+        answers: Vec<Answer>,
+    },
 }
 
 /// What the live connection is about.
@@ -70,6 +97,15 @@ pub enum ToPage {
     /// project that names them.
     Questions {
         questions: Vec<OpenQuestion>,
+    },
+    /// All proposals of an open project. Like the approaches, they come before the project, as the
+    /// questions do.
+    Proposals {
+        proposals: Vec<OpenProposal>,
+    },
+    /// All approaches that wait for a decision.
+    Approaches {
+        approaches: Vec<OpenApproach>,
     },
     /// The daemon did what was asked. What follows from it comes through the live connection.
     Done {},
@@ -118,9 +154,79 @@ pub enum About {
     Idea {
         id: IdeaId,
     },
+    /// One of [`ToPage::Approaches`].
+    Approach {
+        id: AssignmentId,
+        version: u32,
+    },
     Work {
         id: AssignmentId,
     },
+}
+
+/// A change of the plan that waits for the user.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+pub struct OpenProposal {
+    pub id: ProposalId,
+    /// Such as "The planner proposes".
+    pub who: String,
+    pub reason: Vec<Block>,
+    /// The revision of the plan on which `changes` build.
+    pub revision: i64,
+    /// Why it does not fit the plan any more. Then it can only be rejected.
+    pub problem: Option<String>,
+    /// What is new comes first, and what is removed last.
+    pub changes: Vec<Change>,
+}
+
+/// A milestone or task that is different afterwards.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+pub struct Change {
+    pub kind: ChangeKind,
+    pub sign: String,
+    /// With the number of a task.
+    pub title: String,
+    pub details: Vec<ChangeDetail>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+#[serde(rename_all = "snake_case")]
+pub enum ChangeKind {
+    Added,
+    Changed,
+    Removed,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+#[serde(tag = "type", rename_all = "snake_case")]
+pub enum ChangeDetail {
+    Line {
+        text: String,
+    },
+    Text {
+        /// Such as "Specification". The description has none.
+        name: Option<String>,
+        text: Vec<Block>,
+        /// The text that it replaces. Empty if there was none.
+        old: Vec<Block>,
+    },
+}
+
+/// One version of what a worker wants to do. It never changes.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+pub struct OpenApproach {
+    pub work: AssignmentId,
+    pub version: u32,
+    /// The task with its number and title.
+    pub from: String,
+    pub text: Vec<Block>,
+    /// Often none.
+    pub parts: Vec<QuestionPart>,
 }
 
 /// Never changes into another question, but a recommendation can come later.

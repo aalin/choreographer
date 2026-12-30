@@ -1,6 +1,6 @@
 // Made from the Rust types by `bin/build-web`.
 
-export type About = { "type": "proposal", id: ProposalId, } | { "type": "question", work: AssignmentId | null, id: QuestionId, } | { "type": "idea", id: IdeaId, } | { "type": "work", id: AssignmentId, };
+export type About = { "type": "proposal", id: ProposalId, } | { "type": "question", work: AssignmentId | null, id: QuestionId, } | { "type": "idea", id: IdeaId, } | { "type": "approach", id: AssignmentId, version: number, } | { "type": "work", id: AssignmentId, };
 export type Agent = { symbol: string,
 /**
  * Its task and its role.
@@ -29,7 +29,22 @@ export type Block = { "type": "paragraph", content: Array<Inline>, } | { "type":
  * From 1 to 6.
  */
 level: number, content: Array<Inline>, } | { "type": "code", text: string, } | { "type": "quote", blocks: Array<Block>, } | { "type": "list", items: Array<ListItem>, } | { "type": "table", head: Array<Array<Inline>>, rows: Array<Array<Array<Inline>>>, } | { "type": "rule", };
-export type FromPage = { "type": "list_projects", } | { "type": "open_project", project: ProjectId, } | { "type": "pause_project", project: ProjectId, } | { "type": "resume_project", project: ProjectId, } | { "type": "answer_question", project: ProjectId, work: AssignmentId | null, question: QuestionId, answers: Array<Answer>, } | { "type": "dismiss_question", project: ProjectId, question: QuestionId, };
+export type Change = { kind: ChangeKind, sign: string,
+/**
+ * With the number of a task.
+ */
+title: string, details: Array<ChangeDetail>, };
+export type ChangeDetail = { "type": "line", text: string, } | { "type": "text",
+/**
+ * Such as "Specification". The description has none.
+ */
+name: string | null, text: Array<Block>,
+/**
+ * The text that it replaces. Empty if there was none.
+ */
+old: Array<Block>, };
+export type ChangeKind = "added" | "changed" | "removed";
+export type FromPage = { "type": "list_projects", } | { "type": "open_project", project: ProjectId, } | { "type": "pause_project", project: ProjectId, } | { "type": "resume_project", project: ProjectId, } | { "type": "answer_question", project: ProjectId, work: AssignmentId | null, question: QuestionId, answers: Array<Answer>, } | { "type": "dismiss_question", project: ProjectId, question: QuestionId, } | { "type": "accept_proposal", project: ProjectId, proposal: ProposalId, revision: number, } | { "type": "reject_proposal", project: ProjectId, proposal: ProposalId, comment: string, } | { "type": "approve_approach", project: ProjectId, work: AssignmentId, version: number, answers: Array<Answer>, } | { "type": "comment_approach", project: ProjectId, work: AssignmentId, version: number, comment: string, answers: Array<Answer>, };
 export type IdeaId = number;
 export type Inline = { "type": "text", text: string, } | { "type": "code", text: string, } | { "type": "emphasis", content: Array<Inline>, } | { "type": "strong", content: Array<Inline>, } | { "type": "strikethrough", content: Array<Inline>, } | { "type": "link", address: string, content: Array<Inline>, };
 export type Item = {
@@ -66,6 +81,32 @@ export type Need = { symbol: string, words: string, title: string,
  */
 about: About | null, };
 export type NoDaemon = "not_running" | "incompatible";
+export type OpenApproach = { work: AssignmentId, version: number,
+/**
+ * The task with its number and title.
+ */
+from: string, text: Array<Block>,
+/**
+ * Often none.
+ */
+parts: Array<QuestionPart>, };
+export type OpenProposal = { id: ProposalId,
+/**
+ * Such as "The planner proposes".
+ */
+who: string, reason: Array<Block>,
+/**
+ * The revision of the plan on which `changes` build.
+ */
+revision: number,
+/**
+ * Why it does not fit the plan any more. Then it can only be rejected.
+ */
+problem: string | null,
+/**
+ * What is new comes first, and what is removed last.
+ */
+changes: Array<Change>, };
 export type OpenQuestion = {
 /**
  * Nothing if the planner asks.
@@ -179,7 +220,7 @@ export type ToPage = { "type": "projects", projects: Array<Project>, } | { "type
 /**
  * Nothing for a stopped project, and until the server has opened it.
  */
-overview: Overview | null, } | { "type": "tasks", sections: Array<Section>, } | { "type": "questions", questions: Array<OpenQuestion>, } | { "type": "done", } | { "type": "no_daemon", reason: NoDaemon, } | { "type": "failed", message: string, };
+overview: Overview | null, } | { "type": "tasks", sections: Array<Section>, } | { "type": "questions", questions: Array<OpenQuestion>, } | { "type": "proposals", proposals: Array<OpenProposal>, } | { "type": "approaches", approaches: Array<OpenApproach>, } | { "type": "done", } | { "type": "no_daemon", reason: NoDaemon, } | { "type": "failed", message: string, };
 export type Usage = {
 /**
  * Millionths of a US dollar.

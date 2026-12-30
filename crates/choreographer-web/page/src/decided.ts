@@ -90,13 +90,17 @@ function cardsOf(needs: Need[], decided: Decided[]): Card[] {
 }
 
 function isSame(one: About, other: About): boolean {
-  const work = (about: About) => (about.type === "question" ? about.work : null);
-  return one.type === other.type && one.id === other.id && work(one) === work(other);
+  return nameOf(one) === nameOf(other);
+}
+
+function nameOf(about: About): string {
+  const work = about.type === "question" ? about.work : "";
+  const version = about.type === "approach" ? about.version : "";
+  return `${about.type} ${work} ${about.id} ${version}`;
 }
 
 /** An idea can be there twice, with questions and with a draft. */
 function keyOf({ words, title, about }: Need): string {
   if (!about) return `${words} ${title}`;
-  const work = about.type === "question" ? about.work : "";
-  return `${words} ${about.type} ${work} ${about.id}`;
+  return `${words} ${nameOf(about)}`;
 }

@@ -391,8 +391,11 @@ impl Shared {
             let request: Value = serde_json::from_str(&line?)?;
             let name = request["command"].as_str().unwrap();
             if name != "status" {
-                let path = request["path"].as_str().map(String::from);
-                let about = path.unwrap_or_else(|| format!("work {}", request["assignment"]));
+                let about = match (&request["path"], &request["proposal"]) {
+                    (Value::String(path), _) => path.clone(),
+                    (_, Value::Null) => format!("work {}", request["assignment"]),
+                    (_, proposal) => format!("proposal {proposal}"),
+                };
                 self.commands
                     .lock()
                     .unwrap()
@@ -424,6 +427,15 @@ impl Shared {
                     assert_eq!(request["question"], 5);
                     Reply::Done
                 }
+                "accept" => {
+                    assert_eq!(request["revision"], 2);
+                    Reply::Done
+                }
+                "approve_approach" | "comment_approach" => {
+                    assert_eq!(request["version"], 1);
+                    Reply::Done
+                }
+                "reject" => Reply::Done,
                 other => panic!("{other}"),
             };
             let id = request["id"].as_u64().unwrap();
@@ -605,7 +617,7 @@ fn a_page_gets_all_parts_and_what_changes() {
 }
 
 #[test]
-fn answers_go_only_to_work_of_the_project() {
+fn decisions_are_only_about_what_is_in_the_project() {
     let server = start();
     let daemon = Daemon::start(&server, ProjectState::Active);
     server.ask("open_project", 3);
@@ -621,6 +633,19 @@ fn answers_go_only_to_work_of_the_project() {
     daemon.shared.publish(event).unwrap();
     page.wait_for(|message| matches!(message, ToPage::Tasks { sections } if !sections.is_empty()));
 
+    let plan = serde_json::from_value(json!({
+        "revision": 2, "graph": { "milestones": [], "tasks": [] }, "states": [],
+        "proposals": [{
+            "id": 8, "author": "planner", "reason": "Pay", "edits": [], "revision": 2,
+            "result": { "Err": "It is old" },
+        }],
+    }));
+    let plan = plan.unwrap();
+    daemon.shared.publish(Event::PlanChanged { plan }).unwrap();
+    page.wait_for(
+        |message| matches!(message, ToPage::Proposals { proposals } if !proposals.is_empty()),
+    );
+
     let answer = |project: i64, work: Option<i64>| {
         server.ask_with(&json!({
             "type": "answer_question", "project": project, "work": work, "question": 5,
@@ -633,11 +658,33 @@ fn answers_go_only_to_work_of_the_project() {
     assert_eq!(answer(3, None), ToPage::Done {});
     let dismiss = json!({ "type": "dismiss_question", "project": 3, "question": 5 });
     assert_eq!(server.ask_with(&dismiss), ToPage::Done {});
+    let decide = |project: i64, proposal: i64, work: i64| {
+        let answers = json!([]);
+        [
+            json!({ "type": "accept_proposal", "project": project, "proposal": proposal,
+                "revision": 2 }),
+            json!({ "type": "reject_proposal", "project": project, "proposal": proposal,
+                "comment": "" }),
+            json!({ "type": "approve_approach", "project": project, "work": work, "version": 1,
+                "answers": answers }),
+            json!({ "type": "comment_approach", "project": project, "work": work, "version": 1,
+                "comment": "Simpler", "answers": answers }),
+        ]
+        .map(|message| server.ask_with(&message))
+    };
+    for refused in decide(3, 9, 15).into_iter().chain(decide(4, 8, 14)) {
+        assert!(matches!(refused, ToPage::Failed { .. }));
+    }
+    assert_eq!(decide(3, 8, 14), [const { ToPage::Done {} }; 4]);
     let commands = [
         "open /code/shop",
         "answer work 14",
         "answer_planner /code/shop",
         "dismiss_question /code/shop",
+        "accept proposal 8",
+        "reject proposal 8",
+        "approve_approach work 14",
+        "comment_approach work 14",
     ];
     assert_eq!(daemon.end(), commands);
 }

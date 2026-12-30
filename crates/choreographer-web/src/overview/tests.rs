@@ -1,5 +1,5 @@
 use super::*;
-use choreographer_core::assignment::AssignmentId;
+use choreographer_core::graph::{Author, TaskId};
 use serde_json::{Value, json};
 
 fn project() -> Value {
@@ -121,7 +121,7 @@ fn the_page_shows_needs_agents_and_tasks_in_their_order() {
 fn a_page_gets_only_the_parts_that_changed() {
     let mut kept = kept();
     let before = kept.shown();
-    assert_eq!(before.new_since(None).count(), 3);
+    assert_eq!(before.new_since(None).count(), 5);
     assert_eq!(before.new_since(Some(&before)).count(), 0);
     let entry =
         json!({ "id": { "run": 1, "number": 0 }, "what": { "type": "message", "text": "Hello" } });
@@ -239,4 +239,112 @@ fn open_questions_are_sent_with_what_is_recommended_until_they_are_over() {
     kept.apply(Event::QuestionsChanged { questions: none });
     change(&mut kept, work(14, "queued", 1, &[4, 5]));
     assert_eq!(questions(&kept), []);
+}
+
+/// Adds a task, changes the text of one and removes another. The plan is that of [`kept`].
+fn propose(kept: &mut Kept, revision: i64) {
+    let mut next = kept.plan.graph.clone();
+    next.tasks.remove(4);
+    next.tasks[1].specification = Some("# Goal\n\nNew".into());
+    let mut added = next.tasks[0].clone();
+    added.id = TaskId(6);
+    added.title = "Pay".into();
+    added.description = "With *cards*".into();
+    next.tasks.push(added);
+    kept.plan.graph.tasks[1].specification = Some("Old".into());
+    kept.plan.revision = revision;
+    kept.plan.proposals = vec![Proposal {
+        id: ProposalId(8),
+        author: Author::Planner,
+        reason: "It is **needed**".into(),
+        edits: Vec::new(),
+        revision,
+        result: Ok(next),
+    }];
+}
+
+fn proposal(shown: &Shown) -> OpenProposal {
+    match &shown.proposals {
+        Some(ToPage::Proposals { proposals }) => proposals[0].clone(),
+        other => panic!("{other:?}"),
+    }
+}
+
+#[test]
+fn a_proposal_is_sent_with_everything_that_it_changes() {
+    let mut kept = kept();
+    propose(&mut kept, 2);
+    let before = kept.shown();
+    let shown = proposal(&before);
+    assert_eq!(
+        (&*shown.who, shown.revision, shown.problem),
+        ("The planner proposes", 2, None)
+    );
+    assert_eq!(shown.reason, markdown::parse("It is **needed**"));
+    let line = |text: &str| ChangeDetail::Line { text: text.into() };
+    let text = |name: Option<&str>, text: &str, old: &str| ChangeDetail::Text {
+        name: name.map(Into::into),
+        text: markdown::parse(text),
+        old: markdown::parse(old),
+    };
+    let changes = shown.changes.into_iter();
+    let changes = changes.map(|one| (format!("{} {}", one.sign, one.title), one.details));
+    let expected = [
+        (
+            "+ 6 Pay".into(),
+            vec![line("In Shop"), text(None, "With *cards*", "")],
+        ),
+        (
+            "~ 2 Task 2".into(),
+            vec![text(Some("Specification"), "# Goal\n\nNew", "Old")],
+        ),
+        ("- 5 Task 5".into(), Vec::new()),
+    ];
+    assert_eq!(changes.collect::<Vec<_>>(), expected);
+    assert!(before.has_proposal(ProposalId(8)) && !before.has_proposal(ProposalId(7)));
+
+    // Only the proposals are sent again.
+    propose(&mut kept, 3);
+    let now = kept.shown();
+    let new: Vec<_> = now.new_since(Some(&before)).collect();
+    assert!(matches!(new[..], [ToPage::Proposals { .. }]));
+    assert_eq!(proposal(&now).revision, 3);
+
+    kept.plan.proposals[0].result = Err("task 5 is gone".into());
+    let outdated = proposal(&kept.shown());
+    assert_eq!(outdated.problem.as_deref(), Some("task 5 is gone"));
+    assert_eq!(outdated.changes, []);
+}
+
+#[test]
+fn an_approach_is_sent_with_its_questions_while_it_waits() {
+    let mut kept = kept();
+    let showing = |state: &str| {
+        let mut work = work(12, "needs_input", 1, &[]);
+        work["approach"] = json!({
+            "text": "I *do* this", "version": 2, "state": state, "answers": "", "comment": "",
+            "at": 0, "parts": [{ "question": "Which?", "options": [
+                { "title": "Fast", "recommendation": "It is there" }, { "title": "Slow" },
+            ] }],
+        });
+        work
+    };
+    change(&mut kept, showing("waiting"));
+    let approaches = |kept: &Kept| match kept.shown().approaches {
+        Some(ToPage::Approaches { approaches }) => approaches,
+        other => panic!("{other:?}"),
+    };
+    let shown = approaches(&kept).remove(0);
+    let work = AssignmentId(12);
+    assert_eq!((shown.work, shown.version), (work, 2));
+    assert_eq!(shown.from, "Task 2: Work 12");
+    assert_eq!(shown.text, markdown::parse("I *do* this"));
+    let recommended = &shown.parts[0].options[0].recommendations[0];
+    assert_eq!(recommended.who, "The worker recommends");
+    let about: Vec<_> = kept.needs().into_iter().map(|need| need.about).collect();
+    let version = 2;
+    assert!(about.contains(&Some(About::Approach { id: work, version })));
+
+    change(&mut kept, showing("commented"));
+    assert_eq!(approaches(&kept), []);
 }

@@ -1,8 +1,9 @@
 //! A worker can show its approach before it changes anything: what it will do and what it has to
 //! know first. The user approves it or comments on it, and then the same session goes on.
 
+use crate::assignment::Question;
 use crate::graph::Author;
-use crate::question::{self, Part};
+use crate::question::{self, Part, QuestionId};
 use serde::{Deserialize, Serialize};
 use std::fmt;
 
@@ -104,6 +105,11 @@ pub struct Approach {
 }
 
 impl Approach {
+    /// Its questions, which are answered like all others.
+    pub fn question(&self) -> Question {
+        Question::new(QuestionId(self.version.into()), self.parts.clone())
+    }
+
     /// The text with the questions, and the answers of the user, for an agent that has not seen
     /// them.
     pub fn with_answers(&self) -> String {

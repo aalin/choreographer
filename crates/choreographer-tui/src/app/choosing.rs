@@ -1,7 +1,7 @@
 //! Answering the question of a worker, of the planner or of the agent of an idea with the list of [`crate::choice`].
 
 use super::decision::Decided;
-use super::{Action, App, View, approach, page, scroll};
+use super::{Action, App, View, page, scroll};
 use crate::choice::{Choice, Outcome, Spot, Writing};
 use crate::form::Purpose;
 use crate::mouse::{Area, Target};
@@ -120,7 +120,7 @@ impl App {
             Asked::Idea(idea, id) => (self.ideas.question(idea, id)?, id),
             Asked::Approach(work, version) => {
                 let approach = self.waiting_approach(work, version)?;
-                return Some(Cow::Owned(approach::question(approach)));
+                return Some(Cow::Owned(approach.question()));
             }
         };
         (question.id == id).then_some(Cow::Borrowed(question))

@@ -1,9 +1,11 @@
+import { ApproachSheet } from "./approach";
 import { useDecided } from "./decided";
 import { Growing } from "./growing";
 import { type Heard, useLive } from "./live";
 import { Notice } from "./notice";
 import { Now } from "./now";
 import * as styles from "./project.module.css";
+import { PlanSheet } from "./plan";
 import { cardOf } from "./projects";
 import { QuestionSheet } from "./question";
 import { addressOf, type Route } from "./route";
@@ -63,12 +65,25 @@ export function ProjectPage({ id, isOpen, route, onNotPaired, onGone }: Props) {
       {project && sheet?.question && (
         <QuestionSheet
           key={addressOf(sheet)}
-          frame={frame}
-          project={project}
+          {...{ frame, project, isCurrent, decide }}
           place={sheet.question}
           questions={heard.questions}
-          isCurrent={isCurrent}
-          decide={decide}
+        />
+      )}
+      {project && sheet?.proposal !== undefined && (
+        <PlanSheet
+          key={addressOf(sheet)}
+          {...{ frame, project, isCurrent, decide }}
+          id={sheet.proposal}
+          proposals={heard.proposals}
+        />
+      )}
+      {project && sheet?.approach && (
+        <ApproachSheet
+          key={addressOf(sheet)}
+          {...{ frame, project, isCurrent, decide }}
+          place={sheet.approach}
+          approaches={heard.approaches}
         />
       )}
     </>

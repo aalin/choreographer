@@ -426,21 +426,18 @@ pub fn draw_proposal(
         }
         Ok(next) => {
             for difference in app.plan.graph.differences(next) {
-                let (mark, color) = match difference.kind {
-                    Kind::Added => ("+", theme::ADDED),
-                    Kind::Changed => ("~", theme::CHANGED),
-                    Kind::Removed => ("-", theme::REMOVED),
+                let color = match difference.kind {
+                    Kind::Added => theme::ADDED,
+                    Kind::Changed => theme::CHANGED,
+                    Kind::Removed => theme::REMOVED,
                 };
-                let title = format!("{mark} {}", difference.title);
+                let title = format!("{} {}", difference.kind.sign(), difference.title);
                 lines.extend(wrap_lines(&title, width, Style::new().fg(color).bold()));
                 // The bar shows how far the difference reaches, also below a long text.
                 let mut add = |details| lines.extend(with_bar(details, color));
                 let width = width.saturating_sub(2);
-                for detail in &difference.details {
+                for detail in difference.below_title() {
                     match detail {
-                        // The heading already shows the title.
-                        Detail::Line(line)
-                            if difference.kind == Kind::Added && line.starts_with("Title: ") => {}
                         Detail::Line(line) => {
                             add(wrap_lines(line, width, Style::new()));
                         }

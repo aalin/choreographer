@@ -8,21 +8,14 @@ use crate::form::Purpose;
 use crate::mouse::Target;
 use crate::panes::Pane;
 use choreographer_core::approach::Approach;
-use choreographer_core::assignment::{AssignmentId, Question};
+use choreographer_core::assignment::AssignmentId;
 use choreographer_core::graph::TaskId;
 use choreographer_core::protocol::Command;
-use choreographer_core::question::QuestionId;
 use ratatui::crossterm::event::KeyCode;
 
 const NEWER: &str = "There is a newer version of this approach";
 const DECIDED: &str = "This approach does not wait for a decision any more";
 const UNSENT: &str = "You have an unsent comment on this approach. Send it, or empty its box";
-
-/// The questions of an approach, which are answered like all others.
-pub fn question(approach: &Approach) -> Question {
-    let id = QuestionId(approach.version.into());
-    Question::new(id, approach.parts.clone())
-}
 
 impl App {
     /// This version, if the user can decide about it now.

@@ -275,6 +275,15 @@ impl Author {
             .into_iter()
             .find(|author| author.as_str() == text)
     }
+
+    /// The start of a sentence about a change that waits for the user.
+    pub fn proposes(self) -> &'static str {
+        match self {
+            Self::User => "You propose",
+            Self::Planner => "The planner proposes",
+            Self::Mcp => "A connected agent proposes",
+        }
+    }
 }
 
 /// One step in the history of a graph.
@@ -643,12 +652,32 @@ pub enum Kind {
     Removed,
 }
 
+impl Kind {
+    pub fn sign(self) -> &'static str {
+        match self {
+            Self::Added => "+",
+            Self::Changed => "~",
+            Self::Removed => "-",
+        }
+    }
+}
+
 /// How a milestone or task differs between two graphs, in words.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Difference {
     pub kind: Kind,
     pub title: String,
     pub details: Vec<Detail>,
+}
+
+impl Difference {
+    /// The details to show below the title. It already says how something new is called.
+    pub fn below_title(&self) -> impl Iterator<Item = &Detail> {
+        self.details.iter().filter(|detail| {
+            let is_title = matches!(detail, Detail::Line(line) if line.starts_with("Title: "));
+            self.kind != Kind::Added || !is_title
+        })
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]

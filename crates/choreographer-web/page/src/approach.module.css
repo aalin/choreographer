@@ -1,0 +1,10 @@
+.version {
+  margin: -0.35rem 0 0.9rem;
+  font-size: 0.9375rem;
+}
+
+.questions {
+  margin-top: 1.75rem;
+  padding-top: 1.25rem;
+  border-top: 2px solid var(--raised);
+}

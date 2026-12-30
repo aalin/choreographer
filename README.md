@@ -115,11 +115,15 @@ If the directory cannot be opened, the screen says why and shows the commands th
 
 The page of an open project shows, in the same words as the TUI:
 
-- **NEEDS YOU**: what waits for your decision, and problems of the project. Tap a question of the planner or of a worker to answer it. For now, you decide about everything else in the TUI: plans, approaches, ideas, reviews and failed work.
+- **NEEDS YOU**: what waits for your decision, and problems of the project. Tap a question, a new plan or the approach of a worker to decide about it. For now, you decide about everything else in the TUI: ideas, reviews and failed work.
 - **NOW**: the agents that run, each with its step.
 - **The tasks** below their milestones, with their states. Tap "12 finished" to see the finished ones.
 
 For a question, choose an option and add a comment if you like, or write your own answer. If several questions belong together, answer all of them and send them at once. What you have not sent stays when the browser loads the page again, until you close its tab. You can also dismiss a question of the planner.
+
+For a new plan, you see who proposes it and why, and then each task and milestone that is added, changed or removed. Specifications are closed at first: tap one to read it. For a changed text, you can also open the one until now. "Accept" needs one tap. "Reject" asks for a comment for the planner, which may stay empty. If the plan changes while you read, the page shows the new state, and you can accept it after "Read it again".
+
+For an approach, answer its questions, if it has any, and tap "Approve". Or tap "Comment" and say what has to be different: the answers that you have chosen are sent, too. You cannot approve while you have an unsent comment. If the worker hands in a newer version while you read, the page says so, and you decide when to go to it.
 
 It works like an app: pull a sheet down to close it, or go back with the gesture of your phone, which closes the sheet first and then the project. What you opened before is there at once, gray until the page is connected, and you can only decide after that.
 

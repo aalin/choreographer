@@ -3,7 +3,6 @@
 use super::question::text_lines;
 use super::{draw_selectable, from_top, style, with_bar, wrap_lines};
 use crate::app::App;
-use crate::app::approach::question;
 use crate::app::choosing::Asked;
 use crate::selection::Region;
 use crate::theme;
@@ -63,7 +62,7 @@ pub fn draw_approach(
             _ => "Its questions".into(),
         }));
         let asked = Asked::Approach(work.id, approach.version);
-        let text = text_lines(app, asked, &question(approach), width.saturating_sub(2));
+        let text = text_lines(app, asked, &approach.question(), width.saturating_sub(2));
         let color = if waits {
             theme::NEEDS_YOU
         } else {

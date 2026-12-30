@@ -20,6 +20,8 @@ type Props = {
 export function Part({ part, title, draft, isFixed, onChange }: Props) {
   const id = useId();
   const { options, multiple } = part;
+  // One that has lost its option can still be emptied.
+  const hasComment = draft.options.length > 0 || (draft.comment !== "" && !draft.hasOwn);
 
   const choose = (number: number) => {
     if (!multiple) return onChange({ ...draft, options: [number], hasOwn: false });
@@ -90,7 +92,7 @@ export function Part({ part, title, draft, isFixed, onChange }: Props) {
           </div>
         </div>
       )}
-      {draft.options.length > 0 && (
+      {hasComment && (
         <label class={styles.comment}>
           Comment (optional)
           <textarea
@@ -133,4 +135,15 @@ function Option({ option, group, multiple, isChosen, isFixed, onChoose }: {
       </div>
     </label>
   );
+}
+
+/** What the user still has to do before the answers can be sent. */
+export function missingIn(parts: QuestionPart[], isAnswered: boolean[]): string {
+  const open = isAnswered.flatMap((is, index) => (is ? [] : [index + 1]));
+  if (open.length === 0) return "";
+  if (parts.length === 1) {
+    return parts[0]?.options.length ? "Choose an answer, or write your own." : "Write an answer.";
+  }
+  if (open.length === 1) return `Question ${open[0]} has no answer yet.`;
+  return `The questions ${open.slice(0, -1).join(", ")} and ${open.at(-1)} have no answer yet.`;
 }

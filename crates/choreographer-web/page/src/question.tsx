@@ -1,36 +1,34 @@
-import { useEffect, useRef, useState } from "preact/hooks";
-import type { Decide } from "./decided";
+import { useRef, useState } from "preact/hooks";
+import { type SheetProps, useDecision } from "./decision";
 import { answerOf, EMPTY, keepDraft, type PartDraft, readDraft, removeDraft } from "./drafts";
 import * as keys from "./keys.module.css";
-import { Part } from "./question-part";
-import type { QuestionPlace } from "./route";
-import { carryOut } from "./sending";
-import { type Frame, Sheet } from "./sheet";
+import { missingIn, Part } from "./question-part";
+import type { QuestionPlace, Route } from "./route";
+import { Sheet } from "./sheet";
 import { COLORS } from "./status";
-import type { About, FromPage, OpenQuestion, Project } from "./types";
+import type { About, FromPage, OpenQuestion } from "./types";
 
-const NO_ANSWER = "The server did not answer. What you wrote is still here. Try again.";
+/** With the question, so that the texts can still be read when it is over. */
+type Draft = { question: OpenQuestion; parts: PartDraft[] };
 
-type Props = {
-  frame: Frame;
-  project: Project;
+const WORDS = {
+  stopped: "The project is stopped. Start it to answer its questions.",
+  over: "This question does not wait for an answer any more.",
+};
+
+type Props = SheetProps & {
   place: QuestionPlace;
   /** All that are open now. Nothing until the server has said it. */
   questions: OpenQuestion[] | undefined;
-  isCurrent: boolean;
-  decide: Decide;
 };
 
 /** A question of the planner or of a worker, which the user answers here. */
 export function QuestionSheet(props: Props) {
-  const { frame, project, place, questions, isCurrent, decide } = props;
-  const [kept] = useState(() => readDraft(project.id, place));
+  const { frame, project, place, questions, isCurrent } = props;
+  const route: Route = { project: project.id, question: place };
+  const [kept] = useState(() => readDraft<Draft>(route));
   const [drafts, setDrafts] = useState(kept?.parts);
-  const [isSending, setSending] = useState(false);
   const [isDismissing, setDismissing] = useState(false);
-  const [problem, setProblem] = useState("");
-  const isShown = useRef(true);
-  useEffect(() => () => void (isShown.current = false), []);
 
   // Another question of the same work has another ID, so it never takes the place of this one.
   const open = questions?.find((one) => one.id === place.id && one.work === place.work);
@@ -39,14 +37,8 @@ export function QuestionSheet(props: Props) {
   if (open) last.current = open;
   const question = last.current;
 
-  const isStopped = project.state === "stopped";
-  const isOver = isCurrent && !isStopped && !open && !isSending;
-  const canSend = isCurrent && !isStopped && !!open && !isSending;
-  const notice = isStopped
-    ? "The project is stopped. Start it to answer its questions."
-    : isOver
-      ? "This question does not wait for an answer any more."
-      : "";
+  const decision = useDecision(props, !!open, WORDS);
+  const { isSending, isOver, canSend, notice, problem, send } = decision;
   if (!question) {
     return (
       <Sheet frame={frame} symbol="?" name="Question" actions={<p role="status">{notice}</p>}>
@@ -59,41 +51,29 @@ export function QuestionSheet(props: Props) {
   const change = (index: number, draft: PartDraft) => {
     const changed = parts.map((one, at) => (at === index ? draft : one));
     setDrafts(changed);
-    keepDraft(project.id, place, { question, parts: changed });
+    keepDraft<Draft>(route, { question, parts: changed });
   };
-  const send = async (request: FromPage, result: string) => {
-    if (!canSend) return;
-    setProblem("");
-    setSending(true);
-    const about: About = { type: "question", ...place };
-    const failed = await decide(about, result, () => carryOut(request, NO_ANSWER));
-    if (failed === undefined) {
-      removeDraft(project.id, place);
-      // The user may have gone somewhere else meanwhile.
-      if (isShown.current) frame.onLeave();
-      return;
-    }
-    setProblem(failed);
-    setSending(false);
-  };
+  const about: About = { type: "question", ...place };
+  const forget = () => removeDraft(route);
 
   const answers = question.parts.map((part, index) => answerOf(parts[index] ?? EMPTY, part, index + 1));
   const given = answers.filter((answer) => answer !== undefined);
-  const missing = missingIn(question, answers.map((answer) => answer !== undefined));
+  const missing = missingIn(question.parts, answers.map((answer) => answer !== undefined));
   const why = isCurrent ? notice || missing : "You can send it when the page is connected.";
   const isSeveral = question.parts.length > 1;
 
   const answer = () =>
-    send({
+    send(about, "Sent", {
       type: "answer_question",
       project: project.id,
       work: place.work,
       question: place.id,
       answers: given,
-    }, "Sent");
+    }, forget);
   const dismiss = () => {
     setDismissing(false);
-    void send({ type: "dismiss_question", project: project.id, question: place.id }, "Dismissed");
+    const request: FromPage = { type: "dismiss_question", project: project.id, question: place.id };
+    void send(about, "Dismissed", request, forget);
   };
   const buttons = isDismissing ? (
     <>
@@ -152,15 +132,4 @@ export function QuestionSheet(props: Props) {
       ))}
     </Sheet>
   );
-}
-
-/** What the user still has to do before the answers can be sent. */
-function missingIn({ parts }: OpenQuestion, isAnswered: boolean[]): string {
-  const open = isAnswered.flatMap((is, index) => (is ? [] : [index + 1]));
-  if (open.length === 0) return "";
-  if (parts.length === 1) {
-    return parts[0]?.options.length ? "Choose an answer, or write your own." : "Write an answer.";
-  }
-  if (open.length === 1) return `Question ${open[0]} has no answer yet.`;
-  return `The questions ${open.slice(0, -1).join(", ")} and ${open.at(-1)} have no answer yet.`;
 }

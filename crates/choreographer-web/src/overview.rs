@@ -3,14 +3,15 @@
 
 use crate::markdown;
 use crate::messages::{
-    About, Agent, Item, Need, OpenQuestion, Overview, QuestionOption, QuestionPart, Recommendation,
-    Section, ToPage,
+    About, Agent, Change, ChangeDetail, ChangeKind, Item, Need, OpenApproach, OpenProposal,
+    OpenQuestion, Overview, QuestionOption, QuestionPart, Recommendation, Section, ToPage,
 };
+use choreographer_core::approach::Approach;
 use choreographer_core::assignment::{
     Assignment, AssignmentId, AssignmentState, Question, is_running, numbers_of, role_of,
     short_step_of,
 };
-use choreographer_core::graph::{Milestone, Progress, Task};
+use choreographer_core::graph::{self, Detail, Milestone, Progress, Proposal, ProposalId, Task};
 use choreographer_core::idea::IdeaSummary;
 use choreographer_core::known::{Known, forget_replaced};
 use choreographer_core::needs::{self, Kind, Note};
@@ -36,11 +37,15 @@ pub struct Kept {
 pub struct Shown {
     /// The project, the list of all projects, or what is wrong.
     first: ToPage,
-    /// Nothing if the project is not open. The same for the tasks.
+    /// Nothing if the project is not open. The same for the others.
     questions: Option<ToPage>,
+    proposals: Option<ToPage>,
+    approaches: Option<ToPage>,
     tasks: Option<ToPage>,
     /// All work of the open project, which no page gets.
     works: Vec<AssignmentId>,
+    /// All that wait for the user.
+    proposal_ids: Vec<ProposalId>,
 }
 
 impl From<ToPage> for Shown {
@@ -48,8 +53,11 @@ impl From<ToPage> for Shown {
         Self {
             first,
             questions: None,
+            proposals: None,
+            approaches: None,
             tasks: None,
             works: Vec::new(),
+            proposal_ids: Vec::new(),
         }
     }
 }
@@ -62,15 +70,23 @@ impl Shown {
             let had = last.and_then(part);
             part(self).filter(|part| had != Some(*part))
         };
-        // The page looks for a question as soon as the project says that it is there or over.
+        // The page looks for these as soon as the project says that they are there or over.
         let questions = changed(|shown| shown.questions.as_ref());
+        let proposals = changed(|shown| shown.proposals.as_ref());
+        let approaches = changed(|shown| shown.approaches.as_ref());
         let tasks = changed(|shown| shown.tasks.as_ref());
-        questions.into_iter().chain(first).chain(tasks)
+        let decisions = [questions, proposals, approaches].into_iter().flatten();
+        decisions.chain(first).chain(tasks)
     }
 
     /// Whether this work is part of the project, as far as the server knows now.
     pub fn has_work(&self, work: AssignmentId) -> bool {
         self.works.contains(&work)
+    }
+
+    /// The same for a proposal that waits for the user.
+    pub fn has_proposal(&self, proposal: ProposalId) -> bool {
+        self.proposal_ids.contains(&proposal)
     }
 }
 
@@ -118,12 +134,18 @@ impl Kept {
             agents: self.agents(),
         });
         let questions = self.open_questions();
+        let waiting = &self.plan.proposals;
+        let proposals = waiting.iter().map(|one| self.open_proposal(one)).collect();
+        let approaches = self.open_approaches();
         let sections = self.sections();
         Shown {
             first: ToPage::Project { project, overview },
             questions: Some(ToPage::Questions { questions }),
+            proposals: Some(ToPage::Proposals { proposals }),
+            approaches: Some(ToPage::Approaches { approaches }),
             tasks: Some(ToPage::Tasks { sections }),
             works: self.assignments.iter().map(|work| work.id).collect(),
+            proposal_ids: waiting.iter().map(|one| one.id).collect(),
         }
     }
 
@@ -153,24 +175,38 @@ impl Kept {
             needs::About::Proposal(id) => About::Proposal { id },
             needs::About::Question(id) => About::Question { work: None, id },
             needs::About::Idea(id) => About::Idea { id },
-            needs::About::Work(id) => match self.asked_by_worker(need) {
-                Some((_, question)) => About::Question {
-                    work: Some(id),
-                    id: question.id,
-                },
-                None => About::Work { id },
-            },
+            needs::About::Work(id) => {
+                if let Some((_, question)) = self.asked_by_worker(need) {
+                    let (work, id) = (Some(id), question.id);
+                    About::Question { work, id }
+                } else if let Some((_, approach)) = self.shown_by_worker(need) {
+                    let version = approach.version;
+                    About::Approach { id, version }
+                } else {
+                    About::Work { id }
+                }
+            }
         }
     }
 
     /// The question of a worker with its work, if this is one, and not an approach or a review.
     fn asked_by_worker(&self, need: &needs::Need) -> Option<(&Assignment, &Question)> {
+        let work = self.work_of(need, Kind::Question)?;
+        Some((work, work.question.as_ref()?))
+    }
+
+    /// The same for an approach.
+    fn shown_by_worker(&self, need: &needs::Need) -> Option<(&Assignment, &Approach)> {
+        let work = self.work_of(need, Kind::Approach)?;
+        Some((work, work.waiting_approach()?))
+    }
+
+    fn work_of(&self, need: &needs::Need, kind: Kind) -> Option<&Assignment> {
         let needs::About::Work(id) = need.about else {
             return None;
         };
         let mut works = self.assignments.iter();
-        let work = works.find(|work| work.id == id && need.kind == Kind::Question)?;
-        Some((work, work.question.as_ref()?))
+        works.find(|work| work.id == id && need.kind == kind)
     }
 
     /// Those of the planner and of workers, also of paused ones: an answer to them counts too.
@@ -180,13 +216,52 @@ impl Kept {
         let needs = needs::possible_decisions(self.known(), &[], &[]);
         let workers = needs.iter().filter_map(|need| {
             let (work, question) = self.asked_by_worker(need)?;
-            let from = match self.tasks_of(work) {
-                Some(tasks) => format!("{tasks}: {}", work.title),
-                None => work.title.clone(),
-            };
-            Some(open_question(Some(work.id), from, question))
+            Some(open_question(Some(work.id), self.name_of(work), question))
         });
         planner.chain(workers).collect()
+    }
+
+    /// Also those of paused work, like the questions.
+    fn open_approaches(&self) -> Vec<OpenApproach> {
+        let needs = needs::possible_decisions(self.known(), &[], &[]);
+        let approaches = needs.iter().filter_map(|need| {
+            let (work, approach) = self.shown_by_worker(need)?;
+            Some(OpenApproach {
+                work: work.id,
+                version: approach.version,
+                from: self.name_of(work),
+                text: markdown::parse(&approach.text),
+                parts: question_parts(Adviser::Worker, &approach.question()),
+            })
+        });
+        approaches.collect()
+    }
+
+    fn open_proposal(&self, proposal: &Proposal) -> OpenProposal {
+        let (problem, mut changes) = match &proposal.result {
+            Ok(next) => {
+                let differences = self.plan.graph.differences(next);
+                (None, differences.iter().map(change).collect())
+            }
+            Err(problem) => (Some(problem.clone()), Vec::new()),
+        };
+        changes.sort_by_key(|change: &Change| change.kind);
+        OpenProposal {
+            id: proposal.id,
+            who: proposal.author.proposes().into(),
+            reason: markdown::parse(&proposal.reason),
+            revision: proposal.revision,
+            problem,
+            changes,
+        }
+    }
+
+    /// The title of this work, with the numbers of its tasks.
+    fn name_of(&self, work: &Assignment) -> String {
+        match self.tasks_of(work) {
+            Some(tasks) => format!("{tasks}: {}", work.title),
+            None => work.title.clone(),
+        }
     }
 
     /// The numbers of the tasks that this work is about. Other work has none.
@@ -319,12 +394,43 @@ fn item(task: Option<&Task>, title: &str, state: &State, work: Option<&Assignmen
     }
 }
 
-/// With its texts formatted, and what is recommended by whom.
+/// Everything that the TUI shows of it, with its texts formatted.
+fn change(difference: &graph::Difference) -> Change {
+    let details = difference.below_title().map(|detail| match detail {
+        Detail::Line(text) => ChangeDetail::Line { text: text.clone() },
+        Detail::Text { name, text, old } => ChangeDetail::Text {
+            name: name.map(Into::into),
+            text: markdown::parse(text),
+            old: markdown::parse(old),
+        },
+    });
+    Change {
+        kind: match difference.kind {
+            graph::Kind::Added => ChangeKind::Added,
+            graph::Kind::Changed => ChangeKind::Changed,
+            graph::Kind::Removed => ChangeKind::Removed,
+        },
+        sign: difference.kind.sign().into(),
+        title: difference.title.clone(),
+        details: details.collect(),
+    }
+}
+
 fn open_question(work: Option<AssignmentId>, from: String, question: &Question) -> OpenQuestion {
     let asks = match work {
         Some(_) => Adviser::Worker,
         None => Adviser::Planner,
     };
+    OpenQuestion {
+        work,
+        id: question.id,
+        from,
+        parts: question_parts(asks, question),
+    }
+}
+
+/// With their texts formatted, and what is recommended by whom.
+fn question_parts(asks: Adviser, question: &Question) -> Vec<QuestionPart> {
     let format = |text: Option<String>| markdown::parse(&text.unwrap_or_default());
     let recommendation = |mark: topic::Mark| Recommendation {
         who: mark.by.recommends().into(),
@@ -342,12 +448,7 @@ fn open_question(work: Option<AssignmentId>, from: String, question: &Question) 
         options: topic.options.into_iter().map(option).collect(),
         multiple: topic.multiple,
     });
-    OpenQuestion {
-        work,
-        id: question.id,
-        from,
-        parts: parts.collect(),
-    }
+    parts.collect()
 }
 
 #[cfg(test)]

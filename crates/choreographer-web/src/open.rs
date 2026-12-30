@@ -6,6 +6,7 @@ use crate::messages::ToPage;
 use crate::overview::{Kept, Shown};
 use choreographer_client::{Client, Paths};
 use choreographer_core::assignment::AssignmentId;
+use choreographer_core::graph::ProposalId;
 use choreographer_core::project::{Project, ProjectId, ProjectState};
 use choreographer_core::protocol::{Command, Reply, ServerMessage};
 use std::collections::BTreeMap;
@@ -60,6 +61,10 @@ impl OpenProject {
 
     pub fn has_work(&self, work: AssignmentId) -> bool {
         self.now.lock().unwrap().has_work(work)
+    }
+
+    pub fn has_proposal(&self, proposal: ProposalId) -> bool {
+        self.now.lock().unwrap().has_proposal(proposal)
     }
 
     fn show(&self, now: Shown) {

@@ -8,6 +8,7 @@ use crate::open::{OpenProject, OpenProjects};
 use crate::overview::Shown;
 use choreographer_client::Paths;
 use choreographer_core::assignment::AssignmentId;
+use choreographer_core::graph::ProposalId;
 use choreographer_core::project::ProjectId;
 use choreographer_core::protocol::Command;
 use serde::Serialize;
@@ -286,6 +287,57 @@ impl Site {
                 daemon::request(&mut client, Command::DismissQuestion { path, question })?;
                 Ok(ToPage::Done {})
             }
+            FromPage::AcceptProposal {
+                project,
+                proposal,
+                revision,
+            } => {
+                self.check_proposal(project, proposal)?;
+                daemon::request(&mut client, Command::Accept { proposal, revision })?;
+                Ok(ToPage::Done {})
+            }
+            FromPage::RejectProposal {
+                project,
+                proposal,
+                ref comment,
+            } => {
+                self.check_proposal(project, proposal)?;
+                let comment = comment.clone();
+                daemon::request(&mut client, Command::Reject { proposal, comment })?;
+                Ok(ToPage::Done {})
+            }
+            FromPage::ApproveApproach {
+                project,
+                work: assignment,
+                version,
+                ref answers,
+            } => {
+                self.check_work(project, assignment)?;
+                let command = Command::ApproveApproach {
+                    assignment,
+                    version,
+                    answers: answers.clone(),
+                };
+                daemon::request(&mut client, command)?;
+                Ok(ToPage::Done {})
+            }
+            FromPage::CommentApproach {
+                project,
+                work: assignment,
+                version,
+                ref comment,
+                ref answers,
+            } => {
+                self.check_work(project, assignment)?;
+                let command = Command::CommentApproach {
+                    assignment,
+                    version,
+                    comment: comment.clone(),
+                    answers: answers.clone(),
+                };
+                daemon::request(&mut client, command)?;
+                Ok(ToPage::Done {})
+            }
         }
     }
 
@@ -297,6 +349,17 @@ impl Site {
         }
         Err(ToPage::Failed {
             message: "This work is not in the open project any more.".into(),
+        })
+    }
+
+    /// The same for the ID of a proposal.
+    fn check_proposal(&self, project: ProjectId, proposal: ProposalId) -> Result<(), ToPage> {
+        let open = self.open.get(project);
+        if open.is_some_and(|open| open.has_proposal(proposal)) {
+            return Ok(());
+        }
+        Err(ToPage::Failed {
+            message: "This proposal does not wait for you any more.".into(),
         })
     }
 

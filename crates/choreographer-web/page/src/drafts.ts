@@ -1,8 +1,8 @@
-// Answers that were not sent yet. They survive a reload, because phones drop pages in the
+// Answers and comments that were not sent yet. They survive a reload, because phones drop pages in the
 // background.
 
-import { addressOf, type QuestionPlace } from "./route";
-import type { Answer, OpenQuestion, ProjectId, QuestionPart } from "./types";
+import { addressOf, type Route } from "./route";
+import type { Answer, QuestionPart } from "./types";
 
 /** What the user has chosen and written for one part of a question. */
 export type PartDraft = {
@@ -14,29 +14,26 @@ export type PartDraft = {
   comment: string;
 };
 
-/** With the question, so that the texts can still be read when it is over. */
-export type Draft = { question: OpenQuestion; parts: PartDraft[] };
-
 export const EMPTY: PartDraft = { options: [], hasOwn: false, own: "", comment: "" };
 
-const keyOf = (project: ProjectId, question: QuestionPlace) =>
-  `draft ${addressOf({ project, question })}`;
+/** What each sheet keeps is its own matter. Its address says what it is about. */
+const keyOf = (place: Route) => `draft ${addressOf(place)}`;
 
-export function readDraft(project: ProjectId, place: QuestionPlace): Draft | undefined {
-  const text = sessionStorage.getItem(keyOf(project, place));
+export function readDraft<Draft>(place: Route): Draft | undefined {
+  const text = sessionStorage.getItem(keyOf(place));
   return text === null ? undefined : JSON.parse(text);
 }
 
-export function keepDraft(project: ProjectId, place: QuestionPlace, draft: Draft) {
+export function keepDraft<Draft>(place: Route, draft: Draft) {
   try {
-    sessionStorage.setItem(keyOf(project, place), JSON.stringify(draft));
+    sessionStorage.setItem(keyOf(place), JSON.stringify(draft));
   } catch {
     // The storage is full. The page still has everything until it is loaded again.
   }
 }
 
-export function removeDraft(project: ProjectId, place: QuestionPlace) {
-  sessionStorage.removeItem(keyOf(project, place));
+export function removeDraft(place: Route) {
+  sessionStorage.removeItem(keyOf(place));
 }
 
 /** Nothing if this part has no answer yet. */
