@@ -604,6 +604,7 @@ mod tests {
         fn events(&self) -> Vec<String> {
             let events = self.received.try_iter().map(|message| match message {
                 ServerMessage::Event(event) => match *event {
+                    Event::IdeaChanged { idea } if idea.has_draft => "idea with draft".into(),
                     Event::IdeaChanged { .. } => "idea".into(),
                     Event::IdeaMessage { .. } => "message".into(),
                     Event::IdeaQuestionsChanged { questions, .. } => {
@@ -897,7 +898,7 @@ mod tests {
                 "All by planner",
                 "idea",
                 "draft of 1",
-                "idea",
+                "idea with draft",
             ]
         );
         assert!(ideas.state.store.chat(project, 9).unwrap().is_empty());
@@ -918,11 +919,14 @@ mod tests {
                 json!({ "tool": "remove_decision", "decision": decision }),
             )
             .unwrap();
+        let _ = ideas.received.try_iter().count();
         ideas
             .call(&job, json!({ "tool": "set_draft", "edits": [] }))
             .unwrap();
         let idea = ideas.state.store.idea(project, id).unwrap();
         assert!(idea.decisions.is_empty() && idea.draft.edits.is_empty());
+        let events = ideas.events();
+        assert_eq!(events, ["draft of 0", "idea"]);
 
         ideas.state.close_idea(project, id).unwrap();
         let error = ideas.call(&job, draft(&[])).unwrap_err();
@@ -970,12 +974,13 @@ mod tests {
                     "questions"
                 }
                 Event::IdeaDraftChanged { draft, .. } if draft.edits.is_empty() => "draft",
+                Event::IdeaChanged { idea } if !idea.has_draft => "idea",
                 Event::Chat { .. } => "chat",
                 Event::PlanChanged { plan } if plan.graph.tasks[0].idea == Some(id) => "plan",
                 _ => continue,
             });
         }
-        assert_eq!(events, ["questions", "draft", "chat", "plan"]);
+        assert_eq!(events, ["questions", "draft", "idea", "chat", "plan"]);
 
         // The user never wrote to the planner, but it hears about the tasks.
         let planner = ideas.state.start_planner(&ideas.paths).unwrap().unwrap();

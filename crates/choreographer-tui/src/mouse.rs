@@ -37,6 +37,8 @@ pub enum Target {
     Question(QuestionId),
     /// Shows an idea with the list to answer this question, or else its current one.
     IdeaQuestion(IdeaId, Option<QuestionId>),
+    /// Shows an idea at its draft.
+    IdeaDraft(IdeaId),
     /// Goes to work that needs a decision, and asks for it.
     Decide(AssignmentId),
     /// Selects a task or work, or opens it if it is selected already.

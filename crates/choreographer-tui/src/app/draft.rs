@@ -178,6 +178,13 @@ impl Idea {
         self.is_open() && !self.drafted.edits.is_empty()
     }
 
+    /// Whether the agent has finished a draft, and the user has to decide about it. The draft
+    /// itself may not have been read.
+    pub fn draft_waits(&self) -> bool {
+        let summary = &self.summary;
+        self.is_open() && summary.has_draft && summary.open_questions == 0 && !summary.is_working
+    }
+
     /// Whether the button for it is there.
     pub fn can_be_planned(&self) -> bool {
         self.has_draft() && self.drafted.misfit.is_none()

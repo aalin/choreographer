@@ -22,7 +22,7 @@ const STEPS: [&str; 5] = [
     "Press m and tell the planner what you want to build.",
     "The planner proposes tasks. Press o to read the proposal and to decide.",
     "Workers do the tasks by themselves, each in its own copy of the project.",
-    "Press o when something needs you: a question, an approach, or finished work to review.",
+    "Press o when something needs you: a question, an approach, a draft, or work to review.",
     "Press P to see what is merged, and to bring it into your main branch.",
 ];
 
@@ -444,8 +444,8 @@ const KEYS: [(&str, &[(&str, &str)]); 14] = [
             ),
             (
                 "ideas: 1 waits",
-                "at the bottom of the screen: the agent of an idea answered, asks something or \
-                 failed",
+                "at the bottom of the screen: the agent of an idea answered, asks something, has \
+                 a draft for you or failed",
             ),
             (
                 "esc, i",

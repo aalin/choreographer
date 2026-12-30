@@ -21,7 +21,8 @@ use serde_json::Value;
 const SUMMARIES: &str = "SELECT *, (SELECT count(*) FROM idea_messages q
         WHERE q.idea_id = ideas.id AND q.asks IS NOT NULL
             AND NOT EXISTS (SELECT 1 FROM idea_messages WHERE closes = q.id)) AS open_questions,
-        EXISTS (SELECT 1 FROM runs WHERE idea_id = ideas.id AND ended_at IS NULL) AS is_working
+        EXISTS (SELECT 1 FROM runs WHERE idea_id = ideas.id AND ended_at IS NULL) AS is_working,
+        draft != '[]' AS has_draft
     FROM ideas";
 
 /// A message that is not stored yet.
@@ -553,6 +554,7 @@ fn read_summary(row: &Row<'_>) -> rusqlite::Result<IdeaSummary> {
         created_at: row.get("created_at")?,
         changed_at: row.get("changed_at")?,
         open_questions: row.get::<_, i64>("open_questions")? as usize,
+        has_draft: row.get("has_draft")?,
         is_working: row.get("is_working")?,
         problem: row.get("problem")?,
     })

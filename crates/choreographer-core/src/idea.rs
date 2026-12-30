@@ -41,6 +41,9 @@ pub struct IdeaSummary {
     pub changed_at: i64,
     /// How many groups of questions wait for the user.
     pub open_questions: usize,
+    /// Its draft is not in the plan yet.
+    #[serde(default)]
+    pub has_draft: bool,
     /// The agent of this idea is in a turn.
     #[serde(default)]
     pub is_working: bool,
