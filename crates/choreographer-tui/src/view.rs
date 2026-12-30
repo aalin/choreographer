@@ -1731,6 +1731,27 @@ pub(crate) mod tests {
         actions.collect()
     }
 
+    /// Where the middle pane has something to click, if it is visible.
+    pub fn place_of(app: &App, size: (u16, u16), wanted: Target) -> Option<(u16, u16)> {
+        sized(app, size.0, size.1);
+        let hits = app.hits.borrow();
+        let mut cells = (0..size.1).flat_map(|y| (0..size.0).map(move |x| (x, y)));
+        cells.find(|place| hits.target((*place).into()) == Some(wanted))
+    }
+
+    /// Clicks "+N more" until the tab is there.
+    pub fn show_tab(app: &mut App, size: (u16, u16), view: View) {
+        for _ in app.views() {
+            if place_of(app, size, Target::View(view)).is_some() {
+                return;
+            }
+            let more = Target::More(crate::rows::Row::Tabs);
+            let (x, y) = place_of(app, size, more).expect("a button for more tabs");
+            click_at(app, x, y);
+        }
+        panic!("no {view:?} in\n{}", sized(app, size.0, size.1));
+    }
+
     #[test]
     fn exactly_what_looks_like_a_button_reacts() {
         let views = [
@@ -1745,6 +1766,11 @@ pub(crate) mod tests {
                 app
             };
             for (name, view) in views {
+                let start = || {
+                    let mut app = start();
+                    show_tab(&mut app, size, view);
+                    app
+                };
                 let (first, last, row) = button(&start(), size, name);
                 for (column, expected) in [(first, view), (last, view), (last + 1, View::Output)] {
                     let mut app = start();
@@ -1783,7 +1809,7 @@ pub(crate) mod tests {
         };
         assert_ne!(
             color(&app, " \u{25b8}Output "),
-            color(&app, " Instructions ")
+            color(&app, " Changes so far ")
         );
         assert_ne!(
             color(&app, " \u{25b8}2 Details "),
@@ -1872,7 +1898,10 @@ pub(crate) mod tests {
             assert!(shown.contains(text), "{text} is missing in\n{shown}");
         }
         let mut app = planned_work(&[AssignmentState::Running]);
-        assert!(sized(&app, 120, 30).contains("Select a task in the list"));
+        let hint = "Activity of the project  Select a task in the list to see its details.";
+        assert!(sized(&app, 200, 30).contains(hint));
+        let narrow = sized(&app, 120, 30);
+        assert!(!narrow.contains("Select a task"), "{narrow}");
         press(&mut app, 'j');
         let shown = sized(&app, 120, 30);
         assert!(shown.contains("There is no output yet."), "{shown}");

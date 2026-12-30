@@ -11,6 +11,7 @@ use crate::app::choosing::Asked;
 use crate::app::{App, Selection, View};
 use crate::mouse::Target;
 use crate::queue::Queue;
+use crate::rows::{Row, can_page, pack_tabs};
 use crate::selection::{Region, decoration};
 use crate::theme;
 use choreographer_core::assignment::{Assignment, AssignmentState, Fit};
@@ -51,11 +52,8 @@ pub fn draw_details(frame: &mut Frame<'_>, app: &App, area: Rect) -> Option<&'st
     if area.is_empty() || app.view() == View::Question && app.choosing().is_some() {
         return None;
     }
-    let is_low = area.height < 12;
-    let tabs = tabs(app, area.width, is_low);
-    // In a low pane the current text matters more than all switches.
-    let rows = tabs.last().map_or(1, |(place, _, _)| place.y + 1);
-    let rows = if is_low { 1 } else { rows };
+    let (tabs, back) = tabs(app, area.width);
+    let rows = 1;
     // At least half of the pane, with its edges, is for the text.
     let text = (whole + 2).div_ceil(2);
     let most = area.height.saturating_sub(text + rows).max(3);
@@ -74,13 +72,16 @@ pub fn draw_details(frame: &mut Frame<'_>, app: &App, area: Rect) -> Option<&'st
         (Some(decision), Some(place)) if place.has_title() => (Vec::new(), decision.is_cut),
         _ if app.choosing().is_some() => (Vec::new(), false),
         _ => {
-            let most = most.saturating_sub(height).max(1);
-            heading(app, area.width.into(), most.into(), is_low)
+            let back = back.as_ref().map_or(0, |(place, _, _)| place.width + 1);
+            let (line, is_cut) = heading(app, area.width.saturating_sub(back).into());
+            (vec![line], is_cut)
         }
     };
+    // Without a title, the button needs the line for itself.
+    let top = heading.len().max(usize::from(back.is_some()));
     let [decision_area, top, place, area] = Layout::vertical([
         Constraint::Length(height),
-        Constraint::Length(heading.len() as u16),
+        Constraint::Length(top as u16),
         Constraint::Length(rows),
         Constraint::Fill(1),
     ])
@@ -92,6 +93,7 @@ pub fn draw_details(frame: &mut Frame<'_>, app: &App, area: Rect) -> Option<&'st
         decision::draw(frame, app, &decision, wide);
     }
     frame.render_widget(Paragraph::new(heading), top);
+    draw_tabs(frame, app, back.into_iter().collect(), top);
     draw_tabs(frame, app, tabs, place);
     match app.view() {
         View::Log => draw_log(frame, app, area),
@@ -143,29 +145,25 @@ pub fn draw_details(frame: &mut Frame<'_>, app: &App, area: Rect) -> Option<&'st
     }
 }
 
-/// What the pane is about, in at most `rows` lines, and whether that is not all of it.
-fn heading(app: &App, width: usize, rows: usize, is_low: bool) -> (Vec<Line<'static>>, bool) {
+/// What the pane is about, in one line, and whether that is not all of it.
+fn heading(app: &App, width: usize) -> (Line<'static>, bool) {
     let state = |state: Option<State>, title: String| {
         let label = state.as_ref().map_or(String::new(), State::text);
         let color = state.map_or(theme::TEXT, |state| state.color());
-        let mut lines = wrap(&format!("{label}  {title}"), width);
-        let is_cut = lines.len() > rows;
-        decision::shorten(&mut lines, rows, width);
-        let mut lines = lines.into_iter();
-        let first = lines.next().unwrap_or_default();
-        // A very narrow pane can break the state, too.
-        let title = first.strip_prefix(&label).map(ToOwned::to_owned);
-        let first = match title {
+        let whole = format!("{label}  {title}");
+        let is_cut = Span::raw(&whole).width() > width;
+        let text = cut(&whole, width);
+        // A very narrow pane can cut the state, too.
+        let title = text.strip_prefix(&label).map(ToOwned::to_owned);
+        let line = match title {
             Some(title) => Line::from(vec![Span::from(label).fg(color), title.bold()]),
-            None => first.bold().into(),
+            None => text.bold().into(),
         };
-        let mut result = vec![first];
-        result.extend(lines.map(|line| Line::from(line.bold())));
-        (result, is_cut)
+        (line, is_cut)
     };
     if app.view() == View::Graph {
         let title = format!("Plan, revision {}", app.plan.revision);
-        return (vec![cut(&title, width).bold().into()], false);
+        return (cut(&title, width).bold().into(), false);
     }
     match app.selection {
         Some(Selection::Task(id)) => {
@@ -183,49 +181,75 @@ fn heading(app: &App, width: usize, rows: usize, is_low: bool) -> (Vec<Line<'sta
             let found = work.map(|work| state::of_work(app, work));
             state(found, work.map_or("", |work| &work.title).into())
         }
-        None if !is_low && rows > 1 && !app.plan.graph.tasks.is_empty() => {
-            let hint = "Select a task in the list to see its details.";
-            let lines = vec![
-                cut("Activity of the project", width).bold().into(),
-                cut(hint, width).fg(theme::SECONDARY).into(),
-            ];
-            (lines, false)
-        }
         None => {
-            let line = cut("Activity of the project", width).bold();
-            (vec![line.into()], false)
+            const TITLE: &str = "Activity of the project";
+            const HINT: &str = "  Select a task in the list to see its details.";
+            let mut line = Line::from(cut(TITLE, width).bold());
+            if !app.plan.graph.tasks.is_empty() && TITLE.len() + HINT.len() <= width {
+                line.push_span(HINT.fg(theme::SECONDARY));
+            }
+            (line, false)
         }
     }
 }
 
 type Tab = (Rect, Target, Vec<Span<'static>>);
 
-/// The switches between the views and the button that leads back, where they are in the pane. They
-/// take a second line if they need it.
-fn tabs(app: &App, width: u16, is_low: bool) -> Vec<Tab> {
-    let mut tabs: Vec<Tab> = Vec::new();
-    let (mut x, mut y) = (0, 0);
-    let mut buttons = Vec::new();
-    for view in app.views() {
-        let key = (view == View::Graph).then_some("g");
-        let button = style::switch(key, &view.name(), view == app.view());
-        buttons.push((Target::View(view), button));
+/// The switches between the views and the button that leads back, where they are in their line. If
+/// the line is too narrow for that button, it comes separately, for the line of the title.
+fn tabs(app: &App, width: u16) -> (Vec<Tab>, Option<Tab>) {
+    let current = app.view();
+    let of = Some((app.selection, current));
+    if app.tabs_of.replace(of) != of {
+        app.tab_pages.restart();
     }
-    if let Some(task) = app.way_back() {
+    let views = app.views();
+    let open = views.iter().position(|view| *view == current).unwrap_or(0);
+    let mut buttons: Vec<_> = views
+        .into_iter()
+        .map(|view| {
+            let key = (view == View::Graph).then_some("g");
+            let button = style::switch(key, &view.name(), view == current);
+            Some((Target::View(view), button))
+        })
+        .collect();
+    let widths: Vec<_> = buttons
+        .iter()
+        .flatten()
+        .map(|(_, button)| usize::from(style::width(button)))
+        .collect();
+    let mut back = app.way_back().map(|task| {
         let button = style::action("backspace", &format!("Back to {}", task.0));
-        // A low pane shows only the first line.
-        let index = if is_low { 0 } else { buttons.len() };
-        buttons.insert(index, (Target::Key(KeyCode::Backspace.into()), button));
+        (Target::Key(KeyCode::Backspace.into()), button)
+    });
+    let room = |back: &(Target, Vec<_>)| width.saturating_sub(style::width(&back.1) + 1);
+    let beside = back
+        .take_if(|back| can_page(&widths, open, room(back).into()))
+        .map(|back| (room(&back), back));
+    let room = beside.as_ref().map_or(width, |(room, _)| *room);
+    let shown = pack_tabs(&widths, open, room.into(), &app.tab_pages);
+    let hidden = widths.len() - shown.len();
+    let mut line: Vec<_> = shown
+        .iter()
+        .filter_map(|tab| buttons[*tab].take())
+        .collect();
+    line.extend(beside.map(|(_, back)| back));
+    if hidden > 0 {
+        let button = style::switch(None, &format!("+{hidden} more"), false);
+        line.push((Target::More(Row::Tabs), button));
     }
-    for (target, button) in buttons {
+    let mut x = 0;
+    let tabs = line.into_iter().map(|(target, button)| {
+        let place = Rect::new(x, 0, style::width(&button), 1);
+        x += place.width + 1;
+        (place, target, button)
+    });
+    let back = back.map(|(target, button)| {
         let size = style::width(&button);
-        if x > 0 && x + size > width {
-            (x, y) = (0, y + 1);
-        }
-        tabs.push((Rect::new(x, y, size, 1), target, button));
-        x += size + 1;
-    }
-    tabs
+        let place = Rect::new(width.saturating_sub(size), 0, size, 1);
+        (place, target, button)
+    });
+    (tabs.collect(), back)
 }
 
 fn draw_tabs(frame: &mut Frame<'_>, app: &App, tabs: Vec<Tab>, area: Rect) {
@@ -402,4 +426,74 @@ fn draw_graph(frame: &mut Frame<'_>, app: &App, area: Rect) -> Option<&'static s
     draw_rows(frame, vec![title], from_edge(line));
     let more = plan::draw_task(frame, app, task, is_cut.then_some(&*whole), bottom);
     graph::draw_graph(frame, app, top).or(more)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::app::approach::tests::approach;
+    use crate::app::tests::{planned_work, press};
+    use crate::view::tests::{click_at, place_of, show_tab, sized};
+    use choreographer_core::graph::TaskId;
+
+    const SIZES: [(u16, u16); 5] = [(200, 60), (120, 40), (80, 24), (60, 24), (60, 15)];
+
+    /// Task 1 has a short title and few tabs, and task 2 a very long title and many tabs.
+    fn sample() -> App {
+        let mut app = planned_work(&[AssignmentState::Done; 2]);
+        app.plan.graph.tasks[1].title = "A very long title ".repeat(20);
+        let work = &mut app.assignments[1];
+        work.progress.steps = vec!["Read".into(), "Write".into()];
+        work.progress.done = 2;
+        work.approach = Some(Box::new(approach(1, &[])));
+        app.panes.focus(crate::panes::Pane::Details);
+        app
+    }
+
+    fn select(app: &mut App, task: i64) {
+        app.selection = Some(Selection::Task(TaskId(task)));
+    }
+
+    #[test]
+    fn the_text_always_starts_in_the_same_row() {
+        for size in SIZES {
+            let mut app = sample();
+            let row = |app: &App, text: &str| {
+                let shown = sized(app, size.0, size.1);
+                let row = shown.lines().position(|line| line.contains(text));
+                row.unwrap_or_else(|| panic!("no {text} in\n{shown}"))
+            };
+            // Without a selection, the pane shows the log.
+            app.selection = None;
+            let log = row(&app, "Added /work/demo");
+            select(&mut app, 1);
+            let short = row(&app, "There is no output.");
+            select(&mut app, 2);
+            let long = row(&app, "There is no output.");
+            assert_eq!([log, short], [long; 2], "{size:?}");
+        }
+    }
+
+    #[test]
+    fn every_tab_can_be_clicked_and_the_open_one_is_visible() {
+        for size in SIZES {
+            let mut app = sample();
+            select(&mut app, 2);
+            assert_eq!(app.views().len(), 5);
+            for from in app.views() {
+                for to in app.views() {
+                    while app.view() != from {
+                        press(&mut app, 'v');
+                    }
+                    assert!(place_of(&app, size, Target::View(from)).is_some());
+                    show_tab(&mut app, size, to);
+                    assert_eq!(app.view(), from, "a click on the button changes nothing");
+                    let (x, y) = place_of(&app, size, Target::View(to)).unwrap();
+                    click_at(&mut app, x, y);
+                    assert_eq!(app.view(), to);
+                    assert!(place_of(&app, size, Target::View(to)).is_some());
+                }
+            }
+        }
+    }
 }
