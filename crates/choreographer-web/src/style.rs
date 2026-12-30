@@ -70,11 +70,12 @@ impl Style {
         self.paint("31", text)
     }
 
-    /// A row of a QR code: black modules on white, in every theme, because 16 and 231 are the
-    /// fixed colors of the 256. The colors end with the row.
+    /// A row of a QR code: white modules on black, in every theme, because 231 and 16 are the
+    /// fixed colors of the 256. This is the inverse of the standard, so some scanners may not read
+    /// it. The colors end with the row.
     pub fn qr_row(self, row: &str) -> String {
         if self.on {
-            format!("\x1b[38;5;16m\x1b[48;5;231m{row}\x1b[0m")
+            format!("\x1b[38;5;231m\x1b[48;5;16m{row}\x1b[0m")
         } else {
             row.to_string()
         }
