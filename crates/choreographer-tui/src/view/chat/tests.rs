@@ -66,10 +66,10 @@ fn the_end_of_the_chat_says_what_the_planner_does_until_it_writes() {
     assert!(!screen.contains("Thinking") && !app.shows_running());
     does(&mut app, None, NOW);
     assert!(shown(&app).contains("Thinking, 0s"));
-    let mut message = app.chat[2].clone();
+    let mut message = app.chat.messages[2].clone();
     message.is_unfinished = true;
     event(&mut app, Event::Chat { message });
-    assert_eq!(app.chat.len(), 3);
+    assert_eq!(app.chat.messages.len(), 3);
     assert!(shown(&app).contains("Not finished"));
     let project = project(ProjectState::Active);
     event(&mut app, Event::ProjectChanged { project });
@@ -109,7 +109,7 @@ fn a_growing_text_follows_only_if_the_user_is_at_the_end() {
     assert!(row(&app, "Line 169.").is_some(), "it follows");
 
     // Inside the text that grows, also when it gets complete.
-    app.chat_follow.move_by(-40);
+    app.chat.follow.move_by(-40);
     let before = shown(&app);
     let place = row(&app, "Line 145.");
     assert!(place.is_some() && !before.contains("Line 169."));
@@ -167,7 +167,7 @@ fn a_client_that_connects_in_the_middle_goes_on_with_the_rest() {
     let mut app = planning();
     let message = |text: &str| ChatMessage {
         text: text.into(),
-        ..app.chat[0].clone()
+        ..app.chat.messages[0].clone()
     };
     let opened = choreographer_core::protocol::Opened {
         project: app.project.clone().unwrap(),
@@ -199,7 +199,7 @@ const DAY: i64 = 24 * 60 * MINUTE;
 /// Somebody says something so many milliseconds before now.
 fn said(app: &mut App, id: i64, speaker: Speaker, before: i64, text: &str) {
     says(app, id, speaker, text);
-    app.chat.last_mut().unwrap().at = NOW - before;
+    app.chat.messages.last_mut().unwrap().at = NOW - before;
 }
 
 /// Writes to the planner. The daemon answers later, with this number.
@@ -250,16 +250,16 @@ fn everything() -> App {
     said(&mut app, 5, Speaker::Mcp, DAY, &long);
     said(&mut app, 6, Speaker::Planner, 9 * MINUTE, "One");
     said(&mut app, 7, Speaker::Planner, 8 * MINUTE, "Two");
-    app.chat.last_mut().unwrap().is_unfinished = true;
+    app.chat.messages.last_mut().unwrap().is_unfinished = true;
     says(&mut app, 8, Speaker::Planner, "not shown");
     let mut part = Part::new("Which one?", &["left"]);
     part.options.push(Choice::new(&long));
     let asks = vec![part];
-    app.chat.last_mut().unwrap().asks.clone_from(&asks);
-    app.questions = vec![Question::new(QuestionId(8), asks)];
+    app.chat.messages.last_mut().unwrap().asks.clone_from(&asks);
+    app.chat.questions = vec![Question::new(QuestionId(8), asks)];
     says(&mut app, 9, Speaker::Planner, "Meanwhile");
     says(&mut app, 10, Speaker::User, "left");
-    app.chat.last_mut().unwrap().closes = Some(QuestionId(8));
+    app.chat.messages.last_mut().unwrap().closes = Some(QuestionId(8));
     write(&mut app, &long, 5);
     write(&mut app, "Refused", 6);
     let message = "a reason that is long enough for more than one line".into();
@@ -272,11 +272,11 @@ fn everything() -> App {
 fn heights_and_lines_agree_at_every_width() {
     let app = everything();
     for width in [1, 9, 20, 34, 49, 50, 70, 150] {
-        let mut writing = app.writing.borrow_mut();
+        let mut writing = app.chat.writing.borrow_mut();
         writing.format(room(width));
         let status = ratatui::text::Line::from("Thinking");
         for writing in [writing.lines(), &[]] {
-            let entries = entries(&app, width, writing, Some(&status));
+            let entries = entries(&app, width, writing, std::slice::from_ref(&status));
             assert_eq!(entries.len(), 13);
             for entry in &entries {
                 let all = entry_lines(&app, entry, width, 0..usize::MAX);
@@ -367,7 +367,7 @@ fn a_sent_message_is_there_at_once_and_becomes_read_without_a_jump() {
     let before = without(&app, "\u{25cb} Sending");
     says(&mut app, 2, Speaker::User, "My text");
     respond(&mut app, 5, Reply::Done);
-    assert!(app.sent.is_empty());
+    assert!(app.chat.sent.is_empty());
     assert_eq!(without(&app, "\u{2713} Sent"), before);
     event(&mut app, Event::PlannerRead { message: 2 });
     assert_eq!(without(&app, "\u{2713}\u{2713} Read"), before);
@@ -386,7 +386,7 @@ fn a_message_that_was_not_sent_says_so_and_can_be_written_again() {
     );
     click(&mut app, "Write again");
     assert_eq!(app.form.as_ref().unwrap().text(), "My text");
-    assert!(app.sent.is_empty());
+    assert!(app.chat.sent.is_empty());
 }
 
 #[test]
@@ -396,7 +396,7 @@ fn a_button_counts_new_messages_and_leads_to_the_first() {
         says(&mut app, id, Speaker::Planner, &format!("Message {id}."));
     }
     assert!(!shown(&app).contains('\u{2193}'), "the end is visible");
-    app.chat_follow.move_by(-30);
+    app.chat.follow.move_by(-30);
     let before = row(&app, "Message 20.");
     assert!(before.is_some() && shown(&app).contains("\u{2193} To the end"));
     says(&mut app, 41, Speaker::Event, "Something happened");
@@ -470,7 +470,7 @@ fn a_click_beside_a_bubble_does_nothing() {
     let mut app = opened(ProjectState::Active, &[]);
     let asks = vec![Part::new("Which one?", &["left"])];
     says(&mut app, 1, Speaker::Planner, "not shown");
-    app.chat[0].asks.clone_from(&asks);
+    app.chat.messages[0].asks.clone_from(&asks);
     let questions = vec![Question::new(QuestionId(1), asks)];
     event(&mut app, Event::QuestionsChanged { questions });
     let row = row(&app, "Which one?").unwrap() as u16;

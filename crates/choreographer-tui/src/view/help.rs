@@ -247,7 +247,7 @@ fn states() -> Vec<(State, &'static str)> {
     ]
 }
 
-const KEYS: [(&str, &[(&str, &str)]); 13] = [
+const KEYS: [(&str, &[(&str, &str)]); 14] = [
     (
         "Everywhere",
         &[
@@ -257,6 +257,7 @@ const KEYS: [(&str, &[(&str, &str)]); 13] = [
                 "u",
                 "show what tokens were used for, or go back to the panes",
             ),
+            ("i", "discuss ideas, or go back to the panes"),
             (
                 "/",
                 "find a task by its number, words of its title or description, or a state such as \
@@ -375,6 +376,39 @@ const KEYS: [(&str, &[(&str, &str)]); 13] = [
             ),
             ("page up/down", "scroll the text beside the box"),
             ("mouse", "click to set the cursor, drag to select"),
+        ],
+    ),
+    (
+        "Ideas: discuss something before it becomes tasks",
+        &[
+            (
+                "/plan",
+                "at the start of a message to the planner, begins an idea with the rest of the \
+                 text. It has an agent and a conversation of its own, and changes nothing in the plan",
+            ),
+            ("\u{2191} \u{2193}", "choose an idea"),
+            (
+                "enter, m",
+                "write to it. In a small window, enter first opens its conversation",
+            ),
+            ("n", "begin a new idea"),
+            (
+                "x, r",
+                "close the idea without tasks, after a question, and open it again",
+            ),
+            (
+                "page up/down",
+                "scroll the conversation. G goes to its newest messages",
+            ),
+            (
+                "ideas: 1 waits",
+                "at the bottom of the screen: the agent of an idea answered, asks something or \
+                 failed",
+            ),
+            (
+                "esc, i",
+                "go back. A text that you have not sent stays with its idea",
+            ),
         ],
     ),
     (
@@ -834,7 +868,7 @@ pub fn draw_start(frame: &mut Frame<'_>, app: &App, area: Rect) -> Rect {
     if !app.assignments.is_empty() {
         return area;
     }
-    let has_asked = app.chat.iter().any(|m| m.speaker == Speaker::User);
+    let has_asked = app.chat.messages.iter().any(|m| m.speaker == Speaker::User);
     let has_plan = !app.plan.graph.tasks.is_empty();
     let step = match () {
         () if has_plan => 2,

@@ -53,6 +53,10 @@ impl Growing {
         self.is_old = true;
     }
 
+    pub fn is_empty(&self) -> bool {
+        self.source.is_empty()
+    }
+
     pub fn clear(&mut self) {
         self.source.clear();
         self.start_again();

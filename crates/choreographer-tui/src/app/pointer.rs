@@ -146,6 +146,9 @@ impl App {
             Target::Column(column) => {
                 self.board.current(&Cards::of(self), self.selection) != column
             }
+            Target::Idea(id) => {
+                self.ideas.chosen_id() != id || !self.ideas.shows_talk() || self.form.is_some()
+            }
             Target::Usage(spot) => self.spot_reacts(spot),
             Target::Proposal(id) => {
                 let is_shown = self.shown_proposal().is_some_and(|one| one.id == id);

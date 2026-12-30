@@ -13,6 +13,7 @@ use crate::theme::{self, Color};
 use choreographer_core::activity::EntryId;
 use choreographer_core::assignment::AssignmentId;
 use choreographer_core::graph::ProposalId;
+use choreographer_core::idea::IdeaId;
 use choreographer_core::question::QuestionId;
 use ratatui::buffer::Buffer;
 use ratatui::crossterm::event::KeyEvent;
@@ -43,6 +44,8 @@ pub enum Target {
     Found(Goal),
     /// Opens a column of the board.
     Column(Column),
+    /// Shows the conversation of an idea.
+    Idea(Option<IdeaId>),
     /// Something in the view of the tokens that were used.
     Usage(Spot),
     /// Shows the items that did not fit into a row at the top.
@@ -87,6 +90,9 @@ pub enum Area {
     Column(Column),
     /// The view of the tokens that were used.
     Usage,
+    /// The conversation about an idea, and the list of all ideas.
+    Idea,
+    Ideas,
     Help,
     /// The text box in which the user writes.
     Form,

@@ -333,11 +333,12 @@ fn an_older_message_is_loaded_and_the_text_box_is_kept() {
     assert_eq!(without_button(&now), without_button(&shown));
     let gap = app
         .chat
+        .messages
         .iter()
         .position(|message| message.id == 130)
         .unwrap();
-    assert!(app.chat[gap].text.contains("not shown"));
-    assert_eq!(app.chat[gap + 1].id, 500);
+    assert!(app.chat.messages[gap].text.contains("not shown"));
+    assert_eq!(app.chat.messages[gap + 1].id, 500);
 }
 
 #[test]

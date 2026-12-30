@@ -165,6 +165,7 @@ fn target(confirm: &Confirm) -> Option<Target> {
         Confirm::Stop
         | Confirm::Quit
         | Confirm::Open(_)
+        | Confirm::CloseIdea(_)
         | Confirm::RemoveImage(..)
         | Confirm::Trust(_)
         | Confirm::Promote { .. } => None,
@@ -247,6 +248,12 @@ fn question(app: &App, confirm: &Confirm) -> Place {
             theme::NEEDS_YOU,
             ("Yes, open it", Look::Likely),
             "No",
+        ),
+        Confirm::CloseIdea(_) => (
+            "Close this idea without tasks? You can open it again.".into(),
+            theme::NEEDS_YOU,
+            ("Yes, close it", Look::Plain),
+            "No, keep it open",
         ),
         Confirm::RemoveImage(task, image) => {
             let images = app.plan.graph.task(*task).map(|task| &task.images);

@@ -14,6 +14,7 @@ pub mod find;
 mod glide;
 mod graph;
 mod help;
+mod ideas;
 mod idle;
 mod instructions;
 mod model;
@@ -90,7 +91,7 @@ fn draw_screen(frame: &mut Frame<'_>, app: &App) {
     app.previews.start_frame();
     app.animations.start_frame();
     app.bars.start_frame();
-    app.appearing.start_frame();
+    app.talks().for_each(|talk| talk.appearing.start_frame());
     let base = Style::new().fg(theme::TEXT).bg(theme::BACKGROUND);
     let area = frame.area();
     frame.buffer_mut().set_style(area, base);
@@ -121,6 +122,8 @@ fn draw_screen(frame: &mut Frame<'_>, app: &App) {
     // With three panes, the box for messages is part of the conversation.
     let message_height = match message_form(app) {
         _ if app.panes.columns.get() == Columns::Three && !app.covers_panes() => 0,
+        // It is below the conversation about the idea.
+        _ if app.ideas.is_open() => 0,
         None => 1,
         Some((form, has_focus)) => form_height(app, form, has_focus, frame.area()),
     };
@@ -160,6 +163,8 @@ fn draw_screen(frame: &mut Frame<'_>, app: &App) {
         board::draw_board(frame, app, panes);
     } else if app.spent.is_open() {
         usage::draw_usage(frame, app, panes);
+    } else if app.ideas.is_open() {
+        ideas::draw_ideas(frame, app, panes);
     } else {
         draw_panes(frame, app, panes);
     }
@@ -568,6 +573,8 @@ fn with_bar(mut lines: Vec<Line<'static>>, color: theme::Color) -> Vec<Line<'sta
 fn form_title(app: &App, form: &Form) -> String {
     match &form.purpose {
         Purpose::Message => " Write to the planner ".into(),
+        Purpose::Idea(None) => " Describe your idea ".into(),
+        Purpose::Idea(Some(_)) => " Write about this idea ".into(),
         Purpose::Comment {
             assignment,
             row,
@@ -740,7 +747,7 @@ fn message_form(app: &App) -> Option<(&Form, bool)> {
         // Other forms are only there if they have no place of their own.
         form.purpose == Purpose::Message || !app.shows_details()
     });
-    let draft = || Some((app.draft(&Purpose::Message)?, false));
+    let draft = || Some((app.draft(&app.message_purpose())?, false));
     form.map(|form| (form, true)).or_else(draft)
 }
 
@@ -756,7 +763,12 @@ fn draw_message(frame: &mut Frame<'_>, app: &App, area: Rect) {
         .set_style(area, Style::new().bg(theme::RAISED));
     let text = Line::from(vec![
         style::key("m"),
-        "Write to the planner\u{2026}".fg(theme::SECONDARY),
+        match app.message_purpose() {
+            Purpose::Idea(None) => "Describe your idea\u{2026}",
+            Purpose::Idea(Some(_)) => "Write about this idea\u{2026}",
+            _ => "Write to the planner\u{2026}",
+        }
+        .fg(theme::SECONDARY),
     ]);
     let place = if area.height >= 3 {
         area.inner(Margin::new(1, 1))
@@ -1091,7 +1103,7 @@ fn form_hints(app: &App, form: &Form) -> Vec<Hint> {
         hints.push(OWN_EDITOR);
     }
     hints.push(("ctrl+u", "empty"));
-    if form.purpose == Purpose::Message {
+    if matches!(form.purpose, Purpose::Message | Purpose::Idea(_)) {
         hints.push(("ctrl+v", "add image"));
     }
     hints
@@ -1119,12 +1131,27 @@ fn hints(app: &App) -> Vec<Hint> {
         hints.push(("b", "board"));
         hints.push(("u", "usage"));
     }
+    if !app.ideas.is_open() {
+        let name = match app.ideas.waiting() {
+            0 => "ideas",
+            1 => "ideas: 1 waits",
+            2 => "ideas: 2 wait",
+            3 => "ideas: 3 wait",
+            _ => "ideas: many wait",
+        };
+        if has_panes || app.ideas.waiting() > 0 {
+            hints.push(("i", name));
+        }
+    }
     hints.push(("q", "leave"));
-    if is_connected {
+    // There, the key begins an idea.
+    if is_connected && !app.ideas.is_open() {
         hints.push(match app.draft(&Purpose::Title) {
             Some(_) => ("n", "continue new task"),
             None => ("n", "new task"),
         });
+    }
+    if is_connected {
         hints.push(match app.is_running() {
             true => ("p", "pause"),
             false => ("p", "resume"),
@@ -3705,7 +3732,7 @@ pub(crate) mod tests {
             says(&mut app, 4, Speaker::Planner, "Newest");
             assert!(sized(&app, width, height).contains("Newest"));
 
-            app.chat_follow.move_by(-90);
+            app.chat.follow.move_by(-90);
             let before = top(&app, width, height);
             says(&mut app, 5, Speaker::Planner, &"More. ".repeat(500));
             assert_eq!(top(&app, width, height), before);

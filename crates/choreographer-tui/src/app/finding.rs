@@ -483,6 +483,7 @@ impl App {
         self.leave();
         self.leave_choice();
         self.spent.close();
+        self.close_ideas();
         if self.board.is_open() {
             let cards = Cards::of(self);
             if cards.find(Some(selection)).is_some() {

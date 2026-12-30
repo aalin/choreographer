@@ -34,6 +34,8 @@ pub enum Scrolled {
     Options,
     Find,
     Ready,
+    /// The list of ideas.
+    Ideas,
     /// The list of the changed files.
     Files,
     /// The text box in which the user writes, and the unsent message to the planner.
@@ -270,7 +272,7 @@ impl App {
             }
             Scrolled::Details => self.details_scroll.set(line),
             Scrolled::Output => self.details_follow.show_line(line),
-            Scrolled::Conversation => self.chat_follow.show_line(line),
+            Scrolled::Conversation => self.talk().follow.show_line(line),
             Scrolled::Changes => {
                 if let Some(reviewing) = self.shown_diff() {
                     reviewing.show_row(line);
@@ -294,6 +296,7 @@ impl App {
                 }
             }
             Scrolled::Ready => self.show_ready_line(line),
+            Scrolled::Ideas => self.ideas.top.set(line),
             Scrolled::Files => self.show_file_line(line),
             Scrolled::Form => {
                 if let Some(form) = &self.form {
@@ -301,7 +304,7 @@ impl App {
                 }
             }
             Scrolled::Draft => {
-                if let Some(draft) = self.draft(&crate::form::Purpose::Message) {
+                if let Some(draft) = self.draft(&self.message_purpose()) {
                     draft.editor.show_line(line);
                 }
             }

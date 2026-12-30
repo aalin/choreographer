@@ -117,7 +117,10 @@ impl App {
         let is_loaded = match hit.kind {
             Kind::Conversation => {
                 self.panes.focus(Pane::Planner);
-                self.chat.iter().any(|message| message.id == hit.id)
+                self.chat
+                    .messages
+                    .iter()
+                    .any(|message| message.id == hit.id)
             }
             Kind::Log => {
                 self.uncover();
@@ -211,10 +214,14 @@ impl App {
             return;
         }
         // Only one older part is kept, because there would be a gap between two of them.
-        if let Some(gap) = self.chat_gap.take() {
-            self.chat.retain(|message| message.id > gap);
+        if let Some(gap) = self.chat.gap.take() {
+            self.chat.messages.retain(|message| message.id > gap);
         }
-        let first = self.chat.first().map_or(i64::MAX, |message| message.id);
+        let first = self
+            .chat
+            .messages
+            .first()
+            .map_or(i64::MAX, |message| message.id);
         let mut messages = around.messages;
         messages.retain(|message| message.id < first);
         if let Some(next) = around.next.filter(|next| *next < first) {
@@ -229,8 +236,8 @@ impl App {
                 images: Vec::new(),
                 is_unfinished: false,
             });
-            self.chat_gap = Some(next);
+            self.chat.gap = Some(next);
         }
-        self.chat.splice(..0, messages);
+        self.chat.messages.splice(..0, messages);
     }
 }

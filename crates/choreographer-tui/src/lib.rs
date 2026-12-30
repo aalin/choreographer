@@ -413,7 +413,11 @@ fn run_in(paths: &Paths, client: Client, mut app: App, notifier: &mut Notifier) 
                 }
                 Action::Send(command) => {
                     let stops = matches!(command, Command::Stop { .. });
-                    let tells = matches!(command, Command::Tell { .. });
+                    let tells = matches!(
+                        command,
+                        Command::Tell { .. } | Command::TellIdea { .. } | Command::StartIdea { .. }
+                    );
+                    let reads_idea = matches!(command, Command::ReadIdea { .. });
                     let moves = matches!(command, Command::MoveTask { .. });
                     let reads_usage = matches!(command, Command::ReadUsage { .. });
                     let reads_context = matches!(command, Command::ReadContext { .. });
@@ -424,6 +428,9 @@ fn run_in(paths: &Paths, client: Client, mut app: App, notifier: &mut Notifier) 
                     }
                     if tells {
                         app.requested(sent);
+                    }
+                    if reads_idea {
+                        app.ideas.requested(sent);
                     }
                     if moves {
                         app.move_requested(sent);

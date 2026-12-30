@@ -540,7 +540,7 @@ fn a_selection_belongs_to_the_text() {
     assert!(sized(&app, SIZE.0, SIZE.1).contains("text "));
     assert_ne!(find(&app, SIZE, "Message 28."), from);
     assert_eq!(selected(&app, SIZE), before);
-    app.chat_follow.move_by(-3);
+    app.chat.follow.move_by(-3);
     assert_eq!(selected(&app, SIZE), before);
     // It ends when the lines break in other places.
     assert_eq!(selected(&app, (200, 60)), [""; 0]);
@@ -655,7 +655,7 @@ fn the_button_copies_all_code_at_every_size() {
         press(&mut app, '3');
         // The button is above the code, and the rest is out of view.
         sized(&app, size.0, size.1);
-        app.chat_follow.move_by(-1000);
+        app.chat.follow.move_by(-1000);
         let actions = clicks(&mut app, size, "Copy", 1);
         assert_eq!(actions, copied(&code), "{size:?}");
         assert!(sized(&app, size.0, size.1).contains("Sent 32 lines"));

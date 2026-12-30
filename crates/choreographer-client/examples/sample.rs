@@ -118,6 +118,18 @@ fn main() -> Result<()> {
         let mut chat = opened.chat.iter();
         !opened.project.planning && chat.any(|message| message.text.contains("a small task."))
     })?;
+    sample.discuss("Should the shop speak other languages?")?;
+    sample.discuss("Export all orders for the accountant.")?;
+    sample.discuss("Regular customers should get a discount.\n\nHow could this work?")?;
+    let opened = sample.wait("the ideas", |opened| {
+        opened
+            .ideas
+            .iter()
+            .all(|idea| !idea.is_working && idea.changed_at > idea.created_at)
+            && opened.ideas.iter().any(|idea| idea.open_questions > 0)
+    })?;
+    let idea = opened.ideas[0].id;
+    sample.send(Command::CloseIdea { path, idea })?;
     // The planner takes a while for this, so all kinds of activity are visible at first.
     sample.tell("How do we send mail?")?;
     sample.wait("the planner and its question", |opened| {
@@ -137,6 +149,15 @@ impl Sample {
     fn tell(&mut self, text: &str) -> Result<()> {
         let (path, text) = (self.path.clone(), text.into());
         self.send(Command::Tell {
+            path,
+            text,
+            images: Vec::new(),
+        })
+    }
+
+    fn discuss(&mut self, text: &str) -> Result<()> {
+        let (path, text) = (self.path.clone(), text.into());
+        self.send(Command::StartIdea {
             path,
             text,
             images: Vec::new(),

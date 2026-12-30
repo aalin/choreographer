@@ -1,4 +1,4 @@
-//! The conversation with the planner.
+//! A conversation, with the planner or about an idea.
 //!
 //! Each message is a bubble, with those of the user at the right. What follows each other is a
 //! group with one name and one time. Everything that is not a part of a message is decoration, so
@@ -11,6 +11,7 @@ use super::{
     sentence, style, wrap,
 };
 use crate::activity::doing;
+use crate::app::place::Place;
 use crate::app::scrollbars::Scrolled;
 use crate::app::sent::Sent;
 use crate::app::{App, WRITING};
@@ -67,10 +68,10 @@ enum Body<'a> {
     /// The index of a message.
     Message(usize),
     Sent(&'a Sent),
-    /// What the planner writes now.
+    /// What the agent writes now.
     Writing(&'a [Line<'static>]),
-    /// What the planner does while it writes nothing.
-    Status(&'a Line<'static>),
+    /// What the agent does while it writes nothing, or why it does nothing.
+    Status(&'a [Line<'static>]),
 }
 
 impl Entry<'_> {
@@ -117,7 +118,7 @@ impl Deref for Text<'_> {
     }
 }
 
-/// The conversation. With three panes, the box for messages is below it.
+/// The conversation with the planner. With three panes, the box for messages is below it.
 pub fn draw_planner(frame: &mut Frame<'_>, app: &App, area: Rect) -> Option<&'static str> {
     let height = match message_form(app) {
         _ if app.panes.columns.get() != Columns::Three => 0,
@@ -130,45 +131,54 @@ pub fn draw_planner(frame: &mut Frame<'_>, app: &App, area: Rect) -> Option<&'st
     if height > 0 {
         draw_message(frame, app, bottom);
     }
-    let width = area.width as usize;
-    let now = app.animations.now().filter(|_| app.pulse.has_shades);
-    if app.chat.is_empty() && app.sent.is_empty() {
-        app.appearing.advance(std::iter::empty(), now);
+    if app.chat.messages.is_empty() && app.chat.sent.is_empty() {
         let hint = "There is no conversation yet. Press m and tell the planner what you want to \
                     build.";
-        let style = Style::new().fg(theme::SECONDARY);
-        let lines = sentence::lines(app, &wrap(hint, width), style);
-        sentence::add_buttons(app, &lines, area);
-        draw_rows(frame, lines, area);
+        draw_hint(frame, app, hint, area);
         return None;
     }
+    draw_talk(frame, app, area)
+}
+
+/// Says why there is no conversation.
+pub fn draw_hint(frame: &mut Frame<'_>, app: &App, hint: &str, area: Rect) {
+    let now = app.animations.now().filter(|_| app.pulse.has_shades);
+    app.talk().appearing.advance(std::iter::empty(), now);
+    let style = Style::new().fg(theme::SECONDARY);
+    let lines = sentence::lines(app, &wrap(hint, area.width.into()), style);
+    sentence::add_buttons(app, &lines, area);
+    draw_rows(frame, lines, area);
+}
+
+/// Draws the messages of the conversation that is on the screen.
+pub fn draw_talk(frame: &mut Frame<'_>, app: &App, area: Rect) -> Option<&'static str> {
+    let width = area.width as usize;
+    let now = app.animations.now().filter(|_| app.pulse.has_shades);
     let area = from_edge(area);
     let height = area.height as usize;
-    let mut writing = app.writing.borrow_mut();
+    let mut writing = app.talk().writing.borrow_mut();
     writing.format(room(width));
-    let status = planner_status(app, width);
-    let entries = entries(app, width, writing.lines(), status.as_ref());
+    let status = agent_status(app, width);
+    let entries = entries(app, width, writing.lines(), &status);
     let sizes: Vec<_> = entries.iter().map(|one| (one.id, one.height())).collect();
-    let place = app.place.as_ref();
-    let place = place.filter(|place| place.kind == search::Kind::Conversation);
-    if let Some(place) = place
+    if let Some(place) = place(app)
         && let Some(entry) = entries.iter().find(|entry| entry.id == place.id)
         && place.arrive((app.clock)())
     {
         // The passage can be far down in a long message.
         let lines = entry_lines(app, entry, width, 0..usize::MAX);
         let line = place.line(&lines).unwrap_or(0);
-        app.chat_follow.go_to(place.id, line);
+        app.talk().follow.go_to(place.id, line);
     }
-    let first = app.chat_follow.first(&sizes, height);
+    let first = app.talk().follow.first(&sizes, height);
     let count: usize = sizes.iter().map(|(_, size)| size).sum();
     // The button must not come or go under the mouse while it selects text.
     let is_selecting = app.selecting.borrow().dragged() == Some(Region::Conversation);
     let has_button = match is_selecting {
-        true => app.has_newest_button.get(),
+        true => app.talk().has_newest_button.get(),
         false => first + height < count && height > 2,
     };
-    app.has_newest_button.set(has_button);
+    app.talk().has_newest_button.set(has_button);
     let [area, button] = Layout::vertical([
         Constraint::Fill(1),
         Constraint::Length(u16::from(has_button)),
@@ -199,7 +209,7 @@ pub fn draw_planner(frame: &mut Frame<'_>, app: &App, area: Rect) -> Option<&'st
         let is_visible = lines.start < visible.end && lines.end > visible.start;
         (!matches!(entry.body, Body::Status(_))).then_some((entry.id, is_visible))
     });
-    app.appearing.advance(messages, now);
+    app.talk().appearing.advance(messages, now);
     let mut start = 0;
     for entry in &entries {
         let lines = start..start + entry.height();
@@ -209,7 +219,7 @@ pub fn draw_planner(frame: &mut Frame<'_>, app: &App, area: Rect) -> Option<&'st
             continue;
         }
         if let Body::Message(_) = entry.body {
-            app.chat_seen.set(app.chat_seen.get().max(entry.id));
+            app.talk().seen.set(app.talk().seen.get().max(entry.id));
         }
         if lines.end > visible.start {
             if let Some(behind) = behind {
@@ -221,7 +231,7 @@ pub fn draw_planner(frame: &mut Frame<'_>, app: &App, area: Rect) -> Option<&'st
                     ..area
                 };
                 let buffer = frame.buffer_mut();
-                (app.appearing).draw(buffer, entry.id, rows, behind, &app.animations);
+                (app.talk().appearing).draw(buffer, entry.id, rows, behind, &app.animations);
             }
             add_target(app, entry, lines, width, area, &visible);
         }
@@ -273,7 +283,7 @@ fn entries<'a>(
     app: &'a App,
     width: usize,
     writing: &'a [Line<'static>],
-    status: Option<&'a Line<'static>>,
+    status: &'a [Line<'static>],
 ) -> Vec<Entry<'a>> {
     let room = room(width);
     let mut entries: Vec<Entry<'a>> = Vec::new();
@@ -293,7 +303,7 @@ fn entries<'a>(
             text,
         });
     };
-    for (index, message) in app.chat.iter().enumerate() {
+    for (index, message) in app.talk().messages.iter().enumerate() {
         let text = match message.speaker {
             Speaker::Event => event_text(app, message, width).len(),
             _ => match question_text(app, index, room) {
@@ -305,14 +315,14 @@ fn entries<'a>(
         let body = Body::Message(index);
         add(message.id, message.speaker, message.at, body, text);
     }
-    for sent in &app.sent {
+    for sent in &app.talk().sent {
         let text = said(app, &sent.text, sent_lines(sent, room), room).len();
         add(sent.id, Speaker::User, sent.at, Body::Sent(sent), text);
     }
     if !writing.is_empty() {
         let (body, now) = (Body::Writing(writing), (app.clock)());
         add(WRITING, Speaker::Planner, now, body, writing.len());
-    } else if let Some(status) = status {
+    } else if !status.is_empty() {
         entries.push(Entry {
             id: i64::MAX,
             speaker: Speaker::Planner,
@@ -320,7 +330,7 @@ fn entries<'a>(
             body: Body::Status(status),
             starts_day: false,
             starts_group: false,
-            text: 1,
+            text: status.len(),
         });
     }
     entries
@@ -333,9 +343,9 @@ fn text_of<'a>(app: &App, entry: &Entry<'a>, width: usize) -> Text<'a> {
         Body::Message(index) => index,
         Body::Sent(sent) => return said(app, &sent.text, sent_lines(sent, room), room),
         Body::Writing(lines) => return Text::Borrowed(lines),
-        Body::Status(line) => return Text::Borrowed(std::slice::from_ref(line)),
+        Body::Status(lines) => return Text::Borrowed(lines),
     };
-    let message = &app.chat[index];
+    let message = &app.talk().messages[index];
     if message.speaker == Speaker::Event {
         return Text::Own(event_lines(app, message, width));
     }
@@ -379,7 +389,7 @@ fn place_images(
     let Body::Message(index) = entry.body else {
         return;
     };
-    let message = &app.chat[index];
+    let message = &app.talk().messages[index];
     if message.images.is_empty() || question_text(app, index, room).is_some() {
         return;
     }
@@ -503,7 +513,10 @@ fn day_line(app: &App, at: i64, width: usize) -> Line<'static> {
 }
 
 fn name_line(app: &App, entry: &Entry<'_>, width: usize) -> Line<'static> {
-    let (name, color, _) = look(entry.speaker);
+    let (mut name, color, _) = look(entry.speaker);
+    if entry.speaker == Speaker::Planner && app.ideas.is_open() {
+        name = "Agent";
+    }
     let time = format!("  {}", time(app, entry.at));
     let name = cut(name, width.saturating_sub(time.len()));
     let spans = vec![name.fg(color).bold(), time.fg(theme::QUIET)];
@@ -534,7 +547,7 @@ fn foot_lines(app: &App, entry: &Entry<'_>, bubble: &Bubble, width: usize) -> Ve
         }
         Body::Sent(_) => "\u{25cb} Sending",
         Body::Message(index) if shows_state(app, index) => {
-            match app.chat[index].id <= app.planner_read {
+            match app.talk().messages[index].id <= app.talk().read {
                 true => "\u{2713}\u{2713} Read",
                 false => "\u{2713} Sent",
             }
@@ -551,10 +564,15 @@ fn write_again() -> Vec<Span<'static>> {
 /// Whether the message says how far it has come. For the older ones it is clear.
 fn shows_state(app: &App, index: usize) -> bool {
     let is_user = |message: &ChatMessage| message.speaker == Speaker::User;
-    let message = &app.chat[index];
+    let message = &app.talk().messages[index];
+    let later = &app.talk().messages[index + 1..];
+    if app.ideas.is_open() {
+        // Only the planner says what it has read. An answer says it as well.
+        return is_user(message) && later.is_empty();
+    }
     is_user(message)
-        && (message.id > app.planner_read
-            || app.sent.is_empty() && !app.chat[index + 1..].iter().any(is_user))
+        && (message.id > app.talk().read
+            || app.talk().sent.is_empty() && !later.iter().any(is_user))
 }
 
 /// Builds only the visible lines of an entry.
@@ -571,10 +589,7 @@ fn entry_lines(
     if entry.starts_group {
         head.push(name_line(app, entry, width));
     }
-    let place = app.place.as_ref().filter(|place| {
-        (place.kind, place.id) == (search::Kind::Conversation, entry.id)
-            && place.is_marked((app.clock)())
-    });
+    let place = place(app).filter(|place| place.id == entry.id && place.is_marked((app.clock)()));
     let is_marked = place.is_some();
     let text = text_of(app, entry, width);
     let bubble = entry.is_bubble().then(|| {
@@ -623,7 +638,10 @@ fn add_target(
     visible: &Range<usize>,
 ) {
     let (lines, left, columns, target) = match entry.body {
-        Body::Message(index) if is_open(app, &app.chat[index]) => {
+        // The list to answer a question of an idea does not exist yet.
+        Body::Message(index)
+            if !app.ideas.is_open() && is_open(app, &app.talk().messages[index]) =>
+        {
             let bubble = Bubble::new(entry.speaker, &text_of(app, entry, width), width);
             let lines = lines.start + entry.head()..lines.end - entry.foot();
             let target = Target::Question(QuestionId(entry.id));
@@ -658,7 +676,7 @@ fn draw_newest_button(frame: &mut Frame<'_>, app: &App, area: Rect) {
     if area.is_empty() {
         return;
     }
-    let count = app.new_messages().count();
+    let count = app.talk().new_messages().count();
     let text = match count {
         0 => "\u{2193} To the end".into(),
         1 => "\u{2193} 1 new message".into(),
@@ -680,10 +698,29 @@ fn draw_newest_button(frame: &mut Frame<'_>, app: &App, area: Rect) {
     frame.render_widget(Line::from(button), place);
 }
 
-/// What the planner does while it writes nothing, and for how long.
-fn planner_status(app: &App, width: usize) -> Option<Line<'static>> {
-    let project = app.project.as_ref().filter(|project| project.planning)?;
-    let now = app.planner_now.as_ref()?;
+/// What the user has opened from the search in the conversation with the planner. The messages of an
+/// idea can have the same numbers.
+fn place(app: &App) -> Option<&Place> {
+    let place = app.place.as_ref().filter(|_| !app.ideas.is_open());
+    place.filter(|place| place.kind == search::Kind::Conversation)
+}
+
+/// What the agent does while it writes nothing, and for how long, or why it has failed.
+fn agent_status(app: &App, width: usize) -> Vec<Line<'static>> {
+    let is_working = match app.ideas.is_open() {
+        true => {
+            let idea = app.ideas.chosen().filter(|idea| idea.is_open());
+            let summary = idea.map(|idea| &idea.summary);
+            if let Some(problem) = summary.and_then(|summary| summary.problem.as_ref()) {
+                return problem_lines(problem, width);
+            }
+            summary.is_some_and(|summary| summary.is_working)
+        }
+        false => app.project.as_ref().is_some_and(|project| project.planning),
+    };
+    let (Some(project), Some(now), true) = (&app.project, &app.talk().now, is_working) else {
+        return Vec::new();
+    };
     let text = match &now.running {
         Some(line) => doing(line, &project.path),
         None => "Thinking".into(),
@@ -691,22 +728,37 @@ fn planner_status(app: &App, width: usize) -> Option<Line<'static>> {
     let color = theme::PLANNER;
     let mut line = status_line(app, &text, Some(now.since), color, width);
     line.spans.insert(0, decoration(" ".repeat(MARGIN)));
-    Some(line)
+    vec![line]
+}
+
+fn problem_lines(problem: &str, width: usize) -> Vec<Line<'static>> {
+    let problem = problem.trim().trim_end_matches('.');
+    let room = width.saturating_sub(MARGIN + 2).max(1);
+    let failed = wrap(&format!("The agent failed: {problem}."), room);
+    let again = wrap("Write a message, and it tries once more.", room);
+    let failed = failed.into_iter().map(|line| line.fg(theme::FAILED).bold());
+    let again = again.into_iter().map(|line| line.fg(theme::TEXT));
+    let lines = failed.chain(again).enumerate().map(|(index, text)| {
+        let start = if index == 0 { "\u{2717} " } else { "  " };
+        let start = format!("{}{start}", " ".repeat(MARGIN));
+        Line::from(vec![decoration(start.fg(theme::FAILED)), text])
+    });
+    lines.collect()
 }
 
 /// Whether the message asks something that still waits for the user.
 fn is_open(app: &App, message: &ChatMessage) -> bool {
-    let mut open = app.questions.iter();
+    let mut open = app.talk().questions.iter();
     !message.asks.is_empty() && open.any(|question| question.id.0 == message.id)
 }
 
 /// The text of a message that has to do with a question of the planner: the question with the
 /// titles of its options, or an answer that does not follow its question directly.
 fn question_text(app: &App, index: usize, width: usize) -> Option<Vec<Line<'static>>> {
-    let message = &app.chat[index];
+    let message = &app.talk().messages[index];
     let mut lines = Vec::new();
     if let Some(question) = message.closes {
-        let mut before = app.chat[..index].iter().rev();
+        let mut before = app.talk().messages[..index].iter().rev();
         let last = before.find(|message| message.speaker != Speaker::Event);
         if last.is_some_and(|last| last.id == question.0) {
             return None;
@@ -737,7 +789,10 @@ fn question_text(app: &App, index: usize, width: usize) -> Option<Vec<Line<'stat
             lines.extend(option_lines(&app.markdown, lead, &short, width));
         }
     }
-    if is_open(app, message) {
+    if app.ideas.is_open() && is_open(app, message) {
+        let hint = wrap("Answer with a message below.", width).into_iter();
+        lines.extend(hint.map(|line| decoration(line.fg(theme::NEEDS_YOU)).into()));
+    } else if is_open(app, message) {
         let button = style::decision("Answer", theme::NEEDS_YOU, false);
         lines.push(decoration(button).into());
     }
@@ -792,8 +847,7 @@ fn outcome(text: &str) -> Option<Outcome> {
 /// What is shown of an event. The work itself shows the whole report, unless the user looks for
 /// something in this one.
 fn shown_event(app: &App, message: &ChatMessage) -> String {
-    let place = app.place.as_ref();
-    if place.is_some_and(|one| (one.kind, one.id) == (search::Kind::Conversation, message.id)) {
+    if place(app).is_some_and(|place| place.id == message.id) {
         let text = message.text.replace("\r\n", "\n").replace('\t', "    ");
         return text.replace(|c| c != '\n' && is_unsafe(c), "");
     }
@@ -844,7 +898,7 @@ fn event_lines(app: &App, message: &ChatMessage, width: usize) -> Vec<Line<'stat
     // What stands for messages that are left out has no time.
     if let Some(last) = lines
         .last_mut()
-        .filter(|_| app.chat_gap != Some(message.id))
+        .filter(|_| app.talk().gap != Some(message.id))
     {
         let time = format!("  {}", time(app, message.at));
         if last.width() + time.len() <= MARGIN + width {

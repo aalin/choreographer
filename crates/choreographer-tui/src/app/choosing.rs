@@ -167,7 +167,7 @@ impl App {
                 let waits = work.state == AssignmentState::NeedsInput;
                 (work.question.as_ref().filter(|_| waits)?, id)
             }
-            Asked::Planner(id) => (self.questions.iter().find(|one| one.id == id)?, id),
+            Asked::Planner(id) => (self.chat.questions.iter().find(|one| one.id == id)?, id),
             Asked::Approach(work, version) => {
                 let approach = self.waiting_approach(work, version)?;
                 return Some(Cow::Owned(approach::question(approach)));

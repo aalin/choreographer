@@ -95,7 +95,7 @@ fn what_is_not_new_does_not_appear_softly() {
         ("the first state", |stage| {
             let project = stage.app.project.clone().unwrap();
             let mut reply = crate::app::tests::nothing_yet(project);
-            reply.chat = stage.app.chat.clone();
+            reply.chat = stage.app.chat.messages.clone();
             reply.chat[0].id = 20;
             respond(&mut stage.app, 1, Reply::Opened(Box::new(reply)));
         }),
@@ -107,9 +107,9 @@ fn what_is_not_new_does_not_appear_softly() {
             press(&mut stage.app, '?');
         }),
         ("earlier messages", |stage| {
-            let mut earlier = stage.app.chat[0].clone();
+            let mut earlier = stage.app.chat.messages[0].clone();
             earlier.id = 1;
-            stage.app.chat.insert(0, earlier);
+            stage.app.chat.messages.insert(0, earlier);
         }),
         ("a sent message that arrives", |stage| {
             stage.sends("Hello");
@@ -140,7 +140,7 @@ fn what_is_not_new_does_not_appear_softly() {
             stage.says(11, &"Line\n\n".repeat(50));
             stage.draw();
             stage.wait(250);
-            stage.app.chat_follow.move_by(-30);
+            stage.app.chat.follow.move_by(-30);
             stage.draw();
             stage.says(12, "New");
         }),

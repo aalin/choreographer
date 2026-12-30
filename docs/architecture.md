@@ -59,6 +59,7 @@ Good places to start reading:
 - `so_far.rs` in the daemon: what unfinished work has changed, for a client that looks at it.
 - `images.rs` in the client: reads and checks images, and keeps those that are not sent yet. `images.rs` in the daemon keeps the others and decides which agent gets which.
 - `previews.rs` in the TUI: which images the terminal has, and loading them. `graphics.rs` speaks the graphics protocol and finds its answers among the keys.
+- `app/conversation.rs` in the TUI: the state of one conversation. The planner has one and each idea has one. `App::talk` is the one on the screen, and `view/chat.rs` draws only that.
 - `writing.rs` in the daemon: the text that the planner writes before its message is complete. `markdown/growing.rs` in the TUI formats it.
 - `agent.rs` in the daemon: what agents are told, and what the daemon needs from the program that runs them. `agent/claude.rs` and `agent/codex.rs` hold everything that is specific to one program.
 

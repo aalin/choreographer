@@ -659,6 +659,31 @@ case $message in
 esac
 END
 
+# What the agents of ideas do.
+cat >"$temp/work/loyal.questions" <<'Q'
+{"questions":[{"question":"Who is a **regular customer**?","options":[{"title":"Five orders or more","explanation":"The orders are stored already, so nothing else is needed.","recommendation":"It is easy to explain to a customer."},{"title":"An account that is older than a year","explanation":"Somebody who never bought anything gets the discount, too."}]}]}
+Q
+{
+	echo "work='$temp/work'"
+	cat <<'S'
+case $message in
+*"Regular customers"*)
+	say "I looked at \`src/orders.rs\`. A discount can lower the total, like a coupon."
+	call record_decision '{"text":"A discount and a coupon do not add up.","by":"agent"}' >/dev/null
+	call ask_user "$(cat "$work/loyal.questions")" >/dev/null ;;
+*"Export all orders"*) say "A file for a spreadsheet is the smallest step:\u000a\u000a- one line for each order\u000a- the total **with** the tax\u000a\u000aShall it have the names of the customers, too?" ;;
+*"other languages"*) say "Then we leave it for later." ;;
+# Write anything to see how the agent works and an answer grows.
+*)
+	use_tool Read file_path "$PWD/src/orders.rs"
+	pause 3
+	use_tool Grep pattern "total"
+	pause 3
+	write "$(cat "$work/mail")" 0.08 ;;
+esac
+S
+} >"$temp/idea"
+
 # Earlier runs of the last weeks: every fourth one of the planner, the others of the first tasks.
 cat >"$temp/usage.sql" <<'END'
 WITH RECURSIVE n (i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 120)

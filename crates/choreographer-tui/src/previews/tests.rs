@@ -67,7 +67,7 @@ fn chat(messages: Vec<ChatMessage>) -> (TempDir, App) {
     let mut app = opened(ProjectState::Active, &[]);
     app.previews.support();
     app.previews.open(temp.path().into());
-    app.chat = messages;
+    app.chat.messages = messages;
     app.panes.focus(Pane::Planner);
     (temp, app)
 }
@@ -230,11 +230,11 @@ fn a_preview_is_cut_while_scrolling_and_removed_far_away() {
     let (temp, mut app) = chat(messages);
     write(temp.path(), "a.png");
     assert_eq!(settle(&app), "", "it is far away");
-    app.chat_follow.move_by(isize::MIN);
+    app.chat.follow.move_by(isize::MIN);
     assert!(settle(&app).contains("a=T"));
     assert_eq!(rows(&app).len(), 8);
     let top = rows(&app)[0].1;
-    app.chat_follow.move_by(isize::try_from(top).unwrap() + 1);
+    app.chat.follow.move_by(isize::try_from(top).unwrap() + 1);
     let left = rows(&app).len();
     assert!((1..8).contains(&left), "{left}");
     // The lower part is left.
@@ -243,9 +243,9 @@ fn a_preview_is_cut_while_scrolling_and_removed_far_away() {
     let symbol = grid[y as usize][x as usize].symbol();
     assert_eq!(symbol, graphics::placeholder(1, 7, 0));
 
-    app.chat_follow.move_by(isize::MAX);
+    app.chat.follow.move_by(isize::MAX);
     assert!(settle(&app).contains("a=d,d=I"));
-    app.chat_follow.move_by(isize::MIN);
+    app.chat.follow.move_by(isize::MIN);
     assert!(settle(&app).contains("a=T"));
     app.help = true;
     assert!(settle(&app).contains("a=d,d=I"), "nothing stays below");

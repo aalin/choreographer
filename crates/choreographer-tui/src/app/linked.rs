@@ -21,6 +21,8 @@ impl App {
     fn links(&self) -> Vec<(Position, Color)> {
         let pane = self.panes.focused();
         let is_inside = |area| match area {
+            Some(Area::Idea) => true,
+            _ if self.ideas.is_open() => false,
             Some(Area::Pane(one)) => one == pane,
             Some(Area::Question | Area::Options) => pane == Pane::Details,
             _ => false,
@@ -40,7 +42,7 @@ impl App {
 
     /// Handles the keys for links. Returns nothing if the key does what it always does.
     pub(super) fn link_key(&mut self, key: KeyEvent) -> Option<Vec<Action>> {
-        if self.covers_panes() {
+        if self.covers_panes() && !self.ideas.is_open() {
             return None;
         }
         if key.code == KeyCode::Char('L') {

@@ -4,7 +4,9 @@ use super::{Action, App, View};
 use crate::arrival::{Arrived, NOTHING, may_be_paths, too_many};
 use crate::form::{Form, Purpose};
 use crate::panes::Pane;
+use choreographer_client::images::Draft;
 use choreographer_core::graph::{Progress, TaskId};
+use choreographer_core::idea::IdeaId;
 use choreographer_core::image::{Image, ImageId, MAX_IMAGES};
 use choreographer_core::protocol::Command;
 use std::path::PathBuf;
@@ -14,6 +16,8 @@ use std::path::PathBuf;
 pub enum Place {
     /// The message to the planner.
     Message,
+    /// The message about an idea, or the one that begins a new one.
+    Idea(Option<IdeaId>),
     Task(TaskId),
 }
 
@@ -24,7 +28,15 @@ impl App {
             return None;
         }
         if let Some(form) = &self.form {
-            return (form.purpose == Purpose::Message).then_some(Place::Message);
+            return match form.purpose {
+                Purpose::Message => Some(Place::Message),
+                Purpose::Idea(idea) => Some(Place::Idea(idea)),
+                _ => None,
+            };
+        }
+        if self.ideas.is_open() {
+            let idea = Place::Idea(self.ideas.chosen_id());
+            return self.can_write().then_some(idea);
         }
         // The user has to see the images of the task.
         let shows_task = self.shows_details() && self.view() == View::Instructions;
@@ -69,8 +81,8 @@ impl App {
         }
         let task = match place {
             Place::Task(task) => task,
-            Place::Message => {
-                self.add_to_message(images);
+            Place::Message | Place::Idea(_) => {
+                self.add_to_message(place, images);
                 return Vec::new();
             }
         };
@@ -101,10 +113,16 @@ impl App {
         sent
     }
 
-    fn add_to_message(&mut self, images: Vec<choreographer_client::images::Draft>) {
-        let is_message = |form: &Form| form.purpose == Purpose::Message;
-        if self.form.is_none() && self.confirming.is_none() {
-            self.open_form(Purpose::Message);
+    pub(super) fn add_to_message(&mut self, place: Place, images: Vec<Draft>) {
+        let purpose = match place {
+            Place::Idea(idea) => Purpose::Idea(idea),
+            _ => Purpose::Message,
+        };
+        let is_message = |form: &Form| form.purpose == purpose;
+        // The conversation can be another one by now.
+        let is_shown = self.message_purpose() == purpose && self.can_write();
+        if self.form.is_none() && self.confirming.is_none() && is_shown {
+            self.open_form(purpose.clone());
         }
         let open = self.form.as_mut().filter(|form| is_message(form));
         let form = match open {
@@ -113,7 +131,7 @@ impl App {
             None => {
                 let index = self.drafts.iter().position(is_message);
                 let index = index.unwrap_or_else(|| {
-                    self.drafts.push(Form::new(Purpose::Message, ""));
+                    self.drafts.push(Form::new(purpose.clone(), ""));
                     self.drafts.len() - 1
                 });
                 &mut self.drafts[index]
@@ -171,7 +189,8 @@ impl App {
 
     /// Leaves the images of messages on their way to the daemon, because this TUI ends.
     pub fn keep_sent(&self) {
-        let waiting = self.sent.iter().filter(|sent| sent.problem.is_none());
+        let waiting = self.talks().flat_map(|talk| &talk.sent);
+        let waiting = waiting.filter(|sent| sent.problem.is_none());
         for image in waiting.flat_map(|sent| &sent.images) {
             image.keep();
         }
@@ -185,7 +204,7 @@ mod tests {
     use crate::app::{Message, Selection};
     use crate::arrival::temporary;
     use crate::view::tests::{click, sized};
-    use choreographer_client::images::{Draft, Drafts};
+    use choreographer_client::images::Drafts;
     use choreographer_core::assignment::AssignmentState;
     use choreographer_core::project::ProjectState;
     use choreographer_core::protocol::Reply;

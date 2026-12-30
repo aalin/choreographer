@@ -2,10 +2,12 @@
 
 pub mod approach;
 pub mod choosing;
+pub mod conversation;
 pub mod decision;
 pub mod dragging;
 mod files;
 pub mod finding;
+pub mod ideas;
 pub mod images;
 pub mod instructions;
 pub mod linked;
@@ -22,20 +24,20 @@ pub mod themes;
 pub mod usage;
 
 use self::choosing::{Asked, Choices};
+use self::conversation::Conversation;
 use self::decision::{After, Decided};
 use self::dragging::Dragging;
 use self::files::FileList;
 use self::finding::{Find, opens_find};
+use self::ideas::Ideas;
 use self::linked::Linked;
 use self::place::Place;
 use self::pointer::Pointer;
 use self::ready::Ready;
 use self::related::Trail;
 use self::scrollbars::Scrolled;
-use self::sent::Sent;
 use self::themes::{ThemeList, Themes};
 use crate::animation::Animations;
-use crate::appearing::Appearing;
 use crate::arrival::Arrived;
 use crate::bars::Bars;
 use crate::board::{Board, Cards, Step};
@@ -44,7 +46,6 @@ use crate::form::{Form, Outcome, Purpose};
 use crate::glide::Glides;
 use crate::graph::{Direction, Layout};
 use crate::links::Address;
-use crate::markdown::growing::Growing;
 use crate::markdown::{self, Markdown};
 use crate::mouse::{Area, Hits, Target};
 use crate::output::Output;
@@ -68,13 +69,13 @@ use choreographer_core::assignment::{
 use choreographer_core::graph::{
     Graph, Progress, Proposal, ProposalId, Readiness, Task, TaskId, listed,
 };
+use choreographer_core::idea::IdeaId;
 use choreographer_core::image::{Image, ImageId};
 use choreographer_core::limits::Limits;
 use choreographer_core::model::Offered;
 use choreographer_core::project::{Project, ProjectState};
 use choreographer_core::protocol::{
-    ChatMessage, ClientSettings, Command, Event, LogEntry, Plan, PlannerNow, Reply, ServerMessage,
-    Speaker,
+    ClientSettings, Command, Event, LogEntry, Plan, Reply, ServerMessage, Speaker,
 };
 use choreographer_core::question::QuestionId;
 use choreographer_core::usage::{Cost, RunKind};
@@ -195,6 +196,8 @@ pub enum Confirm {
     LeaveReview(AssignmentId),
     /// Open a link whose text does not say where it leads.
     Open(Address),
+    /// Close an idea without tasks.
+    CloseIdea(IdeaId),
     /// Take an image away from a task.
     RemoveImage(TaskId, ImageId),
     /// Allow these commands of the project. Only a click asks, because it can be an accident.
@@ -328,10 +331,6 @@ pub struct App {
     latest_entries: BTreeMap<AssignmentId, EntryId>,
     /// The same for the planner.
     pub planner_activity: Option<String>,
-    /// What the planner does while it writes nothing.
-    pub planner_now: Option<PlannerNow>,
-    /// The message that the planner writes now.
-    pub writing: RefCell<Growing>,
     pub limits: Limits,
     /// What the user writes now. It gets all keys.
     pub form: Option<Form>,
@@ -354,12 +353,12 @@ pub struct App {
     pub glides: Glides,
     pub bars: Bars,
     pub signs: Signs,
-    /// The new messages of the conversation.
-    pub appearing: Appearing,
     /// Covers the panes when it is open.
     pub board: Board,
     /// The view of the tokens that were used. It covers the panes, too.
     pub spent: Spent,
+    /// The ideas with their conversations. They cover the panes as well.
+    pub ideas: Ideas,
     /// The card of the board that the user moves.
     pub dragging: Dragging,
     /// The view that the user chose for the selection. Otherwise its state decides.
@@ -371,28 +370,15 @@ pub struct App {
     /// The same with a question of the planner.
     open_question: Option<QuestionId>,
     pub plan: Plan,
-    pub chat: Vec<ChatMessage>,
-    /// The message that stands for those left out between an older part and the newest ones.
-    pub chat_gap: Option<i64>,
-    /// What the user has sent and the daemon has not confirmed, and how much there was of it.
-    pub sent: Vec<Sent>,
-    sent_count: i64,
-    /// The planner has started a turn with all messages up to this one.
-    pub planner_read: i64,
-    /// The newest message that was visible, or before the end when that was visible.
-    pub chat_seen: Cell<i64>,
-    /// The button that leads to the newest messages is there.
-    pub has_newest_button: Cell<bool>,
+    /// The conversation with the planner.
+    pub chat: Conversation,
     /// What the user has opened last from the search.
     pub place: Option<Place>,
-    /// The questions of the planner that wait for the user.
-    pub questions: Vec<Question>,
     /// How many lines the user scrolled away from the start of a text. Drawing limits it to what
     /// exists.
     pub details_scroll: Cell<usize>,
     /// The position in an output or the log, which grow.
     pub details_follow: Follow,
-    pub chat_follow: Follow,
     pub markdown: Markdown,
     pub help_scroll: Cell<usize>,
     /// The first visible line of the list of tasks.
@@ -484,8 +470,6 @@ impl App {
             latest: BTreeMap::new(),
             latest_entries: BTreeMap::new(),
             planner_activity: None,
-            planner_now: None,
-            writing: RefCell::new(Growing::new(markdown.links().clone())),
             limits: Limits::default(),
             form: None,
             drafts: Vec::new(),
@@ -501,27 +485,19 @@ impl App {
             glides: Glides::default(),
             bars: Bars::default(),
             signs: Signs::default(),
-            appearing: Appearing::default(),
             board: Board::default(),
             spent: Spent::default(),
+            ideas: Ideas::new(markdown.links().clone()),
             dragging: Dragging::default(),
             chosen: None,
             as_graph: false,
             open_proposal: None,
             open_question: None,
             plan: Plan::default(),
-            chat: Vec::new(),
-            chat_gap: None,
-            sent: Vec::new(),
-            sent_count: 0,
-            planner_read: 0,
-            chat_seen: Cell::new(0),
-            has_newest_button: Cell::new(false),
+            chat: Conversation::new(markdown.links().clone()),
             place: None,
-            questions: Vec::new(),
             details_scroll: Cell::new(0),
             details_follow: Follow::default(),
-            chat_follow: Follow::default(),
             markdown,
             help_scroll: Cell::new(0),
             tasks_top: Cell::new(0),
@@ -598,8 +574,8 @@ impl App {
         let held = self.hits.get_mut().scrollbars.held();
         let holds_chat =
             dragged == Some(Region::Conversation) || held == Some(Scrolled::Conversation);
-        self.chat_follow.hold_while(holds_chat);
-        self.writing.get_mut().hold(holds_chat);
+        self.talk().follow.hold_while(holds_chat);
+        self.talk().writing.borrow_mut().hold(holds_chat);
         self.details_follow
             .hold_while(dragged == Some(Region::Details) || held == Some(Scrolled::Output));
         if self.board.is_open() {
@@ -627,6 +603,7 @@ impl App {
             // The answer to `Open` asks again.
             return Vec::new();
         }
+        commands.extend(self.check_ideas());
         commands.extend(self.ask_for_files());
         commands.into_iter().map(Action::Send).collect()
     }
@@ -689,7 +666,7 @@ impl App {
             }
             Message::Disconnected => {
                 self.stop_request = None;
-                self.lose_sent();
+                self.talks_mut().for_each(Conversation::lose_sent);
                 self.lose_moves();
                 self.spent.disconnected();
                 if let Some(list) = &mut self.ready {
@@ -819,6 +796,10 @@ impl App {
                     self.help = false;
                     self.open_usage();
                 }
+                KeyCode::Char('i') => {
+                    self.help = false;
+                    self.open_ideas();
+                }
                 KeyCode::Char('P') => {
                     self.help = false;
                     self.open_ready();
@@ -862,6 +843,11 @@ impl App {
         if self.spent.is_open() && self.usage_key(key.code) {
             return Vec::new();
         }
+        if self.ideas.is_open()
+            && let Some(actions) = self.idea_key(key.code)
+        {
+            return actions;
+        }
         // These keys decide about something, so it must be visible.
         if self.shows_details()
             && let Some(actions) = self.decide(key.code)
@@ -904,6 +890,7 @@ impl App {
             }
             KeyCode::Char('b') => self.open_board(),
             KeyCode::Char('u') => self.open_usage(),
+            KeyCode::Char('i') => self.open_ideas(),
             KeyCode::Char('g') => self.toggle_graph(),
             KeyCode::Char('v') => {
                 let views = self.views();
@@ -920,7 +907,7 @@ impl App {
             KeyCode::Char('U') => return self.ungroup(),
             KeyCode::Char('T') => self.open_themes(),
             KeyCode::Char('C') => return self.copy_newest_code(),
-            KeyCode::Char('G') => self.show_newest(),
+            KeyCode::Char('G') => self.talk().show_newest(),
             KeyCode::Char('m') => self.open_form(Purpose::Message),
             KeyCode::Char('n') => self.open_form(Purpose::Title),
             KeyCode::Enter if self.panes.focused() == Pane::Planner => {
@@ -955,12 +942,14 @@ impl App {
 
     /// Whether the screen says for how long something runs.
     pub fn shows_running(&self) -> bool {
-        let shows_planner = self.planner_now.is_some() && self.panes.is_visible(Pane::Planner);
-        shows_planner || self.shows_output() && self.work().is_some_and(is_running)
+        let shows_planner = self.chat.now.is_some() && self.panes.is_visible(Pane::Planner);
+        let shows_agent = self.ideas.is_open() && self.talk().now.is_some();
+        shows_planner || shows_agent || self.shows_output() && self.work().is_some_and(is_running)
     }
 
     fn open_board(&mut self) {
         self.spent.close();
+        self.close_ideas();
         self.board.open(&Cards::of(self), self.selection);
     }
 
@@ -988,7 +977,7 @@ impl App {
                 return false;
             }
             KeyCode::Char(
-                '?' | 'q' | 'S' | 'P' | 'o' | 'm' | 'n' | 'p' | 'g' | 'H' | 'U' | 'u',
+                '?' | 'q' | 'S' | 'P' | 'o' | 'm' | 'n' | 'p' | 'g' | 'H' | 'U' | 'u' | 'i',
             ) => {
                 return false;
             }
@@ -1107,6 +1096,7 @@ impl App {
                 Vec::new()
             }
             Confirm::Open(address) => vec![Action::Open(address)],
+            Confirm::CloseIdea(idea) => self.send(|path| Command::CloseIdea { path, idea }),
             Confirm::RemoveImage(task, image) => self.remove_image(task, image),
             Confirm::Trust(commands) => self.send(|path| Command::Trust { path, commands }),
             Confirm::Promote { commit, .. } => self.promote(commit),
@@ -1243,7 +1233,7 @@ impl App {
             KeyCode::PageDown | KeyCode::PageUp => {
                 let step = page(key);
                 match pane {
-                    Pane::Planner => self.chat_follow.move_by(step),
+                    Pane::Planner => self.chat.follow.move_by(step),
                     // The arrows move through the tasks, and these keys through the text beside.
                     _ if self.panes.is_visible(Pane::Details) => self.scroll_details(step),
                     _ => self.select_next(step),
@@ -1263,7 +1253,7 @@ impl App {
                 });
             }
             Pane::Details => self.scroll_details(y),
-            Pane::Planner => self.chat_follow.move_by(y),
+            Pane::Planner => self.chat.follow.move_by(y),
         }
     }
 
@@ -1295,6 +1285,8 @@ impl App {
             Area::Column(self.board.current(&Cards::of(self), self.selection))
         } else if self.spent.is_open() {
             Area::Usage
+        } else if self.ideas.is_open() {
+            Area::Idea
         } else if is_message && self.panes.is_visible(Pane::Planner) {
             Area::Pane(Pane::Planner)
         } else if self.choosing().is_some() {
@@ -1328,7 +1320,8 @@ impl App {
             Some(index) => self.drafts.remove(index),
             None => {
                 let unsent = match purpose {
-                    Purpose::Message => self.take_unsent(),
+                    Purpose::Message => self.chat.take_unsent(),
+                    Purpose::Idea(_) => self.take_unsent_idea(),
                     _ => None,
                 };
                 match unsent {
@@ -1395,7 +1388,9 @@ impl App {
     fn over(&self, purpose: &Purpose) -> Option<&'static str> {
         let work = |id: &AssignmentId| self.assignments.iter().find(|work| work.id == *id);
         match purpose {
-            Purpose::Title | Purpose::Description { .. } | Purpose::Message => None,
+            Purpose::Title | Purpose::Description { .. } | Purpose::Message | Purpose::Idea(_) => {
+                None
+            }
             Purpose::Answer { asked, .. } => self.answer_over(*asked),
             Purpose::Approach {
                 assignment,
@@ -1488,7 +1483,7 @@ impl App {
 
     /// Copies the last block of code in the conversation.
     fn copy_newest_code(&mut self) -> Vec<Action> {
-        let messages = self.chat.iter().rev();
+        let messages = self.talk().messages.iter().rev();
         let mut messages = messages.filter(|message| message.speaker != Speaker::Event);
         match messages.find_map(|message| markdown::last_code(&message.text)) {
             Some(code) => self.copy(&code),
@@ -1514,6 +1509,7 @@ impl App {
         }
         self.moved = Some(now);
         let area = match region {
+            Some(Region::Conversation) if self.ideas.is_open() => Area::Idea,
             Some(Region::Conversation) => Area::Pane(Pane::Planner),
             Some(Region::Question) => Area::Question,
             _ => Area::Pane(Pane::Details),
@@ -1596,7 +1592,7 @@ impl App {
                 if is_text && self.confirming.is_none() {
                     if area == Some(Area::Draft) {
                         self.notice = None;
-                        self.open_form(Purpose::Message);
+                        self.open_form(self.message_purpose());
                     }
                     if let Some(form) = &mut self.form {
                         form.editor.click(position, false);
@@ -1797,7 +1793,7 @@ impl App {
         }
         if target == Some(Target::Newest) {
             // It only scrolls, so the text box stays open.
-            self.show_newest();
+            self.talk().show_newest();
             return Vec::new();
         }
         if matches!(target, Some(Target::Key(key)) if opens_find(key)) {
@@ -1827,6 +1823,8 @@ impl App {
                 | Area::Ready
                 | Area::Themes
                 | Area::Usage
+                | Area::Idea
+                | Area::Ideas
                 | Area::Files,
             )
             | None => {}
@@ -1848,6 +1846,7 @@ impl App {
             | Target::Select(_)
             | Target::Column(_)
             | Target::Usage(_)
+            | Target::Idea(_)
             | Target::More(_)
             | Target::Row(_)
             | Target::Related(_)
@@ -1872,7 +1871,7 @@ impl App {
             Target::Preview(index) => return self.open_draft(index),
             Target::Pane(pane) => self.panes.focus(pane),
             Target::Toggle(pane) => self.toggle_pane(pane),
-            Target::Newest => self.show_newest(),
+            Target::Newest => self.talk().show_newest(),
             Target::Trust => {
                 let is_read = self.notices.is_complete(&self.notice_text());
                 if !is_read || self.untrusted().is_empty() {
@@ -1904,6 +1903,7 @@ impl App {
             }
             Target::Column(column) => self.board.choose(column),
             Target::Usage(spot) => return self.click_used(spot),
+            Target::Idea(id) => self.open_idea(id),
             Target::Select(selection) if self.board.is_open() => {
                 self.board.clicked();
                 if self.selection == Some(selection) {
@@ -1966,6 +1966,8 @@ impl App {
             Some(Area::Graph) => self.pan_by(x * 2, y),
             Some(Area::Column(column)) => self.board.scroll(column, y),
             Some(Area::Usage) => self.wheel_used(y),
+            Some(Area::Idea) => self.talk().follow.move_by(y),
+            Some(Area::Ideas) => scroll(&self.ideas.top, y),
             Some(Area::Question) => self.scroll_question(y),
             Some(Area::Options) => self.wheel_over_options(y),
             // Usually the list takes all of the pane while the user writes below it.
@@ -1976,7 +1978,7 @@ impl App {
             }
             Some(Area::Form) => self.form.iter().for_each(|form| form.editor.scroll(y)),
             Some(Area::Draft) => {
-                let draft = self.draft(&Purpose::Message);
+                let draft = self.draft(&self.message_purpose());
                 draft.iter().for_each(|draft| draft.editor.scroll(y));
             }
             // The middle must go on showing what the user writes about.
@@ -1984,7 +1986,7 @@ impl App {
                 scroll(&self.tasks_top, y);
             }
             Some(Area::Pane(Pane::Tasks)) if y != 0 => self.select_next(y.signum()),
-            Some(Area::Pane(Pane::Planner)) => self.chat_follow.move_by(y),
+            Some(Area::Pane(Pane::Planner)) => self.chat.follow.move_by(y),
             Some(Area::Pane(Pane::Details))
                 if matches!(self.view(), View::Review | View::SoFar) =>
             {
@@ -2050,7 +2052,7 @@ impl App {
             is_open: self.is_shown(Kind::Proposal, Target::Proposal(proposal.id)),
         });
         let mut decisions: Vec<_> = proposals.collect();
-        decisions.extend(self.questions.iter().map(|question| Decision {
+        decisions.extend(self.chat.questions.iter().map(|question| Decision {
             kind: Kind::PlannerQuestion,
             title: choosing::title(&question.parts),
             target: Target::Question(question.id),
@@ -2300,7 +2302,10 @@ impl App {
     /// The question of the planner that covers the selection in the same way.
     pub fn shown_question(&self) -> Option<&Question> {
         let id = self.open_question?;
-        self.questions.iter().find(|question| question.id == id)
+        self.chat
+            .questions
+            .iter()
+            .find(|question| question.id == id)
     }
 
     /// The review that the middle pane shows.
@@ -2317,11 +2322,10 @@ impl App {
 
     /// Whether something would be lost with the TUI.
     pub fn has_unsent(&self) -> bool {
-        let is_unsent = |sent: &Sent| sent.problem.is_some();
         self.has_comments()
             || self.has_choices()
             || !self.drafts.is_empty()
-            || self.sent.iter().any(is_unsent)
+            || self.talks().any(Conversation::has_unsent)
     }
 
     /// The work on the selected task, or the work that is selected itself.
@@ -2542,6 +2546,11 @@ impl App {
         }
         let text = form.text().trim().to_owned();
         let purpose = form.purpose;
+        if purpose == Purpose::Message
+            && let Some(idea) = ideas::planned(&text)
+        {
+            return self.discuss(idea.to_owned(), form.images);
+        }
         match purpose {
             Purpose::Title if text.is_empty() => Vec::new(),
             Purpose::Title => {
@@ -2553,7 +2562,10 @@ impl App {
                 title,
                 description: text,
             }),
-            Purpose::Message if text.is_empty() && form.images.is_empty() => Vec::new(),
+            Purpose::Message | Purpose::Idea(_) if text.is_empty() && form.images.is_empty() => {
+                Vec::new()
+            }
+            Purpose::Idea(idea) => self.tell_idea(idea, text, form.images),
             Purpose::Message => self.tell(text, form.images),
             Purpose::Comment {
                 assignment, row, ..
@@ -2696,8 +2708,8 @@ impl App {
                 changes,
             } => self.so_far.arrived(assignment, changes),
             Event::PlannerActivity { line } => self.planner_activity = Some(line),
-            Event::PlannerNow { now } => self.planner_now = Some(now),
-            Event::PlannerText { from, text } => self.writing.get_mut().update(from, &text),
+            Event::PlannerNow { now } => self.chat.now = Some(now),
+            Event::PlannerText { from, text } => self.chat.writing.get_mut().update(from, &text),
             Event::LimitsChanged { limits } => self.limits = limits,
             Event::SettingsChanged { settings } => self.apply(settings),
             Event::Activity { assignment, entry } => {
@@ -2713,42 +2725,27 @@ impl App {
             }
             Event::PlanChanged { plan } => self.set_plan(plan),
             Event::Chat { message } => {
-                let mut known = self.chat.iter_mut().rev();
-                if let Some(known) = known.find(|known| known.id == message.id) {
-                    *known = message;
-                    return;
-                }
-                self.confirm_sent(&message);
-                if message.speaker == Speaker::Planner && message.asks.is_empty() {
-                    // It takes the place of the text that has grown until now.
-                    self.chat_follow.rename(WRITING, message.id);
-                    self.appearing.rename(WRITING, message.id);
-                    let selecting = self.selecting.get_mut();
-                    selecting.rename(Region::Conversation, WRITING, message.id);
-                    self.writing.get_mut().clear();
-                    self.planner_now = None;
-                }
-                if message.speaker == Speaker::Planner {
+                if message.speaker == Speaker::Planner && !self.chat.knows(message.id) {
                     self.planner_activity = Some(message.text.clone());
                 }
-                if self.chat.last().is_none_or(|last| last.id < message.id) {
-                    self.chat.push(message);
-                }
-                let excess = self.chat.len().saturating_sub(LOG_LENGTH);
-                self.chat.drain(..excess);
+                let renamed = self.chat.arrived(message);
+                self.rename_selected(&renamed);
+                let excess = self.chat.messages.len().saturating_sub(LOG_LENGTH);
+                self.chat.messages.drain(..excess);
             }
             Event::PlannerRead { message } => {
-                self.planner_read = self.planner_read.max(message);
+                self.chat.read = self.chat.read.max(message);
             }
-            Event::QuestionsChanged { questions } => self.questions = questions,
-            // There is no view for ideas yet.
-            Event::IdeaChanged { .. }
-            | Event::IdeaMessage { .. }
-            | Event::IdeaNow { .. }
-            | Event::IdeaText { .. }
-            | Event::IdeaQuestionsChanged { .. }
-            | Event::IdeaDecisionsChanged { .. }
-            | Event::IdeaDraftChanged { .. } => {}
+            Event::QuestionsChanged { questions } => self.chat.questions = questions,
+            Event::IdeaChanged { idea } => self.ideas.changed(idea),
+            Event::IdeaMessage { idea, message } => self.idea_message(idea, message),
+            Event::IdeaNow { idea, now } => self.ideas.does(idea, now),
+            Event::IdeaText { idea, from, text } => self.ideas.writes(idea, from, &text),
+            Event::IdeaQuestionsChanged { idea, questions } => {
+                self.ideas.questions_changed(idea, questions);
+            }
+            // The view does not show them yet.
+            Event::IdeaDecisionsChanged { .. } | Event::IdeaDraftChanged { .. } => {}
             Event::ShuttingDown => self.connection = Connection::DaemonStopped,
         }
     }
@@ -2756,8 +2753,7 @@ impl App {
     fn set_project(&mut self, project: Project) {
         if !project.planning {
             self.planner_activity = None;
-            self.planner_now = None;
-            self.writing.get_mut().clear();
+            self.chat.stops();
             if self.project.as_ref().is_some_and(|before| before.planning) {
                 self.spent.changed();
             }
@@ -2786,6 +2782,11 @@ impl App {
         if self.move_answered(id, problem) {
             return Vec::new();
         }
+        if self.ideas.failed(id, problem) {
+            // The view says it.
+            return Vec::new();
+        }
+        let begins_idea = self.ideas.begins(id);
         let was_message = self.answered(id, problem);
         if self.spent.answered(id, problem) && problem.is_some() {
             // The view says it.
@@ -2809,9 +2810,8 @@ impl App {
                 self.glides.stop();
                 self.bars.stop();
                 self.planner_activity = opened.planner_activity;
-                self.planner_now = opened.planner_now;
-                self.writing.get_mut().clear();
-                self.writing.get_mut().update(0, &opened.planner_text);
+                let now = opened.planner_now;
+                self.chat.starts(now, &opened.planner_text);
                 self.set_project(opened.project);
                 self.limits = opened.limits;
                 self.apply(opened.settings);
@@ -2824,15 +2824,13 @@ impl App {
                 self.requested = None;
                 self.check_reviews();
                 self.log = opened.history;
-                opened.chat.iter().for_each(|one| self.confirm_sent(one));
-                self.chat = opened.chat;
-                self.appearing.opened();
-                self.chat_gap = None;
-                self.planner_read = opened.planner_read.unwrap_or(0);
+                self.chat.read_again(opened.chat);
+                self.chat.read = opened.planner_read.unwrap_or(0);
                 if let Some(find) = &mut self.find {
                     find.ask_again();
                 }
-                self.questions = opened.questions;
+                self.chat.questions = opened.questions;
+                self.ideas.arrived(opened.ideas);
                 self.set_plan(opened.plan);
                 self.followed = None;
                 self.so_far.forget_request();
@@ -2900,11 +2898,8 @@ impl App {
             Reply::Hits { text, hits } => self.texts_found(text, hits),
             Reply::Found(whole) => self.text_read(whole),
             Reply::Messages(around) => self.messages_read(around),
-            Reply::Done
-            | Reply::Projects { .. }
-            | Reply::Plan(_)
-            | Reply::Idea(_)
-            | Reply::Text { .. } => {}
+            Reply::Idea(whole) => self.idea_read(*whole, begins_idea),
+            Reply::Done | Reply::Projects { .. } | Reply::Plan(_) | Reply::Text { .. } => {}
         }
         Vec::new()
     }
@@ -3661,7 +3656,7 @@ pub mod tests {
         let line = "> read_plan".to_owned();
         event(&mut app, Event::PlannerActivity { line: line.clone() });
         assert_eq!(app.planner_activity, Some(line));
-        assert!(app.chat.is_empty());
+        assert!(app.chat.messages.is_empty());
         let project = project(ProjectState::Active);
         event(&mut app, Event::ProjectChanged { project });
         assert_eq!(app.planner_activity, None, "its turn is over");
@@ -3778,7 +3773,7 @@ pub mod tests {
 
     pub fn says(app: &mut App, id: i64, speaker: Speaker, text: &str) {
         let text = text.into();
-        let message = ChatMessage {
+        let message = choreographer_core::protocol::ChatMessage {
             id,
             speaker,
             text,

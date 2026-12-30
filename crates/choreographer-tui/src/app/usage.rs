@@ -26,17 +26,19 @@ pub enum Spot {
 impl App {
     /// Whether something covers all panes.
     pub fn covers_panes(&self) -> bool {
-        self.board.is_open() || self.spent.is_open()
+        self.board.is_open() || self.spent.is_open() || self.ideas.is_open()
     }
 
     /// Shows the panes again.
     pub(super) fn uncover_panes(&mut self) {
         self.board.close();
         self.spent.close();
+        self.close_ideas();
     }
 
     pub(super) fn open_usage(&mut self) {
         self.board.close();
+        self.close_ideas();
         self.spent.open();
     }
 
@@ -191,7 +193,9 @@ impl App {
             }
             // The commands of the project can be allowed as soon as the panes are back.
             KeyCode::Char('t') if !self.notice_text().is_empty() => self.spent.close(),
-            KeyCode::Char('?' | 'q' | 'S' | 'P' | 'o' | 'm' | 'n' | 'p' | 'b') => return false,
+            KeyCode::Char('?' | 'q' | 'S' | 'P' | 'o' | 'm' | 'n' | 'p' | 'b' | 'i') => {
+                return false;
+            }
             _ => {}
         }
         true

@@ -1,8 +1,8 @@
-//! Messages to the planner on their way: they are in the conversation as soon as the user sends
+//! Messages of the user on their way: they are in the conversation as soon as the user sends
 //! them, until the daemon confirms them. And which messages of others the user has not seen.
 
+use super::conversation::Conversation;
 use super::{Action, App};
-use crate::selection::Region;
 use choreographer_client::images::Draft;
 use choreographer_core::protocol::{ChatMessage, Command, Speaker};
 
@@ -30,30 +30,21 @@ pub struct Sent {
 impl App {
     /// Sends a message to the planner, and shows it at once.
     pub(super) fn tell(&mut self, text: String, images: Vec<Draft>) -> Vec<Action> {
-        self.chat_follow.reset();
+        self.chat.follow.reset();
         let actions = self.send(|path| Command::Tell {
             path,
             text: text.clone(),
             images: images.iter().map(Draft::to_send).collect(),
         });
         if !actions.is_empty() {
-            self.sent_count += 1;
-            self.sent.push(Sent {
-                id: FIRST + self.sent_count,
-                text,
-                images,
-                at: (self.clock)(),
-                problem: None,
-                after: self.chat.last().map_or(0, |message| message.id),
-                request: None,
-            });
+            self.chat.sends(text, images, (self.clock)());
         }
         actions
     }
 
     /// The oldest message without a request got this one, or could not be written to the daemon.
     pub fn requested(&mut self, request: Option<u64>) {
-        let mut sent = self.sent.iter_mut();
+        let mut sent = self.talks_mut().flat_map(|talk| &mut talk.sent);
         let sent = sent.find(|sent| sent.request.is_none() && sent.problem.is_none());
         if let Some(sent) = sent {
             sent.request = request;
@@ -65,6 +56,31 @@ impl App {
 
     /// The daemon has answered a request. Returns whether it was one with a message.
     pub(super) fn answered(&mut self, request: u64, problem: Option<&str>) -> bool {
+        self.talks_mut().any(|talk| talk.answered(request, problem))
+    }
+}
+
+impl Conversation {
+    /// The user has sent something. It is there until the daemon confirms it.
+    pub(super) fn sends(&mut self, text: String, images: Vec<Draft>, at: i64) {
+        self.sent_count += 1;
+        self.sent.push(Sent {
+            id: FIRST + self.sent_count,
+            text,
+            images,
+            at,
+            problem: None,
+            after: self.messages.last().map_or(0, |message| message.id),
+            request: None,
+        });
+    }
+
+    /// Whether this is the request with one of the messages.
+    pub(super) fn waits_for(&self, request: u64) -> bool {
+        self.sent.iter().any(|sent| sent.request == Some(request))
+    }
+
+    fn answered(&mut self, request: u64, problem: Option<&str>) -> bool {
         let mut sent = self.sent.iter();
         let Some(index) = sent.position(|sent| sent.request == Some(request)) else {
             return false;
@@ -89,10 +105,10 @@ impl App {
         }
     }
 
-    /// The message takes the place of the one that was shown until now.
-    pub(super) fn confirm_sent(&mut self, message: &ChatMessage) {
+    /// The message takes the place of the one that was shown until now. Returns both numbers.
+    pub(super) fn confirm_sent(&mut self, message: &ChatMessage) -> Option<(i64, i64)> {
         if message.speaker != Speaker::User {
-            return;
+            return None;
         }
         let has_same = |sent: &Sent| {
             let sent = sent.images.iter().map(Draft::name);
@@ -102,14 +118,9 @@ impl App {
             |sent: &Sent| sent.after < message.id && sent.text == message.text && has_same(sent);
         let waits = |sent: &Sent| sent.problem.is_none() && is_same(sent);
         let index = self.sent.iter().position(waits);
-        let Some(index) = index.or_else(|| self.sent.iter().position(is_same)) else {
-            return;
-        };
+        let index = index.or_else(|| self.sent.iter().position(is_same))?;
         let sent = self.sent.remove(index);
-        self.chat_follow.rename(sent.id, message.id);
-        self.appearing.rename(sent.id, message.id);
-        let selecting = self.selecting.get_mut();
-        selecting.rename(Region::Conversation, sent.id, message.id);
+        Some(self.rename(sent.id, message.id))
     }
 
     /// The newest message that was not sent, to try it again. It leaves the conversation.
@@ -119,21 +130,25 @@ impl App {
         Some(self.sent.remove(index))
     }
 
+    pub fn has_unsent(&self) -> bool {
+        self.sent.iter().any(|sent| sent.problem.is_some())
+    }
+
     /// What others have written since the user was last at the end of the conversation, and what
     /// was not visible since then. Events do not count.
     pub fn new_messages(&self) -> impl Iterator<Item = &ChatMessage> {
-        let seen = self.chat_seen.get();
-        let start = self.chat.partition_point(|message| message.id <= seen);
-        let messages = self.chat[start..].iter();
+        let seen = self.seen.get();
+        let start = self.messages.partition_point(|message| message.id <= seen);
+        let messages = self.messages[start..].iter();
         messages.filter(|message| matches!(message.speaker, Speaker::Planner | Speaker::Mcp))
     }
 
     /// Goes to the first new message, or to the end if there is at most one.
-    pub(super) fn show_newest(&mut self) {
+    pub(super) fn show_newest(&self) {
         let mut new = self.new_messages().map(|message| message.id);
         match (new.next(), new.next()) {
-            (Some(first), Some(_)) => self.chat_follow.go_to(first, 0),
-            _ => self.chat_follow.reset(),
+            (Some(first), Some(_)) => self.follow.go_to(first, 0),
+            _ => self.follow.reset(),
         }
     }
 }
@@ -156,7 +171,7 @@ mod tests {
     }
 
     fn waiting(app: &App) -> Vec<(&str, Option<&str>)> {
-        let sent = app.sent.iter();
+        let sent = app.chat.sent.iter();
         sent.map(|sent| (sent.text.as_str(), sent.problem.as_deref()))
             .collect()
     }
@@ -188,7 +203,7 @@ mod tests {
         let lost = Some("the connection was lost");
         assert_eq!(waiting(&app), [("First", lost), ("Second", lost)]);
         app.update(Message::Connected);
-        let mut before = app.chat[0].clone();
+        let mut before = app.chat.messages[0].clone();
         let mut reply = crate::app::tests::nothing_yet(app.project.clone().unwrap());
         reply.chat.push(before.clone());
         (before.id, before.text) = (2, "First".into());
@@ -196,7 +211,7 @@ mod tests {
         respond(&mut app, 1, Reply::Opened(Box::new(reply)));
         // The other one is older than what was sent.
         assert_eq!(waiting(&app), [("Second", lost)]);
-        assert_eq!(app.chat.len(), 2);
+        assert_eq!(app.chat.messages.len(), 2);
     }
 
     #[test]
@@ -205,6 +220,6 @@ mod tests {
         for message in [4, 2] {
             event(&mut app, Event::PlannerRead { message });
         }
-        assert_eq!(app.planner_read, 4);
+        assert_eq!(app.chat.read, 4);
     }
 }

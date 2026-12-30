@@ -6,6 +6,7 @@ use crate::editor::Editor;
 use choreographer_client::images::Draft;
 use choreographer_core::assignment::AssignmentId;
 use choreographer_core::graph::{ProposalId, TaskId};
+use choreographer_core::idea::IdeaId;
 use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 
 /// It says exactly what a text is about, so that it is never sent to anything else.
@@ -23,6 +24,8 @@ pub enum Purpose {
     },
     /// Something for the planner.
     Message,
+    /// Something for the agent of an idea, or the first message of a new one.
+    Idea(Option<IdeaId>),
     /// About the row of a review.
     Comment {
         assignment: AssignmentId,
@@ -80,6 +83,7 @@ impl Purpose {
             Self::Title
             | Self::Description { .. }
             | Self::Message
+            | Self::Idea(_)
             | Self::Rejection { .. }
             | Self::Hold { .. } => None,
         }
