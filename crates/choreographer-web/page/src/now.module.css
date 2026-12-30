@@ -1,24 +1,26 @@
-.now {
-  margin: 1.5rem 0;
+.title {
+  padding: 0.25rem 1.25rem 0;
+  font-size: 1.25rem;
 }
 
-.list {
-  margin: 0.5rem 0;
-  padding: 0;
-  list-style: none;
+.none {
+  padding: 0.25rem 1.25rem 0;
 }
 
 .agent {
   display: grid;
-  grid-template-columns: 1.25rem minmax(0, 1fr);
-  margin-bottom: 0.75rem;
+  grid-template-columns: 32px minmax(0, 1fr);
+  gap: 1rem;
+  padding: 0.55rem 1.25rem;
 }
 
-.name,
+.agent b {
+  font-weight: 600;
+  font-size: 1.0625rem;
+  line-height: 1.32;
+}
+
 .does {
-  margin: 0;
-}
-
-.name {
+  font-size: 0.9375rem;
   font-weight: 600;
 }

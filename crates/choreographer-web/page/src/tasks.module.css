@@ -1,34 +1,82 @@
 .section {
-  margin: 1.5rem 0;
+  margin-top: 1.25rem;
 }
 
-.list {
-  margin: 0.5rem 0;
-  padding: 0;
-  list-style: none;
+.plate {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 0.75rem;
+  margin: 0 0.75rem;
+  padding: 0.7rem 1rem;
+  border-radius: 10px;
+  color: #ffffff;
+  background: var(--plate);
+}
+
+.plate h2 {
+  font-size: 1.25rem;
+}
+
+.plate span {
+  font-size: 0.875rem;
+  font-weight: 600;
+  white-space: nowrap;
 }
 
 .item {
-  padding: 0.5rem 0;
-  border-bottom: 1px solid var(--card);
+  display: grid;
+  grid-template-columns: 32px minmax(0, 1fr);
+  gap: 1rem;
+  padding: 0.55rem 1.25rem;
 }
 
-.title,
-.state {
-  margin: 0;
-}
-
-.state {
-  font-size: 0.875rem;
+.title {
+  font-size: 1.0625rem;
+  font-weight: 600;
+  line-height: 1.32;
 }
 
 .number {
-  color: var(--quiet);
+  font-family: var(--din);
+  font-weight: 700;
 }
 
-/* Large enough for a finger. The padding keeps the triangle of the browser. */
+.state {
+  margin-top: 0.1rem;
+  font-size: 0.9375rem;
+}
+
 .finished {
-  padding: 0.625rem 0;
-  min-height: 2.75rem;
+  display: grid;
+  grid-template-columns: 32px auto 1fr;
+  gap: 1rem;
+  align-items: center;
+  min-height: 52px;
+  padding: 0.55rem 1.25rem;
+  color: var(--good-text);
+  font-weight: 600;
+  list-style: none;
   cursor: pointer;
+}
+
+.finished::-webkit-details-marker {
+  display: none;
+}
+
+.finished::after {
+  justify-self: start;
+  margin-left: -0.5rem;
+  font-size: 1.375rem;
+  line-height: 1;
+  transition: transform 0.2s;
+  content: "›";
+}
+
+details[open] > .finished::after {
+  transform: rotate(90deg);
+}
+
+.none {
+  padding: 1.25rem;
 }

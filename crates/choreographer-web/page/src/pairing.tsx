@@ -1,5 +1,6 @@
 import { useState } from "preact/hooks";
 import { pair } from "./api";
+import * as keys from "./keys.module.css";
 import * as styles from "./pairing.module.css";
 import { COLORS } from "./status";
 
@@ -17,10 +18,10 @@ export function Pairing({ onPaired }: { onPaired: () => void }) {
     }
   };
   return (
-    <main>
+    <main class={styles.page}>
       <h1>Choreographer</h1>
-      <form onSubmit={submit}>
-        <label class={styles.label} for="code">
+      <form class={styles.form} onSubmit={submit}>
+        <label for="code">
           Enter the code that <code>choreographer web</code> shows in the terminal.
         </label>
         <input
@@ -33,8 +34,8 @@ export function Pairing({ onPaired }: { onPaired: () => void }) {
           spellcheck={false}
           required
         />
-        <button type="submit">Connect this device</button>
-        <p class={COLORS.bad} role="alert">{problem}</p>
+        <button class={keys.go} type="submit">Connect this device</button>
+        <p class={`${styles.problem} ${COLORS.bad}`} role="alert">{problem}</p>
       </form>
     </main>
   );

@@ -1,37 +1,45 @@
-import { useLive } from "./live";
 import { PageLink } from "./links";
+import { useLive } from "./live";
+import { growFrom } from "./motion";
+import { Notice } from "./notice";
 import * as styles from "./projects.module.css";
 import * as states from "./states.module.css";
-import { COLORS, nameOf, STATES, status } from "./status";
+import { COLORS, nameOf, STATES, stateOf, status } from "./status";
 import type { Project } from "./types";
 
 export function Projects({ onNotPaired }: { onNotPaired: () => void }) {
   const [connection, heard] = useLive(null, onNotPaired);
   const { projects } = heard;
-  const [kind, text] = status(connection, heard);
+  const now = status(connection, heard);
+  const [kind, text] = now;
   return (
-    <main>
-      <h1>Choreographer</h1>
-      <p class={COLORS[kind]} role="status">{text}</p>
-      {projects?.length === 0 && <p>No projects yet.</p>}
-      <ul class={`${styles.list} ${kind === "good" ? "" : states.old}`}>
-        {projects?.map((project) => <ProjectItem key={project.id} project={project} />)}
-      </ul>
+    <main class={styles.page}>
+      <header class={styles.title}>
+        <h1>Projects</h1>
+        <Notice status={now} />
+      </header>
+      {!projects && kind === "quiet" && <p class={`${styles.empty} ${COLORS.quiet}`}>{text}</p>}
+      {projects?.length === 0 && (
+        <p class={styles.empty}>No projects yet. Open one with Choreographer on your computer.</p>
+      )}
+      {projects && projects.length > 0 && (
+        <ul class={`${styles.list} ${kind === "good" ? "" : states.old}`}>
+          {projects.map((project) => <ProjectItem key={project.id} project={project} />)}
+        </ul>
+      )}
     </main>
   );
 }
 
 function ProjectItem({ project }: { project: Project }) {
-  const [kind, state] = STATES[project.state];
   return (
-    <li class={styles.item}>
-      <PageLink class={styles.link} to={{ project: project.id }}>
+    <li>
+      <PageLink class={styles.project} to={{ project: project.id }} onOpen={growFrom}>
         <h2>{nameOf(project)}</h2>
-        <p class={COLORS[kind]}>
-          {state}, {project.runs} of {project.max_workers} workers
-        </p>
-        <p class={COLORS.quiet}>{project.path}</p>
-        {project.problem && <p class={COLORS.bad}>{project.problem}</p>}
+        <p class={`${styles.state} ${COLORS[STATES[project.state][0]]}`}>{stateOf(project)}</p>
+        {/* Two projects can have the same name. */}
+        <p class={`${styles.path} ${COLORS.quiet}`}>{project.path}</p>
+        {project.problem && <p class={`${styles.problem} ${COLORS.bad}`}>{project.problem}</p>}
       </PageLink>
     </li>
   );

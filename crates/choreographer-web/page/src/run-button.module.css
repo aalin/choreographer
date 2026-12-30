@@ -1,8 +1,10 @@
-.run {
-  margin: 1rem 0;
+/* Above all buttons of the bar. */
+.problem {
+  grid-row: 1;
+  grid-column: 1 / -1;
+  padding: 0 0.5rem;
 }
 
-.button {
-  min-height: 4rem;
-  font-size: 1.125rem;
+.problem:empty {
+  display: none;
 }

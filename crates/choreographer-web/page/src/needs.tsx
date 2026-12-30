@@ -1,46 +1,55 @@
+import { useEffect, useRef } from "preact/hooks";
+import type { Card } from "./decided";
 import { PageLink } from "./links";
 import * as styles from "./needs.module.css";
 import type { Route } from "./route";
-import { COLORS, colorOf } from "./status";
 import type { Need, ProjectId } from "./types";
 
-/** What waits for the user. */
-export function Needs({ project, needs }: { project: ProjectId; needs: Need[] }) {
-  const hasOther = needs.some((need) => need.about && !pageOf(project, need));
+/** What waits for the user, as cards to swipe through. */
+export function Needs({ project, cards }: { project: ProjectId; cards: Card[] }) {
+  if (cards.length === 0) {
+    return <h2 class={`${styles.title} ${styles.free}`}>✓ NEEDS YOU <span>Nothing right now.</span></h2>;
+  }
+  const hasFlat = cards.some(({ need }) => !sheetOf(project, need));
   return (
-    <section class={styles.needs}>
-      <h2>NEEDS YOU{needs.length > 0 && ` ${needs.length}`}</h2>
-      {needs.length === 0 && <p class={COLORS.quiet}>Nothing right now.</p>}
-      <ul class={styles.list}>
-        {needs.map((need) => <NeedItem key={keyOf(need)} need={need} to={pageOf(project, need)} />)}
+    <section>
+      <h2 class={styles.title}>NEEDS YOU {cards.length}</h2>
+      <ul class={styles.cards}>
+        {cards.map((card) => (
+          <NeedCard key={card.key} card={card} to={sheetOf(project, card.need)} />
+        ))}
       </ul>
-      {hasOther && (
-        <p class={COLORS.quiet}>For now, you decide about those without › in the TUI on your computer.</p>
-      )}
+      {hasFlat && <p class={styles.hint}>You decide about cards without › in the TUI.</p>}
     </section>
   );
 }
 
-function NeedItem({ need, to }: { need: Need; to: Route | undefined }) {
+function NeedCard({ card, to }: { card: Card; to: Route | undefined }) {
+  const { need, result, isLeaving } = card;
+  const item = useRef<HTMLLIElement>(null);
+  const isDecided = result !== undefined;
+  useEffect(() => {
+    if (isDecided) item.current?.scrollIntoView({ inline: "center", block: "nearest" });
+  }, [isDecided]);
   const content = (
     <>
-      <p class={`${styles.kind} ${colorOf(need.symbol)}`}>{need.symbol} {need.words}</p>
-      <p class={styles.title}>{need.title}</p>
+      <p class={styles.kind}>{isDecided ? `✓ ${result}` : `${need.symbol} ${need.words}`}</p>
+      <h3>{need.title}</h3>
     </>
   );
-  if (!to) return <li class={styles.need}>{content}</li>;
-  return <li><PageLink class={styles.open} to={to}>{content}</PageLink></li>;
+  const look = isDecided ? `${styles.open} ${styles.decided}` : to ? styles.open : styles.flat;
+  const name = `${styles.card} ${look}`;
+  return (
+    <li ref={item} class={`${styles.item} ${isLeaving ? styles.leaving : ""}`}>
+      {to && !isDecided
+        ? <PageLink class={name} to={to}>{content}</PageLink>
+        : <div class={name} role={isDecided ? "status" : undefined}>{content}</div>}
+    </li>
+  );
 }
 
-/** Where the user decides about this, if the page can do that. */
-function pageOf(project: ProjectId, { about }: Need): Route | undefined {
+/** Where the user decides about this. Nothing if the page cannot do that yet. */
+function sheetOf(project: ProjectId, { about }: Need): Route | undefined {
   if (about?.type !== "question") return undefined;
   return { project, question: { work: about.work, id: about.id } };
-}
-
-/** An idea can be there twice, with questions and with a draft. */
-function keyOf({ words, about }: Need): string {
-  if (!about) return words;
-  const work = about.type === "question" ? about.work : "";
-  return `${words} ${about.type} ${work} ${about.id}`;
 }

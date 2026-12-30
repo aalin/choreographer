@@ -1,41 +1,26 @@
-/* For all parts of the page. `COLORS` and `colorOf` in `status.ts` have the classes with the colors. */
+/* Texts about states. `COLORS` and `colorOf` in `status.ts` have the classes. */
 
 .good {
-  color: var(--good);
-}
-
-.warning {
-  color: var(--warning);
+  color: var(--good-text);
 }
 
 .bad {
-  color: var(--bad);
+  color: var(--bad-text);
 }
 
-.quiet {
-  color: var(--quiet);
-  font-size: 0.875rem;
-}
-
-/* The states of work that have no color above. */
 .working {
-  color: var(--working);
+  color: var(--working-text);
 }
 
-.needsYou {
-  color: var(--needs-you);
+.you {
+  color: var(--you-text);
 }
 
-.waiting {
-  color: var(--waiting);
-}
-
-.onHold,
-.over {
+.rest {
   color: var(--quiet);
 }
 
-/* What may not be true any more, because the connection is lost. */
+/* What may not be true any more, because the connection is lost. Its texts stay readable. */
 .old {
-  opacity: 0.6;
+  filter: grayscale(1);
 }

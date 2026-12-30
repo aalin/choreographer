@@ -1,4 +1,7 @@
+import type { JSX } from "preact";
 import { useState } from "preact/hooks";
+import { GoOnIcon, PauseIcon } from "./icons";
+import * as keys from "./keys.module.css";
 import * as styles from "./run-button.module.css";
 import { carryOut } from "./sending";
 import { COLORS } from "./status";
@@ -8,26 +11,26 @@ type Action = {
   request: "pause_project" | "resume_project";
   name: string;
   running: string;
-  meaning: string;
+  Icon: () => JSX.Element;
 };
 
 const PAUSE: Action = {
   request: "pause_project",
   name: "Pause",
   running: "Pausing...",
-  meaning: "After a pause, current work finishes and nothing new starts.",
+  Icon: PauseIcon,
 };
 const RESUME: Action = {
   request: "resume_project",
   name: "Resume",
   running: "Resuming...",
-  meaning: "Current work finishes and nothing new starts, until you resume.",
+  Icon: GoOnIcon,
 };
 const START: Action = {
   request: "resume_project",
   name: "Start",
   running: "Starting...",
-  meaning: "The project stays stopped until you start it.",
+  Icon: GoOnIcon,
 };
 
 const ACTIONS: Record<ProjectState, Action> = {
@@ -44,7 +47,7 @@ const LONGEST = 3_000;
 
 const sleep = (time: number) => new Promise((resolve) => setTimeout(resolve, time));
 
-/** Pauses the project, or lets it go on. */
+/** Pauses the project, or lets it go on. For the bar of the tray. */
 export function RunButton({ project, isCurrent }: { project: Project; isCurrent: boolean }) {
   const [pressed, setPressed] = useState<{ action: Action; from: ProjectState; isDone: boolean }>();
   const [problem, setProblem] = useState("");
@@ -70,17 +73,17 @@ export function RunButton({ project, isCurrent }: { project: Project; isCurrent:
   };
 
   return (
-    <section class={styles.run}>
+    <>
+      <p class={`${styles.problem} ${COLORS.bad}`} role="alert">{problem}</p>
       <button
-        class={styles.button}
+        class={action === START ? keys.go : keys.key}
         type="button"
         onClick={press}
         disabled={!isCurrent || !!isWaiting}
       >
+        <action.Icon />
         {isWaiting ? action.running : action.name}
       </button>
-      <p class={COLORS.quiet}>{action.meaning}</p>
-      <p class={COLORS.bad} role="alert">{problem}</p>
-    </section>
+    </>
   );
 }

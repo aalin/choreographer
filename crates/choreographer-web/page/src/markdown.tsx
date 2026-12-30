@@ -58,7 +58,7 @@ function drawInline(inline: Inline, key: number) {
     case "text":
       return inline.text;
     case "code":
-      return <code key={key} class={styles.code}>{inline.text}</code>;
+      return <code key={key}>{inline.text}</code>;
     case "emphasis":
       return <em key={key}>{inline.content.map(drawInline)}</em>;
     case "strong":

@@ -1,44 +1,142 @@
-.needs {
-  margin: 1rem 0;
+.title {
+  padding: 0 1.25rem 0.55rem;
+  color: var(--you-text);
+  font-size: 1.125rem;
 }
 
-.list {
-  margin: 0.5rem 0;
-  padding: 0;
-  list-style: none;
+.free {
+  color: var(--good-text);
 }
 
-/* A line at the side instead of a card, because it cannot be tapped. */
-.need {
-  margin-bottom: 0.75rem;
-  padding-left: 0.75rem;
-  border-left: 0.1875rem solid var(--needs-you);
+.free span {
+  padding-left: 0.4rem;
+  color: var(--quiet);
+  font: 500 1rem system-ui;
+}
+
+.cards {
+  display: flex;
+  gap: 0.6rem;
+  padding: 0 1rem 0.8rem;
+  overflow-x: auto;
+  scroll-padding: 0 1rem;
+  scroll-snap-type: x mandatory;
+  scrollbar-width: none;
+}
+
+.cards::-webkit-scrollbar {
+  display: none;
+}
+
+/* A mouse cannot swipe. */
+@media (pointer: fine) {
+  .cards {
+    scrollbar-width: thin;
+  }
+
+  .cards::-webkit-scrollbar {
+    display: initial;
+  }
+}
+
+.item {
+  display: flex;
+  flex: 0 0 min(272px, 100%);
+  scroll-snap-align: start;
+}
+
+.item:only-child {
+  flex-basis: 100%;
+}
+
+.card {
+  width: 100%;
+  min-height: 116px;
+  max-height: clamp(116px, 26dvh, 180px);
+  padding: 0.8rem 1rem 0.9rem;
+  border-radius: 18px;
+  background: color-mix(in srgb, var(--you) 20%, var(--sheet));
+  transition: color 0.3s, background 0.3s, transform 0.12s;
+}
+
+/* It can only be read here, so nothing of it may be cut off. */
+.flat {
+  overflow-y: auto;
 }
 
 .open {
   position: relative;
-  margin-bottom: 0.75rem;
-  padding: 0.75rem 2.25rem 0.75rem 0.75rem;
-  border-left: 0.1875rem solid var(--needs-you);
-  border-radius: 0 0.75rem 0.75rem 0;
-  background: var(--card);
+  color: var(--on-you);
+  background: var(--you);
 }
 
 .open::after {
   position: absolute;
-  top: 50%;
-  right: 0.875rem;
-  translate: 0 -50%;
-  color: var(--quiet);
-  font-size: 1.5rem;
+  top: 0.45rem;
+  right: 0.9rem;
+  font-size: 1.6rem;
+  line-height: 1.42;
   content: "›";
 }
 
-.kind,
-.title {
-  margin: 0;
+.kind {
+  font-size: 0.9375rem;
+  font-weight: 700;
 }
 
-.kind {
-  font-weight: 600;
+.flat .kind {
+  color: var(--you-text);
+}
+
+.card h3 {
+  margin-top: 0.3rem;
+  font-size: 1.375rem;
+}
+
+.flat h3 {
+  font-size: 1.125rem;
+}
+
+/* The sheet has the whole title. */
+.open h3 {
+  display: -webkit-box;
+  padding-right: 1.25rem;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 4;
+}
+
+.decided {
+  color: var(--on-good);
+  background: var(--good);
+}
+
+.decided::after {
+  content: "";
+}
+
+.leaving {
+  overflow: hidden;
+  animation: leave 0.26s ease-in forwards;
+}
+
+@keyframes leave {
+  to {
+    flex-basis: 0;
+    margin-right: -0.6rem;
+    opacity: 0;
+  }
+}
+
+.hint {
+  padding: 0 1.25rem 0.8rem;
+  color: var(--quiet);
+  font-size: 0.9375rem;
+}
+
+@media (max-height: 500px) {
+  .card {
+    min-height: 0;
+    max-height: 90px;
+  }
 }

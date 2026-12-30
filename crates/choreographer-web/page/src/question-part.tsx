@@ -1,4 +1,4 @@
-import { useId } from "preact/hooks";
+import { useId, useRef } from "preact/hooks";
 import type { PartDraft } from "./drafts";
 import { Markdown } from "./markdown";
 import * as styles from "./question-part.module.css";
@@ -33,10 +33,12 @@ export function Part({ part, title, draft, isFixed, onChange }: Props) {
   // To write is to choose this answer.
   const write = (own: string) => useOwn(own.trim() !== "", own);
 
+  const ownField = useRef<HTMLTextAreaElement>(null);
   const ownText = (
     <textarea
+      ref={ownField}
       aria-label="My own answer"
-      rows={options.length === 0 ? 4 : 2}
+      rows={options.length === 0 ? 4 : 1}
       placeholder="Write my own answer"
       value={draft.own}
       readOnly={isFixed}
@@ -51,8 +53,12 @@ export function Part({ part, title, draft, isFixed, onChange }: Props) {
       {options.length === 0 ? (
         <div class={styles.only}>{ownText}</div>
       ) : (
-        <div role={multiple ? "group" : "radiogroup"} aria-labelledby={`${id}-text`}>
-          {multiple && <p class={COLORS.quiet}>You can choose several.</p>}
+        <div
+          class={`${styles.junction} ${multiple ? styles.multiple : ""}`}
+          role={multiple ? "group" : "radiogroup"}
+          aria-labelledby={`${id}-text`}
+        >
+          {multiple && <p class={`${styles.several} ${COLORS.quiet}`}>You can choose several.</p>}
           {options.map((option, index) => (
             <Option
               key={index}
@@ -64,17 +70,21 @@ export function Part({ part, title, draft, isFixed, onChange }: Props) {
               onChoose={() => choose(index + 1)}
             />
           ))}
-          <div class={styles.option}>
-            <label class={styles.row}>
+          <div class={`${styles.option} ${styles.own}`}>
+            <label class={styles.stop}>
               <input
                 class={styles.mark}
                 type={multiple ? "checkbox" : "radio"}
                 name={id}
+                aria-label="My own answer"
                 checked={draft.hasOwn}
                 disabled={isFixed}
-                onChange={(event) => useOwn(event.currentTarget.checked, draft.own)}
+                onChange={(event) => {
+                  const hasOwn = event.currentTarget.checked;
+                  useOwn(hasOwn, draft.own);
+                  if (hasOwn) ownField.current?.focus();
+                }}
               />
-              <span class={styles.title}>My own answer</span>
             </label>
             {ownText}
           </div>
@@ -105,7 +115,7 @@ function Option({ option, group, multiple, isChosen, isFixed, onChoose }: {
 }) {
   const id = useId();
   return (
-    <label class={`${styles.option} ${styles.row}`}>
+    <label class={styles.option}>
       <input
         class={styles.mark}
         type={multiple ? "checkbox" : "radio"}
@@ -116,12 +126,10 @@ function Option({ option, group, multiple, isChosen, isFixed, onChoose }: {
         disabled={isFixed}
         onChange={onChoose}
       />
-      <div class={styles.content}>
-        <div id={`${id}-title`} class={styles.title}><Markdown blocks={option.title} /></div>
-        <div id={`${id}-more`}>
-          <Markdown blocks={option.explanation} />
-          {option.recommendations.map((one) => <Recommendation key={one.who} {...one} />)}
-        </div>
+      <div id={`${id}-title`} class={styles.title}><Markdown blocks={option.title} /></div>
+      <div id={`${id}-more`} class={styles.more}>
+        {option.recommendations.map((one) => <Recommendation key={one.who} {...one} />)}
+        <Markdown blocks={option.explanation} />
       </div>
     </label>
   );

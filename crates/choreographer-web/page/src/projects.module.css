@@ -1,15 +1,65 @@
+.page {
+  display: flex;
+  flex-direction: column;
+  height: 100dvh;
+  max-width: var(--column);
+  margin: 0 auto;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  animation: appear 0.26s ease-out;
+}
+
+@keyframes appear {
+  from {
+    transform: scale(1.12);
+    opacity: 0;
+  }
+}
+
+.title {
+  position: sticky;
+  z-index: 1;
+  top: 0;
+  padding: calc(var(--safe-top) + 0.4rem) 1.25rem 0.75rem;
+  background: var(--ground);
+}
+
+.title h1 {
+  font-size: 1.875rem;
+}
+
+/* A few are close to the thumb, and many begin at the top. */
 .list {
-  margin: 1rem 0;
-  padding: 0;
-  list-style: none;
+  display: grid;
+  gap: 0.75rem;
+  margin-top: auto;
+  padding: 0 0.75rem calc(var(--safe-bottom) + 0.75rem);
 }
 
-.item {
-  margin-bottom: 0.75rem;
-  border-radius: 0.75rem;
-  background: var(--card);
+.project {
+  display: block;
+  padding: 1.1rem 1.1rem 1.15rem;
+  border-radius: 22px;
+  background: var(--sheet);
 }
 
-.link {
-  padding: 0.75rem 1rem;
+.project h2 {
+  font-size: 1.75rem;
+}
+
+.state {
+  margin-top: 0.15rem;
+  font-size: 0.9375rem;
+  font-weight: 600;
+}
+
+.path,
+.problem {
+  margin-top: 0.4rem;
+  font-size: 0.9375rem;
+}
+
+.empty {
+  margin-top: auto;
+  padding: 1.25rem 1.25rem calc(var(--safe-bottom) + 2rem);
 }

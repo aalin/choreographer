@@ -1,6 +1,6 @@
 // What is shown: the list, a project, or something in a project. It is in the address, so that
 // loading the page again leads to it. Each one is an entry in the history, so that the back gesture
-// leaves it. A new kind of page needs a field in `Route` here, and its place in `project.tsx`.
+// leaves it. A new kind of sheet needs a field in `Route` here, and its place in `project.tsx`.
 
 import { useEffect, useState } from "preact/hooks";
 import type { AssignmentId, ProjectId, QuestionId } from "./types";
@@ -53,7 +53,6 @@ export function addressOf({ project, question }: Route): string {
 export function goTo(route: Route) {
   history.pushState({ isFromAbove: true }, "", addressOf(route));
   dispatchEvent(new Event(CHANGED));
-  scrollTo(0, 0);
 }
 
 /** Leaves what is shown now for what is above it. */

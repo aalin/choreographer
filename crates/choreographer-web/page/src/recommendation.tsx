@@ -7,7 +7,7 @@ export function Recommendation({ who, reason }: Recommended) {
   const hasReason = reason.length > 0;
   return (
     <div class={styles.recommendation}>
-      <p class={styles.who}>★ {who}{hasReason ? ":" : " this"}</p>
+      <p>★ {who}{hasReason ? ":" : " this"}</p>
       {hasReason && <Markdown blocks={reason} />}
     </div>
   );

@@ -1,0 +1,43 @@
+/* The buttons of all pages: `key`, `go` for the one that goes on, and `bad` for what cannot be undone. */
+
+.key,
+.go,
+.bad {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.5rem;
+  min-width: 0;
+  min-height: 52px;
+  padding: 0.25rem 1.1rem;
+  border-radius: 14px;
+  color: var(--accent);
+  background: var(--raised);
+  font: 700 1.125rem/1.1 var(--din);
+  text-align: center;
+}
+
+.go {
+  color: light-dark(#ffffff, var(--on-good));
+  background: light-dark(#2f7d3b, var(--good));
+}
+
+.bad {
+  color: var(--bad-text);
+}
+
+/* Not paler, because its text has to stay readable. */
+.key:disabled,
+.go:disabled,
+.bad:disabled {
+  color: var(--quiet);
+  background: var(--raised);
+}
+
+.key svg,
+.go svg {
+  flex: none;
+  width: 22px;
+  height: 22px;
+  fill: currentColor;
+}
