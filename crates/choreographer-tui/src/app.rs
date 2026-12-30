@@ -8,6 +8,7 @@ pub mod draft;
 pub mod dragging;
 mod files;
 pub mod finding;
+pub mod finished;
 pub mod ideas;
 pub mod images;
 pub mod instructions;
@@ -32,6 +33,7 @@ use self::decision::{After, Decided};
 use self::dragging::Dragging;
 use self::files::FileList;
 use self::finding::{Find, opens_find};
+use self::finished::Finished;
 use self::ideas::Ideas;
 use self::linked::Linked;
 use self::opening::Opening;
@@ -399,6 +401,8 @@ pub struct App {
     pub tasks_top: Cell<usize>,
     /// The list stays where the scrollbar has put it, as long as this is selected.
     pub tasks_stay: Cell<Option<Option<Selection>>>,
+    /// The lines that hide finished tasks.
+    finished: Finished,
     /// Which items the rows at the top show.
     pub needs_pages: Pages,
     pub now_pages: Pages,
@@ -518,6 +522,7 @@ impl App {
             help_scroll: Cell::new(0),
             tasks_top: Cell::new(0),
             tasks_stay: Cell::new(None),
+            finished: Finished::default(),
             needs_pages: Pages::default(),
             now_pages: Pages::default(),
             notices: Reading::default(),
@@ -935,6 +940,9 @@ impl App {
             KeyCode::Char('G') => self.talk().show_newest(),
             KeyCode::Char('m') => self.open_form(Purpose::Message),
             KeyCode::Char('n') => self.open_form(Purpose::Title),
+            KeyCode::Enter | KeyCode::Char(' ') if self.focused_line().is_some() => {
+                self.toggle_line();
+            }
             KeyCode::Enter if self.panes.focused() == Pane::Planner => {
                 self.open_form(Purpose::Message);
             }
@@ -1887,6 +1895,7 @@ impl App {
             Target::Key(_)
             | Target::Typed(_)
             | Target::Select(_)
+            | Target::Finished(_)
             | Target::Column(_)
             | Target::Usage(_)
             | Target::Idea(_)
@@ -1964,6 +1973,7 @@ impl App {
                     self.uncover();
                 }
                 if was_selected {
+                    self.finished.leave();
                     self.open();
                 } else if self.panes.focused() == Pane::Tasks {
                     self.select_in_list(selection);
@@ -1971,6 +1981,7 @@ impl App {
                     self.select(selection);
                 }
             }
+            Target::Finished(section) => self.click_finished(section),
             Target::Show(selection) => {
                 self.select_in_list(selection);
                 self.panes.show(Pane::Details);
@@ -2449,26 +2460,6 @@ impl App {
         self.reveal.set(true);
     }
 
-    /// Moves through the tasks in the order in which they are shown, by milestone, and then
-    /// through the other work.
-    fn select_next(&mut self, step: isize) {
-        let graph = &self.plan.graph;
-        let milestones = graph.milestones.iter().map(|milestone| Some(milestone.id));
-        let mut shown = Vec::new();
-        for milestone in milestones.chain([None]) {
-            let tasks = graph.tasks.iter();
-            let tasks = tasks.filter(|task| task.milestone == milestone);
-            shown.extend(tasks.map(|task| Selection::Task(task.id)));
-        }
-        shown.extend(self.other_work().map(|work| Selection::Work(work.id)));
-        let Some(last) = shown.len().checked_sub(1) else {
-            return;
-        };
-        let current = shown.iter().position(|one| Some(*one) == self.selection);
-        let next = current.map_or(0, |index| index.saturating_add_signed(step).min(last));
-        self.select_in_list(shown[next]);
-    }
-
     /// Selects something in the list of tasks, and shows it next to the list.
     fn select_in_list(&mut self, selection: Selection) {
         self.uncover();
@@ -2484,6 +2475,8 @@ impl App {
             self.selection = Some(selection);
             self.chosen = None;
         }
+        self.finished.leave();
+        self.open_finished(selection);
         self.reveal.set(true);
     }
 

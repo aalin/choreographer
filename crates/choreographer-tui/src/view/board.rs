@@ -521,7 +521,7 @@ mod tests {
     use crate::app::{Action, Message, View};
     use crate::board::tests::{hold, planned, work};
     use crate::panes::Pane;
-    use crate::view::tests::{answers, button, cells, click_at, sized};
+    use crate::view::tests::{answers, button, cells, click, click_at, sized};
     use choreographer_core::assignment::{AssignmentId, AssignmentState, Fit, Misfit};
     use choreographer_core::graph::{Milestone, MilestoneId, TaskId};
     use choreographer_core::project::ProjectState;
@@ -669,6 +669,8 @@ mod tests {
             }
         };
         // The list of tasks, and then the board.
+        click(&mut app, " 1 finished");
+        press(&mut app, 'k');
         press(&mut app, '1');
         for is_board in [false, true] {
             if is_board {

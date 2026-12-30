@@ -118,6 +118,7 @@ impl App {
                 Target::Scrollbar(_)
                 | Target::Row(_)
                 | Target::Select(_)
+                | Target::Finished(_)
                 | Target::Related(_)
                 | Target::Fold(_)
                 | Target::Found(_)

@@ -1,6 +1,7 @@
 //! What the mouse can reach. Drawing records it, so that a click always means what is visible.
 
 use crate::app::finding::Goal;
+use crate::app::finished::Section;
 use crate::app::related;
 use crate::app::scrollbars::{Scrollbars, Scrolled};
 use crate::app::usage::Spot;
@@ -40,6 +41,8 @@ pub enum Target {
     Decide(AssignmentId),
     /// Selects a task or work, or opens it if it is selected already.
     Select(Selection),
+    /// Opens or closes the finished tasks in a part of the list.
+    Finished(Section),
     /// Shows a task or work, from anywhere.
     Show(Selection),
     /// Goes to a result of the search.

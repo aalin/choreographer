@@ -7,6 +7,7 @@ use super::{
     SELECTED, UNSENT, approach, cut, draw_rows, draw_scrollbar, draw_selectable, from_edge,
     from_top, is_unsent, mark_place, models, sentence, style, usage, with_bar, wrap, wrap_lines,
 };
+use crate::app::finished::{Item as ListItem, Listed, Row as ListRow, Section};
 use crate::app::related::{List, Related, Row as RelatedRow};
 use crate::app::scrollbars::Scrolled;
 use crate::app::{App, Selection};
@@ -16,7 +17,6 @@ use crate::queue::{Queue, ordinal};
 use crate::selection::Region;
 use crate::theme;
 use choreographer_core::graph::{Detail, Kind, MilestoneId, Progress, Proposal, Task};
-use choreographer_core::protocol::TaskState;
 use choreographer_core::search;
 use ratatui::Frame;
 use ratatui::layout::Rect;
@@ -24,8 +24,8 @@ use ratatui::style::{Style, Stylize};
 use ratatui::text::Line;
 use std::collections::HashSet;
 
-/// A line of the list of tasks, with what a click on it selects.
-type Row = (Line<'static>, Option<Selection>);
+/// A line of the list of tasks, with what a click on it does.
+type Row = (Line<'static>, Option<Target>);
 
 pub fn draw_tasks(frame: &mut Frame<'_>, app: &App, area: Rect) -> Option<&'static str> {
     let inner = area;
@@ -33,46 +33,42 @@ pub fn draw_tasks(frame: &mut Frame<'_>, app: &App, area: Rect) -> Option<&'stat
     let width = area.width as usize;
     let mut rows: Vec<Row> = Vec::new();
     let queue = Queue::new(app);
-    let milestones = app.plan.graph.milestones.iter();
-    let headings = milestones.map(|m| (Some(m.id), m.title.as_str()));
-    let has_milestones = !app.plan.graph.milestones.is_empty();
-    let rest = if has_milestones {
-        "Without a milestone"
-    } else {
-        "Tasks"
-    };
-    for (id, title) in headings.chain([(None, rest)]) {
-        let tasks: Vec<_> = tasks(app, id).collect();
-        if id.is_none() && tasks.is_empty() {
-            continue;
+    let current_line = app.finished_line().map(|(section, _)| section);
+    for listed in app.listed() {
+        add_heading(&mut rows, heading(app, listed.section), width);
+        if let Section::Milestone(id) = listed.section
+            && listed.count > 0
+        {
+            rows.push((progress(app, id, &listed, width), None));
         }
-        add_heading(&mut rows, title, width);
-        if let Some(id) = id.filter(|_| !tasks.is_empty()) {
-            rows.push((progress(app, id, &tasks, width), None));
-        }
-        for (task, state) in tasks {
-            let title = format!("{} {}", task.id.0, task.title);
-            let item = Item {
-                selection: Selection::Task(task.id),
-                title,
-                state: state::of_task(app, &queue, task, state),
-                place: queue.place(task.id),
+        for row in listed.rows {
+            let item = match row {
+                ListRow::Finished {
+                    section,
+                    count,
+                    is_open,
+                } => {
+                    let line = finished_line(count, is_open, current_line == Some(section), width);
+                    rows.push((line, Some(Target::Finished(section))));
+                    continue;
+                }
+                ListRow::Item(ListItem::Task(task, state)) => Item {
+                    selection: Selection::Task(task.id),
+                    title: format!("{} {}", task.id.0, task.title),
+                    state: state::of_task(app, &queue, task, state),
+                    place: queue.place(task.id),
+                },
+                ListRow::Item(ListItem::Work(work)) => Item {
+                    selection: Selection::Work(work.id),
+                    title: work.title.clone(),
+                    state: state::of_work(app, work),
+                    place: None,
+                },
             };
-            add_item(&mut rows, app, item, width);
+            // Only one row looks current.
+            let is_current = current_line.is_none() && app.selection == Some(item.selection);
+            add_item(&mut rows, app, item, is_current, width);
         }
-    }
-    let mut other = app.other_work().peekable();
-    if other.peek().is_some() {
-        add_heading(&mut rows, "Other work", width);
-    }
-    for work in other {
-        let item = Item {
-            selection: Selection::Work(work.id),
-            title: work.title.clone(),
-            state: state::of_work(app, work),
-            place: None,
-        };
-        add_item(&mut rows, app, item, width);
     }
     if rows.is_empty() {
         app.tasks_top.set(0);
@@ -82,7 +78,11 @@ pub fn draw_tasks(frame: &mut Frame<'_>, app: &App, area: Rect) -> Option<&'stat
         return None;
     }
 
-    let is_selected = |row: &Row| row.1.is_some() && row.1 == app.selection;
+    let current = match current_line {
+        Some(section) => Some(Target::Finished(section)),
+        None => app.selection.map(Target::Select),
+    };
+    let is_selected = |row: &Row| row.1.is_some() && row.1 == current;
     let start = rows.iter().position(is_selected);
     // The heading above the first task is worth more than a gap below the last one.
     let start = start.map_or(0, |start| if start <= 2 { 0 } else { start });
@@ -97,11 +97,11 @@ pub fn draw_tasks(frame: &mut Frame<'_>, app: &App, area: Rect) -> Option<&'stat
     app.tasks_top.set(first);
     let count = rows.len();
     let rows = rows.split_off(first);
-    for (row, (_, selection)) in area.rows().zip(&rows) {
-        if let Some(selection) = selection {
+    for (row, (_, target)) in area.rows().zip(&rows) {
+        if let Some(target) = target {
             // The background of the selection reaches the edge of the pane.
             let row = Rect::new(row.x, row.y, row.width + 1, 1);
-            app.hits.borrow_mut().add(row, Target::Select(*selection));
+            app.hits.borrow_mut().add(row, *target);
         }
     }
     draw_rows(
@@ -125,6 +125,35 @@ pub fn first_step(app: &App, width: usize) -> Vec<Line<'static>> {
     sentence::lines(app, &wrap(hint, width), style)
 }
 
+fn heading(app: &App, section: Section) -> &str {
+    let mut milestones = app.plan.graph.milestones.iter();
+    match section {
+        Section::Milestone(id) => {
+            let milestone = milestones.find(|milestone| milestone.id == id);
+            milestone.map_or("", |milestone| &milestone.title)
+        }
+        Section::Rest if milestones.next().is_some() => "Without a milestone",
+        Section::Rest => "Tasks",
+        Section::Other => "Other work",
+    }
+}
+
+/// The line that opens and closes the finished tasks. They are below it.
+fn finished_line(count: usize, is_open: bool, is_current: bool, width: usize) -> Line<'static> {
+    let mark = if is_current { SELECTED } else { " " };
+    let arrow = if is_open { "\u{25be}" } else { "\u{25b8}" };
+    let text = cut(
+        &format!("{arrow} {count} finished"),
+        width.saturating_sub(1),
+    );
+    let line = Line::from(vec![mark.fg(theme::ACCENT), text.fg(theme::KEY)]);
+    if is_current {
+        line.bold().bg(theme::SELECTED)
+    } else {
+        line
+    }
+}
+
 fn add_heading(rows: &mut Vec<Row>, title: &str, width: usize) {
     if !rows.is_empty() {
         rows.push((Line::default(), None));
@@ -139,15 +168,9 @@ fn section(line: Line<'static>) -> Line<'static> {
 }
 
 /// How much of a milestone is done. The bar grows in eighths of a column, like that of a worker.
-fn progress(
-    app: &App,
-    milestone: MilestoneId,
-    tasks: &[(&Task, &TaskState)],
-    width: usize,
-) -> Line<'static> {
+fn progress(app: &App, milestone: MilestoneId, listed: &Listed<'_>, width: usize) -> Line<'static> {
     const BAR: usize = 10;
-    let is_done = |(_, state): &&(&Task, &TaskState)| state.progress == Progress::Satisfied;
-    let (done, count) = (tasks.iter().filter(is_done).count(), tasks.len());
+    let (done, count) = (listed.finished, listed.count);
     // The first step is visible, and only a complete milestone has a full bar.
     let wanted = (done * BAR * 8 / count).max(usize::from(done > 0));
     let key = BarKey::Milestone(milestone);
@@ -170,7 +193,7 @@ struct Item {
 
 /// Adds a title with the symbol of the state, and below it what the state means. For what is over,
 /// the symbol is enough.
-fn add_item(rows: &mut Vec<Row>, app: &App, item: Item, width: usize) {
+fn add_item(rows: &mut Vec<Row>, app: &App, item: Item, is_current: bool, width: usize) {
     /// The words start below the title.
     const INDENT: usize = 5;
     let Item {
@@ -188,12 +211,12 @@ fn add_item(rows: &mut Vec<Row>, app: &App, item: Item, width: usize) {
         Style::new()
     };
     let mut add = |line: Line<'static>| {
-        let line = if is_selected {
+        let line = if is_current {
             line.bold().bg(theme::SELECTED)
         } else {
             line
         };
-        rows.push((line, Some(selection)));
+        rows.push((line, Some(Target::Select(selection))));
     };
     let mut spans = vec![
         mark.fg(theme::ACCENT),
@@ -237,11 +260,6 @@ fn add_item(rows: &mut Vec<Row>, app: &App, item: Item, width: usize) {
 fn first_visible(first: usize, start: usize, end: usize, count: usize, visible: usize) -> usize {
     let first = first.max((end + 1).saturating_sub(visible));
     first.min(start).min(count.saturating_sub(visible))
-}
-
-fn tasks(app: &App, milestone: Option<MilestoneId>) -> impl Iterator<Item = (&Task, &TaskState)> {
-    let tasks = app.plan.graph.tasks.iter().zip(&app.plan.states);
-    tasks.filter(move |(task, _)| task.milestone == milestone)
 }
 
 /// `title` is the whole title, if there is no room for it above.

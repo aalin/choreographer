@@ -1230,11 +1230,18 @@ fn pane_hints(app: &App, pane: Pane, has_more: bool) -> Vec<Hint> {
         ]);
         return hints;
     }
+    let line = app.focused_line().filter(|_| pane == Pane::Tasks);
+    if let Some((_, is_open)) = line {
+        hints.push(match is_open {
+            true => ("enter", "hide finished"),
+            false => ("enter", "show finished"),
+        });
+    }
     hints.extend(match pane {
         Pane::Details => details_hints(app),
         Pane::Tasks if !app.panes.is_visible(Pane::Details) => {
             let mut hints: Vec<_> = hold_hint(app).into_iter().collect();
-            if app.panes.focused() == Pane::Tasks && app.selection.is_some() {
+            if app.panes.focused() == Pane::Tasks && line.is_none() && app.selection.is_some() {
                 hints.push(("enter", "details"));
             }
             hints
@@ -1266,7 +1273,9 @@ fn details_hints(app: &App) -> Vec<Hint> {
         }
         None => {}
     }
-    hints.extend(work_hints(app));
+    // The key belongs to a line of the list as long as that is current.
+    let is_free = |hint: &Hint| hint.0 != "enter" || app.focused_line().is_none();
+    hints.extend(work_hints(app).into_iter().filter(is_free));
     hints.extend(hold_hint(app));
     hints.extend(app.model_task().map(|_| ("M", "model")));
     // The instructions say what applies now.
@@ -1413,6 +1422,7 @@ pub(crate) mod tests {
         });
         let mut app = working(vec![assignment(1, AssignmentState::Done), asking]);
         app.output.show(["> Bash: ls"]);
+        click(&mut app, " 1 finished");
         let mut terminal = Terminal::new(TestBackend::new(90, 20)).unwrap();
         terminal.draw(|frame| draw(frame, &app)).unwrap();
         let screen = terminal.backend().to_string();
@@ -1795,6 +1805,7 @@ pub(crate) mod tests {
             task.milestone = Some(MilestoneId(1));
         }
         app.plan.states[0].progress = Progress::Satisfied;
+        click(&mut app, " 1 finished");
         let shown = sized(&app, 80, 24);
         // 1 of 3 is 26 eighths of the 10 columns: three full blocks and a part.
         let bar =

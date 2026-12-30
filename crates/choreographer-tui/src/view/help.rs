@@ -558,6 +558,11 @@ const KEYS: [(&str, &[(&str, &str)]); 14] = [
                 "\u{2191} \u{2193}",
                 "select a task, or scroll the other panes",
             ),
+            (
+                "\u{25b8} 12 finished",
+                "the finished tasks of a milestone. A click, or enter or space while it is selected, \
+                 shows and hides them",
+            ),
             ("page up/down", "scroll the details, or the conversation"),
             ("< >", "hide or show the tasks, or the conversation"),
             (
