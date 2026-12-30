@@ -333,6 +333,7 @@ dependencies = [
  "choreographer-core",
  "getrandom 0.4.4",
  "pulldown-cmark",
+ "qrcode",
  "rustix",
  "serde",
  "serde_json",
@@ -1495,6 +1496,12 @@ name = "pxfm"
 version = "0.2.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "740e594f0899d249fa3a476bb2bdb6e1854ab64aa7729113a19b16db138a0a1c"
+
+[[package]]
+name = "qrcode"
+version = "0.15.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "ace1a365f55004297f2cf24acfd96d02966246ca423385273b58a7dc873ee14d"
 
 [[package]]
 name = "quick-error"

@@ -1,5 +1,5 @@
 //! Colors for the output of `choreographer web`. Only the 16 colors of the terminal are used, so
-//! that they fit light and dark themes.
+//! that they fit light and dark themes, except for the black and white of a QR code.
 
 use std::ffi::OsStr;
 use std::io::{IsTerminal, stderr, stdout};
@@ -24,6 +24,17 @@ impl Style {
     /// No colors at all.
     pub fn plain() -> Self {
         Self { on: false }
+    }
+
+    /// Colors, whatever the terminal is.
+    #[cfg(test)]
+    pub fn with_colors() -> Self {
+        Self { on: true }
+    }
+
+    /// Whether the output has colors. A QR code is only drawn then, because it is made of colors.
+    pub fn has_colors(self) -> bool {
+        self.on
     }
 
     fn new(terminal: bool) -> Self {
@@ -57,6 +68,16 @@ impl Style {
     /// The prefix of an error: red.
     pub fn error(self, text: &str) -> String {
         self.paint("31", text)
+    }
+
+    /// A row of a QR code: black modules on white, in every theme, because 16 and 231 are the
+    /// fixed colors of the 256. The colors end with the row.
+    pub fn qr_row(self, row: &str) -> String {
+        if self.on {
+            format!("\x1b[38;5;16m\x1b[48;5;231m{row}\x1b[0m")
+        } else {
+            row.to_string()
+        }
     }
 
     fn paint(self, codes: &str, text: &str) -> String {

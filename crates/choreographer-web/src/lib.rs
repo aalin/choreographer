@@ -8,6 +8,7 @@ mod markdown;
 mod messages;
 mod open;
 mod overview;
+mod qr;
 mod review;
 mod server;
 pub mod style;
@@ -21,6 +22,7 @@ use server::Site;
 use std::error::Error;
 use std::io::{self, BufRead, ErrorKind, Write};
 use std::net::{Ipv4Addr, TcpListener};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::Instant;
@@ -96,7 +98,7 @@ pub fn run(paths: &Paths, options: Options) -> Result<()> {
         (Some(program), Some(Tailscale { host, .. })) => {
             let https = https_port(host)?;
             tailscale::check_free(&program, https, port)?;
-            Some((program, https))
+            Some((program, https, format!("https://{host}")))
         }
         _ => None,
     };
@@ -153,8 +155,11 @@ pub fn run(paths: &Paths, options: Options) -> Result<()> {
     });
     // Last, when signals no longer end us at once, and it ends with this function in every case.
     let _serving = serve
-        .map(|(program, https)| {
-            let tell = move |news| tell_news(style, news);
+        .map(|(program, https, address)| {
+            // The code is shown once per start, also when Tailscale reports that it is ready again.
+            // Shared, because `tell` must be Clone.
+            let shown = Arc::new(AtomicBool::new(false));
+            let tell = move |news| tell_news(style, news, &address, &shown);
             let on_end = move |reason| drop(unserved.send(Err(reason)));
             Serving::start(&program, https, port, tell, on_end)
         })
@@ -163,10 +168,20 @@ pub fn run(paths: &Paths, options: Options) -> Result<()> {
     Ok(stopped.recv()??)
 }
 
-/// Shows what `tailscale serve` says. Unlike `println!`, it goes on without a terminal.
-fn tell_news(style: Style, news: News) {
+/// Shows what `tailscale serve` says. Unlike `println!`, it goes on without a terminal. The code
+/// for `address` comes once, after the first `News::Ready`, and is written with the rest at once.
+fn tell_news(style: Style, news: News, address: &str, shown: &AtomicBool) {
     let text = match news {
-        News::Ready => "Your phone can connect now.".to_owned(),
+        News::Ready => {
+            let mut text = "Your phone can connect now.".to_owned();
+            if !shown.swap(true, Ordering::SeqCst) {
+                let size = qr::terminal_size();
+                if let Some(code) = qr::render(address, style, size) {
+                    text = format!("{text}\nScan this to open the page on your phone:\n{code}");
+                }
+            }
+            text
+        }
         News::Message(text) => format!("{} {text}", style.dim("tailscale:")),
     };
     let _ = writeln!(io::stdout(), "{text}");

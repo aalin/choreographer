@@ -149,7 +149,7 @@ Do this once:
    ```
 
    This finds your login and the name of your computer in Tailscale, and shows both. It also runs `tailscale serve`, which passes on the page to your phone. The first time, Tailscale may ask you to allow HTTPS for your tailnet, and shows a link for it. The page goes on when you have done that.
-3. When it says that your phone can connect, open the address that it shows, such as `https://mac.tail1234.ts.net`, on your phone. Enter the code from the terminal. It works once, within 10 minutes. `enter` in the terminal shows a new one.
+3. When it says that your phone can connect, scan the QR code that it shows with your phone's camera, or open the address above it, such as `https://mac.tail1234.ts.net`, on your phone. Enter the code from the terminal. It works once, within 10 minutes. `enter` in the terminal shows a new one.
 
 After that, `choreographer web --tailscale` is enough, and your phone needs no code. `ctrl+c` ends the page and `tailscale serve` together.
 
