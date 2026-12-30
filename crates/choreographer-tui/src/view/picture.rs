@@ -151,7 +151,8 @@ fn picture(app: &App, layout: &Arc<Layout>, part: &Part, area: Rect) -> Picture 
             width: pixels(place.width, part.cell.0),
             height: pixels(place.height, part.cell.1),
             unit: (unit.0 as f32, unit.1 as f32),
-            has_titles: part.has_titles(),
+            cell: (part.cell.0 as f32, part.cell.1 as f32),
+            is_large: part.is_large(),
             cards,
             ways: ways.collect(),
             colors: Colors {

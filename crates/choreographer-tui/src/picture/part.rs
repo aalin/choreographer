@@ -12,8 +12,8 @@ const LARGEST: f64 = 1.15;
 const CLOSEST: f64 = 2.0;
 /// So much of the graph stays visible at least, in cells of the terminal.
 const LEAST: f64 = 2.0;
-/// Smaller boxes have only the number, because nobody could read the title.
-const READABLE: f64 = 0.65;
+/// Smaller boxes have no state, and their text does not get smaller until it has to.
+pub const READABLE: f64 = 0.65;
 /// The free space around a box within its cells, in columns and rows.
 const FREE: (f64, f64) = (0.3, 0.25);
 /// The free space around the whole graph, in cells of the terminal.
@@ -100,7 +100,8 @@ impl Part {
         (self.cell.0 * self.scale, self.cell.1 * self.scale)
     }
 
-    pub fn has_titles(&self) -> bool {
+    /// Whether the boxes have the state and the title below each other.
+    pub fn is_large(&self) -> bool {
         self.scale >= READABLE
     }
 

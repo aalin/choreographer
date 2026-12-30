@@ -57,9 +57,44 @@ impl Font {
         characters.map(|one| self.advance(one, size)).sum()
     }
 
+    /// Where a text has to go on in the next line: at a space, or within a word that is wider than
+    /// the room. Nothing if all of it fits. Measures only as much as needed.
+    fn end_of_line(&self, text: &str, size: f32, room: f32) -> Option<usize> {
+        let (mut width, mut space, mut was_space) = (0.0, None, false);
+        for (index, one) in text.grapheme_indices(true) {
+            let is_space = one.chars().all(char::is_whitespace);
+            if is_space && !was_space {
+                space = Some(index);
+            }
+            was_space = is_space;
+            width += self.advance(one, size);
+            if width > room && !is_space {
+                // Each line has at least one character, so that this comes to an end.
+                return Some(space.unwrap_or(index.max(one.len())));
+            }
+        }
+        None
+    }
+
+    /// A text in at most so many lines. The last one is cut if not everything fits.
+    pub fn wrap(&self, text: &str, size: f32, room: f32, most: usize) -> Vec<String> {
+        let (mut rest, mut lines) = (text.trim(), Vec::new());
+        while lines.len() + 1 < most {
+            let Some(end) = self.end_of_line(rest, size, room) else {
+                break;
+            };
+            lines.push(rest[..end].to_owned());
+            rest = rest[end..].trim_start();
+        }
+        if !rest.is_empty() {
+            lines.push(self.cut(rest, size, room));
+        }
+        lines
+    }
+
     /// As much of a text as fits.
-    pub fn cut(&self, text: &str, size: f32, room: f32) -> String {
-        if self.width(text, size) <= room {
+    fn cut(&self, text: &str, size: f32, room: f32) -> String {
+        if self.end_of_line(text, size, room).is_none() {
             return text.into();
         }
         let mut free = room - self.advance("\u{2026}", size);
@@ -175,5 +210,26 @@ mod tests {
             assert!(font.shape(text, 20.0, (0.0, 20.0)).is_some());
         }
         assert!(font.shape(" ", 20.0, (0.0, 20.0)).is_none());
+    }
+
+    #[test]
+    fn texts_wrap_at_spaces_and_only_the_last_line_is_cut() {
+        let font = Font::regular();
+        let wide = |text: &str| font.width(text, 20.0) + 0.1;
+        let wrap = |text: &str, room, most| font.wrap(text, 20.0, room, most);
+        assert_eq!(
+            wrap("Draw the graph", wide("Draw the"), 3),
+            ["Draw the", "graph"]
+        );
+        let lines = wrap("Draw the graph again and again", wide("Draw the"), 2);
+        assert_eq!(lines[0], "Draw the");
+        assert!(lines.len() == 2 && lines[1].ends_with('\u{2026}'));
+        assert_eq!(wrap("a mmmmm", wide("mmm"), 9), ["a", "mmm", "mm"]);
+        let chinese = "\u{4efb}\u{52a1}\u{56fe}\u{8868}\u{6587}";
+        let lines = wrap(chinese, wide("\u{4efb}\u{52a1}"), 9);
+        assert_eq!(lines, ["\u{4efb}\u{52a1}", "\u{56fe}\u{8868}", "\u{6587}"]);
+        // Without any room, each line still has a character.
+        assert_eq!(wrap("abc", 0.0, 3).len(), 3);
+        assert!(wrap(" ", 9.0, 3).is_empty());
     }
 }

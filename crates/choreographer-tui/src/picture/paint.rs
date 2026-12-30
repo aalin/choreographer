@@ -2,6 +2,7 @@
 //! everything that is visible, so that two equal ones have the same picture.
 
 use super::font::Font;
+use super::part::READABLE;
 use crate::graphics::Pixels;
 use tiny_skia::{
     FillRule, LineCap, LineJoin, Paint, Path, PathBuilder, Pixmap, Rect, Stroke, Transform,
@@ -17,14 +18,29 @@ const BOX_CORNER: f32 = 0.4;
 const LINE_CORNER: f32 = 0.9;
 /// The length of an arrow and half of its height, in parts of the width of a cell.
 const ARROW: (f32, f32) = (1.1, 0.55);
-/// Texts in large boxes: the size and the place below the upper edge, in parts of the height of
-/// a cell. The title is as large as the text of a terminal usually is.
-const HEADING: (f32, f32) = (0.64, 0.98);
-const TITLE: (f32, f32) = (0.72, 1.96);
+/// The size of the texts in large boxes, in parts of the height of a cell. The title is as large
+/// as the text of a terminal usually is, and never larger.
+const HEADING: f32 = 0.64;
+const TITLE: f32 = 0.72;
+/// Their lines, in parts of the height of a cell: from the upper edge to the first one and from
+/// the state to the title, between two lines of the same text, and below the last one.
+const FIRST: f32 = 0.98;
+const NEXT: f32 = 0.84;
+const BELOW: f32 = 0.48;
 /// The free space beside a text, in parts of the width of a cell.
 const BESIDE: f32 = 1.2;
-/// The number in a small box, in parts of its height.
+/// The number in the smallest boxes, in parts of their height.
 const NUMBER: f32 = 0.72;
+/// The text in small boxes is at most so large, in parts of their height.
+const SMALL: f32 = 0.64;
+/// Between two lines of a title in a small box and beside its texts, in parts of their size.
+const SMALL_NEXT: f32 = 1.2;
+const SMALL_BESIDE: f32 = 0.45;
+/// Nobody can read a title that is smaller than this, in parts of the height of a cell of the
+/// terminal and in pixels. Such boxes have only the number.
+const LEAST: (f32, f32) = (0.25, 7.5);
+/// The least room for the beginning of a title, in parts of its size: about five letters.
+const LEAST_ROOM: f32 = 2.5;
 /// The height of the digits, in parts of the size of the text.
 const DIGIT: f32 = 0.7;
 /// The colored strip of a small box, in parts of the width of a cell.
@@ -75,7 +91,10 @@ pub struct Scene {
     pub height: u32,
     /// The size of a cell of the arrangement.
     pub unit: (f32, f32),
-    pub has_titles: bool,
+    /// The size of a cell of the terminal. Texts do not grow beyond it.
+    pub cell: (f32, f32),
+    /// The boxes have the state and the title below each other.
+    pub is_large: bool,
     pub cards: Vec<Card>,
     pub ways: Vec<Way>,
     pub colors: Colors,
@@ -93,8 +112,7 @@ impl Scene {
     pub fn draw(&self) -> Option<Pixels> {
         let mut canvas = Canvas {
             pixels: Pixmap::new(self.width, self.height)?,
-            regular: Font::regular(),
-            strong: Font::strong(),
+            fonts: Fonts::new(),
         };
         // What belongs to the selected task is above the others.
         for is_related in [false, true] {
@@ -102,7 +120,7 @@ impl Scene {
             ways.for_each(|way| self.draw_way(&mut canvas, way));
         }
         for card in &self.cards {
-            match self.has_titles {
+            match self.is_large {
                 true => self.draw_large(&mut canvas, card),
                 false => self.draw_small(&mut canvas, card),
             }
@@ -156,22 +174,51 @@ impl Scene {
 
     fn draw_large(&self, canvas: &mut Canvas, card: &Card) {
         self.draw_box(canvas, card);
-        let [left, top, width, _] = card.place;
-        let (beside, row) = (BESIDE * self.unit.0, self.unit.1);
-        let room = width - 2.0 * beside;
-        let texts = [
-            (&card.heading, HEADING, true, card.color),
-            (&card.title, TITLE, card.is_selected, self.colors.text),
-        ];
-        for (text, (size, below), is_strong, color) in texts {
-            let font = match is_strong {
-                true => &canvas.strong,
-                false => &canvas.regular,
-            };
-            let text = font.cut(text, size * row, room);
-            let shape = font.shape(&text, size * row, (left + beside, top + below * row));
-            canvas.fill(shape, color);
+        let [left, top, ..] = card.place;
+        let (beside, row) = (BESIDE * self.text_unit().0, self.text_unit().1);
+        let (heading, title) = self.large_texts(&canvas.fonts, card);
+        let mut line = top + FIRST * row;
+        for text in heading {
+            let place = (left + beside, line);
+            canvas.write(&text, true, HEADING * row, place, card.color);
+            line += NEXT * row;
         }
+        line += (FIRST - NEXT) * row;
+        for text in title {
+            let place = (left + beside, line);
+            canvas.write(
+                &text,
+                card.is_selected,
+                TITLE * row,
+                place,
+                self.colors.text,
+            );
+            line += NEXT * row;
+        }
+    }
+
+    /// The size of a cell for texts, which stop growing at the size of the terminal.
+    fn text_unit(&self) -> (f32, f32) {
+        (self.unit.0.min(self.cell.0), self.unit.1.min(self.cell.1))
+    }
+
+    /// The lines of the state and of the title in a large box. The state has more than one only if
+    /// the title is complete.
+    fn large_texts(&self, fonts: &Fonts, card: &Card) -> (Vec<String>, Vec<String>) {
+        let [.., width, height] = card.place;
+        let (column, row) = self.text_unit();
+        let room = width - 2.0 * BESIDE * column;
+        // Beside the first line of each text.
+        let more = (height / row - 2.0 * FIRST - BELOW) / NEXT;
+        let more = more.max(0.0) as usize;
+        let title = fonts
+            .of(card.is_selected)
+            .wrap(&card.title, TITLE * row, room, 1 + more);
+        let left = more + 1 - title.len().max(1);
+        let heading = fonts
+            .strong
+            .wrap(&card.heading, HEADING * row, room, 1 + left);
+        (heading, title)
     }
 
     fn draw_small(&self, canvas: &mut Canvas, card: &Card) {
@@ -179,25 +226,99 @@ impl Scene {
         let [left, top, width, height] = card.place;
         let strip = STRIP * self.unit.0;
         canvas.fill(half_round([left, top, strip, height], corner), card.color);
-        let font = &canvas.strong;
+        let middle = top + height / 2.0;
+        if let Some(texts) = self.small_texts(&canvas.fonts, card) {
+            let size = texts.size;
+            let line = middle + DIGIT * size / 2.0;
+            let start = left + strip + SMALL_BESIDE * size;
+            canvas.write(&card.number, true, size, (start, line), card.color);
+            // The lines of the title are in the middle together.
+            let next = SMALL_NEXT * size;
+            let mut line = line - (texts.title.len() as f32 - 1.0) * next / 2.0;
+            for text in texts.title {
+                let place = (left + texts.beside, line);
+                canvas.write(&text, card.is_selected, size, place, self.colors.text);
+                line += next;
+            }
+            return;
+        }
+        let font = &canvas.fonts.strong;
         let room = width - strip;
         let size = NUMBER * height;
         // Long numbers have to fit as well.
         let size = size.min(size * 0.9 * room / font.width(&card.number, size).max(1.0));
         let start = left + strip + (room - font.width(&card.number, size)) / 2.0;
-        let line = top + height / 2.0 + DIGIT * size / 2.0;
-        let shape = font.shape(&card.number, size, (start, line));
-        canvas.fill(shape, card.color);
+        let place = (start, middle + DIGIT * size / 2.0);
+        canvas.write(&card.number, true, size, place, card.color);
     }
+
+    /// The texts of a small box. Nothing if it has only the number, because the title would be too
+    /// small or have too little room.
+    fn small_texts(&self, fonts: &Fonts, card: &Card) -> Option<SmallTexts> {
+        let [.., width, height] = card.place;
+        // The same size as in the smallest of the large boxes, as long as the box is high enough.
+        let size = (TITLE * READABLE as f32 * self.cell.1).min(SMALL * height);
+        if size < (LEAST.0 * self.cell.1).max(LEAST.1) {
+            return None;
+        }
+        let number = fonts.strong.width(&card.number, size);
+        let beside = STRIP * self.unit.0 + number + 2.0 * SMALL_BESIDE * size;
+        let room = width - beside - SMALL_BESIDE * size;
+        if room < LEAST_ROOM * size {
+            return None;
+        }
+        let lines = (height / (SMALL_NEXT * size)).clamp(1.0, 2.0) as usize;
+        let title = fonts
+            .of(card.is_selected)
+            .wrap(&card.title, size, room, lines);
+        Some(SmallTexts {
+            size,
+            beside,
+            title,
+        })
+    }
+}
+
+/// The number and the title in a small box.
+struct SmallTexts {
+    size: f32,
+    /// From the left edge of the box to the title.
+    beside: f32,
+    title: Vec<String>,
 }
 
 struct Canvas {
     pixels: Pixmap,
+    fonts: Fonts,
+}
+
+struct Fonts {
     regular: Font,
     strong: Font,
 }
 
+impl Fonts {
+    fn new() -> Self {
+        Self {
+            regular: Font::regular(),
+            strong: Font::strong(),
+        }
+    }
+
+    fn of(&self, is_strong: bool) -> &Font {
+        match is_strong {
+            true => &self.strong,
+            false => &self.regular,
+        }
+    }
+}
+
 impl Canvas {
+    fn write(&mut self, text: &str, is_strong: bool, size: f32, place: (f32, f32), color: Rgb) {
+        let shape = self.fonts.of(is_strong).shape(text, size, place);
+        self.fill(shape, color);
+    }
+
     fn fill(&mut self, path: Option<Path>, color: Rgb) {
         if let Some(path) = path {
             let transform = Transform::identity();
@@ -308,4 +429,78 @@ fn half_round([left, top, width, height]: [f32; 4], corner: f32) -> Option<Path>
     path.cubic_to(left, top + handle, left + handle, top, left + corner, top);
     path.close();
     path.finish()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::graph::{BOX_HEIGHT, BOX_WIDTH};
+
+    const TEXT: &str = "Highlight syntax in the review of the work and in the changes so far";
+
+    fn scene(scale: f32, is_large: bool) -> Scene {
+        let cell = (23.0, 58.0);
+        let unit = (cell.0 * scale, cell.1 * scale);
+        let card = Card {
+            place: [
+                0.0,
+                0.0,
+                (BOX_WIDTH as f32 - 0.6) * unit.0,
+                (BOX_HEIGHT as f32 - 0.5) * unit.1,
+            ],
+            number: "27".into(),
+            heading: format!("27  on hold: {}", "Starts after #190. ".repeat(20)),
+            title: TEXT.into(),
+            color: [0; 3],
+            is_selected: false,
+        };
+        Scene {
+            width: 1,
+            height: 1,
+            unit,
+            cell,
+            is_large,
+            cards: vec![card],
+            ways: Vec::new(),
+            colors: Colors {
+                card: [0; 3],
+                selected: [0; 3],
+                text: [0; 3],
+                line: [0; 3],
+                related: [0; 3],
+            },
+        }
+    }
+
+    #[test]
+    fn larger_boxes_have_more_text_of_the_same_size() {
+        let (fonts, normal, closest) = (Fonts::new(), scene(1.0, true), scene(2.0, true));
+        assert_eq!(normal.text_unit(), closest.text_unit());
+        let (heading, title) = normal.large_texts(&fonts, &normal.cards[0]);
+        assert_eq!((heading.len(), title.len()), (1, 1));
+        assert!(title[0].ends_with('\u{2026}'));
+        let (heading, title) = closest.large_texts(&fonts, &closest.cards[0]);
+        assert_eq!(title.join(" "), TEXT);
+        assert!(heading.len() > 1 && heading.last().unwrap().ends_with('\u{2026}'));
+        // The title comes before the reason of the state.
+        let between = scene(1.5, true);
+        let (heading, title) = between.large_texts(&fonts, &between.cards[0]);
+        assert_eq!((heading.len(), title.join(" ").as_str()), (1, TEXT));
+    }
+
+    #[test]
+    fn small_boxes_have_the_beginning_of_the_title_and_the_smallest_only_the_number() {
+        let fonts = Fonts::new();
+        let texts = |scale| {
+            let scene = scene(scale, false);
+            scene.small_texts(&fonts, &scene.cards[0])
+        };
+        let (high, low) = (texts(0.64).unwrap(), texts(0.3).unwrap());
+        assert_eq!((high.title.len(), low.title.len()), (2, 1));
+        assert!(low.title[0].starts_with("Highlight"));
+        // As large as in the smallest of the large boxes.
+        let large = TITLE * scene(READABLE as f32, true).text_unit().1;
+        assert!((high.size - large).abs() < 0.01 && (low.size - large).abs() < 0.01);
+        assert!(texts(0.1).is_none());
+    }
 }
