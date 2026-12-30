@@ -1,3 +1,4 @@
+/* src/base.css */
 :root {
   color-scheme: light dark;
   --text: light-dark(#1c1e21, #e6e7e9);
@@ -8,11 +9,9 @@
   --warning: light-dark(#9a5b00, #e5a73b);
   --bad: light-dark(#b3261e, #f28b82);
 }
-
 * {
   box-sizing: border-box;
 }
-
 body {
   margin: 0 auto;
   padding: 1rem max(1rem, env(safe-area-inset-right)) 2rem max(1rem, env(safe-area-inset-left));
@@ -22,61 +21,17 @@ body {
   font: 1rem/1.5 system-ui, sans-serif;
   overflow-wrap: anywhere;
 }
-
 h1 {
   margin: 0;
   font-size: 1.25rem;
 }
-
 h2 {
   margin: 0;
   font-size: 1.0625rem;
 }
-
 p {
   margin: 0.25rem 0;
 }
-
-ul {
-  margin: 1rem 0;
-  padding: 0;
-  list-style: none;
-}
-
-li {
-  margin-bottom: 0.75rem;
-  padding: 0.75rem 1rem;
-  border-radius: 0.75rem;
-  background: var(--card);
-}
-
-.old {
-  opacity: 0.6;
-}
-
-.quiet {
-  color: var(--quiet);
-  font-size: 0.875rem;
-}
-
-.good {
-  color: var(--good);
-}
-
-.warning {
-  color: var(--warning);
-}
-
-.bad {
-  color: var(--bad);
-}
-
-label {
-  display: block;
-  margin: 1.5rem 0 0.5rem;
-}
-
-/* At least 1rem, or iOS zooms in when the field gets the focus. */
 input,
 button {
   width: 100%;
@@ -88,42 +43,47 @@ button {
   background: var(--card);
   font: inherit;
 }
-
-input {
-  text-transform: uppercase;
-  letter-spacing: 0.1em;
-}
-
 button {
   margin-top: 0.75rem;
   font-weight: 600;
 }
-
 button:active {
   opacity: 0.6;
 }
-
 button:disabled {
   opacity: 0.6;
 }
 
-li:has(> a) {
-  padding: 0;
-}
-
-li > a {
+/* src/pairing.module.css */
+.pairing_label {
   display: block;
-  padding: 0.75rem 1rem;
-  color: inherit;
-  text-decoration: none;
+  margin: 1.5rem 0 0.5rem;
+}
+.pairing_code {
+  text-transform: uppercase;
+  letter-spacing: 0.1em;
 }
 
-li > a:active {
+/* src/states.module.css */
+.states_good {
+  color: var(--good);
+}
+.states_warning {
+  color: var(--warning);
+}
+.states_bad {
+  color: var(--bad);
+}
+.states_quiet {
+  color: var(--quiet);
+  font-size: 0.875rem;
+}
+.states_old {
   opacity: 0.6;
 }
 
-/* Large enough for a finger. */
-.back {
+/* src/project.module.css */
+.project_back {
   display: inline-flex;
   align-items: center;
   min-width: 2.75rem;
@@ -131,12 +91,36 @@ li > a:active {
   color: var(--quiet);
   text-decoration: none;
 }
-
-section {
+.project_state {
   margin: 1rem 0;
 }
 
-section button {
+/* src/run-button.module.css */
+.run_button_run {
+  margin: 1rem 0;
+}
+.run_button_button {
   min-height: 4rem;
   font-size: 1.125rem;
+}
+
+/* src/projects.module.css */
+.projects_list {
+  margin: 1rem 0;
+  padding: 0;
+  list-style: none;
+}
+.projects_item {
+  margin-bottom: 0.75rem;
+  border-radius: 0.75rem;
+  background: var(--card);
+}
+.projects_link {
+  display: block;
+  padding: 0.75rem 1rem;
+  color: inherit;
+  text-decoration: none;
+}
+.projects_link:active {
+  opacity: 0.6;
 }

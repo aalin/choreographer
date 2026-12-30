@@ -1,7 +1,9 @@
 import { useEffect, useState } from "preact/hooks";
 import { useLive } from "./live";
 import { addressOf, showProject } from "./route";
-import { nameOf, STATES, status } from "./status";
+import * as styles from "./projects.module.css";
+import * as states from "./states.module.css";
+import { COLORS, nameOf, STATES, status } from "./status";
 import type { Project } from "./types";
 
 export function Projects({ onNotPaired }: { onNotPaired: () => void }) {
@@ -14,9 +16,9 @@ export function Projects({ onNotPaired }: { onNotPaired: () => void }) {
   return (
     <main>
       <h1>Choreographer</h1>
-      <p class={kind} role="status">{text}</p>
+      <p class={COLORS[kind]} role="status">{text}</p>
       {projects?.length === 0 && <p>No projects yet.</p>}
-      <ul class={kind === "good" ? "" : "old"}>
+      <ul class={`${styles.list} ${kind === "good" ? "" : states.old}`}>
         {projects?.map((project) => <ProjectItem key={project.id} project={project} />)}
       </ul>
     </main>
@@ -30,14 +32,14 @@ function ProjectItem({ project }: { project: Project }) {
     showProject(project.id);
   };
   return (
-    <li>
-      <a href={addressOf(project.id)} onClick={open}>
+    <li class={styles.item}>
+      <a class={styles.link} href={addressOf(project.id)} onClick={open}>
         <h2>{nameOf(project)}</h2>
-        <p class={kind}>
+        <p class={COLORS[kind]}>
           {state}, {project.runs} of {project.max_workers} workers
         </p>
-        <p class="quiet">{project.path}</p>
-        {project.problem && <p class="bad">{project.problem}</p>}
+        <p class={COLORS.quiet}>{project.path}</p>
+        {project.problem && <p class={COLORS.bad}>{project.problem}</p>}
       </a>
     </li>
   );

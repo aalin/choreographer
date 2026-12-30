@@ -1,0 +1,66 @@
+/* What is the same everywhere. The styles of one part are in the module next to its component. */
+
+:root {
+  color-scheme: light dark;
+  --text: light-dark(#1c1e21, #e6e7e9);
+  --quiet: light-dark(#5c6168, #a2a7ae);
+  --background: light-dark(#f5f5f6, #17181a);
+  --card: light-dark(#ffffff, #222427);
+  --good: light-dark(#1a7f37, #57c273);
+  --warning: light-dark(#9a5b00, #e5a73b);
+  --bad: light-dark(#b3261e, #f28b82);
+}
+
+* {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0 auto;
+  padding: 1rem max(1rem, env(safe-area-inset-right)) 2rem max(1rem, env(safe-area-inset-left));
+  max-width: 40rem;
+  color: var(--text);
+  background: var(--background);
+  font: 1rem/1.5 system-ui, sans-serif;
+  overflow-wrap: anywhere;
+}
+
+h1 {
+  margin: 0;
+  font-size: 1.25rem;
+}
+
+h2 {
+  margin: 0;
+  font-size: 1.0625rem;
+}
+
+p {
+  margin: 0.25rem 0;
+}
+
+/* At least 1rem, or iOS zooms in when the field gets the focus. */
+input,
+button {
+  width: 100%;
+  min-height: 3rem;
+  padding: 0.5rem 1rem;
+  border: 1px solid var(--quiet);
+  border-radius: 0.75rem;
+  color: inherit;
+  background: var(--card);
+  font: inherit;
+}
+
+button {
+  margin-top: 0.75rem;
+  font-weight: 600;
+}
+
+button:active {
+  opacity: 0.6;
+}
+
+button:disabled {
+  opacity: 0.6;
+}
