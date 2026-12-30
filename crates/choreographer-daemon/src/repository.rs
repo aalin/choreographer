@@ -5,7 +5,17 @@ use choreographer_client::start;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-/// Returns the canonical root of the repository that contains `path`.
+/// How to make the first commit. The indented lines are commands.
+const FIRST_COMMIT: &str = "\
+Look at `git status` first, and put secrets and large files into .gitignore. Then run:
+    git add .
+    git commit -m \"Start\"
+If the directory is empty, run this instead:
+    git commit --allow-empty -m \"Start\"";
+
+/// Returns the canonical root of the repository that contains `path`. An error says the reason in
+/// its first line. Then come the commands that help, each on an indented line of its own, which
+/// the TUI sets apart.
 pub fn resolve(path: &Path) -> Result<PathBuf> {
     let shown = path.display();
     if !path.is_dir() {
@@ -18,12 +28,13 @@ pub fn resolve(path: &Path) -> Result<PathBuf> {
     }
     let root = git(path, &["rev-parse", "--show-toplevel"])?.ok_or_else(|| {
         Error(format!(
-            "{shown} is not in a git repository. Run `git init` and make a first commit."
+            "{shown} is not in a git repository.\nCreate one:\n    git init\n\
+             Each worker starts from a commit, so make a first one. {FIRST_COMMIT}"
         ))
     })?;
     if git(path, &["rev-parse", "--verify", "--quiet", "HEAD"])?.is_none() {
         return Err(Error(format!(
-            "{root} has no commits yet. Workers need a commit to start from."
+            "{root} has no commit yet, and each worker starts from a commit.\n{FIRST_COMMIT}"
         )));
     }
     Ok(Path::new(&root).canonicalize()?)
@@ -110,9 +121,29 @@ pub(crate) mod tests {
         let temp = tempfile::tempdir().unwrap();
         let message = |path: &Path| resolve(path).unwrap_err().to_string();
 
-        assert!(message(&temp.path().join("missing")).contains("is not a directory"));
-        assert!(message(temp.path()).contains("not in a git repository"));
+        let commands = |text: &str| -> Vec<String> {
+            let indented = text.lines().filter_map(|line| line.strip_prefix("    "));
+            indented.map(str::to_owned).collect()
+        };
+        let commit = [
+            "git add .",
+            "git commit -m \"Start\"",
+            "git commit --allow-empty -m \"Start\"",
+        ];
+
+        let missing = message(&temp.path().join("missing"));
+        assert!(missing.ends_with("is not a directory"), "{missing}");
+        let outside = message(temp.path());
+        let reason = outside.lines().next().unwrap();
+        assert!(reason.ends_with("is not in a git repository."), "{outside}");
+        assert_eq!(commands(&outside), [&["git init"], &commit[..]].concat());
         run_git(temp.path(), &["init", "--quiet"]);
-        assert!(message(temp.path()).contains("has no commits yet"));
+        let empty = message(temp.path());
+        let reason = empty.lines().next().unwrap();
+        assert!(reason.contains("has no commit yet"), "{empty}");
+        assert_eq!(commands(&empty), commit);
+        for text in [outside, empty] {
+            assert!(text.contains("`git status`") && text.contains(".gitignore"));
+        }
     }
 }

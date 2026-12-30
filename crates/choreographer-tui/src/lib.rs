@@ -412,6 +412,7 @@ fn run_in(paths: &Paths, client: Client, mut app: App, notifier: &mut Notifier) 
                     });
                 }
                 Action::Send(command) => {
+                    let opens = matches!(command, Command::Open { .. });
                     let stops = matches!(command, Command::Stop { .. });
                     let tells = matches!(
                         command,
@@ -424,6 +425,9 @@ fn run_in(paths: &Paths, client: Client, mut app: App, notifier: &mut Notifier) 
                     let reads_context = matches!(command, Command::ReadContext { .. });
                     // A failure here also ends the listening thread, which reports it.
                     let sent = sender.as_mut().and_then(|sender| sender.send(command).ok());
+                    if opens {
+                        app.open_requested(sent);
+                    }
                     if stops {
                         app.stop_request = sent;
                     }

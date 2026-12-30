@@ -10,13 +10,15 @@ It is an early version for macOS. See [docs/architecture.md](docs/architecture.m
 
 ## Start
 
-You need git 2.38 or newer, Rust and a login for Claude Code or Codex. Claude Code is the default, see [Settings](#settings).
+You need git 2.38 or newer, Rust and a login for Claude Code or Codex. Claude Code is the default, see [Settings](#settings). Your project must be a git repository with at least one commit, because each worker starts from a commit.
 
 ```sh
 cargo install --path crates/choreographer
 cd your-project
 choreographer
 ```
+
+If the directory cannot be opened, the screen says why and shows the commands that help. Run them in another terminal, then press `r` to try again.
 
 - `m` writes to the planner. It proposes a plan. `o` shows the proposal, and `a` accepts it.
 - The top of the screen says what goes on. **NEEDS YOU** has a button for every decision that waits for you. It pulses softly while something waits, flashes when something new arrives, and stays still while you have one of the decisions open or write a text. It only does so with 24-bit colors. **NOW** says what each running agent does, or why nothing runs. For a worker that reports its progress this is its current step, such as `Task 3: 3/6 Write the tests`. If a worker is free although there are tasks to start, it also says why. Click an item to go there. If not all fit, `+2 more` shows the others.

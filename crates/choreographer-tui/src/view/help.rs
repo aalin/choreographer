@@ -328,6 +328,11 @@ const KEYS: [(&str, &[(&str, &str)]); 14] = [
             ),
             ("S", "stop all work and leave"),
             (
+                "r",
+                "while the screen says that the directory cannot be opened: try again, after you did \
+                 in another terminal what it says",
+            ),
+            (
                 "t",
                 "allow the commands of the project, after you have seen all of them. The button \
                  does the same, but asks once more",

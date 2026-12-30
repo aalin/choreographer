@@ -19,6 +19,7 @@ mod idle;
 mod instructions;
 mod model;
 mod models;
+mod opening;
 pub mod output;
 mod plan;
 mod pointed;
@@ -116,6 +117,21 @@ fn draw_screen(frame: &mut Frame<'_>, app: &App) {
         help::draw_help(frame, app, body);
         draw_footer(frame, app, footer);
         find::draw_find(frame, app);
+        decision::draw_box(frame, app);
+        return;
+    }
+    if let Some(failed) = &app.opening.failed {
+        app.slides.stop(&app.panes);
+        let [header, body, footer] = Layout::vertical([
+            Constraint::Length(1),
+            Constraint::Fill(1),
+            Constraint::Length(footer_height),
+        ])
+        .areas(area);
+        status::draw_header(frame, app, header);
+        opening::draw_failed(frame, app, failed, body);
+        draw_footer(frame, app, footer);
+        themes::draw_themes(frame, app);
         decision::draw_box(frame, app);
         return;
     }
@@ -1140,6 +1156,9 @@ fn form_hints(app: &App, form: &Form) -> Vec<Hint> {
 
 /// The keys that work everywhere, the most important first.
 fn hints(app: &App) -> Vec<Hint> {
+    if let Some(failed) = &app.opening.failed {
+        return opening::hints(app, failed);
+    }
     let mut hints = Vec::new();
     if app.connection == Connection::DaemonStopped {
         hints.push(("r", "start the daemon"));

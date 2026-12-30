@@ -437,7 +437,10 @@ pub fn draw_header(frame: &mut Frame<'_>, app: &App, area: Rect) {
     let short = vec![style::key("/").bg(theme::BUTTON)];
     let mut buttons = [long, short].into_iter().filter(|button| {
         let left = free.saturating_sub(columns(button));
-        columns(button) <= free && (limits.is_empty() || limits.iter().any(|l| l.width() < left))
+        // Without a project, there is nothing to find.
+        app.opening.failed.is_none()
+            && columns(button) <= free
+            && (limits.is_empty() || limits.iter().any(|l| l.width() < left))
     });
     let find = buttons.next().unwrap_or_default();
     let find_width = columns(&find);

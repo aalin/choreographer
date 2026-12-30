@@ -12,6 +12,7 @@ pub mod images;
 pub mod instructions;
 pub mod linked;
 pub mod models;
+pub mod opening;
 mod pause;
 pub mod place;
 pub mod pointer;
@@ -32,6 +33,7 @@ use self::files::FileList;
 use self::finding::{Find, opens_find};
 use self::ideas::Ideas;
 use self::linked::Linked;
+use self::opening::Opening;
 use self::place::Place;
 use self::pointer::Pointer;
 use self::ready::Ready;
@@ -462,6 +464,7 @@ pub struct App {
     pub zone: TimeZone,
     /// The request that stops the project before the TUI closes.
     pub stop_request: Option<u64>,
+    pub opening: Opening,
 }
 
 impl App {
@@ -548,6 +551,7 @@ impl App {
             clock: now,
             zone: TimeZone::system(),
             stop_request: None,
+            opening: Opening::default(),
         }
     }
 
@@ -559,6 +563,7 @@ impl App {
 
     /// Asks for what the middle pane shows now, and starts new content at its beginning.
     fn settle(&mut self) -> Vec<Action> {
+        self.check_opening();
         self.check_choices();
         self.check_models();
         self.check_approach();
@@ -642,6 +647,7 @@ impl App {
                 self.pointer.follow(&mouse);
                 self.mouse(mouse)
             }
+            Message::Paste(_) if self.opening.failed.is_some() => Vec::new(),
             Message::Paste(text) if self.find.is_some() => {
                 self.find_paste(&text);
                 Vec::new()
@@ -671,12 +677,11 @@ impl App {
                 // A mistake in the file of the themes has nothing to do with the connection.
                 let mistake = self.themes.mistake.as_ref();
                 self.notice = self.notice.take().filter(|text| Some(text) == mistake);
-                vec![Action::Send(Command::Open {
-                    path: self.path.clone(),
-                })]
+                self.open_project()
             }
             Message::Disconnected => {
                 self.stop_request = None;
+                self.opening.disconnected();
                 self.talks_mut().for_each(Conversation::lose_sent);
                 self.lose_moves();
                 self.lose_messages();
@@ -731,6 +736,9 @@ impl App {
         }
         if self.theme_list.is_some() {
             return self.theme_key(key);
+        }
+        if self.opening.failed.is_some() {
+            return self.opening_key(key);
         }
         if self.files.is_some() {
             return self.files_key(key);
@@ -1991,6 +1999,10 @@ impl App {
         if self.confirming.is_some() {
             return;
         }
+        if self.opening.failed.is_some() && !self.help {
+            scroll(&self.details_scroll, y);
+            return;
+        }
         let has_details = self.hits.get_mut().scrollbars.has_details();
         match area {
             Some(Area::Help) => scroll(&self.help_scroll, y),
@@ -2831,6 +2843,9 @@ impl App {
             Reply::Error { message } => Some(message.as_str()),
             _ => None,
         };
+        if self.open_failed(id, problem) {
+            return Vec::new();
+        }
         if self.move_answered(id, problem) || self.message_answered(id, problem) {
             return Vec::new();
         }
@@ -2857,6 +2872,7 @@ impl App {
                 self.refused();
             }
             Reply::Opened(opened) => {
+                self.opening.failed = None;
                 // Anything can have happened in the meantime.
                 self.after = None;
                 self.glides.stop();

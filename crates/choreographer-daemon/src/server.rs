@@ -439,7 +439,7 @@ impl State {
                 let project = self
                     .store
                     .find_project(&from)?
-                    .ok_or_else(|| unknown(&from))?;
+                    .ok_or_else(|| Error(format!("{} is not a known project", from.display())))?;
                 if from.exists() {
                     return Err(Error(format!("{} still exists", from.display())));
                 }
@@ -1937,7 +1937,10 @@ fn short(text: &str) -> String {
 }
 
 fn unknown(path: &Path) -> Error {
-    Error(format!("{} is not a known project", path.display()))
+    Error(format!(
+        "{} was never opened in Choreographer. Run `choreographer` there first.",
+        path.display()
+    ))
 }
 
 /// Writes messages until the connection is removed or the client stops reading.
