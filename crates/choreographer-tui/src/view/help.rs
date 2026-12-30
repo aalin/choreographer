@@ -397,6 +397,25 @@ const KEYS: [(&str, &[(&str, &str)]); 14] = [
                 "close the idea without tasks, after a question, and open it again",
             ),
             (
+                "a",
+                "answer its open question with the same list as for the planner. tab goes to the next \
+                 question, and X dismisses one without an answer",
+            ),
+            (
+                "d",
+                "let the agent decide the rest, after a question: it decides what is open and drafts \
+                 the tasks. Nothing is in the plan yet",
+            ),
+            (
+                "\u{2713} ... (you)",
+                "a decision, and who made it: you or the agent. [ and ] scroll the questions and \
+                 decisions",
+            ),
+            (
+                "v",
+                "in a small window, switch between the conversation and the questions and decisions",
+            ),
+            (
                 "page up/down",
                 "scroll the conversation. G goes to its newest messages",
             ),

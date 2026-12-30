@@ -570,6 +570,17 @@ fn with_bar(mut lines: Vec<Line<'static>>, color: theme::Color) -> Vec<Line<'sta
     lines
 }
 
+/// Puts something before the first line of a text, and moves the others as far to the right.
+fn with_lead(mut lines: Vec<Line<'static>>, lead: Span<'static>) -> Vec<Line<'static>> {
+    let empty = " ".repeat(lead.width());
+    let mut lead = Some(lead);
+    for line in &mut lines {
+        let lead = lead.take().unwrap_or_else(|| empty.clone().into());
+        line.spans.insert(0, decoration(lead));
+    }
+    lines
+}
+
 fn form_title(app: &App, form: &Form) -> String {
     match &form.purpose {
         Purpose::Message => " Write to the planner ".into(),
@@ -622,9 +633,11 @@ fn form_title(app: &App, form: &Form) -> String {
                 1 => String::new(),
                 _ => format!(", question {} of {count}", topic + 1),
             };
-            let whom = asked
-                .work()
-                .map_or("the planner".into(), |work| app.name(work));
+            let planner = match asked {
+                Asked::Idea(..) => "the agent",
+                _ => "the planner",
+            };
+            let whom = asked.work().map_or(planner.into(), |work| app.name(work));
             let also = match (asked, count, writing) {
                 (Asked::Approach(..), 1, Writing::Own) => ". It approves the approach",
                 _ => "",
@@ -745,7 +758,8 @@ fn form_color(form: &Form) -> theme::Color {
 fn message_form(app: &App) -> Option<(&Form, bool)> {
     let form = app.form.as_ref().filter(|form| {
         // Other forms are only there if they have no place of their own.
-        form.purpose == Purpose::Message || !app.shows_details()
+        let is_beside = app.ideas.is_open() && matches!(form.purpose, Purpose::Answer { .. });
+        form.purpose == Purpose::Message || !app.shows_details() && !is_beside
     });
     let draft = || Some((app.draft(&app.message_purpose())?, false));
     form.map(|form| (form, true)).or_else(draft)
@@ -831,7 +845,9 @@ fn notes(app: &App) -> Vec<Note> {
                 matches!(draft.purpose, Purpose::Answer { asked, .. } if asked == Asked::Planner(id))
             });
             let note = form.map(|form| note("answer", form, 'a'));
-            notes.extend(note.or_else(|| app.has_planner_choice(id).then(unsent_choice)));
+            notes.extend(
+                note.or_else(|| app.has_choice_for(Asked::Planner(id)).then(unsent_choice)),
+            );
         } else if matches!(
             app.view(),
             View::Output | View::SoFar | View::Progress | View::Approach | View::Instructions

@@ -84,6 +84,7 @@ fn waiting(app: &App) -> Vec<Waiting> {
             Kind::Question => "Question",
             Kind::Approach => "Approach",
             Kind::PlannerQuestion => "Planner asks",
+            Kind::IdeaQuestion => "Idea asks",
             Kind::Review => "Review",
             Kind::Failure => "Failed",
         };

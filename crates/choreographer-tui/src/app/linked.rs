@@ -21,7 +21,8 @@ impl App {
     fn links(&self) -> Vec<(Position, Color)> {
         let pane = self.panes.focused();
         let is_inside = |area| match area {
-            Some(Area::Idea) => true,
+            Some(Area::Idea | Area::Settled) => true,
+            Some(Area::Question | Area::Options) if self.ideas.is_open() => true,
             _ if self.ideas.is_open() => false,
             Some(Area::Pane(one)) => one == pane,
             Some(Area::Question | Area::Options) => pane == Pane::Details,

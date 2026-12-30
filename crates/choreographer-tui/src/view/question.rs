@@ -60,10 +60,8 @@ pub fn text_lines(
     lines
 }
 
-/// Draws the list at the top of the middle pane, and returns what is left below it.
-pub fn draw_list(frame: &mut Frame<'_>, app: &App, kept: &Kept, area: Rect) -> Rect {
-    let is_approach = matches!(kept.asked, Asked::Approach(..));
-    let setting = Setting {
+fn setting<'a>(app: &'a App, kept: &Kept) -> Setting<'a> {
+    Setting {
         markdown: &app.markdown,
         hits: &app.hits,
         selecting: &app.selecting,
@@ -71,8 +69,24 @@ pub fn draw_list(frame: &mut Frame<'_>, app: &App, kept: &Kept, area: Rect) -> R
         over: kept.over,
         unfinished: app.unfinished(kept),
         is_writing: app.form.is_some(),
-        approves: is_approach,
+        approves: matches!(kept.asked, Asked::Approach(..)),
+    }
+}
+
+/// Whether the whole list fits into a place, while the user does not write.
+pub fn fits(app: &App, kept: &Kept, area: Rect) -> bool {
+    let setting = Setting {
+        is_writing: false,
+        ..setting(app, kept)
     };
+    let width = super::from_edge(area).width + 1;
+    arrange(&setting, &kept.choice, width).height() <= area.height.into()
+}
+
+/// Draws the list at the top of a pane, and returns what is left below it.
+pub fn draw_list(frame: &mut Frame<'_>, app: &App, kept: &Kept, area: Rect) -> Rect {
+    let is_approach = matches!(kept.asked, Asked::Approach(..));
+    let setting = setting(app, kept);
     // From the edge of the pane to the scrollbar.
     let wide = super::from_edge(area);
     let wide = Rect::new(wide.x, wide.y, wide.width + 1, wide.height);

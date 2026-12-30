@@ -6,6 +6,7 @@ use super::style::{self, CURRENT, Look};
 use super::{cut, key, ready, wrap};
 use crate::app::choosing::{self, Asked, Kept};
 use crate::app::decision::{After, Decided};
+use crate::app::ideas::Idea;
 use crate::app::{App, Confirm, Decision, Kind, View, title_of};
 use crate::form::Purpose;
 use crate::mouse::Target;
@@ -90,6 +91,7 @@ pub fn name(decision: &Decision) -> (String, Color) {
     let (what, color) = match decision.kind {
         Kind::Proposal => ("\u{25c6} New plan", theme::NEEDS_YOU),
         Kind::PlannerQuestion => ("? Planner", theme::NEEDS_YOU),
+        Kind::IdeaQuestion => ("? Idea", theme::NEEDS_YOU),
         Kind::Question => ("? Answer", theme::NEEDS_YOU),
         Kind::Approach => ("\u{25c6} Approach", theme::NEEDS_YOU),
         Kind::Review => ("\u{25c6} Review", theme::NEEDS_YOU),
@@ -121,6 +123,11 @@ pub fn question_title(app: &App, kept: &Kept) -> String {
             let parts: Vec<_> = topics.map(|one| Part::new(&one.question, &[])).collect();
             let name = choosing::title(&parts);
             (Kind::PlannerQuestion, name, Target::Question(id))
+        }
+        Asked::Idea(id, _) => {
+            let idea = app.ideas.chosen().filter(|idea| idea.summary.id == id);
+            let name = idea.map(Idea::title).unwrap_or_default();
+            (Kind::IdeaQuestion, name, Target::IdeaQuestion(id, None))
         }
     };
     title(&Decision {
@@ -166,6 +173,8 @@ fn target(confirm: &Confirm) -> Option<Target> {
         | Confirm::Quit
         | Confirm::Open(_)
         | Confirm::CloseIdea(_)
+        | Confirm::DismissInIdea(..)
+        | Confirm::DecideRest(_)
         | Confirm::RemoveImage(..)
         | Confirm::Trust(_)
         | Confirm::Promote { .. } => None,
@@ -254,6 +263,19 @@ fn question(app: &App, confirm: &Confirm) -> Place {
             theme::NEEDS_YOU,
             ("Yes, close it", Look::Plain),
             "No, keep it open",
+        ),
+        Confirm::DismissInIdea(..) => drops(
+            "Dismiss this question without an answer? The agent is told.".into(),
+            "Yes, dismiss it",
+            "No, keep it",
+        ),
+        Confirm::DecideRest(_) => (
+            "Let the agent decide the rest? This ends the discussion: the agent withdraws its \
+             questions, decides what is open and drafts the tasks. Nothing is in the plan yet."
+                .into(),
+            theme::NEEDS_YOU,
+            ("Yes, decide the rest", Look::Likely),
+            "No, go on",
         ),
         Confirm::RemoveImage(task, image) => {
             let images = app.plan.graph.task(*task).map(|task| &task.images);
@@ -401,6 +423,7 @@ fn what(app: &App, decision: &Decision) -> String {
     match decision.kind {
         Kind::Proposal => "read a new plan".into(),
         Kind::PlannerQuestion => "answer the planner".into(),
+        Kind::IdeaQuestion => "answer a question about an idea".into(),
         Kind::Question => format!("answer {name}"),
         Kind::Approach => format!("read the approach for {name}"),
         Kind::Review => format!("review {name}"),

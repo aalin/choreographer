@@ -36,6 +36,8 @@ pub enum Scrolled {
     Ready,
     /// The list of ideas.
     Ideas,
+    /// The questions and decisions of an idea.
+    Settled,
     /// The list of the changed files.
     Files,
     /// The text box in which the user writes, and the unsent message to the planner.
@@ -297,6 +299,11 @@ impl App {
             }
             Scrolled::Ready => self.show_ready_line(line),
             Scrolled::Ideas => self.ideas.top.set(line),
+            Scrolled::Settled => {
+                if let Some(idea) = self.ideas.chosen() {
+                    idea.settled_top.set(line);
+                }
+            }
             Scrolled::Files => self.show_file_line(line),
             Scrolled::Form => {
                 if let Some(form) = &self.form {

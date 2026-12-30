@@ -1,6 +1,6 @@
 //! Why agents do not work: nothing runs, or some workers are free. All rules about this are here.
 
-use crate::app::{App, is_running, is_with_planner};
+use crate::app::{App, Kind, is_running, is_with_planner};
 use crate::queue::Queue;
 use choreographer_core::assignment::{Assignment, AssignmentState};
 use choreographer_core::graph::{Progress, Readiness, TaskId};
@@ -186,7 +186,10 @@ pub fn nothing_runs(app: &App) -> String {
         _ if app.assignments.iter().any(waits_for_merge) => {
             "Nothing runs yet. Approved work is merged next."
         }
-        _ if !app.decisions().is_empty() => "Nothing runs: everything waits for you. Press o.",
+        // No task waits for the question of an idea.
+        _ if (app.decisions().iter()).any(|one| one.kind != Kind::IdeaQuestion) => {
+            "Nothing runs: everything waits for you. Press o."
+        }
         Some(Why::NoInstructions(_)) => {
             "Nothing runs: no task has instructions yet. Press m and ask the planner."
         }

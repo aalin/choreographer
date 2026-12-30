@@ -1,6 +1,7 @@
 //! Ideas that the user discusses before any task exists. Each has a conversation of its own.
 //! `view/ideas.rs` draws them, and covers the panes with it.
 
+use super::choosing::Asked;
 use super::conversation::Conversation;
 use super::images::Place;
 use super::{Action, App, Confirm};
@@ -8,8 +9,9 @@ use crate::form::{Form, Purpose};
 use crate::links::Links;
 use choreographer_client::images::Draft;
 use choreographer_core::assignment::Question;
-use choreographer_core::idea::{self, Idea as Whole, IdeaId, IdeaState, IdeaSummary};
+use choreographer_core::idea::{self, Decision, Idea as Whole, IdeaId, IdeaState, IdeaSummary};
 use choreographer_core::protocol::{ChatMessage, Command, PlannerNow, Speaker};
+use choreographer_core::question::QuestionId;
 use ratatui::crossterm::event::KeyCode;
 use std::cell::Cell;
 
@@ -17,6 +19,8 @@ use std::cell::Cell;
 const COMMAND: &str = "/plan";
 /// How far `page up` and `page down` go.
 const PAGE: isize = 10;
+/// What the user says to the agent to end the discussion. Its instructions explain what follows.
+const DECIDE_REST: &str = "Decide the rest.";
 
 /// How much the TUI knows of a conversation.
 #[derive(Debug, Default, PartialEq, Eq)]
@@ -37,9 +41,56 @@ pub struct Idea {
     pub reading: Reading,
     /// The agent has written something that the user has not looked at.
     pub is_new: bool,
+    /// What was settled, the oldest first.
+    pub decisions: Vec<Decision>,
+    /// The question that the keys are about. Without it, or if it is over, it is the oldest one.
+    question: Option<QuestionId>,
+    /// The first visible line of the questions and decisions.
+    pub settled_top: Cell<usize>,
+    /// The current question has to be moved into view.
+    pub reveal_question: Cell<bool>,
 }
 
 impl Idea {
+    fn new(summary: IdeaSummary, links: Links) -> Self {
+        Self {
+            summary,
+            talk: Conversation::new(links),
+            reading: Reading::Needed,
+            is_new: false,
+            decisions: Vec::new(),
+            question: None,
+            settled_top: Cell::default(),
+            reveal_question: Cell::default(),
+        }
+    }
+
+    pub fn title(&self) -> String {
+        match self.summary.title.as_str() {
+            "" => format!("Idea {}", self.summary.id.0),
+            title => title.into(),
+        }
+    }
+
+    /// The questions that the user can answer, the oldest first.
+    pub fn questions(&self) -> &[Question] {
+        match self.is_open() {
+            true => &self.talk.questions,
+            false => &[],
+        }
+    }
+
+    pub fn current_question(&self) -> Option<QuestionId> {
+        let mut questions = self.questions().iter();
+        let chosen = questions.find(|one| Some(one.id) == self.question);
+        chosen.or(self.questions().first()).map(|one| one.id)
+    }
+
+    /// Whether there is something to show beside the conversation.
+    fn has_settled(&self) -> bool {
+        !self.questions().is_empty() || !self.decisions.is_empty()
+    }
+
     pub fn is_open(&self) -> bool {
         self.summary.state == IdeaState::Open
     }
@@ -65,6 +116,16 @@ pub struct Ideas {
     hides_talk: bool,
     /// There is only room for one of them. Drawing sets it.
     pub is_narrow: Cell<bool>,
+    /// The questions and decisions have no column of their own, so a switch leads to them. Drawing
+    /// sets it.
+    pub has_switch: Cell<bool>,
+    /// They are there instead of the conversation, if there is a switch.
+    is_switched: bool,
+    /// The open list for an answer did not fit into the column, so it stays in the place of the
+    /// conversation. Drawing sets it.
+    pub list_covers: Cell<bool>,
+    /// The user wants to answer a question of this idea, as soon as it has been read.
+    asks_for: Option<IdeaId>,
     /// The first visible line of the list.
     pub top: Cell<usize>,
     /// The chosen idea has to be moved into view.
@@ -92,6 +153,44 @@ impl Ideas {
 
     pub fn shows_talk(&self) -> bool {
         !self.is_narrow.get() || !self.hides_talk
+    }
+
+    /// Whether the user sees this idea, and not only its name.
+    pub fn shows(&self, id: IdeaId) -> bool {
+        self.is_open && self.chosen == Some(id) && self.shows_talk()
+    }
+
+    /// Whether the idea on the screen has questions or decisions.
+    pub fn has_settled(&self) -> bool {
+        self.chosen().is_some_and(Idea::has_settled)
+    }
+
+    /// Whether they are in the place of the conversation.
+    pub fn shows_settled(&self) -> bool {
+        self.has_switch.get() && self.is_switched && self.has_settled()
+    }
+
+    /// Scrolls the questions and decisions.
+    pub(super) fn scroll_settled(&self, step: isize) {
+        if let Some(idea) = self.chosen() {
+            super::scroll(&idea.settled_top, step);
+        }
+    }
+
+    /// The question of an idea, if the user can answer it.
+    pub(super) fn question(&self, idea: IdeaId, id: QuestionId) -> Option<&Question> {
+        let mut questions = self.find(idea)?.questions().iter();
+        questions.find(|one| one.id == id)
+    }
+
+    /// Makes room for the list with the answers to this question of the chosen idea.
+    pub(super) fn show_question(&mut self, id: QuestionId) {
+        self.hides_talk = false;
+        self.list_covers.set(false);
+        let chosen = self.chosen;
+        if let Some(idea) = chosen.and_then(|chosen| self.find_mut(chosen)) {
+            idea.question = Some(id);
+        }
     }
 
     pub fn chosen(&self) -> Option<&Idea> {
@@ -180,12 +279,7 @@ impl Ideas {
                 idea
             }
             None => {
-                self.all.push(Idea {
-                    summary,
-                    talk: Conversation::new(self.links.clone()),
-                    reading: Reading::Needed,
-                    is_new: false,
-                });
+                self.all.push(Idea::new(summary, self.links.clone()));
                 self.all.last_mut().expect("it was just added")
             }
         };
@@ -197,6 +291,12 @@ impl Ideas {
     pub(super) fn questions_changed(&mut self, id: IdeaId, questions: Vec<Question>) {
         if let Some(idea) = self.find_mut(id) {
             idea.talk.questions = questions;
+        }
+    }
+
+    pub(super) fn decisions_changed(&mut self, id: IdeaId, decisions: Vec<Decision>) {
+        if let Some(idea) = self.find_mut(id) {
+            idea.decisions = decisions;
         }
     }
 
@@ -248,6 +348,7 @@ impl Ideas {
         idea.reading = Reading::Done;
         idea.talk.read_again(whole.messages);
         idea.talk.questions = whole.questions;
+        idea.decisions = whole.decisions;
         idea.talk.starts(whole.agent_now, &whole.agent_text);
     }
 
@@ -303,6 +404,8 @@ impl App {
         }
         // The text belongs to the idea, which nobody sees any more.
         self.leave();
+        self.leave_choice();
+        self.ideas.asks_for = None;
         self.ideas.is_open = false;
         self.leave_text();
     }
@@ -317,8 +420,11 @@ impl App {
     /// Shows the conversation of an idea, or the place to begin one.
     pub(super) fn choose_idea(&mut self, id: Option<IdeaId>) {
         self.leave();
+        self.ideas.asks_for = None;
         if self.ideas.chosen != id {
+            self.leave_choice();
             self.ideas.chosen = id;
+            self.ideas.is_switched = false;
             self.leave_text();
         }
         self.ideas.reveal.set(true);
@@ -331,6 +437,57 @@ impl App {
     pub(super) fn open_idea(&mut self, id: Option<IdeaId>) {
         self.choose_idea(id);
         self.ideas.hides_talk = false;
+    }
+
+    /// Shows an idea with the list to answer this question, or else the current one.
+    pub(super) fn ask_about_idea(&mut self, id: IdeaId, question: Option<QuestionId>) {
+        if !self.ideas.is_open {
+            self.open_ideas();
+        }
+        self.open_idea(Some(id));
+        let Some(idea) = self.ideas.chosen() else {
+            return;
+        };
+        if idea.reading != Reading::Done {
+            // Its questions are not known, or are those from before the connection was lost.
+            self.ideas.asks_for = Some(id);
+        } else if let Some(question) = question.or(idea.current_question()) {
+            self.answer(Asked::Idea(id, question));
+        }
+    }
+
+    /// The question of the idea on the screen that the keys are about.
+    fn idea_question(&self) -> Option<(IdeaId, QuestionId)> {
+        let idea = self.ideas.chosen()?;
+        Some((idea.summary.id, idea.current_question()?))
+    }
+
+    /// Makes the next open question the current one, and after the last one the first.
+    fn next_idea_question(&mut self) {
+        let current = self.idea_question();
+        let chosen = self.ideas.chosen;
+        let Some(idea) = chosen.and_then(|id| self.ideas.find_mut(id)) else {
+            return;
+        };
+        let ids: Vec<_> = idea.questions().iter().map(|one| one.id).collect();
+        let index = ids
+            .iter()
+            .position(|id| Some(*id) == current.map(|(_, id)| id));
+        if let Some(index) = index {
+            idea.question = Some(ids[(index + 1) % ids.len()]);
+            idea.reveal_question.set(true);
+            self.ideas.is_switched = true;
+        }
+    }
+
+    /// Lets the agent end the discussion, after the user has confirmed it.
+    pub(super) fn decide_rest(&mut self, id: IdeaId) -> Vec<Action> {
+        let idea = self.ideas.chosen();
+        if idea.is_none_or(|idea| idea.summary.id != id || !idea.is_open()) {
+            self.notice = Some("This idea is closed now".into());
+            return Vec::new();
+        }
+        self.tell_idea(Some(id), DECIDE_REST.into(), Vec::new())
     }
 
     /// Begins an idea with what the user wrote to the planner. Without a text, it only opens the
@@ -369,6 +526,7 @@ impl App {
         });
         if !actions.is_empty() {
             let at = (self.clock)();
+            self.ideas.is_switched = false;
             let talk = self.ideas.talk_mut();
             talk.follow.reset();
             talk.sends(text, images, at);
@@ -413,16 +571,42 @@ impl App {
                 self.open_idea(None);
                 self.write_idea();
             }
-            KeyCode::Down | KeyCode::Char('j') if !self.ideas.shows_list() => {
-                self.talk().follow.move_by(1);
-            }
-            KeyCode::Up | KeyCode::Char('k') if !self.ideas.shows_list() => {
-                self.talk().follow.move_by(-1);
-            }
+            KeyCode::Down | KeyCode::Char('j') if !self.ideas.shows_list() => self.scroll_idea(1),
+            KeyCode::Up | KeyCode::Char('k') if !self.ideas.shows_list() => self.scroll_idea(-1),
             KeyCode::Down | KeyCode::Char('j') => self.choose_idea(self.ideas.next(1)),
             KeyCode::Up | KeyCode::Char('k') => self.choose_idea(self.ideas.next(-1)),
-            KeyCode::PageDown => self.talk().follow.move_by(PAGE),
-            KeyCode::PageUp => self.talk().follow.move_by(-PAGE),
+            KeyCode::PageDown => self.scroll_idea(PAGE),
+            KeyCode::PageUp => self.scroll_idea(-PAGE),
+            KeyCode::Char(']') => self.ideas.scroll_settled(PAGE / 2),
+            KeyCode::Char('[') => self.ideas.scroll_settled(-PAGE / 2),
+            KeyCode::Char('v') if self.ideas.has_switch.get() => {
+                self.ideas.is_switched = !self.ideas.is_switched;
+                self.leave_text();
+            }
+            KeyCode::Tab => self.next_idea_question(),
+            KeyCode::Char('a') => {
+                if let Some((id, _)) = chosen {
+                    let waits = self
+                        .ideas
+                        .chosen()
+                        .is_some_and(|idea| idea.is_open() && idea.summary.open_questions > 0);
+                    if waits || self.idea_question().is_some() {
+                        self.ask_about_idea(id, None);
+                    } else {
+                        self.notice = Some("This idea has no open question".into());
+                    }
+                }
+            }
+            KeyCode::Char('X') => {
+                if let Some((idea, question)) = self.idea_question() {
+                    self.confirming = Some(Confirm::DismissInIdea(idea, question));
+                }
+            }
+            KeyCode::Char('d') => {
+                if let Some((id, true)) = chosen {
+                    self.confirming = Some(Confirm::DecideRest(id));
+                }
+            }
             KeyCode::Char('x') => {
                 if let Some((id, true)) = chosen {
                     self.confirming = Some(Confirm::CloseIdea(id));
@@ -445,6 +629,14 @@ impl App {
             _ => {}
         }
         Some(Vec::new())
+    }
+
+    /// Scrolls the conversation, or what is in its place.
+    fn scroll_idea(&self, step: isize) {
+        match self.ideas.shows_settled() {
+            true => self.ideas.scroll_settled(step),
+            false => self.talk().follow.move_by(step),
+        }
     }
 
     /// A new or changed message in the conversation about an idea.
@@ -473,6 +665,14 @@ impl App {
         self.ideas.read(whole);
         if is_begun && self.ideas.is_open && self.ideas.chosen.is_none() && self.form.is_none() {
             self.choose_idea(Some(id));
+        }
+        // Whatever the user does meanwhile goes on.
+        let is_free = self.form.is_none() && self.confirming.is_none();
+        if self.ideas.asks_for.take_if(|asks| *asks == id).is_some()
+            && is_free
+            && self.ideas.shows(id)
+        {
+            self.ask_about_idea(id, None);
         }
     }
 

@@ -1,10 +1,13 @@
 use super::*;
-use crate::app::tests::{event, nothing_yet, opened, press, respond, says};
+use crate::app::tests::{event, nothing_yet, opened, press, question, respond, says};
 use crate::app::{Connection, Message};
-use crate::view::tests::{cells, click_at, sized};
-use choreographer_core::idea::Draft as Tasks;
+use crate::view::tests::{cells, click_at, click_text, sized};
+use choreographer_core::graph::Author;
+use choreographer_core::idea::{DecisionId, Draft as Tasks};
 use choreographer_core::project::ProjectState;
 use choreographer_core::protocol::{Event, Reply};
+use choreographer_core::question::Answer;
+use std::time::Duration;
 
 const SIZE: (u16, u16) = (120, 40);
 const NARROW: (u16, u16) = (80, 24);
@@ -350,4 +353,220 @@ fn an_idea_is_read_again_after_the_connection_was_lost() {
         "{screen}"
     );
     assert!(screen.contains("tries once more"), "{screen}");
+}
+
+const QUESTION: QuestionId = QuestionId(5);
+
+fn one_question() -> Question {
+    question(
+        QUESTION.0,
+        "Who is a regular customer?",
+        &["Five orders", "One year"],
+    )
+}
+
+/// Two ideas and the planner ask a question with the same number. Nothing was read yet.
+fn asking() -> App {
+    let mut app = ideas();
+    for (id, title) in [(1, "Coupons"), (2, "Export")] {
+        let mut idea = summary(id, title);
+        idea.open_questions = 1;
+        event(&mut app, Event::IdeaChanged { idea });
+    }
+    let questions = vec![question(
+        QUESTION.0,
+        "Which database?",
+        &["SQLite", "Postgres"],
+    )];
+    event(&mut app, Event::QuestionsChanged { questions });
+    app
+}
+
+/// Does what the daemon does when an idea with a question and decisions is read.
+fn read(app: &mut App, actions: &[Action]) {
+    for action in actions {
+        if let Action::Send(Command::ReadIdea { idea, .. }) = action {
+            app.ideas.requested(Some(100));
+            let summary = app.ideas.find(*idea).unwrap().summary.clone();
+            let mut asks = message(QUESTION.0, Speaker::Planner, "");
+            asks.asks = one_question().parts;
+            let Reply::Idea(mut whole) = whole(summary, vec![asks]) else {
+                unreachable!();
+            };
+            whole.questions = vec![one_question()];
+            whole.decisions = vec![decision(1, "One coupon for each order", Author::User)];
+            respond(app, 100, Reply::Idea(whole));
+        }
+    }
+}
+
+fn decision(id: i64, text: &str, by: Author) -> Decision {
+    Decision {
+        id: DecisionId(id),
+        text: text.into(),
+        by,
+        question: None,
+    }
+}
+
+fn act_and_read(app: &mut App, code: KeyCode) {
+    let actions = key(app, code);
+    read(app, &actions);
+}
+
+#[test]
+fn an_answer_goes_to_the_idea_that_asked() {
+    let mut app = asking();
+    shown(&app);
+    act_and_read(&mut app, KeyCode::Char('i'));
+    act_and_read(&mut app, KeyCode::Down);
+    app.caution = Duration::ZERO;
+    // The button in the conversation, which is the first one from the left.
+    let screen = shown(&app);
+    assert!(!screen.contains("Answer with a message"), "{screen}");
+    click(&mut app, " Answer ");
+    let screen = shown(&app);
+    assert!(screen.contains("Write my own answer"), "{screen}");
+    key(&mut app, KeyCode::Down);
+
+    // What was chosen stays, also while another idea is on the screen.
+    key(&mut app, KeyCode::Char('c'));
+    app.update(Message::Paste("roughly".into()));
+    key(&mut app, KeyCode::Enter);
+    key(&mut app, KeyCode::Esc);
+    assert!(shown(&app).contains("Your answer is not sent"));
+    act_and_read(&mut app, KeyCode::Up);
+    let screen = shown(&app);
+    assert!(!screen.contains("Your answer is not sent"), "{screen}");
+    key(&mut app, KeyCode::Char('i'));
+    key(&mut app, KeyCode::Char('i'));
+    act_and_read(&mut app, KeyCode::Down);
+    key(&mut app, KeyCode::Char('a'));
+    let screen = shown(&app);
+    assert!(screen.contains("Your comment: roughly"), "{screen}");
+    let path = app.path.clone();
+    let answers = vec![Answer {
+        question: 1,
+        options: vec![2],
+        own: String::new(),
+        comment: "roughly".into(),
+    }];
+    let expected = Command::AnswerIdea {
+        path,
+        idea: IdeaId(1),
+        question: QUESTION,
+        answers,
+    };
+    assert_eq!(key(&mut app, KeyCode::Enter), [Action::Send(expected)]);
+
+    key(&mut app, KeyCode::Char('X'));
+    let path = app.path.clone();
+    let dismiss = Command::DismissIdeaQuestion {
+        path,
+        idea: IdeaId(1),
+        question: QUESTION,
+    };
+    assert_eq!(press(&mut app, 'y'), [Action::Send(dismiss)]);
+}
+
+#[test]
+fn a_question_that_ends_closes_its_list_and_says_so() {
+    let mut app = asking();
+    act_and_read(&mut app, KeyCode::Char('i'));
+    key(&mut app, KeyCode::Char('a'));
+    assert!(app.choosing().is_some());
+    let idea = IdeaId(1);
+    let questions = Vec::new();
+    event(&mut app, Event::IdeaQuestionsChanged { idea, questions });
+    assert!(app.choosing().is_some(), "that was another idea");
+    let idea = IdeaId(2);
+    let questions = Vec::new();
+    event(&mut app, Event::IdeaQuestionsChanged { idea, questions });
+    assert!(app.choosing().is_none());
+    assert!(app.notice.as_ref().unwrap().contains("does not wait"));
+}
+
+#[test]
+fn decisions_say_who_made_them() {
+    let mut app = asking();
+    act_and_read(&mut app, KeyCode::Char('i'));
+    let screen = shown(&app);
+    assert!(
+        screen.contains("One coupon for each order (you)"),
+        "{screen}"
+    );
+    let decisions = vec![
+        decision(1, "Two coupons", Author::User),
+        decision(2, "Codes have 8 letters", Author::Planner),
+    ];
+    let idea = IdeaId(2);
+    event(&mut app, Event::IdeaDecisionsChanged { idea, decisions });
+    // They stay when the idea is planned, but its questions do not wait any more.
+    let mut planned = summary(2, "Export");
+    planned.state = IdeaState::Planned;
+    event(&mut app, Event::IdeaChanged { idea: planned });
+    let screen = shown(&app);
+    for text in ["Decisions 2", "Two coupons (you)", "8 letters (agent)"] {
+        assert!(screen.contains(text), "{text} in\n{screen}");
+    }
+    assert!(!screen.contains("each order") && !screen.contains("Open questions"));
+
+    // In a small window, they are behind a switch.
+    let draw = |app: &App| sized(app, NARROW.0, NARROW.1);
+    draw(&app);
+    key(&mut app, KeyCode::Enter);
+    assert!(!draw(&app).contains("Two coupons"));
+    key(&mut app, KeyCode::Char('v'));
+    assert!(draw(&app).contains("Two coupons (you)"));
+    click_text(&mut app, NARROW, "v Conversation");
+    assert!(!draw(&app).contains("Two coupons"));
+}
+
+#[test]
+fn needs_you_leads_to_the_question_of_an_idea() {
+    for size in [SIZE, NARROW] {
+        for uses_mouse in [false, true] {
+            let mut app = asking();
+            event(
+                &mut app,
+                Event::QuestionsChanged {
+                    questions: Vec::new(),
+                },
+            );
+            let screen = sized(&app, size.0, size.1);
+            assert!(screen.contains("NEEDS YOU 2"), "{screen}");
+            let actions = match uses_mouse {
+                true => click_text(&mut app, size, "? Idea: Coupons"),
+                false => press(&mut app, 'o'),
+            };
+            let idea = IdeaId(if uses_mouse { 1 } else { 2 });
+            assert_eq!(app.ideas.chosen_id(), Some(idea));
+            assert!(app.choosing().is_none(), "it was not read yet");
+            read(&mut app, &actions);
+            assert_eq!(app.choosing().unwrap().asked, Asked::Idea(idea, QUESTION));
+            let screen = sized(&app, size.0, size.1);
+            assert!(screen.contains("Five orders"), "{screen}");
+        }
+    }
+}
+
+#[test]
+fn the_agent_decides_the_rest_only_after_a_confirmation() {
+    let mut app = asking();
+    act_and_read(&mut app, KeyCode::Char('i'));
+    press(&mut app, 'm');
+    app.update(Message::Paste("I also think".into()));
+    key(&mut app, KeyCode::Esc);
+    assert_eq!(press(&mut app, 'd'), []);
+    assert_eq!(press(&mut app, 'n'), []);
+    assert_eq!(click(&mut app, "decide the rest"), []);
+    let screen = shown(&app);
+    assert!(screen.contains("This ends the discussion"), "{screen}");
+    let actions = press(&mut app, 'y');
+    let [Action::Send(Command::TellIdea { idea, text, .. })] = actions.as_slice() else {
+        panic!("{actions:?}");
+    };
+    assert_eq!((*idea, text.as_str()), (IdeaId(2), "Decide the rest."));
+    let draft = app.idea_draft(Some(IdeaId(2))).unwrap();
+    assert_eq!(draft.text(), "I also think");
 }

@@ -198,6 +198,10 @@ pub enum Confirm {
     Open(Address),
     /// Close an idea without tasks.
     CloseIdea(IdeaId),
+    /// Close a question of an idea without an answer.
+    DismissInIdea(IdeaId, QuestionId),
+    /// Let the agent of an idea decide what is open, which ends the discussion.
+    DecideRest(IdeaId),
     /// Take an image away from a task.
     RemoveImage(TaskId, ImageId),
     /// Allow these commands of the project. Only a click asks, because it can be an accident.
@@ -292,6 +296,8 @@ pub enum Kind {
     Proposal,
     /// Of the planner.
     PlannerQuestion,
+    /// All questions of an idea.
+    IdeaQuestion,
     /// Of a worker.
     Question,
     /// Of a worker, before it changes anything.
@@ -1097,6 +1103,14 @@ impl App {
             }
             Confirm::Open(address) => vec![Action::Open(address)],
             Confirm::CloseIdea(idea) => self.send(|path| Command::CloseIdea { path, idea }),
+            Confirm::DismissInIdea(idea, question) => {
+                self.send(|path| Command::DismissIdeaQuestion {
+                    path,
+                    idea,
+                    question,
+                })
+            }
+            Confirm::DecideRest(idea) => self.decide_rest(idea),
             Confirm::RemoveImage(task, image) => self.remove_image(task, image),
             Confirm::Trust(commands) => self.send(|path| Command::Trust { path, commands }),
             Confirm::Promote { commit, .. } => self.promote(commit),
@@ -1285,7 +1299,7 @@ impl App {
             Area::Column(self.board.current(&Cards::of(self), self.selection))
         } else if self.spent.is_open() {
             Area::Usage
-        } else if self.ideas.is_open() {
+        } else if self.ideas.is_open() && self.choosing().is_none() {
             Area::Idea
         } else if is_message && self.panes.is_visible(Pane::Planner) {
             Area::Pane(Pane::Planner)
@@ -1512,6 +1526,7 @@ impl App {
             Some(Region::Conversation) if self.ideas.is_open() => Area::Idea,
             Some(Region::Conversation) => Area::Pane(Pane::Planner),
             Some(Region::Question) => Area::Question,
+            _ if self.ideas.is_open() => Area::Settled,
             _ => Area::Pane(Pane::Details),
         };
         self.wheel(Some(area), 0, step);
@@ -1674,7 +1689,11 @@ impl App {
         let is_row = matches!(
             target,
             None | Some(
-                Target::Row(_) | Target::Related(_) | Target::Fold(_) | Target::Question(_)
+                Target::Row(_)
+                    | Target::Related(_)
+                    | Target::Fold(_)
+                    | Target::Question(_)
+                    | Target::IdeaQuestion(..)
             )
         );
         if marked.is_some() || is_row {
@@ -1825,6 +1844,7 @@ impl App {
                 | Area::Usage
                 | Area::Idea
                 | Area::Ideas
+                | Area::Settled
                 | Area::Files,
             )
             | None => {}
@@ -1847,6 +1867,7 @@ impl App {
             | Target::Column(_)
             | Target::Usage(_)
             | Target::Idea(_)
+            | Target::IdeaQuestion(..)
             | Target::More(_)
             | Target::Row(_)
             | Target::Related(_)
@@ -1904,6 +1925,7 @@ impl App {
             Target::Column(column) => self.board.choose(column),
             Target::Usage(spot) => return self.click_used(spot),
             Target::Idea(id) => self.open_idea(id),
+            Target::IdeaQuestion(idea, question) => self.ask_about_idea(idea, question),
             Target::Select(selection) if self.board.is_open() => {
                 self.board.clicked();
                 if self.selection == Some(selection) {
@@ -1968,6 +1990,7 @@ impl App {
             Some(Area::Usage) => self.wheel_used(y),
             Some(Area::Idea) => self.talk().follow.move_by(y),
             Some(Area::Ideas) => scroll(&self.ideas.top, y),
+            Some(Area::Settled) => self.ideas.scroll_settled(y),
             Some(Area::Question) => self.scroll_question(y),
             Some(Area::Options) => self.wheel_over_options(y),
             // Usually the list takes all of the pane while the user writes below it.
@@ -2059,6 +2082,17 @@ impl App {
             is_open: self.is_shown(Kind::PlannerQuestion, Target::Question(question.id)),
         }));
 
+        // The conversation may not have been read, so only the number of its questions is known.
+        let [ideas, _] = self.ideas.ordered();
+        let ideas = ideas
+            .into_iter()
+            .filter(|idea| idea.summary.open_questions > 0);
+        decisions.extend(ideas.map(|idea| Decision {
+            kind: Kind::IdeaQuestion,
+            title: idea.title(),
+            target: Target::IdeaQuestion(idea.summary.id, None),
+            is_open: self.ideas.shows(idea.summary.id),
+        }));
         for (kind, state) in [
             (Kind::Question, AssignmentState::NeedsInput),
             (Kind::Review, AssignmentState::InReview),
@@ -2744,8 +2778,11 @@ impl App {
             Event::IdeaQuestionsChanged { idea, questions } => {
                 self.ideas.questions_changed(idea, questions);
             }
-            // The view does not show them yet.
-            Event::IdeaDecisionsChanged { .. } | Event::IdeaDraftChanged { .. } => {}
+            Event::IdeaDecisionsChanged { idea, decisions } => {
+                self.ideas.decisions_changed(idea, decisions);
+            }
+            // The view does not show it yet.
+            Event::IdeaDraftChanged { .. } => {}
             Event::ShuttingDown => self.connection = Connection::DaemonStopped,
         }
     }

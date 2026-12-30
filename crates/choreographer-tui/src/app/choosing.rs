@@ -1,4 +1,4 @@
-//! Answering the question of a worker or of the planner with the list of [`crate::choice`].
+//! Answering the question of a worker, of the planner or of the agent of an idea with the list of [`crate::choice`].
 
 use super::decision::Decided;
 use super::{Action, App, View, approach, page, scroll};
@@ -7,6 +7,7 @@ use crate::form::Purpose;
 use crate::mouse::{Area, Target};
 use crate::panes::Pane;
 use choreographer_core::assignment::{AssignmentId, AssignmentState, Question};
+use choreographer_core::idea::IdeaId;
 use choreographer_core::protocol::Command;
 use choreographer_core::question::{self, Answer, Part, QuestionId};
 use ratatui::crossterm::event::{KeyCode, KeyEvent};
@@ -17,12 +18,14 @@ const OVER: &str = "This question does not wait for an answer any more";
 /// How many characters of a question of the planner are its name.
 const TITLE: usize = 60;
 
-/// A question, and whose it is. Workers and the planner number theirs separately.
+/// A question, and whose it is. Workers, the planner and each idea number theirs separately.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Asked {
     /// The same work can ask again.
     Worker(AssignmentId, QuestionId),
     Planner(QuestionId),
+    /// Of the agent of this idea.
+    Idea(IdeaId, QuestionId),
     /// This version of an approach, whose approval needs the answers.
     Approach(AssignmentId, u32),
 }
@@ -32,7 +35,7 @@ impl Asked {
     pub fn work(self) -> Option<AssignmentId> {
         match self {
             Self::Worker(work, _) | Self::Approach(work, _) => Some(work),
-            Self::Planner(_) => None,
+            Self::Planner(_) | Self::Idea(..) => None,
         }
     }
 
@@ -40,6 +43,7 @@ impl Asked {
         match self {
             Self::Worker(work, _) | Self::Approach(work, _) => Target::Decide(work),
             Self::Planner(question) => Target::Question(question),
+            Self::Idea(idea, question) => Target::IdeaQuestion(idea, Some(question)),
         }
     }
 }
@@ -89,6 +93,7 @@ pub fn topics(asked: Asked, question: &Question) -> Vec<Topic> {
     let asks = match asked {
         Asked::Worker(..) | Asked::Approach(..) => "The worker recommends",
         Asked::Planner(_) => "The planner recommends",
+        Asked::Idea(..) => "The agent recommends",
     };
     let recommendation = question.recommendation.as_deref();
     // With a single option, the words of the planner belong to it.
@@ -168,6 +173,7 @@ impl App {
                 (work.question.as_ref().filter(|_| waits)?, id)
             }
             Asked::Planner(id) => (self.chat.questions.iter().find(|one| one.id == id)?, id),
+            Asked::Idea(idea, id) => (self.ideas.question(idea, id)?, id),
             Asked::Approach(work, version) => {
                 let approach = self.waiting_approach(work, version)?;
                 return Some(Cow::Owned(approach::question(approach)));
@@ -204,8 +210,12 @@ impl App {
         }
         // The output of a worker ends with its question, so it needs no list to show it.
         if !is_text || !matches!(asked, Asked::Worker(..)) {
-            self.as_graph = false;
-            self.panes.focus(Pane::Details);
+            if let Asked::Idea(_, question) = asked {
+                self.ideas.show_question(question);
+            } else {
+                self.as_graph = false;
+                self.panes.focus(Pane::Details);
+            }
             self.choices.open = Some(asked);
             self.choices.appear();
         }
@@ -230,7 +240,13 @@ impl App {
     pub(super) fn click_beside_choice(&mut self, area: Option<Area>, target: Option<Target>) {
         let is_inside = matches!(
             area,
-            Some(Area::Question | Area::Options | Area::Form | Area::Pane(Pane::Details))
+            Some(
+                Area::Question
+                    | Area::Options
+                    | Area::Form
+                    | Area::Settled
+                    | Area::Pane(Pane::Details)
+            )
         );
         let is_key = matches!(target, Some(Target::Key(_)));
         if !is_inside && !is_key {
@@ -260,6 +276,11 @@ impl App {
             // These do not change what the pane shows.
             KeyCode::Char('?' | 'q' | 'S' | 'P' | '<' | '>' | '+' | '-' | '=') => None,
             KeyCode::Tab | KeyCode::BackTab | KeyCode::Char('o' | 'b' | 'g' | 'm' | 'n') => {
+                self.leave_choice();
+                None
+            }
+            // The button for it stays visible beside the list.
+            KeyCode::Char('i') if self.ideas.is_open() => {
                 self.leave_choice();
                 None
             }
@@ -397,9 +418,9 @@ impl App {
         self.has_chosen(|asked| asked.work() == Some(work))
     }
 
-    /// The same for a question of the planner.
-    pub fn has_planner_choice(&self, question: QuestionId) -> bool {
-        self.has_chosen(|asked| asked == Asked::Planner(question))
+    /// The same for a single question.
+    pub fn has_choice_for(&self, question: Asked) -> bool {
+        self.has_chosen(|asked| asked == question)
     }
 
     fn has_chosen(&self, is_about: impl Fn(Asked) -> bool) -> bool {
@@ -445,6 +466,12 @@ impl App {
                 question,
                 answers,
             },
+            Asked::Idea(idea, question) => Command::AnswerIdea {
+                path,
+                idea,
+                question,
+                answers,
+            },
             Asked::Approach(assignment, version) => Command::ApproveApproach {
                 assignment,
                 version,
@@ -456,6 +483,8 @@ impl App {
             self.choice_sent(asked);
         }
         let decided = match asked {
+            // The conversation shows the answer.
+            Asked::Idea(..) => return sent,
             Asked::Approach(..) => Decided::ApproachApproved,
             Asked::Worker(..) | Asked::Planner(_) => Decided::Answered,
         };
@@ -483,10 +512,13 @@ impl App {
             }
             // It can be over while the user still writes.
             Asked::Planner(question) => self.open_question == Some(question),
+            Asked::Idea(idea, _) => self.ideas.shows(idea),
         };
         let is_covered = self.as_graph || self.shown_proposal().is_some() || !self.shows_details();
-        let open = self.choosing().filter(|kept| is_here(kept.asked));
-        if open.is_none() || is_covered {
+        // An idea covers the panes itself.
+        let is_covered = |asked| is_covered && !matches!(asked, Asked::Idea(..));
+        let open = self.choosing().map(|kept| kept.asked);
+        if open.is_none_or(|asked| !is_here(asked) || is_covered(asked)) {
             self.leave_choice();
         }
         let open = self.choices.open;
@@ -524,7 +556,7 @@ impl App {
     pub(super) fn answer_over(&self, asked: Asked) -> Option<&'static str> {
         match asked {
             Asked::Approach(work, version) => self.approach_over(work, version),
-            Asked::Worker(..) | Asked::Planner(_) => {
+            Asked::Worker(..) | Asked::Planner(_) | Asked::Idea(..) => {
                 self.waiting_question(asked).is_none().then_some(OVER)
             }
         }

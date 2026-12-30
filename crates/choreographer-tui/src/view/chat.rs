@@ -638,13 +638,14 @@ fn add_target(
     visible: &Range<usize>,
 ) {
     let (lines, left, columns, target) = match entry.body {
-        // The list to answer a question of an idea does not exist yet.
-        Body::Message(index)
-            if !app.ideas.is_open() && is_open(app, &app.talk().messages[index]) =>
-        {
+        Body::Message(index) if is_open(app, &app.talk().messages[index]) => {
             let bubble = Bubble::new(entry.speaker, &text_of(app, entry, width), width);
             let lines = lines.start + entry.head()..lines.end - entry.foot();
-            let target = Target::Question(QuestionId(entry.id));
+            let question = QuestionId(entry.id);
+            let idea = app.ideas.chosen_id().filter(|_| app.ideas.is_open());
+            let target = idea.map_or(Target::Question(question), |idea| {
+                Target::IdeaQuestion(idea, Some(question))
+            });
             (lines, bubble.left, bubble.width, target)
         }
         Body::Sent(Sent {
@@ -752,7 +753,7 @@ fn is_open(app: &App, message: &ChatMessage) -> bool {
     !message.asks.is_empty() && open.any(|question| question.id.0 == message.id)
 }
 
-/// The text of a message that has to do with a question of the planner: the question with the
+/// The text of a message that has to do with a question of the agent: the question with the
 /// titles of its options, or an answer that does not follow its question directly.
 fn question_text(app: &App, index: usize, width: usize) -> Option<Vec<Line<'static>>> {
     let message = &app.talk().messages[index];
@@ -789,10 +790,7 @@ fn question_text(app: &App, index: usize, width: usize) -> Option<Vec<Line<'stat
             lines.extend(option_lines(&app.markdown, lead, &short, width));
         }
     }
-    if app.ideas.is_open() && is_open(app, message) {
-        let hint = wrap("Answer with a message below.", width).into_iter();
-        lines.extend(hint.map(|line| decoration(line.fg(theme::NEEDS_YOU)).into()));
-    } else if is_open(app, message) {
+    if is_open(app, message) {
         let button = style::decision("Answer", theme::NEEDS_YOU, false);
         lines.push(decoration(button).into());
     }

@@ -669,6 +669,7 @@ Q
 case $message in
 *"Regular customers"*)
 	say "I looked at \`src/orders.rs\`. A discount can lower the total, like a coupon."
+	call record_decision '{"text":"Regular customers get a **discount**, not a gift.","by":"user"}' >/dev/null
 	call record_decision '{"text":"A discount and a coupon do not add up.","by":"agent"}' >/dev/null
 	call ask_user "$(cat "$work/loyal.questions")" >/dev/null ;;
 *"Export all orders"*) say "A file for a spreadsheet is the smallest step:\u000a\u000a- one line for each order\u000a- the total **with** the tax\u000a\u000aShall it have the names of the customers, too?" ;;

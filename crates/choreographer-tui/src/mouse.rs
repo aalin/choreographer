@@ -34,6 +34,8 @@ pub enum Target {
     Proposal(ProposalId),
     /// Shows a question of the planner that waits, with the list to answer it.
     Question(QuestionId),
+    /// Shows an idea with the list to answer this question, or else its current one.
+    IdeaQuestion(IdeaId, Option<QuestionId>),
     /// Goes to work that needs a decision, and asks for it.
     Decide(AssignmentId),
     /// Selects a task or work, or opens it if it is selected already.
@@ -93,6 +95,8 @@ pub enum Area {
     /// The conversation about an idea, and the list of all ideas.
     Idea,
     Ideas,
+    /// The questions and decisions of an idea, or the list to answer one.
+    Settled,
     Help,
     /// The text box in which the user writes.
     Form,
