@@ -5,7 +5,7 @@
 
 use super::super::{
     Hint, MORE, board, cut, decision, details_hints, draw_keys, draw_rows, draw_scrollbar, find,
-    from_top, hold_hint, opening, usage, wrap,
+    from_top, hold_hint, opening, style, usage, wrap,
 };
 use crate::app::choosing::{Asked, Kept};
 use crate::app::help::Help;
@@ -512,7 +512,7 @@ pub fn draw_current(frame: &mut Frame<'_>, app: &App) {
     let mut lines = {
         let mut all = lines(&keys, column, room);
         all.push(Line::default());
-        all.push(" Everywhere".fg(theme::HEADING).bold().into());
+        all.push(style::section("Everywhere"));
         all.extend(self::lines(&everywhere, column, room));
         all
     };

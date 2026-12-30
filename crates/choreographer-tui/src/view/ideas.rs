@@ -136,8 +136,7 @@ impl Settled {
         } else if self.is_titled {
             return;
         }
-        let text = text.to_owned().fg(theme::HEADING).bold();
-        self.lines.push(text.into());
+        self.lines.push(style::section(text));
     }
 }
 
@@ -515,9 +514,8 @@ fn draw_list(frame: &mut Frame<'_>, app: &App, area: Rect) {
             rows.push((None, Line::default()));
         }
         if index == open.len() && has_others {
-            let heading = cut("PLANNED AND CLOSED", width.saturating_sub(1));
-            let heading = format!(" {heading}").fg(theme::HEADING).bold();
-            rows.push((None, heading.into()));
+            let heading = style::section_from_edge("PLANNED AND CLOSED", width);
+            rows.push((None, heading));
         }
         let start = rows.len();
         rows.extend(idea_rows(app, idea, width, is_low));

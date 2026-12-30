@@ -1,11 +1,13 @@
 //! The styles of everything that can be clicked: tabs, which show something else, and buttons, which
 //! do something.
 
+use super::cut;
 use crate::app::Selection;
 use crate::queue::ordinal;
+use crate::selection::decoration;
 use crate::theme::{self, Color};
 use ratatui::style::{Modifier, Style, Stylize};
-use ratatui::text::Span;
+use ratatui::text::{Line, Span};
 
 /// Marks what is current, so that it can be recognised without color, too.
 pub const CURRENT: &str = "\u{25b8}";
@@ -91,6 +93,24 @@ pub fn title(color: Color) -> Style {
     strong(color)
 }
 
+/// The title of a section: a line of its own that names the part below it.
+pub const SECTION: Style = Style::new()
+    .fg(theme::HEADING)
+    .bg(theme::SECTION)
+    .add_modifier(Modifier::BOLD);
+
+/// The line with the title of a section. [`super::draw_rows`] fills the rest of its row.
+pub fn section(title: impl Into<String>) -> Line<'static> {
+    Line::styled(title.into(), SECTION)
+}
+
+/// The same for rows that begin at the edge of a pane, so that the titles have the same column.
+pub fn section_from_edge(title: &str, width: usize) -> Line<'static> {
+    let mut line = section(cut(title, width.saturating_sub(1)));
+    line.spans.insert(0, decoration(" "));
+    line
+}
+
 /// What an answer means for the user.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Look {
@@ -147,7 +167,15 @@ pub fn width(button: &[Span<'_>]) -> u16 {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::app::View;
+    use crate::app::help::Help;
+    use crate::app::ideas::tests::ideas;
+    use crate::app::tests::press;
+    use crate::app::usage::tests::sample;
+    use crate::board::tests::planned;
     use crate::theme::Mode;
+    use crate::view::tests::{cells as screen, show_tab};
+    use choreographer_core::graph::TaskId;
     use ratatui::buffer::{Buffer, Cell};
     use ratatui::layout::Rect;
 
@@ -191,6 +219,53 @@ mod tests {
             assert!(tab.iter().all(|span| span.style.underline_color.is_none()));
             let before = key.map_or(button("Name"), |key| action(key, "Name"));
             assert_eq!(width(&tab), width(&before), "nothing moves");
+        }
+    }
+
+    #[test]
+    fn all_section_titles_have_the_same_band() {
+        let mut details = planned(&[&[]]);
+        details.selection = Some(Selection::Task(TaskId(1)));
+        show_tab(&mut details, (120, 40), View::Instructions);
+        let mut ideas = ideas();
+        press(&mut ideas, 'i');
+        let mut help = planned(&[&[]]);
+        help.help = Help::Complete;
+        for (app, title) in [
+            (details, "Instructions"),
+            (sample(), "Over time"),
+            (ideas, "PLANNED AND CLOSED"),
+            (help, "How it works"),
+        ] {
+            let rows = screen(&app, 120, 40);
+            let wanted: Vec<_> = title.chars().map(String::from).collect();
+            // A tab can have the same name, so the band is what counts.
+            let found = rows.iter().find_map(|row| {
+                let mut places = row.windows(wanted.len());
+                let start = places.position(|cells| {
+                    let mut pairs = cells.iter().zip(&wanted);
+                    pairs.all(|(cell, wanted)| {
+                        let look = (cell.fg, cell.bg, cell.modifier);
+                        let title = (theme::HEADING, theme::SECTION, Modifier::BOLD);
+                        cell.symbol() == wanted && look == title
+                    })
+                })?;
+                Some((row, start))
+            });
+            let (row, start) = found.unwrap_or_else(|| panic!("{title}"));
+            let reach = |backgrounds: &[Color]| {
+                let is_in = |cell: &&Cell| backgrounds.contains(&cell.bg);
+                let left = row[..start].iter().rev().take_while(is_in).count();
+                (left, row[start..].iter().take_while(is_in).count())
+            };
+            let band = reach(&[theme::SECTION]);
+            let pane = reach(&[theme::SECTION, theme::PANE, theme::PANE_FOCUSED]);
+            assert!(band.0 > 0, "{title} begins one column after its band");
+            // At most the margin of the pane is free.
+            assert!(
+                pane.0 - band.0 <= 1 && pane.1 - band.1 <= 1,
+                "{title}: {band:?} of {pane:?}"
+            );
         }
     }
 }

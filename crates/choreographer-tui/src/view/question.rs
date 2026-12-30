@@ -9,7 +9,7 @@ use crate::theme;
 use choreographer_core::assignment::{Question, Respondent};
 use ratatui::Frame;
 use ratatui::layout::{Constraint, Layout, Rect};
-use ratatui::style::{Style, Stylize};
+use ratatui::style::Style;
 use ratatui::text::Line;
 
 /// With less room below the list, it gets all of it.
@@ -47,7 +47,7 @@ pub fn text_lines(
     for (index, topic) in topics.iter().enumerate() {
         if topics.len() > 1 {
             let text = format!("Question {} of {}", index + 1, topics.len());
-            lines.push(Line::from(text.fg(theme::HEADING).bold()));
+            lines.push(style::section(text));
         }
         lines.extend(app.markdown.format(&topic.question, width).to_vec());
         for (number, option) in (1..).zip(&topic.options) {

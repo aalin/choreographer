@@ -5,7 +5,7 @@ use crate::app::App;
 use crate::app::models::ModelList;
 use crate::mouse::Target;
 use crate::theme;
-use crate::view::style::CURRENT;
+use crate::view::style::{self, CURRENT};
 use choreographer_core::graph::{Progress, Task};
 use choreographer_core::model::Offered;
 use ratatui::Frame;
@@ -73,10 +73,7 @@ pub fn draw_list(frame: &mut Frame<'_>, app: &App, list: &ModelList, area: Rect)
     // Each line with the row that it belongs to.
     let mut lines: Vec<(Line<'static>, Option<usize>)> = vec![
         (
-            cut("Which model works on this task?", width)
-                .fg(theme::HEADING)
-                .bold()
-                .into(),
+            style::section(cut("Which model works on this task?", width)),
             None,
         ),
         (Line::default(), None),

@@ -1,7 +1,7 @@
 //! The approach of a worker, and whether the worker of a task shows one.
 
 use super::question::text_lines;
-use super::{draw_selectable, from_top, with_bar, wrap_lines};
+use super::{draw_selectable, from_top, style, with_bar, wrap_lines};
 use crate::app::App;
 use crate::app::approach::question;
 use crate::app::choosing::Asked;
@@ -12,7 +12,7 @@ use choreographer_core::assignment::Assignment;
 use choreographer_core::graph::{Author, Progress, Task, listed};
 use ratatui::Frame;
 use ratatui::layout::Rect;
-use ratatui::style::{Style, Stylize};
+use ratatui::style::Style;
 use ratatui::text::Line;
 
 /// The approach as something to read, also after the decision, so that the user can compare the
@@ -26,7 +26,7 @@ pub fn draw_approach(
     let approach = work.approach.as_ref()?;
     let width = usize::from(area.width);
     let waits = work.waiting_approach().is_some();
-    let heading = |text: String| Line::from(text.fg(theme::HEADING).bold());
+    let heading = |text: String| style::section(text);
     let mut lines = Vec::new();
     if approach.version > 1 {
         lines.push(heading(format!("Version {}", approach.version)));

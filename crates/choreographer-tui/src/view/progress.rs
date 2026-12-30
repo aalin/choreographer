@@ -1,7 +1,7 @@
 //! Where a worker is in its task, in its own words. Workers write these texts, so all of them are
 //! wrapped or cut here.
 
-use super::style::CURRENT;
+use super::style::{self, CURRENT};
 use super::{cut, draw_selectable, from_top, wrap_lines};
 use crate::app::App;
 use crate::bars::BarKey;
@@ -108,12 +108,7 @@ pub fn draw_progress(
     lines.push(Line::default());
     lines.extend(steps(app, work, width));
     lines.push(Line::default());
-    lines.push(
-        cut("Notes, newest first", width)
-            .fg(theme::HEADING)
-            .bold()
-            .into(),
-    );
+    lines.push(style::section(cut("Notes, newest first", width)));
     let time = TimeZone::system();
     let notes = work.progress.notes.iter().rev();
     lines.extend(notes.flat_map(|note| note_lines(app, note, &time, width, usize::MAX)));

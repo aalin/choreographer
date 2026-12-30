@@ -461,13 +461,15 @@ impl Bubble {
             decoration(Span::styled(" ", background)),
         ];
         // Something in the text can have a background of its own, such as a button.
+        // The band of a section title fills the row.
+        let row = background.patch(text.style);
         let text_spans = text.spans.iter().cloned();
         spans.extend(text_spans.map(|mut span| {
-            span.style = background.patch(span.style);
+            span.style = row.patch(span.style);
             span
         }));
         let free = self.width.saturating_sub(2 + text.width());
-        spans.push(decoration(Span::styled(" ".repeat(free), background)));
+        spans.push(decoration(Span::styled(" ".repeat(free), row)));
         spans.into()
     }
 
@@ -777,7 +779,7 @@ fn question_text(app: &App, index: usize, width: usize) -> Option<Vec<Line<'stat
     for (number, part) in (1..).zip(&message.asks) {
         if message.asks.len() > 1 {
             let text = format!("Question {number} of {}", message.asks.len());
-            lines.push(text.fg(theme::HEADING).bold().into());
+            lines.push(style::section(text));
         }
         lines.extend(app.markdown.format(&part.question, width).iter().cloned());
         for (number, option) in (1..).zip(&part.options) {

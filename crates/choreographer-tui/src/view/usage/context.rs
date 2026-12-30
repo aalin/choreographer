@@ -7,7 +7,7 @@ use crate::mouse::Target;
 use crate::theme::{self, Color};
 use crate::usage::context::Context;
 use crate::usage::{Of, bar, percents, short};
-use crate::view::{cut, draw_scrollbar, model, style};
+use crate::view::{cut, draw_rows, draw_scrollbar, model, style};
 use choreographer_core::usage::{ContextItem, ContextKind, SessionContext};
 use ratatui::Frame;
 use ratatui::crossterm::event::KeyCode;
@@ -57,9 +57,7 @@ pub fn draw(frame: &mut Frame<'_>, app: &App, of: &Of, context: &Context, area: 
     let (count, visible) = (lines.len(), usize::from(area.height));
     let first = context.top.get().min(count.saturating_sub(visible));
     context.top.set(first);
-    for (text, line) in lines.into_iter().skip(first).zip(area.rows()) {
-        frame.render_widget(text, line);
-    }
+    draw_rows(frame, lines.into_iter().skip(first).collect(), area);
     let lines = [first, visible, count];
     draw_scrollbar(frame, &app.hits, Scrolled::UsedRuns, area, lines);
 }
@@ -195,7 +193,7 @@ fn lines(session: &SessionContext, width: usize, grown: f32) -> Vec<Line<'static
         return lines;
     }
     lines.push(Line::default());
-    lines.push(Line::from("Largest items".fg(theme::HEADING).bold()));
+    lines.push(style::section("Largest items"));
     let scale = session.items.iter().map(|item| item.tokens).max();
     let times = if width >= 60 { 17 } else { 0 };
     let bars = (width / 5).min(24);

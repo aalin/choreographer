@@ -334,7 +334,7 @@ fn draw_output(
             _ => "Earlier review",
         };
         let title = format!("{what}, {}", age((app.clock)() - at));
-        result.push(cut(&title, width).fg(theme::HEADING).bold().into());
+        result.push(style::section(cut(&title, width)));
         let lines = app.markdown.format(text, width.saturating_sub(2));
         result.extend(with_bar(lines.to_vec(), theme::HEADING));
         result.push(Line::default());
@@ -421,9 +421,9 @@ fn draw_graph(frame: &mut Frame<'_>, app: &App, area: Rect) -> Option<&'static s
     let whole = format!("{} {}", task.id.0, task.title);
     let title = cut(&whole, area.width as usize);
     let is_cut = title != whole;
-    let title = Line::from(vec![" ".into(), title.fg(theme::HEADING).bold()]);
-    let title = title.bg(theme::SECTION);
-    draw_rows(frame, vec![title], from_edge(line));
+    let edge = from_edge(line);
+    let title = style::section_from_edge(&title, edge.width.into());
+    draw_rows(frame, vec![title], edge);
     let more = plan::draw_task(frame, app, task, is_cut.then_some(&*whole), bottom);
     graph::draw_graph(frame, app, top).or(more)
 }

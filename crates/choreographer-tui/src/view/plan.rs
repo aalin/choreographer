@@ -14,7 +14,7 @@ use crate::app::{App, Selection};
 use crate::bars::BarKey;
 use crate::mouse::Target;
 use crate::queue::{Queue, ordinal};
-use crate::selection::Region;
+use crate::selection::{Region, decoration};
 use crate::theme;
 use choreographer_core::graph::{Detail, Kind, MilestoneId, Progress, Proposal, Task};
 use choreographer_core::search;
@@ -158,13 +158,7 @@ fn add_heading(rows: &mut Vec<Row>, title: &str, width: usize) {
     if !rows.is_empty() {
         rows.push((Line::default(), None));
     }
-    let title = cut(&format!(" {title}"), width).fg(theme::HEADING).bold();
-    rows.push((section(title.into()), None));
-}
-
-/// A line of a heading, with its own background.
-fn section(line: Line<'static>) -> Line<'static> {
-    line.bg(theme::SECTION)
+    rows.push((style::section_from_edge(title, width), None));
 }
 
 /// How much of a milestone is done. The bar grows in eighths of a column, like that of a worker.
@@ -180,7 +174,8 @@ fn progress(app: &App, milestone: MilestoneId, listed: &Listed<'_>, width: usize
         width.saturating_sub(BAR + 1),
     );
     let [full, part, rest] = bar_spans(eighths as usize, BAR, theme::DONE);
-    section(Line::from(vec![" ".into(), full, part, rest, text.into()]))
+    // The band of the title goes on.
+    Line::from(vec![decoration(" "), full, part, rest, text.into()]).bg(theme::SECTION)
 }
 
 struct Item {
@@ -306,7 +301,7 @@ pub fn draw_task(
         lines.iter().map(|line| (line.clone(), None)).collect()
     };
     let mut add = |heading: &'static str, text: Vec<Linked>| {
-        lines.push((heading.fg(theme::HEADING).bold().into(), None));
+        lines.push((style::section(heading), None));
         lines.extend(text);
         lines.push((Line::default(), None));
     };
@@ -451,7 +446,7 @@ pub fn draw_proposal(
                         }
                         Detail::Text { name, text, old } => {
                             if let Some(name) = name {
-                                add(vec![format!("{name}:").fg(theme::HEADING).bold().into()]);
+                                add(vec![style::section(format!("{name}:"))]);
                             }
                             add(text_lines(app, text, old, width));
                         }
