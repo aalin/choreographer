@@ -157,7 +157,7 @@ fn new_changed_and_removed_text_is_found_rightly() {
         &format!("UPDATE revisions SET graph = '{graph}' WHERE number = 2"),
     );
     store
-        .assign(ProjectId(1), TaskId(3), Default::default())
+        .assign(ProjectId(1), TaskId(3), Default::default(), None)
         .unwrap();
     assert_eq!(found(&store, ProjectId(1), "crabs"), []);
 }

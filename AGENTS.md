@@ -52,7 +52,7 @@ A new kind of change to the plan is an `Edit` in the core's `graph.rs`, which al
 
 - **What agents are told:** `WORKER`, `PLANNER`, `REVIEWER` and `COMPARER` in `agent.rs`. The message of a single run is made by `prompt` and `review_prompt` in `runs.rs`, and by `prepare_turn` in `planner.rs`.
 - **How agents are started and their output is read:** `agent/claude.rs` and `agent/codex.rs`, with what they share in `agent.rs`. `supervise.rs` watches a run, with limits and stopping. `process.rs` finds and ends its processes.
-- **Runs:** `runs.rs` works, checks, reviews and merges. `start_next` and `start_merge` in `server.rs` start them. What follows when a run ends is in the core's `assignment.rs` (`after_run`, `after_review`, `after_merge`), and what starts next in its `scheduler.rs`.
+- **Runs:** `runs.rs` works, checks, reviews and merges. `start_next` and `start_merge` in `server.rs` start them. What follows when a run ends is in the core's `assignment.rs` (`after_run`, `after_review`, `after_merge`), and what starts next in its `scheduler.rs`. `reuse.rs` picks earlier sessions.
 - **Groups of tasks** (one worker, one assignment): `Group` and `Graph::together` in the core's `graph.rs`. `assign`, `set_results` and `reopen_undone` in `store/plan.rs`.
 - **Git:** `worktree.rs` (worktrees, diffs, merging), `commits.rs` (messages), `promote.rs` (from the integration branch to main).
 - **Database:** `store.rs` and `store/`. For a change of the schema, add an entry at the end of `MIGRATIONS`. Never change an existing one.

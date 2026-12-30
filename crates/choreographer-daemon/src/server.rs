@@ -11,6 +11,7 @@ use crate::instructions::Looked;
 use crate::planner::HANDS_OVER;
 use crate::process::{self, Process};
 use crate::repository;
+use crate::reuse;
 use crate::runs::Job;
 use crate::so_far::Look;
 use crate::store::{Owner, RunId, Store, StoredAssignment, StoredProject};
@@ -1288,7 +1289,12 @@ impl State {
             Work::Assignment(id) => id,
             Work::Task(task) => {
                 let approaches = self.global.config.approach_first;
-                self.store.assign(project.id, task, approaches)?
+                let (_, graph) = self.store.graph(project.id)?;
+                let tasks: Vec<_> = graph.together(task).iter().map(|task| task.id).collect();
+                let (chosen, _) = self.find_model(project.id, &tasks)?;
+                let agent = self.global.config.agent(Role::Worker, chosen.as_ref());
+                let settings = reuse::settings(&agent);
+                (self.store).assign(project.id, task, approaches, Some(&settings))?
             }
         };
         let assignment = self.store.assignment(id)?;
@@ -1396,6 +1402,7 @@ impl State {
             (_, AssignmentState::Reviewing) => (Role::Reviewer, RunKind::Review, "Being reviewed"),
             _ => (Role::Worker, RunKind::Work, "Started"),
         };
+        let mut what = what.to_owned();
         let name = slot.map_or("merge".into(), |slot| slot.to_string());
         let directory = paths.worktrees().join(project.id.0.to_string()).join(name);
         let config = self.projects.load(&project.path)?.config;
@@ -1419,6 +1426,16 @@ impl State {
         if kind == RunKind::Work && self.store.forget_other_session(owner, agent.provider)? {
             assignment.session = None;
         }
+        if kind == RunKind::Work
+            && let Some(earlier) = assignment.learned_from
+            && assignment.session.is_some()
+            && assignment.shown.runs.is_empty()
+        {
+            let tasks = self.store.tasks_for(earlier)?.into_iter();
+            let tasks: Vec<_> = tasks.map(|task| format!("#{}", task.0)).collect();
+            let tasks = tasks.join(", ");
+            what = format!("Started, and goes on with what the worker of {tasks} learned");
+        }
         let mut images = Vec::new();
         let mut told = None;
         // The others need no help from an agent, or only compare two versions of the work.
@@ -1439,6 +1456,10 @@ impl State {
             };
         }
         let run = self.store.start_run(id, kind)?;
+        if kind == RunKind::Work {
+            let settings = reuse::settings(&agent);
+            self.store.set_run_settings(run, &settings)?;
+        }
         let token = uuid::Uuid::new_v4().to_string();
         let mut active = Active::new(run, project.id, slot, token.clone());
         active.merging = kind == RunKind::Merge;
@@ -1449,7 +1470,7 @@ impl State {
             // The user has nothing to do with it as long as the work fits.
             self.assignment_updated(id)?;
         } else {
-            self.assignment_changed(id, what)?;
+            self.assignment_changed(id, &what)?;
         }
         Ok(Job {
             context: Context {
@@ -1475,6 +1496,19 @@ impl State {
     /// The model that was chosen for all of these tasks. Nothing means the setting for workers. The
     /// name is looked up for each run, so that the user can correct a model that does not exist.
     fn chosen_model(&mut self, project: ProjectId, tasks: &[TaskId]) -> Result<Option<Offered>> {
+        let (chosen, problem) = self.find_model(project, tasks)?;
+        if let Some(problem) = problem {
+            self.log(project, &problem)?;
+        }
+        Ok(chosen)
+    }
+
+    /// The same without an entry in the history. If the chosen model cannot be used, says why.
+    fn find_model(
+        &self,
+        project: ProjectId,
+        tasks: &[TaskId],
+    ) -> Result<(Option<Offered>, Option<String>)> {
         let (_, graph) = self.store.graph(project)?;
         let who = match tasks {
             [id] => format!("Task {} uses", id.0),
@@ -1485,19 +1519,17 @@ impl State {
             let text = format!(
                 "{who} the default model, because one worker does them and their models differ"
             );
-            self.log(project, &text)?;
-            return Ok(None);
+            return Ok((None, Some(text)));
         }
         let Some(name) = models.into_iter().next().flatten() else {
-            return Ok(None);
+            return Ok((None, None));
         };
         if let Ok(offered) = self.global.config.offered_model(name) {
-            return Ok(Some(offered));
+            return Ok((Some(offered), None));
         }
         let text =
             format!("{who} the default model, because your settings have no model {name} any more");
-        self.log(project, &text)?;
-        Ok(None)
+        Ok((None, Some(text)))
     }
 
     /// Answers an agent. Its token says who it is, and so what it may do.
@@ -1992,7 +2024,7 @@ pub(crate) mod tests {
         state.store.choose_model(project, TaskId(1), name).unwrap();
         let id = state
             .store
-            .assign(project, TaskId(1), Default::default())
+            .assign(project, TaskId(1), Default::default(), None)
             .unwrap();
         let owner = Owner::Assignment(id);
         let run = |state: &mut State| {
@@ -2044,7 +2076,7 @@ pub(crate) mod tests {
         assert!(chose.is_some());
         let id = state
             .store
-            .assign(project, task, Default::default())
+            .assign(project, task, Default::default(), None)
             .unwrap();
         // Runs the task once, and returns the model of its worker and of a reviewer.
         let run = |state: &mut State| {

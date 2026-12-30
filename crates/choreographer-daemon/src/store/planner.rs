@@ -308,8 +308,16 @@ impl Store {
         session: Option<&str>,
     ) -> Result<()> {
         let (table, key, id) = place(owner);
-        let sql =
-            format!("UPDATE {table} SET session = ?2, session_provider = ?3 WHERE {key} = ?1");
+        let news = match owner {
+            // Another session does not know the earlier task.
+            Owner::Assignment(_) => {
+                ", is_new_to_session = is_new_to_session AND coalesce(session = ?2, 0)"
+            }
+            Owner::Planner(_) => "",
+        };
+        let sql = format!(
+            "UPDATE {table} SET session = ?2, session_provider = ?3{news} WHERE {key} = ?1"
+        );
         self.db
             .execute(&sql, params![id, session, provider.as_str()])?;
         Ok(())
@@ -320,8 +328,12 @@ impl Store {
     /// session, and so does work that waits if the user changes their mind.
     pub fn forget_other_session(&mut self, owner: Owner, provider: Provider) -> Result<bool> {
         let (table, key, id) = place(owner);
+        let news = match owner {
+            Owner::Assignment(_) => ", is_new_to_session = 0",
+            Owner::Planner(_) => "",
+        };
         let sql = format!(
-            "UPDATE {table} SET session = NULL
+            "UPDATE {table} SET session = NULL{news}
              WHERE {key} = ?1 AND session IS NOT NULL AND session_provider <> ?2"
         );
         let count = self.db.execute(&sql, params![id, provider.as_str()])?;

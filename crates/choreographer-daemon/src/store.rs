@@ -363,6 +363,19 @@ const MIGRATIONS: &[&str] = &[
     ALTER TABLE projects ADD COLUMN has_ended_hint INTEGER NOT NULL DEFAULT 0;
 ",
     include_str!("store/approaches.sql"),
+    "
+    -- The provider, model and effort that the agent of a run was started with, as JSON. Only for
+    -- workers, and empty for runs from before this was recorded.
+    ALTER TABLE runs ADD COLUMN settings TEXT;
+    CREATE INDEX runs_by_session ON runs (session);
+    -- The finished work whose session this work took over.
+    ALTER TABLE assignments ADD COLUMN learned_from INTEGER REFERENCES assignments (id);
+    -- That session has perhaps not received the new task yet.
+    ALTER TABLE assignments ADD COLUMN is_new_to_session INTEGER NOT NULL DEFAULT 0;
+    -- The commit that the worker last started from. `base` moves on when finished work is combined
+    -- with other work, which the worker does not see.
+    ALTER TABLE assignments ADD COLUMN read_base TEXT;
+",
 ];
 
 const ALREADY_ANSWERED: &str = "this question was already answered";
@@ -428,6 +441,10 @@ pub struct StoredAssignment {
     pub approval: Option<Approval>,
     /// The commit that the worker read for the newest version of its approach.
     pub approach_base: Option<String>,
+    /// The finished work whose session goes on with this one.
+    pub learned_from: Option<AssignmentId>,
+    /// That session may not know yet that it has a new task.
+    pub is_new_to_session: bool,
 }
 
 impl StoredAssignment {
@@ -646,7 +663,7 @@ impl Store {
     }
 
     pub fn set_base(&mut self, id: AssignmentId, base: &str) -> Result<()> {
-        let sql = "UPDATE assignments SET base = ?2, outdated = 0 WHERE id = ?1";
+        let sql = "UPDATE assignments SET base = ?2, read_base = ?2, outdated = 0 WHERE id = ?1";
         self.db.execute(sql, params![id.0, base])?;
         Ok(())
     }
@@ -817,7 +834,8 @@ impl Store {
                  crashes = ?6, outdated = outdated OR ?8, misfits = misfits + ?8,
                  summary = CASE WHEN ?7 THEN ?4 ELSE summary END,
                  problem = CASE WHEN ?7 AND NOT ?9 THEN NULL ELSE ?4 END,
-                 compared = CASE WHEN ?10 THEN NULL ELSE compared END
+                 compared = CASE WHEN ?10 THEN NULL ELSE compared END,
+                 is_new_to_session = is_new_to_session AND ?11
              WHERE id = ?1",
             params![
                 id,
@@ -835,6 +853,11 @@ impl Store {
                 is_outdated && next.state == AssignmentState::Queued,
                 is_outdated || has_problem,
                 next.state.is_finished(),
+                // Only a turn that ended normally has certainly reached the session.
+                matches!(
+                    end,
+                    RunEnd::Crashed | RunEnd::Interrupted | RunEnd::Failed(_)
+                ),
             ],
         )?;
         if let RunEnd::Outdated(_, misfit) = end {
@@ -1108,6 +1131,8 @@ fn read_assignment(row: &Row<'_>) -> rusqlite::Result<StoredAssignment> {
         compared,
         approval,
         approach_base: None,
+        learned_from: row.get::<_, Option<i64>>("learned_from")?.map(AssignmentId),
+        is_new_to_session: row.get("is_new_to_session")?,
     })
 }
 

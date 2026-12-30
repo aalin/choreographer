@@ -23,7 +23,7 @@ type OwnedRun = (Option<AssignmentId>, RunUsage);
 /// A session of an agent, which can go over several runs.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Session {
-    /// What its first run was for.
+    /// What its first run for the wanted tasks was for, and when that began.
     pub purpose: Purpose,
     pub started_at: i64,
     /// The last one that is known.
@@ -100,7 +100,7 @@ fn purpose(row: &Row<'_>) -> Result<Purpose> {
 }
 
 /// All tasks of an assignment.
-fn tasks(task: Option<i64>, members: Option<String>) -> Result<Vec<TaskId>> {
+pub(super) fn tasks(task: Option<i64>, members: Option<String>) -> Result<Vec<TaskId>> {
     let members: Vec<Member> = members.map_or(Ok(Vec::new()), |json| from_json(&json))?;
     let members = members.into_iter().map(|member| member.task);
     Ok(task.map(TaskId).into_iter().chain(members).collect())
@@ -113,6 +113,23 @@ impl Store {
         let sql = "UPDATE runs SET session = ?2 WHERE id = ?1";
         self.db.execute(sql, params![run.0, session])?;
         Ok(())
+    }
+
+    /// Records what the agent of a run is started with, see `reuse::settings`.
+    pub fn set_run_settings(&mut self, run: RunId, settings: &str) -> Result<()> {
+        let sql = "UPDATE runs SET settings = ?2 WHERE id = ?1";
+        self.db.execute(sql, params![run.0, settings])?;
+        Ok(())
+    }
+
+    /// The tasks that an assignment was made for, also if they belong to other work now.
+    pub fn tasks_for(&self, id: AssignmentId) -> Result<Vec<TaskId>> {
+        let sql = "SELECT for_task, members FROM assignments WHERE id = ?1";
+        let found = self
+            .db
+            .query_row(sql, [id.0], |row| Ok((row.get(0)?, row.get(1)?)));
+        let (task, members) = found?;
+        tasks(task, members)
     }
 
     /// Records the model that the agent of a run uses now. Returns whether that is new.
@@ -240,7 +257,9 @@ impl Store {
         Ok(runs)
     }
 
-    /// The sessions of the planner, or those for exactly these tasks. The oldest comes first.
+    /// The sessions of the planner, or those for exactly these tasks. The oldest comes first. A
+    /// session that went on from other work has the runs of that, too, because they are part of its
+    /// context, but not those of later work.
     pub fn sessions(&self, project: ProjectId, of: &ContextOf) -> Result<Vec<Session>> {
         let mut query = self.db.prepare(
             "SELECT r.id, r.kind, r.is_handover, r.planner_of IS NOT NULL, r.session, r.started_at,
@@ -252,6 +271,8 @@ impl Store {
         let mut rows = query.query([project.0])?;
         let mut indexes: HashMap<String, usize> = HashMap::new();
         let mut sessions: Vec<Session> = Vec::new();
+        // Runs of other work that a wanted run of the same session may follow.
+        let mut others: HashMap<String, Vec<RunId>> = HashMap::new();
         while let Some(row) = rows.next()? {
             let is_planner: bool = row.get(3)?;
             let is_wanted = match of {
@@ -261,10 +282,13 @@ impl Store {
                     !is_planner && !tasks.is_empty() && tasks == wanted.iter().copied().collect()
                 }
             };
+            let (id, name): (_, String) = (RunId(row.get(0)?), row.get(4)?);
             if !is_wanted {
+                others.entry(name).or_default().push(id);
                 continue;
             }
-            let index = *indexes.entry(row.get(4)?).or_insert(sessions.len());
+            let earlier = others.remove(&name).unwrap_or_default();
+            let index = *indexes.entry(name).or_insert(sessions.len());
             if index == sessions.len() {
                 sessions.push(Session {
                     purpose: purpose(row)?,
@@ -275,7 +299,8 @@ impl Store {
                 });
             }
             let session = &mut sessions[index];
-            session.runs.push(RunId(row.get(0)?));
+            session.runs.extend(earlier);
+            session.runs.push(id);
             session.is_running |= row.get::<_, bool>(6)?;
             session.model = row.get::<_, Option<String>>(7)?.or(session.model.take());
         }
@@ -357,8 +382,12 @@ impl Store {
     }
 
     pub(super) fn runs_of(&self, id: AssignmentId) -> Result<Vec<RunUsage>> {
-        let runs = self.costs("r.assignment_id = ?1", id.0)?.into_iter();
-        Ok(runs.map(|(_, run)| run).collect())
+        // The session can have begun with other work, whose cost is part of what it reports.
+        let condition = "r.assignment_id = ?1
+             OR r.session IN (SELECT session FROM runs WHERE assignment_id = ?1)";
+        let runs = self.costs(condition, id.0)?.into_iter();
+        let own = runs.filter(|(assignment, _)| *assignment == Some(id));
+        Ok(own.map(|(_, run)| run).collect())
     }
 
     fn project_runs(&self, project: ProjectId) -> Result<Vec<OwnedRun>> {
@@ -407,9 +436,11 @@ impl Store {
 
 #[cfg(test)]
 mod tests {
-    use super::super::{MIGRATIONS, migrate};
+    use super::super::{Change, MIGRATIONS, Owner, migrate};
     use super::*;
+    use crate::config::Provider;
     use choreographer_core::assignment::RunEnd;
+    use choreographer_core::graph::Author;
     use choreographer_core::protocol::Speaker;
     use choreographer_core::usage::Usage;
     use rusqlite::Connection;
@@ -601,7 +632,7 @@ mod tests {
         let task = runs.store.assignment(first).unwrap().tasks[0].id;
         let second = runs
             .store
-            .assign(runs.project, task, Default::default())
+            .assign(runs.project, task, Default::default(), None)
             .unwrap();
         runs.run(second, RunKind::Work, Some("b"), Some(0.5));
         runs.plan("planner", Some(0.1));
@@ -672,5 +703,102 @@ mod tests {
         };
         assert_eq!(usage.planner, planner);
         assert_eq!(usage.total.to_string(), "$3.00+");
+    }
+
+    #[test]
+    fn a_session_moves_once_and_both_tasks_keep_their_own_numbers() {
+        let mut runs = Runs::new();
+        let (project, store) = (runs.project, &mut runs.store);
+        // All change the same code.
+        let tasks = [1, 2, 3].map(|number| {
+            serde_json::json!({
+                "edit": "add_task", "key": number.to_string(), "title": "Task", "description": "x",
+            })
+        });
+        let specify = [1, 2, 3].map(|number| {
+            serde_json::json!({
+                "edit": "set_specification", "task": number, "specification": "x", "paths": ["src"],
+            })
+        });
+        for (base, edits) in [(0, tasks), (1, specify)] {
+            let edits = serde_json::from_value(serde_json::json!(edits)).unwrap();
+            let change = Change {
+                project,
+                base,
+                edits: &edits as &Vec<_>,
+                reason: "",
+                author: Author::User,
+                run: None,
+            };
+            store.change(&change).unwrap();
+        }
+        let assign = |store: &mut Store, task| {
+            let settings = Some("same");
+            let id = store.assign(project, TaskId(task), Default::default(), settings);
+            store.assignment(id.unwrap()).unwrap()
+        };
+        // Each run reports the sums of the session, in tokens and in cents.
+        let work = |store: &mut Store, id, sum: u64, end| {
+            let run = store.start_run(id, RunKind::Work).unwrap();
+            let owner = Owner::Assignment(id);
+            store
+                .set_session(owner, Provider::Claude, Some("s"))
+                .unwrap();
+            store.set_run_session(run, Some("s")).unwrap();
+            store.set_run_settings(run, "same").unwrap();
+            let mut counted = Counted::default();
+            let tokens = Tokens {
+                output: sum,
+                ..Default::default()
+            };
+            counted.session.add("one", tokens);
+            counted.largest_context = Some(sum);
+            store.set_tokens(run, &counted).unwrap();
+            let cost = Some(sum as f64 / 100.0);
+            store.end_run(run, &end, None, cost).unwrap();
+            run
+        };
+        let first = assign(store, 1).shown.id;
+        let mut expected = vec![work(store, first, 100, RunEnd::Submitted)];
+        assert_eq!(
+            store.assignment(first).unwrap().shown.state.as_str(),
+            "done"
+        );
+
+        let second = assign(store, 2);
+        assert_eq!(second.session.as_deref(), Some("s"));
+        assert_eq!(second.learned_from, Some(first));
+        assert!(second.is_new_to_session);
+        assert_eq!(store.assignment(first).unwrap().session, None);
+        let third = assign(store, 3);
+        assert_eq!((third.session, third.learned_from), (None, None));
+
+        let second = second.shown.id;
+        expected.push(work(store, second, 130, RunEnd::Crashed));
+        assert!(store.assignment(second).unwrap().is_new_to_session);
+        expected.push(work(store, second, 150, RunEnd::Incomplete));
+        assert!(!store.assignment(second).unwrap().is_new_to_session);
+
+        let used = |run: &TokenRun| match &run.tokens {
+            RunTokens::Known { models, .. } => (run.tasks[0].0, models[0].tokens.output),
+            other => panic!("{other:?}"),
+        };
+        let tokens = store.token_runs(project).unwrap();
+        let tokens: Vec<_> = tokens.iter().map(used).collect();
+        assert_eq!(tokens, [(1, 100), (2, 30), (2, 20)]);
+        // The context of the second has everything from the first, but not the other way round.
+        let context = |task| {
+            let of = ContextOf::Tasks(vec![TaskId(task)]);
+            let sessions = store.sessions(project, &of).unwrap();
+            assert_eq!(sessions.len(), 1);
+            sessions[0].runs.clone()
+        };
+        assert_eq!(context(1), expected[..1]);
+        assert_eq!(context(2), expected);
+
+        assert_eq!(runs.of(first).0, "$1.00");
+        let own = vec!["work $0.30".to_owned(), "work $0.20".to_owned()];
+        assert_eq!(runs.of(second), ("$0.50".into(), own));
+        assert_eq!(runs.project().0, "$1.50");
     }
 }

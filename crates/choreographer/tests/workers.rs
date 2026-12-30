@@ -3029,6 +3029,78 @@ fn tasks_that_change_the_same_code_run_one_after_the_other() {
 }
 
 #[test]
+fn a_related_task_goes_on_in_the_session_of_merged_work() {
+    let workers = Workers::with_settings("max_workers = 3");
+    let mut client = workers.setup.open();
+    // The second task waits until the first one is merged.
+    let task = |key, needs: &str| {
+        format!(
+            r#"{{"edit":"add_task","key":"{key}","title":"Task {key}","description":"x","depends_on":[{needs}]}}"#
+        )
+    };
+    let tasks = [task(1, ""), task(2, r#""1""#), task(3, "")].join(",");
+    let change = format!(r#"{{"revision":0,"reason":"Plan","edits":[{tasks}]}}"#);
+    connected(&workers, "change_plan", &change);
+    let (proposal, revision) = (opened(&mut client, &workers).plan.proposals[0].id, 0);
+    done(&mut client, Command::Accept { proposal, revision });
+    let specify = |task, path, script: &str| {
+        format!(
+            r#"{{"edit":"set_specification","task":{task},"paths":["{path}"],"specification":"{script}"}}"#
+        )
+    };
+    // The session keeps the script of its first task, so that has both turns.
+    let script = "read_context 1000; mkdir -p src; echo $turn >> src/new; submit changed Done";
+    let edits = [
+        specify(1, "src", script),
+        specify(2, "src/new", "Only the second task says this"),
+        specify(3, "docs", "echo other > docs; submit changed Done"),
+    ];
+    let change = format!(
+        r#"{{"revision":1,"reason":"Specify","edits":[{}]}}"#,
+        edits.join(",")
+    );
+    let answer = connected(&workers, "change_plan", &change);
+    assert!(answer.contains("Applied"), "{answer}");
+
+    // The third task is merged after the first worker has read the code, and before its work is.
+    let first = review(&mut client, &workers, 0);
+    let other = review(&mut client, &workers, 1);
+    approve(&mut client, &other);
+    wait_for(&mut client, &workers, 1, AssignmentState::Done);
+    approve(&mut client, &first);
+    wait_for(&mut client, &workers, 0, AssignmentState::Done);
+    happens(&mut client, "the second task started", |client| {
+        assignments(client, &workers).len() == 3
+    });
+    let second = review(&mut client, &workers, 2);
+    assert_eq!(second.assignment, AssignmentId(3));
+
+    let branch = "choreographer/work/3";
+    let range = format!("{INTEGRATION}..{branch}");
+    let commits = workers.git(&["log", "--format=%s", &range]);
+    assert_eq!(commits, "Task 2", "one commit of its own");
+    let file = workers.git(&["show", &format!("{branch}:src/new")]);
+    assert_eq!(file, "1\n2", "the second turn of the same session");
+
+    let messages = workers.messages();
+    assert_eq!(messages.len(), 2, "{messages:?}");
+    let told = messages.iter().find(|told| told.contains("mkdir")).unwrap();
+    for text in [
+        "Your earlier task is finished",
+        "since your last version:\n\n- docs\n",
+        "The new task:\n\nTask 2\n\nOnly the second task says this",
+    ] {
+        assert!(told.contains(text), "{text}: {told}");
+    }
+    let log = history(&mut client, &workers);
+    let text = "Task 2: Started, and goes on with what the worker of #1 learned";
+    assert!(log.contains(text), "{log}");
+    let costs = assignments(&mut client, &workers).into_iter();
+    let costs: Vec<_> = costs.map(|work| work.usage.to_string()).collect();
+    assert_eq!(costs, ["$0.25", "$0.25", "$0.25"]);
+}
+
+#[test]
 fn a_task_that_waits_for_an_overlap_does_not_keep_the_planner_from_preparing_others() {
     let workers = Workers::with_settings("max_workers = 2");
     let mut client = workers.setup.open();

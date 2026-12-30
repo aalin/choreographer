@@ -52,25 +52,27 @@ pub fn agreed(work: &Assignment) -> Option<String> {
     ))
 }
 
+/// The names of changed files as a list, which is cut off if it is long.
+pub fn listed_files(files: &[String]) -> String {
+    let names = files.iter().take(MAX_FILES);
+    let mut names: Vec<_> = names.map(|file| format!("- {file}")).collect();
+    match files.len().saturating_sub(MAX_FILES) {
+        0 => {}
+        more => names.push(format!("- and {more} more")),
+    }
+    names.join("\n")
+}
+
 /// What a worker is told if other work was merged since it wrote its approach.
 pub fn merged_since(files: &[String]) -> Option<String> {
     if files.is_empty() {
         return None;
     }
-    let names: Vec<_> = files
-        .iter()
-        .take(MAX_FILES)
-        .map(|f| format!("- {f}"))
-        .collect();
-    let mut names = names.join("\n");
-    match files.len().saturating_sub(MAX_FILES) {
-        0 => {}
-        more => names += &format!("\n- and {more} more"),
-    }
     Some(format!(
         "Other work was merged since you wrote the approach, and your files are in the newest state \
-         now. These files changed:\n\n{names}\n\nFirst check whether your approach still fits. If \
+         now. These files changed:\n\n{}\n\nFirst check whether your approach still fits. If \
          something important is different, change nothing, call submit_approach again and say what \
-         is different. Otherwise go on without asking."
+         is different. Otherwise go on without asking.",
+        listed_files(files)
     ))
 }

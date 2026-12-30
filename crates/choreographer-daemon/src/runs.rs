@@ -7,6 +7,7 @@ use crate::commits::{self, Messages};
 use crate::process;
 use crate::promote;
 use crate::repository;
+use crate::reuse;
 use crate::server::{Branches, Server, misfit_message};
 use crate::store::{Compared, Owner, StoredAssignment, StoredProject, may_go_back};
 use crate::supervise::{Changes, Context, ERRORS, GRACE, Stop, tail};
@@ -20,7 +21,7 @@ use choreographer_core::assignment::{
 };
 use choreographer_core::project::{ProjectId, ReadyForMain};
 use choreographer_core::protocol::{Reply, WorkerCall};
-use std::collections::VecDeque;
+use std::collections::{BTreeSet, VecDeque};
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::thread;
@@ -754,9 +755,41 @@ impl Server {
             self.state().store.set_base(id, &base)?;
         }
         let checks = &job.context.config.checks.commands;
-        let prompt = prompt(job, &message, checks, &self.state().store.answers(id)?);
+        let answers = self.state().store.answers(id)?;
+        let introduction = self.introduction(job)?;
+        let prompt = prompt(job, introduction, &message, checks, &answers);
         let session = job.assignment.session.as_deref();
         self.converse(&job.context, session, &job.slot, &prompt, cost)
+    }
+
+    /// What a session has to know first if it goes on from an earlier task.
+    fn introduction(&self, job: &Job) -> Result<Option<String>> {
+        let work = &job.assignment;
+        let Some(earlier) = work.learned_from.filter(|_| work.is_new_to_session) else {
+            return Ok(None);
+        };
+        if work.session.is_none() {
+            return Ok(None);
+        }
+        let (seen, base) = {
+            let store = &self.state().store;
+            (store.seen_by(earlier)?, store.assignment(job.id())?.base)
+        };
+        let (Some((read, start, end)), Some(base)) = (seen, base) else {
+            return Ok(Some(reuse::introduction(&[])));
+        };
+        let changed = |from: &str, to: &str| worktree::changed_files(&job.context.path, from, to);
+        // First what the daemon combined the earlier work with, then what was merged after it.
+        let files = changed(&read, &start).and_then(|mut files| {
+            files.extend(changed(&end, &base)?);
+            Ok(files.into_iter().collect::<BTreeSet<_>>())
+        });
+        let files = files.unwrap_or_else(|error| {
+            warn!(%error, assignment = job.id().0, "could not find what other work has changed");
+            BTreeSet::new()
+        });
+        let files: Vec<_> = files.into_iter().collect();
+        Ok(Some(reuse::introduction(&files)))
     }
 
     fn setup(&self, job: &Job) -> Result<()> {
@@ -1131,10 +1164,16 @@ fn review_prompt(job: &Job, review: &Review, requests: &[String]) -> String {
 }
 
 /// What the agent reads. `message` is what is new. A new session needs everything that is known about
-/// the task.
-fn prompt(job: &Job, message: &str, checks: &[String], answers: &[(String, String)]) -> String {
+/// the task. So does one that goes on from an earlier task, after the `introduction`.
+fn prompt(
+    job: &Job,
+    introduction: Option<String>,
+    message: &str,
+    checks: &[String],
+    answers: &[(String, String)],
+) -> String {
     let assignment = &job.assignment;
-    if assignment.session.is_some() {
+    if assignment.session.is_some() && introduction.is_none() {
         // The images are named again, because the user may have changed them since.
         let rule = approach::rule(&assignment.shown, false).map(str::to_owned);
         let parts = [Some(message.to_owned()), job.images.clone(), rule];
@@ -1149,6 +1188,7 @@ fn prompt(job: &Job, message: &str, checks: &[String], answers: &[(String, Strin
             tasks.len()
         )],
     };
+    parts.splice(0..0, introduction);
     parts.push(assignment.description.clone());
     parts.extend(job.images.clone());
     if !checks.is_empty() {
@@ -1233,7 +1273,13 @@ mod tests {
         fn prompts(&mut self) -> [String; 2] {
             [true, false].map(|has_session| {
                 let job = self.run(has_session, &RunEnd::Interrupted, None);
-                prompt(&job, &job.assignment.prompt, &["make test".into()], &[])
+                prompt(
+                    &job,
+                    None,
+                    &job.assignment.prompt,
+                    &["make test".into()],
+                    &[],
+                )
             })
         }
 
@@ -1251,7 +1297,7 @@ mod tests {
         let mut worker = Worker::new();
         let id = worker.id;
         let first = worker.run(false, &RunEnd::Interrupted, None);
-        let first = prompt(&first, "", &["make test".into()], &[]);
+        let first = prompt(&first, None, "", &["make test".into()], &[]);
         assert!(first.starts_with("Title\n\nText\n\n"), "{first}");
         assert!(first.contains("make test"), "{first}");
         assert!(first.ends_with("arrives as the next message."), "{first}");
@@ -1300,6 +1346,101 @@ mod tests {
             "+new",
         ] {
             assert!(told.contains(text), "{text}: {told}");
+        }
+    }
+
+    #[test]
+    fn a_session_with_a_new_task_is_told_everything_until_it_knows_it() {
+        let mut worker = Worker::new();
+        let introduction = || Some(reuse::introduction(&["src/new".into()]));
+        let told = |job: &Job, introduction| {
+            prompt(
+                job,
+                introduction,
+                &job.assignment.prompt,
+                &["make test".into()],
+                &[],
+            )
+        };
+        let first = worker.run(true, &RunEnd::Crashed, None);
+        let again = worker.run(true, &RunEnd::Interrupted, None);
+        for job in [&first, &again] {
+            let told = told(job, introduction());
+            let begin = told.find("Your earlier task is finished").unwrap();
+            let files = told.find("- src/new\n").unwrap();
+            let task = told.find("The new task:\n\nTitle\n\nText\n\n").unwrap();
+            assert!(begin == 0 && files < task, "{told}");
+            assert!(told.contains("make test"), "{told}");
+            assert!(told.ends_with("arrives as the next message."), "{told}");
+        }
+        let later = told(&again, None);
+        assert!(
+            !later.contains("Text") && !later.contains("earlier task"),
+            "{later}"
+        );
+        let lost = worker.run(false, &RunEnd::Interrupted, None);
+        assert!(told(&lost, None).starts_with("Title\n\nText\n\n"));
+    }
+
+    #[test]
+    fn a_lost_session_hears_nothing_about_the_earlier_task() {
+        let mut worker = Worker::new();
+        let always = ApproachSetting::Always;
+        let state = &mut worker.state;
+        let work = state.store.assignment(worker.id).unwrap();
+        let task = work.tasks[0].id;
+        let settings = reuse::settings(&state.global.config.agent(Role::Worker, None));
+        let job = worker.run(true, &RunEnd::Submitted, None);
+        let store = &mut worker.state.store;
+        store
+            .set_run_session(job.context.run, Some("session"))
+            .unwrap();
+        let mut counted = crate::tokens::Counted::default();
+        counted.largest_context = Some(1);
+        store.set_tokens(job.context.run, &counted).unwrap();
+        let edits = serde_json::json!([{
+            "edit": "add_task", "key": "next", "title": "Next", "description": "More",
+            "depends_on": [task],
+        }]);
+        let edits: Vec<_> = serde_json::from_value(edits).unwrap();
+        let change = crate::store::Change {
+            project: work.project,
+            base: 1,
+            edits: &edits,
+            reason: "",
+            author: choreographer_core::graph::Author::User,
+            run: None,
+        };
+        store.change(&change).unwrap();
+        let next = choreographer_core::graph::TaskId(task.0 + 1);
+        worker.id = (store.assign(work.project, next, always, Some(&settings))).unwrap();
+
+        let id = worker.id;
+        let project = store.project(work.project).unwrap();
+        let assignment = store.assignment(id).unwrap();
+        let mut job = (worker.state)
+            .job(&worker.paths, project, assignment, Some(1))
+            .unwrap();
+        let history = worker.state.store.history(work.project, 1).unwrap();
+        let expected = "Task 2: Started, and goes on with what the worker of #1 learned";
+        assert_eq!(history[0].message, expected);
+        let server = Server {
+            state: std::sync::Arc::new(std::sync::Mutex::new(worker.state)),
+            paths: std::sync::Arc::new(worker.paths),
+            stop: std::sync::mpsc::channel().0,
+        };
+        assert!(server.introduction(&job).unwrap().is_some());
+
+        // The provider does not know the session, so a new one starts, and crashes at once.
+        let owner = Owner::Assignment(id);
+        for session in [None, Some("new")] {
+            let provider = crate::config::Provider::Claude;
+            let mut state = server.state();
+            state.store.set_session(owner, provider, session).unwrap();
+            job.assignment = state.store.assignment(id).unwrap();
+            drop(state);
+            assert_eq!(job.assignment.session.as_deref(), session);
+            assert_eq!(server.introduction(&job).unwrap(), None);
         }
     }
 

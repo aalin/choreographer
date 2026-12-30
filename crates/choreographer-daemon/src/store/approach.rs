@@ -46,7 +46,7 @@ impl Store {
 
     /// Begins approved work at `base`, and keeps what the worker is told about it.
     pub fn begin_approved(&mut self, id: AssignmentId, base: &str, prompt: &str) -> Result<()> {
-        let sql = "UPDATE assignments SET base = ?2, prompt = ?3 WHERE id = ?1";
+        let sql = "UPDATE assignments SET base = ?2, read_base = ?2, prompt = ?3 WHERE id = ?1";
         self.db.execute(sql, params![id.0, base, prompt])?;
         Ok(())
     }

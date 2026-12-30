@@ -445,7 +445,7 @@ mod tests {
             let task = store.assignment(runs.work).unwrap().tasks[0].id;
             store.cancel(runs.work).unwrap();
             let again = store
-                .assign(runs.project, task, Default::default())
+                .assign(runs.project, task, Default::default(), None)
                 .unwrap();
             let run = store.start_run(again, RunKind::Merge).unwrap();
             store.end_run(run, &RunEnd::Merged, None, None).unwrap();

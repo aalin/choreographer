@@ -1,6 +1,7 @@
 //! The graph of a project, its history, and changes that wait for the user.
 
-use super::{RunId, Store, images, now};
+use super::{RunId, Store, images, now, usage};
+use crate::reuse::{self, Earlier};
 use crate::{Error, Result};
 use choreographer_core::approach::ApproachSetting;
 use choreographer_core::assignment::{AssignmentId, AssignmentState, Member, RunEnd, TaskResult};
@@ -439,19 +440,79 @@ impl Store {
     }
 
     /// Creates an assignment for a task that is ready, and for all others of its group. `approaches`
-    /// is the user's setting.
+    /// is the user's setting. If a session of finished work fits, the new work takes it over. That
+    /// needs `settings`, those of the agent that will do it.
     pub fn assign(
         &mut self,
         project: ProjectId,
         task: TaskId,
         approaches: ApproachSetting,
+        settings: Option<&str>,
     ) -> Result<AssignmentId> {
         let transaction = self.db.transaction()?;
         let (_, graph) = newest(&transaction, project)?;
         let id = assign(&transaction, project, &graph, task, approaches)?;
+        if let Some(settings) = settings {
+            let earlier = earlier(&transaction, project)?;
+            if let Some(work) = reuse::choose(&graph, task, settings, now(), &earlier) {
+                take_session(&transaction, id, work)?;
+            }
+        }
         transaction.commit()?;
         Ok(id)
     }
+
+    /// What the worker of finished work has seen: the commit that it started from, if that is known,
+    /// and the pair of commits between which its work lies now. It has not seen what is different
+    /// between the first two.
+    pub fn seen_by(&self, id: AssignmentId) -> Result<Option<(String, String, String)>> {
+        let sql = "SELECT coalesce(read_base, base), base, coalesce(work_commit, base)
+                   FROM assignments WHERE id = ?1 AND base IS NOT NULL";
+        let seen = self.db.query_row(sql, [id.0], |row| {
+            Ok((row.get(0)?, row.get(1)?, row.get(2)?))
+        });
+        Ok(seen.optional()?)
+    }
+}
+
+/// All work of a project that still has its session, with the last run of that.
+fn earlier(transaction: &Transaction<'_>, project: ProjectId) -> Result<Vec<Earlier>> {
+    let mut query = transaction.prepare(
+        "SELECT a.id, a.state, a.for_task, a.members, a.session, r.ended_at, r.largest_context,
+             r.settings
+         FROM assignments a
+         JOIN runs r ON r.id = (SELECT max(id) FROM runs WHERE session = a.session)
+         WHERE a.project_id = ?1",
+    )?;
+    let mut rows = query.query([project.0])?;
+    let mut earlier = Vec::new();
+    while let Some(row) = rows.next()? {
+        let state: String = row.get(1)?;
+        let context: Option<i64> = row.get(6)?;
+        earlier.push(Earlier {
+            assignment: AssignmentId(row.get(0)?),
+            state: AssignmentState::parse(&state).expect("the schema only allows known states"),
+            tasks: usage::tasks(row.get(2)?, row.get(3)?)?,
+            session: row.get(4)?,
+            ended_at: row.get(5)?,
+            context: context.map(|size| size as u64),
+            settings: row.get(7)?,
+        });
+    }
+    Ok(earlier)
+}
+
+/// Moves a session to new work, so that nothing else can take it.
+fn take_session(transaction: &Transaction<'_>, id: AssignmentId, from: &Earlier) -> Result<()> {
+    transaction.execute(
+        "UPDATE assignments SET session = ?2, learned_from = ?3, is_new_to_session = 1,
+             session_provider = (SELECT session_provider FROM assignments WHERE id = ?3)
+         WHERE id = ?1",
+        params![id.0, from.session, from.assignment.0],
+    )?;
+    let sql = "UPDATE assignments SET session = NULL WHERE id = ?1";
+    transaction.execute(sql, [from.assignment.0])?;
+    Ok(())
 }
 
 /// Whether the work `a` is merged, but its worker did not do the task `t`. That task is open again.
@@ -925,7 +986,7 @@ mod tests {
         plan.change(Author::Planner, 1, &[specify(1)]).unwrap();
         let id = plan
             .store
-            .assign(plan.project, TaskId(1), Default::default())
+            .assign(plan.project, TaskId(1), Default::default(), None)
             .unwrap();
         assert_eq!(plan.store.assignment(id).unwrap().description, "How");
         assert!(plan.change(Author::Planner, 2, &[specify(1)]).is_err());
@@ -1052,7 +1113,7 @@ mod tests {
         assert_eq!(store.unread_choices(project).unwrap(), expected);
 
         store
-            .assign(project, TaskId(1), Default::default())
+            .assign(project, TaskId(1), Default::default(), None)
             .unwrap();
         let error = store.hold_task(project, TaskId(1), "").unwrap_err();
         assert!(error.0.starts_with("task 1 was already given"), "{error}");
@@ -1125,7 +1186,7 @@ mod tests {
             plan.change(Author::Planner, 1, &specify).unwrap();
             let id = plan
                 .store
-                .assign(plan.project, TaskId(2), Default::default())
+                .assign(plan.project, TaskId(2), Default::default(), None)
                 .unwrap();
             (plan, id)
         }
@@ -1164,7 +1225,7 @@ mod tests {
         plan.change(Author::Planner, 3, &[specify(1)]).unwrap();
         let again = plan
             .store
-            .assign(plan.project, TaskId(1), Default::default())
+            .assign(plan.project, TaskId(1), Default::default(), None)
             .unwrap();
         plan.store.start_run(again, RunKind::Work).unwrap();
         let runs = plan.store.token_runs(plan.project).unwrap();
@@ -1246,7 +1307,7 @@ mod tests {
         // The next attempt is work of its own, and the group keeps what it did.
         let next = plan
             .store
-            .assign(plan.project, TaskId(3), Default::default())
+            .assign(plan.project, TaskId(3), Default::default(), None)
             .unwrap();
         assert!(plan.store.assignment(next).unwrap().shown.group.is_empty());
         assert_eq!(plan.store.assignment(id).unwrap().shown, work);
