@@ -10,6 +10,7 @@ pub mod images;
 pub mod instructions;
 pub mod linked;
 pub mod models;
+mod pause;
 pub mod place;
 pub mod pointer;
 pub mod ready;
@@ -1065,54 +1066,6 @@ impl App {
         lines.join("\n")
     }
 
-    /// The task that can be put on hold or released now, and whether it is on hold. The user has
-    /// to see that it is selected.
-    pub fn holdable(&self) -> Option<(TaskId, bool)> {
-        let task = self.selected_id()?;
-        let is_covered = self.shown_proposal().is_some() || self.shown_question().is_some();
-        if self.shows_details() && is_covered {
-            return None;
-        }
-        let views = [
-            View::Output,
-            View::SoFar,
-            View::Approach,
-            View::Instructions,
-            View::Review,
-        ];
-        let has_details = self.shows_details() && views.contains(&self.view());
-        let target = Target::Select(Selection::Task(task));
-        if !has_details && !self.hits.borrow().shows(target) {
-            return None;
-        }
-        let mut states = self.plan.states.iter();
-        let now = states.find(|now| now.task == task && now.progress == Progress::Open)?;
-        Some((task, now.readiness == Readiness::OnHold))
-    }
-
-    fn toggle_hold(&mut self) -> Vec<Action> {
-        match self.holdable() {
-            Some((task, true)) => {
-                // Each of a group can be on hold, and keeps the others from starting.
-                let tasks = self.plan.graph.together(task).into_iter();
-                let tasks = tasks
-                    .filter(|task| task.on_hold.is_some())
-                    .map(|task| task.id);
-                let mut actions = Vec::new();
-                for task in tasks.collect::<Vec<_>>() {
-                    actions.extend(self.send(|path| Command::ReleaseTask { path, task }));
-                }
-                return actions;
-            }
-            Some((task, false)) => self.open_form(Purpose::Hold { task }),
-            None => {
-                let text = "Select a task that has not started, to put it on hold or release it";
-                self.notice = Some(text.into());
-            }
-        }
-        Vec::new()
-    }
-
     /// Dissolves the group of the selected task.
     fn ungroup(&mut self) -> Vec<Action> {
         let task = self.holdable().map(|(task, _)| task);
@@ -1481,6 +1434,7 @@ impl App {
                     Some(_) => None,
                 }
             }
+            Purpose::Pause { assignment } => self.pause_over(*assignment),
             Purpose::Rejection { proposal } => {
                 let mut proposals = self.plan.proposals.iter();
                 let waits = proposals.any(|waiting| waiting.id == *proposal);
@@ -2071,8 +2025,16 @@ impl App {
         ));
     }
 
-    /// Everything that waits for a decision of the user, most important first.
+    /// Everything that waits for a decision of the user, most important first. Paused work is put
+    /// aside, so it is not there.
     pub fn decisions(&self) -> Vec<Decision> {
+        let mut decisions = self.possible_decisions();
+        decisions.retain(|one| !self.is_put_aside(one.target));
+        decisions
+    }
+
+    /// The same with paused work, about which the user can decide, too.
+    fn possible_decisions(&self) -> Vec<Decision> {
         let proposals = self.plan.proposals.iter().map(|proposal| Decision {
             kind: Kind::Proposal,
             title: proposal.reason.lines().next().unwrap_or_default().into(),
@@ -2627,6 +2589,10 @@ impl App {
             Purpose::Hold { task } => self.send(|path| Command::HoldTask {
                 path,
                 task,
+                reason: text,
+            }),
+            Purpose::Pause { assignment } => self.send(|_| Command::PauseWork {
+                assignment,
                 reason: text,
             }),
             Purpose::Answer {

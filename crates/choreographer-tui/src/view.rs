@@ -594,6 +594,10 @@ fn form_title(app: &App, form: &Form) -> String {
         Purpose::Hold { task } => {
             format!(" Why put task {} on hold? This may stay empty ", task.0)
         }
+        Purpose::Pause { assignment } => {
+            let name = app.name(*assignment);
+            format!(" Why pause {name}? This may stay empty ")
+        }
         Purpose::Title => " New task: title ".into(),
         Purpose::Description { title } => format!(" {title}: what has to be done? "),
         Purpose::Answer {
@@ -879,6 +883,9 @@ fn notes(app: &App) -> Vec<Note> {
             View::Output | View::SoFar | View::Progress | View::Approach | View::Instructions
         ) {
             if let Some(work) = app.work() {
+                let assignment = work.id;
+                let form = app.draft(&Purpose::Pause { assignment });
+                notes.extend(form.map(|form| note("reason to pause", form, 'H')));
                 let mut forms = app.unsent_about(work.id);
                 let form = forms.find(|form| matches!(form.purpose, Purpose::Approach { .. }));
                 notes.extend(form.map(|form| note("comment", form, 'r')));
@@ -1132,6 +1139,7 @@ fn form_hints(app: &App, form: &Form) -> Vec<Hint> {
         } => "approve",
         Purpose::Title => "continue",
         Purpose::Hold { .. } => "put on hold",
+        Purpose::Pause { .. } => "pause",
         Purpose::Comment { .. } => "add",
         _ => "send",
     };
@@ -1266,12 +1274,17 @@ fn details_hints(app: &App) -> Vec<Hint> {
     }
     hints
 }
-/// The keys that put the selected task on hold or release it, and that dissolve its group, if that
-/// is possible. This has to be called after everything else was drawn, because it depends on what
-/// is visible.
+
+/// The keys that put the selected task on hold or release it, that pause or resume its work, and
+/// that dissolve its group, if that is possible. This has to be called after everything else was
+/// drawn, because it depends on what is visible.
 fn hold_hint(app: &App) -> Vec<Hint> {
     let Some((task, is_on_hold)) = app.holdable() else {
-        return Vec::new();
+        let hint = app.pausable().map(|(_, is_paused)| match is_paused {
+            true => ("H", "resume"),
+            false => ("H", "pause"),
+        });
+        return hint.into_iter().collect();
     };
     let mut hints = vec![("H", if is_on_hold { "release" } else { "hold" })];
     if app.plan.graph.group_of(task).is_some() {
@@ -2344,14 +2357,6 @@ pub(crate) mod tests {
         refused(&mut app, (50, 24));
         app.board.choose(crate::board::Column::Done);
         refused(&mut app, (50, 24));
-        // A worker has it.
-        let mut app = planned_work(&[AssignmentState::Running]);
-        press(&mut app, 'j');
-        refused(&mut app, (120, 40));
-        let mut app = planned_work(&[AssignmentState::Running]);
-        press(&mut app, 'b');
-        press(&mut app, 'j');
-        refused(&mut app, (120, 40));
     }
 
     #[test]

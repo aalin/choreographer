@@ -9,7 +9,8 @@ use crate::app::App;
 use crate::app::scrollbars::Scrolled;
 use crate::mouse::Area;
 use crate::theme;
-use choreographer_core::graph::TaskId;
+use choreographer_core::assignment::Pause;
+use choreographer_core::graph::{Author, TaskId};
 use choreographer_core::protocol::Speaker;
 use ratatui::Frame;
 use ratatui::layout::{Constraint, Layout, Rect};
@@ -203,6 +204,14 @@ fn states() -> Vec<(State, &'static str)> {
             "it starts only after somebody releases it with H",
         ),
         (
+            State::WorkPaused(Box::new(Pause {
+                by: Author::User,
+                reason: None,
+            })),
+            "the worker goes on only after you press H",
+        ),
+        (State::WorkPausing, "the worker stops in a moment"),
+        (
             State::BehindHold(vec![task(2)]),
             "it cannot start before that one is released and done",
         ),
@@ -251,7 +260,7 @@ const KEYS: [(&str, &[(&str, &str)]); 13] = [
             (
                 "/",
                 "find a task by its number, words of its title or description, or a state such as \
-                 running, next, on hold, review, failed or merged. Below the tasks are all other \
+                 running, next, on hold, paused, review, failed or merged. Below the tasks are all other \
                  texts with these words: the conversation, instructions, questions, reviews, \
                  summaries and the log. \u{2191} \u{2193} and the wheel move, enter or a click \
                  goes there, and esc closes it",
@@ -277,8 +286,9 @@ const KEYS: [(&str, &[(&str, &str)]); 13] = [
             ("n", "add a task yourself, without the planner"),
             (
                 "H",
-                "put the selected task on hold, or release it. It asks for a reason, which may \
-                 stay empty",
+                "put the selected task on hold, or release it. If its work has begun, pause it, \
+                 or let it go on. It asks for a reason, which may stay empty. A pause of more \
+                 than about an hour costs more tokens",
             ),
             (
                 "M",
@@ -783,7 +793,7 @@ pub fn draw_help(frame: &mut Frame<'_>, app: &App, area: Rect) {
     lines.push(Line::default());
     lines.push(" States of a task".fg(theme::HEADING).bold().into());
     let symbols = "? \u{25c6} \u{2717} need you, \u{25cf} goes on by itself, \u{25cb} waits, \
-                   \u{25a0} is on hold";
+                   \u{25a0} is on hold or paused";
     let symbols = wrap(symbols, width.saturating_sub(2)).into_iter();
     lines.extend(symbols.map(|line| Line::from(format!("  {line}"))));
     for (state, text) in states() {

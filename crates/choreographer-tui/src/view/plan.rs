@@ -182,7 +182,7 @@ fn add_item(rows: &mut Vec<Row>, app: &App, item: Item, width: usize) {
     let is_selected = app.selection == Some(selection);
     let mark = if is_selected { SELECTED } else { " " };
     let title = cut(&title, width.saturating_sub(3));
-    let style = if state.is_over() || matches!(state, State::OnHold(_)) {
+    let style = if state.is_over() || matches!(state, State::OnHold(_) | State::WorkPaused(_)) {
         Style::new().fg(theme::SECONDARY)
     } else {
         Style::new()
@@ -306,6 +306,10 @@ pub fn draw_task(
             };
             let release = "It starts only after it is released with H.";
             add("On hold", plain(&format!("{reason}\n{release}")));
+        }
+        Some(state @ (State::WorkPaused(_) | State::WorkPausing)) => {
+            let resume = "The worker goes on only after you resume it with H.";
+            add("Paused", plain(&format!("{}\n{resume}", state.words())));
         }
         Some(State::BehindHold(_)) => {
             for held in related.iter().filter(is_first) {

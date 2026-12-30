@@ -11,6 +11,8 @@ use std::thread::sleep;
 use std::time::{Duration, Instant};
 
 const TIMEOUT: Duration = Duration::from_secs(60);
+/// The task that is paused.
+const STOCK: &str = "Show how many are in stock";
 
 type Result<T> = std::result::Result<T, Box<dyn Error>>;
 
@@ -57,7 +59,7 @@ fn main() -> Result<()> {
         other => return Err(format!("unexpected reply: {other:?}").into()),
     };
     sample.send(Command::Approve { assignment, commit })?;
-    sample.wait("the other tasks", |opened| {
+    let opened = sample.wait("the other tasks", |opened| {
         let asks = |title| {
             let question = work(opened, title).and_then(|work| work.question.as_ref());
             question.is_some_and(|question| question.waits_for == Respondent::User)
@@ -78,8 +80,19 @@ fn main() -> Result<()> {
                 AssignmentState::Running,
             )
             && is(opened, "Search for products", AssignmentState::Running)
+            && is(opened, STOCK, AssignmentState::Running)
             // It changes the same code as the search.
             && opened.plan.states.iter().any(|state| state.held_back_by.is_some())
+    })?;
+
+    let assignment = work(&opened, STOCK).expect("it was found before").id;
+    sample.send(Command::PauseWork {
+        assignment,
+        reason: "until the supplier sends the numbers".into(),
+    })?;
+    sample.wait("the paused task", |opened| {
+        work(opened, STOCK).is_some_and(|work| work.pause.is_some())
+            && !is(opened, STOCK, AssignmentState::Running)
     })?;
 
     // Work that is not in the plan.

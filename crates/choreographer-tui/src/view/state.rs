@@ -1,11 +1,11 @@
 //! What the states of tasks and of other work are called. Everything that shows a state uses this.
 
-use crate::app::{App, Selection, is_with_planner};
+use crate::app::{self, App, Selection, is_with_planner};
 use crate::queue::Queue;
 use crate::signs;
 use crate::theme::{self, Color};
-use choreographer_core::assignment::{Assignment, AssignmentState, Fit, Misfit};
-use choreographer_core::graph::{Progress, Readiness, Task, TaskId, on_hold};
+use choreographer_core::assignment::{Assignment, AssignmentState, Fit, Misfit, Pause};
+use choreographer_core::graph::{Author, Progress, Readiness, Task, TaskId, on_hold};
 use choreographer_core::project::ProjectState;
 use choreographer_core::protocol::TaskState;
 use choreographer_core::usage::{Cost, RunKind};
@@ -17,6 +17,10 @@ use std::collections::BTreeSet;
 pub enum State {
     /// Somebody put it on hold for this reason.
     OnHold(String),
+    /// Somebody paused the work on it.
+    WorkPaused(Box<Pause>),
+    /// The same, but its process has not ended yet.
+    WorkPausing,
     /// It waits for these tasks, which are on hold.
     BehindHold(Vec<TaskId>),
     /// These tasks have to be done first.
@@ -27,6 +31,7 @@ pub enum State {
     /// This task changes the same code.
     HeldBack(TaskId),
     WaitsForWorker,
+    /// The whole project is paused.
     Paused,
     /// The project has a problem, or commands that the user has not allowed.
     CannotStart,
@@ -67,7 +72,7 @@ impl State {
             | Self::AgentReviews
             | Self::AsksPlanner
             | Self::Merging => "\u{25cf}",
-            Self::OnHold(_) => "\u{25a0}",
+            Self::OnHold(_) | Self::WorkPaused(_) | Self::WorkPausing => "\u{25a0}",
             Self::Blocked(_)
             | Self::BehindHold(_)
             | Self::NeedsInstructions
@@ -86,6 +91,8 @@ impl State {
     pub fn words(&self) -> String {
         match self {
             Self::OnHold(reason) => return on_hold(reason),
+            Self::WorkPaused(pause) => return paused(pause),
+            Self::WorkPausing => "pausing",
             Self::BehindHold(tasks) => {
                 let are = if tasks.len() == 1 { "is" } else { "are" };
                 return format!("waits for {}, which {are} on hold", numbers(tasks));
@@ -147,6 +154,19 @@ impl State {
     }
 }
 
+/// Who paused work, and why.
+fn paused(pause: &Pause) -> String {
+    let who = match pause.by {
+        Author::User => "you",
+        Author::Planner => "the planner",
+        Author::Mcp => "a connected agent",
+    };
+    match &pause.reason {
+        Some(reason) => format!("paused by {who}: {reason}"),
+        None => format!("paused by {who}"),
+    }
+}
+
 fn numbers(tasks: &[TaskId]) -> String {
     let numbers: Vec<_> = tasks.iter().map(|task| task.0.to_string()).collect();
     numbers.join(", ")
@@ -204,6 +224,12 @@ pub fn of_task(app: &App, queue: &Queue, task: &Task, state: &TaskState) -> Stat
 }
 
 pub fn of_work(app: &App, work: &Assignment) -> State {
+    if let Some(pause) = &work.pause {
+        return match app::is_running(work) {
+            true => State::WorkPausing,
+            false => State::WorkPaused(pause.clone()),
+        };
+    }
     match work.state {
         AssignmentState::Queued => waiting(app),
         AssignmentState::Running if work.is_before_approval() => State::PreparesApproach,
@@ -330,6 +356,33 @@ mod tests {
             let mut other = opened(ProjectState::Active, &[]);
             other.assignments = vec![work.clone()];
             assert_eq!(of_work(&other, &work).text(), expected);
+        }
+    }
+
+    #[test]
+    fn paused_work_says_who_paused_it_and_why() {
+        let words = |by, reason: Option<&str>, state| {
+            let mut work = assignment(11, state);
+            let reason = reason.map(ToOwned::to_owned);
+            work.pause = Some(Box::new(Pause { by, reason }));
+            // It comes before what the project would say.
+            of_work(&opened(ProjectState::Paused, &[]), &work).text()
+        };
+        use AssignmentState::{NeedsInput, Queued, Running};
+        for (by, reason, state, expected) in [
+            (Author::User, None, Queued, "paused by you"),
+            (Author::User, Some("later"), Queued, "paused by you: later"),
+            (Author::Planner, None, NeedsInput, "paused by the planner"),
+            (
+                Author::Planner,
+                Some("later"),
+                Queued,
+                "paused by the planner: later",
+            ),
+            // Its process has not ended yet.
+            (Author::User, Some("later"), Running, "pausing"),
+        ] {
+            assert_eq!(words(by, reason, state), format!("\u{25a0} {expected}"));
         }
     }
 

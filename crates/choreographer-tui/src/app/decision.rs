@@ -33,9 +33,11 @@ pub struct After {
 }
 
 impl App {
-    /// The decision that the middle pane shows.
+    /// The decision that the middle pane shows, also about paused work.
     pub fn deciding(&self) -> Option<Decision> {
-        self.decisions().into_iter().find(|one| one.is_open)
+        self.possible_decisions()
+            .into_iter()
+            .find(|one| one.is_open)
     }
 
     /// What `o` opens: the first decision that is not open yet, or else the open one, whose text
@@ -79,7 +81,10 @@ impl App {
         let Some(target) = self.after.as_ref().map(|after| after.target) else {
             return;
         };
-        let waits = self.decisions().iter().any(|one| one.target == target);
+        let waits = self
+            .possible_decisions()
+            .iter()
+            .any(|one| one.target == target);
         self.after.take_if(|after| after.is_done && waits);
         if let Some(after) = &mut self.after {
             after.is_done |= !waits;

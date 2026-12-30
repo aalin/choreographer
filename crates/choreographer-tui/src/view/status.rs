@@ -211,6 +211,9 @@ fn agent(app: &App, work: &Assignment) -> String {
         None => cut(&work.title, 24),
     };
     let state = state::of_work(app, work);
+    if state == state::State::WorkPausing {
+        return format!("{name}: {}", state.words());
+    }
     if state.is_adapting() {
         let does = progress::short(app, work).or_else(|| latest(app, work));
         let does = does.map_or(String::new(), |does| format!(": {does}"));

@@ -64,7 +64,9 @@ impl Column {
     /// Nothing for cancelled work, which is not shown.
     pub fn of(state: &State) -> Option<Self> {
         Some(match state {
-            State::OnHold(_) | State::BehindHold(_) => Self::OnHold,
+            State::OnHold(_) | State::WorkPaused(_) | State::WorkPausing | State::BehindHold(_) => {
+                Self::OnHold
+            }
             State::Blocked(_)
             | State::HeldBack(_)
             | State::NeedsInstructions
@@ -201,9 +203,11 @@ fn of_task(
 ) -> Rank {
     let index = index as i64;
     match (column, app.work_on(now.task)) {
+        // Paused work has begun, so nothing can be moved in front of it.
+        (Column::OnHold, Some(work)) if now.progress != Progress::Open => of_work(column, work),
         (Column::OnHold, _) => {
             let is_behind = matches!(state, State::BehindHold(_));
-            (usize::from(is_behind), index)
+            (1 + usize::from(is_behind), index)
         }
         // The daemon continues work that exists before it starts a new task.
         (Column::Next, Some(work)) if now.progress != Progress::Open => of_work(column, work),
@@ -588,6 +592,7 @@ pub mod tests {
         use Column::{Done, NeedsYou, Next, OnHold, Working};
         for (state, column) in [
             (State::OnHold("later".into()), Some(OnHold)),
+            (State::WorkPausing, Some(OnHold)),
             (State::BehindHold(vec![TaskId(1)]), Some(OnHold)),
             (State::Blocked(vec![TaskId(1)]), Some(Next)),
             (State::HeldBack(TaskId(1)), Some(Next)),

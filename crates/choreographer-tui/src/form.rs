@@ -49,6 +49,10 @@ pub enum Purpose {
     Hold {
         task: TaskId,
     },
+    /// Why the user pauses work that has begun.
+    Pause {
+        assignment: AssignmentId,
+    },
 }
 
 impl Purpose {
@@ -62,7 +66,7 @@ impl Purpose {
     }
 
     pub fn is_one_line(&self) -> bool {
-        matches!(self, Self::Title | Self::Hold { .. })
+        matches!(self, Self::Title | Self::Hold { .. } | Self::Pause { .. })
     }
 
     /// The work that it is about.
@@ -71,7 +75,8 @@ impl Purpose {
             Self::Answer { asked, .. } => asked.work(),
             Self::Comment { assignment, .. }
             | Self::Changes { assignment, .. }
-            | Self::Approach { assignment, .. } => Some(*assignment),
+            | Self::Approach { assignment, .. }
+            | Self::Pause { assignment } => Some(*assignment),
             Self::Title
             | Self::Description { .. }
             | Self::Message

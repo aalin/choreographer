@@ -18,6 +18,7 @@ pub fn draw_so_far(frame: &mut Frame<'_>, app: &App, work: &Assignment, area: Re
     let width = area.width as usize;
     let shown = app.so_far.shown();
     let now = match work.state {
+        _ if work.pause.is_some() => "The work is paused. It goes on only after you press H.",
         AssignmentState::Running if work.is_before_approval() => {
             "The worker prepares its approach and changes nothing yet."
         }

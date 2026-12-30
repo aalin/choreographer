@@ -28,8 +28,14 @@ enum Why {
     SameCode(Vec<TaskId>, TaskId),
     /// These tasks need the results of those.
     After(Vec<TaskId>, Vec<TaskId>),
+    /// These tasks need the results of those, which are paused.
+    AfterPaused(Vec<TaskId>, Vec<TaskId>),
     /// No other task is left.
     OnHold,
+    /// Only paused work is left, and perhaps tasks on hold.
+    WorkPaused {
+        with_held: bool,
+    },
 }
 
 /// The reason that the user can do most about. Nothing if no task is left that could start.
@@ -39,12 +45,14 @@ fn why(app: &App, project: &Project, queue: &Queue) -> Option<Why> {
         matches!(
             work.state,
             AssignmentState::Queued | AssignmentState::Reviewing
-        ) && !is_running(work)
+        ) && work.pause.is_none()
+            && !is_running(work)
     };
+    let has_paused = app.assignments.iter().any(|work| work.pause.is_some());
     let can_start = !queue.startable.is_empty() || app.assignments.iter().any(waits);
     let is_open = |now: &&TaskState| now.progress == Progress::Open;
     let mut open = app.plan.states.iter().filter(is_open);
-    if !can_start && open.clone().next().is_none() {
+    if !can_start && !has_paused && open.clone().next().is_none() {
         return None;
     }
     if matches!(project.state, ProjectState::Paused | ProjectState::Stopped) {
@@ -61,7 +69,10 @@ fn why(app: &App, project: &Project, queue: &Queue) -> Option<Why> {
     }
     if queue.order.is_empty() {
         let is_held = open.any(|now| now.readiness == Readiness::OnHold);
-        return is_held.then_some(Why::OnHold);
+        return match has_paused {
+            true => Some(Why::WorkPaused { with_held: is_held }),
+            false => is_held.then_some(Why::OnHold),
+        };
     }
 
     // What the coming tasks wait for. What waits for a task that has not started itself says
@@ -95,6 +106,14 @@ fn why(app: &App, project: &Project, queue: &Queue) -> Option<Why> {
         let tasks = held_back(Some(by)).map(|now| now.task).collect();
         return Some(Why::SameCode(tasks, by));
     }
+    let is_paused = |id: &TaskId| app.work_on(*id).is_some_and(|work| work.pause.is_some());
+    if let Some((_, needs)) = waiting
+        .iter()
+        .find(|(_, needs)| needs.iter().any(is_paused))
+    {
+        let paused = needs.iter().copied().filter(is_paused).collect();
+        return Some(Why::AfterPaused(alike(needs), paused));
+    }
     let (_, needs) = waiting.first()?;
     Some(Why::After(alike(needs), needs.clone()))
 }
@@ -116,6 +135,7 @@ fn missing(app: &App, task: TaskId) -> Option<Vec<TaskId>> {
 fn waits_for_user(app: &App, task: TaskId) -> bool {
     use AssignmentState::{Failed, InReview, NeedsInput};
     app.work_on(task).is_some_and(|work| match work.state {
+        _ if work.pause.is_some() => false,
         NeedsInput => !is_with_planner(work),
         state => matches!(state, InReview | Failed),
     })
@@ -173,6 +193,19 @@ pub fn nothing_runs(app: &App) -> String {
         Some(Why::OnHold) => {
             "Nothing runs: all open tasks are on hold. Select one and press H to release it."
         }
+        Some(Why::WorkPaused { with_held: false }) => {
+            "Nothing runs: all open work is paused. Select one and press H to resume it."
+        }
+        Some(Why::WorkPaused { with_held: true }) => {
+            "Nothing runs: all open work is paused or on hold. Select one and press H."
+        }
+        Some(Why::AfterPaused(_, needs)) => {
+            let paused = verb(&needs, "is", "are");
+            return format!(
+                "Nothing runs: {paused} paused, and other tasks wait for that. Select one and \
+                 press H to resume it."
+            );
+        }
         _ if has_work => "Nothing runs. Press m and ask the planner how to go on.",
         _ if tasks.is_empty() => {
             "Nothing runs: there is no work yet. Press m and say what you want."
@@ -211,6 +244,19 @@ pub fn free_workers(app: &App) -> Option<(String, String)> {
         Why::After(tasks, needs) => {
             format!("{} for {}", verb(&tasks, "waits", "wait"), names(&needs))
         }
+        Why::AfterPaused(tasks, needs) => {
+            let waits = verb(&tasks, "waits", "wait");
+            format!(
+                "{waits} for paused {}. Select it and press H",
+                names(&needs)
+            )
+        }
+        Why::WorkPaused { with_held: false } => {
+            "all other work is paused. Select one and press H".into()
+        }
+        Why::WorkPaused { with_held: true } => {
+            "all other work is paused or on hold. Select one and press H".into()
+        }
         Why::OnHold => "all other tasks are on hold. Select one and press H".into(),
     };
     let count = match free {
@@ -227,6 +273,8 @@ mod tests {
     use crate::app::tests::{assignment, opened, planned_work};
     use crate::board::tests::{hold, planned, work};
     use crate::view::tests::sized;
+    use choreographer_core::assignment::Pause;
+    use choreographer_core::graph::Author;
 
     #[test]
     fn the_most_useful_reason_comes_first() {
@@ -271,6 +319,39 @@ mod tests {
         app.plan.states.remove(0);
         app.plan.graph.tasks.remove(0);
         assert!(!nothing_runs(&app).contains("on hold"));
+    }
+
+    #[test]
+    fn paused_work_is_a_reason_of_its_own() {
+        let pause = |app: &mut App| {
+            for work in &mut app.assignments {
+                work.pause = Some(Box::new(Pause {
+                    by: Author::User,
+                    reason: None,
+                }));
+            }
+        };
+        let mut app = planned(&[&[]]);
+        work(&mut app, 1, AssignmentState::Queued);
+        pause(&mut app);
+        assert!(nothing_runs(&app).contains("all open work is paused."));
+        // A question does not wait for the user either.
+        let mut app = planned(&[&[], &[]]);
+        work(&mut app, 1, AssignmentState::NeedsInput);
+        hold(&mut app, 2, "");
+        pause(&mut app);
+        assert!(nothing_runs(&app).contains("paused or on hold"));
+        let mut app = planned(&[&[], &[1]]);
+        work(&mut app, 1, AssignmentState::NeedsInput);
+        pause(&mut app);
+        assert!(nothing_runs(&app).contains("task 1 is paused"));
+        // Another task runs.
+        work(&mut app, 1, AssignmentState::Queued);
+        pause(&mut app);
+        assert_eq!(
+            reason(&app),
+            "task 2 waits for paused task 1. Select it and press H"
+        );
     }
 
     /// Task 1 is being worked on, and one of two workers is free.

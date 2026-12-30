@@ -298,6 +298,19 @@ while [ "$number" -le 450 ]; do
 done
 submit no_change "Nothing to do."
 END
+# The sample pauses it.
+cat >"$temp/work/stock" <<'END'
+say "I look at where the shop keeps its products."
+report '"Count what is in stock","Show it next to the price"' 0 "I start with the numbers." >/dev/null
+number=1
+while [ "$number" -le 600 ]; do
+	begin k$number Grep '{"pattern":"stock"}'
+	pause 5
+	result k$number '"src/shop.rs"' '{"mode":"files_with_matches","numFiles":1}'
+	number=$((number + 1))
+done
+submit no_change "Nothing to do."
+END
 cat >"$temp/work/login" <<'END'
 if [ "$turn" = 1 ]; then
 	say "I compared two ways to store passwords."
@@ -363,6 +376,7 @@ echo "Implement save and load in src/orders.rs with the table from task 1. An or
 echo "Store passwords safely, and never write them to a log. Ask before you add a dependency." >"$temp/work/login.txt"
 echo "Customers can change their name and address." >"$temp/work/profile.txt"
 echo "Find products by a part of their name. The best result comes first." >"$temp/work/search.txt"
+echo "Show next to the price how many are left." >"$temp/work/stock.txt"
 echo "Limit the search to a range of prices, with two fields above the results." >"$temp/work/filter.txt"
 echo 'submit no_change "Nothing to do."' >"$temp/work/filter"
 echo "Companies can pay with an invoice, by bank transfer. Orders show whether they are paid." >"$temp/work/invoice.txt"
@@ -553,6 +567,7 @@ for task in $asked; do
 	12) name=filter ;;
 	14) name=map ;;
 	16) name=invoice ;;
+	17) name=stock ;;
 	# It never gets to the others.
 	*) continue ;;
 	esac
@@ -589,7 +604,8 @@ case $message in
 		{"edit":"add_task","key":"sort","milestone":"checkout","title":"Sort the results of the search","description":"By price or by name.","depends_on":["filter"]},
 		{"edit":"add_task","key":"map","milestone":"accounts","title":"Show the nearest shop on a map","description":"The address of the customer is the center.","depends_on":["database"]},
 		{"edit":"add_task","key":"launch","milestone":"accounts","title":"Open the shop","description":"Everything that customers need on the first day is ready.","depends_on":["database","orders","receipt","refund","login","profile","search","filter"]},
-		{"edit":"add_task","key":"invoice","milestone":"checkout","title":"Pay with an invoice","description":"Companies pay later, by bank transfer.","depends_on":["database"]}' >/dev/null
+		{"edit":"add_task","key":"invoice","milestone":"checkout","title":"Pay with an invoice","description":"Companies pay later, by bank transfer.","depends_on":["database"]},
+		{"edit":"add_task","key":"stock","milestone":"checkout","title":"Show how many are in stock","description":"Customers see what they can get at once.","depends_on":["database"]}' >/dev/null
 	say "I propose two milestones: checkout first, then accounts." ;;
 *"also want coupons"*)
 	plan "$(revision)" "Coupons need a task of their own\u000a\u000aThe task for refunds has to consider them, but **only its description** changes." '

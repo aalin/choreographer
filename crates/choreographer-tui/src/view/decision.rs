@@ -312,6 +312,10 @@ fn writing(app: &App, decision: &Decision) -> Place {
                 "Write below what has to be different.",
             );
         }
+        Some(Purpose::Pause { .. }) => place.task(
+            "Write in the box below why you pause this work. It may stay empty.",
+            "Write below why you pause this.",
+        ),
         Some(Purpose::Rejection { .. }) => place.task(
             "Write in the box below why you reject this. It may stay empty.",
             "Write below why you reject this.",
@@ -334,11 +338,21 @@ fn decided(app: &App, after: &After) -> Place {
                 AssignmentState::Queued | AssignmentState::Running
             )
     });
+    let is_paused = app.is_put_aside(after.target);
     let text = match after.decided {
         Decided::Accepted => "Accepted. The tasks start as soon as they can.",
         Decided::Rejected => "Rejected. The plan stays as it is.",
         Decided::Answered if matches!(after.target, Target::Question(_)) => {
             "Answered. The planner reads it."
+        }
+        Decided::Answered if is_paused => {
+            "Answered. The work is paused, and goes on after you resume it with H."
+        }
+        Decided::ApproachApproved if is_paused => {
+            "Approved. The work is paused, and goes on after you resume it with H."
+        }
+        Decided::ApproachCommented if is_paused => {
+            "Sent. The work is paused, and goes on after you resume it with H."
         }
         Decided::Answered => "Answered. The worker goes on.",
         Decided::ApproachApproved => "Approved. The worker starts the work when it is its turn.",
@@ -413,6 +427,10 @@ fn waiting(app: &App, decision: &Decision) -> Place {
             ];
         }
         _ => {}
+    }
+    if app.is_put_aside(decision.target) && app.view() != View::Graph {
+        let text = "This work is paused. The worker goes on only after you resume it with H.";
+        place.notes.push((text.into(), theme::WARNING));
     }
     if !app.can_decide() {
         let text = "There is no connection to the daemon, so you cannot decide now.";

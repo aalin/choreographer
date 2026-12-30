@@ -120,7 +120,7 @@ fn explanation(find: &Find) -> String {
         None if find.is_empty() => {
             "Last seen, then running and next. Type a number or words".into()
         }
-        None => "States work too: running, next, on hold, review, failed, merged".into(),
+        None => "States work too: running, next, on hold, paused, review, failed, merged".into(),
     }
 }
 
