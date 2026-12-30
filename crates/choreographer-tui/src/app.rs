@@ -97,6 +97,7 @@ use choreographer_core::protocol::{
     ClientSettings, Command, Event, LogEntry, Plan, Reply, ServerMessage, Speaker,
 };
 use choreographer_core::question::QuestionId;
+use choreographer_core::text;
 use choreographer_core::usage::Cost;
 use jiff::tz::TimeZone;
 use ratatui::crossterm::event::{
@@ -166,7 +167,7 @@ pub enum Action {
         path: PathBuf,
         name: String,
     },
-    /// Put a text into the clipboard. It is clean, see [`clipboard::clean`].
+    /// Put a text into the clipboard. It is clean, see [`text::clean`].
     Copy(String),
     /// Add the image files that a pasted text names, or paste it as a text.
     AddFiles {
@@ -1525,7 +1526,7 @@ impl App {
 
     /// Copies a text, and says so. No terminal tells whether it has done it.
     fn copy(&mut self, text: &str) -> Vec<Action> {
-        let text = clipboard::clean(text);
+        let text = text::clean(text);
         if text.trim().is_empty() {
             return Vec::new();
         }

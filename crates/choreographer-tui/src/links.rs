@@ -11,6 +11,7 @@ use crate::graphics;
 use crate::theme::{self, Color};
 use choreographer_core::graph::TaskId;
 use choreographer_core::image::{Image, ImageId};
+use choreographer_core::text::is_unsafe;
 use ratatui::backend::{Backend, ClearType, CrosstermBackend, WindowSize};
 use ratatui::buffer::Cell;
 use ratatui::layout::{Position, Size};
@@ -25,11 +26,6 @@ pub const END: &str = "\x1b]8;;\x1b\\";
 
 /// Terminals ignore links that are much longer.
 const MAX_LENGTH: usize = 2000;
-
-/// Characters that could send commands to the terminal, or that show text in another order.
-pub fn is_unsafe(character: char) -> bool {
-    character.is_control() || matches!(character, '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}')
-}
 
 /// Where a link leads. It is safe to write it to the terminal.
 #[derive(Debug, Clone, PartialEq, Eq)]

@@ -1,13 +1,11 @@
 //! The themes of the user's own, from `themes.toml`. Each is a palette, usually a built-in one with
 //! a few other colors.
 
-use super::palette::{NAMES, Palette};
-use super::{Theme, built_in, builtin, is_bright};
-use crate::clipboard;
+use super::{NAMES, Palette, built_in, is_bright};
+use choreographer_core::text;
 use std::fs;
 use std::io;
 use std::path::PathBuf;
-use std::sync::Arc;
 use std::time::SystemTime;
 use toml::{Table, Value};
 
@@ -47,7 +45,7 @@ impl Watcher {
 
 /// Reads all themes in the text. One with a mistake stays as it was in `before`, and the mistakes
 /// are returned as well. Without themes, the whole text is wrong.
-pub fn read(text: &str, before: &[Arc<Theme>]) -> Result<(Vec<Arc<Theme>>, Vec<String>), String> {
+pub fn read(text: &str, before: &[Palette]) -> Result<(Vec<Palette>, Vec<String>), String> {
     let table: Table = toml::from_str(text).map_err(|error| {
         let start = error.span().map_or(0, |span| span.start);
         let line = text.bytes().take(start).filter(|b| *b == b'\n').count() + 1;
@@ -56,7 +54,7 @@ pub fn read(text: &str, before: &[Arc<Theme>]) -> Result<(Vec<Arc<Theme>>, Vec<S
     let (mut themes, mut mistakes) = (Vec::new(), Vec::new());
     for (id, value) in &table {
         match theme(id, value) {
-            Ok(theme) => themes.push(Arc::new(theme)),
+            Ok(theme) => themes.push(theme),
             Err(mistake) => {
                 mistakes.push(format!("{} {mistake}", quoted(id)));
                 themes.extend(before.iter().find(|theme| theme.id == *id).cloned());
@@ -67,7 +65,7 @@ pub fn read(text: &str, before: &[Arc<Theme>]) -> Result<(Vec<Arc<Theme>>, Vec<S
 }
 
 /// The mistake goes on after the ID of the theme.
-fn theme(id: &str, value: &Value) -> Result<Theme, String> {
+fn theme(id: &str, value: &Value) -> Result<Palette, String> {
     let Value::Table(table) = value else {
         return Err("is not in a theme. A theme starts with its ID, such as [my-theme]".into());
     };
@@ -80,18 +78,17 @@ fn theme(id: &str, value: &Value) -> Result<Theme, String> {
         Some(_) => Err(format!("needs a text in quotes for {key}")),
     };
     let based_on = text("based_on")?;
-    let default = Palette::of_default();
-    let mut palettes = builtin::PALETTES.iter().chain([&default]);
-    let mut palette = match based_on {
-        Some(base) => palettes
+    let base = match based_on {
+        Some(base) => built_in()
+            .iter()
             .find(|palette| palette.id == base)
-            .cloned()
             .ok_or_else(|| format!("is based on {}, which is no built-in theme", quoted(base)))?,
         None => match NAMES.iter().find(|name| !table.contains_key(**name)) {
             Some(name) => return Err(format!("needs based_on, or all colors. {name} is missing")),
-            None => default.clone(),
+            None => &built_in()[0],
         },
     };
+    let mut palette = base.clone();
     for (key, value) in table {
         if ["name", "based_on", "is_light"].contains(&key.as_str()) {
             continue;
@@ -122,14 +119,10 @@ fn theme(id: &str, value: &Value) -> Result<Theme, String> {
     if name.is_empty() {
         return Err("needs a name that can be shown".into());
     }
-    Ok(Theme {
-        id: id.into(),
-        name,
-        is_light: palette.is_light,
-        is_own: true,
-        base: palette.id,
-        colors: palette.colors(),
-    })
+    palette.id = id.into();
+    palette.name = name;
+    palette.base = Some(&base.id);
+    Ok(palette)
 }
 
 /// The number of a color such as `#83a598`.
@@ -142,7 +135,7 @@ fn number(text: &str) -> Option<u32> {
 /// Texts of the file can contain anything.
 fn clean(text: &str) -> String {
     let text = text.split_whitespace().collect::<Vec<_>>().join(" ");
-    let text = clipboard::clean(&text);
+    let text = text::clean(&text);
     match text.char_indices().nth(LONGEST) {
         Some((end, _)) => format!("{}\u{2026}", &text[..end]),
         None => text,
@@ -156,8 +149,6 @@ fn quoted(text: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::theme::tests::contrast;
-    use crate::theme::{ACCENT, Color, PANE, QUIET, TEXT, readable};
     use std::fs::File;
     use std::time::Duration;
 
@@ -173,28 +164,21 @@ mod tests {
             (theme.id.as_str(), theme.name.as_str()),
             ("my-gruvbox", "My Gruvbox")
         );
-        assert!(theme.is_own && !theme.is_light);
-        assert_eq!(theme.color(PANE), Color::from_u32(0x001d_2021));
+        assert!(theme.is_own() && !theme.is_light);
+        assert_eq!(theme.pane, 0x001d_2021);
         assert_eq!(theme.counterpart().id, "gruvbox-light");
         let base = built_in().iter().find(|one| one.id == "gruvbox-dark");
-        assert_eq!(theme.color(TEXT), base.unwrap().color(TEXT));
+        assert_eq!(theme.text, base.unwrap().text);
 
-        // Without a base, all colors are needed. Weak texts get stronger here, too.
+        // Without a base, all colors are needed.
         let all = NAMES.map(|name| match name {
             "pane" | "back" | "card" | "raised" => format!("{name} = \"#fafafa\"\n"),
             _ => format!("{name} = \"#C0C0C0\"\n"),
         });
         let (themes, _) = read(&format!("[x]\n{}", all.concat()), &[]).unwrap();
         assert!(themes[0].is_light && themes[0].name == "x");
-        let [quiet, pane] = [QUIET, PANE].map(|name| themes[0].color(name));
-        assert!(contrast(quiet, pane) >= readable::ENOUGH);
         let (_, mistakes) = read(&format!("[x]\n{}", all[1..].concat()), &[]).unwrap();
         assert!(mistakes[0].contains("back is missing"), "{mistakes:?}");
-        // The default has no published palette.
-        let (themes, _) = read("[x]\nbased_on = \"choreographer\"", &[]).unwrap();
-        for name in [PANE, TEXT, ACCENT] {
-            assert_eq!(themes[0].color(name), built_in()[0].color(name));
-        }
     }
 
     #[test]
@@ -218,7 +202,7 @@ mod tests {
             let (themes, mistakes) = read(&text, &before).unwrap();
             let ids: Vec<_> = themes.iter().map(|theme| theme.id.as_str()).collect();
             assert_eq!(ids, ["bad", "my-gruvbox"]);
-            assert!(Arc::ptr_eq(&themes[0], &before[0]), "it stays as it was");
+            assert_eq!(themes[0], before[0], "it stays as it was");
             assert_eq!(mistakes.len(), 1);
             assert!(mistakes[0].starts_with("\"bad\" "), "{mistakes:?}");
             assert!(mistakes[0].contains(expected), "{mistakes:?}");

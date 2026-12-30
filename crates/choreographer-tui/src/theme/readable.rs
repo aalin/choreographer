@@ -9,24 +9,10 @@ pub const VISIBLE: f64 = 3.0;
 /// How much a color changes at once.
 const STEP: f32 = 0.02;
 
-/// The contrast of the Web Content Accessibility Guidelines, from 1 to 21.
+/// The contrast of two 24-bit colors, from 1 to 21.
 pub fn contrast(one: Color, other: Color) -> f64 {
-    let luminance = |color| {
-        let Color::Rgb(red, green, blue) = color else {
-            panic!("{color:?} is not a 24-bit color");
-        };
-        let part = |value: u8| {
-            let value = f64::from(value) / 255.0;
-            if value <= 0.04045 {
-                value / 12.92
-            } else {
-                ((value + 0.055) / 1.055).powf(2.4)
-            }
-        };
-        0.2126 * part(red) + 0.7152 * part(green) + 0.0722 * part(blue)
-    };
-    let (one, other) = (luminance(one) + 0.05, luminance(other) + 0.05);
-    one.max(other) / one.min(other)
+    let number = |color| number(color).unwrap_or_else(|| panic!("{color:?} is no 24-bit color"));
+    themes::contrast(number(one), number(other))
 }
 
 /// The texts and their backgrounds, as names.
@@ -118,15 +104,15 @@ pub fn shapes() -> Vec<(Color, Color)> {
 /// Moves each text or shape that is too weak towards `strong`, which is black or white, until it is readable
 /// on all of its backgrounds. The text on a strong color stays, and that color moves instead.
 pub fn improve(colors: &mut [Color], strong: Color) {
-    let number = |name| match name {
+    let index = |name| match name {
         Color::Indexed(number) => usize::from(number),
         _ => unreachable!("{name:?} is no name"),
     };
     let texts = pairs().into_iter().map(|pair| (pair, ENOUGH));
     let shapes = shapes().into_iter().map(|pair| (pair, VISIBLE));
     for ((text, background), enough) in texts.chain(shapes) {
-        let (text, background) = (number(text), number(background));
-        let moving = match text == number(INVERSE) {
+        let (text, background) = (index(text), index(background));
+        let moving = match text == index(INVERSE) {
             true => background,
             false => text,
         };

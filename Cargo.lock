@@ -249,6 +249,7 @@ dependencies = [
  "serde",
  "serde_json",
  "tempfile",
+ "toml",
 ]
 
 [[package]]
@@ -320,7 +321,6 @@ dependencies = [
  "signal-hook",
  "tempfile",
  "tiny-skia",
- "toml",
  "ttf-parser",
  "unicode-segmentation",
 ]

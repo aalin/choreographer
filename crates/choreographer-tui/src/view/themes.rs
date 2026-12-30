@@ -118,7 +118,7 @@ fn marks(app: &App, theme: &Theme) -> String {
     let choice = &app.themes.choice;
     let is = |id: &Option<String>| choice.follows && id.as_ref() == Some(&theme.id);
     let mut words = Vec::new();
-    if theme.is_own {
+    if theme.is_own() {
         words.push("yours");
     }
     let is_used = app.themes.used().id == theme.id;

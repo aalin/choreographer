@@ -4,7 +4,8 @@
 //! alt+\, BEL as ctrl+g, and every other character as a key as well. An escape character at the end
 //! of what it could read at once becomes the key esc.
 
-use crate::{graphics, theme};
+use crate::graphics;
+use choreographer_client::themes::is_bright;
 use ratatui::crossterm::event::{Event, KeyCode, KeyModifiers};
 use std::time::Duration;
 
@@ -172,7 +173,7 @@ fn is_light(answer: &str) -> Option<bool> {
     };
     let mut parts = parts.split('/').map(part);
     let mut next = || parts.next().flatten();
-    Some(theme::is_bright([next()?, next()?, next()?]))
+    Some(is_bright([next()?, next()?, next()?]))
 }
 
 #[cfg(test)]

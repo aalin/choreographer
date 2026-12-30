@@ -1,23 +1,22 @@
-//! All colors, named by what they mean. No other file mentions a concrete color, except for those
-//! of the themes in `theme/`.
+//! All colors, named by what they mean. No other file mentions a concrete color, except for
+//! those in `theme/`.
 //!
 //! Everything is drawn with names. [`Mode::apply`] then gives the finished frame the colors of the
 //! theme, or those that a terminal with fewer colors can show. What mixes two colors needs them
 //! earlier, so [`between`] looks them up in the theme that [`draw_with`] has set. The number of a
 //! link, which is the color of an underline, and that of a picture are never looked up.
 
-mod builtin;
 pub mod kept;
-pub mod own;
 mod palette;
 mod readable;
 
+use choreographer_client::themes::{self, Palette};
 use choreographer_syntax::Kind;
-use palette::Palette;
 use ratatui::buffer::{Buffer, Cell};
 pub use ratatui::style::Color;
 use ratatui::style::{Modifier, Style};
 use std::cell::RefCell;
+use std::ops::Deref;
 use std::sync::{Arc, LazyLock};
 
 /// Defines the meanings with their colors in the default theme. A constant is only the name of a
@@ -230,36 +229,26 @@ pub fn syntax(kind: Kind) -> Color {
 const POINTED_BACKGROUND: f32 = 0.1;
 const POINTED_TEXT: f32 = 0.4;
 
-/// A set of colors that the user can choose.
+/// A palette that the user can choose, with the colors that are mixed from it.
 #[derive(Debug)]
 pub struct Theme {
-    /// It stands in the file that keeps the choice, so it never changes.
-    pub id: String,
-    pub name: String,
-    pub is_light: bool,
-    /// The user has defined it, see [`own`].
-    pub is_own: bool,
-    /// The built-in theme with the original of its colors, which can be itself.
-    base: &'static str,
+    palette: Palette,
     /// By the numbers of the meanings.
     colors: Vec<Color>,
 }
 
+impl Deref for Theme {
+    type Target = Palette;
+
+    fn deref(&self) -> &Palette {
+        &self.palette
+    }
+}
+
 static BUILT_IN: LazyLock<Vec<Arc<Theme>>> = LazyLock::new(|| {
-    let theme = |palette: &Palette, colors| {
-        Arc::new(Theme {
-            id: palette.id.into(),
-            name: palette.name.into(),
-            is_light: palette.is_light,
-            is_own: false,
-            base: palette.id,
-            colors,
-        })
-    };
-    let default = theme(&Palette::of_default(), Colors::DEFAULT.list());
-    let others = builtin::PALETTES.iter();
-    let others = others.map(|palette| theme(palette, palette.colors()));
-    std::iter::once(default).chain(others).collect()
+    let mut all: Vec<_> = themes::built_in().iter().cloned().map(Theme::new).collect();
+    all[0].colors = Colors::DEFAULT.list();
+    all.into_iter().map(Arc::new).collect()
 });
 
 /// The themes that everybody has. The first one is the default.
@@ -267,36 +256,18 @@ pub fn built_in() -> &'static [Arc<Theme>] {
     &BUILT_IN
 }
 
-/// Whether a color is closer to white than to black. Each part is between 0 and 1.
-pub fn is_bright([red, green, blue]: [f32; 3]) -> bool {
-    0.299 * red + 0.587 * green + 0.114 * blue > 0.5
-}
-
 impl Theme {
+    pub fn new(palette: Palette) -> Self {
+        let colors = palette::colors(&palette);
+        Self { palette, colors }
+    }
+
     /// The color that a name stands for. Everything else is a color already.
     pub fn color(&self, color: Color) -> Color {
         match color {
             Color::Indexed(number) => self.colors[usize::from(number)],
             _ => color,
         }
-    }
-
-    /// The built-in theme for the other kind of background.
-    pub fn counterpart(&self) -> &'static Theme {
-        let others = || {
-            built_in()
-                .iter()
-                .filter(|one| one.is_light != self.is_light)
-        };
-        let known = builtin::COUNTERPARTS.iter().find_map(|(light, dark)| {
-            let is_one = [light, dark].contains(&&self.base);
-            is_one.then_some(if self.is_light { dark } else { light })
-        });
-        let known = known.and_then(|id| others().find(|one| one.id == *id));
-        // The default is the first dark one, and Catppuccin Latte the first light one.
-        known
-            .or_else(|| others().next())
-            .expect("there are both kinds")
     }
 }
 
@@ -399,14 +370,18 @@ fn between(from: Color, to: Color, part: f32) -> Color {
 }
 
 fn mix(from: Color, to: Color, part: f32) -> Color {
-    let (Color::Rgb(r1, g1, b1), Color::Rgb(r2, g2, b2)) = (from, to) else {
-        return from;
-    };
-    let mix = |from: u8, to: u8| {
-        let (from, to) = (f32::from(from), f32::from(to));
-        (from + (to - from) * part).round() as u8
-    };
-    Color::Rgb(mix(r1, r2), mix(g1, g2), mix(b1, b2))
+    match (number(from), number(to)) {
+        (Some(from), Some(to)) => Color::from_u32(themes::mix(from, to, part)),
+        _ => from,
+    }
+}
+
+/// The number of a 24-bit color.
+fn number(color: Color) -> Option<u32> {
+    match color {
+        Color::Rgb(red, green, blue) => Some(u32::from_be_bytes([0, red, green, blue])),
+        _ => None,
+    }
 }
 
 /// Makes a cell below the pointer a little brighter, or darker in a light theme. Without
@@ -432,10 +407,7 @@ pub fn selection() -> Style {
 
 /// The number of the link that a cell with this color of the underline belongs to.
 pub fn link_number(underline: Color) -> Option<u32> {
-    match underline {
-        Color::Rgb(high, middle, low) => Some(u32::from_be_bytes([0, high, middle, low])),
-        _ => None,
-    }
+    number(underline)
 }
 
 /// Which colors the terminal can show.

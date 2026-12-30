@@ -3,7 +3,8 @@
 use super::{Action, App, Pressed, PressedOn};
 use crate::mouse::{Area, Target};
 use crate::theme::kept::Choice;
-use crate::theme::{self, Theme, own};
+use crate::theme::{self, Theme};
+use choreographer_client::themes;
 use ratatui::crossterm::event::{
     KeyCode, KeyEvent, KeyModifiers, MouseButton, MouseEvent, MouseEventKind,
 };
@@ -113,10 +114,14 @@ impl App {
     pub fn own_themes(&mut self, file: io::Result<String>) {
         let shown = self.shown_theme().id.clone();
         let mistakes = match file {
-            Ok(text) => own::read(&text, &self.themes.own).map(|(themes, mistakes)| {
-                self.themes.own = themes;
-                mistakes
-            }),
+            Ok(text) => {
+                let before: Vec<_> = self.themes.own.iter().map(|own| (***own).clone()).collect();
+                themes::read(&text, &before).map(|(palettes, mistakes)| {
+                    let own = palettes.into_iter().map(|own| Arc::new(Theme::new(own)));
+                    self.themes.own = own.collect();
+                    mistakes
+                })
+            }
             Err(error) => Err(error.to_string()),
         };
         let mistakes = mistakes.unwrap_or_else(|mistake| vec![mistake]);
@@ -299,19 +304,5 @@ mod tests {
         assert_eq!(themes.used().id, "solarized-light");
         themes.switch();
         assert_eq!(themes.used().id, "nord");
-    }
-
-    #[test]
-    fn themes_have_a_counterpart_of_the_other_kind() {
-        for (id, other) in [
-            ("gruvbox-light", "gruvbox-dark"),
-            ("solarized-dark", "solarized-light"),
-            ("catppuccin-mocha", "catppuccin-latte"),
-            ("catppuccin-latte", "catppuccin-mocha"),
-            ("catppuccin-frappe", "catppuccin-latte"),
-            ("choreographer", "catppuccin-latte"),
-        ] {
-            assert_eq!(theme(id).counterpart().id, other);
-        }
     }
 }

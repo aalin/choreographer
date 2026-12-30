@@ -3,6 +3,7 @@
 pub mod images;
 mod paths;
 pub mod start;
+pub mod themes;
 
 pub use paths::Paths;
 

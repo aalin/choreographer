@@ -2,9 +2,9 @@
 
 use super::BAR;
 use super::layout::Spans;
-use crate::links::is_unsafe;
 use crate::selection::{decoration, left_out};
 use crate::theme;
+use choreographer_core::text::is_unsafe;
 use ratatui::style::{Style, Stylize};
 use ratatui::text::Span;
 

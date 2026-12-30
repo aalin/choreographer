@@ -4,9 +4,9 @@
 //! and one that was added.
 
 use super::{Kind, Reviewing, Row, parse};
-use crate::links::is_unsafe;
 use choreographer_core::assignment::FileVersions;
 use choreographer_core::diff;
+use choreographer_core::text::is_unsafe;
 use choreographer_syntax::{Definition, DefinitionKind, Language, definitions};
 use std::collections::{BTreeMap, HashMap};
 use std::ops::Range;

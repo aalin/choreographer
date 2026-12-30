@@ -589,6 +589,6 @@ mod tests {
         let hunk = "@@ -4 +4 @@\n+let a = \"\u{1b}[31m\u{7}\u{202e}x\u{9b}\";\u{0}";
         let buffer = drawn(&changing("src/a.rs", hunk), 160);
         let mut symbols = buffer.content.iter().flat_map(|cell| cell.symbol().chars());
-        assert!(!symbols.any(crate::links::is_unsafe));
+        assert!(!symbols.any(choreographer_core::text::is_unsafe));
     }
 }

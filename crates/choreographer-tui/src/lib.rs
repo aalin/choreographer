@@ -235,7 +235,7 @@ fn run_in(paths: &Paths, client: Client, mut app: App, notifier: &mut Notifier) 
     let mut layout = Keeper::new(paths);
     let mut theme = theme::kept::Keeper::new(paths, &mut app);
     app.themes.file = paths.themes();
-    let mut watcher = theme::own::Watcher::new(paths.themes());
+    let mut watcher = choreographer_client::themes::Watcher::new(paths.themes());
     if let Some(file) = watcher.look() {
         app.own_themes(file);
     }

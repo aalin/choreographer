@@ -107,7 +107,7 @@ fn line(entry: &Entry, is_chosen: bool, digits: [usize; 2], width: usize) -> Lin
 
 /// Like [`cut`], but keeps the end.
 fn cut_start(text: &str, width: usize) -> String {
-    let text = text.replace(crate::links::is_unsafe, " ");
+    let text = text.replace(choreographer_core::text::is_unsafe, " ");
     let columns = |text: &str| Span::raw(text).width();
     if columns(&text) <= width {
         return text;

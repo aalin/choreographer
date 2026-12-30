@@ -11,10 +11,11 @@ mod layout;
 mod open;
 mod tasks;
 
-use crate::links::{Address, Links, is_unsafe};
+use crate::links::{Address, Links};
 use crate::selection::{decoration, is_decoration, is_line_break};
 use crate::theme;
 use choreographer_core::graph::TaskId;
+use choreographer_core::text::is_unsafe;
 use choreographer_syntax::{Language, Lines, Token, highlight};
 use layout::Spans;
 use pulldown_cmark::{
