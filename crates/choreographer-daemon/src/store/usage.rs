@@ -13,12 +13,12 @@ use choreographer_core::usage::{
 use rusqlite::{OptionalExtension, Row, params};
 use std::collections::{HashMap, HashSet};
 
-/// More runs are not sent to clients. A run takes about 350 bytes, so all of them are below the
+/// More runs are not sent to clients. A run takes about 400 bytes, so all of them are below the
 /// 4 MB that the output of a run can have, too.
 const MAX_RUNS: usize = 10_000;
 
 /// A run, and its assignment unless it is a turn of the planner.
-type OwnedRun = (Option<AssignmentId>, RunUsage);
+type OwnedRun = (RunId, Option<AssignmentId>, RunUsage);
 
 /// A session of an agent, which can go over several runs.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -215,10 +215,12 @@ impl Store {
         Ok(runs.collect::<rusqlite::Result<_>>()?)
     }
 
-    /// All runs of a project with their own tokens, oldest first. While earlier runs are filled
+    /// All runs of a project with their own tokens and costs, oldest first. While earlier runs are filled
     /// in, a later run of the same session can have too many.
     pub fn token_runs(&self, project: ProjectId) -> Result<Vec<TokenRun>> {
         let mut reported = self.reported_tokens(project)?;
+        let costs = self.project_runs(project)?.into_iter();
+        let costs: HashMap<_, _> = costs.map(|(id, _, run)| (id, run.cost)).collect();
         let mut query = self.db.prepare(
             "SELECT r.id, r.kind, r.is_handover, r.planner_of IS NOT NULL, r.session, a.for_task,
                  r.started_at, r.ended_at, r.model, r.largest_context, a.members,
@@ -230,6 +232,7 @@ impl Store {
         let mut sessions: HashMap<String, SessionSoFar> = HashMap::new();
         let mut runs = Vec::new();
         while let Some(row) = rows.next()? {
+            let id = RunId(row.get(0)?);
             let purpose = purpose(row)?;
             let ended_at: Option<i64> = row.get(7)?;
             let session: Option<String> = row.get(4)?;
@@ -237,7 +240,7 @@ impl Store {
                 _ if ended_at.is_none() => RunTokens::Running,
                 None => RunTokens::NoAgent,
                 Some(session) => {
-                    let reported = reported.remove(&row.get(0)?).unwrap_or_default();
+                    let reported = reported.remove(&id.0).unwrap_or_default();
                     sessions.entry(session).or_default().next(reported)
                 }
             };
@@ -251,6 +254,7 @@ impl Store {
                 ended_at,
                 model: row.get(8)?,
                 tokens,
+                cost: costs.get(&id).copied().unwrap_or_default(),
                 largest_context: context.map(|size| size as u64),
                 steps: steps.map(|steps| steps as u64),
             });
@@ -361,7 +365,7 @@ impl Store {
     /// The sum of everything that ever ran in a project.
     pub fn project_usage(&self, project: ProjectId) -> Result<ProjectUsage> {
         let mut usage = ProjectUsage::default();
-        for (assignment, run) in self.project_runs(project)? {
+        for (_, assignment, run) in self.project_runs(project)? {
             usage.total.add(run.cost);
             if assignment.is_none() {
                 usage.planner.add(run.cost);
@@ -376,7 +380,7 @@ impl Store {
         project: ProjectId,
     ) -> Result<HashMap<AssignmentId, Vec<RunUsage>>> {
         let mut runs: HashMap<_, Vec<_>> = HashMap::new();
-        for (assignment, run) in self.project_runs(project)? {
+        for (_, assignment, run) in self.project_runs(project)? {
             if let Some(assignment) = assignment {
                 runs.entry(assignment).or_default().push(run);
             }
@@ -389,8 +393,8 @@ impl Store {
         let condition = "r.assignment_id = ?1
              OR r.session IN (SELECT session FROM runs WHERE assignment_id = ?1)";
         let runs = self.costs(condition, id.0)?.into_iter();
-        let own = runs.filter(|(assignment, _)| *assignment == Some(id));
-        Ok(own.map(|(_, run)| run).collect())
+        let own = runs.filter(|(_, assignment, _)| *assignment == Some(id));
+        Ok(own.map(|(_, _, run)| run).collect())
     }
 
     fn project_runs(&self, project: ProjectId) -> Result<Vec<OwnedRun>> {
@@ -401,7 +405,7 @@ impl Store {
     fn costs(&self, condition: &str, id: i64) -> Result<Vec<OwnedRun>> {
         let sql = format!(
             "SELECT r.assignment_id, r.kind, r.session, r.cost_usd, r.ended_at IS NOT NULL,
-                 r.model
+                 r.model, r.id
              FROM runs r LEFT JOIN assignments a ON a.id = r.assignment_id
              WHERE {condition} ORDER BY r.id"
         );
@@ -431,7 +435,8 @@ impl Store {
             let kind = kind.unwrap_or(RunKind::Work);
             let model = row.get(5)?;
             let assignment = row.get::<_, Option<i64>>(0)?.map(AssignmentId);
-            runs.push((assignment, RunUsage { kind, cost, model }));
+            let id = RunId(row.get(6)?);
+            runs.push((id, assignment, RunUsage { kind, cost, model }));
         }
         Ok(runs)
     }
@@ -532,6 +537,9 @@ mod tests {
                 models: vec![model],
                 is_incomplete: false,
             },
+            cost: Cost::Reported {
+                micro_usd: 100_000_000,
+            },
             largest_context: Some(200_000),
             steps: Some(100),
         };
@@ -553,6 +561,32 @@ mod tests {
             single,
             ["work $1.00", "review $0.20", "work $0.50", "merge"]
         );
+    }
+
+    #[test]
+    fn runs_with_tokens_have_their_own_cost() {
+        let mut runs = Runs::new();
+        let id = runs.add();
+        runs.run(id, RunKind::Work, Some("worker"), Some(1.0));
+        runs.plan("planner", Some(0.1));
+        runs.run(id, RunKind::Work, Some("worker"), None);
+        runs.plan("planner", Some(0.3));
+        runs.run(id, RunKind::Work, Some("worker"), Some(1.5));
+        runs.run(id, RunKind::Merge, None, None);
+        runs.store.start_run(id, RunKind::Work).unwrap();
+        let found = runs.store.token_runs(runs.project).unwrap().into_iter();
+        let found: Vec<_> = found.map(|run| (run.purpose, run.cost)).collect();
+        let reported = |micro_usd| Cost::Reported { micro_usd };
+        let expected = [
+            (Purpose::Work, reported(1_000_000)),
+            (Purpose::Planning, reported(100_000)),
+            (Purpose::Work, Cost::Unknown),
+            (Purpose::Planning, reported(200_000)),
+            (Purpose::Work, reported(500_000)),
+            (Purpose::Merge, Cost::NoAgent),
+            (Purpose::Work, Cost::Running),
+        ];
+        assert_eq!(found, expected);
     }
 
     #[test]

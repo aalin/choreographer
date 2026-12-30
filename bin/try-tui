@@ -693,7 +693,7 @@ S
 cat >"$temp/usage.sql" <<'END'
 WITH RECURSIVE n (i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 120)
 INSERT INTO runs (id, assignment_id, planner_of, kind, session, model, started_at, ended_at, ending,
-	largest_context, steps, has_counted, has_steps)
+	largest_context, steps, has_counted, has_steps, cost_usd)
 SELECT i - 1000,
 	CASE WHEN i % 4 THEN (SELECT a.id FROM assignments a
 		WHERE (SELECT count(*) FROM assignments b WHERE b.id < a.id) = i * i % 7) END,
@@ -703,7 +703,8 @@ SELECT i - 1000,
 	CASE WHEN i % 4 THEN 'claude-opus-5-6' ELSE 'claude-fable-5-2' END,
 	unixepoch() * 1000 - (121 - i) * 15000000,
 	unixepoch() * 1000 - (121 - i) * 15000000 + 60000 * (3 + i * 7 % 40),
-	'Interrupted', 40000 + i * 7919 % 150000, 5 + i * 13 % 60, 1, 1
+	'Interrupted', 40000 + i * 7919 % 150000, 5 + i * 13 % 60, 1, 1,
+	CASE WHEN i % 29 THEN 0.2 + i * 7919 % 400 / 100.0 END
 FROM n;
 INSERT INTO tokens (run_id, part, model, input, cache_write, cache_read, output)
 SELECT id, CASE WHEN id % 29 THEN 'session' ELSE 'after' END, model, 500,
@@ -721,7 +722,7 @@ echo "Preparing the sample project..."
 		sqlite3 "$CHOREOGRAPHER_HOME/choreographer.db" ".timeout 5000" \
 			"UPDATE messages SET created_at = created_at - 86400000
 			WHERE id < (SELECT min(id) FROM messages WHERE text LIKE '%also want coupons%')"
-		# The scripted agents report no tokens, so that the view of the usage needs some.
+		# The scripted agents report no tokens, so that the view of the usage needs some, with costs.
 		sqlite3 "$CHOREOGRAPHER_HOME/choreographer.db" ".timeout 5000" "$(cat "$temp/usage.sql")"
 	fi
 	"$program"
