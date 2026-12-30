@@ -2,7 +2,7 @@
 //! and lists of steps.
 
 use super::code::mark;
-use super::{cut, draw_recorded, draw_scrollbar, style, wrap_lines, wrap_marked};
+use super::{cut, draw_recorded, draw_scrollbar, steer, style, wrap_lines, wrap_marked};
 use crate::activity::{doing, relative};
 use crate::app::scrollbars::Scrolled;
 use crate::app::{App, is_running};
@@ -42,11 +42,12 @@ const UNFINISHED: &str = "\u{25cb}";
 const RESULT_MARK: &str = "\u{23bf} ";
 const SUBAGENT_BAR: &str = "\u{250a} ";
 
-/// Draws the entries and after them `rest`, which says what came of the work.
+/// Draws the entries with the messages to the worker, and after them `rest`, which says what came of the work.
 pub fn draw(
     frame: &mut Frame<'_>,
     app: &App,
     work: &Assignment,
+    messages: &steer::Arranged<'_>,
     rest: Vec<Line<'static>>,
     mut area: Rect,
 ) -> Option<&'static str> {
@@ -58,7 +59,15 @@ pub fn draw(
     let width = usize::from(area.width);
     let height = usize::from(area.height);
     let entries = app.output.log().entries();
-    let mut sizes = Vec::with_capacity(entries.len() + 2);
+    let mut sizes = Vec::with_capacity(entries.len() + messages.earlier.len() + 2);
+    // They are older than everything else.
+    let mut earlier = Vec::new();
+    for (id, message) in (i64::MIN..).zip(&messages.earlier) {
+        let mut lines = steer::message(app, message, width);
+        lines.push(Line::default());
+        sizes.push((id, lines.len()));
+        earlier.push((id, lines));
+    }
     let dropped = app.output.log().dropped();
     if dropped > 0 {
         sizes.push((-1, 1));
@@ -66,7 +75,23 @@ pub fn draw(
     let mut placed = Vec::with_capacity(entries.len());
     let mut before: Option<(&Entry, bool)> = None;
     for entry in entries {
-        let block = block(app, entry, width);
+        let block = match messages.noted.get(&entry.id) {
+            None => block(app, entry, width),
+            // The note before it was about the same message.
+            Some(None) => continue,
+            Some(Some(message)) => {
+                let lines = steer::message(app, message, width);
+                std::rc::Rc::new(Block {
+                    width,
+                    is_open: false,
+                    count: lines.len(),
+                    lines: Some(lines),
+                    switches: Vec::new(),
+                    is_short: false,
+                    code: Vec::new(),
+                })
+            }
+        };
         let label = label(app, before.map(|(entry, _)| entry), entry);
         let is_near = |(other, is_short): (&Entry, bool)| {
             is_short && block.is_short && other.subagent == entry.subagent
@@ -100,6 +125,9 @@ pub fn draw(
         start += count;
         begin
     };
+    for (id, lines) in &earlier {
+        show(*id, lines.len(), &|_| lines.clone());
+    }
     if dropped > 0 {
         let text = format!("{dropped} earlier entries are not shown");
         show(-1, 1, &|_| {

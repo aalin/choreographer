@@ -95,6 +95,12 @@ fn main() -> Result<()> {
             && !is(opened, STOCK, AssignmentState::Running)
     })?;
 
+    let search = work(&opened, "Search for products").expect("it was found before");
+    sample.send(Command::MessageWorker {
+        assignment: search.id,
+        text: "Also find products with a **typing mistake** in their name.".into(),
+    })?;
+
     // Work that is not in the plan.
     std::fs::write(path.join("README.md"), "# Shop\n")?;
     git(&path, &["add", "README.md"])?;

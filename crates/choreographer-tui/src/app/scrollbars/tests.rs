@@ -57,7 +57,8 @@ fn review_of(diff: String) -> App {
     let id = AssignmentId(1);
     let mut review = app.reviews[&id].review.clone();
     review.diff = diff;
-    app.reviews.insert(id, Reviewing::new(review, "Line 1."));
+    app.reviews
+        .insert(id, Reviewing::new(review, "Line 1.", &[]));
     app
 }
 

@@ -254,17 +254,17 @@ fn room(width: usize) -> usize {
     widest(width) - FRAME
 }
 
-fn zoned(app: &App, at: i64) -> Zoned {
+pub(super) fn zoned(app: &App, at: i64) -> Zoned {
     let at = Timestamp::from_millisecond(at).unwrap_or_default();
     at.to_zoned(app.zone.clone())
 }
 
-fn time(app: &App, at: i64) -> String {
+pub(super) fn time(app: &App, at: i64) -> String {
     zoned(app, at).strftime("%H:%M").to_string()
 }
 
 /// Such as "Today" or "Mon 28 December".
-fn day_name(day: Date, today: Date) -> String {
+pub(super) fn day_name(day: Date, today: Date) -> String {
     if day == today {
         return "Today".into();
     }
@@ -479,7 +479,7 @@ impl Bubble {
 }
 
 /// The name and the colors of a speaker.
-fn look(speaker: Speaker) -> (&'static str, Color, Color) {
+pub(super) fn look(speaker: Speaker) -> (&'static str, Color, Color) {
     match speaker {
         Speaker::User => ("You", theme::USER, theme::USER_MESSAGE),
         Speaker::Planner => ("Planner", theme::PLANNER, theme::PLANNER_MESSAGE),

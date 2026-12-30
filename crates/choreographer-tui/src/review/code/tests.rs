@@ -10,7 +10,7 @@ fn reviewing(file: &str, hunks: &str) -> Reviewing {
         checks: Vec::new(),
         diff: format!("diff --git a/{file} b/{file}\n{hunks}"),
     };
-    Reviewing::new(review, "Done")
+    Reviewing::new(review, "Done", &[])
 }
 
 /// The words with their kinds, in the row with this text.

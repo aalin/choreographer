@@ -1,7 +1,9 @@
 //! Finished work, and the user's comments on it.
 
 use super::code::mark;
-use super::{UNSENT, cut, draw_recorded, draw_scrollbar, from_edge, style, wrap, wrap_lines};
+use super::{
+    UNSENT, cut, draw_recorded, draw_scrollbar, from_edge, steer, style, wrap, wrap_lines,
+};
 use crate::app::App;
 use crate::app::scrollbars::Scrolled;
 use crate::form::Purpose;
@@ -97,8 +99,8 @@ pub fn draw_changes(
         let comments = [reviewing.comments.get(&index), drafts.get(&index)];
         let comments = comments.into_iter().flatten().map(String::len);
         let length = reviewing.rows[index].text.len() + comments.sum::<usize>();
-        let is_summary = reviewing.rows[index].kind == Kind::Summary;
-        if height == 0 || length + 4 < height && !is_summary {
+        let is_formatted = matches!(reviewing.rows[index].kind, Kind::Summary | Kind::Told);
+        if height == 0 || length + 4 < height && !is_formatted {
             return None;
         }
         let hidden = row_with_comment(index).len().saturating_sub(height);
@@ -308,6 +310,7 @@ fn row_lines(app: &App, reviewing: &Reviewing, index: usize, width: usize) -> Ve
     let row = &reviewing.rows[index];
     let (sign, color, style, changed) = match row.kind {
         Kind::Summary => return summary_lines(app, reviewing, index, width),
+        Kind::Told => return steer::message(app, &reviewing.told[&index], width),
         Kind::Text => return plain(&row.text, width, Style::new()),
         Kind::Passed => return plain(&row.text, width, Style::new().fg(theme::DONE)),
         Kind::Failed => return plain(&row.text, width, Style::new().fg(theme::FAILED)),
@@ -409,7 +412,7 @@ mod tests {
         let id = app.assignments[0].id;
         let mut review = app.reviews[&id].review.clone();
         review.diff = format!("diff --git a/{file} b/{file}\n{hunk}");
-        let mut reviewing = Reviewing::new(review, "Done");
+        let mut reviewing = Reviewing::new(review, "Done", &[]);
         reviewing.move_to_file(true);
         app.reviews.insert(id, reviewing);
         app

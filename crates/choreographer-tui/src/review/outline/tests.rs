@@ -49,6 +49,7 @@ fn reviewing(diff: String, files: &[FileVersions]) -> Reviewing {
             diff,
         },
         "Done",
+        &[],
     );
     reviewing.set_outline(outline);
     reviewing

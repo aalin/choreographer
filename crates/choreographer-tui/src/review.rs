@@ -5,7 +5,7 @@ mod code;
 pub mod outline;
 
 use crate::markdown::visible_lines;
-use choreographer_core::assignment::Review;
+use choreographer_core::assignment::{Review, WorkMessage};
 pub use code::{Code, Marks};
 use outline::Outline;
 use std::cell::{Cell, RefCell};
@@ -15,6 +15,8 @@ use std::collections::{BTreeMap, BTreeSet};
 pub enum Kind {
     /// A line of the summary, which is Markdown.
     Summary,
+    /// A message that the worker has read.
+    Told,
     /// About the work as a whole.
     Text,
     Passed,
@@ -44,6 +46,8 @@ pub struct Reviewing {
     pub summary: String,
     /// The lines of the summary with which the first rows start.
     pub summary_lines: Vec<usize>,
+    /// What the worker was told during the work, by row.
+    pub told: BTreeMap<usize, WorkMessage>,
     pub cursor: usize,
     /// The first visible row. Drawing moves it so that the cursor is visible.
     pub top: Cell<usize>,
@@ -77,7 +81,8 @@ pub fn changed(added: usize, removed: usize) -> String {
 }
 
 impl Reviewing {
-    pub fn new(review: Review, summary: &str) -> Self {
+    /// Of the messages to the worker, only those count that it has read.
+    pub fn new(review: Review, summary: &str, messages: &[WorkMessage]) -> Self {
         let row = |kind, text: &str| Row {
             kind,
             text: text.to_owned(),
@@ -88,6 +93,12 @@ impl Reviewing {
         let shown = summary_lines.iter().filter_map(|line| lines.get(*line));
         let mut rows: Vec<_> = shown.map(|line| row(Kind::Summary, line)).collect();
         if !rows.is_empty() {
+            rows.push(row(Kind::Text, ""));
+        }
+        let mut told = BTreeMap::new();
+        for message in messages.iter().filter(|m| m.delivered_at.is_some()) {
+            told.insert(rows.len(), message.clone());
+            rows.push(row(Kind::Told, &message.text));
             rows.push(row(Kind::Text, ""));
         }
         for check in &review.checks {
@@ -112,6 +123,7 @@ impl Reviewing {
         Self {
             summary: summary.into(),
             summary_lines,
+            told,
             ..Self::with_rows(review, rows)
         }
     }
@@ -129,6 +141,7 @@ impl Reviewing {
             rows,
             summary: String::new(),
             summary_lines: Vec::new(),
+            told: BTreeMap::new(),
             cursor: 0,
             top: Cell::new(0),
             above: Cell::new(0),
@@ -406,7 +419,7 @@ Binary files /dev/null and b/image.png differ";
 
     #[test]
     fn comments_say_where_they_belong() {
-        let mut reviewing = Reviewing::new(review(), "Done");
+        let mut reviewing = Reviewing::new(review(), "Done", &[]);
         reviewing.move_to_file(true);
         reviewing
             .comments
@@ -421,7 +434,7 @@ Binary files /dev/null and b/image.png differ";
 
     #[test]
     fn comments_move_to_the_next_version_of_the_work() {
-        let mut earlier = Reviewing::new(review(), "Done");
+        let mut earlier = Reviewing::new(review(), "Done", &[]);
         let row = |reviewing: &Reviewing, text: &str| {
             let mut rows = reviewing.rows.iter();
             rows.position(|row| row.text == text).unwrap()
@@ -441,7 +454,7 @@ Binary files /dev/null and b/image.png differ";
             .replace("@@ -10,3 +10,3 @@", "@@ -13,2 +13,3 @@");
         let diff = diff.replace("--- old comment\n", "");
         review.diff = diff.split("diff --git a/image.png").next().unwrap().into();
-        let mut newer = Reviewing::new(review, "Done");
+        let mut newer = Reviewing::new(review, "Done", &[]);
         newer.take_comments(&earlier);
         let expected = "src/a.rs:\nKeep it (about src/a.rs:11 in the version before)\n\
              Too large (about image.png in the version before)\n\n\
@@ -451,7 +464,7 @@ Binary files /dev/null and b/image.png differ";
 
     #[test]
     fn the_cursor_moves_between_files() {
-        let mut reviewing = Reviewing::new(review(), "Done");
+        let mut reviewing = Reviewing::new(review(), "Done", &[]);
         let mut visit = |forward| {
             reviewing.move_to_file(forward);
             reviewing.rows[reviewing.cursor].text.clone()

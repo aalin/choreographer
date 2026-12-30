@@ -419,6 +419,7 @@ fn run_in(paths: &Paths, client: Client, mut app: App, notifier: &mut Notifier) 
                     );
                     let reads_idea = matches!(command, Command::ReadIdea { .. });
                     let moves = matches!(command, Command::MoveTask { .. });
+                    let steers = matches!(command, Command::MessageWorker { .. });
                     let reads_usage = matches!(command, Command::ReadUsage { .. });
                     let reads_context = matches!(command, Command::ReadContext { .. });
                     // A failure here also ends the listening thread, which reports it.
@@ -434,6 +435,9 @@ fn run_in(paths: &Paths, client: Client, mut app: App, notifier: &mut Notifier) 
                     }
                     if moves {
                         app.move_requested(sent);
+                    }
+                    if steers {
+                        app.message_requested(sent);
                     }
                     if reads_usage {
                         app.spent.requested(sent);

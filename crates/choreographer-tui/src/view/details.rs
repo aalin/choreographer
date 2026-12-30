@@ -4,8 +4,8 @@ use super::state::{self, State};
 use super::{
     approach, cut, decision, draw_form, draw_growing, draw_notes, draw_rows, draw_selectable,
     find::age, form_height, from_edge, from_top, graph, help, mark, mark_place, model, notes,
-    output, plan, progress, question, question_lines, review, sentence, so_far, style, usage,
-    with_bar, wrap, wrap_lines,
+    output, plan, progress, question, question_lines, review, sentence, so_far, steer, style,
+    usage, with_bar, wrap, wrap_lines,
 };
 use crate::app::choosing::Asked;
 use crate::app::{App, Selection, View};
@@ -332,7 +332,9 @@ fn draw_output(
         result.extend(wrap_lines(&text, width, secondary));
     }
     let entries = app.output.log().entries();
-    if !result.is_empty() && !entries.is_empty() {
+    let messages = steer::arrange(&assignment.messages, entries);
+    let has_before = !entries.is_empty() || !messages.earlier.is_empty();
+    if !result.is_empty() && has_before {
         result.insert(0, Line::default());
     }
     if let Some(usage) = usage(app, assignment) {
@@ -340,7 +342,7 @@ fn draw_output(
     }
     let model =
         model::of_work(assignment).map_or(Vec::new(), |model| wrap_lines(&model, width, secondary));
-    if entries.is_empty() && result.is_empty() {
+    if entries.is_empty() && result.is_empty() && assignment.messages.is_empty() {
         let mut hint = String::from(match assignment.state {
             AssignmentState::Queued => "There is no output yet, because no worker has started.",
             state if state.is_finished() => "There is no output.",
@@ -368,7 +370,14 @@ fn draw_output(
     if is_there && let Some(line) = mark_place(app, &mut result, &kinds) {
         app.details_follow.go_to(i64::MAX, line);
     }
-    output::draw(frame, app, assignment, result, area)
+    // At the end, where the newest is always visible.
+    for message in &messages.unread {
+        if !result.is_empty() || has_before {
+            result.push(Line::default());
+        }
+        result.extend(steer::message(app, message, width));
+    }
+    output::draw(frame, app, assignment, &messages, result, area)
 }
 
 /// Shows the graph, and the selected task below it.

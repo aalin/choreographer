@@ -33,6 +33,7 @@ mod slide;
 mod so_far;
 pub mod state;
 mod status;
+mod steer;
 mod style;
 mod themes;
 mod usage;
@@ -617,6 +618,9 @@ fn form_title(app: &App, form: &Form) -> String {
             let name = app.name(*assignment);
             format!(" Why pause {name}? This may stay empty ")
         }
+        Purpose::Worker { assignment } => {
+            format!(" Write to the worker of {} ", app.name(*assignment))
+        }
         Purpose::Title => " New task: title ".into(),
         Purpose::Description { title } => format!(" {title}: what has to be done? "),
         Purpose::Answer {
@@ -659,7 +663,8 @@ fn form_height(app: &App, form: &Form, has_focus: bool, area: Rect) -> u16 {
     let most = most.max(3).min(area.height);
     let text = form.editor.height(width);
     let rows = attached::height(app, form, width, most.saturating_sub(2), text) as u16;
-    rows.saturating_add(2).min(most)
+    let about = steer::outlook(app, form, width).len() as u16;
+    rows.saturating_add(about + 2).min(most)
 }
 
 /// Draws a text box. Only the one with the focus has a cursor and a strong edge and title.
@@ -728,6 +733,7 @@ fn draw_form(frame: &mut Frame<'_>, app: &App, form: &Form, has_focus: bool, are
     }
     // The cursor cannot be cut off at the edge of the screen.
     let is_moving = form.purpose == Purpose::Message && app.panes.is_moving(Pane::Planner);
+    let inner = steer::draw_outlook(frame, app, form, inner);
     let inner = attached::draw(frame, app, form, has_focus, inner);
     let (first, count) = form.editor.draw(frame, inner, has_cursor && !is_moving);
     let (kind, scrolled) = match has_focus {
@@ -799,6 +805,8 @@ struct Note {
     target: Target,
 }
 
+const TO_WORKER: &str = "message to the worker";
+
 /// The unsent texts that belong to what is visible. The message to the planner has a box.
 fn notes(app: &App) -> Vec<Note> {
     // Their place is used.
@@ -831,6 +839,7 @@ fn notes(app: &App) -> Vec<Note> {
                         }
                         note
                     }
+                    Purpose::Worker { .. } => note(TO_WORKER, form, 'w'),
                     _ => note("request for changes", form, 'r'),
                 });
             }
@@ -864,6 +873,10 @@ fn notes(app: &App) -> Vec<Note> {
                 let note = form.map(|form| note("answer", form, 'a'));
                 notes.extend(note.or_else(|| app.has_choice(work.id).then(unsent_choice)));
             }
+            notes.extend(
+                app.unsent_to_worker()
+                    .map(|form| note(TO_WORKER, form, 'w')),
+            );
             let hold = app.selected_id().map(|task| Purpose::Hold { task });
             let form = hold.and_then(|purpose| app.draft(&purpose));
             notes.extend(form.map(|form| note("reason to hold", form, 'H')));
@@ -1260,8 +1273,8 @@ fn details_hints(app: &App) -> Vec<Hint> {
     hints
 }
 
-/// The keys that put the selected task on hold or release it, that pause or resume its work, and
-/// that dissolve its group, if that is possible. This has to be called after everything else was
+/// The keys that put the selected task on hold or release it, that write to its worker, pause or
+/// resume its work, and that dissolve its group, if that is possible. This has to be called after everything else was
 /// drawn, because it depends on what is visible.
 fn hold_hint(app: &App) -> Vec<Hint> {
     let Some((task, is_on_hold)) = app.holdable() else {
@@ -1269,7 +1282,8 @@ fn hold_hint(app: &App) -> Vec<Hint> {
             true => ("H", "resume"),
             false => ("H", "pause"),
         });
-        return hint.into_iter().collect();
+        let write = app.writable().map(|_| ("w", "write to worker"));
+        return write.into_iter().chain(hint).collect();
     };
     let mut hints = vec![("H", if is_on_hold { "release" } else { "hold" })];
     if app.plan.graph.group_of(task).is_some() {

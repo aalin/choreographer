@@ -56,6 +56,10 @@ pub enum Purpose {
     Pause {
         assignment: AssignmentId,
     },
+    /// A message to the worker of this work.
+    Worker {
+        assignment: AssignmentId,
+    },
 }
 
 impl Purpose {
@@ -79,7 +83,8 @@ impl Purpose {
             Self::Comment { assignment, .. }
             | Self::Changes { assignment, .. }
             | Self::Approach { assignment, .. }
-            | Self::Pause { assignment } => Some(*assignment),
+            | Self::Pause { assignment }
+            | Self::Worker { assignment } => Some(*assignment),
             Self::Title
             | Self::Description { .. }
             | Self::Message

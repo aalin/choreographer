@@ -292,6 +292,12 @@ const KEYS: [(&str, &[(&str, &str)]); 14] = [
                  than about an hour costs more tokens",
             ),
             (
+                "w",
+                "write to the worker of the selected task. A running worker stops what it is doing, \
+                 reads the message and goes on. If its work waits, is paused or has failed, it \
+                 reads the message when it goes on. The output and the review show all messages",
+            ),
+            (
                 "M",
                 "choose the model for a task that has not started, if your settings offer several",
             ),

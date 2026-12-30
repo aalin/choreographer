@@ -20,6 +20,7 @@ pub mod related;
 pub mod scrollbars;
 pub mod sent;
 mod so_far;
+mod steer;
 pub mod themes;
 pub mod usage;
 
@@ -367,6 +368,8 @@ pub struct App {
     pub ideas: Ideas,
     /// The card of the board that the user moves.
     pub dragging: Dragging,
+    /// Messages to workers on their way.
+    steering: steer::Steering,
     /// The view that the user chose for the selection. Otherwise its state decides.
     chosen: Option<View>,
     /// The middle pane shows a graph instead of details.
@@ -495,6 +498,7 @@ impl App {
             spent: Spent::default(),
             ideas: Ideas::new(markdown.links().clone()),
             dragging: Dragging::default(),
+            steering: steer::Steering::default(),
             chosen: None,
             as_graph: false,
             open_proposal: None,
@@ -559,6 +563,7 @@ impl App {
         self.check_models();
         self.check_approach();
         self.check_texts();
+        self.check_message_to_worker();
         self.check_after();
         self.trail.check(self.selection);
         self.remember_selection();
@@ -674,6 +679,7 @@ impl App {
                 self.stop_request = None;
                 self.talks_mut().for_each(Conversation::lose_sent);
                 self.lose_moves();
+                self.lose_messages();
                 self.spent.disconnected();
                 if let Some(list) = &mut self.ready {
                     list.is_promoting = false;
@@ -908,6 +914,7 @@ impl App {
                 self.output.toggle_all();
             }
             KeyCode::Char('H') => return self.toggle_hold(),
+            KeyCode::Char('w') => self.write_to_worker(),
             KeyCode::Char('M') => self.open_models(),
             KeyCode::Char('F') => return self.toggle_approach(),
             KeyCode::Char('U') => return self.ungroup(),
@@ -983,7 +990,7 @@ impl App {
                 return false;
             }
             KeyCode::Char(
-                '?' | 'q' | 'S' | 'P' | 'o' | 'm' | 'n' | 'p' | 'g' | 'H' | 'U' | 'u' | 'i',
+                '?' | 'q' | 'S' | 'P' | 'o' | 'm' | 'n' | 'p' | 'g' | 'H' | 'U' | 'u' | 'i' | 'w',
             ) => {
                 return false;
             }
@@ -1402,9 +1409,12 @@ impl App {
     fn over(&self, purpose: &Purpose) -> Option<&'static str> {
         let work = |id: &AssignmentId| self.assignments.iter().find(|work| work.id == *id);
         match purpose {
-            Purpose::Title | Purpose::Description { .. } | Purpose::Message | Purpose::Idea(_) => {
-                None
-            }
+            // A message to a worker is kept, see `check_message_to_worker`.
+            Purpose::Title
+            | Purpose::Description { .. }
+            | Purpose::Message
+            | Purpose::Idea(_)
+            | Purpose::Worker { .. } => None,
             Purpose::Answer { asked, .. } => self.answer_over(*asked),
             Purpose::Approach {
                 assignment,
@@ -2359,6 +2369,7 @@ impl App {
         self.has_comments()
             || self.has_choices()
             || !self.drafts.is_empty()
+            || !self.steering.is_empty()
             || self.talks().any(Conversation::has_unsent)
     }
 
@@ -2649,6 +2660,7 @@ impl App {
                 assignment,
                 reason: text,
             }),
+            Purpose::Worker { assignment } => self.message_worker(assignment, text),
             Purpose::Answer {
                 asked,
                 topic,
@@ -2671,6 +2683,9 @@ impl App {
                 assignment,
                 version,
             } => return self.comment_problem(*assignment, *version),
+            Purpose::Worker { assignment } if !form.is_empty() => {
+                return self.message_problem(*assignment);
+            }
             Purpose::Comment { assignment, .. } | Purpose::Changes { assignment, .. } => assignment,
             _ => return None,
         };
@@ -2816,7 +2831,7 @@ impl App {
             Reply::Error { message } => Some(message.as_str()),
             _ => None,
         };
-        if self.move_answered(id, problem) {
+        if self.move_answered(id, problem) || self.message_answered(id, problem) {
             return Vec::new();
         }
         if self.ideas.failed(id, problem) {
@@ -2853,6 +2868,7 @@ impl App {
                 self.limits = opened.limits;
                 self.apply(opened.settings);
                 self.assignments = opened.assignments;
+                self.find_lost_messages();
                 // Other work may be ready now, so only comments are worth keeping.
                 self.reviews.retain(|_, r| !r.comments.is_empty());
                 for reviewing in self.reviews.values_mut() {
@@ -2919,7 +2935,7 @@ impl App {
                     .is_some_and(|r| !r.comments.is_empty());
                 if let Some(assignment) = waiting.filter(|_| !has_comments) {
                     let summary = assignment.summary.clone().unwrap_or_default();
-                    let mut reviewing = Reviewing::new(*review, &summary);
+                    let mut reviewing = Reviewing::new(*review, &summary, &assignment.messages);
                     if let Some(earlier) = self.returned.remove(&id) {
                         reviewing.take_comments(&earlier);
                         let text = "Your comments moved to this new version. Read them again.";

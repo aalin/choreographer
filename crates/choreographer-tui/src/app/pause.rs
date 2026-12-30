@@ -39,7 +39,7 @@ impl App {
     }
 
     /// The selected work that has begun, under the same condition.
-    fn begun(&self) -> Option<&Assignment> {
+    pub(super) fn begun(&self) -> Option<&Assignment> {
         if self.holdable().is_some() || !self.sees_selection() {
             return None;
         }

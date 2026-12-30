@@ -290,7 +290,7 @@ fn a_long_line_of_a_diff_is_one_line() {
     let mut app = reviewing();
     let mut review = crate::review::tests::review();
     review.diff = review.diff.replace("-- new comment", &long);
-    let reviewing = crate::review::Reviewing::new(review, "Done");
+    let reviewing = crate::review::Reviewing::new(review, "Done", &[]);
     *app.reviews.values_mut().next().unwrap() = reviewing;
     press(&mut app, '2');
     assert_eq!(clicks(&mut app, SIZE, "word word", 3), copied(&long));
@@ -316,7 +316,7 @@ fn colored_code_is_copied_like_other_code() {
     let mut review = crate::review::tests::review();
     review.diff =
         format!("diff --git a/src/a.rs b/src/a.rs\n@@ -4 +4 @@\n-let name = \"\"; // end\n+{code}");
-    let reviewing = crate::review::Reviewing::new(review, "Done");
+    let reviewing = crate::review::Reviewing::new(review, "Done", &[]);
     *app.reviews.values_mut().next().unwrap() = reviewing;
     press(&mut app, '2');
     assert!(has_color(&app));
@@ -507,7 +507,7 @@ fn a_review_moves_too() {
     let mut review = crate::review::tests::review();
     let lines: String = (1..=300).map(|line| format!("+line {line}.\n")).collect();
     review.diff = format!("diff --git a/a b/a\n@@ -0,0 +1,300 @@\n{lines}");
-    *app.reviews.values_mut().next().unwrap() = crate::review::Reviewing::new(review, "Done");
+    *app.reviews.values_mut().next().unwrap() = crate::review::Reviewing::new(review, "Done", &[]);
     press(&mut app, '2');
     let mut now = Instant::now();
     let from = find(&app, SIZE, "line 3.");
