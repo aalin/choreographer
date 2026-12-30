@@ -1302,6 +1302,12 @@ fn details_hints(app: &App) -> Vec<Hint> {
     // The key belongs to a line of the list as long as that is current.
     let is_free = |hint: &Hint| hint.0 != "enter" || app.focused_line().is_none();
     hints.extend(work_hints(app).into_iter().filter(is_free));
+    if let Some((is_shown, _)) = app.graph_finished().filter(|_| app.graph_has_focus()) {
+        hints.push(match is_shown {
+            true => ("d", "hide finished"),
+            false => ("d", "show finished"),
+        });
+    }
     hints.extend(hold_hint(app));
     hints.extend(app.model_task().map(|_| ("M", "model")));
     // The instructions say what applies now.

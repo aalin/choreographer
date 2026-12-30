@@ -68,7 +68,15 @@ pub fn draw_details(frame: &mut Frame<'_>, app: &App, area: Rect) -> Option<&'st
         )
     });
     let height = decision.as_ref().map_or(0, decision::Arranged::height);
+    let mut buttons = Vec::new();
     let (heading, is_cut) = match (&decision, &place) {
+        _ if app.view() == View::Graph => {
+            let back = back.as_ref().map_or(0, |(place, _, _)| place.width + 1);
+            let has_title = place.as_ref().is_some_and(decision::Place::has_title);
+            let line;
+            (line, buttons) = graph_heading(app, has_title, area.width.saturating_sub(back));
+            (line.into_iter().collect(), false)
+        }
         (Some(decision), Some(place)) if place.has_title() => (Vec::new(), decision.is_cut),
         _ if app.choosing().is_some() => (Vec::new(), false),
         _ => {
@@ -93,6 +101,7 @@ pub fn draw_details(frame: &mut Frame<'_>, app: &App, area: Rect) -> Option<&'st
         decision::draw(frame, app, &decision, wide);
     }
     frame.render_widget(Paragraph::new(heading), top);
+    draw_tabs(frame, app, buttons, top);
     draw_tabs(frame, app, back.into_iter().collect(), top);
     draw_tabs(frame, app, tabs, place);
     match app.view() {
@@ -161,10 +170,6 @@ fn heading(app: &App, width: usize) -> (Line<'static>, bool) {
         };
         (line, is_cut)
     };
-    if app.view() == View::Graph {
-        let title = format!("Plan, revision {}", app.plan.revision);
-        return (cut(&title, width).bold().into(), false);
-    }
     match app.selection {
         Some(Selection::Task(id)) => {
             let title = app.selected_task().map_or("", |task| &task.title);
@@ -191,6 +196,26 @@ fn heading(app: &App, width: usize) -> (Line<'static>, bool) {
             (line, false)
         }
     }
+}
+
+/// The line above the graph, if it is needed: the revision, unless something else is the title, and
+/// the buttons of the graph. Without room for both, the revision is left out.
+fn graph_heading(app: &App, has_title: bool, width: u16) -> (Option<Line<'static>>, Vec<Tab>) {
+    let title = format!("Plan, revision {}", app.plan.revision);
+    let buttons = in_line(graph::buttons(app));
+    let Some((last, _, _)) = buttons.last() else {
+        let title = cut(&title, width.into()).bold();
+        return ((!has_title).then(|| title.into()), buttons);
+    };
+    let start = Span::raw(&title).width() as u16 + 2;
+    if has_title || start + last.right() > width {
+        return (Some(Line::default()), buttons);
+    }
+    let buttons = buttons.into_iter().map(|(mut place, target, button)| {
+        place.x += start;
+        (place, target, button)
+    });
+    (Some(title.bold().into()), buttons.collect())
 }
 
 type Tab = (Rect, Target, Vec<Span<'static>>);
@@ -238,18 +263,23 @@ fn tabs(app: &App, width: u16) -> (Vec<Tab>, Option<Tab>) {
         let button = style::button(&format!("+{hidden} more"));
         line.push((Target::More(Row::Tabs), button));
     }
-    let mut x = 0;
-    let tabs = line.into_iter().map(|(target, button)| {
-        let place = Rect::new(x, 0, style::width(&button), 1);
-        x += place.width + 1;
-        (place, target, button)
-    });
     let back = back.map(|(target, button)| {
         let size = style::width(&button);
         let place = Rect::new(width.saturating_sub(size), 0, size, 1);
         (place, target, button)
     });
-    (tabs.collect(), back)
+    (in_line(line), back)
+}
+
+/// Buttons one after the other.
+fn in_line(buttons: Vec<(Target, Vec<Span<'static>>)>) -> Vec<Tab> {
+    let mut x = 0;
+    let tabs = buttons.into_iter().map(|(target, button)| {
+        let place = Rect::new(x, 0, style::width(&button), 1);
+        x += place.width + 1;
+        (place, target, button)
+    });
+    tabs.collect()
 }
 
 fn draw_tabs(frame: &mut Frame<'_>, app: &App, tabs: Vec<Tab>, area: Rect) {

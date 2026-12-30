@@ -3,7 +3,7 @@
 //! Every task is in the column after the last task it depends on, so work flows from left to
 //! right. A line that passes a column gets a lane there, so that it never crosses a task.
 
-use choreographer_core::graph::{Graph, TaskId};
+use choreographer_core::graph::{Task, TaskId};
 use std::collections::{BTreeMap, BTreeSet};
 
 pub const BOX_WIDTH: usize = 32;
@@ -66,8 +66,9 @@ struct Rows {
 }
 
 impl Layout {
-    pub fn new(graph: &Graph) -> Self {
-        let (columns, needs) = dependencies(graph);
+    /// Arranges these tasks. What they need besides is ignored.
+    pub fn new(tasks: &[&Task]) -> Self {
+        let (columns, needs) = dependencies(tasks);
         let mut layers = layers(&columns, &needs);
         let links: Vec<_> = layers
             .windows(2)
@@ -75,7 +76,7 @@ impl Layout {
             .collect();
         sort(&mut layers, &links);
 
-        let id = |task: usize| graph.tasks[task].id;
+        let id = |task: usize| tasks[task].id;
         let mut layout = Self::default();
         let mut x = 0;
         let mut previous: Option<Rows> = None;
@@ -104,8 +105,8 @@ impl Layout {
                     let to = if arrives {
                         vec![id(to)]
                     } else {
-                        let tasks = 0..columns.len();
-                        let later = tasks.filter(|t| columns[*t] > column);
+                        let all = 0..columns.len();
+                        let later = all.filter(|t| columns[*t] > column);
                         let later = later.filter(|t| needs[*t].contains(&from));
                         later.map(id).collect()
                     };
@@ -158,10 +159,10 @@ impl Layout {
 
 /// The column of each task, and what it depends on directly. A dependency that follows from
 /// others is left out, because its line would say nothing new.
-fn dependencies(graph: &Graph) -> (Vec<usize>, Vec<BTreeSet<usize>>) {
-    let tasks = graph.tasks.iter().enumerate();
-    let indexes: BTreeMap<_, _> = tasks.map(|(index, task)| (task.id, index)).collect();
-    let needs = graph.tasks.iter().map(|task| {
+fn dependencies(tasks: &[&Task]) -> (Vec<usize>, Vec<BTreeSet<usize>>) {
+    let numbered = tasks.iter().enumerate();
+    let indexes: BTreeMap<_, _> = numbered.map(|(index, task)| (task.id, index)).collect();
+    let needs = tasks.iter().map(|task| {
         let needs = task.depends_on.iter();
         needs.filter_map(|id| indexes.get(id).copied()).collect()
     });
@@ -327,7 +328,7 @@ fn tracks(links: &[(usize, usize)], from: &Rows, to: &Rows) -> Option<Vec<usize>
 #[cfg(test)]
 pub mod tests {
     use super::*;
-    use choreographer_core::graph::Task;
+    use choreographer_core::graph::Graph;
 
     /// A graph with the tasks 1, 2 and so on, and what each of them depends on.
     pub fn graph(needs: &[&[i64]]) -> Graph {
@@ -351,6 +352,10 @@ pub mod tests {
             tasks: needs.iter().enumerate().map(task).collect(),
             groups: Vec::new(),
         }
+    }
+
+    fn arranged(graph: &Graph) -> Layout {
+        Layout::new(&graph.tasks.iter().collect::<Vec<_>>())
     }
 
     fn column(layout: &Layout, task: i64) -> usize {
@@ -409,7 +414,7 @@ pub mod tests {
 
     #[test]
     fn a_task_comes_after_everything_it_needs() {
-        let layout = Layout::new(&graph(&[&[], &[1], &[1], &[2, 3], &[]]));
+        let layout = arranged(&graph(&[&[], &[1], &[1], &[2, 3], &[]]));
         let columns = [1, 2, 3, 4, 5].map(|task| column(&layout, task));
         assert_eq!(columns, [0, 1, 1, 2, 0]);
         check(&layout);
@@ -417,14 +422,14 @@ pub mod tests {
 
     #[test]
     fn a_dependency_that_follows_from_others_has_no_line() {
-        let layout = Layout::new(&graph(&[&[], &[1], &[1, 2]]));
+        let layout = arranged(&graph(&[&[], &[1], &[1, 2]]));
         let ends: Vec<_> = layout.lines.iter().map(|l| (l.from.0, l.to[0].0)).collect();
         assert_eq!(ends, [(1, 2), (2, 3)]);
     }
 
     #[test]
     fn a_long_line_passes_other_tasks() {
-        let layout = Layout::new(&graph(&[&[], &[], &[1], &[3], &[2, 4]]));
+        let layout = arranged(&graph(&[&[], &[], &[1], &[3], &[2, 4]]));
         assert_eq!(column(&layout, 5), 3);
         assert!(layout.lines.iter().any(|line| !line.arrives));
         check(&layout);
@@ -448,7 +453,7 @@ pub mod tests {
                 })
                 .collect();
             let needs: Vec<_> = needs.iter().map(Vec::as_slice).collect();
-            let layout = Layout::new(&graph(&needs));
+            let layout = arranged(&graph(&needs));
             assert_eq!(layout.nodes.len(), size as usize);
             check(&layout);
         }
@@ -456,7 +461,7 @@ pub mod tests {
 
     #[test]
     fn the_selection_moves_to_neighbors() {
-        let layout = Layout::new(&graph(&[&[], &[1], &[1]]));
+        let layout = arranged(&graph(&[&[], &[1], &[1]]));
         let next = |from, direction| layout.next(Some(TaskId(from)), direction).map(|t| t.0);
         assert_eq!(layout.next(None, Direction::Down), Some(TaskId(1)));
         assert_eq!(next(1, Direction::Right), Some(2));

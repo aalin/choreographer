@@ -638,7 +638,11 @@ const KEYS: [(&str, &[(&str, &str)]); 14] = [
                 "e",
                 "in the output, open all long results and diffs, or close them",
             ),
-            ("g", "graph of all tasks, or back to the details"),
+            ("g", "graph of the open tasks, or back to the details"),
+            (
+                "d",
+                "in the graph, show the finished tasks, too, or hide them",
+            ),
             ("arrows", "in the graph, select a task"),
             (
                 "enter",

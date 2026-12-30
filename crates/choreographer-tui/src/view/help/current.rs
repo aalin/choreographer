@@ -96,6 +96,8 @@ fn explain(hint: Hint) -> Hint {
         ("M", _) => "choose the model for the task",
         ("F", "approach first") => "let the worker show its approach first",
         ("F", _) => "let the worker start without showing its approach",
+        ("d", "hide finished") => "hide the finished tasks in the graph",
+        ("d", "show finished") => "show the finished tasks in the graph, too",
         ("e", "open all") => "open all long results and diffs",
         ("e", _) => "close all long results and diffs",
         ("[ or ]", "to linked task") => "go through the linked tasks and images",
@@ -257,7 +259,7 @@ fn in_tasks(app: &App, keys: &mut Keys) {
         .into_iter()
         .for_each(|(key, text)| keys.add(key, text));
     keys.add_if(scrolls_details(app), "page up/down", "scroll the details");
-    keys.add_if(app.has_graph(), "g", "show the graph of all tasks");
+    keys.add_if(app.has_graph(), "g", "show the graph of the tasks");
     keys.add("n", "add a task yourself");
     keys.add("tab", "go to the next pane");
     keys.add("b", "show all tasks as a board");
@@ -312,7 +314,7 @@ fn in_details(app: &App, keys: &mut Keys) {
     );
     match view {
         View::Graph => keys.add("g", "close the graph"),
-        _ => keys.add_if(app.has_graph(), "g", "show the graph of all tasks"),
+        _ => keys.add_if(app.has_graph(), "g", "show the graph of the tasks"),
     }
     keys.add_if(view == View::Graph, "esc", "go back");
     keys.add_if(has_links(app), LINKS.0, LINKS.1);
@@ -376,7 +378,7 @@ fn answers(app: &App, kept: &Kept, keys: &mut Keys) {
 
 fn on_board(app: &App, keys: &mut Keys) {
     keys.explain(board::hints(app));
-    keys.add_if(app.has_graph(), "g", "show the graph of all tasks");
+    keys.add_if(app.has_graph(), "g", "show the graph of the tasks");
     keys.add("n", "add a task yourself");
     keys.add("1 2 3", "go to the tasks, the details or the planner");
     keys.add("u", "show what tokens were used for");

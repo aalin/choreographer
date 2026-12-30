@@ -2,7 +2,8 @@
 
 use super::state::Colored;
 use super::style::CURRENT;
-use super::{cut, draw_scrollbar, state};
+use super::{cut, draw_rows, draw_scrollbar, sentence, state, style, wrap};
+use crate::app::graph::Change;
 use crate::app::scrollbars::Scrolled;
 use crate::app::{App, Selection};
 use crate::graph::{BOX_HEIGHT, BOX_WIDTH, Layout, Node};
@@ -11,6 +12,7 @@ use crate::theme::{self, Color};
 use choreographer_core::graph::{Task, TaskId};
 use choreographer_core::queue::Queue;
 use ratatui::Frame;
+use ratatui::crossterm::event::KeyCode;
 use ratatui::layout::Rect;
 use ratatui::style::{Style, Stylize};
 use ratatui::text::{Line, Span};
@@ -26,12 +28,43 @@ const RIGHT: u8 = 8;
 /// The sides of a cell that lines touch, and whether one of them belongs to the selected task.
 type Cells = BTreeMap<(usize, usize), (u8, bool)>;
 
+/// The buttons for what the graph shows. Each does the same as its key.
+pub fn buttons(app: &App) -> Vec<(Target, Vec<Span<'static>>)> {
+    let finished = app
+        .graph_finished()
+        .map(|(is_shown, count)| match is_shown {
+            true => ('d', "Hide finished".to_owned()),
+            false => ('d', format!("Show {count} finished")),
+        });
+    let buttons = finished.into_iter().map(|(key, text)| {
+        let target = Target::Key(KeyCode::Char(key).into());
+        (target, style::action(&key.to_string(), &text))
+    });
+    buttons.collect()
+}
+
+/// Says why the graph is empty, and how to fill it.
+fn draw_all_finished(frame: &mut Frame<'_>, app: &App, count: usize, area: Rect) {
+    let text = match count {
+        1 => "The only task is finished. Press d to show it.".into(),
+        _ => format!("All {count} tasks are finished. Press d to show them."),
+    };
+    let style = Style::new().fg(theme::SECONDARY);
+    let lines = sentence::lines(app, &wrap(&text, area.width.into()), style);
+    sentence::add_buttons(app, &lines, area);
+    draw_rows(frame, lines, area);
+}
+
 /// Returns how to see the rest, if the graph does not fit.
 pub fn draw_graph(frame: &mut Frame<'_>, app: &App, inner: Rect) -> Option<&'static str> {
     let graph = app.shown_graph();
-    let layout = Layout::new(graph);
+    let layout = app.graph_layout();
     let (width, height) = (inner.width as usize, inner.height as usize);
     app.hits.borrow_mut().add_area(inner, Area::Graph);
+    if layout.nodes.is_empty() {
+        draw_all_finished(frame, app, graph.tasks.len(), inner);
+        return None;
+    }
 
     let (mut left, mut top) = app.pan.get();
     let selected = app.selected_id().and_then(|task| layout.node(task));
@@ -190,15 +223,15 @@ fn node_lines(app: &App, queue: &Queue, node: &Node, task: &Task) -> Vec<Line<'s
 
 /// The state of a task, or what a proposal does to it.
 fn label(app: &App, queue: &Queue, task: &Task) -> (String, Color) {
-    let before = match app.plan.graph.task(task.id) {
-        None => return ("+ new".into(), theme::ADDED),
-        Some(before) if before != task => return ("~ changed".into(), theme::CHANGED),
-        Some(before) => before,
-    };
+    match app.proposed_change(task) {
+        Some(Change::New) => return ("+ new".into(), theme::ADDED),
+        Some(Change::Changed) => return ("~ changed".into(), theme::CHANGED),
+        None => {}
+    }
     let mut states = app.plan.states.iter();
     let state = states.find(|state| state.task == task.id);
     state.map_or((String::new(), theme::QUIET), |state| {
-        let state = state::of_task(app.known(), queue, before, state);
+        let state = state::of_task(app.known(), queue, task, state);
         (state.text(), state.color())
     })
 }

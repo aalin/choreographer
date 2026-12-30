@@ -9,6 +9,7 @@ pub mod dragging;
 mod files;
 pub mod finding;
 pub mod finished;
+pub mod graph;
 pub mod help;
 pub mod ideas;
 pub mod images;
@@ -37,6 +38,7 @@ use self::dragging::Dragging;
 use self::files::FileList;
 use self::finding::{Find, opens_find};
 use self::finished::Finished;
+use self::graph::GraphView;
 use self::help::Help;
 use self::ideas::Ideas;
 use self::linked::Linked;
@@ -54,7 +56,7 @@ use crate::board::{Board, Cards, Step};
 use crate::clipboard;
 use crate::form::{Form, Outcome, Purpose};
 use crate::glide::Glides;
-use crate::graph::{Direction, Layout};
+use crate::graph::Direction;
 use crate::links::Address;
 use crate::markdown::{self, Markdown};
 use crate::mouse::{Area, Hits, Target};
@@ -417,6 +419,7 @@ pub struct App {
     pub trail: Trail,
     /// The column and row of the graph in the upper left corner. Drawing limits it.
     pub pan: Cell<(usize, usize)>,
+    graph_view: GraphView,
     /// The selected task has to be moved into view with the next drawing of the graph.
     pub reveal: Cell<bool>,
     pub help: Help,
@@ -534,6 +537,7 @@ impl App {
             shown: (View::Log, None, None, None, None),
             trail: Trail::default(),
             pan: Cell::new((0, 0)),
+            graph_view: GraphView::default(),
             reveal: Cell::new(false),
             help: Help::default(),
             find: None,
@@ -911,6 +915,7 @@ impl App {
             KeyCode::Char('u') => self.open_usage(),
             KeyCode::Char('i') => self.open_ideas(),
             KeyCode::Char('g') => self.toggle_graph(),
+            KeyCode::Char('d') if self.graph_has_focus() => self.toggle_graph_finished(),
             KeyCode::Char('v') => {
                 let views = self.views();
                 let current = views.iter().position(|view| *view == self.view());
@@ -2465,14 +2470,6 @@ impl App {
     /// Work that belongs to no task of the plan, such as bringing in new commits.
     pub fn other_work(&self) -> impl Iterator<Item = &Assignment> {
         self.known().other_work()
-    }
-
-    fn select_neighbor(&mut self, direction: Direction) {
-        let next = Layout::new(self.shown_graph()).next(self.selected_id(), direction);
-        if let Some(task) = next {
-            self.select(Selection::Task(task));
-        }
-        self.reveal.set(true);
     }
 
     /// Selects something in the list of tasks, and shows it next to the list.

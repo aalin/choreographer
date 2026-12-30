@@ -498,7 +498,7 @@ impl App {
         } else if self.shows_details()
             && self.view() == View::Graph
             && let Selection::Task(task) = selection
-            && self.shown_graph().task(task).is_some()
+            && self.graph_layout().node(task).is_some()
         {
             self.select(selection);
             return;
