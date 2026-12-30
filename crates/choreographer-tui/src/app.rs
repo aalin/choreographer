@@ -71,6 +71,7 @@ use crate::signs::Signs;
 use crate::slide::Slides;
 use crate::so_far::Watched;
 use crate::usage::Spent;
+use crate::view::review::look_around;
 use choreographer_core::activity::{EntryId, What};
 use choreographer_core::approach::ApproachSetting;
 use choreographer_core::assignment::{
@@ -118,6 +119,11 @@ const MISFIT: &str = "This work does not fit the merged work any more and goes b
 pub enum Message {
     Key(KeyEvent),
     Mouse(MouseEvent),
+    /// The same step of the wheel several times, without a drawing in between.
+    Wheel {
+        mouse: MouseEvent,
+        steps: usize,
+    },
     Paste(String),
     /// A pasted text that names no images, and why if it looks like it.
     PastedText(String, Option<String>),
@@ -670,6 +676,18 @@ impl App {
             Message::Mouse(mouse) => {
                 self.pointer.follow(&mouse);
                 self.mouse(mouse)
+            }
+            Message::Wheel { mouse, steps } => {
+                self.pointer.follow(&mouse);
+                for _ in 0..steps {
+                    let before = self.diff().map(|reviewing| reviewing.cursor);
+                    self.mouse(mouse);
+                    // The other lists need nothing that only drawing finds out.
+                    if let Some(before) = before {
+                        look_around(self, before);
+                    }
+                }
+                Vec::new()
             }
             Message::Paste(_) if self.opening.failed.is_some() => Vec::new(),
             Message::Paste(text) if self.find.is_some() => {
@@ -1575,6 +1593,17 @@ impl App {
         }
         let since = self.moved.map(|at| now.duration_since(at));
         Some(since.map_or(Duration::ZERO, |since| STEP.saturating_sub(since)))
+    }
+
+    /// How many steps of the wheel can be handled before the screen has to be drawn.
+    pub fn most_steps(&self, mouse: &MouseEvent) -> usize {
+        let position = Position::new(mouse.column, mouse.row);
+        let is_notice = self.hits.borrow().area(position) == Some(Area::Notice);
+        // Only what was drawn counts as read.
+        match is_notice && !self.notices.is_complete(&self.notice_text()) {
+            true => 1,
+            false => usize::MAX,
+        }
     }
 
     fn mouse(&mut self, mouse: MouseEvent) -> Vec<Action> {

@@ -62,6 +62,8 @@ pub struct Reviewing {
     pub high: RefCell<BTreeMap<usize, usize>>,
     /// Such a row at the lower edge, whose rest is not visible.
     pub cut: Cell<Option<usize>>,
+    /// How wide the rows are.
+    pub width: Cell<usize>,
     /// How many lines are visible.
     pub height: Cell<usize>,
     /// Comments by row.
@@ -149,6 +151,7 @@ impl Reviewing {
             inside: Cell::new(0),
             high: RefCell::default(),
             cut: Cell::new(None),
+            width: Cell::new(0),
             height: Cell::new(0),
             comments: BTreeMap::new(),
             new: BTreeSet::new(),

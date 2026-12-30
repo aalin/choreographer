@@ -117,6 +117,7 @@ Tried on 2026-12-28 with the real Claude Code 2.1.358 and codex-cli 0.180.0 on m
 - **The color of the text has only the lower 24 bits of the number of an image.** The upper 8 are a third mark in the cell, so the color of the underline stays free for the marks of links.
 - **Clearing the screen keeps the images**, also after the size of the window has changed. They have to be deleted by their numbers. Each screen of kitty has its own, so this happens before the alternate screen is left.
 - **Tmux takes the query for a title**, so it is not sent there.
+- **A swipe on a trackpad sends hundreds of steps of the wheel, also after the fingers have left it.** If each is drawn, a key waits behind all of them. `wheel.rs` handles equal steps that wait together, so there may be no drawing between two steps. What a step needs to know from drawing, such as which lines of a diff are higher than the screen, has to be found out in another way (`look_around`), or `most_steps` has to say 1.
 
 `own_editor.rs` and `lib.rs` give the terminal to the user's own editor and take it back.
 

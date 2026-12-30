@@ -29,7 +29,7 @@ mod progress;
 mod question;
 mod ready;
 mod related;
-mod review;
+pub mod review;
 mod sentence;
 mod slide;
 mod so_far;

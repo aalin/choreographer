@@ -19,6 +19,7 @@ use ratatui::style::{Style, Stylize};
 use ratatui::text::{Line, Span};
 use ratatui::widgets::Paragraph;
 use std::collections::BTreeMap;
+use std::ops::Range;
 
 /// The columns for a line number and the sign of a change.
 const MARGIN: usize = 8;
@@ -43,12 +44,62 @@ pub fn draw_review(frame: &mut Frame<'_>, app: &App, reviewing: &Reviewing, area
     frame.render_widget(Paragraph::new(about_fit), fit);
     // Always a line, so that the text does not jump at the first file.
     draw_place(frame, app, reviewing, "Summary and checks", top);
+    draw_changes(frame, app, reviewing, &drafts(app, reviewing), inner);
+}
+
+/// The unsent comments by row.
+fn drafts(app: &App, reviewing: &Reviewing) -> BTreeMap<usize, String> {
     let drafts = app.unsent_about(reviewing.review.assignment);
     let drafts = drafts.filter_map(|draft| match draft.purpose {
         Purpose::Comment { row, .. } => Some((row, draft.text())),
         _ => None,
     });
-    draw_changes(frame, app, reviewing, &drafts.collect(), inner);
+    drafts.collect()
+}
+
+/// Finds the high rows near the cursor of the changes in the middle, as drawing does. Without it,
+/// several steps without a drawing would pass such a row without showing it. Those near the
+/// cursor `before` are known.
+pub fn look_around(app: &App, before: usize) {
+    let Some(reviewing) = app.diff().filter(|one| one.cursor != before) else {
+        return;
+    };
+    let drafts = match app.view() {
+        View::Review => drafts(app, reviewing),
+        _ => BTreeMap::new(),
+    };
+    let size = (reviewing.width.get(), reviewing.height.get());
+    let known = near(reviewing, before);
+    let new = near(reviewing, reviewing.cursor).filter(|index| !known.contains(index));
+    let hidden = |index| Some((index, hidden_lines(app, reviewing, &drafts, index, size)?));
+    let high: Vec<_> = new.filter_map(hidden).collect();
+    reviewing.high.borrow_mut().extend(high);
+}
+
+/// The rows whose height is known when the cursor is here. No key moves over more at once.
+fn near(reviewing: &Reviewing, cursor: usize) -> Range<usize> {
+    cursor.saturating_sub(NEAR)..(cursor + NEAR + 1).min(reviewing.rows.len())
+}
+
+/// How many lines of a row are left out, if it needs more than there are.
+fn hidden_lines(
+    app: &App,
+    reviewing: &Reviewing,
+    drafts: &BTreeMap<usize, String>,
+    index: usize,
+    (width, height): (usize, usize),
+) -> Option<usize> {
+    // Every line has at least one character, apart from a few empty ones.
+    let comments = [reviewing.comments.get(&index), drafts.get(&index)];
+    let comments = comments.into_iter().flatten().map(String::len);
+    let length = reviewing.rows[index].text.len() + comments.sum::<usize>();
+    let is_formatted = matches!(reviewing.rows[index].kind, Kind::Summary | Kind::Told);
+    if height == 0 || length + 4 < height && !is_formatted {
+        return None;
+    }
+    let lines = row_with_comment(app, reviewing, drafts, index, width);
+    let hidden = lines.len().saturating_sub(height);
+    (hidden > 0).then_some(hidden)
 }
 
 /// Names the file and the function of the cursor, with the button that lists all of them. A review
@@ -108,24 +159,16 @@ pub fn draw_changes(
     // Only what can be visible is wrapped, because a diff can be very long.
     let cursor = reviewing.cursor;
     let row_with_comment = |index| row_with_comment(app, reviewing, drafts, index, width);
-    // Rows that need more lines than there are. No key moves over more than these at once.
-    let near = cursor.saturating_sub(NEAR)..(cursor + NEAR + 1).min(reviewing.rows.len());
-    let hidden = |index: usize| {
-        // Every line has at least one character, apart from a few empty ones.
-        let comments = [reviewing.comments.get(&index), drafts.get(&index)];
-        let comments = comments.into_iter().flatten().map(String::len);
-        let length = reviewing.rows[index].text.len() + comments.sum::<usize>();
-        let is_formatted = matches!(reviewing.rows[index].kind, Kind::Summary | Kind::Told);
-        if height == 0 || length + 4 < height && !is_formatted {
-            return None;
-        }
-        let hidden = row_with_comment(index).len().saturating_sub(height);
-        (hidden > 0).then_some((index, hidden))
+    let hidden = |index| {
+        let hidden = hidden_lines(app, reviewing, drafts, index, (width, height));
+        Some((index, hidden?))
     };
-    let mut high: BTreeMap<_, _> = near.filter_map(hidden).collect();
+    // Rows that need more lines than there are.
+    let mut high: BTreeMap<_, _> = near(reviewing, cursor).filter_map(hidden).collect();
     let inside = high.get(&cursor).copied().unwrap_or(0);
     let inside = inside.min(reviewing.inside.get());
     reviewing.inside.set(inside);
+    reviewing.width.set(width);
     reviewing.height.set(height);
     if reviewing.holds.take() {
         let mut above = 0;

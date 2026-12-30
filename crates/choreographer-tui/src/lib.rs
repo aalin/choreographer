@@ -44,6 +44,7 @@ mod usage;
 mod view;
 #[cfg(test)]
 mod walk;
+mod wheel;
 
 use answers::{Answer, Answers};
 use app::{Action, App, Message};
@@ -79,6 +80,7 @@ use std::sync::mpsc::{RecvTimeoutError, Sender as Outbox, channel};
 use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::{Duration, Instant};
+use wheel::Inputs;
 
 const RETRY: Duration = Duration::from_millis(500);
 /// The screen says how old some values are, which changes without any input.
@@ -210,7 +212,8 @@ fn asks() -> bool {
 }
 
 fn run_in(paths: &Paths, client: Client, mut app: App, notifier: &mut Notifier) -> io::Result<()> {
-    let (outbox, inputs) = channel();
+    let (outbox, receiver) = channel();
+    let mut inputs = Inputs::new(receiver);
     let keys = outbox.clone();
     let moved = Moved::default();
     let movements = moved.clone();
@@ -370,7 +373,7 @@ fn run_in(paths: &Paths, client: Client, mut app: App, notifier: &mut Notifier) 
                     _ => None,
                 };
                 let has_opened = matches!(result, Some(Reply::Opened(_)));
-                let actions = app.update(*message);
+                let actions = app.update(inputs.join(*message, &app));
                 notifier.enable(app.notifications);
                 if let Some(project) = app.project.as_ref().filter(|_| has_opened) {
                     app.previews.open(images::directory(paths, project.id));
