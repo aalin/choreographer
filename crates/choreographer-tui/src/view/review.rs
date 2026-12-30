@@ -374,8 +374,7 @@ fn row_lines(app: &App, reviewing: &Reviewing, index: usize, width: usize) -> Ve
         Kind::Passed => return plain(&row.text, width, Style::new().fg(theme::DONE)),
         Kind::Failed => return plain(&row.text, width, Style::new().fg(theme::FAILED)),
         Kind::File => {
-            let style = Style::new().fg(theme::HEADING).bg(theme::SECTION).bold();
-            let mut lines = plain(&row.text, width, style);
+            let mut lines = plain(&row.text, width, style::SECTION);
             lines.insert(0, left_out().into());
             return lines;
         }

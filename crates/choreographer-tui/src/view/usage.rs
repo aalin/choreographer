@@ -8,7 +8,7 @@
 mod context;
 
 use super::style::{self, CURRENT};
-use super::{Hint, cut, draw_keys, draw_scrollbar, model, wrap};
+use super::{Hint, cut, draw_keys, draw_rows, draw_scrollbar, model, wrap};
 use crate::app::App;
 use crate::app::scrollbars::Scrolled;
 use crate::app::usage::Spot;
@@ -382,7 +382,7 @@ fn draw_overview(frame: &mut Frame<'_>, app: &App, used: &[&Used], mut rows: Row
         let text = format!("{CURRENT} {title}");
         let line = rows.next(1);
         let text = cut(&text, line.width.into());
-        frame.render_widget(Line::from(text.fg(theme::HEADING).bold()), line);
+        draw_rows(frame, vec![style::section(text)], line);
     }
     match app.spent.shape {
         Shape::List => draw_list(frame, app, &app.used_rows(used), grown, rows.area),
@@ -469,7 +469,7 @@ fn draw_chart(frame: &mut Frame<'_>, app: &App, used: &[&Used], grown: f32, area
         }
     });
     let text = numbers.unwrap_or_else(|| title.into());
-    frame.render_widget(Line::from(text.fg(theme::HEADING).bold()), line);
+    draw_rows(frame, vec![style::section(text)], line);
 
     let sizes = columns.iter().map(|column| column.sum.size(measure));
     let top = measure.axis(sizes.max().unwrap_or(0));

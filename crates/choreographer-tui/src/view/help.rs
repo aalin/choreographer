@@ -18,7 +18,6 @@ use ratatui::Frame;
 use ratatui::layout::{Constraint, Layout, Rect};
 use ratatui::style::{Style, Stylize};
 use ratatui::text::{Line, Span};
-use ratatui::widgets::Paragraph;
 
 const STEPS: [&str; 5] = [
     "Press m and tell the planner what you want to build.",
@@ -869,14 +868,14 @@ pub fn draw_help(frame: &mut Frame<'_>, app: &App, area: Rect) {
     );
     app.hits.borrow_mut().add_area(area, Area::Help);
     let width = inner.width as usize;
-    let mut lines: Vec<Line<'_>> = vec![" How it works".fg(theme::HEADING).bold().into()];
+    let mut lines: Vec<Line<'_>> = vec![style::section("How it works")];
     for (index, step) in STEPS.iter().enumerate() {
         let text = wrap(&format!("{} {step}", index + 1), width.saturating_sub(2));
         lines.extend(text.into_iter().map(|line| Line::from(format!("  {line}"))));
     }
     let mut add = |heading: &str, keys: &[(&str, &str)]| {
         lines.push(Line::default());
-        lines.push(format!(" {heading}").fg(theme::HEADING).bold().into());
+        lines.push(style::section(heading));
         let longest = keys.iter().map(|(key, _)| key.chars().count()).max();
         let column = longest.unwrap_or_default().max(12) + 2;
         // A narrow screen needs its columns for the text.
@@ -910,7 +909,7 @@ pub fn draw_help(frame: &mut Frame<'_>, app: &App, area: Rect) {
         add(heading, keys);
     }
     lines.push(Line::default());
-    lines.push(" States of a task".fg(theme::HEADING).bold().into());
+    lines.push(style::section("States of a task"));
     let symbols = "? \u{25c6} \u{2717} need you, \u{25cf} goes on by itself, \u{25cb} waits, \
                    \u{25a0} is on hold or paused";
     let symbols = wrap(symbols, width.saturating_sub(2)).into_iter();
@@ -960,7 +959,7 @@ pub fn draw_start(frame: &mut Frame<'_>, app: &App, area: Rect) -> Rect {
         () if has_asked || !app.plan.proposals.is_empty() => 1,
         () => 0,
     };
-    let mut lines = vec![Line::from("How to start".fg(theme::HEADING).bold())];
+    let mut lines = vec![style::section("How to start")];
     for (index, text) in STEPS.iter().enumerate() {
         let (mark, color) = match index.cmp(&step) {
             std::cmp::Ordering::Less => ("\u{2713}", Style::new().fg(theme::DONE)),
@@ -984,6 +983,6 @@ pub fn draw_start(frame: &mut Frame<'_>, app: &App, area: Rect) -> Rect {
     let [top, rest] =
         Layout::vertical([Constraint::Length(height), Constraint::Fill(1)]).areas(area);
     sentence::add_buttons(app, &lines, top);
-    frame.render_widget(Paragraph::new(lines), top);
+    draw_rows(frame, lines, top);
     rest
 }

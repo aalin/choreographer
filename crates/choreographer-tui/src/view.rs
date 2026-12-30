@@ -51,7 +51,7 @@ use crate::form::{Form, Purpose};
 use crate::mouse::{Area, Hits, Target};
 use crate::panes::{self, Columns, Pane, Place};
 use crate::scroll::Follow;
-use crate::selection::{Key, Region, decoration, line_break};
+use crate::selection::{Key, Region, decoration, is_decoration, line_break};
 use crate::signs;
 use crate::theme;
 use choreographer_core::assignment::{Assignment, AssignmentState};
@@ -330,12 +330,17 @@ fn from_edge(area: Rect) -> Rect {
 }
 
 /// Draws lines. The background of a line also fills the rest of its row, up to the edge of the
-/// pane.
+/// pane. The band of a section title begins at the other edge, unless something is before the title.
 fn draw_rows(frame: &mut Frame<'_>, lines: Vec<Line<'_>>, area: Rect) {
     let wide = Rect::new(area.x, area.y, area.width + 1, area.height);
     let wide = wide.intersection(frame.area());
     for (row, line) in wide.rows().zip(&lines) {
         if let Some(background) = line.style.bg {
+            let has_lead = line.spans.first().is_some_and(is_decoration);
+            let row = match background == theme::SECTION && !has_lead {
+                true => from_edge(row),
+                false => row,
+            };
             frame
                 .buffer_mut()
                 .set_style(row, Style::new().bg(background));

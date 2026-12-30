@@ -209,10 +209,9 @@ fn draw_rows(frame: &mut Frame<'_>, app: &App, find: &Find, area: Rect) {
         let lines = match item {
             Item::Task(row) => lines(row, is_chosen, width),
             Item::Heading(kind) => {
-                let style = Style::new().bg(theme::SECTION);
-                frame.buffer_mut().set_style(place, style);
-                let title = cut(&format!(" {kind:?}"), width);
-                vec![title.fg(theme::HEADING).bold().into()]
+                let title = style::section_from_edge(&format!("{kind:?}"), width);
+                frame.buffer_mut().set_style(place, title.style);
+                vec![title]
             }
             Item::Text(hit) => vec![text_line(hit, is_chosen, (app.clock)(), width)],
         };

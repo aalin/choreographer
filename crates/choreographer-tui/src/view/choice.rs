@@ -137,7 +137,7 @@ pub fn arrange(setting: &Setting<'_>, choice: &Choice, width: u16) -> Arranged {
         ),
         None => (
             vec![
-                Line::from("Your answers".fg(theme::HEADING).bold()),
+                style::section("Your answers"),
                 Line::from(
                     match setting.approves {
                         true => "Check them, then approve with them.",
