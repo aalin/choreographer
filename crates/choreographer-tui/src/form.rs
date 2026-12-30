@@ -56,6 +56,10 @@ pub enum Purpose {
     Pause {
         assignment: AssignmentId,
     },
+    /// Why the user rejects finished work.
+    RejectWork {
+        assignment: AssignmentId,
+    },
     /// A message to the worker of this work.
     Worker {
         assignment: AssignmentId,
@@ -73,7 +77,10 @@ impl Purpose {
     }
 
     pub fn is_one_line(&self) -> bool {
-        matches!(self, Self::Title | Self::Hold { .. } | Self::Pause { .. })
+        matches!(
+            self,
+            Self::Title | Self::Hold { .. } | Self::Pause { .. } | Self::RejectWork { .. }
+        )
     }
 
     /// The work that it is about.
@@ -84,6 +91,7 @@ impl Purpose {
             | Self::Changes { assignment, .. }
             | Self::Approach { assignment, .. }
             | Self::Pause { assignment }
+            | Self::RejectWork { assignment }
             | Self::Worker { assignment } => Some(*assignment),
             Self::Title
             | Self::Description { .. }

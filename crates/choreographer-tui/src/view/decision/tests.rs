@@ -79,7 +79,7 @@ fn all() -> Vec<(App, &'static str, Vec<&'static str>)> {
         (
             passed(waiting_in(InReview)),
             "\u{25b8}\u{25c6} Review: InReview",
-            vec!["a Approve", "r Request changes"],
+            vec!["a Approve", "r Request changes", "x Reject"],
         ),
         (
             waiting_in(Failed),
@@ -377,6 +377,7 @@ fn changes_that_are_not_read_yet_cannot_be_approved() {
         "{shown}"
     );
     assert!(!shown.contains("a Approve"), "{shown}");
+    assert!(shown.contains("x Reject"), "{shown}");
     let read = Command::ReadReview {
         assignment: AssignmentId(11),
     };
@@ -406,6 +407,7 @@ fn comments_prevent_an_approval_and_the_place_says_so() {
             assert!(shown.contains("You cannot approve while"), "{shown}");
             assert!(!shown.contains("a Approve"), "{shown}");
             assert!(shown.contains("r Request changes"), "{shown}");
+            assert!(shown.contains("x Reject"), "{shown}");
         }
     }
 }
@@ -555,13 +557,14 @@ fn if_nothing_is_left_the_place_says_so_and_goes_away() {
 
 #[test]
 fn every_decision_is_confirmed_in_words() {
-    let decide: [(usize, &str, &str); 8] = [
+    let decide: [(usize, &str, &str); 9] = [
         (0, "ay", "Accepted."),
         (0, "x\n", "Rejected."),
         (1, "a2\n", "Answered. The worker goes on."),
         (2, "ay", "Approved. The worker starts the work"),
         (2, "rNo\n", "Sent. The worker writes a new version"),
         (3, "rNo\n", "Sent. The worker makes the changes."),
+        (3, "x\n", "Rejected. The task is on hold until you release"),
         (4, "r", "It is tried again"),
         (4, "cy", "Cancelled. Its branch is kept."),
     ];

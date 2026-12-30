@@ -226,7 +226,9 @@ fn everything_that_looks_like_a_button_is_one() {
                         shown()
                     );
                 }
-                if let Some(Target::Key(_) | Target::Typed(_) | Target::Trust) = target {
+                if let Some(Target::Key(_) | Target::Typed(_) | Target::Trust | Target::Reject) =
+                    target
+                {
                     // The edges of large buttons, and the place for messages.
                     let is_edge = ["\u{2584}", "\u{2580}"].contains(&symbol);
                     let looks = theme::BUTTONS.contains(&cell.bg) || cell.bg == theme::RAISED;

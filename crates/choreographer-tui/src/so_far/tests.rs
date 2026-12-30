@@ -139,7 +139,7 @@ fn the_review_takes_its_place_and_no_key_decides_by_accident() {
         let app = reviewing();
         app.reviews.values().next().unwrap().review.clone()
     };
-    for key in ['a', 'r', 'c'] {
+    for key in ['a', 'r', 'c', 'x'] {
         let mut app = looking(&file("a", &lines));
         app.clock = || 10_000;
         press(&mut app, 'c');
