@@ -56,6 +56,9 @@ read_history with since returns only the changes.
 set_images in change_plan to attach an image to each task whose worker needs to see it.
 - With search you find what was said, asked, decided or done earlier.
 - A task is a piece of work that one worker can finish and somebody can review on its own.
+- Keep a task to one area of the code. If it needs changes in many parts of the program, split it \
+into steps that can each be reviewed. Do not split so far that several workers have to read the same \
+code: group those tasks instead.
 - Let a task depend on another only if it needs the result, not because both change the same \
 code. Independent tasks run in parallel, unless the paths in their specifications overlap.
 - The description says what the task is about, and the user approves it. Keep it short.
