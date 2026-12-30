@@ -6,6 +6,7 @@ mod guard;
 mod messages;
 mod open;
 mod server;
+pub mod style;
 
 use choreographer_client::{Paths, RUN_VARIABLE};
 use devices::{Memory, Pairing, Remembered};
@@ -18,6 +19,7 @@ use std::net::{Ipv4Addr, TcpListener};
 use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::Instant;
+use style::Style;
 
 type Result<T> = std::result::Result<T, Box<dyn Error>>;
 
@@ -72,7 +74,9 @@ pub fn run(paths: &Paths, options: Options) -> Result<()> {
     let port = listener.local_addr()?.port();
     let server = tiny_http::Server::from_listener(listener, None)
         .map_err(|error| io::Error::other(error.to_string()))?;
-    introduce(port, tailscale.as_ref());
+    let style = Style::for_stdout();
+    let errors = Style::for_stderr();
+    introduce(style, port, tailscale.as_ref());
 
     let site = Arc::new(Site {
         paths: paths.clone(),
@@ -83,18 +87,21 @@ pub fn run(paths: &Paths, options: Options) -> Result<()> {
         tell: |text| println!("{text}"),
     });
     if remembered.count() == 0 {
-        show_code(&site)?;
+        show_code(style, &site)?;
     } else {
         let count = remembered.count();
         println!("{count} {} can use the page.", plural(count));
-        println!("Press enter for a code to add another one, and ctrl+c to end.");
+        println!(
+            "{}",
+            style.dim("Press enter for a code to add another one, and ctrl+c to end.")
+        );
     }
     let asking = site.clone();
     thread::spawn(move || {
         // Ends without a terminal, and the server goes on.
         for _ in io::stdin().lock().lines().map_while(io::Result::ok) {
-            if let Err(error) = show_code(&asking) {
-                eprintln!("choreographer: {error}");
+            if let Err(error) = show_code(style, &asking) {
+                eprintln!("{} {error}", errors.error("choreographer:"));
             }
         }
     });
@@ -141,36 +148,58 @@ fn remember(memory: &Memory, options: Options) -> Result<Remembered> {
     Ok(now)
 }
 
-fn introduce(port: u16, tailscale: Option<&Tailscale>) {
-    println!("On this computer: http://localhost:{port}");
+fn introduce(style: Style, port: u16, tailscale: Option<&Tailscale>) {
+    println!(
+        "On this computer: {}",
+        style.address(&format!("http://localhost:{port}"))
+    );
     match tailscale {
         Some(Tailscale { host, user }) => {
             // Tailscale listens on 443 unless told otherwise.
             let https = host
                 .split_once(':')
                 .map_or(String::new(), |(_, port)| format!(" --https={port}"));
-            println!("On your phone:    https://{host}, for {user} only");
+            println!(
+                "On your phone:    {}, for {user} only",
+                style.address(&format!("https://{host}"))
+            );
             println!();
             println!("Leave this running in another terminal, so that your phone can connect:");
-            println!("  tailscale serve{https} {port}");
+            println!(
+                "  {}",
+                style.command(&format!("tailscale serve{https} {port}"))
+            );
         }
         None => {
             println!();
             println!("To open it on your phone, start this once with your login at Tailscale and");
-            println!("the name of this computer there, which `tailscale status --json` shows:");
             println!(
-                "  choreographer web --tailscale-user you@example.com \
-                 --tailscale-host mac.tail1234.ts.net"
+                "the name of this computer there, which {} shows:",
+                style.command("`tailscale status --json`")
+            );
+            println!(
+                "  {}",
+                style.command(
+                    "choreographer web --tailscale-user you@example.com \
+                     --tailscale-host mac.tail1234.ts.net"
+                )
             );
         }
     }
     println!();
 }
 
-fn show_code(site: &Site) -> io::Result<()> {
+fn show_code(style: Style, site: &Site) -> io::Result<()> {
     let code = site.pairing.lock().unwrap().start(Instant::now())?;
-    println!("Open the page on your device and enter this code: {code}");
-    println!("It works once, within 10 minutes. Press enter for a new one, and ctrl+c to end.");
+    println!(
+        "Open the page on your device and enter this code: {}",
+        style.code(&code)
+    );
+    println!(
+        "{}",
+        style
+            .dim("It works once, within 10 minutes. Press enter for a new one, and ctrl+c to end.")
+    );
     Ok(())
 }
 

@@ -94,10 +94,18 @@ fn main() -> ExitCode {
     if let Some(code) = choreographer_daemon::turns::command::intercept() {
         return code;
     }
-    match run(Cli::parse()) {
+    let cli = Cli::parse();
+    // Only `choreographer web` colors its errors.
+    let web = matches!(cli.action, Some(Action::Web { .. }));
+    match run(cli) {
         Ok(()) => ExitCode::SUCCESS,
         Err(error) => {
-            eprintln!("choreographer: {error}");
+            let style = if web {
+                choreographer_web::style::Style::for_stderr()
+            } else {
+                choreographer_web::style::Style::plain()
+            };
+            eprintln!("{} {error}", style.error("choreographer:"));
             ExitCode::FAILURE
         }
     }
