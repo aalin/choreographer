@@ -348,7 +348,7 @@ fn draw_row(frame: &mut Frame<'_>, app: &App, row: &Labelled, label: Style, area
         draw(place.line, place.x, button, item.target);
     }
     if let Some((count, x)) = row.packed.more {
-        let button = style::switch(None, &format!("+{count} more"), false);
+        let button = style::button(&format!("+{count} more"));
         draw(row.packed.lines - 1, x, button, Some(Target::More(kind)));
     }
 }

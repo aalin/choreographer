@@ -235,7 +235,7 @@ fn tabs(app: &App, width: u16) -> (Vec<Tab>, Option<Tab>) {
         .collect();
     line.extend(beside.map(|(_, back)| back));
     if hidden > 0 {
-        let button = style::switch(None, &format!("+{hidden} more"), false);
+        let button = style::button(&format!("+{hidden} more"));
         line.push((Target::More(Row::Tabs), button));
     }
     let mut x = 0;

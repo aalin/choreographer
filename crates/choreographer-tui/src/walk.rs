@@ -211,7 +211,12 @@ fn everything_that_looks_like_a_button_is_one() {
             for (x, cell) in row.iter().enumerate() {
                 let position = Position::new(x as u16, y as u16);
                 let target = hits.target(position);
-                let buttons = [theme::BUTTON, theme::NEEDS_YOU_BUTTON, theme::FAILED_BUTTON];
+                let buttons = [
+                    theme::TAB,
+                    theme::BUTTON,
+                    theme::NEEDS_YOU_BUTTON,
+                    theme::FAILED_BUTTON,
+                ];
                 let symbol = cell.symbol();
                 // In a text, the numbers of options look like keys, and choose them in the list.
                 let is_key = cell.fg == theme::KEY
@@ -231,7 +236,8 @@ fn everything_that_looks_like_a_button_is_one() {
                 {
                     // The edges of large buttons, and the place for messages.
                     let is_edge = ["\u{2584}", "\u{2580}"].contains(&symbol);
-                    let looks = theme::BUTTONS.contains(&cell.bg) || cell.bg == theme::RAISED;
+                    let looks = theme::BUTTONS.contains(&cell.bg)
+                        || [theme::TAB, theme::RAISED].contains(&cell.bg);
                     assert!(
                         looks || is_edge,
                         "{symbol:?} at {position} of {size:?} in\n{}",

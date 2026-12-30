@@ -80,8 +80,10 @@ meanings! {
     /// What the mouse has selected in any other text. It is light, so that it differs from every other
     /// background. The text on it is [`INVERSE`].
     pub const SELECTION = 0x00b4_c2f0;
-    /// A button that is not the current one of several.
+    /// A button that does something.
     pub const BUTTON = 0x0031_457a;
+    /// A tab that is not open. It is quieter than a button and has another tone.
+    pub const TAB = 0x0026_504e;
     /// The rows about what needs the user.
     pub const NEEDS_YOU_ROW = 0x0040_2a1c;
     /// The label of these rows and its text at the height of a flash.
@@ -311,7 +313,8 @@ fn current() -> Arc<Theme> {
     CURRENT.with_borrow(|theme| theme.as_ref().unwrap_or(&built_in()[0]).clone())
 }
 
-/// The backgrounds of everything that looks like a button.
+/// The backgrounds of everything that looks like a button, and of the open one of several tabs. The
+/// other tabs have [`TAB`].
 pub const BUTTONS: [Color; 7] = [
     ACCENT,
     NEEDS_YOU,
@@ -397,10 +400,14 @@ fn mix(from: Color, to: Color, part: f32) -> Color {
     Color::Rgb(mix(r1, r2), mix(g1, g2), mix(b1, b2))
 }
 
-/// Makes a cell below the pointer a little brighter, or darker in a light theme. Without shades it is underlined.
+/// Makes a cell below the pointer a little brighter, or darker in a light theme. Without
+/// shades it is underlined, or reversed if it is a tab, whose name is underlined already.
 pub fn point(cell: &mut Cell, has_shades: bool) {
     if !has_shades {
-        cell.modifier.insert(Modifier::UNDERLINED);
+        cell.modifier.insert(match cell.bg {
+            TAB => Modifier::REVERSED,
+            _ => Modifier::UNDERLINED,
+        });
         return;
     }
     // It is on a strong color, from which it must not get closer.
@@ -599,6 +606,21 @@ pub mod tests {
                     contrast >= readable::ENOUGH,
                     "{name}: {text} on {background} has {contrast:.2}"
                 );
+            }
+        }
+    }
+
+    #[test]
+    fn a_tab_has_another_tone_than_what_is_near_it() {
+        for theme in built_in() {
+            let parts = |name| match theme.color(name) {
+                Color::Rgb(red, green, blue) => [red, green, blue].map(i32::from),
+                color => panic!("{color:?}"),
+            };
+            for other in [BUTTON, TITLE, TITLE_FOCUSED, PANE, PANE_FOCUSED] {
+                let pairs = parts(TAB).into_iter().zip(parts(other));
+                let away: i32 = pairs.map(|(one, other)| (one - other).abs()).sum();
+                assert!(away >= 20, "{}: {away} from {other}", theme.name);
             }
         }
     }

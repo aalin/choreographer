@@ -155,6 +155,10 @@ impl Palette {
             SELECTED_TEXT: tint(blue, 0.55),
             SELECTION: mix(text, blue, 0.35),
             BUTTON: marked(0.45),
+            TAB: match self.is_light {
+                true => mix(pane, teal, 0.22),
+                false => mix(mix(pane, BLACK, 0.2), teal, 0.3),
+            },
             NEEDS_YOU_ROW: tint(orange, 0.22),
             FLASH: tint(orange, 0.7),
             FLASH_TEXT: mix(text, strong, 0.8),

@@ -72,7 +72,7 @@ pub fn draw_toggle(
     } else {
         "\u{203a}"
     };
-    let button = style::switch(None, arrow, false);
+    let button = style::button(arrow);
     let width = style::width(&button);
     // Also the free column next to it.
     if line.width <= width + 1 {

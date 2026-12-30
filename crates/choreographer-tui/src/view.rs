@@ -864,7 +864,7 @@ fn notes(app: &App) -> Vec<Note> {
                         let mut note = note(&what, form, 'c');
                         note.target = Target::Row(*row);
                         if *row != reviewing.cursor {
-                            note.button = style::switch(None, "go to it", false);
+                            note.button = style::button("go to it");
                         }
                         note
                     }
@@ -1724,7 +1724,7 @@ pub(crate) mod tests {
         let (first, last, row) = found.unwrap_or_else(|| panic!("no {text:?} in\n{}", shown()));
         let has_color = |column: usize| {
             let cell = rows[row].get(column);
-            cell.is_some_and(|cell| theme::BUTTONS.contains(&cell.bg))
+            cell.is_some_and(|cell| theme::BUTTONS.contains(&cell.bg) || cell.bg == theme::TAB)
         };
         assert!((first..=last).all(has_color), "{text:?} in\n{}", shown());
         assert!(

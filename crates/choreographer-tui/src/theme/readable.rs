@@ -102,7 +102,7 @@ pub fn pairs() -> Vec<(Color, Color)> {
     add(&[RAISED, SELECTED], &[PLANNER, WORKING]);
     add(&[ADDED_LINE, REMOVED_LINE], &code);
     add(&[ADDED_WORD, REMOVED_WORD], &code);
-    add(&[BUTTON], &[TEXT, KEY]);
+    add(&[BUTTON, TAB], &[TEXT, KEY]);
     add(&[ACCENT, NEEDS_YOU, FAILED, DONE], &[INVERSE]);
     pairs
 }

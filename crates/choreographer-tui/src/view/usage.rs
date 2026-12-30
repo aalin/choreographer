@@ -179,7 +179,7 @@ fn draw_button(
     x + width + 1
 }
 
-/// A switch that shows its key as long as it is not the current one.
+/// A tab that shows its key as long as it is not the open one.
 fn switch(key: &str, name: &str, is_current: bool) -> Vec<Span<'static>> {
     style::switch(Some(key).filter(|_| !is_current), name, is_current)
 }
@@ -205,7 +205,7 @@ fn draw_title(frame: &mut Frame<'_>, app: &App, line: Rect) {
     }
     let mut buttons = Vec::new();
     for (name, in_dollars) in [("Tokens", false), ("Dollars", true)] {
-        let button = switch("$", name, app.spent.in_dollars == in_dollars);
+        let button = style::toggle("$", name, app.spent.in_dollars == in_dollars);
         buttons.push((button, Target::Usage(Spot::Dollars(in_dollars))));
     }
     // It has no meaning for dollars, and needs more room than is left in a narrow window.
@@ -213,7 +213,7 @@ fn draw_title(frame: &mut Frame<'_>, app: &App, line: Rect) {
         true => "Cached included",
         false => "Include cached",
     };
-    let cached = switch("c", name, app.spent.with_cached);
+    let cached = style::toggle("c", name, app.spent.with_cached);
     let width = |buttons: &[(Vec<Span<'static>>, Target)]| -> u16 {
         let widths = buttons.iter().map(|(button, _)| style::width(button) + 1);
         widths.sum()
