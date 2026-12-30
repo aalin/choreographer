@@ -6,6 +6,8 @@ use serde_json::{Value, json};
 use std::fs;
 use std::thread;
 
+const HOUR: Duration = Duration::from_secs(3600);
+
 /// A worker whose output is read like that of a real one.
 struct Worker {
     project: PathBuf,
@@ -72,7 +74,8 @@ impl Worker {
             changes.any(|change| change.path.ends_with(name) && !change.lines.is_empty())
         };
         while !is_shown() {
-            assert!(started.elapsed() < Duration::from_secs(20), "{name}");
+            // Only so that a broken test does not hang. A busy computer may need minutes.
+            assert!(started.elapsed() < Duration::from_secs(300), "{name}");
             thread::sleep(Duration::from_millis(5));
         }
     }
@@ -85,7 +88,17 @@ fn after(work: impl FnOnce(&Worker)) -> Vec<Call> {
     let (project, files) = project(temp.path());
     let worker = Worker {
         project,
-        watch: Watch::default(),
+        // No limit is reached, so a busy computer cannot change what the tests see.
+        watch: Watch {
+            limits: Limits {
+                patience: HOUR,
+                last: HOUR,
+                start: HOUR,
+                slow: HOUR,
+                edits: HOUR,
+            },
+            ..Watch::default()
+        },
         log: Mutex::default(),
         file: Mutex::default(),
         reader: Mutex::new(Reader::new(7)),

@@ -55,11 +55,33 @@ const EDITING: [&str; 4] = ["Edit", "MultiEdit", "Write", "NotebookEdit"];
 /// Tools that start a subagent. What it does has calls of its own.
 const STARTING: [&str; 2] = ["Agent", "Task"];
 
+/// The times of `Watch`. The tests set them so that none is reached.
+struct Limits {
+    patience: Duration,
+    last: Duration,
+    start: Duration,
+    slow: Duration,
+    edits: Duration,
+}
+
+impl Default for Limits {
+    fn default() -> Self {
+        Self {
+            patience: PATIENCE,
+            last: LAST,
+            start: START,
+            slow: SLOW,
+            edits: EDITS,
+        }
+    }
+}
+
 /// What the thread that reads the output and the one that compares the files both know.
 #[derive(Default)]
 pub struct Watch {
     shared: Mutex<Shared>,
     changed: Condvar,
+    limits: Limits,
 }
 
 #[derive(Default)]
@@ -151,7 +173,10 @@ impl Watch {
     pub fn wait_for_start(&self) {
         let shared = self.lock();
         let waits = |shared: &mut Shared| !shared.has_started;
-        drop(self.changed.wait_timeout_while(shared, START, waits));
+        drop(
+            self.changed
+                .wait_timeout_while(shared, self.limits.start, waits),
+        );
     }
 
     /// What the user has to know, once.
@@ -228,7 +253,7 @@ impl Watch {
             }
             let took = started.elapsed();
             next = Instant::now();
-            if took > SLOW {
+            if took > self.limits.slow {
                 next += took * PAUSE;
                 if !std::mem::replace(&mut is_slow, true) {
                     self.lock().notes.push(format!(
@@ -244,7 +269,8 @@ impl Watch {
 
     fn gives_up(&self, started: Instant) -> bool {
         let over = self.lock().over;
-        started.elapsed() > PATIENCE || over.is_some_and(|over| over.elapsed() > LAST)
+        started.elapsed() > self.limits.patience
+            || over.is_some_and(|over| over.elapsed() > self.limits.last)
     }
 
     /// Waits for calls to end, and until `earliest`. Nothing if the agent has ended and all calls
@@ -259,7 +285,7 @@ impl Watch {
                 let first = *first.get_or_insert(now);
                 let mut running = shared.running.values();
                 if running.any(|entry| is_one_of(entry, &EDITING)) {
-                    until = until.max(first + EDITS);
+                    until = until.max(first + self.limits.edits);
                 }
             }
             if shared.over.is_some() || !shared.ended.is_empty() && now >= until {
