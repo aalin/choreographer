@@ -30,6 +30,9 @@
   --working-text: light-dark(#005f86, #7fd6fb);
   --good-text: light-dark(#1d6a2a, #9fdca2);
   --bad-text: light-dark(#ab1230, #ff96a6);
+  /* The numbers of tasks. */
+  --label: light-dark(#ccd5ee, #363d69);
+  --label-text: light-dark(#3a4374, #c3cbf0);
   /* Changed lines of code. */
   --added: light-dark(#dcf3de, #1f4040);
   --removed: light-dark(#fde0e3, #4c2845);
@@ -99,6 +102,12 @@ ul,
 ol {
   padding: 0;
   list-style: none;
+}
+
+/* In a line of text. */
+svg {
+  flex: none;
+  vertical-align: -0.2em;
 }
 
 a {

@@ -431,7 +431,7 @@ pub fn draw_proposal(
                     Kind::Changed => theme::CHANGED,
                     Kind::Removed => theme::REMOVED,
                 };
-                let title = format!("{} {}", difference.kind.sign(), difference.title);
+                let title = format!("{} {}", difference.kind.sign(), difference.name());
                 lines.extend(wrap_lines(&title, width, Style::new().fg(color).bold()));
                 // The bar shows how far the difference reaches, also below a long text.
                 let mut add = |details| lines.extend(with_bar(details, color));

@@ -1,12 +1,13 @@
 // One message in the conversation with the planner.
 
 import type { ComponentChildren } from "preact";
+import { SIGNS } from "./icons";
 import { PageLink } from "./links";
 import { Markdown } from "./markdown";
 import * as styles from "./message.module.css";
 import type { Told } from "./outbox";
 import { colorOf } from "./status";
-import type { Block, Message, ProjectId } from "./types";
+import type { Block, Icon, Message, ProjectId } from "./types";
 
 const NAMES = { user: "You", planner: "Planner", agent: "Connected agent" };
 
@@ -35,6 +36,13 @@ function Bubble({ from, at, isFirst, foot, children }: BubbleProps) {
   );
 }
 
+/** How something went. A dot if that is not known. */
+function ReportIcon({ icon }: { icon: Icon | null }) {
+  if (!icon) return <span>·</span>;
+  const [, Drawing] = SIGNS[icon];
+  return <span class={colorOf(icon)}><Drawing /></span>;
+}
+
 type SaidProps = {
   project: ProjectId;
   message: Message;
@@ -50,7 +58,7 @@ export function Said({ project, message, isFirst, isOpen, state }: SaidProps) {
   if (from.type === "report") {
     return (
       <div class={styles.report}>
-        <span class={colorOf(from.symbol)}>{from.symbol}</span>
+        <ReportIcon icon={from.icon} />
         <Markdown blocks={text} />
         <time>{timeOf(at)}</time>
       </div>

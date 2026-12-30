@@ -5,6 +5,7 @@ import { type SheetProps, useDecision } from "./decision";
 import { answerOf, EMPTY, keepDraft, type PartDraft, readDraft, removeDraft } from "./drafts";
 import * as keys from "./keys.module.css";
 import { Markdown } from "./markdown";
+import { WorkTitle } from "./number";
 import { missingIn, Part } from "./question-part";
 import { type ApproachPlace, goOver, type Route } from "./route";
 import { Sheet } from "./sheet";
@@ -62,7 +63,7 @@ export function ApproachSheet(props: Props) {
     return (
       <Sheet
         frame={props.frame}
-        symbol="◆"
+        icon="approach"
         name="Approach"
         actions={<><p key="why" role="status">{notice}</p>{toNewer}</>}
       >
@@ -170,8 +171,8 @@ export function ApproachSheet(props: Props) {
   );
   const isSeveral = approach.parts.length > 1;
   return (
-    <Sheet frame={props.frame} symbol="◆" name="Approach" actions={actions}>
-      <h1>{approach.from}</h1>
+    <Sheet frame={props.frame} icon="approach" name="Approach" actions={actions}>
+      <h1><WorkTitle title={approach.from} tasks={approach.tasks} /></h1>
       <p class={`${styles.version} ${COLORS.quiet}`}>
         Version {version}{isOver ? "" : ". Nothing has changed yet."}
       </p>

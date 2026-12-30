@@ -1,5 +1,5 @@
 import * as styles from "./disc.module.css";
-import { lookOf, type Look } from "./status";
+import { type Look, type Sign, SIGNS } from "./icons";
 
 const COLORS: Record<Look, string> = {
   good: styles.good,
@@ -7,10 +7,15 @@ const COLORS: Record<Look, string> = {
   working: styles.working,
   you: styles.you,
   rest: styles.rest,
+  hold: styles.hold,
 };
 
-/** The symbol of a state. Words next to it have to say the same. */
-export function Disc({ symbol, isSmall }: { symbol: string; isSmall?: boolean }) {
-  const size = isSmall ? styles.small : "";
-  return <span class={`${styles.disc} ${size} ${COLORS[lookOf(symbol)]}`} aria-hidden="true">{symbol}</span>;
+/** The icon of a state in its color. Words next to it have to say the same. */
+export function Disc({ icon, isSmall }: { icon: Sign; isSmall?: boolean }) {
+  const [look, Drawing] = SIGNS[icon];
+  return (
+    <span class={`${styles.disc} ${isSmall ? styles.small : ""} ${COLORS[look]}`} aria-hidden="true">
+      {!isSmall && <Drawing />}
+    </span>
+  );
 }

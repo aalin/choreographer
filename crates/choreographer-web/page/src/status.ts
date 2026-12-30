@@ -1,5 +1,6 @@
 // Words and colors for states.
 
+import { type Look, type Sign, SIGNS } from "./icons";
 import type { Connection, Heard } from "./live";
 import * as states from "./states.module.css";
 import type { Project, ProjectState, ToPage } from "./types";
@@ -15,34 +16,18 @@ export const COLORS: Record<Kind, string> = {
   quiet: states.rest,
 };
 
-/** How a state looks. `Disc` has it as an area, and `colorOf` as a text. */
-export type Look = "good" | "bad" | "working" | "you" | "rest";
-
-// What the symbols of the core mean. All others are at rest.
-const LOOKS: Record<string, Look> = {
-  "●": "working",
-  "✓": "good",
-  "✗": "bad",
-  "!": "you",
-  "?": "you",
-  "◆": "you",
-};
-
 const TEXTS: Record<Look, string> = {
   good: states.good,
   bad: states.bad,
   working: states.working,
   you: states.you,
   rest: states.rest,
+  hold: states.rest,
 };
 
-export function lookOf(symbol: string): Look {
-  return LOOKS[symbol] ?? "rest";
-}
-
 /** The class with the color of a state. */
-export function colorOf(symbol: string): string {
-  return TEXTS[lookOf(symbol)];
+export function colorOf(icon: Sign): string {
+  return TEXTS[SIGNS[icon][0]];
 }
 
 // The words of `ProjectState` in the core.

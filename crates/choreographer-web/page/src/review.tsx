@@ -7,19 +7,23 @@ import { Disc } from "./disc";
 import { keepDraft, readDraft, removeDraft } from "./drafts";
 import { Fold } from "./fold";
 import * as folds from "./fold.module.css";
+import { CrossIcon, TickIcon } from "./icons";
 import * as keys from "./keys.module.css";
 import { Markdown } from "./markdown";
+import { TaskNumber, textOf, WorkTitle } from "./number";
 import { count, find, keyOf, nameOf, type Place, type Placed, put, requested, sorted, tooLongBy } from "./placed";
 import { useReading, type Version } from "./reading";
 import * as styles from "./review.module.css";
 import type { Route } from "./route";
 import { Sheet } from "./sheet";
 import { COLORS, type Kind } from "./status";
-import type { About, AssignmentId, Check, FromPage, OpenReview, Section, Weight } from "./types";
+import type { About, AssignmentId, Check, FromPage, OpenReview, Section, TaskId, Weight } from "./types";
 
 /** With the name of the work, and the commit that the user saw while writing. Never any code. */
 type Draft = {
   from: string;
+  /** Older pages had their numbers in `from`. */
+  tasks?: TaskId[];
   /** That of the general comment. The others have their own. */
   commit?: string;
   comment: string;
@@ -106,11 +110,11 @@ export function ReviewSheet(props: Props) {
     return (
       <Sheet
         frame={props.frame}
-        symbol="◆"
+        icon="review"
         name="Review"
         actions={<><p role="status">{notice}</p>{isOver && unsent}</>}
       >
-        {draft && <h1>{draft.from}</h1>}
+        {draft && <h1><WorkTitle title={draft.from} tasks={draft.tasks} /></h1>}
         {!notice && <p class={COLORS.quiet}>The review is not here yet.</p>}
       </Sheet>
     );
@@ -121,15 +125,16 @@ export function ReviewSheet(props: Props) {
     else removeDraft(route);
   };
   const write = (texts: Partial<Draft>) => {
-    const next = { from: about.from, commit: draft?.commit, comment, reason, placed, ...texts };
+    const next = { from: about.from, tasks: about.tasks, commit: draft?.commit, comment, reason, placed, ...texts };
     setDraft(next);
     keep(next);
     return next;
   };
   const writePlaced = (next: Placed) => {
     setWriting(next);
+    const { from, tasks } = about;
     // A reload must not lose it.
-    keep({ from: about.from, commit: draft?.commit, comment, reason, placed: put(placed, next) });
+    keep({ from, tasks, commit: draft?.commit, comment, reason, placed: put(placed, next) });
   };
   /** Goes back to the changes. Nothing keeps what is in the box. */
   const close = (comments: Placed[]) => {
@@ -278,7 +283,7 @@ export function ReviewSheet(props: Props) {
           <>
             <CommentBox
               key="reason"
-              label={`Why do you reject this work? ${onHold(about.tasks)}The reason may stay empty.`}
+              label={`Why do you reject this work? ${onHold(about.tasks.length)}The reason may stay empty.`}
               value={reason}
               isFixed={isSending}
               onChange={(reason) => write({ reason })}
@@ -354,8 +359,8 @@ export function ReviewSheet(props: Props) {
     </>
   );
   return (
-    <Sheet frame={props.frame} symbol="◆" name="Review" actions={actions}>
-      <h1 ref={top}>{about.from}</h1>
+    <Sheet frame={props.frame} icon="review" name="Review" actions={actions}>
+      <h1 ref={top}><WorkTitle title={about.from} tasks={about.tasks} /></h1>
       <Summary about={about} />
       {changes && <Checks checks={changes.checks} />}
       <EarlierComments
@@ -403,7 +408,8 @@ function onHold(tasks: number): string {
 /** What the state of this work is called now. */
 function wordsOf(work: AssignmentId, sections: Section[] | undefined): string | undefined {
   const items = sections?.flatMap(({ open, finished }) => [...open, ...finished]);
-  return items?.find((item) => item.work === work)?.words;
+  const item = items?.find((item) => item.work === work);
+  return item && textOf(item.words);
 }
 
 const WEIGHTS: Record<Weight, Kind> = { note: "quiet", warning: "warning", problem: "bad" };
@@ -418,11 +424,11 @@ function Summary({ about: { why, summary, results, told } }: { about: OpenReview
         <section class={styles.part}>
           <h2>Tasks</h2>
           <ul>
-            {results.map(({ task, symbol, words, reason }) => (
+            {results.map(({ task, title, icon, words, reason }) => (
               <li key={task} class={styles.result}>
-                <Disc symbol={symbol} />
+                <Disc icon={icon} />
                 <div>
-                  <h3>{task}</h3>
+                  <h3><TaskNumber task={task} /> {title}</h3>
                   <p class="can-select">{reason ? `${words}: ${reason}` : words}</p>
                 </div>
               </li>
@@ -447,7 +453,7 @@ function Checks({ checks }: { checks: Check[] }) {
       <h2>Checks</h2>
       {checks.map(({ command, passed, output }, index) => {
         const color = passed ? COLORS.good : COLORS.bad;
-        const name = <>{passed ? "✓ passed: " : "✗ failed: "}<code>{command}</code></>;
+        const name = <>{passed ? <TickIcon /> : <CrossIcon />} {passed ? "passed" : "failed"}: <code>{command}</code></>;
         if (passed || !output.trim()) {
           return <p key={index} class={`${styles.check} ${color}`}>{name}</p>;
         }

@@ -473,6 +473,75 @@ async function request(path2, init) {
   return response;
 }
 
+// node_modules/preact/jsx-runtime/dist/jsxRuntime.mjs
+var f3 = /* @__PURE__ */ Symbol.for("pv");
+var o3 = 0;
+function a3(t3, e3, n2, u3, a4, i3) {
+  e3 || (e3 = {});
+  var c3, l3, p3 = e3;
+  if ("ref" in p3 && "function" != typeof t3) for (l3 in p3 = {}, e3) "ref" == l3 ? c3 = e3[l3] : p3[l3] = e3[l3];
+  var s3 = { type: t3, props: p3, key: n2, ref: c3, __k: null, __: null, __b: 0, __e: null, __c: null, constructor: f3, __v: --o3, __i: -1, __u: 0 };
+  return (a4 || i3) && (s3.__source = a4, s3.__self = i3), n.vnode && n.vnode(s3), s3;
+}
+
+// src/icons.tsx
+var draw = (path2, isFilled = false) => () => /* @__PURE__ */ a3(
+  "svg",
+  {
+    viewBox: "0 0 24 24",
+    width: "18",
+    height: "18",
+    fill: isFilled ? "currentColor" : "none",
+    stroke: "currentColor",
+    "stroke-width": "3",
+    "stroke-linecap": "round",
+    "stroke-linejoin": "round",
+    "aria-hidden": "true",
+    children: /* @__PURE__ */ a3("path", { d: path2 })
+  }
+);
+var PauseIcon = draw("M8.5 5.5v13M15.5 5.5v13");
+var CommentIcon = draw("M4.5 5h15v10.5H12l-4.5 4v-4h-3z");
+var GoOnIcon = draw("M8 5.5l10 6.5-10 6.5z", true);
+var TickIcon = draw("M5 12.5l4.5 4.5L19 7.5");
+var CrossIcon = draw("M6.5 6.5l11 11M17.5 6.5l-11 11");
+var MinusIcon = draw("M6 12h12");
+var PlusIcon = draw("M12 5.5v13M5.5 12h13");
+var PencilIcon = draw("M5 19l1-4.5L15.5 5l3.5 3.5L9.5 18z");
+var SIGNS = {
+  // A wrench.
+  working: ["working", draw("M15.5 4a4.7 4.7 0 1 0 4.5 4.5M12 12l-6.5 6.5")],
+  // A magnifier.
+  agent_reviews: ["working", draw("M10.5 5a5.5 5.5 0 1 0 0 11a5.5 5.5 0 1 0 0-11M15 15l4.5 4.5")],
+  // Two lines that become one.
+  merging: ["working", draw("M6 4.5c0 5 6 4.5 6 9.5v6M18 4.5c0 5-6 4.5-6 9.5")],
+  on_hold: ["hold", PauseIcon],
+  comes_after: ["rest", draw("M6 5v5a4 4 0 0 0 4 4h8M14 9.5l4.5 4.5-4.5 4.5")],
+  // An hourglass.
+  waits_for_turn: ["rest", draw("M7 5h10L7 19h10z")],
+  // Lines of a text whose end is missing.
+  needs_instructions: ["rest", draw("M5.5 7h13M5.5 12h13M5.5 17h5")],
+  done: ["good", TickIcon],
+  cancelled: ["rest", MinusIcon],
+  answer: ["you", draw("M8 8.5a4 4 0 1 1 6.2 3.3c-1.5 1-2.2 1.5-2.2 2.7M12 19.5h.01")],
+  // A signpost.
+  approach: ["you", draw("M5 5h10.5l4 4-4 4H5zM11 13v6.5")],
+  // An eye.
+  review: ["you", draw("M3 12c3-4.5 6-6.5 9-6.5s6 2 9 6.5c-3 4.5-6 6.5-9 6.5s-6-2-9-6.5zM12 12h.01")],
+  failed: ["bad", CrossIcon],
+  // A folded map.
+  plan: ["you", draw("M3.5 6.5l5.5-2 6 2.5 5.5-2v12.5l-5.5 2-6-2.5-5.5 2zM9 5v12M15 7v12")],
+  planner: ["you", CommentIcon],
+  // A light bulb.
+  idea: ["you", draw("M9.5 15.5c-2-1.2-3.2-3-3.2-5.2a5.7 5.7 0 0 1 11.4 0c0 2.2-1.2 4-3.2 5.2zM10.5 20h3")],
+  // A sheet of paper.
+  draft: ["you", draw("M6.5 4.5H13l4.5 4.5v10.5h-11zM10.5 14.5h3")],
+  warning: ["you", draw("M12 5v8M12 18.5h.01")],
+  added: ["good", PlusIcon],
+  changed: ["working", PencilIcon],
+  removed: ["bad", MinusIcon]
+};
+
 // src/states.module.css
 var good = "states_good";
 var bad = "states_bad";
@@ -488,26 +557,16 @@ var COLORS = {
   bad,
   quiet: rest
 };
-var LOOKS = {
-  "●": "working",
-  "✓": "good",
-  "✗": "bad",
-  "!": "you",
-  "?": "you",
-  "◆": "you"
-};
 var TEXTS = {
   good,
   bad,
   working,
   you,
-  rest
+  rest,
+  hold: rest
 };
-function lookOf(symbol) {
-  return LOOKS[symbol] ?? "rest";
-}
-function colorOf(symbol) {
-  return TEXTS[lookOf(symbol)];
+function colorOf(icon) {
+  return TEXTS[SIGNS[icon][0]];
 }
 var STATES = {
   active: ["good", "active"],
@@ -555,16 +614,18 @@ var LIST = `${PREFIX}projects`;
 var keyOf = (project2) => `${PREFIX}project ${project2}`;
 var PAUSE = 1e3;
 var ANY = void 0;
+var isIcon = (value) => typeof value === "string" && Object.hasOwn(SIGNS, value);
 var PROJECT = { id: 0, path: "", state: "", runs: 0, max_workers: 0 };
 var OVERVIEW = {
-  needs: [{ symbol: "", words: "", title: "" }],
-  agents: [{ symbol: "", name: "", does: "", work: ANY, task: ANY, steps: ANY }]
+  needs: [{ icon: isIcon, words: "", tasks: [0], title: "" }],
+  agents: [{ icon: isIcon, tasks: [0], name: "", does: "", work: ANY, task: ANY, steps: ANY }]
 };
-var ITEM = { symbol: "", title: "", words: "", work: ANY, task: ANY };
+var ITEM = { icon: isIcon, title: "", words: [{ type: "" }], work: ANY, task: ANY };
 var SKETCH = { proposal: 0, task: 0, title: "", after: ANY };
 var SECTIONS = [{ key: "", title: "", open: [ITEM], finished: [ITEM], sketches: [SKETCH], proposal: ANY }];
 function isLike(value, sample) {
   if (sample === ANY) return value !== void 0;
+  if (typeof sample === "function") return sample(value);
   if (Array.isArray(sample)) return Array.isArray(value) && value.every((one) => isLike(one, sample[0]));
   if (typeof sample !== "object" || sample === null) return typeof value === typeof sample;
   if (typeof value !== "object" || value === null) return false;
@@ -643,17 +704,6 @@ var page = "pairing_page";
 var form = "pairing_form";
 var code = "pairing_code";
 var problem = "pairing_problem";
-
-// node_modules/preact/jsx-runtime/dist/jsxRuntime.mjs
-var f3 = /* @__PURE__ */ Symbol.for("pv");
-var o3 = 0;
-function a3(t3, e3, n2, u3, a4, i3) {
-  e3 || (e3 = {});
-  var c3, l3, p3 = e3;
-  if ("ref" in p3 && "function" != typeof t3) for (l3 in p3 = {}, e3) "ref" == l3 ? c3 = e3[l3] : p3[l3] = e3[l3];
-  var s3 = { type: t3, props: p3, key: n2, ref: c3, __k: null, __: null, __b: 0, __e: null, __c: null, constructor: f3, __v: --o3, __i: -1, __u: 0 };
-  return (a4 || i3) && (s3.__source = a4, s3.__self = i3), n.vnode && n.vnode(s3), s3;
-}
 
 // src/pairing.tsx
 function Pairing({ onPaired }) {
@@ -1467,6 +1517,36 @@ function drawInline(inline, key2) {
   }
 }
 
+// src/number.module.css
+var number = "number_number";
+var link3 = "number_link";
+
+// src/number.tsx
+function TaskNumber({ task }) {
+  return /* @__PURE__ */ a3("span", { class: number, children: task });
+}
+function TaskNumbers({ tasks: tasks2 }) {
+  return tasks2.map((task) => /* @__PURE__ */ a3($, { children: [
+    /* @__PURE__ */ a3(TaskNumber, { task }),
+    " "
+  ] }, task));
+}
+function WorkTitle({ title: title7, tasks: tasks2 = [] }) {
+  return /* @__PURE__ */ a3($, { children: [
+    /* @__PURE__ */ a3(TaskNumbers, { tasks: tasks2 }),
+    title7
+  ] });
+}
+function TaskLinks({ tasks: tasks2, canShow, onShow }) {
+  return tasks2.map((task, index) => /* @__PURE__ */ a3($, { children: [
+    index > 0 && " ",
+    canShow(task) ? /* @__PURE__ */ a3("button", { class: link3, type: "button", "aria-label": `Show task ${task}`, onClick: () => onShow(task), children: task }) : /* @__PURE__ */ a3(TaskNumber, { task })
+  ] }, task));
+}
+function textOf(words) {
+  return words.map((part5) => part5.type === "text" ? part5.text : part5.tasks.join(", ")).join("");
+}
+
 // src/question-part.module.css
 var part = "question_part_part";
 var only = "question_part_only";
@@ -1625,6 +1705,7 @@ var bad3 = "disc_bad";
 var working2 = "disc_working";
 var you2 = "disc_you";
 var rest2 = "disc_rest";
+var hold = "disc_hold";
 
 // src/disc.tsx
 var COLORS2 = {
@@ -1632,11 +1713,12 @@ var COLORS2 = {
   bad: bad3,
   working: working2,
   you: you2,
-  rest: rest2
+  rest: rest2,
+  hold
 };
-function Disc({ symbol, isSmall }) {
-  const size = isSmall ? small : "";
-  return /* @__PURE__ */ a3("span", { class: `${disc} ${size} ${COLORS2[lookOf(symbol)]}`, "aria-hidden": "true", children: symbol });
+function Disc({ icon, isSmall }) {
+  const [look, Drawing] = SIGNS[icon];
+  return /* @__PURE__ */ a3("span", { class: `${disc} ${isSmall ? small : ""} ${COLORS2[look]}`, "aria-hidden": "true", children: !isSmall && /* @__PURE__ */ a3(Drawing, {}) });
 }
 
 // src/notice.module.css
@@ -1649,7 +1731,7 @@ function Notice({ status: [kind3, text4] }) {
   return (
     // Always there, so that screen readers notice a change.
     /* @__PURE__ */ a3("div", { role: "status", children: isShown && /* @__PURE__ */ a3("p", { class: `${notice} ${kind3 === "bad" ? bad4 : ""}`, children: [
-      /* @__PURE__ */ a3(Disc, { symbol: kind3 === "bad" ? "✗" : "!" }),
+      /* @__PURE__ */ a3(Disc, { icon: kind3 === "bad" ? "failed" : "warning" }),
       /* @__PURE__ */ a3("span", { class: "can-select", children: text4 })
     ] }) })
   );
@@ -1702,7 +1784,7 @@ function isFree2(from, sheet2) {
   }
   return true;
 }
-function Sheet({ frame, symbol, name: name4, actions: actions2, children }) {
+function Sheet({ frame, icon, name: name4, actions: actions2, children }) {
   const { isOpen, onLeave, onGone, status: status2 } = frame;
   const dialog = _2(null);
   const shade2 = _2(null);
@@ -1773,10 +1855,10 @@ function Sheet({ frame, symbol, name: name4, actions: actions2, children }) {
         /* @__PURE__ */ a3("div", { ref: sheet2, class: sheet, children: [
           /* @__PURE__ */ a3("header", { ref: head3, class: head, children: [
             /* @__PURE__ */ a3("p", { class: name, children: [
-              /* @__PURE__ */ a3(Disc, { symbol }),
+              /* @__PURE__ */ a3(Disc, { icon }),
               name4
             ] }),
-            /* @__PURE__ */ a3("button", { class: close, type: "button", "aria-label": "Close", onClick: onLeave, children: "✕" })
+            /* @__PURE__ */ a3("button", { class: close, type: "button", "aria-label": "Close", onClick: onLeave, children: /* @__PURE__ */ a3(CrossIcon, {}) })
           ] }),
           /* @__PURE__ */ a3("div", { class: notice2, children: /* @__PURE__ */ a3(Notice, { status: status2 }) }),
           /* @__PURE__ */ a3("div", { class: content, tabIndex: -1, autofocus: true, children }),
@@ -1828,7 +1910,7 @@ function ApproachSheet(props) {
       Sheet,
       {
         frame: props.frame,
-        symbol: "◆",
+        icon: "approach",
         name: "Approach",
         actions: /* @__PURE__ */ a3($, { children: [
           /* @__PURE__ */ a3("p", { role: "status", children: notice4 }, "why"),
@@ -1931,8 +2013,8 @@ function ApproachSheet(props) {
     isOver ? toNewer : buttons
   ] });
   const isSeveral = approach.parts.length > 1;
-  return /* @__PURE__ */ a3(Sheet, { frame: props.frame, symbol: "◆", name: "Approach", actions: actions2, children: [
-    /* @__PURE__ */ a3("h1", { children: approach.from }),
+  return /* @__PURE__ */ a3(Sheet, { frame: props.frame, icon: "approach", name: "Approach", actions: actions2, children: [
+    /* @__PURE__ */ a3("h1", { children: /* @__PURE__ */ a3(WorkTitle, { title: approach.from, tasks: approach.tasks }) }),
     /* @__PURE__ */ a3("p", { class: `${version} ${COLORS.quiet}`, children: [
       "Version ",
       version2,
@@ -2036,8 +2118,8 @@ var Store = class {
   }
 };
 function useStore(store) {
-  const [, draw] = p2((count4, _3) => count4 + 1, 0);
-  d2(() => store.listen(() => draw()), [store]);
+  const [, draw2] = p2((count4, _3) => count4 + 1, 0);
+  d2(() => store.listen(() => draw2()), [store]);
 }
 
 // src/conversation.ts
@@ -2243,8 +2325,8 @@ var moving = "map_moving";
 var body = "map_body";
 var disc2 = "map_disc";
 var title2 = "map_title";
-var number = "map_number";
 var state = "map_state";
+var hold2 = "map_hold";
 var now = "map_now";
 var steps = "map_steps";
 var at = "map_at";
@@ -2270,12 +2352,17 @@ function find2(about3) {
   }
 }
 function showStop(map, about3) {
-  for (const mark2 of marks) mark2.cancel();
-  marks = [];
   const what = find2(about3);
   const found = what === void 0 ? [] : [...map.querySelectorAll(what)];
   const stops2 = found.map((stop4) => stop4.closest("details:not([open])")?.querySelector("summary") ?? stop4);
-  const shown = about3.type === "proposal" ? stops2 : stops2.slice(0, 1);
+  show(map, about3.type === "proposal" ? stops2 : stops2.slice(0, 1));
+}
+function showTask(map, task) {
+  show(map, [...map.querySelectorAll(`[data-stop="${keyOfTask(task)}"]`)]);
+}
+function show(map, shown) {
+  for (const mark2 of marks) mark2.cancel();
+  marks = [];
   const [first2] = shown;
   if (!first2) return;
   const place4 = first2.getBoundingClientRect();
@@ -2295,13 +2382,14 @@ function showStop(map, about3) {
     marks.push(disc4.animate(look, { duration: 2400, pseudoElement: "::after" }));
   }
 }
-var keyOf5 = ({ task, work }) => task === null ? `work ${work}` : `task ${task}`;
+var keyOfTask = (task) => `task ${task}`;
+var keyOf5 = ({ task, work }) => task === null ? `work ${work}` : keyOfTask(task);
 var keyOfFinished = ({ key: key2 }) => `finished ${key2}`;
 function looksOf(sections) {
   const looks = /* @__PURE__ */ new Map();
   for (const section2 of sections) {
     looks.set(keyOfFinished(section2), section2.finished.length);
-    for (const item3 of [...section2.open, ...section2.finished]) looks.set(keyOf5(item3), item3.symbol);
+    for (const item3 of [...section2.open, ...section2.finished]) looks.set(keyOf5(item3), item3.icon);
   }
   return looks;
 }
@@ -2331,28 +2419,29 @@ function useChanges(map, sections, isCurrent) {
 
 // src/map.tsx
 var NEW = "New in a plan";
-function PlanMap({ project: project2, agents: known2, sections, isCurrent }) {
+function PlanMap({ project: project2, agents: known2, sections, isCurrent, onShow }) {
   const agents = known2 ?? [];
   const map = _2(null);
   useChanges(map, sections, isCurrent);
   const stops2 = new Set(sections?.flatMap(({ open: open2 }) => open2.map(({ task }) => task)));
   const others = agents.filter(({ task }) => task === null || !stops2.has(task));
-  const link3 = (proposal) => ({ project: project2, proposal });
+  const link4 = (proposal) => ({ project: project2, proposal });
   return /* @__PURE__ */ a3("div", { ref: map, children: [
     known2?.length === 0 && /* @__PURE__ */ a3("p", { class: `${agent} ${COLORS.quiet}`, children: "Nothing runs." }),
-    others.length > 0 && /* @__PURE__ */ a3("ul", { children: others.map(({ work, symbol, name: name4, does: does2 }) => /* @__PURE__ */ a3("li", { class: agent, children: [
-      /* @__PURE__ */ a3(Disc, { symbol, isSmall: true }),
+    others.length > 0 && /* @__PURE__ */ a3("ul", { children: others.map(({ work, icon, tasks: tasks2, name: name4, does: does2 }) => /* @__PURE__ */ a3("li", { class: agent, children: [
+      /* @__PURE__ */ a3(Disc, { icon, isSmall: true }),
       /* @__PURE__ */ a3("p", { children: [
+        /* @__PURE__ */ a3(TaskNumbers, { tasks: tasks2 }),
         /* @__PURE__ */ a3("b", { children: name4 }),
         " ",
-        /* @__PURE__ */ a3("span", { class: colorOf(symbol), children: does2 })
+        /* @__PURE__ */ a3("span", { class: colorOf(icon), children: does2 })
       ] })
     ] }, work ?? "planner")) }),
     sections?.length === 0 && /* @__PURE__ */ a3("p", { class: `${none} ${COLORS.quiet}`, children: "There are no tasks yet." }),
     sections?.map((section2) => {
       const { key: key2, title: title7, open: open2, finished, sketches, proposal } = section2;
       const count4 = finished.length + open2.length;
-      const sketched = (place4) => sketches.filter(({ after }) => after === place4).map((sketch2) => /* @__PURE__ */ a3(SketchStop, { sketch: sketch2, to: link3(sketch2.proposal) }, `${sketch2.proposal} ${sketch2.task}`));
+      const sketched = (place4) => sketches.filter(({ after }) => after === place4).map((sketch2) => /* @__PURE__ */ a3(SketchStop, { sketch: sketch2, to: link4(sketch2.proposal) }, `${sketch2.proposal} ${sketch2.task}`));
       return /* @__PURE__ */ a3("section", { class: section, children: [
         proposal === null ? /* @__PURE__ */ a3("div", { class: plate, children: [
           /* @__PURE__ */ a3("h2", { children: title7 }),
@@ -2362,7 +2451,7 @@ function PlanMap({ project: project2, agents: known2, sections, isCurrent }) {
             count4,
             " done"
           ] })
-        ] }) : /* @__PURE__ */ a3("h2", { class: newMilestone, "data-proposal": proposal, children: /* @__PURE__ */ a3(PageLink, { class: `${plate} ${sketchedPlate}`, to: link3(proposal), children: [
+        ] }) : /* @__PURE__ */ a3("h2", { class: newMilestone, "data-proposal": proposal, children: /* @__PURE__ */ a3(PageLink, { class: `${plate} ${sketchedPlate}`, to: link4(proposal), children: [
           title7,
           /* @__PURE__ */ a3("span", { children: NEW })
         ] }) }),
@@ -2375,7 +2464,9 @@ function PlanMap({ project: project2, agents: known2, sections, isCurrent }) {
               {
                 item: item3,
                 agent: agents.find(({ work, task }) => work !== null && work === item3.work && task !== null),
-                isCurrent
+                isCurrent,
+                canShow: (task) => stops2.has(task),
+                onShow
               },
               keyOf5(item3)
             ),
@@ -2391,7 +2482,8 @@ var TRACKS = {
   bad: bad5,
   working: working3,
   you: you3,
-  rest: rest3
+  rest: rest3,
+  hold: rest3
 };
 function Track({ look, isMoving }) {
   return /* @__PURE__ */ a3("span", { class: `${track} ${TRACKS[look]} ${isMoving ? moving : ""}`, "aria-hidden": "true" });
@@ -2401,45 +2493,55 @@ function StopDisc({ children }) {
 }
 function Title({ task, title: title7 }) {
   return /* @__PURE__ */ a3("p", { class: title2, children: [
-    task !== null && /* @__PURE__ */ a3("span", { class: number, children: [
-      task,
-      " "
-    ] }),
+    task !== null && /* @__PURE__ */ a3(TaskNumbers, { tasks: [task] }),
     title7
   ] });
 }
-function Stop({ item: item3, agent: agent3, isCurrent }) {
-  const { symbol, work, task, title: title7, words } = item3;
+function Stop({ item: item3, agent: agent3, isCurrent, canShow, onShow }) {
+  const { icon, work, task, title: title7, words } = item3;
   const stop4 = _2(null);
-  const look = lookOf(symbol);
+  const [look] = SIGNS[icon];
   const isWorking = isCurrent && look === "working";
   const isMoving = useIsVisible(stop4, isWorking) && isWorking;
   const isFirst2 = agent3?.task === task;
-  return /* @__PURE__ */ a3("li", { ref: stop4, class: stop3, "data-stop": keyOf5(item3), "data-work": work ?? void 0, children: [
-    /* @__PURE__ */ a3(Track, { look, isMoving }),
-    /* @__PURE__ */ a3("div", { class: body, children: [
-      /* @__PURE__ */ a3(StopDisc, { children: /* @__PURE__ */ a3(Disc, { symbol }) }),
-      /* @__PURE__ */ a3(Title, { task, title: title7 }),
-      agent3 && isFirst2 ? /* @__PURE__ */ a3($, { children: [
-        /* @__PURE__ */ a3("p", { class: `${state} ${colorOf(agent3.symbol)}`, children: [
-          /* @__PURE__ */ a3("span", { class: now, children: "NOW" }),
-          " ",
-          agent3.does
-        ] }),
-        agent3.steps && /* @__PURE__ */ a3(StepBar, { steps: agent3.steps, isMoving })
-      ] }) : /* @__PURE__ */ a3("p", { class: `${state} ${colorOf(symbol)}`, children: [
-        words,
-        agent3 && `, together with ${agent3.task}`
-      ] })
-    ] })
-  ] });
+  const links = (tasks2) => /* @__PURE__ */ a3(TaskLinks, { ...{ tasks: tasks2, canShow, onShow } });
+  return /* @__PURE__ */ a3(
+    "li",
+    {
+      ref: stop4,
+      class: `${stop3} ${look === "hold" ? hold2 : ""}`,
+      "data-stop": keyOf5(item3),
+      "data-work": work ?? void 0,
+      children: [
+        /* @__PURE__ */ a3(Track, { look, isMoving }),
+        /* @__PURE__ */ a3("div", { class: body, children: [
+          /* @__PURE__ */ a3(StopDisc, { children: /* @__PURE__ */ a3(Disc, { icon }) }),
+          /* @__PURE__ */ a3(Title, { task, title: title7 }),
+          agent3 && isFirst2 ? /* @__PURE__ */ a3($, { children: [
+            /* @__PURE__ */ a3("p", { class: `${state} ${colorOf(agent3.icon)}`, children: [
+              /* @__PURE__ */ a3("span", { class: now, children: "NOW" }),
+              " ",
+              agent3.does
+            ] }),
+            agent3.steps && /* @__PURE__ */ a3(StepBar, { steps: agent3.steps, isMoving })
+          ] }) : /* @__PURE__ */ a3("p", { class: `${state} ${colorOf(icon)}`, children: [
+            words.map((part5) => part5.type === "text" ? part5.text : links(part5.tasks)),
+            agent3 && agent3.task !== null && /* @__PURE__ */ a3($, { children: [
+              ", together with ",
+              links([agent3.task])
+            ] })
+          ] })
+        ] })
+      ]
+    }
+  );
 }
 function StepBar({ steps: { number: number2, count: count4 }, isMoving }) {
-  const lookOf2 = (step) => {
+  const lookOf = (step) => {
     if (step < number2) return full;
     return step === number2 ? `${at} ${isMoving ? moving : ""}` : "";
   };
-  return /* @__PURE__ */ a3("div", { class: steps, "aria-hidden": "true", children: Array.from({ length: count4 }, (_3, index) => /* @__PURE__ */ a3("i", { class: lookOf2(index + 1) }, index)) });
+  return /* @__PURE__ */ a3("div", { class: steps, "aria-hidden": "true", children: Array.from({ length: count4 }, (_3, index) => /* @__PURE__ */ a3("i", { class: lookOf(index + 1) }, index)) });
 }
 function Finished({ section: section2 }) {
   const { finished } = section2;
@@ -2447,12 +2549,12 @@ function Finished({ section: section2 }) {
     /* @__PURE__ */ a3(Track, { look: "good" }),
     /* @__PURE__ */ a3("details", { children: [
       /* @__PURE__ */ a3("summary", { class: `${body} ${summary}`, "data-stop": keyOfFinished(section2), children: [
-        /* @__PURE__ */ a3(StopDisc, { children: /* @__PURE__ */ a3(Disc, { symbol: "✓" }) }),
+        /* @__PURE__ */ a3(StopDisc, { children: /* @__PURE__ */ a3(Disc, { icon: "done" }) }),
         finished.length,
         " finished"
       ] }),
       /* @__PURE__ */ a3("ul", { children: finished.map((item3) => /* @__PURE__ */ a3("li", { class: `${body} ${small2}`, "data-work": item3.work ?? void 0, children: [
-        /* @__PURE__ */ a3(StopDisc, { children: /* @__PURE__ */ a3(Disc, { symbol: item3.symbol, isSmall: true }) }),
+        /* @__PURE__ */ a3(StopDisc, { children: /* @__PURE__ */ a3(Disc, { icon: item3.icon, isSmall: true }) }),
         /* @__PURE__ */ a3(Title, { task: item3.task, title: item3.title })
       ] }, keyOf5(item3))) })
     ] })
@@ -2462,7 +2564,7 @@ function SketchStop({ sketch: sketch2, to }) {
   return /* @__PURE__ */ a3("li", { class: `${stop3} ${sketch}`, "data-proposal": sketch2.proposal, children: [
     /* @__PURE__ */ a3("span", { class: track, "aria-hidden": "true" }),
     /* @__PURE__ */ a3(PageLink, { class: body, to, children: [
-      /* @__PURE__ */ a3(StopDisc, { children: /* @__PURE__ */ a3(Disc, { symbol: "+" }) }),
+      /* @__PURE__ */ a3(StopDisc, { children: /* @__PURE__ */ a3(Disc, { icon: "added" }) }),
       /* @__PURE__ */ a3(Title, { task: sketch2.task, title: sketch2.title }),
       /* @__PURE__ */ a3("p", { class: `${state} ${COLORS.warning}`, children: NEW })
     ] })
@@ -2510,7 +2612,7 @@ function Fold({ title: title7, blocks }) {
   );
 }
 function contentOf(blocks) {
-  const headings = blocks.flatMap((block) => block.type === "heading" ? [textOf(block.content)] : []);
+  const headings = blocks.flatMap((block) => block.type === "heading" ? [textOf2(block.content)] : []);
   return headings.length > 0 ? headings.join(" · ") : beginningOf(blocks);
 }
 function beginningOf(blocks) {
@@ -2524,7 +2626,7 @@ function firstText(block) {
   switch (block.type) {
     case "paragraph":
     case "heading":
-      return textOf(block.content);
+      return textOf2(block.content);
     case "code":
       return block.text;
     case "quote":
@@ -2532,13 +2634,13 @@ function firstText(block) {
     case "list":
       return beginningOf(block.items.flatMap((item3) => item3.blocks));
     case "table":
-      return block.head.map(textOf).join(", ");
+      return block.head.map(textOf2).join(", ");
     case "rule":
       return "";
   }
 }
-function textOf(content3) {
-  return content3.map((one) => "content" in one ? textOf(one.content) : one.text).join("");
+function textOf2(content3) {
+  return content3.map((one) => "content" in one ? textOf2(one.content) : one.text).join("");
 }
 
 // src/plan.module.css
@@ -2577,7 +2679,7 @@ function PlanSheet(props) {
   const hasChanged = read3 !== void 0 && read3 !== shown;
   const top = _2(null);
   if (!proposal) {
-    return /* @__PURE__ */ a3(Sheet, { frame: props.frame, symbol: "◆", name: "New plan", actions: /* @__PURE__ */ a3("p", { role: "status", children: notice4 }), children: [
+    return /* @__PURE__ */ a3(Sheet, { frame: props.frame, icon: "plan", name: "New plan", actions: /* @__PURE__ */ a3("p", { role: "status", children: notice4 }), children: [
       isOver && /* @__PURE__ */ a3(UnsentComment, { text: comment3 }),
       !notice4 && /* @__PURE__ */ a3("p", { class: COLORS.quiet, children: "The plan is not here yet." })
     ] });
@@ -2658,7 +2760,7 @@ function PlanSheet(props) {
     /* @__PURE__ */ a3("p", { class: hasChanged ? COLORS.warning : COLORS.quiet, role: "status", children: why2 }, "why"),
     isOver ? /* @__PURE__ */ a3(UnsentComment, { text: comment3 }, "unsent") : buttons
   ] });
-  return /* @__PURE__ */ a3(Sheet, { frame: props.frame, symbol: "◆", name: "New plan", actions: actions2, children: [
+  return /* @__PURE__ */ a3(Sheet, { frame: props.frame, icon: "plan", name: "New plan", actions: actions2, children: [
     /* @__PURE__ */ a3("h1", { ref: top, children: [
       proposal.who,
       " a change"
@@ -2684,17 +2786,20 @@ function Changes({ changes }) {
   return /* @__PURE__ */ a3($, { children: [
     /* @__PURE__ */ a3("h2", { class: counts, children: counts3.join(", ") || "No changes to show" }),
     /* @__PURE__ */ a3("ul", { children: changes.map((change2, index) => (
-      // The title, so that an open text closes if something else takes its place.
-      /* @__PURE__ */ a3(ChangeCard, { change: change2 }, `${index} ${change2.title}`)
+      // With its name, so that an open text closes if something else takes its place.
+      /* @__PURE__ */ a3(ChangeCard, { change: change2 }, `${index} ${change2.task} ${change2.title}`)
     )) })
   ] });
 }
-function ChangeCard({ change: { kind: kind3, sign: sign3, title: title7, details } }) {
+function ChangeCard({ change: { kind: kind3, task, title: title7, details } }) {
   const [word, color] = KINDS[kind3];
   return /* @__PURE__ */ a3("li", { class: `${change} ${color}`, children: [
-    /* @__PURE__ */ a3("span", { class: sign, "aria-hidden": "true", children: sign3 }),
+    /* @__PURE__ */ a3("span", { class: sign, children: /* @__PURE__ */ a3(Disc, { icon: kind3 }) }),
     /* @__PURE__ */ a3("p", { class: kind, children: word }),
-    /* @__PURE__ */ a3("h3", { children: title7 }),
+    /* @__PURE__ */ a3("h3", { children: [
+      /* @__PURE__ */ a3(TaskNumbers, { tasks: task === null ? [] : [task] }),
+      title7
+    ] }),
     details.map((detail, index) => /* @__PURE__ */ a3(Detail, { kind: kind3, detail }, index)),
     kind3 === "changed" && details.length === 0 && /* @__PURE__ */ a3("p", { class: COLORS.quiet, children: "Something was taken out of it. Nothing is new." })
   ] });
@@ -2780,11 +2885,16 @@ function Bubble({ from, at: at3, isFirst: isFirst2, foot: foot2, children }) {
     foot2 && /* @__PURE__ */ a3("div", { class: foot, children: foot2 })
   ] });
 }
+function ReportIcon({ icon }) {
+  if (!icon) return /* @__PURE__ */ a3("span", { children: "·" });
+  const [, Drawing] = SIGNS[icon];
+  return /* @__PURE__ */ a3("span", { class: colorOf(icon), children: /* @__PURE__ */ a3(Drawing, {}) });
+}
 function Said({ project: project2, message: message2, isFirst: isFirst2, isOpen, state: state4 }) {
   const { from, at: at3, text: text4, asks, answers, images } = message2;
   if (from.type === "report") {
     return /* @__PURE__ */ a3("div", { class: report, children: [
-      /* @__PURE__ */ a3("span", { class: colorOf(from.symbol), children: from.symbol }),
+      /* @__PURE__ */ a3(ReportIcon, { icon: from.icon }),
       /* @__PURE__ */ a3(Markdown, { blocks: text4 }),
       /* @__PURE__ */ a3("time", { children: timeOf(at3) })
     ] });
@@ -2946,12 +3056,6 @@ var hint = "planner_hint";
 var day = "planner_day";
 var does = "planner_does";
 var newest = "planner_newest";
-
-// src/icons.tsx
-var icon = (path2) => () => /* @__PURE__ */ a3("svg", { viewBox: "0 0 24 24", "aria-hidden": "true", children: /* @__PURE__ */ a3("path", { d: path2 }) });
-var PauseIcon = icon("M6 4h4v16H6zM14 4h4v16h-4z");
-var CommentIcon = icon("M4 4h16v12h-9l-5 4.5V16H4z");
-var GoOnIcon = icon("M7 4l13 8-13 8z");
 
 // src/run-button.module.css
 var button = "run_button_button";
@@ -3259,8 +3363,9 @@ function QuestionSheet(props) {
   const question = last.current;
   const decision = useDecision(props, !!open2, WORDS2);
   const { isSending, isOver, canSend, notice: notice4, problem: problem5, send: send4 } = decision;
+  const icon = place4.work === null ? "planner" : "answer";
   if (!question) {
-    return /* @__PURE__ */ a3(Sheet, { frame, symbol: "?", name: "Question", actions: /* @__PURE__ */ a3("p", { role: "status", children: notice4 }), children: !notice4 && /* @__PURE__ */ a3("p", { class: COLORS.quiet, children: "The question is not here yet." }) });
+    return /* @__PURE__ */ a3(Sheet, { frame, icon, name: "Question", actions: /* @__PURE__ */ a3("p", { role: "status", children: notice4 }), children: !notice4 && /* @__PURE__ */ a3("p", { class: COLORS.quiet, children: "The question is not here yet." }) });
   }
   const parts = drafts ?? question.parts.map(() => EMPTY);
   const change2 = (index, draft) => {
@@ -3320,8 +3425,8 @@ function QuestionSheet(props) {
     /* @__PURE__ */ a3("p", { class: `can-select ${COLORS.bad}`, role: "alert", children: problem5 }, "problem"),
     isOver ? /* @__PURE__ */ a3("p", { role: "status", children: notice4 }, "over") : buttons
   ] });
-  return /* @__PURE__ */ a3(Sheet, { frame, symbol: "?", name: "Question", actions: actions2, children: [
-    /* @__PURE__ */ a3("h1", { children: question.from }),
+  return /* @__PURE__ */ a3(Sheet, { frame, icon, name: "Question", actions: actions2, children: [
+    /* @__PURE__ */ a3("h1", { children: /* @__PURE__ */ a3(WorkTitle, { title: question.from, tasks: question.tasks }) }),
     question.parts.map((part5, index) => /* @__PURE__ */ a3(
       Part,
       {
@@ -3556,7 +3661,7 @@ var Part2 = class extends x {
     }) });
   }
 };
-var LOOKS2 = {
+var LOOKS = {
   added: ["+", `${line3} ${added2}`],
   removed: ["−", `${line3} ${removed2}`],
   context: ["", line3]
@@ -3572,7 +3677,7 @@ function drawLine({ kind: kind3, number: number2, text: text4 }, key2, isFirst2,
       around
     ] }, key2);
   }
-  const [sign3, look] = LOOKS2[kind3];
+  const [sign3, look] = LOOKS[kind3];
   const space = /^[ \t]*/.exec(text4)[0];
   const indent = Math.min(DEEPEST, space.length + space.split("	").length - 1);
   return /* @__PURE__ */ a3(
@@ -3690,14 +3795,14 @@ ${one.text}`),
       Sheet,
       {
         frame: props.frame,
-        symbol: "◆",
+        icon: "review",
         name: "Review",
         actions: /* @__PURE__ */ a3($, { children: [
           /* @__PURE__ */ a3("p", { role: "status", children: notice4 }),
           isOver && unsent2
         ] }),
         children: [
-          draft && /* @__PURE__ */ a3("h1", { children: draft.from }),
+          draft && /* @__PURE__ */ a3("h1", { children: /* @__PURE__ */ a3(WorkTitle, { title: draft.from, tasks: draft.tasks }) }),
           !notice4 && /* @__PURE__ */ a3("p", { class: COLORS.quiet, children: "The review is not here yet." })
         ]
       }
@@ -3708,14 +3813,15 @@ ${one.text}`),
     else removeDraft(route);
   };
   const write3 = (texts2) => {
-    const next2 = { from: about3.from, commit: draft?.commit, comment: comment3, reason, placed: placed2, ...texts2 };
+    const next2 = { from: about3.from, tasks: about3.tasks, commit: draft?.commit, comment: comment3, reason, placed: placed2, ...texts2 };
     setDraft(next2);
     keep2(next2);
     return next2;
   };
   const writePlaced = (next2) => {
     setWriting(next2);
-    keep2({ from: about3.from, commit: draft?.commit, comment: comment3, reason, placed: put(placed2, next2) });
+    const { from, tasks: tasks2 } = about3;
+    keep2({ from, tasks: tasks2, commit: draft?.commit, comment: comment3, reason, placed: put(placed2, next2) });
   };
   const close2 = (comments2) => {
     setWriting(void 0);
@@ -3845,7 +3951,7 @@ ${one.text}`),
           /* @__PURE__ */ a3(
             CommentBox,
             {
-              label: `Why do you reject this work? ${onHold(about3.tasks)}The reason may stay empty.`,
+              label: `Why do you reject this work? ${onHold(about3.tasks.length)}The reason may stay empty.`,
               value: reason,
               isFixed: isSending,
               onChange: (reason2) => write3({ reason: reason2 })
@@ -3913,8 +4019,8 @@ ${one.text}`),
     /* @__PURE__ */ a3("p", { class: COLORS[kind3], role: "status", children: why2 }, "why"),
     isOver ? unsent2 : buttons()
   ] });
-  return /* @__PURE__ */ a3(Sheet, { frame: props.frame, symbol: "◆", name: "Review", actions: actions2, children: [
-    /* @__PURE__ */ a3("h1", { ref: top, children: about3.from }),
+  return /* @__PURE__ */ a3(Sheet, { frame: props.frame, icon: "review", name: "Review", actions: actions2, children: [
+    /* @__PURE__ */ a3("h1", { ref: top, children: /* @__PURE__ */ a3(WorkTitle, { title: about3.from, tasks: about3.tasks }) }),
     /* @__PURE__ */ a3(Summary, { about: about3 }),
     changes && /* @__PURE__ */ a3(Checks, { checks: changes.checks }),
     /* @__PURE__ */ a3(
@@ -3950,7 +4056,8 @@ function onHold(tasks2) {
 }
 function wordsOf(work, sections) {
   const items2 = sections?.flatMap(({ open: open2, finished }) => [...open2, ...finished]);
-  return items2?.find((item3) => item3.work === work)?.words;
+  const item3 = items2?.find((item4) => item4.work === work);
+  return item3 && textOf(item3.words);
 }
 var WEIGHTS = { note: "quiet", warning: "warning", problem: "bad" };
 function Summary({ about: { why: why2, summary: summary2, results, told } }) {
@@ -3959,10 +4066,14 @@ function Summary({ about: { why: why2, summary: summary2, results, told } }) {
     /* @__PURE__ */ a3(Markdown, { blocks: summary2 }),
     results.length > 0 && /* @__PURE__ */ a3("section", { class: part4, children: [
       /* @__PURE__ */ a3("h2", { children: "Tasks" }),
-      /* @__PURE__ */ a3("ul", { children: results.map(({ task, symbol, words, reason }) => /* @__PURE__ */ a3("li", { class: result, children: [
-        /* @__PURE__ */ a3(Disc, { symbol }),
+      /* @__PURE__ */ a3("ul", { children: results.map(({ task, title: title7, icon, words, reason }) => /* @__PURE__ */ a3("li", { class: result, children: [
+        /* @__PURE__ */ a3(Disc, { icon }),
         /* @__PURE__ */ a3("div", { children: [
-          /* @__PURE__ */ a3("h3", { children: task }),
+          /* @__PURE__ */ a3("h3", { children: [
+            /* @__PURE__ */ a3(TaskNumber, { task }),
+            " ",
+            title7
+          ] }),
           /* @__PURE__ */ a3("p", { class: "can-select", children: reason ? `${words}: ${reason}` : words })
         ] })
       ] }, task)) })
@@ -3980,7 +4091,10 @@ function Checks({ checks: checks2 }) {
     checks2.map(({ command, passed, output: output2 }, index) => {
       const color = passed ? COLORS.good : COLORS.bad;
       const name4 = /* @__PURE__ */ a3($, { children: [
-        passed ? "✓ passed: " : "✗ failed: ",
+        passed ? /* @__PURE__ */ a3(TickIcon, {}) : /* @__PURE__ */ a3(CrossIcon, {}),
+        " ",
+        passed ? "passed" : "failed",
+        ": ",
         /* @__PURE__ */ a3("code", { children: command })
       ] });
       if (passed || !output2.trim()) {
@@ -4071,7 +4185,8 @@ function Needs({ project: project2, cards: cards2, onSwipe }) {
   const swipe = useSwipe((index) => cards2[index] && onSwipe(cards2[index].need));
   if (cards2.length === 0) {
     return /* @__PURE__ */ a3("h2", { class: `${title5} ${free}`, children: [
-      "✓ NEEDS YOU ",
+      /* @__PURE__ */ a3(TickIcon, {}),
+      " NEEDS YOU ",
       /* @__PURE__ */ a3("span", { children: "Nothing right now." })
     ] });
   }
@@ -4092,9 +4207,19 @@ function NeedCard({ card: card4, to }) {
   y2(() => {
     if (isDecided) item3.current?.scrollIntoView({ inline: "center", block: "nearest" });
   }, [isDecided]);
+  const [, KindIcon] = SIGNS[need.icon];
   const content3 = /* @__PURE__ */ a3($, { children: [
-    /* @__PURE__ */ a3("p", { class: kind2, children: isDecided ? `✓ ${result2}` : `${need.symbol} ${need.words}` }),
-    /* @__PURE__ */ a3("h3", { class: need.about ? void 0 : "can-select", children: need.title })
+    /* @__PURE__ */ a3("p", { class: kind2, children: isDecided ? /* @__PURE__ */ a3($, { children: [
+      /* @__PURE__ */ a3(TickIcon, {}),
+      result2
+    ] }) : /* @__PURE__ */ a3($, { children: [
+      /* @__PURE__ */ a3(KindIcon, {}),
+      need.words
+    ] }) }),
+    /* @__PURE__ */ a3("h3", { class: need.about ? void 0 : "can-select", children: [
+      /* @__PURE__ */ a3(TaskNumbers, { tasks: need.tasks }),
+      need.title
+    ] })
   ] });
   const look = isDecided ? `${open} ${decided}` : to ? open : flat;
   const name4 = `${card3} ${look}`;
@@ -4148,7 +4273,15 @@ function ProjectPage({ id, isOpen, isShown, route, onCount, onPlanning, onNotPai
         /* @__PURE__ */ a3("div", { class: notice3, children: /* @__PURE__ */ a3(Notice, { status: now2 }) })
       ] }),
       /* @__PURE__ */ a3("div", { ref: map, class: `${tasks} ${isCurrent ? "" : old}`, children: [
-        project2 && /* @__PURE__ */ a3(Content, { project: project2, heard, isCurrent }),
+        project2 && /* @__PURE__ */ a3(
+          Content,
+          {
+            project: project2,
+            heard,
+            isCurrent,
+            onShow: (task) => map.current && showTask(map.current, task)
+          }
+        ),
         isRunning && isEmpty(heard) && /* @__PURE__ */ a3(TasksShape, {})
       ] }),
       /* @__PURE__ */ a3(
@@ -4202,7 +4335,7 @@ function ProjectPage({ id, isOpen, isShown, route, onCount, onPlanning, onNotPai
     )
   ] });
 }
-function Content({ project: project2, heard, isCurrent }) {
+function Content({ project: project2, heard, isCurrent, onShow }) {
   const { overview, sections } = heard;
   if (project2.state === "stopped") {
     return /* @__PURE__ */ a3("div", { class: stopped, children: [
@@ -4210,7 +4343,8 @@ function Content({ project: project2, heard, isCurrent }) {
       project2.problem && /* @__PURE__ */ a3("p", { class: `can-select ${COLORS.bad}`, children: project2.problem })
     ] });
   }
-  return /* @__PURE__ */ a3(PlanMap, { project: project2.id, agents: overview?.agents, sections, isCurrent });
+  const { agents } = overview ?? {};
+  return /* @__PURE__ */ a3(PlanMap, { project: project2.id, ...{ agents, sections, isCurrent, onShow } });
 }
 
 // src/projects.module.css

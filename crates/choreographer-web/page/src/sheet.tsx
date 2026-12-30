@@ -5,6 +5,7 @@ import type { ComponentChildren } from "preact";
 import { useLayoutEffect, useRef, useState } from "preact/hooks";
 import { Disc } from "./disc";
 import { follow } from "./finger";
+import { CrossIcon, type Sign } from "./icons";
 import { useKeyboard } from "./keyboard";
 import { Movement } from "./motion";
 import { Notice } from "./notice";
@@ -71,15 +72,15 @@ function isFree(from: Element, sheet: Element): boolean {
 
 type Props = {
   frame: Frame;
-  /** The state of what it is about, with its name. */
-  symbol: string;
+  /** The same as on its card, with its name. */
+  icon: Sign;
   name: string;
   /** Texts and buttons that stay at the bottom, in reach of the thumb. */
   actions: ComponentChildren;
   children: ComponentChildren;
 };
 
-export function Sheet({ frame, symbol, name, actions, children }: Props) {
+export function Sheet({ frame, icon, name, actions, children }: Props) {
   const { isOpen, onLeave, onGone, status } = frame;
   const dialog = useRef<HTMLDialogElement>(null);
   const shade = useRef<HTMLDivElement>(null);
@@ -157,8 +158,10 @@ export function Sheet({ frame, symbol, name, actions, children }: Props) {
       <div ref={shade} class={styles.shade} onClick={onLeave} />
       <div ref={sheet} class={styles.sheet}>
         <header ref={head} class={styles.head}>
-          <p class={styles.name}><Disc symbol={symbol} />{name}</p>
-          <button class={styles.close} type="button" aria-label="Close" onClick={onLeave}>✕</button>
+          <p class={styles.name}><Disc icon={icon} />{name}</p>
+          <button class={styles.close} type="button" aria-label="Close" onClick={onLeave}>
+            <CrossIcon />
+          </button>
         </header>
         <div class={styles.notice}><Notice status={status} /></div>
         <div class={styles.content} tabIndex={-1} autofocus>{children}</div>

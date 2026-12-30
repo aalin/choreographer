@@ -3,8 +3,10 @@
 use choreographer_core::assignment::{AssignmentId, Check, Weight};
 use choreographer_core::graph::{ProposalId, TaskId};
 use choreographer_core::idea::IdeaId;
+use choreographer_core::needs::Kind;
 use choreographer_core::project::{Project, ProjectId};
 use choreographer_core::question::{Answer, QuestionId};
+use choreographer_core::state::{self, State};
 use serde::{Deserialize, Serialize};
 
 /// Everything that the page may ask for. A list of its own instead of the commands of the daemon,
@@ -242,9 +244,9 @@ pub enum Author {
     Planner {},
     /// An agent that the user connected.
     Agent {},
-    /// The daemon reports something. The symbol says how it went.
+    /// The daemon reports something. The icon says how it went, if that is known.
     Report {
-        symbol: String,
+        icon: Option<Icon>,
     },
 }
 
@@ -272,12 +274,108 @@ pub struct Overview {
     pub agents: Vec<Agent>,
 }
 
+/// What the page draws for a state or for something that waits for the user. `icons.tsx` has the
+/// drawings and their colors.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+#[serde(rename_all = "snake_case")]
+pub enum Icon {
+    Working,
+    AgentReviews,
+    Merging,
+    /// Somebody put it on hold or paused it.
+    OnHold,
+    /// Other tasks come first.
+    ComesAfter,
+    /// Nothing but a free worker is missing, or that the project goes on.
+    WaitsForTurn,
+    NeedsInstructions,
+    Done,
+    Cancelled,
+    // What needs the user has the same icon as a state and as a card.
+    Answer,
+    Approach,
+    Review,
+    Failed,
+    // These are only cards.
+    Plan,
+    Planner,
+    Idea,
+    Draft,
+    Warning,
+}
+
+impl From<&State> for Icon {
+    fn from(state: &State) -> Self {
+        match state {
+            State::OnHold(_) | State::WorkPaused(_) | State::WorkPausing => Self::OnHold,
+            State::BehindHold(_) | State::Blocked(_) | State::HeldBack(_) => Self::ComesAfter,
+            State::NeedsInstructions | State::PlannerPrepares => Self::NeedsInstructions,
+            // The first three have to be the same: a paused project would change many stops.
+            State::WaitsForWorker
+            | State::Paused
+            | State::CannotStart
+            | State::WaitsForReviewer
+            | State::WaitsForMerge => Self::WaitsForTurn,
+            State::Working
+            | State::PreparesApproach
+            | State::ResolvesConflicts
+            | State::FixesChecksAfterMerge
+            | State::FixesCheck
+            | State::AsksPlanner => Self::Working,
+            State::AgentReviews => Self::AgentReviews,
+            State::NeedsAnswer => Self::Answer,
+            State::NeedsApproval => Self::Approach,
+            State::NeedsReview => Self::Review,
+            State::Merging => Self::Merging,
+            State::Done => Self::Done,
+            State::Failed => Self::Failed,
+            State::Cancelled => Self::Cancelled,
+        }
+    }
+}
+
+impl From<Kind> for Icon {
+    fn from(kind: Kind) -> Self {
+        match kind {
+            Kind::Proposal => Self::Plan,
+            Kind::PlannerQuestion => Self::Planner,
+            Kind::IdeaQuestion => Self::Idea,
+            Kind::IdeaDraft => Self::Draft,
+            Kind::Question => Self::Answer,
+            Kind::Approach => Self::Approach,
+            Kind::Review => Self::Review,
+            Kind::Failure => Self::Failed,
+        }
+    }
+}
+
+/// A part of the words of a state.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+#[serde(tag = "type", rename_all = "snake_case")]
+pub enum Words {
+    Text { text: String },
+    Tasks { tasks: Vec<TaskId> },
+}
+
+impl From<state::Words> for Words {
+    fn from(words: state::Words) -> Self {
+        match words {
+            state::Words::Text(text) => Self::Text { text },
+            state::Words::Tasks(tasks) => Self::Tasks { tasks },
+        }
+    }
+}
+
 /// Something that waits for the user.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(test, derive(ts_rs::TS))]
 pub struct Need {
-    pub symbol: String,
+    pub icon: Icon,
     pub words: String,
+    /// The tasks of the work that it is about. Often none.
+    pub tasks: Vec<TaskId>,
     pub title: String,
     /// What the user decides about. A note about the project has none.
     pub about: Option<About>,
@@ -335,8 +433,8 @@ pub struct OpenProposal {
 #[cfg_attr(test, derive(ts_rs::TS))]
 pub struct Change {
     pub kind: ChangeKind,
-    pub sign: String,
-    /// With the number of a task.
+    /// Nothing for a milestone.
+    pub task: Option<TaskId>,
     pub title: String,
     pub details: Vec<ChangeDetail>,
 }
@@ -372,8 +470,9 @@ pub enum ChangeDetail {
 pub struct OpenApproach {
     pub work: AssignmentId,
     pub version: u32,
-    /// The task with its number and title.
+    /// The title of the work.
     pub from: String,
+    pub tasks: Vec<TaskId>,
     pub text: Vec<Block>,
     /// Often none.
     pub parts: Vec<QuestionPart>,
@@ -384,16 +483,16 @@ pub struct OpenApproach {
 #[cfg_attr(test, derive(ts_rs::TS))]
 pub struct OpenReview {
     pub work: AssignmentId,
-    /// The task with its number and title.
+    /// The title of the work.
     pub from: String,
+    /// A rejection puts them on hold.
+    pub tasks: Vec<TaskId>,
     pub why: Option<WhyToLook>,
     pub summary: Vec<Block>,
     /// Only for a group: what became of each task.
     pub results: Vec<TaskOutcome>,
     /// What the worker has read during the work, the oldest first.
     pub told: Vec<Told>,
-    /// How many tasks a rejection puts on hold.
-    pub tasks: usize,
 }
 
 /// Why the user has to look at the work, maybe again.
@@ -407,9 +506,10 @@ pub struct WhyToLook {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(test, derive(ts_rs::TS))]
 pub struct TaskOutcome {
-    /// With its number and title.
-    pub task: String,
-    pub symbol: String,
+    pub task: TaskId,
+    /// Empty if the plan does not have it any more.
+    pub title: String,
+    pub icon: Icon,
     /// Such as "not done".
     pub words: String,
     /// Can be empty.
@@ -462,8 +562,9 @@ pub struct OpenQuestion {
     /// Nothing if the planner asks.
     pub work: Option<AssignmentId>,
     pub id: QuestionId,
-    /// The planner, or the task with its number and title.
+    /// The planner, or the title of the work.
     pub from: String,
+    pub tasks: Vec<TaskId>,
     /// All of them are answered together.
     pub parts: Vec<QuestionPart>,
 }
@@ -564,8 +665,10 @@ pub enum Inline {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(test, derive(ts_rs::TS))]
 pub struct Agent {
-    pub symbol: String,
-    /// Its task and its role.
+    pub icon: Icon,
+    /// What it works on, all tasks of a group.
+    pub tasks: Vec<TaskId>,
+    /// Its role, with the title of its work if that has no task.
     pub name: String,
     /// Its step, or else the words of its state.
     pub does: String,
@@ -621,9 +724,9 @@ pub struct Item {
     /// Nothing until the work on the task has started.
     pub work: Option<AssignmentId>,
     pub title: String,
-    pub symbol: String,
+    pub icon: Icon,
     /// What its state is called.
-    pub words: String,
+    pub words: Vec<Words>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]

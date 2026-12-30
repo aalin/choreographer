@@ -1,5 +1,6 @@
 use super::*;
-use choreographer_core::graph::{Author, Graph, TaskId};
+use crate::messages::Words;
+use choreographer_core::graph::{Author, Graph, Readiness};
 use serde_json::{Value, json};
 
 fn project() -> Value {
@@ -66,27 +67,43 @@ fn change(kept: &mut Kept, work: Value) -> bool {
     kept.apply(Event::AssignmentChanged { assignment })
 }
 
+fn text_of(words: Vec<Words>) -> String {
+    let texts = words.into_iter().map(|part| match part {
+        Words::Text { text } => text,
+        Words::Tasks { tasks } => format!("{:?}", numbers(&tasks)),
+    });
+    texts.collect()
+}
+
+fn numbers(tasks: &[TaskId]) -> Vec<i64> {
+    tasks.iter().map(|task| task.0).collect()
+}
+
 #[test]
 fn the_page_shows_needs_agents_and_tasks_in_their_order() {
     let kept = kept();
     let needs = kept.needs().into_iter();
     let needs = needs.map(|need| {
         let is_decision = need.about.is_some();
-        let text = format!("{} {}: {}", need.symbol, need.words, need.title);
+        let tasks = numbers(&need.tasks);
+        let text = format!("{:?} {}: {tasks:?} {}", need.icon, need.words, need.title);
         (text, is_decision)
     });
     let expected = [
-        ("! Problem: The disk is full".into(), false),
-        ("? Answer: 4 and 5: Work 14".into(), true),
+        ("Warning Problem: [] The disk is full".into(), false),
+        ("Answer Answer: [4, 5] Work 14".into(), true),
     ];
     assert_eq!(needs.collect::<Vec<_>>(), expected);
 
     let agents = kept.agents().into_iter();
-    let agents = agents.map(|agent| format!("{} {}: {}", agent.symbol, agent.name, agent.does));
+    let agents = agents.map(|agent| {
+        let tasks = numbers(&agent.tasks);
+        format!("{:?} {tasks:?} {}: {}", agent.icon, agent.name, agent.does)
+    });
     let expected = [
-        "\u{25cf} Task 2 worker: 2/2 Write the tests",
-        "\u{25cf} Work 9 worker: working",
-        "\u{25cf} Planner: working",
+        "Working [2] worker: 2/2 Write the tests",
+        "Working [] Work 9 worker: working",
+        "Working [] Planner: working",
     ];
     assert_eq!(agents.collect::<Vec<_>>(), expected);
 
@@ -98,23 +115,51 @@ fn the_page_shows_needs_agents_and_tasks_in_their_order() {
                 let number = item
                     .task
                     .map_or(String::new(), |task| format!("{} ", task.0));
-                let (title, words) = (item.title, item.words);
-                format!("{mark}{number}{title}, {} {words}", item.symbol)
+                let (title, words) = (item.title, text_of(item.words));
+                format!("{mark}{number}{title}, {:?} {words}", item.icon)
             }));
         }
     }
     let expected = [
         "# Shop",
-        "3 Task 3, \u{25cb} after 2",
-        "finished: 1 Task 1, \u{2713} done",
+        "3 Task 3, ComesAfter after [2]",
+        "finished: 1 Task 1, Done done",
         "# Without a milestone",
-        "2 Task 2, \u{25cf} working",
-        "4 Task 4, ? needs your answer",
-        "5 Task 5, ? needs your answer",
+        "2 Task 2, Working working",
+        "4 Task 4, Answer needs your answer",
+        "5 Task 5, Answer needs your answer",
         "# Other work",
-        "Work 9, \u{25cf} working",
+        "Work 9, Working working",
     ];
     assert_eq!(shown, expected);
+}
+
+#[test]
+fn a_task_on_hold_and_those_that_come_after_others_have_their_icons_and_tasks() {
+    let mut kept = kept();
+    let mut wait = |index: usize, needs: &[i64], readiness: Readiness| {
+        kept.plan.graph.tasks[index].depends_on = needs.iter().copied().map(TaskId).collect();
+        let state = &mut kept.plan.states[index];
+        (state.progress, state.readiness) = (Progress::Open, readiness);
+        state.assignment = None;
+    };
+    // 3 needs 1 and 2, 4 is on hold, and 5 needs it.
+    wait(0, &[], Readiness::NeedsSpecification);
+    wait(2, &[1, 2], Readiness::Blocked);
+    wait(3, &[], Readiness::OnHold);
+    wait(4, &[4], Readiness::Blocked);
+    kept.plan.graph.tasks[3].on_hold = Some("until 1 is seen".into());
+    let shown = kept.sections().into_iter().flat_map(|section| section.open);
+    let shown = shown.filter_map(|item| Some((item.task?.0, item.icon, text_of(item.words))));
+    let expected = [
+        (1, Icon::NeedsInstructions, "the planner prepares it"),
+        (3, Icon::ComesAfter, "after [1, 2]"),
+        (2, Icon::Working, "working"),
+        (4, Icon::OnHold, "on hold: until 1 is seen"),
+        (5, Icon::ComesAfter, "waits for [4], which is on hold"),
+    ];
+    let expected = expected.map(|(task, icon, words)| (task, icon, words.to_owned()));
+    assert_eq!(shown.collect::<Vec<_>>(), expected);
 }
 
 #[test]
@@ -209,9 +254,13 @@ fn open_questions_are_sent_with_what_is_recommended_until_they_are_over() {
     });
 
     let shown = questions(&kept);
-    let from = shown.iter().map(|one| (one.work, one.id.0, &*one.from));
+    let from = shown.iter();
+    let from = from.map(|one| (one.work, one.id.0, numbers(&one.tasks), &*one.from));
     let worker = Some(AssignmentId(14));
-    let expected = [(None, 7, "Planner"), (worker, 7, "Tasks 4 and 5: Work 14")];
+    let expected = [
+        (None, 7, vec![], "Planner"),
+        (worker, 7, vec![4, 5], "Work 14"),
+    ];
     assert_eq!(from.collect::<Vec<_>>(), expected);
     let part = &shown[1].parts[0];
     assert_eq!(part.note, None);
@@ -288,17 +337,22 @@ fn a_proposal_is_sent_with_everything_that_it_changes() {
         old: markdown::parse(old),
     };
     let changes = shown.changes.into_iter();
-    let changes = changes.map(|one| (format!("{} {}", one.sign, one.title), one.details));
+    let changes = changes.map(|one| {
+        (
+            (one.kind, one.task.map(|task| task.0), one.title),
+            one.details,
+        )
+    });
     let expected = [
         (
-            "+ 6 Pay".into(),
+            (ChangeKind::Added, Some(6), "Pay".into()),
             vec![line("In Shop"), text(None, "With *cards*", "")],
         ),
         (
-            "~ 2 Task 2".into(),
+            (ChangeKind::Changed, Some(2), "Task 2".into()),
             vec![text(Some("Specification"), "# Goal\n\nNew", "Old")],
         ),
-        ("- 5 Task 5".into(), Vec::new()),
+        ((ChangeKind::Removed, Some(5), "Task 5".into()), Vec::new()),
     ];
     assert_eq!(changes.collect::<Vec<_>>(), expected);
     assert!(before.has_proposal(ProposalId(8)) && !before.has_proposal(ProposalId(7)));
@@ -337,7 +391,7 @@ fn an_approach_is_sent_with_its_questions_while_it_waits() {
     let shown = approaches(&kept).remove(0);
     let work = AssignmentId(12);
     assert_eq!((shown.work, shown.version), (work, 2));
-    assert_eq!(shown.from, "Task 2: Work 12");
+    assert_eq!((&*shown.from, numbers(&shown.tasks)), ("Work 12", vec![2]));
     assert_eq!(shown.text, markdown::parse("I *do* this"));
     let recommended = &shown.parts[0].options[0].recommendations[0];
     assert_eq!(recommended.who, "The worker recommends");
@@ -374,14 +428,23 @@ fn a_review_has_its_own_kind_and_texts_and_failed_work_does_not() {
     let [shown] = &reviews[..] else {
         panic!("{reviews:?}");
     };
-    assert_eq!((shown.work, shown.tasks), (review, 2));
-    assert_eq!(shown.from, "Tasks 4 and 5: Work 14");
+    assert_eq!((shown.work, numbers(&shown.tasks)), (review, vec![4, 5]));
+    assert_eq!(shown.from, "Work 14");
     assert_eq!(shown.summary, markdown::parse("It *works*"));
     let why = &shown.why.as_ref().unwrap().text;
     assert!(why.starts_with("It does not fit. Other work was merged since."));
     let results = shown.results.iter();
-    let results = results.map(|one| format!("{}, {}: {}", one.task, one.words, one.reason));
-    let expected = ["4 Task 4, done: ", "5 Task 5, not done: Too much"];
+    let results = results.map(|one| {
+        let (task, title) = (one.task.0, &one.title);
+        format!(
+            "{task} {title}, {:?} {}: {}",
+            one.icon, one.words, one.reason
+        )
+    });
+    let expected = [
+        "4 Task 4, Done done: ",
+        "5 Task 5, Warning not done: Too much",
+    ];
     assert_eq!(results.collect::<Vec<_>>(), expected);
     let told: Vec<_> = shown.told.iter().map(|one| &one.text).collect();
     assert_eq!(told, [&markdown::parse("Use A")]);

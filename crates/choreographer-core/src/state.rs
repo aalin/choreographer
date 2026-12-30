@@ -53,6 +53,14 @@ pub enum State {
     Cancelled,
 }
 
+/// A part of the words of a state.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Words {
+    Text(String),
+    /// The numbers of these tasks, with commas between them.
+    Tasks(Vec<TaskId>),
+}
+
 impl State {
     /// Tells apart what needs the user, what goes on by itself, and what is over.
     pub fn symbol(&self) -> &'static str {
@@ -85,16 +93,30 @@ impl State {
     }
 
     pub fn words(&self) -> String {
-        match self {
-            Self::OnHold(reason) => return on_hold(reason),
-            Self::WorkPaused(pause) => return paused(pause),
+        let parts = self.parts().into_iter();
+        let texts = parts.map(|part| match part {
+            Words::Text(text) => text,
+            Words::Tasks(tasks) => numbers(&tasks),
+        });
+        texts.collect()
+    }
+
+    /// The words, with the tasks that they name on their own.
+    pub fn parts(&self) -> Vec<Words> {
+        let text = |text: &str| Words::Text(text.into());
+        let name = match self {
+            Self::OnHold(reason) => return vec![Words::Text(on_hold(reason))],
+            Self::WorkPaused(pause) => return vec![Words::Text(paused(pause))],
             Self::WorkPausing => "pausing",
             Self::BehindHold(tasks) => {
                 let are = if tasks.len() == 1 { "is" } else { "are" };
-                return format!("waits for {}, which {are} on hold", numbers(tasks));
+                let held = Words::Text(format!(", which {are} on hold"));
+                return vec![text("waits for "), Words::Tasks(tasks.clone()), held];
             }
-            Self::Blocked(tasks) => return format!("after {}", numbers(tasks)),
-            Self::HeldBack(task) => return format!("same code as {}", task.0),
+            Self::Blocked(tasks) => return vec![text("after "), Words::Tasks(tasks.clone())],
+            Self::HeldBack(task) => {
+                return vec![text("same code as "), Words::Tasks(vec![*task])];
+            }
             Self::NeedsInstructions => "needs instructions",
             Self::PlannerPrepares => "the planner prepares it",
             Self::WaitsForWorker => "waits for a free worker",
@@ -116,8 +138,8 @@ impl State {
             Self::Done => "done",
             Self::Failed => "failed: retry or cancel",
             Self::Cancelled => "cancelled",
-        }
-        .into()
+        };
+        vec![text(name)]
     }
 
     /// The symbol with the words.
@@ -427,6 +449,43 @@ mod tests {
             state(&kept, 2),
             "\u{25cb} waits for 1, 4, which are on hold"
         );
+    }
+
+    #[test]
+    fn the_parts_of_a_state_name_its_tasks() {
+        let text = |text: &str| Words::Text(text.into());
+        let tasks = |tasks: &[i64]| tasks.iter().copied().map(TaskId).collect::<Vec<_>>();
+        let numbers = |ids: &[i64]| Words::Tasks(tasks(ids));
+        for (state, parts, words) in [
+            (
+                State::Blocked(tasks(&[183, 190])),
+                vec![text("after "), numbers(&[183, 190])],
+                "after 183, 190",
+            ),
+            (
+                State::BehindHold(tasks(&[183])),
+                vec![
+                    text("waits for "),
+                    numbers(&[183]),
+                    text(", which is on hold"),
+                ],
+                "waits for 183, which is on hold",
+            ),
+            (
+                State::HeldBack(TaskId(5)),
+                vec![text("same code as "), numbers(&[5])],
+                "same code as 5",
+            ),
+            // Numbers in a reason are only text.
+            (
+                State::OnHold("after 7".into()),
+                vec![text("on hold: after 7")],
+                "on hold: after 7",
+            ),
+        ] {
+            assert_eq!(state.parts(), parts);
+            assert_eq!(state.words(), words);
+        }
     }
 
     #[test]

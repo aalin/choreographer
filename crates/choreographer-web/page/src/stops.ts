@@ -6,7 +6,7 @@
 
 import type { RefObject } from "preact";
 import { useLayoutEffect, useRef } from "preact/hooks";
-import type { About, Item, Section } from "./types";
+import type { About, Item, Section, TaskId } from "./types";
 
 const EASE = "cubic-bezier(0.22, 0.9, 0.24, 1)";
 /** The marks of what was shown last. */
@@ -28,16 +28,25 @@ function find(about: About): string | undefined {
   }
 }
 
-/** Scrolls to the stop that a decision is about, and marks it for a moment. */
+/** Shows the stop that a decision is about. */
 export function showStop(map: HTMLElement, about: About) {
-  for (const mark of marks) mark.cancel();
-  marks = [];
   const what = find(about);
   const found = what === undefined ? [] : [...map.querySelectorAll<HTMLElement>(what)];
   // Finished ones stay folded, so their common stop is shown.
   const stops = found.map((stop) => stop.closest("details:not([open])")?.querySelector("summary") ?? stop);
   // Work on a group is at the first of its tasks, but a proposal can add several.
-  const shown = about.type === "proposal" ? stops : stops.slice(0, 1);
+  show(map, about.type === "proposal" ? stops : stops.slice(0, 1));
+}
+
+/** Shows the stop of a task that is not finished. */
+export function showTask(map: HTMLElement, task: TaskId) {
+  show(map, [...map.querySelectorAll<HTMLElement>(`[data-stop="${keyOfTask(task)}"]`)]);
+}
+
+/** Scrolls to the first of these stops, and marks all of them for a moment. */
+function show(map: HTMLElement, shown: HTMLElement[]) {
+  for (const mark of marks) mark.cancel();
+  marks = [];
   const [first] = shown;
   if (!first) return;
   const place = first.getBoundingClientRect();
@@ -60,7 +69,8 @@ export function showStop(map: HTMLElement, about: About) {
   }
 }
 
-export const keyOf = ({ task, work }: Item) => (task === null ? `work ${work}` : `task ${task}`);
+const keyOfTask = (task: TaskId) => `task ${task}`;
+export const keyOf = ({ task, work }: Item) => (task === null ? `work ${work}` : keyOfTask(task));
 export const keyOfFinished = ({ key }: Section) => `finished ${key}`;
 
 /** What each stop shows. For finished tasks, it is their number. */
@@ -68,13 +78,13 @@ function looksOf(sections: Section[]): Map<string, string | number> {
   const looks = new Map<string, string | number>();
   for (const section of sections) {
     looks.set(keyOfFinished(section), section.finished.length);
-    for (const item of [...section.open, ...section.finished]) looks.set(keyOf(item), item.symbol);
+    for (const item of [...section.open, ...section.finished]) looks.set(keyOf(item), item.icon);
   }
   return looks;
 }
 
 /**
- * Lets the disc of a stop move when its state changes. What arrives first, also after the
+ * Lets the disc of a stop move when its icon changes. What arrives first, also after the
  * connection was lost, is no change.
  */
 export function useChanges(map: RefObject<HTMLElement | null>, sections: Section[] | undefined, isCurrent: boolean) {

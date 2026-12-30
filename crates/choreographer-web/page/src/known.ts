@@ -3,6 +3,7 @@
 // and reviews are not kept, only their titles, and nothing of the conversation with the planner.
 
 import { isPaired } from "./api";
+import { SIGNS } from "./icons";
 import { STATES } from "./status";
 import type { Overview, Project, ProjectId, Section } from "./types";
 
@@ -22,17 +23,20 @@ export type Known = {
 // What the page draws of each. An entry without it is damaged, or of an older page. What may be
 // nothing only has to be there.
 const ANY = undefined;
+/** The page cannot draw any other. */
+const isIcon = (value: unknown) => typeof value === "string" && Object.hasOwn(SIGNS, value);
 const PROJECT = { id: 0, path: "", state: "", runs: 0, max_workers: 0 };
 const OVERVIEW = {
-  needs: [{ symbol: "", words: "", title: "" }],
-  agents: [{ symbol: "", name: "", does: "", work: ANY, task: ANY, steps: ANY }],
+  needs: [{ icon: isIcon, words: "", tasks: [0], title: "" }],
+  agents: [{ icon: isIcon, tasks: [0], name: "", does: "", work: ANY, task: ANY, steps: ANY }],
 };
-const ITEM = { symbol: "", title: "", words: "", work: ANY, task: ANY };
+const ITEM = { icon: isIcon, title: "", words: [{ type: "" }], work: ANY, task: ANY };
 const SKETCH = { proposal: 0, task: 0, title: "", after: ANY };
 const SECTIONS = [{ key: "", title: "", open: [ITEM], finished: [ITEM], sketches: [SKETCH], proposal: ANY }];
 
 function isLike(value: unknown, sample: unknown): boolean {
   if (sample === ANY) return value !== undefined;
+  if (typeof sample === "function") return sample(value);
   if (Array.isArray(sample)) return Array.isArray(value) && value.every((one) => isLike(one, sample[0]));
   if (typeof sample !== "object" || sample === null) return typeof value === typeof sample;
   if (typeof value !== "object" || value === null) return false;

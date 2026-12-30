@@ -2,9 +2,11 @@ import { useEffect, useRef, useState } from "preact/hooks";
 import { CommentBox, UnsentComment } from "./comment";
 import { type SheetProps, useDecision } from "./decision";
 import { keepDraft, readDraft, removeDraft } from "./drafts";
+import { Disc } from "./disc";
 import { Fold } from "./fold";
 import * as keys from "./keys.module.css";
 import { Markdown } from "./markdown";
+import { TaskNumbers } from "./number";
 import * as styles from "./plan.module.css";
 import type { Route } from "./route";
 import { Sheet } from "./sheet";
@@ -49,7 +51,7 @@ export function PlanSheet(props: Props) {
 
   if (!proposal) {
     return (
-      <Sheet frame={props.frame} symbol="◆" name="New plan" actions={<p role="status">{notice}</p>}>
+      <Sheet frame={props.frame} icon="plan" name="New plan" actions={<p role="status">{notice}</p>}>
         {isOver && <UnsentComment text={comment} />}
         {!notice && <p class={COLORS.quiet}>The plan is not here yet.</p>}
       </Sheet>
@@ -148,7 +150,7 @@ export function PlanSheet(props: Props) {
     </>
   );
   return (
-    <Sheet frame={props.frame} symbol="◆" name="New plan" actions={actions}>
+    <Sheet frame={props.frame} icon="plan" name="New plan" actions={actions}>
       <h1 ref={top}>{proposal.who} a change</h1>
       <Markdown blocks={proposal.reason} />
       {fits ? (
@@ -182,21 +184,21 @@ function Changes({ changes }: { changes: Change[] }) {
       <h2 class={styles.counts}>{counts.join(", ") || "No changes to show"}</h2>
       <ul>
         {changes.map((change, index) => (
-          // The title, so that an open text closes if something else takes its place.
-          <ChangeCard key={`${index} ${change.title}`} change={change} />
+          // With its name, so that an open text closes if something else takes its place.
+          <ChangeCard key={`${index} ${change.task} ${change.title}`} change={change} />
         ))}
       </ul>
     </>
   );
 }
 
-function ChangeCard({ change: { kind, sign, title, details } }: { change: Change }) {
+function ChangeCard({ change: { kind, task, title, details } }: { change: Change }) {
   const [word, color] = KINDS[kind];
   return (
     <li class={`${styles.change} ${color}`}>
-      <span class={styles.sign} aria-hidden="true">{sign}</span>
+      <span class={styles.sign}><Disc icon={kind} /></span>
       <p class={styles.kind}>{word}</p>
-      <h3>{title}</h3>
+      <h3><TaskNumbers tasks={task === null ? [] : [task]} />{title}</h3>
       {details.map((detail, index) => <Detail key={index} kind={kind} detail={detail} />)}
       {kind === "changed" && details.length === 0 && (
         <p class={COLORS.quiet}>Something was taken out of it. Nothing is new.</p>

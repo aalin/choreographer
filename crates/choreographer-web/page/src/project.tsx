@@ -16,9 +16,9 @@ import { TasksShape } from "./shapes";
 import { useSheet } from "./sheet";
 import * as states from "./states.module.css";
 import { COLORS, isEmpty, nameOf, STATES, stateOf, status } from "./status";
-import { showStop } from "./stops";
+import { showStop, showTask } from "./stops";
 import { Tray } from "./tray";
-import type { Project, ProjectId } from "./types";
+import type { Project, ProjectId, TaskId } from "./types";
 
 type Props = {
   id: ProjectId;
@@ -66,7 +66,14 @@ export function ProjectPage({ id, isOpen, isShown, route, onCount, onPlanning, o
             <div class={styles.notice}><Notice status={now} /></div>
           </header>
           <div ref={map} class={`${styles.tasks} ${isCurrent ? "" : states.old}`}>
-            {project && <Content project={project} heard={heard} isCurrent={isCurrent} />}
+            {project && (
+              <Content
+                project={project}
+                heard={heard}
+                isCurrent={isCurrent}
+                onShow={(task) => map.current && showTask(map.current, task)}
+              />
+            )}
             {isRunning && isEmpty(heard) && <TasksShape />}
           </div>
           <Tray
@@ -118,7 +125,14 @@ export function ProjectPage({ id, isOpen, isShown, route, onCount, onPlanning, o
   );
 }
 
-function Content({ project, heard, isCurrent }: { project: Project; heard: Heard; isCurrent: boolean }) {
+type ContentProps = {
+  project: Project;
+  heard: Heard;
+  isCurrent: boolean;
+  onShow: (task: TaskId) => void;
+};
+
+function Content({ project, heard, isCurrent, onShow }: ContentProps) {
   const { overview, sections } = heard;
   if (project.state === "stopped") {
     return (
@@ -129,5 +143,6 @@ function Content({ project, heard, isCurrent }: { project: Project; heard: Heard
       </div>
     );
   }
-  return <PlanMap project={project.id} agents={overview?.agents} sections={sections} isCurrent={isCurrent} />;
+  const { agents } = overview ?? {};
+  return <PlanMap project={project.id} {...{ agents, sections, isCurrent, onShow }} />;
 }

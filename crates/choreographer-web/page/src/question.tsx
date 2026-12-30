@@ -2,6 +2,7 @@ import { useRef, useState } from "preact/hooks";
 import { type SheetProps, useDecision } from "./decision";
 import { answerOf, EMPTY, keepDraft, type PartDraft, readDraft, removeDraft } from "./drafts";
 import * as keys from "./keys.module.css";
+import { WorkTitle } from "./number";
 import { missingIn, Part } from "./question-part";
 import type { QuestionPlace, Route } from "./route";
 import { Sheet } from "./sheet";
@@ -39,9 +40,10 @@ export function QuestionSheet(props: Props) {
 
   const decision = useDecision(props, !!open, WORDS);
   const { isSending, isOver, canSend, notice, problem, send } = decision;
+  const icon = place.work === null ? "planner" : "answer";
   if (!question) {
     return (
-      <Sheet frame={frame} symbol="?" name="Question" actions={<p role="status">{notice}</p>}>
+      <Sheet frame={frame} icon={icon} name="Question" actions={<p role="status">{notice}</p>}>
         {!notice && <p class={COLORS.quiet}>The question is not here yet.</p>}
       </Sheet>
     );
@@ -118,8 +120,8 @@ export function QuestionSheet(props: Props) {
     </>
   );
   return (
-    <Sheet frame={frame} symbol="?" name="Question" actions={actions}>
-      <h1>{question.from}</h1>
+    <Sheet frame={frame} icon={icon} name="Question" actions={actions}>
+      <h1><WorkTitle title={question.from} tasks={question.tasks} /></h1>
       {question.parts.map((part, index) => (
         <Part
           key={index}

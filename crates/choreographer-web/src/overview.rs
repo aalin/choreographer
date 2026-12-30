@@ -4,17 +4,18 @@
 use crate::map;
 use crate::markdown;
 use crate::messages::{
-    About, Agent, Change, ChangeDetail, ChangeKind, Item, Need, OpenApproach, OpenProposal,
+    About, Agent, Change, ChangeDetail, ChangeKind, Icon, Item, Need, OpenApproach, OpenProposal,
     OpenQuestion, OpenReview, Overview, QuestionOption, QuestionPart, Recommendation, Section,
     ToPage,
 };
 use crate::review;
 use choreographer_core::approach::Approach;
 use choreographer_core::assignment::{
-    Assignment, AssignmentId, AssignmentState, Question, is_running, numbers_of, role_of,
-    short_step_of,
+    Assignment, AssignmentId, AssignmentState, Question, is_running, role_of, short_step_of,
 };
-use choreographer_core::graph::{self, Detail, Milestone, Progress, Proposal, ProposalId, Task};
+use choreographer_core::graph::{
+    self, Detail, Milestone, Progress, Proposal, ProposalId, Task, TaskId,
+};
 use choreographer_core::idea::IdeaSummary;
 use choreographer_core::known::{Known, forget_replaced};
 use choreographer_core::needs::{self, Kind, Note};
@@ -170,11 +171,16 @@ impl Kept {
     fn needs(&self) -> Vec<Need> {
         let notes = needs::notes(Some(&self.project)).into_iter().map(note);
         let decisions = needs::decisions(self.known(), &self.questions, &self.ideas);
-        let decisions = decisions.into_iter().map(|need| Need {
-            symbol: need.kind.symbol().into(),
-            words: need.kind.words().into(),
-            about: Some(self.about(&need)),
-            title: need.title,
+        let decisions = decisions.into_iter().map(|need| {
+            let work = self.work_of(&need, need.kind);
+            Need {
+                icon: need.kind.into(),
+                words: need.kind.words().into(),
+                about: Some(self.about(&need)),
+                tasks: work.map(|work| self.tasks_of(work)).unwrap_or_default(),
+                // That of the need has the numbers of a group.
+                title: work.map_or(need.title, |work| work.title.clone()),
+            }
         });
         notes.chain(decisions).collect()
     }
@@ -224,11 +230,11 @@ impl Kept {
     /// Those of the planner and of workers, also of paused ones: an answer to them counts too.
     fn open_questions(&self) -> Vec<OpenQuestion> {
         let planner = self.questions.iter();
-        let planner = planner.map(|one| open_question(None, "Planner".into(), one));
+        let planner = planner.map(|one| open_question(None, Vec::new(), one));
         let needs = needs::possible_decisions(self.known(), &[], &[]);
         let workers = needs.iter().filter_map(|need| {
             let (work, question) = self.asked_by_worker(need)?;
-            Some(open_question(Some(work.id), self.name_of(work), question))
+            Some(open_question(Some(work), self.tasks_of(work), question))
         });
         planner.chain(workers).collect()
     }
@@ -241,7 +247,8 @@ impl Kept {
             Some(OpenApproach {
                 work: work.id,
                 version: approach.version,
-                from: self.name_of(work),
+                from: work.title.clone(),
+                tasks: self.tasks_of(work),
                 text: markdown::parse(&approach.text),
                 parts: question_parts(Adviser::Worker, &approach.question()),
             })
@@ -255,11 +262,7 @@ impl Kept {
         let works = needs
             .iter()
             .filter_map(|need| self.work_of(need, Kind::Review));
-        let reviews = works.map(|work| {
-            let task = self.known().task_of(work.id);
-            let tasks = work.group.len().max(usize::from(task.is_some()));
-            review::open(work, self.name_of(work), tasks, &self.plan.graph)
-        });
+        let reviews = works.map(|work| review::open(work, self.tasks_of(work), &self.plan.graph));
         reviews.collect()
     }
 
@@ -282,21 +285,12 @@ impl Kept {
         }
     }
 
-    /// The title of this work, with the numbers of its tasks.
-    fn name_of(&self, work: &Assignment) -> String {
-        match self.tasks_of(work) {
-            Some(tasks) => format!("{tasks}: {}", work.title),
-            None => work.title.clone(),
+    /// The tasks that this work is about. Other work has none.
+    fn tasks_of(&self, work: &Assignment) -> Vec<TaskId> {
+        if work.group.is_empty() {
+            return self.known().task_of(work.id).into_iter().collect();
         }
-    }
-
-    /// The numbers of the tasks that this work is about. Other work has none.
-    fn tasks_of(&self, work: &Assignment) -> Option<String> {
-        if !work.group.is_empty() {
-            return Some(format!("Tasks {}", numbers_of(work)));
-        }
-        let task = self.known().task_of(work.id)?;
-        Some(format!("Task {}", task.0))
+        work.group.iter().map(|member| member.task).collect()
     }
 
     fn agents(&self) -> Vec<Agent> {
@@ -304,7 +298,8 @@ impl Kept {
         let mut agents: Vec<_> = running.map(|work| self.agent(work)).collect();
         if self.project.planning {
             agents.push(Agent {
-                symbol: State::Working.symbol().into(),
+                icon: (&State::Working).into(),
+                tasks: Vec::new(),
                 name: "Planner".into(),
                 does: State::Working.words(),
                 work: None,
@@ -317,7 +312,11 @@ impl Kept {
 
     fn agent(&self, work: &Assignment) -> Agent {
         let state = of_work(self.known(), work);
-        let name = self.tasks_of(work).unwrap_or_else(|| work.title.clone());
+        let tasks = self.tasks_of(work);
+        let name = match tasks.is_empty() {
+            true => format!("{} {}", work.title, role_of(work)),
+            false => role_of(work).into(),
+        };
         let does = match short_step_of(work) {
             Some(_) if state == State::WorkPausing => state.words(),
             Some(step) if state.is_adapting() => format!("{}: {step}", state.words()),
@@ -326,8 +325,9 @@ impl Kept {
         };
         let steps = map::steps_of(work).filter(|_| state != State::WorkPausing);
         Agent {
-            symbol: state.symbol().into(),
-            name: format!("{name} {}", role_of(work)),
+            icon: (&state).into(),
+            tasks,
+            name,
             does,
             work: Some(work.id),
             task: map::stop_of(&self.plan, work.id),
@@ -391,8 +391,9 @@ fn note(note: Note<'_>) -> Need {
         Note::Problem(text) => ("Problem", text),
     };
     Need {
-        symbol: "!".into(),
+        icon: Icon::Warning,
         words: words.into(),
+        tasks: Vec::new(),
         title: title.into(),
         about: None,
     }
@@ -423,8 +424,8 @@ fn item(task: Option<&Task>, title: &str, state: &State, work: Option<&Assignmen
         task: task.map(|task| task.id),
         work: work.map(|work| work.id),
         title: title.into(),
-        symbol: state.symbol().into(),
-        words: state.words(),
+        icon: state.into(),
+        words: state.parts().into_iter().map(Into::into).collect(),
     }
 }
 
@@ -444,21 +445,27 @@ fn change(difference: &graph::Difference) -> Change {
             graph::Kind::Changed => ChangeKind::Changed,
             graph::Kind::Removed => ChangeKind::Removed,
         },
-        sign: difference.kind.sign().into(),
+        task: difference.task,
         title: difference.title.clone(),
         details: details.collect(),
     }
 }
 
-fn open_question(work: Option<AssignmentId>, from: String, question: &Question) -> OpenQuestion {
+/// Without work, it is of the planner.
+fn open_question(
+    work: Option<&Assignment>,
+    tasks: Vec<TaskId>,
+    question: &Question,
+) -> OpenQuestion {
     let asks = match work {
         Some(_) => Adviser::Worker,
         None => Adviser::Planner,
     };
     OpenQuestion {
-        work,
+        work: work.map(|work| work.id),
         id: question.id,
-        from,
+        from: work.map_or("Planner".into(), |work| work.title.clone()),
+        tasks,
         parts: question_parts(asks, question),
     }
 }

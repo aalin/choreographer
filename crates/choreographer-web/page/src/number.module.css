@@ -1,0 +1,36 @@
+.number {
+  display: inline-block;
+  min-width: 1.6em;
+  padding: 0.2em 0.4em 0.16em;
+  border-radius: 0.35em;
+  color: var(--label-text);
+  background: var(--label);
+  font: 700 max(0.8125rem, 0.78em) / 1 var(--din);
+  text-align: center;
+  vertical-align: 0.08em;
+}
+
+/* Around it is room for a finger: 44px in each direction, also between two lines of them. */
+.link {
+  position: relative;
+  display: inline-grid;
+  place-items: center;
+  min-width: 36px;
+  height: 28px;
+  /* A space is between two of them, too. */
+  margin: 8px 2px;
+  padding: 0 0.5rem;
+  border: 2px solid currentColor;
+  border-radius: 14px;
+  color: var(--accent);
+  background: var(--sheet);
+  font: 700 0.9375rem/1 var(--din);
+  vertical-align: middle;
+}
+
+/* Inside of the border, so it begins 2px further in. */
+.link::after {
+  position: absolute;
+  inset: -10px -6px;
+  content: "";
+}

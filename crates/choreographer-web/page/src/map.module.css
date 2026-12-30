@@ -153,15 +153,25 @@
   line-height: 1.32;
 }
 
-.number {
-  font-family: var(--din);
-  font-weight: 700;
-}
-
 .state {
   margin-top: 0.1rem;
   font-size: 0.9375rem;
   font-weight: 600;
+}
+
+/* The numbers in it have room around them for a finger, which reaches above and below the line. */
+.state:has(button) {
+  margin-block: calc(0.1rem - 8px) -8px;
+}
+
+/* Quieter than all others. */
+.hold .title {
+  color: var(--quiet);
+  font-weight: 400;
+}
+
+.hold .state {
+  font-weight: 400;
 }
 
 .now {

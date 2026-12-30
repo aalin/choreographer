@@ -8,14 +8,12 @@
   border-radius: 50%;
   color: var(--sign);
   background: var(--rest);
-  font: 800 1rem/1 system-ui;
 }
 
 /* Only its color. */
 .small {
   width: 18px;
   height: 18px;
-  font-size: 0;
 }
 
 .good {
@@ -36,4 +34,11 @@
 
 .rest {
   background: var(--rest);
+}
+
+/* Closed, so not filled. */
+.hold {
+  border-color: var(--quiet);
+  color: var(--quiet);
+  background: var(--ground);
 }

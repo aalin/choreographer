@@ -103,8 +103,8 @@ fn an_answer_says_what_it_is_about_unless_that_is_clear() {
     assert_eq!(about(&chat).as_deref(), Some("Which color?"));
 
     let report = &kept(&chat, "").messages[1];
-    let symbol = "\u{2713}".into();
-    assert_eq!(report.from, Author::Report { symbol });
+    let icon = Some(Icon::Done);
+    assert_eq!(report.from, Author::Report { icon });
     let line = "Task 7 (Pay) is merged";
     assert_eq!(report.text, markdown::plain(line.into()));
 }

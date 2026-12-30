@@ -66,6 +66,8 @@
 
 .open {
   position: relative;
+  --label: rgb(53 23 10 / 0.16);
+  --label-text: var(--on-you);
   color: var(--on-you);
   background: var(--you);
 }
@@ -80,6 +82,9 @@
 }
 
 .kind {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
   font-size: 0.9375rem;
   font-weight: 700;
 }

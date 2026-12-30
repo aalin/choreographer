@@ -141,7 +141,18 @@ Write to the planner in the field at the bottom. Enter makes a new line, and "Se
 
 It works like an app: swipe sideways to move between your projects and the plan and the planner of the one that you opened last, or tap a stop on the line at the bottom. A swipe on the cards of NEEDS YOU moves the cards, and the plan scrolls to the task that the card in front is about, and marks it for a moment. While you look at the list, a gray number at "Plan" says how many decisions waited there when you last saw it. Pull a sheet down to close it, or go back with the gesture of your phone, which closes the sheet first and then the project. What you opened before is there at once, gray until the page is connected, and you can only decide after that.
 
-The plan is a line that runs from top to bottom. Each milestone is a plate, and each task a stop with its state. The line is solid where work is finished, dashed where it waits, and moves where an agent works. "NOW" says which step a worker is at, with one dot for each step. For tasks that one worker does together, this is at the first of them. Finished tasks are folded into one stop: tap it to see them. What belongs to no task, such as the planner, is above the first milestone while it runs. Tasks that a proposal would add are already there, dashed and with "+": tap one to decide about the proposal.
+The plan is a line that runs from top to bottom. Each milestone is a plate, and each task a stop with its state. The line is solid where work is finished, dashed where it waits, and moves where an agent works. "NOW" says which step a worker is at, with one dot for each step. For tasks that one worker does together, this is at the first of them. Finished tasks are folded into one stop: tap it to see them. What belongs to no task, such as the planner, is above the first milestone while it runs. Tasks that a proposal would add are already there, dashed and with a plus: tap one to decide about the proposal.
+
+The number of a task is a small label before its title. Each stop has an icon, and the words next to it say the same:
+
+- **Wrench**: an agent works on it. **Magnifier**: an agent reviews it. **Two lines that join**: it is being merged.
+- **Question mark**, **signpost** and **eye**: it needs your answer, shows you its approach, or needs your review.
+- **Pause**: it is on hold or paused. The whole stop is quieter, and says why.
+- **Arrow**: it comes after other tasks, which are named with their numbers. Tap a number with a border to go to that task.
+- **Hourglass**: it waits for its turn. **Lines of text**: it needs instructions.
+- **Tick**, **cross** and **dash**: done, failed and cancelled.
+
+The cards of NEEDS YOU have the same icons. Those of a new plan, the planner, an idea and its draft are a map, a speech bubble, a light bulb and a sheet of paper, and a problem of the project has an exclamation mark.
 
 The page changes by itself while it is open, and is up to date again after your phone was asleep. For a stopped project, it only shows the state, without tasks and conversation.
 

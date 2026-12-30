@@ -42,15 +42,6 @@
   position: absolute;
   top: 0;
   left: 0;
-  display: grid;
-  place-items: center;
-  width: 32px;
-  height: 32px;
-  border: 3px solid var(--edge);
-  border-radius: 50%;
-  color: var(--sign);
-  background: var(--kind);
-  font: 800 1.125rem/1 system-ui;
 }
 
 .kind {

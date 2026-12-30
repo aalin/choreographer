@@ -3,9 +3,11 @@
 import type { ComponentChildren } from "preact";
 import { useEffect, useRef, useState } from "preact/hooks";
 import { Disc } from "./disc";
+import { type Look, SIGNS } from "./icons";
 import { PageLink } from "./links";
 import * as styles from "./map.module.css";
-import { COLORS, colorOf, type Look, lookOf } from "./status";
+import { TaskLinks, TaskNumbers } from "./number";
+import { COLORS, colorOf } from "./status";
 import { keyOf, keyOfFinished, useChanges } from "./stops";
 import type { Agent, Item, ProjectId, ProposalId, Section, Sketch, Steps, TaskId } from "./types";
 
@@ -16,11 +18,13 @@ type Props = {
   sections: Section[] | undefined;
   /** Otherwise nobody knows whether anything still runs, so nothing moves. */
   isCurrent: boolean;
+  /** Scrolls to a task that is not finished. */
+  onShow: (task: TaskId) => void;
 };
 
 const NEW = "New in a plan";
 
-export function PlanMap({ project, agents: known, sections, isCurrent }: Props) {
+export function PlanMap({ project, agents: known, sections, isCurrent, onShow }: Props) {
   const agents = known ?? [];
   const map = useRef<HTMLDivElement>(null);
   useChanges(map, sections, isCurrent);
@@ -32,10 +36,10 @@ export function PlanMap({ project, agents: known, sections, isCurrent }: Props) 
       {known?.length === 0 && <p class={`${styles.agent} ${COLORS.quiet}`}>Nothing runs.</p>}
       {others.length > 0 && (
         <ul>
-          {others.map(({ work, symbol, name, does }) => (
+          {others.map(({ work, icon, tasks, name, does }) => (
             <li key={work ?? "planner"} class={styles.agent}>
-              <Disc symbol={symbol} isSmall />
-              <p><b>{name}</b> <span class={colorOf(symbol)}>{does}</span></p>
+              <Disc icon={icon} isSmall />
+              <p><TaskNumbers tasks={tasks} /><b>{name}</b> <span class={colorOf(icon)}>{does}</span></p>
             </li>
           ))}
         </ul>
@@ -73,6 +77,8 @@ export function PlanMap({ project, agents: known, sections, isCurrent }: Props) 
                   item={item}
                   agent={agents.find(({ work, task }) => work !== null && work === item.work && task !== null)}
                   isCurrent={isCurrent}
+                  canShow={(task) => stops.has(task)}
+                  onShow={onShow}
                 />,
                 ...sketched(item.task),
               ])}
@@ -90,6 +96,7 @@ const TRACKS: Record<Look, string> = {
   working: styles.working,
   you: styles.you,
   rest: styles.rest,
+  hold: styles.rest,
 };
 
 /** The part of the line behind a stop. */
@@ -104,7 +111,7 @@ function StopDisc({ children }: { children: ComponentChildren }) {
 function Title({ task, title }: { task: TaskId | null; title: string }) {
   return (
     <p class={styles.title}>
-      {task !== null && <span class={styles.number}>{task} </span>}
+      {task !== null && <TaskNumbers tasks={[task]} />}
       {title}
     </p>
   );
@@ -115,31 +122,44 @@ type StopProps = {
   /** Who works on it now. For a group, this is shown at the first of its tasks. */
   agent: Agent | undefined;
   isCurrent: boolean;
+  canShow: (task: TaskId) => boolean;
+  onShow: (task: TaskId) => void;
 };
 
-function Stop({ item, agent, isCurrent }: StopProps) {
-  const { symbol, work, task, title, words } = item;
+function Stop({ item, agent, isCurrent, canShow, onShow }: StopProps) {
+  const { icon, work, task, title, words } = item;
   const stop = useRef<HTMLLIElement>(null);
-  const look = lookOf(symbol);
+  const [look] = SIGNS[icon];
   const isWorking = isCurrent && look === "working";
   const isMoving = useIsVisible(stop, isWorking) && isWorking;
   const isFirst = agent?.task === task;
+  const links = (tasks: TaskId[]) => <TaskLinks {...{ tasks, canShow, onShow }} />;
   return (
-    <li ref={stop} class={styles.stop} data-stop={keyOf(item)} data-work={work ?? undefined}>
+    <li
+      ref={stop}
+      class={`${styles.stop} ${look === "hold" ? styles.hold : ""}`}
+      data-stop={keyOf(item)}
+      data-work={work ?? undefined}
+    >
       <Track look={look} isMoving={isMoving} />
       <div class={styles.body}>
-        <StopDisc><Disc symbol={symbol} /></StopDisc>
+        <StopDisc><Disc icon={icon} /></StopDisc>
         <Title task={task} title={title} />
         {agent && isFirst
           ? (
             <>
-              <p class={`${styles.state} ${colorOf(agent.symbol)}`}>
+              <p class={`${styles.state} ${colorOf(agent.icon)}`}>
                 <span class={styles.now}>NOW</span> {agent.does}
               </p>
               {agent.steps && <StepBar steps={agent.steps} isMoving={isMoving} />}
             </>
           )
-          : <p class={`${styles.state} ${colorOf(symbol)}`}>{words}{agent && `, together with ${agent.task}`}</p>}
+          : (
+            <p class={`${styles.state} ${colorOf(icon)}`}>
+              {words.map((part) => (part.type === "text" ? part.text : links(part.tasks)))}
+              {agent && agent.task !== null && <>, together with {links([agent.task])}</>}
+            </p>
+          )}
       </div>
     </li>
   );
@@ -166,13 +186,13 @@ function Finished({ section }: { section: Section }) {
       <Track look="good" />
       <details>
         <summary class={`${styles.body} ${styles.summary}`} data-stop={keyOfFinished(section)}>
-          <StopDisc><Disc symbol="✓" /></StopDisc>
+          <StopDisc><Disc icon="done" /></StopDisc>
           {finished.length} finished
         </summary>
         <ul>
           {finished.map((item) => (
             <li key={keyOf(item)} class={`${styles.body} ${styles.small}`} data-work={item.work ?? undefined}>
-              <StopDisc><Disc symbol={item.symbol} isSmall /></StopDisc>
+              <StopDisc><Disc icon={item.icon} isSmall /></StopDisc>
               <Title task={item.task} title={item.title} />
             </li>
           ))}
@@ -188,7 +208,7 @@ function SketchStop({ sketch, to }: { sketch: Sketch; to: { project: ProjectId; 
     <li class={`${styles.stop} ${styles.sketch}`} data-proposal={sketch.proposal}>
       <span class={styles.track} aria-hidden="true" />
       <PageLink class={styles.body} to={to}>
-        <StopDisc><Disc symbol="+" /></StopDisc>
+        <StopDisc><Disc icon="added" /></StopDisc>
         <Title task={sketch.task} title={sketch.title} />
         <p class={`${styles.state} ${COLORS.warning}`}>{NEW}</p>
       </PageLink>

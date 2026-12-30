@@ -666,11 +666,22 @@ impl Kind {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Difference {
     pub kind: Kind,
+    /// Nothing for a milestone.
+    pub task: Option<TaskId>,
+    /// Without the number of the task.
     pub title: String,
     pub details: Vec<Detail>,
 }
 
 impl Difference {
+    /// The title with the number of the task.
+    pub fn name(&self) -> String {
+        match self.task {
+            Some(task) => format!("{} {}", task.0, self.title),
+            None => self.title.clone(),
+        }
+    }
+
     /// The details to show below the title. It already says how something new is called.
     pub fn below_title(&self) -> impl Iterator<Item = &Detail> {
         self.details.iter().filter(|detail| {
@@ -724,6 +735,7 @@ impl Graph {
         let mut found = Vec::new();
         let mut note = |old: Option<Vec<Detail>>,
                         new: Option<Vec<Detail>>,
+                        task: Option<TaskId>,
                         title: String,
                         more: Vec<String>| {
             let (kind, mut details) = match (old, new) {
@@ -738,6 +750,7 @@ impl Graph {
             details.extend(more.into_iter().map(Detail::Line));
             found.push(Difference {
                 kind,
+                task,
                 title,
                 details,
             });
@@ -755,6 +768,7 @@ impl Graph {
             note(
                 old.map(describe),
                 Some(describe(new)),
+                None,
                 title,
                 more.into_iter().collect(),
             );
@@ -762,7 +776,7 @@ impl Graph {
         for old in &self.milestones {
             if !next.milestones.iter().any(|new| new.id == old.id) {
                 let title = format!("Milestone: {}", old.title);
-                note(Some(Vec::new()), None, title, Vec::new());
+                note(Some(Vec::new()), None, None, title, Vec::new());
             }
         }
         let moved = self.moved(next);
@@ -783,7 +797,8 @@ impl Graph {
             note(
                 old,
                 Some(next.describe(new)),
-                format!("{} {}", new.id.0, new.title),
+                Some(new.id),
+                new.title.clone(),
                 lost.into_iter().map(String::from).chain(place).collect(),
             );
         }
@@ -792,7 +807,8 @@ impl Graph {
                 note(
                     Some(Vec::new()),
                     None,
-                    format!("{} {}", old.id.0, old.title),
+                    Some(old.id),
+                    old.title.clone(),
                     Vec::new(),
                 );
             }
@@ -1855,7 +1871,7 @@ mod tests {
         let details = |old: &Graph, next: &Graph| -> Vec<_> {
             let found = old.differences(next).into_iter();
             found
-                .map(|d| (d.kind, d.title, shown(&d.details)))
+                .map(|d| (d.kind, d.name(), shown(&d.details)))
                 .collect()
         };
         let changed =
@@ -1879,7 +1895,7 @@ mod tests {
         let details = |old: &Graph, next: &Graph| -> Vec<_> {
             let found = old.differences(next).into_iter();
             found
-                .map(|d| (d.kind, d.title, shown(&d.details)))
+                .map(|d| (d.kind, d.name(), shown(&d.details)))
                 .collect()
         };
         let mut old = chain();
@@ -1964,7 +1980,7 @@ mod tests {
         let details = |old: &Graph, next: &Graph| -> Vec<_> {
             let found = old.differences(next).into_iter();
             found
-                .map(|d| (d.kind, d.title, shown(&d.details)))
+                .map(|d| (d.kind, d.name(), shown(&d.details)))
                 .collect()
         };
         let old = chain();
@@ -2045,7 +2061,7 @@ mod tests {
         let found: Vec<_> = old
             .differences(&next)
             .into_iter()
-            .map(|d| (d.kind, d.title))
+            .map(|d| (d.kind, d.name()))
             .collect();
         let expected = [
             // It no longer needs the task that was removed.
@@ -2156,7 +2172,7 @@ mod tests {
             let next = apply(&old, &edits).unwrap();
             let found = old.differences(&next).into_iter();
             let found: Vec<_> = found
-                .map(|d| (d.kind, d.title, shown(&d.details)))
+                .map(|d| (d.kind, d.name(), shown(&d.details)))
                 .collect();
             let expected: Vec<_> = expected
                 .into_iter()

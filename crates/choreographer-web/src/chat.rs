@@ -2,7 +2,7 @@
 //! only what is new. The text that the planner writes grows many times each second.
 
 use crate::markdown::{self, is_unsafe};
-use crate::messages::{Asked, AskedOption, Author, Message, ToPage, Writing};
+use crate::messages::{Asked, AskedOption, Author, Icon, Message, ToPage, Writing};
 use choreographer_core::doing::doing;
 use choreographer_core::project::{Project, ProjectState};
 use choreographer_core::protocol::{ChatMessage, Event, Opened, PlannerNow, Speaker};
@@ -147,8 +147,14 @@ impl Kept {
             Speaker::Mcp => Author::Agent {},
             Speaker::Event => {
                 let outcome = report::outcome(message.text.lines().next().unwrap_or_default());
-                let symbol = outcome.map_or("\u{b7}", |outcome| outcome.symbol).into();
-                Author::Report { symbol }
+                let icon = outcome.and_then(|outcome| match outcome.symbol {
+                    "\u{2713}" => Some(Icon::Done),
+                    "\u{2717}" => Some(Icon::Failed),
+                    "\u{2013}" => Some(Icon::Cancelled),
+                    "?" => Some(Icon::Answer),
+                    _ => None,
+                });
+                Author::Report { icon }
             }
         };
         let is_report = message.speaker == Speaker::Event;

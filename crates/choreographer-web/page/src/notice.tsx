@@ -10,7 +10,7 @@ export function Notice({ status: [kind, text] }: { status: Status }) {
     <div role="status">
       {isShown && (
         <p class={`${styles.notice} ${kind === "bad" ? styles.bad : ""}`}>
-          <Disc symbol={kind === "bad" ? "✗" : "!"} />
+          <Disc icon={kind === "bad" ? "failed" : "warning"} />
           <span class="can-select">{text}</span>
         </p>
       )}

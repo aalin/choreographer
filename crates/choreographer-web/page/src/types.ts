@@ -1,9 +1,13 @@
 // Made from the Rust types by `bin/build-web`.
 
 export type About = { "type": "proposal", id: ProposalId, } | { "type": "question", work: AssignmentId | null, id: QuestionId, } | { "type": "idea", id: IdeaId, } | { "type": "approach", id: AssignmentId, version: number, } | { "type": "review", id: AssignmentId, } | { "type": "work", id: AssignmentId, };
-export type Agent = { symbol: string,
+export type Agent = { icon: Icon,
 /**
- * Its task and its role.
+ * What it works on, all tasks of a group.
+ */
+tasks: Array<TaskId>,
+/**
+ * Its role, with the title of its work if that has no task.
  */
 name: string,
 /**
@@ -34,17 +38,17 @@ own: string, comment: string, };
 export type Asked = { text: Array<Block>, options: Array<AskedOption>, };
 export type AskedOption = { title: Array<Block>, is_recommended: boolean, };
 export type AssignmentId = number;
-export type Author = { "type": "user", } | { "type": "planner", } | { "type": "agent", } | { "type": "report", symbol: string, };
+export type Author = { "type": "user", } | { "type": "planner", } | { "type": "agent", } | { "type": "report", icon: Icon | null, };
 export type Block = { "type": "paragraph", content: Array<Inline>, } | { "type": "heading",
 /**
  * From 1 to 6.
  */
 level: number, content: Array<Inline>, } | { "type": "code", text: string, } | { "type": "quote", blocks: Array<Block>, } | { "type": "list", items: Array<ListItem>, } | { "type": "table", head: Array<Array<Inline>>, rows: Array<Array<Array<Inline>>>, } | { "type": "rule", };
-export type Change = { kind: ChangeKind, sign: string,
+export type Change = { kind: ChangeKind,
 /**
- * With the number of a task.
+ * Nothing for a milestone.
  */
-title: string, details: Array<ChangeDetail>, };
+task: TaskId | null, title: string, details: Array<ChangeDetail>, };
 export type ChangeDetail = { "type": "line", text: string, } | { "type": "text",
 /**
  * Such as "Specification". The description has none.
@@ -83,6 +87,7 @@ placed: Array<PlacedComment>,
  * On earlier versions of the work.
  */
 earlier: Array<EarlierComment>, } | { "type": "reject_work", project: ProjectId, work: AssignmentId, reason: string, } | { "type": "tell_planner", project: ProjectId, text: string, };
+export type Icon = "working" | "agent_reviews" | "merging" | "on_hold" | "comes_after" | "waits_for_turn" | "needs_instructions" | "done" | "cancelled" | "answer" | "approach" | "review" | "failed" | "plan" | "planner" | "idea" | "draft" | "warning";
 export type IdeaId = number;
 export type Inline = { "type": "text", text: string, } | { "type": "code", text: string, } | { "type": "emphasis", content: Array<Inline>, } | { "type": "strong", content: Array<Inline>, } | { "type": "strikethrough", content: Array<Inline>, } | { "type": "link", address: string, content: Array<Inline>, };
 export type Item = {
@@ -93,11 +98,11 @@ task: TaskId | null,
 /**
  * Nothing until the work on the task has started.
  */
-work: AssignmentId | null, title: string, symbol: string,
+work: AssignmentId | null, title: string, icon: Icon,
 /**
  * What its state is called.
  */
-words: string, };
+words: Array<Words>, };
 export type Line = { kind: LineKind,
 /**
  * In the new file, or in the old one if it was removed.
@@ -148,7 +153,11 @@ is_unfinished: boolean,
  * What the user wrote, so that the page recognises what it has sent.
  */
 source: string | null, };
-export type Need = { symbol: string, words: string, title: string,
+export type Need = { icon: Icon, words: string,
+/**
+ * The tasks of the work that it is about. Often none.
+ */
+tasks: Array<TaskId>, title: string,
 /**
  * What the user decides about. A note about the project has none.
  */
@@ -156,9 +165,9 @@ about: About | null, };
 export type NoDaemon = "not_running" | "incompatible";
 export type OpenApproach = { work: AssignmentId, version: number,
 /**
- * The task with its number and title.
+ * The title of the work.
  */
-from: string, text: Array<Block>,
+from: string, tasks: Array<TaskId>, text: Array<Block>,
 /**
  * Often none.
  */
@@ -186,18 +195,22 @@ export type OpenQuestion = {
  */
 work: AssignmentId | null, id: QuestionId,
 /**
- * The planner, or the task with its number and title.
+ * The planner, or the title of the work.
  */
-from: string,
+from: string, tasks: Array<TaskId>,
 /**
  * All of them are answered together.
  */
 parts: Array<QuestionPart>, };
 export type OpenReview = { work: AssignmentId,
 /**
- * The task with its number and title.
+ * The title of the work.
  */
-from: string, why: WhyToLook | null, summary: Array<Block>,
+from: string,
+/**
+ * A rejection puts them on hold.
+ */
+tasks: Array<TaskId>, why: WhyToLook | null, summary: Array<Block>,
 /**
  * Only for a group: what became of each task.
  */
@@ -205,11 +218,7 @@ results: Array<TaskOutcome>,
 /**
  * What the worker has read during the work, the oldest first.
  */
-told: Array<Told>,
-/**
- * How many tasks a rejection puts on hold.
- */
-tasks: number, };
+told: Array<Told>, };
 export type Overview = {
 /**
  * The most important first.
@@ -333,11 +342,11 @@ export type Steps = {
  */
 number: number, count: number, };
 export type TaskId = number;
-export type TaskOutcome = {
+export type TaskOutcome = { task: TaskId,
 /**
- * With its number and title.
+ * Empty if the plan does not have it any more.
  */
-task: string, symbol: string,
+title: string, icon: Icon,
 /**
  * Such as "not done".
  */
@@ -387,6 +396,7 @@ micro_usd: number,
 is_minimum: boolean, };
 export type Weight = "note" | "warning" | "problem";
 export type WhyToLook = { text: string, weight: Weight, };
+export type Words = { "type": "text", text: string, } | { "type": "tasks", tasks: Array<TaskId>, };
 export type Writing = {
 /**
  * How many blocks of what the page has stay. The others are replaced by `blocks`.

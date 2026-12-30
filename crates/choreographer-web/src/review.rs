@@ -3,16 +3,16 @@
 
 use crate::markdown;
 use crate::messages::{
-    ChangedFile, EarlierComment, Line, LineKind, OpenReview, PlacedComment, TaskOutcome, ToPage,
-    Told, WhyToLook,
+    ChangedFile, EarlierComment, Icon, Line, LineKind, OpenReview, PlacedComment, TaskOutcome,
+    ToPage, Told, WhyToLook,
 };
 use choreographer_core::assignment::{Assignment, Review, TaskResult};
 use choreographer_core::comments::{self, Comment, Place};
 use choreographer_core::diff::{self, Kind, Row};
-use choreographer_core::graph::{Author, Graph};
+use choreographer_core::graph::{Author, Graph, TaskId};
 
-/// `from` is its name with the numbers of its tasks, and `tasks` says how many it has.
-pub fn open(work: &Assignment, from: String, tasks: usize, graph: &Graph) -> OpenReview {
+/// `tasks` are those of the work.
+pub fn open(work: &Assignment, tasks: Vec<TaskId>, graph: &Graph) -> OpenReview {
     let why = work.why_to_look();
     let read = work.messages.iter().filter(|m| m.delivered_at.is_some());
     let told = read.map(|message| Told {
@@ -27,30 +27,28 @@ pub fn open(work: &Assignment, from: String, tasks: usize, graph: &Graph) -> Ope
     let results = work.group.iter().map(|member| {
         let mut known = graph.tasks.iter();
         let task = known.find(|task| task.id == member.task);
-        let (symbol, words) = match member.result {
-            Some(result @ TaskResult::Done) => ("\u{2713}", result.to_string()),
-            Some(result @ TaskResult::NotNecessary) => ("\u{2013}", result.to_string()),
-            Some(result @ TaskResult::NotDone) => ("!", result.to_string()),
-            None => ("?", "no result".into()),
+        let (icon, words) = match member.result {
+            Some(result @ TaskResult::Done) => (Icon::Done, result.to_string()),
+            Some(result @ TaskResult::NotNecessary) => (Icon::Cancelled, result.to_string()),
+            Some(result @ TaskResult::NotDone) => (Icon::Warning, result.to_string()),
+            None => (Icon::Warning, "no result".into()),
         };
         TaskOutcome {
-            task: match task {
-                Some(task) => format!("{} {}", task.id.0, task.title),
-                None => member.task.0.to_string(),
-            },
-            symbol: symbol.into(),
+            task: member.task,
+            title: task.map(|task| task.title.clone()).unwrap_or_default(),
+            icon,
             words,
             reason: member.reason.clone(),
         }
     });
     OpenReview {
         work: work.id,
-        from,
+        from: work.title.clone(),
+        tasks,
         why: why.map(|(text, weight)| WhyToLook { text, weight }),
         summary: markdown::parse(work.summary.as_deref().unwrap_or_default()),
         results: results.collect(),
         told: told.collect(),
-        tasks,
     }
 }
 

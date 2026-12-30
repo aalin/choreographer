@@ -1,7 +1,72 @@
-// The signs on buttons. Their size and color come from the button.
+// All icons of the page. They are lines on a grid of 24 with the same weight, and take the color of
+// the text around them. Words next to an icon always say the same.
 
-const icon = (path: string) => () => <svg viewBox="0 0 24 24" aria-hidden="true"><path d={path} /></svg>;
+import type { JSX } from "preact";
+import type { ChangeKind, Icon } from "./types";
 
-export const PauseIcon = icon("M6 4h4v16H6zM14 4h4v16h-4z");
-export const CommentIcon = icon("M4 4h16v12h-9l-5 4.5V16H4z");
-export const GoOnIcon = icon("M7 4l13 8-13 8z");
+const draw = (path: string, isFilled = false) => () => (
+  <svg
+    viewBox="0 0 24 24"
+    width="18"
+    height="18"
+    fill={isFilled ? "currentColor" : "none"}
+    stroke="currentColor"
+    stroke-width="3"
+    stroke-linecap="round"
+    stroke-linejoin="round"
+    aria-hidden="true"
+  >
+    <path d={path} />
+  </svg>
+);
+
+export const PauseIcon = draw("M8.5 5.5v13M15.5 5.5v13");
+// A speech bubble.
+export const CommentIcon = draw("M4.5 5h15v10.5H12l-4.5 4v-4h-3z");
+export const GoOnIcon = draw("M8 5.5l10 6.5-10 6.5z", true);
+export const TickIcon = draw("M5 12.5l4.5 4.5L19 7.5");
+export const CrossIcon = draw("M6.5 6.5l11 11M17.5 6.5l-11 11");
+
+const MinusIcon = draw("M6 12h12");
+const PlusIcon = draw("M12 5.5v13M5.5 12h13");
+const PencilIcon = draw("M5 19l1-4.5L15.5 5l3.5 3.5L9.5 18z");
+
+/** How something looks. `Disc` has it as an area, and `colorOf` as a text. */
+export type Look = "good" | "bad" | "working" | "you" | "rest" | "hold";
+
+/** What a disc can show: also what a proposal does with a task. */
+export type Sign = Icon | ChangeKind;
+
+export const SIGNS: Record<Sign, [Look, () => JSX.Element]> = {
+  // A wrench.
+  working: ["working", draw("M15.5 4a4.7 4.7 0 1 0 4.5 4.5M12 12l-6.5 6.5")],
+  // A magnifier.
+  agent_reviews: ["working", draw("M10.5 5a5.5 5.5 0 1 0 0 11a5.5 5.5 0 1 0 0-11M15 15l4.5 4.5")],
+  // Two lines that become one.
+  merging: ["working", draw("M6 4.5c0 5 6 4.5 6 9.5v6M18 4.5c0 5-6 4.5-6 9.5")],
+  on_hold: ["hold", PauseIcon],
+  comes_after: ["rest", draw("M6 5v5a4 4 0 0 0 4 4h8M14 9.5l4.5 4.5-4.5 4.5")],
+  // An hourglass.
+  waits_for_turn: ["rest", draw("M7 5h10L7 19h10z")],
+  // Lines of a text whose end is missing.
+  needs_instructions: ["rest", draw("M5.5 7h13M5.5 12h13M5.5 17h5")],
+  done: ["good", TickIcon],
+  cancelled: ["rest", MinusIcon],
+  answer: ["you", draw("M8 8.5a4 4 0 1 1 6.2 3.3c-1.5 1-2.2 1.5-2.2 2.7M12 19.5h.01")],
+  // A signpost.
+  approach: ["you", draw("M5 5h10.5l4 4-4 4H5zM11 13v6.5")],
+  // An eye.
+  review: ["you", draw("M3 12c3-4.5 6-6.5 9-6.5s6 2 9 6.5c-3 4.5-6 6.5-9 6.5s-6-2-9-6.5zM12 12h.01")],
+  failed: ["bad", CrossIcon],
+  // A folded map.
+  plan: ["you", draw("M3.5 6.5l5.5-2 6 2.5 5.5-2v12.5l-5.5 2-6-2.5-5.5 2zM9 5v12M15 7v12")],
+  planner: ["you", CommentIcon],
+  // A light bulb.
+  idea: ["you", draw("M9.5 15.5c-2-1.2-3.2-3-3.2-5.2a5.7 5.7 0 0 1 11.4 0c0 2.2-1.2 4-3.2 5.2zM10.5 20h3")],
+  // A sheet of paper.
+  draft: ["you", draw("M6.5 4.5H13l4.5 4.5v10.5h-11zM10.5 14.5h3")],
+  warning: ["you", draw("M12 5v8M12 18.5h.01")],
+  added: ["good", PlusIcon],
+  changed: ["working", PencilIcon],
+  removed: ["bad", MinusIcon],
+};
