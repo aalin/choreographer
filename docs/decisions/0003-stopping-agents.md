@@ -14,3 +14,4 @@ Tested on 2026-12-28 with Claude Code 2.1.358 and codex-cli 0.180.0 on macOS, wh
 - Before stopping an agent, record all of its descendants. Send SIGINT to the agent, wait, then terminate whatever is left of that list.
 - Save the process ID and start time of the agent, so that a restarted daemon can recognise it safely.
 - A process that detached and lost its parent cannot be found this way. Mark each run in its environment, and look for that mark when a slot is cleaned.
+- If supervising an agent fails, for example because the disk is full, stop it at once: record its processes, kill its group, then terminate the rest of that list. Killing the group works without `ps`, but processes that detached can then go on, which is logged.
