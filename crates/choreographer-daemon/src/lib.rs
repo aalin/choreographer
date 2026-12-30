@@ -11,6 +11,7 @@ mod decisions;
 mod history;
 mod idea;
 mod images;
+pub mod init;
 mod instructions;
 mod pause;
 mod planner;

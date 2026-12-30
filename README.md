@@ -20,6 +20,8 @@ choreographer
 
 If the directory cannot be opened, the screen says why and shows the commands that help. Run them in another terminal, then press `r` to try again.
 
+`choreographer init` in the project writes a first `choreographer.toml`, with the settings that fit its files. It is optional.
+
 - `m` writes to the planner. It proposes a plan. `o` shows the proposal, and `a` accepts it.
 - The top of the screen says what goes on. **NEEDS YOU** has a button for every decision that waits for you. It pulses softly while something waits, flashes when something new arrives, and stays still while you have one of the decisions open or write a text. It only does so with 24-bit colors. **NOW** says what each running agent does, or why nothing runs. For a worker that reports its progress this is its current step, such as `Task 3: 3/6 Write the tests`. If a worker is free although there are tasks to start, it also says why. Click an item to go there. If not all fit, `+2 more` shows the others.
 - The symbol of a task says whether it needs you: `?` a question, `◆` an approach or a review and `✗` a failure do. `●` goes on by itself, `○` waits, `■` is on hold or paused and `✓` is done. The words next to it say what for. While an agent works, its sign turns: `◐`. It stands still as `●` while the agent waits, for example for its turn to run a heavy command, and while another window has the focus.
@@ -156,7 +158,7 @@ Turn notifications off with `notifications = false` in `~/.config/choreographer/
 
 ## Settings
 
-`choreographer.toml` in the project. All settings are optional, and you are asked before new commands run.
+`choreographer.toml` in the project. `choreographer init` writes a first one with the settings that fit the project. All settings are optional, and you are asked before new commands run.
 
 ```toml
 max_workers = 3

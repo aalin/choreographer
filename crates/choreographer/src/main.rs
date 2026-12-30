@@ -45,6 +45,8 @@ enum Action {
         /// Where the project was before
         from: PathBuf,
     },
+    /// Write a first choreographer.toml in this project
+    Init,
     /// Bring all merged work into the main branch
     Promote,
     /// Show the plan of this project as Markdown
@@ -114,6 +116,18 @@ fn run(cli: Cli) -> Result<()> {
                     description,
                 },
             )
+        }
+        Some(Action::Init) => {
+            let created = choreographer_daemon::init::init(&path()?)?;
+            println!("Created {}", created.path.display());
+            if created.checks.is_empty() {
+                println!("No checks were recognised. Add yours under [checks].");
+            } else {
+                println!("Checks: {}", created.checks.join(", "));
+                println!("Run them once by hand to see that they pass on the current code.");
+            }
+            println!("Choreographer asks before it runs new commands from this file.");
+            Ok(())
         }
         Some(Action::Promote) => {
             println!("{}", choreographer_daemon::promote::promote_all(&path()?)?);
