@@ -68,12 +68,13 @@ export function PlanMap({ project, agents: known, sections, isCurrent, onShow }:
                   </PageLink>
                 </h2>
               )}
-            {finished.length > 0 && <Finished section={section} />}
+            {finished.length > 0 && <Finished project={project} section={section} />}
             <ul>
               {sketched(null)}
               {open.map((item) => [
                 <Stop
                   key={keyOf(item)}
+                  project={project}
                   item={item}
                   agent={agents.find(({ work, task }) => work !== null && work === item.work && task !== null)}
                   isCurrent={isCurrent}
@@ -108,16 +109,26 @@ function StopDisc({ children }: { children: ComponentChildren }) {
   return <span class={styles.disc} data-disc>{children}</span>;
 }
 
-function Title({ task, title }: { task: TaskId | null; title: string }) {
+type TitleProps = {
+  task: TaskId | null;
+  title: string;
+  /** Its details open with a tap anywhere on the stop. */
+  project?: ProjectId;
+};
+
+function Title({ task, title, project }: TitleProps) {
+  const content = <>{task !== null && <TaskNumbers tasks={[task]} />}{title}</>;
   return (
     <p class={styles.title}>
-      {task !== null && <TaskNumbers tasks={[task]} />}
-      {title}
+      {project !== undefined && task !== null
+        ? <PageLink class={styles.whole} to={{ project, task }}>{content}</PageLink>
+        : content}
     </p>
   );
 }
 
 type StopProps = {
+  project: ProjectId;
   item: Item;
   /** Who works on it now. For a group, this is shown at the first of its tasks. */
   agent: Agent | undefined;
@@ -126,7 +137,7 @@ type StopProps = {
   onShow: (task: TaskId) => void;
 };
 
-function Stop({ item, agent, isCurrent, canShow, onShow }: StopProps) {
+function Stop({ project, item, agent, isCurrent, canShow, onShow }: StopProps) {
   const { icon, work, task, title, words } = item;
   const stop = useRef<HTMLLIElement>(null);
   const [look] = SIGNS[icon];
@@ -144,7 +155,7 @@ function Stop({ item, agent, isCurrent, canShow, onShow }: StopProps) {
       <Track look={look} isMoving={isMoving} />
       <div class={styles.body}>
         <StopDisc><Disc icon={icon} /></StopDisc>
-        <Title task={task} title={title} />
+        <Title task={task} title={title} project={project} />
         {agent && isFirst
           ? (
             <>
@@ -179,7 +190,7 @@ function StepBar({ steps: { number, count }, isMoving }: { steps: Steps; isMovin
 }
 
 /** Nothing here sets `open`, so what the user has opened stays open. */
-function Finished({ section }: { section: Section }) {
+function Finished({ project, section }: { project: ProjectId; section: Section }) {
   const { finished } = section;
   return (
     <div class={styles.stop}>
@@ -193,7 +204,7 @@ function Finished({ section }: { section: Section }) {
           {finished.map((item) => (
             <li key={keyOf(item)} class={`${styles.body} ${styles.small}`} data-work={item.work ?? undefined}>
               <StopDisc><Disc icon={item.icon} isSmall /></StopDisc>
-              <Title task={item.task} title={item.title} />
+              <Title task={item.task} title={item.title} project={project} />
             </li>
           ))}
         </ul>

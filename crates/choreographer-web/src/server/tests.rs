@@ -448,6 +448,11 @@ impl Shared {
                     checks: Vec::new(),
                     diff: String::new(),
                 })),
+                "activity" => Reply::Activity {
+                    assignment: AssignmentId(14),
+                    entries: Vec::new(),
+                    since: None,
+                },
                 "approve" | "request_changes" => {
                     assert_eq!(request["commit"], "abc");
                     Reply::Done
@@ -651,7 +656,10 @@ fn decisions_are_only_about_what_is_in_the_project() {
     page.wait_for(|message| matches!(message, ToPage::Tasks { sections } if !sections.is_empty()));
 
     let plan = serde_json::from_value(json!({
-        "revision": 2, "graph": { "milestones": [], "tasks": [] }, "states": [],
+        "revision": 2, "states": [], "graph": { "milestones": [], "tasks": [{
+            "id": 5, "milestone": null, "title": "Ship", "description": "", "specification": null,
+            "depends_on": [],
+        }] },
         "proposals": [{
             "id": 8, "author": "planner", "reason": "Pay", "edits": [], "revision": 2,
             "result": { "Err": "It is old" },
@@ -715,6 +723,20 @@ fn decisions_are_only_about_what_is_in_the_project() {
         assert!(matches!(refused, ToPage::Failed { .. }));
     }
     assert!(matches!(read(3, 14), ToPage::Review { commit, .. } if commit == "abc"));
+    let output = |project: i64, work: i64| {
+        server.ask_with(&json!({ "type": "read_output", "project": project, "work": work }))
+    };
+    for refused in [output(3, 15), output(4, 14)] {
+        assert!(matches!(refused, ToPage::Failed { .. }));
+    }
+    assert!(matches!(output(3, 14), ToPage::Output { .. }));
+    let task = |project: i64, task: i64| {
+        server.ask_with(&json!({ "type": "read_task", "project": project, "task": task }))
+    };
+    for refused in [task(3, 6), task(4, 5)] {
+        assert!(matches!(refused, ToPage::Failed { .. }));
+    }
+    assert!(matches!(task(3, 5), ToPage::Task { details } if details.task.0 == 5));
     let commands = [
         "open /code/shop",
         "answer work 14",
@@ -731,6 +753,7 @@ fn decisions_are_only_about_what_is_in_the_project() {
         "read_review work 14",
         "read_review work 14",
         "read_review work 14",
+        "activity work 14",
     ];
     assert_eq!(daemon.end(), commands);
 }

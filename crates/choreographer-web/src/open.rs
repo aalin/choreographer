@@ -3,13 +3,14 @@
 
 use crate::chat::{self, Chat};
 use crate::daemon;
-use crate::messages::ToPage;
+use crate::details;
+use crate::messages::{TaskDetails, ToPage};
 use crate::overview::{Kept, Shown};
 use choreographer_client::{Client, Paths};
 use choreographer_core::assignment::AssignmentId;
-use choreographer_core::graph::ProposalId;
+use choreographer_core::graph::{ProposalId, TaskId};
 use choreographer_core::project::{Project, ProjectId, ProjectState};
-use choreographer_core::protocol::{Command, Reply, ServerMessage};
+use choreographer_core::protocol::{Command, Event, Reply, ServerMessage};
 use std::borrow::Cow;
 use std::collections::BTreeMap;
 use std::convert::Infallible;
@@ -29,6 +30,9 @@ pub struct OpenProjects(Mutex<BTreeMap<ProjectId, Arc<OpenProject>>>);
 pub struct OpenProject {
     now: Mutex<Now>,
     changed: Condvar,
+    /// What `now` was made from, for what a page reads on request. Nothing if the project is not
+    /// open.
+    kept: Mutex<Option<Kept>>,
 }
 
 /// The conversation is on its own, because it changes much more often than the rest. A copy costs
@@ -83,6 +87,7 @@ impl OpenProjects {
             let open = Arc::new(OpenProject {
                 now: Mutex::new(not_open(project)),
                 changed: Condvar::new(),
+                kept: Mutex::default(),
             });
             let (kept, paths) = (open.clone(), paths.clone());
             thread::spawn(move || kept.keep(id, &paths, tell));
@@ -126,6 +131,12 @@ impl OpenProject {
         self.now.lock().unwrap().shown.has_proposal(proposal)
     }
 
+    /// Nothing if the task is not in the plan, or the project is not open.
+    pub fn task(&self, task: TaskId) -> Option<TaskDetails> {
+        let kept = self.kept.lock().unwrap();
+        details::task(kept.as_ref()?.known(), task)
+    }
+
     fn show(&self, now: Now) {
         *self.now.lock().unwrap() = now;
         self.changed.notify_all();
@@ -149,6 +160,7 @@ impl OpenProject {
                     ));
                 }
             });
+            *self.kept.lock().unwrap() = None;
             self.show(problem.into());
             thread::sleep(LOOK_AGAIN);
         }
@@ -169,13 +181,14 @@ impl OpenProject {
         };
         let mut opened = *opened;
         let mut chat = chat::Kept::new(&mut opened);
-        let mut kept = Kept::new(opened);
+        let kept = Kept::new(opened);
         on_open(kept.project());
-        let now = |kept: &Kept, chat: &chat::Kept| Now {
-            shown: Arc::new(kept.shown()),
+        let shown = Arc::new(kept.shown());
+        *self.kept.lock().unwrap() = Some(kept);
+        self.show(Now {
+            shown,
             chat: chat.shown(),
-        };
-        self.show(now(&kept, &chat));
+        });
         // This drops the events from before the reply, which are already part of it.
         let (_sender, mut events) = client.split();
         loop {
@@ -184,12 +197,22 @@ impl OpenProject {
                 continue;
             };
             let is_chat_new = chat.apply(&event);
-            if kept.apply(*event) {
-                self.show(now(&kept, &chat));
+            if let Some(new) = self.apply(*event) {
+                self.show(Now {
+                    shown: Arc::new(new),
+                    chat: chat.shown(),
+                });
             } else if is_chat_new {
                 self.show_chat(chat.shown());
             }
         }
+    }
+
+    /// Returns what the pages show now, if they may have to hear of it.
+    fn apply(&self, event: Event) -> Option<Shown> {
+        let mut kept = self.kept.lock().unwrap();
+        let kept = kept.as_mut()?;
+        kept.apply(event).then(|| kept.shown())
     }
 
     /// To open a stopped project would start it, and only the user may do that. So this reads the
@@ -222,7 +245,6 @@ fn not_open(project: Project) -> Now {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use choreographer_core::protocol::Event;
 
     #[test]
     fn only_a_stopped_project_is_not_opened() {
@@ -263,6 +285,7 @@ mod tests {
         let project = OpenProject {
             now: Mutex::new(before.clone()),
             changed: Condvar::new(),
+            kept: Mutex::default(),
         };
         let text = " two".into();
         assert!(chat.apply(&Event::PlannerText { from: 3, text }));

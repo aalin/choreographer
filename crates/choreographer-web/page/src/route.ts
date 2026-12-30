@@ -3,7 +3,7 @@
 // leaves it. A new kind of sheet needs a field in `Route` here, and its place in `project.tsx`.
 
 import { useEffect, useState } from "preact/hooks";
-import type { AssignmentId, ProjectId, ProposalId, QuestionId } from "./types";
+import type { AssignmentId, ProjectId, ProposalId, QuestionId, TaskId } from "./types";
 
 /** A question of the planner, or of the worker on `work`. */
 export type QuestionPlace = { work: AssignmentId | null; id: QuestionId };
@@ -20,6 +20,8 @@ export type Route = {
   approach?: ApproachPlace;
   /** Finished work. */
   review?: AssignmentId;
+  /** The details of a task. */
+  task?: TaskId;
 };
 
 const CHANGED = "route-changed";
@@ -38,6 +40,8 @@ function current(): Route {
   if (proposal !== undefined) return { ...place, proposal };
   const review = number("review");
   if (review !== undefined) return { ...place, review };
+  const task = number("task");
+  if (task !== undefined) return { ...place, task };
   const version = number("approach");
   if (version !== undefined && work !== undefined) return { ...place, approach: { work, version } };
   const id = number("question");
@@ -98,11 +102,12 @@ export function useRoute(): Route {
   return route;
 }
 
-export function addressOf({ project, isPlanner, question, proposal, approach, review }: Route): string {
+export function addressOf({ project, isPlanner, question, proposal, approach, review, task }: Route): string {
   if (project === undefined) return location.pathname;
   const address = `#project=${project}${isPlanner ? "&planner" : ""}`;
   if (proposal !== undefined) return `${address}&proposal=${proposal}`;
   if (review !== undefined) return `${address}&review=${review}`;
+  if (task !== undefined) return `${address}&task=${task}`;
   if (approach) return `${address}&work=${approach.work}&approach=${approach.version}`;
   if (!question) return address;
   const work = question.work === null ? "" : `&work=${question.work}`;

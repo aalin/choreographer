@@ -63,7 +63,7 @@ function NeedCard({ card, to }: { card: Card; to: Route | undefined }) {
 }
 
 /** Where the user decides about this. Nothing if the page cannot do that yet. */
-function sheetOf(project: ProjectId, { about }: Need): Route | undefined {
+export function sheetOf(project: ProjectId, { about }: Need): Route | undefined {
   switch (about?.type) {
     case "question":
       return { project, question: { work: about.work, id: about.id } };

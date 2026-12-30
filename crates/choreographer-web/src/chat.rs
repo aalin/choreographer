@@ -251,7 +251,7 @@ fn asked(part: &Part) -> Asked {
 }
 
 /// One line with at most so many characters.
-fn cut(text: &str, length: usize) -> String {
+pub fn cut(text: &str, length: usize) -> String {
     let text = text.replace(|c| c == '\n' || is_unsafe(c), " ");
     if text.chars().count() <= length {
         return text;

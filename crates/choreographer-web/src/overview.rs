@@ -160,7 +160,7 @@ impl Kept {
         }
     }
 
-    fn known(&self) -> Known<'_> {
+    pub fn known(&self) -> Known<'_> {
         Known {
             project: Some(&self.project),
             plan: &self.plan,

@@ -2,6 +2,7 @@
 
 mod chat;
 mod daemon;
+mod details;
 mod devices;
 mod guard;
 mod map;

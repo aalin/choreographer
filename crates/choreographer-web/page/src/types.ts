@@ -44,6 +44,7 @@ export type Block = { "type": "paragraph", content: Array<Inline>, } | { "type":
  * From 1 to 6.
  */
 level: number, content: Array<Inline>, } | { "type": "code", text: string, } | { "type": "quote", blocks: Array<Block>, } | { "type": "list", items: Array<ListItem>, } | { "type": "table", head: Array<Array<Inline>>, rows: Array<Array<Array<Inline>>>, } | { "type": "rule", };
+export type CallState = "running" | "worked" | "failed" | "unfinished";
 export type Change = { kind: ChangeKind,
 /**
  * Nothing for a milestone.
@@ -74,7 +75,12 @@ file: string,
  * Like [`Line::number`]. Nothing for the whole file.
  */
 number: number | null, is_removed: boolean, text: string, };
-export type FromPage = { "type": "list_projects", } | { "type": "open_project", project: ProjectId, } | { "type": "pause_project", project: ProjectId, } | { "type": "resume_project", project: ProjectId, } | { "type": "answer_question", project: ProjectId, work: AssignmentId | null, question: QuestionId, answers: Array<Answer>, } | { "type": "dismiss_question", project: ProjectId, question: QuestionId, } | { "type": "accept_proposal", project: ProjectId, proposal: ProposalId, revision: number, } | { "type": "reject_proposal", project: ProjectId, proposal: ProposalId, comment: string, } | { "type": "approve_approach", project: ProjectId, work: AssignmentId, version: number, answers: Array<Answer>, } | { "type": "comment_approach", project: ProjectId, work: AssignmentId, version: number, comment: string, answers: Array<Answer>, } | { "type": "read_review", project: ProjectId, work: AssignmentId, } | { "type": "approve_work", project: ProjectId, work: AssignmentId, commit: string, } | { "type": "request_changes", project: ProjectId, work: AssignmentId, commit: string,
+export type Entry = {
+/**
+ * Stays the same when the entry changes.
+ */
+id: string, said: Said, };
+export type FromPage = { "type": "list_projects", } | { "type": "open_project", project: ProjectId, } | { "type": "pause_project", project: ProjectId, } | { "type": "resume_project", project: ProjectId, } | { "type": "answer_question", project: ProjectId, work: AssignmentId | null, question: QuestionId, answers: Array<Answer>, } | { "type": "dismiss_question", project: ProjectId, question: QuestionId, } | { "type": "accept_proposal", project: ProjectId, proposal: ProposalId, revision: number, } | { "type": "reject_proposal", project: ProjectId, proposal: ProposalId, comment: string, } | { "type": "approve_approach", project: ProjectId, work: AssignmentId, version: number, answers: Array<Answer>, } | { "type": "comment_approach", project: ProjectId, work: AssignmentId, version: number, comment: string, answers: Array<Answer>, } | { "type": "read_review", project: ProjectId, work: AssignmentId, } | { "type": "read_task", project: ProjectId, task: TaskId, } | { "type": "read_output", project: ProjectId, work: AssignmentId, } | { "type": "approve_work", project: ProjectId, work: AssignmentId, commit: string, } | { "type": "request_changes", project: ProjectId, work: AssignmentId, commit: string,
 /**
  * About the work as a whole. May be empty if there are others.
  */
@@ -320,6 +326,19 @@ who: string,
  * Can be empty.
  */
 reason: Array<Block>, };
+export type Said = { "type": "text", text: Array<Block>, } | { "type": "line",
+/**
+ * Such as "runs cargo test".
+ */
+words: string,
+/**
+ * In a few words, if there is any.
+ */
+result: string | null,
+/**
+ * Nothing if it cannot fail, such as a note.
+ */
+state: CallState | null, };
 export type Section = {
 /**
  * Stays the same while its content changes.
@@ -347,6 +366,51 @@ export type Steps = {
  * The one that it is at now, counted from 1.
  */
 number: number, count: number, };
+export type TaskDetails = { task: TaskId, milestone: string | null,
+/**
+ * These have to be done first.
+ */
+waits_for: Array<TaskId>,
+/**
+ * These come after it.
+ */
+needed_by: Array<TaskId>,
+/**
+ * Nothing until it has started.
+ */
+work: AssignmentId | null,
+/**
+ * An agent or a merge works on it now, so there is new output.
+ */
+is_running: boolean,
+/**
+ * Only while a worker works on it, and often none.
+ */
+steps: Array<string>,
+/**
+ * How many of them are finished.
+ */
+steps_done: number, has_failed: boolean,
+/**
+ * What became of this task of a group, such as "not necessary: it was there already".
+ */
+result: string | null,
+/**
+ * Of finished work, or why it has failed.
+ */
+summary: Array<Block>, description: Array<Block>,
+/**
+ * Empty until the planner has written it.
+ */
+specification: Array<Block>,
+/**
+ * Their names.
+ */
+images: Array<string>,
+/**
+ * Which model was chosen for it, by whom and why.
+ */
+model: string | null, group: Together | null, };
 export type TaskId = number;
 export type TaskOutcome = { task: TaskId,
 /**
@@ -377,7 +441,7 @@ checks: Array<Check>,
 /**
  * Such as "3 files, 12 lines added, 4 removed".
  */
-total: string, files: Array<ChangedFile>, } | { "type": "conversation",
+total: string, files: Array<ChangedFile>, } | { "type": "task", details: TaskDetails, } | { "type": "output", entries: Array<Entry>, } | { "type": "conversation",
 /**
  * All messages, or only those that are new or have changed.
  */
@@ -390,6 +454,11 @@ read: number,
  * What the planner does, if it works and writes nothing.
  */
 does: string | null, writing: Writing, } | { "type": "done", } | { "type": "no_daemon", reason: NoDaemon, } | { "type": "failed", message: string, };
+export type Together = { tasks: Array<TaskId>,
+/**
+ * What they have in common. Can be empty.
+ */
+text: string, };
 export type Told = { who: string, text: Array<Block>, };
 export type Usage = {
 /**

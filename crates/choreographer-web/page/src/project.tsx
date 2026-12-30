@@ -1,6 +1,7 @@
 import { useEffect, useRef } from "preact/hooks";
 import { ApproachSheet } from "./approach";
 import { useDecided } from "./decided";
+import { TaskSheet } from "./details";
 import { type Heard, useLive } from "./live";
 import { PlanMap } from "./map";
 import { Notice } from "./notice";
@@ -110,6 +111,16 @@ export function ProjectPage({ id, isOpen, isShown, route, onCount, onPlanning, o
           {...{ frame, project, isCurrent, decide }}
           place={sheet.approach}
           approaches={heard.approaches}
+        />
+      )}
+      {project && sheet?.task !== undefined && (
+        // The same for all tasks, because one leads to another.
+        <TaskSheet
+          key="task"
+          {...{ frame, project, isCurrent, cards }}
+          task={sheet.task}
+          sections={heard.sections}
+          overview={overview}
         />
       )}
       {project && sheet?.review !== undefined && (

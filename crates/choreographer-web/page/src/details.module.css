@@ -1,0 +1,203 @@
+.milestone {
+  color: var(--quiet);
+  font-size: 0.9375rem;
+  font-weight: 600;
+}
+
+.state {
+  margin-top: 0.15rem;
+  font-weight: 600;
+}
+
+.part {
+  margin-top: 1.5rem;
+}
+
+.part h2 {
+  margin-bottom: 0.5rem;
+  font-size: 1.125rem;
+}
+
+.note {
+  margin-bottom: 0.5rem;
+  font-weight: 600;
+}
+
+/* The dot is in the middle of the first line. */
+.task {
+  display: flex;
+  gap: 0.6rem;
+  align-items: flex-start;
+  width: 100%;
+  min-height: 48px;
+  margin-bottom: 0.4rem;
+  padding: 0.7rem 2.25rem 0.7rem 0.9rem;
+  border-radius: 12px;
+  background: var(--raised);
+}
+
+.task > :first-child:not(:last-child) {
+  margin-top: 0.15rem;
+}
+
+.other {
+  position: relative;
+}
+
+.other::after {
+  position: absolute;
+  top: calc(50% - 0.6875rem);
+  right: 1rem;
+  color: var(--accent);
+  font-size: 1.375rem;
+  line-height: 1;
+  content: "›";
+}
+
+/* A line with a dot for each step, like that of a stop in the plan. */
+.step {
+  position: relative;
+  padding: 0 0 0.55rem 1.6rem;
+}
+
+.step::before {
+  position: absolute;
+  z-index: 1;
+  top: 0.3rem;
+  left: 0;
+  width: 14px;
+  height: 14px;
+  border: 3px solid var(--working-text);
+  border-radius: 50%;
+  background: var(--sheet);
+  content: "";
+}
+
+.step:not(:last-child)::after {
+  position: absolute;
+  top: 0.5rem;
+  bottom: -0.5rem;
+  left: 5.5px;
+  width: 3px;
+  background: var(--working-text);
+  content: "";
+}
+
+.done::before {
+  background: var(--working-text);
+}
+
+.at {
+  font-weight: 600;
+}
+
+.at::before {
+  background: var(--working);
+}
+
+.word {
+  color: var(--quiet);
+  font-size: 0.875rem;
+  font-weight: 400;
+}
+
+.at .word {
+  color: var(--working-text);
+  font-weight: 700;
+}
+
+/* At its ends, the finger goes on with the sheet. */
+.output {
+  max-height: 46dvh;
+  padding: 0.7rem 0.9rem;
+  overflow-y: auto;
+  border-radius: 12px;
+  background: var(--raised);
+  font-size: 0.9375rem;
+}
+
+/* The background of code is that of the box otherwise. */
+.output pre {
+  background: var(--sheet);
+}
+
+.said:not(:first-child),
+.said + .call {
+  margin-top: 0.6rem;
+}
+
+/* What was done gives way to its result. */
+.call {
+  display: flex;
+  gap: 0.6rem;
+  justify-content: space-between;
+  padding: 0.1rem 0 0.1rem 1rem;
+  position: relative;
+}
+
+.call::before {
+  position: absolute;
+  top: 0.55rem;
+  left: 0;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--mark, transparent);
+  content: "";
+}
+
+.what,
+.result {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.what {
+  flex: 1 1 8rem;
+  min-width: 0;
+}
+
+.what::first-letter {
+  text-transform: uppercase;
+}
+
+.result {
+  flex: 0 1 auto;
+  max-width: 50%;
+  color: var(--quiet);
+}
+
+.running {
+  --mark: var(--working-text);
+  color: var(--working-text);
+}
+
+.worked {
+  --mark: var(--good-text);
+}
+
+.failed {
+  --mark: var(--bad-text);
+}
+
+.failed .result {
+  color: var(--bad-text);
+  font-weight: 600;
+}
+
+.unfinished {
+  --mark: var(--you-text);
+}
+
+.newest {
+  min-height: 44px;
+  padding: 0 0.5rem;
+  color: var(--accent);
+  font-weight: 700;
+}
+
+.decide {
+  color: var(--on-you);
+  background: var(--you);
+}

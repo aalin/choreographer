@@ -1,6 +1,7 @@
 //! Answers the requests of the page. Every one of them passes the [`Guard`] first.
 
 use crate::daemon;
+use crate::details;
 use crate::devices::{Attempt, Memory, Pairing, hex};
 use crate::guard::{Guard, Origin};
 use crate::messages::{FromPage, Live, Pair, Paired, ToPage};
@@ -348,6 +349,26 @@ impl Site {
                 self.check_work(project, assignment)?;
                 match daemon::request(&mut client, Command::ReadReview { assignment })? {
                     Reply::Review(changes) => Ok(review::read(*changes)),
+                    _ => Err(daemon::unexpected()),
+                }
+            }
+            FromPage::ReadTask { project, task } => {
+                let open = self.open.get(project);
+                let details = open.and_then(|open| open.task(task));
+                let details = details.ok_or_else(|| ToPage::Failed {
+                    message: "This task is not in the plan of the open project any more.".into(),
+                })?;
+                let details = Box::new(details);
+                Ok(ToPage::Task { details })
+            }
+            FromPage::ReadOutput {
+                project,
+                work: assignment,
+            } => {
+                self.check_work(project, assignment)?;
+                let path = daemon::project(&mut client, project)?.path;
+                match daemon::request(&mut client, Command::Activity { assignment })? {
+                    Reply::Activity { entries, .. } => Ok(details::output(&entries, &path)),
                     _ => Err(daemon::unexpected()),
                 }
             }

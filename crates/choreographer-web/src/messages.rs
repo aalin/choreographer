@@ -1,5 +1,6 @@
 //! What the page and its server say to each other. The TypeScript types follow from these.
 
+use choreographer_core::activity::CallState;
 use choreographer_core::assignment::{AssignmentId, Check, Weight};
 use choreographer_core::graph::{ProposalId, TaskId};
 use choreographer_core::idea::IdeaId;
@@ -68,6 +69,16 @@ pub enum FromPage {
     },
     /// Read the changes of finished work. They are too large for the live connection.
     ReadReview {
+        project: ProjectId,
+        work: AssignmentId,
+    },
+    /// Read what the plan says about a task, and how its work goes.
+    ReadTask {
+        project: ProjectId,
+        task: TaskId,
+    },
+    /// Read the newest output of the work on a task.
+    ReadOutput {
         project: ProjectId,
         work: AssignmentId,
     },
@@ -180,6 +191,14 @@ pub enum ToPage {
         /// Such as "3 files, 12 lines added, 4 removed".
         total: String,
         files: Vec<ChangedFile>,
+    },
+    /// The answer to [`FromPage::ReadTask`].
+    Task {
+        details: Box<TaskDetails>,
+    },
+    /// The answer to [`FromPage::ReadOutput`], the newest entry last.
+    Output {
+        entries: Vec<Entry>,
     },
     /// What is new in the conversation with the planner, after everything else of an open project.
     /// It is one message, so that what the planner has written takes the place of the text that
@@ -733,6 +752,73 @@ pub struct Item {
     pub icon: Icon,
     /// What its state is called.
     pub words: Vec<Words>,
+}
+
+/// Everything about a task that is not in its [`Item`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+pub struct TaskDetails {
+    pub task: TaskId,
+    pub milestone: Option<String>,
+    /// These have to be done first.
+    pub waits_for: Vec<TaskId>,
+    /// These come after it.
+    pub needed_by: Vec<TaskId>,
+    /// Nothing until it has started.
+    pub work: Option<AssignmentId>,
+    /// An agent or a merge works on it now, so there is new output.
+    pub is_running: bool,
+    /// Only while a worker works on it, and often none.
+    pub steps: Vec<String>,
+    /// How many of them are finished.
+    pub steps_done: usize,
+    pub has_failed: bool,
+    /// What became of this task of a group, such as "not necessary: it was there already".
+    pub result: Option<String>,
+    /// Of finished work, or why it has failed.
+    pub summary: Vec<Block>,
+    pub description: Vec<Block>,
+    /// Empty until the planner has written it.
+    pub specification: Vec<Block>,
+    /// Their names.
+    pub images: Vec<String>,
+    /// Which model was chosen for it, by whom and why.
+    pub model: Option<String>,
+    pub group: Option<Together>,
+}
+
+/// Tasks that one worker does together.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+pub struct Together {
+    pub tasks: Vec<TaskId>,
+    /// What they have in common. Can be empty.
+    pub text: String,
+}
+
+/// Something that an agent did, in short.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+pub struct Entry {
+    /// Stays the same when the entry changes.
+    pub id: String,
+    pub said: Said,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+#[serde(tag = "type", rename_all = "snake_case")]
+pub enum Said {
+    /// The agent wrote it.
+    Text { text: Vec<Block> },
+    Line {
+        /// Such as "runs cargo test".
+        words: String,
+        /// In a few words, if there is any.
+        result: Option<String>,
+        /// Nothing if it cannot fail, such as a note.
+        state: Option<CallState>,
+    },
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]

@@ -153,6 +153,33 @@
   line-height: 1.32;
 }
 
+/* The link of the title covers its stop. The numbers in the state come later, so they are above it. */
+.whole::after {
+  position: absolute;
+  inset: 0;
+  content: "";
+}
+
+.whole:focus-visible {
+  outline: 0;
+}
+
+.whole:focus-visible::after {
+  border-radius: 14px;
+  outline: 3px solid var(--accent);
+  outline-offset: -3px;
+}
+
+/* The whole stop reacts to the finger, and not only its title. */
+.body:has(.whole) {
+  transition: transform 0.12s;
+}
+
+.body:has(.whole[data-touched]) {
+  background: linear-gradient(90deg, transparent 3.75rem, var(--raised) 5rem);
+  transform: scale(0.98);
+}
+
 .state {
   margin-top: 0.1rem;
   font-size: 0.9375rem;
@@ -263,7 +290,7 @@ details[open] > .summary::after {
 }
 
 .small {
-  min-height: 40px;
+  min-height: 44px;
   padding-block: 0.25rem;
 }
 
