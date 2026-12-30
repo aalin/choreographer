@@ -287,6 +287,13 @@ impl Previews {
         graphics::send(number, pixels, key.1.columns, key.1.rows)
     }
 
+    /// The terminal has lost all images, so those that are visible are sent again.
+    pub fn lost(&self) {
+        for preview in self.previews.borrow_mut().values_mut() {
+            preview.number = None;
+        }
+    }
+
     /// How long nothing has to be drawn.
     pub fn idle(&self) -> Option<Duration> {
         self.waiting().map(|_| Duration::ZERO)

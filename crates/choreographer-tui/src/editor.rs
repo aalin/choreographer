@@ -35,6 +35,10 @@ pub struct Editor {
     reveals: Cell<bool>,
     /// The column that up and down try to keep.
     column: Option<usize>,
+    /// What [`Self::replace`] has replaced, with its own history. Undo goes back to the last one.
+    replaced: Vec<TextArea<'static>>,
+    /// What undo has taken away of that, and the text that it had replaced.
+    undone: Vec<(TextArea<'static>, String)>,
 }
 
 /// A part of a line that is shown as one row.
@@ -78,6 +82,8 @@ impl Editor {
             top: Cell::new(0),
             reveals: Cell::new(true),
             column: None,
+            replaced: Vec::new(),
+            undone: Vec::new(),
         }
     }
 
@@ -109,6 +115,41 @@ impl Editor {
     pub fn insert(&mut self, text: &str) {
         self.changed();
         self.area.insert_str(text);
+    }
+
+    /// Puts another text in the place of all of it, with the cursor at its end. This is one step for
+    /// undo, while the text area would make two of it.
+    pub fn replace(&mut self, text: &str) {
+        if self.text() == text {
+            return;
+        }
+        self.changed();
+        self.area.cancel_selection();
+        let area = std::mem::replace(&mut self.area, Self::new(text).area);
+        self.replaced.push(area);
+        self.undone.clear();
+    }
+
+    fn undo(&mut self) {
+        if !self.area.undo()
+            && let Some(area) = self.replaced.pop()
+        {
+            self.area.cancel_selection();
+            let area = std::mem::replace(&mut self.area, area);
+            self.undone.push((area, self.text()));
+        }
+    }
+
+    fn redo(&mut self) {
+        // The replaced area can still know older steps that were undone before.
+        let text = self.text();
+        match self.undone.pop_if(|(_, before)| *before == text) {
+            Some((area, _)) => {
+                let area = std::mem::replace(&mut self.area, area);
+                self.replaced.push(area);
+            }
+            None => drop(self.area.redo()),
+        }
     }
 
     fn changed(&mut self) {
@@ -156,9 +197,9 @@ impl Editor {
                 self.area.cancel_selection();
                 self.area.clear();
             }
-            KeyCode::Char('z') if control && shift => drop(self.area.redo()),
-            KeyCode::Char('y') if control => drop(self.area.redo()),
-            KeyCode::Char('z') if control => drop(self.area.undo()),
+            KeyCode::Char('z') if control && shift => self.redo(),
+            KeyCode::Char('y') if control => self.redo(),
+            KeyCode::Char('z') if control => self.undo(),
             KeyCode::Char(character) if !by_word => self.area.insert_char(character),
             _ => {}
         }

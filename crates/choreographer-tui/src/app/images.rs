@@ -206,6 +206,8 @@ mod tests {
 
         click(&mut app, "[image 1: a.png");
         assert_eq!(names(&app), ["b.png", "c.png"]);
+        app.update(Message::Written(Ok(String::new())));
+        assert_eq!(names(&app), ["b.png", "c.png"]);
         app.update(Message::Key(KeyCode::Backspace.into()));
         assert_eq!(names(&app), ["b.png"]);
         assert!(!paths[0].exists() && paths[1].exists() && !paths[2].exists());

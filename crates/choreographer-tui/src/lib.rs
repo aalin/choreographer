@@ -26,6 +26,7 @@ mod mouse;
 mod notify;
 mod opener;
 mod output;
+mod own_editor;
 mod panes;
 mod pointer;
 mod previews;
@@ -53,8 +54,10 @@ use choreographer_core::protocol::{Command, Reply, ServerMessage};
 use layout::Keeper;
 use links::LinkBackend;
 use notify::Notifier;
+use own_editor::{Gate, OwnEditor};
 use ratatui::Terminal;
 use ratatui::backend::Backend;
+use ratatui::crossterm::cursor;
 use ratatui::crossterm::event::{
     self, DisableBracketedPaste, DisableFocusChange, DisableMouseCapture, EnableBracketedPaste,
     EnableFocusChange, EnableMouseCapture, Event as TerminalEvent, KeyCode, KeyEvent, KeyEventKind,
@@ -64,7 +67,8 @@ use ratatui::crossterm::event::{
 use ratatui::crossterm::execute;
 use ratatui::crossterm::style::{Attribute, Print, ResetColor, SetAttribute};
 use ratatui::crossterm::terminal::{
-    BeginSynchronizedUpdate, Clear, ClearType, EndSynchronizedUpdate,
+    BeginSynchronizedUpdate, Clear, ClearType, EndSynchronizedUpdate, EnterAlternateScreen,
+    enable_raw_mode,
 };
 use ratatui::layout::Position;
 use review::outline::Outline;
@@ -88,18 +92,7 @@ const LOOK: Duration = Duration::from_secs(1);
 pub fn run(paths: &Paths, client: Client, path: PathBuf) -> io::Result<()> {
     // The daemon tells the settings when the project is open. There is nothing to notify before.
     let mut notifier = Notifier::new(&path, true, |name| std::env::var(name).ok());
-    ratatui::try_init()?;
-    // Without this, every line break in pasted text looks like the enter key.
-    let _ = execute!(
-        io::stdout(),
-        EnableBracketedPaste,
-        EnableMouseCapture,
-        EnableFocusChange,
-        Print(notifier.start()),
-        // It tells shift+enter from enter. Terminals that do not know it ignore it, so there is no
-        // need to ask, which could delay the start or swallow keys.
-        PushKeyboardEnhancementFlags(KeyboardEnhancementFlags::DISAMBIGUATE_ESCAPE_CODES)
-    );
+    enter(&notifier)?;
     let app = App::new(path);
     if asks() {
         // Nobody waits for the answer. A terminal that does not know the question may show it, so
@@ -122,6 +115,7 @@ pub fn run(paths: &Paths, client: Client, path: PathBuf) -> io::Result<()> {
             return;
         }
         let _ = leave(&end, &shown);
+        ratatui::restore();
         hook(info);
     }));
     let result = run_in(paths, client, app, &mut notifier);
@@ -130,7 +124,26 @@ pub fn run(paths: &Paths, client: Client, path: PathBuf) -> io::Result<()> {
     result
 }
 
-/// Ends everything that [`run`] and drawing have started, at any point of a frame. `end` is
+/// Takes the terminal, at the start and after the user's own editor. [`leave`] and
+/// `ratatui::restore` give it back.
+fn enter(notifier: &Notifier) -> io::Result<()> {
+    enable_raw_mode()?;
+    execute!(io::stdout(), EnterAlternateScreen)?;
+    // Without this, every line break in pasted text looks like the enter key.
+    let _ = execute!(
+        io::stdout(),
+        EnableBracketedPaste,
+        EnableMouseCapture,
+        EnableFocusChange,
+        Print(notifier.start()),
+        // It tells shift+enter from enter. Terminals that do not know it ignore it, so there is no
+        // need to ask, which could delay the start or swallow keys.
+        PushKeyboardEnhancementFlags(KeyboardEnhancementFlags::DISAMBIGUATE_ESCAPE_CODES)
+    );
+    Ok(())
+}
+
+/// Ends everything that [`enter`] and drawing have started, at any point of a frame. `end` is
 /// what [`Notifier::end`] returns, and `used` knows the images in the terminal.
 fn leave(end: &str, used: &graphics::Used) -> io::Result<()> {
     execute!(
@@ -165,6 +178,10 @@ enum Input {
     /// The mouse has moved, see [`Moved`].
     Moved,
     Redraw,
+    /// The reader of the terminal has stopped, and everything typed before is handled.
+    OpenEditor,
+    /// Everything that arrived while the user's own editor was open is handled.
+    CaughtUp,
 }
 
 /// Where the mouse is after a movement without a button. Movements are frequent, so at most one
@@ -197,7 +214,16 @@ fn run_in(paths: &Paths, client: Client, mut app: App, notifier: &mut Notifier) 
     let keys = outbox.clone();
     let moved = Moved::default();
     let movements = moved.clone();
-    thread::spawn(move || read_terminal(&keys, &movements));
+    let gate = Gate::default();
+    let (own_gate, reader) = (gate.clone(), gate.reader());
+    thread::spawn(move || {
+        let _reader = reader;
+        read_terminal(&keys, &movements, &own_gate);
+    });
+    let own_editor = OwnEditor::new()?;
+    // The terminal is given away or was just taken back. Nothing is drawn until everything that
+    // waits is handled.
+    let mut is_away = false;
 
     let mode = mode();
     app.pulse.has_shades = mode == theme::Mode::Full;
@@ -231,29 +257,31 @@ fn run_in(paths: &Paths, client: Client, mut app: App, notifier: &mut Notifier) 
     let _ = outbox.send(Input::Connected(listen(client, &outbox)));
 
     loop {
-        if let Ok(window) = terminal.backend_mut().window_size() {
-            app.previews.set_window(window);
-        }
-        // An image has to be there before its place is drawn.
-        execute!(io::stdout(), Print(app.previews.send()))?;
-        // The terminal shows the frame only when it is complete, so that it does not flicker.
-        app.animations.set_time(Instant::now());
-        execute!(io::stdout(), BeginSynchronizedUpdate)?;
-        terminal.draw(|frame| {
-            view::draw(frame, &app);
-            mode.apply(frame.buffer_mut());
-        })?;
-        let (far, loads) = app.previews.settle();
-        execute!(io::stdout(), Print(far), EndSynchronizedUpdate)?;
-        for load in loads {
-            let _ = loader.send(load);
+        if !is_away {
+            if let Ok(window) = terminal.backend_mut().window_size() {
+                app.previews.set_window(window);
+            }
+            // An image has to be there before its place is drawn.
+            execute!(io::stdout(), Print(app.previews.send()))?;
+            // The terminal shows the frame only when it is complete, so that it does not flicker.
+            app.animations.set_time(Instant::now());
+            execute!(io::stdout(), BeginSynchronizedUpdate)?;
+            terminal.draw(|frame| {
+                view::draw(frame, &app);
+                mode.apply(frame.buffer_mut());
+            })?;
+            let (far, loads) = app.previews.settle();
+            execute!(io::stdout(), Print(far), EndSynchronizedUpdate)?;
+            for load in loads {
+                let _ = loader.send(load);
+            }
+            execute!(
+                io::stdout(),
+                Print(notifier.update(&app, Instant::now())),
+                Print(shape.update(app.pointer.shape()))
+            )?;
         }
         let now = Instant::now();
-        execute!(
-            io::stdout(),
-            Print(notifier.update(&app, now)),
-            Print(shape.update(app.pointer.shape()))
-        )?;
         let redraw = match app.shows_running() {
             true => REDRAW_RUNNING,
             false => REDRAW,
@@ -280,6 +308,31 @@ fn run_in(paths: &Paths, client: Client, mut app: App, notifier: &mut Notifier) 
         app.animations.set_time(Instant::now());
         let actions = match input {
             Input::Redraw | Input::Moved => Vec::new(),
+            Input::OpenEditor => {
+                let text = app.text_to_write();
+                terminal.show_cursor()?;
+                ratatui::try_restore()?;
+                let written = text.map(|text| own_editor.edit(&text));
+                enter(notifier)?;
+                // A new one knows nothing of the screen, so it draws all of it.
+                let backend = LinkBackend::new(io::stdout(), app.markdown.links().clone());
+                terminal = Terminal::new(backend)?;
+                execute!(io::stdout(), Clear(ClearType::All))?;
+                notifier.restart();
+                app.previews.lost();
+                shape = pointer::Shown::default();
+                app.pointer.leave();
+                let _ = outbox.send(Input::CaughtUp);
+                match written {
+                    Some(written) => app.update(Message::Written(written)),
+                    None => Vec::new(),
+                }
+            }
+            Input::CaughtUp => {
+                is_away = false;
+                gate.open();
+                Vec::new()
+            }
             Input::Focus(is_focused) => {
                 notifier.focus(is_focused);
                 app.pulse.is_away = !is_focused;
@@ -404,6 +457,15 @@ fn run_in(paths: &Paths, client: Client, mut app: App, notifier: &mut Notifier) 
                 Action::Copy(text) => {
                     execute!(io::stdout(), Print(clipboard::sequence(&text)))?;
                 }
+                // The key can come twice before the editor opens.
+                Action::WriteInEditor if is_away => {}
+                Action::WriteInEditor => {
+                    is_away = true;
+                    // First, so that the reader still gets what the terminal sends until then.
+                    leave(&notifier.end(), &app.previews.used())?;
+                    gate.close(own_editor::wake);
+                    let _ = outbox.send(Input::OpenEditor);
+                }
                 Action::AskBackground => {
                     if asks() {
                         execute!(io::stdout(), Print(answers::ASK_BACKGROUND))?;
@@ -428,9 +490,22 @@ fn not_opened(outbox: &Outbox<Input>, address: String) -> impl FnOnce(String) + 
     }
 }
 
-fn read_terminal(outbox: &Outbox<Input>, moved: &Moved) {
+fn read_terminal(outbox: &Outbox<Input>, moved: &Moved, gate: &Gate) {
     let mut answers = Answers::default();
+    let mut has_asked = false;
     loop {
+        if gate.is_closing() && !answers.waits() {
+            // The answer comes after everything that the terminal has sent before. What is read
+            // meanwhile is kept, and the main loop writes nothing.
+            if !std::mem::replace(&mut has_asked, true) {
+                let _ = cursor::position();
+            }
+            if !matches!(event::poll(Duration::ZERO), Ok(true)) {
+                gate.wait();
+                has_asked = false;
+                continue;
+            }
+        }
         // Only the start of an answer waits for the rest, and not for long.
         let is_late = answers.waits() && matches!(event::poll(answers::PATIENCE), Ok(false));
         let event = match is_late {

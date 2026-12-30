@@ -245,6 +245,19 @@ fn a_preview_is_cut_while_scrolling_and_removed_far_away() {
 }
 
 #[test]
+fn previews_are_sent_again_when_the_terminal_has_lost_them() {
+    let (temp, app) = chat(vec![message(1, "look", vec![attached(1, "a.png")])]);
+    write(temp.path(), "a.png");
+    assert!(!settle(&app).is_empty());
+    let shown = rows(&app);
+    assert_eq!((shown.len(), settle(&app)), (8, String::new()));
+    app.previews.lost();
+    assert!(rows(&app).is_empty());
+    assert!(!settle(&app).is_empty());
+    assert_eq!(rows(&app), shown);
+}
+
+#[test]
 fn what_cannot_be_decoded_only_shows_its_name() {
     let images = [
         "missing.png",

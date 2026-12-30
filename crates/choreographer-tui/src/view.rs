@@ -668,9 +668,29 @@ fn draw_form(frame: &mut Frame<'_>, app: &App, form: &Form, has_focus: bool, are
             vec![title]
         }
     };
+    let used = style::width(&spans);
     frame.render_widget(Line::from(spans), title);
     // An open question gets the keys.
     let has_cursor = has_focus && app.confirming.is_none();
+    let mut hints = form_hints(app, form);
+    // The keys below mostly have no room for another one, but the title has.
+    if let Some(index) = hints.iter().position(|hint| *hint == OWN_EDITOR) {
+        let (name, long) = OWN_EDITOR;
+        let width = |text| style::width(&style::action(name, text));
+        // It may cover the space behind the title.
+        let room = (area.right() + 1).saturating_sub(title.x + used);
+        let text = [long, "edit"].into_iter().find(|text| width(text) <= room);
+        if let Some(text) = text.filter(|_| has_cursor) {
+            hints.remove(index);
+            let place = Rect::new(
+                area.right() - width(text),
+                title.y,
+                width(text),
+                title.height,
+            );
+            draw_hints(frame, app, &[(name, text)], place, Target::Typed);
+        }
+    }
     // The cursor cannot be cut off at the edge of the screen.
     let is_moving = form.purpose == Purpose::Message && app.panes.is_moving(Pane::Planner);
     let inner = draw_images(frame, app, form, has_focus, inner);
@@ -684,7 +704,7 @@ fn draw_form(frame: &mut Frame<'_>, app: &App, form: &Form, has_focus: bool, are
     app.hits.borrow_mut().add_area(area, kind);
     if has_cursor && area.height >= 3 {
         let line = Rect::new(inner.x, area.bottom() - 1, inner.width, 1);
-        draw_hints(frame, app, &form_hints(app, form), line, Target::Typed);
+        draw_hints(frame, app, &hints, line, Target::Typed);
     }
 }
 
@@ -962,6 +982,9 @@ fn cut(text: &str, width: usize) -> String {
 /// A key with what it does, such as `("a", "accept")`.
 type Hint = (&'static str, &'static str);
 
+/// Opens the text of a box in the user's own editor.
+const OWN_EDITOR: Hint = ("ctrl+g", "editor");
+
 /// The key with this name, which a click on it presses. See [`sentence::keys`] for several.
 fn key(name: &str) -> Option<KeyEvent> {
     let mut characters = name.chars();
@@ -970,6 +993,7 @@ fn key(name: &str) -> Option<KeyEvent> {
     }
     match name {
         "enter" => Some(KeyCode::Enter.into()),
+        "ctrl+g" => Some(KeyEvent::new(KeyCode::Char('g'), KeyModifiers::CONTROL)),
         "ctrl+j" => Some(KeyEvent::new(KeyCode::Char('j'), KeyModifiers::CONTROL)),
         "ctrl+u" => Some(KeyEvent::new(KeyCode::Char('u'), KeyModifiers::CONTROL)),
         "ctrl+v" => Some(KeyEvent::new(KeyCode::Char('v'), KeyModifiers::CONTROL)),
@@ -1095,8 +1119,9 @@ fn form_hints(app: &App, form: &Form) -> Vec<Hint> {
         _ => "send",
     };
     let mut hints = vec![("enter", enter), ("esc", "leave")];
-    if !matches!(form.purpose, Purpose::Title | Purpose::Hold { .. }) {
+    if !form.purpose.is_one_line() {
         hints.push(("ctrl+j", "new line"));
+        hints.push(OWN_EDITOR);
     }
     hints.push(("ctrl+u", "empty"));
     if form.purpose == Purpose::Message {
@@ -1942,6 +1967,39 @@ pub(crate) mod tests {
         click(&mut app, "esc leave");
         assert!(app.drafts.is_empty());
         assert!(!screen(&app).contains("Unsent"));
+    }
+
+    #[test]
+    fn a_long_text_can_be_written_in_the_own_editor() {
+        let mut app = working(vec![assignment(1, AssignmentState::Running)]);
+        let key = KeyEvent::new(KeyCode::Char('g'), KeyModifiers::CONTROL);
+        press(&mut app, 'n');
+        app.update(Message::Paste("Title".into()));
+        assert!(!screen(&app).contains("ctrl+g"));
+        assert_eq!(app.update(Message::Key(key)), [], "a title has one line");
+        app.update(Message::Key(KeyCode::Enter.into()));
+        app.update(Message::Paste("a\nb".into()));
+        assert_eq!(app.update(Message::Key(key)), [Action::WriteInEditor]);
+        assert_eq!(click(&mut app, "ctrl+g editor"), [Action::WriteInEditor]);
+        assert_eq!(app.text_to_write().as_deref(), Some("a\nb"));
+
+        app.update(Message::Written(Err("No editor is set".into())));
+        assert_eq!(app.form.as_ref().unwrap().text(), "a\nb");
+        assert!(screen(&app).contains("No editor is set"));
+        app.update(Message::Written(Ok("c".into())));
+        assert_eq!(app.form.as_ref().unwrap().text(), "c");
+        assert!(!screen(&app).contains("No editor is set"));
+        app.confirming = Some(Confirm::Quit);
+        assert_eq!(app.text_to_write(), None);
+
+        let mut app = opened(ProjectState::Active, &[]);
+        press(&mut app, 'm');
+        for width in [90, 120, 170] {
+            let screen = sized(&app, width, 40);
+            for hint in ["enter send", "esc leave", "ctrl+g edit"] {
+                assert!(screen.contains(hint), "{hint} is missing in\n{screen}");
+            }
+        }
     }
 
     /// Where the cursor of the terminal is, if it is visible.

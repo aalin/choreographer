@@ -183,6 +183,12 @@ impl Notifier {
         format!("{}{RESTORE_TITLE}{clear}", title(&self.project))
     }
 
+    /// The terminal has got [`Self::end`] and starts again.
+    pub fn restart(&mut self) {
+        self.title.clear();
+        self.has_status = false;
+    }
+
     /// The user can turn notifications on and off at any time. What waits already is not news.
     pub fn enable(&mut self, enabled: bool) {
         self.enabled = enabled;

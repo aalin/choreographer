@@ -56,7 +56,7 @@ impl Purpose {
         matches!(self, Self::Title | Self::Description { .. })
     }
 
-    fn is_one_line(&self) -> bool {
+    pub fn is_one_line(&self) -> bool {
         matches!(self, Self::Title | Self::Hold { .. })
     }
 
@@ -147,6 +147,12 @@ impl Form {
         }
         self.editor.insert(&text);
     }
+
+    /// Takes the text from the user's own editor.
+    pub fn replace(&mut self, text: &str) {
+        let text = text.replace("\r\n", "\n").replace('\r', "\n");
+        self.editor.replace(&text);
+    }
 }
 
 #[cfg(test)]
@@ -198,5 +204,28 @@ mod tests {
         form.key(KeyEvent::new(KeyCode::Left, left));
         form.insert("a\r\nb");
         assert_eq!(form.text(), "one a\nb");
+    }
+
+    #[test]
+    fn a_text_from_the_own_editor_is_one_step_for_undo() {
+        let control = |form: &mut Form, key| {
+            form.key(KeyEvent::new(KeyCode::Char(key), KeyModifiers::CONTROL));
+            form.text()
+        };
+        let mut form = typed(Purpose::Message, "one\ntwo");
+        form.key(KeyCode::Char('!').into());
+        form.replace("one\ntwo!");
+        assert_eq!(control(&mut form, 'z'), "one\ntwo", "it had not changed");
+        form.replace("a\r\nb");
+        form.key(KeyCode::Char('c').into());
+        assert_eq!(form.text(), "a\nbc", "the cursor is at the end");
+        assert_eq!(control(&mut form, 'z'), "a\nb");
+        assert_eq!(control(&mut form, 'z'), "one\ntwo");
+        assert_eq!(control(&mut form, 'y'), "a\nb");
+        assert_eq!(control(&mut form, 'y'), "a\nbc");
+        form.replace("");
+        assert_eq!(control(&mut form, 'z'), "a\nbc");
+        form.key(KeyCode::Char('d').into());
+        assert_eq!(control(&mut form, 'y'), "a\nbcd");
     }
 }

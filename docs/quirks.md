@@ -117,6 +117,13 @@ Tried on 2026-12-28 with the real Claude Code 2.1.358 and codex-cli 0.180.0 on m
 - **Clearing the screen keeps the images**, also after the size of the window has changed. They have to be deleted by their numbers. Each screen of kitty has its own, so this happens before the alternate screen is left.
 - **Tmux takes the query for a title**, so it is not sent there.
 
+`own_editor.rs` and `lib.rs` give the terminal to the user's own editor and take it back.
+
+- **`event::read` of crossterm 0.29 cannot be interrupted** without its feature `event-stream`. It returns for SIGWINCH, though, also if the size is the same. So the process sends that signal to itself, and the thread that reads the terminal stops without polling.
+- **The mouse, or a key, can still be on its way when we stop asking for it.** The position of the cursor is asked for as the last thing, because its answer comes behind everything else. All keys before it belong to the text box.
+- **`ctrl+c` in an editor also reaches us** if the editor or its shell does not use raw mode. A signal that is ignored stays ignored in the editor, but one with a handler does not. So there is a handler that does nothing while the editor is open.
+- **`Terminal::clear` of ratatui 0.30 asks for the position of the cursor**, which takes keys away from the reader. A new `Terminal` draws everything as well.
+
 ## Tests
 
 - **`write` in the script of a fake planner streams a message** word by word, and `begin_text` and `piece` send single pieces.

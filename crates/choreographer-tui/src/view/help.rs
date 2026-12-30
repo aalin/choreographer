@@ -313,6 +313,11 @@ const KEYS: [(&str, &[(&str, &str)]); 12] = [
                 "new line. shift+enter and alt+enter do the same, if the terminal reports them",
             ),
             (
+                "ctrl+g",
+                "write the text in your own editor, from VISUAL or EDITOR in your shell. Save and \
+                 close it, and the text is in the box. Only enter sends it",
+            ),
+            (
                 "esc",
                 "leave the box and keep the text. A click on something else does the same",
             ),

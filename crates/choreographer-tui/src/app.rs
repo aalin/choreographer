@@ -124,6 +124,8 @@ pub enum Message {
         address: String,
         error: String,
     },
+    /// The text from the user's own editor, or what to tell the user.
+    Written(Result<String, String>),
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -144,6 +146,8 @@ pub enum Action {
         text: String,
     },
     ReadClipboard(images::Place),
+    /// Open the text of the box in the user's own editor, see [`App::text_to_write`].
+    WriteInEditor,
     /// Ask the terminal for the color of its background.
     AskBackground,
     /// Find the functions in the files of a review. This takes too long for the thread that draws.
@@ -689,7 +693,28 @@ impl App {
                 self.notice = Some(format!("Could not open {address} because {error}"));
                 Vec::new()
             }
+            Message::Written(result) => {
+                match (result, &mut self.form) {
+                    (Ok(text), Some(form)) => {
+                        form.replace(&text);
+                        self.notice = None;
+                    }
+                    (Ok(_), None) => {}
+                    (Err(problem), _) => self.notice = Some(problem),
+                }
+                Vec::new()
+            }
         }
+    }
+
+    /// The text that the user can write in their own editor now.
+    pub fn text_to_write(&self) -> Option<String> {
+        let is_covered = self.confirming.is_some()
+            || self.find.is_some()
+            || self.theme_list.is_some()
+            || self.ready.is_some();
+        let form = self.form.as_ref().filter(|_| !is_covered)?;
+        (!form.purpose.is_one_line()).then(|| form.text())
     }
 
     fn key(&mut self, key: KeyEvent) -> Vec<Action> {
@@ -718,6 +743,11 @@ impl App {
         if key.modifiers.contains(KeyModifiers::CONTROL) && key.code == KeyCode::Char('v') {
             let place = self.image_place();
             return place.map(Action::ReadClipboard).into_iter().collect();
+        }
+        if writes && key.modifiers.contains(KeyModifiers::CONTROL) && key.code == KeyCode::Char('g')
+        {
+            let text = self.text_to_write();
+            return text.map(|_| Action::WriteInEditor).into_iter().collect();
         }
         if key.code == KeyCode::Esc && self.confirming.is_none() && self.selecting.get_mut().clear()
         {
