@@ -481,7 +481,12 @@ impl App {
         }
         let decided = match asked {
             // The conversation shows the answer.
-            Asked::Idea(..) => return sent,
+            Asked::Idea(idea, _) => {
+                if !sent.is_empty() {
+                    self.ideas.compare_from_now(idea);
+                }
+                return sent;
+            }
             Asked::Approach(..) => Decided::ApproachApproved,
             Asked::Worker(..) | Asked::Planner(_) => Decided::Answered,
         };

@@ -95,7 +95,7 @@ pub enum Area {
     /// The conversation about an idea, and the list of all ideas.
     Idea,
     Ideas,
-    /// The questions and decisions of an idea, or the list to answer one.
+    /// The questions, decisions and draft of an idea, or the list to answer one.
     Settled,
     Help,
     /// The text box in which the user writes.

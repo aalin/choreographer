@@ -12,7 +12,7 @@ use std::time::Duration;
 const SIZE: (u16, u16) = (120, 40);
 const NARROW: (u16, u16) = (80, 24);
 
-fn summary(id: i64, title: &str) -> IdeaSummary {
+pub fn summary(id: i64, title: &str) -> IdeaSummary {
     IdeaSummary {
         id: IdeaId(id),
         title: title.into(),
@@ -55,7 +55,7 @@ fn key(app: &mut App, code: KeyCode) -> Vec<Action> {
     app.update(Message::Key(code.into()))
 }
 
-fn shown(app: &App) -> String {
+pub fn shown(app: &App) -> String {
     sized(app, SIZE.0, SIZE.1)
 }
 
@@ -72,7 +72,7 @@ fn answer(app: &mut App, actions: &[Action]) {
     }
 }
 
-fn act(app: &mut App, code: KeyCode) {
+pub fn act(app: &mut App, code: KeyCode) {
     let actions = key(app, code);
     answer(app, &actions);
 }
@@ -83,7 +83,7 @@ fn tap(app: &mut App, text: &str) {
 }
 
 /// Clicks on a text in a large window.
-fn click(app: &mut App, text: &str) -> Vec<Action> {
+pub fn click(app: &mut App, text: &str) -> Vec<Action> {
     let rows = cells(app, SIZE.0, SIZE.1);
     let rows = rows
         .iter()
@@ -97,7 +97,7 @@ fn click(app: &mut App, text: &str) -> Vec<Action> {
 }
 
 /// Two open ideas and a closed one. The view is not open.
-fn ideas() -> App {
+pub fn ideas() -> App {
     let mut app = opened(ProjectState::Active, &[]);
     for (id, title) in [(1, "Coupons"), (2, "Export"), (3, "Gift cards")] {
         let mut idea = summary(id, title);

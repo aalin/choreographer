@@ -9,6 +9,7 @@ mod choice;
 mod code;
 mod decision;
 mod details;
+mod draft;
 mod files;
 pub mod find;
 mod glide;
@@ -1870,7 +1871,8 @@ pub(crate) mod tests {
         let mut app = opened(ProjectState::Active, &[]);
         app.help = true;
         for width in [120, 40] {
-            let shown = sized(&app, width, 800);
+            // High enough for all of the help.
+            let shown = sized(&app, width, 1200);
             for text in [
                 "\u{25c6} needs your review",
                 "\u{25cb} after 2, 3",

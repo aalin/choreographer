@@ -12,7 +12,7 @@ use crate::form::Purpose;
 use crate::mouse::Target;
 use crate::theme::{self, Color};
 use choreographer_core::assignment::{AssignmentId, AssignmentState, Fit};
-use choreographer_core::graph::{Author, ProposalId};
+use choreographer_core::graph::{Author, Edit, ProposalId};
 use choreographer_core::question::Part;
 use ratatui::Frame;
 use ratatui::layout::Rect;
@@ -175,6 +175,7 @@ fn target(confirm: &Confirm) -> Option<Target> {
         | Confirm::CloseIdea(_)
         | Confirm::DismissInIdea(..)
         | Confirm::DecideRest(_)
+        | Confirm::PlanIdea(..)
         | Confirm::RemoveImage(..)
         | Confirm::Trust(_)
         | Confirm::Promote { .. } => None,
@@ -277,6 +278,21 @@ fn question(app: &App, confirm: &Confirm) -> Place {
             ("Yes, decide the rest", Look::Likely),
             "No, go on",
         ),
+        Confirm::PlanIdea(_, draft) => {
+            let tasks = draft.iter();
+            let tasks = tasks.filter(|edit| matches!(edit, Edit::AddTask { .. }));
+            (
+                format!(
+                    "Put this draft into the plan? This ends the discussion: it adds {} to the \
+                     plan and closes questions that are still open. Then the planner prepares the \
+                     tasks.",
+                    super::draft::tasks(tasks.count())
+                ),
+                theme::NEEDS_YOU,
+                ("Yes, put it into the plan", Look::Likely),
+                "No, go on",
+            )
+        }
         Confirm::RemoveImage(task, image) => {
             let images = app.plan.graph.task(*task).map(|task| &task.images);
             let image = images.into_iter().flatten().find(|i| i.id == *image);

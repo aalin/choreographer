@@ -36,7 +36,7 @@ pub enum Scrolled {
     Ready,
     /// The list of ideas.
     Ideas,
-    /// The questions and decisions of an idea.
+    /// The questions, decisions and draft of an idea.
     Settled,
     /// The list of the changed files.
     Files,

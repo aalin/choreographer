@@ -1,10 +1,10 @@
 //! The ideas that the user discusses before any task exists: all of them at the left, the
-//! conversation about one in the middle, and its open questions and decisions at the right. With
-//! less room, a switch above the conversation leads to these, and at last there is only the list
-//! or the conversation.
+//! conversation about one in the middle, and its open questions, decisions and draft at the right.
+//! With less room, a switch above the conversation leads to these, and at last there is only the
+//! list or the conversation.
 
 use super::{
-    Hint, SELECTED, UNSENT, chat, cut, draw_background, draw_form, draw_keys, draw_message,
+    Hint, SELECTED, UNSENT, chat, cut, draft, draw_background, draw_form, draw_keys, draw_message,
     draw_scrollbar, draw_text, find::age, form_height, message_form, question, style, with_lead,
 };
 use crate::activity::short;
@@ -32,7 +32,7 @@ const WIDE: u16 = 100;
 const LIST: Range<u16> = 28..40;
 /// Below this height, each idea has a single line.
 const TALL: u16 = 12;
-/// From this width on, the questions and decisions have a column of their own.
+/// From this width on, the questions, decisions and draft have a column of their own.
 const THREE: u16 = 110;
 const SETTLED: Range<u16> = 36..60;
 /// In a narrower column, the options of a question cannot be read well.
@@ -122,36 +122,44 @@ fn draw_answering(frame: &mut Frame<'_>, app: &App, kept: &Kept, area: Rect) {
     }
 }
 
-/// A line of the questions and decisions, and what can be clicked in it.
+/// The lines of the questions, the decisions and the draft, and what can be clicked in them.
 #[derive(Default)]
-struct Settled {
-    lines: Vec<Line<'static>>,
+pub struct Settled {
+    /// The title of the pane has the first heading.
+    is_titled: bool,
+    pub lines: Vec<Line<'static>>,
     /// The line, its columns and what a click there does.
-    targets: Vec<(usize, Range<u16>, Target)>,
+    pub targets: Vec<(usize, Range<u16>, Target)>,
     /// The lines of the current question.
     current: Range<usize>,
+    pub draft: Range<usize>,
 }
 
 impl Settled {
-    fn heading(&mut self, text: &str, count: usize) {
+    pub fn heading(&mut self, text: &str) {
         if !self.lines.is_empty() {
             self.lines.push(Line::default());
+        } else if self.is_titled {
+            return;
         }
-        let text = format!("{text} {count}").fg(theme::HEADING).bold();
+        let text = text.to_owned().fg(theme::HEADING).bold();
         self.lines.push(text.into());
     }
 }
 
-/// The open questions, and below them the decisions. Without `has_title`, the title of the pane
-/// has the first heading.
-fn settled(app: &App, idea: &Idea, width: u16, has_title: bool) -> Settled {
-    let mut all = Settled::default();
+/// The open questions, and below them the decisions, the draft and the tasks that came from it.
+/// With `is_titled`, the title of the pane has the first heading.
+fn settled(app: &App, idea: &Idea, width: u16, is_titled: bool) -> Settled {
+    let mut all = Settled {
+        is_titled,
+        ..Settled::default()
+    };
     let questions = idea.questions();
     let current = idea.current_question();
     // Only one of several questions has a mark.
     let indent = if questions.len() > 1 { width.min(2) } else { 0 };
-    if !questions.is_empty() && has_title {
-        all.heading("OPEN QUESTIONS", questions.len());
+    if !questions.is_empty() {
+        all.heading(&format!("OPEN QUESTIONS {}", questions.len()));
     }
     for (index, question) in questions.iter().enumerate() {
         if index > 0 {
@@ -186,14 +194,14 @@ fn settled(app: &App, idea: &Idea, width: u16, has_title: bool) -> Settled {
         }
     }
     if !idea.decisions.is_empty() {
-        if has_title || !questions.is_empty() {
-            all.heading("DECISIONS", idea.decisions.len());
-        }
+        all.heading(&format!("DECISIONS {}", idea.decisions.len()));
         for decision in &idea.decisions {
             all.lines
                 .extend(decision_lines(app, decision, width.into()));
         }
     }
+    draft::add_draft(app, idea, width, &mut all);
+    draft::add_tasks(app, idea, width, &mut all);
     all
 }
 
@@ -230,22 +238,40 @@ fn decision_lines(app: &App, decision: &Decision, width: usize) -> Vec<Line<'sta
         Author::Planner | Author::Mcp => "(agent)",
     };
     let room = width.saturating_sub(2);
-    let mut lines = app.markdown.format(&decision.text, room).to_vec();
-    let who = |space: &str| format!("{space}{who}").fg(theme::SECONDARY);
-    match lines.last_mut() {
-        Some(last) if last.width() + who(" ").width() <= room => last.spans.push(who(" ")),
-        _ => lines.push(who("").into()),
-    }
+    let lines = app.markdown.format(&decision.text, room).to_vec();
+    let lines = with_tail(lines, who.fg(theme::SECONDARY), room);
     with_lead(lines, "\u{2713} ".fg(theme::DONE).bold())
 }
 
-/// Draws the questions and decisions, and returns whether not all of them are visible.
+/// Puts something behind a text, in a line of its own if there is no room.
+pub fn with_tail(
+    mut lines: Vec<Line<'static>>,
+    tail: Span<'static>,
+    width: usize,
+) -> Vec<Line<'static>> {
+    match lines.last_mut() {
+        Some(last) if last.width() + 1 + tail.width() <= width => {
+            last.spans.extend([" ".into(), tail]);
+        }
+        _ => lines.push(tail.into()),
+    }
+    lines
+}
+
+/// Draws the questions, the decisions and the draft with its button, and returns whether not all of
+/// them are visible.
 fn draw_settled(frame: &mut Frame<'_>, app: &App, idea: &Idea, all: Settled, area: Rect) -> bool {
+    let area = draft::draw_button(frame, app, idea, area);
     let (height, count) = (usize::from(area.height), all.lines.len());
     let mut top = idea.settled_top.get();
-    if idea.reveal_question.take() {
-        let end = all.current.end.saturating_sub(height);
-        top = top.max(end).min(all.current.start);
+    for (reveal, part) in [
+        (&idea.reveal_question, &all.current),
+        (&idea.reveal_draft, &all.draft),
+    ] {
+        if reveal.take() {
+            let end = part.end.saturating_sub(height);
+            top = top.max(end).min(part.start);
+        }
     }
     let top = top.min(count.saturating_sub(height));
     idea.settled_top.set(top);
@@ -271,11 +297,13 @@ fn draw_column(frame: &mut Frame<'_>, app: &App, area: Rect) {
         return;
     };
     let title = match (idea.questions().len(), idea.decisions.len()) {
+        (0, 0) if idea.has_draft() => format!("Draft {}", draft::tasks(idea.drafted.tasks())),
+        (0, 0) => format!("In the plan {}", draft::tasks(idea.drafted.planned.len())),
         (0, count) => format!("Decisions {count}"),
         (count, _) => format!("Open questions {count}"),
     };
     let inner = draw_frame(frame, app, area, false, &title, &[]);
-    let all = settled(app, idea, inner.width, false);
+    let all = settled(app, idea, inner.width, true);
     let has_more = draw_settled(frame, app, idea, all, inner);
     if app.form.is_some() || app.choosing().is_some() {
         return;
@@ -283,6 +311,7 @@ fn draw_column(frame: &mut Frame<'_>, app: &App, area: Rect) {
     let mut hints: Vec<Hint> = Vec::new();
     hints.extend(rest_hint(app));
     hints.extend(next_hint(idea));
+    hints.extend(task_hint(idea));
     if has_more {
         hints.push(("[ or ]", "scroll"));
     }
@@ -299,13 +328,25 @@ fn next_hint(idea: &Idea) -> Option<Hint> {
     (idea.questions().len() > 1).then_some(("tab", "next"))
 }
 
-/// Leads from the conversation to the questions and decisions, and back.
+/// How to go to the tasks that came from the idea.
+fn task_hint(idea: &Idea) -> Option<Hint> {
+    (!idea.drafted.planned.is_empty()).then_some(("L", "next task"))
+}
+
+/// Leads from the conversation to the questions, the decisions and the draft, and back.
 fn draw_switch(frame: &mut Frame<'_>, app: &App, idea: &Idea, area: Rect) {
     let is_settled = app.ideas.shows_settled();
+    let drafted = if idea.has_draft() {
+        idea.drafted.tasks()
+    } else {
+        0
+    };
     let count = |name: &str, count: usize| (count > 0).then(|| format!("{name} {count}"));
     let counts = [
         count("Questions", idea.questions().len()),
         count("Decisions", idea.decisions.len()),
+        count("Draft", drafted),
+        count("In the plan", idea.drafted.planned.len()),
     ];
     let counts: Vec<_> = counts.into_iter().flatten().collect();
     let mut x = area.x;
@@ -393,6 +434,9 @@ fn state(app: &App, idea: &Idea) -> (String, Color) {
     }
     if idea.is_new {
         return ("\u{25cf} new answer".into(), theme::ACCENT);
+    }
+    if idea.has_draft() {
+        return ("\u{25cb} draft".into(), theme::ACCENT);
     }
     ("\u{25cb} open".into(), theme::SECONDARY)
 }
@@ -575,7 +619,7 @@ fn draw_idea(frame: &mut Frame<'_>, app: &App, area: Rect) {
     }
     let mut has_more = false;
     if let Some(idea) = idea.filter(|_| app.ideas.shows_settled()) {
-        let all = settled(app, idea, text.width, true);
+        let all = settled(app, idea, text.width, false);
         has_more = draw_settled(frame, app, idea, all, text);
     } else if let Some(hint) = missing(app, idea) {
         chat::draw_hint(frame, app, &hint, text);
@@ -600,11 +644,14 @@ fn draw_idea(frame: &mut Frame<'_>, app: &App, area: Rect) {
         }
         // The column has them, if there is one.
         if app.ideas.has_switch.get() || !app.ideas.has_settled() {
+            let settled = idea.filter(|_| app.ideas.shows_settled());
+            // The button is there together with the draft.
+            if settled.is_none() && idea.is_some_and(Idea::can_be_planned) {
+                hints.push(("A", "put into the plan"));
+            }
             hints.extend(rest_hint(app));
-            hints.extend(
-                idea.filter(|_| app.ideas.shows_settled())
-                    .and_then(next_hint),
-            );
+            hints.extend(settled.and_then(next_hint));
+            hints.extend(settled.and_then(task_hint));
         }
         if has_more {
             hints.push(super::MORE);
@@ -636,7 +683,7 @@ fn draw_over(frame: &mut Frame<'_>, app: &App, idea: &Idea, area: Rect) {
     let raised = Style::new().bg(theme::RAISED);
     frame.buffer_mut().set_style(area, raised);
     let text = match idea.summary.state {
-        IdeaState::Planned => "This idea is planned.",
+        IdeaState::Planned => "Its tasks are in the plan.",
         _ => "This idea is closed.",
     };
     let button = style::action("r", "Open again");

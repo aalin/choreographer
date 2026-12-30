@@ -23,7 +23,9 @@ impl App {
         let others = KeyModifiers::CONTROL | KeyModifiers::ALT | KeyModifiers::SUPER;
         let is_answer = matches!(key.code, ASK | DISMISS) && !key.modifiers.intersects(others);
         let is_visible = self.hits.borrow().shows(Target::Key(key.code.into()));
-        if !is_answer || !is_visible || !self.lacks_instructions() {
+        // The ideas cover the hint, and have the same key for something else.
+        let is_covered = self.ideas.is_open();
+        if !is_answer || !is_visible || is_covered || !self.lacks_instructions() {
             return None;
         }
         Some(self.send(|path| match key.code {

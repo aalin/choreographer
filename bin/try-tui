@@ -663,6 +663,9 @@ END
 cat >"$temp/work/loyal.questions" <<'Q'
 {"questions":[{"question":"Who is a **regular customer**?","options":[{"title":"Five orders or more","explanation":"The orders are stored already, so nothing else is needed.","recommendation":"It is easy to explain to a customer."},{"title":"An account that is older than a year","explanation":"Somebody who never bought anything gets the discount, too."}]}]}
 Q
+cat >"$temp/work/loyal.draft" <<'D'
+{"edits":[{"edit":"add_task","key":"regular","milestone":2,"title":"Find out who is a regular customer","description":"Count the **paid** orders of a customer. A refunded order does not count."},{"edit":"add_task","key":"discount","milestone":1,"title":"Take the discount off the total","description":"Regular customers pay less:\u000a\u000a- 5 percent of the total\u000a- never together with a coupon","depends_on":["regular",2]},{"edit":"add_task","key":"show","milestone":1,"title":"Show the discount before the payment","description":"The customer sees what they save, in a line of its own.","depends_on":["discount"]}]}
+D
 {
 	echo "work='$temp/work'"
 	cat <<'S'
@@ -671,6 +674,7 @@ case $message in
 	say "I looked at \`src/orders.rs\`. A discount can lower the total, like a coupon."
 	call record_decision '{"text":"Regular customers get a **discount**, not a gift.","by":"user"}' >/dev/null
 	call record_decision '{"text":"A discount and a coupon do not add up.","by":"agent"}' >/dev/null
+	call set_draft "$(cat "$work/loyal.draft")" >/dev/null
 	call ask_user "$(cat "$work/loyal.questions")" >/dev/null ;;
 *"Export all orders"*) say "A file for a spreadsheet is the smallest step:\u000a\u000a- one line for each order\u000a- the total **with** the tax\u000a\u000aShall it have the names of the customers, too?" ;;
 *"other languages"*) say "Then we leave it for later." ;;

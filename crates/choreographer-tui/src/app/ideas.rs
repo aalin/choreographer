@@ -3,12 +3,14 @@
 
 use super::choosing::Asked;
 use super::conversation::Conversation;
+use super::draft::{self, Drafted};
 use super::images::Place;
 use super::{Action, App, Confirm};
 use crate::form::{Form, Purpose};
 use crate::links::Links;
 use choreographer_client::images::Draft;
 use choreographer_core::assignment::Question;
+use choreographer_core::graph::Edit;
 use choreographer_core::idea::{self, Decision, Idea as Whole, IdeaId, IdeaState, IdeaSummary};
 use choreographer_core::protocol::{ChatMessage, Command, PlannerNow, Speaker};
 use choreographer_core::question::QuestionId;
@@ -43,12 +45,15 @@ pub struct Idea {
     pub is_new: bool,
     /// What was settled, the oldest first.
     pub decisions: Vec<Decision>,
+    pub drafted: Drafted,
     /// The question that the keys are about. Without it, or if it is over, it is the oldest one.
     question: Option<QuestionId>,
-    /// The first visible line of the questions and decisions.
+    /// The first visible line of the questions, the decisions and the draft.
     pub settled_top: Cell<usize>,
     /// The current question has to be moved into view.
     pub reveal_question: Cell<bool>,
+    /// The same for the draft.
+    pub reveal_draft: Cell<bool>,
 }
 
 impl Idea {
@@ -59,9 +64,11 @@ impl Idea {
             reading: Reading::Needed,
             is_new: false,
             decisions: Vec::new(),
+            drafted: Drafted::default(),
             question: None,
             settled_top: Cell::default(),
             reveal_question: Cell::default(),
+            reveal_draft: Cell::default(),
         }
     }
 
@@ -88,7 +95,10 @@ impl Idea {
 
     /// Whether there is something to show beside the conversation.
     fn has_settled(&self) -> bool {
-        !self.questions().is_empty() || !self.decisions.is_empty()
+        !self.questions().is_empty()
+            || !self.decisions.is_empty()
+            || self.has_draft()
+            || !self.drafted.planned.is_empty()
     }
 
     pub fn is_open(&self) -> bool {
@@ -116,7 +126,7 @@ pub struct Ideas {
     hides_talk: bool,
     /// There is only room for one of them. Drawing sets it.
     pub is_narrow: Cell<bool>,
-    /// The questions and decisions have no column of their own, so a switch leads to them. Drawing
+    /// The questions, the decisions and the draft have no column of their own, so a switch leads to them. Drawing
     /// sets it.
     pub has_switch: Cell<bool>,
     /// They are there instead of the conversation, if there is a switch.
@@ -160,7 +170,7 @@ impl Ideas {
         self.is_open && self.chosen == Some(id) && self.shows_talk()
     }
 
-    /// Whether the idea on the screen has questions or decisions.
+    /// Whether the idea on the screen has questions, decisions, a draft or tasks.
     pub fn has_settled(&self) -> bool {
         self.chosen().is_some_and(Idea::has_settled)
     }
@@ -170,7 +180,7 @@ impl Ideas {
         self.has_switch.get() && self.is_switched && self.has_settled()
     }
 
-    /// Scrolls the questions and decisions.
+    /// Scrolls the questions, the decisions and the draft.
     pub(super) fn scroll_settled(&self, step: isize) {
         if let Some(idea) = self.chosen() {
             super::scroll(&idea.settled_top, step);
@@ -201,8 +211,12 @@ impl Ideas {
         self.chosen
     }
 
-    fn find(&self, id: IdeaId) -> Option<&Idea> {
+    pub(super) fn find(&self, id: IdeaId) -> Option<&Idea> {
         self.all.iter().find(|idea| idea.summary.id == id)
+    }
+
+    pub(super) fn all_mut(&mut self) -> impl Iterator<Item = &mut Idea> {
+        self.all.iter_mut()
     }
 
     fn find_mut(&mut self, id: IdeaId) -> Option<&mut Idea> {
@@ -286,6 +300,9 @@ impl Ideas {
         if !is_working {
             idea.talk.stops();
         }
+        if idea.summary.state == IdeaState::Planned {
+            idea.drafted.begins_again();
+        }
     }
 
     pub(super) fn questions_changed(&mut self, id: IdeaId, questions: Vec<Question>) {
@@ -297,6 +314,19 @@ impl Ideas {
     pub(super) fn decisions_changed(&mut self, id: IdeaId, decisions: Vec<Decision>) {
         if let Some(idea) = self.find_mut(id) {
             idea.decisions = decisions;
+        }
+    }
+
+    pub(super) fn draft_changed(&mut self, id: IdeaId, edits: Vec<Edit>) {
+        if let Some(idea) = self.find_mut(id) {
+            idea.drafted.arrived(edits);
+        }
+    }
+
+    /// The user has written or answered.
+    pub(super) fn compare_from_now(&mut self, id: IdeaId) {
+        if let Some(idea) = self.find_mut(id) {
+            idea.drafted.compare_from_now();
         }
     }
 
@@ -349,6 +379,7 @@ impl Ideas {
         idea.talk.read_again(whole.messages);
         idea.talk.questions = whole.questions;
         idea.decisions = whole.decisions;
+        idea.drafted.read(whole.draft.edits);
         idea.talk.starts(whole.agent_now, &whole.agent_text);
     }
 
@@ -525,6 +556,9 @@ impl App {
             },
         });
         if !actions.is_empty() {
+            if let Some(idea) = idea {
+                self.ideas.compare_from_now(idea);
+            }
             let at = (self.clock)();
             self.ideas.is_switched = false;
             let talk = self.ideas.talk_mut();
@@ -541,6 +575,18 @@ impl App {
             self.open_form(self.message_purpose());
         } else {
             self.notice = Some("Press r to open this idea again, then write to it".into());
+        }
+    }
+
+    /// Shows the draft of the idea on the screen where there is no room for everything.
+    pub(super) fn show_draft(&mut self) {
+        let Some(idea) = self.ideas.chosen().filter(|idea| idea.has_draft()) else {
+            return;
+        };
+        idea.reveal_draft.set(true);
+        self.ideas.hides_talk = false;
+        if !std::mem::replace(&mut self.ideas.is_switched, true) && self.ideas.has_switch.get() {
+            self.leave_text();
         }
     }
 
@@ -602,6 +648,7 @@ impl App {
                     self.confirming = Some(Confirm::DismissInIdea(idea, question));
                 }
             }
+            draft::ACCEPT => self.ask_to_plan(),
             KeyCode::Char('d') => {
                 if let Some((id, true)) = chosen {
                     self.confirming = Some(Confirm::DecideRest(id));
@@ -663,6 +710,7 @@ impl App {
     pub(super) fn idea_read(&mut self, whole: Whole, is_begun: bool) {
         let id = whole.summary.id;
         self.ideas.read(whole);
+        self.ideas.fit(&self.plan);
         if is_begun && self.ideas.is_open && self.ideas.chosen.is_none() && self.form.is_none() {
             self.choose_idea(Some(id));
         }
@@ -714,4 +762,4 @@ impl App {
 }
 
 #[cfg(test)]
-mod tests;
+pub mod tests;

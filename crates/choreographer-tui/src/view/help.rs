@@ -419,12 +419,23 @@ const KEYS: [(&str, &[(&str, &str)]); 14] = [
             ),
             (
                 "\u{2713} ... (you)",
-                "a decision, and who made it: you or the agent. [ and ] scroll the questions and \
-                 decisions",
+                "a decision, and who made it: you or the agent. [ and ] scroll the questions, the \
+                 decisions and the draft",
+            ),
+            (
+                "A",
+                "put the draft of the idea into the plan, after a question. In a draft, 1 is one of \
+                 its own tasks and #12 one of the plan. (new), (changed) and (removed) say what is \
+                 different since you wrote last",
+            ),
+            (
+                "L, enter",
+                "select one of the tasks that came from the idea, and open it",
             ),
             (
                 "v",
-                "in a small window, switch between the conversation and the questions and decisions",
+                "in a small window, switch between the conversation and the questions, decisions \
+                 and draft",
             ),
             (
                 "page up/down",

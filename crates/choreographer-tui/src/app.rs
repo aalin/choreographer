@@ -4,6 +4,7 @@ pub mod approach;
 pub mod choosing;
 pub mod conversation;
 pub mod decision;
+pub mod draft;
 pub mod dragging;
 mod files;
 pub mod finding;
@@ -70,7 +71,7 @@ use choreographer_core::assignment::{
     Assignment, AssignmentId, AssignmentState, FileVersions, Fit, Question, Respondent,
 };
 use choreographer_core::graph::{
-    Graph, Progress, Proposal, ProposalId, Readiness, Task, TaskId, listed,
+    Edit, Graph, Progress, Proposal, ProposalId, Readiness, Task, TaskId, listed,
 };
 use choreographer_core::idea::IdeaId;
 use choreographer_core::image::{Image, ImageId};
@@ -205,6 +206,8 @@ pub enum Confirm {
     DismissInIdea(IdeaId, QuestionId),
     /// Let the agent of an idea decide what is open, which ends the discussion.
     DecideRest(IdeaId),
+    /// Put this draft of an idea into the plan, which ends the discussion.
+    PlanIdea(IdeaId, Vec<Edit>),
     /// Take an image away from a task.
     RemoveImage(TaskId, ImageId),
     /// Allow these commands of the project. Only a click asks, because it can be an accident.
@@ -570,6 +573,7 @@ impl App {
         self.check_texts();
         self.check_message_to_worker();
         self.check_after();
+        self.check_draft();
         self.trail.check(self.selection);
         self.remember_selection();
         self.refresh_find();
@@ -1126,6 +1130,7 @@ impl App {
                 })
             }
             Confirm::DecideRest(idea) => self.decide_rest(idea),
+            Confirm::PlanIdea(idea, draft) => self.plan_idea(idea, draft),
             Confirm::RemoveImage(task, image) => self.remove_image(task, image),
             Confirm::Trust(commands) => self.send(|path| Command::Trust { path, commands }),
             Confirm::Promote { commit, .. } => self.promote(commit),
@@ -2530,6 +2535,7 @@ impl App {
         }
         self.as_graph &= self.has_graph();
         self.keep_selection();
+        self.ideas.fit(&self.plan);
     }
 
     /// Forgets a review when a decision was made, here or in another client.
@@ -2808,8 +2814,10 @@ impl App {
             Event::IdeaDecisionsChanged { idea, decisions } => {
                 self.ideas.decisions_changed(idea, decisions);
             }
-            // The view does not show it yet.
-            Event::IdeaDraftChanged { .. } => {}
+            Event::IdeaDraftChanged { idea, draft } => {
+                self.ideas.draft_changed(idea, draft.edits);
+                self.ideas.fit(&self.plan);
+            }
             Event::ShuttingDown => self.connection = Connection::DaemonStopped,
         }
     }
