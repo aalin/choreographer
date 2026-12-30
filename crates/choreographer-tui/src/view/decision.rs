@@ -425,6 +425,13 @@ fn about_proposal(app: &App, id: ProposalId, place: &mut Place) {
 
 fn about_question(app: &App, id: AssignmentId, place: &mut Place) {
     let name = start(app, id);
+    let mut works = app.assignments.iter();
+    if works.any(|work| work.id == id && work.waiting_approach().is_some()) {
+        let text = "The worker waits for your decision about its approach.";
+        place.task(format!("{name} has handed in its approach. {text}"), text);
+        place.answers = vec![answer("c", "Cancel this work", Look::Drops)];
+        return;
+    }
     place.task(
         format!("{name} waits for your answer. Read the question below, then answer it."),
         "Read the question, then answer it.",

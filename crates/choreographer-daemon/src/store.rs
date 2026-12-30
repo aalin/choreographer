@@ -1,5 +1,6 @@
 //! The SQLite database. Only the daemon opens it.
 
+mod approach;
 mod approval;
 mod asking;
 mod fit;
@@ -361,6 +362,7 @@ const MIGRATIONS: &[&str] = &[
     -- The user has answered the hint that there are no instructions for agents.
     ALTER TABLE projects ADD COLUMN has_ended_hint INTEGER NOT NULL DEFAULT 0;
 ",
+    include_str!("store/approaches.sql"),
 ];
 
 const ALREADY_ANSWERED: &str = "this question was already answered";
@@ -424,6 +426,8 @@ pub struct StoredAssignment {
     pub misfits: u32,
     /// What the user approved, if the work had to be adapted since.
     pub approval: Option<Approval>,
+    /// The commit that the worker read for the newest version of its approach.
+    pub approach_base: Option<String>,
 }
 
 impl StoredAssignment {
@@ -571,6 +575,7 @@ impl Store {
         let mut found = found.ok_or_else(|| Error(format!("there is no assignment {}", id.0)))?;
         found.complete(self.runs_of(id)?, self.notes_of(id)?);
         self.read_group(&mut found)?;
+        self.read_approach(&mut found)?;
         Ok(found)
     }
 
@@ -586,6 +591,7 @@ impl Store {
             let notes = notes.remove(&assignment.shown.id);
             assignment.complete(runs.unwrap_or_default(), notes.unwrap_or_default());
             self.read_group(assignment)?;
+            self.read_approach(assignment)?;
         }
         Ok(assignments)
     }
@@ -764,12 +770,14 @@ impl Store {
         let sql = "SELECT assignment_id, kind FROM runs WHERE id = ?1 AND ended_at IS NULL";
         let (id, kind): (i64, Option<String>) =
             transaction.query_row(sql, [run.0], |row| Ok((row.get(0)?, row.get(1)?)))?;
+        let is_before_approval = approach::is_before_approval(&transaction, AssignmentId(id))?;
         let sql = "SELECT reminded, crashes, misfits, state, prompt FROM assignments WHERE id = ?1";
         let (past, state, prompt) = transaction.query_row(sql, [id], |row| {
             let past = Past {
                 reminded: row.get(0)?,
                 crashes: row.get(1)?,
                 misfits: row.get(2)?,
+                is_before_approval,
             };
             Ok((past, row.get::<_, String>(3)?, row.get::<_, String>(4)?))
         })?;
@@ -879,6 +887,9 @@ impl Store {
                         now()
                     ],
                 )?;
+            }
+            (RunEnd::ApproachSubmitted, Some(WorkerCall::SubmitApproach { text, parts })) => {
+                approach::add(&transaction, AssignmentId(id), text, parts)?;
             }
             (RunEnd::Cancelled, _) => plan::reopen(&transaction, AssignmentId(id))?,
             _ => {}
@@ -1021,8 +1032,12 @@ impl Store {
 
 /// Asks an agent to go on. It may not have seen its last instruction.
 fn continued(prompt: &str) -> String {
-    if prompt.is_empty() || prompt.starts_with(CONTINUE) {
+    if prompt.is_empty() {
         return CONTINUE.into();
+    }
+    // It was interrupted before, and may not have read the message yet.
+    if prompt.starts_with(CONTINUE) {
+        return prompt.into();
     }
     format!("{CONTINUE}\n\nThe last message to you was:\n\n{prompt}")
 }
@@ -1085,10 +1100,14 @@ fn read_assignment(row: &Row<'_>) -> rusqlite::Result<StoredAssignment> {
                 notes: Vec::new(),
             }),
             group: serde_json::from_str(&members).unwrap_or_default(),
+            approach_first: row.get("approach_first")?,
+            // It comes from another table.
+            approach: None,
         },
         tasks: vec![task],
         compared,
         approval,
+        approach_base: None,
     })
 }
 

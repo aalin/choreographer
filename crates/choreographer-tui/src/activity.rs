@@ -31,6 +31,7 @@ pub fn short(line: &str, project: &Path) -> String {
         "report_progress" => Some("reports its progress".into()),
         "submit_work" => Some("hands in its work".into()),
         "ask_question" => with("asks:"),
+        "submit_approach" => Some("hands in its approach".into()),
         "submit_review" => Some("decides about the work".into()),
         "read_plan" | "read_task" | "read_history" => Some("reads the plan".into()),
         // Our own line while the planner hands over to a new session.

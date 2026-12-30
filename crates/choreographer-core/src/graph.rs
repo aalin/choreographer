@@ -3,6 +3,7 @@
 //! A graph never changes in place. [`Graph::apply`] turns a list of edits into the next graph,
 //! or explains why that is not possible.
 
+use crate::approach::{ApproachMark, ApproachSetting};
 use crate::assignment::AssignmentState;
 use crate::image::{Image, ImageId};
 use crate::model::{Choice, Named};
@@ -43,6 +44,9 @@ pub struct Task {
     /// Which model works on it. Without a choice, it is the setting for workers.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub model: Option<Choice>,
+    /// Whether the worker shows its approach first. Without a mark, the user's setting decides.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub approach_first: Option<ApproachMark>,
     pub depends_on: BTreeSet<TaskId>,
     /// The task does not start until it is released. The text says why, and may be empty.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -57,6 +61,7 @@ impl Task {
     pub fn remove_specification(&mut self) -> bool {
         self.paths.clear();
         self.model.take_if(|choice| !choice.is_of_user());
+        self.approach_first.take_if(|mark| !mark.is_of_user());
         self.specification.take().is_some()
     }
 
@@ -171,10 +176,14 @@ pub enum Edit {
         /// Does not replace what the user chose.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         model: Option<Named>,
+        /// The worker shows its approach before it changes anything. Does not replace what the user
+        /// chose.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        approach_first: Option<bool>,
     },
     /// Replaces a task by parts with the same scope. The parts inherit its place, its
-    /// dependencies, its images, the model that the user chose and that it is on hold. What depended
-    /// on the task depends on all parts.
+    /// dependencies, its images, what the user chose for it and that it is on hold. What depended on
+    /// the task depends on all parts.
     SplitTask { task: Reference, into: Vec<Part> },
     /// Changes when a task starts. It is placed in front of `before`, or at the end.
     MoveTask {
@@ -200,6 +209,9 @@ pub enum Edit {
         task: Reference,
         model: Option<String>,
     },
+    /// Decides for the user whether the worker shows its approach first. Agents use
+    /// `SetSpecification` instead.
+    SetApproachFirst { task: Reference, is_wanted: bool },
     /// Gives all these tasks to one worker. A group whose tasks are all among them is replaced.
     GroupTasks {
         tasks: Vec<Reference>,
@@ -399,6 +411,17 @@ impl Graph {
         choices
             .map(|choice| choice.and_then(|choice| choice.name.as_deref()))
             .collect()
+    }
+
+    /// Whether the worker of these tasks has to show its approach first. It hands in one for all of
+    /// them, so a single task that needs it is enough.
+    pub fn needs_approach<'a>(
+        &self,
+        tasks: impl IntoIterator<Item = &'a TaskId>,
+        setting: ApproachSetting,
+    ) -> bool {
+        let mut tasks = tasks.into_iter().filter_map(|id| self.task(*id));
+        tasks.any(|task| setting.applies_to(task.approach_first.as_ref()))
     }
 
     /// Dissolves the group of a task, if it is in one.
@@ -819,6 +842,9 @@ impl Graph {
         if let Some(choice) = &task.model {
             lines.push(Detail::Line(format!("Model: {choice}")));
         }
+        if let Some(mark) = &task.approach_first {
+            lines.push(Detail::Line(format!("Approach first: {mark}")));
+        }
         if !task.images.is_empty() {
             let images = task.images.iter();
             let images: Vec<_> = images
@@ -923,6 +949,7 @@ impl Change<'_> {
                     paths: BTreeSet::new(),
                     agent_review: false,
                     model: None,
+                    approach_first: None,
                     depends_on: self.ids(depends_on)?,
                     on_hold: None,
                     images: Vec::new(),
@@ -968,6 +995,7 @@ impl Change<'_> {
                 paths,
                 agent_review,
                 model,
+                approach_first,
             } => {
                 let index = self.open_task(task)?;
                 let task = &mut self.graph.tasks[index];
@@ -986,6 +1014,15 @@ impl Change<'_> {
                         })
                     });
                     task.model = choice.transpose()?;
+                }
+                let is_of_user = |mark: &ApproachMark| mark.is_of_user();
+                if approach_first.is_some() && self.author == Author::User
+                    || !task.approach_first.as_ref().is_some_and(is_of_user)
+                {
+                    task.approach_first = approach_first.map(|is_wanted| ApproachMark {
+                        is_wanted,
+                        by: self.author,
+                    });
                 }
             }
             Edit::SplitTask { task, into } => self.split(task, into)?,
@@ -1036,6 +1073,20 @@ impl Change<'_> {
                     name: model.clone(),
                     by: Author::User,
                     reason: String::new(),
+                });
+            }
+            Edit::SetApproachFirst { task, is_wanted } => {
+                if self.author != Author::User {
+                    return Err(
+                        "only the user can use set_approach_first. Use approach_first in \
+                                set_specification instead"
+                            .into(),
+                    );
+                }
+                let index = self.open_task(task)?;
+                self.graph.tasks[index].approach_first = Some(ApproachMark {
+                    is_wanted: *is_wanted,
+                    by: Author::User,
                 });
             }
             Edit::GroupTasks { tasks, text } => self.group(tasks, text)?,
@@ -1119,6 +1170,7 @@ impl Change<'_> {
                 paths: BTreeSet::new(),
                 agent_review: false,
                 model: whole.model.clone().filter(Choice::is_of_user),
+                approach_first: whole.approach_first.filter(ApproachMark::is_of_user),
                 depends_on,
                 on_hold: whole.on_hold.clone(),
                 images: whole.images.clone(),
@@ -1365,6 +1417,7 @@ mod tests {
             paths: Vec::new(),
             agent_review: false,
             model: None,
+            approach_first: None,
         };
         let graph = apply(&chain(), &[edit]).unwrap();
         let readiness = |first| {
@@ -1405,6 +1458,7 @@ mod tests {
                 paths: Vec::new(),
                 agent_review: false,
                 model: None,
+                approach_first: None,
             },
             needs(1, &[]),
         ] {
@@ -1512,6 +1566,67 @@ mod tests {
     }
 
     #[test]
+    fn an_approach_is_needed_by_the_users_choice_then_the_setting_then_the_mark() {
+        use ApproachSetting::{Always, Marked, Never};
+        let specify = |task, approach_first| Edit::SetSpecification {
+            task: Reference::Id(task),
+            specification: "Do it".into(),
+            paths: Vec::new(),
+            agent_review: false,
+            model: None,
+            approach_first,
+        };
+        let choose = |task, is_wanted| Edit::SetApproachFirst {
+            task: Reference::Id(task),
+            is_wanted,
+        };
+        let by = |graph: &Graph, author, edits: &[Edit]| {
+            let progress = |_| Progress::Open;
+            graph.apply(edits, author, &progress, &mut Counter(3))
+        };
+        let needs = |graph: &Graph, tasks: &[i64]| {
+            let tasks: Vec<_> = tasks.iter().copied().map(TaskId).collect();
+            [Marked, Always, Never].map(|setting| graph.needs_approach(&tasks, setting))
+        };
+        assert!(by(&chain(), Author::Planner, &[choose(1, true)]).is_err());
+
+        let marked = by(&chain(), Author::Planner, &[specify(1, Some(true))]).unwrap();
+        assert_eq!(needs(&marked, &[1]), [true, true, false]);
+        assert_eq!(needs(&marked, &[2]), [false, true, false]);
+        // One worker shows a single approach for all of its tasks.
+        assert_eq!(needs(&marked, &[2, 1]), [true, true, false]);
+        // The mark of the planner belongs to the specification.
+        let again = by(&marked, Author::Planner, &[specify(1, None)]).unwrap();
+        assert_eq!(again.tasks[0].approach_first, None);
+
+        for is_wanted in [true, false] {
+            let chosen = by(&marked, Author::User, &[choose(1, is_wanted)]).unwrap();
+            assert_eq!(needs(&chosen, &[1]), [is_wanted; 3]);
+            let mut later = by(&chosen, Author::Planner, &[specify(1, Some(!is_wanted))]).unwrap();
+            assert_eq!(needs(&later, &[1]), [is_wanted; 3]);
+            later.tasks[0].remove_specification();
+            assert_eq!(needs(&later, &[1]), [is_wanted; 3]);
+            let part = |key: &str| Part {
+                key: key.into(),
+                title: key.into(),
+                description: String::new(),
+                depends_on: Vec::new(),
+            };
+            let split = Edit::SplitTask {
+                task: Reference::Id(1),
+                into: vec![part("a"), part("b")],
+            };
+            let parts = by(&chosen, Author::Planner, &[split]).unwrap();
+            let marks = parts.tasks[..2].iter().map(|task| task.approach_first);
+            assert!(
+                marks
+                    .into_iter()
+                    .all(|mark| mark == chosen.tasks[0].approach_first)
+            );
+        }
+    }
+
+    #[test]
     fn a_moved_task_stays_the_same() {
         let specified = Edit::SetSpecification {
             task: Reference::Id(3),
@@ -1519,6 +1634,7 @@ mod tests {
             paths: vec!["src".into()],
             agent_review: true,
             model: None,
+            approach_first: None,
         };
         let old = apply(&chain(), &[specified]).unwrap();
         let next = apply(&old, &[place(3, Some(1))]).unwrap();
@@ -1578,6 +1694,7 @@ mod tests {
             paths: vec!["src".into()],
             agent_review: true,
             model: None,
+            approach_first: None,
         };
         let old = apply(&chain(), &[specified]).unwrap();
         for edit in [hold(2, ""), release(2)] {
@@ -1647,6 +1764,7 @@ mod tests {
             paths: vec!["src".into()],
             agent_review: false,
             model: None,
+            approach_first: None,
         };
         let update = Edit::UpdateTask {
             task: task(),
@@ -1857,6 +1975,7 @@ mod tests {
             paths: paths.iter().map(|&path| path.into()).collect(),
             agent_review: false,
             model: None,
+            approach_first: None,
         };
         assert!(!edit.needs_approval());
         Ok(apply(&chain(), &[edit])?.tasks.remove(0))

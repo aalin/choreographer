@@ -19,6 +19,9 @@ pub fn draw_so_far(frame: &mut Frame<'_>, app: &App, work: &Assignment, area: Re
     let shown = app.so_far.shown();
     let now = match work.state {
         AssignmentState::Running => "The worker is still working on it.",
+        AssignmentState::NeedsInput if work.waiting_approach().is_some() => {
+            "The worker waits for your decision about its approach."
+        }
         AssignmentState::NeedsInput => "The worker waits for an answer.",
         AssignmentState::Reviewing => "The worker is done, and an agent reviews it.",
         AssignmentState::Failed => "The work has failed and does not go on by itself.",

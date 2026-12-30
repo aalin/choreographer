@@ -326,6 +326,93 @@ fn an_answer_continues_the_same_session() {
     assert_eq!(workers.messages().len(), 1);
 }
 
+/// Waits until this work shows its approach, and checks which version it is.
+fn wait_for_approach(client: &mut Client, workers: &Workers, index: usize, version: u32) -> String {
+    let work = wait_for(client, workers, index, AssignmentState::NeedsInput);
+    let approach = work.waiting_approach().unwrap();
+    assert_eq!((approach.version, &work.question), (version, &None));
+    approach.text.clone()
+}
+
+#[test]
+fn an_approved_approach_goes_on_in_the_same_session_on_top_of_merged_work() {
+    let settings = "[workspace]\nsetup = [\"echo prepared >> ../prepared\"]";
+    let workers = Workers::with_settings(settings);
+    let config = fs::read_to_string(workers.setup.paths.config()).unwrap();
+    let config = format!("approach_first = \"always\"\n{config}");
+    fs::write(workers.setup.paths.config(), config).unwrap();
+    let mut client = workers.setup.open();
+    trust(&mut client, &workers);
+    let script = "case $turn in
+        1) echo early > early
+            call submit_work '{\"outcome\":\"changed\",\"summary\":\"x\"}' > \"$sessions/../refused\"
+            approach First ;;
+        2) echo early > early; approach Second ;;
+        *) cat other > new
+            approach Late >> \"$sessions/../refused\"
+            submit changed Done ;;
+        esac";
+    add(&mut client, &workers, "Task", script);
+    let text = wait_for_approach(&mut client, &workers, 0, 1);
+    assert_eq!(text, "First");
+    let tip = |branch: &str| workers.git(&["rev-parse", branch]);
+    // Nothing of it is kept, not even as unfinished work.
+    assert_eq!(tip("choreographer/work/1"), tip(INTEGRATION));
+    let assignment = AssignmentId(1);
+    let approve = |assignment, version| Command::ApproveApproach {
+        assignment,
+        version,
+        answers: vec![Answer::option(2)],
+    };
+    let comment = Command::CommentApproach {
+        assignment,
+        version: 1,
+        comment: "Simpler".into(),
+        answers: Vec::new(),
+    };
+    done(&mut client, comment);
+    let text = wait_for_approach(&mut client, &workers, 0, 2);
+    assert_eq!(text, "Second");
+    let old = client.request(approve(assignment, 1)).unwrap();
+    assert!(matches!(old, Reply::Error { .. }), "{old:?}");
+
+    // Other work is merged while the approach waits.
+    let other = "if [ $turn = 1 ]; then approach Other
+        else echo other > other; submit changed Other; fi";
+    add(&mut client, &workers, "Other", other);
+    wait_for_approach(&mut client, &workers, 1, 1);
+    done(&mut client, approve(AssignmentId(2), 1));
+    let finished = review(&mut client, &workers, 1);
+    self::approve(&mut client, &finished);
+    wait_for(&mut client, &workers, 1, AssignmentState::Done);
+
+    done(&mut client, approve(assignment, 2));
+    let finished = review(&mut client, &workers, 0);
+    assert!(finished.diff.contains("+other"), "{}", finished.diff);
+    let range = format!("{INTEGRATION}..choreographer/work/1");
+    let changed = workers.git(&["log", "--format=", "--name-only", &range]);
+    assert_eq!(changed, "new", "one commit without the early file");
+
+    let messages = workers.messages();
+    assert_eq!(messages.len(), 2, "each has a single session");
+    let told = messages.iter().find(|told| told.contains("Simpler"));
+    let told = told.unwrap();
+    assert!(
+        told.contains("The answer to your question: right"),
+        "{told}"
+    );
+    assert!(told.contains("These files changed:\n\n- other\n"), "{told}");
+    let refused = fs::read_to_string(workers.file("refused")).unwrap();
+    assert!(
+        refused.contains("has not approved your approach"),
+        "{refused}"
+    );
+    assert!(refused.contains("you have changed files"), "{refused}");
+    // Once for each task, and again on top of the merged work.
+    let prepared = workers.setup.paths.worktrees().join("1/prepared");
+    assert_eq!(fs::read_to_string(prepared).unwrap().lines().count(), 3);
+}
+
 #[test]
 fn usage_adds_up_all_runs_and_updates_when_one_ends() {
     let workers = Workers::new();

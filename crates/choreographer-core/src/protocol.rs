@@ -20,7 +20,7 @@ use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
 
 /// Increase this whenever a message changes in a way that older programs cannot read.
-pub const PROTOCOL: u32 = 24;
+pub const PROTOCOL: u32 = 25;
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Hello {
@@ -85,6 +85,24 @@ pub enum Command {
     Answer {
         assignment: AssignmentId,
         question: QuestionId,
+        answers: Vec<Answer>,
+    },
+    /// Approve the version of an approach that the user saw, with the answers to all of its
+    /// questions. This fails if there is a newer one, or if it was decided already. Only for the
+    /// user, so agents have no call for it.
+    ApproveApproach {
+        assignment: AssignmentId,
+        version: u32,
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        answers: Vec<Answer>,
+    },
+    /// Say what has to be different in this version. The worker hands in a new one. Some answers or
+    /// all of them can be missing.
+    CommentApproach {
+        assignment: AssignmentId,
+        version: u32,
+        comment: String,
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
         answers: Vec<Answer>,
     },
     Cancel {
@@ -185,6 +203,12 @@ pub enum Command {
         path: PathBuf,
         task: TaskId,
         model: Option<String>,
+    },
+    /// Decide whether the worker shows its approach first, for a task that no worker has yet.
+    SetApproachFirst {
+        path: PathBuf,
+        task: TaskId,
+        is_wanted: bool,
     },
     /// Dissolve the group of a task, so that each of its tasks starts on its own.
     UngroupTasks {
@@ -375,6 +399,12 @@ pub enum WorkerCall {
         tasks: Vec<Member>,
     },
     AskQuestion {
+        parts: Vec<Part>,
+    },
+    /// What the worker will do, before it changes anything. The user decides about it.
+    SubmitApproach {
+        text: String,
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
         parts: Vec<Part>,
     },
 }

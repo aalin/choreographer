@@ -105,8 +105,12 @@ mod tests {
         let file = temp.path().join("test.db");
         let mut store = Store::open(&file).unwrap();
         let project = store.project_at(Path::new("/project")).unwrap().id;
-        let id = store.add_task(project, "Task", "x").unwrap();
-        let other = store.add_task(project, "Other", "x").unwrap();
+        let id = store
+            .add_task(project, "Task", "x", Default::default())
+            .unwrap();
+        let other = store
+            .add_task(project, "Other", "x", Default::default())
+            .unwrap();
         let run = store.start_run(id, RunKind::Work).unwrap();
         store
             .report_progress(id, &report(&["a", "b"], 0, "One"))
@@ -147,7 +151,9 @@ mod tests {
             (&["a", "b", "c"], 3, 3),
             (&[], 0, 0),
         ] {
-            let id = store.add_task(project, "Task", "x").unwrap();
+            let id = store
+                .add_task(project, "Task", "x", Default::default())
+                .unwrap();
             if !steps.is_empty() {
                 store
                     .report_progress(id, &report(steps, done, "x"))
@@ -163,7 +169,9 @@ mod tests {
         let temp = tempfile::tempdir().unwrap();
         let mut store = Store::open(&temp.path().join("test.db")).unwrap();
         let project = store.project_at(Path::new("/project")).unwrap().id;
-        let id = store.add_task(project, "Task", "x").unwrap();
+        let id = store
+            .add_task(project, "Task", "x", Default::default())
+            .unwrap();
         for number in 0..=NEWEST {
             store
                 .report_progress(id, &report(&["a"], 0, &number.to_string()))

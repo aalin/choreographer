@@ -1,5 +1,6 @@
 //! What happens to an assignment when one of its runs ends.
 
+use crate::approach::{Approach, ApproachState};
 use crate::graph::{TaskId, listed};
 use crate::progress::WorkProgress;
 use crate::question::{Part, Pointer, QuestionId};
@@ -24,7 +25,7 @@ pub enum AssignmentState {
     /// Waiting for a free slot.
     Queued,
     Running,
-    /// The worker asked a question.
+    /// The worker asked a question, or handed in its approach.
     NeedsInput,
     /// Waiting for an agent's review, or being reviewed by one.
     Reviewing,
@@ -106,6 +107,31 @@ pub struct Assignment {
     /// The tasks of a group in the order of the work. Empty if the assignment has a single task.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub group: Vec<Member>,
+    /// The worker shows its approach before it changes anything. This was decided when it got the
+    /// work.
+    #[serde(default)]
+    pub approach_first: bool,
+    /// The newest version of the approach, once there is one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub approach: Option<Box<Approach>>,
+}
+
+impl Assignment {
+    /// Whether the worker must not change anything yet, because the user has not approved its
+    /// approach.
+    pub fn is_before_approval(&self) -> bool {
+        let approach = self.approach.as_ref();
+        self.approach_first
+            && approach.is_none_or(|approach| approach.state != ApproachState::Approved)
+    }
+
+    /// The approach that the user has to decide about now.
+    pub fn waiting_approach(&self) -> Option<&Approach> {
+        let approach = self.approach.as_deref();
+        approach.filter(|approach| {
+            self.state == AssignmentState::NeedsInput && approach.state == ApproachState::Waiting
+        })
+    }
 }
 
 /// A task that a worker got together with others.
@@ -437,6 +463,8 @@ pub enum RunEnd {
     StillFits,
     /// The worker called `ask_question`.
     Asked,
+    /// The worker called `submit_approach`.
+    ApproachSubmitted,
     /// The turn ended normally, but without either of the calls above.
     Incomplete,
     /// We stopped the run, for example because the project was stopped.
@@ -475,6 +503,10 @@ const REMINDER: &str = "Your turn ended, but you have not reported a result. If 
     complete, call submit_work. If you cannot continue without an answer, call ask_question. \
     Otherwise finish the work first.";
 
+/// The same before the user has approved the approach.
+const APPROACH_REMINDER: &str = "Your turn ended, but you have not handed in your approach. Call \
+    submit_approach. If you cannot even plan the work without an answer, call ask_question.";
+
 /// What happened to an assignment before.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct Past {
@@ -484,6 +516,8 @@ pub struct Past {
     pub crashes: u32,
     /// How often the work did not fit since the user's last decision about it.
     pub misfits: u32,
+    /// The user has not approved the approach that this work needs.
+    pub is_before_approval: bool,
 }
 
 /// Work that does not fit goes back to its worker, but not forever.
@@ -509,7 +543,10 @@ pub fn after_misfit(found: Found, misfit: &Misfit, misfits: u32) -> Next {
 /// What follows when a run of the worker has ended.
 pub fn after_run(end: RunEnd, past: Past) -> Next {
     let Past {
-        reminded, crashes, ..
+        reminded,
+        crashes,
+        is_before_approval,
+        ..
     } = past;
     let state = |state| Next {
         state,
@@ -545,10 +582,13 @@ pub fn after_run(end: RunEnd, past: Past) -> Next {
         RunEnd::Outdated(found, misfit) => after_misfit(found, &misfit, past.misfits),
         RunEnd::StillFits => state(AssignmentState::InReview),
         RunEnd::ChangesRequested(comment) => queued(&changes(&comment)),
-        RunEnd::Asked => state(AssignmentState::NeedsInput),
+        RunEnd::Asked | RunEnd::ApproachSubmitted => state(AssignmentState::NeedsInput),
         RunEnd::Cancelled => state(AssignmentState::Cancelled),
         RunEnd::Interrupted => queued(CONTINUE),
-        RunEnd::Incomplete if !reminded => queued(REMINDER),
+        RunEnd::Incomplete if !reminded => queued(match is_before_approval {
+            true => APPROACH_REMINDER,
+            false => REMINDER,
+        }),
         RunEnd::Incomplete => failed("The worker stopped twice without a result".into()),
         RunEnd::Crashed if crashes + 1 < MAX_CRASHES => queued(CONTINUE),
         RunEnd::Crashed => failed(format!("The worker crashed {MAX_CRASHES} times")),
@@ -667,6 +707,7 @@ mod tests {
         reminded: true,
         crashes: 99,
         misfits: 0,
+        is_before_approval: false,
     };
 
     #[test]
@@ -679,6 +720,29 @@ mod tests {
         let second = after_run(RunEnd::Incomplete, REMINDED);
         assert_eq!(second.state, AssignmentState::Failed);
         assert!(second.problem.is_some());
+    }
+
+    #[test]
+    fn a_worker_waits_with_its_approach_and_is_reminded_of_the_right_tool() {
+        let before = Past {
+            is_before_approval: true,
+            ..Past::default()
+        };
+        let next = after_run(RunEnd::ApproachSubmitted, before);
+        assert_eq!(
+            (next.state, next.prompt, next.problem),
+            (AssignmentState::NeedsInput, None, None)
+        );
+        let next = after_run(RunEnd::Incomplete, before);
+        assert_eq!(next.state, AssignmentState::Queued);
+        let prompt = next.prompt.unwrap();
+        assert!(prompt.contains("submit_approach") && !prompt.contains("submit_work"));
+        let reminded = Past {
+            reminded: true,
+            ..before
+        };
+        let next = after_run(RunEnd::Incomplete, reminded);
+        assert_eq!(next.state, AssignmentState::Failed);
     }
 
     #[test]

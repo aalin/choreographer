@@ -15,7 +15,7 @@ codex exec resume --json --disable plugins --disable apps <settings> <thread-id>
 The settings are the same for both, because a resumed session does not keep them:
 
 ```sh
--c 'sandbox_mode="workspace-write"'     # read-only and --ignore-rules for reviewers and the planner
+-c 'sandbox_mode="workspace-write"'     # read-only and --ignore-rules for reviewers and the planner, read-only also for a worker before its approach is approved
 -c 'approval_policy="never"'
 -c 'developer_instructions="..."'
 -c 'mcp_servers={choreographer_run={command="...",args=["mcp","worker"],env_vars=["CHOREOGRAPHER_RUN_TOKEN","CHOREOGRAPHER_RUN"],default_tools_approval_mode="approve",required=true},<other>={enabled=false}}'

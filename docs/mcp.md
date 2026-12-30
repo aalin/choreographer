@@ -38,6 +38,8 @@ All tools use the project in the current directory, unless the agent passes anot
 
 `read_work`, `cancel_work` and `retry_work` take the number of an assignment, not of a task. `read_task` shows it as the `id` in `work`.
 
+If a worker had to show its approach first, `work` in `read_task` has the newest version as `approach`, with its questions, your answers, your comment and its state: `waiting`, `approved` or `commented`. Only you can approve it or comment on it.
+
 `read_history` returns the newest 20 revisions, the newest first, and at most about 20,000 characters. If older ones are left out, `more` in the answer says with which number to go on. Long texts such as specifications are replaced by their length, and `read_task` has them. The parameters can be combined:
 
 - `since`: only revisions after this number, to see what has changed.

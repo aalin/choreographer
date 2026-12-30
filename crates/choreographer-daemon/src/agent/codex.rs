@@ -60,7 +60,7 @@ pub fn command(codex: &Agent, launch: &Launch<'_>) -> Result<Command> {
         command.args(["--effort", effort.as_str()]);
     }
     // A resumed session does not keep these.
-    for (name, value) in settings(launch, others) {
+    for (name, value) in settings(codex, launch, others) {
         command.arg("-c").arg(format!("{name}={value}"));
     }
     for image in &launch.images.files {
@@ -76,10 +76,14 @@ pub fn command(codex: &Agent, launch: &Launch<'_>) -> Result<Command> {
     Ok(command)
 }
 
-fn settings(launch: &Launch<'_>, others: Vec<String>) -> [(&'static str, Setting); 6] {
+fn settings(
+    codex: &Agent,
+    launch: &Launch<'_>,
+    others: Vec<String>,
+) -> [(&'static str, Setting); 6] {
     let sandbox = match launch.role {
-        Role::Worker => "workspace-write",
-        Role::Planner | Role::Reviewer | Role::Comparer => "read-only",
+        Role::Worker if !codex.read_only => "workspace-write",
+        Role::Worker | Role::Planner | Role::Reviewer | Role::Comparer => "read-only",
     };
     let mut servers = Table::new();
     for name in others {
@@ -434,6 +438,16 @@ mod tests {
         assert_eq!(resumed[..3], ["exec", "resume", "--json"]);
         assert_eq!(resumed[resumed.len() - 2..], ["t-1", "-"]);
         assert_eq!(resumed[2..resumed.len() - 2], new[1..new.len() - 1]);
+        // Before the approval, only the sandbox is another one.
+        let before = Agent {
+            read_only: true,
+            ..codex
+        };
+        let before = arguments(&super::command(&before, &launch).unwrap());
+        let differs = |(one, other): &(&String, &String)| one != other;
+        let mut other = before.iter().zip(&resumed).filter(differs);
+        assert_eq!(other.next().unwrap().0, "sandbox_mode=\"read-only\"");
+        assert_eq!(other.next(), None);
     }
 
     #[test]

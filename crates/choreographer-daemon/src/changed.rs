@@ -31,7 +31,7 @@ const EDITS: Duration = Duration::from_secs(1);
 const FAILURES: usize = 3;
 
 /// Tools that change no files: those of the agents, and ours.
-const READING: [&str; 16] = [
+const READING: [&str; 17] = [
     "Read",
     "Grep",
     "Glob",
@@ -47,6 +47,7 @@ const READING: [&str; 16] = [
     "report_progress",
     "submit_work",
     "ask_question",
+    "submit_approach",
     "submit_review",
     "AskUserQuestion",
 ];

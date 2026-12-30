@@ -435,7 +435,9 @@ mod tests {
         }
 
         fn add(&mut self) -> AssignmentId {
-            self.store.add_task(self.project, "Task", "").unwrap()
+            self.store
+                .add_task(self.project, "Task", "", Default::default())
+                .unwrap()
         }
 
         fn run(
@@ -597,7 +599,10 @@ mod tests {
         runs.store.cancel(first).unwrap();
         // The task now belongs to other work.
         let task = runs.store.assignment(first).unwrap().tasks[0].id;
-        let second = runs.store.assign(runs.project, task).unwrap();
+        let second = runs
+            .store
+            .assign(runs.project, task, Default::default())
+            .unwrap();
         runs.run(second, RunKind::Work, Some("b"), Some(0.5));
         runs.plan("planner", Some(0.1));
         runs.plan("planner", Some(0.3));

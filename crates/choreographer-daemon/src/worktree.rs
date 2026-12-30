@@ -234,6 +234,13 @@ pub fn repair_work_branch(
     Ok(())
 }
 
+/// Whether the files in a worktree differ from a commit, apart from those that git ignores.
+pub fn has_changes(directory: &Path, base: &str) -> Result<bool> {
+    let args = ["--no-optional-locks", "status", "--porcelain"];
+    let is_same = tree(directory, "HEAD")? == tree(directory, base)?;
+    Ok(!is_same || !run(directory, &args)?.is_empty())
+}
+
 pub fn delete_work_branch(project: &Path, id: AssignmentId) -> Result<()> {
     run_alone(project, &["branch", "--quiet", "-D", &work_branch(id)])?;
     Ok(())
@@ -315,20 +322,41 @@ impl Slot<'_> {
     /// Puts the slot on a new branch for the assignment, and returns the commit it starts from.
     pub fn start(&self, id: AssignmentId, workspace: &Workspace, max_bytes: u64) -> Result<String> {
         ensure_integration(self.project)?;
-        self.prepare(workspace, max_bytes)?;
-        run_alone(
-            &self.directory,
-            &[
-                "checkout",
-                "--quiet",
-                "--no-track",
-                "-B",
-                &work_branch(id),
-                INTEGRATION,
-            ],
-        )?;
-        self.copy_files(workspace)?;
+        self.start_at(id, INTEGRATION, workspace, max_bytes)?;
         self.head()
+    }
+
+    /// Puts the slot on a new branch for the assignment that starts from `base`. If the branch
+    /// exists, what it has is dropped.
+    pub fn start_at(
+        &self,
+        id: AssignmentId,
+        base: &str,
+        workspace: &Workspace,
+        max_bytes: u64,
+    ) -> Result<()> {
+        self.prepare(workspace, max_bytes)?;
+        let branch = work_branch(id);
+        let args = ["checkout", "--quiet", "--no-track", "-B", &branch, base];
+        run_alone(&self.directory, &args)?;
+        self.copy_files(workspace)
+    }
+
+    /// Removes everything that was done for this assignment since `base`, also commits. It does
+    /// nothing if the slot is not on the branch of the assignment, because the files could then
+    /// belong to other work.
+    pub fn undo(&self, id: AssignmentId, base: Option<&str>) -> Result<()> {
+        if !self.directory.join(".git").exists() {
+            return Ok(());
+        }
+        let branch = git(&self.directory, &["symbolic-ref", "--quiet", "HEAD"])?;
+        if branch != Some(format!("refs/heads/{}", work_branch(id))) {
+            return Ok(());
+        }
+        if let Some(base) = base {
+            run(&self.directory, &["reset", "--quiet", "--hard", base])?;
+        }
+        self.discard()
     }
 
     /// Applies finished work again on top of the integration branch, and returns the commit it

@@ -2,6 +2,7 @@
 
 use super::{RunId, Store, images, now};
 use crate::{Error, Result};
+use choreographer_core::approach::ApproachSetting;
 use choreographer_core::assignment::{AssignmentId, AssignmentState, Member, RunEnd, TaskResult};
 use choreographer_core::graph::{
     Author, Edit, Graph, MilestoneId, Numbers, Progress, Proposal, ProposalId, Reference, Revision,
@@ -237,6 +238,7 @@ impl Store {
         project: ProjectId,
         title: &str,
         description: &str,
+        approaches: ApproachSetting,
     ) -> Result<AssignmentId> {
         let transaction = self.db.transaction()?;
         let (base, graph) = newest(&transaction, project)?;
@@ -258,7 +260,7 @@ impl Store {
             run: None,
         };
         add_revision(&transaction, &change, &next)?;
-        let id = assign(&transaction, project, &next, task)?;
+        let id = assign(&transaction, project, &next, task, approaches)?;
         transaction.commit()?;
         Ok(id)
     }
@@ -329,6 +331,26 @@ impl Store {
         })
     }
 
+    /// Decides for the user whether the worker of a task shows its approach first.
+    pub fn set_approach_first(
+        &mut self,
+        project: ProjectId,
+        task: TaskId,
+        is_wanted: bool,
+    ) -> Result<Option<String>> {
+        let edit = Edit::SetApproachFirst {
+            task: Reference::Id(task.0),
+            is_wanted,
+        };
+        self.choose(project, edit, |graph| {
+            let name = name(graph, task);
+            match is_wanted {
+                true => format!("asked for an approach before the work on {name}"),
+                false => format!("let {name} start without an approach"),
+            }
+        })
+    }
+
     /// Dissolves the group of a task for the user.
     pub fn ungroup_tasks(&mut self, project: ProjectId, task: TaskId) -> Result<Option<String>> {
         let (_, graph) = self.graph(project)?;
@@ -378,9 +400,9 @@ impl Store {
     }
 
     /// The reasons of the revisions in which the user moved a task, put it on hold, released it,
-    /// changed its images, chose its model or dissolved its group, and which the planner does not
-    /// know yet, oldest first. Like messages, they count as known once a turn that began after them
-    /// has completed.
+    /// changed its images, chose its model or whether it needs an approach, or dissolved its group,
+    /// and which the planner does not know yet, oldest first. Like messages, they count as known once
+    /// a turn that began after them has completed.
     pub fn unread_choices(&self, project: ProjectId) -> Result<Vec<String>> {
         let sql = "SELECT reason, edits FROM revisions
                    WHERE project_id = ?1 AND author = 'user' AND created_at >= coalesce(
@@ -394,7 +416,10 @@ impl Store {
         while let Some(row) = rows.next()? {
             let edits: Vec<Edit> = from_json(&row.get::<_, String>("edits")?)?;
             let is_choice = |edit: &Edit| {
-                use Edit::{HoldTask, MoveTask, ReleaseTask, SetImages, SetModel, UngroupTasks};
+                use Edit::{
+                    HoldTask, MoveTask, ReleaseTask, SetApproachFirst, SetImages, SetModel,
+                    UngroupTasks,
+                };
                 matches!(
                     edit,
                     MoveTask { .. }
@@ -402,6 +427,7 @@ impl Store {
                         | ReleaseTask { .. }
                         | SetImages { .. }
                         | SetModel { .. }
+                        | SetApproachFirst { .. }
                         | UngroupTasks { .. }
                 )
             };
@@ -412,11 +438,17 @@ impl Store {
         Ok(choices)
     }
 
-    /// Creates an assignment for a task that is ready, and for all others of its group.
-    pub fn assign(&mut self, project: ProjectId, task: TaskId) -> Result<AssignmentId> {
+    /// Creates an assignment for a task that is ready, and for all others of its group. `approaches`
+    /// is the user's setting.
+    pub fn assign(
+        &mut self,
+        project: ProjectId,
+        task: TaskId,
+        approaches: ApproachSetting,
+    ) -> Result<AssignmentId> {
         let transaction = self.db.transaction()?;
         let (_, graph) = newest(&transaction, project)?;
-        let id = assign(&transaction, project, &graph, task)?;
+        let id = assign(&transaction, project, &graph, task, approaches)?;
         transaction.commit()?;
         Ok(id)
     }
@@ -537,8 +569,10 @@ fn assign(
     project: ProjectId,
     graph: &Graph,
     task: TaskId,
+    approaches: ApproachSetting,
 ) -> Result<AssignmentId> {
     let group = graph.group_of(task);
+    let all: Vec<_> = graph.together(task).iter().map(|task| task.id).collect();
     let together = graph.together(task).into_iter();
     let members = together.filter(|_| group.is_some()).map(|task| Member {
         task: task.id,
@@ -547,13 +581,15 @@ fn assign(
     });
     let members: Vec<_> = members.collect();
     transaction.execute(
-        "INSERT INTO assignments (project_id, for_task, prompt, members, group_text, created_at)
-         VALUES (?1, ?2, '', ?3, ?4, ?5)",
+        "INSERT INTO assignments (project_id, for_task, prompt, members, group_text, approach_first,
+             created_at)
+         VALUES (?1, ?2, '', ?3, ?4, ?5, ?6)",
         params![
             project.0,
             group.is_none().then_some(task.0),
             to_json(&members),
             group.map_or("", |group| &group.text),
+            graph.needs_approach(&all, approaches),
             now()
         ],
     )?;
@@ -793,6 +829,7 @@ mod tests {
             paths: vec!["src".into()],
             agent_review: false,
             model: None,
+            approach_first: None,
         }
     }
 
@@ -886,7 +923,10 @@ mod tests {
         let mut plan = Plan::new();
         plan.change(Author::User, 0, &[add("a")]).unwrap();
         plan.change(Author::Planner, 1, &[specify(1)]).unwrap();
-        let id = plan.store.assign(plan.project, TaskId(1)).unwrap();
+        let id = plan
+            .store
+            .assign(plan.project, TaskId(1), Default::default())
+            .unwrap();
         assert_eq!(plan.store.assignment(id).unwrap().description, "How");
         assert!(plan.change(Author::Planner, 2, &[specify(1)]).is_err());
 
@@ -1011,7 +1051,9 @@ mod tests {
         assert!(reasons.iter().copied().eq((3..).zip(expected)));
         assert_eq!(store.unread_choices(project).unwrap(), expected);
 
-        store.assign(project, TaskId(1)).unwrap();
+        store
+            .assign(project, TaskId(1), Default::default())
+            .unwrap();
         let error = store.hold_task(project, TaskId(1), "").unwrap_err();
         assert!(error.0.starts_with("task 1 was already given"), "{error}");
     }
@@ -1055,7 +1097,7 @@ mod tests {
     fn a_task_by_hand_is_part_of_the_graph() {
         let mut plan = Plan::new();
         plan.store
-            .add_task(plan.project, "By hand", "Details")
+            .add_task(plan.project, "By hand", "Details", Default::default())
             .unwrap();
         assert_eq!(plan.titles(), ["By hand"]);
         let progress = plan.store.progress(plan.project).unwrap();
@@ -1081,7 +1123,10 @@ mod tests {
             plan.change(Author::User, 0, &edits).unwrap();
             let specify = [specify(1), specify(2), specify(3), specify(4)];
             plan.change(Author::Planner, 1, &specify).unwrap();
-            let id = plan.store.assign(plan.project, TaskId(2)).unwrap();
+            let id = plan
+                .store
+                .assign(plan.project, TaskId(2), Default::default())
+                .unwrap();
             (plan, id)
         }
 
@@ -1117,7 +1162,10 @@ mod tests {
         plan.store.end_run(run, &end, None, None).unwrap();
         plan.store.cancel(id).unwrap();
         plan.change(Author::Planner, 3, &[specify(1)]).unwrap();
-        let again = plan.store.assign(plan.project, TaskId(1)).unwrap();
+        let again = plan
+            .store
+            .assign(plan.project, TaskId(1), Default::default())
+            .unwrap();
         plan.store.start_run(again, RunKind::Work).unwrap();
         let runs = plan.store.token_runs(plan.project).unwrap();
         let tasks: Vec<_> = runs.into_iter().map(|run| run.tasks).collect();
@@ -1196,7 +1244,10 @@ mod tests {
         assert_eq!(found.len(), 1);
 
         // The next attempt is work of its own, and the group keeps what it did.
-        let next = plan.store.assign(plan.project, TaskId(3)).unwrap();
+        let next = plan
+            .store
+            .assign(plan.project, TaskId(3), Default::default())
+            .unwrap();
         assert!(plan.store.assignment(next).unwrap().shown.group.is_empty());
         assert_eq!(plan.store.assignment(id).unwrap().shown, work);
         assert_eq!(

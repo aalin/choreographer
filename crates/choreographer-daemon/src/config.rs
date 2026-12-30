@@ -2,6 +2,7 @@
 
 use crate::agent::{Agent, Role};
 use crate::{Error, Result};
+use choreographer_core::approach::ApproachSetting;
 pub use choreographer_core::model::Provider;
 use choreographer_core::model::{Effort, Offered};
 use serde::Deserialize;
@@ -31,6 +32,9 @@ pub struct GlobalConfig {
     pub notifications: bool,
     /// Panes slide in and out, and NEEDS YOU pulses. The daemon passes it on to the TUI.
     pub animations: bool,
+    /// Which workers show their approach before they change anything: those of tasks that are
+    /// marked for it, of all tasks or of none. The user's choice for a single task is stronger.
+    pub approach_first: ApproachSetting,
     /// Runs every role and offered model that names no other.
     pub provider: Provider,
     pub claude: Claude,
@@ -188,6 +192,7 @@ impl Default for GlobalConfig {
             heavy_commands: HEAVY.map(str::to_owned).into(),
             notifications: true,
             animations: true,
+            approach_first: ApproachSetting::default(),
             provider: Provider::default(),
             claude: Claude::default(),
             codex: Codex::default(),
@@ -340,6 +345,7 @@ impl GlobalConfig {
             program: program.clone(),
             model: model.or(general.as_ref()).cloned(),
             effort,
+            read_only: false,
         }
     }
 
@@ -656,6 +662,14 @@ mod tests {
         for (text, expected) in [("", true), ("notifications = false", false)] {
             std::fs::write(&file, text).unwrap();
             assert_eq!(GlobalConfig::load(&file).unwrap().notifications, expected);
+        }
+        let always = ApproachSetting::Always;
+        for (text, expected) in [
+            ("", ApproachSetting::Marked),
+            ("approach_first = 'always'", always),
+        ] {
+            std::fs::write(&file, text).unwrap();
+            assert_eq!(GlobalConfig::load(&file).unwrap().approach_first, expected);
         }
     }
 

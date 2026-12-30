@@ -2,6 +2,7 @@
 
 mod adapted;
 pub mod agent;
+mod approach;
 mod changed;
 mod commits;
 pub mod config;

@@ -1284,6 +1284,11 @@ fn work_hints(app: &App) -> Vec<Hint> {
         View::Output | View::SoFar | View::Progress | View::Instructions => {
             match work.map(|work| work.state) {
                 // Otherwise these are large buttons.
+                Some(AssignmentState::NeedsInput)
+                    if work.is_some_and(|work| work.question.is_none()) =>
+                {
+                    vec![("c", "cancel")]
+                }
                 Some(AssignmentState::NeedsInput) if app.deciding().is_none() => {
                     vec![("a", "answer"), ("c", "cancel")]
                 }

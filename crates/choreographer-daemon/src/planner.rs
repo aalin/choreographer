@@ -1060,7 +1060,10 @@ mod tests {
         let mut planner = Planner::new(temp.path());
         let project = planner.project;
         let state = &mut planner.state;
-        let old = state.store.add_task(project, "Old", "x").unwrap();
+        let old = state
+            .store
+            .add_task(project, "Old", "x", Default::default())
+            .unwrap();
         let run = state.store.start_run(old, RunKind::Work).unwrap();
         let report = WorkerCall::SubmitWork {
             outcome: Outcome::NoChange,

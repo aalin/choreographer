@@ -17,9 +17,10 @@ use crate::store::{Owner, RunId, Store, StoredAssignment, StoredProject};
 use crate::supervise::{Active, Changes, Context, OUTPUT, Stop, mark};
 use crate::turns::Turns;
 use crate::worktree::{self, Slot};
-use crate::{Error, Result};
+use crate::{Error, Result, text};
 use choreographer_client::Paths;
 use choreographer_core::activity::{Entry, Log, What};
+use choreographer_core::approach;
 use choreographer_core::assignment::{
     Adapted, Assignment, AssignmentId, AssignmentState, Fit, Misfit, Outcome, Review, RunEnd,
     TaskResult, check_results,
@@ -448,7 +449,10 @@ impl State {
                     return Err(Error("a task needs a title of one line".into()));
                 }
                 let project = self.locate(&path)?;
-                let id = self.store.add_task(project.id, title, description.trim())?;
+                let approaches = self.global.config.approach_first;
+                let description = description.trim();
+                let store = &mut self.store;
+                let id = store.add_task(project.id, title, description, approaches)?;
                 self.assignment_changed(id, &format!("Added \"{title}\""))?;
                 Ok(Reply::Done)
             }
@@ -459,6 +463,26 @@ impl State {
             } => {
                 self.store.answer(assignment, question, &answers)?;
                 self.assignment_changed(assignment, "Answered")?;
+                Ok(Reply::Done)
+            }
+            Command::ApproveApproach {
+                assignment,
+                version,
+                answers,
+            } => {
+                self.store.approve_approach(assignment, version, &answers)?;
+                self.assignment_changed(assignment, "You approved the approach")?;
+                Ok(Reply::Done)
+            }
+            Command::CommentApproach {
+                assignment,
+                version,
+                comment,
+                answers,
+            } => {
+                let store = &mut self.store;
+                store.comment_approach(assignment, version, &comment, &answers)?;
+                self.assignment_changed(assignment, "You commented on the approach")?;
                 Ok(Reply::Done)
             }
             Command::Cancel { assignment } => {
@@ -610,6 +634,18 @@ impl State {
                 }
                 if let Some(chose) = self.store.choose_model(project, task, model)? {
                     self.log(project, &format!("You {chose}"))?;
+                    self.plan_changed(project)?;
+                }
+                Ok(Reply::Done)
+            }
+            Command::SetApproachFirst {
+                path,
+                task,
+                is_wanted,
+            } => {
+                let project = self.locate(&path)?.id;
+                if let Some(done) = self.store.set_approach_first(project, task, is_wanted)? {
+                    self.log(project, &format!("You {done}"))?;
                     self.plan_changed(project)?;
                 }
                 Ok(Reply::Done)
@@ -1151,6 +1187,7 @@ impl State {
                 misfit_message(misfit, state == AssignmentState::Queued)
             }
             RunEnd::Asked => "Asked a question".into(),
+            RunEnd::ApproachSubmitted => "Handed in its approach and waits for you".into(),
             RunEnd::Incomplete => "Stopped without a result".into(),
             RunEnd::Interrupted => "Interrupted".into(),
             RunEnd::Crashed => "Crashed".into(),
@@ -1249,7 +1286,10 @@ impl State {
         let project = self.store.project(project)?;
         let id = match work {
             Work::Assignment(id) => id,
-            Work::Task(task) => self.store.assign(project.id, task)?,
+            Work::Task(task) => {
+                let approaches = self.global.config.approach_first;
+                self.store.assign(project.id, task, approaches)?
+            }
         };
         let assignment = self.store.assignment(id)?;
         let used = |slot| {
@@ -1338,7 +1378,7 @@ impl State {
 
     /// Records a run of an assignment. Without a slot it merges the work, or only checks whether
     /// it still fits if it is not approved.
-    fn job(
+    pub(crate) fn job(
         &mut self,
         paths: &Paths,
         project: StoredProject,
@@ -1373,7 +1413,8 @@ impl State {
             }
             _ => None,
         };
-        let agent = self.global.config.agent(role, chosen.as_ref());
+        let mut agent = self.global.config.agent(role, chosen.as_ref());
+        agent.read_only = kind == RunKind::Work && assignment.shown.is_before_approval();
         // Other runs leave the session of the worker alone.
         if kind == RunKind::Work && self.store.forget_other_session(owner, agent.provider)? {
             assignment.session = None;
@@ -1504,19 +1545,33 @@ impl State {
     }
 
     /// Accepts a worker's result or question. The run ends when its process does.
-    fn report(&mut self, owner: Owner, call: WorkerCall) -> Result<Reply> {
+    fn report(&mut self, owner: Owner, mut call: WorkerCall) -> Result<Reply> {
         let active = self.runs.get_mut(&owner).expect("the run was just found");
-        match &call {
+        match &mut call {
             WorkerCall::SubmitWork { summary, .. } if summary.trim().is_empty() => {
                 return Err(Error("the text is empty".into()));
             }
             WorkerCall::SubmitWork { tasks, .. } => {
                 if let Owner::Assignment(id) = owner {
-                    let group = self.store.assignment(id)?.shown.group;
-                    check_results(&group, tasks).map_err(Error)?;
+                    let work = self.store.assignment(id)?.shown;
+                    if work.is_before_approval() {
+                        return Err(Error(
+                            "the user has not approved your approach yet. Hand it in with \
+                             submit_approach, also if there is nothing to do"
+                                .into(),
+                        ));
+                    }
+                    check_results(&work.group, tasks).map_err(Error)?;
                 }
             }
             WorkerCall::AskQuestion { parts } => question::check(parts).map_err(Error)?,
+            WorkerCall::SubmitApproach { text, parts } => {
+                *text = text::clean(text);
+                approach::check(text, parts).map_err(Error)?;
+                if let Owner::Assignment(id) = owner {
+                    may_hand_in(&self.store.assignment(id)?, &active.changes)?;
+                }
+            }
         }
         if active.report.is_some() {
             return Err(Error(
@@ -1634,6 +1689,25 @@ fn entry(event: AgentEvent) -> Option<Entry> {
         AgentEvent::Did(entry) => Some(entry),
         _ => None,
     }
+}
+
+/// Refuses an approach that nobody asked for, and one that would cost finished work.
+fn may_hand_in(work: &StoredAssignment, changes: &Changes) -> Result<()> {
+    if !work.shown.approach_first {
+        let message = "nobody asked for your approach, so do the work and call submit_work. If you \
+                       cannot continue without a decision, call ask_question";
+        return Err(Error(message.into()));
+    }
+    // Before the approval, everything is discarded anyway.
+    if !work.shown.is_before_approval()
+        && let (Changes::Files(directory), Some(base)) = (changes, &work.base)
+        && worktree::has_changes(directory, base)?
+    {
+        let message = "you have changed files since the approval, and a new approach would discard \
+                       them. If you need a decision, call ask_question";
+        return Err(Error(message.into()));
+    }
+    Ok(())
 }
 
 /// What the history says about work that does not fit.
@@ -1797,8 +1871,14 @@ pub(crate) mod tests {
             }
         };
         assert_eq!(read(&mut state), Default::default(), "nothing has run");
-        state.store.add_task(project, "Unused", "x").unwrap();
-        let id = state.store.add_task(project, "Task", "x").unwrap();
+        state
+            .store
+            .add_task(project, "Unused", "x", Default::default())
+            .unwrap();
+        let id = state
+            .store
+            .add_task(project, "Task", "x", Default::default())
+            .unwrap();
         let task = state.store.assignment(id).unwrap().tasks[0].id;
         let kind = choreographer_core::usage::RunKind::Work;
         state.store.start_run(id, kind).unwrap();
@@ -1814,7 +1894,10 @@ pub(crate) mod tests {
         let temp = tempfile::tempdir().unwrap();
         let (paths, mut state) = state(temp.path());
         let project = state.store.project_at(temp.path()).unwrap().id;
-        let id = state.store.add_task(project, "Task", "x").unwrap();
+        let id = state
+            .store
+            .add_task(project, "Task", "x", Default::default())
+            .unwrap();
         let file = temp.path().join(PROJECT_FILE);
         let checks = |command: &str| format!("[checks]\ncommands = [\"{command}\"]");
         let untrusted = |state: &State| {
@@ -1852,7 +1935,10 @@ pub(crate) mod tests {
         let temp = tempfile::tempdir().unwrap();
         let (paths, mut state) = state(temp.path());
         let project = state.store.project_at(temp.path()).unwrap().id;
-        let id = state.store.add_task(project, "Task", "x").unwrap();
+        let id = state
+            .store
+            .add_task(project, "Task", "x", Default::default())
+            .unwrap();
         let owner = Owner::Assignment(id);
         let start = |state: &mut State| {
             let assignment = state.store.assignment(id).unwrap();
@@ -1904,7 +1990,10 @@ pub(crate) mod tests {
         state.store.change(&change).unwrap();
         let name = Some("blender".to_owned());
         state.store.choose_model(project, TaskId(1), name).unwrap();
-        let id = state.store.assign(project, TaskId(1)).unwrap();
+        let id = state
+            .store
+            .assign(project, TaskId(1), Default::default())
+            .unwrap();
         let owner = Owner::Assignment(id);
         let run = |state: &mut State| {
             let assignment = state.store.assignment(id).unwrap();
@@ -1953,7 +2042,10 @@ pub(crate) mod tests {
         let name = Some("small".to_owned());
         let chose = state.store.choose_model(project, task, name).unwrap();
         assert!(chose.is_some());
-        let id = state.store.assign(project, task).unwrap();
+        let id = state
+            .store
+            .assign(project, task, Default::default())
+            .unwrap();
         // Runs the task once, and returns the model of its worker and of a reviewer.
         let run = |state: &mut State| {
             let assignment = state.store.assignment(id).unwrap();
@@ -2022,7 +2114,10 @@ pub(crate) mod tests {
         let temp = tempfile::tempdir().unwrap();
         let (paths, mut state) = state(temp.path());
         let project = state.store.project_at(temp.path()).unwrap().id;
-        let id = state.store.add_task(project, "Task", "x").unwrap();
+        let id = state
+            .store
+            .add_task(project, "Task", "x", Default::default())
+            .unwrap();
         let file = temp.path().join(PROJECT_FILE);
         fs::write(file, "[workspace]\nenv = { PATH = \"evil\" }").unwrap();
         let start = |state: &mut State, slot| {

@@ -3114,6 +3114,8 @@ pub mod tests {
             runs: Vec::new(),
             progress: Box::default(),
             fit: Box::default(),
+            approach_first: false,
+            approach: None,
         }
     }
 
@@ -3670,6 +3672,7 @@ pub mod tests {
             paths: Default::default(),
             agent_review: false,
             model: None,
+            approach_first: None,
             depends_on: Default::default(),
             images: Vec::new(),
             on_hold: None,

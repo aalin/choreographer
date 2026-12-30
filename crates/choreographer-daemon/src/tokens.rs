@@ -230,7 +230,10 @@ mod tests {
             let (paths, mut state) = state(temp.path());
             let project = state.store.project_at(Path::new("/project")).unwrap().id;
             state.store.say(project, Speaker::User, "Hello").unwrap();
-            let work = state.store.add_task(project, "Task", "").unwrap();
+            let work = state
+                .store
+                .add_task(project, "Task", "", Default::default())
+                .unwrap();
             let server = Server {
                 state: Arc::new(Mutex::new(state)),
                 paths: Arc::new(paths),
@@ -441,7 +444,9 @@ mod tests {
             let store = &mut runs.server.state().store;
             let task = store.assignment(runs.work).unwrap().tasks[0].id;
             store.cancel(runs.work).unwrap();
-            let again = store.assign(runs.project, task).unwrap();
+            let again = store
+                .assign(runs.project, task, Default::default())
+                .unwrap();
             let run = store.start_run(again, RunKind::Merge).unwrap();
             store.end_run(run, &RunEnd::Merged, None, None).unwrap();
             store.start_run(again, RunKind::Review).unwrap();

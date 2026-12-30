@@ -2,6 +2,7 @@
 
 use crate::adapted::{self, Judged};
 use crate::agent::Role;
+use crate::approach;
 use crate::commits::{self, Messages};
 use crate::process;
 use crate::promote;
@@ -109,6 +110,7 @@ impl Server {
             // out whether it needs a review.
             (_, Some(WorkerCall::SubmitWork { .. }), _) => RunEnd::Submitted,
             (_, Some(WorkerCall::AskQuestion { .. }), _) => RunEnd::Asked,
+            (_, Some(WorkerCall::SubmitApproach { .. }), _) => RunEnd::ApproachSubmitted,
             (Some(stopped), ..) => stopped,
             (None, None, Ok(end)) => end,
             (None, None, Err(error)) => RunEnd::Failed(error.0),
@@ -129,7 +131,8 @@ impl Server {
         self.reconcile();
     }
 
-    /// Commits the work, checks it and frees the slot.
+    /// Commits the work, checks it and frees the slot. Nothing stays that was changed before the user
+    /// has approved the approach.
     fn save(&self, job: &Job, end: &mut RunEnd, report: &mut Option<WorkerCall>) -> Result<()> {
         let saved = match (&*end, report) {
             (
@@ -149,6 +152,10 @@ impl Server {
                 .map(|changed| *end = changed),
             _ => Ok(()),
         };
+        if job.assignment.shown.is_before_approval() || *end == RunEnd::ApproachSubmitted {
+            let base = self.state().store.assignment(job.id())?.base;
+            job.slot().undo(job.id(), base.as_deref())?;
+        }
         job.slot().release()?;
         saved
     }
@@ -700,6 +707,7 @@ impl Server {
         let id = job.id();
         let (workspace, limit) = (&job.context.config.workspace, job.max_build_output);
         let commit = job.assignment.commit.as_deref();
+        let mut message = job.assignment.prompt.clone();
         if let Some(approval) = &job.assignment.approval {
             // The branch is about to leave it. Without it, the user decides later.
             if let Err(error) = worktree::keep(&job.context.path, &approval.commit) {
@@ -713,11 +721,32 @@ impl Server {
                 self.setup(job)?;
             }
             self.state().store.set_base(id, &base)?;
+        } else if let Some(base) = &job.assignment.base
+            && job.assignment.shown.is_before_approval()
+        {
+            // A crash can have left changes on the branch.
+            job.slot().start_at(id, base, workspace, limit)?;
         } else if let Some(base) = &job.assignment.base {
             if let Some(commit) = commit {
                 worktree::repair_work_branch(&job.context.path, id, base, commit)?;
             }
             job.slot().resume(id, workspace, limit)?;
+        } else if let Some(read) = &job.assignment.approach_base {
+            let base = job.slot().start(id, workspace, limit)?;
+            if base != *read {
+                self.setup(job)?;
+                let files = worktree::changed_files(&job.context.path, read, &base)?;
+                let merged = approach::merged_since(&files);
+                message = [Some(message), merged]
+                    .into_iter()
+                    .flatten()
+                    .collect::<Vec<_>>()
+                    .join("\n\n");
+            }
+            // Together, so that a crash before this starts from the beginning, and one after it does
+            // not lose what the worker has to know.
+            let store = &mut self.state().store;
+            store.begin_approved(id, &base, &message)?;
         } else {
             let base = job.slot().start(id, workspace, limit)?;
             self.setup(job)?;
@@ -725,7 +754,7 @@ impl Server {
             self.state().store.set_base(id, &base)?;
         }
         let checks = &job.context.config.checks.commands;
-        let prompt = prompt(job, checks, &self.state().store.answers(id)?);
+        let prompt = prompt(job, &message, checks, &self.state().store.answers(id)?);
         let session = job.assignment.session.as_deref();
         self.converse(&job.context, session, &job.slot, &prompt, cost)
     }
@@ -1083,6 +1112,7 @@ fn review_prompt(job: &Job, review: &Review, requests: &[String]) -> String {
         );
     }
     parts.extend(job.images.clone());
+    parts.extend(approach::agreed(shown));
     let summary = shown.summary.as_deref().unwrap_or_default();
     parts.push(format!("The worker reports:\n\n{summary}"));
     for request in requests {
@@ -1100,12 +1130,14 @@ fn review_prompt(job: &Job, review: &Review, requests: &[String]) -> String {
     parts.join("\n\n")
 }
 
-/// What the agent reads. A new session needs everything that is known about the task.
-fn prompt(job: &Job, checks: &[String], answers: &[(String, String)]) -> String {
+/// What the agent reads. `message` is what is new. A new session needs everything that is known about
+/// the task.
+fn prompt(job: &Job, message: &str, checks: &[String], answers: &[(String, String)]) -> String {
     let assignment = &job.assignment;
     if assignment.session.is_some() {
         // The images are named again, because the user may have changed them since.
-        let parts = [Some(assignment.prompt.clone()), job.images.clone()];
+        let rule = approach::rule(&assignment.shown, false).map(str::to_owned);
+        let parts = [Some(message.to_owned()), job.images.clone(), rule];
         return parts.into_iter().flatten().collect::<Vec<_>>().join("\n\n");
     }
     let mut parts = match &*assignment.tasks {
@@ -1131,6 +1163,7 @@ fn prompt(job: &Job, checks: &[String], answers: &[(String, String)]) -> String 
     for (question, answer) in answers {
         parts.push(format!("Earlier question: {question}\nAnswer: {answer}"));
     }
+    parts.extend(approach::known(&assignment.shown));
     let progress = &assignment.shown.progress;
     if !progress.steps.is_empty() {
         let mut text = String::from("The progress that was reported so far:");
@@ -1143,7 +1176,142 @@ fn prompt(job: &Job, checks: &[String], answers: &[(String, String)]) -> String 
         }
         parts.push(text);
     }
-    parts.push(assignment.prompt.clone());
+    parts.push(message.to_owned());
+    parts.extend(approach::rule(&assignment.shown, true).map(str::to_owned));
     parts.retain(|part| !part.is_empty());
     parts.join("\n\n")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::server::State;
+    use crate::server::tests::state;
+    use choreographer_client::Paths;
+    use choreographer_core::approach::ApproachSetting;
+    use choreographer_core::question::{Answer, Part};
+
+    struct Worker {
+        _temp: tempfile::TempDir,
+        paths: Paths,
+        state: State,
+        id: AssignmentId,
+    }
+
+    impl Worker {
+        fn new() -> Self {
+            let temp = tempfile::tempdir().unwrap();
+            let (paths, mut state) = state(temp.path());
+            let project = state.store.project_at(temp.path()).unwrap().id;
+            let always = ApproachSetting::Always;
+            let id = state.store.add_task(project, "Title", "Text", always);
+            Self {
+                id: id.unwrap(),
+                _temp: temp,
+                paths,
+                state,
+            }
+        }
+
+        /// A run that ends in this way, after a session began or in a new one.
+        fn run(&mut self, has_session: bool, end: &RunEnd, report: Option<&WorkerCall>) -> Job {
+            let owner = Owner::Assignment(self.id);
+            let session = has_session.then_some("session");
+            let provider = crate::config::Provider::Claude;
+            self.state
+                .store
+                .set_session(owner, provider, session)
+                .unwrap();
+            let work = self.state.store.assignment(self.id).unwrap();
+            let project = self.state.store.project(work.project).unwrap();
+            let job = self.state.job(&self.paths, project, work, Some(1)).unwrap();
+            self.state.end_run(self.id, end, report, None).unwrap();
+            job
+        }
+
+        /// What the worker is told in a session that goes on, and in a new one.
+        fn prompts(&mut self) -> [String; 2] {
+            [true, false].map(|has_session| {
+                let job = self.run(has_session, &RunEnd::Interrupted, None);
+                prompt(&job, &job.assignment.prompt, &["make test".into()], &[])
+            })
+        }
+
+        fn hand_in(&mut self, text: &str) {
+            let call = WorkerCall::SubmitApproach {
+                text: text.into(),
+                parts: vec![Part::new("Which side?", &["left", "right"])],
+            };
+            self.run(true, &RunEnd::ApproachSubmitted, Some(&call));
+        }
+    }
+
+    #[test]
+    fn a_worker_knows_whether_its_approach_is_approved_also_in_a_new_session() {
+        let mut worker = Worker::new();
+        let id = worker.id;
+        let first = worker.run(false, &RunEnd::Interrupted, None);
+        let first = prompt(&first, "", &["make test".into()], &[]);
+        assert!(first.starts_with("Title\n\nText\n\n"), "{first}");
+        assert!(first.contains("make test"), "{first}");
+        assert!(first.ends_with("arrives as the next message."), "{first}");
+
+        worker.hand_in("Plan A");
+        let store = &mut worker.state.store;
+        store.comment_approach(id, 1, "Simpler", &[]).unwrap();
+        let [same, new] = worker.prompts();
+        for told in [&same, &new] {
+            assert!(told.contains("Simpler"), "{told}");
+            assert!(told.contains("submit_approach"), "{told}");
+        }
+        assert!(new.contains("Plan A") && !same.contains("Plan A"), "{same}");
+
+        worker.hand_in("Plan B");
+        let store = &mut worker.state.store;
+        store.approve_approach(id, 2, &[Answer::option(2)]).unwrap();
+        let [same, new] = worker.prompts();
+        for told in [&same, &new] {
+            assert!(told.contains("approved your approach"), "{told}");
+            assert!(told.contains("right"), "{told}");
+            assert!(!told.contains("submit_approach"), "{told}");
+        }
+        for text in [
+            "Text",
+            "The user approved this approach",
+            "Plan B",
+            "Which side?",
+        ] {
+            assert!(new.contains(text), "{text}: {new}");
+        }
+        assert!(!new.contains("Plan A"), "{new}");
+
+        let job = worker.run(true, &RunEnd::Interrupted, None);
+        let review = Review {
+            assignment: id,
+            commit: "c".into(),
+            checks: Vec::new(),
+            diff: "+new".into(),
+        };
+        let told = review_prompt(&job, &review, &[]);
+        for text in [
+            "the user agreed to this approach",
+            "Plan B",
+            "right",
+            "+new",
+        ] {
+            assert!(told.contains(text), "{text}: {told}");
+        }
+    }
+
+    #[test]
+    fn a_worker_is_told_which_files_other_work_has_changed() {
+        assert_eq!(approach::merged_since(&[]), None);
+        let files: Vec<_> = (1..=52).map(|number| format!("f{number}")).collect();
+        let told = approach::merged_since(&files).unwrap();
+        assert!(
+            told.contains("- f1\n") && told.contains("- f50\n- and 2 more"),
+            "{told}"
+        );
+        assert!(told.contains("submit_approach again"), "{told}");
+    }
 }

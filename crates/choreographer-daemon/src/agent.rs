@@ -42,7 +42,8 @@ ask_question and end your turn. The answer arrives as the next message.
 title and explain what follows from it. Recommend one and say why, but only if you mean it. Ask \
 related questions together, and leave out an option such as \"Other\", because the user can always \
 write another answer.
-- Every turn must end with submit_work or ask_question.";
+- Every turn must end with submit_work or ask_question, or with submit_approach if you were asked \
+for your approach.";
 
 const PLANNER: &str = "You are the planner in Choreographer, which runs several coding agents in \
 parallel. You turn what the user wants into a graph of tasks. You read code but never change it. \
@@ -170,10 +171,11 @@ the reason in one or two sentences, for a user who has not seen the adapted vers
 is no, begin with what is different now. Then end your turn.";
 
 /// Tools of ours whose results only confirm the call.
-const OUR_TOOLS: [&str; 4] = [
+const OUR_TOOLS: [&str; 5] = [
     "report_progress",
     "submit_work",
     "ask_question",
+    "submit_approach",
     "submit_review",
 ];
 
@@ -214,7 +216,13 @@ impl Role {
     /// Our own tools, which need no permission.
     fn tools(self) -> &'static [&'static str] {
         match self {
-            Self::Worker => &["report_progress", "submit_work", "ask_question"],
+            // The same in all turns of a session. Otherwise the provider could not use its cache.
+            Self::Worker => &[
+                "report_progress",
+                "submit_work",
+                "ask_question",
+                "submit_approach",
+            ],
             Self::Reviewer | Self::Comparer => &["submit_review"],
             Self::Planner => &[
                 "read_plan",
@@ -240,6 +248,9 @@ pub struct Agent {
     /// Without a value, no option is passed. The same is true for the effort.
     pub model: Option<String>,
     pub effort: Option<Effort>,
+    /// A worker must not change files in this run. Only Codex can enforce it: Claude would need
+    /// other tools for that, and then the provider could not use the cache of the session.
+    pub read_only: bool,
 }
 
 pub struct Launch<'a> {
@@ -519,6 +530,7 @@ pub(crate) mod tests {
             program: provider.as_str().into(),
             model: None,
             effort: None,
+            read_only: false,
         }
     }
 

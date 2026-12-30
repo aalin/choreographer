@@ -97,7 +97,9 @@ fn new_changed_and_removed_text_is_found_rightly() {
     assert_eq!(found(&store, other, "whal"), []);
 
     // Only the newest text of a task counts.
-    let work = store.add_task(project, "Title", "Count dolphins").unwrap();
+    let work = store
+        .add_task(project, "Title", "Count dolphins", Default::default())
+        .unwrap();
     let task = store.assignment(work).unwrap().tasks[0].id;
     assert_eq!(
         found(&store, project, "dolphins"),
@@ -154,7 +156,9 @@ fn new_changed_and_removed_text_is_found_rightly() {
         &store,
         &format!("UPDATE revisions SET graph = '{graph}' WHERE number = 2"),
     );
-    store.assign(ProjectId(1), TaskId(3)).unwrap();
+    store
+        .assign(ProjectId(1), TaskId(3), Default::default())
+        .unwrap();
     assert_eq!(found(&store, ProjectId(1), "crabs"), []);
 }
 

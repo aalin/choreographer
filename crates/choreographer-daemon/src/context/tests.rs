@@ -169,7 +169,10 @@ fn a_session_goes_over_its_runs_and_says_what_is_missing() {
     let temp = tempfile::tempdir().unwrap();
     let (paths, mut state) = state(temp.path());
     let project = state.store.project_at(temp.path()).unwrap().id;
-    let id = state.store.add_task(project, "Task", "x").unwrap();
+    let id = state
+        .store
+        .add_task(project, "Task", "x", Default::default())
+        .unwrap();
     let task: TaskId = state.store.assignment(id).unwrap().tasks[0].id;
     let mut add = |kind, session| {
         let run = state.store.start_run(id, kind).unwrap();

@@ -154,7 +154,9 @@ mod tests {
         let temp = tempfile::tempdir().unwrap();
         let mut store = Store::open(&temp.path().join("test.db")).unwrap();
         let project = store.project_at(Path::new("/a")).unwrap().id;
-        let id = store.add_task(project, "Task", "").unwrap();
+        let id = store
+            .add_task(project, "Task", "", Default::default())
+            .unwrap();
         hand_in(
             &mut store,
             id,

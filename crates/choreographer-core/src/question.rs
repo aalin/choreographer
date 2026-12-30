@@ -386,6 +386,19 @@ pub fn from_planner(
 
 /// The answers in the words that the worker reads. Refuses answers that do not fit the questions.
 pub fn write(parts: &[Part], answers: &[Answer]) -> Result<String, String> {
+    let text = write_some(parts, answers)?;
+    let is_answered = |index: &usize| answers.iter().any(|answer| answer.question == index + 1);
+    match (0..parts.len()).find(|index| !is_answered(index)) {
+        None => Ok(text),
+        Some(index) => Err(format!(
+            "the answer to {} is missing",
+            place(index, parts.len())
+        )),
+    }
+}
+
+/// The same if some answers may be missing. Empty without any.
+pub fn write_some(parts: &[Part], answers: &[Answer]) -> Result<String, String> {
     if let Some(answer) = answers
         .iter()
         .find(|answer| !(1..=parts.len()).contains(&answer.question))
@@ -397,9 +410,9 @@ pub fn write(parts: &[Part], answers: &[Answer]) -> Result<String, String> {
         let number = index + 1;
         let place = place(index, parts.len());
         let mut found = answers.iter().filter(|answer| answer.question == number);
-        let answer = found
-            .next()
-            .ok_or_else(|| format!("the answer to {place} is missing"))?;
+        let Some(answer) = found.next() else {
+            continue;
+        };
         if found.next().is_some() {
             return Err(format!("there are two answers to {place}"));
         }

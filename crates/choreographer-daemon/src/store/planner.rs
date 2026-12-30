@@ -510,7 +510,11 @@ mod tests {
 
     /// Lets a worker ask something, for a new task or for work that goes on.
     fn ask(store: &mut Store, project: ProjectId, work: Option<AssignmentId>) -> AssignmentId {
-        let id = work.unwrap_or_else(|| store.add_task(project, "Task", "x").unwrap());
+        let id = work.unwrap_or_else(|| {
+            store
+                .add_task(project, "Task", "x", Default::default())
+                .unwrap()
+        });
         let run = store.start_run(id, RunKind::Work).unwrap();
         let call = WorkerCall::AskQuestion {
             parts: vec![Part::new("Which one?", &["left"])],
@@ -635,7 +639,9 @@ mod tests {
     #[test]
     fn a_task_without_a_question_is_named_in_the_error() {
         let (_temp, mut store, project) = setup();
-        let id = store.add_task(project, "Task", "x").unwrap();
+        let id = store
+            .add_task(project, "Task", "x", Default::default())
+            .unwrap();
         let task = store.assignment(id).unwrap().tasks[0].id;
         let error = store.question_of(project, task, None).unwrap_err();
         assert_eq!(error.0, "task 1 has no open question");

@@ -258,6 +258,7 @@ mod tests {
             paths: vec!["src".into()],
             agent_review: true,
             model: None,
+            approach_first: None,
         };
         let hold = Edit::HoldTask {
             task: task.clone(),

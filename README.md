@@ -221,6 +221,7 @@ max_heavy_commands = 2          # builds and tests that run at the same time
 heavy_commands = ["cargo test", "make", "bin/build"]   # replaces the list for workers
 notifications = true            # the terminal tells you when something needs you
 animations = true               # panes slide, cards of the board glide, new messages appear softly, bars grow, the signs of running agents move, NEEDS YOU pulses
+approach_first = "marked"       # which workers show their approach before they change anything: "marked", "always" or "never"
 provider = "claude"             # or "codex", for everything that names no other
 
 [claude]
@@ -262,6 +263,7 @@ Changes in both files apply within a few seconds, without a restart. A deleted f
 - **The effort is `low`, `medium`, `high`, `xhigh` or `max`.** Codex also knows `ultra` and `persistent`, but not each of its models supports all of them. If one does not, the work fails with Codex's message.
 - **Each provider keeps its own protection.** Reviewers and planners cannot change files with either of them.
 - **The limits at the top are those of the general provider**, also if some agents run with the other one.
+- **With an approach first, a worker reads the code and says what it will do, and waits for you.** `"marked"` means tasks that are marked for it, `"always"` all tasks and `"never"` none. What you choose for a single task is stronger than this setting. It is decided when a worker gets the task, so a later change does not apply to it. The TUI cannot show or approve an approach yet, so leave the default for now.
 - **The planner can choose one of `[[models]]` for a task**, and gives a reason. It is told to choose one if the task is what the model is good for, as `good_for` says, and one that is only cheaper just for small, clear tasks with little risk. All other tasks use the setting for workers. What you choose yourself with `M` stays, also if the planner writes new instructions. Reviewers always use their own setting.
 - **An entry replaces both settings for workers.** Without an `effort` in it, none is passed.
 - **All tasks of a group need the same model**, because one worker does them. If they differ, the group uses the default, and the log says so.

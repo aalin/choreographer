@@ -134,6 +134,7 @@ fn subjects(edit: &Edit) -> &[Reference] {
         | Edit::ReleaseTask { task }
         | Edit::SetImages { task, .. }
         | Edit::SetModel { task, .. }
+        | Edit::SetApproachFirst { task, .. }
         | Edit::UngroupTasks { task } => std::slice::from_ref(task),
         Edit::GroupTasks { tasks, .. } => tasks,
         Edit::AddMilestone { .. }
