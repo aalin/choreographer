@@ -1,74 +1,40 @@
-// A page that grows out of its card in the list below it, and shrinks back into it.
+// A place that grows out of a card in the list below it, and shrinks back into it.
 
 import type { ComponentChildren } from "preact";
-import { useLayoutEffect, useRef } from "preact/hooks";
 import * as styles from "./growing.module.css";
-import { Movement, type Part } from "./motion";
-import { mayMove } from "./route";
+import type { Part } from "./motion";
 
 /** Like that of the card. */
 const CORNER = 22;
 
-type Props = {
-  /** The ID of the element with the card as its only child. */
-  card: string;
-  /** Otherwise it shrinks. */
-  isOpen: boolean;
-  onGone: () => void;
-  children: ComponentChildren;
-};
-
-export function Growing({ card, isOpen, onGone, children }: Props) {
-  const place = useRef<HTMLDivElement>(null);
-  const window = useRef<HTMLDivElement>(null);
-  const page = useRef<HTMLDivElement>(null);
-  const face = useRef<HTMLDivElement>(null);
-  /** From 0, the card, to 1, the page. Only while it moves. */
-  const moving = useRef<{ movement: Movement; onRest: () => void } | undefined>(undefined);
-
-  const begin = (at: number) => {
-    const elements: Elements = [place.current!, window.current!, page.current!, face.current!];
-    const item = document.getElementById(card);
-    const parts = item ? partsOf(item, elements) : [fade(elements[0])];
-    // Not hidden, because the next touch can be for it.
-    if (item) item.style.opacity = "0";
-    const movement = new Movement(parts, at);
-    const onRest = () => {
-      moving.current = undefined;
-      movement.put(1);
-      for (const element of elements) element.removeAttribute("style");
-      face.current?.replaceChildren();
-      if (item) item.style.opacity = "";
-    };
-    return { movement, onRest };
-  };
-
-  useLayoutEffect(() => {
-    const finish = () => {
-      moving.current?.onRest();
-      if (isOpen) return;
-      onGone();
-      // For the keyboard and screen readers, which go on where they were.
-      document.getElementById(card)?.querySelector("a")?.focus({ preventScroll: true });
-    };
-    if (!mayMove()) return finish();
-    if (isOpen) page.current!.focus({ preventScroll: true });
-    moving.current ??= begin(isOpen ? 0 : 1);
-    void moving.current.movement.to(isOpen ? 1 : 0).then((hasArrived) => hasArrived && finish());
-  }, [isOpen]);
-  // Another project can take its place while it shrinks.
-  useLayoutEffect(() => () => moving.current?.onRest(), []);
-
+/** What is in the element of a place. `growOutOf` finds its parts. */
+export function Growing({ children }: { children: ComponentChildren }) {
   return (
-    <div ref={place} class={`${styles.place} ${isOpen ? "" : styles.leaving}`} inert={!isOpen}>
-      <div ref={window} class={styles.window}>
-        <div ref={page} class={styles.page} tabIndex={-1}>
-          {children}
-          <div ref={face} class={styles.face} aria-hidden="true" />
-        </div>
+    <div class={styles.window}>
+      <div class={styles.page} tabIndex={-1}>
+        {children}
+        <div class={styles.face} aria-hidden="true" />
       </div>
     </div>
   );
+}
+
+/** From 0, the card, to 1, the place. `card` is the ID of the element with the card as its only child. */
+export function growOutOf(card: string, place: HTMLElement): { parts: Part[]; onRest: () => void } {
+  const window = place.firstElementChild as HTMLElement;
+  const page = window.firstElementChild as HTMLElement;
+  const face = page.lastElementChild as HTMLElement;
+  const elements: Elements = [place, window, page, face];
+  const item = document.getElementById(card);
+  const parts = item ? partsOf(item, elements) : [fade(place)];
+  // Not hidden, because the next touch can be for it.
+  if (item) item.style.opacity = "0";
+  const onRest = () => {
+    for (const element of elements) element.removeAttribute("style");
+    face.replaceChildren();
+    if (item) item.style.opacity = "";
+  };
+  return { parts, onRest };
 }
 
 type Elements = [place: HTMLElement, window: HTMLElement, page: HTMLElement, face: HTMLElement];

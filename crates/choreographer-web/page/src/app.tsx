@@ -5,12 +5,21 @@ import "./base.css";
 import { isPaired } from "./api";
 import { forgetAll } from "./known";
 import { Pairing } from "./pairing";
+import { type Count, Place, Places } from "./places";
 import { ProjectPage } from "./project";
-import { Projects } from "./projects";
-import { useRoute } from "./route";
+import { cardOf, Projects } from "./projects";
+import { type Route, useRoute } from "./route";
 import { reactToTouches } from "./touched";
 import { Unreached } from "./unreached";
+import type { ProjectId } from "./types";
 import { isCopy, startWorker } from "./worker";
+
+/** All places in their order. Each has a stop in the bar, and a `Place` in the page. */
+const PLACES: { name: string; routeIn: (project: ProjectId) => Route }[] = [
+  { name: "Projects", routeIn: () => ({}) },
+  { name: "Plan", routeIn: (project) => ({ project }) },
+];
+const placeOf = ({ project }: Route) => (project === undefined ? 0 : 1);
 
 function App() {
   const [paired, setPaired] = useState(isPaired);
@@ -18,31 +27,50 @@ function App() {
     if (!paired) forgetAll();
   }, [paired]);
   const route = useRoute();
-  // The project stays until it has shrunk into its card.
+  // The stops lead to the project that was opened last.
   const [last, setLast] = useState(route.project);
   useLayoutEffect(() => {
     if (route.project !== undefined) setLast(route.project);
   }, [route.project]);
+  const current = placeOf(route);
+  const project = route.project ?? last;
+  // Only where the user has arrived is the page connected, because opening a project can start work.
+  const [arrived, setArrived] = useState({ place: current, project });
+  const [count, setCount] = useState<Count>();
   if (!paired) return <Pairing onPaired={() => setPaired(true)} />;
 
   const onNotPaired = () => setPaired(false);
-  const isOpen = route.project !== undefined;
-  const project = route.project ?? last;
+  const isOpen = current > 0;
+  const stops = project === undefined
+    ? []
+    : PLACES.map(({ name, routeIn }, place) => ({
+        name,
+        route: routeIn(project),
+        count: place === 1 ? count : undefined,
+      }));
   return (
-    <>
-      <Projects isShown={!isOpen} onNotPaired={onNotPaired} />
+    <Places
+      stops={stops}
+      current={current}
+      card={project === undefined ? undefined : cardOf(project)}
+      onArrive={(place) => setArrived({ place, project })}
+    >
+      <Place isCurrent={!isOpen}>
+        <Projects isShown={arrived.place === 0} onNotPaired={onNotPaired} />
+      </Place>
       {project !== undefined && (
         <ProjectPage
           key={project}
           id={project}
           isOpen={isOpen}
+          isShown={arrived.place > 0 && arrived.project === project}
           // A sheet closes with its project.
           route={isOpen ? route : { project }}
+          onCount={setCount}
           onNotPaired={onNotPaired}
-          onGone={() => setLast(undefined)}
         />
       )}
-    </>
+    </Places>
   );
 }
 

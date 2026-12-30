@@ -3,15 +3,8 @@
   position: relative;
   z-index: 2;
   margin-top: calc(-1 * var(--behind-tray));
-  padding: 0.8rem 0 calc(var(--safe-bottom) + 0.5rem);
+  padding: 0.8rem 0 calc(var(--safe-bottom) + 0.1rem);
   border-radius: 26px 26px 0 0;
   background: var(--sheet);
   box-shadow: 0 -6px 30px -8px var(--shade);
-}
-
-.bar {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 0.5rem;
-  padding: 0 0.75rem;
 }

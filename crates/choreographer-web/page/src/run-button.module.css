@@ -1,8 +1,18 @@
-/* Above all buttons of the bar. */
+/* Both are in the grid of the title, see `project.module.css`. */
+.button {
+  grid-row: 1 / span 2;
+  grid-column: 2;
+  align-self: start;
+  min-width: 7rem;
+  min-height: 46px;
+  padding: 0.25rem 0.8rem;
+  font-size: 1rem;
+}
+
 .problem {
-  grid-row: 1;
+  grid-row: 3;
   grid-column: 1 / -1;
-  padding: 0 0.5rem;
+  margin-top: 0.35rem;
 }
 
 .problem:empty {

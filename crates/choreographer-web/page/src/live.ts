@@ -70,9 +70,8 @@ export function useLive(
 ): [Connection, Heard] {
   const [connection, setConnection] = useState<Connection>("connecting");
   const [heard, hear] = useReducer(add, project, (project): Heard => known(project));
-  // Before it is drawn, so that nothing old looks new when it is shown again.
+  // From now on it is only what was known last, also while a finger pulls it into view.
   useLayoutEffect(() => {
-    if (!isShown) return;
     setConnection("connecting");
     hear("nothing");
   }, [project, isShown]);

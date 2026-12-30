@@ -11,7 +11,7 @@ import type { Project, ProjectId } from "./types";
 export const cardOf = (project: ProjectId) => `project-${project}`;
 
 type Props = {
-  /** Otherwise a project is above it. It keeps its place for the way back. */
+  /** Whether the user is there. Otherwise it shows what was known last. */
   isShown: boolean;
   onNotPaired: () => void;
 };
@@ -22,7 +22,7 @@ export function Projects({ isShown, onNotPaired }: Props) {
   const now = status(connection, heard);
   const [kind, text] = now;
   return (
-    <main class={styles.page} inert={!isShown}>
+    <main class={styles.page}>
       <header class={styles.title}>
         <div class={styles.line}>
           <h1>Projects</h1>

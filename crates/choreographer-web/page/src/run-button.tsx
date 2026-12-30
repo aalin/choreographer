@@ -47,7 +47,7 @@ const LONGEST = 3_000;
 
 const sleep = (time: number) => new Promise((resolve) => setTimeout(resolve, time));
 
-/** Pauses the project, or lets it go on. For the bar of the tray. */
+/** Pauses the project, or lets it go on. For the title of the project. */
 export function RunButton({ project, isCurrent }: { project: Project; isCurrent: boolean }) {
   const [pressed, setPressed] = useState<{ action: Action; from: ProjectState; isDone: boolean }>();
   const [problem, setProblem] = useState("");
@@ -76,12 +76,13 @@ export function RunButton({ project, isCurrent }: { project: Project; isCurrent:
     <>
       <p class={`can-select ${styles.problem} ${COLORS.bad}`} role="alert">{problem}</p>
       <button
-        class={action === START ? keys.go : keys.key}
+        class={`${action === START ? keys.go : keys.key} ${styles.button}`}
         type="button"
         onClick={press}
         disabled={!isCurrent || !!isWaiting}
       >
-        <action.Icon />
+        {/* The longer word takes its place, so that the name beside it does not move. */}
+        {!isWaiting && <action.Icon />}
         {isWaiting ? action.running : action.name}
       </button>
     </>

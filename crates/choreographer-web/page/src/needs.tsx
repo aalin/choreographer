@@ -14,7 +14,8 @@ export function Needs({ project, cards }: { project: ProjectId; cards: Card[] })
   return (
     <section>
       <h2 class={styles.title}>NEEDS YOU {cards.length}</h2>
-      <ul class={styles.cards}>
+      {/* A swipe here never changes the place, see `places.tsx`. */}
+      <ul class={styles.cards} data-sideways>
         {cards.map((card) => (
           <NeedCard key={card.key} card={card} to={sheetOf(project, card.need)} />
         ))}

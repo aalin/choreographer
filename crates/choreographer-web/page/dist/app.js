@@ -671,79 +671,292 @@ function Pairing({ onPaired }) {
   ] });
 }
 
-// src/approach.module.css
-var version = "approach_version";
-var questions = "approach_questions";
-
-// src/comment.module.css
-var box = "comment_box";
-var unsent = "comment_unsent";
-
-// src/comment.tsx
-function CommentBox({ label, value, isFixed, onChange }) {
-  const field = _2(null);
-  d2(() => field.current.focus(), []);
-  return /* @__PURE__ */ a3("label", { class: box, children: [
-    label,
-    /* @__PURE__ */ a3(
-      "textarea",
-      {
-        ref: field,
-        rows: 2,
-        value,
-        readOnly: isFixed,
-        onInput: (event) => onChange(event.currentTarget.value)
+// src/finger.ts
+var SLOP = 4;
+var MOMENT = 80;
+function follow(element, follower) {
+  const { axis, isOurs, onBegin, onMove, onEnd, onCancel } = follower;
+  let from;
+  let start;
+  let last = [];
+  const placeOf2 = (point) => axis === "x" ? point.clientX : point.clientY;
+  const move = (point, time) => {
+    if (!from) return false;
+    const place3 = placeOf2(point);
+    if (start === void 0) {
+      const x3 = point.clientX - from.point.clientX;
+      const y3 = point.clientY - from.point.clientY;
+      const [way, other] = axis === "x" ? [x3, y3] : [y3, x3];
+      if (Math.max(Math.abs(way), Math.abs(other)) < SLOP) return false;
+      if (Math.abs(way) <= Math.abs(other) || !isOurs(from.target, way, from.isMouse, from.point)) {
+        from = void 0;
+        return false;
       }
-    )
-  ] });
-}
-function UnsentComment({ text: text4 }) {
-  if (!text4.trim()) return null;
-  return /* @__PURE__ */ a3("section", { class: unsent, children: [
-    /* @__PURE__ */ a3("h2", { children: "Your comment was not sent" }),
-    /* @__PURE__ */ a3("p", { class: "can-select", children: text4 })
-  ] });
-}
-
-// src/sending.ts
-var SHORTEST = 600;
-var sleep = (time) => new Promise((resolve) => setTimeout(resolve, time));
-async function carryOut(request2, noAnswer) {
-  try {
-    const [answer] = await Promise.all([send(request2), sleep(SHORTEST)]);
-    return problemIn(answer)?.[1];
-  } catch {
-    return noAnswer;
-  }
-}
-
-// src/decision.ts
-var NO_ANSWER = "The server did not answer. What you wrote is still here. Try again.";
-function useDecision(props, isWaiting, words) {
-  const { frame, project: project2, isCurrent, decide } = props;
-  const [isSending, setSending] = s2(false);
-  const [problem5, setProblem] = s2("");
-  const isShown = _2(true);
-  y2(() => () => void (isShown.current = false), []);
-  const isStopped = project2.state === "stopped";
-  const isOver = isCurrent && !isStopped && !isWaiting && !isSending;
-  const canSend = isCurrent && !isStopped && isWaiting && !isSending;
-  const send2 = async (about2, result, request2, onSent) => {
-    if (!canSend) return;
-    setProblem("");
-    setSending(true);
-    const failed = await decide(about2, result, () => carryOut(request2, NO_ANSWER));
-    if (failed === void 0) {
-      onSent();
-      if (isShown.current) frame.onLeave();
-      return;
+      start = place3;
+      onBegin();
     }
-    setProblem(failed);
-    setSending(false);
+    last = [...last.filter((one) => time - one.time < MOMENT), { time, place: place3 }];
+    onMove(place3 - start);
+    return true;
   };
-  const notice3 = isStopped ? words.stopped : isOver ? words.over : "";
-  return { isSending, isOver, canSend, notice: notice3, problem: problem5, send: send2 };
+  const end = (time) => {
+    const began = start;
+    from = start = void 0;
+    const newest = last.at(-1);
+    const oldest = last.find((one) => time !== void 0 && time - one.time < MOMENT);
+    last = [];
+    if (began === void 0 || !newest) return;
+    if (time === void 0) return onCancel();
+    const speed = oldest && time > oldest.time ? (newest.place - oldest.place) / (time - oldest.time) : 0;
+    onEnd(newest.place - began, speed);
+  };
+  const onTouchStart = (event) => {
+    const touch = event.touches[0];
+    if (event.touches.length !== 1 || !touch) return end();
+    const target = event.target;
+    from = { target, point: touch, isMouse: false };
+    const over = (event2) => {
+      target.removeEventListener("touchend", over);
+      target.removeEventListener("touchcancel", over);
+      end(event2.type === "touchend" ? event2.timeStamp : void 0);
+    };
+    target.addEventListener("touchend", over);
+    target.addEventListener("touchcancel", over);
+  };
+  const onTouchMove = (event) => {
+    const touch = event.touches[0];
+    if (touch && move(touch, event.timeStamp) && event.cancelable) event.preventDefault();
+  };
+  const onMouseMove = (event) => void move(event, event.timeStamp);
+  const onMouseUp = (event) => {
+    removeEventListener("pointermove", onMouseMove);
+    removeEventListener("pointerup", onMouseUp);
+    end(event.timeStamp);
+  };
+  const onMouseDown = (event) => {
+    if (event.pointerType !== "mouse" || event.button !== 0) return;
+    from = { target: event.target, point: event, isMouse: true };
+    addEventListener("pointermove", onMouseMove);
+    addEventListener("pointerup", onMouseUp);
+  };
+  element.addEventListener("touchstart", onTouchStart, { passive: true });
+  element.addEventListener("touchmove", onTouchMove, { passive: false });
+  element.addEventListener("pointerdown", onMouseDown);
+  return () => {
+    element.removeEventListener("touchstart", onTouchStart);
+    element.removeEventListener("touchmove", onTouchMove);
+    element.removeEventListener("pointerdown", onMouseDown);
+    removeEventListener("pointermove", onMouseMove);
+    removeEventListener("pointerup", onMouseUp);
+  };
 }
+
+// src/growing.module.css
+var window2 = "growing_window";
+var page2 = "growing_page";
+var face = "growing_face";
+
+// src/growing.tsx
+var CORNER = 22;
+function Growing({ children }) {
+  return /* @__PURE__ */ a3("div", { class: window2, children: /* @__PURE__ */ a3("div", { class: page2, tabIndex: -1, children: [
+    children,
+    /* @__PURE__ */ a3("div", { class: face, "aria-hidden": "true" })
+  ] }) });
+}
+function growOutOf(card3, place3) {
+  const window3 = place3.firstElementChild;
+  const page7 = window3.firstElementChild;
+  const face2 = page7.lastElementChild;
+  const elements = [place3, window3, page7, face2];
+  const item4 = document.getElementById(card3);
+  const parts = item4 ? partsOf(item4, elements) : [fade(place3)];
+  if (item4) item4.style.opacity = "0";
+  const onRest = () => {
+    for (const element of elements) element.removeAttribute("style");
+    face2.replaceChildren();
+    if (item4) item4.style.opacity = "";
+  };
+  return { parts, onRest };
+}
+function fade(place3) {
+  return [place3, (at) => ({ transform: at === 1 ? "none" : `scale(${0.94 + 0.06 * at})`, opacity: `${at}` })];
+}
+function partsOf(item4, [place3, window3, page7, face2]) {
+  item4.scrollIntoView({ block: "nearest" });
+  const from = item4.getBoundingClientRect();
+  const to = place3.getBoundingClientRect();
+  const x3 = from.left - to.left;
+  const y3 = from.top - to.top;
+  const size = from.width / to.width;
+  const hidden = to.height - from.height / size;
+  const copy = item4.firstElementChild.cloneNode(true);
+  copy.removeAttribute("data-touched");
+  copy.inert = true;
+  copy.style.minHeight = "100%";
+  face2.replaceChildren(copy);
+  Object.assign(face2.style, {
+    width: `${from.width}px`,
+    height: `${from.height}px`,
+    transform: `scale(${1 / size})`
+  });
+  window3.style.borderRadius = page7.style.borderRadius = `${CORNER / size}px`;
+  const moved = (transform) => (at) => ({ transform: at === 1 ? "none" : transform(1 - at) });
+  return [
+    [place3, moved((left) => `translate(${x3 * left}px, ${y3 * left}px) scale(${1 - (1 - size) * left})`)],
+    [window3, moved((left) => `translateY(${-hidden * left}px)`)],
+    [page7, moved((left) => `translateY(${hidden * left}px)`)],
+    [face2, (at) => ({ opacity: `${Math.max(0, 1 - at / 0.4)}` })]
+  ];
+}
+
+// src/keyboard.ts
+var SMALLEST = 120;
+function watchView(view, onChange) {
+  let full = { width: view.width, height: view.height };
+  const update = () => {
+    if (view.width !== full.width || view.height > full.height) {
+      full = { width: view.width, height: view.height };
+    }
+    onChange(view.height < full.height - SMALLEST);
+  };
+  update();
+  view.addEventListener("resize", update);
+  view.addEventListener("scroll", update);
+  return () => {
+    view.removeEventListener("resize", update);
+    view.removeEventListener("scroll", update);
+  };
+}
+function useIsKeyboardOpen() {
+  const [isOpen, setOpen] = s2(false);
+  y2(() => window.visualViewport ? watchView(window.visualViewport, setOpen) : void 0, []);
+  return isOpen;
+}
+function useKeyboard(ref) {
+  y2(() => {
+    const view = window.visualViewport;
+    if (!view) return;
+    let wasOpen = false;
+    return watchView(view, (isOpen) => {
+      const element = ref.current;
+      if (!element) return;
+      const covered = document.documentElement.clientHeight - view.height;
+      const { style } = element;
+      if (covered < SMALLEST || view.scale > 1.05) {
+        for (const name2 of ["top", "bottom", "height", "--safe-bottom"]) style.removeProperty(name2);
+      } else {
+        style.setProperty("top", `${view.offsetTop + 4}px`);
+        style.setProperty("bottom", "auto");
+        style.setProperty("height", `${view.height - 4}px`);
+        style.setProperty("--safe-bottom", "0px");
+      }
+      const { activeElement } = document;
+      if (isOpen && !wasOpen && element.contains(activeElement)) {
+        activeElement?.scrollIntoView({ block: "nearest" });
+      }
+      wasOpen = isOpen;
+    });
+  }, []);
+}
+
+// src/motion.ts
+var PULL = 0.02;
+var FRAME = 1e3 / 60;
+var LONGEST = 1500;
+var SMALLEST2 = 5e-4;
+var Movement = class {
+  constructor(parts, at, end = 1, give2 = 0) {
+    this.parts = parts;
+    this.at = at;
+    this.end = end;
+    this.give = give2;
+    this.put(at);
+  }
+  parts;
+  at;
+  end;
+  give;
+  running;
+  /** Also while it moves. The speed is for one millisecond. */
+  now() {
+    if (!this.running) return { at: this.at, speed: 0 };
+    const { animations, path: path2 } = this.running;
+    const { at, speed } = path2(Number(animations[0]?.currentTime ?? 0));
+    return { at: this.limit(at), speed };
+  }
+  /** Puts it somewhere at once, such as below the finger. */
+  put(at) {
+    this.running?.stop();
+    this.at = this.limit(at);
+    for (const [element, look] of this.parts) Object.assign(element.style, look(this.at));
+  }
+  /**
+   * Lets it move on to `goal` with the speed that it has, or that the finger had. A goal beyond the
+   * end makes it leave without slowing down there. Returns whether it arrived: something else can
+   * take it over on the way.
+   */
+  to(goal, speed = this.now().speed) {
+    const from = this.now().at;
+    const end = this.limit(goal);
+    this.put(end);
+    if (from === end || matchMedia("(prefers-reduced-motion: reduce)").matches) {
+      return Promise.resolve(true);
+    }
+    const path2 = spring(from, speed, goal);
+    const places2 = [from];
+    for (let time = FRAME; time < LONGEST; time += FRAME) {
+      const at = this.limit(path2(time).at);
+      const left = (end - at) * Math.sign(end - from);
+      if (left < SMALLEST2) break;
+      places2.push(at);
+    }
+    places2.push(end);
+    const duration = (places2.length - 1) * FRAME;
+    const animations = this.parts.map(
+      ([element, look]) => element.animate(places2.map((at) => look(at)), duration)
+    );
+    return new Promise((resolve) => {
+      const finish = (hasArrived) => {
+        if (this.running !== running) return;
+        this.running = void 0;
+        for (const animation of animations) animation.cancel();
+        resolve(hasArrived);
+      };
+      const running = { animations, path: path2, stop: () => finish(false) };
+      this.running = running;
+      for (const animation of animations) animation.finished.catch(() => {
+      });
+      animations[0]?.finished.then(() => finish(true), () => {
+      });
+    });
+  }
+  limit(at) {
+    return Math.min(this.end + this.give, Math.max(-this.give, at));
+  }
+};
+function spring(from, speed, goal) {
+  const way = from - goal;
+  const push = speed + PULL * way;
+  return (time) => {
+    const rest3 = Math.exp(-PULL * time);
+    const left = way + push * time;
+    return { at: goal + left * rest3, speed: (push - PULL * left) * rest3 };
+  };
+}
+
+// src/places.module.css
+var page3 = "places_page";
+var places = "places_places";
+var place = "places_place";
+var aboveBar = "places_aboveBar";
+var bar = "places_bar";
+var stops = "places_stops";
+var stop = "places_stop";
+var link = "places_link";
+var marker = "places_marker";
+var count = "places_count";
+var old2 = "places_old";
 
 // src/route.ts
 var CHANGED = "route-changed";
@@ -767,6 +980,7 @@ function current() {
 }
 var isInPlace = true;
 var isGoingBack = false;
+var next;
 function mayMove() {
   return !isInPlace;
 }
@@ -788,6 +1002,9 @@ function useRoute() {
       isInPlace = event instanceof PopStateEvent && event.hasUAVisualTransition;
       isGoingBack = false;
       setRoute(current());
+      const after = next;
+      next = void 0;
+      if (after) goBeside(after);
     };
     addEventListener("popstate", update);
     addEventListener(CHANGED, update);
@@ -824,6 +1041,243 @@ function goUpTo(route) {
   history.replaceState(null, "", addressOf(route));
   dispatchEvent(new Event(CHANGED));
 }
+function goBeside(route) {
+  if (isGoingBack) {
+    next = route;
+    return;
+  }
+  const from = current();
+  if (addressOf(route) === addressOf(from)) return;
+  if (route.project === void 0) return goUpTo(route);
+  if (from.project === void 0) return goTo(route);
+  goOver(route);
+}
+
+// src/places.tsx
+var FLICK = 0.4;
+var SHORTEST = 16;
+var FAR = 1 / 3;
+var EDGE = 32;
+var GIVE = 0.12;
+var LOOSE = 0.35;
+var give = (over) => GIVE * over / (over + GIVE / LOOSE);
+var ungive = (given) => given * GIVE / LOOSE / (GIVE - given);
+function beyondEnds(at, last, change2) {
+  if (at < 0) return -change2(-at);
+  return at > last ? last + change2(at - last) : at;
+}
+function goalOf(at, way, speed, last) {
+  const isFlick = Math.abs(speed) > FLICK && Math.abs(way) > SHORTEST;
+  const isOnward = (isFlick ? speed : way) < 0;
+  const before = Math.floor(at);
+  const part2 = at - before;
+  const needed = isFlick ? 0 : FAR;
+  const goal = isOnward ? part2 > needed ? before + 1 : before : part2 < 1 - needed ? before : before + 1;
+  return Math.min(last, Math.max(0, goal));
+}
+var FIELDS = "input, textarea";
+function isFree(from, all) {
+  if (from.closest("dialog, [data-sideways]")) return false;
+  const field = from.closest(FIELDS);
+  if (field && field === document.activeElement) return false;
+  if (getSelection()?.isCollapsed === false) return false;
+  for (let one = from; one && one !== all; one = one.parentElement) {
+    if (one.scrollWidth > one.clientWidth && /auto|scroll/.test(getComputedStyle(one).overflowX)) return false;
+  }
+  return true;
+}
+function Places({ stops: stops2, current: current2, card: card3, onArrive, children }) {
+  const all = _2(null);
+  const marker2 = _2(null);
+  const moving = _2(void 0);
+  const goal = _2(current2);
+  const shownCard = _2(card3);
+  const isKeyboardOpen = useIsKeyboardOpen();
+  const elements = () => [...all.current.querySelectorAll(":scope > [data-place]")];
+  const markerPart = () => marker2.current ? [[marker2.current, (at) => ({ transform: `translateX(${at * 100}%)` })]] : [];
+  const slideFrom = (at) => {
+    moving.current?.movement.put(at);
+    moving.current?.onRest?.();
+    const parts = elements().map((element, index) => [
+      element,
+      (at2) => ({ transform: at2 === index ? "none" : `translateX(${(index - at2) * 100}%)` })
+    ]);
+    const movement = new Movement([...parts, ...markerPart()], at, Math.max(0, stops2.length - 1), GIVE);
+    moving.current = { movement, isGrowing: false };
+  };
+  const growFrom = (at) => {
+    slideFrom(at);
+    const [list3, project2] = elements();
+    if (!list3 || !project2 || !card3) return;
+    list3.style.transform = project2.style.transform = "none";
+    const { parts, onRest } = growOutOf(card3, project2);
+    moving.current = { movement: new Movement([...parts, ...markerPart()], at), isGrowing: true, onRest };
+  };
+  const arrive = (place3) => {
+    slideFrom(place3);
+    onArrive(place3);
+    const { activeElement } = document;
+    if (activeElement?.closest("nav") || elements()[place3]?.contains(activeElement)) return;
+    const next2 = place3 === 0 ? card3 && document.getElementById(card3)?.querySelector("a") : elements()[place3]?.querySelector("[tabindex]");
+    if (next2) next2.focus({ preventScroll: true });
+  };
+  const moveTo = (place3, speed) => {
+    goal.current = place3;
+    void moving.current.movement.to(place3, speed).then((hasArrived) => hasArrived && newest.current.arrive(place3));
+  };
+  const goTo2 = (place3, speed) => {
+    const stop3 = stops2[place3];
+    if (!stop3) return;
+    moveTo(place3, speed);
+    goBeside(stop3.route);
+  };
+  const newest = _2({ arrive, goTo: goTo2, stops: stops2 });
+  newest.current = { arrive, goTo: goTo2, stops: stops2 };
+  d2(() => {
+    const from = goal.current;
+    const isOther = shownCard.current !== card3;
+    shownCard.current = card3;
+    if (!moving.current || isOther) slideFrom(from);
+    if (from === current2 && !isOther) return;
+    goal.current = current2;
+    if (from === current2 || !mayMove()) return arrive(current2);
+    const { movement, isGrowing } = moving.current;
+    const isResting = movement.now().at === from;
+    if (from + current2 === 1 && !isGrowing && (current2 === 1 || isResting)) growFrom(from);
+    moveTo(current2);
+  }, [current2, card3]);
+  d2(() => {
+    const element = all.current;
+    let from = 0;
+    const last = () => moving.current.isGrowing ? 1 : newest.current.stops.length - 1;
+    const stop3 = follow(element, {
+      axis: "x",
+      isOurs: (target, _way, isMouse, start) => {
+        if (isMouse || newest.current.stops.length < 2) return false;
+        if (start.clientX < EDGE || start.clientX > innerWidth - EDGE) return false;
+        return isFree(target, element);
+      },
+      onBegin: () => from = beyondEnds(moving.current.movement.now().at, last(), ungive),
+      onMove: (way) => moving.current.movement.put(beyondEnds(from - way / element.offsetWidth, last(), give)),
+      onEnd: (way, speed) => {
+        const place3 = goalOf(moving.current.movement.now().at, way, speed, last());
+        newest.current.goTo(place3, -speed / element.offsetWidth);
+      },
+      onCancel: () => newest.current.goTo(goal.current)
+    });
+    return () => {
+      stop3();
+      moving.current.movement.put(goal.current);
+      moving.current.onRest?.();
+    };
+  }, []);
+  return /* @__PURE__ */ a3("div", { class: page3, children: [
+    /* @__PURE__ */ a3("div", { ref: all, class: `${places} ${stops2.length > 1 ? aboveBar : ""}`, children }),
+    stops2.length > 1 && /* @__PURE__ */ a3("nav", { class: bar, "aria-label": "Places", hidden: isKeyboardOpen, children: /* @__PURE__ */ a3("ul", { class: stops, children: stops2.map((stop3, index) => /* @__PURE__ */ a3("li", { class: stop, children: [
+      /* @__PURE__ */ a3(StopLink, { stop: stop3, isCurrent: index === current2, onOpen: () => goTo2(index) }),
+      index === 0 && /* @__PURE__ */ a3("span", { ref: marker2, class: marker, "aria-hidden": "true" })
+    ] }, stop3.name)) }) })
+  ] });
+}
+function StopLink({ stop: { name: name2, route, count: count2 }, isCurrent, onOpen }) {
+  const open2 = (event) => {
+    event.preventDefault();
+    onOpen();
+  };
+  const shown = !isCurrent && count2 && count2.number > 0 ? count2 : void 0;
+  const waits = shown && `, ${shown.number} ${shown.isCurrent ? "need you" : "needed you when last seen"}`;
+  return /* @__PURE__ */ a3(
+    "a",
+    {
+      class: link,
+      href: addressOf(route),
+      "aria-current": isCurrent ? "page" : void 0,
+      "aria-label": waits && `${name2}${waits}`,
+      onClick: open2,
+      children: [
+        name2,
+        shown && /* @__PURE__ */ a3("span", { class: `${count} ${shown.isCurrent ? "" : old2}`, children: shown.number })
+      ]
+    }
+  );
+}
+function Place({ isCurrent, children }) {
+  return /* @__PURE__ */ a3("div", { class: place, "data-place": true, inert: !isCurrent, children: /* @__PURE__ */ a3(Growing, { children }) });
+}
+
+// src/approach.module.css
+var version = "approach_version";
+var questions = "approach_questions";
+
+// src/comment.module.css
+var box = "comment_box";
+var unsent = "comment_unsent";
+
+// src/comment.tsx
+function CommentBox({ label, value, isFixed, onChange }) {
+  const field = _2(null);
+  d2(() => field.current.focus(), []);
+  return /* @__PURE__ */ a3("label", { class: box, children: [
+    label,
+    /* @__PURE__ */ a3(
+      "textarea",
+      {
+        ref: field,
+        rows: 2,
+        value,
+        readOnly: isFixed,
+        onInput: (event) => onChange(event.currentTarget.value)
+      }
+    )
+  ] });
+}
+function UnsentComment({ text: text4 }) {
+  if (!text4.trim()) return null;
+  return /* @__PURE__ */ a3("section", { class: unsent, children: [
+    /* @__PURE__ */ a3("h2", { children: "Your comment was not sent" }),
+    /* @__PURE__ */ a3("p", { class: "can-select", children: text4 })
+  ] });
+}
+
+// src/sending.ts
+var SHORTEST2 = 600;
+var sleep = (time) => new Promise((resolve) => setTimeout(resolve, time));
+async function carryOut(request2, noAnswer) {
+  try {
+    const [answer] = await Promise.all([send(request2), sleep(SHORTEST2)]);
+    return problemIn(answer)?.[1];
+  } catch {
+    return noAnswer;
+  }
+}
+
+// src/decision.ts
+var NO_ANSWER = "The server did not answer. What you wrote is still here. Try again.";
+function useDecision(props, isWaiting, words) {
+  const { frame, project: project2, isCurrent, decide } = props;
+  const [isSending, setSending] = s2(false);
+  const [problem5, setProblem] = s2("");
+  const isShown = _2(true);
+  y2(() => () => void (isShown.current = false), []);
+  const isStopped = project2.state === "stopped";
+  const isOver = isCurrent && !isStopped && !isWaiting && !isSending;
+  const canSend = isCurrent && !isStopped && isWaiting && !isSending;
+  const send2 = async (about2, result, request2, onSent) => {
+    if (!canSend) return;
+    setProblem("");
+    setSending(true);
+    const failed = await decide(about2, result, () => carryOut(request2, NO_ANSWER));
+    if (failed === void 0) {
+      onSent();
+      if (isShown.current) frame.onLeave();
+      return;
+    }
+    setProblem(failed);
+    setSending(false);
+  };
+  const notice4 = isStopped ? words.stopped : isOver ? words.over : "";
+  return { isSending, isOver, canSend, notice: notice4, problem: problem5, send: send2 };
+}
 
 // src/drafts.ts
 var EMPTY = { options: [], hasOwn: false, own: "", comment: "" };
@@ -858,7 +1312,7 @@ var quote = "markdown_quote";
 var wide = "markdown_wide";
 var table = "markdown_table";
 var rule = "markdown_rule";
-var link = "markdown_link";
+var link2 = "markdown_link";
 
 // src/markdown.tsx
 function Markdown({ blocks }) {
@@ -902,7 +1356,7 @@ function drawInline(inline, key2) {
     case "strikethrough":
       return /* @__PURE__ */ a3("s", { children: inline.content.map(drawInline) }, key2);
     case "link":
-      return /* @__PURE__ */ a3("a", { class: link, href: inline.address, target: "_blank", rel: "noreferrer", children: inline.content.map(drawInline) }, key2);
+      return /* @__PURE__ */ a3("a", { class: link2, href: inline.address, target: "_blank", rel: "noreferrer", children: inline.content.map(drawInline) }, key2);
   }
 }
 
@@ -917,7 +1371,7 @@ var multiple = "question_part_multiple";
 var mark = "question_part_mark";
 var title = "question_part_title";
 var more = "question_part_more";
-var stop = "question_part_stop";
+var stop2 = "question_part_stop";
 var comment = "question_part_comment";
 
 // src/recommendation.module.css
@@ -988,7 +1442,7 @@ function Part({ part: part2, title: title8, draft, isFixed, onChange }) {
             index
           )),
           /* @__PURE__ */ a3("div", { class: `${option} ${own}`, children: [
-            /* @__PURE__ */ a3("label", { class: stop, children: /* @__PURE__ */ a3(
+            /* @__PURE__ */ a3("label", { class: stop2, children: /* @__PURE__ */ a3(
               "input",
               {
                 class: mark,
@@ -1076,210 +1530,6 @@ function Disc({ symbol }) {
   return /* @__PURE__ */ a3("span", { class: `${disc} ${COLORS2[lookOf(symbol)]}`, "aria-hidden": "true", children: symbol });
 }
 
-// src/finger.ts
-var SLOP = 4;
-var MOMENT = 80;
-function follow(element, follower) {
-  const { axis, isOurs, onBegin, onMove, onEnd, onCancel } = follower;
-  let from;
-  let start;
-  let last = [];
-  const placeOf = (point) => axis === "x" ? point.clientX : point.clientY;
-  const move = (point, time) => {
-    if (!from) return false;
-    const place3 = placeOf(point);
-    if (start === void 0) {
-      const x3 = point.clientX - from.point.clientX;
-      const y3 = point.clientY - from.point.clientY;
-      const [way, other] = axis === "x" ? [x3, y3] : [y3, x3];
-      if (Math.max(Math.abs(way), Math.abs(other)) < SLOP) return false;
-      if (Math.abs(way) <= Math.abs(other) || !isOurs(from.target, way, from.isMouse)) {
-        from = void 0;
-        return false;
-      }
-      start = place3;
-      onBegin();
-    }
-    last = [...last.filter((one) => time - one.time < MOMENT), { time, place: place3 }];
-    onMove(place3 - start);
-    return true;
-  };
-  const end = (time) => {
-    const began = start;
-    from = start = void 0;
-    const newest = last.at(-1);
-    const oldest = last.find((one) => time !== void 0 && time - one.time < MOMENT);
-    last = [];
-    if (began === void 0 || !newest) return;
-    if (time === void 0) return onCancel();
-    const speed = oldest && time > oldest.time ? (newest.place - oldest.place) / (time - oldest.time) : 0;
-    onEnd(newest.place - began, speed);
-  };
-  const onTouchStart = (event) => {
-    const touch = event.touches[0];
-    if (event.touches.length !== 1 || !touch) return end();
-    const target = event.target;
-    from = { target, point: touch, isMouse: false };
-    const over = (event2) => {
-      target.removeEventListener("touchend", over);
-      target.removeEventListener("touchcancel", over);
-      end(event2.type === "touchend" ? event2.timeStamp : void 0);
-    };
-    target.addEventListener("touchend", over);
-    target.addEventListener("touchcancel", over);
-  };
-  const onTouchMove = (event) => {
-    const touch = event.touches[0];
-    if (touch && move(touch, event.timeStamp) && event.cancelable) event.preventDefault();
-  };
-  const onMouseMove = (event) => void move(event, event.timeStamp);
-  const onMouseUp = (event) => {
-    removeEventListener("pointermove", onMouseMove);
-    removeEventListener("pointerup", onMouseUp);
-    end(event.timeStamp);
-  };
-  const onMouseDown = (event) => {
-    if (event.pointerType !== "mouse" || event.button !== 0) return;
-    from = { target: event.target, point: event, isMouse: true };
-    addEventListener("pointermove", onMouseMove);
-    addEventListener("pointerup", onMouseUp);
-  };
-  element.addEventListener("touchstart", onTouchStart, { passive: true });
-  element.addEventListener("touchmove", onTouchMove, { passive: false });
-  element.addEventListener("pointerdown", onMouseDown);
-  return () => {
-    element.removeEventListener("touchstart", onTouchStart);
-    element.removeEventListener("touchmove", onTouchMove);
-    element.removeEventListener("pointerdown", onMouseDown);
-    removeEventListener("pointermove", onMouseMove);
-    removeEventListener("pointerup", onMouseUp);
-  };
-}
-
-// src/keyboard.ts
-var SMALLEST = 120;
-function useKeyboard(ref) {
-  y2(() => {
-    const view = window.visualViewport;
-    if (!view) return;
-    let isOpen = false;
-    let full = { width: view.width, height: view.height };
-    const fit = () => {
-      const element = ref.current;
-      if (!element) return;
-      const covered = document.documentElement.clientHeight - view.height;
-      const { style } = element;
-      if (covered < SMALLEST || view.scale > 1.05) {
-        for (const name2 of ["top", "bottom", "height", "--safe-bottom"]) style.removeProperty(name2);
-      } else {
-        style.setProperty("top", `${view.offsetTop + 4}px`);
-        style.setProperty("bottom", "auto");
-        style.setProperty("height", `${view.height - 4}px`);
-        style.setProperty("--safe-bottom", "0px");
-      }
-      if (view.width !== full.width || view.height > full.height) {
-        full = { width: view.width, height: view.height };
-      }
-      const wasOpen = isOpen;
-      isOpen = view.height < full.height - SMALLEST;
-      const { activeElement } = document;
-      if (isOpen && !wasOpen && element.contains(activeElement)) {
-        activeElement?.scrollIntoView({ block: "nearest" });
-      }
-    };
-    fit();
-    view.addEventListener("resize", fit);
-    view.addEventListener("scroll", fit);
-    return () => {
-      view.removeEventListener("resize", fit);
-      view.removeEventListener("scroll", fit);
-    };
-  }, []);
-}
-
-// src/motion.ts
-var PULL = 0.02;
-var FRAME = 1e3 / 60;
-var LONGEST = 1500;
-var SMALLEST2 = 5e-4;
-var Movement = class {
-  constructor(parts, at, end = 1) {
-    this.parts = parts;
-    this.at = at;
-    this.end = end;
-    this.put(at);
-  }
-  parts;
-  at;
-  end;
-  running;
-  /** Also while it moves. The speed is for one millisecond. */
-  now() {
-    if (!this.running) return { at: this.at, speed: 0 };
-    const { animations, path: path2 } = this.running;
-    const { at, speed } = path2(Number(animations[0]?.currentTime ?? 0));
-    return { at: this.limit(at), speed };
-  }
-  /** Puts it somewhere at once, such as below the finger. */
-  put(at) {
-    this.running?.stop();
-    this.at = this.limit(at);
-    for (const [element, look] of this.parts) Object.assign(element.style, look(this.at));
-  }
-  /**
-   * Lets it move on to `goal` with the speed that it has, or that the finger had. A goal beyond the
-   * end makes it leave without slowing down there. Returns whether it arrived: something else can
-   * take it over on the way.
-   */
-  to(goal, speed = this.now().speed) {
-    const from = this.now().at;
-    const end = this.limit(goal);
-    this.put(end);
-    if (from === end || matchMedia("(prefers-reduced-motion: reduce)").matches) {
-      return Promise.resolve(true);
-    }
-    const path2 = spring(from, speed, goal);
-    const places = [from];
-    for (let time = FRAME; time < LONGEST; time += FRAME) {
-      const at = this.limit(path2(time).at);
-      const left = (end - at) * Math.sign(end - from);
-      if (left < SMALLEST2) break;
-      places.push(at);
-    }
-    places.push(end);
-    const duration = (places.length - 1) * FRAME;
-    const animations = this.parts.map(
-      ([element, look]) => element.animate(places.map((at) => look(at)), duration)
-    );
-    return new Promise((resolve) => {
-      const finish = (hasArrived) => {
-        if (this.running !== running) return;
-        this.running = void 0;
-        for (const animation of animations) animation.cancel();
-        resolve(hasArrived);
-      };
-      const running = { animations, path: path2, stop: () => finish(false) };
-      this.running = running;
-      for (const animation of animations) animation.finished.catch(() => {
-      });
-      animations[0]?.finished.then(() => finish(true), () => {
-      });
-    });
-  }
-  limit(at) {
-    return Math.min(this.end, Math.max(0, at));
-  }
-};
-function spring(from, speed, goal) {
-  const way = from - goal;
-  const push = speed + PULL * way;
-  return (time) => {
-    const rest3 = Math.exp(-PULL * time);
-    const left = way + push * time;
-    return { at: goal + left * rest3, speed: (push - PULL * left) * rest3 };
-  };
-}
-
 // src/notice.module.css
 var notice = "notice_notice";
 var bad4 = "notice_bad";
@@ -1297,7 +1547,7 @@ function Notice({ status: [kind3, text4] }) {
 }
 
 // src/sheet.module.css
-var place = "sheet_place";
+var place2 = "sheet_place";
 var leaving = "sheet_leaving";
 var shade = "sheet_shade";
 var sheet = "sheet_sheet";
@@ -1325,18 +1575,18 @@ function useSheet(route, above, status2) {
   const onGone = () => setLast(void 0);
   return [isOpen ? route : last, { isOpen, onLeave, onGone, status: status2 }];
 }
-var FLICK = 0.5;
-var SHORTEST2 = 16;
-var FAR = 1 / 3;
+var FLICK2 = 0.5;
+var SHORTEST3 = 16;
+var FAR2 = 1 / 3;
 var GONE = 1.15;
 function closes(way, speed, height) {
-  if (Math.abs(speed) > FLICK) return speed > 0 && way > SHORTEST2;
-  return way > height * FAR;
+  if (Math.abs(speed) > FLICK2) return speed > 0 && way > SHORTEST3;
+  return way > height * FAR2;
 }
-var FIELDS = 'textarea, input:not([type="radio"], [type="checkbox"])';
-function isFree(from, sheet2) {
+var FIELDS2 = 'textarea, input:not([type="radio"], [type="checkbox"])';
+function isFree2(from, sheet2) {
   const { activeElement } = document;
-  if (activeElement?.matches(FIELDS) && sheet2.contains(activeElement)) return false;
+  if (activeElement?.matches(FIELDS2) && sheet2.contains(activeElement)) return false;
   if (getSelection()?.isCollapsed === false) return false;
   for (let one = from; one && one !== sheet2; one = one.parentElement) {
     if (one.scrollTop > 0) return false;
@@ -1373,12 +1623,12 @@ function Sheet({ frame, symbol, name: name2, actions: actions2, children }) {
     const moving = movement.current;
     let from = 0;
     let height = 1;
-    const stop2 = follow(element, {
+    const stop3 = follow(element, {
       axis: "y",
       isOurs: (target, way, isMouse) => {
         if (!dialog.current.open) return false;
         if (head2.current.contains(target)) return !isMouse || !target.closest("button");
-        return !isMouse && way > 0 && isFree(target, element);
+        return !isMouse && way > 0 && isFree2(target, element);
       },
       onBegin: () => {
         from = moving.now().at;
@@ -1393,7 +1643,7 @@ function Sheet({ frame, symbol, name: name2, actions: actions2, children }) {
       onCancel: () => void moving.to(0)
     });
     return () => {
-      stop2();
+      stop3();
       moving.put(1);
     };
   }, []);
@@ -1401,7 +1651,7 @@ function Sheet({ frame, symbol, name: name2, actions: actions2, children }) {
     "dialog",
     {
       ref: dialog,
-      class: `${place} ${isOpen ? "" : leaving}`,
+      class: `${place2} ${isOpen ? "" : leaving}`,
       "aria-label": name2,
       inert: !isOpen,
       onCancel: (event) => {
@@ -1447,7 +1697,7 @@ function ApproachSheet(props) {
     stopped: "The project is stopped. Start it to decide about this approach.",
     over: newer ? "There is a newer version of this approach." : "This approach does not wait for a decision any more."
   });
-  const { isSending, isOver, canSend, notice: notice3, problem: problem5, send: send2 } = decision;
+  const { isSending, isOver, canSend, notice: notice4, problem: problem5, send: send2 } = decision;
   const toNewer = isOver && newer !== void 0 && /* @__PURE__ */ a3($, { children: [
     /* @__PURE__ */ a3(
       "button",
@@ -1472,10 +1722,10 @@ function ApproachSheet(props) {
         symbol: "◆",
         name: "Approach",
         actions: /* @__PURE__ */ a3($, { children: [
-          /* @__PURE__ */ a3("p", { role: "status", children: notice3 }, "why"),
+          /* @__PURE__ */ a3("p", { role: "status", children: notice4 }, "why"),
           toNewer
         ] }),
-        children: !notice3 && /* @__PURE__ */ a3("p", { class: COLORS.quiet, children: "The approach is not here yet." })
+        children: !notice4 && /* @__PURE__ */ a3("p", { class: COLORS.quiet, children: "The approach is not here yet." })
       }
     );
   }
@@ -1507,7 +1757,7 @@ function ApproachSheet(props) {
     comment: comment2.trim(),
     answers: given
   }, forget2);
-  const why = !isCurrent ? "You can decide when the page is connected." : notice3 || (isCommenting ? lonely || (given.length > 0 ? "The answers that you have chosen are sent, too." : "") : hasComment ? "You have an unsent comment. Send it, or empty its box to approve." : missing);
+  const why = !isCurrent ? "You can decide when the page is connected." : notice4 || (isCommenting ? lonely || (given.length > 0 ? "The answers that you have chosen are sent, too." : "") : hasComment ? "You have an unsent comment. Send it, or empty its box to approve." : missing);
   const buttons = isCommenting ? /* @__PURE__ */ a3($, { children: [
     /* @__PURE__ */ a3(
       CommentBox,
@@ -1665,85 +1915,6 @@ function keyOf3({ words, title: title8, about: about2 }) {
   return `${words} ${nameOf2(about2)}`;
 }
 
-// src/growing.module.css
-var place2 = "growing_place";
-var window2 = "growing_window";
-var page2 = "growing_page";
-var leaving2 = "growing_leaving";
-var face = "growing_face";
-
-// src/growing.tsx
-var CORNER = 22;
-function Growing({ card: card3, isOpen, onGone, children }) {
-  const place3 = _2(null);
-  const window3 = _2(null);
-  const page6 = _2(null);
-  const face2 = _2(null);
-  const moving = _2(void 0);
-  const begin = (at) => {
-    const elements = [place3.current, window3.current, page6.current, face2.current];
-    const item4 = document.getElementById(card3);
-    const parts = item4 ? partsOf(item4, elements) : [fade(elements[0])];
-    if (item4) item4.style.opacity = "0";
-    const movement = new Movement(parts, at);
-    const onRest = () => {
-      moving.current = void 0;
-      movement.put(1);
-      for (const element of elements) element.removeAttribute("style");
-      face2.current?.replaceChildren();
-      if (item4) item4.style.opacity = "";
-    };
-    return { movement, onRest };
-  };
-  d2(() => {
-    const finish = () => {
-      moving.current?.onRest();
-      if (isOpen) return;
-      onGone();
-      document.getElementById(card3)?.querySelector("a")?.focus({ preventScroll: true });
-    };
-    if (!mayMove()) return finish();
-    if (isOpen) page6.current.focus({ preventScroll: true });
-    moving.current ??= begin(isOpen ? 0 : 1);
-    void moving.current.movement.to(isOpen ? 1 : 0).then((hasArrived) => hasArrived && finish());
-  }, [isOpen]);
-  d2(() => () => moving.current?.onRest(), []);
-  return /* @__PURE__ */ a3("div", { ref: place3, class: `${place2} ${isOpen ? "" : leaving2}`, inert: !isOpen, children: /* @__PURE__ */ a3("div", { ref: window3, class: window2, children: /* @__PURE__ */ a3("div", { ref: page6, class: page2, tabIndex: -1, children: [
-    children,
-    /* @__PURE__ */ a3("div", { ref: face2, class: face, "aria-hidden": "true" })
-  ] }) }) });
-}
-function fade(place3) {
-  return [place3, (at) => ({ transform: at === 1 ? "none" : `scale(${0.94 + 0.06 * at})`, opacity: `${at}` })];
-}
-function partsOf(item4, [place3, window3, page6, face2]) {
-  item4.scrollIntoView({ block: "nearest" });
-  const from = item4.getBoundingClientRect();
-  const to = place3.getBoundingClientRect();
-  const x3 = from.left - to.left;
-  const y3 = from.top - to.top;
-  const size = from.width / to.width;
-  const hidden = to.height - from.height / size;
-  const copy = item4.firstElementChild.cloneNode(true);
-  copy.removeAttribute("data-touched");
-  copy.inert = true;
-  copy.style.minHeight = "100%";
-  face2.replaceChildren(copy);
-  Object.assign(face2.style, {
-    width: `${from.width}px`,
-    height: `${from.height}px`,
-    transform: `scale(${1 / size})`
-  });
-  window3.style.borderRadius = page6.style.borderRadius = `${CORNER / size}px`;
-  const moved = (transform) => (at) => ({ transform: at === 1 ? "none" : transform(1 - at) });
-  return [
-    [place3, moved((left) => `translate(${x3 * left}px, ${y3 * left}px) scale(${1 - (1 - size) * left})`)],
-    [window3, moved((left) => `translateY(${-hidden * left}px)`)],
-    [page6, moved((left) => `translateY(${hidden * left}px)`)],
-    [face2, (at) => ({ opacity: `${Math.max(0, 1 - at / 0.4)}` })]
-  ];
-}
-
 // src/live.ts
 var SILENCE = 25e3;
 var LONGEST_WAIT = 5e3;
@@ -1772,7 +1943,6 @@ function useLive(project2, isShown, onNotPaired) {
   const [connection, setConnection] = s2("connecting");
   const [heard, hear] = p2(add, project2, (project3) => known(project3));
   d2(() => {
-    if (!isShown) return;
     setConnection("connecting");
     hear("nothing");
   }, [project2, isShown]);
@@ -1860,7 +2030,7 @@ function connect(project2, onMessage, onConnection) {
   const timer2 = setInterval(watch, 5e3);
   document.addEventListener("visibilitychange", onVisible);
   window.addEventListener("online", again);
-  const stop2 = () => {
+  const stop3 = () => {
     isOver = true;
     clearInterval(timer2);
     document.removeEventListener("visibilitychange", onVisible);
@@ -1869,11 +2039,11 @@ function connect(project2, onMessage, onConnection) {
     wake();
   };
   const end = (connection) => {
-    stop2();
+    stop3();
     onConnection(connection);
   };
   void run();
-  return stop2;
+  return stop3;
 }
 async function read2(response, onMessage, onHeard) {
   const reader = response.body.pipeThrough(new TextDecoderStream()).getReader();
@@ -1912,9 +2082,10 @@ function Now({ agents }) {
 }
 
 // src/project.module.css
-var page3 = "project_page";
+var page4 = "project_page";
 var title3 = "project_title";
 var state = "project_state";
+var notice3 = "project_notice";
 var tasks = "project_tasks";
 var stopped = "project_stopped";
 
@@ -1996,7 +2167,7 @@ function PlanSheet(props) {
   if (open2) last.current = open2;
   const proposal = last.current;
   const decision = useDecision(props, !!open2, WORDS);
-  const { isSending, isOver, canSend, notice: notice3, problem: problem5, send: send2 } = decision;
+  const { isSending, isOver, canSend, notice: notice4, problem: problem5, send: send2 } = decision;
   const shown = proposal && contentOf2(proposal);
   const [read3, setRead] = s2(shown);
   y2(() => {
@@ -2005,9 +2176,9 @@ function PlanSheet(props) {
   const hasChanged = read3 !== void 0 && read3 !== shown;
   const top = _2(null);
   if (!proposal) {
-    return /* @__PURE__ */ a3(Sheet, { frame: props.frame, symbol: "◆", name: "New plan", actions: /* @__PURE__ */ a3("p", { role: "status", children: notice3 }), children: [
+    return /* @__PURE__ */ a3(Sheet, { frame: props.frame, symbol: "◆", name: "New plan", actions: /* @__PURE__ */ a3("p", { role: "status", children: notice4 }), children: [
       isOver && /* @__PURE__ */ a3(UnsentComment, { text: comment2 }),
-      !notice3 && /* @__PURE__ */ a3("p", { class: COLORS.quiet, children: "The plan is not here yet." })
+      !notice4 && /* @__PURE__ */ a3("p", { class: COLORS.quiet, children: "The plan is not here yet." })
     ] });
   }
   const write2 = (text4) => {
@@ -2033,7 +2204,7 @@ function PlanSheet(props) {
     top.current?.scrollIntoView();
   };
   const fits = proposal.problem === null;
-  const why = !isCurrent ? "You can decide when the page is connected." : notice3 || (!fits ? "It cannot be accepted, only rejected." : hasChanged ? "The plan has changed meanwhile. Above is the new state. Read it before you accept." : "");
+  const why = !isCurrent ? "You can decide when the page is connected." : notice4 || (!fits ? "It cannot be accepted, only rejected." : hasChanged ? "The plan has changed meanwhile. Above is the new state. Read it before you accept." : "");
   const buttons = isRejecting ? /* @__PURE__ */ a3($, { children: [
     /* @__PURE__ */ a3(
       CommentBox,
@@ -2106,8 +2277,8 @@ var KINDS = {
 };
 function Changes({ changes }) {
   const counts2 = Object.keys(KINDS).flatMap((kind3) => {
-    const count = changes.filter((change2) => change2.kind === kind3).length;
-    return count > 0 ? [`${count} ${kind3}`] : [];
+    const count2 = changes.filter((change2) => change2.kind === kind3).length;
+    return count2 > 0 ? [`${count2} ${kind3}`] : [];
   });
   return /* @__PURE__ */ a3($, { children: [
     /* @__PURE__ */ a3("h2", { class: counts, children: counts2.join(", ") || "No changes to show" }),
@@ -2129,107 +2300,13 @@ function ChangeCard({ change: { kind: kind3, sign: sign2, title: title8, details
 }
 function Detail({ kind: kind3, detail }) {
   if (detail.type === "line") return /* @__PURE__ */ a3("p", { class: `can-select ${line}`, children: detail.text });
-  const { name: name2, text: text4, old: old2 } = detail;
-  const isNew = kind3 === "changed" && old2.length === 0;
+  const { name: name2, text: text4, old: old3 } = detail;
+  const isNew = kind3 === "changed" && old3.length === 0;
   const title8 = name2 ?? "Description";
   return /* @__PURE__ */ a3("div", { class: text3, children: [
-    name2 === null ? /* @__PURE__ */ a3(Markdown, { blocks: text4 }) : /* @__PURE__ */ a3(Fold, { title: old2.length > 0 ? `${title8}, changed` : isNew ? `${title8}, new` : title8, blocks: text4 }),
-    old2.length > 0 && /* @__PURE__ */ a3(Fold, { title: `${title8} until now`, blocks: old2 })
+    name2 === null ? /* @__PURE__ */ a3(Markdown, { blocks: text4 }) : /* @__PURE__ */ a3(Fold, { title: old3.length > 0 ? `${title8}, changed` : isNew ? `${title8}, new` : title8, blocks: text4 }),
+    old3.length > 0 && /* @__PURE__ */ a3(Fold, { title: `${title8} until now`, blocks: old3 })
   ] });
-}
-
-// src/links.tsx
-function PageLink({ to, class: name2, children }) {
-  const open2 = (event) => {
-    event.preventDefault();
-    goTo(to);
-  };
-  return /* @__PURE__ */ a3("a", { class: name2, href: addressOf(to), onClick: open2, children });
-}
-function BackLink({ to, class: name2, children }) {
-  const open2 = (event) => {
-    event.preventDefault();
-    goUpTo(to);
-  };
-  return /* @__PURE__ */ a3("a", { class: name2, href: addressOf(to), onClick: open2, children });
-}
-
-// src/projects.module.css
-var page4 = "projects_page";
-var title5 = "projects_title";
-var line2 = "projects_line";
-var list2 = "projects_list";
-var project = "projects_project";
-var state2 = "projects_state";
-var path = "projects_path";
-var problem3 = "projects_problem";
-var empty = "projects_empty";
-
-// src/shapes.module.css
-var line3 = "shapes_line";
-var card = "shapes_card";
-var plate = "shapes_plate";
-var item = "shapes_item";
-var disc2 = "shapes_disc";
-var needs = "shapes_needs";
-
-// src/shapes.tsx
-function CardShape() {
-  return /* @__PURE__ */ a3("div", { class: card, children: [
-    /* @__PURE__ */ a3("div", { class: line3 }),
-    /* @__PURE__ */ a3("div", { class: line3 })
-  ] });
-}
-function TasksShape() {
-  return /* @__PURE__ */ a3("div", { "aria-hidden": "true", children: [
-    /* @__PURE__ */ a3(ItemShape, {}),
-    /* @__PURE__ */ a3("div", { class: plate }),
-    [1, 2, 3, 4].map((key2) => /* @__PURE__ */ a3(ItemShape, {}, key2))
-  ] });
-}
-function ItemShape() {
-  return /* @__PURE__ */ a3("div", { class: item, children: [
-    /* @__PURE__ */ a3("div", { class: disc2 }),
-    /* @__PURE__ */ a3("div", { children: [
-      /* @__PURE__ */ a3("div", { class: line3 }),
-      /* @__PURE__ */ a3("div", { class: line3 })
-    ] })
-  ] });
-}
-function NeedsShape() {
-  return /* @__PURE__ */ a3("div", { class: `${line3} ${needs}`, "aria-hidden": "true" });
-}
-
-// src/projects.tsx
-var cardOf = (project2) => `project-${project2}`;
-function Projects({ isShown, onNotPaired }) {
-  const [connection, heard] = useLive(null, isShown, onNotPaired);
-  const { projects } = heard;
-  const now = status(connection, heard);
-  const [kind3, text4] = now;
-  return /* @__PURE__ */ a3("main", { class: page4, inert: !isShown, children: [
-    /* @__PURE__ */ a3("header", { class: title5, children: [
-      /* @__PURE__ */ a3("div", { class: line2, children: [
-        /* @__PURE__ */ a3("h1", { children: "Projects" }),
-        kind3 === "quiet" && /* @__PURE__ */ a3("p", { class: COLORS.quiet, children: text4 })
-      ] }),
-      /* @__PURE__ */ a3(Notice, { status: now })
-    ] }),
-    isEmpty(heard) && /* @__PURE__ */ a3("div", { class: list2, "aria-hidden": "true", children: [
-      /* @__PURE__ */ a3(CardShape, {}),
-      /* @__PURE__ */ a3(CardShape, {})
-    ] }),
-    projects?.length === 0 && /* @__PURE__ */ a3("p", { class: empty, children: "No projects yet. Open one with Choreographer on your computer." }),
-    projects && projects.length > 0 && /* @__PURE__ */ a3("ul", { class: `${list2} ${kind3 === "good" ? "" : old}`, children: projects.map((project2) => /* @__PURE__ */ a3(ProjectItem, { project: project2 }, project2.id)) })
-  ] });
-}
-function ProjectItem({ project: project2 }) {
-  return /* @__PURE__ */ a3("li", { id: cardOf(project2.id), children: /* @__PURE__ */ a3(PageLink, { class: project, to: { project: project2.id }, children: [
-    /* @__PURE__ */ a3("h2", { children: nameOf(project2) }),
-    /* @__PURE__ */ a3("p", { class: `${state2} ${COLORS[STATES[project2.state][0]]}`, children: stateOf(project2) }),
-    /* @__PURE__ */ a3("p", { class: `${path} ${COLORS.quiet}`, children: project2.path }),
-    project2.problem && /* @__PURE__ */ a3("p", { class: `${problem3} ${COLORS.bad}`, children: project2.problem })
-  ] }) });
 }
 
 // src/question.tsx
@@ -2248,9 +2325,9 @@ function QuestionSheet(props) {
   if (open2) last.current = open2;
   const question = last.current;
   const decision = useDecision(props, !!open2, WORDS2);
-  const { isSending, isOver, canSend, notice: notice3, problem: problem5, send: send2 } = decision;
+  const { isSending, isOver, canSend, notice: notice4, problem: problem5, send: send2 } = decision;
   if (!question) {
-    return /* @__PURE__ */ a3(Sheet, { frame, symbol: "?", name: "Question", actions: /* @__PURE__ */ a3("p", { role: "status", children: notice3 }), children: !notice3 && /* @__PURE__ */ a3("p", { class: COLORS.quiet, children: "The question is not here yet." }) });
+    return /* @__PURE__ */ a3(Sheet, { frame, symbol: "?", name: "Question", actions: /* @__PURE__ */ a3("p", { role: "status", children: notice4 }), children: !notice4 && /* @__PURE__ */ a3("p", { class: COLORS.quiet, children: "The question is not here yet." }) });
   }
   const parts = drafts ?? question.parts.map(() => EMPTY);
   const change2 = (index, draft) => {
@@ -2263,7 +2340,7 @@ function QuestionSheet(props) {
   const answers = question.parts.map((part2, index) => answerOf(parts[index] ?? EMPTY, part2, index + 1));
   const given = answers.filter((answer2) => answer2 !== void 0);
   const missing = missingIn(question.parts, answers.map((answer2) => answer2 !== void 0));
-  const why = isCurrent ? notice3 || missing : "You can send it when the page is connected.";
+  const why = isCurrent ? notice4 || missing : "You can send it when the page is connected.";
   const isSeveral = question.parts.length > 1;
   const answer = () => send2(about2, "Sent", {
     type: "answer_question",
@@ -2308,7 +2385,7 @@ function QuestionSheet(props) {
   ] });
   const actions2 = /* @__PURE__ */ a3($, { children: [
     /* @__PURE__ */ a3("p", { class: `can-select ${COLORS.bad}`, role: "alert", children: problem5 }, "problem"),
-    isOver ? /* @__PURE__ */ a3("p", { role: "status", children: notice3 }, "over") : buttons
+    isOver ? /* @__PURE__ */ a3("p", { role: "status", children: notice4 }, "over") : buttons
   ] });
   return /* @__PURE__ */ a3(Sheet, { frame, symbol: "?", name: "Question", actions: actions2, children: [
     /* @__PURE__ */ a3("h1", { children: question.from }),
@@ -2326,126 +2403,14 @@ function QuestionSheet(props) {
   ] });
 }
 
-// src/tasks.module.css
-var section = "tasks_section";
-var plate2 = "tasks_plate";
-var item2 = "tasks_item";
-var title6 = "tasks_title";
-var number = "tasks_number";
-var state3 = "tasks_state";
-var finished = "tasks_finished";
-var none2 = "tasks_none";
-
-// src/tasks.tsx
-function Tasks({ sections }) {
-  if (sections.length === 0) {
-    return /* @__PURE__ */ a3("p", { class: `${none2} ${COLORS.quiet}`, children: "There are no tasks yet." });
-  }
-  return /* @__PURE__ */ a3($, { children: sections.map(({ key: key2, title: title8, open: open2, finished: finished2 }) => /* @__PURE__ */ a3("section", { class: section, children: [
-    /* @__PURE__ */ a3("div", { class: plate2, children: [
-      /* @__PURE__ */ a3("h2", { children: title8 }),
-      /* @__PURE__ */ a3("span", { children: [
-        finished2.length,
-        " of ",
-        finished2.length + open2.length,
-        " done"
-      ] })
-    ] }),
-    finished2.length > 0 && // The browser keeps it open, because nothing here sets `open`.
-    /* @__PURE__ */ a3("details", { children: [
-      /* @__PURE__ */ a3("summary", { class: finished, children: [
-        /* @__PURE__ */ a3(Disc, { symbol: "✓" }),
-        finished2.length,
-        " finished"
-      ] }),
-      /* @__PURE__ */ a3(Items, { items: finished2 })
-    ] }),
-    /* @__PURE__ */ a3(Items, { items: open2 })
-  ] }, key2)) });
-}
-function Items({ items }) {
-  return /* @__PURE__ */ a3("ul", { children: items.map((item4) => /* @__PURE__ */ a3("li", { class: item2, children: [
-    /* @__PURE__ */ a3(Disc, { symbol: item4.symbol }),
-    /* @__PURE__ */ a3("div", { children: [
-      /* @__PURE__ */ a3("p", { class: title6, children: [
-        item4.task !== null && /* @__PURE__ */ a3("span", { class: number, children: [
-          item4.task,
-          " "
-        ] }),
-        item4.title
-      ] }),
-      /* @__PURE__ */ a3("p", { class: `${state3} ${colorOf(item4.symbol)}`, children: item4.words })
-    ] })
-  ] }, item4.task ?? `work ${item4.work}`)) });
-}
-
 // src/icons.tsx
 var icon = (path2) => () => /* @__PURE__ */ a3("svg", { viewBox: "0 0 24 24", "aria-hidden": "true", children: /* @__PURE__ */ a3("path", { d: path2 }) });
-var ProjectsIcon = icon("M3 5h18v3H3zM3 10.5h18v3H3zM3 16h18v3H3z");
 var PauseIcon = icon("M6 4h4v16H6zM14 4h4v16h-4z");
 var GoOnIcon = icon("M7 4l13 8-13 8z");
 
-// src/needs.module.css
-var title7 = "needs_title";
-var free = "needs_free";
-var cards = "needs_cards";
-var item3 = "needs_item";
-var card2 = "needs_card";
-var flat = "needs_flat";
-var open = "needs_open";
-var kind2 = "needs_kind";
-var decided = "needs_decided";
-var leaving3 = "needs_leaving";
-var hint = "needs_hint";
-
-// src/needs.tsx
-function Needs({ project: project2, cards: cards2 }) {
-  if (cards2.length === 0) {
-    return /* @__PURE__ */ a3("h2", { class: `${title7} ${free}`, children: [
-      "✓ NEEDS YOU ",
-      /* @__PURE__ */ a3("span", { children: "Nothing right now." })
-    ] });
-  }
-  const hasFlat = cards2.some(({ need }) => !sheetOf(project2, need));
-  return /* @__PURE__ */ a3("section", { children: [
-    /* @__PURE__ */ a3("h2", { class: title7, children: [
-      "NEEDS YOU ",
-      cards2.length
-    ] }),
-    /* @__PURE__ */ a3("ul", { class: cards, children: cards2.map((card3) => /* @__PURE__ */ a3(NeedCard, { card: card3, to: sheetOf(project2, card3.need) }, card3.key)) }),
-    hasFlat && /* @__PURE__ */ a3("p", { class: hint, children: "You decide about cards without › in the TUI." })
-  ] });
-}
-function NeedCard({ card: card3, to }) {
-  const { need, result, isLeaving } = card3;
-  const item4 = _2(null);
-  const isDecided = result !== void 0;
-  y2(() => {
-    if (isDecided) item4.current?.scrollIntoView({ inline: "center", block: "nearest" });
-  }, [isDecided]);
-  const content2 = /* @__PURE__ */ a3($, { children: [
-    /* @__PURE__ */ a3("p", { class: kind2, children: isDecided ? `✓ ${result}` : `${need.symbol} ${need.words}` }),
-    /* @__PURE__ */ a3("h3", { class: need.about ? void 0 : "can-select", children: need.title })
-  ] });
-  const look = isDecided ? `${open} ${decided}` : to ? open : flat;
-  const name2 = `${card2} ${look}`;
-  return /* @__PURE__ */ a3("li", { ref: item4, class: `${item3} ${isLeaving ? leaving3 : ""}`, children: to && !isDecided ? /* @__PURE__ */ a3(PageLink, { class: name2, to, children: content2 }) : /* @__PURE__ */ a3("div", { class: name2, role: isDecided ? "status" : void 0, children: content2 }) });
-}
-function sheetOf(project2, { about: about2 }) {
-  switch (about2?.type) {
-    case "question":
-      return { project: project2, question: { work: about2.work, id: about2.id } };
-    case "proposal":
-      return { project: project2, proposal: about2.id };
-    case "approach":
-      return { project: project2, approach: { work: about2.id, version: about2.version } };
-    default:
-      return void 0;
-  }
-}
-
 // src/run-button.module.css
-var problem4 = "run_button_problem";
+var button = "run_button_button";
+var problem3 = "run_button_problem";
 
 // src/run-button.tsx
 var PAUSE2 = {
@@ -2498,16 +2463,16 @@ function RunButton({ project: project2, isCurrent }) {
     setPressed((now) => now === done ? void 0 : now);
   };
   return /* @__PURE__ */ a3($, { children: [
-    /* @__PURE__ */ a3("p", { class: `can-select ${problem4} ${COLORS.bad}`, role: "alert", children: problem5 }),
+    /* @__PURE__ */ a3("p", { class: `can-select ${problem3} ${COLORS.bad}`, role: "alert", children: problem5 }),
     /* @__PURE__ */ a3(
       "button",
       {
-        class: action === START ? go : key,
+        class: `${action === START ? go : key} ${button}`,
         type: "button",
         onClick: press,
         disabled: !isCurrent || !!isWaiting,
         children: [
-          /* @__PURE__ */ a3(action.Icon, {}),
+          !isWaiting && /* @__PURE__ */ a3(action.Icon, {}),
           isWaiting ? action.running : action.name
         ]
       }
@@ -2515,40 +2480,189 @@ function RunButton({ project: project2, isCurrent }) {
   ] });
 }
 
-// src/tray.module.css
-var tray = "tray_tray";
-var bar = "tray_bar";
+// src/shapes.module.css
+var line2 = "shapes_line";
+var card = "shapes_card";
+var plate = "shapes_plate";
+var item = "shapes_item";
+var disc2 = "shapes_disc";
+var needs = "shapes_needs";
 
-// src/tray.tsx
-function Tray({ project: project2, cards: cards2, isEmpty: isEmpty2, isCurrent }) {
-  return /* @__PURE__ */ a3("div", { class: `${tray} ${isCurrent ? "" : old}`, children: [
-    project2 && cards2 && /* @__PURE__ */ a3(Needs, { project: project2.id, cards: cards2 }),
-    isEmpty2 && /* @__PURE__ */ a3(NeedsShape, {}),
-    /* @__PURE__ */ a3("div", { class: bar, children: [
-      /* @__PURE__ */ a3(BackLink, { class: key, to: {}, children: [
-        /* @__PURE__ */ a3(ProjectsIcon, {}),
-        "Projects"
-      ] }),
-      project2 && /* @__PURE__ */ a3(RunButton, { project: project2, isCurrent })
+// src/shapes.tsx
+function CardShape() {
+  return /* @__PURE__ */ a3("div", { class: card, children: [
+    /* @__PURE__ */ a3("div", { class: line2 }),
+    /* @__PURE__ */ a3("div", { class: line2 })
+  ] });
+}
+function TasksShape() {
+  return /* @__PURE__ */ a3("div", { "aria-hidden": "true", children: [
+    /* @__PURE__ */ a3(ItemShape, {}),
+    /* @__PURE__ */ a3("div", { class: plate }),
+    [1, 2, 3, 4].map((key2) => /* @__PURE__ */ a3(ItemShape, {}, key2))
+  ] });
+}
+function ItemShape() {
+  return /* @__PURE__ */ a3("div", { class: item, children: [
+    /* @__PURE__ */ a3("div", { class: disc2 }),
+    /* @__PURE__ */ a3("div", { children: [
+      /* @__PURE__ */ a3("div", { class: line2 }),
+      /* @__PURE__ */ a3("div", { class: line2 })
     ] })
   ] });
 }
+function NeedsShape() {
+  return /* @__PURE__ */ a3("div", { class: `${line2} ${needs}`, "aria-hidden": "true" });
+}
+
+// src/tasks.module.css
+var section = "tasks_section";
+var plate2 = "tasks_plate";
+var item2 = "tasks_item";
+var title5 = "tasks_title";
+var number = "tasks_number";
+var state2 = "tasks_state";
+var finished = "tasks_finished";
+var none2 = "tasks_none";
+
+// src/tasks.tsx
+function Tasks({ sections }) {
+  if (sections.length === 0) {
+    return /* @__PURE__ */ a3("p", { class: `${none2} ${COLORS.quiet}`, children: "There are no tasks yet." });
+  }
+  return /* @__PURE__ */ a3($, { children: sections.map(({ key: key2, title: title8, open: open2, finished: finished2 }) => /* @__PURE__ */ a3("section", { class: section, children: [
+    /* @__PURE__ */ a3("div", { class: plate2, children: [
+      /* @__PURE__ */ a3("h2", { children: title8 }),
+      /* @__PURE__ */ a3("span", { children: [
+        finished2.length,
+        " of ",
+        finished2.length + open2.length,
+        " done"
+      ] })
+    ] }),
+    finished2.length > 0 && // The browser keeps it open, because nothing here sets `open`.
+    /* @__PURE__ */ a3("details", { children: [
+      /* @__PURE__ */ a3("summary", { class: finished, children: [
+        /* @__PURE__ */ a3(Disc, { symbol: "✓" }),
+        finished2.length,
+        " finished"
+      ] }),
+      /* @__PURE__ */ a3(Items, { items: finished2 })
+    ] }),
+    /* @__PURE__ */ a3(Items, { items: open2 })
+  ] }, key2)) });
+}
+function Items({ items }) {
+  return /* @__PURE__ */ a3("ul", { children: items.map((item4) => /* @__PURE__ */ a3("li", { class: item2, children: [
+    /* @__PURE__ */ a3(Disc, { symbol: item4.symbol }),
+    /* @__PURE__ */ a3("div", { children: [
+      /* @__PURE__ */ a3("p", { class: title5, children: [
+        item4.task !== null && /* @__PURE__ */ a3("span", { class: number, children: [
+          item4.task,
+          " "
+        ] }),
+        item4.title
+      ] }),
+      /* @__PURE__ */ a3("p", { class: `${state2} ${colorOf(item4.symbol)}`, children: item4.words })
+    ] })
+  ] }, item4.task ?? `work ${item4.work}`)) });
+}
+
+// src/links.tsx
+function PageLink({ to, class: name2, children }) {
+  const open2 = (event) => {
+    event.preventDefault();
+    goTo(to);
+  };
+  return /* @__PURE__ */ a3("a", { class: name2, href: addressOf(to), onClick: open2, children });
+}
+
+// src/needs.module.css
+var title6 = "needs_title";
+var free = "needs_free";
+var cards = "needs_cards";
+var item3 = "needs_item";
+var card2 = "needs_card";
+var flat = "needs_flat";
+var open = "needs_open";
+var kind2 = "needs_kind";
+var decided = "needs_decided";
+var leaving2 = "needs_leaving";
+var hint = "needs_hint";
+
+// src/needs.tsx
+function Needs({ project: project2, cards: cards2 }) {
+  if (cards2.length === 0) {
+    return /* @__PURE__ */ a3("h2", { class: `${title6} ${free}`, children: [
+      "✓ NEEDS YOU ",
+      /* @__PURE__ */ a3("span", { children: "Nothing right now." })
+    ] });
+  }
+  const hasFlat = cards2.some(({ need }) => !sheetOf(project2, need));
+  return /* @__PURE__ */ a3("section", { children: [
+    /* @__PURE__ */ a3("h2", { class: title6, children: [
+      "NEEDS YOU ",
+      cards2.length
+    ] }),
+    /* @__PURE__ */ a3("ul", { class: cards, "data-sideways": true, children: cards2.map((card3) => /* @__PURE__ */ a3(NeedCard, { card: card3, to: sheetOf(project2, card3.need) }, card3.key)) }),
+    hasFlat && /* @__PURE__ */ a3("p", { class: hint, children: "You decide about cards without › in the TUI." })
+  ] });
+}
+function NeedCard({ card: card3, to }) {
+  const { need, result, isLeaving } = card3;
+  const item4 = _2(null);
+  const isDecided = result !== void 0;
+  y2(() => {
+    if (isDecided) item4.current?.scrollIntoView({ inline: "center", block: "nearest" });
+  }, [isDecided]);
+  const content2 = /* @__PURE__ */ a3($, { children: [
+    /* @__PURE__ */ a3("p", { class: kind2, children: isDecided ? `✓ ${result}` : `${need.symbol} ${need.words}` }),
+    /* @__PURE__ */ a3("h3", { class: need.about ? void 0 : "can-select", children: need.title })
+  ] });
+  const look = isDecided ? `${open} ${decided}` : to ? open : flat;
+  const name2 = `${card2} ${look}`;
+  return /* @__PURE__ */ a3("li", { ref: item4, class: `${item3} ${isLeaving ? leaving2 : ""}`, children: to && !isDecided ? /* @__PURE__ */ a3(PageLink, { class: name2, to, children: content2 }) : /* @__PURE__ */ a3("div", { class: name2, role: isDecided ? "status" : void 0, children: content2 }) });
+}
+function sheetOf(project2, { about: about2 }) {
+  switch (about2?.type) {
+    case "question":
+      return { project: project2, question: { work: about2.work, id: about2.id } };
+    case "proposal":
+      return { project: project2, proposal: about2.id };
+    case "approach":
+      return { project: project2, approach: { work: about2.id, version: about2.version } };
+    default:
+      return void 0;
+  }
+}
+
+// src/tray.module.css
+var tray = "tray_tray";
+
+// src/tray.tsx
+function Tray({ project: project2, cards: cards2, isEmpty: isEmpty2, isCurrent }) {
+  if (!cards2 && !isEmpty2) return null;
+  return /* @__PURE__ */ a3("div", { class: `${tray} ${isCurrent ? "" : old}`, children: cards2 ? /* @__PURE__ */ a3(Needs, { project: project2, cards: cards2 }) : /* @__PURE__ */ a3(NeedsShape, {}) });
+}
 
 // src/project.tsx
-function ProjectPage({ id, isOpen, route, onNotPaired, onGone }) {
-  const [connection, heard] = useLive(id, true, onNotPaired);
+function ProjectPage({ id, isOpen, isShown, route, onCount, onNotPaired }) {
+  const [connection, heard] = useLive(id, isShown, onNotPaired);
   const { project: project2, overview } = heard;
   const now = status(connection, heard);
   const isCurrent = now[0] === "good";
   const isRunning = project2?.state !== "stopped";
   const [cards2, decide] = useDecided(overview?.needs ?? []);
+  const count2 = isRunning && overview ? cards2.filter(({ result }) => !result).length : void 0;
+  y2(() => onCount(count2 === void 0 ? void 0 : { number: count2, isCurrent }), [count2, isCurrent]);
   const [sheet2, frame] = useSheet(route, { project: id }, now);
   return /* @__PURE__ */ a3($, { children: [
-    /* @__PURE__ */ a3(Growing, { card: cardOf(id), isOpen, onGone, children: /* @__PURE__ */ a3("main", { class: page3, children: [
+    /* @__PURE__ */ a3(Place, { isCurrent: isOpen, children: /* @__PURE__ */ a3("main", { class: page4, children: [
       /* @__PURE__ */ a3("header", { class: title3, children: [
         /* @__PURE__ */ a3("h1", { children: project2 ? nameOf(project2) : "Project" }),
         project2 && now[0] !== "quiet" ? /* @__PURE__ */ a3("p", { class: `${state} ${COLORS[STATES[project2.state][0]]}`, children: stateOf(project2) }) : /* @__PURE__ */ a3("p", { class: `${state} ${COLORS.quiet}`, children: now[1] }),
-        /* @__PURE__ */ a3(Notice, { status: now })
+        project2 && /* @__PURE__ */ a3(RunButton, { project: project2, isCurrent }),
+        /* @__PURE__ */ a3("div", { class: notice3, children: /* @__PURE__ */ a3(Notice, { status: now }) })
       ] }),
       /* @__PURE__ */ a3("div", { class: `${tasks} ${isCurrent ? "" : old}`, children: [
         project2 && /* @__PURE__ */ a3(Content, { project: project2, heard }),
@@ -2557,7 +2671,7 @@ function ProjectPage({ id, isOpen, route, onNotPaired, onGone }) {
       /* @__PURE__ */ a3(
         Tray,
         {
-          project: project2,
+          project: id,
           cards: isRunning && overview ? cards2 : void 0,
           isEmpty: isRunning && isEmpty(heard),
           isCurrent
@@ -2607,11 +2721,54 @@ function Content({ project: project2, heard }) {
   ] });
 }
 
+// src/projects.module.css
+var page5 = "projects_page";
+var title7 = "projects_title";
+var line3 = "projects_line";
+var list2 = "projects_list";
+var project = "projects_project";
+var state3 = "projects_state";
+var path = "projects_path";
+var problem4 = "projects_problem";
+var empty = "projects_empty";
+
+// src/projects.tsx
+var cardOf = (project2) => `project-${project2}`;
+function Projects({ isShown, onNotPaired }) {
+  const [connection, heard] = useLive(null, isShown, onNotPaired);
+  const { projects } = heard;
+  const now = status(connection, heard);
+  const [kind3, text4] = now;
+  return /* @__PURE__ */ a3("main", { class: page5, children: [
+    /* @__PURE__ */ a3("header", { class: title7, children: [
+      /* @__PURE__ */ a3("div", { class: line3, children: [
+        /* @__PURE__ */ a3("h1", { children: "Projects" }),
+        kind3 === "quiet" && /* @__PURE__ */ a3("p", { class: COLORS.quiet, children: text4 })
+      ] }),
+      /* @__PURE__ */ a3(Notice, { status: now })
+    ] }),
+    isEmpty(heard) && /* @__PURE__ */ a3("div", { class: list2, "aria-hidden": "true", children: [
+      /* @__PURE__ */ a3(CardShape, {}),
+      /* @__PURE__ */ a3(CardShape, {})
+    ] }),
+    projects?.length === 0 && /* @__PURE__ */ a3("p", { class: empty, children: "No projects yet. Open one with Choreographer on your computer." }),
+    projects && projects.length > 0 && /* @__PURE__ */ a3("ul", { class: `${list2} ${kind3 === "good" ? "" : old}`, children: projects.map((project2) => /* @__PURE__ */ a3(ProjectItem, { project: project2 }, project2.id)) })
+  ] });
+}
+function ProjectItem({ project: project2 }) {
+  return /* @__PURE__ */ a3("li", { id: cardOf(project2.id), children: /* @__PURE__ */ a3(PageLink, { class: project, to: { project: project2.id }, children: [
+    /* @__PURE__ */ a3("h2", { children: nameOf(project2) }),
+    /* @__PURE__ */ a3("p", { class: `${state3} ${COLORS[STATES[project2.state][0]]}`, children: stateOf(project2) }),
+    /* @__PURE__ */ a3("p", { class: `${path} ${COLORS.quiet}`, children: project2.path }),
+    project2.problem && /* @__PURE__ */ a3("p", { class: `${problem4} ${COLORS.bad}`, children: project2.problem })
+  ] }) });
+}
+
 // src/touched.ts
 var REACTS = "a, button:enabled, summary, label:has(input:enabled)";
 var TEXTS2 = ".can-select, code, input, textarea";
 var SLOP2 = 8;
-var SHORTEST3 = 90;
+var SHORTEST4 = 90;
 var touched;
 var isTouch = false;
 function release() {
@@ -2619,7 +2776,7 @@ function release() {
   const { element, time } = touched;
   touched = void 0;
   const isOver = () => touched?.element !== element && element.removeAttribute("data-touched");
-  setTimeout(isOver, Math.max(0, SHORTEST3 - (performance.now() - time)));
+  setTimeout(isOver, Math.max(0, SHORTEST4 - (performance.now() - time)));
 }
 var isText = (event) => event.target instanceof Element && !!event.target.closest(TEXTS2);
 function reactToTouches() {
@@ -2644,7 +2801,7 @@ function reactToTouches() {
 }
 
 // src/unreached.module.css
-var page5 = "unreached_page";
+var page6 = "unreached_page";
 var checks = "unreached_checks";
 var trying = "unreached_trying";
 
@@ -2683,7 +2840,7 @@ function Unreached() {
       window.removeEventListener("online", again);
     };
   }, [isTrying]);
-  return /* @__PURE__ */ a3("main", { class: page5, children: [
+  return /* @__PURE__ */ a3("main", { class: page6, children: [
     /* @__PURE__ */ a3("h1", { children: "Your computer cannot be reached" }),
     /* @__PURE__ */ a3("div", { class: checks, children: [
       /* @__PURE__ */ a3("p", { children: "Check this:" }),
@@ -2722,6 +2879,11 @@ function startWorker() {
 }
 
 // src/app.tsx
+var PLACES = [
+  { name: "Projects", routeIn: () => ({}) },
+  { name: "Plan", routeIn: (project2) => ({ project: project2 }) }
+];
+var placeOf = ({ project: project2 }) => project2 === void 0 ? 0 : 1;
 function App() {
   const [paired, setPaired] = s2(isPaired);
   y2(() => {
@@ -2732,24 +2894,42 @@ function App() {
   d2(() => {
     if (route.project !== void 0) setLast(route.project);
   }, [route.project]);
+  const current2 = placeOf(route);
+  const project2 = route.project ?? last;
+  const [arrived, setArrived] = s2({ place: current2, project: project2 });
+  const [count2, setCount] = s2();
   if (!paired) return /* @__PURE__ */ a3(Pairing, { onPaired: () => setPaired(true) });
   const onNotPaired = () => setPaired(false);
-  const isOpen = route.project !== void 0;
-  const project2 = route.project ?? last;
-  return /* @__PURE__ */ a3($, { children: [
-    /* @__PURE__ */ a3(Projects, { isShown: !isOpen, onNotPaired }),
-    project2 !== void 0 && /* @__PURE__ */ a3(
-      ProjectPage,
-      {
-        id: project2,
-        isOpen,
-        route: isOpen ? route : { project: project2 },
-        onNotPaired,
-        onGone: () => setLast(void 0)
-      },
-      project2
-    )
-  ] });
+  const isOpen = current2 > 0;
+  const stops2 = project2 === void 0 ? [] : PLACES.map(({ name: name2, routeIn }, place3) => ({
+    name: name2,
+    route: routeIn(project2),
+    count: place3 === 1 ? count2 : void 0
+  }));
+  return /* @__PURE__ */ a3(
+    Places,
+    {
+      stops: stops2,
+      current: current2,
+      card: project2 === void 0 ? void 0 : cardOf(project2),
+      onArrive: (place3) => setArrived({ place: place3, project: project2 }),
+      children: [
+        /* @__PURE__ */ a3(Place, { isCurrent: !isOpen, children: /* @__PURE__ */ a3(Projects, { isShown: arrived.place === 0, onNotPaired }) }),
+        project2 !== void 0 && /* @__PURE__ */ a3(
+          ProjectPage,
+          {
+            id: project2,
+            isOpen,
+            isShown: arrived.place > 0 && arrived.project === project2,
+            route: isOpen ? route : { project: project2 },
+            onCount: setCount,
+            onNotPaired
+          },
+          project2
+        )
+      ]
+    }
+  );
 }
 reactToTouches();
 J(isCopy ? /* @__PURE__ */ a3(Unreached, {}) : /* @__PURE__ */ a3(App, {}), document.body);

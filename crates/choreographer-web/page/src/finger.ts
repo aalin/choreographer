@@ -9,9 +9,10 @@ export type Follower = {
   axis: "x" | "y";
   /**
    * Whether a movement that begins on this element is for us. `way` is its first step, and says the
-   * direction. It is asked once, so scrolling never turns into pulling.
+   * direction, and `start` is where the finger was put down. It is asked once, so scrolling never
+   * turns into pulling.
    */
-  isOurs: (from: Element, way: number, isMouse: boolean) => boolean;
+  isOurs: (from: Element, way: number, isMouse: boolean, start: Point) => boolean;
   onBegin: () => void;
   /** How far the finger is from where it began, in pixels. */
   onMove: (way: number) => void;
@@ -41,7 +42,7 @@ export function follow(element: HTMLElement, follower: Follower): () => void {
       const y = point.clientY - from.point.clientY;
       const [way, other] = axis === "x" ? [x, y] : [y, x];
       if (Math.max(Math.abs(way), Math.abs(other)) < SLOP) return false;
-      if (Math.abs(way) <= Math.abs(other) || !isOurs(from.target, way, from.isMouse)) {
+      if (Math.abs(way) <= Math.abs(other) || !isOurs(from.target, way, from.isMouse, from.point)) {
         from = undefined;
         return false;
       }

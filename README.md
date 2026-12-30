@@ -111,7 +111,7 @@ If the directory cannot be opened, the screen says why and shows the commands th
 
 ## On your phone
 
-`choreographer web` serves a page for your phone, through [Tailscale](https://tailscale.com). It shows your projects and their states. Tap one to open it, and to pause, resume or start it.
+`choreographer web` serves a page for your phone, through [Tailscale](https://tailscale.com). It shows your projects and their states. Tap one to open it. The button beside its name pauses, resumes or starts it.
 
 The page of an open project shows, in the same words as the TUI:
 
@@ -125,7 +125,7 @@ For a new plan, you see who proposes it and why, and then each task and mileston
 
 For an approach, answer its questions, if it has any, and tap "Approve". Or tap "Comment" and say what has to be different: the answers that you have chosen are sent, too. You cannot approve while you have an unsent comment. If the worker hands in a newer version while you read, the page says so, and you decide when to go to it.
 
-It works like an app: pull a sheet down to close it, or go back with the gesture of your phone, which closes the sheet first and then the project. What you opened before is there at once, gray until the page is connected, and you can only decide after that.
+It works like an app: swipe sideways to move between your projects and the plan of the one that you opened last, or tap a stop on the line at the bottom. A swipe on the cards of NEEDS YOU moves the cards. While you look at the list, a gray number at "Plan" says how many decisions waited there when you last saw it. Pull a sheet down to close it, or go back with the gesture of your phone, which closes the sheet first and then the project. What you opened before is there at once, gray until the page is connected, and you can only decide after that.
 
 The page changes by itself while it is open, and is up to date again after your phone was asleep. For a stopped project, it only shows the state.
 

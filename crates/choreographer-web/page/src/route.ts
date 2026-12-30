@@ -44,6 +44,8 @@ function current(): Route {
 let isInPlace = true;
 /** The browser takes a moment to go back, and a second tap would go one more. */
 let isGoingBack = false;
+/** The place to go to after that, if the user has changed it again meanwhile. */
+let next: Route | undefined;
 
 /** Whether the last change of the route is shown with a movement. */
 export function mayMove(): boolean {
@@ -74,6 +76,9 @@ export function useRoute(): Route {
       isInPlace = event instanceof PopStateEvent && event.hasUAVisualTransition;
       isGoingBack = false;
       setRoute(current());
+      const after = next;
+      next = undefined;
+      if (after) goBeside(after);
     };
     addEventListener("popstate", update);
     addEventListener(CHANGED, update);
@@ -117,4 +122,20 @@ export function goUpTo(route: Route) {
   }
   history.replaceState(null, "", addressOf(route));
   dispatchEvent(new Event(CHANGED));
+}
+
+/**
+ * Changes to another place, see `places.tsx`. The list is above all places of a project, and these
+ * replace each other, so the history does not grow.
+ */
+export function goBeside(route: Route) {
+  if (isGoingBack) {
+    next = route;
+    return;
+  }
+  const from = current();
+  if (addressOf(route) === addressOf(from)) return;
+  if (route.project === undefined) return goUpTo(route);
+  if (from.project === undefined) return goTo(route);
+  goOver(route);
 }

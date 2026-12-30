@@ -23,6 +23,8 @@ export class Movement {
     private readonly parts: Part[],
     private at: number,
     private readonly end = 1,
+    /** How far beyond both ends it can be put. */
+    private readonly give = 0,
   ) {
     this.put(at);
   }
@@ -82,7 +84,7 @@ export class Movement {
   }
 
   private limit(at: number): number {
-    return Math.min(this.end, Math.max(0, at));
+    return Math.min(this.end + this.give, Math.max(-this.give, at));
   }
 }
 
