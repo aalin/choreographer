@@ -59,6 +59,8 @@ function sheetOf(project: ProjectId, { about }: Need): Route | undefined {
       return { project, proposal: about.id };
     case "approach":
       return { project, approach: { work: about.id, version: about.version } };
+    case "review":
+      return { project, review: about.id };
     default:
       return undefined;
   }

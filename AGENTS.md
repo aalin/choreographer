@@ -5,14 +5,14 @@ Choreographer runs several coding agents in parallel. A planner keeps a graph of
 ## How to find your way
 
 - Start with the map below, then search for the symbol and read only that part. `rg '^//!' crates/<crate>/src` shows what each module is for.
-- Never read these files as a whole: `workers.rs` (integration tests), `app.rs` and `view.rs` in the TUI, `server.rs`, `store.rs`, `runs.rs` and `worktree.rs` in the daemon, `graph.rs` in the core, `mcp.rs`.
+- Never read whole: `workers.rs` (integration tests), `app.rs` and `view.rs` in the TUI, `server.rs`, `store.rs`, `runs.rs` and `worktree.rs` in the daemon, `graph.rs` in the core, `mcp.rs`.
 - Unit tests are in `mod tests` at the end of a file, or in `tests.rs` in the directory of the module.
 
 ## Crates
 
 All are in `crates/`.
 
-- `choreographer-core`: domain types, graph rules, scheduling and the protocol. Clients share `known.rs` (data for these rules), `needs.rs` (what needs the user), `state.rs` (names of states) and `queue.rs` (what starts next). No I/O.
+- `choreographer-core`: domain types, graph rules, scheduling and the protocol. Clients share `known.rs` (data for these rules), `needs.rs` (what needs the user), `state.rs` (names of states), `queue.rs` (what starts next) and `diff.rs`. No I/O.
 - `choreographer-daemon`: storage, processes, git, worktrees, settings, and the adapters for Claude Code and Codex.
 - `choreographer-client`: connects to the daemon and starts it, knows where files are (`paths.rs`), starts programs (`start.rs`).
 - `choreographer-syntax`: finds keywords, strings and functions in code.
@@ -38,7 +38,7 @@ All are in `crates/`.
 ### Web page (`crates/choreographer-web`)
 
 - **Page:** `page/src/app.tsx`, connection: `live.ts`. Touch: `finger.ts`, `motion.ts`. Styles: `<component>.module.css`, `base.css`. After changes (and of Rust types): `bin/build-web`. Never edit `page/dist`, `types.ts`. Offline: `page/worker/`, `unreached.tsx`. Icons: `bin/build-icons`.
-- **What a project shows:** `src/overview.rs`. **Requests:** `FromPage` in `messages.rs`, carried out in `server.rs`. **Protection:** `guard.rs`, `devices.rs`. **`--tailscale`:** `tailscale.rs`.
+- **Project:** `src/overview.rs`, `review.rs`. **Requests:** `FromPage` in `messages.rs`, carried out in `server.rs`. **Protection:** `guard.rs`, `devices.rs`. **`--tailscale`:** `tailscale.rs`.
 
 ### Between client and daemon
 

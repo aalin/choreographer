@@ -3,10 +3,11 @@
 use super::review::{NEW, draw_changes, draw_place};
 use super::{cut, draw_rows};
 use crate::app::App;
-use crate::review::{Kind, changed};
+use crate::review::Kind;
 use crate::so_far::Shown;
 use crate::theme;
 use choreographer_core::assignment::{Assignment, AssignmentState};
+use choreographer_core::diff;
 use ratatui::Frame;
 use ratatui::layout::{Constraint, Layout, Rect};
 use ratatui::style::Stylize;
@@ -75,5 +76,5 @@ fn count(shown: &Shown) -> String {
         1 => "1 file".into(),
         files => format!("{files} files"),
     };
-    format!("{files}, {}", changed(shown.added, shown.removed))
+    format!("{files}, {}", diff::changed(shown.added, shown.removed))
 }

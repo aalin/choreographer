@@ -1,6 +1,6 @@
 // What this device has seen last, so that a page is there at once. It may be old, and nobody can
-// decide on it. The texts of questions, plans and approaches are not
-// kept, only their titles.
+// decide on it. The texts of questions, plans, approaches
+// and reviews are not kept, only their titles.
 
 import { isPaired } from "./api";
 import { STATES } from "./status";

@@ -26,10 +26,39 @@ export async function pair(code: string): Promise<boolean> {
 /** Without a connection, a phone would wait much longer than this for an answer. */
 const PATIENCE = 10_000;
 
-export async function send(message: FromPage): Promise<ToPage> {
-  const signal = AbortSignal.timeout(PATIENCE);
-  const response = await request("/api/send", { body: JSON.stringify(message), signal });
-  return response.json();
+type Waiting = {
+  /** How long nothing may arrive. A large answer can take longer than this. */
+  patience?: number;
+  /** Ends it when nobody needs the answer any more. */
+  signal?: AbortSignal;
+};
+
+export async function send(message: FromPage, waiting: Waiting = {}): Promise<ToPage> {
+  const { patience = PATIENCE, signal } = waiting;
+  const ending = new AbortController();
+  const end = () => ending.abort();
+  signal?.addEventListener("abort", end);
+  let timer: number | undefined;
+  const wait = () => {
+    clearTimeout(timer);
+    timer = setTimeout(end, patience);
+  };
+  try {
+    wait();
+    const init = { body: JSON.stringify(message), signal: ending.signal };
+    const response = await request("/api/send", init);
+    const reader = response.body!.pipeThrough(new TextDecoderStream()).getReader();
+    let text = "";
+    for (;;) {
+      wait();
+      const { done, value } = await reader.read();
+      if (done) return JSON.parse(text);
+      text += value;
+    }
+  } finally {
+    clearTimeout(timer);
+    signal?.removeEventListener("abort", end);
+  }
 }
 
 export async function request(path: string, init: RequestInit): Promise<Response> {

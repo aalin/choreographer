@@ -11,7 +11,7 @@ use crate::mouse::Target;
 use crate::review::{Kind, Reviewing};
 use crate::selection::{Region, decoration, left_out};
 use crate::theme;
-use choreographer_core::assignment::Fit;
+use choreographer_core::assignment::Weight;
 use ratatui::Frame;
 use ratatui::crossterm::event::KeyCode;
 use ratatui::layout::{Constraint, Layout, Rect};
@@ -281,27 +281,15 @@ fn fit_lines(app: &App, reviewing: &Reviewing, width: usize) -> Vec<Line<'static
     let Some(work) = work else {
         return Vec::new();
     };
-    let (text, color) = match (&*work.fit, &work.problem) {
-        (Fit::Fits | Fit::Misfit(_), None) => return Vec::new(),
-        (Fit::Unknown, _) => (
-            "Other work was merged since. Whether this still fits is not checked yet.".into(),
-            theme::SECONDARY,
-        ),
-        (Fit::Unchecked(problem), _) => (
-            format!(
-                "Other work was merged since. Whether this still fits could not be checked: \
-                 {problem}"
-            ),
-            theme::NEEDS_YOU,
-        ),
-        (Fit::Fits | Fit::Misfit(_), Some(problem)) => (problem.clone(), theme::FAILED),
+    let Some((text, weight)) = work.why_to_look() else {
+        return Vec::new();
     };
-    // Why the user has to look at it, maybe not for the first time, comes before everything else.
-    let (text, most) = match (&*work.fit, &work.problem) {
-        (Fit::Unknown | Fit::Unchecked(_), Some(problem)) => (format!("{problem} {text}"), 5),
-        (_, Some(_)) => (text, 5),
-        (_, None) => (text, MOST),
+    let color = match weight {
+        Weight::Note => theme::SECONDARY,
+        Weight::Warning => theme::NEEDS_YOU,
+        Weight::Problem => theme::FAILED,
     };
+    let most = if work.problem.is_some() { 5 } else { MOST };
     let mut lines = wrap(&text, width);
     if lines.len() > most {
         let last = lines.split_off(most - 1).join(" ");

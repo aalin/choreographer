@@ -4,8 +4,10 @@
 use crate::markdown;
 use crate::messages::{
     About, Agent, Change, ChangeDetail, ChangeKind, Item, Need, OpenApproach, OpenProposal,
-    OpenQuestion, Overview, QuestionOption, QuestionPart, Recommendation, Section, ToPage,
+    OpenQuestion, OpenReview, Overview, QuestionOption, QuestionPart, Recommendation, Section,
+    ToPage,
 };
+use crate::review;
 use choreographer_core::approach::Approach;
 use choreographer_core::assignment::{
     Assignment, AssignmentId, AssignmentState, Question, is_running, numbers_of, role_of,
@@ -41,6 +43,7 @@ pub struct Shown {
     questions: Option<ToPage>,
     proposals: Option<ToPage>,
     approaches: Option<ToPage>,
+    reviews: Option<ToPage>,
     tasks: Option<ToPage>,
     /// All work of the open project, which no page gets.
     works: Vec<AssignmentId>,
@@ -55,6 +58,7 @@ impl From<ToPage> for Shown {
             questions: None,
             proposals: None,
             approaches: None,
+            reviews: None,
             tasks: None,
             works: Vec::new(),
             proposal_ids: Vec::new(),
@@ -74,8 +78,11 @@ impl Shown {
         let questions = changed(|shown| shown.questions.as_ref());
         let proposals = changed(|shown| shown.proposals.as_ref());
         let approaches = changed(|shown| shown.approaches.as_ref());
+        let reviews = changed(|shown| shown.reviews.as_ref());
         let tasks = changed(|shown| shown.tasks.as_ref());
-        let decisions = [questions, proposals, approaches].into_iter().flatten();
+        let decisions = [questions, proposals, approaches, reviews]
+            .into_iter()
+            .flatten();
         decisions.chain(first).chain(tasks)
     }
 
@@ -137,12 +144,14 @@ impl Kept {
         let waiting = &self.plan.proposals;
         let proposals = waiting.iter().map(|one| self.open_proposal(one)).collect();
         let approaches = self.open_approaches();
+        let reviews = self.open_reviews();
         let sections = self.sections();
         Shown {
             first: ToPage::Project { project, overview },
             questions: Some(ToPage::Questions { questions }),
             proposals: Some(ToPage::Proposals { proposals }),
             approaches: Some(ToPage::Approaches { approaches }),
+            reviews: Some(ToPage::Reviews { reviews }),
             tasks: Some(ToPage::Tasks { sections }),
             works: self.assignments.iter().map(|work| work.id).collect(),
             proposal_ids: waiting.iter().map(|one| one.id).collect(),
@@ -182,6 +191,8 @@ impl Kept {
                 } else if let Some((_, approach)) = self.shown_by_worker(need) {
                     let version = approach.version;
                     About::Approach { id, version }
+                } else if need.kind == Kind::Review {
+                    About::Review { id }
                 } else {
                     About::Work { id }
                 }
@@ -235,6 +246,20 @@ impl Kept {
             })
         });
         approaches.collect()
+    }
+
+    /// All finished work that waits for the user.
+    fn open_reviews(&self) -> Vec<OpenReview> {
+        let needs = needs::possible_decisions(self.known(), &[], &[]);
+        let works = needs
+            .iter()
+            .filter_map(|need| self.work_of(need, Kind::Review));
+        let reviews = works.map(|work| {
+            let task = self.known().task_of(work.id);
+            let tasks = work.group.len().max(usize::from(task.is_some()));
+            review::open(work, self.name_of(work), tasks, &self.plan.graph)
+        });
+        reviews.collect()
     }
 
     fn open_proposal(&self, proposal: &Proposal) -> OpenProposal {

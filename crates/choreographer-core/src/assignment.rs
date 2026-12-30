@@ -192,6 +192,31 @@ impl Assignment {
         Err(why.into())
     }
 
+    /// Why the user has to look at finished work, maybe not for the first time, and whether it is
+    /// not sure that it still fits what was merged since.
+    pub fn why_to_look(&self) -> Option<(String, Weight)> {
+        let (text, weight) = match &*self.fit {
+            Fit::Fits | Fit::Misfit(_) => {
+                return Some((self.problem.clone()?, Weight::Problem));
+            }
+            Fit::Unknown => (
+                "Other work was merged since. Whether this still fits is not checked yet.".into(),
+                Weight::Note,
+            ),
+            Fit::Unchecked(problem) => (
+                format!(
+                    "Other work was merged since. Whether this still fits could not be checked: \
+                     {problem}"
+                ),
+                Weight::Warning,
+            ),
+        };
+        Some(match &self.problem {
+            Some(problem) => (format!("{problem} {text}"), weight),
+            None => (text, weight),
+        })
+    }
+
     /// The approach that the user has to decide about now.
     pub fn waiting_approach(&self) -> Option<&Approach> {
         let approach = self.approach.as_deref();
@@ -289,6 +314,16 @@ pub enum Fit {
     /// Other work was merged since, and this is why both could not be checked together.
     Unchecked(String),
     Misfit(Misfit),
+}
+
+/// How much [`Assignment::why_to_look`] matters.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "typescript", derive(ts_rs::TS))]
+#[serde(rename_all = "snake_case")]
+pub enum Weight {
+    Note,
+    Warning,
+    Problem,
 }
 
 /// Why finished work does not fit the integration branch.
@@ -483,6 +518,7 @@ pub struct FileVersions {
 
 /// The result of a command from `[checks]`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "typescript", derive(ts_rs::TS))]
 pub struct Check {
     pub command: String,
     pub passed: bool,

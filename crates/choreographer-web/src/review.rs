@@ -1,0 +1,173 @@
+//! Finished work that the user reviews on the page: what is always known of it, and its changes,
+//! which are large and only read on request.
+
+use crate::markdown;
+use crate::messages::{
+    ChangedFile, Line, LineKind, OpenReview, TaskOutcome, ToPage, Told, WhyToLook,
+};
+use choreographer_core::assignment::{Assignment, Review, TaskResult};
+use choreographer_core::diff::{self, Kind, Row};
+use choreographer_core::graph::{Author, Graph};
+
+/// `from` is its name with the numbers of its tasks, and `tasks` says how many it has.
+pub fn open(work: &Assignment, from: String, tasks: usize, graph: &Graph) -> OpenReview {
+    let why = work.why_to_look();
+    let read = work.messages.iter().filter(|m| m.delivered_at.is_some());
+    let told = read.map(|message| Told {
+        who: match message.by {
+            Author::User => "You",
+            Author::Planner => "The planner",
+            Author::Mcp => "A connected agent",
+        }
+        .into(),
+        text: markdown::parse(&message.text),
+    });
+    let results = work.group.iter().map(|member| {
+        let mut known = graph.tasks.iter();
+        let task = known.find(|task| task.id == member.task);
+        let (symbol, words) = match member.result {
+            Some(result @ TaskResult::Done) => ("\u{2713}", result.to_string()),
+            Some(result @ TaskResult::NotNecessary) => ("\u{2013}", result.to_string()),
+            Some(result @ TaskResult::NotDone) => ("!", result.to_string()),
+            None => ("?", "no result".into()),
+        };
+        TaskOutcome {
+            task: match task {
+                Some(task) => format!("{} {}", task.id.0, task.title),
+                None => member.task.0.to_string(),
+            },
+            symbol: symbol.into(),
+            words,
+            reason: member.reason.clone(),
+        }
+    });
+    OpenReview {
+        work: work.id,
+        from,
+        why: why.map(|(text, weight)| WhyToLook { text, weight }),
+        summary: markdown::parse(work.summary.as_deref().unwrap_or_default()),
+        results: results.collect(),
+        told: told.collect(),
+        tasks,
+    }
+}
+
+/// The changes, with failed checks first.
+pub fn read(review: Review) -> ToPage {
+    let mut checks = review.checks;
+    checks.sort_by_key(|check| check.passed);
+    let rows = diff::parse(&review.diff);
+    ToPage::Review {
+        commit: review.commit,
+        checks,
+        total: diff::total(&rows),
+        files: files(rows),
+    }
+}
+
+fn files(rows: Vec<Row>) -> Vec<ChangedFile> {
+    let mut files: Vec<ChangedFile> = Vec::new();
+    for Row { kind, text, number } in rows {
+        let text = visible(&text);
+        let kind = match kind {
+            Kind::File => {
+                files.push(ChangedFile {
+                    name: text,
+                    added: 0,
+                    removed: 0,
+                    lines: Vec::new(),
+                });
+                continue;
+            }
+            Kind::Hunk => LineKind::Hunk,
+            Kind::Added => LineKind::Added,
+            Kind::Removed => LineKind::Removed,
+            Kind::Context => LineKind::Context,
+            Kind::Note => LineKind::Note,
+        };
+        // Git names a file before it says anything about it.
+        let Some(file) = files.last_mut() else {
+            continue;
+        };
+        file.added += usize::from(kind == LineKind::Added);
+        file.removed += usize::from(kind == LineKind::Removed);
+        file.lines.push(Line { kind, number, text });
+    }
+    files
+}
+
+/// Names the characters that would be invisible or change the order of the others, because code
+/// has to look like what it does.
+fn visible(text: &str) -> String {
+    let is_hidden = |character: char| {
+        character.is_control() && character != '\t'
+            || matches!(
+                character,
+                '\u{61c}' | '\u{200b}' | '\u{200e}' | '\u{200f}' | '\u{2028}' | '\u{2029}'
+                    | '\u{202a}'..='\u{202e}' | '\u{2060}'..='\u{206f}' | '\u{feff}'
+            )
+    };
+    if !text.contains(is_hidden) {
+        return text.into();
+    }
+    let mut shown = String::new();
+    for character in text.chars() {
+        match is_hidden(character) {
+            true => shown += &format!("<U+{:04X}>", u32::from(character)),
+            false => shown.push(character),
+        }
+    }
+    shown
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use choreographer_core::assignment::{AssignmentId, Check};
+
+    #[test]
+    fn a_review_has_its_failed_checks_first_and_its_lines_by_file() {
+        let check = |command: &str, passed| Check {
+            command: command.into(),
+            passed,
+            output: String::new(),
+        };
+        let diff = "diff --git a/a.rs b/a.rs\nindex 1..2 100644\n--- a/a.rs\n+++ b/a.rs\n\
+                    @@ -7,2 +7,2 @@ fn a() {\n same\n-old\n+n\u{202e}ew\n\
+                    diff --git a/b.png b/b.png\nnew file mode 100644\nBinary files differ";
+        let ToPage::Review {
+            commit,
+            checks,
+            total,
+            files,
+        } = read(Review {
+            assignment: AssignmentId(1),
+            commit: "abc".into(),
+            checks: vec![check("lint", true), check("test", false)],
+            diff: diff.into(),
+        })
+        else {
+            panic!("no review");
+        };
+        assert_eq!(
+            (&*commit, &*total),
+            ("abc", "2 files, 1 line added, 1 removed")
+        );
+        assert_eq!(checks[0].command, "test");
+        let lines = |file: &ChangedFile| {
+            let lines = file.lines.iter();
+            let lines = lines.map(|line| (line.kind, line.number, line.text.clone()));
+            lines.collect::<Vec<_>>()
+        };
+        let expected = [
+            (LineKind::Hunk, None, "@@ -7,2 +7,2 @@ fn a() {".into()),
+            (LineKind::Context, Some(7), "same".into()),
+            (LineKind::Removed, Some(8), "old".into()),
+            (LineKind::Added, Some(8), "n<U+202E>ew".into()),
+        ];
+        assert_eq!(lines(&files[0]), expected);
+        assert_eq!((files[0].added, files[0].removed), (1, 1));
+        assert_eq!(files[1].name, "b.png");
+        assert_eq!(files[1].lines.len(), 2);
+    }
+}

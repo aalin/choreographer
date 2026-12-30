@@ -7,6 +7,7 @@ mod markdown;
 mod messages;
 mod open;
 mod overview;
+mod review;
 mod server;
 pub mod style;
 mod tailscale;

@@ -6,6 +6,7 @@
 use super::{Kind, Reviewing, Row, parse};
 use crate::links::is_unsafe;
 use choreographer_core::assignment::FileVersions;
+use choreographer_core::diff;
 use choreographer_syntax::{Definition, DefinitionKind, Language, definitions};
 use std::collections::{BTreeMap, HashMap};
 use std::ops::Range;
@@ -204,7 +205,7 @@ fn before(changed: &[Row], new: &str) -> Option<String> {
             Kind::Hunk => {
                 // Lines can be removed without any other line around them.
                 let (_, range) = row.text.split_once(" +")?;
-                let range = super::range(range.split(' ').next());
+                let range = diff::range(range.split(' ').next());
                 let line = range.start.saturating_sub(usize::from(!range.is_empty()));
                 old.extend(new.get(used..line)?);
                 used = line;
@@ -267,7 +268,7 @@ impl Unchanged {
             match (row.kind, row.number) {
                 (Kind::Hunk, _) => {
                     let mut ranges = row.text.split(' ').skip(1);
-                    let [before, after] = [(); 2].map(|()| super::range(ranges.next()));
+                    let [before, after] = [(); 2].map(|()| diff::range(ranges.next()));
                     // An empty range names the line before it.
                     let next = |range: &Range<usize>| range.start + usize::from(range.is_empty());
                     old = next(&before);

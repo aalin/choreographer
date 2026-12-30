@@ -8,6 +8,7 @@ import { type Count, Place } from "./places";
 import * as styles from "./project.module.css";
 import { PlanSheet } from "./plan";
 import { QuestionSheet } from "./question";
+import { ReviewSheet } from "./review";
 import { addressOf, type Route } from "./route";
 import { RunButton } from "./run-button";
 import { TasksShape } from "./shapes";
@@ -91,6 +92,15 @@ export function ProjectPage({ id, isOpen, isShown, route, onCount, onNotPaired }
           {...{ frame, project, isCurrent, decide }}
           place={sheet.approach}
           approaches={heard.approaches}
+        />
+      )}
+      {project && sheet?.review !== undefined && (
+        <ReviewSheet
+          key={addressOf(sheet)}
+          {...{ frame, project, isCurrent, decide }}
+          work={sheet.review}
+          reviews={heard.reviews}
+          sections={heard.sections}
         />
       )}
     </>

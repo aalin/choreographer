@@ -1,0 +1,156 @@
+/* As wide as the sheet, because code needs the room. */
+.files {
+  margin: 1.5rem -1.25rem 0;
+}
+
+.total {
+  padding: 0 1.25rem 0.7rem;
+  font-size: 1.125rem;
+}
+
+.file {
+  border-top: 1px solid var(--raised);
+}
+
+.file:last-child {
+  border-bottom: 1px solid var(--raised);
+}
+
+/* It stays while the lines of its file scroll. The sheet has this padding above its content. */
+.head {
+  position: sticky;
+  z-index: 1;
+  top: -0.35rem;
+  background: var(--sheet);
+}
+
+.button {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  width: 100%;
+  min-height: 48px;
+  padding: 0.45rem 1.25rem;
+  font: 600 0.9375rem/1.3 system-ui, sans-serif;
+}
+
+/* It has the whole width, so it does not become smaller. */
+.button[data-touched] {
+  background: var(--raised);
+  transform: none;
+}
+
+.button::before {
+  flex: none;
+  color: var(--accent);
+  font-size: 1.375rem;
+  line-height: 1;
+  transition: transform 0.2s;
+  content: "›";
+}
+
+.button[aria-expanded="true"]::before {
+  transform: rotate(90deg);
+}
+
+.name {
+  flex: 1;
+  min-width: 0;
+}
+
+.directory {
+  color: var(--quiet);
+  font-weight: 400;
+}
+
+.count {
+  display: block;
+  color: var(--quiet);
+  font-size: 0.875rem;
+  font-weight: 400;
+}
+
+.counts {
+  display: flex;
+  flex: none;
+  gap: 0.35rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.plus {
+  color: var(--good-text);
+}
+
+.minus {
+  color: var(--bad-text);
+}
+
+.lines {
+  padding-bottom: 0.6rem;
+  font: 0.8125rem/1.55 ui-monospace, Menlo, monospace;
+}
+
+/* The browser only draws the parts near the screen. */
+.part {
+  content-visibility: auto;
+  contain-intrinsic-size: auto 250rem;
+}
+
+.line {
+  display: grid;
+  grid-template-columns: calc(var(--digits) * 1ch + 0.7rem) 1.1rem 1fr;
+  padding-right: 0.6rem;
+}
+
+.at {
+  padding-right: 0.35rem;
+  color: var(--quiet);
+  font-size: 0.75rem;
+  line-height: 1.68;
+  text-align: right;
+}
+
+.sign {
+  font-weight: 700;
+  text-align: center;
+}
+
+.code {
+  --indent: 0;
+  min-width: 0;
+  padding-left: calc(var(--indent) * 1ch);
+  tab-size: 2;
+  text-indent: calc(var(--indent) * -1ch);
+  white-space: pre-wrap;
+}
+
+.added {
+  background: var(--added);
+}
+
+.added .sign {
+  color: var(--good-text);
+}
+
+.removed {
+  background: var(--removed);
+}
+
+.removed .sign {
+  color: var(--bad-text);
+}
+
+.hunk,
+.note {
+  padding: 0.2rem 1.25rem;
+  color: var(--quiet);
+}
+
+.hunk {
+  padding-left: 0.7rem;
+}
+
+.end {
+  padding: 0.6rem 1.25rem;
+  color: var(--quiet);
+}

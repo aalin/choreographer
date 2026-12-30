@@ -121,7 +121,7 @@ fn the_page_shows_needs_agents_and_tasks_in_their_order() {
 fn a_page_gets_only_the_parts_that_changed() {
     let mut kept = kept();
     let before = kept.shown();
-    assert_eq!(before.new_since(None).count(), 5);
+    assert_eq!(before.new_since(None).count(), 6);
     assert_eq!(before.new_since(Some(&before)).count(), 0);
     let entry =
         json!({ "id": { "run": 1, "number": 0 }, "what": { "type": "message", "text": "Hello" } });
@@ -147,7 +147,7 @@ fn a_page_gets_only_the_parts_that_changed() {
     assert!(change(&mut kept, work(12, "in_review", 2, &[])));
     let later = kept.shown();
     // A slow page has missed what was between.
-    assert_eq!(later.new_since(Some(&before)).count(), 2);
+    assert_eq!(later.new_since(Some(&before)).count(), 3);
 
     kept.project.state = ProjectState::Stopped;
     let ToPage::Project { overview, .. } = &kept.shown().first else {
@@ -347,4 +347,42 @@ fn an_approach_is_sent_with_its_questions_while_it_waits() {
 
     change(&mut kept, showing("commented"));
     assert_eq!(approaches(&kept), []);
+}
+
+#[test]
+fn a_review_has_its_own_kind_and_texts_and_failed_work_does_not() {
+    let mut kept = kept();
+    let mut finished = work(14, "in_review", 2, &[4, 5]);
+    finished["summary"] = json!("It *works*");
+    finished["problem"] = json!("It does not fit.");
+    finished["fit"] = json!("unknown");
+    finished["group"][0]["result"] = json!("done");
+    finished["group"][1]["result"] = json!("not_done");
+    finished["group"][1]["reason"] = json!("Too much");
+    let message = |text: &str, read: Option<i64>| json!({ "by": "planner", "text": text, "sent_at": 1, "delivered_at": read });
+    finished["messages"] = json!([message("Use A", Some(2)), message("Use B", None)]);
+    change(&mut kept, finished);
+    change(&mut kept, work(12, "failed", 1, &[]));
+
+    let about: Vec<_> = kept.needs().into_iter().filter_map(|n| n.about).collect();
+    let (review, failed) = (AssignmentId(14), AssignmentId(12));
+    let expected = [About::Review { id: review }, About::Work { id: failed }];
+    assert_eq!(about, expected);
+    let Some(ToPage::Reviews { reviews }) = kept.shown().reviews else {
+        panic!("no reviews");
+    };
+    let [shown] = &reviews[..] else {
+        panic!("{reviews:?}");
+    };
+    assert_eq!((shown.work, shown.tasks), (review, 2));
+    assert_eq!(shown.from, "Tasks 4 and 5: Work 14");
+    assert_eq!(shown.summary, markdown::parse("It *works*"));
+    let why = &shown.why.as_ref().unwrap().text;
+    assert!(why.starts_with("It does not fit. Other work was merged since."));
+    let results = shown.results.iter();
+    let results = results.map(|one| format!("{}, {}: {}", one.task, one.words, one.reason));
+    let expected = ["4 Task 4, done: ", "5 Task 5, not done: Too much"];
+    assert_eq!(results.collect::<Vec<_>>(), expected);
+    let told: Vec<_> = shown.told.iter().map(|one| &one.text).collect();
+    assert_eq!(told, [&markdown::parse("Use A")]);
 }

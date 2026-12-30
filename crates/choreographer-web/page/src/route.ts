@@ -16,6 +16,8 @@ export type Route = {
   question?: QuestionPlace;
   proposal?: ProposalId;
   approach?: ApproachPlace;
+  /** Finished work. */
+  review?: AssignmentId;
 };
 
 const CHANGED = "route-changed";
@@ -31,6 +33,8 @@ function current(): Route {
   const work = number("work");
   const proposal = number("proposal");
   if (proposal !== undefined) return { project, proposal };
+  const review = number("review");
+  if (review !== undefined) return { project, review };
   const version = number("approach");
   if (version !== undefined && work !== undefined) return { project, approach: { work, version } };
   const id = number("question");
@@ -90,10 +94,11 @@ export function useRoute(): Route {
   return route;
 }
 
-export function addressOf({ project, question, proposal, approach }: Route): string {
+export function addressOf({ project, question, proposal, approach, review }: Route): string {
   if (project === undefined) return location.pathname;
   const address = `#project=${project}`;
   if (proposal !== undefined) return `${address}&proposal=${proposal}`;
+  if (review !== undefined) return `${address}&review=${review}`;
   if (approach) return `${address}&work=${approach.work}&approach=${approach.version}`;
   if (!question) return address;
   const work = question.work === null ? "" : `&work=${question.work}`;

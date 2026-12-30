@@ -6,11 +6,12 @@ use crate::guard::{Guard, Origin};
 use crate::messages::{FromPage, Live, Pair, Paired, ToPage};
 use crate::open::{OpenProject, OpenProjects};
 use crate::overview::Shown;
+use crate::review;
 use choreographer_client::Paths;
 use choreographer_core::assignment::AssignmentId;
 use choreographer_core::graph::ProposalId;
 use choreographer_core::project::ProjectId;
-use choreographer_core::protocol::Command;
+use choreographer_core::protocol::{Command, Reply};
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 use sha2::{Digest, Sha256};
@@ -336,6 +337,51 @@ impl Site {
                     answers: answers.clone(),
                 };
                 daemon::request(&mut client, command)?;
+                Ok(ToPage::Done {})
+            }
+            FromPage::ReadReview {
+                project,
+                work: assignment,
+            } => {
+                self.check_work(project, assignment)?;
+                match daemon::request(&mut client, Command::ReadReview { assignment })? {
+                    Reply::Review(changes) => Ok(review::read(*changes)),
+                    _ => Err(daemon::unexpected()),
+                }
+            }
+            FromPage::ApproveWork {
+                project,
+                work: assignment,
+                ref commit,
+            } => {
+                self.check_work(project, assignment)?;
+                let commit = commit.clone();
+                daemon::request(&mut client, Command::Approve { assignment, commit })?;
+                Ok(ToPage::Done {})
+            }
+            FromPage::RequestChanges {
+                project,
+                work: assignment,
+                ref commit,
+                ref comment,
+            } => {
+                self.check_work(project, assignment)?;
+                let command = Command::RequestChanges {
+                    assignment,
+                    commit: commit.clone(),
+                    comment: comment.clone(),
+                };
+                daemon::request(&mut client, command)?;
+                Ok(ToPage::Done {})
+            }
+            FromPage::RejectWork {
+                project,
+                work: assignment,
+                ref reason,
+            } => {
+                self.check_work(project, assignment)?;
+                let reason = reason.clone();
+                daemon::request(&mut client, Command::RejectWork { assignment, reason })?;
                 Ok(ToPage::Done {})
             }
         }

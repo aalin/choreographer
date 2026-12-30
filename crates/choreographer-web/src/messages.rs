@@ -1,6 +1,6 @@
 //! What the page and its server say to each other. The TypeScript types follow from these.
 
-use choreographer_core::assignment::AssignmentId;
+use choreographer_core::assignment::{AssignmentId, Check, Weight};
 use choreographer_core::graph::{ProposalId, TaskId};
 use choreographer_core::idea::IdeaId;
 use choreographer_core::project::{Project, ProjectId};
@@ -64,6 +64,30 @@ pub enum FromPage {
         comment: String,
         answers: Vec<Answer>,
     },
+    /// Read the changes of finished work. They are too large for the live connection.
+    ReadReview {
+        project: ProjectId,
+        work: AssignmentId,
+    },
+    /// Merge the work, exactly as it was shown in this commit.
+    ApproveWork {
+        project: ProjectId,
+        work: AssignmentId,
+        commit: String,
+    },
+    /// Send the work back to its worker.
+    RequestChanges {
+        project: ProjectId,
+        work: AssignmentId,
+        commit: String,
+        comment: String,
+    },
+    /// Cancel finished work, and put its tasks on hold. The reason may be empty.
+    RejectWork {
+        project: ProjectId,
+        work: AssignmentId,
+        reason: String,
+    },
 }
 
 /// What the live connection is about.
@@ -106,6 +130,20 @@ pub enum ToPage {
     /// All approaches that wait for a decision.
     Approaches {
         approaches: Vec<OpenApproach>,
+    },
+    /// All finished work that waits for a decision, without its changes.
+    Reviews {
+        reviews: Vec<OpenReview>,
+    },
+    /// The answer to [`FromPage::ReadReview`].
+    Review {
+        /// Any later change of the work gives it another one.
+        commit: String,
+        /// Failed ones first.
+        checks: Vec<Check>,
+        /// Such as "3 files, 12 lines added, 4 removed".
+        total: String,
+        files: Vec<ChangedFile>,
     },
     /// The daemon did what was asked. What follows from it comes through the live connection.
     Done {},
@@ -159,6 +197,11 @@ pub enum About {
         id: AssignmentId,
         version: u32,
     },
+    /// One of [`ToPage::Reviews`].
+    Review {
+        id: AssignmentId,
+    },
+    /// Work that has failed.
     Work {
         id: AssignmentId,
     },
@@ -227,6 +270,82 @@ pub struct OpenApproach {
     pub text: Vec<Block>,
     /// Often none.
     pub parts: Vec<QuestionPart>,
+}
+
+/// What is always known of finished work. Another version of the work can have the same.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+pub struct OpenReview {
+    pub work: AssignmentId,
+    /// The task with its number and title.
+    pub from: String,
+    pub why: Option<WhyToLook>,
+    pub summary: Vec<Block>,
+    /// Only for a group: what became of each task.
+    pub results: Vec<TaskOutcome>,
+    /// What the worker has read during the work, the oldest first.
+    pub told: Vec<Told>,
+    /// How many tasks a rejection puts on hold.
+    pub tasks: usize,
+}
+
+/// Why the user has to look at the work, maybe again.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+pub struct WhyToLook {
+    pub text: String,
+    pub weight: Weight,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+pub struct TaskOutcome {
+    /// With its number and title.
+    pub task: String,
+    pub symbol: String,
+    /// Such as "not done".
+    pub words: String,
+    /// Can be empty.
+    pub reason: String,
+}
+
+/// A message to the worker.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+pub struct Told {
+    pub who: String,
+    pub text: Vec<Block>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+pub struct ChangedFile {
+    pub name: String,
+    pub added: usize,
+    pub removed: usize,
+    pub lines: Vec<Line>,
+}
+
+/// Its file, its number and whether it was removed say which line this is.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+pub struct Line {
+    pub kind: LineKind,
+    /// In the new file, or in the old one if it was removed.
+    pub number: Option<usize>,
+    pub text: String,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+#[serde(rename_all = "snake_case")]
+pub enum LineKind {
+    Hunk,
+    Added,
+    Removed,
+    Context,
+    /// What git says about the file, such as a new mode.
+    Note,
 }
 
 /// Never changes into another question, but a recommendation can come later.

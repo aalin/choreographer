@@ -9,6 +9,7 @@ import type {
   OpenApproach,
   OpenProposal,
   OpenQuestion,
+  OpenReview,
   Overview,
   Project,
   ProjectId,
@@ -36,6 +37,7 @@ export type Heard = {
   questions?: OpenQuestion[];
   proposals?: OpenProposal[];
   approaches?: OpenApproach[];
+  reviews?: OpenReview[];
   sections?: Section[];
 };
 
@@ -48,6 +50,8 @@ function add(heard: Heard, message: ToPage | "nothing"): Heard {
       return { ...heard, proposals: message.proposals };
     case "approaches":
       return { ...heard, approaches: message.approaches };
+    case "reviews":
+      return { ...heard, reviews: message.reviews };
     case "tasks":
       return { ...heard, sections: message.sections };
     case "projects":

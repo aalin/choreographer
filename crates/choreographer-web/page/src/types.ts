@@ -1,6 +1,6 @@
 // Made from the Rust types by `bin/build-web`.
 
-export type About = { "type": "proposal", id: ProposalId, } | { "type": "question", work: AssignmentId | null, id: QuestionId, } | { "type": "idea", id: IdeaId, } | { "type": "approach", id: AssignmentId, version: number, } | { "type": "work", id: AssignmentId, };
+export type About = { "type": "proposal", id: ProposalId, } | { "type": "question", work: AssignmentId | null, id: QuestionId, } | { "type": "idea", id: IdeaId, } | { "type": "approach", id: AssignmentId, version: number, } | { "type": "review", id: AssignmentId, } | { "type": "work", id: AssignmentId, };
 export type Agent = { symbol: string,
 /**
  * Its task and its role.
@@ -44,7 +44,13 @@ name: string | null, text: Array<Block>,
  */
 old: Array<Block>, };
 export type ChangeKind = "added" | "changed" | "removed";
-export type FromPage = { "type": "list_projects", } | { "type": "open_project", project: ProjectId, } | { "type": "pause_project", project: ProjectId, } | { "type": "resume_project", project: ProjectId, } | { "type": "answer_question", project: ProjectId, work: AssignmentId | null, question: QuestionId, answers: Array<Answer>, } | { "type": "dismiss_question", project: ProjectId, question: QuestionId, } | { "type": "accept_proposal", project: ProjectId, proposal: ProposalId, revision: number, } | { "type": "reject_proposal", project: ProjectId, proposal: ProposalId, comment: string, } | { "type": "approve_approach", project: ProjectId, work: AssignmentId, version: number, answers: Array<Answer>, } | { "type": "comment_approach", project: ProjectId, work: AssignmentId, version: number, comment: string, answers: Array<Answer>, };
+export type ChangedFile = { name: string, added: number, removed: number, lines: Array<Line>, };
+export type Check = { command: string, passed: boolean,
+/**
+ * The last lines.
+ */
+output: string, };
+export type FromPage = { "type": "list_projects", } | { "type": "open_project", project: ProjectId, } | { "type": "pause_project", project: ProjectId, } | { "type": "resume_project", project: ProjectId, } | { "type": "answer_question", project: ProjectId, work: AssignmentId | null, question: QuestionId, answers: Array<Answer>, } | { "type": "dismiss_question", project: ProjectId, question: QuestionId, } | { "type": "accept_proposal", project: ProjectId, proposal: ProposalId, revision: number, } | { "type": "reject_proposal", project: ProjectId, proposal: ProposalId, comment: string, } | { "type": "approve_approach", project: ProjectId, work: AssignmentId, version: number, answers: Array<Answer>, } | { "type": "comment_approach", project: ProjectId, work: AssignmentId, version: number, comment: string, answers: Array<Answer>, } | { "type": "read_review", project: ProjectId, work: AssignmentId, } | { "type": "approve_work", project: ProjectId, work: AssignmentId, commit: string, } | { "type": "request_changes", project: ProjectId, work: AssignmentId, commit: string, comment: string, } | { "type": "reject_work", project: ProjectId, work: AssignmentId, reason: string, };
 export type IdeaId = number;
 export type Inline = { "type": "text", text: string, } | { "type": "code", text: string, } | { "type": "emphasis", content: Array<Inline>, } | { "type": "strong", content: Array<Inline>, } | { "type": "strikethrough", content: Array<Inline>, } | { "type": "link", address: string, content: Array<Inline>, };
 export type Item = {
@@ -60,6 +66,12 @@ work: AssignmentId | null, title: string, symbol: string,
  * What its state is called.
  */
 words: string, };
+export type Line = { kind: LineKind,
+/**
+ * In the new file, or in the old one if it was removed.
+ */
+number: number | null, text: string, };
+export type LineKind = "hunk" | "added" | "removed" | "context" | "note";
 export type ListItem = {
 /**
  * Nothing in a list without numbers.
@@ -120,6 +132,23 @@ from: string,
  * All of them are answered together.
  */
 parts: Array<QuestionPart>, };
+export type OpenReview = { work: AssignmentId,
+/**
+ * The task with its number and title.
+ */
+from: string, why: WhyToLook | null, summary: Array<Block>,
+/**
+ * Only for a group: what became of each task.
+ */
+results: Array<TaskOutcome>,
+/**
+ * What the worker has read during the work, the oldest first.
+ */
+told: Array<Told>,
+/**
+ * How many tasks a rejection puts on hold.
+ */
+tasks: number, };
 export type Overview = {
 /**
  * The most important first.
@@ -216,11 +245,37 @@ export type Section = {
  */
 key: string, title: string, open: Array<Item>, finished: Array<Item>, };
 export type TaskId = number;
+export type TaskOutcome = {
+/**
+ * With its number and title.
+ */
+task: string, symbol: string,
+/**
+ * Such as "not done".
+ */
+words: string,
+/**
+ * Can be empty.
+ */
+reason: string, };
 export type ToPage = { "type": "projects", projects: Array<Project>, } | { "type": "project", project: Project,
 /**
  * Nothing for a stopped project, and until the server has opened it.
  */
-overview: Overview | null, } | { "type": "tasks", sections: Array<Section>, } | { "type": "questions", questions: Array<OpenQuestion>, } | { "type": "proposals", proposals: Array<OpenProposal>, } | { "type": "approaches", approaches: Array<OpenApproach>, } | { "type": "done", } | { "type": "no_daemon", reason: NoDaemon, } | { "type": "failed", message: string, };
+overview: Overview | null, } | { "type": "tasks", sections: Array<Section>, } | { "type": "questions", questions: Array<OpenQuestion>, } | { "type": "proposals", proposals: Array<OpenProposal>, } | { "type": "approaches", approaches: Array<OpenApproach>, } | { "type": "reviews", reviews: Array<OpenReview>, } | { "type": "review",
+/**
+ * Any later change of the work gives it another one.
+ */
+commit: string,
+/**
+ * Failed ones first.
+ */
+checks: Array<Check>,
+/**
+ * Such as "3 files, 12 lines added, 4 removed".
+ */
+total: string, files: Array<ChangedFile>, } | { "type": "done", } | { "type": "no_daemon", reason: NoDaemon, } | { "type": "failed", message: string, };
+export type Told = { who: string, text: Array<Block>, };
 export type Usage = {
 /**
  * Millionths of a US dollar.
@@ -230,3 +285,5 @@ micro_usd: number,
  * An agent ran without reporting its cost, so the real sum is higher.
  */
 is_minimum: boolean, };
+export type Weight = "note" | "warning" | "problem";
+export type WhyToLook = { text: string, weight: Weight, };

@@ -29,6 +29,9 @@
   --working-text: light-dark(#005f86, #7fd6fb);
   --good-text: light-dark(#1d6a2a, #9fdca2);
   --bad-text: light-dark(#ab1230, #ff96a6);
+  /* Changed lines of code. */
+  --added: light-dark(#dcf3de, #1f4040);
+  --removed: light-dark(#fde0e3, #4c2845);
   --din: "DIN Alternate", "Avenir Next", "Roboto", system-ui, sans-serif;
   --ease: cubic-bezier(0.22, 0.9, 0.24, 1);
   --safe-top: env(safe-area-inset-top, 0px);

@@ -1,0 +1,59 @@
+.why {
+  margin: 0 0 0.9rem;
+  font-weight: 600;
+}
+
+.part {
+  margin-top: 1.5rem;
+}
+
+.part h2 {
+  margin-bottom: 0.6rem;
+  font-size: 1.125rem;
+}
+
+.result {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 0 0.6rem;
+  align-items: start;
+  margin-bottom: 0.8rem;
+}
+
+.result h3 {
+  font-size: 1.0625rem;
+}
+
+.result p {
+  color: var(--quiet);
+}
+
+.check {
+  margin-top: 0.65rem;
+  font-weight: 600;
+}
+
+.output {
+  white-space: pre-wrap;
+  user-select: text;
+  -webkit-user-select: text;
+  font: 0.8125rem/1.5 ui-monospace, Menlo, monospace;
+}
+
+/* Less than the other two, which it leaves the room. */
+.reject {
+  max-width: 5rem;
+  min-height: 52px;
+  color: var(--bad-text);
+  font: 700 1rem/1.1 var(--din);
+  text-align: center;
+}
+
+.reject:disabled {
+  color: var(--quiet);
+}
+
+/* Not below the button that has opened the box, so that a second tap sends nothing. */
+.send {
+  max-width: 36%;
+}

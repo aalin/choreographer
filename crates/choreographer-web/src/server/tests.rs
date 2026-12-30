@@ -1,5 +1,6 @@
 use super::*;
 use crate::guard::Tailscale;
+use choreographer_core::assignment::Review;
 use choreographer_core::project::{Project, ProjectId, ProjectState};
 use choreographer_core::protocol::{Event, Opened, PROTOCOL, Reply, ServerMessage, Welcome};
 use serde_json::{Value, json};
@@ -435,7 +436,17 @@ impl Shared {
                     assert_eq!(request["version"], 1);
                     Reply::Done
                 }
-                "reject" => Reply::Done,
+                "read_review" => Reply::Review(Box::new(Review {
+                    assignment: AssignmentId(14),
+                    commit: "abc".into(),
+                    checks: Vec::new(),
+                    diff: String::new(),
+                })),
+                "approve" | "request_changes" => {
+                    assert_eq!(request["commit"], "abc");
+                    Reply::Done
+                }
+                "reject" | "reject_work" => Reply::Done,
                 other => panic!("{other}"),
             };
             let id = request["id"].as_u64().unwrap();
@@ -669,13 +680,24 @@ fn decisions_are_only_about_what_is_in_the_project() {
                 "answers": answers }),
             json!({ "type": "comment_approach", "project": project, "work": work, "version": 1,
                 "comment": "Simpler", "answers": answers }),
+            json!({ "type": "approve_work", "project": project, "work": work, "commit": "abc" }),
+            json!({ "type": "request_changes", "project": project, "work": work, "commit": "abc",
+                "comment": "Simpler" }),
+            json!({ "type": "reject_work", "project": project, "work": work, "reason": "" }),
         ]
         .map(|message| server.ask_with(&message))
     };
     for refused in decide(3, 9, 15).into_iter().chain(decide(4, 8, 14)) {
         assert!(matches!(refused, ToPage::Failed { .. }));
     }
-    assert_eq!(decide(3, 8, 14), [const { ToPage::Done {} }; 4]);
+    assert_eq!(decide(3, 8, 14), [const { ToPage::Done {} }; 7]);
+    let read = |project: i64, work: i64| {
+        server.ask_with(&json!({ "type": "read_review", "project": project, "work": work }))
+    };
+    for refused in [read(3, 15), read(4, 14)] {
+        assert!(matches!(refused, ToPage::Failed { .. }));
+    }
+    assert!(matches!(read(3, 14), ToPage::Review { commit, .. } if commit == "abc"));
     let commands = [
         "open /code/shop",
         "answer work 14",
@@ -685,6 +707,10 @@ fn decisions_are_only_about_what_is_in_the_project() {
         "reject proposal 8",
         "approve_approach work 14",
         "comment_approach work 14",
+        "approve work 14",
+        "request_changes work 14",
+        "reject_work work 14",
+        "read_review work 14",
     ];
     assert_eq!(daemon.end(), commands);
 }

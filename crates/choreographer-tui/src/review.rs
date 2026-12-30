@@ -6,6 +6,7 @@ pub mod outline;
 
 use crate::markdown::visible_lines;
 use choreographer_core::assignment::{Review, WorkMessage};
+use choreographer_core::diff;
 pub use code::{Code, Marks};
 use outline::Outline;
 use std::cell::{Cell, RefCell};
@@ -76,10 +77,27 @@ pub struct Reviewing {
     pub has_asked: bool,
 }
 
-/// How many lines were changed.
-pub fn changed(added: usize, removed: usize) -> String {
-    let lines = if added == 1 { "line" } else { "lines" };
-    format!("{added} {lines} added, {removed} removed")
+impl From<diff::Row> for Row {
+    fn from(row: diff::Row) -> Self {
+        let kind = match row.kind {
+            diff::Kind::File => Kind::File,
+            diff::Kind::Hunk => Kind::Hunk,
+            diff::Kind::Added => Kind::Added,
+            diff::Kind::Removed => Kind::Removed,
+            diff::Kind::Context => Kind::Context,
+            diff::Kind::Note => Kind::Note,
+        };
+        Self {
+            kind,
+            text: row.text,
+            number: row.number,
+        }
+    }
+}
+
+/// Reads the output of `git diff`.
+fn parse(text: &str) -> Vec<Row> {
+    diff::parse(text).into_iter().map(Row::from).collect()
 }
 
 impl Reviewing {
@@ -112,16 +130,9 @@ impl Reviewing {
             let output = check.output.lines();
             rows.extend(output.map(|line| row(Kind::Text, &format!("    {line}"))));
         }
-        let diff = parse(&review.diff);
-        let count = |kind| diff.iter().filter(|row| row.kind == kind).count();
-        let files = count(Kind::File);
-        let total = format!(
-            "{files} {}, {}",
-            if files == 1 { "file" } else { "files" },
-            changed(count(Kind::Added), count(Kind::Removed))
-        );
-        rows.push(row(Kind::Text, &total));
-        rows.extend(diff);
+        let diff = diff::parse(&review.diff);
+        rows.push(row(Kind::Text, &diff::total(&diff)));
+        rows.extend(diff.into_iter().map(Row::from));
         Self {
             summary: summary.into(),
             summary_lines,
@@ -325,55 +336,6 @@ impl Reviewing {
     }
 }
 
-/// Reads the output of `git diff`.
-fn parse(diff: &str) -> Vec<Row> {
-    let mut rows: Vec<Row> = Vec::new();
-    // How many lines of the current hunk are left, and their numbers. Inside a hunk, a line can
-    // look like a header.
-    let (mut old, mut new) = (0..0, 0..0);
-    for line in diff.lines() {
-        let mut push = |kind, text: &str, number| {
-            let text = text.to_owned();
-            rows.push(Row { kind, text, number });
-        };
-        if !old.is_empty() || !new.is_empty() {
-            let text = line.get(1..).unwrap_or_default();
-            match line.as_bytes().first() {
-                Some(b'+') => push(Kind::Added, text, new.next()),
-                Some(b'-') => push(Kind::Removed, text, old.next()),
-                Some(b'\\') => push(Kind::Note, line, None),
-                _ => {
-                    old.next();
-                    push(Kind::Context, text, new.next());
-                }
-            }
-        } else if let Some(names) = line.strip_prefix("diff --git ") {
-            // Both names are the same, unless the file was renamed.
-            let name = names.rsplit_once(" b/").map_or(names, |(_, name)| name);
-            push(Kind::File, name, None);
-        } else if let Some(ranges) = line.strip_prefix("@@ ") {
-            let mut ranges = ranges.split(' ');
-            old = range(ranges.next());
-            new = range(ranges.next());
-            push(Kind::Hunk, line, None);
-        } else if !["index ", "--- ", "+++ "]
-            .iter()
-            .any(|p| line.starts_with(p))
-        {
-            push(Kind::Note, line, None);
-        }
-    }
-    rows
-}
-
-/// Reads `-12,3` as the lines 12 to 14.
-fn range(text: Option<&str>) -> std::ops::Range<usize> {
-    let text = text.unwrap_or_default().trim_start_matches(['-', '+']);
-    let (start, count) = text.split_once(',').unwrap_or((text, "1"));
-    let start = start.parse().unwrap_or(0);
-    start..start + count.parse().unwrap_or(0)
-}
-
 #[cfg(test)]
 pub mod tests {
     use super::*;
@@ -404,20 +366,6 @@ Binary files /dev/null and b/image.png differ";
             }],
             diff: DIFF.into(),
         }
-    }
-
-    #[test]
-    fn a_diff_has_line_numbers_and_lines_that_look_like_headers() {
-        let rows = parse(DIFF);
-        let find = |text: &str| rows.iter().find(|row| row.text == text).unwrap();
-        let removed = find("-- old comment");
-        assert_eq!((removed.kind, removed.number), (Kind::Removed, Some(11)));
-        let added = find("-- new comment");
-        assert_eq!((added.kind, added.number), (Kind::Added, Some(11)));
-        assert_eq!(find("end").number, Some(12));
-        let files = rows.iter().filter(|row| row.kind == Kind::File);
-        let files: Vec<_> = files.map(|row| row.text.as_str()).collect();
-        assert_eq!(files, ["src/a.rs", "image.png"]);
     }
 
     #[test]
