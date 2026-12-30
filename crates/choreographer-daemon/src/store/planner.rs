@@ -159,12 +159,7 @@ impl Store {
         )?;
         let sql = "SELECT crashes FROM planners WHERE project_id = ?1";
         let crashes: u32 = transaction.query_row(sql, [project.0], |row| row.get(0))?;
-        let (crashes, stuck) = match end {
-            RunEnd::Failed(_) => (0, true),
-            RunEnd::Crashed => (crashes + 1, crashes + 1 >= MAX_CRASHES),
-            RunEnd::Interrupted => (crashes, false),
-            _ => (0, false),
-        };
+        let (crashes, stuck) = after_turn(crashes, end);
         transaction.execute(
             "UPDATE planners SET crashes = ?2, stuck = ?3 WHERE project_id = ?1",
             params![project.0, crashes, stuck],
@@ -313,7 +308,7 @@ impl Store {
             Owner::Assignment(_) => {
                 ", is_new_to_session = is_new_to_session AND coalesce(session = ?2, 0)"
             }
-            Owner::Planner(_) => "",
+            Owner::Planner(_) | Owner::Idea(_) => "",
         };
         let sql = format!(
             "UPDATE {table} SET session = ?2, session_provider = ?3{news} WHERE {key} = ?1"
@@ -330,7 +325,7 @@ impl Store {
         let (table, key, id) = place(owner);
         let news = match owner {
             Owner::Assignment(_) => ", is_new_to_session = 0",
-            Owner::Planner(_) => "",
+            Owner::Planner(_) | Owner::Idea(_) => "",
         };
         let sql = format!(
             "UPDATE {table} SET session = NULL{news}
@@ -341,11 +336,23 @@ impl Store {
     }
 }
 
+/// How many crashes there were after a turn that ended like this, and whether the agent now waits
+/// for the user.
+pub(super) fn after_turn(crashes: u32, end: &RunEnd) -> (u32, bool) {
+    match end {
+        RunEnd::Failed(_) => (0, true),
+        RunEnd::Crashed => (crashes + 1, crashes + 1 >= MAX_CRASHES),
+        RunEnd::Interrupted => (crashes, false),
+        _ => (0, false),
+    }
+}
+
 /// The table with the session of an owner, the name of its key, and the key.
 fn place(owner: Owner) -> (&'static str, &'static str, i64) {
     match owner {
         Owner::Assignment(id) => ("assignments", "id", id.0),
         Owner::Planner(id) => ("planners", "project_id", id.0),
+        Owner::Idea(id) => ("ideas", "id", id.0),
     }
 }
 

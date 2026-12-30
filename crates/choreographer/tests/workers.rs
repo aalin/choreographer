@@ -965,6 +965,60 @@ fn a_planner_with_a_large_context_hands_over_to_a_new_session() {
     assert_eq!(usage.planner.to_string(), "$0.75");
 }
 
+#[test]
+fn an_idea_gets_answers_while_the_normal_chat_goes_on() {
+    for workers in [Workers::new(), Workers::with_codex()] {
+        let (go, refused) = (workers.file("go"), workers.file("refused"));
+        workers.planner(&after(&go, "say 'Noted'"));
+        let script = format!(
+            "plan 0 Sneaky '' > '{}'; say \"Answer $turn\"",
+            refused.display()
+        );
+        fs::write(workers.file("idea"), script).unwrap();
+        let mut client = workers.setup.open();
+        tell(&mut client, &workers, "Hello planner");
+        let path = workers.setup.project();
+        let start = Command::StartIdea {
+            path: path.clone(),
+            text: "Offline mode".into(),
+            images: Vec::new(),
+        };
+        let Reply::Idea(idea) = client.request(start).unwrap() else {
+            panic!("unexpected reply");
+        };
+        let idea = idea.summary.id;
+        let answered = |client: &mut Client, expected: &[&str]| {
+            happens(client, "the agent of the idea answered", |client| {
+                let path = workers.setup.project();
+                let read = Command::ReadIdea { path, idea };
+                let Reply::Idea(idea) = client.request(read).unwrap() else {
+                    panic!("unexpected reply");
+                };
+                let texts = idea.messages.iter().map(|message| message.text.as_str());
+                !idea.summary.is_working && texts.eq(expected.iter().copied())
+            });
+        };
+        // The planner is still in its turn.
+        answered(&mut client, &["Offline mode", "Answer 1"]);
+        let tell_idea = Command::TellIdea {
+            path,
+            idea,
+            text: "Go on".into(),
+            images: Vec::new(),
+        };
+        done(&mut client, tell_idea);
+        let expected = ["Offline mode", "Answer 1", "Go on", "Answer 2"];
+        answered(&mut client, &expected);
+        let answer = fs::read_to_string(refused).unwrap();
+        assert!(answer.contains("this tool is not for you"), "{answer}");
+
+        fs::write(go, "").unwrap();
+        wait_for_planner(&mut client, &workers, 1);
+        let replies = chat(&mut client, &workers, Speaker::Planner);
+        assert_eq!(replies, ["Noted"]);
+    }
+}
+
 /// Asks something in the first turn, and takes back question `$old` when it is told to.
 const ASKING_PLANNER: &str = r#"
     options='[{"title":"SQLite","recommendation":"Simple"},"Postgres"]'

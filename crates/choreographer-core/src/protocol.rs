@@ -22,7 +22,7 @@ use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
 
 /// Increase this whenever a message changes in a way that older programs cannot read.
-pub const PROTOCOL: u32 = 28;
+pub const PROTOCOL: u32 = 29;
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Hello {
@@ -586,14 +586,27 @@ pub enum Event {
     QuestionsChanged {
         questions: Vec<Question>,
     },
-    /// An idea is new, or its short form has changed. This follows every other event of an idea.
+    /// An idea is new, or its short form has changed. This follows every other event of an idea,
+    /// except for [`Event::IdeaNow`] and [`Event::IdeaText`].
     IdeaChanged {
         idea: IdeaSummary,
     },
-    /// A new message in the conversation about an idea.
+    /// A new message in the conversation about an idea, or a new state of one with the same ID.
     IdeaMessage {
         idea: IdeaId,
         message: ChatMessage,
+    },
+    /// Like [`Event::PlannerNow`], for the agent of an idea.
+    IdeaNow {
+        idea: IdeaId,
+        now: PlannerNow,
+    },
+    /// Like [`Event::PlannerText`], for the agent of an idea. The next [`Event::IdeaMessage`] of
+    /// the agent replaces it.
+    IdeaText {
+        idea: IdeaId,
+        from: usize,
+        text: String,
     },
     /// The questions of an idea that wait for the user now, oldest first.
     IdeaQuestionsChanged {
@@ -654,7 +667,7 @@ pub struct ClientSettings {
     pub approach_first: ApproachSetting,
 }
 
-/// What the planner does while it writes nothing.
+/// What the planner, or the agent of an idea, does while it writes nothing.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct PlannerNow {
     /// The call that runs, in one line. Without one, it thinks.

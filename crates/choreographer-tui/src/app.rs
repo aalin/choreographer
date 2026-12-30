@@ -2736,6 +2736,8 @@ impl App {
             // There is no view for ideas yet.
             Event::IdeaChanged { .. }
             | Event::IdeaMessage { .. }
+            | Event::IdeaNow { .. }
+            | Event::IdeaText { .. }
             | Event::IdeaQuestionsChanged { .. }
             | Event::IdeaDecisionsChanged { .. }
             | Event::IdeaDraftChanged { .. } => {}

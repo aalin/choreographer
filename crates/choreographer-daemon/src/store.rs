@@ -31,6 +31,7 @@ use choreographer_core::assignment::{
     changes as changes_prompt, group_title,
 };
 use choreographer_core::graph::TaskId;
+use choreographer_core::idea::IdeaId;
 use choreographer_core::progress::{Note, WorkProgress};
 use choreographer_core::project::{Intent, ProjectId};
 use choreographer_core::protocol::{ChatMessage, LogEntry, Verdict, WorkerCall};
@@ -385,6 +386,20 @@ const MIGRATIONS: &[&str] = &[
     ALTER TABLE assignments ADD COLUMN pause_reason TEXT;
 ",
     include_str!("store/ideas.sql"),
+    "
+    -- Like the columns of `planners`: the session of the agent, and how it does.
+    ALTER TABLE ideas ADD COLUMN session TEXT;
+    ALTER TABLE ideas ADD COLUMN session_provider TEXT NOT NULL DEFAULT 'claude';
+    ALTER TABLE ideas ADD COLUMN context INTEGER;
+    ALTER TABLE ideas ADD COLUMN crashes INTEGER NOT NULL DEFAULT 0;
+    -- Why the agent failed. It then waits for a message of the user.
+    ALTER TABLE ideas ADD COLUMN problem TEXT;
+    -- The idea that a run belongs to. `planner_of` then has its project, but it is no run of the
+    -- planner.
+    ALTER TABLE runs ADD COLUMN idea_id INTEGER REFERENCES ideas (id);
+    CREATE UNIQUE INDEX one_run_per_idea ON runs (idea_id)
+        WHERE ended_at IS NULL AND idea_id IS NOT NULL;
+",
 ];
 
 const ALREADY_ANSWERED: &str = "this question was already answered";
@@ -414,6 +429,7 @@ pub struct RunId(pub i64);
 pub enum Owner {
     Assignment(AssignmentId),
     Planner(ProjectId),
+    Idea(IdeaId),
 }
 
 /// A task as its worker gets it.
@@ -961,7 +977,8 @@ impl Store {
 
     /// Runs that were active when the daemon ended without cleaning up.
     pub fn unfinished_runs(&self) -> Result<Vec<(RunId, Owner, Option<Process>)>> {
-        let sql = "SELECT id, pid, pid_started, assignment_id, planner_of FROM runs WHERE ended_at IS NULL";
+        let sql = "SELECT id, pid, pid_started, assignment_id, planner_of, idea_id FROM runs
+                   WHERE ended_at IS NULL";
         let mut query = self.db.prepare(sql)?;
         let rows = query.query_map([], |row| {
             let pid: Option<i32> = row.get(1)?;
@@ -970,9 +987,11 @@ impl Store {
                 .zip(started)
                 .map(|(pid, started)| Process { pid, started });
             let assignment: Option<i64> = row.get(3)?;
-            let owner = match assignment {
-                Some(id) => Owner::Assignment(AssignmentId(id)),
-                None => Owner::Planner(ProjectId(row.get(4)?)),
+            let idea: Option<i64> = row.get(5)?;
+            let owner = match (assignment, idea) {
+                (Some(id), _) => Owner::Assignment(AssignmentId(id)),
+                (None, Some(id)) => Owner::Idea(IdeaId(id)),
+                (None, None) => Owner::Planner(ProjectId(row.get(4)?)),
             };
             Ok((RunId(row.get(0)?), owner, process))
         })?;

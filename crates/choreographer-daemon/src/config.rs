@@ -324,7 +324,7 @@ impl GlobalConfig {
     /// settings of the role. Only workers get one.
     pub fn agent(&self, role: Role, chosen: Option<&Offered>) -> Agent {
         let settings = match role {
-            Role::Planner => &self.roles.planner,
+            Role::Planner | Role::Idea => &self.roles.planner,
             Role::Worker => &self.roles.worker,
             Role::Reviewer | Role::Comparer => &self.roles.reviewer,
         };
@@ -688,6 +688,7 @@ mod tests {
             ("codex", "", Role::Planner, None, "codex gpt -"),
             ("claude", reviewer, Role::Worker, None, "claude opus -"),
             ("claude", reviewer, Role::Planner, None, "claude opus -"),
+            ("codex", "", Role::Idea, None, "codex gpt -"),
             ("claude", reviewer, Role::Reviewer, None, "codex gpt high"),
             ("claude", reviewer, Role::Comparer, None, "codex gpt high"),
             ("codex", worker, Role::Worker, None, "claude sonnet max"),

@@ -19,6 +19,8 @@ use std::path::PathBuf;
 pub enum Role {
     Worker,
     Planner,
+    /// Discusses an idea with the user, and only reads.
+    Idea,
     Reviewer,
     /// Compares adapted work with what the user approved.
     Comparer,
@@ -141,7 +143,9 @@ fn read_call(params: &Value, role: Role) -> Result<Call, String> {
             from_value(call).map(|report| Call::Agent(AgentCall::Progress(report)))
         }
         Role::Worker => from_value(call).map(|call| Call::Agent(AgentCall::Worker(call))),
-        Role::Planner => from_value(call).map(|call| Call::Agent(AgentCall::Plan(call))),
+        Role::Planner | Role::Idea => {
+            from_value(call).map(|call| Call::Agent(AgentCall::Plan(call)))
+        }
         Role::Reviewer | Role::Comparer if params["name"] == "submit_review" => {
             from_value(call).map(|verdict| Call::Agent(AgentCall::Review(verdict)))
         }
@@ -290,6 +294,12 @@ fn tools(role: Role) -> Value {
                 }
             ]);
             list.extend(more.as_array().into_iter().flatten().cloned());
+            tools
+        }
+        Role::Idea => {
+            let mut tools = planning_tools();
+            let list = tools.as_array_mut().expect("the tools are a list");
+            list.retain(|tool| tool["name"] != "change_plan");
             tools
         }
         Role::Reviewer => json!([{
@@ -969,6 +979,10 @@ mod tests {
             "submit_approach",
         ];
         assert_eq!(names(Role::Worker), worker);
+        let reads = ["read_plan", "read_task", "read_history", "search"];
+        let mut idea = names(Role::Idea);
+        idea.sort_by_key(|name| reads.iter().position(|read| read == name));
+        assert_eq!(idea, reads);
         assert_eq!(names(Role::Reviewer), ["submit_review"]);
         assert_eq!(names(Role::Comparer), ["submit_review"]);
         for role in [Role::Planner, Role::User] {

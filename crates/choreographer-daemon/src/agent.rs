@@ -142,6 +142,19 @@ You are woken when the user writes and when something happens. Do what is needed
 briefly what matters to them, and end your turn. If nothing matters, say nothing. Write the number \
 of a task as #85 in your messages, because it becomes a link.";
 
+const IDEA: &str =
+    "You discuss one idea with the user in Choreographer, which runs several coding \
+agents in parallel. No task exists for the idea yet, and this conversation is only about it.
+
+- Read the code that the idea is about before you say how something works or could be done. The \
+current directory shows the integrated work.
+- With read_plan, read_task, read_history and search you find what is planned and what was done.
+- Answer in this conversation. The user reads your messages. Write briefly, and end your turn when \
+you have answered.
+- You change nothing: neither files nor the plan.
+- You hear nothing about work that is going on. If it matters, look it up.
+- When a session starts with the conversation so far, the messages of \"planner\" in it are yours.";
+
 const REVIEWER: &str = "You are a reviewer in Choreographer, which runs several coding agents in \
 parallel. You decide whether a worker's changes can be merged. No human looks at them after you. \
 You read code but never change it. The current directory shows the project with the changes.
@@ -192,6 +205,8 @@ const OUR_TOOLS: [&str; 5] = [
 pub enum Role {
     Worker,
     Planner,
+    /// Discusses an idea with the user before any task exists.
+    Idea,
     Reviewer,
     /// Compares work that was adapted after the user approved it with the approved version.
     Comparer,
@@ -202,6 +217,7 @@ impl Role {
         match self {
             Self::Worker => "worker",
             Self::Planner => "planner",
+            Self::Idea => "idea",
             Self::Reviewer => "reviewer",
             Self::Comparer => "comparer",
         }
@@ -211,9 +227,15 @@ impl Role {
         match self {
             Self::Worker => WORKER,
             Self::Planner => PLANNER,
+            Self::Idea => IDEA,
             Self::Reviewer => REVIEWER,
             Self::Comparer => COMPARER,
         }
+    }
+
+    /// Whether the user reads the agent's messages as a conversation, while it writes them.
+    pub fn converses(self) -> bool {
+        matches!(self, Self::Planner | Self::Idea)
     }
 
     /// Whether the agent decides about the work of another one.
@@ -232,6 +254,7 @@ impl Role {
                 "submit_approach",
             ],
             Self::Reviewer | Self::Comparer => &["submit_review"],
+            Self::Idea => &["read_plan", "read_task", "read_history", "search"],
             Self::Planner => &[
                 "read_plan",
                 "read_task",
@@ -362,8 +385,8 @@ pub enum AgentEvent {
     /// The agent did something, or something that it did before has a new state. Then the entry has
     /// the same ID.
     Did(Entry),
-    /// The main agent writes a message, which follows as a whole. Only the planner of Claude reports
-    /// it.
+    /// The main agent writes a message, which follows as a whole. Only Claude reports it, for
+    /// the roles that converse.
     Writes(Step),
     /// The command of this call goes on in the background, although the call has ended. Only Claude
     /// reports it.
@@ -415,7 +438,7 @@ impl Reader {
         }
     }
 
-    /// For the planner, whose messages must not be shortened.
+    /// For the planner and the agents of ideas, whose messages must not be shortened.
     pub fn with_whole_messages(mut self) -> Self {
         self.calls.has_whole_messages = true;
         self

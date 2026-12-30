@@ -3,7 +3,7 @@
 
 use crate::assignment::Question;
 use crate::graph::{Author, Edit, Graph, Reference};
-use crate::protocol::ChatMessage;
+use crate::protocol::{ChatMessage, PlannerNow};
 use crate::question::QuestionId;
 use serde::{Deserialize, Serialize};
 
@@ -41,6 +41,12 @@ pub struct IdeaSummary {
     pub changed_at: i64,
     /// How many groups of questions wait for the user.
     pub open_questions: usize,
+    /// The agent of this idea is in a turn.
+    #[serde(default)]
+    pub is_working: bool,
+    /// Why the agent failed. It then waits until the user writes again.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub problem: Option<String>,
 }
 
 /// Something that was settled in the discussion.
@@ -75,6 +81,13 @@ pub struct Idea {
     pub questions: Vec<Question>,
     pub decisions: Vec<Decision>,
     pub draft: Draft,
+    /// What the agent does while it writes nothing. Missing if that is not known, or if it is not
+    /// working.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub agent_now: Option<PlannerNow>,
+    /// What the agent has written of a message that is not complete.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub agent_text: String,
 }
 
 /// The first line of what the user wrote, shortened. Empty if there is no text.

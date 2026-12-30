@@ -1,12 +1,61 @@
-//! What clients do with ideas, and what they hear about them.
+//! What clients do with ideas, what they hear about them, and the turns of their agents.
+//!
+//! Each idea has an agent with a session of its own. The daemon wakes it when the idea has
+//! something that it has not read.
 
-use crate::Result;
-use crate::server::State;
-use choreographer_core::idea::IdeaId;
+use crate::agent::{Reader, Role};
+use crate::images::{self, Attached};
+use crate::planner::{MAX_CONTEXT, earlier, news};
+use crate::server::{Server, State};
+use crate::store::{Owner, StoredProject, list_questions};
+use crate::supervise::{Active, Context, Stop, mark};
+use crate::{Error, Result};
+use choreographer_client::Paths;
+use choreographer_core::assignment::RunEnd;
+use choreographer_core::graph::Author;
+use choreographer_core::idea::{Idea, IdeaId};
 use choreographer_core::image::NewImage;
 use choreographer_core::project::ProjectId;
-use choreographer_core::protocol::{ChatMessage, Event, Reply};
+use choreographer_core::protocol::{ChatMessage, Event, PlanCall, Reply};
 use choreographer_core::question::{Answer, QuestionId};
+use std::sync::Mutex;
+use tracing::{info, warn};
+
+pub(crate) struct IdeaJob {
+    pub(crate) context: Context,
+    idea: IdeaId,
+    session: Option<String>,
+    prompt: String,
+    /// The newest message that the prompt contains.
+    last: Option<i64>,
+}
+
+/// Whether the agent of an idea may make this call. It only reads.
+pub(crate) fn may_call(call: &PlanCall) -> bool {
+    matches!(
+        call,
+        PlanCall::ReadPlan { .. }
+            | PlanCall::ReadTask { .. }
+            | PlanCall::ReadHistory { .. }
+            | PlanCall::Search { .. }
+    )
+}
+
+impl Server {
+    /// Runs one turn of the agent of an idea.
+    pub(crate) fn run_idea_turn(&self, job: &IdeaJob) {
+        let (idea, run) = (job.idea.0, job.context.run.0);
+        info!(idea, run, "turn of an idea started");
+        let mut cost = None;
+        let session = job.session.as_deref();
+        let end = self.converse_on_integration(&job.context, session, &job.prompt, &mut cost);
+        info!(idea, run, ?end, "turn of an idea ended");
+        if let Err(error) = self.state().end_idea_turn(job, &end, cost) {
+            warn!(%error, idea, "could not record the end of a turn of an idea");
+        }
+        self.reconcile();
+    }
+}
 
 impl State {
     pub(crate) fn start_idea(
@@ -22,7 +71,12 @@ impl State {
     }
 
     pub(crate) fn read_idea(&mut self, project: ProjectId, id: IdeaId) -> Result<Reply> {
-        Ok(Reply::Idea(Box::new(self.store.idea(project, id)?)))
+        let mut idea = self.store.idea(project, id)?;
+        if let Some(active) = self.runs.get(&Owner::Idea(id)) {
+            idea.agent_now = active.writing.now();
+            idea.agent_text = active.writing.text().into();
+        }
+        Ok(Reply::Idea(Box::new(idea)))
     }
 
     pub(crate) fn tell_idea(
@@ -63,6 +117,16 @@ impl State {
     }
 
     pub(crate) fn close_idea(&mut self, project: ProjectId, id: IdeaId) -> Result<Reply> {
+        self.store.idea_summary(project, id)?;
+        let owner = Owner::Idea(id);
+        // The idea takes no message after it is closed.
+        if let Err(error) = self.keep_unfinished(owner) {
+            warn!(%error, idea = id.0, "could not keep an unfinished message");
+        }
+        if let Some(active) = self.runs.get_mut(&owner) {
+            // The next reconciliation ends the process.
+            active.stop = Some(Stop::Cancel);
+        }
         self.store.close_idea(project, id)?;
         self.idea_changed(project, id)?;
         Ok(Reply::Done)
@@ -92,6 +156,142 @@ impl State {
         Ok(Reply::Done)
     }
 
+    /// Adds a message of the agent, and returns its ID.
+    pub(crate) fn say_in_idea(
+        &mut self,
+        id: IdeaId,
+        text: &str,
+        is_unfinished: bool,
+    ) -> Result<i64> {
+        let active = self.runs.get(&Owner::Idea(id));
+        let project = active.map(|active| active.project);
+        let project = project.ok_or_else(|| Error("nobody works on this idea".into()))?;
+        let message = self.store.say_in_idea(project, id, text, is_unfinished)?;
+        let number = message.id;
+        self.publish(project, Event::IdeaMessage { idea: id, message });
+        self.idea_changed(project, id)?;
+        Ok(number)
+    }
+
+    /// The agent could not finish a message that was stored already.
+    pub(crate) fn cut_in_idea(
+        &mut self,
+        project: ProjectId,
+        id: IdeaId,
+        message: i64,
+    ) -> Result<()> {
+        let message = self.store.mark_idea_unfinished(id, message)?;
+        self.publish(project, Event::IdeaMessage { idea: id, message });
+        self.idea_changed(project, id)
+    }
+
+    /// Prepares the next turn of an idea's agent, if one has something to read.
+    pub(crate) fn start_idea_turn(&mut self, paths: &Paths) -> Result<Option<IdeaJob>> {
+        if self.closing {
+            return Ok(None);
+        }
+        for id in self.open_projects() {
+            let waiting = self.store.waiting_ideas(id)?.into_iter();
+            let mut waiting = waiting.filter(|idea| !self.runs.contains_key(&Owner::Idea(*idea)));
+            let Some(idea) = waiting.next() else {
+                continue;
+            };
+            let project = self.store.project(id)?;
+            let view = self.view(&project)?;
+            if view.state.may_start_runs() && view.problem.is_none() {
+                return self.prepare_idea_turn(paths, project, idea).map(Some);
+            }
+        }
+        Ok(None)
+    }
+
+    fn prepare_idea_turn(
+        &mut self,
+        paths: &Paths,
+        project: StoredProject,
+        id: IdeaId,
+    ) -> Result<IdeaJob> {
+        let owner = Owner::Idea(id);
+        let agent = self.global.config.agent(Role::Idea, None);
+        let config = self.config_for_reading(&project)?;
+        self.store.forget_other_session(owner, agent.provider)?;
+        let (session, size) = self.store.idea_session(id)?;
+        let session = session.filter(|_| size.is_none_or(|size| size <= MAX_CONTEXT));
+
+        let idea = self.store.idea(project.id, id)?;
+        let unread = self.store.unread_of_idea(project.id, id)?;
+        let mut parts = Vec::new();
+        let mut shown = Vec::new();
+        if session.is_none() {
+            let messages = &idea.messages;
+            parts.extend(earlier(paths, project.id, messages, &unread, &mut shown));
+            parts.extend(settled(&idea));
+        }
+        for message in &unread {
+            let mut messages = idea.messages.iter();
+            let asked = messages.find(|one| message.closes == Some(QuestionId(one.id)));
+            let asked = asked.map_or(&[][..], |one| &one.asks);
+            parts.push(news(paths, project.id, message, asked, &mut shown));
+        }
+        if !shown.is_empty() {
+            parts.push(images::DATA.into());
+        }
+        if !idea.questions.is_empty() {
+            parts.push(format!(
+                "These questions of yours still wait for the user:\n\n{}",
+                list_questions(&idea.questions)
+            ));
+        }
+
+        let run = (self.store).start_idea_run(project.id, id, session.is_some())?;
+        let token = uuid::Uuid::new_v4().to_string();
+        let mut active = Active::new(run, project.id, None, token.clone());
+        active.role = Role::Idea;
+        self.runs.insert(owner, active);
+        self.idea_changed(project.id, id)?;
+        self.announce(project.id)?;
+        self.does(owner);
+        Ok(IdeaJob {
+            context: Context {
+                reader: Mutex::new(Reader::new(run.0).with_whole_messages()),
+                owner,
+                role: Role::Idea,
+                run,
+                project: project.id,
+                path: project.path,
+                config,
+                agent,
+                mark: mark(paths, run),
+                token,
+                images: Attached {
+                    all_in: Some(images::directory(paths, project.id)),
+                    ..Attached::new(paths, project.id, &shown)
+                },
+            },
+            idea: id,
+            session,
+            prompt: parts.join("\n\n"),
+            last: unread.last().map(|message| message.id),
+        })
+    }
+
+    /// Records the end of a turn. Unless it completed, the next one gets the same messages again.
+    fn end_idea_turn(&mut self, job: &IdeaJob, end: &RunEnd, cost: Option<f64>) -> Result<()> {
+        let (project, id, owner) = (job.context.project, job.idea, job.context.owner);
+        if let Err(error) = self.keep_unfinished(owner) {
+            warn!(%error, idea = id.0, "could not keep an unfinished message");
+        }
+        let active = self.runs.remove(&owner);
+        let size = active.and_then(|active| active.context_size);
+        if let (RunEnd::Incomplete, Some(last)) = (end, job.last) {
+            self.store.set_idea_delivered(project, id, last)?;
+        }
+        self.store
+            .end_idea_run(job.context.run, id, end, size, cost)?;
+        self.idea_changed(project, id)?;
+        self.announce(project)
+    }
+
     /// Tells the clients the short form of an idea. Every change of an idea ends with this.
     fn idea_changed(&mut self, project: ProjectId, id: IdeaId) -> Result<()> {
         let idea = self.store.idea_summary(project, id)?;
@@ -100,12 +300,48 @@ impl State {
     }
 }
 
+/// The decisions and the draft of an idea, for a new session.
+fn settled(idea: &Idea) -> Option<String> {
+    let mut parts = Vec::new();
+    if !idea.decisions.is_empty() {
+        let decisions = idea.decisions.iter().map(|decision| {
+            let by = match decision.by {
+                Author::User => "the user",
+                Author::Planner | Author::Mcp => "you",
+            };
+            format!("- {}: {} (decided by {by})", decision.id.0, decision.text)
+        });
+        let decisions = decisions.collect::<Vec<_>>().join("\n");
+        parts.push(format!("The decisions so far:\n\n{decisions}"));
+    }
+    if !idea.draft.edits.is_empty() {
+        let edits = serde_json::to_string(&idea.draft.edits).expect("edits are valid JSON");
+        parts.push(format!(
+            "Your newest draft, as edits of the plan:\n\n{edits}"
+        ));
+        if let Some(misfit) = &idea.draft.misfit {
+            parts.push(format!(
+                "The draft does not fit the plan any more: {misfit}"
+            ));
+        }
+    }
+    (!parts.is_empty()).then(|| parts.join("\n\n"))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::agent::AgentEvent;
     use crate::server::tests::{connect, state};
-    use choreographer_core::protocol::{Command, ServerMessage};
+    use crate::writing::Step;
+    use choreographer_core::activity::What;
+    use choreographer_core::graph::{Edit, TaskId};
+    use choreographer_core::protocol::{AgentCall, Command, ServerMessage, Speaker};
     use choreographer_core::question::Part;
+    use choreographer_core::usage::{ContextOf, Purpose};
+    use serde_json::json;
+    use std::path::Path;
+    use std::sync::mpsc::Receiver;
 
     #[test]
     fn a_client_hears_of_every_change_of_an_idea() {
@@ -149,5 +385,321 @@ mod tests {
         });
         let events: Vec<_> = events.collect();
         assert_eq!(events, ["Open", "left", "0 open", "Open", "Closed"]);
+    }
+
+    struct Ideas {
+        state: State,
+        paths: Paths,
+        project: ProjectId,
+        received: Receiver<ServerMessage>,
+    }
+
+    impl Ideas {
+        fn new(temp: &Path) -> Self {
+            let (paths, mut state) = state(temp);
+            // The tests must not depend on the disk.
+            state.global.config.min_free_disk_gb = 0;
+            let project = state.store.project_at(temp).unwrap().id;
+            let received = connect(&mut state, project);
+            Self {
+                state,
+                paths,
+                project,
+                received,
+            }
+        }
+
+        fn idea(&mut self, text: &str) -> IdeaId {
+            self.state
+                .store
+                .start_idea(self.project, text, &[])
+                .unwrap()
+        }
+
+        fn start(&mut self) -> Option<IdeaJob> {
+            self.state.start_idea_turn(&self.paths).unwrap()
+        }
+
+        fn end(&mut self, job: &IdeaJob, end: &RunEnd) {
+            self.state.end_idea_turn(job, end, None).unwrap();
+        }
+
+        /// Lets the agent begin a session and do something.
+        fn works(&mut self, job: &IdeaJob, session: &str, events: &[AgentEvent]) {
+            let provider = job.context.agent.provider;
+            let (store, run) = (&mut self.state.store, job.context.run);
+            store
+                .set_session(job.context.owner, provider, Some(session))
+                .unwrap();
+            store.set_run_session(run, Some(session)).unwrap();
+            for event in events {
+                self.state.happened(&job.context, event);
+            }
+        }
+
+        fn texts(&mut self, id: IdeaId) -> Vec<(String, bool)> {
+            let idea = self.state.store.idea(self.project, id).unwrap();
+            let messages = idea.messages.into_iter();
+            messages.map(|one| (one.text, one.is_unfinished)).collect()
+        }
+    }
+
+    fn piece(text: &str) -> AgentEvent {
+        AgentEvent::Writes(Step::Piece(text.into()))
+    }
+
+    fn message(job: &IdeaJob, text: &str) -> AgentEvent {
+        let mut reader = job.context.reader.lock().unwrap();
+        AgentEvent::Did(reader.ours(What::Message { text: text.into() }, 0))
+    }
+
+    #[test]
+    fn two_ideas_and_the_planner_only_get_their_own_messages() {
+        let temp = tempfile::tempdir().unwrap();
+        let mut ideas = Ideas::new(temp.path());
+        let project = ideas.project;
+        let [one, two] = ["Trains", "Boats"].map(|text| ideas.idea(text));
+        ideas
+            .state
+            .say(project, Speaker::User, "Hello planner")
+            .unwrap();
+        let planner = ideas.state.start_planner(&ideas.paths).unwrap().unwrap();
+        let jobs = [ideas.start().unwrap(), ideas.start().unwrap()];
+        assert!(ideas.start().is_none(), "each has one turn at a time");
+        assert_eq!(jobs[0].prompt, "The user writes:\n\nTrains");
+        assert_eq!(jobs[1].prompt, "The user writes:\n\nBoats");
+        assert!(planner.prompt.contains("Hello planner"));
+        assert!(!planner.prompt.contains("Trains"), "{}", planner.prompt);
+
+        let _ = ideas.received.try_iter().count();
+        ideas.works(&jobs[0], "a", &[AgentEvent::Model("big".into())]);
+        ideas.works(&jobs[1], "b", &[piece("Which bo")]);
+        ideas.state.show_text(jobs[1].context.owner);
+        let Reply::Idea(read) = ideas.state.read_idea(project, two).unwrap() else {
+            panic!("unexpected reply");
+        };
+        assert_eq!(read.agent_text, "Which bo");
+        assert!(read.agent_now.is_some() && read.summary.is_working);
+        let answer = message(&jobs[0], "Which trains?");
+        ideas.works(&jobs[0], "a", &[answer]);
+        for received in ideas.received.try_iter() {
+            let ServerMessage::Event(event) = received else {
+                panic!("unexpected message");
+            };
+            let (Event::IdeaChanged { .. }
+            | Event::IdeaMessage {
+                idea: IdeaId(1), ..
+            }
+            | Event::IdeaText {
+                idea: IdeaId(2), ..
+            }
+            | Event::IdeaNow { .. }) = *event
+            else {
+                panic!("unexpected event: {event:?}");
+            };
+        }
+        assert_eq!(ideas.state.store.chat(project, 9).unwrap().len(), 1);
+
+        // What arrives now is for the next turn, which goes on with the same session.
+        let store = &mut ideas.state.store;
+        store.tell_idea(project, one, "Fast ones", &[]).unwrap();
+        for job in &jobs {
+            ideas.end(job, &RunEnd::Incomplete);
+        }
+        let next = ideas.start().unwrap();
+        assert_eq!((next.idea, next.session.as_deref()), (one, Some("a")));
+        assert_eq!(next.prompt, "The user writes:\n\nFast ones");
+        assert!(ideas.start().is_none());
+    }
+
+    #[test]
+    fn an_unfinished_turn_delivers_again_and_failures_wait_for_the_user() {
+        let temp = tempfile::tempdir().unwrap();
+        let mut ideas = Ideas::new(temp.path());
+        let project = ideas.project;
+        let id = ideas.idea("Trains");
+        let job = ideas.start().unwrap();
+        ideas.works(&job, "a", &[piece("Let us")]);
+        ideas.end(&job, &RunEnd::Interrupted);
+        let expected = [("Trains".into(), false), ("Let us".into(), true)];
+        assert_eq!(ideas.texts(id), expected);
+
+        let failed = RunEnd::Failed("no such model".into());
+        for (count, end) in [(1, failed), (3, RunEnd::Crashed)] {
+            for _ in 0..count {
+                let job = ideas.start().unwrap();
+                assert!(job.prompt.contains("The user writes:\n\nTrains"));
+                ideas.end(&job, &end);
+            }
+            assert!(ideas.start().is_none());
+            let summary = ideas.state.store.idea_summary(project, id).unwrap();
+            assert!(summary.problem.is_some() && !summary.is_working);
+            let store = &mut ideas.state.store;
+            store.tell_idea(project, id, "Try again", &[]).unwrap();
+        }
+        assert!(ideas.start().is_some());
+    }
+
+    #[test]
+    fn closing_an_idea_ends_its_turn_and_reopening_goes_on() {
+        let temp = tempfile::tempdir().unwrap();
+        let mut ideas = Ideas::new(temp.path());
+        let project = ideas.project;
+        let id = ideas.idea("Trains");
+        let job = ideas.start().unwrap();
+        ideas.works(&job, "a", &[piece("Let us")]);
+        ideas.state.close_idea(project, id).unwrap();
+        let stop = ideas.state.runs[&job.context.owner].stop.clone();
+        assert_eq!(stop, Some(Stop::Cancel));
+        // Claude reports what it had as a whole message, and the user can be faster than that.
+        ideas.state.reopen_idea(project, id).unwrap();
+        let late = message(&job, "Let us");
+        ideas.works(&job, "a", &[late]);
+        assert!(ideas.start().is_none(), "the old turn has not ended");
+        ideas.end(&job, &RunEnd::Cancelled);
+        let expected = [("Trains".into(), false), ("Let us".into(), true)];
+        assert_eq!(ideas.texts(id), expected);
+
+        let next = ideas.start().unwrap();
+        assert_eq!(next.session.as_deref(), Some("a"));
+        assert_eq!(next.prompt, "The user writes:\n\nTrains");
+    }
+
+    #[test]
+    fn a_session_that_is_too_large_is_followed_by_one_with_the_whole_conversation() {
+        let temp = tempfile::tempdir().unwrap();
+        let mut ideas = Ideas::new(temp.path());
+        let project = ideas.project;
+        let id = ideas.idea("Trains");
+        for number in 0..40 {
+            let store = &mut ideas.state.store;
+            let text = format!("Wish {number}.");
+            store.tell_idea(project, id, &text, &[]).unwrap();
+        }
+        let job = ideas.start().unwrap();
+        let parts = [Part::new("Which one?", &["left"])];
+        let store = &mut ideas.state.store;
+        let asked = QuestionId(store.ask_in_idea(project, id, &parts).unwrap().id);
+        store
+            .add_decision(project, id, "Only fast ones", Author::User, None)
+            .unwrap();
+        let draft = [Edit::AddMilestone {
+            key: "a".into(),
+            title: "Rails".into(),
+            goal: String::new(),
+        }];
+        store.set_idea_draft(project, id, &draft).unwrap();
+        let size = |size| [AgentEvent::ContextSize(size)];
+        ideas.works(&job, "a", &size(MAX_CONTEXT));
+        ideas.end(&job, &RunEnd::Incomplete);
+
+        let answer = [Answer::option(1)];
+        let store = &mut ideas.state.store;
+        store.answer_idea(project, id, asked, &answer).unwrap();
+        let job = ideas.start().unwrap();
+        assert_eq!(job.session.as_deref(), Some("a"), "it is not too large");
+        assert!(!job.prompt.contains("Wish"), "{}", job.prompt);
+        ideas.works(&job, "a", &size(MAX_CONTEXT + 1));
+        ideas.end(&job, &RunEnd::Incomplete);
+
+        let store = &mut ideas.state.store;
+        store.tell_idea(project, id, "Go on", &[]).unwrap();
+        let job = ideas.start().unwrap();
+        assert_eq!(job.session, None);
+        for text in [
+            "user: Trains",
+            "user: Wish 0.",
+            "user: Wish 39.",
+            "Which one?",
+            "user: left",
+            "Only fast ones (decided by the user)",
+            "\"Rails\"",
+            "The user writes:\n\nGo on",
+        ] {
+            assert_eq!(
+                job.prompt.matches(text).count(),
+                1,
+                "{text}: {}",
+                job.prompt
+            );
+        }
+        // The size was that of the old session.
+        ideas.works(&job, "b", &[]);
+        ideas.end(&job, &RunEnd::Interrupted);
+        assert_eq!(ideas.start().unwrap().session.as_deref(), Some("b"));
+    }
+
+    #[test]
+    fn the_agent_of_an_idea_can_only_read() {
+        let temp = tempfile::tempdir().unwrap();
+        let mut ideas = Ideas::new(temp.path());
+        ideas.idea("Trains");
+        let job = ideas.start().unwrap();
+        let mut call = |call: serde_json::Value| {
+            let call = AgentCall::Plan(serde_json::from_value(call).unwrap());
+            ideas.state.agent_call(&job.context.token, call)
+        };
+        call(json!({ "tool": "read_plan" })).unwrap();
+        call(json!({ "tool": "search", "text": "x" })).unwrap();
+        for refused in [
+            json!({ "tool": "change_plan", "revision": 0, "reason": "x", "edits": [] }),
+            json!({ "tool": "cancel_work", "task": 1, "reason": "x" }),
+            json!({ "tool": "withdraw_question", "question": 1 }),
+        ] {
+            let error = call(refused).unwrap_err();
+            assert_eq!(error.0, "this tool is not for you");
+        }
+    }
+
+    #[test]
+    fn runs_of_ideas_are_not_those_of_the_planner() {
+        let temp = tempfile::tempdir().unwrap();
+        let mut ideas = Ideas::new(temp.path());
+        let project = ideas.project;
+        let add = PlanCall::ChangePlan {
+            revision: 0,
+            reason: "Test".into(),
+            edits: vec![Edit::AddTask {
+                key: "a".into(),
+                milestone: None,
+                title: "Task".into(),
+                description: "x".into(),
+                depends_on: Vec::new(),
+            }],
+        };
+        let added = ideas.state.plan_call(project, Author::User, None, add);
+        added.unwrap();
+        let store = &mut ideas.state.store;
+        let run = store.start_planner_run(project, &[]).unwrap();
+        store.set_run_model(run, "small").unwrap();
+        store.set_run_session(run, Some("planner")).unwrap();
+        store.say(project, Speaker::User, "Hello").unwrap();
+        store
+            .end_planner_run(run, project, &RunEnd::Incomplete, None, None)
+            .unwrap();
+        store.hold_task(project, TaskId(1), "later").unwrap();
+        assert_eq!(store.unread_choices(project).unwrap().len(), 1);
+
+        let idea = ideas.idea("Trains");
+        // So that the turn would begin after the choice.
+        std::thread::sleep(std::time::Duration::from_millis(2));
+        let job = ideas.start().unwrap();
+        ideas.works(&job, "a", &[AgentEvent::Model("big".into())]);
+        let store = &ideas.state.store;
+        let unfinished = store.unfinished_runs().unwrap();
+        assert_eq!(unfinished[0].1, Owner::Idea(idea));
+        let view = ideas.state.view(&store.project(project).unwrap()).unwrap();
+        assert!(!view.planning);
+        ideas.end(&job, &RunEnd::Incomplete);
+
+        let store = &ideas.state.store;
+        assert_eq!(store.unread_choices(project).unwrap().len(), 1);
+        let model = store.planner_model(project).unwrap();
+        assert_eq!(model.as_deref(), Some("small"));
+        let sessions = store.sessions(project, &ContextOf::Planner).unwrap();
+        assert_eq!(sessions.len(), 1);
+        let runs = store.token_runs(project).unwrap();
+        assert_eq!(runs.len(), 2, "its tokens belong to the project");
+        assert_eq!(runs[1].purpose, Purpose::Planning);
     }
 }

@@ -2,7 +2,7 @@
 //! to the work, or when a task can start but has no specification.
 
 use crate::agent::{Reader, Role};
-use crate::config::Workspace;
+use crate::config::{ProjectConfig, Workspace};
 use crate::history;
 use crate::images::{self, Attached};
 use crate::server::{Server, State};
@@ -16,18 +16,19 @@ use choreographer_client::Paths;
 use choreographer_core::activity::{CallState, Log};
 use choreographer_core::assignment::{AssignmentId, RunEnd};
 use choreographer_core::graph::{Author, Edit, Graph, Progress, TaskId};
+use choreographer_core::image::Image;
 use choreographer_core::model::Offered;
 use choreographer_core::project::{Intent, ProjectId};
 use choreographer_core::protocol::{
     ChatMessage, Event, Plan, PlanCall, Speaker, TalkCall, TaskState,
 };
-use choreographer_core::question;
+use choreographer_core::question::{self, Part};
 use choreographer_core::scheduler;
 use choreographer_core::search::Hit;
 use jiff::{Timestamp, tz::TimeZone};
 use serde_json::{Value, json};
 use std::collections::HashMap;
-use std::sync::Mutex;
+use std::sync::{Mutex, PoisonError};
 use tracing::{info, warn};
 
 /// How much of the conversation a new session is told.
@@ -42,7 +43,7 @@ const ACTIVITY_LINE: usize = 2_000;
 /// written again for much more. A new session needs a few ten thousand tokens for instructions, the
 /// handover and the plan. The limit leaves room for many turns above that, so that a handover,
 /// which reads everything once more, stays rare.
-const MAX_CONTEXT: u64 = 120_000;
+pub(crate) const MAX_CONTEXT: u64 = 120_000;
 
 /// What clients show during a handover, in the form of a call.
 pub(crate) const HANDS_OVER: &str = "> tidy_notes";
@@ -103,29 +104,9 @@ impl Server {
             is_handover,
             "planner turn started"
         );
-        let slot = Slot {
-            project: &job.context.path,
-            directory: self
-                .paths
-                .worktrees()
-                .join(project.0.to_string())
-                .join("planner"),
-        };
         let mut cost = None;
-        let end = slot
-            .show_integration(&Workspace::default(), u64::MAX)
-            .and_then(|_| {
-                let session = job.session.as_deref();
-                self.converse(
-                    &job.context,
-                    session,
-                    &slot.directory,
-                    &job.prompt,
-                    &mut cost,
-                )
-            });
-        let end = end.unwrap_or_else(|error| RunEnd::Failed(error.0));
-        let end = self.stopped(&job.context).unwrap_or(end);
+        let session = job.session.as_deref();
+        let end = self.converse_on_integration(&job.context, session, &job.prompt, &mut cost);
         info!(project = project.0, run = run.0, ?end, "planner turn ended");
         let next = if is_handover {
             self.state().end_handover(job, &end, cost).map(|()| None)
@@ -136,6 +117,34 @@ impl Server {
             warn!(%error, project = project.0, "could not record the end of a planner turn");
             None
         })
+    }
+
+    /// Runs a turn of an agent that reads the integrated work and talks with the user. All of them
+    /// in a project share one directory, because they change nothing there, and because Claude only
+    /// finds a session again where it began. During a turn, another one can bring the directory up
+    /// to date.
+    pub(crate) fn converse_on_integration(
+        &self,
+        context: &Context,
+        session: Option<&str>,
+        prompt: &str,
+        cost: &mut Option<f64>,
+    ) -> RunEnd {
+        static PREPARES: Mutex<()> = Mutex::new(());
+        let worktrees = self.paths.worktrees().join(context.project.0.to_string());
+        let slot = Slot {
+            project: &context.path,
+            directory: worktrees.join("planner"),
+        };
+        let shown = {
+            // Two at once would find the files of the other half changed.
+            let _alone = PREPARES.lock().unwrap_or_else(PoisonError::into_inner);
+            slot.show_integration(&Workspace::default(), u64::MAX)
+        };
+        let end =
+            shown.and_then(|_| self.converse(context, session, &slot.directory, prompt, cost));
+        let end = end.unwrap_or_else(|error| RunEnd::Failed(error.0));
+        self.stopped(context).unwrap_or(end)
     }
 }
 
@@ -190,14 +199,6 @@ impl State {
         let unread = self.store.unread(id)?;
         let mut parts = Vec::new();
         let mut shown = Vec::new();
-        // The text of a message, and the images that belong to it.
-        let mut whole = |message: &ChatMessage| {
-            shown.extend(message.images.iter().cloned());
-            let images = images::list(paths, id, &message.images);
-            let parts = [message.text.as_str(), &images];
-            let parts = parts.into_iter().filter(|part| !part.is_empty());
-            parts.collect::<Vec<_>>().join("\n\n")
-        };
         if session.is_none() {
             let handover = self.store.planner(id)?.and_then(|planner| planner.handover);
             if let Some(handover) = handover {
@@ -206,42 +207,13 @@ impl State {
                      End of the handover."
                 ));
             }
-            // An answer of the planner can be newer than something that it has not read.
-            let is_unread = |id| unread.iter().any(|message| message.id == id);
             let chat = self.store.chat(id, REMEMBERED + unread.len())?;
-            let earlier: Vec<_> = chat
-                .iter()
-                .filter(|message| {
-                    // How a question ended belongs to it.
-                    let is_said = message.speaker != Speaker::Event || message.closes.is_some();
-                    !is_unread(message.id) && is_said
-                })
-                .map(|message| {
-                    let end = match message.is_unfinished {
-                        true => " (interrupted before the end)",
-                        false => "",
-                    };
-                    format!("{}{end}: {}", message.speaker.as_str(), whole(message))
-                })
-                .collect();
-            if !earlier.is_empty() {
-                let earlier = earlier.join("\n\n");
-                parts.push(format!(
-                    "The conversation so far:\n\n{earlier}\n\nEnd of the earlier conversation."
-                ));
-            }
+            parts.extend(earlier(paths, id, &chat, &unread, &mut shown));
         }
         for message in &unread {
-            let from = match (message.speaker, message.closes) {
-                (Speaker::User, Some(question)) => {
-                    let title = question::title(&self.store.asked(question)?);
-                    format!("The user answers your question {}, {title}", question.0)
-                }
-                (Speaker::User, None) => "The user writes".into(),
-                (Speaker::Mcp, _) => "An agent that the user connected writes".into(),
-                (Speaker::Event | Speaker::Planner, _) => "Event".into(),
-            };
-            parts.push(format!("{from}:\n\n{}", whole(message)));
+            let asked = message.closes.map(|question| self.store.asked(question));
+            let asked = asked.transpose()?.unwrap_or_default();
+            parts.push(news(paths, id, message, &asked, &mut shown));
         }
         if !shown.is_empty() {
             parts.push(images::DATA.into());
@@ -281,11 +253,7 @@ impl State {
         }
         parts.push(status);
 
-        let mut config = self.projects.load(&project.path)?.config;
-        // The planner also works without trust, but then the file must not choose its program.
-        if !config.untrusted(&project.trusted_commands).is_empty() {
-            config.workspace.env.clear();
-        }
+        let config = self.config_for_reading(&project)?;
         let run = self.store.start_planner_run(id, asked)?;
         let token = uuid::Uuid::new_v4().to_string();
         let owner = Owner::Planner(id);
@@ -298,7 +266,7 @@ impl State {
             self.publish(id, Event::PlannerRead { message });
         }
         self.announce(id)?;
-        self.planner_does(id);
+        self.does(owner);
         Ok(Some(PlannerJob {
             context: Context {
                 reader: Mutex::new(Reader::new(run.0).with_whole_messages()),
@@ -321,6 +289,16 @@ impl State {
             last,
             is_handover: false,
         }))
+    }
+
+    /// The settings of a project for an agent that runs none of its commands.
+    pub(crate) fn config_for_reading(&self, project: &StoredProject) -> Result<ProjectConfig> {
+        let mut config = self.projects.load(&project.path)?.config;
+        // It also works without trust, but then the file must not choose its program.
+        if !config.untrusted(&project.trusted_commands).is_empty() {
+            config.workspace.env.clear();
+        }
+        Ok(config)
     }
 
     /// Prepares the turn for the handover if a turn has completed and the session is too large.
@@ -415,7 +393,7 @@ impl State {
         cost: Option<f64>,
     ) -> Result<Option<PlannerJob>> {
         let project = job.context.project;
-        if let Err(error) = self.keep_unfinished(project) {
+        if let Err(error) = self.keep_unfinished(job.context.owner) {
             warn!(%error, project = project.0, "could not keep an unfinished message");
         }
         let active = self.runs.remove(&job.context.owner);
@@ -807,6 +785,72 @@ impl State {
             }
         }
     }
+}
+
+/// The text of a message, and the images that belong to it. They are added to `shown`.
+fn whole(
+    paths: &Paths,
+    project: ProjectId,
+    message: &ChatMessage,
+    shown: &mut Vec<Image>,
+) -> String {
+    shown.extend(message.images.iter().cloned());
+    let images = images::list(paths, project, &message.images);
+    let parts = [message.text.as_str(), &images];
+    let parts = parts.into_iter().filter(|part| !part.is_empty());
+    parts.collect::<Vec<_>>().join("\n\n")
+}
+
+/// What a new session is told of a conversation, without what is unread.
+pub(crate) fn earlier(
+    paths: &Paths,
+    project: ProjectId,
+    chat: &[ChatMessage],
+    unread: &[ChatMessage],
+    shown: &mut Vec<Image>,
+) -> Option<String> {
+    // An answer of the agent can be newer than something that it has not read.
+    let is_unread = |id| unread.iter().any(|message| message.id == id);
+    let earlier: Vec<_> = chat
+        .iter()
+        .filter(|message| {
+            // How a question ended belongs to it.
+            let is_said = message.speaker != Speaker::Event || message.closes.is_some();
+            !is_unread(message.id) && is_said
+        })
+        .map(|message| {
+            let end = match message.is_unfinished {
+                true => " (interrupted before the end)",
+                false => "",
+            };
+            let text = whole(paths, project, message, shown);
+            format!("{}{end}: {text}", message.speaker.as_str())
+        })
+        .collect();
+    (!earlier.is_empty()).then(|| {
+        let earlier = earlier.join("\n\n");
+        format!("The conversation so far:\n\n{earlier}\n\nEnd of the earlier conversation.")
+    })
+}
+
+/// An unread message as the agent gets it. `asked` is the question that it closes.
+pub(crate) fn news(
+    paths: &Paths,
+    project: ProjectId,
+    message: &ChatMessage,
+    asked: &[Part],
+    shown: &mut Vec<Image>,
+) -> String {
+    let from = match (message.speaker, message.closes) {
+        (Speaker::User, Some(question)) => {
+            let title = question::title(asked);
+            format!("The user answers your question {}, {title}", question.0)
+        }
+        (Speaker::User, None) => "The user writes".into(),
+        (Speaker::Mcp, _) => "An agent that the user connected writes".into(),
+        (Speaker::Event | Speaker::Planner, _) => "Event".into(),
+    };
+    format!("{from}:\n\n{}", whole(paths, project, message, shown))
 }
 
 /// Tells the planner which models it can choose for a task.

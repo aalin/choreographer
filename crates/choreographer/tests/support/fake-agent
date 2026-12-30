@@ -1,7 +1,7 @@
 # shellcheck shell=sh disable=SC2154
 # What the fake agents share. The description of a task is the script that they play, once per
-# turn. `$turn` is the number of the turn, and `$message` is what the agent was told. The planner
-# and reviewers play the files `planner` and `reviewer` instead.
+# turn. `$turn` is the number of the turn, and `$message` is what the agent was told. The planner,
+# agents of ideas and reviewers play the files `planner`, `idea` and `reviewer` instead.
 #
 # Before they read this file, they set `$session`, the directory of the session, and `$role`, and
 # define `say`, which shows a message, and `serve`, which runs our MCP server. `fake-claude` also
@@ -63,7 +63,7 @@ plan() {
 	call change_plan "{\"revision\":$1,\"reason\":\"$2\",\"edits\":[$(printf %s "$3" | tr -d '\n')]}"
 }
 
-[ "$role" = planner ] || say "turn $turn"
+[ "$role" = planner ] || [ "$role" = idea ] || say "turn $turn"
 script=$session/script
 [ "$role" = worker ] || script=$(dirname "$0")/$role
 # shellcheck disable=SC1090

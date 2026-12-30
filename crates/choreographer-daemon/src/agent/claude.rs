@@ -74,7 +74,7 @@ pub fn command(claude: &Agent, launch: &Launch<'_>) -> Result<Command> {
         // It cannot change anything, not even with a command.
         command.args(["--tools", "Read,Grep,Glob"]);
     }
-    if launch.role == Role::Planner {
+    if launch.role.converses() {
         // The user reads its messages while it writes them.
         command.arg("--include-partial-messages");
     }
@@ -338,7 +338,13 @@ mod tests {
     fn each_role_gets_its_tools_and_the_token_stays_in_a_private_file() {
         use std::os::unix::fs::PermissionsExt;
         let temp = tempfile::tempdir().unwrap();
-        for role in [Role::Worker, Role::Planner, Role::Reviewer, Role::Comparer] {
+        for role in [
+            Role::Worker,
+            Role::Planner,
+            Role::Idea,
+            Role::Reviewer,
+            Role::Comparer,
+        ] {
             let mut launch = launch(role, temp.path());
             launch.session = Some("s-1");
             let line = arguments(&command(&agent(Provider::Claude), &launch).unwrap());
@@ -347,7 +353,7 @@ mod tests {
             assert_eq!(after("--resume"), None);
             assert_eq!(after("--tools").is_some(), role != Role::Worker);
             let has_pieces = line.iter().any(|a| a == "--include-partial-messages");
-            assert_eq!(has_pieces, role == Role::Planner);
+            assert_eq!(has_pieces, matches!(role, Role::Planner | Role::Idea));
             let tools = after("--allowedTools").unwrap();
             assert_eq!(tools.split(',').count(), role.tools().len());
             let reports = tools.contains("mcp__choreographer__report_progress");

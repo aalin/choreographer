@@ -421,7 +421,8 @@ impl Store {
     pub fn unread_choices(&self, project: ProjectId) -> Result<Vec<String>> {
         let sql = "SELECT reason, edits FROM revisions
                    WHERE project_id = ?1 AND author = 'user' AND created_at >= coalesce(
-                       (SELECT started_at FROM runs WHERE planner_of = ?1 AND ending = ?2
+                       (SELECT started_at FROM runs
+                        WHERE planner_of = ?1 AND idea_id IS NULL AND ending = ?2
                         ORDER BY id DESC LIMIT 1), 0)
                    ORDER BY number";
         let mut query = self.db.prepare(sql)?;

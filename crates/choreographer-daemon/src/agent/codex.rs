@@ -83,7 +83,7 @@ fn settings(
 ) -> [(&'static str, Setting); 6] {
     let sandbox = match launch.role {
         Role::Worker if !codex.read_only => "workspace-write",
-        Role::Worker | Role::Planner | Role::Reviewer | Role::Comparer => "read-only",
+        Role::Worker | Role::Planner | Role::Idea | Role::Reviewer | Role::Comparer => "read-only",
     };
     let mut servers = Table::new();
     for name in others {
@@ -387,6 +387,7 @@ mod tests {
         for (role, sandbox) in [
             (Role::Worker, "workspace-write"),
             (Role::Planner, "read-only"),
+            (Role::Idea, "read-only"),
             (Role::Reviewer, "read-only"),
             (Role::Comparer, "read-only"),
         ] {

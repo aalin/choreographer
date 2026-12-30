@@ -140,7 +140,8 @@ impl Store {
 
     /// The model of the planner's newest run, if it is known.
     pub fn planner_model(&self, project: ProjectId) -> Result<Option<String>> {
-        let sql = "SELECT model FROM runs WHERE planner_of = ?1 ORDER BY id DESC LIMIT 1";
+        let sql = "SELECT model FROM runs WHERE planner_of = ?1 AND idea_id IS NULL
+                   ORDER BY id DESC LIMIT 1";
         let model = self.db.query_row(sql, [project.0], |row| row.get(0));
         Ok(model.optional()?.flatten())
     }
@@ -257,7 +258,8 @@ impl Store {
         Ok(runs)
     }
 
-    /// The sessions of the planner, or those for exactly these tasks. The oldest comes first. A
+    /// The sessions of the planner, or those for exactly these tasks, but not those of ideas. The
+    /// oldest comes first. A
     /// session that went on from other work has the runs of that, too, because they are part of its
     /// context, but not those of later work.
     pub fn sessions(&self, project: ProjectId, of: &ContextOf) -> Result<Vec<Session>> {
@@ -266,6 +268,7 @@ impl Store {
                  r.ended_at IS NULL, r.model, a.for_task, a.members
              FROM runs r LEFT JOIN assignments a ON a.id = r.assignment_id
              WHERE (a.project_id = ?1 OR r.planner_of = ?1) AND r.session IS NOT NULL
+                 AND r.idea_id IS NULL
              ORDER BY r.id",
         )?;
         let mut rows = query.query([project.0])?;

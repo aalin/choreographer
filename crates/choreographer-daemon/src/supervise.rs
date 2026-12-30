@@ -601,7 +601,7 @@ pub(crate) fn now() -> i64 {
 
 impl State {
     /// Shows what an agent did.
-    fn happened(&mut self, context: &Context, event: &AgentEvent) {
+    pub(crate) fn happened(&mut self, context: &Context, event: &AgentEvent) {
         match (context.owner, event) {
             (_, AgentEvent::Limits(report)) => {
                 if let Err(error) = self.limits_reported(context.agent.provider, report) {
@@ -613,7 +613,7 @@ impl State {
                     warn!(%error, run = context.run.0, "could not store the model of a run");
                 }
             }
-            (owner @ Owner::Planner(_), AgentEvent::ContextSize(size)) => {
+            (owner @ (Owner::Planner(_) | Owner::Idea(_)), AgentEvent::ContextSize(size)) => {
                 if let Some(active) = self.runs.get_mut(&owner) {
                     active.context_size = Some(*size);
                 }
@@ -629,29 +629,37 @@ impl State {
             (Owner::Assignment(_), AgentEvent::Did(entry)) => {
                 self.did(context.owner, entry.clone());
             }
-            // Messages of the planner are its side of the conversation.
-            (owner @ Owner::Planner(project), AgentEvent::Did(entry)) => match &entry.what {
-                // Only what the planner itself writes.
-                What::Message { text } if entry.subagent.is_none() => {
-                    if let Err(error) = self.planner_wrote(project, text) {
-                        warn!(%error, "could not store a message of the planner");
+            // The idea is closed, and what was written of the last message is stored already.
+            (Owner::Idea(_), AgentEvent::Did(_) | AgentEvent::Writes(_))
+                if (self.runs.get(&context.owner))
+                    .is_some_and(|run| run.stop == Some(Stop::Cancel)) => {}
+            // Their messages are one side of a conversation.
+            (owner @ (Owner::Planner(_) | Owner::Idea(_)), AgentEvent::Did(entry)) => {
+                match &entry.what {
+                    // Only what the agent itself writes.
+                    What::Message { text } if entry.subagent.is_none() => {
+                        if let Err(error) = self.wrote(owner, text) {
+                            warn!(%error, ?owner, "could not store a message of an agent");
+                        }
                     }
+                    What::Call(call) => {
+                        if let Owner::Planner(project) = owner
+                            && call.state == CallState::Running
+                        {
+                            let line = entry.line();
+                            self.publish(project, Event::PlannerActivity { line });
+                        }
+                        if let Some(active) = self.runs.get_mut(&owner) {
+                            active.log.add(entry.clone());
+                        }
+                        self.does(owner);
+                    }
+                    _ => {}
                 }
-                What::Call(call) => {
-                    if call.state == CallState::Running {
-                        let line = entry.line();
-                        self.publish(project, Event::PlannerActivity { line });
-                    }
-                    if let Some(active) = self.runs.get_mut(&owner) {
-                        active.log.add(entry.clone());
-                    }
-                    self.planner_does(project);
-                }
-                _ => {}
-            },
-            (Owner::Planner(project), AgentEvent::Writes(step)) => {
-                if let Err(error) = self.planner_writes(project, step) {
-                    warn!(%error, "could not mark a message of the planner");
+            }
+            (owner @ (Owner::Planner(_) | Owner::Idea(_)), AgentEvent::Writes(step)) => {
+                if let Err(error) = self.writes(owner, step) {
+                    warn!(%error, ?owner, "could not mark a message of an agent");
                 }
             }
             _ => {}
@@ -673,46 +681,68 @@ impl State {
         }
     }
 
-    /// Stores a whole message of the planner, in place of the text that clients have seen of it.
-    fn planner_wrote(&mut self, project: ProjectId, text: &str) -> Result<()> {
-        let message = self.store.say(project, Speaker::Planner, text)?;
-        let id = message.id;
-        self.publish(project, Event::Chat { message });
-        let Some(active) = self.runs.get_mut(&Owner::Planner(project)) else {
+    /// Adds what an agent wrote to its conversation, and returns the ID of the message.
+    fn say_for(&mut self, owner: Owner, text: &str, is_unfinished: bool) -> Result<i64> {
+        match owner {
+            Owner::Assignment(_) => Err(Error("workers have no conversation".into())),
+            Owner::Planner(project) => {
+                let mut message = self.store.say(project, Speaker::Planner, text)?;
+                if is_unfinished {
+                    message = self.store.mark_unfinished(message.id)?;
+                }
+                let id = message.id;
+                self.publish(project, Event::Chat { message });
+                Ok(id)
+            }
+            Owner::Idea(idea) => self.say_in_idea(idea, text, is_unfinished),
+        }
+    }
+
+    /// Stores a whole message of the planner or of an idea's agent, in place of the text that
+    /// clients have seen of it.
+    fn wrote(&mut self, owner: Owner, text: &str) -> Result<()> {
+        let id = self.say_for(owner, text, false)?;
+        let Some(active) = self.runs.get_mut(&owner) else {
             return Ok(());
         };
         active.writing.complete(id);
         if !active.writing.rest() {
-            self.planner_does(project);
+            self.does(owner);
         }
         Ok(())
     }
 
-    fn planner_writes(&mut self, project: ProjectId, step: &Step) -> Result<()> {
-        let Some(active) = self.runs.get_mut(&Owner::Planner(project)) else {
+    fn writes(&mut self, owner: Owner, step: &Step) -> Result<()> {
+        let Some(active) = self.runs.get_mut(&owner) else {
             return Ok(());
         };
         match step {
             Step::New => {
                 active.writing.restart();
                 if active.writing.is_quiet() {
-                    self.planner_does(project);
+                    self.does(owner);
                 }
             }
             Step::Piece(piece) => active.writing.add(piece),
             Step::Cut => {
-                if let Some(id) = active.writing.stored() {
-                    let message = self.store.mark_unfinished(id)?;
-                    self.publish(project, Event::Chat { message });
+                let project = active.project;
+                match (owner, active.writing.stored()) {
+                    (Owner::Planner(_), Some(id)) => {
+                        let message = self.store.mark_unfinished(id)?;
+                        self.publish(project, Event::Chat { message });
+                    }
+                    (Owner::Idea(idea), Some(id)) => self.cut_in_idea(project, idea, id)?,
+                    _ => {}
                 }
             }
         }
         Ok(())
     }
 
-    /// Tells the clients what the planner does now, if it is something else than before.
-    pub(crate) fn planner_does(&mut self, project: ProjectId) {
-        let Some(active) = self.runs.get_mut(&Owner::Planner(project)) else {
+    /// Tells the clients what the planner or an idea's agent does now, if it is something else
+    /// than before.
+    pub(crate) fn does(&mut self, owner: Owner) {
+        let Some(active) = self.runs.get_mut(&owner) else {
             return;
         };
         let running = active.log.running();
@@ -721,35 +751,45 @@ impl State {
         if active.writing.does(running, since)
             && let Some(now) = active.writing.now()
         {
-            self.publish(project, Event::PlannerNow { now });
+            let project = active.project;
+            match owner {
+                Owner::Assignment(_) => {}
+                Owner::Planner(_) => self.publish(project, Event::PlannerNow { now }),
+                Owner::Idea(idea) => self.publish(project, Event::IdeaNow { idea, now }),
+            }
         }
     }
 
-    /// Sends the clients what the planner has written since the last time. Returns how long to
-    /// wait if that was only a moment ago.
-    fn show_text(&mut self, owner: Owner) -> Option<Duration> {
-        let Owner::Planner(project) = owner else {
-            return None;
-        };
+    /// Sends the clients what the planner or an idea's agent has written since the last time.
+    /// Returns how long to wait if that was only a moment ago.
+    pub(crate) fn show_text(&mut self, owner: Owner) -> Option<Duration> {
         let active = self.runs.get_mut(&owner)?;
+        let project = active.project;
         match active.writing.update(Instant::now())? {
             Ok((from, text)) => {
-                self.publish(project, Event::PlannerText { from, text });
+                match owner {
+                    Owner::Assignment(_) => {}
+                    Owner::Planner(_) => self.publish(project, Event::PlannerText { from, text }),
+                    Owner::Idea(idea) => {
+                        self.publish(project, Event::IdeaText { idea, from, text });
+                    }
+                }
                 None
             }
             Err(left) => Some(left),
         }
     }
 
-    /// Keeps what the planner has written of a message that it will not finish.
-    pub(crate) fn keep_unfinished(&mut self, project: ProjectId) -> Result<()> {
-        let active = self.runs.get_mut(&Owner::Planner(project));
+    /// Keeps what the planner or an idea's agent has written of a message that it will not finish.
+    pub(crate) fn keep_unfinished(&mut self, owner: Owner) -> Result<()> {
+        let active = self.runs.get_mut(&owner);
         let Some(text) = active.and_then(|active| active.writing.unfinished()) else {
             return Ok(());
         };
-        let message = self.store.say(project, Speaker::Planner, &text)?;
-        let message = self.store.mark_unfinished(message.id)?;
-        self.publish(project, Event::Chat { message });
+        let id = self.say_for(owner, &text, true)?;
+        if let Some(active) = self.runs.get_mut(&owner) {
+            active.writing.complete(id);
+        }
         Ok(())
     }
 
@@ -766,6 +806,8 @@ impl State {
                 Ok(())
             }
             Owner::Planner(project) => self.announce(project),
+            // Clients do not show it.
+            Owner::Idea(_) => Ok(()),
         }
     }
 

@@ -864,6 +864,19 @@ impl Server {
             }
         }
         loop {
+            match state.start_idea_turn(&self.paths) {
+                Ok(Some(job)) => {
+                    let server = self.clone();
+                    thread::spawn(move || server.run_idea_turn(&job));
+                }
+                Ok(None) => break,
+                Err(error) => {
+                    warn!(%error, "could not start the agent of an idea");
+                    break;
+                }
+            }
+        }
+        loop {
             match state.start_merge(&self.paths) {
                 Ok(Some(job)) => {
                     let server = self.clone();

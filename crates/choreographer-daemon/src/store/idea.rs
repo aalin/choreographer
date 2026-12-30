@@ -3,9 +3,9 @@
 //!
 //! The texts of the agent are cleaned here, so that no way to a client can leave it out.
 
-use super::{Store, asking, now, plan, planner};
+use super::{RunId, Store, asking, now, plan, planner};
 use crate::{Error, Result, text};
-use choreographer_core::assignment::Question;
+use choreographer_core::assignment::{Question, RunEnd};
 use choreographer_core::graph::{Author, Edit};
 use choreographer_core::idea::{
     self, Decision, DecisionId, Draft, Idea, IdeaId, IdeaState, IdeaSummary,
@@ -17,10 +17,11 @@ use choreographer_core::question::{self, Answer, Part, QuestionId};
 use rusqlite::{Connection, OptionalExtension, Row, params};
 use serde_json::Value;
 
-/// With the number of open questions, for [`read_summary`].
+/// With what other tables know about an idea, for [`read_summary`].
 const SUMMARIES: &str = "SELECT *, (SELECT count(*) FROM idea_messages q
         WHERE q.idea_id = ideas.id AND q.asks IS NOT NULL
-            AND NOT EXISTS (SELECT 1 FROM idea_messages WHERE closes = q.id)) AS open_questions
+            AND NOT EXISTS (SELECT 1 FROM idea_messages WHERE closes = q.id)) AS open_questions,
+        EXISTS (SELECT 1 FROM runs WHERE idea_id = ideas.id AND ended_at IS NULL) AS is_working
     FROM ideas";
 
 /// A message that is not stored yet.
@@ -101,6 +102,9 @@ impl Store {
             questions: self.open_idea_questions(project, id)?,
             decisions: self.idea_decisions(project, id)?,
             draft: self.idea_draft(project, id)?,
+            // Only the daemon knows these, see `State::read_idea`.
+            agent_now: None,
+            agent_text: String::new(),
         })
     }
 
@@ -149,6 +153,86 @@ impl Store {
             ..New::by(Speaker::Planner, &text)
         };
         self.add_to_idea(project, id, &message)
+    }
+
+    /// Notes that the agent could not finish a message.
+    pub fn mark_idea_unfinished(&mut self, id: IdeaId, message: i64) -> Result<ChatMessage> {
+        let sql = "UPDATE idea_messages SET unfinished = 1 WHERE idea_id = ?1 AND id = ?2
+                   RETURNING *";
+        let values = [id.0, message];
+        Ok(self.db.query_row(sql, values, planner::read_message)?)
+    }
+
+    /// The open ideas whose agent has something to read and did not fail, oldest first.
+    pub fn waiting_ideas(&self, project: ProjectId) -> Result<Vec<IdeaId>> {
+        let sql = "SELECT id FROM ideas WHERE project_id = ?1 AND is_open AND problem IS NULL
+                       AND EXISTS (SELECT 1 FROM idea_messages
+                           WHERE idea_id = ideas.id AND NOT delivered)
+                   ORDER BY id";
+        let mut query = self.db.prepare(sql)?;
+        let rows = query.query_map([project.0], |row| Ok(IdeaId(row.get(0)?)))?;
+        Ok(rows.collect::<rusqlite::Result<_>>()?)
+    }
+
+    /// The session of the agent, and how many tokens it had after its last completed turn, if that
+    /// is known.
+    pub fn idea_session(&self, id: IdeaId) -> Result<(Option<String>, Option<u64>)> {
+        let sql = "SELECT session, context FROM ideas WHERE id = ?1";
+        Ok(self.db.query_row(sql, [id.0], |row| {
+            let size: Option<i64> = row.get(1)?;
+            Ok((row.get(0)?, size.map(|size| size as u64)))
+        })?)
+    }
+
+    /// Starts a turn of the agent. A new session begins with it, unless the old one goes on.
+    pub fn start_idea_run(
+        &mut self,
+        project: ProjectId,
+        id: IdeaId,
+        goes_on: bool,
+    ) -> Result<RunId> {
+        let transaction = self.db.transaction()?;
+        if !goes_on {
+            let sql = "UPDATE ideas SET session = NULL, context = NULL WHERE id = ?1";
+            transaction.execute(sql, [id.0])?;
+        }
+        let sql = "INSERT INTO runs (planner_of, idea_id, started_at) VALUES (?1, ?2, ?3)";
+        transaction.execute(sql, [project.0, id.0, now()])?;
+        let run = RunId(transaction.last_insert_rowid());
+        transaction.commit()?;
+        Ok(run)
+    }
+
+    /// Ends a turn of the agent, whose session has this size now. Also possible if the idea was
+    /// closed meanwhile.
+    pub fn end_idea_run(
+        &mut self,
+        run: RunId,
+        id: IdeaId,
+        end: &RunEnd,
+        size: Option<u64>,
+        cost_usd: Option<f64>,
+    ) -> Result<()> {
+        let transaction = self.db.transaction()?;
+        transaction.execute(
+            "UPDATE runs SET ended_at = ?2, ending = ?3, cost_usd = ?4 WHERE id = ?1",
+            params![run.0, now(), format!("{end:?}"), cost_usd],
+        )?;
+        let sql = "SELECT crashes FROM ideas WHERE id = ?1";
+        let crashes = transaction.query_row(sql, [id.0], |row| row.get(0))?;
+        let (crashes, is_stuck) = planner::after_turn(crashes, end);
+        let problem = is_stuck.then(|| match end {
+            RunEnd::Failed(reason) => text::clean(reason),
+            _ => "it crashed several times".into(),
+        });
+        let sql = "UPDATE ideas SET crashes = ?2, problem = ?3 WHERE id = ?1";
+        transaction.execute(sql, params![id.0, crashes, problem])?;
+        if *end == RunEnd::Incomplete {
+            let sql = "UPDATE ideas SET context = ?2 WHERE id = ?1";
+            transaction.execute(sql, params![id.0, size.map(|size| size as i64)])?;
+        }
+        transaction.commit()?;
+        Ok(())
     }
 
     /// What no completed turn of the agent has included yet, oldest first.
@@ -412,6 +496,7 @@ impl Store {
     }
 }
 
+/// Adds a message. One from the user wakes the agent after a failure.
 fn add(db: &Connection, id: IdeaId, message: &New<'_>) -> Result<ChatMessage> {
     let text = message.text.trim();
     if text.is_empty() && message.images.is_empty() {
@@ -434,6 +519,10 @@ fn add(db: &Connection, id: IdeaId, message: &New<'_>) -> Result<ChatMessage> {
         message.is_unfinished,
         now()
     ];
+    if message.speaker == Speaker::User {
+        let sql = "UPDATE ideas SET problem = NULL, crashes = 0 WHERE id = ?1";
+        db.execute(sql, [id.0])?;
+    }
     Ok(db.query_row(sql, values, planner::read_message)?)
 }
 
@@ -464,6 +553,8 @@ fn read_summary(row: &Row<'_>) -> rusqlite::Result<IdeaSummary> {
         created_at: row.get("created_at")?,
         changed_at: row.get("changed_at")?,
         open_questions: row.get::<_, i64>("open_questions")? as usize,
+        is_working: row.get("is_working")?,
+        problem: row.get("problem")?,
     })
 }
 

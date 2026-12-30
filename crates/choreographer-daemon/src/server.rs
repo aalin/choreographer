@@ -6,6 +6,7 @@
 use crate::adapted;
 use crate::agent::{AgentEvent, Reader, Role};
 use crate::config::{GlobalConfig, LastValid, ProjectConfig, ProjectConfigs, Provider};
+use crate::idea;
 use crate::images::{self, Attached};
 use crate::instructions::Looked;
 use crate::planner::HANDS_OVER;
@@ -165,6 +166,9 @@ fn recover(store: &mut Store, paths: &Paths) -> Result<()> {
             }
             Owner::Planner(project) => {
                 store.end_planner_run(run, project, &RunEnd::Crashed, None, None)?;
+            }
+            Owner::Idea(idea) => {
+                store.end_idea_run(run, idea, &RunEnd::Crashed, None, None)?;
             }
         }
         warn!(run = run.0, ?owner, "recovered an interrupted run");
@@ -1596,7 +1600,7 @@ impl State {
     }
 
     /// Answers an agent. Its token says who it is, and so what it may do.
-    fn agent_call(&mut self, token: &str, call: AgentCall) -> Result<Reply> {
+    pub(crate) fn agent_call(&mut self, token: &str, call: AgentCall) -> Result<Reply> {
         let mut runs = self.runs.iter();
         let found = runs.find(|(_, active)| active.token == token);
         let (&owner, active) = found.ok_or_else(|| Error("this run has ended".into()))?;
@@ -1632,6 +1636,11 @@ impl State {
                     .into(),
             )),
             (Owner::Planner(project), AgentCall::Plan(call)) => {
+                let text = self.plan_call(project, Author::Planner, Some(run), call)?;
+                Ok(Reply::Text { text })
+            }
+            (Owner::Idea(_), AgentCall::Plan(call)) if idea::may_call(&call) => {
+                let project = active.project;
                 let text = self.plan_call(project, Author::Planner, Some(run), call)?;
                 Ok(Reply::Text { text })
             }
