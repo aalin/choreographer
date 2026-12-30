@@ -1,3 +1,4 @@
+import { useEffect } from "preact/hooks";
 import { PageLink } from "./links";
 import { useLive } from "./live";
 import { Notice } from "./notice";
@@ -13,12 +14,17 @@ export const cardOf = (project: ProjectId) => `project-${project}`;
 type Props = {
   /** Whether the user is there. Otherwise it shows what was known last. */
   isShown: boolean;
+  /** The server has just said which projects there are. */
+  onList: (projects: Project[]) => void;
   onNotPaired: () => void;
 };
 
-export function Projects({ isShown, onNotPaired }: Props) {
+export function Projects({ isShown, onList, onNotPaired }: Props) {
   const [connection, heard] = useLive(null, isShown, onNotPaired);
-  const { projects } = heard;
+  const { projects, last } = heard;
+  useEffect(() => {
+    if (last?.type === "projects") onList(last.projects);
+  }, [last]);
   const now = status(connection, heard);
   const [kind, text] = now;
   return (

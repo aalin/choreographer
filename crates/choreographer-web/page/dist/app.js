@@ -611,6 +611,7 @@ function problemIn(message2) {
 // src/known.ts
 var PREFIX = "known ";
 var LIST = `${PREFIX}projects`;
+var LAST = `${PREFIX}last`;
 var keyOf = (project2) => `${PREFIX}project ${project2}`;
 var PAUSE = 1e3;
 var ANY = void 0;
@@ -655,6 +656,17 @@ function known(project2) {
     sections: isLike(kept.sections, SECTIONS) ? kept.sections : void 0
   };
 }
+function lastOpened() {
+  const { project: project2 } = read(LAST);
+  return Number.isSafeInteger(project2) ? project2 : void 0;
+}
+function keepLastOpened(project2) {
+  try {
+    localStorage.setItem(LAST, JSON.stringify({ project: project2 }));
+  } catch {
+    localStorage.removeItem(LAST);
+  }
+}
 var waiting = /* @__PURE__ */ new Map();
 var timer;
 function write() {
@@ -676,6 +688,7 @@ function keep(project2, { projects, project: one, overview, sections }) {
     if (!projects) return;
     waiting.set(LIST, { projects });
     const keys = /* @__PURE__ */ new Set([LIST, ...projects.map(({ id }) => keyOf(id))]);
+    if (projects.some(({ id }) => id === lastOpened())) keys.add(LAST);
     forget((key2) => !keys.has(key2));
   } else {
     waiting.set(keyOf(project2), { project: one, overview, sections });
@@ -915,9 +928,31 @@ function watchView(view, onChange) {
     view.removeEventListener("scroll", update);
   };
 }
+var TEXT_FIELDS = "textarea, input:not([type=radio], [type=checkbox])";
 function useIsKeyboardOpen() {
   const [isOpen, setOpen] = s2(false);
-  y2(() => window.visualViewport ? watchView(window.visualViewport, setOpen) : void 0, []);
+  y2(() => {
+    const view = window.visualViewport;
+    if (!view) return;
+    let full2 = { width: view.width, height: view.height };
+    const update = (event) => {
+      const isWriting = !!document.activeElement?.matches(TEXT_FIELDS);
+      const isResized = event?.type === "resize" && !isWriting;
+      if (isResized || view.width !== full2.width || view.height > full2.height) {
+        full2 = { width: view.width, height: view.height };
+      }
+      setOpen(isWriting && view.height < full2.height - SMALLEST);
+    };
+    const onFocus = () => setTimeout(update);
+    view.addEventListener("resize", update);
+    document.addEventListener("focusin", onFocus);
+    document.addEventListener("focusout", onFocus);
+    return () => {
+      view.removeEventListener("resize", update);
+      document.removeEventListener("focusin", onFocus);
+      document.removeEventListener("focusout", onFocus);
+    };
+  }, []);
   return isOpen;
 }
 function useKeyboard(ref) {
@@ -1223,7 +1258,7 @@ function Places({ stops: stops2, current: current2, card: card4, onArrive, child
   };
   const goTo2 = (place4, speed) => {
     const stop4 = stops2[place4];
-    if (!stop4) return;
+    if (!stop4) return moveTo(goal.current);
     moveTo(place4, speed);
     goBeside(stop4.route);
   };
@@ -1245,7 +1280,7 @@ function Places({ stops: stops2, current: current2, card: card4, onArrive, child
   d2(() => {
     const element = all2.current;
     let from = 0;
-    const last = () => moving2.current.isGrowing ? 1 : newest3.current.stops.length - 1;
+    const last = () => moving2.current.isGrowing ? 1 : Math.max(0, newest3.current.stops.length - 1);
     const stop4 = follow(element, {
       axis: "x",
       isOurs: (target, _way, isMouse, start) => {
@@ -4654,9 +4689,12 @@ var empty = "projects_empty";
 
 // src/projects.tsx
 var cardOf = (project2) => `project-${project2}`;
-function Projects({ isShown, onNotPaired }) {
+function Projects({ isShown, onList, onNotPaired }) {
   const [connection, heard] = useLive(null, isShown, onNotPaired);
-  const { projects } = heard;
+  const { projects, last } = heard;
+  y2(() => {
+    if (last?.type === "projects") onList(last.projects);
+  }, [last]);
   const now2 = status(connection, heard);
   const [kind3, text4] = now2;
   return /* @__PURE__ */ a3("main", { class: page6, children: [
@@ -4807,10 +4845,12 @@ function App() {
     if (!paired) forgetAll();
   }, [paired]);
   const route = useRoute();
-  const [last, setLast] = s2(route.project);
+  const [last, setLast] = s2(() => route.project ?? (paired ? lastOpened() : void 0));
   d2(() => {
-    if (route.project !== void 0) setLast(route.project);
-  }, [route.project]);
+    if (!paired || route.project === void 0) return;
+    setLast(route.project);
+    keepLastOpened(route.project);
+  }, [route.project, paired]);
   const current2 = placeOf(route);
   const project2 = route.project ?? last;
   const [arrived, setArrived] = s2({ place: current2, project: project2 });
@@ -4819,6 +4859,9 @@ function App() {
   if (!paired) return /* @__PURE__ */ a3(Pairing, { onPaired: () => setPaired(true) });
   const onNotPaired = () => setPaired(false);
   const isOpen = current2 > 0;
+  const onList = (projects) => {
+    if (!isOpen && !projects.some(({ id }) => id === last)) setLast(void 0);
+  };
   const stops2 = project2 === void 0 ? [] : PLACES.map(({ name: name4, routeIn }, place4) => ({
     name: name4,
     route: routeIn(project2),
@@ -4833,7 +4876,7 @@ function App() {
       card: project2 === void 0 ? void 0 : cardOf(project2),
       onArrive: (place4) => setArrived({ place: place4, project: project2 }),
       children: [
-        /* @__PURE__ */ a3(Place, { isCurrent: !isOpen, children: /* @__PURE__ */ a3(Projects, { isShown: arrived.place === 0, onNotPaired }) }),
+        /* @__PURE__ */ a3(Place, { isCurrent: !isOpen, children: /* @__PURE__ */ a3(Projects, { isShown: arrived.place === 0, onList, onNotPaired }) }),
         project2 !== void 0 && /* @__PURE__ */ a3(
           ProjectPage,
           {

@@ -141,7 +141,8 @@ export function Places({ stops, current, card, onArrive, children }: Props) {
   };
   const goTo = (place: number, speed?: number) => {
     const stop = stops[place];
-    if (!stop) return;
+    // The project can be gone while a finger pulls.
+    if (!stop) return moveTo(goal.current);
     moveTo(place, speed);
     goBeside(stop.route);
   };
@@ -168,7 +169,7 @@ export function Places({ stops, current, card, onArrive, children }: Props) {
   useLayoutEffect(() => {
     const element = all.current!;
     let from = 0;
-    const last = () => (moving.current!.isGrowing ? 1 : newest.current.stops.length - 1);
+    const last = () => (moving.current!.isGrowing ? 1 : Math.max(0, newest.current.stops.length - 1));
     const stop = follow(element, {
       axis: "x",
       isOurs: (target, _way, isMouse, start) => {

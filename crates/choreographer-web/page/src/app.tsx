@@ -3,7 +3,7 @@ import { useEffect, useLayoutEffect, useState } from "preact/hooks";
 // First, so that it comes before the modules in the result.
 import "./base.css";
 import { isPaired } from "./api";
-import { forgetAll } from "./known";
+import { forgetAll, keepLastOpened, lastOpened } from "./known";
 import { Pairing } from "./pairing";
 import { type Count, Place, Places } from "./places";
 import { ProjectPage } from "./project";
@@ -11,7 +11,7 @@ import { cardOf, Projects } from "./projects";
 import { type Route, useRoute } from "./route";
 import { reactToTouches } from "./touched";
 import { Unreached } from "./unreached";
-import type { ProjectId } from "./types";
+import type { Project, ProjectId } from "./types";
 import { isCopy, startWorker } from "./worker";
 
 /** All places in their order. Each has a stop in the bar, and a `Place` in the page. */
@@ -29,10 +29,12 @@ function App() {
   }, [paired]);
   const route = useRoute();
   // The stops lead to the project that was opened last.
-  const [last, setLast] = useState(route.project);
+  const [last, setLast] = useState(() => route.project ?? (paired ? lastOpened() : undefined));
   useLayoutEffect(() => {
-    if (route.project !== undefined) setLast(route.project);
-  }, [route.project]);
+    if (!paired || route.project === undefined) return;
+    setLast(route.project);
+    keepLastOpened(route.project);
+  }, [route.project, paired]);
   const current = placeOf(route);
   const project = route.project ?? last;
   // Only where the user has arrived is the page connected, because opening a project can start work.
@@ -43,6 +45,9 @@ function App() {
 
   const onNotPaired = () => setPaired(false);
   const isOpen = current > 0;
+  const onList = (projects: Project[]) => {
+    if (!isOpen && !projects.some(({ id }) => id === last)) setLast(undefined);
+  };
   const stops = project === undefined
     ? []
     : PLACES.map(({ name, routeIn }, place) => ({
@@ -59,7 +64,7 @@ function App() {
       onArrive={(place) => setArrived({ place, project })}
     >
       <Place isCurrent={!isOpen}>
-        <Projects isShown={arrived.place === 0} onNotPaired={onNotPaired} />
+        <Projects isShown={arrived.place === 0} onList={onList} onNotPaired={onNotPaired} />
       </Place>
       {project !== undefined && (
         <ProjectPage
