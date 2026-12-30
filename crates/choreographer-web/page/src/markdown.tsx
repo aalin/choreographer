@@ -3,7 +3,7 @@ import type { Block, Inline } from "./types";
 
 /** A text in Markdown, which the server has parsed. */
 export function Markdown({ blocks }: { blocks: Block[] }) {
-  return <div class={styles.markdown}>{blocks.map(drawBlock)}</div>;
+  return <div class={`can-select ${styles.markdown}`}>{blocks.map(drawBlock)}</div>;
 }
 
 // The parts of a text never move, so their places are good keys.

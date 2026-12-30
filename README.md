@@ -121,6 +121,8 @@ The page of an open project shows, in the same words as the TUI:
 
 For a question, choose an option and add a comment if you like, or write your own answer. If several questions belong together, answer all of them and send them at once. What you have not sent stays when the browser loads the page again, until you close its tab. You can also dismiss a question of the planner.
 
+It works like an app: pull a sheet down to close it, or go back with the gesture of your phone, which closes the sheet first and then the project. What you opened before is there at once, gray until the page is connected, and you can only decide after that.
+
 The page changes by itself while it is open, and is up to date again after your phone was asleep. For a stopped project, it only shows the state.
 
 Do this once:

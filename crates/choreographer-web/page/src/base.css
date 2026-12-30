@@ -3,6 +3,8 @@
 
 :root {
   color-scheme: light dark;
+  /* The text size that the user has set. A browser that zooms the page for it says 1 here. */
+  font-size: calc(100% * env(preferred-text-scale, 1));
   --ground: light-dark(#e9eefa, #16182a);
   --sheet: light-dark(#ffffff, #212540);
   --raised: light-dark(#e3e9f8, #30365a);
@@ -44,11 +46,15 @@
 * {
   margin: 0;
   -webkit-tap-highlight-color: transparent;
+  /* Scrolling, but no zoom, not even by accident. */
+  touch-action: pan-x pan-y;
 }
 
+/* Pulling down neither loads the page again nor moves all of it. */
 html,
 body {
   height: 100%;
+  overscroll-behavior: none;
 }
 
 /* Each page scrolls inside, so that its title and its buttons stay in place. */
@@ -60,6 +66,20 @@ body {
   overflow-wrap: anywhere;
   -webkit-text-size-adjust: 100%;
   text-size-adjust: 100%;
+  /* It is an app: labels are no texts to copy. */
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-touch-callout: none;
+}
+
+/* What somebody may want to copy, or writes. The same as in `touched.ts`. */
+.can-select,
+code,
+input,
+textarea {
+  -webkit-user-select: text;
+  user-select: text;
+  -webkit-touch-callout: default;
 }
 
 h1,
@@ -83,13 +103,14 @@ a {
 }
 
 a,
-button {
-  touch-action: manipulation;
+button,
+summary,
+label {
   transition: transform 0.12s;
 }
 
-a:active,
-button:active:not(:disabled) {
+/* From `touched.ts`, as soon as a finger is on it. */
+[data-touched] {
   transform: scale(0.96);
 }
 

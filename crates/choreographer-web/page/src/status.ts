@@ -67,11 +67,20 @@ export function nameOf(project: Project): string {
 export type Status = [Kind, string];
 
 export function status(connection: Connection, { last, project, projects }: Heard): Status {
-  const isOld = project || projects ? " What you see may be old." : "";
+  const isKnown = project || projects;
+  const isOld = isKnown ? " What you see may be old." : "";
   if (connection === "lost") return ["bad", `Not connected.${isOld} Trying again...`];
-  if (connection !== "connected" || !last || isOpening(last)) return ["quiet", "Connecting..."];
+  if (connection !== "connected" || !last || isOpening(last)) {
+    // Short, because it is next to a title.
+    return ["quiet", isKnown ? "Connecting... This may be old." : "Connecting..."];
+  }
   const problem = problemIn(last);
   return problem ? [problem[0], `${problem[1]}${isOld}`] : ["good", "Connected"];
+}
+
+/** Whether nothing is known yet, but the server will still say it. */
+export function isEmpty({ last, projects, overview, sections }: Heard): boolean {
+  return !projects && !overview && !sections && !(last && problemIn(last));
 }
 
 /** Whether the server has the project, but does not know yet what is in it. */

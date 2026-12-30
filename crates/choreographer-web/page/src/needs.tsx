@@ -34,7 +34,8 @@ function NeedCard({ card, to }: { card: Card; to: Route | undefined }) {
   const content = (
     <>
       <p class={styles.kind}>{isDecided ? `✓ ${result}` : `${need.symbol} ${need.words}`}</p>
-      <h3>{need.title}</h3>
+      {/* A note about the project is often an error. */}
+      <h3 class={need.about ? undefined : "can-select"}>{need.title}</h3>
     </>
   );
   const look = isDecided ? `${styles.open} ${styles.decided}` : to ? styles.open : styles.flat;

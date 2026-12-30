@@ -1,0 +1,114 @@
+// What this device has seen last, so that a page is there at once. It may be old, and nobody can
+// decide on it. The texts of questions are not kept, only their titles.
+
+import { isPaired } from "./api";
+import { STATES } from "./status";
+import type { Overview, Project, ProjectId, Section } from "./types";
+
+const PREFIX = "known ";
+const LIST = `${PREFIX}projects`;
+const keyOf = (project: ProjectId) => `${PREFIX}project ${project}`;
+/** Much can change at once, and writing takes time. */
+const PAUSE = 1_000;
+
+export type Known = {
+  projects?: Project[];
+  project?: Project;
+  overview?: Overview;
+  sections?: Section[];
+};
+
+// What the page draws of each. An entry without it is damaged, or of an older page.
+const PROJECT = { id: 0, path: "", state: "", runs: 0, max_workers: 0 };
+const OVERVIEW = {
+  needs: [{ symbol: "", words: "", title: "" }],
+  agents: [{ symbol: "", name: "", does: "" }],
+};
+const ITEM = { symbol: "", title: "", words: "" };
+const SECTIONS = [{ key: "", title: "", open: [ITEM], finished: [ITEM] }];
+
+function isLike(value: unknown, sample: unknown): boolean {
+  if (Array.isArray(sample)) return Array.isArray(value) && value.every((one) => isLike(one, sample[0]));
+  if (typeof sample !== "object" || sample === null) return typeof value === typeof sample;
+  if (typeof value !== "object" || value === null) return false;
+  return Object.entries(sample).every(([key, one]) => isLike((value as Record<string, unknown>)[key], one));
+}
+
+const isProject = (value: unknown): value is Project =>
+  isLike(value, PROJECT) && Object.hasOwn(STATES, (value as Project).state);
+
+function read(key: string): Record<string, unknown> {
+  try {
+    const value: unknown = JSON.parse(localStorage.getItem(key) ?? "{}");
+    return typeof value === "object" && value !== null ? (value as Record<string, unknown>) : {};
+  } catch {
+    return {};
+  }
+}
+
+/** What is known of a project, or of the list of all. */
+export function known(project: ProjectId | null): Known {
+  write();
+  const { projects } = read(LIST);
+  const list = Array.isArray(projects) && projects.every(isProject) ? projects : undefined;
+  if (project === null) return { projects: list };
+  const kept = read(keyOf(project));
+  // The list is newer, or it has a project that was never opened.
+  const listed = list?.find((one) => one.id === project);
+  const found = listed ?? (isProject(kept.project) && kept.project.id === project ? kept.project : undefined);
+  if (!found) return {};
+  return {
+    project: found,
+    overview: isLike(kept.overview, OVERVIEW) ? (kept.overview as Overview) : undefined,
+    sections: isLike(kept.sections, SECTIONS) ? (kept.sections as Section[]) : undefined,
+  };
+}
+
+const waiting = new Map<string, Known>();
+let timer: number | undefined;
+
+function write() {
+  clearTimeout(timer);
+  timer = undefined;
+  // The device can have been removed meanwhile.
+  if (isPaired()) {
+    for (const [key, value] of waiting) {
+      try {
+        localStorage.setItem(key, JSON.stringify(value));
+      } catch {
+        // The storage is full. An older entry would be worse than none.
+        localStorage.removeItem(key);
+      }
+    }
+  }
+  waiting.clear();
+}
+
+/** Keeps what the server has just said. */
+export function keep(project: ProjectId | null, { projects, project: one, overview, sections }: Known) {
+  if (project === null) {
+    if (!projects) return;
+    waiting.set(LIST, { projects });
+    const keys = new Set([LIST, ...projects.map(({ id }) => keyOf(id))]);
+    forget((key) => !keys.has(key));
+  } else {
+    waiting.set(keyOf(project), { project: one, overview, sections });
+  }
+  timer ??= setTimeout(write, PAUSE);
+}
+
+function forget(isGone: (key: string) => boolean) {
+  for (const key of [...waiting.keys(), ...Object.keys(localStorage)]) {
+    if (!key.startsWith(PREFIX) || !isGone(key)) continue;
+    waiting.delete(key);
+    localStorage.removeItem(key);
+  }
+}
+
+/** For a device that is not connected any more. */
+export function forgetAll() {
+  forget(() => true);
+}
+
+// Phones end a page in the background without a word.
+document.addEventListener("visibilitychange", () => document.visibilityState === "hidden" && write());

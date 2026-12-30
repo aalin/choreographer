@@ -6,14 +6,6 @@
   margin: 0 auto;
   overflow-y: auto;
   overscroll-behavior: contain;
-  animation: appear 0.26s ease-out;
-}
-
-@keyframes appear {
-  from {
-    transform: scale(1.12);
-    opacity: 0;
-  }
 }
 
 .title {
@@ -24,8 +16,21 @@
   background: var(--ground);
 }
 
-.title h1 {
+.line {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 1rem;
+}
+
+.line h1 {
+  flex: none;
   font-size: 1.875rem;
+}
+
+.line p {
+  font-size: 0.9375rem;
+  text-align: right;
 }
 
 /* A few are close to the thumb, and many begin at the top. */

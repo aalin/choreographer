@@ -33,6 +33,16 @@ export type Decide = (
   carryOut: () => Promise<string | undefined>,
 ) => Promise<string | undefined>;
 
+/** For the hand, where the browser can do it. Nothing else vibrates. */
+const SENT = 25;
+const FAILED = [40, 70, 40];
+
+async function feel(carryOut: () => Promise<string | undefined>): Promise<string | undefined> {
+  const failed = await carryOut();
+  navigator.vibrate?.(failed === undefined ? SENT : FAILED);
+  return failed;
+}
+
 const sleep = (time: number) => new Promise((resolve) => setTimeout(resolve, time));
 
 /** The cards of NEEDS YOU, and what decides about them. */
@@ -42,13 +52,13 @@ export function useDecided(needs: Need[]): [Card[], Decide] {
     const index = needs.findIndex((need) => need.about && isSame(need.about, about));
     const need = needs[index];
     // It can be decided without a card, such as a question of paused work.
-    if (!need) return carryOut();
+    if (!need) return feel(carryOut);
     const key = keyOf(need);
     const others = (all: Decided[]) => all.filter((one) => one.key !== key);
     const enter = (phase: Phase) =>
       setDecided((all) => [...others(all), { key, need, index, result, phase }]);
     enter("sending");
-    const failed = await carryOut();
+    const failed = await feel(carryOut);
     if (failed !== undefined) {
       setDecided(others);
       return failed;

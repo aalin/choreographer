@@ -1,8 +1,9 @@
 // The live connection to the server: one long response, in the format of server-sent events.
 // `EventSource` cannot send the secret, so this reads it with `fetch`.
 
-import { useEffect, useReducer, useState } from "preact/hooks";
+import { useEffect, useLayoutEffect, useReducer, useState } from "preact/hooks";
 import { NotPaired, request, send } from "./api";
+import { keep, known } from "./known";
 import type { Live, OpenQuestion, Overview, Project, ProjectId, Section, ToPage } from "./types";
 
 export type Connection = "connecting" | "connected" | "lost" | "not_paired";
@@ -13,7 +14,10 @@ const LONGEST_WAIT = 5_000;
 
 /** The newest of each part, because several messages can arrive before the page is drawn again. */
 export type Heard = {
-  /** The newest message, except for questions and tasks: they say nothing about the connection. */
+  /**
+   * The newest message, except for questions and tasks: they say nothing about the connection. As
+   * long as there is none, everything else is only what this device has seen before.
+   */
   last?: ToPage;
   projects?: Project[];
   project?: Project;
@@ -22,7 +26,8 @@ export type Heard = {
   sections?: Section[];
 };
 
-function add(heard: Heard, message: ToPage): Heard {
+function add(heard: Heard, message: ToPage | "nothing"): Heard {
+  if (message === "nothing") return { ...heard, last: undefined };
   switch (message.type) {
     case "questions":
       return { ...heard, questions: message.questions };
@@ -40,21 +45,31 @@ function add(heard: Heard, message: ToPage): Heard {
   }
 }
 
-/** What the server says about a project, or about the list of all, for as long as it is shown. */
+/** What the server says about a project, or about the list of all, while `isShown`. */
 export function useLive(
   project: ProjectId | null,
+  isShown: boolean,
   onNotPaired: () => void,
 ): [Connection, Heard] {
   const [connection, setConnection] = useState<Connection>("connecting");
-  const [heard, hear] = useReducer(add, {});
-  useEffect(
-    () =>
-      connect(project, hear, (connection) => {
-        setConnection(connection);
-        if (connection === "not_paired") onNotPaired();
-      }),
-    [project],
-  );
+  const [heard, hear] = useReducer(add, project, (project): Heard => known(project));
+  // Before it is drawn, so that nothing old looks new when it is shown again.
+  useLayoutEffect(() => {
+    if (!isShown) return;
+    setConnection("connecting");
+    hear("nothing");
+  }, [project, isShown]);
+  useEffect(() => {
+    if (!isShown) return;
+    return connect(project, hear, (connection) => {
+      setConnection(connection);
+      if (connection === "not_paired") onNotPaired();
+    });
+  }, [project, isShown]);
+  const { last } = heard;
+  useEffect(() => {
+    if (last?.type === "project" || last?.type === "projects") keep(project, heard);
+  }, [heard]);
   return [connection, heard];
 }
 
@@ -109,6 +124,11 @@ function connect(
     if (isOver) return false;
     onConnection("connected");
     onMessage(answer);
+    // Perhaps the project is gone. Then nothing of it is kept.
+    if (answer.type === "failed") {
+      const list = await send({ type: "list_projects" });
+      if (list.type === "projects") keep(null, list);
+    }
     return answer.type === "project";
   };
 

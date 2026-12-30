@@ -133,7 +133,7 @@ export function QuestionSheet(props: Props) {
   );
   const actions = (
     <>
-      <p key="problem" class={COLORS.bad} role="alert">{problem}</p>
+      <p key="problem" class={`can-select ${COLORS.bad}`} role="alert">{problem}</p>
       {isOver ? <p key="over" role="status">{notice}</p> : buttons}
     </>
   );

@@ -6,23 +6,20 @@ import { addressOf, goTo, goUpTo, type Route } from "./route";
 type Props = {
   to: Route;
   class: string;
-  /** Before it goes there, with the link. */
-  onOpen?: (link: HTMLElement) => void;
   children: ComponentChildren;
 };
 
 /** To something below what is shown now. */
-export function PageLink({ to, class: name, onOpen, children }: Props) {
-  const open = (event: MouseEvent & { currentTarget: HTMLElement }) => {
+export function PageLink({ to, class: name, children }: Props) {
+  const open = (event: Event) => {
     event.preventDefault();
-    onOpen?.(event.currentTarget);
     goTo(to);
   };
   return <a class={name} href={addressOf(to)} onClick={open}>{children}</a>;
 }
 
 /** To what is above. */
-export function BackLink({ to, class: name, children }: Omit<Props, "onOpen">) {
+export function BackLink({ to, class: name, children }: Props) {
   const open = (event: Event) => {
     event.preventDefault();
     goUpTo(to);

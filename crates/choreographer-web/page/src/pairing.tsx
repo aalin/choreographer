@@ -35,7 +35,7 @@ export function Pairing({ onPaired }: { onPaired: () => void }) {
           required
         />
         <button class={keys.go} type="submit">Connect this device</button>
-        <p class={`${styles.problem} ${COLORS.bad}`} role="alert">{problem}</p>
+        <p class={`can-select ${styles.problem} ${COLORS.bad}`} role="alert">{problem}</p>
       </form>
     </main>
   );

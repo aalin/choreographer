@@ -1,65 +1,50 @@
-.sheet {
+/* It covers the page, also while the sheet slides away and it is no open dialog any more. */
+.place {
   position: fixed;
+  z-index: 10;
+  inset: 0;
+  display: block;
+  width: 100%;
+  max-width: none;
+  height: 100%;
+  max-height: none;
+  padding: 0;
+  border: 0;
+  overflow: clip;
+  color: inherit;
+  background: none;
+}
+
+.place::backdrop {
+  display: none;
+}
+
+/* The next touch is for the page. */
+.leaving {
+  pointer-events: none;
+}
+
+/* Not the backdrop of the dialog, because a script cannot make that lighter with the finger. */
+.shade {
+  position: absolute;
+  inset: 0;
+  background: var(--shade);
+}
+
+.sheet {
+  position: absolute;
   top: calc(var(--safe-top) + 4px);
   right: 0;
   bottom: 0;
   left: 0;
-  width: 100%;
-  max-width: var(--column);
-  height: auto;
-  max-height: none;
-  margin: 0 auto;
-  padding: 0;
-  border: 0;
-  border-radius: 26px 26px 0 0;
-  overflow: hidden;
-  color: var(--text);
-  background: var(--sheet);
-  animation: rise 0.42s var(--ease);
-}
-
-/* Not on the element itself, or it would be there while it is closed. */
-.sheet[open] {
   display: flex;
   flex-direction: column;
-}
-
-.sheet::backdrop {
-  background: var(--shade);
-  animation: darken 0.3s;
-}
-
-/* From where the finger has pulled it. */
-.leaving {
-  animation: sink 0.24s ease-in forwards;
-}
-
-.leaving::backdrop {
-  animation: lighten 0.22s forwards;
-}
-
-@keyframes rise {
-  from {
-    transform: translateY(100%);
-  }
-}
-
-@keyframes sink {
-  to {
-    transform: translateY(100%);
-  }
-}
-
-@keyframes darken {
-  from {
-    opacity: 0;
-  }
-}
-
-@keyframes lighten {
-  to {
-    opacity: 0;
-  }
+  max-width: var(--column);
+  margin: 0 auto;
+  border-radius: 26px 26px 0 0;
+  overflow: clip;
+  color: var(--text);
+  background: var(--sheet);
 }
 
 .head {
@@ -71,8 +56,6 @@
   padding: 1.05rem 0.75rem 0.35rem 1.25rem;
   cursor: grab;
   touch-action: none;
-  user-select: none;
-  -webkit-user-select: none;
 }
 
 .head::before {
