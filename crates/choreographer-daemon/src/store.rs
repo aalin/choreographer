@@ -5,6 +5,7 @@ mod approval;
 mod asking;
 mod fit;
 mod history;
+mod idea;
 mod images;
 mod limits;
 mod pause;
@@ -383,6 +384,7 @@ const MIGRATIONS: &[&str] = &[
     ALTER TABLE assignments ADD COLUMN paused_by TEXT CHECK (paused_by IN ('user', 'planner'));
     ALTER TABLE assignments ADD COLUMN pause_reason TEXT;
 ",
+    include_str!("store/ideas.sql"),
 ];
 
 const ALREADY_ANSWERED: &str = "this question was already answered";

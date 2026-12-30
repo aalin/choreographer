@@ -1,0 +1,715 @@
+//! Ideas with their conversation, questions, decisions and draft. All functions name the project,
+//! and refuse an idea of another one. Only an open idea can change.
+//!
+//! The texts of the agent are cleaned here, so that no way to a client can leave it out.
+
+use super::{Store, asking, now, plan, planner};
+use crate::{Error, Result, text};
+use choreographer_core::assignment::Question;
+use choreographer_core::graph::{Author, Edit};
+use choreographer_core::idea::{
+    self, Decision, DecisionId, Draft, Idea, IdeaId, IdeaState, IdeaSummary,
+};
+use choreographer_core::image::Image;
+use choreographer_core::project::ProjectId;
+use choreographer_core::protocol::{ChatMessage, Speaker};
+use choreographer_core::question::{self, Answer, Part, QuestionId};
+use rusqlite::{Connection, OptionalExtension, Row, params};
+use serde_json::Value;
+
+/// With the number of open questions, for [`read_summary`].
+const SUMMARIES: &str = "SELECT *, (SELECT count(*) FROM idea_messages q
+        WHERE q.idea_id = ideas.id AND q.asks IS NOT NULL
+            AND NOT EXISTS (SELECT 1 FROM idea_messages WHERE closes = q.id)) AS open_questions
+    FROM ideas";
+
+/// A message that is not stored yet.
+struct New<'a> {
+    speaker: Speaker,
+    text: &'a str,
+    /// The agent needs no turn to read it.
+    is_known: bool,
+    asks: &'a [Part],
+    closes: Option<QuestionId>,
+    images: &'a [Image],
+    is_unfinished: bool,
+}
+
+impl<'a> New<'a> {
+    fn by(speaker: Speaker, text: &'a str) -> Self {
+        Self {
+            speaker,
+            text,
+            is_known: speaker == Speaker::Planner,
+            asks: &[],
+            closes: None,
+            images: &[],
+            is_unfinished: false,
+        }
+    }
+}
+
+impl Store {
+    /// Starts an idea with the first message of the user.
+    pub fn start_idea(
+        &mut self,
+        project: ProjectId,
+        text: &str,
+        images: &[Image],
+    ) -> Result<IdeaId> {
+        let mut title = idea::title(text);
+        if title.is_empty() {
+            title = images.first().map_or("", |image| &image.name).into();
+        }
+        let transaction = self.db.transaction()?;
+        transaction.execute(
+            "INSERT INTO ideas (project_id, title, created_at, changed_at) VALUES (?1, ?2, ?3, ?3)",
+            params![project.0, title, now()],
+        )?;
+        let id = IdeaId(transaction.last_insert_rowid());
+        let message = New {
+            images,
+            ..New::by(Speaker::User, text)
+        };
+        add(&transaction, id, &message)?;
+        transaction.commit()?;
+        Ok(id)
+    }
+
+    /// All ideas of a project in short form, oldest first.
+    pub fn ideas(&self, project: ProjectId) -> Result<Vec<IdeaSummary>> {
+        let sql = format!("{SUMMARIES} WHERE project_id = ?1 ORDER BY id");
+        let mut query = self.db.prepare(&sql)?;
+        let rows = query.query_map([project.0], read_summary)?;
+        Ok(rows.collect::<rusqlite::Result<_>>()?)
+    }
+
+    pub fn idea_summary(&self, project: ProjectId, id: IdeaId) -> Result<IdeaSummary> {
+        let sql = format!("{SUMMARIES} WHERE project_id = ?1 AND id = ?2");
+        let found = self
+            .db
+            .query_row(&sql, [project.0, id.0], read_summary)
+            .optional()?;
+        found.ok_or_else(|| Error(format!("there is no idea {} in this project", id.0)))
+    }
+
+    /// Everything about an idea, and whether its draft still fits the newest graph.
+    pub fn idea(&mut self, project: ProjectId, id: IdeaId) -> Result<Idea> {
+        Ok(Idea {
+            summary: self.idea_summary(project, id)?,
+            messages: self.idea_messages(id, false)?,
+            questions: self.open_idea_questions(project, id)?,
+            decisions: self.idea_decisions(project, id)?,
+            draft: self.idea_draft(project, id)?,
+        })
+    }
+
+    /// Ends the discussion for the user. A planned idea stays planned, also if it was opened again.
+    pub fn close_idea(&mut self, project: ProjectId, id: IdeaId) -> Result<()> {
+        self.set_open(project, id, false)
+    }
+
+    pub fn reopen_idea(&mut self, project: ProjectId, id: IdeaId) -> Result<()> {
+        self.set_open(project, id, true)
+    }
+
+    fn set_open(&mut self, project: ProjectId, id: IdeaId, is_open: bool) -> Result<()> {
+        self.idea_summary(project, id)?;
+        let sql = "UPDATE ideas SET is_open = ?2, changed_at = ?3 WHERE id = ?1 AND is_open <> ?2";
+        self.db.execute(sql, params![id.0, is_open, now()])?;
+        Ok(())
+    }
+
+    /// Adds a message of the user.
+    pub fn tell_idea(
+        &mut self,
+        project: ProjectId,
+        id: IdeaId,
+        text: &str,
+        images: &[Image],
+    ) -> Result<ChatMessage> {
+        let message = New {
+            images,
+            ..New::by(Speaker::User, text)
+        };
+        self.add_to_idea(project, id, &message)
+    }
+
+    /// Adds a message of the agent. `is_unfinished` says that it was interrupted.
+    pub fn say_in_idea(
+        &mut self,
+        project: ProjectId,
+        id: IdeaId,
+        text: &str,
+        is_unfinished: bool,
+    ) -> Result<ChatMessage> {
+        let text = text::clean(text);
+        let message = New {
+            is_unfinished,
+            ..New::by(Speaker::Planner, &text)
+        };
+        self.add_to_idea(project, id, &message)
+    }
+
+    /// What no completed turn of the agent has included yet, oldest first.
+    pub fn unread_of_idea(&self, project: ProjectId, id: IdeaId) -> Result<Vec<ChatMessage>> {
+        self.idea_summary(project, id)?;
+        self.idea_messages(id, true)
+    }
+
+    /// Notes that a completed turn of the agent has included all messages up to `last`.
+    pub fn set_idea_delivered(&mut self, project: ProjectId, id: IdeaId, last: i64) -> Result<()> {
+        self.idea_summary(project, id)?;
+        let sql = "UPDATE idea_messages SET delivered = 1 WHERE idea_id = ?1 AND id <= ?2";
+        self.db.execute(sql, params![id.0, last])?;
+        Ok(())
+    }
+
+    /// The questions of an idea that wait for the user, oldest first.
+    pub fn open_idea_questions(&self, project: ProjectId, id: IdeaId) -> Result<Vec<Question>> {
+        self.idea_summary(project, id)?;
+        let sql = "SELECT id, asks FROM idea_messages q
+                   WHERE idea_id = ?1 AND asks IS NOT NULL
+                       AND NOT EXISTS (SELECT 1 FROM idea_messages WHERE closes = q.id)
+                   ORDER BY id";
+        let mut query = self.db.prepare(sql)?;
+        let rows = query.query_map([id.0], |row| {
+            let asks: String = row.get(1)?;
+            Ok(Question::new(QuestionId(row.get(0)?), asking::parse(&asks)))
+        })?;
+        Ok(rows.collect::<rusqlite::Result<_>>()?)
+    }
+
+    /// Asks the user something, unless too much of this idea waits for them already.
+    pub fn ask_in_idea(
+        &mut self,
+        project: ProjectId,
+        id: IdeaId,
+        parts: &[Part],
+    ) -> Result<ChatMessage> {
+        let parts: Vec<Part> = cleaned(parts);
+        question::check(&parts).map_err(Error)?;
+        asking::check_count(&self.open_idea_questions(project, id)?)?;
+        let text = question::describe(&parts, "The planner");
+        let message = New {
+            asks: &parts,
+            ..New::by(Speaker::Planner, &text)
+        };
+        self.add_to_idea(project, id, &message)
+    }
+
+    /// Answers all parts of an open question.
+    pub fn answer_idea(
+        &mut self,
+        project: ProjectId,
+        id: IdeaId,
+        question: QuestionId,
+        answers: &[Answer],
+    ) -> Result<ChatMessage> {
+        let parts = self.open_idea_question(project, id, question)?.parts;
+        let text = question::write(&parts, answers).map_err(Error)?;
+        let message = New {
+            closes: Some(question),
+            ..New::by(Speaker::User, &text)
+        };
+        self.add_to_idea(project, id, &message)
+    }
+
+    /// Closes an open question for the user without an answer. The agent reads about it.
+    pub fn dismiss_in_idea(
+        &mut self,
+        project: ProjectId,
+        id: IdeaId,
+        question: QuestionId,
+    ) -> Result<ChatMessage> {
+        let text = asking::dismissed(&self.open_idea_question(project, id, question)?);
+        let message = New {
+            closes: Some(question),
+            ..New::by(Speaker::Event, &text)
+        };
+        self.add_to_idea(project, id, &message)
+    }
+
+    /// Takes an open question back for the agent, which needs no turn to read about it.
+    pub fn withdraw_in_idea(
+        &mut self,
+        project: ProjectId,
+        id: IdeaId,
+        question: QuestionId,
+    ) -> Result<ChatMessage> {
+        let text = asking::withdrawn(&self.open_idea_question(project, id, question)?);
+        let message = New {
+            closes: Some(question),
+            is_known: true,
+            ..New::by(Speaker::Event, &text)
+        };
+        self.add_to_idea(project, id, &message)
+    }
+
+    /// The decisions so far, oldest first.
+    pub fn idea_decisions(&self, project: ProjectId, id: IdeaId) -> Result<Vec<Decision>> {
+        self.idea_summary(project, id)?;
+        let sql = "SELECT * FROM idea_decisions WHERE idea_id = ?1 ORDER BY id";
+        let mut query = self.db.prepare(sql)?;
+        let mut rows = query.query([id.0])?;
+        let mut decisions = Vec::new();
+        while let Some(row) = rows.next()? {
+            decisions.push(Decision {
+                id: DecisionId(row.get("id")?),
+                text: row.get("text")?,
+                by: plan::author(row)?,
+                question: row.get::<_, Option<i64>>("question_id")?.map(QuestionId),
+            });
+        }
+        Ok(decisions)
+    }
+
+    /// Adds a decision. `question` is the one of this idea that it follows from.
+    pub fn add_decision(
+        &mut self,
+        project: ProjectId,
+        id: IdeaId,
+        text: &str,
+        by: Author,
+        question: Option<QuestionId>,
+    ) -> Result<DecisionId> {
+        let text = text::clean(text);
+        idea::check_decision(&text, by).map_err(Error)?;
+        self.check_open(project, id)?;
+        if let Some(question) = question {
+            let sql = "SELECT EXISTS (SELECT 1 FROM idea_messages
+                       WHERE id = ?1 AND idea_id = ?2 AND asks IS NOT NULL)";
+            let is_known: bool = self
+                .db
+                .query_row(sql, [question.0, id.0], |row| row.get(0))?;
+            if !is_known {
+                return Err(Error(format!("this idea has no question {}", question.0)));
+            }
+        }
+        let transaction = self.db.transaction()?;
+        transaction.execute(
+            "INSERT INTO idea_decisions (idea_id, text, author, question_id)
+             VALUES (?1, ?2, ?3, ?4)",
+            params![id.0, text.trim(), by.as_str(), question.map(|one| one.0)],
+        )?;
+        let decision = DecisionId(transaction.last_insert_rowid());
+        touch(&transaction, id)?;
+        transaction.commit()?;
+        Ok(decision)
+    }
+
+    /// Changes the text of a decision, and who made it.
+    pub fn change_decision(
+        &mut self,
+        project: ProjectId,
+        id: IdeaId,
+        decision: DecisionId,
+        text: &str,
+        by: Author,
+    ) -> Result<()> {
+        let text = text::clean(text);
+        idea::check_decision(&text, by).map_err(Error)?;
+        self.check_open(project, id)?;
+        let transaction = self.db.transaction()?;
+        let count = transaction.execute(
+            "UPDATE idea_decisions SET text = ?3, author = ?4 WHERE id = ?1 AND idea_id = ?2",
+            params![decision.0, id.0, text.trim(), by.as_str()],
+        )?;
+        check_found(count, decision)?;
+        touch(&transaction, id)?;
+        transaction.commit()?;
+        Ok(())
+    }
+
+    pub fn remove_decision(
+        &mut self,
+        project: ProjectId,
+        id: IdeaId,
+        decision: DecisionId,
+    ) -> Result<()> {
+        self.check_open(project, id)?;
+        let transaction = self.db.transaction()?;
+        let sql = "DELETE FROM idea_decisions WHERE id = ?1 AND idea_id = ?2";
+        check_found(transaction.execute(sql, [decision.0, id.0])?, decision)?;
+        touch(&transaction, id)?;
+        transaction.commit()?;
+        Ok(())
+    }
+
+    /// The newest draft, and whether it still fits the newest graph.
+    pub fn idea_draft(&mut self, project: ProjectId, id: IdeaId) -> Result<Draft> {
+        self.idea_summary(project, id)?;
+        let sql = "SELECT draft FROM ideas WHERE id = ?1";
+        let draft: String = self.db.query_row(sql, [id.0], |row| row.get(0))?;
+        let edits: Vec<Edit> = plan::from_json(&draft)?;
+        let misfit = self.draft_fits(project, &edits).err().map(|error| error.0);
+        Ok(Draft { edits, misfit })
+    }
+
+    /// Replaces the draft, if the new one fits the newest graph. An empty one removes it.
+    pub fn set_idea_draft(&mut self, project: ProjectId, id: IdeaId, edits: &[Edit]) -> Result<()> {
+        let edits: Vec<Edit> = cleaned(edits);
+        self.check_open(project, id)?;
+        self.draft_fits(project, &edits)?;
+        let draft = serde_json::to_string(&edits).expect("edits are valid JSON");
+        let sql = "UPDATE ideas SET draft = ?2, changed_at = ?3 WHERE id = ?1";
+        self.db.execute(sql, params![id.0, draft, now()])?;
+        Ok(())
+    }
+
+    fn draft_fits(&mut self, project: ProjectId, edits: &[Edit]) -> Result<()> {
+        if edits.is_empty() {
+            return Ok(());
+        }
+        let (_, graph) = self.graph(project)?;
+        idea::check_draft(edits, &graph).map_err(Error)?;
+        self.would_apply(project, edits, Author::Planner)
+    }
+
+    fn check_open(&self, project: ProjectId, id: IdeaId) -> Result<()> {
+        let state = match self.idea_summary(project, id)?.state {
+            IdeaState::Open => return Ok(()),
+            IdeaState::Planned => "planned",
+            IdeaState::Closed => "closed",
+        };
+        Err(Error(format!(
+            "idea {} is {state}. Open it again first",
+            id.0
+        )))
+    }
+
+    fn open_idea_question(
+        &self,
+        project: ProjectId,
+        id: IdeaId,
+        question: QuestionId,
+    ) -> Result<Question> {
+        let mut open = self.open_idea_questions(project, id)?.into_iter();
+        let found = open.find(|one| one.id == question);
+        found.ok_or_else(|| asking::not_open(question))
+    }
+
+    fn idea_messages(&self, id: IdeaId, only_unread: bool) -> Result<Vec<ChatMessage>> {
+        let sql = "SELECT * FROM idea_messages
+                   WHERE idea_id = ?1 AND NOT (?2 AND delivered) ORDER BY id";
+        let mut query = self.db.prepare(sql)?;
+        let rows = query.query_map(params![id.0, only_unread], planner::read_message)?;
+        Ok(rows.collect::<rusqlite::Result<_>>()?)
+    }
+
+    fn add_to_idea(
+        &mut self,
+        project: ProjectId,
+        id: IdeaId,
+        message: &New<'_>,
+    ) -> Result<ChatMessage> {
+        self.check_open(project, id)?;
+        let transaction = self.db.transaction()?;
+        let message = add(&transaction, id, message)?;
+        touch(&transaction, id)?;
+        transaction.commit()?;
+        Ok(message)
+    }
+}
+
+fn add(db: &Connection, id: IdeaId, message: &New<'_>) -> Result<ChatMessage> {
+    let text = message.text.trim();
+    if text.is_empty() && message.images.is_empty() {
+        return Err(Error("the message is empty".into()));
+    }
+    let asks = (!message.asks.is_empty())
+        .then(|| serde_json::to_string(message.asks).expect("questions are valid JSON"));
+    let images = serde_json::to_string(message.images).expect("images are valid JSON");
+    let sql = "INSERT INTO idea_messages
+                   (idea_id, speaker, text, delivered, asks, closes, images, unfinished, created_at)
+               VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9) RETURNING *";
+    let values = params![
+        id.0,
+        message.speaker.as_str(),
+        text,
+        message.is_known,
+        asks,
+        message.closes.map(|question| question.0),
+        images,
+        message.is_unfinished,
+        now()
+    ];
+    Ok(db.query_row(sql, values, planner::read_message)?)
+}
+
+fn touch(db: &Connection, id: IdeaId) -> Result<()> {
+    let sql = "UPDATE ideas SET changed_at = ?2 WHERE id = ?1";
+    db.execute(sql, params![id.0, now()])?;
+    Ok(())
+}
+
+fn check_found(count: usize, decision: DecisionId) -> Result<()> {
+    match count {
+        0 => Err(Error(format!("this idea has no decision {}", decision.0))),
+        _ => Ok(()),
+    }
+}
+
+fn read_summary(row: &Row<'_>) -> rusqlite::Result<IdeaSummary> {
+    let was_planned = row.get("was_planned")?;
+    Ok(IdeaSummary {
+        id: IdeaId(row.get("id")?),
+        title: row.get("title")?,
+        state: match (row.get("is_open")?, was_planned) {
+            (true, _) => IdeaState::Open,
+            (false, true) => IdeaState::Planned,
+            (false, false) => IdeaState::Closed,
+        },
+        was_planned,
+        created_at: row.get("created_at")?,
+        changed_at: row.get("changed_at")?,
+        open_questions: row.get::<_, i64>("open_questions")? as usize,
+    })
+}
+
+/// The same with all texts cleaned, also those that are deep inside.
+fn cleaned<T: serde::Serialize + serde::de::DeserializeOwned>(values: &[T]) -> Vec<T> {
+    fn clean(value: &mut Value) {
+        match value {
+            Value::String(text) => *text = text::clean(text),
+            Value::Array(values) => values.iter_mut().for_each(clean),
+            Value::Object(fields) => fields.values_mut().for_each(clean),
+            _ => {}
+        }
+    }
+    let mut value = serde_json::to_value(values).expect("what an agent sends is valid JSON");
+    clean(&mut value);
+    serde_json::from_value(value).expect("only texts have changed")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::store::plan::Change;
+    use choreographer_core::graph::Reference;
+    use choreographer_core::image::ImageId;
+    use std::path::Path;
+
+    fn setup() -> (tempfile::TempDir, Store, ProjectId) {
+        let temp = tempfile::tempdir().unwrap();
+        let mut store = Store::open(&temp.path().join("test.db")).unwrap();
+        let project = store.project_at(Path::new("/project")).unwrap().id;
+        (temp, store, project)
+    }
+
+    fn task(key: &str, depends_on: Vec<Reference>) -> Edit {
+        Edit::AddTask {
+            key: key.into(),
+            milestone: None,
+            title: format!("Task {key}"),
+            description: String::new(),
+            depends_on,
+        }
+    }
+
+    fn change(store: &mut Store, project: ProjectId, edits: &[Edit]) {
+        let base = store.graph(project).unwrap().0;
+        let change = Change {
+            project,
+            base,
+            edits,
+            reason: "x",
+            author: Author::User,
+            run: None,
+        };
+        store.change(&change).unwrap();
+    }
+
+    fn texts(messages: &[ChatMessage]) -> Vec<&str> {
+        messages.iter().map(|one| one.text.as_str()).collect()
+    }
+
+    #[test]
+    fn an_idea_is_the_same_after_reopening() {
+        let (temp, mut store, project) = setup();
+        let image = store.add_image(project, "sketch.png", "a.png").unwrap();
+        let images = [image];
+        let id = store
+            .start_idea(project, "\n Offline mode \nfor trains", &images)
+            .unwrap();
+        store
+            .say_in_idea(project, id, "Let us \u{1b}[31msee", false)
+            .unwrap();
+        let which = [Part::new("Which \u{1b}[1mone?", &["left", "right"])];
+        let first = QuestionId(store.ask_in_idea(project, id, &which).unwrap().id);
+        let second = QuestionId(store.ask_in_idea(project, id, &which).unwrap().id);
+        let answer = [Answer::option(2)];
+        store.answer_idea(project, id, first, &answer).unwrap();
+        assert!(store.answer_idea(project, id, first, &answer).is_err());
+        store
+            .add_decision(project, id, "Right", Author::User, Some(first))
+            .unwrap();
+        let own = store
+            .add_decision(project, id, "SQLite", Author::Planner, None)
+            .unwrap();
+        store
+            .change_decision(project, id, own, "Files", Author::Planner)
+            .unwrap();
+        let draft = [
+            task("b", vec![Reference::Key("a".into())]),
+            task("a", vec![]),
+        ];
+        store.set_idea_draft(project, id, &draft).unwrap();
+        let before = store.idea(project, id).unwrap();
+        drop(store);
+
+        let mut store = Store::open(&temp.path().join("test.db")).unwrap();
+        let idea = store.idea(project, id).unwrap();
+        assert_eq!(idea, before);
+        assert_eq!(idea.summary.title, "Offline mode");
+        assert_eq!(idea.summary.open_questions, 1);
+        assert_eq!(store.ideas(project).unwrap(), [idea.summary]);
+        assert_eq!(idea.messages[0].images, images);
+        assert_eq!(idea.messages[1].text, "Let us see");
+        assert_eq!(idea.messages[4].closes, Some(first));
+        assert_eq!(idea.questions[0].id, second);
+        assert_eq!(idea.questions[0].parts[0].question, "Which one?");
+        assert_eq!(idea.decisions[0].question, Some(first));
+        assert_eq!(
+            (idea.decisions[1].text.as_str(), idea.decisions[1].by),
+            ("Files", Author::Planner)
+        );
+        assert_eq!(
+            (&idea.draft.edits[..], idea.draft.misfit),
+            (&draft[..], None)
+        );
+        assert!(store.graph(project).unwrap().1.tasks.is_empty());
+        let files = store.forget_unused_images(project).unwrap();
+        assert!(files.contains("a.png"), "the idea still needs it");
+    }
+
+    #[test]
+    fn ideas_and_the_normal_chat_stay_apart() {
+        let (_temp, mut store, project) = setup();
+        let parts = [Part::new("Which one?", &[])];
+        store.say(project, Speaker::User, "Hello").unwrap();
+        store.ask_user(project, &parts).unwrap();
+        let [one, two] = ["One", "Two"].map(|text| store.start_idea(project, text, &[]).unwrap());
+        let ask = |store: &mut Store| store.ask_in_idea(project, one, &parts);
+        let asked = [(); 3].map(|()| QuestionId(ask(&mut store).unwrap().id));
+        let error = ask(&mut store).unwrap_err().0;
+        assert!(error.contains("withdraw_question"), "{error}");
+
+        assert_eq!(store.chat(project, 9).unwrap().len(), 2);
+        assert_eq!(texts(&store.unread(project).unwrap()), ["Hello"]);
+        assert_eq!(store.open_questions(project).unwrap().len(), 1);
+        let other = store.idea(project, two).unwrap();
+        assert_eq!(texts(&other.messages), ["Two"]);
+        assert!(other.questions.is_empty());
+        assert!(store.dismiss_in_idea(project, two, asked[0]).is_err());
+
+        // Only what the agent does not know waits for its next turn.
+        store.set_idea_delivered(project, one, asked[2].0).unwrap();
+        store.withdraw_in_idea(project, one, asked[0]).unwrap();
+        assert!(store.unread_of_idea(project, one).unwrap().is_empty());
+        store.dismiss_in_idea(project, one, asked[1]).unwrap();
+        let unread = store.unread_of_idea(project, one).unwrap();
+        assert!(unread[0].text.contains("dismissed"), "{unread:?}");
+        assert_eq!(unread.len(), 1);
+        assert_eq!(texts(&store.unread_of_idea(project, two).unwrap()), ["Two"]);
+    }
+
+    #[test]
+    fn a_draft_only_adds_what_fits_the_newest_graph() {
+        let (_temp, mut store, project) = setup();
+        change(&mut store, project, &[task("old", vec![])]);
+        let old = store.graph(project).unwrap().1.tasks[0].id.0;
+        let id = store.start_idea(project, "Idea", &[]).unwrap();
+        // The new task would get this number.
+        let unknown = [task("new", vec![Reference::Id(old + 1)])];
+        let error = store.set_idea_draft(project, id, &unknown).unwrap_err().0;
+        assert!(error.contains("\"new\" depends on task 2"), "{error}");
+        let remove = Edit::RemoveTask {
+            task: Reference::Id(old),
+        };
+        let error = store
+            .set_idea_draft(project, id, std::slice::from_ref(&remove))
+            .unwrap_err()
+            .0;
+        assert!(error.contains("only add"), "{error}");
+        let circle = [task("new", vec![Reference::Key("new".into())])];
+        assert!(store.set_idea_draft(project, id, &circle).is_err());
+        assert!(store.idea_draft(project, id).unwrap().edits.is_empty());
+
+        let draft = [task("new", vec![Reference::Id(old)])];
+        store.set_idea_draft(project, id, &draft).unwrap();
+        assert_eq!(store.idea_draft(project, id).unwrap().misfit, None);
+        change(&mut store, project, &[remove]);
+        let read = store.idea_draft(project, id).unwrap();
+        assert_eq!(read.edits, draft);
+        assert!(read.misfit.unwrap().contains("depends on task 1"));
+    }
+
+    #[test]
+    fn an_idea_of_another_project_is_refused() {
+        let (_temp, mut store, project) = setup();
+        let id = store.start_idea(project, "Idea", &[]).unwrap();
+        let parts = [Part::new("Which one?", &[])];
+        let question = QuestionId(store.ask_in_idea(project, id, &parts).unwrap().id);
+        let decision = store
+            .add_decision(project, id, "x", Author::User, None)
+            .unwrap();
+        let before = store.idea(project, id).unwrap();
+        let other = store.project_at(Path::new("/other")).unwrap().id;
+        assert!(store.ideas(other).unwrap().is_empty());
+        let answer = [Answer::own("x")];
+        for result in [
+            store.idea(other, id).map(drop),
+            store.tell_idea(other, id, "x", &[]).map(drop),
+            store.say_in_idea(other, id, "x", false).map(drop),
+            store.unread_of_idea(other, id).map(drop),
+            store.set_idea_delivered(other, id, 9),
+            store.ask_in_idea(other, id, &parts).map(drop),
+            store.answer_idea(other, id, question, &answer).map(drop),
+            store.dismiss_in_idea(other, id, question).map(drop),
+            store.withdraw_in_idea(other, id, question).map(drop),
+            store
+                .add_decision(other, id, "x", Author::User, None)
+                .map(drop),
+            store.change_decision(other, id, decision, "y", Author::User),
+            store.remove_decision(other, id, decision),
+            store.set_idea_draft(other, id, &[]),
+            store.close_idea(other, id),
+            store.reopen_idea(other, id),
+        ] {
+            let error = result.unwrap_err().0;
+            assert!(error.contains("no idea 1 in this project"), "{error}");
+        }
+        assert_eq!(store.idea(project, id).unwrap(), before);
+    }
+
+    #[test]
+    fn only_an_open_idea_changes_and_a_planned_one_stays_planned() {
+        let (_temp, mut store, project) = setup();
+        let image = Image {
+            id: ImageId(1),
+            name: "sketch.png".into(),
+            file: "a.png".into(),
+        };
+        let id = store.start_idea(project, "", &[image]).unwrap();
+        let state = |store: &Store| store.idea_summary(project, id).unwrap().state;
+        assert_eq!(store.idea_summary(project, id).unwrap().title, "sketch.png");
+        store.close_idea(project, id).unwrap();
+        assert_eq!(state(&store), IdeaState::Closed);
+        let error = store.tell_idea(project, id, "x", &[]).unwrap_err().0;
+        assert!(error.contains("closed. Open it again"), "{error}");
+        assert!(store.set_idea_draft(project, id, &[]).is_err());
+        store.reopen_idea(project, id).unwrap();
+        store.tell_idea(project, id, "x", &[]).unwrap();
+
+        let sql = "UPDATE ideas SET is_open = 0, was_planned = 1";
+        store.db.execute(sql, []).unwrap();
+        store.close_idea(project, id).unwrap();
+        assert_eq!(state(&store), IdeaState::Planned);
+        assert!(store.tell_idea(project, id, "x", &[]).is_err());
+        store.reopen_idea(project, id).unwrap();
+        assert_eq!(state(&store), IdeaState::Open);
+        store.close_idea(project, id).unwrap();
+        assert_eq!(state(&store), IdeaState::Planned);
+    }
+}

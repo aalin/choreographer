@@ -30,15 +30,7 @@ impl Store {
     /// Asks the user something, unless too much waits for them already.
     pub fn ask_user(&mut self, project: ProjectId, parts: &[Part]) -> Result<ChatMessage> {
         question::check(parts).map_err(Error)?;
-        let open = self.open_questions(project)?;
-        if open.len() >= MAX_OPEN {
-            return Err(Error(format!(
-                "nothing was asked, because {} of your questions wait for the user, and that is \
-                 the most. Wait for an answer, or take one back with withdraw_question:\n{}",
-                open.len(),
-                list(&open)
-            )));
-        }
+        check_count(&self.open_questions(project)?)?;
         let text = question::describe(parts, "The planner");
         let asks = serde_json::to_string(parts).expect("questions are valid JSON");
         let transaction = self.db.transaction()?;
@@ -64,19 +56,13 @@ impl Store {
 
     /// Closes an open question without an answer. The planner reads about it in its next turn.
     pub fn dismiss(&mut self, project: ProjectId, id: QuestionId) -> Result<ChatMessage> {
-        let title = question::title(&self.open_question(project, id)?.parts);
-        // The user sees only the first line.
-        let text = format!(
-            "The user dismissed the question without an answer: {title}\n\nIt was your question {}.",
-            id.0
-        );
+        let text = dismissed(&self.open_question(project, id)?);
         self.close(project, id, Speaker::Event, &text, false)
     }
 
     /// Takes an open question back. The planner knows it, so this does not wake it.
     pub fn withdraw(&mut self, project: ProjectId, id: QuestionId) -> Result<ChatMessage> {
-        let title = question::title(&self.open_question(project, id)?.parts);
-        let text = format!("The planner withdrew its question: {title}");
+        let text = withdrawn(&self.open_question(project, id)?);
         self.close(project, id, Speaker::Event, &text, true)
     }
 
@@ -90,7 +76,7 @@ impl Store {
     fn open_question(&self, project: ProjectId, id: QuestionId) -> Result<Question> {
         let mut open = self.open_questions(project)?.into_iter();
         let question = open.find(|question| question.id == id);
-        question.ok_or_else(|| Error(format!("question {} is not open any more", id.0)))
+        question.ok_or_else(|| not_open(id))
     }
 
     /// Adds the message that closes a question. `is_known` says that the planner needs no turn
@@ -111,6 +97,37 @@ impl Store {
         message.closes = Some(id);
         Ok(message)
     }
+}
+
+/// Refuses another question if these already wait for the user.
+pub(super) fn check_count(open: &[Question]) -> Result<()> {
+    if open.len() < MAX_OPEN {
+        return Ok(());
+    }
+    Err(Error(format!(
+        "nothing was asked, because {} of your questions wait for the user, and that is the most. \
+         Wait for an answer, or take one back with withdraw_question:\n{}",
+        open.len(),
+        list(open)
+    )))
+}
+
+pub(super) fn dismissed(question: &Question) -> String {
+    // The user sees only the first line.
+    format!(
+        "The user dismissed the question without an answer: {}\n\nIt was your question {}.",
+        question::title(&question.parts),
+        question.id.0
+    )
+}
+
+pub(super) fn withdrawn(question: &Question) -> String {
+    let title = question::title(&question.parts);
+    format!("The planner withdrew its question: {title}")
+}
+
+pub(super) fn not_open(id: QuestionId) -> Error {
+    Error(format!("question {} is not open any more", id.0))
 }
 
 /// The questions with their numbers, one in each line.

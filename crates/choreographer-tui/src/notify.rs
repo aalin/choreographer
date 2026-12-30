@@ -511,6 +511,7 @@ mod tests {
             chat: Vec::new(),
             planner_read: None,
             questions: Vec::new(),
+            ideas: Vec::new(),
             planner_activity: None,
             planner_now: None,
             planner_text: String::new(),

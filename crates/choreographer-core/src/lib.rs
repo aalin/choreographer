@@ -4,6 +4,7 @@ pub mod activity;
 pub mod approach;
 pub mod assignment;
 pub mod graph;
+pub mod idea;
 pub mod image;
 pub mod limits;
 pub mod model;

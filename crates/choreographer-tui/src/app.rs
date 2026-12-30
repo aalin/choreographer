@@ -2767,6 +2767,12 @@ impl App {
                 self.planner_read = self.planner_read.max(message);
             }
             Event::QuestionsChanged { questions } => self.questions = questions,
+            // There is no view for ideas yet.
+            Event::IdeaChanged { .. }
+            | Event::IdeaMessage { .. }
+            | Event::IdeaQuestionsChanged { .. }
+            | Event::IdeaDecisionsChanged { .. }
+            | Event::IdeaDraftChanged { .. } => {}
             Event::ShuttingDown => self.connection = Connection::DaemonStopped,
         }
     }
@@ -2918,7 +2924,11 @@ impl App {
             Reply::Hits { text, hits } => self.texts_found(text, hits),
             Reply::Found(whole) => self.text_read(whole),
             Reply::Messages(around) => self.messages_read(around),
-            Reply::Done | Reply::Projects { .. } | Reply::Plan(_) | Reply::Text { .. } => {}
+            Reply::Done
+            | Reply::Projects { .. }
+            | Reply::Plan(_)
+            | Reply::Idea(_)
+            | Reply::Text { .. } => {}
         }
         Vec::new()
     }
@@ -3077,6 +3087,7 @@ pub mod tests {
             chat: Vec::new(),
             planner_read: None,
             questions: Vec::new(),
+            ideas: Vec::new(),
             planner_activity: None,
             planner_now: None,
             planner_text: String::new(),
@@ -3636,6 +3647,7 @@ pub mod tests {
             chat: Vec::new(),
             planner_read: None,
             questions: Vec::new(),
+            ideas: Vec::new(),
             planner_activity: Some("> read_plan".into()),
             planner_now: None,
             planner_text: String::new(),

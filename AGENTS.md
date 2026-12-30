@@ -6,7 +6,7 @@ Choreographer runs several coding agents in parallel. A planner keeps a graph of
 
 - Start with the map below, then search for the symbol and read only that part. `rg '^//!' crates/<crate>/src` shows what each module is for.
 - Never read these files as a whole: `workers.rs` (integration tests), `app.rs` and `view.rs` in the TUI, `server.rs`, `store.rs`, `runs.rs` and `worktree.rs` in the daemon, `graph.rs` in the core, `mcp.rs`.
-- Unit tests are in `mod tests` at the end of a file, or in `tests.rs` in the directory of the module. In `app.rs` and `view.rs` they are more than half of the file.
+- Unit tests are in `mod tests` at the end of a file, or in `tests.rs` in the directory of the module.
 
 ## Crates
 
@@ -54,6 +54,7 @@ A new kind of change to the plan is an `Edit` in the core's `graph.rs`, which al
 - **How agents are started and their output is read:** `agent/claude.rs` and `agent/codex.rs`, with what they share in `agent.rs`. `supervise.rs` watches a run, with limits and stopping. `process.rs` finds and ends its processes.
 - **Runs:** `runs.rs` works, checks, reviews and merges. `start_next` and `start_merge` in `server.rs` start them. What follows when a run ends is in the core's `assignment.rs` (`after_run`, `after_review`, `after_merge`), and what starts next in its `scheduler.rs`. `reuse.rs` picks earlier sessions.
 - **Groups of tasks** (one worker, one assignment): `Group` and `Graph::together` in the core's `graph.rs`. `assign`, `set_results` and `reopen_undone` in `store/plan.rs`.
+- **Ideas** discussed before any task exists: `idea.rs` in the core and the daemon, `store/idea.rs`.
 - **Git:** `worktree.rs` (worktrees, diffs, merging), `commits.rs` (messages), `promote.rs` (from the integration branch to main).
 - **Database:** `store.rs` and `store/`. For a change of the schema, add an entry at the end of `MIGRATIONS`. Never change an existing one.
 - **Settings:** `GlobalConfig` and `ProjectConfig` in `config.rs`. What the TUI needs of them goes through `ClientSettings` in `protocol.rs`. README, "Settings", lists all of them.
@@ -97,7 +98,7 @@ cargo fmt --all
 
 ## Documents
 
-Search in them for your topic instead of reading them as a whole.
+Search them instead of reading them as a whole.
 
 - `docs/architecture.md`: terms, and why things are as they are. Before you change how something works.
 - `docs/quirks.md`: surprises with agents, processes, git, terminals and tests. Before you work on one of these, or when something behaves strangely.
@@ -108,4 +109,4 @@ Search in them for your topic instead of reading them as a whole.
 
 ## Keep this file up to date
 
-If you move, rename or add something that is named here, change its line in the same work. Nothing about single tasks or history belongs here. Every agent reads this file at every step, so keep it below 120 lines and 1,500 words.
+If you move, rename or add something that is named here, change its line in the same work. Leave out single tasks and history. Every agent reads this file at every step, so keep it below 120 lines and 1,500 words.

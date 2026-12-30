@@ -186,6 +186,20 @@ impl Store {
         Ok(proposals)
     }
 
+    /// Refuses edits that do not fit the newest graph, and changes nothing.
+    pub(super) fn would_apply(
+        &mut self,
+        project: ProjectId,
+        edits: &[Edit],
+        author: Author,
+    ) -> Result<()> {
+        let transaction = self.db.transaction()?;
+        let (_, graph) = newest(&transaction, project)?;
+        apply(&transaction, project, &graph, edits, author)?;
+        transaction.rollback()?;
+        Ok(())
+    }
+
     /// Applies a proposal that the user saw on top of `revision`.
     pub fn accept(&mut self, id: ProposalId, revision: i64) -> Result<(ProjectId, i64)> {
         let transaction = self.db.transaction()?;

@@ -177,6 +177,7 @@ fn a_client_that_connects_in_the_middle_goes_on_with_the_rest() {
         chat: vec![message("Explain it")],
         planner_read: None,
         questions: Vec::new(),
+        ideas: Vec::new(),
         planner_activity: None,
         planner_now: None,
         planner_text: "So far".into(),

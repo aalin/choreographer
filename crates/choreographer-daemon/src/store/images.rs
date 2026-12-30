@@ -58,14 +58,19 @@ impl Store {
         })
     }
 
-    /// Forgets the images that no message, no task and no open proposal refers to. Returns the
-    /// files of the others.
+    /// Forgets the images that no message, no idea, no task and no open proposal refers to.
+    /// Returns the files of the others.
     pub fn forget_unused_images(&mut self, project: ProjectId) -> Result<HashSet<String>> {
         let transaction = self.db.transaction()?;
         let mut used = HashSet::new();
         {
             let sql = "SELECT json_extract(image.value, '$.id')
                        FROM messages m, json_each(m.images) image WHERE m.project_id = ?1
+                       UNION
+                       SELECT json_extract(image.value, '$.id')
+                       FROM ideas i JOIN idea_messages m ON m.idea_id = i.id,
+                           json_each(m.images) image
+                       WHERE i.project_id = ?1
                        UNION
                        SELECT image.value FROM proposals p, json_each(p.edits) edit,
                            json_each(edit.value, '$.images') image

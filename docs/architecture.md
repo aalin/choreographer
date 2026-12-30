@@ -24,6 +24,8 @@ You describe what you want to a planner, which maintains a graph of tasks. Worke
 - **Specification**: what a worker needs to know about a task. The planner writes it when the task can start. It can list the files and directories that the work will probably change.
 - **Proposal**: a change to the graph that waits for your approval.
 - **Revision**: one applied change to the graph, with its author and reason.
+- **Idea**: something that you discuss before any task exists. It has a conversation of its own, open questions, decisions and a draft. It is open, planned (its draft became tasks) or closed.
+- **Draft**: the new milestones and tasks that an idea would add to the graph.
 - **Assignment**: work given to one worker, with its own branch. It holds one task, or all tasks of a group.
 - **Group**: 2 or more open tasks that one worker does together, with one review and one commit. A task is in at most one group. The planner makes it, and you can dissolve it.
 - **Slot**: a worktree that workers and reviewers take turns in.
@@ -50,6 +52,7 @@ Good places to start reading:
 - `server.rs` in the daemon: commands from clients, and starting what the scheduler chose.
 - `runs.rs` in the daemon: working, checking, fitting work to what was merged, reviewing and merging.
 - `approach.rs` in the daemon: what agents are told about an approach. `approach.rs` in the core has its rules, and `store/approach.rs` keeps all versions.
+- `idea.rs` in the daemon: what clients do with ideas. `idea.rs` in the core has the types and rules, and `store/idea.rs` keeps them.
 - `commits.rs` in the daemon: the messages of the commits.
 - `adapted.rs` in the daemon: who has to look at work that was adapted after your approval.
 - `changed.rs` in the daemon: which call of a worker changed which files. `snapshot.rs` remembers and compares the files.
@@ -158,6 +161,11 @@ Good places to start reading:
 - **The planner asks you with `ask_user`, which does not end its turn.** The answer is a message that starts a new one. Such a question belongs to no work, so it is not in the table of workers' questions but a message of the conversation, and its ID is the one of the message. Another message closes it: your answer, or that it was dismissed or withdrawn. The database allows only one of these, so a late answer is refused. Open questions therefore need no state of their own and survive a restart, a new session and a stopped project.
   - *At most three can be open.* Every turn tells the planner which ones are, so that it takes back with `withdraw_question` what an ordinary message has settled. Withdrawing does not wake it, and dismissing does.
   - *Connected agents cannot ask you.* They see the planner's questions and your answers only as text in the conversation.
+- **Each idea has a conversation of its own**, in tables of its own. The normal chat, its unread messages and its questions therefore never mix with it. News about work does not appear there. So far only clients use ideas, and no agent answers yet.
+  - *Questions work as in the normal chat*, with at most three open for each idea. Their numbers are those of the idea's messages, so the same number can exist in the normal chat, and commands name the idea, too.
+  - *Only an open idea can change.* The error says to open it again. An idea whose draft became tasks remembers that (`was_planned`), so when it is opened and closed again, it is planned and not closed.
+  - *A draft is checked like a proposal*, against the newest graph and without saving anything there. This happens when it is saved and each time it is read, because the plan may have changed since.
+  - *Clients get all ideas in short form* when they open a project, and read a whole one with `Command::ReadIdea`.
 - **The daemon makes the commits.** They are consistent and do not depend on how an agent is configured.
 - **We call the `git` binary**, not a library, so your configuration and merge drivers work. It needs version 2.38 or newer for `git merge-tree --write-tree`.
 - **Each run has its own provider, model and effort.** Only `GlobalConfig::agent` decides them: from the chosen model for work on a task, otherwise from the role, otherwise from the general provider. The result, `Agent`, belongs to the run, and everything that needs the provider of a run asks it.

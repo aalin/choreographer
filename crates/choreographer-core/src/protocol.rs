@@ -8,6 +8,7 @@ use crate::activity::Entry;
 use crate::approach::ApproachSetting;
 use crate::assignment::{Assignment, AssignmentId, Member, Outcome, Question, Review, Versions};
 use crate::graph::{Edit, Graph, Progress, Proposal, ProposalId, Readiness, TaskId};
+use crate::idea::{Decision, Draft, Idea, IdeaId, IdeaSummary};
 use crate::image::{Image, ImageId, NewImage};
 use crate::limits::Limits;
 use crate::model::Offered;
@@ -21,7 +22,7 @@ use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
 
 /// Increase this whenever a message changes in a way that older programs cannot read.
-pub const PROTOCOL: u32 = 27;
+pub const PROTOCOL: u32 = 28;
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Hello {
@@ -180,6 +181,48 @@ pub enum Command {
     DismissQuestion {
         path: PathBuf,
         question: QuestionId,
+    },
+    /// Begin to discuss an idea. The reply is the whole idea. The text may be empty if there are
+    /// images.
+    StartIdea {
+        path: PathBuf,
+        text: String,
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        images: Vec<NewImage>,
+    },
+    /// Write to the agent of an idea. This fails if the idea is not open, like the next two.
+    TellIdea {
+        path: PathBuf,
+        idea: IdeaId,
+        text: String,
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        images: Vec<NewImage>,
+    },
+    /// Answer all parts of a question of an idea. This fails if it is not open any more.
+    AnswerIdea {
+        path: PathBuf,
+        idea: IdeaId,
+        question: QuestionId,
+        answers: Vec<Answer>,
+    },
+    /// Close a question of an idea without an answer.
+    DismissIdeaQuestion {
+        path: PathBuf,
+        idea: IdeaId,
+        question: QuestionId,
+    },
+    CloseIdea {
+        path: PathBuf,
+        idea: IdeaId,
+    },
+    /// Go on with an idea that is planned or closed.
+    ReopenIdea {
+        path: PathBuf,
+        idea: IdeaId,
+    },
+    ReadIdea {
+        path: PathBuf,
+        idea: IdeaId,
     },
     /// Agree to a proposal that was shown on top of `revision`.
     Accept {
@@ -455,6 +498,7 @@ pub enum Reply {
     Plan(Box<Plan>),
     Review(Box<Review>),
     Usage(Box<Spending>),
+    Idea(Box<Idea>),
     Versions(Box<Versions>),
     /// Nothing if no agent has worked on it.
     Context {
@@ -542,6 +586,31 @@ pub enum Event {
     QuestionsChanged {
         questions: Vec<Question>,
     },
+    /// An idea is new, or its short form has changed. This follows every other event of an idea.
+    IdeaChanged {
+        idea: IdeaSummary,
+    },
+    /// A new message in the conversation about an idea.
+    IdeaMessage {
+        idea: IdeaId,
+        message: ChatMessage,
+    },
+    /// The questions of an idea that wait for the user now, oldest first.
+    IdeaQuestionsChanged {
+        idea: IdeaId,
+        questions: Vec<Question>,
+    },
+    /// All decisions of an idea.
+    IdeaDecisionsChanged {
+        idea: IdeaId,
+        decisions: Vec<Decision>,
+    },
+    /// The new draft of an idea. A change of the plan alone does not send it, although the draft
+    /// may not fit any more.
+    IdeaDraftChanged {
+        idea: IdeaId,
+        draft: Draft,
+    },
     /// The daemon ends because a user asked for it, so clients must not start it again.
     ShuttingDown,
 }
@@ -558,6 +627,9 @@ pub struct Opened {
     pub planner_read: Option<i64>,
     /// The questions of the planner that wait for the user, also if they are older than `chat`.
     pub questions: Vec<Question>,
+    /// All ideas, oldest first.
+    #[serde(default)]
+    pub ideas: Vec<IdeaSummary>,
     /// What the planner did last in its current turn.
     pub planner_activity: Option<String>,
     pub planner_now: Option<PlannerNow>,

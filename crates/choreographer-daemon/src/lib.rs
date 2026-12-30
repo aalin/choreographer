@@ -8,6 +8,7 @@ mod commits;
 pub mod config;
 mod context;
 mod history;
+mod idea;
 mod images;
 mod instructions;
 mod pause;

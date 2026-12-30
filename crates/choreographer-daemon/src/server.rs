@@ -581,6 +581,48 @@ impl State {
                 self.questions_changed(project, message)?;
                 Ok(Reply::Done)
             }
+            Command::StartIdea { path, text, images } => {
+                let project = self.locate(&path)?.id;
+                self.start_idea(project, &text, &images)
+            }
+            Command::TellIdea {
+                path,
+                idea,
+                text,
+                images,
+            } => {
+                let project = self.locate(&path)?.id;
+                self.tell_idea(project, idea, &text, &images)
+            }
+            Command::AnswerIdea {
+                path,
+                idea,
+                question,
+                answers,
+            } => {
+                let project = self.locate(&path)?.id;
+                self.answer_idea(project, idea, question, &answers)
+            }
+            Command::DismissIdeaQuestion {
+                path,
+                idea,
+                question,
+            } => {
+                let project = self.locate(&path)?.id;
+                self.dismiss_in_idea(project, idea, question)
+            }
+            Command::CloseIdea { path, idea } => {
+                let project = self.locate(&path)?.id;
+                self.close_idea(project, idea)
+            }
+            Command::ReopenIdea { path, idea } => {
+                let project = self.locate(&path)?.id;
+                self.reopen_idea(project, idea)
+            }
+            Command::ReadIdea { path, idea } => {
+                let project = self.locate(&path)?.id;
+                self.read_idea(project, idea)
+            }
             Command::Accept { proposal, revision } => {
                 let (project, revision) = self.store.accept(proposal, revision)?;
                 let what = format!("accepted proposal {}", proposal.0);
@@ -865,6 +907,7 @@ impl State {
             chat: self.store.chat(project.id, HISTORY_LENGTH)?,
             planner_read: self.store.planner_read(project.id)?,
             questions: self.store.open_questions(project.id)?,
+            ideas: self.store.ideas(project.id)?,
             planner_activity: self.planner_activity(project.id),
             planner_now,
             planner_text,
@@ -1888,13 +1931,16 @@ pub(crate) mod tests {
     }
 
     /// Lets a client have the project open, so that work can start.
-    pub(crate) fn connect(state: &mut State, project: ProjectId) {
+    /// Returns what the client receives.
+    pub(crate) fn connect(state: &mut State, project: ProjectId) -> Receiver<ServerMessage> {
+        let (outbox, received) = channel();
         let connection = Connection {
-            outbox: channel().0,
+            outbox,
             project: Some(project),
             look: None,
         };
         state.connections.insert(1, connection);
+        received
     }
 
     /// Writes a file as if that was a while ago, so that nobody seems to be saving it.
