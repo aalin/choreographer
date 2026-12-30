@@ -9,6 +9,7 @@ use crate::promote;
 use crate::repository;
 use crate::reuse;
 use crate::server::{Branches, Server, misfit_message};
+use crate::steer;
 use crate::store::{Compared, Owner, StoredAssignment, StoredProject, may_go_back};
 use crate::supervise::{Changes, Context, ERRORS, GRACE, Stop, tail};
 use crate::text::Collected;
@@ -766,8 +767,16 @@ impl Server {
         let checks = &job.context.config.checks.commands;
         let answers = self.state().store.answers(id)?;
         let introduction = self.introduction(job)?;
-        let prompt = prompt(job, introduction, &message, checks, &answers);
         let session = job.assignment.session.as_deref();
+        let is_new = session.is_none() || introduction.is_some();
+        // The last step before the agent starts. What is sent from now on interrupts it.
+        let messages = self.state().take_messages(id)?;
+        for message in messages.iter().filter(|m| m.delivered_at.is_none()) {
+            let text = steer::line(message);
+            self.note(&job.context, What::Note { text });
+        }
+        let message = steer::prompt(&message, &messages, is_new);
+        let prompt = prompt(job, introduction, &message, checks, &answers);
         self.converse(&job.context, session, &job.slot, &prompt, cost)
     }
 
@@ -1168,6 +1177,7 @@ fn review_prompt(job: &Job, review: &Review, requests: &[String]) -> String {
     }
     parts.extend(job.images.clone());
     parts.extend(approach::agreed(shown));
+    parts.extend(steer::for_reviewer(&shown.messages));
     let summary = shown.summary.as_deref().unwrap_or_default();
     parts.push(format!("The worker reports:\n\n{summary}"));
     for request in requests {

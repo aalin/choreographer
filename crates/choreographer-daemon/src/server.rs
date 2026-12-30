@@ -86,6 +86,7 @@ pub fn run(paths: &Paths) -> Result<()> {
         runs: HashMap::new(),
         starts: 0,
         last_starts: HashMap::new(),
+        goes_on: Vec::new(),
         announced: HashMap::new(),
         merged: HashMap::new(),
         instructions: HashMap::new(),
@@ -224,6 +225,8 @@ pub(crate) struct State {
     starts: u64,
     /// The value of `starts` at each project's last start, to share slots fairly.
     last_starts: HashMap<ProjectId, u64>,
+    /// Work that was interrupted for a message, with its worktree. It starts before anything else.
+    pub(crate) goes_on: Vec<(AssignmentId, usize)>,
     /// What clients were told last, to notice changes.
     announced: HashMap<ProjectId, Project>,
     /// What waits for the main branch, and the branches for which this was found out.
@@ -500,6 +503,10 @@ impl State {
             }
             Command::ResumeWork { assignment } => {
                 self.resume_work(assignment, Author::User)?;
+                Ok(Reply::Done)
+            }
+            Command::MessageWorker { assignment, text } => {
+                self.message_worker(assignment, Author::User, &text)?;
                 Ok(Reply::Done)
             }
             Command::Retry { assignment } => {
@@ -1209,8 +1216,20 @@ impl State {
         report: Option<&WorkerCall>,
         cost_usd: Option<f64>,
     ) -> Result<()> {
+        if *end == RunEnd::Incomplete {
+            // The turn ended normally, so the worker has read what it was told.
+            self.reacted(Owner::Assignment(id));
+        }
         let Some(mut active) = self.runs.remove(&Owner::Assignment(id)) else {
             return Ok(());
+        };
+        // A turn that ended just before it was interrupted needs no reminder. It goes on anyway.
+        let is_for_message = active.stop == Some(Stop::Message)
+            && matches!(end, RunEnd::Interrupted | RunEnd::Incomplete);
+        let end = if is_for_message {
+            &RunEnd::Interrupted
+        } else {
+            end
         };
         // It can be cancelled while an interrupted run is cleaned up, and must not start again.
         let is_cancelled = *end == RunEnd::Interrupted && active.stop == Some(Stop::Cancel);
@@ -1227,6 +1246,10 @@ impl State {
         let question = self.store.end_run(active.run, end, report, cost_usd)?;
         if active.checking && matches!(end, RunEnd::Interrupted | RunEnd::Crashed) {
             // It starts again by itself.
+            return self.assignment_updated(id);
+        }
+        if is_for_message {
+            self.goes_on.extend(active.slot.map(|slot| (id, slot)));
             return self.assignment_updated(id);
         }
         if active.was_paused && *end == RunEnd::Interrupted {
@@ -1339,6 +1362,11 @@ impl State {
 
     /// Reserves a slot for the next assignment, if one may start now.
     pub(crate) fn start_next(&mut self, paths: &Paths) -> Result<Option<Job>> {
+        if !self.closing
+            && let Some(job) = self.go_on_with_message(paths)?
+        {
+            return Ok(Some(job));
+        }
         let used = self.used_slots();
         let max = self.global.config.max_workers;
         if self.closing || used >= max {
@@ -1503,6 +1531,13 @@ impl State {
             let tasks = tasks.join(", ");
             what = format!("Started, and goes on with what the worker of {tasks} learned");
         }
+        let mut messages = assignment.shown.messages.iter();
+        if kind == RunKind::Work
+            && !assignment.shown.runs.is_empty()
+            && messages.any(|message| message.delivered_at.is_none())
+        {
+            what = "Goes on with a message".into();
+        }
         let mut images = Vec::new();
         let mut told = None;
         // The others need no help from an agent, or only compare two versions of the work.
@@ -1654,6 +1689,8 @@ impl State {
 
     /// Accepts a worker's result or question. The run ends when its process does.
     fn report(&mut self, owner: Owner, mut call: WorkerCall) -> Result<Reply> {
+        self.reacted(owner);
+        self.may_end_turn(owner)?;
         let active = self.runs.get_mut(&owner).expect("the run was just found");
         match &mut call {
             WorkerCall::SubmitWork { summary, .. } if summary.trim().is_empty() => {
@@ -1692,6 +1729,7 @@ impl State {
 
     /// Keeps where a worker is in its task, and tells the clients. The run goes on.
     fn progress(&mut self, id: AssignmentId, report: ProgressReport) -> Result<Reply> {
+        self.reacted(Owner::Assignment(id));
         if self.runs[&Owner::Assignment(id)].report.is_some() {
             return Err(Error(
                 "you already ended your work in this turn, so nothing was recorded. End your \
@@ -1714,6 +1752,7 @@ impl State {
     pub(crate) fn activity(&self, id: AssignmentId) -> Result<Log> {
         let active = self.runs.get(&Owner::Assignment(id));
         let mut runs = Vec::new();
+        let with_message = self.store.runs_with_message(id)?;
         for run in self.store.runs(id)? {
             let log = match active.filter(|active| active.run == run) {
                 Some(active) => active.log.clone(),
@@ -1726,8 +1765,9 @@ impl State {
             };
             let has_agent = log.has_agent();
             runs.push(log);
-            // A run that only merged or checked something is shown after the one before it.
-            if has_agent {
+            // A run that only merged or checked something is shown after the one before it, and so
+            // is one that goes on with a message.
+            if has_agent && !with_message.contains(&run) {
                 break;
             }
         }
@@ -1929,6 +1969,7 @@ pub(crate) mod tests {
             runs: HashMap::new(),
             starts: 0,
             last_starts: HashMap::new(),
+            goes_on: Vec::new(),
             announced: HashMap::new(),
             merged: HashMap::new(),
             instructions: HashMap::new(),

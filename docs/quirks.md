@@ -10,6 +10,7 @@ What a contributor can trip over. The linked records and code comments have the 
 - **Your own hooks and settings apply** to all agents. MCP servers do not, and with Codex neither do plugins and apps.
 - **A resumed Codex session forgets its sandbox**, so every turn passes all settings again.
 - **A lost session is recognised by the agent's error text**, `No conversation found` for Claude and `no rollout found` for Codex. The next run then starts a new session with everything that is known about the task.
+- **Not every message of Claude shows that the model has answered.** Claude Code writes some itself, for example about an error, with the model `<synthetic>`. So only `AgentEvent::Step` proves that a worker has read its prompt.
 - **`output.jsonl` has lines of ours**, with the type `choreographer`: setup commands, checks and notes, and calls again together with the files that they changed. The rest is what the agent wrote, unchanged.
 - **`output.jsonl` lacks the pieces of messages** that Claude reports for the planner (`stream_event`). They only go to the clients.
 - **A whole message of the planner can be incomplete.** After an interruption, Claude reports the text so far like any other message, and says only in the next `message_delta` that it is cut off. See [decision 1](decisions/0001-controlling-claude.md).

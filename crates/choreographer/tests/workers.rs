@@ -583,6 +583,31 @@ fn paused_work_leaves_its_slot_to_others_and_goes_on_when_it_is_resumed() {
 }
 
 #[test]
+fn a_message_interrupts_a_running_worker_and_its_session_goes_on() {
+    for workers in [Workers::new(), Workers::with_codex()] {
+        let pid = workers.file("pid");
+        let mut client = workers.setup.open();
+        // Reporting a step is the first sign that the worker has read its task.
+        let script = format!("report '\"One\"' 0 Working\n{}", long_task(&pid));
+        add(&mut client, &workers, "Long", &script);
+        let process = read_pid(&pid);
+        let assignment = assignments(&mut client, &workers)[0].id;
+        let text = "Use the other file".into();
+        done(&mut client, Command::MessageWorker { assignment, text });
+        let work = wait(&mut client, &workers, AssignmentState::InReview);
+        wait_until_gone(process);
+        assert!(work.pause.is_none() && work.problem.is_none(), "{work:?}");
+        assert_eq!(work.messages.len(), 1);
+        assert!(work.messages[0].delivered_at.is_some());
+        let content = workers.git(&["show", "choreographer/work/1:new"]);
+        assert_eq!(content, "unfinished\nfinished");
+        let told = workers.messages();
+        assert_eq!(told.len(), 1, "it was the same session");
+        assert_eq!(told[0].matches("Use the other file").count(), 1, "{told:?}");
+    }
+}
+
+#[test]
 fn stopping_a_project_ends_its_processes_and_keeps_the_work() {
     let workers = Workers::new();
     let pid = workers.file("pid");

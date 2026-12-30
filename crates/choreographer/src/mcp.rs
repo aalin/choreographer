@@ -241,6 +241,15 @@ fn tools(role: Role) -> Value {
                     }
                 },
                 {
+                    "name": "message_worker",
+                    "description": "Tell the worker of a task something that it must know now. This stops the command that it is running, and it goes on with your message, its files and its session. If the work is paused or has failed, the message waits until it goes on. If the task is in a group, the worker of the group gets it. Not for a change of scope or an answer to a question. Never grant a permission.",
+                    "inputSchema": {
+                        "type": "object",
+                        "properties": { "task": { "type": "integer" }, "text": { "type": "string", "description": "What the worker has to know. It sees nothing of your conversation. The user can read it." } },
+                        "required": ["task", "text"]
+                    }
+                },
+                {
                     "name": "answer_question",
                     "description": "Answer the open question of a task's worker, which then continues. Use answer for a single question, or answers for several, which are answered all at once. Only for what follows from the plan, the code or what the user has said. Never grant a permission.",
                     "inputSchema": {
@@ -1282,6 +1291,7 @@ mod tests {
         for (name, arguments) in [
             ("pause_work", json!({"task": 1, "reason": "x"})),
             ("resume_work", json!({"task": 1})),
+            ("message_worker", json!({"task": 1, "text": "x"})),
             ("answer_question", json!({"task": 1, "answer": "x"})),
             (
                 "pass_on_question",

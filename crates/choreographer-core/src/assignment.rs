@@ -129,6 +129,22 @@ pub struct Assignment {
     /// The work does not go on until it is resumed. The state says what it waits for then.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub pause: Option<Box<Pause>>,
+    /// What the user and the planner wrote to the worker, oldest first.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub messages: Vec<WorkMessage>,
+}
+
+/// Something that the worker has to know before its work is finished.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct WorkMessage {
+    pub by: Author,
+    pub text: String,
+    /// In milliseconds since the Unix epoch, like the next one.
+    pub sent_at: i64,
+    /// When the worker reacted for the first time in a turn that had the message. Until then, it
+    /// is part of the next turn.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub delivered_at: Option<i64>,
 }
 
 /// Who stopped the work on an assignment without giving it up, and why.
@@ -146,6 +162,33 @@ impl Assignment {
         let approach = self.approach.as_ref();
         self.approach_first
             && approach.is_none_or(|approach| approach.state != ApproachState::Approved)
+    }
+
+    /// A message needs a worker that goes on by itself, is resumed or is tried again. Otherwise
+    /// says what to do instead.
+    pub fn may_get_message(&self) -> Result<(), String> {
+        let why = match self.state {
+            AssignmentState::Queued | AssignmentState::Running | AssignmentState::Failed => {
+                return Ok(());
+            }
+            AssignmentState::NeedsInput if self.waiting_approach().is_some() => {
+                "the worker waits for a decision about its approach. Comment on the approach instead"
+            }
+            AssignmentState::NeedsInput => {
+                "the worker waits for an answer. Answer its question instead, and write there what \
+                 else it has to know"
+            }
+            AssignmentState::Reviewing | AssignmentState::InReview => {
+                "the worker has handed in this work. Request changes in the review instead"
+            }
+            AssignmentState::Approved => {
+                "this work is approved and is being merged. Plan a new task for what is missing"
+            }
+            AssignmentState::Done | AssignmentState::Cancelled => {
+                "this work has already ended. Plan a new task for what is missing"
+            }
+        };
+        Err(why.into())
     }
 
     /// The approach that the user has to decide about now.

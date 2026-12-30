@@ -51,7 +51,7 @@ fn name(author: Author) -> &'static str {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use crate::config::Provider;
     use crate::server::tests::{connect, state};
@@ -64,16 +64,16 @@ mod tests {
     use choreographer_core::question::{Answer, Part};
 
     /// An open project with one task, which has no run yet.
-    struct Work {
-        temp: tempfile::TempDir,
+    pub(crate) struct Work {
+        pub(crate) temp: tempfile::TempDir,
         paths: Paths,
-        state: State,
-        project: ProjectId,
-        id: AssignmentId,
+        pub(crate) state: State,
+        pub(crate) project: ProjectId,
+        pub(crate) id: AssignmentId,
     }
 
     impl Work {
-        fn new() -> Self {
+        pub(crate) fn new() -> Self {
             let temp = tempfile::tempdir().unwrap();
             let (paths, mut state) = state(temp.path());
             state.global.config.min_free_disk_gb = 0;
@@ -93,39 +93,39 @@ mod tests {
         }
 
         /// Starts what is next, and returns its message.
-        fn start(&mut self) -> Option<String> {
+        pub(crate) fn start(&mut self) -> Option<String> {
             let job = self.state.start_next(&self.paths).unwrap()?;
             assert_eq!(job.assignment.shown.id, self.id);
             Some(job.assignment.prompt)
         }
 
-        fn pause(&mut self) -> Result<()> {
+        pub(crate) fn pause(&mut self) -> Result<()> {
             let (assignment, reason) = (self.id, " Something\nelse first ".into());
             let command = Command::PauseWork { assignment, reason };
             self.state.execute(1, command).map(|_| ())
         }
 
-        fn resume(&mut self) -> Result<()> {
+        pub(crate) fn resume(&mut self) -> Result<()> {
             let assignment = self.id;
             let command = Command::ResumeWork { assignment };
             self.state.execute(1, command).map(|_| ())
         }
 
-        fn end(&mut self, end: &RunEnd, report: Option<&WorkerCall>) {
+        pub(crate) fn end(&mut self, end: &RunEnd, report: Option<&WorkerCall>) {
             self.state.end_run(self.id, end, report, None).unwrap();
         }
 
-        fn shown(&self) -> Assignment {
+        pub(crate) fn shown(&self) -> Assignment {
             self.state.store.assignment(self.id).unwrap().shown
         }
 
         /// The state, and whether it is paused.
-        fn now(&self) -> (AssignmentState, bool) {
+        pub(crate) fn now(&self) -> (AssignmentState, bool) {
             let shown = self.shown();
             (shown.state, shown.pause.is_some())
         }
 
-        fn history(&self) -> Vec<String> {
+        pub(crate) fn history(&self) -> Vec<String> {
             let entries = self.state.store.history(self.project, 50).unwrap();
             entries.into_iter().map(|entry| entry.message).collect()
         }

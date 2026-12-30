@@ -22,7 +22,7 @@ use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
 
 /// Increase this whenever a message changes in a way that older programs cannot read.
-pub const PROTOCOL: u32 = 30;
+pub const PROTOCOL: u32 = 31;
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Hello {
@@ -120,6 +120,12 @@ pub enum Command {
     /// Let paused work go on when a slot is free.
     ResumeWork {
         assignment: AssignmentId,
+    },
+    /// Tell the worker something that it has to know now. A running turn is interrupted for it, and
+    /// its session goes on with the message. [`Command::Tell`] is for the planner instead.
+    MessageWorker {
+        assignment: AssignmentId,
+        text: String,
     },
     /// Continue an assignment that failed.
     Retry {
@@ -413,6 +419,11 @@ pub enum PlanCall {
     /// Let paused work go on. Only for the planner.
     ResumeWork {
         task: TaskId,
+    },
+    /// Tell the worker of a task something that it has to know now. Only for the planner.
+    MessageWorker {
+        task: TaskId,
+        text: String,
     },
     /// Answer the open question of a task's worker, with one text or with `answers` for all of
     /// its parts. Only for the planner.

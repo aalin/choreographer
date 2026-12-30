@@ -3171,6 +3171,7 @@ pub mod tests {
             approach_first: false,
             approach: None,
             pause: None,
+            messages: Vec::new(),
         }
     }
 
