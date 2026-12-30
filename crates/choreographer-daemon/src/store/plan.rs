@@ -417,7 +417,8 @@ impl Store {
     /// The reasons of the revisions in which the user moved a task, put it on hold, released it,
     /// changed its images, chose its model or whether it needs an approach, or dissolved its group,
     /// and which the planner does not know yet, oldest first. Like messages, they count as known once
-    /// a turn that began after them has completed.
+    /// a turn that began after them has completed. Rejected work is left out, although its tasks are
+    /// put on hold, because the planner gets a message about it.
     pub fn unread_choices(&self, project: ProjectId) -> Result<Vec<String>> {
         let sql = "SELECT reason, edits FROM revisions
                    WHERE project_id = ?1 AND author = 'user' AND created_at >= coalesce(
@@ -447,8 +448,9 @@ impl Store {
                         | UngroupTasks { .. }
                 )
             };
-            if edits.iter().any(is_choice) {
-                choices.push(row.get("reason")?);
+            let reason: String = row.get("reason")?;
+            if edits.iter().any(is_choice) && !reason.starts_with(REJECTED) {
+                choices.push(reason);
             }
         }
         Ok(choices)
@@ -539,39 +541,94 @@ const OPEN_AGAIN: &str = "(a.state = 'done' AND EXISTS (
 /// Makes all tasks of a cancelled assignment available again. They lose their specifications and
 /// their group, because the daemon would otherwise start them again at once.
 pub(super) fn reopen(transaction: &Transaction<'_>, assignment: AssignmentId) -> Result<()> {
-    let mut query = transaction.prepare("SELECT id FROM tasks WHERE assignment_id = ?1")?;
-    let tasks = query.query_map([assignment.0], |row| Ok(TaskId(row.get(0)?)))?;
-    let tasks: Vec<_> = tasks.collect::<rusqlite::Result<_>>()?;
-    let subject = match &*tasks {
-        [task] => format!("task {}", task.0),
-        tasks => format!("tasks {}", listed(tasks)),
-    };
-    let reason = format!("Work on {subject} was cancelled");
-    open_again(transaction, assignment, &tasks, &reason, Graph::dissolve)
+    let tasks = tasks_of(transaction, assignment)?;
+    let reason = format!("Work on {} was cancelled", numbered(&tasks));
+    open_again(
+        transaction,
+        assignment,
+        &tasks,
+        &reason,
+        Graph::dissolve,
+        &[],
+    )
 }
 
-/// The same for the tasks of a merged group that were not done. The others stay together.
+/// How the reason of a revision begins in which the user rejected work. No other choice of the
+/// user begins like this.
+const REJECTED: &str = "Rejected the work on ";
+
+/// Does the same as `reopen` for work that the user rejected, and puts its tasks on hold with the
+/// reason in the same revision.
+pub(super) fn reject(
+    transaction: &Transaction<'_>,
+    assignment: AssignmentId,
+    reason: &str,
+) -> Result<()> {
+    let (_, graph) = newest(transaction, project_of(transaction, assignment)?)?;
+    let mut tasks = tasks_of(transaction, assignment)?;
+    // New commits on the main branch are not part of the plan.
+    tasks.retain(|id| graph.task(*id).is_some());
+    let hold = |id: &TaskId| Edit::HoldTask {
+        task: Reference::Id(id.0),
+        reason: reason.into(),
+    };
+    let holds: Vec<_> = tasks.iter().map(hold).collect();
+    let mut text = format!("{REJECTED}{}", numbered(&tasks));
+    if !reason.is_empty() {
+        text += &format!(": {reason}");
+    }
+    open_again(
+        transaction,
+        assignment,
+        &tasks,
+        &text,
+        Graph::dissolve,
+        &holds,
+    )
+}
+
+fn tasks_of(transaction: &Transaction<'_>, assignment: AssignmentId) -> Result<Vec<TaskId>> {
+    let mut query = transaction.prepare("SELECT id FROM tasks WHERE assignment_id = ?1")?;
+    let tasks = query.query_map([assignment.0], |row| Ok(TaskId(row.get(0)?)))?;
+    Ok(tasks.collect::<rusqlite::Result<_>>()?)
+}
+
+fn project_of(transaction: &Transaction<'_>, assignment: AssignmentId) -> Result<ProjectId> {
+    let sql = "SELECT project_id FROM assignments WHERE id = ?1";
+    let project = transaction.query_row(sql, [assignment.0], |row| row.get(0))?;
+    Ok(ProjectId(project))
+}
+
+/// Such as "task 5" or "tasks 1, 2 and 3".
+pub(crate) fn numbered(tasks: &[TaskId]) -> String {
+    match tasks {
+        [task] => format!("task {}", task.0),
+        tasks => format!("tasks {}", listed(tasks)),
+    }
+}
+
+/// Makes the tasks of a merged group available again that were not done. The others stay together.
 pub(super) fn reopen_undone(transaction: &Transaction<'_>, id: AssignmentId) -> Result<()> {
     let undone = members(transaction, id)?.into_iter();
     let undone = undone.filter(|member| member.result == Some(TaskResult::NotDone));
     let undone: Vec<_> = undone.map(|member| member.task).collect();
     let reason = format!("Not done with the rest of its group: {}", listed(&undone));
-    open_again(transaction, id, &undone, &reason, Graph::leave_group)
+    open_again(transaction, id, &undone, &reason, Graph::leave_group, &[])
 }
 
+/// `edits` are made for the user after the tasks are open.
 fn open_again(
     transaction: &Transaction<'_>,
     assignment: AssignmentId,
     tasks: &[TaskId],
     reason: &str,
     ungroup: fn(&mut Graph, TaskId),
+    edits: &[Edit],
 ) -> Result<()> {
     if tasks.is_empty() {
         return Ok(());
     }
-    let sql = "SELECT project_id FROM assignments WHERE id = ?1";
-    let project = transaction.query_row(sql, [assignment.0], |row| row.get(0))?;
-    let project = ProjectId(project);
+    let project = project_of(transaction, assignment)?;
     let (base, mut graph) = newest(transaction, project)?;
     let before = graph.clone();
     for id in tasks {
@@ -580,13 +637,16 @@ fn open_again(
             task.remove_specification();
         }
     }
+    if !edits.is_empty() {
+        graph = apply(transaction, project, &graph, edits, Author::User)?;
+    }
     if graph == before {
         return Ok(());
     }
     let change = Change {
         project,
         base,
-        edits: &[],
+        edits,
         reason,
         author: Author::User,
         run: None,
@@ -1347,5 +1407,61 @@ mod tests {
         let revisions = plan.store.revisions(plan.project).unwrap();
         let reason = &revisions.last().unwrap().reason;
         assert_eq!(reason, "Work on tasks 1, 2 and 3 was cancelled");
+    }
+
+    fn set_state(plan: &Plan, id: AssignmentId, state: &str) {
+        let sql = "UPDATE assignments SET state = ?2 WHERE id = ?1";
+        plan.store.db.execute(sql, params![id.0, state]).unwrap();
+    }
+
+    #[test]
+    fn a_rejected_group_is_on_hold_in_one_step() {
+        let (mut plan, id) = Plan::with_group();
+        set_state(&plan, id, "in_review");
+        let before = plan.store.revisions(plan.project).unwrap().len();
+        plan.store.reject_work(id, "too complicated").unwrap();
+        let state = plan.store.assignment(id).unwrap().shown.state;
+        assert_eq!(state, AssignmentState::Cancelled);
+        assert_eq!(plan.progress_of(&[1, 2, 3]), [Progress::Open; 3]);
+        assert_eq!(plan.specified(), [4]);
+        let graph = plan.graph();
+        assert!(graph.groups.is_empty());
+        let holds: Vec<_> = graph.tasks.iter().map(|t| t.on_hold.as_deref()).collect();
+        let held = Some("too complicated");
+        assert_eq!(holds, [held, held, held, None]);
+
+        let revisions = plan.store.revisions(plan.project).unwrap();
+        assert_eq!(revisions.len(), before + 1);
+        let last = revisions.last().unwrap();
+        let reason = "Rejected the work on tasks 1, 2 and 3: too complicated";
+        assert_eq!((last.author, &*last.reason), (Author::User, reason));
+        assert_eq!(last.edits.len(), 3);
+    }
+
+    #[test]
+    fn only_work_that_waits_for_the_user_can_be_rejected() {
+        let (mut plan, id) = Plan::with_group();
+        let graph = plan.graph();
+        for state in ["running", "approved", "done", "cancelled"] {
+            set_state(&plan, id, state);
+            let error = plan.store.reject_work(id, "").unwrap_err();
+            assert!(error.0.contains("waits for your review"), "{error}");
+            let now = plan.store.assignment(id).unwrap().shown.state;
+            assert_eq!(now.as_str(), state);
+            assert_eq!(plan.graph(), graph);
+        }
+    }
+
+    #[test]
+    fn rejecting_work_without_a_task_leaves_the_plan_as_it_is() {
+        let (mut plan, _) = Plan::with_group();
+        let before = plan.store.revisions(plan.project).unwrap().len();
+        let id = plan.store.sync(plan.project, "main", "c1").unwrap();
+        set_state(&plan, id, "in_review");
+        plan.store.reject_work(id, "not now").unwrap();
+        let state = plan.store.assignment(id).unwrap().shown.state;
+        assert_eq!(state, AssignmentState::Cancelled);
+        let revisions = plan.store.revisions(plan.project).unwrap();
+        assert_eq!(revisions.len(), before);
     }
 }

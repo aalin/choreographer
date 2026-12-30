@@ -22,6 +22,7 @@ pub use approval::Approval;
 pub use asking::list as list_questions;
 pub use fit::{Compared, may_go_back};
 pub use history::Wanted;
+pub(crate) use plan::numbered;
 pub use plan::{Change, Decision};
 pub use planned::Planned;
 pub use planner::{PlannerEnd, StoredPlanner};
@@ -40,7 +41,7 @@ use choreographer_core::project::{Intent, ProjectId};
 use choreographer_core::protocol::{ChatMessage, LogEntry, Verdict, WorkerCall};
 use choreographer_core::question::{self as asked, Answer, QuestionId};
 use choreographer_core::usage::{RunKind, RunUsage, Usage};
-use rusqlite::{Connection, OptionalExtension, Row, params};
+use rusqlite::{Connection, OptionalExtension, Row, Transaction, params};
 use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
 
@@ -1074,19 +1075,43 @@ impl Store {
     /// Cancels an assignment that is not running.
     pub fn cancel(&mut self, id: AssignmentId) -> Result<()> {
         let transaction = self.db.transaction()?;
-        let sql = "UPDATE assignments SET state = 'cancelled', compared = NULL
-                   WHERE id = ?1 AND state IN
-                       ('queued', 'needs_input', 'reviewing', 'in_review', 'approved', 'failed')";
-        if transaction.execute(sql, [id.0])? == 0 {
+        let states = "'queued', 'needs_input', 'reviewing', 'in_review', 'approved', 'failed'";
+        if !end_cancelled(&transaction, id, states)? {
             return Err(Error("this work has already ended".into()));
         }
-        let sql = "UPDATE questions SET answer = '' WHERE assignment_id = ?1 AND answer IS NULL";
-        transaction.execute(sql, [id.0])?;
-        pause::end(&transaction, id)?;
         plan::reopen(&transaction, id)?;
         transaction.commit()?;
         Ok(())
     }
+
+    /// Cancels work that waits for the user's review, and puts its tasks on hold with the reason.
+    /// Both happen at once, because the tasks could otherwise start again in between.
+    pub fn reject_work(&mut self, id: AssignmentId, reason: &str) -> Result<()> {
+        let transaction = self.db.transaction()?;
+        if !end_cancelled(&transaction, id, "'in_review'")? {
+            let message = "only finished work that waits for your review can be rejected";
+            return Err(Error(message.into()));
+        }
+        plan::reject(&transaction, id, reason)?;
+        transaction.commit()?;
+        Ok(())
+    }
+}
+
+/// Makes an assignment cancelled if it is in one of these states, and closes what it waited for.
+/// Returns whether it was. Its tasks still have to be opened again.
+fn end_cancelled(transaction: &Transaction<'_>, id: AssignmentId, states: &str) -> Result<bool> {
+    let sql = format!(
+        "UPDATE assignments SET state = 'cancelled', compared = NULL
+         WHERE id = ?1 AND state IN ({states})"
+    );
+    if transaction.execute(&sql, [id.0])? == 0 {
+        return Ok(false);
+    }
+    let sql = "UPDATE questions SET answer = '' WHERE assignment_id = ?1 AND answer IS NULL";
+    transaction.execute(sql, [id.0])?;
+    pause::end(transaction, id)?;
+    Ok(true)
 }
 
 /// Asks an agent to go on. It may not have seen its last instruction.

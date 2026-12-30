@@ -10,13 +10,14 @@ use crate::decisions;
 use crate::idea;
 use crate::images::{self, Attached};
 use crate::instructions::Looked;
+use crate::pause::one_line;
 use crate::planner::HANDS_OVER;
 use crate::process::{self, Process};
 use crate::repository;
 use crate::reuse;
 use crate::runs::Job;
 use crate::so_far::Look;
-use crate::store::{Owner, RunId, Store, StoredAssignment, StoredProject};
+use crate::store::{Owner, RunId, Store, StoredAssignment, StoredProject, numbered};
 use crate::supervise::{Active, Changes, Context, OUTPUT, Stop, mark};
 use crate::turns::Turns;
 use crate::worktree::{self, Slot};
@@ -498,6 +499,10 @@ impl State {
                 self.cancel(assignment)?;
                 Ok(Reply::Done)
             }
+            Command::RejectWork { assignment, reason } => {
+                self.reject_work(assignment, &reason)?;
+                Ok(Reply::Done)
+            }
             Command::PauseWork { assignment, reason } => {
                 self.pause_work(assignment, Author::User, &reason)?;
                 Ok(Reply::Done)
@@ -808,6 +813,37 @@ impl State {
         self.store.cancel(id)?;
         self.assignment_changed(id, "Cancelled")?;
         self.work_ended(id, &RunEnd::Cancelled)
+    }
+
+    /// Cancels finished work for the user and puts its tasks on hold, in one step.
+    fn reject_work(&mut self, id: AssignmentId, reason: &str) -> Result<()> {
+        let reason = one_line(reason);
+        let active = self.runs.get_mut(&Owner::Assignment(id));
+        let stop = active.as_ref().and_then(|active| active.stop.as_ref());
+        if stop == Some(&Stop::Cancel) {
+            return Err(Error("this work is being cancelled".into()));
+        }
+        self.store.reject_work(id, &reason)?;
+        if let Some(active) = active {
+            // It only checks whether the work still fits. An interrupted check changes nothing.
+            active.stop.get_or_insert(Stop::Interrupt);
+        }
+        let assignment = self.store.assignment(id)?;
+        let tasks = self.tasks_of(&assignment)?;
+        let title = &assignment.shown.title;
+        let mut done = match &*tasks {
+            [] => format!("You rejected the work \"{title}\""),
+            tasks => format!("You rejected the work on {}", numbered(tasks)),
+        };
+        if !reason.is_empty() {
+            done += &format!(": {reason}");
+        }
+        self.log(assignment.project, &done)?;
+        self.assignment_updated(id)?;
+        if tasks.is_empty() {
+            return Ok(());
+        }
+        self.tell_planner(assignment.project, &rejected(&tasks, title, &reason))
     }
 
     fn retry(&mut self, id: AssignmentId, what: &str) -> Result<()> {
@@ -1924,6 +1960,26 @@ fn comparison_message(end: &RunEnd, active: &Active) -> String {
               decide"
             .into(),
     }
+}
+
+/// What the planner is told about work that the user rejected.
+fn rejected(tasks: &[TaskId], title: &str, reason: &str) -> String {
+    let why = match reason {
+        "" => "They gave no reason.".into(),
+        reason => format!("Their reason: {reason}"),
+    };
+    let (work, now) = match tasks {
+        [task] => (
+            format!("task {} ({title})", task.0),
+            "The task is open again without a specification, and on hold until the user releases it.",
+        ),
+        tasks => (
+            format!("the group of tasks {}", listed(tasks)),
+            "The group is dissolved. Its tasks are open again without specifications, and on hold \
+             until the user releases them.",
+        ),
+    };
+    format!("The user rejected the work on {work}. {why}\n\n{now}")
 }
 
 /// The beginning of a text, in one line.

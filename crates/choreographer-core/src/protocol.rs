@@ -22,7 +22,7 @@ use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
 
 /// Increase this whenever a message changes in a way that older programs cannot read.
-pub const PROTOCOL: u32 = 32;
+pub const PROTOCOL: u32 = 33;
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Hello {
@@ -109,6 +109,13 @@ pub enum Command {
     },
     Cancel {
         assignment: AssignmentId,
+    },
+    /// Cancel finished work that waits for the user's review, and put its tasks on hold with the
+    /// reason, so that nothing starts until the user releases them. The reason may be empty.
+    /// [`Command::Reject`] is for proposals instead.
+    RejectWork {
+        assignment: AssignmentId,
+        reason: String,
     },
     /// Stop the work on an assignment, but keep its files, its session and what it waits for. It
     /// goes on only after [`Command::ResumeWork`]. The reason may be empty. [`Command::Pause`] is

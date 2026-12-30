@@ -18,10 +18,7 @@ impl State {
         {
             return Err(Error("this work is being cancelled".into()));
         }
-        // It is shown in one line.
-        let reason = text::clean(reason);
-        let reason = reason.split_whitespace().collect::<Vec<_>>().join(" ");
-        let reason = Some(reason).filter(|reason| !reason.is_empty());
+        let reason = Some(one_line(reason)).filter(|reason| !reason.is_empty());
         let pause = Pause { by, reason };
         self.store.pause_work(id, &pause)?;
         if let Some(active) = active {
@@ -42,6 +39,12 @@ impl State {
     }
 }
 
+/// A reason that somebody wrote. It is shown in one line.
+pub(crate) fn one_line(reason: &str) -> String {
+    let reason = text::clean(reason);
+    reason.split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
 fn name(author: Author) -> &'static str {
     match author {
         Author::User => "you",
@@ -60,7 +63,7 @@ pub(crate) mod tests {
     use choreographer_core::assignment::{Assignment, AssignmentState, CONTINUE, Outcome, RunEnd};
     use choreographer_core::graph::TaskId;
     use choreographer_core::project::ProjectId;
-    use choreographer_core::protocol::{Command, PlanCall, WorkerCall};
+    use choreographer_core::protocol::{Command, PlanCall, Speaker, WorkerCall};
     use choreographer_core::question::{Answer, Part};
 
     /// An open project with one task, which has no run yet.
@@ -267,6 +270,60 @@ pub(crate) mod tests {
         work.pause().unwrap();
         work.state.cancel(work.id).unwrap();
         assert_eq!(work.now(), cancelled);
+    }
+
+    #[test]
+    fn rejected_work_is_on_hold_and_the_planner_hears_it_once() {
+        for (reason, logged, told) in [
+            (
+                " Too\ncomplicated ",
+                "You rejected the work on task 1: Too complicated",
+                "The user rejected the work on task 1 (Task). Their reason: Too complicated\n\n",
+            ),
+            (
+                "",
+                "You rejected the work on task 1",
+                "The user rejected the work on task 1 (Task). They gave no reason.\n\n",
+            ),
+        ] {
+            let mut work = Work::new();
+            let (project, assignment) = (work.project, work.id);
+            work.state.say(project, Speaker::User, "Hello").unwrap();
+            let reject = Command::RejectWork {
+                assignment,
+                reason: reason.into(),
+            };
+            work.start().unwrap();
+            assert!(work.state.execute(1, reject.clone()).is_err());
+            let report = WorkerCall::SubmitWork {
+                outcome: Outcome::Changed,
+                summary: "Did it".into(),
+                commit_text: None,
+                tasks: Vec::new(),
+            };
+            work.end(&RunEnd::ForReview { by_agent: false }, Some(&report));
+
+            // The rejection does not wait for a check that is running.
+            let stored = work.state.store.project(project).unwrap();
+            let waiting = work.state.store.assignment(assignment).unwrap();
+            work.state.job(&work.paths, stored, waiting, None).unwrap();
+            work.state.execute(1, reject).unwrap();
+            assert_eq!(work.now(), (AssignmentState::Cancelled, false));
+            let owner = Owner::Assignment(assignment);
+            assert_eq!(work.state.runs[&owner].stop, Some(Stop::Interrupt));
+            work.end(&RunEnd::Interrupted, None);
+            assert_eq!(work.now(), (AssignmentState::Cancelled, false));
+            assert_eq!(work.start(), None);
+
+            assert!(work.history().iter().any(|entry| entry == logged));
+            let unread = work.state.store.unread(project).unwrap();
+            let events = unread.iter().filter(|m| m.speaker == Speaker::Event);
+            let events: Vec<_> = events.map(|message| &*message.text).collect();
+            assert_eq!(events.len(), 1, "{events:?}");
+            assert!(events[0].starts_with(told), "{events:?}");
+            assert!(events[0].contains("on hold until the user releases it"));
+            assert!(work.state.store.unread_choices(project).unwrap().is_empty());
+        }
     }
 
     #[test]
