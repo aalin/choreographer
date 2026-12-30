@@ -3,6 +3,7 @@
 pub mod activity;
 pub mod approach;
 pub mod assignment;
+pub mod comments;
 pub mod diff;
 pub mod graph;
 pub mod idea;

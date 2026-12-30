@@ -30,3 +30,41 @@
 .unsent p {
   white-space: pre-wrap;
 }
+
+/* A comment among the changes: a card, so that nobody takes it for code. */
+.placed {
+  display: block;
+  width: 100%;
+  min-height: 44px;
+  padding: 0.6rem 0.9rem;
+  border-left: 4px solid var(--you);
+  border-radius: 4px 12px 12px 4px;
+  background: var(--raised);
+  font: 1rem/1.42 system-ui, sans-serif;
+  white-space: pre-wrap;
+}
+
+.placed[data-marked] {
+  outline: 2px solid var(--accent);
+}
+
+.place {
+  display: block;
+  color: var(--you-text);
+  font-size: 0.875rem;
+  font-weight: 600;
+}
+
+.earlier {
+  display: grid;
+  gap: 0.6rem;
+  margin-top: 1.5rem;
+}
+
+.earlier h2 {
+  font-size: 1.125rem;
+}
+
+.earlier p {
+  color: var(--quiet);
+}

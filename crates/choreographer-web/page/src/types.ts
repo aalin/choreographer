@@ -58,7 +58,28 @@ export type Check = { command: string, passed: boolean,
  * The last lines.
  */
 output: string, };
-export type FromPage = { "type": "list_projects", } | { "type": "open_project", project: ProjectId, } | { "type": "pause_project", project: ProjectId, } | { "type": "resume_project", project: ProjectId, } | { "type": "answer_question", project: ProjectId, work: AssignmentId | null, question: QuestionId, answers: Array<Answer>, } | { "type": "dismiss_question", project: ProjectId, question: QuestionId, } | { "type": "accept_proposal", project: ProjectId, proposal: ProposalId, revision: number, } | { "type": "reject_proposal", project: ProjectId, proposal: ProposalId, comment: string, } | { "type": "approve_approach", project: ProjectId, work: AssignmentId, version: number, answers: Array<Answer>, } | { "type": "comment_approach", project: ProjectId, work: AssignmentId, version: number, comment: string, answers: Array<Answer>, } | { "type": "read_review", project: ProjectId, work: AssignmentId, } | { "type": "approve_work", project: ProjectId, work: AssignmentId, commit: string, } | { "type": "request_changes", project: ProjectId, work: AssignmentId, commit: string, comment: string, } | { "type": "reject_work", project: ProjectId, work: AssignmentId, reason: string, };
+export type EarlierComment = {
+/**
+ * The name of the file.
+ */
+file: string,
+/**
+ * Like [`Line::number`]. Nothing for the whole file.
+ */
+number: number | null, is_removed: boolean, text: string, };
+export type FromPage = { "type": "list_projects", } | { "type": "open_project", project: ProjectId, } | { "type": "pause_project", project: ProjectId, } | { "type": "resume_project", project: ProjectId, } | { "type": "answer_question", project: ProjectId, work: AssignmentId | null, question: QuestionId, answers: Array<Answer>, } | { "type": "dismiss_question", project: ProjectId, question: QuestionId, } | { "type": "accept_proposal", project: ProjectId, proposal: ProposalId, revision: number, } | { "type": "reject_proposal", project: ProjectId, proposal: ProposalId, comment: string, } | { "type": "approve_approach", project: ProjectId, work: AssignmentId, version: number, answers: Array<Answer>, } | { "type": "comment_approach", project: ProjectId, work: AssignmentId, version: number, comment: string, answers: Array<Answer>, } | { "type": "read_review", project: ProjectId, work: AssignmentId, } | { "type": "approve_work", project: ProjectId, work: AssignmentId, commit: string, } | { "type": "request_changes", project: ProjectId, work: AssignmentId, commit: string,
+/**
+ * About the work as a whole. May be empty if there are others.
+ */
+comment: string,
+/**
+ * On what was shown in this commit.
+ */
+placed: Array<PlacedComment>,
+/**
+ * On earlier versions of the work.
+ */
+earlier: Array<EarlierComment>, } | { "type": "reject_work", project: ProjectId, work: AssignmentId, reason: string, };
 export type IdeaId = number;
 export type Inline = { "type": "text", text: string, } | { "type": "code", text: string, } | { "type": "emphasis", content: Array<Inline>, } | { "type": "strong", content: Array<Inline>, } | { "type": "strikethrough", content: Array<Inline>, } | { "type": "link", address: string, content: Array<Inline>, };
 export type Item = {
@@ -168,6 +189,11 @@ needs: Array<Need>,
 agents: Array<Agent>, };
 export type Pair = { code: string, };
 export type Paired = { secret: string, };
+export type PlacedComment = { file: number,
+/**
+ * Nothing for the whole file.
+ */
+line: number | null, text: string, };
 export type Project = { id: ProjectId, path: string, state: ProjectState, clients: number, runs: number, max_workers: number,
 /**
  * All projects together use as many workers as the global settings allow, so nothing can

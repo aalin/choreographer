@@ -3,9 +3,11 @@
 
 use crate::markdown;
 use crate::messages::{
-    ChangedFile, Line, LineKind, OpenReview, TaskOutcome, ToPage, Told, WhyToLook,
+    ChangedFile, EarlierComment, Line, LineKind, OpenReview, PlacedComment, TaskOutcome, ToPage,
+    Told, WhyToLook,
 };
 use choreographer_core::assignment::{Assignment, Review, TaskResult};
+use choreographer_core::comments::{self, Comment, Place};
 use choreographer_core::diff::{self, Kind, Row};
 use choreographer_core::graph::{Author, Graph};
 
@@ -96,6 +98,57 @@ fn files(rows: Vec<Row>) -> Vec<ChangedFile> {
     files
 }
 
+/// All comments as one message to the worker, with the code as it really is. Refuses them if they
+/// are not about these changes.
+pub fn message(
+    review: &Review,
+    commit: &str,
+    general: &str,
+    placed: &[PlacedComment],
+    earlier: &[EarlierComment],
+) -> Result<String, String> {
+    if review.commit != commit {
+        return Err("The work has changed since you read it. Nothing was sent.".into());
+    }
+    let rows = diff::parse(&review.diff);
+    // The same files and lines as in `files`.
+    let is_file = |row: &Row| row.kind == Kind::File;
+    let start = rows.iter().position(is_file).unwrap_or(rows.len());
+    let files: Vec<_> = rows[start..].chunk_by(|_, next| !is_file(next)).collect();
+    let mut placed: Vec<_> = placed.iter().collect();
+    placed.sort_by_key(|comment| (comment.file, comment.line));
+    let mut all = Vec::new();
+    for PlacedComment { file, line, text } in placed {
+        let found = files.get(*file).and_then(|rows| {
+            let (name, lines) = rows.split_first()?;
+            let place = match line {
+                None => Place::File,
+                Some(line) => {
+                    let row = lines.get(*line)?;
+                    Place::Line {
+                        number: row.number?,
+                        is_removed: row.kind == Kind::Removed,
+                        code: &row.text,
+                    }
+                }
+            };
+            Some((&*name.text, place))
+        });
+        let (file, place) =
+            found.ok_or("A comment is on a line that does not exist. Nothing was sent.")?;
+        all.push(Comment { file, place, text });
+    }
+    all.extend(earlier.iter().map(|comment| Comment {
+        file: &comment.file,
+        place: Place::Before {
+            number: comment.number,
+            is_removed: comment.is_removed,
+        },
+        text: &comment.text,
+    }));
+    Ok(comments::message(general, all))
+}
+
 /// Names the characters that would be invisible or change the order of the others, because code
 /// has to look like what it does.
 fn visible(text: &str) -> String {
@@ -169,5 +222,52 @@ mod tests {
         assert_eq!((files[0].added, files[0].removed), (1, 1));
         assert_eq!(files[1].name, "b.png");
         assert_eq!(files[1].lines.len(), 2);
+    }
+
+    const DIFF: &str = "diff --git a/a.rs b/a.rs\nindex 1..2 100644\n--- a/a.rs\n+++ b/a.rs\n\
+                        @@ -7,2 +7,2 @@ fn a() {\n same\n-old\n+n\u{202e}ew\n\
+                        diff --git a/b.png b/b.png\nnew file mode 100644\nBinary files differ";
+
+    fn commented(commit: &str, places: &[(usize, Option<usize>)]) -> Result<String, String> {
+        let review = Review {
+            assignment: AssignmentId(1),
+            commit: "abc".into(),
+            checks: Vec::new(),
+            diff: DIFF.into(),
+        };
+        let placed = places.iter().map(|&(file, line)| PlacedComment {
+            file,
+            line,
+            text: format!("On {file} {line:?}"),
+        });
+        let earlier = EarlierComment {
+            file: "c.rs".into(),
+            number: Some(3),
+            is_removed: false,
+            text: "Still wrong".into(),
+        };
+        let placed: Vec<_> = placed.collect();
+        message(&review, commit, "Almost", &placed, &[earlier])
+    }
+
+    #[test]
+    fn the_worker_gets_all_comments_with_the_real_code() {
+        let places = [(1, None), (0, Some(3)), (0, Some(2)), (0, None)];
+        let expected = "Almost\n\n\
+                        a.rs:\nOn 0 None\n\n\
+                        a.rs, removed line 8:\n> old\nOn 0 Some(2)\n\n\
+                        a.rs, line 8:\n> n\u{202e}ew\nOn 0 Some(3)\n\n\
+                        b.png:\nOn 1 None\n\n\
+                        c.rs, line 3 in the version before:\nStill wrong";
+        assert_eq!(commented("abc", &places).as_deref(), Ok(expected));
+    }
+
+    #[test]
+    fn comments_on_another_commit_or_nothing_are_refused() {
+        assert!(commented("abd", &[(0, None)]).is_err());
+        // The first line of the file is the head of a hunk, which cannot have a comment.
+        for place in [(2, None), (0, Some(4)), (0, Some(0))] {
+            assert!(commented("abc", &[place]).is_err(), "{place:?}");
+        }
     }
 }

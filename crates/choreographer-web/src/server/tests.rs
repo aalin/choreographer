@@ -682,7 +682,7 @@ fn decisions_are_only_about_what_is_in_the_project() {
                 "comment": "Simpler", "answers": answers }),
             json!({ "type": "approve_work", "project": project, "work": work, "commit": "abc" }),
             json!({ "type": "request_changes", "project": project, "work": work, "commit": "abc",
-                "comment": "Simpler" }),
+                "comment": "Simpler", "placed": [], "earlier": [] }),
             json!({ "type": "reject_work", "project": project, "work": work, "reason": "" }),
         ]
         .map(|message| server.ask_with(&message))
@@ -691,6 +691,17 @@ fn decisions_are_only_about_what_is_in_the_project() {
         assert!(matches!(refused, ToPage::Failed { .. }));
     }
     assert_eq!(decide(3, 8, 14), [const { ToPage::Done {} }; 7]);
+    // Neither another commit nor a line that does not exist reaches the worker.
+    for (commit, placed) in [
+        ("abd", json!([])),
+        ("abc", json!([{ "file": 0, "line": 0, "text": "Why" }])),
+    ] {
+        let refused = server.ask_with(
+            &json!({ "type": "request_changes", "project": 3, "work": 14,
+            "commit": commit, "comment": "Simpler", "placed": placed, "earlier": [] }),
+        );
+        assert!(matches!(refused, ToPage::Failed { .. }));
+    }
     let read = |project: i64, work: i64| {
         server.ask_with(&json!({ "type": "read_review", "project": project, "work": work }))
     };
@@ -708,8 +719,11 @@ fn decisions_are_only_about_what_is_in_the_project() {
         "approve_approach work 14",
         "comment_approach work 14",
         "approve work 14",
+        "read_review work 14",
         "request_changes work 14",
         "reject_work work 14",
+        "read_review work 14",
+        "read_review work 14",
         "read_review work 14",
     ];
     assert_eq!(daemon.end(), commands);

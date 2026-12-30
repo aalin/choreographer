@@ -6,6 +6,7 @@ pub mod outline;
 
 use crate::markdown::visible_lines;
 use choreographer_core::assignment::{Review, WorkMessage};
+use choreographer_core::comments::{self, Comment, Place};
 use choreographer_core::diff;
 pub use code::{Code, Marks};
 use outline::Outline;
@@ -314,25 +315,24 @@ impl Reviewing {
 
     /// Everything that the user wrote, as a message to the worker.
     pub fn message(&self, general: &str) -> String {
-        let mut parts = Vec::new();
-        if !general.is_empty() {
-            parts.push(general.to_owned());
-        }
-        for (index, comment) in &self.comments {
+        let comments = self.comments.iter().map(|(index, text)| {
             let row = &self.rows[*index];
-            let file = self.file(*index).unwrap_or_default();
-            parts.push(match (row.kind, row.number) {
-                (Kind::File, _) => format!("{file}:\n{comment}"),
-                (Kind::Removed, Some(number)) => {
-                    format!("{file}, removed line {number}:\n> {}\n{comment}", row.text)
-                }
-                (_, Some(number)) => {
-                    format!("{file}, line {number}:\n> {}\n{comment}", row.text)
-                }
-                _ => format!("{file}, {}:\n{comment}", row.text),
-            });
-        }
-        parts.join("\n\n")
+            let place = match (row.kind, row.number) {
+                (Kind::File, _) => Place::File,
+                (kind, Some(number)) => Place::Line {
+                    number,
+                    is_removed: kind == Kind::Removed,
+                    code: &row.text,
+                },
+                _ => Place::Text(&row.text),
+            };
+            Comment {
+                file: self.file(*index).unwrap_or_default(),
+                place,
+                text,
+            }
+        });
+        comments::message(general, comments)
     }
 }
 

@@ -75,12 +75,17 @@ pub enum FromPage {
         work: AssignmentId,
         commit: String,
     },
-    /// Send the work back to its worker.
+    /// Send the work back to its worker, with at least one comment.
     RequestChanges {
         project: ProjectId,
         work: AssignmentId,
         commit: String,
+        /// About the work as a whole. May be empty if there are others.
         comment: String,
+        /// On what was shown in this commit.
+        placed: Vec<PlacedComment>,
+        /// On earlier versions of the work.
+        earlier: Vec<EarlierComment>,
     },
     /// Cancel finished work, and put its tasks on hold. The reason may be empty.
     RejectWork {
@@ -88,6 +93,30 @@ pub enum FromPage {
         work: AssignmentId,
         reason: String,
     },
+}
+
+/// A comment on a [`ChangedFile`] or one of its lines, named by their positions from 0.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+#[serde(deny_unknown_fields)]
+pub struct PlacedComment {
+    pub file: usize,
+    /// Nothing for the whole file.
+    pub line: Option<usize>,
+    pub text: String,
+}
+
+/// A comment that stays with its old place, because the work is different now.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+#[serde(deny_unknown_fields)]
+pub struct EarlierComment {
+    /// The name of the file.
+    pub file: String,
+    /// Like [`Line::number`]. Nothing for the whole file.
+    pub number: Option<usize>,
+    pub is_removed: bool,
+    pub text: String,
 }
 
 /// What the live connection is about.

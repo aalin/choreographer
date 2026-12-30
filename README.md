@@ -125,13 +125,15 @@ For a new plan, you see who proposes it and why, and then each task and mileston
 
 For an approach, answer its questions, if it has any, and tap "Approve". Or tap "Comment" and say what has to be different: the answers that you have chosen are sent, too. You cannot approve while you have an unsent comment. If the worker hands in a newer version while you read, the page says so, and you decide when to go to it.
 
-For finished work, you see its summary, the checks and then the changes, file by file. Tap the name of a file to open or close it, and a failed check to read its output. Long files are closed at first. Then:
+For finished work, you see its summary, the checks and then the changes, file by file. Tap the name of a file to open or close it, and a failed check to read its output. Long files are closed at first.
+
+Tap a line of the changes to comment on it, or the sign beside the name of an open file to comment on the whole file. "Add" keeps the comment, and shows it below its line. Tap it to change or remove it. A closed file says how many comments it has. A long press on a line still selects its code. With a keyboard, the tab key goes to the lines of a file, the arrow keys move between them, and `enter` comments. Then:
 
 - **Approve** merges the work exactly as you saw it. If a check has failed, the page asks once more.
-- **Request changes** sends your comment to the worker. You cannot approve while you have an unsent comment.
+- **Request changes** sends all your comments to the worker at once, and asks for one about the work as a whole, which may stay empty if there are others. You cannot approve while you have an unsent comment.
 - **Reject** cancels the work and puts its tasks on hold until you release them in the TUI. The reason may stay empty.
 
-If there is a new version of the work while you read, the page says so, and you decide when to go to it. To comment on single lines, use the TUI.
+If there is a new version of the work while you read, the page says so, and you decide when to go to it. Your comments on lines do not move to the new version, because the lines can be different there. They are listed above the changes with their old places, and are sent with the others unless you remove them.
 
 It works like an app: swipe sideways to move between your projects and the plan of the one that you opened last, or tap a stop on the line at the bottom. A swipe on the cards of NEEDS YOU moves the cards, and the plan scrolls to the task that the card in front is about, and marks it for a moment. While you look at the list, a gray number at "Plan" says how many decisions waited there when you last saw it. Pull a sheet down to close it, or go back with the gesture of your phone, which closes the sheet first and then the project. What you opened before is there at once, gray until the page is connected, and you can only decide after that.
 

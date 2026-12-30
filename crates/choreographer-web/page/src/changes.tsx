@@ -1,6 +1,9 @@
-import type { VNode } from "preact";
+import { Component } from "preact";
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import * as styles from "./changes.module.css";
+import * as comments from "./comment.module.css";
+import { CommentIcon } from "./icons";
+import { count as countOf, isSame, type Place, type Placed } from "./placed";
 import type { ChangedFile, Line, LineKind } from "./types";
 
 /** A file with more lines is closed at first. */
@@ -12,17 +15,97 @@ const PART = 200;
 /** How far below the screen the next lines are prepared. */
 const AHEAD = "2500px";
 
+type Props = {
+  commit: string;
+  total: string;
+  files: ChangedFile[];
+  /** Those on this commit. */
+  comments: Placed[];
+  /** What the user writes about now, as its key. */
+  marked: string | undefined;
+  onComment: (place: Place) => void;
+};
+
+/** A longer press selects code, also if the browser takes it for a click at its end. */
+const LONG = 450;
+
 /** The changed files. Give it another key for another version, so that it starts again. */
-export function Files({ total, files }: { total: string; files: ChangedFile[] }) {
+export function Files({ commit, total, files, comments, marked, onComment }: Props) {
   const [open] = useState(() => openAtFirst(files));
+  // The tap that ends a selection has already ended it when the click arrives.
+  const press = useRef({ time: Infinity, hadSelection: false });
+  const comment = (target: EventTarget | null) => {
+    const element = target instanceof Element ? target.closest<HTMLElement>("[data-at]") : null;
+    const file = Number(element?.closest<HTMLElement>("[data-file]")?.dataset.file);
+    const about = files[file];
+    if (!element || !about) return;
+    const at = element.dataset.at!;
+    const line = at === "file" ? null : Number(at);
+    const { number = null, kind } = (line === null ? undefined : about.lines[line]) ?? {};
+    onComment({ commit, file, line, name: about.name, number, isRemoved: kind === "removed" });
+  };
+  // One listener for all lines, because there can be thousands.
   return (
-    <section class={styles.files}>
+    <section
+      class={styles.files}
+      onPointerDown={(event) => {
+        press.current = { time: event.timeStamp, hadSelection: isSelecting() };
+      }}
+      onClick={(event) => {
+        const { time, hadSelection } = press.current;
+        // The keyboard and screen readers click without a pointer.
+        press.current = { time: Infinity, hadSelection: false };
+        if (hadSelection || isSelecting() || event.timeStamp - time > LONG) return;
+        comment(event.target);
+      }}
+      onKeyDown={(event) => {
+        const { key, target } = event;
+        if (!(target instanceof HTMLElement) || target.getAttribute("role") !== "button") return;
+        if (key === "Enter" || key === " ") comment(target);
+        else if (key === "ArrowDown" || key === "ArrowUp") nextLine(target, key === "ArrowDown")?.focus();
+        else return;
+        event.preventDefault();
+      }}
+      onFocusIn={(event) => keepTabStop(event.target)}
+    >
       <h2 class={styles.total}>{total}</h2>
       {files.map((file, index) => (
-        <File key={index} file={file} isOpenAtFirst={open[index] ?? false} />
+        <File
+          key={index}
+          file={file}
+          index={index}
+          isOpenAtFirst={open[index] ?? false}
+          comments={comments.filter((one) => one.file === index)}
+          prefix={`${commit} ${index} `}
+          marked={marked}
+        />
       ))}
     </section>
   );
+}
+
+const isSelecting = () => getSelection()?.isCollapsed === false;
+
+const LINE = '[role="button"]';
+
+/** The next line with code, also in the next part. */
+function nextLine(line: HTMLElement, isDown: boolean): HTMLElement | undefined {
+  const step = (from: Element) => (isDown ? from.nextElementSibling : from.previousElementSibling);
+  for (let one = step(line); one; one = step(one)) if (one.matches(LINE)) return one as HTMLElement;
+  const part = step(line.parentElement!);
+  const lines = part?.querySelectorAll<HTMLElement>(`:scope > ${LINE}`) ?? [];
+  return [...lines].at(isDown ? 0 : -1);
+}
+
+/**
+ * Of all lines of a file, the tab key only stops at the one that had the focus last, and the arrow
+ * keys go to the others. Preact never touches this attribute again, because its own value stays.
+ */
+function keepTabStop(target: EventTarget | null) {
+  if (!(target instanceof HTMLElement) || !target.matches(LINE)) return;
+  const last = target.closest("[data-file]")!.querySelector(`${LINE}[tabindex="0"]`);
+  last?.setAttribute("tabindex", "-1");
+  target.setAttribute("tabindex", "0");
 }
 
 function openAtFirst(files: ChangedFile[]): boolean[] {
@@ -37,7 +120,18 @@ function openAtFirst(files: ChangedFile[]): boolean[] {
   });
 }
 
-function File({ file, isOpenAtFirst }: { file: ChangedFile; isOpenAtFirst: boolean }) {
+type FileProps = {
+  file: ChangedFile;
+  index: number;
+  isOpenAtFirst: boolean;
+  /** Only those on this file. */
+  comments: Placed[];
+  /** What the keys of its comments begin with. */
+  prefix: string;
+  marked: string | undefined;
+};
+
+function File({ file, index, isOpenAtFirst, comments, prefix, marked }: FileProps) {
   const { name, added, removed, lines } = file;
   const [isOpen, setOpen] = useState(isOpenAtFirst);
   const place = useRef<HTMLElement>(null);
@@ -57,37 +151,51 @@ function File({ file, isOpenAtFirst }: { file: ChangedFile; isOpenAtFirst: boole
   };
   const start = name.lastIndexOf("/") + 1;
   const count = lines.filter((line) => line.number !== null).length;
+  const about = [
+    count > 0 && `${count.toLocaleString("en")} ${count === 1 ? "line" : "lines"}`,
+    comments.length > 0 && <b class={styles.commented}>{countOf(comments.length)}</b>,
+  ].filter(Boolean);
+  const own = comments.find((one) => one.line === null);
+  // Nothing if it is in another file.
+  const at = marked?.startsWith(prefix) ? marked.slice(prefix.length) : undefined;
   return (
-    <section ref={place} class={styles.file}>
-      <h3 class={styles.head}>
-        <button ref={button} class={styles.button} type="button" aria-expanded={isOpen} onClick={toggle}>
+    <section ref={place} class={styles.file} data-file={index}>
+      <div class={styles.head} data-marked={isOpen && at === "null" ? "" : undefined}>
+        <h3><button ref={button} class={styles.button} type="button" aria-expanded={isOpen} onClick={toggle}>
           <span class={styles.name}>
             <span class={styles.directory}>{name.slice(0, start)}</span>{name.slice(start)}
-            {!isOpen && count > 0 && (
-              <span class={styles.count}>{count.toLocaleString("en")} {count === 1 ? "line" : "lines"}</span>
+            {!isOpen && about.length > 0 && (
+              <span class={styles.count}>{about[0]}{about.length > 1 && <>, {about[1]}</>}</span>
             )}
           </span>
           <span class={styles.counts}>
             {added > 0 && <span class={styles.plus}>+{added}</span>}
             {removed > 0 && <span class={styles.minus}>−{removed}</span>}
           </span>
-        </button>
-      </h3>
-      {isOpen && <Lines lines={lines} />}
+        </button></h3>
+        {isOpen && (
+          <button class={styles.comment} type="button" data-at="file" aria-label={`Comment on ${name}`}>
+            <CommentIcon />
+          </button>
+        )}
+      </div>
+      {isOpen && own && <Card comment={own} />}
+      {isOpen && <Lines lines={lines} comments={comments} marked={at === undefined ? NaN : Number(at)} />}
     </section>
   );
 }
 
+/** A comment below what it is about. A tap opens it again. */
+const Card = ({ comment }: { comment: Placed }) => (
+  <button class={`${comments.placed} ${styles.card}`} type="button" data-at={comment.line ?? "file"}>
+    <span class={styles.whose}>Your comment: </span>{comment.text}
+  </button>
+);
+
 /** Draws the next part when the user comes near it. */
-function Lines({ lines }: { lines: Line[] }) {
+function Lines({ lines, comments, marked }: { lines: Line[]; comments: Placed[]; marked: number }) {
   const [count, setCount] = useState(1);
   const end = useRef<HTMLDivElement>(null);
-  // The same elements each time, so that Preact does not compare thousands of them again.
-  const parts = useRef<VNode[]>([]);
-  while (parts.current.length < count) {
-    const start = parts.current.length * PART;
-    parts.current.push(<Part key={start} lines={lines.slice(start, start + PART)} />);
-  }
   const isComplete = count * PART >= lines.length;
   useEffect(() => {
     if (isComplete) return;
@@ -100,15 +208,58 @@ function Lines({ lines }: { lines: Line[] }) {
   }, [count]);
   const [digits] = useState(() =>
     `${lines.reduce((most, line) => Math.max(most, line.number ?? 0), 0)}`.length);
+  // The tab key stops here until another line had the focus.
+  const [first] = useState(() => lines.findIndex((line) => line.number !== null));
+  const parts = Array.from({ length: Math.min(count, Math.ceil(lines.length / PART)) }, (_, index) => {
+    const start = index * PART;
+    const isHere = (line: number | null) => line !== null && line >= start && line < start + PART;
+    return (
+      <Part
+        key={start}
+        lines={lines}
+        start={start}
+        first={first}
+        comments={comments.filter(({ line }) => isHere(line))}
+        marked={isHere(marked) ? marked : undefined}
+      />
+    );
+  });
   return (
     <div class={styles.lines} style={{ "--digits": Math.max(digits, 2) }}>
-      {[...parts.current]}
+      {parts}
       {!isComplete && <div ref={end} class={styles.end}>More lines follow...</div>}
     </div>
   );
 }
 
-const Part = ({ lines }: { lines: Line[] }) => <div class={styles.part}>{lines.map(drawLine)}</div>;
+type PartProps = {
+  lines: Line[];
+  start: number;
+  first: number;
+  /** Only those on lines of this part. */
+  comments: Placed[];
+  marked: number | undefined;
+};
+
+/** Its lines never change, so Preact only has to compare them when a comment does. */
+class Part extends Component<PartProps> {
+  shouldComponentUpdate({ comments, marked }: PartProps): boolean {
+    return marked !== this.props.marked || !isSame(comments, this.props.comments);
+  }
+
+  render({ lines, start, first, comments, marked }: PartProps) {
+    return (
+      <div class={styles.part}>
+        {lines.slice(start, start + PART).flatMap((line, index) => {
+          const at = start + index;
+          const drawn = drawLine(line, at, at === first, at === marked);
+          const comment = comments.find((one) => one.line === at);
+          return comment ? [drawn, <Card key={`comment ${at}`} comment={comment} />] : [drawn];
+        })}
+      </div>
+    );
+  }
+}
 
 const LOOKS: Record<Exclude<LineKind, "hunk" | "note">, [string, string]> = {
   added: ["+", `${styles.line} ${styles.added}`],
@@ -120,7 +271,7 @@ const LOOKS: Record<Exclude<LineKind, "hunk" | "note">, [string, string]> = {
 const DEEPEST = 12;
 
 // The lines never move, so their places are good keys.
-function drawLine({ kind, number, text }: Line, key: number) {
+function drawLine({ kind, number, text }: Line, key: number, isFirst: boolean, isMarked: boolean) {
   if (kind === "note") return <p key={key} class={`can-select ${styles.note}`}>{text}</p>;
   if (kind === "hunk") {
     // Such as `@@ -10,3 +10,4 @@ fn main() {`. The lines have their numbers.
@@ -133,7 +284,14 @@ function drawLine({ kind, number, text }: Line, key: number) {
   const space = /^[ \t]*/.exec(text)![0];
   const indent = Math.min(DEEPEST, space.length + space.split("\t").length - 1);
   return (
-    <div key={key} class={look}>
+    <div
+      key={key}
+      class={look}
+      role="button"
+      tabIndex={isFirst ? 0 : -1}
+      data-at={key}
+      data-marked={isMarked ? "" : undefined}
+    >
       <span class={styles.at}>{number}</span>
       <span class={styles.sign}>{sign}</span>
       <span class={`can-select ${styles.code}`} style={indent > 0 ? { "--indent": indent } : undefined}>

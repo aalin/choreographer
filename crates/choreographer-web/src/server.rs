@@ -27,6 +27,7 @@ use tiny_http::{Header, Method, Request, Response};
 const REFRESH: Duration = Duration::from_secs(2);
 /// The page takes the connection for lost if it hears nothing for longer, see `live.ts`.
 const SIGN_OF_LIFE: Duration = Duration::from_secs(10);
+/// The page says so before it sends more, see `page/src/placed.ts`.
 const MAX_BODY: u64 = 64 * 1024;
 /// Live connections and requests at the same time.
 const MAX_REQUESTS: usize = 32;
@@ -364,12 +365,20 @@ impl Site {
                 work: assignment,
                 ref commit,
                 ref comment,
+                ref placed,
+                ref earlier,
             } => {
                 self.check_work(project, assignment)?;
+                let read = Command::ReadReview { assignment };
+                let Reply::Review(changes) = daemon::request(&mut client, read)? else {
+                    return Err(daemon::unexpected());
+                };
+                let comment = review::message(&changes, commit, comment, placed, earlier)
+                    .map_err(|message| ToPage::Failed { message })?;
                 let command = Command::RequestChanges {
                     assignment,
                     commit: commit.clone(),
-                    comment: comment.clone(),
+                    comment,
                 };
                 daemon::request(&mut client, command)?;
                 Ok(ToPage::Done {})

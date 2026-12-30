@@ -1,6 +1,7 @@
+import type { RefObject } from "preact";
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { Files } from "./changes";
-import { CommentBox, UnsentComment } from "./comment";
+import { CommentBox, EarlierComments, UnsentComment } from "./comment";
 import { type SheetProps, useDecision } from "./decision";
 import { Disc } from "./disc";
 import { keepDraft, readDraft, removeDraft } from "./drafts";
@@ -8,18 +9,29 @@ import { Fold } from "./fold";
 import * as folds from "./fold.module.css";
 import * as keys from "./keys.module.css";
 import { Markdown } from "./markdown";
+import { count, find, keyOf, nameOf, type Place, type Placed, put, requested, sorted, tooLongBy } from "./placed";
 import { useReading, type Version } from "./reading";
 import * as styles from "./review.module.css";
 import type { Route } from "./route";
 import { Sheet } from "./sheet";
 import { COLORS, type Kind } from "./status";
-import type { About, AssignmentId, Check, OpenReview, Section, Weight } from "./types";
+import type { About, AssignmentId, Check, FromPage, OpenReview, Section, Weight } from "./types";
 
 /** With the name of the work, and the commit that the user saw while writing. Never any code. */
-type Draft = { from: string; commit?: string; comment: string; reason: string };
+type Draft = {
+  from: string;
+  /** That of the general comment. The others have their own. */
+  commit?: string;
+  comment: string;
+  reason: string;
+  /** Older pages did not have them. */
+  placed?: Placed[];
+};
 
-/** What the lower part of the sheet is for. */
-type Step = "look" | "comment" | "reject" | "sure";
+const NONE: Placed[] = [];
+
+/** What the lower part of the sheet is for. `place` is a comment on a line or a file. */
+type Step = "look" | "comment" | "place" | "reject" | "sure";
 
 type Props = SheetProps & {
   work: AssignmentId;
@@ -33,7 +45,12 @@ export function ReviewSheet(props: Props) {
   const { project, work, reviews, sections, isCurrent } = props;
   const route: Route = { project: project.id, review: work };
   const [draft, setDraft] = useState(() => readDraft<Draft>(route));
-  const [step, setStep] = useState<Step>("look");
+  const [chosen, setStep] = useState<Step>("look");
+  /** The comment on a line or a file in the box. The changes only show it when it is kept. */
+  const [writing, setWriting] = useState<Placed>();
+  /** What the user has left in the box, by its place. */
+  const left = useRef(new Map<string, string>());
+  const step = writing ? "place" : chosen;
   const open = reviews?.find((one) => one.work === work);
   const last = useRef<OpenReview>(undefined);
   if (open) last.current = open;
@@ -58,20 +75,40 @@ export function ReviewSheet(props: Props) {
   const about = version?.about ?? last.current;
   const changes = version?.changes;
   const top = useRef<HTMLHeadingElement>(null);
+  const { comment = "", reason = "", placed = NONE } = draft ?? {};
+  const marked = writing && keyOf(writing);
+  useInView(top, marked);
+  const onComment = useRef<(place: Place) => void>(() => {});
+  // The same element while the user writes, because there can be thousands of lines.
   const files = useMemo(
-    () => changes && <Files key={changes.commit} total={changes.total} files={changes.files} />,
-    [changes],
+    () => changes && (
+      <Files
+        key={changes.commit}
+        commit={changes.commit}
+        total={changes.total}
+        files={changes.files}
+        comments={placed.filter((one) => one.commit === changes.commit)}
+        marked={marked}
+        onComment={(place) => onComment.current(place)}
+      />
+    ),
+    [changes, placed, marked],
   );
 
-  const { comment = "", reason = "" } = draft ?? {};
-  const unsent = [comment, reason].filter((text) => text.trim()).join("\n\n");
+  const all = writing ? put(placed, writing) : placed;
+  const texts = [
+    comment.trim(),
+    ...sorted(all).map((one) => `${nameOf(one)}\n${one.text}`),
+    reason.trim(),
+  ].filter(Boolean);
+  const unsent = <UnsentComment key="unsent" text={texts.join("\n\n")} count={texts.length} />;
   if (!about) {
     return (
       <Sheet
         frame={props.frame}
         symbol="◆"
         name="Review"
-        actions={<><p role="status">{notice}</p>{isOver && <UnsentComment text={unsent} />}</>}
+        actions={<><p role="status">{notice}</p>{isOver && unsent}</>}
       >
         {draft && <h1>{draft.from}</h1>}
         {!notice && <p class={COLORS.quiet}>The review is not here yet.</p>}
@@ -79,24 +116,58 @@ export function ReviewSheet(props: Props) {
     );
   }
 
-  const write = (texts: { comment?: string; reason?: string }) => {
-    const next = { from: about.from, commit: changes?.commit, comment, reason, ...texts };
-    setDraft(next);
-    if (next.comment || next.reason) keepDraft<Draft>(route, next);
+  const keep = (next: Draft) => {
+    if (next.comment || next.reason || next.placed?.length) keepDraft<Draft>(route, next);
     else removeDraft(route);
+  };
+  const write = (texts: Partial<Draft>) => {
+    const next = { from: about.from, commit: draft?.commit, comment, reason, placed, ...texts };
+    setDraft(next);
+    keep(next);
+    return next;
+  };
+  const writePlaced = (next: Placed) => {
+    setWriting(next);
+    // A reload must not lose it.
+    keep({ from: about.from, commit: draft?.commit, comment, reason, placed: put(placed, next) });
+  };
+  /** Goes back to the changes. Nothing keeps what is in the box. */
+  const close = (comments: Placed[]) => {
+    setWriting(undefined);
+    setStep("look");
+    write({ placed: comments });
+  };
+  const add = (written: Placed) => {
+    left.current.delete(keyOf(written));
+    close(put(placed, written));
+  };
+  const leave = (written: Placed) => {
+    const isChanged = written.text !== (find(placed, written)?.text ?? "");
+    if (isChanged) left.current.set(keyOf(written), written.text);
+    close(placed);
+  };
+  onComment.current = (place) => {
+    if (isOver || isSending || marked === keyOf(place)) return;
+    // The next line keeps the comment on the last one.
+    const comments = writing ? put(placed, writing) : placed;
+    if (writing) write({ placed: comments });
+    const { commit, file, line, name, number, isRemoved } = place;
+    const text = left.current.get(keyOf(place)) ?? find(comments, place)?.text ?? "";
+    setWriting({ commit, file, line, name, number, isRemoved, text });
   };
   const what: About = { type: "review", id: work };
   const forget = () => removeDraft(route);
   const target = { project: project.id, work };
   const approve = () =>
     changes && send(what, "Approved", { type: "approve_work", ...target, commit: changes.commit }, forget);
-  const requestChanges = () =>
-    changes && send(what, "Sent", {
-      type: "request_changes",
-      ...target,
-      commit: changes.commit,
-      comment: comment.trim(),
-    }, forget);
+  const request: FromPage | undefined = changes && {
+    type: "request_changes",
+    ...target,
+    commit: changes.commit,
+    comment: comment.trim(),
+    ...requested(placed, changes.commit),
+  };
+  const requestChanges = () => request && send(what, "Sent", request, forget);
   const reject = () =>
     send(what, "Rejected", { type: "reject_work", ...target, reason: reason.trim() }, forget);
   const showNewest = () => {
@@ -107,11 +178,14 @@ export function ReviewSheet(props: Props) {
 
   const failed = changes?.checks.filter((check) => !check.passed).length ?? 0;
   const failure = failed === 1 ? "A check failed." : `${failed} checks failed.`;
-  const hasComment = comment.trim() !== "";
+  const hasGeneral = comment.trim() !== "";
+  const comments = placed.length + Number(hasGeneral);
+  const hasComment = comments > 0;
+  const tooLong = step === "comment" && request ? tooLongBy(request) : 0;
   // The daemon refuses any other commit, so this is enough if reading them again has failed.
   const canDecide = canSend && !!changes && !isNewer && reading.state !== "reading";
-  const isWriting = step === "comment" || step === "reject";
-  const isOlder = hasComment && !!draft?.commit && !!changes && draft.commit !== changes.commit;
+  const isWriting = step === "comment" || step === "reject" || step === "place";
+  const isOlder = hasGeneral && !!draft?.commit && !!changes && draft.commit !== changes.commit;
 
   const [kind, why] = ((): [Kind, string] => {
     if (!isCurrent) return ["quiet", "You can decide when the page is connected."];
@@ -121,16 +195,24 @@ export function ReviewSheet(props: Props) {
     }
     if (step === "sure") return ["bad", `${failure} Approve this work anyway?`];
     if (step === "comment") {
-      return ["warning", isOlder ? "You wrote this for an earlier version. Read it again." : ""];
+      if (tooLong > 0) {
+        return ["bad", `Your comments are too long to be sent together, by about ${tooLong.toLocaleString("en")} characters. Make them shorter.`];
+      }
+      const older = isOlder ? "You wrote this for an earlier version. Read it again." : "";
+      if (placed.length === 0) return ["warning", older];
+      const others = `Your ${count(placed.length)} on lines and files ${placed.length === 1 ? "is" : "are"} sent, too.`;
+      return [isOlder ? "warning" : "quiet", `${older} ${others}`.trim()];
     }
-    if (step === "reject") return ["quiet", ""];
+    if (step === "place" || step === "reject") return ["quiet", ""];
     if (!changes) {
       return reading.state === "failed"
         ? ["bad", `The changes could not be read. ${reading.problem} Until you have seen them, you can only reject the work.`]
         : ["quiet", "The changes are still being read. Until then, you can only reject the work."];
     }
     if (hasComment) {
-      return ["warning", "You have an unsent comment. Send it, or empty its box to approve."];
+      return ["warning", comments === 1
+        ? "You have an unsent comment. Send it, or remove it to approve."
+        : `You have ${comments} unsent comments. Send them, or remove them to approve.`];
     }
     return failed > 0 ? ["bad", failure] : ["quiet", ""];
   })();
@@ -148,23 +230,49 @@ export function ReviewSheet(props: Props) {
           <>
             <CommentBox
               key="comment"
-              label="What has to change? The worker then goes on with this work."
+              label={`What has to change? ${placed.length > 0 ? "This may stay empty." : "The worker then goes on with this work."}`}
               value={comment}
               isFixed={isSending}
-              onChange={(comment) => write({ comment })}
+              onChange={(comment) => write({ comment, commit: changes?.commit })}
             />
             {back}
             <button
               key="send"
               class={`${keys.go} ${styles.send}`}
               type="button"
-              disabled={!canDecide || !hasComment}
+              disabled={!canDecide || !hasComment || tooLong > 0}
               onClick={requestChanges}
             >
               {isSending ? "Sending..." : "Send"}
             </button>
           </>
         );
+      case "place": {
+        const written = writing!;
+        const isNew = !find(placed, written);
+        const place = nameOf(written).slice(written.name.lastIndexOf("/") + 1);
+        const isEarlier = written.commit !== changes?.commit;
+        return (
+          <>
+            <CommentBox
+              key={`place ${marked}`}
+              label={`Your comment on ${place}${isEarlier ? " in the version before" : ""}`}
+              value={written.text}
+              isFixed={false}
+              onChange={(text) => writePlaced({ ...written, text })}
+            />
+            <button key="leave" class={keys.key} type="button" onClick={() => leave(written)}>Back</button>
+            {!isNew && (
+              <button key="remove" class={keys.bad} type="button" onClick={() => add({ ...written, text: "" })}>
+                Remove
+              </button>
+            )}
+            <button key="add" class={keys.go} type="button" onClick={() => add(written)}>
+              {isNew ? "Add" : "Change"}
+            </button>
+          </>
+        );
+      }
       case "reject":
         return (
           <>
@@ -242,7 +350,7 @@ export function ReviewSheet(props: Props) {
     <>
       <p key="problem" class={`can-select ${COLORS.bad}`} role="alert">{problem}</p>
       <p key="why" class={COLORS[kind]} role="status">{why}</p>
-      {isOver ? <UnsentComment key="unsent" text={unsent} /> : buttons()}
+      {isOver ? unsent : buttons()}
     </>
   );
   return (
@@ -250,12 +358,39 @@ export function ReviewSheet(props: Props) {
       <h1 ref={top}>{about.from}</h1>
       <Summary about={about} />
       {changes && <Checks checks={changes.checks} />}
-      {files}
+      <EarlierComments
+        comments={changes ? placed.filter((one) => one.commit !== changes.commit) : NONE}
+        marked={marked}
+        onOpen={(place) => onComment.current(place)}
+      />
+      {/* When it is over, the lines do not react any more. */}
+      <div role="group" aria-label="Changes" aria-disabled={isOver}>{files}</div>
       {!changes && !isOver && reading.state === "reading" && (
         <p class={`${styles.part} ${COLORS.quiet}`}>Reading the changes...</p>
       )}
     </Sheet>
   );
+}
+
+/**
+ * Keeps what the user writes about above the box and the keyboard, whenever these take more room.
+ * After that, it gets the focus back. `inside` is any child of what scrolls.
+ */
+function useInView(inside: RefObject<HTMLElement | null>, marked: string | undefined) {
+  useEffect(() => {
+    const content = inside.current?.parentElement;
+    const element = content?.querySelector<HTMLElement>("[data-marked]");
+    if (!marked || !content || !element) return;
+    const watcher = new ResizeObserver(() => element.scrollIntoView({ block: "nearest" }));
+    watcher.observe(content);
+    return () => {
+      watcher.disconnect();
+      // The box of the next comment may have it already.
+      if (document.activeElement?.matches("textarea")) return;
+      const target = element.querySelector<HTMLElement>("[data-at]") ?? element;
+      if (target.isConnected) target.focus({ preventScroll: true });
+    };
+  }, [marked]);
 }
 
 function onHold(tasks: number): string {
