@@ -1,0 +1,630 @@
+// node_modules/preact/dist/preact.mjs
+var n;
+var t;
+var r;
+var i;
+var f;
+var u;
+var o;
+var e;
+var l;
+var c;
+var a;
+var s;
+var h = /* @__PURE__ */ Symbol.for("pv");
+var p = {};
+var y = [];
+var v = /^m(i|n|o|s|text|space)$/;
+var w = Array.isArray;
+var d = y.slice;
+var _ = Object.assign;
+function g(n2) {
+  n2 && n2.parentNode && n2.remove();
+}
+function m(r3, i3, f4, u3, o4) {
+  var e3 = { type: r3, props: i3, key: f4, ref: u3, __k: null, __: null, __b: 0, __e: null, __c: null, constructor: h, __v: o4 || ++t, __i: -1, __u: 0 };
+  return !o4 && n.vnode && n.vnode(e3), e3;
+}
+function $(n2) {
+  return n2.children;
+}
+function x(n2, t3) {
+  this.props = n2, this.context = t3, this.__g = 0;
+}
+function S(n2, t3) {
+  if (null != t3) {
+    for (var r3; t3 < n2.__k.length; t3++) if ((r3 = n2.__k[t3]) && r3.__e) return r3.__e;
+    if ("function" != typeof n2.type || n2.props.__P) return null;
+  }
+  return n2.__ && S(n2.__, n2.__i + 1);
+}
+function C(t3) {
+  (8 & t3.__g || (t3.__g |= 8, i.push(t3), u++)) && f == n.debounceRendering || ((f = n.debounceRendering) || queueMicrotask)(j);
+}
+function j() {
+  try {
+    for (var t3, r3, e3, l3, c3, a4, s3, p3 = 1; i.length; ) if (n.__k && n.__k(), i.length > p3 && i.sort(o), t3 = i.shift(), p3 = i.length, t3 && 8 & t3.__g && (c3 = t3.__P) && (l3 = (r3 = t3.__v).__e, a4 = [], s3 = [], (e3 = _({ constructor: h }, r3)).__v = r3.__v + 1, n.vnode && n.vnode(e3), N(c3, e3, r3, t3.__n, c3.namespaceURI, 32 & r3.__u ? [l3] : null, a4, l3 || S(r3), 32 & r3.__u, s3), e3.__v = r3.__v, e3.__.__k[e3.__i] = e3, B(a4, e3, s3), r3.__ = r3.__e = null, e3.__e != l3)) for (; (e3 = e3.__) && e3.__c && !e3.props.__P; ) e3.__e = null, e3.__k.some(function(n2) {
+      return n2 && (e3.__e = n2.__e);
+    });
+  } finally {
+    (u = i.length) && (f || queueMicrotask)(j);
+  }
+}
+function L(n2, t3, r3, i3, f4, u3, o4, e3, l3, c3, a4) {
+  var s3, h3, v3, d2, _2, g3, k2, b = i3.__k || y;
+  for (w(t3) || (t3 = [t3]), l3 = H(r3, t3, b, l3, g3 = t3.length), s3 = 0; s3 < g3; s3++) null != (v3 = r3.__k[s3]) && (h3 = ~v3.__i && b[v3.__i] || p, v3.__i = s3, k2 = N(n2, v3, h3, f4, u3, o4, e3, l3, c3, a4), d2 = v3.__e, (h3.ref != v3.ref || 8 & h3.__u) && (h3.ref && E(h3.ref, null, v3, h3), v3.ref && a4.push(v3.ref, v3.__c || d2, v3)), _2 = _2 || d2, !(4 & v3.__u) || v3.__v && l3 && l3 == h3.__e && "function" == typeof v3.type ? "function" == typeof v3.type && void 0 !== k2 ? l3 = k2 : d2 && (l3 = d2.nextSibling) : l3 = I(v3, l3, n2, !h3.__v), h3.__ && (h3.__ = h3.__e = null), v3.__u &= -21);
+  return r3.__e = _2, l3;
+}
+function H(n2, t3, r3, i3, f4) {
+  var u3, o4, e3, l3, c3, a4, s3, p3, y3, v3 = r3.length, d2 = v3, _2 = 0, g3 = 0, k2 = n2.__k = Array(f4);
+  for (u3 = 0; u3 < f4; u3++) null != (o4 = t3[u3]) && "boolean" != typeof o4 && "function" != typeof o4 ? ("object" != typeof o4 || o4.constructor === String ? o4 = k2[u3] = m(null, o4) : w(o4) ? o4 = k2[u3] = m($, { children: o4 }) : o4.constructor === h && o4.__b ? o4 = k2[u3] = m(o4.type, o4.props, o4.key, o4.ref, o4.__v) : k2[u3] = o4, l3 = u3 + _2, o4.__ = n2, o4.__b = n2.__b + 1, e3 = null, ~(c3 = o4.__i = A(o4, r3, l3, d2)) && (d2--, (e3 = r3[c3]) && (e3.__u |= 2)), e3 && e3.__v ? (o4.__u |= 16, c3 == l3 - 1 ? _2-- : c3 == l3 + 1 ? _2++ : c3 != l3 && (c3 > l3 ? _2-- : _2++, g3 = 1)) : (~c3 || (f4 > v3 ? _2-- : f4 < v3 && _2++), "function" != typeof o4.type && (o4.__u |= 4))) : k2[u3] = null;
+  if (g3) {
+    for (a4 = [], s3 = [], u3 = 0; u3 < f4; u3++) if ((o4 = k2[u3]) && 16 & o4.__u) {
+      for (_2 = 0, p3 = a4.length; _2 < p3; ) a4[y3 = _2 + p3 >> 1] < o4.__i ? _2 = y3 + 1 : p3 = y3;
+      a4[_2] = o4.__i, s3[u3] = _2 + 1;
+    }
+    for (_2 = a4.length; u3--; ) s3[u3] && (s3[u3] == _2 ? _2-- : k2[u3].__u |= 4);
+  }
+  if (d2) for (u3 = 0; u3 < v3; u3++) !(e3 = r3[u3]) || 2 & e3.__u || (e3.__e == i3 && (i3 = S(e3)), F(e3, e3));
+  return i3;
+}
+function I(n2, t3, r3, i3) {
+  var f4, u3, o4, e3, l3;
+  if ("function" == typeof n2.type) {
+    if (n2.props.__P) return t3;
+    if (f4 = n2.__k) for (u3 = 0; u3 < f4.length; u3++) (o4 = f4[u3]) && (o4.__ = n2, t3 = I(o4, t3, r3, false));
+    return t3;
+  }
+  for (t3 && !t3.parentNode && (t3 = S(n2)) && !t3.parentNode && (t3 = null), e3 = n2.__e, l3 = t3; l3 && 8 == l3.nodeType; ) l3 = l3.nextSibling;
+  for (e3 != l3 && (!i3 && r3.moveBefore && e3.parentNode ? r3.moveBefore(e3, t3) : r3.insertBefore(e3, t3 || null)), t3 = e3; (t3 = t3 && t3.nextSibling) && 8 == t3.nodeType && !t3.data.startsWith("$s"); ) ;
+  return t3;
+}
+function A(n2, t3, r3, i3) {
+  var f4, u3 = n2.key, o4 = n2.type, e3 = t3[r3], l3 = e3 && !(2 & e3.__u);
+  if (null === e3 && null == u3 || l3 && u3 == e3.key && o4 == e3.type) return r3;
+  if (i3 > (l3 ? 1 : 0)) {
+    for (f4 = r3 - 1; f4 >= 0; f4--) if ((e3 = t3[f4]) && !(2 & e3.__u) && u3 == e3.key && o4 == e3.type) return f4;
+    for (f4 = r3 + 1; f4 < t3.length; f4++) if ((e3 = t3[f4]) && !(2 & e3.__u) && u3 == e3.key && o4 == e3.type) return f4;
+  }
+  return -1;
+}
+function O(n2, t3, r3) {
+  null == r3 && (r3 = ""), "-" == t3[0] ? n2.setProperty(t3, r3) : n2[t3] = r3;
+}
+function P(n2, t3, r3, i3, f4) {
+  var u3, o4;
+  if ("style" == t3) if ("string" == typeof r3) n2.style.cssText = r3;
+  else {
+    if ("string" == typeof i3 && (n2.style.cssText = i3 = ""), i3) for (t3 in i3) r3 && t3 in r3 || O(n2.style, t3);
+    if (r3) for (t3 in r3) i3 && r3[t3] === i3[t3] || O(n2.style, t3, r3[t3]);
+  }
+  else if ("o" == t3[0] && "n" == t3[1]) "function" != typeof r3 && (r3 = null), (n2.__e || (n2.__e = {}))[t3] = r3, r3 && "function" == typeof i3 || (o4 = a[t3] || (a[t3] = T(t3)), (n2.__a || (n2.__a = {}))[t3] = c, u3 = t3 != (t3 = t3.replace(l, "$1")), (t3 = t3.slice(2))[0] < "a" && (t3 = t3.toLowerCase()), r3 ? n2.addEventListener(t3, o4, u3) : n2.removeEventListener(t3, o4, u3));
+  else {
+    if ("http://www.w3.org/2000/svg" == f4) t3 = t3.replace(/xlink(H|:h)/, "h").replace(/sName$/, "s");
+    else if ("width" != t3 && "height" != t3 && "href" != t3 && "list" != t3 && "form" != t3 && "tabIndex" != t3 && "download" != t3 && "rowSpan" != t3 && "colSpan" != t3 && "role" != t3 && "popover" != t3 && t3 in n2) try {
+      return void (n2[t3] = null == r3 ? "" : r3);
+    } catch (n3) {
+    }
+    if ("function" == typeof r3) return;
+    null == r3 || false === r3 && "-" != t3[4] ? n2.removeAttribute(t3) : n2.setAttribute(t3, "popover" == t3 && 1 == r3 ? "" : r3);
+  }
+}
+function T(t3) {
+  return function(r3) {
+    var i3 = this.__e;
+    if (i3) {
+      if (i3 = i3[t3], null == r3[e]) r3[e] = c++;
+      else if (r3[e] < this.__a[t3]) return;
+      return i3(n.event ? n.event(r3) : r3);
+    }
+  };
+}
+function N(t3, r3, i3, f4, u3, o4, e3, l3, c3, a4) {
+  var s3, p3, v3, w2, d2, k2, b, m3, M, C3, j2, H2, I2, q, A2, O3, P3, T2, N2 = r3.type;
+  if (r3.constructor !== h) return null;
+  128 & i3.__u && (c3 = 32 & i3.__u, s3 = i3.__c.__z) && (r3.__u |= c3, p3 = o4 = [], 8 == s3.nodeType ? l3 = V(s3, o4) : o4.push(s3), l3 = o4[0] || l3), (s3 = n.__b) && s3(r3);
+  n: if ("function" == typeof N2) {
+    v3 = e3.length;
+    try {
+      if (m3 = r3.props, M = (s3 = N2.prototype) && s3.render, C3 = (s3 = N2.contextType) && f4[s3.__c], j2 = s3 ? C3 ? C3.props.value : s3.__ : f4, (w2 = i3.__c) ? (r3.__c = w2, 2 & w2.__g && (w2.__g |= 1)) : (M ? r3.__c = w2 = new N2(m3, j2) : (r3.__c = w2 = new x(m3, j2), w2.constructor = N2, w2.render = G), C3 && C3.sub(w2), w2.state || (w2.state = {}), w2.__n = f4, w2.__g |= 8, w2.__h = [], w2.__k = []), M && (w2.__s || (w2.__s = w2.state), N2.getDerivedStateFromProps && (w2.__s == w2.state && (w2.__s = _({}, w2.__s)), _(w2.__s, N2.getDerivedStateFromProps(m3, w2.__s)))), d2 = w2.props, k2 = w2.state, w2.__v = r3, i3.__c) {
+        if (m3 !== d2 && M && !N2.getDerivedStateFromProps && w2.componentWillReceiveProps && w2.componentWillReceiveProps(m3, j2), r3.__v == i3.__v && !(8 & w2.__g) || !(4 & w2.__g) && w2.shouldComponentUpdate && false === w2.shouldComponentUpdate(m3, w2.__s, j2)) {
+          r3.__v != i3.__v && (w2.props = m3, w2.state = w2.__s, w2.__g &= -9), r3.__e = i3.__e, r3.__k = i3.__k, r3.__k.some(function(n2) {
+            n2 && (n2.__ = r3);
+          }), y.push.apply(w2.__h, w2.__k), w2.__k = [], w2.__h.length && e3.push(w2), l3 = S(i3);
+          break n;
+        }
+        w2.componentWillUpdate && w2.componentWillUpdate(m3, w2.__s, j2), M && w2.componentDidUpdate && w2.__h.push(function() {
+          w2.componentDidUpdate(d2, k2, b);
+        });
+      } else M && !N2.getDerivedStateFromProps && w2.componentWillMount && w2.componentWillMount(), M && w2.componentDidMount && w2.__h.push(w2.componentDidMount);
+      w2.context = j2, w2.props = m3, w2.__P = t3, w2.__g &= -5, H2 = n.__r, I2 = M ? 1 : 25;
+      do {
+        w2.__g &= -9, H2 && H2(r3), s3 = w2.render(w2.props, w2.state = w2.__s, w2.context);
+      } while (8 & w2.__g && --I2);
+      M && (y.push.apply(w2.__h, w2.__k), w2.__k = []), w2.state = w2.__s, w2.getChildContext && (f4 = _({}, f4, w2.getChildContext())), M && i3.__c && w2.getSnapshotBeforeUpdate && (b = w2.getSnapshotBeforeUpdate(d2, k2)), q = s3 && s3.type === $ && null == s3.key ? s3.props.children : s3, m3.__P && (s3 = l3, u3 = (t3 = m3.__P).namespaceURI, c3 = o4 = null, i3.props && i3.props.__P != t3 && (i3.__k.some(function(n2) {
+        n2 && F(n2, n2);
+      }), i3.__k = null), l3 = i3.__k && S(i3, 0)), l3 = L(t3, q, r3, i3, f4, u3, o4, e3, l3, c3, a4), m3.__P && (r3.__e = null, l3 = s3), r3.__u &= -161, p3 && p3.some(g), w2.__h.length && e3.push(w2), 1 & w2.__g && (w2.__g &= -4);
+    } catch (t4) {
+      if (e3.length = v3, r3.__v = null, c3 || o4) if (t4 && t4.then) {
+        if (r3.__u |= 128 | c3, o4) {
+          for (~(P3 = o4.indexOf(l3 || void 0)) || (P3 = o4.length); (T2 = o4[P3 - 1]) && 8 == T2.nodeType; ) P3--;
+          for (; P3 < o4.length; P3++) if (T2 = o4[P3]) if (o4[P3] = null, A2) {
+            if (T2 == O3) break;
+          } else {
+            if (8 != T2.nodeType) break;
+            T2.data.startsWith("$s") && (O3 = V(A2 = T2));
+          }
+        }
+        if (!A2) {
+          for (; l3 && 8 == l3.nodeType && l3.nextSibling; ) l3 = l3.nextSibling;
+          A2 = l3;
+        }
+        (s3 = V(A2 = r3.__c.__z || (r3.__c.__z = A2))) ? (r3.__e = A2, l3 = s3) : r3.__e = l3, l3 = l3 && l3.nextSibling;
+      } else o4 && o4.some(g);
+      else r3.__e = i3.__e;
+      r3.__k || (r3.__k = i3.__k || []), r3.__k.some(function(n2) {
+        n2 && (n2.__ = r3);
+      }), t4 && t4.then || z(r3), (s3 = i3.__c) && s3.__v != r3 && ((r3.__c = s3).__v = r3), n.__e(t4, r3, i3);
+    }
+  } else l3 = r3.__e = D(i3.__e, r3, i3, f4, u3, o4, e3, c3, a4, t3);
+  return (s3 = n.diffed) && s3(r3), l3;
+}
+function V(n2, t3) {
+  if (n2 && 8 == n2.nodeType && n2.data.startsWith("$s")) for (var r3 = 1; n2 = n2.nextSibling; ) {
+    if (8 == n2.nodeType) {
+      if (n2.data.startsWith("$s")) r3++;
+      else if (n2.data.startsWith("/$s") && !--r3) return n2;
+    }
+    t3 && t3.push(n2);
+  }
+}
+function z(n2) {
+  n2 && (n2.__c && (n2.__c.__g |= 4), n2.__k && n2.__k.some(z));
+}
+function B(t3, r3, i3) {
+  for (var f4 = 0; f4 < i3.length; ) E(i3[f4++], i3[f4++], i3[f4++]);
+  n.__c && n.__c(r3, t3), t3.some(function(r4) {
+    try {
+      t3 = r4.__h, r4.__h = [], t3.some(function(n2) {
+        n2.call(r4);
+      });
+    } catch (t4) {
+      n.__e(t4, r4.__v);
+    }
+  });
+}
+function D(t3, r3, i3, f4, u3, o4, e3, l3, c3, a4) {
+  var s3, h3, y3, w2, _2, k2, b, m3, M = i3.props || p, $2 = r3.props, x3 = r3.type;
+  if ("svg" == x3 ? u3 = "http://www.w3.org/2000/svg" : "math" == x3 ? u3 = "http://www.w3.org/1998/Math/MathML" : u3 || (u3 = "http://www.w3.org/1999/xhtml"), o4) {
+    for (s3 = 0; s3 < o4.length; s3++) if ((_2 = o4[s3]) && (x3 ? _2.localName == x3 : 3 == _2.nodeType)) {
+      t3 = _2, o4[s3] = null;
+      break;
+    }
+  }
+  if (!t3) {
+    if (m3 = a4.ownerDocument || document, !x3) return m3.createTextNode($2);
+    t3 = m3.createElementNS(u3, x3, $2.is ? $2 : a4), l3 && (n.__m && n.__m(r3, o4), l3 = false), o4 = null;
+  }
+  if (x3) {
+    if (a4 = "template" == x3 && t3.content || t3, o4 = "textarea" == x3 && null != $2.defaultValue ? null : o4 && d.call(a4.childNodes), !l3 && o4) for (M = {}, s3 = 0; s3 < t3.attributes.length; s3++) M[(_2 = t3.attributes[s3]).name] = _2.value;
+    for (s3 in M) _2 = M[s3], "dangerouslySetInnerHTML" == s3 ? y3 = _2 : "children" == s3 || s3 in $2 || "value" == s3 && "defaultValue" in $2 || "checked" == s3 && "defaultChecked" in $2 || P(t3, s3, null, _2, u3);
+    for (s3 in $2) _2 = $2[s3], "children" == s3 ? w2 = _2 : "dangerouslySetInnerHTML" == s3 ? h3 = _2 : "value" == s3 ? k2 = _2 : "checked" == s3 ? b = _2 : l3 && "function" != typeof _2 || M[s3] === _2 || P(t3, s3, _2, M[s3], u3);
+    h3 ? (l3 || y3 && (h3.__html == y3.__html || h3.__html == t3.innerHTML) || (t3.innerHTML = h3.__html), r3.__k = []) : (y3 && (t3.textContent = ""), ("foreignObject" == x3 || "http://www.w3.org/1998/Math/MathML" == u3 && v.test(x3)) && (u3 = "http://www.w3.org/1999/xhtml"), L(a4, w2, r3, i3, f4, u3, o4, e3, o4 ? o4[0] : i3.__k && S(i3, 0), l3, c3), o4 && o4.some(g)), l3 && "textarea" != x3 || (s3 = "value", "progress" == x3 && null == k2 ? t3.removeAttribute(s3) : null == k2 || k2 === t3[s3] && ("progress" != x3 || k2) || P(t3, s3, k2, M[s3], u3), s3 = "checked", null != b && b != t3[s3] && P(t3, s3, b, M[s3], u3));
+  } else M === $2 || l3 && t3.data == $2 || (t3.data = $2);
+  return t3;
+}
+function E(t3, r3, i3, f4) {
+  try {
+    "function" == typeof t3 ? r3 ? r3.__x = t3(r3) || 1 : f4 && (f4 = f4.__c || f4.__e) && (r3 = f4.__x) && (f4.__x = null, "function" == typeof r3 ? r3() : t3(null)) : t3.current = r3;
+  } catch (t4) {
+    n.__e(t4, i3);
+  }
+}
+function F(t3, r3, i3) {
+  var f4, u3, o4, e3;
+  if (n.unmount && n.unmount(t3), !(f4 = t3.ref) || f4.current && f4.current != t3.__e || E(f4, null, r3, t3), f4 = t3.__c) {
+    if (f4.componentWillUnmount) try {
+      f4.componentWillUnmount();
+    } catch (t4) {
+      n.__e(t4, r3);
+    }
+    f4.__P = f4.__n = null;
+  }
+  if (f4 = t3.__k) for (e3 = 0; e3 < f4.length; e3++) f4[e3] && F(f4[e3], r3, "function" != typeof t3.type || i3 && !t3.props.__P);
+  i3 || ((f4 = t3.__c) && (f4 = f4.__z) && (u3 = V(f4, o4 = [])) && (f4 == t3.__e && o4.some(g), g(u3), g(f4)), g(t3.__e)), t3.__e = t3.__c = t3.__ = null;
+}
+function G(n2, t3, r3) {
+  return this.constructor(n2, r3);
+}
+function J(t3, r3) {
+  var i3, f4, u3, o4;
+  n.__ && n.__(t3, r3), 9 == r3.nodeType && (r3 = r3.documentElement), f4 = (i3 = t3 && 32 & t3.__u) ? null : r3.__k, r3.__k = m($, { children: [t3] }), u3 = [], o4 = [], N(r3, r3.__k, f4 || p, p, r3.namespaceURI, f4 ? null : r3.firstChild ? d.call(r3.childNodes) : null, u3, f4 ? f4.__e : r3.firstChild, i3, o4), B(u3, r3.__k, o4), r3.__k.props.children = null;
+}
+n = { __e: function(n2, t3, r3, i3) {
+  for (var f4, o4, e3; t3 = t3.__; ) if ((f4 = t3.__c) && (t3 = f4.__v) && !(1 & f4.__g)) {
+    f4.__g |= 4;
+    try {
+      if ((e3 = (o4 = f4.constructor) && o4.getDerivedStateFromError) && f4.setState(o4.getDerivedStateFromError(n2)), f4.componentDidCatch && (f4.componentDidCatch(n2, i3 || {}), e3 = 1), e3 && 8 & f4.__g) return void (f4.__g |= 2);
+    } catch (t4) {
+      n2 = t4;
+    }
+  }
+  throw u = 0, n2;
+} }, t = 0, r = function(n2) {
+  return null != n2 && n2.constructor === h;
+}, x.prototype.setState = function(n2, t3) {
+  var r3 = this.__s;
+  r3 && r3 != this.state || (r3 = this.__s = _({}, this.state)), "function" == typeof n2 && (n2 = n2(_({}, r3), this.props)), n2 && (_(r3, n2), this.__v && (t3 && this.__k.push(t3), C(this)));
+}, x.prototype.forceUpdate = function(n2) {
+  this.__v && (this.__g |= 4, n2 && this.__h.push(n2), C(this));
+}, x.prototype.render = $, i = [], u = 0, o = function(n2, t3) {
+  return n2.__v.__b - t3.__v.__b;
+}, e = /* @__PURE__ */ Symbol(), l = /(PointerCapture)$|Capture$/i, c = 0, a = {}, s = 0;
+
+// node_modules/preact/hooks/dist/hooks.mjs
+var t2;
+var r2;
+var u2;
+var o2 = Object.is;
+var i2 = 0;
+var f2 = [];
+var c2 = [];
+var e2 = n;
+var a2 = e2.__r;
+var v2 = e2.diffed;
+var l2 = e2.__c;
+var h2 = e2.unmount;
+function m2(n2) {
+  var u3 = t2++;
+  e2.__h && e2.__h(r2, u3, i2 || n2), i2 = 0;
+  var o4 = r2.__H || (r2.__H = { __: [], __h: [] });
+  return o4.__[u3] || (o4.__[u3] = {});
+}
+function s2(n2) {
+  return i2 = 1, p2(D2, n2);
+}
+function p2(n2, t3, u3) {
+  var i3, f4 = m2(2);
+  return f4.t = n2, f4.__c || (f4.__ = [u3 ? u3(t3) : D2(void 0, t3), function(n3) {
+    var t4 = (f4.__N || f4.__)[0], r3 = f4.t(t4, n3);
+    o2(t4, r3) || (f4.__N = [r3, f4.__[1]], f4.__c.setState({}));
+  }], f4.__c = r2, r2.__f || (r2.__f = true, r2.shouldComponentUpdate = (i3 = r2.shouldComponentUpdate, function(n3, t4, r3) {
+    var u4 = this.__H;
+    if (!u4) return true;
+    var f5 = false, c3 = this.props != n3;
+    if (u4.__.some(function(n4) {
+      n4.__N && (f5 = true, o2(n4.__[0], n4.__N[0]) || (c3 = true));
+    }), i3) {
+      var e3 = i3.call(this, n3, t4, r3);
+      return f5 ? e3 || c3 : e3;
+    }
+    return !f5 || c3;
+  }))), f4.__;
+}
+function y2(n2, t3) {
+  var u3 = m2(3);
+  !e2.__s && C2(u3.__H, t3) && (u3.__P = true, u3.__ = n2, u3.u = t3, r2.__H.__h.push(u3));
+}
+function x2(n2) {
+  for (var t3, r3 = [], u3 = function() {
+    try {
+      z2(t3);
+    } catch (u4) {
+      n2 ? e2.__e(u4, { __: (t3 = t3.__P) && t3.__v }) : (t3.__c = function() {
+        throw u4;
+      }, r3.push(t3));
+    }
+  }; t3 = c2.shift(); ) u3();
+  c2 = r3;
+}
+function O2() {
+  var n2;
+  do {
+    for (x2(1); n2 = f2.shift(); ) {
+      var t3 = n2.__H;
+      if (n2.__P && t3) try {
+        t3.__h.some(z2), t3.__h.some(B2), t3.__h = [];
+      } catch (r3) {
+        t3.__h = [], e2.__e(r3, n2.__v);
+      }
+    }
+  } while (c2.length);
+}
+e2.__k = x2, e2.__r = function(n2) {
+  a2 && a2(n2);
+  var u3 = n2.__c, o4 = u3.__H;
+  o4 && (r2 == u3 ? u3.__h = [] : (o4.__h.some(z2), o4.__h.some(B2)), o4.__h = [], o4.__.some(function(n3) {
+    n3.__N && (n3.__ = n3.__N), n3.u = n3.__N = void 0;
+  })), r2 = u3, t2 = 0;
+}, e2.diffed = function(n2) {
+  v2 && v2(n2);
+  var t3 = n2.__c;
+  t3 && t3.__H && (t3.__H.__h.length && k(f2.push(t3)), t3.__H.__.some(function(n3) {
+    n3.u && (n3.__H = n3.u);
+  })), r2 = null;
+}, e2.__c = function(n2, t3) {
+  t3.some(function(n3) {
+    try {
+      n3.__h.some(z2), n3.__h = n3.__h.filter(function(n4) {
+        return !n4.__ || B2(n4);
+      });
+    } catch (t4) {
+      n3.__h = [function() {
+        throw t4;
+      }];
+    }
+  }), l2 && l2(n2, t3);
+}, e2.unmount = function(n2) {
+  h2 && h2(n2);
+  var t3, r3, u3 = n2.__c;
+  u3 && u3.__H && (u3.__H.__.some(function(u4) {
+    try {
+      if (u4.__P && u4.__c) {
+        if (void 0 === r3) {
+          for (r3 = n2.__; r3 && (!r3.__c || !r3.__c.__P); ) r3 = r3.__;
+          r3 = r3 && r3.__c;
+        }
+        u4.__P = r3, k(c2.push(u4));
+      } else z2(u4);
+    } catch (n3) {
+      t3 = n3;
+    }
+  }), u3.__H = void 0, t3 && e2.__e(t3, u3.__v));
+};
+var P2 = "function" == typeof requestAnimationFrame;
+function g2(n2) {
+  var t3 = function() {
+    clearTimeout(r3), P2 && cancelAnimationFrame(u3), setTimeout(n2);
+  }, r3 = setTimeout(t3, 35), u3 = P2 && requestAnimationFrame(t3);
+}
+function k(n2) {
+  1 != n2 && u2 == e2.requestAnimationFrame || ((u2 = e2.requestAnimationFrame) || g2)(O2);
+}
+function z2(n2) {
+  var t3 = n2.__c;
+  "function" == typeof t3 && (n2.__c = void 0, t3());
+}
+function B2(n2) {
+  n2.__c = n2.__();
+}
+function C2(n2, t3) {
+  return !n2 || n2.length != t3.length || t3.some(function(t4, r3) {
+    return !o2(t4, n2[r3]);
+  });
+}
+function D2(n2, t3) {
+  return "function" == typeof t3 ? t3(n2) : t3;
+}
+
+// src/api.ts
+var SECRET = "secret";
+var NotPaired = class extends Error {
+};
+function isPaired() {
+  return localStorage.getItem(SECRET) !== null;
+}
+async function pair(code) {
+  const body = { code };
+  const response = await fetch("/api/pair", { method: "POST", body: JSON.stringify(body) });
+  if (response.status === 401) return false;
+  if (!response.ok) throw new Error(`the server answered ${response.status}`);
+  const paired = await response.json();
+  localStorage.setItem(SECRET, paired.secret);
+  return true;
+}
+async function send(message) {
+  const response = await request("/api/send", { body: JSON.stringify(message) });
+  return response.json();
+}
+async function request(path, init) {
+  const secret = localStorage.getItem(SECRET);
+  if (secret === null) throw new NotPaired();
+  const headers = { Authorization: `Bearer ${secret}` };
+  const response = await fetch(path, { ...init, method: "POST", headers });
+  if (response.status === 401) {
+    if (localStorage.getItem(SECRET) === secret) localStorage.removeItem(SECRET);
+    throw new NotPaired();
+  }
+  if (!response.ok) throw new Error(`the server answered ${response.status}`);
+  return response;
+}
+
+// src/live.ts
+var SILENCE = 25e3;
+var LONGEST_WAIT = 5e3;
+function connect(onMessage, onConnection) {
+  let current = new AbortController();
+  let isOver = false;
+  let heard = 0;
+  let wait = 1e3;
+  let wake = () => {
+  };
+  const run = async () => {
+    onConnection("connecting");
+    while (!isOver) {
+      current = new AbortController();
+      heard = Date.now();
+      try {
+        const response = await request("/api/live", { signal: current.signal });
+        onConnection("connected");
+        wait = 1e3;
+        await read(response, (message) => !isOver && onMessage(message), () => heard = Date.now());
+      } catch (error) {
+        if (isOver) return;
+        if (error instanceof NotPaired) return end("not_paired");
+      }
+      if (isOver) return;
+      onConnection("lost");
+      await new Promise((resolve) => {
+        wake = resolve;
+        setTimeout(resolve, wait);
+      });
+      wait = Math.min(wait * 2, LONGEST_WAIT);
+    }
+  };
+  const again = () => {
+    wait = 1e3;
+    current.abort();
+    wake();
+  };
+  const watch = () => {
+    if (Date.now() - heard > SILENCE) current.abort();
+  };
+  const onVisible = async () => {
+    if (document.visibilityState !== "visible") return;
+    if (Date.now() - heard > SILENCE / 2) return again();
+    try {
+      const message = await send({ type: "list_projects" });
+      if (!isOver) onMessage(message);
+    } catch {
+      again();
+    }
+  };
+  const timer = setInterval(watch, 5e3);
+  document.addEventListener("visibilitychange", onVisible);
+  window.addEventListener("online", again);
+  const stop = () => {
+    isOver = true;
+    clearInterval(timer);
+    document.removeEventListener("visibilitychange", onVisible);
+    window.removeEventListener("online", again);
+    current.abort();
+    wake();
+  };
+  const end = (connection) => {
+    stop();
+    onConnection(connection);
+  };
+  void run();
+  return stop;
+}
+async function read(response, onMessage, onHeard) {
+  const reader = response.body.pipeThrough(new TextDecoderStream()).getReader();
+  let rest = "";
+  for (; ; ) {
+    const { done, value } = await reader.read();
+    if (done) return;
+    onHeard();
+    const parts = (rest + value).split("\n\n");
+    rest = parts.pop() ?? "";
+    for (const part of parts) {
+      if (part.startsWith("data: ")) onMessage(JSON.parse(part.slice("data: ".length)));
+    }
+  }
+}
+
+// node_modules/preact/jsx-runtime/dist/jsxRuntime.mjs
+var f3 = /* @__PURE__ */ Symbol.for("pv");
+var o3 = 0;
+function a3(t3, e3, n2, u3, a4, i3) {
+  e3 || (e3 = {});
+  var c3, l3, p3 = e3;
+  if ("ref" in p3 && "function" != typeof t3) for (l3 in p3 = {}, e3) "ref" == l3 ? c3 = e3[l3] : p3[l3] = e3[l3];
+  var s3 = { type: t3, props: p3, key: n2, ref: c3, __k: null, __: null, __b: 0, __e: null, __c: null, constructor: f3, __v: --o3, __i: -1, __u: 0 };
+  return (a4 || i3) && (s3.__source = a4, s3.__self = i3), n.vnode && n.vnode(s3), s3;
+}
+
+// src/app.tsx
+function App() {
+  const [paired, setPaired] = s2(isPaired);
+  return paired ? /* @__PURE__ */ a3(Projects, { onNotPaired: () => setPaired(false) }) : /* @__PURE__ */ a3(Pairing, { onPaired: () => setPaired(true) });
+}
+function Pairing({ onPaired }) {
+  const [code, setCode] = s2("");
+  const [problem, setProblem] = s2("");
+  const submit = async (event) => {
+    event.preventDefault();
+    setProblem("");
+    try {
+      if (await pair(code)) return onPaired();
+      setProblem("This code is wrong or not valid any more. Press enter in the terminal for a new one.");
+    } catch {
+      setProblem("The server cannot be reached.");
+    }
+  };
+  return /* @__PURE__ */ a3("main", { children: [
+    /* @__PURE__ */ a3("h1", { children: "Choreographer" }),
+    /* @__PURE__ */ a3("form", { onSubmit: submit, children: [
+      /* @__PURE__ */ a3("label", { for: "code", children: [
+        "Enter the code that ",
+        /* @__PURE__ */ a3("code", { children: "choreographer web" }),
+        " shows in the terminal."
+      ] }),
+      /* @__PURE__ */ a3(
+        "input",
+        {
+          id: "code",
+          value: code,
+          onInput: (event) => setCode(event.currentTarget.value),
+          autocomplete: "off",
+          autocapitalize: "characters",
+          spellcheck: false,
+          required: true
+        }
+      ),
+      /* @__PURE__ */ a3("button", { type: "submit", children: "Connect this device" }),
+      /* @__PURE__ */ a3("p", { class: "bad", role: "alert", children: problem })
+    ] })
+  ] });
+}
+function Projects({ onNotPaired }) {
+  const [connection, setConnection] = s2("connecting");
+  const [message, setMessage] = s2();
+  const [projects, setProjects] = s2();
+  y2(
+    () => connect(
+      (message2) => {
+        setMessage(message2);
+        if (message2.type === "projects") setProjects(message2.projects);
+      },
+      (connection2) => {
+        setConnection(connection2);
+        if (connection2 === "not_paired") onNotPaired();
+      }
+    ),
+    []
+  );
+  const [kind, text] = status(connection, message);
+  return /* @__PURE__ */ a3("main", { children: [
+    /* @__PURE__ */ a3("h1", { children: "Choreographer" }),
+    /* @__PURE__ */ a3("p", { class: kind, role: "status", children: text }),
+    projects?.length === 0 && /* @__PURE__ */ a3("p", { children: "No projects yet." }),
+    /* @__PURE__ */ a3("ul", { class: kind === "good" ? "" : "old", children: projects?.map((project) => /* @__PURE__ */ a3(ProjectItem, { project }, project.id)) })
+  ] });
+}
+function status(connection, message) {
+  if (connection === "lost") return ["bad", "Not connected. Trying again..."];
+  if (connection !== "connected" || !message) return ["quiet", "Connecting..."];
+  switch (message.type) {
+    case "projects":
+      return ["good", "Connected"];
+    case "failed":
+      return ["bad", message.message];
+    case "no_daemon":
+      return message.reason === "incompatible" ? ["bad", "The daemon has another version. End `choreographer web` and start it again."] : ["warning", "The daemon is not running. It starts when you open Choreographer on your computer."];
+  }
+}
+var STATES = {
+  active: ["good", "active"],
+  draining: ["warning", "finishing current work"],
+  idle: ["quiet", "idle"],
+  paused: ["warning", "paused"],
+  stopped: ["quiet", "stopped"]
+};
+function ProjectItem({ project }) {
+  const [kind, state] = STATES[project.state];
+  return /* @__PURE__ */ a3("li", { children: [
+    /* @__PURE__ */ a3("h2", { children: project.path.split("/").pop() || project.path }),
+    /* @__PURE__ */ a3("p", { class: kind, children: [
+      state,
+      ", ",
+      project.runs,
+      " of ",
+      project.max_workers,
+      " workers"
+    ] }),
+    /* @__PURE__ */ a3("p", { class: "quiet", children: project.path }),
+    project.problem && /* @__PURE__ */ a3("p", { class: "bad", children: project.problem })
+  ] });
+}
+J(/* @__PURE__ */ a3(App, {}), document.body);

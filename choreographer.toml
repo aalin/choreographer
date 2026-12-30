@@ -2,7 +2,7 @@
 max_workers = 3
 
 [workspace]
-clone = ["target"]
+clone = ["target", "crates/choreographer-web/page/node_modules"]
 # Smaller build output, because every worktree has its own.
 env = { CARGO_INCREMENTAL = "0" }
 

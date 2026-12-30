@@ -8,15 +8,7 @@ members = [
     "crates/choreographer-daemon",
     "crates/choreographer-syntax",
     "crates/choreographer-tui",
-]
-# The same list for now. Leave the future GUI crate out of it, so that normal builds never compile gpui.
-default-members = [
-    "crates/choreographer",
-    "crates/choreographer-client",
-    "crates/choreographer-core",
-    "crates/choreographer-daemon",
-    "crates/choreographer-syntax",
-    "crates/choreographer-tui",
+    "crates/choreographer-web",
 ]
 
 [workspace.package]
@@ -31,9 +23,11 @@ choreographer-core = { path = "crates/choreographer-core" }
 choreographer-daemon = { path = "crates/choreographer-daemon" }
 choreographer-syntax = { path = "crates/choreographer-syntax" }
 choreographer-tui = { path = "crates/choreographer-tui" }
+choreographer-web = { path = "crates/choreographer-web" }
 clap = { version = "4", features = ["derive"] }
 # Only decodes and scales the four formats that can be attached.
 image = { version = "0.25", default-features = false, features = ["gif", "jpeg", "png", "webp"] }
+getrandom = "0.4"
 jiff = "0.2"
 # Without the renderer to HTML.
 pulldown-cmark = { version = "0.13", default-features = false }
@@ -46,6 +40,8 @@ serde_json = "1"
 sha2 = "0.10"
 signal-hook = "0.3"
 tempfile = "3"
+# Blocking, like everything else here. An async server would bring a runtime into every build.
+tiny_http = { version = "0.12.2", default-features = false }
 toml = "0.9"
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["json"] }
@@ -63,6 +59,8 @@ tree-sitter-rust = "0.24"
 tree-sitter-toml-ng = "0.7"
 tree-sitter-typescript = "0.23"
 tree-sitter-yaml = "0.7"
+# Its warnings are only about `serde(transparent)`, which changes nothing for IDs with one field.
+ts-rs = { version = "12", features = ["no-serde-warnings"] }
 unicode-segmentation = "1"
 uuid = { version = "1", features = ["v4"] }
 

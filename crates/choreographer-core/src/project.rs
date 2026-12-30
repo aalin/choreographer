@@ -8,6 +8,7 @@ use std::fmt;
 use std::path::PathBuf;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
+#[cfg_attr(feature = "typescript", derive(ts_rs::TS))]
 #[serde(transparent)]
 pub struct ProjectId(pub i64);
 
@@ -45,6 +46,7 @@ impl Intent {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "typescript", derive(ts_rs::TS))]
 #[serde(rename_all = "snake_case")]
 pub enum ProjectState {
     /// A client is connected and new runs may start.
@@ -89,6 +91,7 @@ impl fmt::Display for ProjectState {
 
 /// A project as clients see it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "typescript", derive(ts_rs::TS))]
 pub struct Project {
     pub id: ProjectId,
     pub path: PathBuf,
@@ -122,6 +125,7 @@ pub struct Project {
 
 /// What a promote would bring into the main branch.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "typescript", derive(ts_rs::TS))]
 pub struct ReadyForMain {
     /// Unknown if the branch has an unusual name that is not in `choreographer.toml`.
     pub main: Option<String>,
@@ -133,6 +137,7 @@ pub struct ReadyForMain {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "typescript", derive(ts_rs::TS))]
 pub struct MergedWork {
     pub assignment: AssignmentId,
     /// Work outside of the plan has none.

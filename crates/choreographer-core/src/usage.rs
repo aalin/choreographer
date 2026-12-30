@@ -7,6 +7,7 @@ use std::fmt;
 
 /// The sum of some runs.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "typescript", derive(ts_rs::TS))]
 pub struct Usage {
     /// Millionths of a US dollar.
     pub micro_usd: u64,
@@ -46,6 +47,7 @@ impl fmt::Display for Usage {
 }
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "typescript", derive(ts_rs::TS))]
 pub struct ProjectUsage {
     /// All runs, including those of the planner and of cancelled work.
     pub total: Usage,

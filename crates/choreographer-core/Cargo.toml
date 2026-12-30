@@ -9,7 +9,11 @@ publish.workspace = true
 [lints]
 workspace = true
 
-[dependencies]
+[features]
+# Describes the types for the web page. Only the tests of choreographer-web need it.
+typescript = ["dep:ts-rs"]
 
+[dependencies]
 serde.workspace = true
 serde_json.workspace = true
+ts-rs = { workspace = true, optional = true }

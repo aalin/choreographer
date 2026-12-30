@@ -59,6 +59,20 @@ enum Action {
         #[arg(hide = true, default_value = "user")]
         role: mcp::Role,
     },
+    /// Serve a page for your phone, through Tailscale
+    Web {
+        #[arg(long, default_value_t = 7433)]
+        port: u16,
+        /// Your login at Tailscale, the only one that gets in. Remembered for the next time
+        #[arg(long, value_name = "LOGIN")]
+        tailscale_user: Option<String>,
+        /// The name of this computer in Tailscale, such as mac.tail1234.ts.net. Remembered, too
+        #[arg(long, value_name = "NAME")]
+        tailscale_host: Option<String>,
+        /// Remove all devices that can use the page, and end
+        #[arg(long, exclusive = true)]
+        forget_devices: bool,
+    },
     /// Control the background process
     Daemon {
         #[command(subcommand)]
@@ -163,6 +177,25 @@ fn run(cli: Cli) -> Result<()> {
         Some(Action::Move { from }) => {
             let from = std::path::absolute(from)?;
             command(&paths, Command::Move { from, to: path()? })
+        }
+        Some(Action::Web {
+            port,
+            tailscale_user,
+            tailscale_host,
+            forget_devices,
+        }) => {
+            choreographer_web::check_caller()?;
+            if forget_devices {
+                return choreographer_web::forget_devices(&paths);
+            }
+            // Starts the daemon if necessary. The server itself never does.
+            drop(connect(&paths)?);
+            let options = choreographer_web::Options {
+                port,
+                tailscale_user,
+                tailscale_host,
+            };
+            choreographer_web::run(&paths, options)
         }
         Some(Action::Daemon { action }) => match action {
             DaemonAction::Run => run_daemon(&paths),

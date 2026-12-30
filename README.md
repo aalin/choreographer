@@ -108,6 +108,37 @@ If the directory cannot be opened, the screen says why and shows the commands th
 
 **Workers are not isolated from your computer.** They run with Claude Code's `auto` permission mode, which is a check and not a container, or in Codex's `workspace-write` sandbox, which still lets them read your files. Use Choreographer only on projects that you trust.
 
+## On your phone
+
+`choreographer web` serves a page for your phone, through [Tailscale](https://tailscale.com). For now it only shows your projects and their states.
+
+Do this once:
+
+1. Install Tailscale on your computer and on your phone, and log in with the same user on both.
+2. Find out the name of your computer there. `tailscale status --json` has it at `Self`, as `DNSName`, such as `mac.tail1234.ts.net`. Your login is in the list of users in the admin console of Tailscale.
+3. Start the page with both. They are remembered in `~/.local/share/choreographer/web.json`.
+
+   ```sh
+   choreographer web --tailscale-user you@example.com --tailscale-host mac.tail1234.ts.net
+   ```
+4. In a second terminal, let Tailscale pass on the page. The first time, it may ask you to allow HTTPS for your tailnet.
+
+   ```sh
+   tailscale serve 7433
+   ```
+5. Open `https://mac.tail1234.ts.net` on your phone, and enter the code that `choreographer web` shows. It works once, within 10 minutes. `enter` in the terminal shows a new one.
+
+After that, `choreographer web` and `tailscale serve 7433` are enough, and your phone needs no code. End both with `ctrl+c`, and together: while `choreographer web` does not run, another program could take its port and imitate the page.
+
+- On the same computer, open `http://localhost:7433`. It needs a code as well.
+- `--port` chooses another port. If Tailscale does not listen on 443, add its port to the name, as in `--tailscale-host mac.tail1234.ts.net:8443`.
+- `choreographer web --forget-devices` removes all devices at once, for example after you lost your phone.
+- Safari may forget a device that has not opened the page for a week. Then enter a new code.
+- The page does not count as an open project, so no new work starts because of it.
+- If the daemon was stopped, the page says so and connects again when it runs. After an update of Choreographer, end `choreographer web` and start it again.
+
+Only your Tailscale user gets in, and only from a device that has entered a code. Others in your tailnet, devices with a tag and visitors through Funnel are refused. Agents run as your user, though, and are [not isolated](#start) from your computer. See [docs/architecture.md](docs/architecture.md#the-web-page) for what this protects against, and what not.
+
 ## Images
 
 - Drag an image into a message to the planner, or paste its path. The box shows it as `[image 1: name.png ✗]`. Several files at once work, too. A text that only mentions a path stays text.
@@ -333,6 +364,8 @@ With Codex, workers have no network access, so they cannot download dependencies
 
 ## Development
 
-`bin/check` runs all checks. The tests use a scripted agent and cost nothing.
+`bin/check` runs all checks. The tests use a scripted agent and cost nothing. It needs Node.js for the web page, which `cargo install` does not.
+
+`bin/build-web` builds the web page after a change of `crates/choreographer-web/page` or of the types that it uses. Commit the result, and after a conflict in it run this again. Run it once in your own checkout as well: worktrees of workers then clone its `node_modules`.
 
 `bin/try-tui` starts the TUI with the same agent and a sample project in many different states. It uses a temporary directory, which it removes when you leave, and never your own installation.

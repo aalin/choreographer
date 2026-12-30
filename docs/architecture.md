@@ -42,6 +42,7 @@ You describe what you want to a planner, which maintains a graph of tasks. Worke
 | `choreographer-client` | Connects to the daemon, starts it if necessary, and knows where files are |
 | `choreographer-syntax` | Finds keywords, strings, comments and more in code, and its functions and types, with tree-sitter. It knows no colors, no terminal and no diffs |
 | `choreographer-tui` | The terminal client |
+| `choreographer-web` | The page for the phone, and the server that protects it |
 | `choreographer` | The binary: commands, the MCP server and the daemon's entry point |
 
 Good places to start reading:
@@ -252,6 +253,28 @@ Good places to start reading:
   - *Problems never stop work.* Without the files, a command runs at once and says why. If `choreographer` is missing, the links lead nowhere and the shell finds the real program.
 - **No general "executor" layer in advance.** The worktree code stays in one module, `worktree.rs`. A second environment, such as a container, can shape the interface when we add it.
 
+## The web page
+
+`choreographer web` is one more client of the daemon. `crates/choreographer-web` has the server and, in `page/`, the page in TypeScript with Preact.
+
+- **The built page is committed**, so that installing needs no Node.js, and worktrees without a change of the page build nothing. It is not minified, so that Git can merge it. `bin/check` builds it again and compares.
+- **The types of the page follow from the Rust types**, with `ts-rs`. It is behind the feature `typescript` of the core, which only a test turns on. The test compares the committed file.
+- **Requests are POSTs, and the live connection is one long response** in the format of server-sent events, read with `fetch`. `WebSocket` and `EventSource` in a browser cannot send a header with the secret. The server is blocking, like all our programs, so no async runtime is compiled.
+- **The page has a list of its own of what it may ask for**, `FromPage`, and names projects by their ID. The protocol of the daemon also has commands for agents and takes any path.
+- **The server reads `Status` every two seconds** while a page is connected, and opens no project. A page that is left open therefore does not keep work going. It starts the daemon only at its own start, so it never undoes `choreographer daemon stop`.
+
+Whoever reaches the page can control agents on your computer, so every request passes these checks (`guard.rs`), and gets the same plain refusal otherwise:
+
+- **It listens only on 127.0.0.1**, and `Host` must be exactly a known name. This stops DNS rebinding.
+- **`Origin` must match.** It is required for everything that has data, also for the live connection.
+- **The Tailscale user must be the right one.** `tailscale serve` removes `Tailscale-User-Login` from requests and adds its own. It is missing for devices with a tag and for Funnel.
+- **A local `Host` together with a header of a proxy is refused**, because Tailscale passes on the `Host` that a client chose.
+- **Each device needs its secret**, which it gets for a code from the terminal. This is what keeps out programs on the same computer, which can invent all headers. Only a hash is stored, in `web.json`.
+- **The secret is in `localStorage`, not in a cookie.** Browsers send a cookie to all ports of a host, so the test server of a worker would get it. A script in the page could read it, which the strict Content Security Policy prevents, and texts are never inserted as HTML.
+
+It does not protect against an agent that has left its sandbox, because it runs as the same user. Such an agent can send commands to the socket of the daemon or change `web.json`. It could also listen on the port while the server does not run.
+
 ## Not built yet
 
-- **The desktop app.** The TUI, with a simple graph and diff view, came first. The plan is to use gpui, in a crate outside `default-members` so that normal builds never compile it. gpui is not at 1.0 yet, so its version has to be pinned. The documentation of gpui-kit lists no graph or diff view, so we would have to build both.
+- **Most of the web page.** It only shows the projects. Planned, in this order: what needs you and the list of tasks, answering questions and deciding about plans, reviewing with a diff, talking to the planner, and the details of a task. The graph and drag and drop come much later. It replaces the desktop app that was planned before.
+  - *These parts have to open projects*, because only then the daemon sends events. A project with a client starts new work, so it has to be decided whether work goes on when the phone sleeps.

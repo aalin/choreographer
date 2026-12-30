@@ -107,6 +107,11 @@ impl Paths {
         self.home.join("theme.json")
     }
 
+    /// Which devices may use the web page, and who the user is at Tailscale.
+    pub fn web(&self) -> PathBuf {
+        self.home.join("web.json")
+    }
+
     /// The color themes that the user has defined, next to the settings.
     pub fn themes(&self) -> PathBuf {
         self.config.with_file_name("themes.toml")

@@ -1,0 +1,43 @@
+#!/bin/bash
+# Build the web page. Its built files are committed, so that nobody needs Node to install
+# Choreographer. With --check, only say whether they are up to date.
+set -euo pipefail
+
+root=$(cd "$(dirname "$0")/.." && pwd)
+page=$root/crates/choreographer-web/page
+check=
+[ "${1:-}" != --check ] || check=1
+
+command -v npm >/dev/null || {
+	echo "The web page needs Node.js to be built. Install it, see https://nodejs.org" >&2
+	exit 1
+}
+
+# npm leaves a list of what it has installed, but in another form, so keep a copy of ours.
+installed=$page/node_modules/.installed-lock.json
+if ! cmp -s "$page/package-lock.json" "$installed"; then
+	npm ci --prefix "$page" --ignore-scripts --no-audit --no-fund
+	cp "$page/package-lock.json" "$installed"
+fi
+
+# The tests in Rust check that these are up to date.
+[ -n "$check" ] || CHOREOGRAPHER_WRITE_TYPES=1 cargo test --quiet --locked \
+	--manifest-path "$root/Cargo.toml" -p choreographer-web --lib the_types_of_the_page
+
+"$page/node_modules/.bin/tsc" --project "$page"
+
+out=$page/dist
+if [ -n "$check" ]; then
+	out=$(mktemp -d "${TMPDIR:-/tmp}/build-web.XXXXXX")
+	trap 'rm -rf "$out"' EXIT
+fi
+# The paths in the comments of the result depend on the current directory. It is not minified, so
+# that Git can merge it and a review can show it.
+cd "$page"
+node_modules/.bin/esbuild src/app.tsx --bundle --format=esm --target=es2022 --charset=utf8 \
+	--jsx=automatic --jsx-import-source=preact --log-level=warning --outfile="$out/app.js"
+
+if [ -n "$check" ] && ! diff -u dist/app.js "$out/app.js" | head -n 20; then
+	echo "The built page is out of date. Run bin/build-web." >&2
+	exit 1
+fi

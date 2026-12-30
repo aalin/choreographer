@@ -1,6 +1,6 @@
 # Choreographer
 
-Choreographer runs several coding agents in parallel. A planner keeps a graph of tasks, workers do them in separate git worktrees, and reviewed work is merged into the branch `choreographer/integration`. A background daemon owns the agents and all data. The TUI, the commands and the MCP server are its clients.
+Choreographer runs several coding agents in parallel. A planner keeps a graph of tasks, workers do them in separate git worktrees, and reviewed work is merged into the branch `choreographer/integration`. A background daemon owns the agents and all data. The TUI, the commands, the MCP server and the web page are its clients.
 
 ## How to find your way
 
@@ -17,6 +17,7 @@ All are in `crates/`.
 - `choreographer-client`: connects to the daemon and starts it, knows where files are (`paths.rs`), starts programs (`start.rs`).
 - `choreographer-syntax`: finds keywords, strings and functions in code.
 - `choreographer-tui`: the terminal client.
+- `choreographer-web`: the page for the phone and its server.
 - `choreographer`: the binary with its commands (`main.rs`), the MCP server (`mcp.rs`) and the integration tests.
 
 ## Where changes begin
@@ -33,6 +34,11 @@ All are in `crates/`.
 - **Names and symbols of states:** `view/state.rs`. **Text boxes:** `Purpose` in `form.rs`, `App::submit`, `own_editor.rs`.
 - **Colors:** `theme.rs`. Themes: `theme/`, `app/themes.rs`, `view/themes.rs`. **Help:** `view/help.rs`. **Movement:** `animation.rs`, with `slide.rs` (panes), `glide.rs` (cards of the board), `appearing.rs` (new messages), `bars.rs`, `signs.rs` (running agents) and `pulse.rs`. **Markdown:** `markdown.rs`. **Previews of images:** `previews.rs` and `graphics.rs`.
 - **What arrives from the daemon:** `App::event` for events, `App::response` for replies.
+
+### Web page (`crates/choreographer-web`)
+
+- **Page:** `page/src/app.tsx` draws it, `live.ts` keeps it connected. After changes, also of Rust types that it uses, run `bin/build-web`. Never edit `page/dist` or `types.ts`.
+- **What it may ask for:** `FromPage` in `src/messages.rs`, carried out in `server.rs`. **Protection:** `guard.rs` and `devices.rs`.
 
 ### Between client and daemon
 
@@ -52,7 +58,7 @@ A new kind of change to the plan is an `Edit` in the core's `graph.rs`, which al
 
 - **What agents are told:** `WORKER`, `PLANNER`, `REVIEWER` and `COMPARER` in `agent.rs`. The message of a single run is made by `prompt` and `review_prompt` in `runs.rs`, and by `prepare_turn` in `planner.rs`.
 - **How agents are started and their output is read:** `agent/claude.rs` and `agent/codex.rs`, with what they share in `agent.rs`. `supervise.rs` watches a run, with limits and stopping. `process.rs` finds and ends its processes.
-- **Runs:** `runs.rs` works, checks, reviews and merges. `start_next` and `start_merge` in `server.rs` start them. What follows when a run ends is in the core's `assignment.rs` (`after_run`, `after_review`, `after_merge`), and what starts next in its `scheduler.rs`. `reuse.rs` picks earlier sessions.
+- **Runs:** `runs.rs` works, checks, reviews and merges. `start_next` and `start_merge` in `server.rs` start them. The core's `assignment.rs` decides what follows (`after_run`, `after_review`, `after_merge`), and its `scheduler.rs` what starts next. `reuse.rs` picks earlier sessions.
 - **Groups of tasks** (one worker, one assignment): `Group` and `Graph::together` in the core's `graph.rs`. `assign`, `set_results` and `reopen_undone` in `store/plan.rs`.
 - **Messages to workers:** `steer.rs`.
 - **Ideas** discussed before any task exists: `idea.rs` in the core and the daemon, `store/idea.rs`.
@@ -64,7 +70,7 @@ A new kind of change to the plan is an `Edit` in the core's `graph.rs`, which al
 
 ## Rules
 
-- **Raise `PROTOCOL` in `protocol.rs` by one** if older programs cannot read a changed message, and say in the summary that the daemon must be restarted. Git reports no conflict if two changes raise it to the same number, so compare it with the merged work when yours is adapted.
+- **Raise `PROTOCOL` in `protocol.rs` by one** if older programs cannot read a changed message, and say in the summary that the daemon must be restarted. Git reports no conflict if two changes raise it to the same number, so compare it when your work is adapted.
 - **Colors are constants in `theme.rs`**, named by what they mean. Only `theme/` mentions others. Add new ones to `theme/palette.rs`, and their backgrounds to `theme/readable.rs`.
 - **What looks like a button must react, and every action has a key.** The hints, `view/help.rs` and the README change with it.
 - **Texts for the user are plain and short**, with the same words everywhere. Take the names of states from `view/state.rs`.
@@ -75,9 +81,9 @@ A new kind of change to the plan is an `Edit` in the core's `graph.rs`, which al
 
 ## Tests
 
-Write few and focused tests, and run only those of your change. One passing run is enough: Choreographer runs the complete `bin/check` when you hand in the work, so do not run it yourself.
+Write few and focused tests, and run only those of your change, once. Choreographer runs the complete `bin/check` when you hand in the work, so do not run it yourself.
 
-Everything printed stays in your context. `-q` and `tail` leave only failures and the end:
+`-q` and `tail` keep the output out of your context:
 
 ```sh
 # one unit test, by a part of its name
@@ -90,24 +96,24 @@ cargo fmt --all
 ```
 
 - The binary `choreographer` has no library: use `--bins` instead of `--lib` for `mcp.rs`.
-- Integration tests are in `crates/choreographer/tests`: `daemon.rs`, `workers.rs` (from a task to a commit) and `turns.rs`. The scripted agents are in `support/`. In the sandbox of Claude Code they fail with "it did not start", because the daemon cannot open its socket. That is no mistake in your change.
-- Useful for tests of the TUI: `app::tests` creates states (`opened`, `working`, `press`), and `view::tests` draws and clicks (`sized`, `click`).
+- Integration tests are in `crates/choreographer/tests`: `daemon.rs`, `workers.rs` (from a task to a commit) and `turns.rs`. The scripted agents are in `support/`. In the sandbox of Claude Code they and the server tests of `choreographer-web` fail, because it allows no sockets. That is no mistake in your change.
+- For tests of the TUI, `app::tests` creates states (`opened`, `working`, `press`), and `view::tests` draws and clicks (`sized`, `click`).
 - `bin/try-tui` shows the TUI with sample data in a temporary home. Only if the result is visible.
 - Never touch the user's daemon or data: run `choreographer` only with a `CHOREOGRAPHER_HOME` of your own.
-- Create no other build directories: they take gigabytes.
-- Put temporary files into your own directory from `mktemp -d`, because other sessions share the temporary directory.
+- Create no other build directories.
+- Put temporary files into your own `mktemp -d`, because sessions share the temporary directory.
 
 ## Documents
 
-Search them instead of reading them as a whole.
+Search them, do not read them whole.
 
-- `docs/architecture.md`: terms, and why things are as they are. Before you change how something works.
-- `docs/quirks.md`: surprises with agents, processes, git, terminals and tests. Before you work on one of these, or when something behaves strangely.
-- `docs/mcp.md`: setup, tools and limits of connected agents. When you change their tools.
-- `docs/lessons-risks-questions.md`: known risks and open questions. When you make a decision about the product.
-- `docs/decisions/`: experiments with Claude Code (0001), Codex (0002), stopping agents (0003), worktrees with build output (0004), and weave and sem (0005). Before you change those parts.
-- `README.md`: how the program is used. When the user will see your change.
+- `docs/architecture.md`: terms, and why things are as they are.
+- `docs/quirks.md`: surprises with agents, processes, git, terminals and tests. Before you work on one of these.
+- `docs/mcp.md`: setup, tools and limits of connected agents.
+- `docs/lessons-risks-questions.md`: known risks and open questions, for decisions about the product.
+- `docs/decisions/`: experiments with Claude Code (0001), Codex (0002), stopping agents (0003), worktrees with build output (0004), and weave and sem (0005).
+- `README.md`: how the program is used, for changes that the user sees.
 
 ## Keep this file up to date
 
-If you move, rename or add something that is named here, change its line in the same work. Leave out single tasks and history. Every agent reads this file at every step, so keep it below 120 lines and 1,500 words.
+If you move, rename or add something named here, change its line. Leave out single tasks and history. Agents read this file at every step, so keep it below 120 lines and 1,500 words.
