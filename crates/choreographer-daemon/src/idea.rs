@@ -5,7 +5,7 @@
 
 use crate::agent::{Reader, Role};
 use crate::images::{self, Attached};
-use crate::planner::{MAX_CONTEXT, earlier, news};
+use crate::planner::{MAX_CONTEXT, WITHDRAWN, asked, earlier, news, not_withdrawn};
 use crate::server::{Server, State};
 use crate::store::{Owner, StoredProject, list_questions};
 use crate::supervise::{Active, Context, Stop, mark};
@@ -16,7 +16,7 @@ use choreographer_core::graph::Author;
 use choreographer_core::idea::{Idea, IdeaId};
 use choreographer_core::image::NewImage;
 use choreographer_core::project::ProjectId;
-use choreographer_core::protocol::{ChatMessage, Event, PlanCall, Reply};
+use choreographer_core::protocol::{ChatMessage, Event, IdeaCall, PlanCall, Reply};
 use choreographer_core::question::{Answer, QuestionId};
 use std::sync::Mutex;
 use tracing::{info, warn};
@@ -30,7 +30,7 @@ pub(crate) struct IdeaJob {
     last: Option<i64>,
 }
 
-/// Whether the agent of an idea may make this call. It only reads.
+/// Whether the agent of an idea may make this call. It only reads the plan.
 pub(crate) fn may_call(call: &PlanCall) -> bool {
     matches!(
         call,
@@ -156,6 +156,70 @@ impl State {
         Ok(Reply::Done)
     }
 
+    /// Does what the agent of an idea wants in it, and returns what the agent reads about that.
+    pub(crate) fn idea_call(
+        &mut self,
+        project: ProjectId,
+        id: IdeaId,
+        call: IdeaCall,
+    ) -> Result<String> {
+        match call {
+            IdeaCall::AskUser { parts } => {
+                let message = self.store.ask_in_idea(project, id, &parts)?;
+                let number = message.id;
+                self.idea_questions_changed(project, id, message)?;
+                Ok(asked(number))
+            }
+            IdeaCall::WithdrawQuestion { question } => {
+                let message = self.store.withdraw_in_idea(project, id, question);
+                self.idea_questions_changed(project, id, message.map_err(not_withdrawn)?)?;
+                Ok(WITHDRAWN.into())
+            }
+            IdeaCall::RecordDecision { text, by, question } => {
+                let store = &mut self.store;
+                let decision = store.add_decision(project, id, &text, by.into(), question)?;
+                self.idea_decisions_changed(project, id)?;
+                Ok(format!(
+                    "This is decision {}. The user sees it in the list of decisions.",
+                    decision.0
+                ))
+            }
+            IdeaCall::ChangeDecision { decision, text, by } => {
+                let store = &mut self.store;
+                store.change_decision(project, id, decision, &text, by.into())?;
+                self.idea_decisions_changed(project, id)?;
+                Ok(format!("Decision {} is changed.", decision.0))
+            }
+            IdeaCall::RemoveDecision { decision } => {
+                self.store.remove_decision(project, id, decision)?;
+                self.idea_decisions_changed(project, id)?;
+                Ok(format!("Decision {} is removed.", decision.0))
+            }
+            IdeaCall::SetDraft { edits } => {
+                self.store.set_idea_draft(project, id, &edits)?;
+                let draft = self.store.idea_draft(project, id)?;
+                self.publish(project, Event::IdeaDraftChanged { idea: id, draft });
+                self.idea_changed(project, id)?;
+                Ok(match edits.is_empty() {
+                    true => "There is no draft any more.".into(),
+                    false => "The draft fits the plan and is saved. Nothing of it is in the plan \
+                              until the user accepts it."
+                        .into(),
+                })
+            }
+        }
+    }
+
+    fn idea_decisions_changed(&mut self, project: ProjectId, id: IdeaId) -> Result<()> {
+        let decisions = self.store.idea_decisions(project, id)?;
+        let event = Event::IdeaDecisionsChanged {
+            idea: id,
+            decisions,
+        };
+        self.publish(project, event);
+        self.idea_changed(project, id)
+    }
+
     /// Adds a message of the agent, and returns its ID.
     pub(crate) fn say_in_idea(
         &mut self,
@@ -233,12 +297,16 @@ impl State {
             let asked = asked.map_or(&[][..], |one| &one.asks);
             parts.push(news(paths, project.id, message, asked, &mut shown));
         }
+        if session.is_some() {
+            parts.extend(misfit(&idea));
+        }
         if !shown.is_empty() {
             parts.push(images::DATA.into());
         }
         if !idea.questions.is_empty() {
             parts.push(format!(
-                "These questions of yours still wait for the user:\n\n{}",
+                "These questions of yours still wait for the user. Take back with \
+                 withdraw_question what is settled by now:\n\n{}",
                 list_questions(&idea.questions)
             ));
         }
@@ -309,7 +377,14 @@ fn settled(idea: &Idea) -> Option<String> {
                 Author::User => "the user",
                 Author::Planner | Author::Mcp => "you",
             };
-            format!("- {}: {} (decided by {by})", decision.id.0, decision.text)
+            let from = decision.question;
+            let from = from.map(|question| format!(", from question {}", question.0));
+            format!(
+                "- {}: {} (decided by {by}{})",
+                decision.id.0,
+                decision.text,
+                from.unwrap_or_default()
+            )
         });
         let decisions = decisions.collect::<Vec<_>>().join("\n");
         parts.push(format!("The decisions so far:\n\n{decisions}"));
@@ -319,13 +394,17 @@ fn settled(idea: &Idea) -> Option<String> {
         parts.push(format!(
             "Your newest draft, as edits of the plan:\n\n{edits}"
         ));
-        if let Some(misfit) = &idea.draft.misfit {
-            parts.push(format!(
-                "The draft does not fit the plan any more: {misfit}"
-            ));
-        }
+        parts.extend(misfit(idea));
     }
     (!parts.is_empty()).then(|| parts.join("\n\n"))
+}
+
+/// The plan can change after the draft was made, and the agent hears about that only here.
+fn misfit(idea: &Idea) -> Option<String> {
+    let misfit = idea.draft.misfit.as_ref()?;
+    Some(format!(
+        "The draft does not fit the plan any more: {misfit}"
+    ))
 }
 
 #[cfg(test)]
@@ -333,9 +412,11 @@ mod tests {
     use super::*;
     use crate::agent::AgentEvent;
     use crate::server::tests::{connect, state};
+    use crate::store::RunId;
     use crate::writing::Step;
     use choreographer_core::activity::What;
-    use choreographer_core::graph::{Edit, TaskId};
+    use choreographer_core::assignment::AssignmentId;
+    use choreographer_core::graph::{Edit, Reference, TaskId};
     use choreographer_core::protocol::{AgentCall, Command, ServerMessage, Speaker};
     use choreographer_core::question::Part;
     use choreographer_core::usage::{ContextOf, Purpose};
@@ -437,11 +518,58 @@ mod tests {
             }
         }
 
+        fn call(&mut self, job: &IdeaJob, call: serde_json::Value) -> Result<String> {
+            let call = AgentCall::Idea(serde_json::from_value(call).unwrap());
+            match self.state.agent_call(&job.context.token, call)? {
+                Reply::Text { text } => Ok(text),
+                other => panic!("unexpected reply: {other:?}"),
+            }
+        }
+
+        /// What the client heard since the last time, in short.
+        fn events(&self) -> Vec<String> {
+            let events = self.received.try_iter().map(|message| match message {
+                ServerMessage::Event(event) => match *event {
+                    Event::IdeaChanged { .. } => "idea".into(),
+                    Event::IdeaMessage { .. } => "message".into(),
+                    Event::IdeaQuestionsChanged { questions, .. } => {
+                        format!("{} open", questions.len())
+                    }
+                    Event::IdeaDecisionsChanged { decisions, .. } => {
+                        let [decision] = decisions.as_slice() else {
+                            panic!("unexpected decisions: {decisions:?}");
+                        };
+                        format!("{} by {}", decision.text, decision.by.as_str())
+                    }
+                    Event::IdeaDraftChanged { draft, .. } => {
+                        format!("draft of {}", draft.edits.len())
+                    }
+                    other => panic!("unexpected event: {other:?}"),
+                },
+                other => panic!("unexpected message: {other:?}"),
+            });
+            events.collect()
+        }
+
         fn texts(&mut self, id: IdeaId) -> Vec<(String, bool)> {
             let idea = self.state.store.idea(self.project, id).unwrap();
             let messages = idea.messages.into_iter();
             messages.map(|one| (one.text, one.is_unfinished)).collect()
         }
+    }
+
+    fn task(depends_on: &[i64]) -> Edit {
+        Edit::AddTask {
+            key: "a".into(),
+            milestone: None,
+            title: "Rails".into(),
+            description: "x".into(),
+            depends_on: depends_on.iter().copied().map(Reference::Id).collect(),
+        }
+    }
+
+    fn draft(depends_on: &[i64]) -> serde_json::Value {
+        json!({ "tool": "set_draft", "edits": [task(depends_on)] })
     }
 
     fn piece(text: &str) -> AgentEvent {
@@ -630,7 +758,7 @@ mod tests {
     }
 
     #[test]
-    fn the_agent_of_an_idea_can_only_read() {
+    fn the_agent_of_an_idea_only_reads_the_plan() {
         let temp = tempfile::tempdir().unwrap();
         let mut ideas = Ideas::new(temp.path());
         ideas.idea("Trains");
@@ -644,10 +772,146 @@ mod tests {
         for refused in [
             json!({ "tool": "change_plan", "revision": 0, "reason": "x", "edits": [] }),
             json!({ "tool": "cancel_work", "task": 1, "reason": "x" }),
-            json!({ "tool": "withdraw_question", "question": 1 }),
+            json!({ "tool": "pause_work", "task": 1, "reason": "x" }),
         ] {
             let error = call(refused).unwrap_err();
             assert_eq!(error.0, "this tool is not for you");
+        }
+    }
+
+    #[test]
+    fn the_agent_of_an_idea_asks_decides_and_drafts() {
+        let temp = tempfile::tempdir().unwrap();
+        let mut ideas = Ideas::new(temp.path());
+        let project = ideas.project;
+        let id = ideas.idea("Trains");
+        let job = ideas.start().unwrap();
+        let revision = ideas.state.store.graph(project).unwrap().0;
+        let _ = ideas.received.try_iter().count();
+
+        let ask = json!({ "tool": "ask_user", "parts": [Part::new("Which one?", &["left"])] });
+        let asked = ideas.call(&job, ask).unwrap();
+        let question = ideas.state.store.open_idea_questions(project, id).unwrap()[0].id;
+        assert!(asked.contains(&format!("question {}", question.0)));
+        let record = json!({
+            "tool": "record_decision", "text": "Fast ones", "by": "user", "question": question
+        });
+        let recorded = ideas.call(&job, record).unwrap();
+        let decision = ideas.state.store.idea_decisions(project, id).unwrap()[0].id;
+        assert!(recorded.contains(&format!("decision {}", decision.0)));
+        for call in [
+            json!({ "tool": "withdraw_question", "question": question }),
+            json!({ "tool": "change_decision", "decision": decision, "text": "All", "by": "agent" }),
+            draft(&[]),
+        ] {
+            ideas.call(&job, call).unwrap();
+        }
+        // The refused draft changes nothing, so the clients hear nothing of it.
+        let error = ideas.call(&job, draft(&[7])).unwrap_err();
+        assert!(error.0.contains("task 7, which does not exist"), "{error}");
+        assert_eq!(
+            ideas.events(),
+            [
+                "message",
+                "1 open",
+                "idea",
+                "Fast ones by user",
+                "idea",
+                "message",
+                "0 open",
+                "idea",
+                "All by planner",
+                "idea",
+                "draft of 1",
+                "idea",
+            ]
+        );
+        assert!(ideas.state.store.chat(project, 9).unwrap().is_empty());
+        assert_eq!(ideas.state.store.graph(project).unwrap().0, revision);
+
+        // A new session knows what was settled.
+        ideas.end(&job, &RunEnd::Incomplete);
+        let store = &mut ideas.state.store;
+        store.tell_idea(project, id, "Go on", &[]).unwrap();
+        let job = ideas.start().unwrap();
+        let from = format!("All (decided by you, from question {})", question.0);
+        assert!(job.prompt.contains(&from), "{}", job.prompt);
+        assert!(job.prompt.contains("\"Rails\""), "{}", job.prompt);
+
+        ideas
+            .call(
+                &job,
+                json!({ "tool": "remove_decision", "decision": decision }),
+            )
+            .unwrap();
+        ideas
+            .call(&job, json!({ "tool": "set_draft", "edits": [] }))
+            .unwrap();
+        let idea = ideas.state.store.idea(project, id).unwrap();
+        assert!(idea.decisions.is_empty() && idea.draft.edits.is_empty());
+
+        ideas.state.close_idea(project, id).unwrap();
+        let error = ideas.call(&job, draft(&[])).unwrap_err();
+        assert!(error.0.contains("closed"), "{error}");
+    }
+
+    #[test]
+    fn the_agent_hears_that_its_draft_does_not_fit_any_more() {
+        let temp = tempfile::tempdir().unwrap();
+        let mut ideas = Ideas::new(temp.path());
+        let project = ideas.project;
+        let change = |ideas: &mut Ideas, edit| {
+            let call = PlanCall::ChangePlan {
+                revision: ideas.state.store.graph(project).unwrap().0,
+                reason: "Test".into(),
+                edits: vec![edit],
+            };
+            let changed = ideas.state.plan_call(project, Author::User, None, call);
+            changed.unwrap();
+        };
+        change(&mut ideas, task(&[]));
+        let id = ideas.idea("Trains");
+        let job = ideas.start().unwrap();
+        ideas.works(&job, "a", &[]);
+        ideas.call(&job, draft(&[1])).unwrap();
+        ideas.end(&job, &RunEnd::Incomplete);
+
+        let task = Reference::Id(1);
+        change(&mut ideas, Edit::RemoveTask { task });
+        let store = &mut ideas.state.store;
+        store.tell_idea(project, id, "Go on", &[]).unwrap();
+        let job = ideas.start().unwrap();
+        assert_eq!(job.session.as_deref(), Some("a"));
+        let misfit = "The draft does not fit the plan any more";
+        assert!(job.prompt.contains(misfit), "{}", job.prompt);
+    }
+
+    #[test]
+    fn only_the_agent_of_an_idea_can_change_it() {
+        let temp = tempfile::tempdir().unwrap();
+        let mut ideas = Ideas::new(temp.path());
+        let project = ideas.project;
+        ideas.idea("Trains");
+        let others = [
+            (Owner::Planner(project), Role::Planner),
+            (Owner::Assignment(AssignmentId(1)), Role::Worker),
+            (Owner::Assignment(AssignmentId(2)), Role::Reviewer),
+        ];
+        for (number, (owner, role)) in (90..).zip(others) {
+            let token = format!("token {number}");
+            let mut active = Active::new(RunId(number), project, None, token.clone());
+            active.role = role;
+            ideas.state.runs.insert(owner, active);
+            for call in [
+                json!({ "tool": "ask_user", "parts": [Part::new("Which one?", &[])] }),
+                json!({ "tool": "withdraw_question", "question": 1 }),
+                json!({ "tool": "record_decision", "text": "x", "by": "user" }),
+                draft(&[]),
+            ] {
+                let call = AgentCall::Idea(serde_json::from_value(call).unwrap());
+                let error = ideas.state.agent_call(&token, call).unwrap_err();
+                assert_eq!(error.0, "this tool is not for you", "{role:?}");
+            }
         }
     }
 

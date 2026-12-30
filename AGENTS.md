@@ -41,9 +41,9 @@ All are in `crates/`.
 
 ### Tools for agents
 
-1. The schema: `worker_tools`, `planning_tools` (planner and connected agents) or `user_tools` (only connected agents) in `crates/choreographer/src/mcp.rs`. `tools` chooses by role and has those that only the planner gets, and `read_call` turns a call into a message.
-2. The message in `protocol.rs`: `WorkerCall`, `PlanCall`, `TalkCall` or `ControlCall`.
-3. What it does in the daemon: `State::report` and `State::control_call` in `server.rs`, `State::plan_call` and `State::talk_call` in `planner.rs`.
+1. The schema: `worker_tools`, `planning_tools` (planner and connected agents), `idea_tools` or `user_tools` (connected agents) in `crates/choreographer/src/mcp.rs`. `tools` chooses by role and has those that only the planner gets, and `read_call` turns a call into a message.
+2. The message in `protocol.rs`: `WorkerCall`, `PlanCall`, `IdeaCall`, `TalkCall` or `ControlCall`.
+3. What it does in the daemon: `State::report` and `State::control_call` in `server.rs`, `State::plan_call` and `State::talk_call` in `planner.rs`, `State::idea_call` in `idea.rs`.
 4. `Role::tools` in the daemon's `agent.rs` allows it. Tools for connected agents are described in `docs/mcp.md`.
 
 A new kind of change to the plan is an `Edit` in the core's `graph.rs`, which also decides if it needs approval.

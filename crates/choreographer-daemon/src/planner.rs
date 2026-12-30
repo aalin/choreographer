@@ -716,21 +716,13 @@ impl State {
                 let message = self.store.ask_user(project, &parts)?;
                 let id = message.id;
                 self.questions_changed(project, message)?;
-                Ok(format!(
-                    "The user sees it as question {id}. Go on with what does not depend on it, or \
-                     end your turn. The answer starts a new one."
-                ))
+                Ok(asked(id))
             }
             PlanCall::WithdrawQuestion { question } => {
                 only_planner(author, "only the planner can take its questions back")?;
-                let message = self.store.withdraw(project, question).map_err(|error| {
-                    Error(format!(
-                        "{error}. If the user has just answered or dismissed it, you read that in \
-                         your next turn"
-                    ))
-                })?;
-                self.questions_changed(project, message)?;
-                Ok("The user does not see the question any more.".into())
+                let message = self.store.withdraw(project, question);
+                self.questions_changed(project, message.map_err(not_withdrawn)?)?;
+                Ok(WITHDRAWN.into())
             }
             PlanCall::ChangePlan {
                 revision,
@@ -785,6 +777,23 @@ impl State {
             }
         }
     }
+}
+
+/// Tells an agent that the user got its question.
+pub(crate) fn asked(question: i64) -> String {
+    format!(
+        "The user sees it as question {question}. Go on with what does not depend on it, or end \
+         your turn. The answer starts a new one."
+    )
+}
+
+/// Tells an agent that its question was taken back.
+pub(crate) const WITHDRAWN: &str = "The user does not see the question any more.";
+
+pub(crate) fn not_withdrawn(error: Error) -> Error {
+    Error(format!(
+        "{error}. If the user has just answered or dismissed it, you read that in your next turn"
+    ))
 }
 
 /// The text of a message, and the images that belong to it. They are added to `shown`.

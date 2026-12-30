@@ -8,7 +8,7 @@ use crate::activity::Entry;
 use crate::approach::ApproachSetting;
 use crate::assignment::{Assignment, AssignmentId, Member, Outcome, Question, Review, Versions};
 use crate::graph::{Edit, Graph, Progress, Proposal, ProposalId, Readiness, TaskId};
-use crate::idea::{Decision, Draft, Idea, IdeaId, IdeaSummary};
+use crate::idea::{Decider, Decision, DecisionId, Draft, Idea, IdeaId, IdeaSummary};
 use crate::image::{Image, ImageId, NewImage};
 use crate::limits::Limits;
 use crate::model::Offered;
@@ -22,7 +22,7 @@ use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
 
 /// Increase this whenever a message changes in a way that older programs cannot read.
-pub const PROTOCOL: u32 = 29;
+pub const PROTOCOL: u32 = 30;
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Hello {
@@ -331,6 +331,7 @@ pub enum AgentCall {
     /// A worker says where it is in its task. Not a [`WorkerCall`], because its turn goes on.
     Progress(ProgressReport),
     Plan(PlanCall),
+    Idea(IdeaCall),
     Review(Verdict),
 }
 
@@ -437,6 +438,38 @@ pub enum PlanCall {
     /// Take back a question to the user. Only for the planner.
     WithdrawQuestion {
         question: QuestionId,
+    },
+}
+
+/// What the agent of an idea does in its own idea. The turn goes on after each of these. It reads
+/// the plan with [`PlanCall`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "tool", rename_all = "snake_case")]
+pub enum IdeaCall {
+    AskUser {
+        parts: Vec<Part>,
+    },
+    WithdrawQuestion {
+        question: QuestionId,
+    },
+    RecordDecision {
+        text: String,
+        by: Decider,
+        /// The question that it follows from.
+        #[serde(default)]
+        question: Option<QuestionId>,
+    },
+    ChangeDecision {
+        decision: DecisionId,
+        text: String,
+        by: Decider,
+    },
+    RemoveDecision {
+        decision: DecisionId,
+    },
+    /// Replaces the whole draft. Without edits, it removes the draft.
+    SetDraft {
+        edits: Vec<Edit>,
     },
 }
 

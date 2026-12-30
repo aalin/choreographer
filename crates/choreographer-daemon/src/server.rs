@@ -1644,6 +1644,10 @@ impl State {
                 let text = self.plan_call(project, Author::Planner, Some(run), call)?;
                 Ok(Reply::Text { text })
             }
+            (Owner::Idea(id), AgentCall::Idea(call)) => {
+                let text = self.idea_call(active.project, id, call)?;
+                Ok(Reply::Text { text })
+            }
             _ => Err(Error("this tool is not for you".into())),
         }
     }

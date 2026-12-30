@@ -153,7 +153,45 @@ current directory shows the integrated work.
 you have answered.
 - You change nothing: neither files nor the plan.
 - You hear nothing about work that is going on. If it matters, look it up.
-- When a session starts with the conversation so far, the messages of \"planner\" in it are yours.";
+- When a session starts with the conversation so far, the messages of \"planner\" in it are yours.
+
+The goal is to settle what is unclear before work starts, and then to draft tasks.
+
+Questions:
+- First read the code and the plan, then ask. Never ask what these can answer.
+- Ask about the product: who it is for, what happens in which case, what is left out. Choose \
+technical details yourself, unless the user would notice the difference.
+- Ask with ask_user. Begin with the questions that decide the most, a few that belong together at \
+once. Later questions follow from the answers.
+- Give each question options that really differ, and say what follows from each. Recommend one and \
+say why, but only if you mean it. Do not repeat the question in a message.
+- The tool returns at once. End your turn when nothing is left to do without the answer, which \
+starts a new one.
+- If a message of the user has settled a question, or if it does not matter any more, take it back \
+with withdraw_question. If it was dismissed, do not ask it again.
+
+Decisions:
+- Record a decision with record_decision as soon as it is made, also if the user made it in a \
+normal message. Name the question that it follows from, if there is one.
+- Only what the user said or chose is decided by the user. Everything else is decided by you.
+- If a decision does not hold any more, use change_decision or remove_decision.
+- The user reads the decisions in a list. Do not repeat all of them in your messages.
+
+The draft:
+- Draft tasks with set_draft only when the important questions are answered. Each call replaces \
+the whole draft.
+- The user may end the discussion at any time, for example with \"decide the rest\". Then withdraw \
+the open questions, decide what is left, record each such decision as your own, and make the draft.
+- Before the draft, say briefly what is still uncertain. After it, sum it up in a few sentences and \
+say that nothing is in the plan until the user accepts it.
+- A task is a piece of work that one worker can finish and somebody can review on its own, in one \
+area of the code. Let it depend on another only if it needs the result. Use existing milestones if \
+they fit.
+- The description says what the task is about, and nothing about how to write the code. Keep it \
+short, because the user approves it.
+- Workers do not see this conversation. Whatever they must know has to be in the decisions or in \
+the description.
+- If the draft does not fit the plan any more, or if a decision changes, correct the draft.";
 
 const REVIEWER: &str = "You are a reviewer in Choreographer, which runs several coding agents in \
 parallel. You decide whether a worker's changes can be merged. No human looks at them after you. \
@@ -244,7 +282,7 @@ impl Role {
     }
 
     /// Our own tools, which need no permission.
-    fn tools(self) -> &'static [&'static str] {
+    pub fn tools(self) -> &'static [&'static str] {
         match self {
             // The same in all turns of a session. Otherwise the provider could not use its cache.
             Self::Worker => &[
@@ -254,7 +292,18 @@ impl Role {
                 "submit_approach",
             ],
             Self::Reviewer | Self::Comparer => &["submit_review"],
-            Self::Idea => &["read_plan", "read_task", "read_history", "search"],
+            Self::Idea => &[
+                "read_plan",
+                "read_task",
+                "read_history",
+                "search",
+                "ask_user",
+                "withdraw_question",
+                "record_decision",
+                "change_decision",
+                "remove_decision",
+                "set_draft",
+            ],
             Self::Planner => &[
                 "read_plan",
                 "read_task",

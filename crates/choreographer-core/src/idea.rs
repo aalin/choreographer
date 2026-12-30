@@ -61,6 +61,24 @@ pub struct Decision {
     pub question: Option<QuestionId>,
 }
 
+/// Who made a decision, as the agent of an idea says it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Decider {
+    User,
+    /// The user left it to the agent.
+    Agent,
+}
+
+impl From<Decider> for Author {
+    fn from(decider: Decider) -> Self {
+        match decider {
+            Decider::User => Self::User,
+            Decider::Agent => Self::Planner,
+        }
+    }
+}
+
 /// The milestones and tasks that an idea would add to the plan.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Draft {

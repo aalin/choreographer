@@ -5,7 +5,7 @@ use choreographer_client::{Client, Paths, RUN_VARIABLE, TOKEN_VARIABLE};
 use choreographer_core::approach::MAX_TEXT;
 use choreographer_core::progress::{MAX_NOTE, MAX_STEP, MAX_STEPS};
 use choreographer_core::protocol::{
-    AgentCall, Command, ConnectedCall, PlanCall, Reply, WorkerCall,
+    AgentCall, Command, ConnectedCall, IdeaCall, PlanCall, Reply, WorkerCall,
 };
 use choreographer_core::question::{self, MAX_EXPLANATION, MAX_OPTIONS, MAX_PARTS, MAX_TITLE};
 use clap::ValueEnum;
@@ -19,7 +19,7 @@ use std::path::PathBuf;
 pub enum Role {
     Worker,
     Planner,
-    /// Discusses an idea with the user, and only reads.
+    /// Discusses an idea with the user, and drafts tasks for it. It only reads the plan.
     Idea,
     Reviewer,
     /// Compares adapted work with what the user approved.
@@ -137,12 +137,19 @@ fn read_call(params: &Value, role: Role) -> Result<Call, String> {
         let parts = question::read(&call)?;
         return Ok(Call::Agent(AgentCall::Plan(PlanCall::AskUser { parts })));
     }
+    if role == Role::Idea && params["name"] == "ask_user" {
+        let parts = question::read(&call)?;
+        return Ok(Call::Agent(AgentCall::Idea(IdeaCall::AskUser { parts })));
+    }
     call["tool"] = params["name"].clone();
     let call = match role {
         Role::Worker if params["name"] == "report_progress" => {
             from_value(call).map(|report| Call::Agent(AgentCall::Progress(report)))
         }
         Role::Worker => from_value(call).map(|call| Call::Agent(AgentCall::Worker(call))),
+        Role::Idea if is_of_idea(params["name"].as_str().unwrap_or_default()) => {
+            from_value(call).map(|call| Call::Agent(AgentCall::Idea(call)))
+        }
         Role::Planner | Role::Idea => {
             from_value(call).map(|call| Call::Agent(AgentCall::Plan(call)))
         }
@@ -169,6 +176,13 @@ fn read_call(params: &Value, role: Role) -> Result<Call, String> {
         }
     };
     call.map_err(|error| error.to_string())
+}
+
+/// Whether a tool works in the idea of the agent, and not on the plan.
+fn is_of_idea(tool: &str) -> bool {
+    let tools = [asking_tools(), idea_tools()];
+    let mut tools = tools.iter().flat_map(|tools| tools.as_array().unwrap());
+    tools.any(|one| one["name"] == tool)
 }
 
 /// The text, and questions in the same form as those of `ask_question`.
@@ -277,29 +291,19 @@ fn tools(role: Role) -> Value {
                         },
                         "required": ["task", "recommendation"]
                     }
-                },
-                {
-                    "name": "ask_user",
-                    "description": "Ask the user for a decision that is theirs. The user chooses from a list, and can always write another answer, so never add an option such as \"Other\". Ask one question, or a few that belong together: all of them are answered at once. This returns at once, and the answer starts a new turn. Only a few questions can be open at the same time.",
-                    "inputSchema": questions_schema()
-                },
-                {
-                    "name": "withdraw_question",
-                    "description": "Take back a question that you asked with ask_user and that does not need an answer any more.",
-                    "inputSchema": {
-                        "type": "object",
-                        "properties": { "question": { "type": "integer", "description": "The number that ask_user returned." } },
-                        "required": ["question"]
-                    }
                 }
             ]);
             list.extend(more.as_array().into_iter().flatten().cloned());
+            list.extend(asking_tools().as_array().into_iter().flatten().cloned());
             tools
         }
         Role::Idea => {
             let mut tools = planning_tools();
             let list = tools.as_array_mut().expect("the tools are a list");
             list.retain(|tool| tool["name"] != "change_plan");
+            for more in [asking_tools(), idea_tools()] {
+                list.extend(more.as_array().into_iter().flatten().cloned());
+            }
             tools
         }
         Role::Reviewer => json!([{
@@ -411,32 +415,134 @@ fn user_tools() -> Value {
     tools
 }
 
-fn planning_tools() -> Value {
-    let reference = json!({
+/// How the planner and the agents of ideas ask the user.
+fn asking_tools() -> Value {
+    json!([
+        {
+            "name": "ask_user",
+            "description": "Ask the user for a decision that is theirs. The user chooses from a list, and can always write another answer, so never add an option such as \"Other\". Ask one question, or a few that belong together: all of them are answered at once. This returns at once, and the answer starts a new turn. Only a few questions can be open at the same time.",
+            "inputSchema": questions_schema()
+        },
+        {
+            "name": "withdraw_question",
+            "description": "Take back a question that you asked with ask_user and that does not need an answer any more.",
+            "inputSchema": {
+                "type": "object",
+                "properties": { "question": { "type": "integer", "description": "The number that ask_user returned." } },
+                "required": ["question"]
+            }
+        }
+    ])
+}
+
+/// What the agent of an idea keeps in it.
+fn idea_tools() -> Value {
+    let decision = json!({ "type": "integer", "description": "The number of the decision." });
+    let text =
+        json!({ "type": "string", "description": "What was decided, in one or two sentences." });
+    let by = json!({
+        "type": "string",
+        "enum": ["user", "agent"],
+        "description": "user: the user said or chose it. agent: you decided it, because the user left it to you."
+    });
+    json!([
+        {
+            "name": "record_decision",
+            "description": "Add a decision about the idea to the list that the user sees. It returns the number of the decision.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "text": text,
+                    "by": by,
+                    "question": { "type": "integer", "description": "The number of the question that it follows from. Leave it out if there is none." }
+                },
+                "required": ["text", "by"]
+            }
+        },
+        {
+            "name": "change_decision",
+            "description": "Replace the text of a decision, and who made it.",
+            "inputSchema": {
+                "type": "object",
+                "properties": { "decision": decision, "text": text, "by": by },
+                "required": ["decision", "text", "by"]
+            }
+        },
+        {
+            "name": "remove_decision",
+            "description": "Remove a decision that does not hold any more.",
+            "inputSchema": {
+                "type": "object",
+                "properties": { "decision": decision },
+                "required": ["decision"]
+            }
+        },
+        {
+            "name": "set_draft",
+            "description": "Replace the whole draft: the milestones and tasks that the idea would add to the plan. It changes nothing in the plan. If the draft does not fit the plan, you get the reason and the earlier draft stays.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "edits": {
+                        "type": "array",
+                        "items": { "oneOf": additions("Is added when the user accepts the draft.") },
+                        "description": "All milestones and tasks of the draft. They can refer to each other by their keys. An empty list removes the draft."
+                    }
+                },
+                "required": ["edits"]
+            }
+        }
+    ])
+}
+
+/// A milestone or task by its number, or by the key that it gets in the same change.
+fn reference() -> Value {
+    json!({
         "type": ["integer", "string"],
         "description": "The number of something that exists, or the key of something that this change adds."
-    });
-    let references = json!({ "type": "array", "items": reference });
+    })
+}
+
+/// The schema of one edit.
+fn edit(name: &str, about: &str, mut properties: Value, required: &[&str]) -> Value {
+    properties["edit"] = json!({ "const": name });
+    let required: Vec<_> = ["edit"].iter().chain(required).collect();
+    json!({
+        "type": "object",
+        "description": about,
+        "properties": properties,
+        "required": required,
+        "additionalProperties": false
+    })
+}
+
+/// The edits that add a milestone and a task, which a draft can have too.
+fn additions(about: &str) -> [Value; 2] {
     let text = json!({ "type": "string" });
-    let edit = |name: &str, about: &str, properties: Value, required: &[&str]| {
-        let mut properties = properties;
-        properties["edit"] = json!({ "const": name });
-        let required: Vec<_> = ["edit"].iter().chain(required).collect();
-        json!({
-            "type": "object",
-            "description": about,
-            "properties": properties,
-            "required": required,
-            "additionalProperties": false
-        })
-    };
-    let edits = json!([
+    let references = json!({ "type": "array", "items": reference() });
+    [
         edit(
             "add_milestone",
-            "Needs approval.",
+            about,
             json!({ "key": text, "title": text, "goal": text }),
-            &["key", "title"]
+            &["key", "title"],
         ),
+        edit(
+            "add_task",
+            about,
+            json!({ "key": text, "milestone": reference(), "title": text, "description": text, "depends_on": references }),
+            &["key", "title", "description"],
+        ),
+    ]
+}
+
+fn planning_tools() -> Value {
+    let reference = reference();
+    let references = json!({ "type": "array", "items": reference });
+    let text = json!({ "type": "string" });
+    let [add_milestone, add_task] = additions("Needs approval.");
+    let edits = json!([
+        add_milestone,
         edit(
             "update_milestone",
             "Needs approval.",
@@ -449,12 +555,7 @@ fn planning_tools() -> Value {
             json!({ "milestone": reference }),
             &["milestone"]
         ),
-        edit(
-            "add_task",
-            "Needs approval.",
-            json!({ "key": text, "milestone": reference, "title": text, "description": text, "depends_on": references }),
-            &["key", "title", "description"]
-        ),
+        add_task,
         edit(
             "update_task",
             "Needs approval. A new title or description removes the specification.",
@@ -795,6 +896,7 @@ mod tests {
     use choreographer_core::graph::TaskId;
     use choreographer_core::progress::ProgressReport;
     use choreographer_core::protocol::ControlCall;
+    use choreographer_daemon::agent;
     use std::cell::RefCell;
     use std::collections::BTreeSet;
 
@@ -979,10 +1081,15 @@ mod tests {
             "submit_approach",
         ];
         assert_eq!(names(Role::Worker), worker);
-        let reads = ["read_plan", "read_task", "read_history", "search"];
-        let mut idea = names(Role::Idea);
-        idea.sort_by_key(|name| reads.iter().position(|read| read == name));
-        assert_eq!(idea, reads);
+        // The daemon allows tools by their names.
+        for (role, allowed) in [
+            (Role::Idea, agent::Role::Idea),
+            (Role::Planner, agent::Role::Planner),
+        ] {
+            let listed: BTreeSet<_> = names(role).into_iter().collect();
+            let allowed = allowed.tools().iter().map(|&name| name.into()).collect();
+            assert_eq!(listed, allowed);
+        }
         assert_eq!(names(Role::Reviewer), ["submit_review"]);
         assert_eq!(names(Role::Comparer), ["submit_review"]);
         for role in [Role::Planner, Role::User] {
@@ -1043,6 +1150,45 @@ mod tests {
                 Some(Call::Agent(AgentCall::Plan(PlanCall::ChangePlan { .. })))
             ));
         }
+    }
+
+    #[test]
+    fn the_agent_of_an_idea_changes_only_its_idea() {
+        let edits = json!([
+            {"edit": "add_milestone", "key": "m", "title": "M", "goal": "x"},
+            {"edit": "add_task", "key": "a", "milestone": "m", "title": "A", "description": "x", "depends_on": [1]},
+        ]);
+        for (name, arguments) in [
+            ("ask_user", json!({"questions": [{"question": "x"}]})),
+            ("withdraw_question", json!({"question": 1})),
+            ("record_decision", json!({"text": "x", "by": "user"})),
+            (
+                "record_decision",
+                json!({"text": "x", "by": "agent", "question": 1}),
+            ),
+            (
+                "change_decision",
+                json!({"decision": 1, "text": "x", "by": "agent"}),
+            ),
+            ("remove_decision", json!({"decision": 1})),
+            ("set_draft", json!({ "edits": edits })),
+        ] {
+            let (result, received) = call(Role::Idea, name, arguments);
+            let is_for_idea = matches!(received, Some(Call::Agent(AgentCall::Idea(_))));
+            assert!(is_for_idea, "{name}: {result}");
+        }
+        let (_, received) = call(Role::Idea, "read_plan", json!({}));
+        assert!(matches!(received, Some(Call::Agent(AgentCall::Plan(_)))));
+
+        let tools = tools(Role::Idea);
+        let mut tools = tools.as_array().unwrap().iter();
+        let draft = tools.find(|tool| tool["name"] == "set_draft").unwrap();
+        let schema = &draft["inputSchema"]["properties"]["edits"]["items"]["oneOf"];
+        let schema = schema.as_array().unwrap().iter();
+        let names: Vec<_> = schema
+            .map(|edit| &edit["properties"]["edit"]["const"])
+            .collect();
+        assert_eq!(names, ["add_milestone", "add_task"]);
     }
 
     #[test]
