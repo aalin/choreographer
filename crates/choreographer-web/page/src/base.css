@@ -9,6 +9,9 @@
   --good: light-dark(#1a7f37, #57c273);
   --warning: light-dark(#9a5b00, #e5a73b);
   --bad: light-dark(#b3261e, #f28b82);
+  --working: light-dark(#00618f, #56ccff);
+  --needs-you: light-dark(#a44308, #ff9e64);
+  --waiting: light-dark(#4a589c, #a3b0ea);
 }
 
 * {

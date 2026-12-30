@@ -1,7 +1,35 @@
 // Made from the Rust types by `bin/build-web`.
 
+export type About = { "type": "proposal", id: ProposalId, } | { "type": "question", id: QuestionId, } | { "type": "idea", id: IdeaId, } | { "type": "work", id: AssignmentId, };
+export type Agent = { symbol: string,
+/**
+ * Its task and its role.
+ */
+name: string,
+/**
+ * Its step, or else the words of its state.
+ */
+does: string,
+/**
+ * The planner has none.
+ */
+work: AssignmentId | null, };
 export type AssignmentId = number;
 export type FromPage = { "type": "list_projects", } | { "type": "open_project", project: ProjectId, } | { "type": "pause_project", project: ProjectId, } | { "type": "resume_project", project: ProjectId, };
+export type IdeaId = number;
+export type Item = {
+/**
+ * Its number. Work outside of the plan has none.
+ */
+task: TaskId | null,
+/**
+ * Nothing until the work on the task has started.
+ */
+work: AssignmentId | null, title: string, symbol: string,
+/**
+ * What its state is called.
+ */
+words: string, };
 export type Live = {
 /**
  * A project that was opened before, or none for the list of all.
@@ -12,7 +40,21 @@ export type MergedWork = { assignment: AssignmentId,
  * Work outside of the plan has none.
  */
 task: TaskId | null, title: string, };
+export type Need = { symbol: string, words: string, title: string,
+/**
+ * What the user decides about. A note about the project has none.
+ */
+about: About | null, };
 export type NoDaemon = "not_running" | "incompatible";
+export type Overview = {
+/**
+ * The most important first.
+ */
+needs: Array<Need>,
+/**
+ * Those that run now.
+ */
+agents: Array<Agent>, };
 export type Pair = { code: string, };
 export type Paired = { secret: string, };
 export type Project = { id: ProjectId, path: string, state: ProjectState, clients: number, runs: number, max_workers: number,
@@ -56,6 +98,8 @@ export type ProjectUsage = {
  * All runs, including those of the planner and of cancelled work.
  */
 total: Usage, planner: Usage, };
+export type ProposalId = number;
+export type QuestionId = number;
 export type ReadyForMain = {
 /**
  * Unknown if the branch has an unusual name that is not in `choreographer.toml`.
@@ -69,8 +113,17 @@ commit: string, commits: number,
  * The work that these commits belong to, the newest first.
  */
 work: Array<MergedWork>, };
+export type Section = {
+/**
+ * Stays the same while its content changes.
+ */
+key: string, title: string, open: Array<Item>, finished: Array<Item>, };
 export type TaskId = number;
-export type ToPage = { "type": "projects", projects: Array<Project>, } | { "type": "project", project: Project, } | { "type": "done", } | { "type": "no_daemon", reason: NoDaemon, } | { "type": "failed", message: string, };
+export type ToPage = { "type": "projects", projects: Array<Project>, } | { "type": "project", project: Project,
+/**
+ * Nothing for a stopped project, and until the server has opened it.
+ */
+overview: Overview | null, } | { "type": "tasks", sections: Array<Section>, } | { "type": "done", } | { "type": "no_daemon", reason: NoDaemon, } | { "type": "failed", message: string, };
 export type Usage = {
 /**
  * Millionths of a US dollar.

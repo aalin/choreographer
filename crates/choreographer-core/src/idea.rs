@@ -11,6 +11,7 @@ use serde::{Deserialize, Serialize};
 const MAX_TITLE: usize = 80;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
+#[cfg_attr(feature = "typescript", derive(ts_rs::TS))]
 #[serde(transparent)]
 pub struct IdeaId(pub i64);
 

@@ -1,4 +1,4 @@
-/* For all parts of the page. `COLORS` in `status.ts` has the classes with the colors. */
+/* For all parts of the page. `COLORS` and `colorOf` in `status.ts` have the classes with the colors. */
 
 .good {
   color: var(--good);
@@ -15,6 +15,24 @@
 .quiet {
   color: var(--quiet);
   font-size: 0.875rem;
+}
+
+/* The states of work that have no color above. */
+.working {
+  color: var(--working);
+}
+
+.needsYou {
+  color: var(--needs-you);
+}
+
+.waiting {
+  color: var(--waiting);
+}
+
+.onHold,
+.over {
+  color: var(--quiet);
 }
 
 /* What may not be true any more, because the connection is lost. */

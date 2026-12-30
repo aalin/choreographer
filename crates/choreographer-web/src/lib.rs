@@ -5,6 +5,7 @@ mod devices;
 mod guard;
 mod messages;
 mod open;
+mod overview;
 mod server;
 pub mod style;
 

@@ -440,6 +440,11 @@ var good = "states_good";
 var warning = "states_warning";
 var bad = "states_bad";
 var quiet = "states_quiet";
+var working = "states_working";
+var needsYou = "states_needsYou";
+var waiting = "states_waiting";
+var onHold = "states_onHold";
+var over = "states_over";
 var old = "states_old";
 
 // src/status.ts
@@ -449,6 +454,19 @@ var COLORS = {
   bad,
   quiet
 };
+var SYMBOLS = {
+  "●": working,
+  "✓": good,
+  "✗": bad,
+  "!": needsYou,
+  "?": needsYou,
+  "◆": needsYou,
+  "○": waiting,
+  "■": onHold
+};
+function colorOf(symbol) {
+  return SYMBOLS[symbol] ?? over;
+}
 var STATES = {
   active: ["good", "active"],
   draining: ["warning", "finishing current work"],
@@ -459,10 +477,13 @@ var STATES = {
 function nameOf(project) {
   return project.path.split("/").pop() || project.path;
 }
-function status(connection, message) {
+function status(connection, { last }) {
   if (connection === "lost") return ["bad", "Not connected. Trying again..."];
-  if (connection !== "connected" || !message) return ["quiet", "Connecting..."];
-  return problemIn(message) ?? ["good", "Connected"];
+  if (connection !== "connected" || !last || isOpening(last)) return ["quiet", "Connecting..."];
+  return problemIn(last) ?? ["good", "Connected"];
+}
+function isOpening(message) {
+  return message.type === "project" && !message.overview && message.project.state !== "stopped";
 }
 function problemIn(message) {
   switch (message.type) {
@@ -530,17 +551,31 @@ function Pairing({ onPaired }) {
 // src/live.ts
 var SILENCE = 25e3;
 var LONGEST_WAIT = 5e3;
+function add(heard, message) {
+  switch (message.type) {
+    case "tasks":
+      return { ...heard, sections: message.sections };
+    case "projects":
+      return { ...heard, last: message, projects: message.projects };
+    case "project": {
+      const overview = message.overview ?? heard.overview;
+      return { ...heard, last: message, project: message.project, overview };
+    }
+    default:
+      return { ...heard, last: message };
+  }
+}
 function useLive(project, onNotPaired) {
   const [connection, setConnection] = s2("connecting");
-  const [message, setMessage] = s2();
+  const [heard, hear] = p2(add, {});
   y2(
-    () => connect(project, setMessage, (connection2) => {
+    () => connect(project, hear, (connection2) => {
       setConnection(connection2);
       if (connection2 === "not_paired") onNotPaired();
     }),
     [project]
   );
-  return [connection, message];
+  return [connection, heard];
 }
 function connect(project, onMessage, onConnection) {
   let current2 = new AbortController();
@@ -639,6 +674,59 @@ async function read(response, onMessage, onHeard) {
   }
 }
 
+// src/needs.module.css
+var needs = "needs_needs";
+var list = "needs_list";
+var need = "needs_need";
+var kind = "needs_kind";
+var title = "needs_title";
+
+// src/needs.tsx
+function Needs({ needs: needs2 }) {
+  const hasDecision = needs2.some((need2) => need2.about);
+  return /* @__PURE__ */ a3("section", { class: needs, children: [
+    /* @__PURE__ */ a3("h2", { children: [
+      "NEEDS YOU",
+      needs2.length > 0 && ` ${needs2.length}`
+    ] }),
+    needs2.length === 0 && /* @__PURE__ */ a3("p", { class: COLORS.quiet, children: "Nothing right now." }),
+    /* @__PURE__ */ a3("ul", { class: list, children: needs2.map((need2) => /* @__PURE__ */ a3("li", { class: need, children: [
+      /* @__PURE__ */ a3("p", { class: `${kind} ${colorOf(need2.symbol)}`, children: [
+        need2.symbol,
+        " ",
+        need2.words
+      ] }),
+      /* @__PURE__ */ a3("p", { class: title, children: need2.title })
+    ] }, keyOf(need2))) }),
+    hasDecision && /* @__PURE__ */ a3("p", { class: COLORS.quiet, children: "For now, you decide in the TUI on your computer." })
+  ] });
+}
+function keyOf({ words, about }) {
+  return about ? `${words} ${about.type} ${about.id}` : words;
+}
+
+// src/now.module.css
+var now = "now_now";
+var list2 = "now_list";
+var agent = "now_agent";
+var name = "now_name";
+var does = "now_does";
+
+// src/now.tsx
+function Now({ agents }) {
+  return /* @__PURE__ */ a3("section", { class: now, children: [
+    /* @__PURE__ */ a3("h2", { children: "NOW" }),
+    agents.length === 0 && /* @__PURE__ */ a3("p", { class: COLORS.quiet, children: "Nothing runs." }),
+    /* @__PURE__ */ a3("ul", { class: list2, children: agents.map((agent2) => /* @__PURE__ */ a3("li", { class: agent, children: [
+      /* @__PURE__ */ a3("span", { class: colorOf(agent2.symbol), children: agent2.symbol }),
+      /* @__PURE__ */ a3("div", { children: [
+        /* @__PURE__ */ a3("p", { class: name, children: agent2.name }),
+        /* @__PURE__ */ a3("p", { class: does, children: agent2.does })
+      ] })
+    ] }, agent2.work ?? "planner")) })
+  ] });
+}
+
 // src/project.module.css
 var back = "project_back";
 var state = "project_state";
@@ -701,7 +789,7 @@ function RunButton({ project, isCurrent }) {
     const done = { action, from, isDone: true };
     setPressed(done);
     await sleep(LONGEST);
-    setPressed((now) => now === done ? void 0 : now);
+    setPressed((now2) => now2 === done ? void 0 : now2);
   };
   return /* @__PURE__ */ a3("section", { class: run, children: [
     /* @__PURE__ */ a3(
@@ -754,15 +842,55 @@ function showList() {
   dispatchEvent(new Event(CHANGED));
 }
 
+// src/tasks.module.css
+var section = "tasks_section";
+var list3 = "tasks_list";
+var item = "tasks_item";
+var title2 = "tasks_title";
+var state2 = "tasks_state";
+var number = "tasks_number";
+var finished = "tasks_finished";
+
+// src/tasks.tsx
+function Tasks({ sections }) {
+  if (sections.length === 0) return /* @__PURE__ */ a3("p", { class: COLORS.quiet, children: "There are no tasks yet." });
+  return /* @__PURE__ */ a3($, { children: sections.map(({ key, title: title3, open, finished: finished2 }) => /* @__PURE__ */ a3("section", { class: section, children: [
+    /* @__PURE__ */ a3("h2", { children: title3 }),
+    /* @__PURE__ */ a3(Items, { items: open }),
+    finished2.length > 0 && // The browser keeps it open, because nothing here sets `open`.
+    /* @__PURE__ */ a3("details", { children: [
+      /* @__PURE__ */ a3("summary", { class: finished, children: [
+        finished2.length,
+        " finished"
+      ] }),
+      /* @__PURE__ */ a3(Items, { items: finished2 })
+    ] })
+  ] }, key)) });
+}
+function Items({ items }) {
+  return /* @__PURE__ */ a3("ul", { class: list3, children: items.map((item3) => /* @__PURE__ */ a3("li", { class: item, children: [
+    /* @__PURE__ */ a3("p", { class: title2, children: [
+      item3.task !== null && /* @__PURE__ */ a3("span", { class: number, children: [
+        item3.task,
+        " "
+      ] }),
+      item3.title
+    ] }),
+    /* @__PURE__ */ a3("p", { class: `${state2} ${colorOf(item3.symbol)}`, children: [
+      item3.symbol,
+      " ",
+      item3.words
+    ] })
+  ] }, item3.task ?? `work ${item3.work}`)) });
+}
+
 // src/project.tsx
 function ProjectPage({ id, onNotPaired }) {
-  const [connection, message] = useLive(id, onNotPaired);
-  const [project, setProject] = s2();
-  y2(() => {
-    if (message?.type === "project") setProject(message.project);
-  }, [message]);
-  const [kind, text] = status(connection, message);
-  const isCurrent = kind === "good";
+  const [connection, heard] = useLive(id, onNotPaired);
+  const { project, overview, sections } = heard;
+  const [kind2, text] = status(connection, heard);
+  const isCurrent = kind2 === "good";
+  const isOpen = project?.state !== "stopped";
   const back2 = (event) => {
     event.preventDefault();
     showList();
@@ -770,59 +898,60 @@ function ProjectPage({ id, onNotPaired }) {
   return /* @__PURE__ */ a3("main", { children: [
     /* @__PURE__ */ a3("a", { class: back, href: "/", onClick: back2, children: "‹ Projects" }),
     /* @__PURE__ */ a3("h1", { children: project ? nameOf(project) : "Project" }),
-    /* @__PURE__ */ a3("p", { class: COLORS[kind], role: "status", children: text }),
+    /* @__PURE__ */ a3("p", { class: COLORS[kind2], role: "status", children: text }),
     project && /* @__PURE__ */ a3("div", { class: isCurrent ? "" : old, children: [
+      isOpen && overview && /* @__PURE__ */ a3(Needs, { needs: overview.needs }),
       /* @__PURE__ */ a3(State, { project }),
-      /* @__PURE__ */ a3(RunButton, { project, isCurrent })
+      /* @__PURE__ */ a3(RunButton, { project, isCurrent }),
+      isOpen && overview && /* @__PURE__ */ a3(Now, { agents: overview.agents }),
+      isOpen && sections && /* @__PURE__ */ a3(Tasks, { sections })
     ] })
   ] });
 }
 function State({ project }) {
-  const [kind, state2] = STATES[project.state];
+  const [kind2, state3] = STATES[project.state];
   return /* @__PURE__ */ a3("section", { class: state, children: [
-    /* @__PURE__ */ a3("p", { class: COLORS[kind], children: [
-      state2,
+    /* @__PURE__ */ a3("p", { class: COLORS[kind2], children: [
+      state3,
       ", ",
       project.runs,
       " of ",
       project.max_workers,
       " workers"
     ] }),
-    project.problem && /* @__PURE__ */ a3("p", { class: COLORS.bad, children: project.problem }),
+    project.state === "stopped" && project.problem && // Otherwise it is in NEEDS YOU.
+    /* @__PURE__ */ a3("p", { class: COLORS.bad, children: project.problem }),
     project.state === "active" && /* @__PURE__ */ a3("p", { class: COLORS.quiet, children: "Work goes on while your phone is locked, until you pause it." })
   ] });
 }
 
 // src/projects.module.css
-var list = "projects_list";
-var item = "projects_item";
+var list4 = "projects_list";
+var item2 = "projects_item";
 var link = "projects_link";
 
 // src/projects.tsx
 function Projects({ onNotPaired }) {
-  const [connection, message] = useLive(null, onNotPaired);
-  const [projects, setProjects] = s2();
-  y2(() => {
-    if (message?.type === "projects") setProjects(message.projects);
-  }, [message]);
-  const [kind, text] = status(connection, message);
+  const [connection, heard] = useLive(null, onNotPaired);
+  const { projects } = heard;
+  const [kind2, text] = status(connection, heard);
   return /* @__PURE__ */ a3("main", { children: [
     /* @__PURE__ */ a3("h1", { children: "Choreographer" }),
-    /* @__PURE__ */ a3("p", { class: COLORS[kind], role: "status", children: text }),
+    /* @__PURE__ */ a3("p", { class: COLORS[kind2], role: "status", children: text }),
     projects?.length === 0 && /* @__PURE__ */ a3("p", { children: "No projects yet." }),
-    /* @__PURE__ */ a3("ul", { class: `${list} ${kind === "good" ? "" : old}`, children: projects?.map((project) => /* @__PURE__ */ a3(ProjectItem, { project }, project.id)) })
+    /* @__PURE__ */ a3("ul", { class: `${list4} ${kind2 === "good" ? "" : old}`, children: projects?.map((project) => /* @__PURE__ */ a3(ProjectItem, { project }, project.id)) })
   ] });
 }
 function ProjectItem({ project }) {
-  const [kind, state2] = STATES[project.state];
+  const [kind2, state3] = STATES[project.state];
   const open = (event) => {
     event.preventDefault();
     showProject(project.id);
   };
-  return /* @__PURE__ */ a3("li", { class: item, children: /* @__PURE__ */ a3("a", { class: link, href: addressOf(project.id), onClick: open, children: [
+  return /* @__PURE__ */ a3("li", { class: item2, children: /* @__PURE__ */ a3("a", { class: link, href: addressOf(project.id), onClick: open, children: [
     /* @__PURE__ */ a3("h2", { children: nameOf(project) }),
-    /* @__PURE__ */ a3("p", { class: COLORS[kind], children: [
-      state2,
+    /* @__PURE__ */ a3("p", { class: COLORS[kind2], children: [
+      state3,
       ", ",
       project.runs,
       " of ",

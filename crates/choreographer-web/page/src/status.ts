@@ -1,6 +1,6 @@
 // Words and colors for states.
 
-import type { Connection } from "./live";
+import type { Connection, Heard } from "./live";
 import * as states from "./states.module.css";
 import type { Project, ProjectState, ToPage } from "./types";
 
@@ -14,6 +14,23 @@ export const COLORS: Record<Kind, string> = {
   bad: states.bad,
   quiet: states.quiet,
 };
+
+// What the symbols of the core mean, with the same colors as `Colored` in the TUI.
+const SYMBOLS: Record<string, string> = {
+  "●": states.working,
+  "✓": states.good,
+  "✗": states.bad,
+  "!": states.needsYou,
+  "?": states.needsYou,
+  "◆": states.needsYou,
+  "○": states.waiting,
+  "■": states.onHold,
+};
+
+/** The class with the color of a state. */
+export function colorOf(symbol: string): string {
+  return SYMBOLS[symbol] ?? states.over;
+}
 
 // The words of `ProjectState` in the core.
 export const STATES: Record<ProjectState, [Kind, string]> = {
@@ -29,10 +46,15 @@ export function nameOf(project: Project): string {
 }
 
 /** What to say about the connection. What the page shows is only up to date if this is good. */
-export function status(connection: Connection, message: ToPage | undefined): [Kind, string] {
+export function status(connection: Connection, { last }: Heard): [Kind, string] {
   if (connection === "lost") return ["bad", "Not connected. Trying again..."];
-  if (connection !== "connected" || !message) return ["quiet", "Connecting..."];
-  return problemIn(message) ?? ["good", "Connected"];
+  if (connection !== "connected" || !last || isOpening(last)) return ["quiet", "Connecting..."];
+  return problemIn(last) ?? ["good", "Connected"];
+}
+
+/** Whether the server has the project, but does not know yet what is in it. */
+function isOpening(message: ToPage): boolean {
+  return message.type === "project" && !message.overview && message.project.state !== "stopped";
 }
 
 export function problemIn(message: ToPage): [Kind, string] | undefined {

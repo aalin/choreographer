@@ -5,6 +5,7 @@ use crate::devices::{Attempt, Memory, Pairing};
 use crate::guard::{Guard, Origin};
 use crate::messages::{FromPage, Live, Pair, Paired, ToPage};
 use crate::open::{OpenProject, OpenProjects};
+use crate::overview::Shown;
 use choreographer_client::Paths;
 use choreographer_core::protocol::Command;
 use serde::Serialize;
@@ -193,7 +194,9 @@ impl Site {
                 let project = daemon::project(&mut client, project)?;
                 self.open.keep(project.clone(), &self.paths, self.tell);
                 let project = Box::new(project);
-                Ok(ToPage::Project { project })
+                // The live connection has the rest.
+                let overview = None;
+                Ok(ToPage::Project { project, overview })
             }
             FromPage::PauseProject { project } => {
                 let path = daemon::project(&mut client, project)?.path;
@@ -224,7 +227,7 @@ impl Site {
                 client = Some(connected);
                 Ok(ToPage::Projects { projects })
             });
-            page.show(now.unwrap_or_else(|problem| problem))?;
+            page.show(now.unwrap_or_else(|problem| problem).into())?;
             // This notices at once when the daemon ends.
             let waited = client.as_mut().map(|client| client.wait(REFRESH));
             match waited {
@@ -284,7 +287,7 @@ fn respond(request: Request, status: u16, kind: &str, content: &str) -> io::Resu
 /// Sends a page what changes, and otherwise a sign of life now and then.
 struct Feed {
     stream: Stream,
-    last: Option<ToPage>,
+    last: Option<Shown>,
     sent: Instant,
 }
 
@@ -297,10 +300,12 @@ impl Feed {
         })
     }
 
-    fn show(&mut self, now: ToPage) -> io::Result<()> {
+    fn show(&mut self, now: Shown) -> io::Result<()> {
         if self.last.as_ref() != Some(&now) {
-            let message = serde_json::to_string(&now)?;
-            self.stream.send(&format!("data: {message}\n\n"))?;
+            for part in now.new_since(self.last.as_ref()) {
+                let message = serde_json::to_string(part)?;
+                self.stream.send(&format!("data: {message}\n\n"))?;
+            }
             self.last = Some(now);
         } else if self.sent.elapsed() >= SIGN_OF_LIFE {
             self.stream.send(":\n\n")?;

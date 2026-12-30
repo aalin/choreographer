@@ -113,6 +113,14 @@ If the directory cannot be opened, the screen says why and shows the commands th
 
 `choreographer web` serves a page for your phone, through [Tailscale](https://tailscale.com). It shows your projects and their states. Tap one to open it, and to pause, resume or start it.
 
+The page of an open project shows, in the same words as the TUI:
+
+- **NEEDS YOU**: what waits for your decision, and problems of the project. For now, you decide in the TUI.
+- **NOW**: the agents that run, each with its step.
+- **The tasks** below their milestones, with their states. Tap "12 finished" to see the finished ones.
+
+It changes by itself while it is open, and is up to date again after your phone was asleep. For a stopped project, it only shows the state.
+
 Do this once:
 
 1. Install Tailscale on your computer and on your phone, and log in with the same user on both.

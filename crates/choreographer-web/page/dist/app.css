@@ -8,6 +8,9 @@
   --good: light-dark(#1a7f37, #57c273);
   --warning: light-dark(#9a5b00, #e5a73b);
   --bad: light-dark(#b3261e, #f28b82);
+  --working: light-dark(#00618f, #56ccff);
+  --needs-you: light-dark(#a44308, #ff9e64);
+  --waiting: light-dark(#4a589c, #a3b0ea);
 }
 * {
   box-sizing: border-box;
@@ -78,8 +81,65 @@ button:disabled {
   color: var(--quiet);
   font-size: 0.875rem;
 }
+.states_working {
+  color: var(--working);
+}
+.states_needsYou {
+  color: var(--needs-you);
+}
+.states_waiting {
+  color: var(--waiting);
+}
+.states_onHold,
+.states_over {
+  color: var(--quiet);
+}
 .states_old {
   opacity: 0.6;
+}
+
+/* src/needs.module.css */
+.needs_needs {
+  margin: 1rem 0;
+}
+.needs_list {
+  margin: 0.5rem 0;
+  padding: 0;
+  list-style: none;
+}
+.needs_need {
+  margin-bottom: 0.75rem;
+  padding-left: 0.75rem;
+  border-left: 0.1875rem solid var(--needs-you);
+}
+.needs_kind,
+.needs_title {
+  margin: 0;
+}
+.needs_kind {
+  font-weight: 600;
+}
+
+/* src/now.module.css */
+.now_now {
+  margin: 1.5rem 0;
+}
+.now_list {
+  margin: 0.5rem 0;
+  padding: 0;
+  list-style: none;
+}
+.now_agent {
+  display: grid;
+  grid-template-columns: 1.25rem minmax(0, 1fr);
+  margin-bottom: 0.75rem;
+}
+.now_name,
+.now_does {
+  margin: 0;
+}
+.now_name {
+  font-weight: 600;
 }
 
 /* src/project.module.css */
@@ -102,6 +162,35 @@ button:disabled {
 .run_button_button {
   min-height: 4rem;
   font-size: 1.125rem;
+}
+
+/* src/tasks.module.css */
+.tasks_section {
+  margin: 1.5rem 0;
+}
+.tasks_list {
+  margin: 0.5rem 0;
+  padding: 0;
+  list-style: none;
+}
+.tasks_item {
+  padding: 0.5rem 0;
+  border-bottom: 1px solid var(--card);
+}
+.tasks_title,
+.tasks_state {
+  margin: 0;
+}
+.tasks_state {
+  font-size: 0.875rem;
+}
+.tasks_number {
+  color: var(--quiet);
+}
+.tasks_finished {
+  padding: 0.625rem 0;
+  min-height: 2.75rem;
+  cursor: pointer;
 }
 
 /* src/projects.module.css */

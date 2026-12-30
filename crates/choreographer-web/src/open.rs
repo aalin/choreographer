@@ -3,9 +3,10 @@
 
 use crate::daemon;
 use crate::messages::ToPage;
+use crate::overview::{Kept, Shown};
 use choreographer_client::{Client, Paths};
 use choreographer_core::project::{Project, ProjectId, ProjectState};
-use choreographer_core::protocol::{Command, Event, Opened, Reply, ServerMessage};
+use choreographer_core::protocol::{Command, Reply, ServerMessage};
 use std::collections::BTreeMap;
 use std::convert::Infallible;
 use std::sync::{Arc, Condvar, Mutex};
@@ -22,7 +23,7 @@ pub struct OpenProjects(Mutex<BTreeMap<ProjectId, Arc<OpenProject>>>);
 
 /// What the pages of a project show now.
 pub struct OpenProject {
-    now: Mutex<ToPage>,
+    now: Mutex<Shown>,
     changed: Condvar,
 }
 
@@ -33,7 +34,7 @@ impl OpenProjects {
         let id = project.id;
         self.0.lock().unwrap().entry(id).or_insert_with(|| {
             let open = Arc::new(OpenProject {
-                now: Mutex::new(Known { project }.to_page()),
+                now: Mutex::new(not_open(project)),
                 changed: Condvar::new(),
             });
             let (kept, paths) = (open.clone(), paths.clone());
@@ -49,15 +50,15 @@ impl OpenProjects {
 
 impl OpenProject {
     /// Waits until there is something else than `last`, but not longer than `patience`.
-    pub fn wait(&self, last: Option<&ToPage>, patience: Duration) -> ToPage {
+    pub fn wait(&self, last: Option<&Shown>, patience: Duration) -> Shown {
         let now = self.now.lock().unwrap();
-        let is_old = |now: &mut ToPage| Some(&*now) == last;
+        let is_old = |now: &mut Shown| Some(&*now) == last;
         let waited = self.changed.wait_timeout_while(now, patience, is_old);
         waited.unwrap().0.clone()
     }
 
-    fn show(&self, message: ToPage) {
-        *self.now.lock().unwrap() = message;
+    fn show(&self, now: Shown) {
+        *self.now.lock().unwrap() = now;
         self.changed.notify_all();
     }
 
@@ -73,7 +74,7 @@ impl OpenProject {
                     ));
                 }
             });
-            self.show(problem);
+            self.show(problem.into());
             thread::sleep(LOOK_AGAIN);
         }
     }
@@ -91,17 +92,17 @@ impl OpenProject {
         let Reply::Opened(opened) = daemon::request(&mut client, Command::Open { path })? else {
             return Err(daemon::unexpected());
         };
-        let mut known = Known::new(*opened);
-        on_open(&known.project);
-        self.show(known.to_page());
+        let mut kept = Kept::new(*opened);
+        on_open(kept.project());
+        self.show(kept.shown());
         // This drops the events from before the reply, which are already part of it.
         let (_sender, mut events) = client.split();
         loop {
             let message = events.next().map_err(|_| daemon::not_running())?;
             if let ServerMessage::Event(event) = message
-                && known.apply(*event)
+                && kept.apply(*event)
             {
-                self.show(known.to_page());
+                self.show(kept.shown());
             }
         }
     }
@@ -114,7 +115,7 @@ impl OpenProject {
             if may_open(project.state) {
                 return Ok(project);
             }
-            self.show(Known { project }.to_page());
+            self.show(not_open(project));
             // This notices at once when the daemon ends.
             let waited = client.wait(LOOK_AGAIN);
             waited.map_err(|_| daemon::not_running())?;
@@ -126,32 +127,11 @@ fn may_open(state: ProjectState) -> bool {
     state != ProjectState::Stopped
 }
 
-/// What the page needs of an open project: first from [`Opened`], and then from the events.
-struct Known {
-    project: Project,
-}
-
-impl Known {
-    fn new(opened: Opened) -> Self {
-        Self {
-            project: opened.project,
-        }
-    }
-
-    /// Returns whether the page has to hear of it.
-    fn apply(&mut self, event: Event) -> bool {
-        match event {
-            Event::ProjectChanged { project } => self.project = project,
-            _ => return false,
-        }
-        true
-    }
-
-    fn to_page(&self) -> ToPage {
-        ToPage::Project {
-            project: Box::new(self.project.clone()),
-        }
-    }
+/// What the page shows of a project that is not open.
+fn not_open(project: Project) -> Shown {
+    let project = Box::new(project);
+    let overview = None;
+    ToPage::Project { project, overview }.into()
 }
 
 #[cfg(test)]

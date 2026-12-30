@@ -789,6 +789,31 @@ pub fn title_of(work: &Assignment) -> String {
     }
 }
 
+/// What the agent is that works on this now.
+pub fn role_of(work: &Assignment) -> &'static str {
+    match work.state {
+        AssignmentState::Reviewing => "reviewer",
+        AssignmentState::Approved => "merge",
+        _ => "worker",
+    }
+}
+
+/// The step that a worker is at now: its number, and its name. Nothing if nobody works on it.
+pub fn step_of(work: &Assignment) -> Option<(usize, &str)> {
+    if work.state != AssignmentState::Running {
+        return None;
+    }
+    let progress = &work.progress;
+    let step = progress.steps.get(progress.done)?;
+    Some((progress.done + 1, step))
+}
+
+/// The same where there is little space, such as "3/6 Write the tests".
+pub fn short_step_of(work: &Assignment) -> Option<String> {
+    let (number, step) = step_of(work)?;
+    Some(format!("{number}/{} {step}", work.progress.steps.len()))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

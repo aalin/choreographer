@@ -1,0 +1,25 @@
+.needs {
+  margin: 1rem 0;
+}
+
+.list {
+  margin: 0.5rem 0;
+  padding: 0;
+  list-style: none;
+}
+
+/* A line at the side instead of a card, because it cannot be tapped. */
+.need {
+  margin-bottom: 0.75rem;
+  padding-left: 0.75rem;
+  border-left: 0.1875rem solid var(--needs-you);
+}
+
+.kind,
+.title {
+  margin: 0;
+}
+
+.kind {
+  font-weight: 600;
+}

@@ -7,7 +7,7 @@ use crate::app::App;
 use crate::bars::BarKey;
 use crate::selection::{Region, decoration};
 use crate::theme;
-use choreographer_core::assignment::{Assignment, AssignmentState};
+use choreographer_core::assignment::{Assignment, AssignmentState, short_step_of, step_of};
 use choreographer_core::progress::{Note, WorkProgress};
 use jiff::{Timestamp, tz::TimeZone};
 use ratatui::Frame;
@@ -28,18 +28,16 @@ const NOTE: usize = 3;
 fn current<'a>(app: &App, work: &'a Assignment) -> Option<(usize, &'a str)> {
     // The daemon runs the commands of the project before and after the worker.
     let is_command = |line: &String| line.starts_with("$ ");
-    if work.state != AssignmentState::Running || app.latest.get(&work.id).is_some_and(is_command) {
+    if app.latest.get(&work.id).is_some_and(is_command) {
         return None;
     }
-    let progress = &work.progress;
-    let step = progress.steps.get(progress.done)?;
-    Some((progress.done + 1, step))
+    step_of(work)
 }
 
 /// The current step where there is little space, such as "3/6 Write the tests".
 pub fn short(app: &App, work: &Assignment) -> Option<String> {
-    let (number, step) = current(app, work)?;
-    Some(format!("{number}/{} {step}", work.progress.steps.len()))
+    current(app, work)?;
+    short_step_of(work)
 }
 
 /// Shows the most important part above the output of a worker, as long as it works, and returns

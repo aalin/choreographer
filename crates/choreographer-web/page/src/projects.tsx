@@ -1,4 +1,3 @@
-import { useEffect, useState } from "preact/hooks";
 import { useLive } from "./live";
 import { addressOf, showProject } from "./route";
 import * as styles from "./projects.module.css";
@@ -7,12 +6,9 @@ import { COLORS, nameOf, STATES, status } from "./status";
 import type { Project } from "./types";
 
 export function Projects({ onNotPaired }: { onNotPaired: () => void }) {
-  const [connection, message] = useLive(null, onNotPaired);
-  const [projects, setProjects] = useState<Project[]>();
-  useEffect(() => {
-    if (message?.type === "projects") setProjects(message.projects);
-  }, [message]);
-  const [kind, text] = status(connection, message);
+  const [connection, heard] = useLive(null, onNotPaired);
+  const { projects } = heard;
+  const [kind, text] = status(connection, heard);
   return (
     <main>
       <h1>Choreographer</h1>

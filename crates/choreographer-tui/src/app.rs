@@ -83,7 +83,7 @@ use choreographer_core::graph::{
 };
 use choreographer_core::idea::IdeaId;
 use choreographer_core::image::{Image, ImageId};
-use choreographer_core::known::Known;
+use choreographer_core::known::{Known, forget_replaced};
 use choreographer_core::limits::Limits;
 use choreographer_core::model::Offered;
 pub use choreographer_core::needs::Kind;
@@ -2464,10 +2464,7 @@ impl App {
 
     /// Work that belongs to no task of the plan, such as bringing in new commits.
     pub fn other_work(&self) -> impl Iterator<Item = &Assignment> {
-        let assignments = self.assignments.iter();
-        // A group of which nothing was done is over, and its tasks are open again.
-        let assignments = assignments.filter(|work| work.group.is_empty());
-        assignments.filter(|assignment| self.task_of(assignment.id).is_none())
+        self.known().other_work()
     }
 
     fn select_neighbor(&mut self, direction: Direction) {
@@ -2521,19 +2518,7 @@ impl App {
         let is_new = first(&plan) != first(&self.plan);
         let plan = self.dragging.with_moves(plan);
         let before = std::mem::replace(&mut self.plan, plan);
-        // A cancelled attempt is history when the task gets new work.
-        for old in &before.states {
-            let mut states = self.plan.states.iter();
-            let now = states.find(|state| state.task == old.task);
-            let is_used = self
-                .plan
-                .states
-                .iter()
-                .any(|s| s.assignment == old.assignment);
-            if now.is_some_and(|now| now.assignment != old.assignment) && !is_used {
-                self.assignments.retain(|a| Some(a.id) != old.assignment);
-            }
-        }
+        forget_replaced(&mut self.assignments, &before, &self.plan);
         if self.open_proposal.is_some() {
             // After a decision, the next one is only offered. A new version of the same follows.
             if self.shown_proposal().is_none() {

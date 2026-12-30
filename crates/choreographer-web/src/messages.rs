@@ -1,6 +1,10 @@
 //! What the page and its server say to each other. The TypeScript types follow from these.
 
+use choreographer_core::assignment::AssignmentId;
+use choreographer_core::graph::{ProposalId, TaskId};
+use choreographer_core::idea::IdeaId;
 use choreographer_core::project::{Project, ProjectId};
+use choreographer_core::question::QuestionId;
 use serde::{Deserialize, Serialize};
 
 /// Everything that the page may ask for. A list of its own instead of the commands of the daemon,
@@ -40,8 +44,15 @@ pub enum ToPage {
     Projects {
         projects: Vec<Project>,
     },
+    /// A project with the small part that changes often.
     Project {
         project: Box<Project>,
+        /// Nothing for a stopped project, and until the server has opened it.
+        overview: Option<Overview>,
+    },
+    /// The large part of an open project, which changes rarely.
+    Tasks {
+        sections: Vec<Section>,
     },
     /// The daemon did what was asked. What follows from it comes through the live connection.
     Done {},
@@ -52,6 +63,81 @@ pub enum ToPage {
     Failed {
         message: String,
     },
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+pub struct Overview {
+    /// The most important first.
+    pub needs: Vec<Need>,
+    /// Those that run now.
+    pub agents: Vec<Agent>,
+}
+
+/// Something that waits for the user.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+pub struct Need {
+    pub symbol: String,
+    pub words: String,
+    pub title: String,
+    /// What the user decides about. A note about the project has none.
+    pub about: Option<About>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+#[serde(tag = "type", rename_all = "snake_case")]
+pub enum About {
+    Proposal {
+        id: ProposalId,
+    },
+    /// Of the planner.
+    Question {
+        id: QuestionId,
+    },
+    Idea {
+        id: IdeaId,
+    },
+    Work {
+        id: AssignmentId,
+    },
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+pub struct Agent {
+    pub symbol: String,
+    /// Its task and its role.
+    pub name: String,
+    /// Its step, or else the words of its state.
+    pub does: String,
+    /// The planner has none.
+    pub work: Option<AssignmentId>,
+}
+
+/// The tasks of a milestone, those without one, or other work.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+pub struct Section {
+    /// Stays the same while its content changes.
+    pub key: String,
+    pub title: String,
+    pub open: Vec<Item>,
+    pub finished: Vec<Item>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+pub struct Item {
+    /// Its number. Work outside of the plan has none.
+    pub task: Option<TaskId>,
+    /// Nothing until the work on the task has started.
+    pub work: Option<AssignmentId>,
+    pub title: String,
+    pub symbol: String,
+    /// What its state is called.
+    pub words: String,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]

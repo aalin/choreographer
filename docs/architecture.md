@@ -276,6 +276,7 @@ This stops an agent that takes the direct way, not one that hides. Agents run as
 - **The page has a list of its own of what it may ask for**, `FromPage`, and names projects by their ID. The protocol of the daemon also has commands for agents and takes any path.
 - **The server keeps a project open once the user has chosen it on the page** (`open.rs`), until `choreographer web` ends. New work only starts while a client has the project open, and the user decided that it goes on until they pause it, also while the phone is locked. So this does not depend on the connections of the page. There is one connection to the daemon for each project, which all devices share, and its events go on to the pages. The terminal says when a project is opened, so that somebody who has quit the TUI finds out why work still starts.
 - **A stopped project is only started by its button.** `Open` would start it, so the server reads the state first, also when the daemon comes back. While the project is stopped, it looks every second whether somebody has started it, and then opens it. If it is stopped just between reading and opening, it starts again: only the daemon could prevent this.
+- **The server decides what a project shows** (`overview.rs`), with the rules and words of the core, and sends only short entries. The tasks are a message of their own, because there can be hundreds and they rarely change. Each part is sent only if it differs from what the page got last, so the tools that agents use cause no traffic.
 - **The list of projects opens nothing.** While a page shows it, the server reads `Status` every two seconds.
 - **The daemon is started only when `choreographer web` starts**, and never later, so the page does not undo `choreographer daemon stop`. The server waits until the daemon is back.
 
@@ -292,4 +293,4 @@ It does not protect against an agent that has left its sandbox, because it runs 
 
 ## Not built yet
 
-- **Most of the web page.** It shows the projects, and pauses, resumes and starts them. Planned, in this order: what needs you and the list of tasks, answering questions and deciding about plans, reviewing with a diff, talking to the planner, and the details of a task. The graph and drag and drop come much later. It replaces the desktop app that was planned before.
+- **Most of the web page.** It shows the projects with what needs you, the running agents and the tasks, and pauses, resumes and starts them. Planned, in this order: answering questions and deciding about plans, reviewing with a diff, talking to the planner, and the details of a task. The graph and drag and drop come much later. It replaces the desktop app that was planned before.

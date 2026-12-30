@@ -1,0 +1,24 @@
+.now {
+  margin: 1.5rem 0;
+}
+
+.list {
+  margin: 0.5rem 0;
+  padding: 0;
+  list-style: none;
+}
+
+.agent {
+  display: grid;
+  grid-template-columns: 1.25rem minmax(0, 1fr);
+  margin-bottom: 0.75rem;
+}
+
+.name,
+.does {
+  margin: 0;
+}
+
+.name {
+  font-weight: 600;
+}

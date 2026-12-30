@@ -1,9 +1,9 @@
 // The live connection to the server: one long response, in the format of server-sent events.
 // `EventSource` cannot send the secret, so this reads it with `fetch`.
 
-import { useEffect, useState } from "preact/hooks";
+import { useEffect, useReducer, useState } from "preact/hooks";
 import { NotPaired, request, send } from "./api";
-import type { Live, ProjectId, ToPage } from "./types";
+import type { Live, Overview, Project, ProjectId, Section, ToPage } from "./types";
 
 export type Connection = "connecting" | "connected" | "lost" | "not_paired";
 
@@ -11,22 +11,48 @@ export type Connection = "connecting" | "connected" | "lost" | "not_paired";
 const SILENCE = 25_000;
 const LONGEST_WAIT = 5_000;
 
+/** The newest of each part, because several messages can arrive before the page is drawn again. */
+export type Heard = {
+  /** The newest message, except for the tasks: they say nothing about the connection. */
+  last?: ToPage;
+  projects?: Project[];
+  project?: Project;
+  overview?: Overview;
+  sections?: Section[];
+};
+
+function add(heard: Heard, message: ToPage): Heard {
+  switch (message.type) {
+    case "tasks":
+      return { ...heard, sections: message.sections };
+    case "projects":
+      return { ...heard, last: message, projects: message.projects };
+    case "project": {
+      // Without one, the old one stays until the server has opened the project.
+      const overview = message.overview ?? heard.overview;
+      return { ...heard, last: message, project: message.project, overview };
+    }
+    default:
+      return { ...heard, last: message };
+  }
+}
+
 /** What the server says about a project, or about the list of all, for as long as it is shown. */
 export function useLive(
   project: ProjectId | null,
   onNotPaired: () => void,
-): [Connection, ToPage | undefined] {
+): [Connection, Heard] {
   const [connection, setConnection] = useState<Connection>("connecting");
-  const [message, setMessage] = useState<ToPage>();
+  const [heard, hear] = useReducer(add, {});
   useEffect(
     () =>
-      connect(project, setMessage, (connection) => {
+      connect(project, hear, (connection) => {
         setConnection(connection);
         if (connection === "not_paired") onNotPaired();
       }),
     [project],
   );
-  return [connection, message];
+  return [connection, heard];
 }
 
 /** Stays connected until the device is not paired any more, or until the result is called. */

@@ -11,7 +11,7 @@ use crate::panes::Pane;
 use crate::rows::{Packed, Row, pack};
 use crate::signs;
 use crate::theme::{self, Color};
-use choreographer_core::assignment::{Assignment, AssignmentState};
+use choreographer_core::assignment::{Assignment, AssignmentState, role_of};
 use choreographer_core::limits::{FIVE_HOUR, Limits, SEVEN_DAY, Window};
 use choreographer_core::needs::{self, Note};
 use choreographer_core::project::ProjectState;
@@ -203,10 +203,10 @@ fn now(app: &App, width: usize, lines: usize, note: usize) -> Labelled {
 
 /// Who works on something, and what they do at this moment.
 fn agent(app: &App, work: &Assignment) -> String {
-    let (role, default) = match work.state {
-        AssignmentState::Reviewing => ("reviewer", "reads the changes"),
-        AssignmentState::Approved => ("merge", "brings the work together"),
-        _ => ("worker", "gets ready"),
+    let default = match work.state {
+        AssignmentState::Reviewing => "reads the changes",
+        AssignmentState::Approved => "brings the work together",
+        _ => "gets ready",
     };
     let name = match app.task_of(work.id) {
         _ if !work.group.is_empty() => format!("Tasks {}", numbers_of(work)),
@@ -228,7 +228,7 @@ fn agent(app: &App, work: &Assignment) -> String {
         return format!("{name}: {step}");
     }
     let does = latest(app, work).unwrap_or_else(|| default.into());
-    format!("{name} {role}: {does}")
+    format!("{name} {}: {does}", role_of(work))
 }
 
 /// What an agent did last, in a few words.

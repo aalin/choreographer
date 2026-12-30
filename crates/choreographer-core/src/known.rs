@@ -27,10 +27,32 @@ impl<'a> Known<'a> {
         Some(state.task)
     }
 
+    /// Work that belongs to no task of the plan, such as bringing in new commits.
+    pub fn other_work(self) -> impl Iterator<Item = &'a Assignment> {
+        let assignments = self.assignments.iter();
+        // A group of which nothing was done is over, and its tasks are open again.
+        let assignments = assignments.filter(|work| work.group.is_empty());
+        assignments.filter(move |assignment| self.task_of(assignment.id).is_none())
+    }
+
     /// Whether this work is paused.
     pub fn is_put_aside(&self, id: AssignmentId) -> bool {
         let mut works = self.assignments.iter();
         works.any(|work| work.id == id && work.pause.is_some())
+    }
+}
+
+/// Removes the earlier work on tasks when the plan changes: a cancelled attempt is history when
+/// the task gets new work.
+pub fn forget_replaced(assignments: &mut Vec<Assignment>, before: &Plan, now: &Plan) {
+    for old in &before.states {
+        let mut states = now.states.iter();
+        let new = states.find(|state| state.task == old.task);
+        let mut states = now.states.iter();
+        let is_used = states.any(|state| state.assignment == old.assignment);
+        if new.is_some_and(|new| new.assignment != old.assignment) && !is_used {
+            assignments.retain(|work| Some(work.id) != old.assignment);
+        }
     }
 }
 

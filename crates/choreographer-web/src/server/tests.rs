@@ -388,12 +388,14 @@ impl Shared {
 
     fn change(&self, state: ProjectState) -> io::Result<()> {
         *self.state.lock().unwrap() = state;
-        for stream in self.open.lock().unwrap().iter() {
-            let project = project(state);
-            let event = Box::new(Event::ProjectChanged { project });
-            say(stream, &ServerMessage::Event(event))?;
-        }
-        Ok(())
+        let project = project(state);
+        self.publish(Event::ProjectChanged { project })
+    }
+
+    fn publish(&self, event: Event) -> io::Result<()> {
+        let message = ServerMessage::Event(Box::new(event));
+        let open = self.open.lock().unwrap();
+        open.iter().try_for_each(|stream| say(stream, &message))
     }
 }
 
@@ -458,7 +460,7 @@ impl Watching {
 
     fn wait_for_state(&mut self, state: ProjectState) {
         self.wait_for(
-            |message| matches!(message, ToPage::Project { project } if project.state == state),
+            |message| matches!(message, ToPage::Project { project, .. } if project.state == state),
         );
     }
 
@@ -471,7 +473,7 @@ impl Watching {
 fn a_stopped_project_starts_only_when_the_user_says_so() {
     let server = start();
     let first = Daemon::start(&server, ProjectState::Stopped);
-    let ToPage::Project { project } = server.ask("open_project", 3) else {
+    let ToPage::Project { project, .. } = server.ask("open_project", 3) else {
         panic!("not opened");
     };
     assert_eq!(project.state, ProjectState::Stopped);
@@ -515,4 +517,39 @@ fn a_project_stays_open_without_a_page() {
     let second = Daemon::start(&server, ProjectState::Idle);
     page.wait_for_state(ProjectState::Active);
     assert_eq!(second.end(), ["open /code/shop"]);
+}
+
+#[test]
+fn a_page_gets_all_parts_and_what_changes() {
+    let server = start();
+    let daemon = Daemon::start(&server, ProjectState::Idle);
+    server.ask("open_project", 3);
+    let has_tasks = |count: usize| {
+        move |message: &ToPage| {
+            matches!(message, ToPage::Tasks { sections }
+                if sections.iter().map(|section| section.open.len()).sum::<usize>() == count)
+        }
+    };
+    let mut page = server.watch();
+    page.wait_for(|message| {
+        matches!(message, ToPage::Project { overview: Some(now), .. } if now.needs.is_empty())
+    });
+    page.wait_for(has_tasks(0));
+
+    let plan = serde_json::from_value(json!({
+        "revision": 2, "proposals": [],
+        "graph": { "milestones": [], "tasks": [{
+            "id": 1, "milestone": null, "title": "Pay", "description": "", "specification": null,
+            "depends_on": [],
+        }] },
+        "states": [{
+            "task": 1, "progress": "open", "readiness": "ready", "assignment": null,
+        }],
+    }));
+    let plan = plan.unwrap();
+    daemon.shared.publish(Event::PlanChanged { plan }).unwrap();
+    page.wait_for(has_tasks(1));
+    // Another page gets it, too.
+    server.watch().wait_for(has_tasks(1));
+    daemon.end();
 }
