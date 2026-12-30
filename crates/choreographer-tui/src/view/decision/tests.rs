@@ -1,5 +1,6 @@
 use super::*;
 use crate::app::approach::tests::approach;
+use crate::app::help::Help;
 use crate::app::tests::{
     activity, assignment, choose, event, opened, planned_work, press, propose, proposing,
     question as asked, respond, reviewed,
@@ -303,7 +304,7 @@ fn a_confirmation_about_nothing_in_the_pane_is_in_the_middle_of_every_screen() {
         |_| {},
         |app| drop(press(app, 'b')),
         |app| {
-            app.help = true;
+            app.help = Help::Complete;
         },
     ];
     for size in SIZES {
@@ -315,7 +316,7 @@ fn a_confirmation_about_nothing_in_the_pane_is_in_the_middle_of_every_screen() {
                 assert!(in_box(&app, size).contains("Stopallworkinthisproject"));
                 assert_eq!(click_text(&mut app, size, answer).len(), expected);
                 assert_eq!(app.confirming, None);
-                assert_eq!(app.help, index == 2);
+                assert_eq!(app.help.is_open(), index == 2);
             }
         }
         // The pane that it is about is not visible.

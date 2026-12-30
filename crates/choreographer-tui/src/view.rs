@@ -42,6 +42,7 @@ mod usage;
 
 use self::question::question_lines;
 use crate::app::choosing::Asked;
+use crate::app::help::Help;
 use crate::app::related::Row;
 use crate::app::scrollbars::Scrolled;
 use crate::app::{App, Connection, Selection, View};
@@ -101,14 +102,15 @@ fn draw_screen(frame: &mut Frame<'_>, app: &App) {
     app.panes.columns.set(Columns::of(frame.area().width));
     let (message, _) = footer_message(app, area);
     let footer_height = message.len().max(1) as u16;
-    if app.help || app.covers_panes() {
+    let is_complete = app.help == Help::Complete;
+    if is_complete || app.covers_panes() {
         app.slides.stop(&app.panes);
     }
-    if app.help || !app.board.is_open() {
+    if is_complete || !app.board.is_open() {
         app.glides.stop();
         app.hits.borrow_mut().forget_cards();
     }
-    if app.help {
+    if is_complete {
         let rows = [1, 0, footer_height].map(|height| match height {
             0 => Constraint::Fill(1),
             height => Constraint::Length(height),
@@ -132,6 +134,7 @@ fn draw_screen(frame: &mut Frame<'_>, app: &App) {
         status::draw_header(frame, app, header);
         opening::draw_failed(frame, app, failed, body);
         draw_footer(frame, app, footer);
+        help::current::draw_current(frame, app);
         themes::draw_themes(frame, app);
         decision::draw_box(frame, app);
         return;
@@ -192,6 +195,7 @@ fn draw_screen(frame: &mut Frame<'_>, app: &App) {
         draw_message(frame, app, line);
     }
     draw_footer(frame, app, footer);
+    help::current::draw_current(frame, app);
     ready::draw_ready(frame, app);
     find::draw_find(frame, app);
     themes::draw_themes(frame, app);
@@ -1040,7 +1044,8 @@ fn is_covered(app: &App) -> bool {
     let is_list = app.find.is_some()
         || app.ready.is_some()
         || app.theme_list.is_some()
-        || app.files.is_some();
+        || app.files.is_some()
+        || app.help == Help::Short;
     app.confirming.is_some() || is_list
 }
 
@@ -1053,7 +1058,7 @@ fn draw_footer(frame: &mut Frame<'_>, app: &App, area: Rect) {
     }
     // The help explains all other keys, so it is always there.
     let is_covered = is_covered(app);
-    let has_help = app.form.is_none() && !is_covered && !app.help;
+    let has_help = app.form.is_none() && !is_covered && !app.help.is_open();
     let help_width = if has_help { 8 } else { 0 };
     let line = Rect::new(area.x, area.bottom().saturating_sub(1), area.width, 1);
     let line = line.intersection(area);
@@ -1115,10 +1120,13 @@ fn footer_message(app: &App, screen: Rect) -> (Vec<Line<'static>>, Vec<Hint>) {
         None if app.form.is_some() => {
             return quiet(" All keys go to the text box. It keeps your text when you leave it.");
         }
-        None if app.help => return (vec![Line::default()], Vec::new()),
+        None if app.help == Help::Short => {
+            return quiet(" Close this list first, then use its keys.");
+        }
+        None if app.help == Help::Complete => return (vec![Line::default()], Vec::new()),
         None => return (Vec::new(), hints(app)),
     };
-    let has_help = app.form.is_none() && !app.help;
+    let has_help = app.form.is_none() && !app.help.is_open();
     let width = usize::from(screen.width).saturating_sub(if has_help { 10 } else { 1 });
     let mut lines = wrap(message, width);
     let most = usize::from(screen.height / 2).max(2);
@@ -1541,11 +1549,13 @@ pub(crate) mod tests {
         for width in [200, 120, 80, 50] {
             for key in ['1', '2', '3', '>', '?'] {
                 press(&mut app, key);
+                // The first one covers a part of the panes.
+                (key == '?').then(|| press(&mut app, key));
                 let shown = sized(&app, width, 14);
                 assert!(shown.contains(" usage $12.70+, planner $3.00 "), "{shown}");
                 assert!(shown.contains("0/3 workers"), "{shown}");
             }
-            press(&mut app, '?');
+            app.help = Help::Closed;
             app.panes = Default::default();
         }
         // It does not fit next to how to scroll.
@@ -1925,7 +1935,7 @@ pub(crate) mod tests {
     #[test]
     fn the_help_uses_the_same_words_and_explains_the_rows() {
         let mut app = opened(ProjectState::Active, &[]);
-        app.help = true;
+        app.help = Help::Complete;
         for width in [120, 40] {
             // High enough for all of the help.
             let shown = sized(&app, width, 1200);
@@ -2563,10 +2573,11 @@ pub(crate) mod tests {
         assert!(shown.contains("How to start"), "{shown}");
 
         click(&mut app, "? help");
+        click(&mut app, "? All keys");
         assert!(screen(&app).contains("How it works"));
         // Keys only scroll or close the help.
         app.update(Message::Key(KeyCode::Char('n').into()));
-        assert!(!app.help && app.form.is_none());
+        assert!(!app.help.is_open() && app.form.is_none());
     }
 
     #[test]
@@ -2717,9 +2728,9 @@ pub(crate) mod tests {
                     sized(&app, width, height);
                 }
                 app.panes.restore(usual);
-                app.help = true;
+                app.help = Help::Complete;
                 sized(&app, width, height);
-                app.help = false;
+                app.help = Help::Closed;
             }
         }
     }
@@ -3572,7 +3583,7 @@ pub(crate) mod tests {
         let home = KeyEvent::new(KeyCode::Home, KeyModifiers::SHIFT);
         selecting.update(Message::Key(home));
         let mut helped = used();
-        helped.help = true;
+        helped.help = Help::Complete;
         apps.extend([
             graph,
             asking,
@@ -3907,7 +3918,7 @@ pub(crate) mod tests {
         assert_eq!(ends(&app, COLUMNS[0]), (false, true));
         assert_eq!(ends(&app, COLUMNS[2]), (true, false));
 
-        app.help = true;
+        app.help = Help::Complete;
         assert_eq!(ends(&app, 119), (true, false));
         let mut app = reviewing();
         press(&mut app, '2');

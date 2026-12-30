@@ -301,8 +301,9 @@ impl Hits {
         !is_same
     }
 
-    /// Records all links of a frame that is complete.
+    /// Records all links that are visible now.
     pub fn add_links(&mut self, buffer: &Buffer) {
+        self.links.clear();
         for (position, cell) in buffer.area.positions().zip(&buffer.content) {
             let mark = cell.underline_color;
             if theme::link_number(mark).is_some() {

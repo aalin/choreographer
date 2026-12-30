@@ -491,7 +491,7 @@ fn wrap_at_most(text: &str, width: usize, most: usize) -> Vec<String> {
 }
 
 /// The keys that only the board has.
-fn hints(app: &App) -> Vec<Hint> {
+pub fn hints(app: &App) -> Vec<Hint> {
     // All of them go to the text box or to the question.
     if app.form.is_some() || app.confirming.is_some() {
         return Vec::new();
@@ -515,6 +515,7 @@ fn hints(app: &App) -> Vec<Hint> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::app::help::Help;
     use crate::app::tests::{
         activity, assignment, event, opened, planned_work, press, propose, proposing, reviewed,
     };
@@ -748,9 +749,9 @@ mod tests {
             }
         }
         let mut app = planned(&[&[]]);
-        app.help = true;
+        app.help = Help::Complete;
         press(&mut app, 'b');
-        assert!(app.board.is_open() && !app.help);
+        assert!(app.board.is_open() && !app.help.is_open());
         app.update(Message::Key(KeyCode::Esc.into()));
         assert!(!app.board.is_open());
         press(&mut app, 'm');

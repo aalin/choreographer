@@ -1,7 +1,7 @@
 //! The project cannot be opened: why, and trying it again. Until it works, nothing else can be
 //! done, because every other command needs a project.
 
-use super::{Action, App, Confirm, Connection, page, scroll};
+use super::{Action, App, Confirm, Connection};
 use choreographer_core::protocol::Command;
 use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 
@@ -102,25 +102,13 @@ impl App {
         if has_control || key.modifiers.contains(KeyModifiers::ALT) {
             return Vec::new();
         }
-        if key.code == KeyCode::Char('T') {
-            self.help = false;
-            self.open_themes();
-            return Vec::new();
-        }
-        if self.help {
-            match key.code {
-                KeyCode::Down | KeyCode::Char('j') => scroll(&self.help_scroll, 1),
-                KeyCode::Up | KeyCode::Char('k') => scroll(&self.help_scroll, -1),
-                KeyCode::PageDown | KeyCode::PageUp => scroll(&self.help_scroll, page(key.code)),
-                _ => self.help = false,
-            }
+        if self.help.is_open() {
+            self.help_key(key.code);
             return Vec::new();
         }
         match key.code {
-            KeyCode::Char('?') => {
-                self.help = true;
-                self.help_scroll.set(0);
-            }
+            KeyCode::Char('?') => self.open_help(),
+            KeyCode::Char('T') => self.open_themes(),
             KeyCode::Char('q') if self.has_unsent() => self.confirming = Some(Confirm::Quit),
             KeyCode::Char('q') => return vec![Action::Quit],
             KeyCode::Char('r') => return self.try_again(),

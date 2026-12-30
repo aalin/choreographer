@@ -177,6 +177,13 @@ pub fn place(app: &App) -> Option<Place> {
     deciding.map(|one| waiting(app, &one))
 }
 
+/// The keys of the buttons for what the middle pane asks now.
+pub fn answers(app: &App) -> Vec<&'static str> {
+    let place = place(app).filter(|place| !place.is_question);
+    let answers = place.into_iter().flat_map(|place| place.answers);
+    answers.map(|answer| answer.key).collect()
+}
+
 /// What a confirmation is about, if the middle pane can show it.
 fn target(confirm: &Confirm) -> Option<Target> {
     match confirm {
@@ -202,7 +209,7 @@ fn target(confirm: &Confirm) -> Option<Target> {
 /// Whether the open confirmation is about the middle pane, and the user sees that pane.
 fn is_in_pane(app: &App) -> bool {
     let target = app.confirming.as_ref().and_then(target);
-    target.is_some() && app.shows_details() && !app.help
+    target.is_some() && app.shows_details() && !app.help.is_open()
 }
 
 /// Asks once more. The question replaces the answers.

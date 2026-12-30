@@ -132,6 +132,11 @@ impl Scrollbars {
         bars.find(|bar| bar.scrolled == scrolled).copied()
     }
 
+    /// Whether the last drawing had more of this than what was visible.
+    pub fn has(&self, scrolled: Scrolled) -> bool {
+        self.bar(scrolled).is_some()
+    }
+
     /// Whether the text in the middle pane, and not only a list above it, can be scrolled.
     pub fn has_details(&self) -> bool {
         self.bars.iter().any(|bar| bar.scrolled.is_in_details())

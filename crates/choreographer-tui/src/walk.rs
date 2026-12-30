@@ -1,6 +1,7 @@
 //! Uses the TUI with only the mouse, and with only the keys. Everything is found by its text on
 //! the screen.
 
+use crate::app::help::Help;
 use crate::app::tests::{assignment, event, opened, plan, project, question, respond, says};
 use crate::app::{Action, App, Message};
 use crate::mouse::Target;
@@ -186,6 +187,7 @@ fn walk(by_mouse: bool) {
     go(app, " b Board ");
     go(app, " b close board ");
     go(app, " ? help ");
+    go(app, " ? All keys ");
     go(app, " esc close the help ");
     assert_eq!(go(app, " q leave "), [Action::Quit]);
 }
@@ -248,7 +250,11 @@ fn everything_that_looks_like_a_button_is_one() {
         }
     };
     let trusted = opened(ProjectState::Active, &["setup: a"]);
-    for app in screens().iter().chain([&trusted]).filter(|app| !app.help) {
+    for app in screens()
+        .iter()
+        .chain([&trusted])
+        .filter(|app| app.help != Help::Complete)
+    {
         for size in [SIZE, (200, 60), (80, 24), (50, 24)] {
             check(app, size);
         }
@@ -284,8 +290,9 @@ fn moving_the_mouse_highlights_what_a_click_would_press() {
 
     // A key hides it, and so does a drag.
     point(&mut app, x);
-    app.update(Message::Key(KeyCode::Char('?').into()));
-    app.update(Message::Key(KeyCode::Char('?').into()));
+    for _ in 0..3 {
+        app.update(Message::Key(KeyCode::Char('?').into()));
+    }
     assert_eq!(background(&app, (x, y)), plain);
     let left = MouseButton::Left;
     app.update(at((x, y), MouseEventKind::Down(left)));

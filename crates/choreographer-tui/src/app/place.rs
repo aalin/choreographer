@@ -1,6 +1,7 @@
 //! Going to a text that the search has found: which view shows it, what has to be loaded for that,
 //! and which lines are marked for a moment. Drawing scrolls there, because only it knows the lines.
 
+use super::help::Help;
 use super::{Action, App, Selection, Shown, View};
 use crate::panes::Pane;
 use choreographer_core::protocol::{ChatMessage, Command, LogEntry, Speaker};
@@ -109,7 +110,7 @@ impl App {
             return Vec::new();
         }
         self.find = None;
-        self.help = false;
+        self.help = Help::Closed;
         self.after = None;
         self.leave();
         self.leave_choice();

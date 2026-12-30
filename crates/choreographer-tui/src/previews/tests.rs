@@ -1,5 +1,6 @@
 use super::*;
 use crate::animation::Animations;
+use crate::app::help::Help;
 use crate::app::related::Row;
 use crate::app::tests::{opened, planned_work, press};
 use crate::app::{Action, App, Confirm, Message, Selection, View};
@@ -247,10 +248,10 @@ fn a_preview_is_cut_while_scrolling_and_removed_far_away() {
     assert!(settle(&app).contains("a=d,d=I"));
     app.chat.follow.move_by(isize::MIN);
     assert!(settle(&app).contains("a=T"));
-    app.help = true;
+    app.help = Help::Complete;
     assert!(settle(&app).contains("a=d,d=I"), "nothing stays below");
     assert!(rows(&app).is_empty());
-    app.help = false;
+    app.help = Help::Closed;
     assert!(settle(&app).contains("a=T"));
     assert!(app.previews.used().end().contains("a=d,d=I"));
 }

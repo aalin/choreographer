@@ -4,6 +4,7 @@
 use super::choosing::Asked;
 use super::conversation::Conversation;
 use super::draft::{self, Drafted};
+use super::help::Help;
 use super::images::Place;
 use super::{Action, App, Confirm};
 use crate::form::{Form, Purpose};
@@ -512,7 +513,7 @@ impl App {
     }
 
     /// The question of the idea on the screen that the keys are about.
-    fn idea_question(&self) -> Option<(IdeaId, QuestionId)> {
+    pub fn idea_question(&self) -> Option<(IdeaId, QuestionId)> {
         let idea = self.ideas.chosen()?;
         Some((idea.summary.id, idea.current_question()?))
     }
@@ -759,7 +760,7 @@ impl App {
             self.leave();
             self.notice = Some("This idea is closed now. Your text is kept".into());
         }
-        if !self.ideas.is_open || self.help || !self.ideas.shows_talk() {
+        if !self.ideas.is_open || self.help == Help::Complete || !self.ideas.shows_talk() {
             return Vec::new();
         }
         let is_connected = self.connection == super::Connection::Connected;

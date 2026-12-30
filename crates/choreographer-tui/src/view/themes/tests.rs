@@ -98,6 +98,7 @@ fn moving_shows_a_theme_and_only_enter_or_a_click_keeps_it() {
 
     // The help has a button for it.
     press(&mut app, '?');
+    press(&mut app, '?');
     let (column, _, row) = button(&app, SIZE, " T themes ");
     click_at(&mut app, column, row);
     let shown = sized(&app, SIZE.0, SIZE.1);

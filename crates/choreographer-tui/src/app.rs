@@ -9,6 +9,7 @@ pub mod dragging;
 mod files;
 pub mod finding;
 pub mod finished;
+pub mod help;
 pub mod ideas;
 pub mod images;
 pub mod instructions;
@@ -36,6 +37,7 @@ use self::dragging::Dragging;
 use self::files::FileList;
 use self::finding::{Find, opens_find};
 use self::finished::Finished;
+use self::help::Help;
 use self::ideas::Ideas;
 use self::linked::Linked;
 use self::opening::Opening;
@@ -425,8 +427,7 @@ pub struct App {
     pub pan: Cell<(usize, usize)>,
     /// The selected task has to be moved into view with the next drawing of the graph.
     pub reveal: Cell<bool>,
-    /// The help covers the screen.
-    pub help: bool,
+    pub help: Help,
     /// The search for a task. It covers everything else and gets all keys.
     pub find: Option<Find>,
     /// The list of what waits for the main branch. It covers everything else, too.
@@ -542,7 +543,7 @@ impl App {
             trail: Trail::default(),
             pan: Cell::new((0, 0)),
             reveal: Cell::new(false),
-            help: false,
+            help: Help::default(),
             find: None,
             ready: None,
             themes: Themes::default(),
@@ -596,6 +597,7 @@ impl App {
         self.refresh_find();
         self.check_drag();
         self.check_files();
+        self.check_help();
         self.check_wide();
         let shown = self.showing();
         if shown != self.shown {
@@ -808,7 +810,7 @@ impl App {
             }
             None => {}
         }
-        if self.confirming.is_some() || self.help {
+        if self.confirming.is_some() || self.help.is_open() {
             self.choices.appear();
         }
         if let Some(confirm) = self.confirming.take() {
@@ -824,34 +826,8 @@ impl App {
             self.open_find();
             return Vec::new();
         }
-        if self.help {
-            match key.code {
-                KeyCode::Down | KeyCode::Char('j') => scroll(&self.help_scroll, 1),
-                KeyCode::Up | KeyCode::Char('k') => scroll(&self.help_scroll, -1),
-                KeyCode::PageDown => scroll(&self.help_scroll, PAGE),
-                KeyCode::PageUp => scroll(&self.help_scroll, -PAGE),
-                KeyCode::Char('b') => {
-                    self.help = false;
-                    self.open_board();
-                }
-                KeyCode::Char('u') => {
-                    self.help = false;
-                    self.open_usage();
-                }
-                KeyCode::Char('i') => {
-                    self.help = false;
-                    self.open_ideas();
-                }
-                KeyCode::Char('P') => {
-                    self.help = false;
-                    self.open_ready();
-                }
-                KeyCode::Char('T') => {
-                    self.help = false;
-                    self.open_themes();
-                }
-                _ => self.help = false,
-            }
+        if self.help.is_open() {
+            self.help_key(key.code);
             return Vec::new();
         }
         if let Some(actions) = self.link_key(key) {
@@ -897,10 +873,7 @@ impl App {
             return actions;
         }
         match key.code {
-            KeyCode::Char('?') => {
-                self.help = true;
-                self.help_scroll.set(0);
-            }
+            KeyCode::Char('?') => self.open_help(),
             KeyCode::Char('q') if self.has_unsent() => self.confirming = Some(Confirm::Quit),
             KeyCode::Char('q') => return vec![Action::Quit],
             KeyCode::Char('S') => self.confirming = Some(Confirm::Stop),
@@ -984,7 +957,7 @@ impl App {
     }
 
     fn shows_output(&self) -> bool {
-        self.shows_details() && !self.help && self.view() == View::Output
+        self.shows_details() && self.help != Help::Complete && self.view() == View::Output
     }
 
     /// Whether the screen says for how long something runs.
@@ -1550,10 +1523,14 @@ impl App {
     }
 
     /// Copies the last block of code in the conversation.
-    fn copy_newest_code(&mut self) -> Vec<Action> {
+    pub fn newest_code(&self) -> Option<Rc<str>> {
         let messages = self.talk().messages.iter().rev();
         let mut messages = messages.filter(|message| message.speaker != Speaker::Event);
-        match messages.find_map(|message| markdown::last_code(&message.text)) {
+        messages.find_map(|message| markdown::last_code(&message.text))
+    }
+
+    fn copy_newest_code(&mut self) -> Vec<Action> {
+        match self.newest_code() {
             Some(code) => self.copy(&code),
             None => {
                 self.notice = Some("There is no code in the conversation".into());
@@ -1618,6 +1595,9 @@ impl App {
         }
         if self.ready.is_some() && self.confirming.is_none() {
             return self.ready_mouse(mouse);
+        }
+        if self.help == Help::Short && self.confirming.is_none() {
+            return self.help_mouse(mouse);
         }
         let position = Position::new(mouse.column, mouse.row);
         let area = self.hits.borrow().area(position);
@@ -2046,7 +2026,7 @@ impl App {
         if self.confirming.is_some() {
             return;
         }
-        if self.opening.failed.is_some() && !self.help {
+        if self.opening.failed.is_some() && !self.help.is_open() {
             scroll(&self.details_scroll, y);
             return;
         }
@@ -2390,7 +2370,7 @@ impl App {
     }
 
     /// A proposal that does not fit has no graph, only a problem.
-    fn has_graph(&self) -> bool {
+    pub fn has_graph(&self) -> bool {
         let fits = self.shown_proposal().is_none_or(|p| p.result.is_ok());
         fits && !self.shown_graph().tasks.is_empty()
     }
@@ -3964,7 +3944,7 @@ pub mod tests {
                 press(app, 'g');
                 press(app, '1');
             },
-            |app| app.help = true,
+            |app| app.help = Help::Complete,
         ];
         for (index, hide) in hide.into_iter().enumerate() {
             for key in keys {

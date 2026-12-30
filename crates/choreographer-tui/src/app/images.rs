@@ -24,7 +24,11 @@ pub enum Place {
 impl App {
     /// Where an image would go now. A text box for something else takes none.
     pub fn image_place(&self) -> Option<Place> {
-        if self.confirming.is_some() || self.help || self.ready.is_some() || self.find.is_some() {
+        if self.confirming.is_some()
+            || self.help.is_open()
+            || self.ready.is_some()
+            || self.find.is_some()
+        {
             return None;
         }
         if let Some(form) = &self.form {

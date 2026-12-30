@@ -101,6 +101,7 @@ fn what_is_not_new_does_not_appear_softly() {
         }),
         ("a conversation that was hidden", |stage| {
             press(&mut stage.app, '?');
+            press(&mut stage.app, '?');
             stage.draw();
             stage.says(11, "New");
             stage.draw();

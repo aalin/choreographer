@@ -138,6 +138,7 @@ fn views() -> Vec<(Scrolled, App, &'static str, &'static str)> {
 
     let mut app = opened(ProjectState::Active, &[]);
     press(&mut app, '?');
+    press(&mut app, '?');
     views.push((Scrolled::Help, app, "How it works", "cancelled"));
 
     let commands: Vec<_> = (1..=40).map(|id| format!("Line {id}.")).collect();

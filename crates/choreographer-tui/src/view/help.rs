@@ -1,4 +1,6 @@
-//! How to use this.
+//! How to use this: everything that there is to know, and the steps to start with.
+
+pub mod current;
 
 use super::state::State;
 use super::{
@@ -124,6 +126,7 @@ const ANSWERS: (&str, &[(&str, &str)]) = (
             "go back to an earlier question, or on to the next one",
         ),
         ("c", "add a comment to your answer"),
+        ("page up/down", "scroll a long question"),
         (
             "\u{2605}",
             "what the worker or the planner recommends, and why",
@@ -252,6 +255,11 @@ const KEYS: [(&str, &[(&str, &str)]); 14] = [
     (
         "Everywhere",
         &[
+            (
+                "?",
+                "show the keys that work where you are now. ? again shows this help, and esc closes \
+                 either one",
+            ),
             ("o", "go to what needs a decision"),
             ("b", "show all tasks as a board, or go back to the panes"),
             (
@@ -331,7 +339,7 @@ const KEYS: [(&str, &[(&str, &str)]); 14] = [
             (
                 "r",
                 "while the screen says that the directory cannot be opened: try again, after you did \
-                 in another terminal what it says",
+                 in another terminal what it says. If the daemon was stopped, start it again",
             ),
             (
                 "t",
@@ -409,9 +417,9 @@ const KEYS: [(&str, &[(&str, &str)]); 14] = [
                 "close the idea without tasks, after a question, and open it again",
             ),
             (
-                "a",
-                "answer its open question with the same list as for the planner. tab goes to the next \
-                 question, and X dismisses one without an answer",
+                "a, tab, X",
+                "answer its open question with the same list as for the planner, go to the next \
+                 question, or dismiss one without an answer",
             ),
             (
                 "d",
@@ -492,6 +500,8 @@ const KEYS: [(&str, &[(&str, &str)]); 14] = [
                 "shift+\u{2191} \u{2193}",
                 "the same with the selected card, by one place",
             ),
+            ("g", "close the board and show the graph"),
+            ("1 2 3", "close the board and go to that pane"),
             ("b, esc", "close the board"),
         ],
     ),
@@ -518,6 +528,7 @@ const KEYS: [(&str, &[(&str, &str)]); 14] = [
                 "\u{2265}",
                 "at least this, because some runs were cut off, go on or reported nothing",
             ),
+            ("arrows", "move in the list or in the map"),
             ("d, w, a", "today, the last 7 days, or everything"),
             (
                 "$",
@@ -554,6 +565,7 @@ const KEYS: [(&str, &[(&str, &str)]); 14] = [
                  but Codex does not report it",
             ),
             ("esc", "back, and at last close the view"),
+            ("u", "close the view"),
         ],
     ),
     (
@@ -566,8 +578,12 @@ const KEYS: [(&str, &[(&str, &str)]); 14] = [
             ),
             (
                 "\u{25b8} 12 finished",
-                "the finished tasks of a milestone. A click, or enter or space while it is selected, \
-                 shows and hides them",
+                "the finished tasks of a milestone. A click shows and hides them",
+            ),
+            (
+                "enter, space",
+                "in the tasks, open the selected one. On a line of finished tasks, both keys show \
+                 and hide them",
             ),
             ("page up/down", "scroll the details, or the conversation"),
             ("< >", "hide or show the tasks, or the conversation"),
@@ -584,6 +600,7 @@ const KEYS: [(&str, &[(&str, &str)]); 14] = [
     (
         "The conversation with the planner",
         &[
+            ("enter", "write to the planner, like m"),
             (
                 "\u{258e}",
                 "a message. Yours are on the right. The planner and connected agents are on the \
@@ -644,9 +661,10 @@ const KEYS: [(&str, &[(&str, &str)]); 14] = [
                  and enter. Its \u{2717}, or x after [ or ], removes it, after a question. Without a selected \
                  image, x rejects finished work",
             ),
+            ("c", "cancel the work as long as it is not finished"),
             (
-                "c",
-                "cancel the work as long as it is not finished. x rejects finished work",
+                "x",
+                "reject finished work, from every view. With a selected image, remove that image",
             ),
             (
                 "long title",
@@ -707,7 +725,7 @@ const KEYS: [(&str, &[(&str, &str)]); 14] = [
             ),
             (
                 "\u{2191} \u{2193}",
-                "move by line, when the details have the focus",
+                "move by line, when the details have the focus. page up/down moves faster",
             ),
             (
                 "\u{2190} \u{2192}",

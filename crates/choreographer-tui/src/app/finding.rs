@@ -1,6 +1,7 @@
 //! The search: what can be found, which result is chosen, and going there. Tasks are found here and
 //! at once. The daemon finds all other texts, and they arrive below the tasks.
 
+use super::help::Help;
 use super::{Action, App, Pressed, PressedOn, Selection, View};
 use crate::board::{Cards, Column};
 use crate::editor::Editor;
@@ -478,7 +479,7 @@ impl App {
     /// Selects a result where the user is, if it is visible there, or else in the list.
     pub(super) fn go_to_found(&mut self, selection: Selection) {
         self.find = None;
-        self.help = false;
+        self.help = Help::Closed;
         self.after = None;
         self.leave();
         self.leave_choice();

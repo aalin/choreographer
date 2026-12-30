@@ -1,5 +1,6 @@
 use super::*;
 use crate::animation::Animations;
+use crate::app::help::Help;
 use crate::app::tests::{activity, event, planned_work, press};
 use crate::theme::Mode;
 use crate::view::tests::cells;
@@ -87,7 +88,7 @@ fn a_sign_stands_still_if_nothing_works_or_nobody_sees_it() {
         ("no daemon", Running, |app| {
             app.connection = Connection::Reconnecting
         }),
-        ("the help", Running, |app| app.help = true),
+        ("the help", Running, |app| app.help = Help::Complete),
         ("done", Done, |_| {}),
     ];
     for (name, state, change) in cases {

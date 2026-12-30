@@ -119,7 +119,7 @@ fn draw_text(frame: &mut Frame<'_>, text: &str, area: Rect) {
 }
 
 /// The keys of the view, the most important first.
-fn hints(app: &App) -> Vec<Hint> {
+pub fn hints(app: &App) -> Vec<Hint> {
     let spent = &app.spent;
     let unit = match spent.in_dollars {
         true => ("$", "tokens"),

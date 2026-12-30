@@ -18,7 +18,7 @@ pub struct Linked {
 
 impl App {
     /// The first cells of all links that the pane with the focus shows, with their marks.
-    fn links(&self) -> Vec<(Position, Color)> {
+    pub fn links(&self) -> Vec<(Position, Color)> {
         let pane = self.panes.focused();
         let is_inside = |area| match area {
             Some(Area::Idea | Area::Settled) => true,

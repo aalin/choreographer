@@ -100,7 +100,8 @@ impl App {
         if writes && target.is_none() && is_free {
             return only(Shape::Text);
         }
-        let has_links = is_free && self.find.is_none() && self.ready.is_none();
+        let has_links =
+            is_free && self.find.is_none() && self.ready.is_none() && !self.help.is_open();
         if has_links && self.marked_at(position).is_some() {
             return Under {
                 cells: hits.link_cells(position),

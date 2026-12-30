@@ -607,6 +607,7 @@ fn time(at: i64, now: &Zoned) -> String {
 mod tests {
     use super::*;
     use crate::app::View;
+    use crate::app::help::Help;
     use crate::app::tests::{
         activity, assignment, event, opened, planned_work, press, propose, working,
     };
@@ -935,7 +936,7 @@ mod tests {
         for (width, height) in SIZES {
             let mut app = used();
             app.output.show(["some text"]);
-            for help in [false, true] {
+            for help in [Help::Closed, Help::Complete] {
                 app.help = help;
                 app.limits = Limits::default();
                 assert!(sized(&app, width, 120).contains('$'));

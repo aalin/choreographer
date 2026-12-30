@@ -462,7 +462,7 @@ fn what_does_not_change_can_be_clicked_during_the_movement() {
     stage.after(20);
     let help = stage.place_of(|target| target == Target::Key(KeyCode::Char('?').into()));
     stage.click(help.unwrap());
-    assert!(stage.app.help);
+    assert!(stage.app.help.is_open());
 }
 
 #[test]
@@ -516,6 +516,10 @@ fn other_changes_of_the_layout_end_a_movement_and_start_none() {
     for key in ['b', '?'] {
         let mut stage = sliding();
         stage.press(key);
+        if key == '?' {
+            // The first one is only a box above the panes.
+            stage.press(key);
+        }
         assert!(!stage.is_moving(), "the panes are covered");
         stage.app.panes.toggle(Pane::Planner);
         stage.press(key);
