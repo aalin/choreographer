@@ -333,6 +333,7 @@ dependencies = [
  "choreographer-core",
  "getrandom 0.4.4",
  "pulldown-cmark",
+ "rustix",
  "serde",
  "serde_json",
  "sha2",

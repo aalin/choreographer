@@ -61,12 +61,28 @@ enum Action {
     },
     /// Serve a page for your phone, through Tailscale
     Web {
+        /// The port on this computer. Your phone does not see it, see --tailscale-port
         #[arg(long, default_value_t = 7433)]
         port: u16,
-        /// Your login at Tailscale, the only one that gets in. Remembered for the next time
+        /// Let your phone connect: find your login and the name of this computer in Tailscale, and
+        /// run `tailscale serve` until this ends
+        #[arg(long)]
+        tailscale: bool,
+        /// The port in the address on your phone, if 443 is taken. Remembered for the next time
+        #[arg(
+            long,
+            value_name = "PORT",
+            requires = "tailscale",
+            conflicts_with = "tailscale_host",
+            value_parser = clap::value_parser!(u16).range(1..)
+        )]
+        tailscale_port: Option<u16>,
+        /// Your login at Tailscale, the only one that gets in, if --tailscale does not find the
+        /// right one. Remembered, too
         #[arg(long, value_name = "LOGIN")]
         tailscale_user: Option<String>,
-        /// The name of this computer in Tailscale, such as mac.tail1234.ts.net. Remembered, too
+        /// The name of this computer in Tailscale, such as mac.tail1234.ts.net, if --tailscale does
+        /// not find the right one. Remembered, too
         #[arg(long, value_name = "NAME")]
         tailscale_host: Option<String>,
         /// Remove all devices that can use the page, and end
@@ -188,6 +204,8 @@ fn run(cli: Cli) -> Result<()> {
         }
         Some(Action::Web {
             port,
+            tailscale,
+            tailscale_port,
             tailscale_user,
             tailscale_host,
             forget_devices,
@@ -200,6 +218,8 @@ fn run(cli: Cli) -> Result<()> {
             drop(connect(&paths)?);
             let options = choreographer_web::Options {
                 port,
+                tailscale,
+                tailscale_port,
                 tailscale_user,
                 tailscale_host,
             };
