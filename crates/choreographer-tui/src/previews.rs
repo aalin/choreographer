@@ -5,7 +5,8 @@
 //! An image is only drawn when the terminal has it, and until then its place is free.
 
 use crate::graphics::{self, Pixels, Used};
-use choreographer_core::image::MAX_BYTES;
+use choreographer_client::images::Draft;
+use choreographer_core::image::{Image, MAX_BYTES};
 use image::{DynamicImage, ImageDecoder, ImageReader, Limits, metadata::Orientation};
 use ratatui::backend::WindowSize;
 use std::cell::{Cell, RefCell};
@@ -19,9 +20,10 @@ use std::sync::{Arc, Weak};
 use std::thread;
 use std::time::Duration;
 
-/// The largest preview, in cells.
-const COLUMNS: u16 = 30;
-const ROWS: u16 = 8;
+/// The largest preview, in columns and rows.
+const LARGEST: (u16, u16) = (30, 8);
+/// The largest one in the message box, where the text needs the space.
+pub const LARGEST_DRAFT: (u16, u16) = (16, 4);
 /// In a pane that is narrower, there are only names.
 const NARROWEST: usize = 4;
 /// Larger images show only their name. Photos of phones have up to 48 million pixels.
@@ -38,6 +40,36 @@ const CELL: (u16, u16) = (8, 16);
 /// The name of the threads that read images. If one of them panics, the TUI goes on.
 pub const LOADER: &str = "previews";
 
+/// Whose file a preview shows. The two never share anything, also if the files have the same name.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub enum Source {
+    /// The name of a file in the directory for the images of the project. It comes from the daemon.
+    Project(String),
+    /// The path of an image that is not sent yet. This client has made it.
+    Draft(PathBuf),
+}
+
+impl Source {
+    fn largest(&self) -> (u16, u16) {
+        match self {
+            Self::Project(_) => LARGEST,
+            Self::Draft(_) => LARGEST_DRAFT,
+        }
+    }
+}
+
+impl From<&Image> for Source {
+    fn from(image: &Image) -> Self {
+        Self::Project(image.file.clone())
+    }
+}
+
+impl From<&Draft> for Source {
+    fn from(draft: &Draft) -> Self {
+        Self::Draft(draft.path().into())
+    }
+}
+
 /// How large a preview is.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct Fit {
@@ -50,19 +82,24 @@ pub struct Fit {
 
 impl Fit {
     /// Makes an image so small that it fits, but never larger than it is.
-    fn new((width, height): (u32, u32), cell: (u16, u16), room: usize) -> Option<Self> {
+    fn new(
+        (width, height): (u32, u32),
+        cell: (u16, u16),
+        largest: (u16, u16),
+        room: usize,
+    ) -> Option<Self> {
         if width == 0 || height == 0 || room < NARROWEST {
             return None;
         }
-        let columns = room.min(COLUMNS.into()) as u16;
+        let columns = room.min(largest.0.into()) as u16;
         let most = |cells: u16, pixels: u16| f64::from(u32::from(cells) * u32::from(pixels));
-        let (right, bottom) = (most(columns, cell.0), most(ROWS, cell.1));
+        let (right, bottom) = (most(columns, cell.0), most(largest.1, cell.1));
         let scale = (right / f64::from(width)).min(bottom / f64::from(height));
         let scaled = |length: u32| (f64::from(length) * scale.min(1.0)).round().max(1.0) as u32;
         let (width, height) = (scaled(width), scaled(height));
         Some(Self {
             columns: (width.div_ceil(cell.0.into()) as u16).min(columns),
-            rows: (height.div_ceil(cell.1.into()) as u16).min(ROWS),
+            rows: (height.div_ceil(cell.1.into()) as u16).min(largest.1),
             width,
             height,
         })
@@ -70,7 +107,7 @@ impl Fit {
 }
 
 /// A preview of a file in one size.
-type Key = (String, Fit);
+type Key = (Source, Fit);
 
 /// Something for the thread that decodes.
 #[derive(Debug)]
@@ -111,9 +148,9 @@ pub struct Previews {
     /// Where the images of the project are.
     directory: RefCell<Option<PathBuf>>,
     cell: Cell<Option<(u16, u16)>>,
-    /// The sizes of the images in pixels. Nothing for those that only show their name. The names of
-    /// the files are made of their content, so this never changes.
-    sizes: RefCell<HashMap<String, Option<(u32, u32)>>>,
+    /// The sizes of the images in pixels. Nothing for those that only show their name. A file
+    /// never gets another content, so this never changes.
+    sizes: RefCell<HashMap<Source, Option<(u32, u32)>>>,
     previews: RefCell<HashMap<Key, Preview>>,
     /// What the current drawing is near to.
     near: RefCell<Vec<Key>>,
@@ -162,25 +199,33 @@ impl Previews {
         (path.parent() == Some(&directory) && path.is_file()).then_some(path)
     }
 
+    fn path_of(&self, source: &Source) -> Option<PathBuf> {
+        match source {
+            Source::Project(file) => self.path(file),
+            Source::Draft(path) => path.is_file().then(|| path.clone()),
+        }
+    }
+
     /// How large the preview of an image is in a text with this width. Nothing if there is only a
     /// name. This is known before the image is loaded, so that the text does not move. Only the
     /// start of the file is read for it, and only once.
-    pub fn fit(&self, file: &str, room: usize) -> Option<Fit> {
+    pub fn fit(&self, source: &Source, room: usize) -> Option<Fit> {
         if !self.is_supported.get() {
             return None;
         }
-        let known = self.sizes.borrow().get(file).copied();
+        let known = self.sizes.borrow().get(source).copied();
         let size = known.unwrap_or_else(|| {
             // A mistake in a decoder ends only this thread, and not the TUI.
             let read = |path: PathBuf| {
                 let thread = thread::Builder::new().name(LOADER.into());
                 thread.spawn(move || size(&path)).ok()?.join().ok()?
             };
-            let size = self.path(file).and_then(read);
-            self.sizes.borrow_mut().insert(file.into(), size);
+            let size = self.path_of(source).and_then(read);
+            self.sizes.borrow_mut().insert(source.clone(), size);
             size
         });
-        Fit::new(size?, self.cell.get().unwrap_or(CELL), room)
+        let cell = self.cell.get().unwrap_or(CELL);
+        Fit::new(size?, cell, source.largest(), room)
     }
 
     pub fn start_frame(&self) {
@@ -188,14 +233,14 @@ impl Previews {
     }
 
     /// The number of a preview that the terminal has.
-    pub fn number(&self, file: &str, fit: Fit) -> Option<u8> {
+    pub fn number(&self, source: &Source, fit: Fit) -> Option<u8> {
         let previews = self.previews.borrow();
-        previews.get(&(file.to_owned(), fit))?.number
+        previews.get(&(source.clone(), fit))?.number
     }
 
     /// The preview is visible, or could soon be.
-    pub fn is_near(&self, file: &str, fit: Fit) {
-        self.near.borrow_mut().push((file.into(), fit));
+    pub fn is_near(&self, source: &Source, fit: Fit) {
+        self.near.borrow_mut().push((source.clone(), fit));
     }
 
     /// Ends a drawing. Returns what removes the images that are far away now from the terminal, and
@@ -210,7 +255,7 @@ impl Previews {
                 preview.seen = drawing;
                 continue;
             }
-            let Some(path) = self.path(&key.0) else {
+            let Some(path) = self.path_of(&key.0) else {
                 // It was there when its size was read.
                 self.sizes.borrow_mut().insert(key.0, None);
                 continue;

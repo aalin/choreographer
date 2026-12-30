@@ -146,6 +146,11 @@ impl Draft {
         &self.0.name
     }
 
+    /// Where the copy is. No other draft of this client ever has the same path.
+    pub fn path(&self) -> &Path {
+        &self.0.path
+    }
+
     /// Leaves the file to the daemon, which may not have copied it yet when this client ends.
     pub fn keep(&self) {
         self.0.is_kept.store(true, Ordering::Relaxed);

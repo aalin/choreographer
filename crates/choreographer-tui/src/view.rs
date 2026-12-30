@@ -1,6 +1,7 @@
 //! Drawing the TUI.
 
 mod approach;
+mod attached;
 mod board;
 mod borders;
 mod chat;
@@ -629,15 +630,16 @@ fn form_title(app: &App, form: &Form) -> String {
 /// How much of an area a form needs. What it is about stays visible, if there is room.
 fn form_height(app: &App, form: &Form, has_focus: bool, area: Rect) -> u16 {
     let width = area.width.saturating_sub(2);
-    let rows = form.editor.height(width) + image_rows(form, width).len();
-    let rows = rows as u16;
     // The box in which the user writes needs the space more.
     let most = if has_focus || app.form.is_none() {
         area.height * 2 / 5
     } else {
         0
     };
-    rows.saturating_add(2).min(most.max(3)).min(area.height)
+    let most = most.max(3).min(area.height);
+    let text = form.editor.height(width);
+    let rows = attached::height(app, form, width, most.saturating_sub(2), text) as u16;
+    rows.saturating_add(2).min(most)
 }
 
 /// Draws a text box. Only the one with the focus has a cursor and a strong edge and title.
@@ -706,7 +708,7 @@ fn draw_form(frame: &mut Frame<'_>, app: &App, form: &Form, has_focus: bool, are
     }
     // The cursor cannot be cut off at the edge of the screen.
     let is_moving = form.purpose == Purpose::Message && app.panes.is_moving(Pane::Planner);
-    let inner = draw_images(frame, app, form, has_focus, inner);
+    let inner = attached::draw(frame, app, form, has_focus, inner);
     let (first, count) = form.editor.draw(frame, inner, has_cursor && !is_moving);
     let (kind, scrolled) = match has_focus {
         true => (Area::Form, Scrolled::Form),
@@ -719,66 +721,6 @@ fn draw_form(frame: &mut Frame<'_>, app: &App, form: &Form, has_focus: bool, are
         let line = Rect::new(inner.x, area.bottom() - 1, inner.width, 1);
         draw_hints(frame, app, &hints, line, Target::Typed);
     }
-}
-
-/// The images of a message side by side, as many as fit into each row.
-fn image_rows(form: &Form, width: u16) -> Vec<Vec<(usize, String)>> {
-    /// Enough to recognize a name, and there can be ten.
-    const LONGEST: usize = 40;
-    let width = usize::from(width);
-    let mut rows: Vec<Vec<_>> = Vec::new();
-    let mut used = 0;
-    for (index, image) in form.images.iter().enumerate() {
-        let start = format!("[image {}: ", index + 1);
-        let room = LONGEST.min(width).saturating_sub(start.len() + 3);
-        let text = format!("{start}{} \u{2717}]", cut(image.name(), room));
-        let needed = Span::raw(&text).width() + 1;
-        match rows.last_mut().filter(|_| used + needed <= width + 1) {
-            Some(row) => row.push((index, text)),
-            None => {
-                used = 0;
-                rows.push(vec![(index, text)]);
-            }
-        }
-        used += needed;
-    }
-    rows
-}
-
-/// Draws the images of a message above its text, and returns what is left for the text. A click on
-/// an image removes it.
-fn draw_images(frame: &mut Frame<'_>, app: &App, form: &Form, has_focus: bool, area: Rect) -> Rect {
-    let rows = image_rows(form, area.width);
-    // The user has to see the text, too.
-    let height = rows.len().min(area.height.saturating_sub(1).into());
-    let [top, rest] =
-        Layout::vertical([Constraint::Length(height as u16), Constraint::Fill(1)]).areas(area);
-    let is_cut = height < rows.len();
-    let shown = if is_cut {
-        height.saturating_sub(1)
-    } else {
-        height
-    };
-    let mut hits = app.hits.borrow_mut();
-    for (line, row) in top.rows().zip(&rows[..shown]) {
-        let mut x = line.x;
-        for (index, text) in row {
-            let width = Span::raw(text).width() as u16;
-            let place = Rect::new(x, line.y, width, 1).intersection(line);
-            frame.render_widget(Span::from(text.as_str()).fg(theme::KEY), place);
-            if has_focus {
-                hits.add(place, Target::Image(*index));
-            }
-            x += width + 1;
-        }
-    }
-    if let Some(line) = top.rows().next_back().filter(|_| is_cut) {
-        let hidden: usize = rows[shown..].iter().map(Vec::len).sum();
-        let end = if hidden == 1 { "" } else { "s" };
-        let text = format!("+{hidden} image{end}");
-        frame.render_widget(text.fg(theme::SECONDARY), line);
-    }
-    rest
 }
 
 /// A text that decides about something has the color of the place for decisions.

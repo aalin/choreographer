@@ -71,6 +71,8 @@ pub enum Target {
     File(usize),
     /// Removes this image from the message that the user writes.
     Image(usize),
+    /// Opens this image of the message in the program of the system.
+    Preview(usize),
     /// Reads on in the notices, or asks whether their commands are allowed.
     Trust,
 }

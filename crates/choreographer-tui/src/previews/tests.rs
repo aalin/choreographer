@@ -3,12 +3,15 @@ use crate::animation::Animations;
 use crate::app::related::Row;
 use crate::app::tests::{opened, planned_work, press};
 use crate::app::{Action, App, Confirm, Message, Selection, View};
+use crate::form::{Form, Purpose};
 use crate::links::LinkBackend;
 use crate::mouse::Target;
 use crate::panes::Pane;
+use crate::pointer::Shape;
 use crate::theme;
 use crate::view;
 use crate::view::tests::{cells, click_at, sized};
+use choreographer_client::images::Draft;
 use choreographer_core::assignment::AssignmentState;
 use choreographer_core::image::{Image, ImageId};
 use choreographer_core::project::ProjectState;
@@ -122,7 +125,8 @@ fn find(app: &App, text: &str) -> (u16, u16) {
 
 #[test]
 fn a_preview_keeps_its_proportions_and_is_never_larger_than_the_image() {
-    let fit = |size, room| Fit::new(size, (8, 16), room).map(|fit| (fit.columns, fit.rows));
+    let fit =
+        |size, room| Fit::new(size, (8, 16), LARGEST, room).map(|fit| (fit.columns, fit.rows));
     for (size, room, expected) in [
         ((3000, 1000), 80, Some((30, 5))),
         ((1000, 3000), 80, Some((6, 8))),
@@ -143,7 +147,7 @@ fn all_formats_are_scaled() {
     for file in ["a.png", "a.jpg", "a.gif", "a.webp"] {
         write(temp.path(), file);
         let path = temp.path().join(file);
-        let fit = Fit::new(size(&path).unwrap(), (8, 16), 80).unwrap();
+        let fit = Fit::new(size(&path).unwrap(), (8, 16), LARGEST, 80).unwrap();
         let pixels = decode(&path, fit).unwrap();
         assert_eq!((pixels.width, pixels.height), (240, 120), "{file}");
         assert_eq!(pixels.rgba.len(), 240 * 120 * 4);
@@ -170,18 +174,30 @@ fn a_place_has_the_same_height_before_and_after_loading() {
     assert_eq!(settle(&app), "");
 }
 
+#[derive(Clone, Default)]
+struct Output(Rc<RefCell<Vec<u8>>>);
+impl Write for Output {
+    fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
+        self.0.borrow_mut().write(bytes)
+    }
+    fn flush(&mut self) -> io::Result<()> {
+        Ok(())
+    }
+}
+
+/// Every cell of a picture has the color that says which one it is.
+fn assert_colored(written: &str) {
+    assert!(written.contains('\u{10eeee}'));
+    let [_, r, g, b] = theme::link_number(graphics::color()).unwrap().to_be_bytes();
+    for (start, _) in written.match_indices('\u{10eeee}') {
+        let before = &written[..start];
+        let color = &before[before.rfind("38;2;").unwrap()..];
+        assert!(color.starts_with(&format!("38;2;{r};{g};{b}")), "{color:?}");
+    }
+}
+
 #[test]
 fn an_image_shares_a_message_with_a_link() {
-    #[derive(Clone, Default)]
-    struct Output(Rc<RefCell<Vec<u8>>>);
-    impl Write for Output {
-        fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
-            self.0.borrow_mut().write(bytes)
-        }
-        fn flush(&mut self) -> io::Result<()> {
-            Ok(())
-        }
-    }
     let text = "See [the docs](https://a.example/x)";
     let (temp, app) = chat(vec![message(1, text, vec![attached(1, "a.png")])]);
     write(temp.path(), "a.png");
@@ -201,12 +217,7 @@ fn an_image_shares_a_message_with_a_link() {
     assert_eq!(written.matches(";https://a.example/x\x1b\\").count(), 1);
     assert!(!written.contains("\x1b[58"), "a mark is no color");
     assert_eq!(written.matches('\u{10eeee}').count(), 30 * 8);
-    let [_, r, g, b] = theme::link_number(graphics::color()).unwrap().to_be_bytes();
-    for (start, _) in written.match_indices('\u{10eeee}') {
-        let before = &written[..start];
-        let color = &before[before.rfind("38;2;").unwrap()..];
-        assert!(color.starts_with(&format!("38;2;{r};{g};{b}")), "{color:?}");
-    }
+    assert_colored(&written);
     for row in 0..8 {
         assert!(written.contains(&graphics::placeholder(1, row, 29)));
     }
@@ -426,4 +437,153 @@ fn links_and_previews_work_while_their_message_appears() {
         }
     }
     assert_eq!(previews, 30 * 8);
+}
+
+/// Images of a message, whose files are in a directory of their own.
+fn drafts<const N: usize>(files: [&str; N]) -> (TempDir, [Draft; N]) {
+    let temp = tempfile::tempdir().unwrap();
+    let drafts = files.map(|file| {
+        write(temp.path(), file);
+        Draft::new(temp.path().join(file), file)
+    });
+    (temp, drafts)
+}
+
+fn write_message(app: &mut App, text: &str, images: &[Draft]) {
+    let mut form = Form::new(Purpose::Message, text);
+    form.images = images.to_vec();
+    app.form = Some(form);
+}
+
+/// The mark of the picture at a position, which says which one it is.
+fn picture(app: &App, (x, y): (u16, u16)) -> Option<char> {
+    let grid = cells(app, SIZE.0, SIZE.1);
+    let symbol = grid[usize::from(y)][usize::from(x)].symbol();
+    let is_picture = graphics::is_placeholder(symbol);
+    symbol.chars().last().filter(|_| is_picture)
+}
+
+#[test]
+fn a_draft_and_an_image_of_the_project_can_have_the_same_file_name() {
+    let (temp, mut app) = chat(vec![message(1, "Look", vec![attached(1, "1.png")])]);
+    let (_drafts, images) = drafts(["1.png"]);
+    let blue = RgbaImage::from_pixel(320, 160, Rgba([9, 9, 200, 255]));
+    blue.save(temp.path().join("1.png")).unwrap();
+    write_message(&mut app, "", &images);
+    assert_eq!(settle(&app).matches("a=T").count(), 2);
+    assert_eq!(rows(&app).len(), 8 + 4);
+
+    let previews = app.previews.previews.borrow();
+    let color = |source: Source| {
+        let mut all = previews.iter();
+        let (key, preview) = all.find(|(key, _)| key.0 == source).unwrap();
+        let State::Ready(pixels) = &preview.state else {
+            panic!("it is not loaded");
+        };
+        let first = [pixels.rgba[0], pixels.rgba[1], pixels.rgba[2]];
+        (first, key.1.columns, key.1.rows)
+    };
+    assert_eq!(color(Source::from(&images[0])), ([200, 9, 9], 16, 4));
+    let sent = Source::from(&attached(1, "1.png"));
+    assert_eq!(color(sent), ([9, 9, 200], 30, 8));
+}
+
+#[test]
+fn images_of_the_message_are_side_by_side_and_keep_their_previews() {
+    let (_temp, mut app) = chat(Vec::new());
+    let (_drafts, images) = drafts(["a.png", "b.png"]);
+    write_message(&mut app, "Look", &images);
+    let before = others(&app);
+    assert!(rows(&app).is_empty());
+    settle(&app);
+    assert_eq!(others(&app), before, "nothing moves");
+    let first = find(&app, "[image 1: a");
+    let second = find(&app, "[image 2: b");
+    assert_eq!(first.1, second.1);
+    let above = |(x, y): (u16, u16)| (x, y - 1);
+    let kept = picture(&app, above(second)).unwrap();
+    assert_ne!(picture(&app, above(first)), Some(kept));
+    assert_eq!(rows(&app).len(), 4);
+
+    assert_eq!(click_at(&mut app, first.0, first.1), []);
+    let written = settle(&app);
+    assert_eq!(written.matches("a=d,d=I").count(), 1);
+    assert!(!written.contains("a=T"), "the other one is still there");
+    let left = find(&app, "[image 1: b.png \u{2717}]");
+    assert_eq!(picture(&app, above(left)), Some(kept));
+
+    // Without the focus, it is still there. When the message is gone, it is not.
+    app.drafts.extend(app.form.take());
+    assert_eq!(settle(&app), "");
+    assert_eq!(rows(&app).len(), 4);
+    app.drafts.clear();
+    assert!(settle(&app).contains("a=d,d=I"));
+}
+
+#[test]
+fn a_low_pane_shows_only_the_names_above_the_text() {
+    let (_temp, mut app) = chat(Vec::new());
+    let (_drafts, images) = drafts(["a.png"]);
+    write_message(&mut app, "one\ntwo\nthree\nfour\nfive\nsix", &images);
+    settle(&app);
+    let shown = |app: &App, height: u16| {
+        let grid = cells(app, SIZE.0, height);
+        let cells = grid.iter().flatten();
+        let pictures = cells.filter(|cell| graphics::is_placeholder(cell.symbol()));
+        let pictures = pictures.count();
+        let screen = sized(app, SIZE.0, height);
+        let lines = ["one", "two", "three", "four", "five", "six"];
+        let lines = lines.iter().filter(|line| screen.contains(*line)).count();
+        assert!(screen.contains("[image 1: a.png \u{2717}]"), "{screen}");
+        (pictures, lines)
+    };
+    let mut changes = 0;
+    let mut had_preview = false;
+    for height in 16..=SIZE.1 {
+        let with = shown(&app, height);
+        let has_preview = with.0 > 0;
+        if has_preview {
+            assert_eq!(with.0, 16 * 4);
+            assert!(with.1 >= 3, "{with:?} at {height}");
+        } else {
+            app.previews.is_supported.set(false);
+            assert_eq!(shown(&app, height), with, "as without previews");
+            app.previews.support();
+        }
+        changes += usize::from(has_preview != had_preview);
+        had_preview = has_preview;
+    }
+    assert!(had_preview);
+    assert_eq!(changes, 1);
+}
+
+#[test]
+fn a_click_on_a_preview_in_the_message_box_opens_the_image() {
+    let (_temp, mut app) = chat(Vec::new());
+    let (_drafts, images) = drafts(["a.png"]);
+    write_message(&mut app, "Look", &images);
+    settle(&app);
+    let (x, y) = rows(&app)[0];
+    app.point((x, y).into());
+    sized(&app, SIZE.0, SIZE.1);
+    assert_eq!(app.pointer.shape(), Shape::Hand);
+    let open = Action::OpenImage {
+        path: images[0].path().into(),
+        name: "a.png".into(),
+    };
+    assert_eq!(click_at(&mut app, x + 15, y + 3), [open]);
+    let form = app.form.as_ref().unwrap();
+    assert_eq!((form.text().as_str(), form.images.len()), ("Look", 1));
+
+    // The picture keeps its color below the mouse, although it is no link.
+    let output = Output::default();
+    let backend = LinkBackend::new(output.clone(), app.markdown.links().clone());
+    let viewport = Viewport::Fixed(Rect::new(0, 0, SIZE.0, SIZE.1));
+    let mut terminal = Terminal::with_options(backend, TerminalOptions { viewport }).unwrap();
+    terminal.draw(|frame| view::draw(frame, &app)).unwrap();
+    assert_colored(&String::from_utf8(output.0.borrow().clone()).unwrap());
+
+    let (x, y) = find(&app, "[image 1: a.png");
+    assert_eq!(click_at(&mut app, x, y), []);
+    assert!(app.form.as_ref().unwrap().images.is_empty());
 }

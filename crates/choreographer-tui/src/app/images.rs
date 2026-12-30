@@ -7,6 +7,7 @@ use crate::panes::Pane;
 use choreographer_core::graph::{Progress, TaskId};
 use choreographer_core::image::{Image, ImageId, MAX_IMAGES};
 use choreographer_core::protocol::Command;
+use std::path::PathBuf;
 
 /// What an image is added to.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -145,8 +146,23 @@ impl App {
 
     /// Opens an image in the program of the system.
     pub(super) fn open_image(&mut self, image: &Image) -> Vec<Action> {
-        let name = image.name.clone();
-        if let Some(path) = self.previews.path(&image.file) {
+        let path = self.previews.path(&image.file);
+        self.open_file(path, image.name.clone())
+    }
+
+    /// Opens an image of the message that the user writes. The text box stays as it is.
+    pub(super) fn open_draft(&mut self, index: usize) -> Vec<Action> {
+        let form = self.form.as_ref();
+        let Some(image) = form.and_then(|form| form.images.get(index)) else {
+            return Vec::new();
+        };
+        let path = image.path().to_owned();
+        let name = image.name().to_owned();
+        self.open_file(path.is_file().then_some(path), name)
+    }
+
+    fn open_file(&mut self, path: Option<PathBuf>, name: String) -> Vec<Action> {
+        if let Some(path) = path {
             return vec![Action::OpenImage { path, name }];
         }
         self.notice = Some(format!("The file of {name} is not there any more"));
