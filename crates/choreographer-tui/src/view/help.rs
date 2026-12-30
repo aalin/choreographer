@@ -534,6 +534,7 @@ const KEYS: [(&str, &[(&str, &str)]); 12] = [
                 "\u{2191} \u{2193}, [ or ]",
                 "move by line or by file, like in a review. You can comment when it is finished",
             ),
+            ("f", "list the changed files, to jump to one"),
             (
                 "\u{258c}",
                 "new since you last looked. It goes away when you leave the view and come back",
@@ -552,6 +553,12 @@ const KEYS: [(&str, &[(&str, &str)]); 12] = [
                 "previous or next file, when the details have the focus",
             ),
             ("[ or ]", "the same, from every pane"),
+            (
+                "f",
+                "list the changed files, with the functions and types that were added (+), \
+                 changed (~) or removed (-) in Rust, Ruby, Python, JavaScript and TypeScript. \
+                 enter or a click jumps there, and esc goes back",
+            ),
             ("c", "comment on the line"),
             (
                 "r",

@@ -76,6 +76,10 @@ impl App {
     pub(super) fn changes_key(&mut self, key: KeyCode) -> bool {
         let has_focus = self.panes.focused() == Pane::Details;
         let forward = match key {
+            KeyCode::Char('f') => {
+                self.open_files();
+                return true;
+            }
             KeyCode::Char(']') => true,
             KeyCode::Char('[') => false,
             KeyCode::Right | KeyCode::Char('l') if has_focus => true,
@@ -86,6 +90,15 @@ impl App {
             reviewing.move_to_file(forward);
         }
         true
+    }
+
+    /// The same as [`Self::shown_diff`], to read it.
+    pub fn diff(&self) -> Option<&Reviewing> {
+        match self.view() {
+            View::SoFar => self.so_far.shown().map(|shown| &shown.reviewing),
+            View::Review => self.reviewing(),
+            _ => None,
+        }
     }
 
     /// The diff that the middle pane shows, of finished or unfinished work.

@@ -4,10 +4,12 @@
 //! from anybody and can be broken, so [`highlight`] gives up when a text is too long or takes too
 //! much time.
 
+mod definitions;
 mod guard;
 mod language;
 mod parse;
 
+pub use definitions::{Definition, DefinitionKind};
 pub use language::Language;
 use std::ops::Range;
 use std::sync::mpsc;
@@ -15,6 +17,8 @@ use std::time::Duration;
 
 /// Longer texts are not parsed, in bytes. Below it, a text needs some milliseconds.
 pub const MAX_TEXT: usize = 100_000;
+/// The same for [`definitions`]. It matters most in long files, and nobody waits for it.
+pub const MAX_DEFINITIONS_TEXT: usize = 1_000_000;
 /// Longer lines have no tokens, in bytes. They were mostly written by a program.
 pub const MAX_LINE: usize = 2_000;
 /// Broken code can take much longer than usual, so parsing it stops after this time.
@@ -22,6 +26,9 @@ pub const MAX_TIME: Duration = Duration::from_millis(50 * SLOWNESS);
 /// Nobody waits longer than this. The parser only sometimes looks at the time, and a few signs that
 /// make no sense can keep it busy for seconds until then.
 pub const MAX_WAIT: Duration = Duration::from_millis(250 * SLOWNESS);
+/// The same as [`MAX_TIME`] and [`MAX_WAIT`] for [`definitions`].
+const DEFINITIONS_TIME: Duration = Duration::from_millis(1_000 * SLOWNESS);
+const DEFINITIONS_WAIT: Duration = Duration::from_millis(2_000 * SLOWNESS);
 /// Without optimization, the grammars need much longer. Tests also run while the computer is busy.
 const SLOWNESS: u64 = if cfg!(debug_assertions) { 20 } else { 1 };
 
@@ -64,6 +71,19 @@ pub fn highlight_part(language: Language, text: &str) -> Option<Lines> {
     find(language, text, language.enclosures(), MAX_TIME)
 }
 
+/// Finds the functions, methods and types of a complete text, in the order in which they start.
+/// Broken code can have fewer. Returns nothing if that would take too long, or for a language in
+/// which it does not know them, see [`Language::has_definitions`].
+pub fn definitions(language: Language, text: &str) -> Option<Vec<Definition>> {
+    if text.len() > MAX_DEFINITIONS_TEXT || !language.has_definitions() {
+        return None;
+    }
+    let (time, wait) = (DEFINITIONS_TIME, DEFINITIONS_WAIT);
+    in_time(language, text, time, wait, move |text, limit| {
+        definitions::definitions(language, text, limit)
+    })
+}
+
 fn find(
     language: Language,
     text: &str,
@@ -73,18 +93,36 @@ fn find(
     if text.len() > MAX_TEXT {
         return None;
     }
+    in_time(
+        language,
+        text,
+        time,
+        MAX_WAIT.max(time),
+        move |text, limit| {
+            let tokens = parse::tokens(language, text, enclosures, limit)?;
+            Some(by_line(text, &tokens))
+        },
+    )
+}
+
+/// Does something with a text in a thread, and gives up when it takes too long.
+fn in_time<T: Send + 'static>(
+    language: Language,
+    text: &str,
+    time: Duration,
+    wait: Duration,
+    work: impl FnOnce(&str, &parse::Limit) -> Option<T> + Send + 'static,
+) -> Option<T> {
     // Loading a language takes time only once, so it does not count.
     language.load();
     let (sender, receiver) = mpsc::channel();
     let text = text.to_owned();
     let work = move || {
-        let limit = parse::Limit::new(time);
-        let tokens = parse::tokens(language, &text, enclosures, &limit);
         // Nobody may wait for it any more.
-        let _ = sender.send(tokens.map(|tokens| by_line(&text, &tokens)));
+        let _ = sender.send(work(&text, &parse::Limit::new(time)));
     };
     std::thread::Builder::new().spawn(work).ok()?;
-    receiver.recv_timeout(MAX_WAIT.max(time)).ok()?
+    receiver.recv_timeout(wait).ok()?
 }
 
 fn by_line(text: &str, tokens: &[Token]) -> Lines {

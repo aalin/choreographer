@@ -67,6 +67,7 @@ use ratatui::crossterm::terminal::{
     BeginSynchronizedUpdate, Clear, ClearType, EndSynchronizedUpdate,
 };
 use ratatui::layout::Position;
+use review::outline::Outline;
 use std::collections::VecDeque;
 use std::io;
 use std::path::PathBuf;
@@ -376,6 +377,22 @@ fn run_in(paths: &Paths, client: Client, mut app: App, notifier: &mut Notifier) 
                     if reads_usage {
                         app.spent.requested(sent);
                     }
+                }
+                Action::FindFunctions {
+                    assignment,
+                    commit,
+                    diff,
+                    files,
+                } => {
+                    let outbox = outbox.clone();
+                    thread::spawn(move || {
+                        let message = Message::Functions {
+                            assignment,
+                            commit,
+                            outline: Outline::new(&diff, &files),
+                        };
+                        let _ = outbox.send(Input::Message(Box::new(message)));
+                    });
                 }
                 Action::Open(address) => {
                     let address = address.as_str().to_owned();

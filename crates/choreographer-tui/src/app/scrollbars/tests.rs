@@ -174,6 +174,11 @@ fn views() -> Vec<(Scrolled, App, &'static str, &'static str)> {
     press(&mut app, 'P');
     views.push((Scrolled::Ready, app, "Line 1.", "Line 40."));
 
+    let files = (1..=60).map(|id| format!("diff --git a/File{id}. b/File{id}.\n"));
+    let mut app = review_of(files.collect());
+    press(&mut app, 'f');
+    views.push((Scrolled::Files, app, "File1.", "File60."));
+
     let mut app = opened(ProjectState::Active, &[]);
     press(&mut app, 'm');
     app.update(Message::Paste(numbered(40)));

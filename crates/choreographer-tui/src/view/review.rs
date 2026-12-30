@@ -1,7 +1,7 @@
 //! Finished work, and the user's comments on it.
 
 use super::code::mark;
-use super::{UNSENT, cut, draw_recorded, draw_scrollbar, from_edge, wrap, wrap_lines};
+use super::{UNSENT, cut, draw_recorded, draw_scrollbar, from_edge, style, wrap, wrap_lines};
 use crate::app::App;
 use crate::app::scrollbars::Scrolled;
 use crate::form::Purpose;
@@ -11,6 +11,7 @@ use crate::selection::{Region, decoration, left_out};
 use crate::theme;
 use choreographer_core::assignment::Fit;
 use ratatui::Frame;
+use ratatui::crossterm::event::KeyCode;
 use ratatui::layout::{Constraint, Layout, Rect};
 use ratatui::style::{Style, Stylize};
 use ratatui::text::{Line, Span};
@@ -21,6 +22,8 @@ use std::collections::BTreeMap;
 const MARGIN: usize = 8;
 /// How many rows above and below the cursor are checked for their height. It is more than a page.
 const NEAR: usize = 12;
+/// Below this width, the name of the file needs all of the line.
+const MIN_WITH_BUTTON: u16 = 30;
 /// Marks what the user has not seen before.
 pub const NEW: &str = "\u{258c}";
 
@@ -35,15 +38,44 @@ pub fn draw_review(frame: &mut Frame<'_>, app: &App, reviewing: &Reviewing, area
     .areas(area);
     frame.render_widget(Paragraph::new(about_fit), fit);
     // Always a line, so that the text does not jump at the first file.
-    let file = reviewing.file(reviewing.cursor);
-    let title = cut(file.unwrap_or("Summary and checks"), area.width as usize);
-    frame.render_widget(Line::from(title.fg(theme::HEADING)), top);
+    draw_place(frame, app, reviewing, "Summary and checks", top);
     let drafts = app.unsent_about(reviewing.review.assignment);
     let drafts = drafts.filter_map(|draft| match draft.purpose {
         Purpose::Comment { row, .. } => Some((row, draft.text())),
         _ => None,
     });
     draw_changes(frame, app, reviewing, &drafts.collect(), inner);
+}
+
+/// Names the file and the function of the cursor, with the button that lists all of them.
+pub fn draw_place(
+    frame: &mut Frame<'_>,
+    app: &App,
+    reviewing: &Reviewing,
+    before_files: &str,
+    area: Rect,
+) {
+    let button = Line::from(style::action("f", "files"));
+    let has_files = reviewing.rows.iter().any(|row| row.kind == Kind::File);
+    let size = match area.width >= MIN_WITH_BUTTON && has_files {
+        true => button.width() as u16,
+        false => 0,
+    };
+    let [names, place] =
+        Layout::horizontal([Constraint::Fill(1), Constraint::Length(size)]).areas(area);
+    let width = usize::from(names.width);
+    let file = reviewing.file(reviewing.cursor).unwrap_or(before_files);
+    let mut line = vec![cut(file, width).fg(theme::HEADING)];
+    if let Some(function) = reviewing.function(reviewing.cursor) {
+        let left = width.saturating_sub(line[0].width());
+        line.push(cut(&format!("  {function}"), left).fg(theme::TEXT));
+    }
+    frame.render_widget(Line::from(line), names);
+    if !place.is_empty() {
+        frame.render_widget(button, place);
+        let key = KeyCode::Char('f').into();
+        app.hits.borrow_mut().add(place, Target::Key(key));
+    }
 }
 
 /// Draws the rows. `drafts` are the unsent comments by row.

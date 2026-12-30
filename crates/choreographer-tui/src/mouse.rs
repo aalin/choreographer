@@ -67,6 +67,8 @@ pub enum Target {
     Model(usize),
     /// Keeps the color theme in this row of the list.
     Theme(usize),
+    /// Goes to the file or function in this row of the list.
+    File(usize),
     /// Removes this image from the message that the user writes.
     Image(usize),
     /// Reads on in the notices, or asks whether their commands are allowed.
@@ -100,6 +102,8 @@ pub enum Area {
     Ready,
     /// The list of the color themes.
     Themes,
+    /// The list of the changed files.
+    Files,
 }
 
 /// A button that must not react to a click that was meant for what was there before.

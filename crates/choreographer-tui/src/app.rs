@@ -3,6 +3,7 @@
 pub mod choosing;
 pub mod decision;
 pub mod dragging;
+mod files;
 pub mod finding;
 pub mod images;
 pub mod instructions;
@@ -21,6 +22,7 @@ pub mod usage;
 use self::choosing::{Asked, Choices};
 use self::decision::{After, Decided};
 use self::dragging::Dragging;
+use self::files::FileList;
 use self::finding::{Find, opens_find};
 use self::linked::Linked;
 use self::place::Place;
@@ -48,6 +50,7 @@ use crate::panes::{Columns, Pane, Panes};
 use crate::previews::Previews;
 use crate::pulse::Pulse;
 use crate::review::Reviewing;
+use crate::review::outline::Outline;
 use crate::rows::{Pages, Row};
 use crate::scroll::{Follow, Reading};
 use crate::selection::{Region, Released, STEP, Selecting};
@@ -57,7 +60,7 @@ use crate::so_far::Watched;
 use crate::usage::Spent;
 use choreographer_core::activity::{EntryId, What};
 use choreographer_core::assignment::{
-    Assignment, AssignmentId, AssignmentState, Fit, Question, Respondent,
+    Assignment, AssignmentId, AssignmentState, FileVersions, Fit, Question, Respondent,
 };
 use choreographer_core::graph::{
     Graph, Progress, Proposal, ProposalId, Readiness, Task, TaskId, listed,
@@ -105,6 +108,12 @@ pub enum Message {
     /// A pasted text that names no images, and why if it looks like it.
     PastedText(String, Option<String>),
     Images(images::Place, Arrived),
+    /// The functions in the diff of a review.
+    Functions {
+        assignment: AssignmentId,
+        commit: String,
+        outline: Outline,
+    },
     Server(ServerMessage),
     Connected,
     Disconnected,
@@ -137,6 +146,13 @@ pub enum Action {
     ReadClipboard(images::Place),
     /// Ask the terminal for the color of its background.
     AskBackground,
+    /// Find the functions in the files of a review. This takes too long for the thread that draws.
+    FindFunctions {
+        assignment: AssignmentId,
+        commit: String,
+        diff: String,
+        files: Vec<FileVersions>,
+    },
     Quit,
     /// Connect again, and start the daemon if `start` is set.
     Reconnect {
@@ -389,6 +405,8 @@ pub struct App {
     /// The color themes with the choice of the user, and the list to choose another one.
     pub themes: Themes,
     pub theme_list: Option<ThemeList>,
+    /// The list of the changed files. It covers a part of the diff.
+    pub files: Option<FileList>,
     /// What the user looked at in this session, the newest first.
     recent: Vec<Selection>,
     /// What the last drawing showed where.
@@ -503,6 +521,7 @@ impl App {
             ready: None,
             themes: Themes::default(),
             theme_list: None,
+            files: None,
             recent: Vec::new(),
             hits: RefCell::default(),
             pointer: Pointer::default(),
@@ -545,6 +564,7 @@ impl App {
         self.remember_selection();
         self.refresh_find();
         self.check_drag();
+        self.check_files();
         let shown = self.showing();
         if shown != self.shown {
             self.shown = shown;
@@ -589,6 +609,7 @@ impl App {
             // The answer to `Open` asks again.
             return Vec::new();
         }
+        commands.extend(self.ask_for_files());
         commands.into_iter().map(Action::Send).collect()
     }
 
@@ -623,6 +644,14 @@ impl App {
                 Vec::new()
             }
             Message::Images(place, arrived) => self.arrived(place, arrived),
+            Message::Functions {
+                assignment,
+                commit,
+                outline,
+            } => {
+                self.functions_found(assignment, &commit, outline);
+                Vec::new()
+            }
             Message::Server(ServerMessage::Event(event)) => {
                 self.event(event);
                 Vec::new()
@@ -671,6 +700,9 @@ impl App {
         }
         if self.theme_list.is_some() {
             return self.theme_key(key);
+        }
+        if self.files.is_some() {
+            return self.files_key(key);
         }
         // A question gets the keys first. The text box stays as it is.
         let writes = self.form.is_some() && self.confirming.is_none();
@@ -1146,6 +1178,7 @@ impl App {
         match key {
             KeyCode::Char(']') => reviewing.move_to_file(true),
             KeyCode::Char('[') => reviewing.move_to_file(false),
+            KeyCode::Char('f') => self.open_files(),
             KeyCode::Right | KeyCode::Char('l') if has_focus => reviewing.move_to_file(true),
             KeyCode::Left | KeyCode::Char('h') if has_focus => reviewing.move_to_file(false),
             KeyCode::Char('c') => {
@@ -1493,6 +1526,9 @@ impl App {
         if self.theme_list.is_some() {
             return self.theme_mouse(mouse);
         }
+        if self.files.is_some() {
+            return self.files_mouse(mouse);
+        }
         if self.ready.is_some() && self.confirming.is_none() {
             return self.ready_mouse(mouse);
         }
@@ -1762,7 +1798,8 @@ impl App {
                 | Area::FindText
                 | Area::Ready
                 | Area::Themes
-                | Area::Usage,
+                | Area::Usage
+                | Area::Files,
             )
             | None => {}
         }
@@ -1791,6 +1828,7 @@ impl App {
             | Target::Choice(_)
             | Target::Model(_)
             | Target::Theme(_)
+            | Target::File(_)
             | Target::Image(_)
             | Target::Newest
             | Target::Trust
@@ -1862,8 +1900,8 @@ impl App {
                 self.select_in_list(selection);
                 self.panes.show(Pane::Details);
             }
-            // The search and the list of themes handle the mouse themselves.
-            Target::Found(_) | Target::Theme(_) => {}
+            // The search and the lists of themes and files handle the mouse themselves.
+            Target::Found(_) | Target::Theme(_) | Target::File(_) => {}
             Target::Related(row) => self.follow_related(row),
             Target::Fold(entry) => {
                 self.details_follow.hold();
@@ -1929,7 +1967,12 @@ impl App {
             Some(Area::Pane(Pane::Details)) => self.scroll_details(y),
             // What covers everything else handles the mouse itself.
             Some(
-                Area::Pane(Pane::Tasks) | Area::Find | Area::FindText | Area::Ready | Area::Themes,
+                Area::Pane(Pane::Tasks)
+                | Area::Find
+                | Area::FindText
+                | Area::Ready
+                | Area::Themes
+                | Area::Files,
             )
             | None => {}
         }
@@ -2689,6 +2732,9 @@ impl App {
                 self.assignments = opened.assignments;
                 // Other work may be ready now, so only comments are worth keeping.
                 self.reviews.retain(|_, r| !r.comments.is_empty());
+                for reviewing in self.reviews.values_mut() {
+                    reviewing.has_asked = false;
+                }
                 self.requested = None;
                 self.check_reviews();
                 self.log = opened.history;
@@ -2762,6 +2808,7 @@ impl App {
                 }
             }
             Reply::Usage(spending) => self.spent.arrived(*spending, &self.zone),
+            Reply::Versions(versions) => return self.files_read(*versions),
             Reply::Promoted { has_moved, text } => self.promoted(has_moved, text),
             Reply::Hits { text, hits } => self.texts_found(text, hits),
             Reply::Found(whole) => self.text_read(whole),

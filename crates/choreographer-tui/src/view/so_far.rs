@@ -1,6 +1,6 @@
 //! What unfinished work has changed so far.
 
-use super::review::{NEW, draw_changes};
+use super::review::{NEW, draw_changes, draw_place};
 use super::{cut, draw_rows};
 use crate::app::App;
 use crate::review::{Kind, changed};
@@ -55,9 +55,7 @@ pub fn draw_so_far(frame: &mut Frame<'_>, app: &App, work: &Assignment, area: Re
     .areas(area);
     frame.render_widget(Paragraph::new(top), about);
     // The file of the cursor stays visible, like in a review.
-    if let Some(name) = reviewing.file(reviewing.cursor) {
-        frame.render_widget(Line::from(cut(name, width).fg(theme::HEADING)), file);
-    }
+    draw_place(frame, app, reviewing, "", file);
     draw_changes(frame, app, reviewing, &BTreeMap::new(), changes);
 }
 

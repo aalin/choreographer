@@ -2,10 +2,12 @@
 
 pub mod align;
 mod code;
+pub mod outline;
 
 use crate::markdown::visible_lines;
 use choreographer_core::assignment::Review;
 pub use code::{Code, Marks};
+use outline::Outline;
 use std::cell::{Cell, RefCell};
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -62,6 +64,10 @@ pub struct Reviewing {
     pub comments: BTreeMap<usize, String>,
     /// Rows with a mark, because the user has not seen them before.
     pub new: BTreeSet<usize>,
+    /// The functions and types of the changed files, when they are known.
+    outline: Option<Outline>,
+    /// The daemon was asked for the complete files.
+    pub has_asked: bool,
 }
 
 /// How many lines were changed.
@@ -133,6 +139,8 @@ impl Reviewing {
             height: Cell::new(0),
             comments: BTreeMap::new(),
             new: BTreeSet::new(),
+            outline: None,
+            has_asked: false,
         }
     }
 

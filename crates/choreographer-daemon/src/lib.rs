@@ -21,6 +21,7 @@ mod supervise;
 mod text;
 mod tokens;
 pub mod turns;
+mod versions;
 pub mod worktree;
 mod writing;
 

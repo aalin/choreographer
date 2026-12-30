@@ -69,7 +69,7 @@ pub fn tokens(
 
 /// Parses only the ranges, or everything if there are none. Returns nothing if it takes too long,
 /// or if the grammar cannot handle the text.
-fn parse(
+pub fn parse(
     grammar: &Grammar,
     text: &str,
     ranges: &[tree_sitter::Range],
@@ -118,7 +118,7 @@ impl Limit {
         }
     }
 
-    fn check(&self) -> ControlFlow<()> {
+    pub fn check(&self) -> ControlFlow<()> {
         let checks = self.checks.get() + 1;
         self.checks.set(checks);
         if checks > Self::MIN_CHECKS && Instant::now() >= self.deadline {

@@ -378,3 +378,137 @@ fn normal_code_passes_the_guard() {
     let python = "class A:\n    def b(self):\n        return self\n".repeat(200);
     assert!(guard::python(&python));
 }
+
+/// Each definition with its detail and its lines.
+fn defined(language: Language, text: &str) -> Vec<std::string::String> {
+    let definitions = definitions(language, text).unwrap();
+    let lines = definitions.into_iter().map(|one| {
+        let detail = one
+            .detail
+            .map_or_else(std::string::String::new, |d| format!(" ({d})"));
+        format!("{}{detail} {}-{}", one.name, one.first, one.last)
+    });
+    lines.collect()
+}
+
+#[test]
+fn definitions_have_their_surroundings_and_what_is_above() {
+    let rust = "use a::b;\n\n/// Doc.\n#[derive(Debug)]\nstruct App<T>(T);\n\nimpl<T> App<T> {\n    \
+        const A: u8 = 1;\n    /// Doc.\n    ///\n    fn new() {\n        fn inner() {}\n    }\n}\n\
+        impl Drop for App<u8> {\n    fn drop(&mut self) {}\n}\nmod tests {\n    #[test]\n    \
+        fn it_works() {}\n}\nlet a = 1; // trailing\nmacro_rules! m { () => {} }";
+    let ruby = "module Shop\n  # Doc.\n  class Graph\n    # Doc.\n    def add(a)\n    end\n\n    \
+        def self.load; end\n    class << self\n      def make; end\n    end\n  end\nend";
+    let python = "class Graph:\n    # Doc.\n    @cached\n    def add(self):\n        \
+        def inner():\n            pass\n        return inner\n\ndef free(): pass";
+    let script = "/** Doc. */\nexport class Graph {\n  /** Doc. */\n  add(a) {\n    \
+        function inner() {}\n  }\n  get size() { return 1 }\n}\n// Doc.\nconst load = () => {\n};\n\
+        const api = {\n  save() {},\n};";
+    let typed = "export interface Shape { area(): number }\nnamespace Draw {\n  /** Doc. */\n  \
+        export abstract class Pen {\n    @log\n    write(a: string): void {}\n  }\n}\n\
+        type Id = string;\nenum Color { Red }";
+    let expected_typed = [
+        "Shape 1-1",
+        "Shape.area 1-1",
+        "Draw.Pen 3-7",
+        "Draw.Pen.write 5-6",
+        "Id 9-9",
+        "Color 10-10",
+    ];
+    let examples: [(Language, &str, &[&str]); 6] = [
+        (
+            Language::Rust,
+            rust,
+            &[
+                "App 3-5",
+                "impl App<T> 7-14",
+                "App::new 9-13",
+                "App::new::inner 12-12",
+                "impl Drop for App<u8> 15-17",
+                "App::drop (Drop) 16-16",
+                "tests::it_works 19-20",
+                "m! 23-23",
+            ],
+        ),
+        (
+            Language::Ruby,
+            ruby,
+            &[
+                "Shop 1-13",
+                "Shop::Graph 2-12",
+                "Shop::Graph#add 4-6",
+                "Shop::Graph.load 8-8",
+                "Shop::Graph.make 10-10",
+            ],
+        ),
+        (
+            Language::Python,
+            python,
+            &[
+                "Graph 1-7",
+                "Graph.add 2-7",
+                "Graph.add.inner 5-6",
+                "free 9-9",
+            ],
+        ),
+        (
+            Language::JavaScript,
+            script,
+            &[
+                "Graph 1-8",
+                "Graph.add 3-6",
+                "Graph.add.inner 5-5",
+                "Graph.size (get) 7-7",
+                "load 9-11",
+                "api.save 13-13",
+            ],
+        ),
+        (Language::TypeScript, typed, &expected_typed),
+        (Language::Tsx, typed, &expected_typed),
+    ];
+    for (language, text, expected) in examples {
+        assert_eq!(defined(language, text), expected, "{language:?}");
+    }
+    assert_eq!(definitions(Language::Toml, "a = 1"), None);
+}
+
+#[test]
+fn definitions_survive_broken_code() {
+    let broken = "fn first() {}\n\nfn broken( {{{ \"\n\nfn last() {}";
+    assert!(defined(Language::Rust, broken).contains(&"first 1-1".to_owned()));
+    // Deep code neither ends the program nor needs very much memory.
+    let deep = "def a():\n".repeat(3) + &"fn a() { ".repeat(2_000);
+    for language in [
+        Language::Rust,
+        Language::Ruby,
+        Language::Python,
+        Language::JavaScript,
+        Language::TypeScript,
+    ] {
+        let found = definitions(language, &deep).unwrap_or_default();
+        assert!(found.iter().all(|one| one.name.len() < 500));
+    }
+}
+
+/// Prints how long the largest files of this project take. Run it with `--release --ignored
+/// --nocapture`.
+#[test]
+#[ignore = "it only measures"]
+fn how_long_definitions_take() {
+    for file in [
+        "choreographer-tui/src/app.rs",
+        "choreographer/tests/workers.rs",
+    ] {
+        let path = format!("{}/../{file}", env!("CARGO_MANIFEST_DIR"));
+        let text = std::fs::read_to_string(path).unwrap();
+        for _ in 0..4 {
+            let start = Instant::now();
+            let count = definitions(Language::Rust, &text).unwrap().len();
+            println!(
+                "{file}: {} bytes, {count} in {:?}",
+                text.len(),
+                start.elapsed()
+            );
+        }
+    }
+}

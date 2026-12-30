@@ -34,6 +34,8 @@ pub enum Scrolled {
     Options,
     Find,
     Ready,
+    /// The list of the changed files.
+    Files,
     /// The text box in which the user writes, and the unsent message to the planner.
     Form,
     Draft,
@@ -292,6 +294,7 @@ impl App {
                 }
             }
             Scrolled::Ready => self.show_ready_line(line),
+            Scrolled::Files => self.show_file_line(line),
             Scrolled::Form => {
                 if let Some(form) = &self.form {
                     form.editor.show_line(line);

@@ -15,7 +15,7 @@ All are in `crates/`.
 - `choreographer-core`: domain types, graph rules, scheduling and the protocol. No I/O.
 - `choreographer-daemon`: storage, processes, git, worktrees, settings, and the adapters for Claude Code and Codex.
 - `choreographer-client`: connects to the daemon and starts it, knows where files are (`paths.rs`), starts programs (`start.rs`).
-- `choreographer-syntax`: finds keywords, strings and so on in code. It knows no colors.
+- `choreographer-syntax`: finds keywords, strings and functions in code.
 - `choreographer-tui`: the terminal client.
 - `choreographer`: the binary with its commands (`main.rs`), the MCP server (`mcp.rs`) and the integration tests.
 

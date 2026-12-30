@@ -316,6 +316,14 @@ impl Server {
                 let result = self.promote(&path, &commit);
                 (self.state(), result)
             }
+            Command::ReadVersions {
+                assignment,
+                commit,
+                files,
+            } => {
+                let result = self.versions(assignment, commit, &files);
+                (self.state(), result)
+            }
             command => {
                 let mut state = self.state();
                 let result = state.execute(connection, command);
@@ -646,7 +654,9 @@ impl State {
                 };
                 Ok(Reply::Text { text })
             }
-            Command::Promote { .. } => unreachable!("it runs without the lock"),
+            Command::Promote { .. } | Command::ReadVersions { .. } => {
+                unreachable!("it runs without the lock")
+            }
             Command::Shutdown => {
                 info!("shutdown requested");
                 Ok(Reply::Done)

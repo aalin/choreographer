@@ -75,6 +75,19 @@ impl Language {
         Self::from_name(name.trim_end_matches(|c: char| c.is_ascii_digit() || c == '.'))
     }
 
+    /// Whether [`definitions`](crate::definitions) knows this language.
+    pub fn has_definitions(self) -> bool {
+        matches!(
+            self,
+            Self::JavaScript
+                | Self::Python
+                | Self::Ruby
+                | Self::Rust
+                | Self::TypeScript
+                | Self::Tsx
+        )
+    }
+
     /// What can start before the first line of a part, and where it ends.
     pub(crate) fn enclosures(self) -> &'static [(&'static str, &'static str)] {
         const COMMENT: (&str, &str) = ("/*", "*/");

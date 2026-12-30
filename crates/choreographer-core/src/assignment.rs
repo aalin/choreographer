@@ -368,6 +368,26 @@ pub struct Review {
     pub diff: String,
 }
 
+/// Complete files of a [`Review`], because its diff only has the lines around each change.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Versions {
+    pub assignment: AssignmentId,
+    pub commit: String,
+    pub files: Vec<FileVersions>,
+    /// Files that are too large, or no text.
+    pub left_out: Vec<String>,
+}
+
+/// A changed file before and after the work.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct FileVersions {
+    /// As in the diff. A renamed file has its new name.
+    pub path: String,
+    /// Nothing if there was none, or if git does not keep it, as for a merge.
+    pub old: Option<String>,
+    pub new: Option<String>,
+}
+
 /// The result of a command from `[checks]`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Check {

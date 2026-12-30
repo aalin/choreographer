@@ -121,6 +121,7 @@ impl App {
                 | Target::Related(_)
                 | Target::Fold(_)
                 | Target::Found(_)
+                | Target::File(_)
                 | Target::Theme(_) => Shape::Default,
                 _ => Shape::Hand,
             },

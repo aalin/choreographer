@@ -7,6 +7,7 @@ mod choice;
 mod code;
 mod decision;
 mod details;
+mod files;
 pub mod find;
 mod glide;
 mod graph;
@@ -169,6 +170,7 @@ fn draw_screen(frame: &mut Frame<'_>, app: &App) {
     ready::draw_ready(frame, app);
     find::draw_find(frame, app);
     themes::draw_themes(frame, app);
+    files::draw_files(frame, app);
     decision::draw_box(frame, app);
     app.hits.borrow_mut().add_links(frame.buffer_mut());
 }
@@ -979,7 +981,10 @@ fn key(name: &str) -> Option<KeyEvent> {
 
 /// Whether something above everything else gets the keys.
 fn is_covered(app: &App) -> bool {
-    let is_list = app.find.is_some() || app.ready.is_some() || app.theme_list.is_some();
+    let is_list = app.find.is_some()
+        || app.ready.is_some()
+        || app.theme_list.is_some()
+        || app.files.is_some();
     app.confirming.is_some() || is_list
 }
 
@@ -1047,6 +1052,9 @@ fn footer_message(app: &App, screen: Rect) -> (Vec<Line<'static>>, Vec<Hint>) {
         }
         None if app.theme_list.is_some() => {
             return quiet(" All keys go to the list. Closing it brings back your colors.");
+        }
+        None if app.files.is_some() => {
+            return quiet(" All keys go to the list. Closing it changes nothing.");
         }
         None if app.form.is_some() => {
             return quiet(" All keys go to the text box. It keeps your text when you leave it.");

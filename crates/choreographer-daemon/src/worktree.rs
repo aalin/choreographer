@@ -248,9 +248,55 @@ pub fn changed_files(project: &Path, base: &str, commit: &str) -> Result<Vec<Str
 }
 
 pub fn diff(project: &Path, base: &str, commit: &str) -> Result<String> {
+    run(
+        project,
+        &diff_args(base, commit, is_merge(project, commit)?),
+    )
+}
+
+fn is_merge(project: &Path, commit: &str) -> Result<bool> {
     let parents = run(project, &["rev-list", "--parents", "-1", commit])?;
-    let is_merge = parents.split(' ').count() > 2;
-    run(project, &diff_args(base, commit, is_merge))
+    Ok(parents.split(' ').count() > 2)
+}
+
+/// A file in the output of [`diff`], with its contents as git names them. The one before does not
+/// always exist.
+pub(crate) struct Blobs {
+    pub path: String,
+    pub old: String,
+    pub new: String,
+}
+
+/// The normal files that [`diff`] shows, without links and submodules.
+pub(crate) fn changed_blobs(project: &Path, base: &str, commit: &str) -> Result<Vec<Blobs>> {
+    let mut args = diff_args(base, commit, is_merge(project, commit)?);
+    args.extend(["--raw", "-z", "--no-abbrev"]);
+    let text = run(project, &args)?;
+    let mut parts = text.split('\0');
+    let mut files = Vec::new();
+    while let Some(part) = parts.next() {
+        // Such as `:100644 100644 <old> <new> M`, and then the path, or both of a renamed file.
+        let Some((_, about)) = part.split_once(':') else {
+            continue;
+        };
+        let about: Vec<_> = about.split(' ').collect();
+        let [old_mode, new_mode, old, new, status] = about[..] else {
+            continue;
+        };
+        let mut path = parts.next();
+        if status.starts_with(['R', 'C']) {
+            path = parts.next();
+        }
+        let is_file = |mode: &str| mode.starts_with("100") || mode == "000000";
+        if let Some(path) = path.filter(|_| is_file(old_mode) && is_file(new_mode)) {
+            files.push(Blobs {
+                path: path.to_owned(),
+                old: old.to_owned(),
+                new: new.to_owned(),
+            });
+        }
+    }
+    Ok(files)
 }
 
 /// How git shows the changes of work, whether it is finished or not.

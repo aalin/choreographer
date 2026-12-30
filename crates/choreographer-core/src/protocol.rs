@@ -5,7 +5,7 @@
 //! that the client sends [`Request`]s and the daemon sends [`ServerMessage`]s.
 
 use crate::activity::Entry;
-use crate::assignment::{Assignment, AssignmentId, Member, Outcome, Question, Review};
+use crate::assignment::{Assignment, AssignmentId, Member, Outcome, Question, Review, Versions};
 use crate::graph::{Edit, Graph, Progress, Proposal, ProposalId, Readiness, TaskId};
 use crate::image::{Image, ImageId, NewImage};
 use crate::limits::Limits;
@@ -97,6 +97,12 @@ pub enum Command {
     /// Read the changes that wait for a review.
     ReadReview {
         assignment: AssignmentId,
+    },
+    /// Read some of the changed files completely, as they are in the review of `commit`.
+    ReadVersions {
+        assignment: AssignmentId,
+        commit: String,
+        files: Vec<String>,
     },
     /// The client shows what this unfinished work has changed so far, or nothing of that kind any
     /// more. Until it says something else, it gets [`Event::SoFar`] at first and after changes.
@@ -391,6 +397,7 @@ pub enum Reply {
     Plan(Box<Plan>),
     Review(Box<Review>),
     Usage(Box<Spending>),
+    Versions(Box<Versions>),
     /// How a promote ended. If the main branch did not move, the text says why.
     Promoted {
         has_moved: bool,
