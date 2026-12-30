@@ -93,6 +93,11 @@ pub enum FromPage {
         work: AssignmentId,
         reason: String,
     },
+    /// Write to the planner.
+    TellPlanner {
+        project: ProjectId,
+        text: String,
+    },
 }
 
 /// A comment on a [`ChangedFile`] or one of its lines, named by their positions from 0.
@@ -174,6 +179,19 @@ pub enum ToPage {
         total: String,
         files: Vec<ChangedFile>,
     },
+    /// What is new in the conversation with the planner, after everything else of an open project.
+    /// It is one message, so that what the planner has written takes the place of the text that
+    /// has grown at the same moment.
+    Conversation {
+        /// All messages, or only those that are new or have changed.
+        messages: Vec<Message>,
+        is_all: bool,
+        /// The planner has started a turn with all messages up to this one.
+        read: i64,
+        /// What the planner does, if it works and writes nothing.
+        does: Option<String>,
+        writing: Writing,
+    },
     /// The daemon did what was asked. What follows from it comes through the live connection.
     Done {},
     NoDaemon {
@@ -183,6 +201,66 @@ pub enum ToPage {
     Failed {
         message: String,
     },
+}
+
+/// What the planner writes now. The text grows, so its first blocks rarely change.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+pub struct Writing {
+    /// How many blocks of what the page has stay. The others are replaced by `blocks`.
+    pub keep: usize,
+    pub blocks: Vec<Block>,
+}
+
+/// A message in the conversation with the planner. Later ones have a higher ID.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+pub struct Message {
+    pub id: i64,
+    pub from: Author,
+    /// Milliseconds since the Unix epoch.
+    pub at: i64,
+    /// Empty if the message asks something.
+    pub text: Vec<Block>,
+    /// What the planner asks with this message. The question has the ID of the message.
+    pub asks: Vec<Asked>,
+    /// The question that this message answers, if that is not the message before it.
+    pub answers: Option<String>,
+    /// The names of its images.
+    pub images: Vec<String>,
+    /// The planner was interrupted while it wrote this.
+    pub is_unfinished: bool,
+    /// What the user wrote, so that the page recognises what it has sent.
+    pub source: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+#[serde(tag = "type", rename_all = "snake_case")]
+pub enum Author {
+    User {},
+    Planner {},
+    /// An agent that the user connected.
+    Agent {},
+    /// The daemon reports something. The symbol says how it went.
+    Report {
+        symbol: String,
+    },
+}
+
+/// One of the questions in a message, in short. [`OpenQuestion`] has everything.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+pub struct Asked {
+    pub text: Vec<Block>,
+    pub options: Vec<AskedOption>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+pub struct AskedOption {
+    pub title: Vec<Block>,
+    pub is_recommended: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

@@ -3,6 +3,7 @@
 
 import { useEffect, useLayoutEffect, useReducer, useState } from "preact/hooks";
 import { NotPaired, request, send } from "./api";
+import { Conversation } from "./conversation";
 import { keep, known } from "./known";
 import type {
   Live,
@@ -71,9 +72,10 @@ export function useLive(
   project: ProjectId | null,
   isShown: boolean,
   onNotPaired: () => void,
-): [Connection, Heard] {
+): [Connection, Heard, Conversation] {
   const [connection, setConnection] = useState<Connection>("connecting");
   const [heard, hear] = useReducer(add, project, (project): Heard => known(project));
+  const [conversation] = useState(() => new Conversation());
   // From now on it is only what was known last, also while a finger pulls it into view.
   useLayoutEffect(() => {
     setConnection("connecting");
@@ -81,7 +83,9 @@ export function useLive(
   }, [project, isShown]);
   useEffect(() => {
     if (!isShown) return;
-    return connect(project, hear, (connection) => {
+    const onMessage = (message: ToPage) =>
+      message.type === "conversation" ? conversation.hear(message) : hear(message);
+    return connect(project, onMessage, (connection) => {
       setConnection(connection);
       if (connection === "not_paired") onNotPaired();
     });
@@ -90,7 +94,7 @@ export function useLive(
   useEffect(() => {
     if (last?.type === "project" || last?.type === "projects") keep(project, heard);
   }, [heard]);
-  return [connection, heard];
+  return [connection, heard, conversation];
 }
 
 /** Stays connected until the device is not paired any more, or until the result is called. */

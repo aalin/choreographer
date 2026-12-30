@@ -124,6 +124,11 @@
   text-align: center;
 }
 
+.works {
+  margin-left: 0.3rem;
+  color: var(--planner-text);
+}
+
 /* Only what was known last. */
 .old {
   border: 1px dashed var(--quiet);

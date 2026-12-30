@@ -1,0 +1,258 @@
+//! The conversation with the planner, as the page shows it. A page gets all messages once, and then
+//! only what is new. The text that the planner writes grows many times each second.
+
+use crate::markdown::{self, is_unsafe};
+use crate::messages::{Asked, AskedOption, Author, Message, ToPage, Writing};
+use choreographer_core::doing::doing;
+use choreographer_core::project::{Project, ProjectState};
+use choreographer_core::protocol::{ChatMessage, Event, Opened, PlannerNow, Speaker};
+use choreographer_core::question::{Part, title};
+use choreographer_core::report;
+use std::collections::BTreeMap;
+use std::path::PathBuf;
+use std::sync::Arc;
+
+/// As many as the daemon sends at first.
+const MAX_MESSAGES: usize = 200;
+/// What the planner does is one line. Commands can be very long.
+const MAX_DOING: usize = 200;
+
+/// What this keeps of the conversation: first from [`Opened`], and then from the events.
+pub struct Kept {
+    path: PathBuf,
+    state: ProjectState,
+    is_planning: bool,
+    messages: Vec<Arc<Message>>,
+    /// The titles of the questions by the ID of their messages, because an answer says what it is
+    /// about.
+    titles: BTreeMap<i64, String>,
+    read: i64,
+    now: Option<PlannerNow>,
+    /// What the planner has written of a message that is not complete.
+    writing: String,
+}
+
+/// The conversation at one moment. A copy costs little, because it shares the messages.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Chat {
+    /// Oldest first.
+    messages: Vec<Arc<Message>>,
+    read: i64,
+    does: Option<String>,
+    writing: String,
+}
+
+impl Kept {
+    /// Takes the conversation out of `opened`.
+    pub fn new(opened: &mut Opened) -> Self {
+        let mut kept = Self {
+            path: PathBuf::new(),
+            state: opened.project.state,
+            is_planning: false,
+            messages: Vec::new(),
+            titles: BTreeMap::new(),
+            read: opened.planner_read.unwrap_or(0),
+            now: opened.planner_now.take(),
+            writing: std::mem::take(&mut opened.planner_text),
+        };
+        for message in std::mem::take(&mut opened.chat) {
+            kept.add(&message);
+        }
+        kept.project_changed(&opened.project);
+        kept
+    }
+
+    /// Returns whether the conversation has changed.
+    pub fn apply(&mut self, event: &Event) -> bool {
+        match event {
+            Event::ProjectChanged { project } => self.project_changed(project),
+            Event::Chat { message } => {
+                let is_known = self.messages.iter().any(|known| known.id == message.id);
+                if !is_known && message.speaker == Speaker::Planner && message.asks.is_empty() {
+                    // It takes the place of the text that has grown until now.
+                    self.stops();
+                }
+                self.add(message);
+            }
+            Event::PlannerRead { message } => self.read = self.read.max(*message),
+            Event::PlannerNow { now } => self.now = Some(now.clone()),
+            Event::PlannerText { from, text } => {
+                // Without this place, the whole text arrives later anyway.
+                if !self.writing.is_char_boundary(*from) {
+                    return false;
+                }
+                self.writing.truncate(*from);
+                self.writing.push_str(text);
+            }
+            _ => return false,
+        }
+        true
+    }
+
+    /// Nothing for a stopped project, as with its tasks.
+    pub fn shown(&self) -> Option<Chat> {
+        if self.state == ProjectState::Stopped {
+            return None;
+        }
+        let writes = !self.writing.is_empty();
+        let now = self.now.as_ref().filter(|_| self.is_planning && !writes);
+        Some(Chat {
+            messages: self.messages.clone(),
+            read: self.read,
+            does: now.map(|now| match &now.running {
+                Some(line) => cut(&doing(line, &self.path), MAX_DOING),
+                None => "Thinking".into(),
+            }),
+            writing: self.writing.clone(),
+        })
+    }
+
+    fn project_changed(&mut self, project: &Project) {
+        self.path.clone_from(&project.path);
+        self.state = project.state;
+        self.is_planning = project.planning;
+        if !project.planning {
+            self.stops();
+        }
+    }
+
+    /// The planner has written its message, or ended its turn.
+    fn stops(&mut self) {
+        self.now = None;
+        self.writing.clear();
+    }
+
+    /// Adds a new message, or the new state of one.
+    fn add(&mut self, message: &ChatMessage) {
+        if !message.asks.is_empty() {
+            self.titles.insert(message.id, title(&message.asks));
+        }
+        let place = self.messages.partition_point(|one| one.id < message.id);
+        let shown = Arc::new(self.shown_message(message, place));
+        match self.messages.get_mut(place) {
+            Some(known) if known.id == message.id => *known = shown,
+            // It is older than what the daemon sent, so it would leave a gap.
+            Some(_) => {}
+            None => self.messages.push(shown),
+        }
+        let excess = self.messages.len().saturating_sub(MAX_MESSAGES);
+        self.messages.drain(..excess);
+    }
+
+    /// `place` is how many messages are before it.
+    fn shown_message(&self, message: &ChatMessage, place: usize) -> Message {
+        let from = match message.speaker {
+            Speaker::User => Author::User {},
+            Speaker::Planner => Author::Planner {},
+            Speaker::Mcp => Author::Agent {},
+            Speaker::Event => {
+                let outcome = report::outcome(message.text.lines().next().unwrap_or_default());
+                let symbol = outcome.map_or("\u{b7}", |outcome| outcome.symbol).into();
+                Author::Report { symbol }
+            }
+        };
+        let is_report = message.speaker == Speaker::Event;
+        let text = match message.speaker {
+            Speaker::Event => markdown::plain(report::short(&message.text, cut)),
+            _ if message.asks.is_empty() => markdown::parse(&message.text),
+            _ => Vec::new(),
+        };
+        let is_user = message.speaker == Speaker::User;
+        let is_own = is_user && message.closes.is_none();
+        Message {
+            id: message.id,
+            from,
+            at: message.at,
+            text,
+            asks: message.asks.iter().map(asked).collect(),
+            answers: message
+                .closes
+                .filter(|_| !is_report)
+                .and_then(|question| self.title_for_answer(question.0, place)),
+            images: message
+                .images
+                .iter()
+                .map(|one| cut(&one.name, 100))
+                .collect(),
+            is_unfinished: message.is_unfinished,
+            source: is_own.then(|| message.text.clone()),
+        }
+    }
+
+    /// Nothing if the answer directly follows its question, because that is clear.
+    fn title_for_answer(&self, question: i64, place: usize) -> Option<String> {
+        let mut before = self.messages[..place].iter().rev();
+        let last = before.find(|one| !matches!(one.from, Author::Report { .. }));
+        if last.is_some_and(|last| last.id == question) {
+            return None;
+        }
+        let title = self.titles.get(&question);
+        Some(title.map_or("an earlier question".into(), |title| cut(title, 100)))
+    }
+}
+
+impl Chat {
+    /// What a page does not have yet, if this is the last that it got.
+    pub fn new_since(&self, last: Option<&Self>) -> ToPage {
+        let blocks = markdown::parse(&self.writing);
+        let had = last.map(|last| markdown::parse(&last.writing));
+        let same = had.iter().flatten().zip(&blocks);
+        let keep = same.take_while(|(old, new)| old == new).count();
+        let writing = Writing {
+            keep,
+            blocks: blocks.into_iter().skip(keep).collect(),
+        };
+        // If it has missed too much, the newest messages do not follow the ones that it has.
+        let newest = last.and_then(|last| last.messages.last());
+        let goes_on = last.filter(|_| {
+            newest.is_none_or(|newest| self.messages.iter().any(|one| one.id == newest.id))
+        });
+        let is_new = |one: &&Arc<Message>| {
+            goes_on.is_none_or(|last| {
+                let place = last.messages.binary_search_by_key(&one.id, |old| old.id);
+                place.map_or(true, |place| last.messages[place] != **one)
+            })
+        };
+        let messages = self.messages.iter().filter(is_new);
+        ToPage::Conversation {
+            messages: messages.map(|one| (**one).clone()).collect(),
+            is_all: goes_on.is_none(),
+            read: self.read,
+            does: self.does.clone(),
+            writing,
+        }
+    }
+
+    /// Whether the other one has the same, apart from the text that the planner writes.
+    pub fn differs_only_in_text(&self, other: &Self) -> bool {
+        self.messages == other.messages
+            && self.read == other.read
+            && self.does == other.does
+            && self.writing != other.writing
+    }
+}
+
+/// The question in short, with the titles of its options.
+fn asked(part: &Part) -> Asked {
+    let options = part.options.iter().map(|option| AskedOption {
+        title: markdown::parse(&option.title),
+        is_recommended: option.recommendation.is_some(),
+    });
+    Asked {
+        text: markdown::parse(&part.question),
+        options: options.collect(),
+    }
+}
+
+/// One line with at most so many characters.
+fn cut(text: &str, length: usize) -> String {
+    let text = text.replace(|c| c == '\n' || is_unsafe(c), " ");
+    if text.chars().count() <= length {
+        return text;
+    }
+    let start: String = text.chars().take(length.saturating_sub(1)).collect();
+    format!("{start}\u{2026}")
+}
+
+#[cfg(test)]
+mod tests;

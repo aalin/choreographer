@@ -7,6 +7,7 @@ import { Notice } from "./notice";
 import { type Count, Place } from "./places";
 import * as styles from "./project.module.css";
 import { PlanSheet } from "./plan";
+import { PlannerPage } from "./planner";
 import { QuestionSheet } from "./question";
 import { ReviewSheet } from "./review";
 import { addressOf, type Route } from "./route";
@@ -28,6 +29,8 @@ type Props = {
   route: Route;
   /** How many decisions wait. Nothing if nobody knows it. */
   onCount: (count: Count | undefined) => void;
+  /** Whether the planner works now, as far as anybody knows. */
+  onPlanning: (isPlanning: boolean) => void;
   onNotPaired: () => void;
 };
 
@@ -35,8 +38,8 @@ type Props = {
  * One project, and the sheet above it if the address names one: both share the live connection. The
  * server opens the project once the user has arrived, and keeps it open when this page is gone.
  */
-export function ProjectPage({ id, isOpen, isShown, route, onCount, onNotPaired }: Props) {
-  const [connection, heard] = useLive(id, isShown, onNotPaired);
+export function ProjectPage({ id, isOpen, isShown, route, onCount, onPlanning, onNotPaired }: Props) {
+  const [connection, heard, conversation] = useLive(id, isShown, onNotPaired);
   const { project, overview } = heard;
   const now = status(connection, heard);
   const isCurrent = now[0] === "good";
@@ -46,10 +49,13 @@ export function ProjectPage({ id, isOpen, isShown, route, onCount, onNotPaired }
   const count = isRunning && overview ? cards.filter(({ result }) => !result).length : undefined;
   useEffect(() => onCount(count === undefined ? undefined : { number: count, isCurrent }), [count, isCurrent]);
   const map = useRef<HTMLDivElement>(null);
-  const [sheet, frame] = useSheet(route, { project: id }, now);
+  const isPlanning = isCurrent && !!project?.planning;
+  useEffect(() => onPlanning(isPlanning), [isPlanning]);
+  const { isPlanner } = route;
+  const [sheet, frame] = useSheet(route, { project: id, isPlanner }, now);
   return (
     <>
-      <Place isCurrent={isOpen}>
+      <Place isCurrent={isOpen && !isPlanner}>
         <main class={styles.page}>
           <header class={styles.title}>
             <h1>{project ? nameOf(project) : "Project"}</h1>
@@ -71,6 +77,9 @@ export function ProjectPage({ id, isOpen, isShown, route, onCount, onNotPaired }
             onSwipe={({ about }) => about && map.current && showStop(map.current, about)}
           />
         </main>
+      </Place>
+      <Place isCurrent={isOpen && !!isPlanner}>
+        <PlannerPage {...{ id, project, conversation }} questions={heard.questions} status={now} />
       </Place>
       {project && sheet?.question && (
         <QuestionSheet

@@ -1,0 +1,180 @@
+// The conversation with the planner, a place of its own beside the plan.
+
+import { useEffect, useLayoutEffect, useMemo, useRef } from "preact/hooks";
+import type { Conversation } from "./conversation";
+import { Dots } from "./dots";
+import { useFollowing } from "./following";
+import { useKeyboard } from "./keyboard";
+import { Growing, OnItsWay, Said } from "./message";
+import { Notice } from "./notice";
+import { notIn, outboxOf } from "./outbox";
+import * as styles from "./planner.module.css";
+import * as titles from "./project.module.css";
+import { RunButton } from "./run-button";
+import { TalkShape } from "./shapes";
+import * as states from "./states.module.css";
+import { COLORS, nameOf, type Status } from "./status";
+import { useStore } from "./store";
+import type { Message, OpenQuestion, Project, ProjectId } from "./types";
+import { Write } from "./write";
+
+type Props = {
+  id: ProjectId;
+  project: Project | undefined;
+  conversation: Conversation;
+  questions: OpenQuestion[] | undefined;
+  status: Status;
+};
+
+/** Messages of one side belong together if there is less time between them. */
+const GROUP = 5 * 60 * 1000;
+
+const dayOf = (at: number) => new Date(at).toDateString();
+
+/** Such as "Today" or "Mon 28 December". */
+function dayName(at: number): string {
+  const [day, now] = [new Date(at), new Date()];
+  if (dayOf(at) === now.toDateString()) return "Today";
+  if (dayOf(at) === new Date(now.getFullYear(), now.getMonth(), now.getDate() - 1).toDateString()) {
+    return "Yesterday";
+  }
+  const year = day.getFullYear() === now.getFullYear() ? undefined : "numeric";
+  const name = day.toLocaleDateString("en-GB", { weekday: "short", day: "numeric", month: "long", year });
+  return name.replace(",", "");
+}
+
+/** Whether this message begins a group, after the last one. */
+function isFirst(last: Message | undefined, from: string, at: number): boolean {
+  return last?.from.type !== from || at - last.at >= GROUP || dayOf(last.at) !== dayOf(at);
+}
+
+export function PlannerPage({ id, project, conversation, questions, status }: Props) {
+  const outbox = outboxOf(id);
+  useStore(conversation);
+  useStore(outbox);
+  const { messages, read, does, writing } = conversation;
+  const isCurrent = status[0] === "good";
+  // What has just arrived is never there twice, not even for a moment.
+  const told = useMemo(() => notIn(messages ?? [], outbox.told), [messages, outbox.told]);
+  useEffect(() => outbox.settle(messages ?? []), [messages, outbox.told]);
+
+  const page = useRef<HTMLElement>(null);
+  const list = useRef<HTMLDivElement>(null);
+  const content = useRef<HTMLDivElement>(null);
+  const field = useRef<HTMLTextAreaElement>(null);
+  useKeyboard(page);
+  const [isAtEnd, toEnd] = useFollowing(list, content);
+  /** The newest message when the user was last at the end. */
+  const seen = useRef(0);
+  const last = messages?.at(-1);
+  useLayoutEffect(() => {
+    if (isAtEnd) seen.current = last?.id ?? 0;
+  }, [isAtEnd, last]);
+  const isNew = ({ id, from }: Message) => id > seen.current && (from.type === "planner" || from.type === "agent");
+  const hasNew = !isAtEnd && (writing.length > 0 || !!messages?.some(isNew));
+
+  const isStopped = project?.state === "stopped";
+  // They stay the same while the planner writes, so its text costs the same after 200 messages.
+  const said = useMemo(
+    () => messages && <Messages {...{ project: id, messages, questions, read }} hasLater={told.length > 0} />,
+    [messages, questions, read, told.length > 0],
+  );
+  const isEmpty = messages?.length === 0 && told.length === 0 && writing.length === 0;
+
+  return (
+    <main ref={page} class={styles.page}>
+      <header class={titles.title}>
+        <h1>Planner</h1>
+        <p class={`${titles.state} ${COLORS.quiet}`}>
+          {project && status[0] !== "quiet" ? nameOf(project) : status[1]}
+        </p>
+        {project && (isStopped || project.state === "paused") && (
+          <RunButton project={project} isCurrent={isCurrent} />
+        )}
+        <div class={titles.notice}><Notice status={status} /></div>
+      </header>
+      <div class={styles.middle}>
+        <div ref={list} class={`${styles.list} ${isCurrent ? "" : states.old}`}>
+          <div ref={content} class={styles.content}>
+            {isStopped && <p class={styles.hint}>This project is stopped. Start it to talk to the planner.</p>}
+            {!isStopped && !messages && (isCurrent || status[0] === "quiet") && <TalkShape />}
+            {!isStopped && isEmpty && !does && (
+              <p class={styles.hint}>
+                Tell the planner what you want to build or change, and it plans the tasks for it.
+              </p>
+            )}
+            {!isStopped && said}
+            {!isStopped && told.map((one, index) => (
+              <OnItsWay
+                key={`told ${one.key}`}
+                told={one}
+                isFirst={index === 0 && isFirst(last, "user", one.at)}
+                onTakeBack={() => {
+                  outbox.takeBack(one.key);
+                  field.current?.focus();
+                }}
+              />
+            ))}
+            {!isStopped && writing.length > 0 && (
+              <Growing blocks={writing} isFirst={told.length > 0 || isFirst(last, "planner", Date.now())} />
+            )}
+            {!isStopped && isCurrent && does && (
+              <p class={styles.does} role="status"><Dots /><span>{does}</span></p>
+            )}
+          </div>
+        </div>
+        {hasNew && <button class={styles.newest} type="button" onClick={toEnd}>↓ New messages</button>}
+      </div>
+      {project && !isStopped && (
+        <Write
+          {...{ project, outbox, field }}
+          isCurrent={isCurrent && !!messages}
+          onSend={() => {
+            outbox.tell(last?.id ?? 0);
+            toEnd();
+          }}
+        />
+      )}
+    </main>
+  );
+}
+
+type MessagesProps = {
+  project: ProjectId;
+  messages: Message[];
+  questions: OpenQuestion[] | undefined;
+  read: number;
+  /** The user has sent something that is not in the conversation yet. */
+  hasLater: boolean;
+};
+
+function Messages({ project, messages, questions, read, hasLater }: MessagesProps) {
+  const open = new Set(questions?.filter(({ work }) => work === null).map(({ id }) => id));
+  const lastOwn = messages.filter(({ from }) => from.type === "user").at(-1)?.id;
+  /** For the older ones it is clear. */
+  const stateOf = ({ id, from }: Message) => {
+    if (from.type !== "user") return undefined;
+    if (id > read) return "✓ Sent";
+    return id === lastOwn && !hasLater ? "✓✓ Read" : undefined;
+  };
+  return (
+    <>
+      {messages.map((message, index) => {
+        const last = messages[index - 1];
+        const startsDay = !last || dayOf(last.at) !== dayOf(message.at);
+        const said = (
+          <Said
+            key={message.id}
+            project={project}
+            message={message}
+            isFirst={isFirst(last, message.from.type, message.at)}
+            isOpen={message.asks.length > 0 && open.has(message.id)}
+            state={stateOf(message)}
+          />
+        );
+        if (!startsDay) return said;
+        return [<h2 key={`day ${message.id}`} class={styles.day}>{dayName(message.at)}</h2>, said];
+      })}
+    </>
+  );
+}

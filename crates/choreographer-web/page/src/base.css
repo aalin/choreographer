@@ -14,6 +14,7 @@
   --edge: light-dark(#1b2250, #16182a);
   --rail: light-dark(#a9b4d9, #485081);
   --accent: light-dark(#2b46b8, #9db4ff);
+  --planner-text: light-dark(#6a35c2, #c9b0ff);
   --shade: light-dark(rgb(27 34 80 / 0.28), rgb(0 0 0 / 0.6));
   /* Areas have the same colors in light and dark, with dark signs and texts on them. */
   --you: #ff9e64;

@@ -30,7 +30,7 @@ All are in `crates/`.
 - **Button:** draw it with the styles in `view/style.rs` and record its place with `app.hits.borrow_mut().add(area, Target::...)`. `Target` is in `mouse.rs`, and `App::activate` does what a click means. `Target::Key` does the same as a key.
 - **Question before an action:** `Confirm` and `App::confirmed` in `app.rs`, drawn by `view/decision.rs`.
 - **View in the middle pane:** `View` with `View::name`, `App::views` and `App::show_view` in `app.rs`, then `draw_details` in `view/details.rs`. `View::SoFar` shows all places.
-- **Other parts of the screen:** `view/status.rs` (top), `view/plan.rs` (tasks, with `app/finished.rs`), `view/chat.rs` (conversations, state in `app/conversation.rs`), `view/ideas.rs`, `view/board.rs`, `view/usage.rs` (tokens), `view/graph.rs` (picture: `view/picture.rs`, `picture/`), `view/review.rs`, `view/opening.rs`, `view/output.rs`, `view/find.rs` (search). Their state is in similar modules, or in `app/`.
+- **Other parts:** `view/status.rs` (top), `view/plan.rs` (tasks, with `app/finished.rs`), `view/chat.rs` (conversations, state in `app/conversation.rs`), `view/ideas.rs`, `view/board.rs`, `view/usage.rs` (tokens), `view/graph.rs` (picture: `view/picture.rs`, `picture/`), `view/review.rs`, `view/opening.rs`, `view/output.rs`, `view/find.rs` (search). Their state is in similar modules, or in `app/`.
 - **Colors of states:** `view/state.rs`. **Text boxes:** `Purpose` in `form.rs`, `App::submit`, `own_editor.rs`.
 - **Colors:** `theme.rs`. Themes: `theme/`, `app/themes.rs`, `view/themes.rs`. **Help:** `view/help/`, `app/help.rs`. **Movement:** `animation.rs`, with `slide.rs` (panes), `glide.rs` (cards of the board), `appearing.rs` (messages), `bars.rs`, `signs.rs` (running agents) and `pulse.rs`. **Markdown:** `markdown.rs`. **Image previews:** `previews.rs` and `graphics.rs`. **Wheel:** `wheel.rs`.
 - **What arrives from the daemon:** `App::event` for events, `App::response` for replies.
@@ -38,7 +38,7 @@ All are in `crates/`.
 ### Web page (`crates/choreographer-web`)
 
 - **Page:** `page/src/app.tsx`, connection: `live.ts`. Touch: `finger.ts`, `motion.ts`. Styles: `<component>.module.css`, `base.css`. After changes (and of Rust types): `bin/build-web`. Never edit `page/dist`, `types.ts`. Offline: `page/worker/`, `unreached.tsx`. Icons: `bin/build-icons`.
-- **Project:** `src/overview.rs`, `review.rs`. **Requests:** `FromPage` in `messages.rs`, carried out in `server.rs`. **Protection:** `guard.rs`, `devices.rs`. **`--tailscale`:** `tailscale.rs`.
+- **Project:** `src/overview.rs`, `review.rs`. **Conversation:** `src/chat.rs`, `planner.tsx`. **Requests:** `FromPage` in `messages.rs`, then `server.rs`. **Protection:** `guard.rs`, `devices.rs`. **`--tailscale`:** `tailscale.rs`.
 
 ### Between client and daemon
 

@@ -1,0 +1,122 @@
+// One message in the conversation with the planner.
+
+import type { ComponentChildren } from "preact";
+import { PageLink } from "./links";
+import { Markdown } from "./markdown";
+import * as styles from "./message.module.css";
+import type { Told } from "./outbox";
+import { colorOf } from "./status";
+import type { Block, Message, ProjectId } from "./types";
+
+const NAMES = { user: "You", planner: "Planner", agent: "Connected agent" };
+
+const timeOf = (at: number) =>
+  new Date(at).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" });
+
+type BubbleProps = {
+  from: keyof typeof NAMES;
+  at?: number;
+  /** The first of several that follow each other has the name and the time. */
+  isFirst: boolean;
+  /** Below the bubble: how far it has come. */
+  foot?: ComponentChildren;
+  children: ComponentChildren;
+};
+
+function Bubble({ from, at, isFirst, foot, children }: BubbleProps) {
+  return (
+    <div class={`${styles.message} ${from === "user" ? styles.you : ""} ${isFirst ? styles.first : ""}`}>
+      <div class={styles.bubble}>
+        {isFirst && <p class={styles.name}>{NAMES[from]} {at !== undefined && <time>{timeOf(at)}</time>}</p>}
+        {children}
+      </div>
+      {foot && <div class={styles.foot}>{foot}</div>}
+    </div>
+  );
+}
+
+type SaidProps = {
+  project: ProjectId;
+  message: Message;
+  isFirst: boolean;
+  /** Its question still waits for the user. */
+  isOpen: boolean;
+  /** Such as "✓ Sent". */
+  state?: string;
+};
+
+export function Said({ project, message, isFirst, isOpen, state }: SaidProps) {
+  const { from, at, text, asks, answers, images } = message;
+  if (from.type === "report") {
+    return (
+      <div class={styles.report}>
+        <span class={colorOf(from.symbol)}>{from.symbol}</span>
+        <Markdown blocks={text} />
+        <time>{timeOf(at)}</time>
+      </div>
+    );
+  }
+  return (
+    <Bubble from={from.type} at={at} isFirst={isFirst} foot={state}>
+      {answers && <p class={styles.about}>To: {answers}</p>}
+      {text.length > 0 && <Markdown blocks={text} />}
+      {asks.map((part, index) => (
+        <div key={index} class={styles.part}>
+          {asks.length > 1 && <h2>Question {index + 1} of {asks.length}</h2>}
+          <Markdown blocks={part.text} />
+          <ol class={styles.options}>
+            {part.options.map((option, index) => (
+              <li key={index}>
+                <Markdown blocks={option.title} />
+                {option.is_recommended && <span class={styles.star}>★ Recommended</span>}
+              </li>
+            ))}
+          </ol>
+        </div>
+      ))}
+      {images.map((name, index) => <p key={index} class={styles.about}>Image: {name}</p>)}
+      {message.is_unfinished && <p class={styles.unfinished}>○ Not finished</p>}
+      {isOpen && (
+        <PageLink
+          class={styles.answer}
+          to={{ project, isPlanner: true, question: { work: null, id: message.id } }}
+        >
+          Answer
+        </PageLink>
+      )}
+    </Bubble>
+  );
+}
+
+/** A message on its way, or one that was not sent. */
+export function OnItsWay({ told, isFirst, onTakeBack }: {
+  told: Told;
+  isFirst: boolean;
+  onTakeBack: () => void;
+}) {
+  const { phase, text, at, problem } = told;
+  const again = <button class={styles.again} type="button" onClick={onTakeBack}>Write again</button>;
+  const foot = {
+    sending: "○ Sending",
+    sent: "✓ Sent",
+    failed: <><p class={styles.failed} role="alert">✗ Not sent: {problem}</p>{again}</>,
+    unknown: (
+      <>
+        <p class={styles.failed} role="alert">
+          ? No answer. Nobody knows whether it has arrived. If it has, it shows up here as sent.
+        </p>
+        {again}
+      </>
+    ),
+  };
+  return (
+    <Bubble from="user" at={at} isFirst={isFirst} foot={foot[phase]}>
+      <p class={`can-select ${styles.source}`}>{text}</p>
+    </Bubble>
+  );
+}
+
+/** What the planner writes now. It looks like the message that takes its place. */
+export function Growing({ blocks, isFirst }: { blocks: Block[]; isFirst: boolean }) {
+  return <Bubble from="planner" isFirst={isFirst}><Markdown blocks={blocks} /></Bubble>;
+}

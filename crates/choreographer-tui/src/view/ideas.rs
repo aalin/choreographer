@@ -7,7 +7,6 @@ use super::{
     Hint, SELECTED, UNSENT, chat, cut, draft, draw_background, draw_keys, draw_message,
     draw_scrollbar, draw_text, find::age, form_height, message_form, question, style, with_lead,
 };
-use crate::activity::short;
 use crate::app::App;
 use crate::app::choosing::{Asked, Kept};
 use crate::app::ideas::{Idea, Reading};
@@ -18,6 +17,7 @@ use crate::panes::GAP;
 use crate::selection::{Region, decoration};
 use crate::theme::{self, Color};
 use choreographer_core::assignment::Question;
+use choreographer_core::doing::short;
 use choreographer_core::graph::Author;
 use choreographer_core::idea::{Decision, IdeaId, IdeaState};
 use ratatui::Frame;

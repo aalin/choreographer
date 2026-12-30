@@ -36,3 +36,16 @@ function ItemShape() {
 export function NeedsShape() {
   return <div class={`${styles.line} ${styles.needs}`} aria-hidden="true" />;
 }
+
+export function TalkShape() {
+  return (
+    <div class={styles.talk} aria-hidden="true">
+      {[1, 2, 3].map((key) => (
+        <div key={key} class={styles.bubble}>
+          <div class={styles.line} />
+          <div class={styles.line} />
+        </div>
+      ))}
+    </div>
+  );
+}

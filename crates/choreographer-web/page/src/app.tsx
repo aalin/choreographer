@@ -18,8 +18,9 @@ import { isCopy, startWorker } from "./worker";
 const PLACES: { name: string; routeIn: (project: ProjectId) => Route }[] = [
   { name: "Projects", routeIn: () => ({}) },
   { name: "Plan", routeIn: (project) => ({ project }) },
+  { name: "Planner", routeIn: (project) => ({ project, isPlanner: true }) },
 ];
-const placeOf = ({ project }: Route) => (project === undefined ? 0 : 1);
+const placeOf = ({ project, isPlanner }: Route) => (project === undefined ? 0 : isPlanner ? 2 : 1);
 
 function App() {
   const [paired, setPaired] = useState(isPaired);
@@ -37,6 +38,7 @@ function App() {
   // Only where the user has arrived is the page connected, because opening a project can start work.
   const [arrived, setArrived] = useState({ place: current, project });
   const [count, setCount] = useState<Count>();
+  const [isPlanning, setPlanning] = useState(false);
   if (!paired) return <Pairing onPaired={() => setPaired(true)} />;
 
   const onNotPaired = () => setPaired(false);
@@ -47,6 +49,7 @@ function App() {
         name,
         route: routeIn(project),
         count: place === 1 ? count : undefined,
+        isWorking: place === 2 && isPlanning,
       }));
   return (
     <Places
@@ -67,6 +70,7 @@ function App() {
           // A sheet closes with its project.
           route={isOpen ? route : { project }}
           onCount={setCount}
+          onPlanning={setPlanning}
           onNotPaired={onNotPaired}
         />
       )}

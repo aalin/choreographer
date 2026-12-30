@@ -428,6 +428,12 @@ impl Shared {
                     assert_eq!(request["question"], 5);
                     Reply::Done
                 }
+                "tell" => match request["text"].as_str().unwrap().trim() {
+                    "" => Reply::Error {
+                        message: "the message is empty".into(),
+                    },
+                    _ => Reply::Done,
+                },
                 "accept" => {
                     assert_eq!(request["revision"], 2);
                     Reply::Done
@@ -727,4 +733,21 @@ fn decisions_are_only_about_what_is_in_the_project() {
         "read_review work 14",
     ];
     assert_eq!(daemon.end(), commands);
+}
+
+#[test]
+fn a_text_for_the_planner_reaches_only_its_project() {
+    let server = start();
+    let daemon = Daemon::start(&server, ProjectState::Active);
+    let tell = |project: i64, text: &str| {
+        server.ask_with(&json!({ "type": "tell_planner", "project": project, "text": text }))
+    };
+    assert_eq!(tell(3, "Hello"), ToPage::Done {});
+    assert!(matches!(tell(4, "Hello"), ToPage::Failed { .. }));
+    let refused = ToPage::Failed {
+        message: "the message is empty".into(),
+    };
+    assert_eq!(tell(3, " "), refused);
+    // The page names no path, and the daemon finds the project by it.
+    assert_eq!(daemon.end(), ["tell /code/shop"; 2]);
 }

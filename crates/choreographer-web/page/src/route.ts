@@ -13,6 +13,8 @@ export type ApproachPlace = { work: AssignmentId; version: number };
 
 export type Route = {
   project?: ProjectId;
+  /** The place is the conversation with the planner, and not the plan. */
+  isPlanner?: true;
   question?: QuestionPlace;
   proposal?: ProposalId;
   approach?: ApproachPlace;
@@ -30,18 +32,19 @@ function current(): Route {
   };
   const project = number("project");
   if (project === undefined) return {};
+  const place: Route = parts.has("planner") ? { project, isPlanner: true } : { project };
   const work = number("work");
   const proposal = number("proposal");
-  if (proposal !== undefined) return { project, proposal };
+  if (proposal !== undefined) return { ...place, proposal };
   const review = number("review");
-  if (review !== undefined) return { project, review };
+  if (review !== undefined) return { ...place, review };
   const version = number("approach");
-  if (version !== undefined && work !== undefined) return { project, approach: { work, version } };
+  if (version !== undefined && work !== undefined) return { ...place, approach: { work, version } };
   const id = number("question");
-  if (id === undefined) return { project };
+  if (id === undefined) return place;
   // Otherwise a damaged address could lead to a question of somebody else.
-  if (parts.has("work") && work === undefined) return { project };
-  return { project, question: { work: work ?? null, id } };
+  if (parts.has("work") && work === undefined) return place;
+  return { ...place, question: { work: work ?? null, id } };
 }
 
 /** Whether the page was just loaded, or the browser has moved it with the back gesture. */
@@ -62,11 +65,12 @@ export function mayMove(): boolean {
  */
 function addAbove() {
   const route = current();
-  const { project } = route;
+  const { project, isPlanner } = route;
+  const place: Route = { project, isPlanner };
   if (project === undefined || history.state) return;
   history.replaceState(null, "", addressOf({}));
-  history.pushState({ isFromAbove: true }, "", addressOf({ project }));
-  if (addressOf(route) !== addressOf({ project })) {
+  history.pushState({ isFromAbove: true }, "", addressOf(place));
+  if (addressOf(route) !== addressOf(place)) {
     history.pushState({ isFromAbove: true }, "", addressOf(route));
   }
 }
@@ -94,9 +98,9 @@ export function useRoute(): Route {
   return route;
 }
 
-export function addressOf({ project, question, proposal, approach, review }: Route): string {
+export function addressOf({ project, isPlanner, question, proposal, approach, review }: Route): string {
   if (project === undefined) return location.pathname;
-  const address = `#project=${project}`;
+  const address = `#project=${project}${isPlanner ? "&planner" : ""}`;
   if (proposal !== undefined) return `${address}&proposal=${proposal}`;
   if (review !== undefined) return `${address}&review=${review}`;
   if (approach) return `${address}&work=${approach.work}&approach=${approach.version}`;

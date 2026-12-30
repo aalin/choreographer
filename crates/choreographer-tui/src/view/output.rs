@@ -3,7 +3,6 @@
 
 use super::code::mark;
 use super::{cut, draw_recorded, draw_scrollbar, steer, style, wrap_lines, wrap_marked};
-use crate::activity::{doing, relative};
 use crate::app::scrollbars::Scrolled;
 use crate::app::{App, is_running};
 use crate::mouse::Target;
@@ -16,6 +15,7 @@ use choreographer_core::activity::{
     What,
 };
 use choreographer_core::assignment::Assignment;
+use choreographer_core::doing::{doing, relative};
 use ratatui::Frame;
 use ratatui::layout::Rect;
 use ratatui::style::{Style, Stylize};

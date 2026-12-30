@@ -4,8 +4,7 @@ use crate::daemon;
 use crate::devices::{Attempt, Memory, Pairing, hex};
 use crate::guard::{Guard, Origin};
 use crate::messages::{FromPage, Live, Pair, Paired, ToPage};
-use crate::open::{OpenProject, OpenProjects};
-use crate::overview::Shown;
+use crate::open::{Now, OpenProject, OpenProjects};
 use crate::review;
 use choreographer_client::Paths;
 use choreographer_core::assignment::AssignmentId;
@@ -27,6 +26,8 @@ use tiny_http::{Header, Method, Request, Response};
 const REFRESH: Duration = Duration::from_secs(2);
 /// The page takes the connection for lost if it hears nothing for longer, see `live.ts`.
 const SIGN_OF_LIFE: Duration = Duration::from_secs(10);
+/// The time between two updates of the text that the planner writes. The daemon sends it more often.
+const TEXT_PAUSE: Duration = Duration::from_millis(250);
 /// The page says so before it sends more, see `page/src/placed.ts`.
 const MAX_BODY: u64 = 64 * 1024;
 /// Live connections and requests at the same time.
@@ -393,6 +394,12 @@ impl Site {
                 daemon::request(&mut client, Command::RejectWork { assignment, reason })?;
                 Ok(ToPage::Done {})
             }
+            FromPage::TellPlanner { project, ref text } => {
+                let path = daemon::project(&mut client, project)?.path;
+                let (text, images) = (text.clone(), Vec::new());
+                daemon::request(&mut client, Command::Tell { path, text, images })?;
+                Ok(ToPage::Done {})
+            }
         }
     }
 
@@ -453,7 +460,8 @@ impl Site {
     ) -> io::Result<()> {
         let mut page = Feed::start(request)?;
         while self.is_allowed(secret) {
-            let now = project.wait(page.last.as_ref(), REFRESH);
+            let text_from = page.shown.map(|shown| shown + TEXT_PAUSE);
+            let now = project.wait(page.last.as_ref(), REFRESH, text_from);
             page.show(now)?;
         }
         page.stream.end()
@@ -497,7 +505,9 @@ fn respond(
 /// Sends a page what changes, and otherwise a sign of life now and then.
 struct Feed {
     stream: Stream,
-    last: Option<Shown>,
+    last: Option<Now>,
+    /// When the page last got something that is not only a sign of life.
+    shown: Option<Instant>,
     sent: Instant,
 }
 
@@ -506,17 +516,19 @@ impl Feed {
         Ok(Self {
             stream: Stream::start(request)?,
             last: None,
+            shown: None,
             sent: Instant::now(),
         })
     }
 
-    fn show(&mut self, now: Shown) -> io::Result<()> {
+    fn show(&mut self, now: Now) -> io::Result<()> {
         if self.last.as_ref() != Some(&now) {
             for part in now.new_since(self.last.as_ref()) {
-                let message = serde_json::to_string(part)?;
+                let message = serde_json::to_string(&part)?;
                 self.stream.send(&format!("data: {message}\n\n"))?;
             }
             self.last = Some(now);
+            self.shown = Some(Instant::now());
         } else if self.sent.elapsed() >= SIGN_OF_LIFE {
             self.stream.send(":\n\n")?;
         } else {
