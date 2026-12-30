@@ -224,3 +224,68 @@ fn a_moved_project_can_keep_its_data() {
     assert_eq!(open(&mut client, &new).0.id, id);
     fs::create_dir(&old).unwrap();
 }
+
+#[test]
+fn tailscale_serves_the_page_until_it_ends() {
+    let setup = Setup::new();
+    setup.start();
+    let bin = setup.temp.path().join("bin");
+    fs::create_dir(&bin).unwrap();
+    let file = |name: &str| bin.join(name);
+    // Like the command on macOS, it is a script that waits for another program.
+    let script = r#"#!/bin/sh
+here=$(dirname "$0")
+case "$*" in
+"status --json") cat "$here/status" ;;
+"serve status --json") cat "$here/served" ;;
+*)
+    echo "$*" >"$here/arguments"
+    sleep 1000 &
+    echo $! >"$here/pid"
+    echo "Available within your tailnet:"
+    wait
+    ;;
+esac
+"#;
+    fs::write(file("tailscale"), script).unwrap();
+    fs::set_permissions(file("tailscale"), PermissionsExt::from_mode(0o700)).unwrap();
+    let status = r#"{"BackendState": "Running",
+        "Self": {"DNSName": "mac.tail1234.ts.net.", "UserID": 42},
+        "User": {"42": {"LoginName": "you@example.com"}}}"#;
+    fs::write(file("status"), status).unwrap();
+    let web = || {
+        let options = ["web", "--tailscale", "--tailscale-port=8443", "--port=0"];
+        let mut web = setup.command(&setup.project(), &options);
+        let path = std::env::var("PATH").unwrap();
+        web.env("PATH", format!("{}:{path}", bin.display()));
+        web
+    };
+
+    fs::write(file("served"), r#"{"TCP": {"8443": {"HTTPS": true}}}"#).unwrap();
+    let refused = start::output(&mut web()).unwrap();
+    assert!(!refused.status.success());
+    let error = String::from_utf8(refused.stderr).unwrap();
+    assert!(error.contains("already serves something else"), "{error}");
+    assert!(!file("arguments").exists(), "nothing was started");
+
+    fs::write(file("served"), "null").unwrap();
+    let mut web = start::spawn(web().stdout(std::process::Stdio::piped())).unwrap();
+    let lines = BufReader::new(web.stdout.take().unwrap()).lines();
+    let mut lines = lines.map(Result::unwrap);
+    let local = lines.next().unwrap();
+    let port = local.rsplit(':').next().unwrap();
+    let phone = lines.next().unwrap();
+    let expected = "https://mac.tail1234.ts.net:8443, for you@example.com only";
+    assert!(phone.ends_with(expected), "{phone}");
+    assert!(lines.any(|line| line == "Your phone can connect now."));
+    let arguments = fs::read_to_string(file("arguments")).unwrap();
+    assert_eq!(arguments, format!("serve --https=8443 {port}\n"));
+
+    kill(web.id(), Signal::TERM);
+    assert!(web.wait().unwrap().success());
+    let pid = fs::read_to_string(file("pid")).unwrap();
+    let pid = Pid::from_raw(pid.trim().parse().unwrap()).unwrap();
+    eventually("tailscale serve is gone", || {
+        rustix::process::test_kill_process(pid).is_err()
+    });
+}

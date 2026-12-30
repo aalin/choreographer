@@ -128,20 +128,16 @@ The page changes by itself while it is open, and is up to date again after your 
 Do this once:
 
 1. Install Tailscale on your computer and on your phone, and log in with the same user on both.
-2. Find out the name of your computer there. `tailscale status --json` has it at `Self`, as `DNSName`, such as `mac.tail1234.ts.net`. Your login is in the list of users in the admin console of Tailscale.
-3. Start the page with both. They are remembered in `~/.local/share/choreographer/web.json`.
+2. Start the page:
 
    ```sh
-   choreographer web --tailscale-user you@example.com --tailscale-host mac.tail1234.ts.net
+   choreographer web --tailscale
    ```
-4. In a second terminal, let Tailscale pass on the page. The first time, it may ask you to allow HTTPS for your tailnet.
 
-   ```sh
-   tailscale serve 7433
-   ```
-5. Open `https://mac.tail1234.ts.net` on your phone, and enter the code that `choreographer web` shows. It works once, within 10 minutes. `enter` in the terminal shows a new one.
+   This finds your login and the name of your computer in Tailscale, and shows both. It also runs `tailscale serve`, which passes on the page to your phone. The first time, Tailscale may ask you to allow HTTPS for your tailnet, and shows a link for it. The page goes on when you have done that.
+3. When it says that your phone can connect, open the address that it shows, such as `https://mac.tail1234.ts.net`, on your phone. Enter the code from the terminal. It works once, within 10 minutes. `enter` in the terminal shows a new one.
 
-After that, `choreographer web` and `tailscale serve 7433` are enough, and your phone needs no code. End both with `ctrl+c`, and together: while `choreographer web` does not run, another program could take its port and imitate the page.
+After that, `choreographer web --tailscale` is enough, and your phone needs no code. `ctrl+c` ends the page and `tailscale serve` together.
 
 To open the page like an app, with its own icon and without the address bar, add it to the home screen:
 
@@ -151,7 +147,10 @@ To open the page like an app, with its own icon and without the address bar, add
 If the app cannot reach your computer, it says what to check, and tries again by itself.
 
 - On the same computer, open `http://localhost:7433`. It needs a code as well.
-- `--port` chooses another port. If Tailscale does not listen on 443, add its port to the name, as in `--tailscale-host mac.tail1234.ts.net:8443`.
+- **Another port:** if Tailscale already serves something else on port 443, that stays as it is, and you choose another port for your phone, as in `choreographer web --tailscale --tailscale-port 8443`. It is then part of the address, and remembered. `--tailscale-port 443` goes back. `--port` is something else: the port on this computer, 7433 unless you change it.
+- **Another login or name:** `--tailscale-user you@example.com` and `--tailscale-host mac.tail1234.ts.net` win over what Tailscale says. You need the first if your computer has a tag in Tailscale instead of a user. Add a port to the name if it is not 443, as in `mac.tail1234.ts.net:8443`. Login and name are remembered in `~/.local/share/choreographer/web.json`.
+- **With two terminals:** without `--tailscale`, `choreographer web` uses the login and the name that it remembers, and you run `tailscale serve 7433` yourself in a second terminal. Then end both together: while `choreographer web` does not run, another program could take its port and imitate the page.
+- **If `choreographer web` was killed**, for example with `kill -9`, it cannot end `tailscale serve`, which goes on also when you close the terminal. Then another program could imitate the page, too. End it with `pkill -f '[Tt]ailscale serve.* 7433$'`, with your own port if you chose one with `--port`. Tailscale then removes the setting by itself.
 - `choreographer web --forget-devices` removes all devices at once, for example after you lost your phone.
 - Safari may forget a device that has not opened the page for a week. Then enter a new code. This does not apply to the app on the home screen.
 - **A project that you open on the page stays open**, so new work starts, also while your phone is locked or the TUI is closed. It goes on until you pause the project or end `choreographer web`, which says in its terminal what it has opened. The list alone opens nothing.

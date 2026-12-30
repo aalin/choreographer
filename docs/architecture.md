@@ -297,7 +297,7 @@ Whoever reaches the page can control agents on your computer, so every request p
 - **The secret is in `localStorage`, not in a cookie.** Browsers send a cookie to all ports of a host, so the test server of a worker would get it. A script in the page could read it, which the strict Content Security Policy prevents, and texts are never inserted as HTML.
 - **The policy allows a manifest, images and one service worker of our own**, so that the page can be an app on the home screen. The only policy for trusted types accepts nothing but the address of the worker.
 
-It does not protect against an agent that has left its sandbox, because it runs as the same user. The daemon refuses commands that such an agent sends to its socket, within the limits described in "Commands of agents". But the agent can change `web.json`. It could also listen on the port while the server does not run.
+It does not protect against an agent that has left its sandbox, because it runs as the same user. The daemon refuses commands that such an agent sends to its socket, within the limits described in "Commands of agents". But the agent can change `web.json`. It could also listen on the port while the server does not run but `tailscale serve` does. `choreographer web --tailscale` (`tailscale.rs`) therefore ends both together. It never uses `--bg`, so Tailscale itself removes the setting when `tailscale serve` ends. Only after a SIGKILL of `choreographer web` does it stay.
 
 ## Not built yet
 
