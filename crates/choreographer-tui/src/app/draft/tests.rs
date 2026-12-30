@@ -1,9 +1,9 @@
 use crate::app::ideas::tests::{act, click, ideas, shown, summary};
 use crate::app::tests::{event, plan, press, project, respond};
-use crate::app::{Action, App, Selection};
+use crate::app::{Action, App, Kind, Selection};
 use crate::view::tests::{click_text, sized};
 use choreographer_core::graph::{Edit, Reference, TaskId};
-use choreographer_core::idea::{Draft, IdeaId, IdeaState};
+use choreographer_core::idea::{Draft, Idea as Whole, IdeaId, IdeaState, IdeaSummary};
 use choreographer_core::project::ProjectState;
 use choreographer_core::protocol::{Command, Event, Reply};
 use ratatui::crossterm::event::KeyCode;
@@ -81,6 +81,85 @@ fn the_draft_that_was_shown_is_put_into_the_plan() {
     assert_eq!(app.confirming, None);
     assert!(shown(&app).contains("The draft has changed"));
     assert_eq!(press(&mut app, 'y'), []);
+}
+
+#[test]
+fn a_finished_draft_needs_the_user_until_it_is_planned() {
+    let mut app = ideas();
+    let mut idea = summary(IDEA.0, "Export");
+    let mut kinds = |change: &dyn Fn(&mut IdeaSummary)| {
+        change(&mut idea);
+        let idea = idea.clone();
+        event(&mut app, Event::IdeaChanged { idea });
+        let decisions = app.decisions().into_iter();
+        let kinds: Vec<_> = decisions.map(|one| one.kind).collect();
+        assert_eq!(app.ideas.waiting(), kinds.len());
+        kinds
+    };
+    assert_eq!(kinds(&|_| {}), []);
+    let working = |idea: &mut IdeaSummary| (idea.has_draft, idea.is_working) = (true, true);
+    assert_eq!(kinds(&working), []);
+    assert_eq!(kinds(&|idea| idea.is_working = false), [Kind::IdeaDraft]);
+    assert_eq!(kinds(&|idea| idea.open_questions = 1), [Kind::IdeaQuestion]);
+    assert_eq!(kinds(&|idea| idea.open_questions = 0), [Kind::IdeaDraft]);
+    assert_eq!(kinds(&|idea| idea.state = IdeaState::Closed), []);
+    assert_eq!(
+        kinds(&|idea| idea.state = IdeaState::Open),
+        [Kind::IdeaDraft]
+    );
+    let planned = |idea: &mut IdeaSummary| {
+        (idea.has_draft, idea.state) = (false, IdeaState::Planned);
+    };
+    assert_eq!(kinds(&planned), []);
+}
+
+#[test]
+fn needs_you_leads_to_the_draft_of_an_idea() {
+    for size in [(120, 40), SMALL] {
+        for uses_mouse in [false, true] {
+            let mut app = ideas();
+            event(&mut app, Event::PlanChanged { plan: plan(7) });
+            let mut idea = summary(IDEA.0, "Export");
+            idea.has_draft = true;
+            event(&mut app, Event::IdeaChanged { idea: idea.clone() });
+            let screen = sized(&app, size.0, size.1);
+            assert!(screen.contains("NEEDS YOU"), "{screen}");
+            let actions = match uses_mouse {
+                true => click_text(&mut app, size, "\u{25c6} Draft: Export"),
+                false => press(&mut app, 'o'),
+            };
+            let reads = |one: &Action| matches!(one, Action::Send(Command::ReadIdea { idea, .. }) if *idea == IDEA);
+            assert!(actions.iter().any(reads), "{actions:?}");
+            app.ideas.requested(Some(100));
+            let whole = Whole {
+                summary: idea,
+                messages: Vec::new(),
+                questions: Vec::new(),
+                decisions: Vec::new(),
+                draft: Draft {
+                    edits: two(),
+                    misfit: None,
+                },
+                agent_now: None,
+                agent_text: String::new(),
+            };
+            respond(&mut app, 100, Reply::Idea(Box::new(whole)));
+            sized(&app, size.0, size.1);
+            let screen = sized(&app, size.0, size.1);
+            assert!(screen.contains("Store coupons"), "{screen}");
+            assert_eq!(app.confirming, None);
+
+            // It is known now, and leads there again from the conversation.
+            if size == SMALL {
+                press(&mut app, 'v');
+                assert!(!sized(&app, size.0, size.1).contains("Store coupons"));
+            }
+            press(&mut app, 'i');
+            press(&mut app, 'o');
+            let screen = sized(&app, size.0, size.1);
+            assert!(screen.contains("Store coupons"), "{screen}");
+        }
+    }
 }
 
 #[test]

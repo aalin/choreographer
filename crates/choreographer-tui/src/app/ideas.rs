@@ -36,6 +36,14 @@ pub enum Reading {
     Done,
 }
 
+/// The part of an idea to which the user goes from elsewhere.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Wanted {
+    /// The list to answer its current question.
+    Question,
+    Draft,
+}
+
 #[derive(Debug)]
 pub struct Idea {
     pub summary: IdeaSummary,
@@ -108,7 +116,8 @@ impl Idea {
     /// Whether the user should look at it.
     fn waits(&self) -> bool {
         let summary = &self.summary;
-        self.is_open() && (self.is_new || summary.problem.is_some() || summary.open_questions > 0)
+        let needs_user = self.is_new || summary.problem.is_some() || summary.open_questions > 0;
+        self.is_open() && (needs_user || self.draft_waits())
     }
 }
 
@@ -134,8 +143,8 @@ pub struct Ideas {
     /// The open list for an answer did not fit into the column, so it stays in the place of the
     /// conversation. Drawing sets it.
     pub list_covers: Cell<bool>,
-    /// The user wants to answer a question of this idea, as soon as it has been read.
-    asks_for: Option<IdeaId>,
+    /// What the user wants to see of this idea, as soon as it has been read.
+    asks_for: Option<(IdeaId, Wanted)>,
     /// The first visible line of the list.
     pub top: Cell<usize>,
     /// The chosen idea has to be moved into view.
@@ -481,9 +490,24 @@ impl App {
         };
         if idea.reading != Reading::Done {
             // Its questions are not known, or are those from before the connection was lost.
-            self.ideas.asks_for = Some(id);
+            self.ideas.asks_for = Some((id, Wanted::Question));
         } else if let Some(question) = question.or(idea.current_question()) {
             self.answer(Asked::Idea(id, question));
+        }
+    }
+
+    /// Shows an idea at its draft, about which the user can decide there.
+    pub(super) fn open_idea_draft(&mut self, id: IdeaId) {
+        if !self.ideas.is_open {
+            self.open_ideas();
+        }
+        self.open_idea(Some(id));
+        let idea = self.ideas.chosen();
+        if idea.is_some_and(|idea| idea.reading != Reading::Done) {
+            // The draft is not known, or is the one from before the connection was lost.
+            self.ideas.asks_for = Some((id, Wanted::Draft));
+        } else {
+            self.show_draft();
         }
     }
 
@@ -716,11 +740,15 @@ impl App {
         }
         // Whatever the user does meanwhile goes on.
         let is_free = self.form.is_none() && self.confirming.is_none();
-        if self.ideas.asks_for.take_if(|asks| *asks == id).is_some()
+        let asks_for = self.ideas.asks_for.take_if(|(asks, _)| *asks == id);
+        if let Some((_, wanted)) = asks_for
             && is_free
             && self.ideas.shows(id)
         {
-            self.ask_about_idea(id, None);
+            match wanted {
+                Wanted::Question => self.ask_about_idea(id, None),
+                Wanted::Draft => self.open_idea_draft(id),
+            }
         }
     }
 

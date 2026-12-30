@@ -186,8 +186,10 @@ pub fn nothing_runs(app: &App) -> String {
         _ if app.assignments.iter().any(waits_for_merge) => {
             "Nothing runs yet. Approved work is merged next."
         }
-        // No task waits for the question of an idea.
-        _ if (app.decisions().iter()).any(|one| one.kind != Kind::IdeaQuestion) => {
+        // No task waits for an idea.
+        _ if (app.decisions().iter())
+            .any(|one| !matches!(one.kind, Kind::IdeaQuestion | Kind::IdeaDraft)) =>
+        {
             "Nothing runs: everything waits for you. Press o."
         }
         Some(Why::NoInstructions(_)) => {

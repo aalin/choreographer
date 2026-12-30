@@ -307,6 +307,8 @@ pub enum Kind {
     PlannerQuestion,
     /// All questions of an idea.
     IdeaQuestion,
+    /// Of an idea, which the user can put into the plan.
+    IdeaDraft,
     /// Of a worker.
     Question,
     /// Of a worker, before it changes anything.
@@ -1907,6 +1909,7 @@ impl App {
             | Target::Usage(_)
             | Target::Idea(_)
             | Target::IdeaQuestion(..)
+            | Target::IdeaDraft(_)
             | Target::More(_)
             | Target::Row(_)
             | Target::Related(_)
@@ -1968,6 +1971,7 @@ impl App {
             Target::Usage(spot) => return self.click_used(spot),
             Target::Idea(id) => self.open_idea(id),
             Target::IdeaQuestion(idea, question) => self.ask_about_idea(idea, question),
+            Target::IdeaDraft(idea) => self.open_idea_draft(idea),
             Target::Select(selection) if self.board.is_open() => {
                 self.board.clicked();
                 if self.selection == Some(selection) {
@@ -2132,13 +2136,18 @@ impl App {
 
         // The conversation may not have been read, so only the number of its questions is known.
         let [ideas, _] = self.ideas.ordered();
-        let ideas = ideas
-            .into_iter()
-            .filter(|idea| idea.summary.open_questions > 0);
-        decisions.extend(ideas.map(|idea| Decision {
+        let asking = ideas.iter().filter(|idea| idea.summary.open_questions > 0);
+        decisions.extend(asking.map(|idea| Decision {
             kind: Kind::IdeaQuestion,
             title: idea.title(),
             target: Target::IdeaQuestion(idea.summary.id, None),
+            is_open: self.ideas.shows(idea.summary.id),
+        }));
+        let drafted = ideas.iter().filter(|idea| idea.draft_waits());
+        decisions.extend(drafted.map(|idea| Decision {
+            kind: Kind::IdeaDraft,
+            title: idea.title(),
+            target: Target::IdeaDraft(idea.summary.id),
             is_open: self.ideas.shows(idea.summary.id),
         }));
         for (kind, state) in [
