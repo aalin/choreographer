@@ -342,6 +342,15 @@ pub fn mark(number: u32) -> Style {
     Style::new().underline_color(Color::from_u32(number))
 }
 
+/// The color that a meaning has in the theme that is shown, for pictures.
+pub fn rgb(color: Color) -> [u8; 3] {
+    match current().color(color) {
+        Color::Rgb(red, green, blue) => [red, green, blue],
+        // All colors of themes are exact.
+        _ => [0x80; 3],
+    }
+}
+
 /// The color of the text that names a picture for the terminal, see [`crate::graphics`]. Nobody
 /// sees it, because the picture takes its place.
 pub fn picture(number: u32) -> Color {

@@ -2,7 +2,7 @@
 
 use super::state::Colored;
 use super::style::CURRENT;
-use super::{cut, draw_rows, draw_scrollbar, sentence, state, style, wrap};
+use super::{cut, draw_rows, draw_scrollbar, picture, sentence, state, style, wrap};
 use crate::app::graph::Change;
 use crate::app::scrollbars::Scrolled;
 use crate::app::{App, Selection};
@@ -36,7 +36,11 @@ pub fn buttons(app: &App) -> Vec<(Target, Vec<Span<'static>>)> {
             true => ('d', "Hide finished".to_owned()),
             false => ('d', format!("Show {count} finished")),
         });
-    let buttons = finished.into_iter().map(|(key, text)| {
+    let picture = app.picture_switch().map(|is_picture| match is_picture {
+        true => ('s', "Show as text".to_owned()),
+        false => ('s', "Show as picture".to_owned()),
+    });
+    let buttons = finished.into_iter().chain(picture).map(|(key, text)| {
         let target = Target::Key(KeyCode::Char(key).into());
         (target, style::action(&key.to_string(), &text))
     });
@@ -63,6 +67,9 @@ pub fn draw_graph(frame: &mut Frame<'_>, app: &App, inner: Rect) -> Option<&'sta
     app.hits.borrow_mut().add_area(inner, Area::Graph);
     if layout.nodes.is_empty() {
         draw_all_finished(frame, app, graph.tasks.len(), inner);
+        return None;
+    }
+    if picture::draw(frame, app, &layout, inner) {
         return None;
     }
 
@@ -139,8 +146,7 @@ fn reveal(first: usize, start: usize, size: usize, visible: usize) -> usize {
 fn cells(layout: &Layout, selected: Option<TaskId>) -> Cells {
     let mut cells = Cells::new();
     for line in &layout.lines {
-        let is_selected = |task: &TaskId| Some(*task) == selected;
-        let is_related = is_selected(&line.from) || line.to.iter().any(is_selected);
+        let is_related = picture::is_related(line, selected);
         let mut touch = |x, y, side| {
             let cell = cells.entry((x, y)).or_insert((0, false));
             cell.0 |= side;
@@ -189,7 +195,12 @@ fn symbol(sides: u8) -> char {
 
 /// A box with the state in its border and the title inside.
 fn node_lines(app: &App, queue: &Queue, node: &Node, task: &Task) -> Vec<Line<'static>> {
-    let (label, color) = label(app, queue, task);
+    let Shown {
+        symbol,
+        words,
+        color,
+        ..
+    } = Shown::new(app, queue, task);
     let is_selected = app.selected_id() == Some(node.task);
     let border = if is_selected {
         Style::new().fg(color).bold()
@@ -198,7 +209,7 @@ fn node_lines(app: &App, queue: &Queue, node: &Node, task: &Task) -> Vec<Line<'s
     };
     let inside = BOX_WIDTH - 2;
     let mark = if is_selected { CURRENT } else { " " };
-    let heading = cut(&format!("{mark}{} {label} ", task.id.0), inside);
+    let heading = cut(&format!("{mark}{} {symbol} {words} ", task.id.0), inside);
     let line = "\u{2500}".repeat(inside.saturating_sub(Span::raw(&heading).width()));
     let title = fit(&task.title, inside - 2);
     let side = || Span::styled("\u{2502}", border);
@@ -222,18 +233,37 @@ fn node_lines(app: &App, queue: &Queue, node: &Node, task: &Task) -> Vec<Line<'s
 }
 
 /// The state of a task, or what a proposal does to it.
-fn label(app: &App, queue: &Queue, task: &Task) -> (String, Color) {
-    match app.proposed_change(task) {
-        Some(Change::New) => return ("+ new".into(), theme::ADDED),
-        Some(Change::Changed) => return ("~ changed".into(), theme::CHANGED),
-        None => {}
+pub struct Shown {
+    pub symbol: &'static str,
+    pub words: String,
+    pub color: Color,
+    /// It is about the proposal, and the symbol is needed to understand it.
+    pub is_proposed: bool,
+}
+
+impl Shown {
+    pub fn new(app: &App, queue: &Queue, task: &Task) -> Self {
+        let proposed = |symbol, words: &str, color| Self {
+            symbol,
+            words: words.into(),
+            color,
+            is_proposed: true,
+        };
+        match app.proposed_change(task) {
+            Some(Change::New) => return proposed("+", "new", theme::ADDED),
+            Some(Change::Changed) => return proposed("~", "changed", theme::CHANGED),
+            None => {}
+        }
+        let mut states = app.plan.states.iter();
+        let state = states.find(|state| state.task == task.id);
+        let state = state.map(|state| state::of_task(app.known(), queue, task, state));
+        Self {
+            symbol: state.as_ref().map_or("", |state| state.symbol()),
+            words: state.as_ref().map_or(String::new(), |state| state.words()),
+            color: state.map_or(theme::QUIET, |state| state.color()),
+            is_proposed: false,
+        }
     }
-    let mut states = app.plan.states.iter();
-    let state = states.find(|state| state.task == task.id);
-    state.map_or((String::new(), theme::QUIET), |state| {
-        let state = state::of_task(app.known(), queue, task, state);
-        (state.text(), state.color())
-    })
 }
 
 /// Cuts or fills a text so that it has exactly `width` columns.

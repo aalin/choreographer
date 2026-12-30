@@ -220,7 +220,7 @@ fn an_image_shares_a_message_with_a_link() {
     assert_eq!(written.matches('\u{10eeee}').count(), 30 * 8);
     assert_colored(&written);
     for row in 0..8 {
-        assert!(written.contains(&graphics::placeholder(1, row, 29)));
+        assert!(written.contains(&graphics::placeholder(graphics::FIRST_PREVIEW, row, 29)));
     }
 }
 
@@ -242,7 +242,7 @@ fn a_preview_is_cut_while_scrolling_and_removed_far_away() {
     let grid = cells(&app, SIZE.0, SIZE.1);
     let (x, y) = rows(&app)[left - 1];
     let symbol = grid[y as usize][x as usize].symbol();
-    assert_eq!(symbol, graphics::placeholder(1, 7, 0));
+    assert_eq!(symbol, graphics::placeholder(graphics::FIRST_PREVIEW, 7, 0));
 
     app.chat.follow.move_by(isize::MAX);
     assert!(settle(&app).contains("a=d,d=I"));

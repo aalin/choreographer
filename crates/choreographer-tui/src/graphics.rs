@@ -13,8 +13,11 @@
 use crate::links::END;
 use crate::notify::base64;
 use crate::theme::{self, Color};
+use flate2::Compression;
+use flate2::write::ZlibEncoder;
+use std::io::Write;
 use std::sync::Arc;
-use std::sync::atomic::{AtomicU8, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU8, Ordering};
 
 const PLACEHOLDER: char = '\u{10eeee}';
 
@@ -29,6 +32,16 @@ const REFUSED: &str = "virtual placement cannot refer to a parent";
 
 /// The protocol wants the data in parts of at most this size.
 const PART: usize = 4096;
+/// So much of a large picture is sent at once, in parts. Keys are handled before the next piece.
+const PIECE: usize = 32 * PART;
+
+/// The numbers for the picture of the graph. The next one is sent while the one before is visible.
+pub const GRAPH: [u8; 2] = [1, 2];
+/// The previews have all numbers from here.
+pub const FIRST_PREVIEW: u8 = 3;
+/// Ends a picture of which only some parts were sent. Otherwise Ghostty takes the next picture for
+/// the rest of it.
+const CUT_OFF: &str = "\x1b_Gq=2,m=0;\x1b\\";
 
 /// The marks for the numbers from 0 to 255, as ranges. From `rowcolumn-diacritics.txt` of kitty.
 const MARKS: [(char, char); 75] = [
@@ -153,20 +166,49 @@ pub struct Pixels {
 
 /// Gives a picture to the terminal, which shows nothing until there are placeholders.
 pub fn send(number: u8, pixels: &Pixels, columns: u16, rows: u16) -> String {
+    let size = (pixels.width, pixels.height);
     let data = base64(&pixels.rgba);
+    parts(number, &data, size, (columns, rows), "").concat()
+}
+
+/// The data of a picture for [`pieces`], compressed because it is large. Fast matters more here
+/// than small.
+pub fn compress(pixels: &Pixels) -> Option<String> {
+    let mut encoder = ZlibEncoder::new(Vec::new(), Compression::fast());
+    encoder.write_all(&pixels.rgba).ok()?;
+    Some(base64(&encoder.finish().ok()?))
+}
+
+/// The same as [`send`] for a large picture. Until all pieces are sent, in this order, the terminal
+/// must not get another command about pictures.
+pub fn pieces(number: u8, data: &str, size: (u32, u32), columns: u16, rows: u16) -> Vec<String> {
+    let parts = parts(number, data, size, (columns, rows), "o=z,");
+    let pieces = parts.chunks(PIECE / PART);
+    pieces.map(<[String]>::concat).collect()
+}
+
+fn parts(
+    number: u8,
+    data: &str,
+    (width, height): (u32, u32),
+    (columns, rows): (u16, u16),
+    compression: &str,
+) -> Vec<String> {
     let mut parts = data.as_bytes().chunks(PART).peekable();
-    let (id, width, height) = (id(number), pixels.width, pixels.height);
+    let id = id(number);
     // `q=2` keeps the terminal from answering, because the answer would arrive like keys.
-    let mut keys = format!("a=T,U=1,i={id},f=32,s={width},v={height},c={columns},r={rows},q=2,");
-    let mut text = String::with_capacity(data.len() + data.len() / 256 + keys.len());
+    let mut keys =
+        format!("a=T,U=1,i={id},f=32,{compression}s={width},v={height},c={columns},r={rows},q=2,");
+    let mut texts = Vec::new();
     while let Some(part) = parts.next() {
         let goes_on = u8::from(parts.peek().is_some());
-        text.push_str(&format!("\x1b_G{keys}m={goes_on};"));
+        let mut text = format!("\x1b_G{keys}m={goes_on};");
         text.extend(part.iter().map(|byte| char::from(*byte)));
         text.push_str("\x1b\\");
+        texts.push(text);
         keys = "q=2,".into();
     }
-    text
+    texts
 }
 
 /// Removes a picture from the terminal, with its data.
@@ -174,24 +216,36 @@ pub fn remove(number: u8) -> String {
     format!("\x1b_Ga=d,d=I,i={},q=2\x1b\\", id(number))
 }
 
-/// The highest number that a picture has had. A crash can happen anywhere, so what removes all
+/// The highest number that a picture has had, and whether one is on its way. A crash can happen anywhere, so what removes all
 /// pictures must not need a lock.
 #[derive(Debug, Clone, Default)]
-pub struct Used(Arc<AtomicU8>);
+pub struct Used {
+    highest: Arc<AtomicU8>,
+    is_sending: Arc<AtomicBool>,
+}
 
 impl Used {
     pub fn add(&self, number: u8) {
-        self.0.fetch_max(number, Ordering::Relaxed);
+        self.highest.fetch_max(number, Ordering::Relaxed);
+    }
+
+    /// Only some pieces of a picture are sent.
+    pub fn set_sending(&self, is_sending: bool) {
+        self.is_sending.store(is_sending, Ordering::Relaxed);
     }
 
     /// Removes everything that was ever sent. Empty if this was nothing.
     pub fn end(&self) -> String {
-        let numbers = 1..=self.0.load(Ordering::Relaxed);
+        let numbers = 1..=self.highest.load(Ordering::Relaxed);
         let removed: String = numbers.map(remove).collect();
+        let cut_off = match self.is_sending.load(Ordering::Relaxed) {
+            true => CUT_OFF,
+            false => "",
+        };
         match removed.is_empty() {
             true => removed,
             // Ends a sequence that was cut off, which would swallow the first command.
-            false => format!("{END}{removed}"),
+            false => format!("{END}{cut_off}{removed}"),
         }
     }
 }

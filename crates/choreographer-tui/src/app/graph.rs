@@ -10,6 +10,8 @@ use std::collections::BTreeSet;
 #[derive(Debug, Default)]
 pub struct GraphView {
     shows_finished: bool,
+    /// Also in a terminal that can show the picture.
+    is_text: bool,
 }
 
 /// What the shown proposal does to a task.
@@ -63,6 +65,21 @@ impl App {
     /// Whether keys are about the graph.
     pub fn graph_has_focus(&self) -> bool {
         self.shows_details() && self.panes.focused() == Pane::Details && self.view() == View::Graph
+    }
+
+    /// Whether the graph is a picture. Until the first one is ready, there is the text graph.
+    pub fn shows_picture(&self) -> bool {
+        self.picture.is_supported() && !self.graph_view.is_text
+    }
+
+    /// The same, or nothing if the terminal has only the text graph.
+    pub fn picture_switch(&self) -> Option<bool> {
+        self.picture.is_supported().then(|| self.shows_picture())
+    }
+
+    pub(super) fn toggle_picture(&mut self) {
+        self.graph_view.is_text ^= true;
+        self.reveal.set(true);
     }
 
     pub(super) fn toggle_graph_finished(&mut self) {

@@ -28,6 +28,7 @@ mod opener;
 mod output;
 mod own_editor;
 mod panes;
+mod picture;
 mod pointer;
 mod previews;
 mod pulse;
@@ -111,8 +112,9 @@ pub fn run(paths: &Paths, client: Client, path: PathBuf) -> io::Result<()> {
     let used = app.previews.used();
     let shown = used.clone();
     std::panic::set_hook(Box::new(move |info| {
-        // An image that cannot be decoded only shows its name.
-        if thread::current().name() == Some(previews::LOADER) {
+        // An image that cannot be decoded only shows its name, and the graph stays as it was.
+        let thread = thread::current();
+        if [Some(previews::LOADER), Some(picture::PAINTER)].contains(&thread.name()) {
             return;
         }
         let _ = leave(&end, &shown);
@@ -172,6 +174,8 @@ enum Input {
     /// The terminal can show images.
     Previews,
     Preview(previews::Loaded),
+    /// A new picture of the graph is ready.
+    Picture(picture::Drawn),
     /// Whether the background of the terminal is light.
     Background(bool),
     /// The file with the themes of the user has changed.
@@ -256,6 +260,10 @@ fn run_in(paths: &Paths, client: Client, mut app: App, notifier: &mut Notifier) 
     let loader = previews::start_loader(move |image| {
         let _ = loaded.send(Input::Preview(image));
     });
+    let drawn = outbox.clone();
+    let painter = picture::start_painter(move |picture| {
+        let _ = drawn.send(Input::Picture(picture));
+    });
     let _ = outbox.send(Input::Connected(listen(client, &outbox)));
 
     loop {
@@ -264,7 +272,11 @@ fn run_in(paths: &Paths, client: Client, mut app: App, notifier: &mut Notifier) 
                 app.previews.set_window(window);
             }
             // An image has to be there before its place is drawn.
-            execute!(io::stdout(), Print(app.previews.send()))?;
+            let piece = app.picture.send();
+            execute!(
+                io::stdout(),
+                Print(piece.unwrap_or_else(|| app.previews.send()))
+            )?;
             // The terminal shows the frame only when it is complete, so that it does not flicker.
             app.animations.set_time(Instant::now());
             execute!(io::stdout(), BeginSynchronizedUpdate)?;
@@ -273,9 +285,13 @@ fn run_in(paths: &Paths, client: Client, mut app: App, notifier: &mut Notifier) 
                 mode.apply(frame.buffer_mut());
             })?;
             let (far, loads) = app.previews.settle();
+            let (far, job) = app.picture.settle(&far);
             execute!(io::stdout(), Print(far), EndSynchronizedUpdate)?;
             for load in loads {
                 let _ = loader.send(load);
+            }
+            if let Some(job) = job {
+                let _ = painter.send(job);
             }
             execute!(
                 io::stdout(),
@@ -293,6 +309,7 @@ fn run_in(paths: &Paths, client: Client, mut app: App, notifier: &mut Notifier) 
             app.idle(now),
             app.animations.idle(now),
             app.previews.idle(),
+            app.picture.idle(),
         ];
         let idle = waits.into_iter().flatten().fold(redraw, Duration::min);
         let input = loop {
@@ -322,6 +339,7 @@ fn run_in(paths: &Paths, client: Client, mut app: App, notifier: &mut Notifier) 
                 execute!(io::stdout(), Clear(ClearType::All))?;
                 notifier.restart();
                 app.previews.lost();
+                app.picture.lost();
                 shape = pointer::Shown::default();
                 app.pointer.leave();
                 let _ = outbox.send(Input::CaughtUp);
@@ -356,10 +374,18 @@ fn run_in(paths: &Paths, client: Client, mut app: App, notifier: &mut Notifier) 
             }
             Input::Previews => {
                 app.previews.support();
+                // With fewer colors, the picture would not fit the rest.
+                if mode == theme::Mode::Full {
+                    app.picture.support();
+                }
                 Vec::new()
             }
             Input::Preview(loaded) => {
                 app.previews.loaded(loaded);
+                Vec::new()
+            }
+            Input::Picture(drawn) => {
+                app.picture.drawn(drawn);
                 Vec::new()
             }
             Input::Connected(connected) => {

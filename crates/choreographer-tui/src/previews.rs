@@ -187,6 +187,11 @@ impl Previews {
         self.cell.set(cell);
     }
 
+    /// The size of a cell in pixels.
+    pub fn cell(&self) -> (u16, u16) {
+        self.cell.get().unwrap_or(CELL)
+    }
+
     /// The path of an image. Nothing if it is not a file in the directory for images, whatever its
     /// name says.
     pub fn path(&self, file: &str) -> Option<PathBuf> {
@@ -224,8 +229,7 @@ impl Previews {
             self.sizes.borrow_mut().insert(source.clone(), size);
             size
         });
-        let cell = self.cell.get().unwrap_or(CELL);
-        Fit::new(size?, cell, source.largest(), room)
+        Fit::new(size?, self.cell(), source.largest(), room)
     }
 
     pub fn start_frame(&self) {
@@ -310,7 +314,7 @@ impl Previews {
         let (key, _) = all.find(|(_, one)| {
             one.seen == drawing && one.number.is_none() && matches!(one.state, State::Ready(_))
         })?;
-        let mut numbers = 1..=u8::MAX;
+        let mut numbers = graphics::FIRST_PREVIEW..=u8::MAX;
         let is_free = |number: &u8| previews.values().all(|one| one.number != Some(*number));
         Some((key.clone(), numbers.find(is_free)?))
     }

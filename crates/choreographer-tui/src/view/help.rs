@@ -643,6 +643,11 @@ const KEYS: [(&str, &[(&str, &str)]); 14] = [
                 "d",
                 "in the graph, show the finished tasks, too, or hide them",
             ),
+            (
+                "s",
+                "in the graph, switch between the picture and the text, if the terminal can show \
+                 pictures",
+            ),
             ("arrows", "in the graph, select a task"),
             (
                 "enter",

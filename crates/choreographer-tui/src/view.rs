@@ -22,6 +22,7 @@ mod model;
 mod models;
 mod opening;
 pub mod output;
+mod picture;
 mod plan;
 mod pointed;
 mod preview;
@@ -93,6 +94,7 @@ fn draw_screen(frame: &mut Frame<'_>, app: &App) {
     app.markdown.know_tasks(tasks.map(|task| task.id));
     app.markdown.start_frame();
     app.previews.start_frame();
+    app.picture.start_frame();
     app.animations.start_frame();
     app.bars.start_frame();
     app.talks().for_each(|talk| talk.appearing.start_frame());
@@ -1306,6 +1308,12 @@ fn details_hints(app: &App) -> Vec<Hint> {
         hints.push(match is_shown {
             true => ("d", "hide finished"),
             false => ("d", "show finished"),
+        });
+    }
+    if let Some(is_picture) = app.picture_switch().filter(|_| app.graph_has_focus()) {
+        hints.push(match is_picture {
+            true => ("s", "show as text"),
+            false => ("s", "show as picture"),
         });
     }
     hints.extend(hold_hint(app));

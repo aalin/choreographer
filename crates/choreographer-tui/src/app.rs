@@ -62,6 +62,7 @@ use crate::markdown::{self, Markdown};
 use crate::mouse::{Area, Hits, Target};
 use crate::output::Output;
 use crate::panes::{Columns, Pane, Panes};
+use crate::picture::GraphPicture;
 use crate::previews::Previews;
 use crate::pulse::Pulse;
 use crate::review::Reviewing;
@@ -441,6 +442,7 @@ pub struct App {
     pub linked: Option<Linked>,
     /// The images that the terminal shows.
     pub previews: Previews,
+    pub picture: GraphPicture,
     /// Where the mouse was when it last moved with a pressed button.
     dragged: Position,
     /// The button was pressed in the text box, so the mouse selects text.
@@ -482,6 +484,7 @@ pub struct App {
 impl App {
     pub fn new(path: PathBuf) -> Self {
         let markdown = Markdown::default();
+        let previews = Previews::default();
         Self {
             path,
             connection: Connection::Reconnecting,
@@ -549,7 +552,8 @@ impl App {
             hits: RefCell::default(),
             pointer: Pointer::default(),
             linked: None,
-            previews: Previews::default(),
+            picture: GraphPicture::new(previews.used()),
+            previews,
             dragged: Position::ORIGIN,
             selects_text: false,
             pressed: None,
@@ -916,6 +920,9 @@ impl App {
             KeyCode::Char('i') => self.open_ideas(),
             KeyCode::Char('g') => self.toggle_graph(),
             KeyCode::Char('d') if self.graph_has_focus() => self.toggle_graph_finished(),
+            KeyCode::Char('s') if self.graph_has_focus() && self.picture.is_supported() => {
+                self.toggle_picture();
+            }
             KeyCode::Char('v') => {
                 let views = self.views();
                 let current = views.iter().position(|view| *view == self.view());
@@ -2120,6 +2127,10 @@ impl App {
     }
 
     fn pan_by(&mut self, x: isize, y: isize) {
+        // The picture shows everything. The place of the text graph stays as it is.
+        if self.shows_picture() {
+            return;
+        }
         let (column, row) = self.pan.get();
         self.pan.set((
             column.saturating_add_signed(x),
