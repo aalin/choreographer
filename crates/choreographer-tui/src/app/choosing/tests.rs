@@ -240,6 +240,61 @@ fn several_questions_are_sent_together_after_an_overview() {
 }
 
 #[test]
+fn the_button_names_the_place_to_which_enter_leads() {
+    let mut app = asking(several());
+    let position = |app: &App| app.choosing().unwrap().choice.position();
+    click_text(&mut app, LARGE, "enter Next: question 2 of 3");
+    assert_eq!(position(&app), Some(1));
+    // An earlier question is still open, and the overview says so.
+    let mut later = asking(several());
+    key(&mut later, KeyCode::Right);
+    press(&mut later, '1');
+    click_text(&mut later, LARGE, "enter Next: question 3 of 3");
+    assert_eq!(position(&later), Some(2));
+    paste(&mut later, "Shop");
+    key(&mut later, KeyCode::Enter);
+    assert_eq!(position(&later), None);
+    click_text(&mut later, LARGE, "enter Go to what is missing");
+    assert_eq!(position(&later), Some(0));
+    // It answers the last open question itself.
+    click_text(&mut later, LARGE, "enter Check your answers");
+    assert_eq!(position(&later), None);
+    assert!(later.choosing().unwrap().choice.sends());
+}
+
+#[test]
+fn the_row_shows_all_questions_and_leads_to_them() {
+    let mut app = asking(several());
+    let position = |app: &App| app.choosing().unwrap().choice.position();
+    press(&mut app, '1');
+    key(&mut app, KeyCode::Right);
+    let row = " 1 \u{2713}   \u{25b8}Question 2 of 3   3   Check ";
+    assert!(
+        sized(&app, 120, 40).contains(row),
+        "{}",
+        sized(&app, 120, 40)
+    );
+    let narrow = sized(&app, 24, 40);
+    assert!(
+        narrow.contains("Question 2 of 3") && !narrow.contains("Check"),
+        "{narrow}"
+    );
+    press(&mut app, '1');
+    key(&mut app, KeyCode::Enter);
+    paste(&mut app, "Sho");
+    click_text(&mut app, LARGE, " 1 \u{2713} ");
+    assert_eq!((position(&app), app.form.is_some()), (Some(0), false));
+    click_text(&mut app, LARGE, " Check ");
+    assert_eq!(position(&app), None);
+    assert!(sized(&app, 120, 40).contains("\u{25b8}Check "));
+    // Like with the arrows, the box does not open by itself.
+    click_text(&mut app, LARGE, "3   \u{25b8}Check");
+    assert_eq!((position(&app), app.form.is_some()), (Some(2), false));
+    click_text(&mut app, LARGE, "You have not finished your answer");
+    assert_eq!(app.form.as_ref().unwrap().text(), "Sho");
+}
+
+#[test]
 fn leaving_the_list_keeps_what_was_chosen() {
     for leave in ["esc", "planner", "tab"] {
         let mut app = asking(several());
@@ -461,7 +516,7 @@ fn free_lines_divide_the_options_if_there_is_room_and_clicks_hit_the_right_one()
 #[test]
 fn the_buttons_begin_at_the_text_of_the_options() {
     let mut app = asking(several());
-    for text in ["SQLite", "Logs", "Write my answer", "Where do we"] {
+    for text in ["SQLite", "Logs", "Not answered yet", "Where do we"] {
         let (column, _) = find(&app, LARGE, text);
         // The colored area begins one column before the name of the key.
         let (button, row) = find(&app, LARGE, "enter ");
@@ -804,7 +859,12 @@ fn a_question_without_options_opens_the_text_box_below_it() {
     let questions = vec![Question::new(QuestionId(8), parts)];
     event(&mut app, Event::QuestionsChanged { questions });
     press(&mut app, 'o');
-    assert!(sized(&app, 80, 24).contains("What is its name?"));
+    for size in [(80, 24), LARGE, WIDE] {
+        let row = find(&app, size, " Your answer for ").1;
+        let shown = texts(&cells(&app, size.0, size.1));
+        assert!(shown[row - 2].contains("What is its name?"), "{shown:#?}");
+        assert!(!sized(&app, size.0, size.1).contains("Write my"));
+    }
     paste(&mut app, "Shop");
     let answer = Command::AnswerPlanner {
         path: "/work/demo".into(),

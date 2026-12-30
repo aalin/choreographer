@@ -39,8 +39,8 @@ pub struct Setting<'a> {
     pub over: Option<&'a str>,
     /// Texts that were left without finishing them.
     pub unfinished: Vec<(usize, Writing)>,
-    /// The user writes in a box, which gets the keys.
-    pub is_writing: bool,
+    /// The user writes this in a box, which gets the keys.
+    pub writing: Option<Writing>,
     /// The answers approve something with them.
     pub approves: bool,
 }
@@ -51,6 +51,8 @@ type Button = (KeyCode, Vec<Span<'static>>);
 /// All lines of the list at a width, before anything is left out.
 pub struct Arranged {
     title: Vec<String>,
+    /// All questions and the overview in one row. Empty for a single question.
+    places: Vec<(Spot, Vec<Span<'static>>)>,
     question: Vec<Line<'static>>,
     rows: Vec<(Spot, Vec<Line<'static>>)>,
     /// A free line divides the rows if there is room.
@@ -58,13 +60,16 @@ pub struct Arranged {
     /// The comment, and what is wrong.
     notes: Vec<Line<'static>>,
     buttons: Vec<Vec<Button>>,
+    /// The text box is directly below.
+    has_box: bool,
     /// Where the buttons begin: at the text of the options.
     column: usize,
 }
 
 impl Arranged {
     fn fixed(&self) -> usize {
-        self.title.len() + self.notes.len() + self.buttons.len()
+        let places = usize::from(!self.places.is_empty());
+        self.title.len() + places + self.notes.len() + self.buttons.len()
     }
 
     fn options(&self) -> usize {
@@ -106,8 +111,18 @@ impl Arranged {
     }
 
     fn gaps(&self) -> usize {
-        // Without notes, a single free line is above the buttons.
-        2 + usize::from(!self.notes.is_empty() && !self.buttons.is_empty())
+        // One is always below the question.
+        let gaps = [
+            !self.places.is_empty(),
+            !self.rows.is_empty(),
+            self.has_gap_below_notes(),
+        ];
+        1 + gaps.into_iter().filter(|gap| *gap).count()
+    }
+
+    /// Without notes, a single free line is above the buttons.
+    fn has_gap_below_notes(&self) -> bool {
+        !self.notes.is_empty() && (!self.buttons.is_empty() || self.has_box)
     }
 }
 
@@ -117,7 +132,7 @@ pub fn arrange(setting: &Setting<'_>, choice: &Choice, width: u16) -> Arranged {
     super::decision::shorten(&mut title, 2, width);
     let (question, rows) = match choice.topic() {
         Some(topic) => (
-            question(setting, choice, topic, width),
+            question(setting, topic, width),
             rows(setting, choice, topic, width),
         ),
         None => (
@@ -138,14 +153,17 @@ pub fn arrange(setting: &Setting<'_>, choice: &Choice, width: u16) -> Arranged {
         Some(topic) => {
             let says_more =
                 |option: &Item| option.explanation.is_some() || !option.marks.is_empty();
-            let column = usize::from(style::width(&lead(choice, topic, 0)));
+            let column = match topic.options.is_empty() {
+                true => 0,
+                false => usize::from(style::width(&lead(choice, topic, 0))),
+            };
             (topic.options.iter().any(says_more), column)
         }
         None => (true, INDENT),
     };
-    let buttons = match setting.is_writing {
-        true => Vec::new(),
-        false => buttons(setting, choice),
+    let buttons = match setting.writing {
+        Some(_) => Vec::new(),
+        None => buttons(setting, choice, width),
     };
     // No button may be cut off.
     let widest = buttons.iter().map(|(_, button)| style::width(button));
@@ -167,27 +185,52 @@ pub fn arrange(setting: &Setting<'_>, choice: &Choice, width: u16) -> Arranged {
     }
     Arranged {
         title,
+        places: places(choice, width),
         question,
         rows,
         is_apart,
         notes,
         buttons: divide(buttons, width - column),
+        has_box: setting.writing.is_some() && has_box_below(choice),
         column,
     }
 }
 
-fn question(
-    setting: &Setting<'_>,
-    choice: &Choice,
-    topic: &Topic,
-    width: usize,
-) -> Vec<Line<'static>> {
-    let mut lines = Vec::new();
-    if let Some(position) = choice.position().filter(|_| choice.topics().len() > 1) {
-        let text = format!("Question {} of {}", position + 1, choice.topics().len());
-        lines.push(Line::from(cut(&text, width).fg(theme::HEADING).bold()));
+/// Whether the box for a text belongs directly below the question, because nothing can be chosen.
+pub fn has_box_below(choice: &Choice) -> bool {
+    choice.topic().is_some_and(|topic| topic.options.is_empty())
+}
+
+/// All questions as switches: which have an answer, which is the current one, and the overview at
+/// the end. Only the current one if there is no room for all.
+fn places(choice: &Choice, width: usize) -> Vec<(Spot, Vec<Span<'static>>)> {
+    let count = choice.topics().len();
+    if count == 1 {
+        return Vec::new();
     }
-    lines.extend(setting.markdown.format(&topic.question, width).to_vec());
+    let current = choice.position().unwrap_or(count);
+    let places = (0..=count).map(|place| {
+        let mut name = match place {
+            _ if place == count => "Check".into(),
+            _ if place == current => format!("Question {} of {count}", place + 1),
+            _ => (place + 1).to_string(),
+        };
+        if choice.chosen(place).is_some() {
+            name += &format!(" {CHOSEN}");
+        }
+        let button = style::switch(None, &name, place == current);
+        (Spot::Place(place), button)
+    });
+    let mut places: Vec<_> = places.collect();
+    let widths = places.iter().map(|(_, button)| style::width(button));
+    if usize::from(widths.sum::<u16>()) + count > width {
+        places = vec![places.swap_remove(current)];
+    }
+    places
+}
+
+fn question(setting: &Setting<'_>, topic: &Topic, width: usize) -> Vec<Line<'static>> {
+    let mut lines = setting.markdown.format(&topic.question, width).to_vec();
     if topic.multiple {
         lines.extend(
             wrap("You can choose several.", width)
@@ -227,6 +270,12 @@ fn rows(
     topic: &Topic,
     width: usize,
 ) -> Vec<(Spot, Vec<Line<'static>>)> {
+    if topic.options.is_empty() {
+        return match setting.writing {
+            Some(Writing::Own) => Vec::new(),
+            _ => vec![(Spot::Row(0), answer(setting, choice, width))],
+        };
+    }
     let lead = |row| lead(choice, topic, row);
     let options = topic.options.iter().enumerate();
     let mut rows: Vec<_> = options
@@ -238,10 +287,9 @@ fn rows(
     let row = topic.options.len();
     let position = choice.position().unwrap_or_default();
     let own = choice.text(position, Writing::Own);
-    let mut text = match (own.is_empty(), row) {
-        (false, _) => format!("My own answer: {own}"),
-        (true, 0) => "Write my answer".into(),
-        (true, _) => "Write my own answer".into(),
+    let mut text = match own {
+        "" => "Write my own answer".into(),
+        own => format!("My own answer: {own}"),
     };
     if setting.unfinished.contains(&(position, Writing::Own)) {
         text += &format!(" {UNSENT} not finished");
@@ -258,6 +306,23 @@ fn rows(
     });
     rows.push((Spot::Row(row), lines.collect()));
     rows
+}
+
+/// The answer so far to a question without options.
+fn answer(setting: &Setting<'_>, choice: &Choice, width: usize) -> Vec<Line<'static>> {
+    let position = choice.position().unwrap_or_default();
+    let (text, color) = match choice.text(position, Writing::Own) {
+        _ if setting.unfinished.contains(&(position, Writing::Own)) => {
+            let text = format!("{UNSENT} You have not finished your answer.");
+            (text, theme::NEEDS_YOU)
+        }
+        "" => ("Not answered yet".into(), theme::SECONDARY),
+        own => (format!("Your answer: {own}"), theme::TEXT),
+    };
+    let mut lines = wrap(&text, width);
+    super::decision::shorten(&mut lines, 3, width);
+    let lines = lines.into_iter();
+    lines.map(|line| Line::from(line.fg(color))).collect()
 }
 
 /// The color of who recommends something, the same as elsewhere on the screen.
@@ -400,7 +465,7 @@ fn overview(
 }
 
 /// The keys as buttons.
-fn buttons(setting: &Setting<'_>, choice: &Choice) -> Vec<Button> {
+fn buttons(setting: &Setting<'_>, choice: &Choice, width: usize) -> Vec<Button> {
     let mut all = Vec::new();
     let mut add = |key: KeyCode, name: &str, text: &str, look| {
         all.push((key, style::answer(name, text, look, 0)));
@@ -415,6 +480,13 @@ fn buttons(setting: &Setting<'_>, choice: &Choice) -> Vec<Button> {
         let is_chosen = choice
             .position()
             .is_some_and(|p| choice.chosen(p).is_some());
+        let count = choice.topics().len();
+        let next = match choice.next() {
+            next if next < count => format!("Next: question {} of {count}", next + 1),
+            _ => "Check your answers".into(),
+        };
+        let button = style::answer("enter", &next, Look::Likely, 0);
+        let fits = usize::from(style::width(&button)) <= width;
         let enter = match choice.position() {
             None if choice.sends() && setting.approves => "Approve with these answers",
             None if choice.sends() => "Send all answers",
@@ -422,6 +494,7 @@ fn buttons(setting: &Setting<'_>, choice: &Choice) -> Vec<Button> {
             Some(_) if is_own && !(is_multiple && is_chosen) => "Write",
             Some(_) if choice.sends() && setting.approves => "Approve with this answer",
             Some(_) if choice.sends() => "Send",
+            Some(_) if fits => &next,
             Some(_) => "Next",
         };
         add(KeyCode::Enter, "enter", enter, Look::Likely);
@@ -473,17 +546,22 @@ pub fn draw(
     area: Rect,
 ) {
     let height = usize::from(area.height);
-    if arranged.fixed() + 4 > height {
+    // A short question without options can be complete in fewer lines.
+    let has_all = arranged.close() <= height;
+    if !has_all && arranged.fixed() + 4 > height {
         arranged.pack_buttons(inside(area).width.into());
     }
     // The options matter more than anything around them.
-    if arranged.fixed() + 4 > height {
+    if !has_all && arranged.fixed() + 4 > height {
         arranged.title.truncate(1);
         arranged.buttons.truncate(1);
         if arranged.fixed() + 3 > height {
             arranged.title.clear();
             let is_needed = setting.over.is_some();
             arranged.notes.truncate(usize::from(is_needed));
+            if arranged.fixed() + 3 > height {
+                arranged.places.clear();
+            }
         }
     }
     let style = Style::new().bg(theme::RAISED).fg(theme::TEXT);
@@ -507,11 +585,15 @@ pub fn draw(
     let mut room = height.saturating_sub(arranged.fixed() + gaps);
     let rows = arranged.options() + arranged.between();
     // Without a line, the rest of an option would look like the end of the question.
-    let has_line = arranged.question.len() + rows > room && room >= LINE;
+    let has_line = rows > 0 && arranged.question.len() + rows > room && room >= LINE;
     room -= usize::from(has_line);
     let (question, options) = share(arranged.question.len(), rows, room);
     let start = area.y + arranged.title.len() as u16;
 
+    if !arranged.places.is_empty() {
+        draw_places(frame, setting, choice, &arranged.places, inside(take(1)));
+        take(gap);
+    }
     let place = inside(take(question));
     let hidden = arranged.question.len() - question;
     let first = choice.question_scroll.get().min(hidden);
@@ -543,12 +625,14 @@ pub fn draw(
     }
     let place = take(options);
     draw_options(frame, setting, choice, &arranged, place);
-    take(gap);
+    if rows > 0 {
+        take(gap);
+    }
     for note in &arranged.notes {
         frame.render_widget(note.clone(), inside(take(1)));
     }
-    if gaps == 3 {
-        take(1);
+    if arranged.has_gap_below_notes() {
+        take(gap);
     }
     for buttons in &arranged.buttons {
         let row = inside(take(1));
@@ -569,6 +653,27 @@ pub fn draw(
     for y in start..area.bottom() {
         let bar = Rect::new(area.x, y, 1, 1);
         frame.render_widget("\u{258c}".fg(theme::NEEDS_YOU), bar);
+    }
+}
+
+fn draw_places(
+    frame: &mut Frame<'_>,
+    setting: &Setting<'_>,
+    choice: &Choice,
+    places: &[(Spot, Vec<Span<'static>>)],
+    row: Rect,
+) {
+    let mut hits = setting.hits.borrow_mut();
+    hits.add_area(row, Area::Question);
+    let mut x = row.x;
+    for (spot, button) in places {
+        let width = style::width(button);
+        let place = Rect::new(x, row.y, width, 1).intersection(row);
+        x += width + 1;
+        frame.render_widget(Line::from(button.clone()), place);
+        if setting.over.is_none() {
+            hits.add_decision(place, Target::Choice(*spot), &about(choice));
+        }
     }
 }
 

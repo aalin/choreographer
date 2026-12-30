@@ -4,7 +4,7 @@
 //! list or the conversation.
 
 use super::{
-    Hint, SELECTED, UNSENT, chat, cut, draft, draw_background, draw_form, draw_keys, draw_message,
+    Hint, SELECTED, UNSENT, chat, cut, draft, draw_background, draw_keys, draw_message,
     draw_scrollbar, draw_text, find::age, form_height, message_form, question, style, with_lead,
 };
 use crate::activity::short;
@@ -113,13 +113,7 @@ fn draw_answering(frame: &mut Frame<'_>, app: &App, kept: &Kept, area: Rect) {
     let inner = draw_frame(frame, app, area, true, "Your answer", buttons);
     let form = app.form.as_ref();
     let form = form.filter(|form| matches!(form.purpose, Purpose::Answer { .. }));
-    let height = form.map_or(0, |form| form_height(app, form, true, inner));
-    let [list, bottom] =
-        Layout::vertical([Constraint::Fill(1), Constraint::Length(height)]).areas(inner);
-    question::draw_list(frame, app, kept, list);
-    if let Some(form) = form {
-        draw_form(frame, app, form, true, bottom);
-    }
+    question::draw_answering(frame, app, kept, form, inner);
 }
 
 /// The lines of the questions, the decisions and the draft, and what can be clicked in them.

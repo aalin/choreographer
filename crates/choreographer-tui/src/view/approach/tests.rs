@@ -25,10 +25,13 @@ fn the_view_shows_the_approach_its_questions_and_the_decision() {
     // The approach stays below the list, and the last step approves.
     let (column, _, row) = button(&app, SIZE, " a Approve ");
     click_at(&mut app, column, row);
-    for option in ["right", "two"] {
+    for (option, next) in [
+        ("right", "enter Next: question 2 of 2"),
+        ("two", "enter Check your answers"),
+    ] {
         click_text(&mut app, SIZE, option);
         assert!(sized(&app, SIZE.0, SIZE.1).contains("I add a table."));
-        click_text(&mut app, SIZE, "enter Next");
+        click_text(&mut app, SIZE, next);
     }
     button(&app, SIZE, " enter Approve with these answers ");
     click_text(&mut app, SIZE, "esc Leave");

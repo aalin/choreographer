@@ -1,13 +1,14 @@
 //! A question: at the end of the output of the worker that asks, for itself if the planner asks, and as the list in which the user answers.
 
-use super::choice::{Setting, arrange, draw, option_lines, recommendation};
-use super::{decision, style, with_bar, wrap_lines};
+use super::choice::{Setting, arrange, draw, has_box_below, option_lines, recommendation};
+use super::{decision, draw_form, form_height, style, with_bar, wrap_lines};
 use crate::app::App;
 use crate::app::choosing::{Asked, Kept, topics};
+use crate::form::{Form, Purpose};
 use crate::theme;
 use choreographer_core::assignment::{Question, Respondent};
 use ratatui::Frame;
-use ratatui::layout::Rect;
+use ratatui::layout::{Constraint, Layout, Rect};
 use ratatui::style::{Style, Stylize};
 use ratatui::text::Line;
 
@@ -68,7 +69,10 @@ fn setting<'a>(app: &'a App, kept: &Kept) -> Setting<'a> {
         title: decision::question_title(app, kept),
         over: kept.over,
         unfinished: app.unfinished(kept),
-        is_writing: app.form.is_some(),
+        writing: app.form.as_ref().and_then(|form| match form.purpose {
+            Purpose::Answer { writing, .. } => Some(writing),
+            _ => None,
+        }),
         approves: matches!(kept.asked, Asked::Approach(..)),
     }
 }
@@ -76,15 +80,60 @@ fn setting<'a>(app: &'a App, kept: &Kept) -> Setting<'a> {
 /// Whether the whole list fits into a place, while the user does not write.
 pub fn fits(app: &App, kept: &Kept, area: Rect) -> bool {
     let setting = Setting {
-        is_writing: false,
+        writing: None,
         ..setting(app, kept)
     };
     let width = super::from_edge(area).width + 1;
     arrange(&setting, &kept.choice, width).close() <= area.height.into()
 }
 
-/// Draws the list at the top of a pane, and returns what is left below it.
-pub fn draw_list(frame: &mut Frame<'_>, app: &App, kept: &Kept, area: Rect) -> Rect {
+/// Draws the list at the top of a pane with the box in which the user writes, and returns what is
+/// left for something else. The box is at the bottom, but directly below a question without options.
+pub fn draw_answering(
+    frame: &mut Frame<'_>,
+    app: &App,
+    kept: &Kept,
+    form: Option<&Form>,
+    area: Rect,
+) -> Rect {
+    let height = form.map_or(0, |form| form_height(app, form, true, area));
+    let [list, bottom] =
+        Layout::vertical([Constraint::Fill(1), Constraint::Length(height)]).areas(area);
+    let Some(form) = form else {
+        return draw_list(frame, app, kept, false, list);
+    };
+    if !has_box_below(&kept.choice) {
+        draw_form(frame, app, form, true, bottom);
+        return draw_list(frame, app, kept, false, list);
+    }
+    let left = draw_list(frame, app, kept, true, list);
+    draw_form(
+        frame,
+        app,
+        form,
+        true,
+        Rect {
+            y: left.y,
+            ..bottom
+        },
+    );
+    // Only an approach is compared with its questions.
+    let is_approach = matches!(kept.asked, Asked::Approach(..));
+    let used = if is_approach && left.height > LEFT {
+        1
+    } else {
+        left.height
+    };
+    Rect {
+        y: left.y + height + used,
+        height: left.height - used,
+        ..left
+    }
+}
+
+/// Draws the list and returns what is left below it. With `is_close`, that begins directly at its
+/// end, and else the list takes a rest that is too low for anything.
+fn draw_list(frame: &mut Frame<'_>, app: &App, kept: &Kept, is_close: bool, area: Rect) -> Rect {
     let is_approach = matches!(kept.asked, Asked::Approach(..));
     let setting = setting(app, kept);
     // From the edge of the pane to the scrollbar.
@@ -99,9 +148,10 @@ pub fn draw_list(frame: &mut Frame<'_>, app: &App, kept: &Kept, area: Rect) -> R
         false => needed,
     };
     let left = area.height - needed;
-    let height = if left < LEFT { area.height } else { needed };
+    let is_all = left < LEFT && !is_close;
+    let height = if is_all { area.height } else { needed };
     let place = Rect { height, ..wide };
     draw(frame, &setting, &kept.choice, arranged, place);
-    let used = if left < LEFT { height } else { height + 1 };
+    let used = height + u16::from(!is_all && !is_close);
     Rect::new(area.x, area.y + used, area.width, area.height - used)
 }

@@ -162,9 +162,12 @@ impl App {
                         .shown()
                         .is_none_or(|shown| shown.reviewing.cursor != row)
             }
-            Target::Choice(Spot::Row(_) | Spot::Topic(_)) => {
-                self.choosing().is_some_and(|kept| kept.over.is_none())
-            }
+            Target::Choice(spot) => self.choosing().is_some_and(|kept| {
+                let choice = &kept.choice;
+                let current = choice.position().unwrap_or(choice.topics().len());
+                let is_here = spot == Spot::Place(current) && self.form.is_none();
+                kept.over.is_none() && !is_here
+            }),
             _ => true,
         }
     }

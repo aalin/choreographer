@@ -6,7 +6,7 @@ use choreographer_core::graph::Author;
 use choreographer_core::idea::{DecisionId, Draft as Tasks};
 use choreographer_core::project::ProjectState;
 use choreographer_core::protocol::{Event, Reply};
-use choreographer_core::question::Answer;
+use choreographer_core::question::{Answer, Part};
 use std::time::Duration;
 
 const SIZE: (u16, u16) = (120, 40);
@@ -569,4 +569,27 @@ fn the_agent_decides_the_rest_only_after_a_confirmation() {
     assert_eq!((*idea, text.as_str()), (IdeaId(2), "Decide the rest."));
     let draft = app.idea_draft(Some(IdeaId(2))).unwrap();
     assert_eq!(draft.text(), "I also think");
+}
+
+#[test]
+fn the_box_is_directly_below_a_question_without_options() {
+    let mut app = asking();
+    act(&mut app, KeyCode::Char('i'));
+    let mut asked = one_question();
+    asked.parts.push(Part::new("What is it called?", &[]));
+    let idea = app.ideas.find(IdeaId(2)).unwrap().summary.clone();
+    let Reply::Idea(mut whole) = whole(idea, Vec::new()) else {
+        unreachable!();
+    };
+    whole.questions = vec![asked];
+    app.ideas.requested(Some(100));
+    respond(&mut app, 100, Reply::Idea(whole));
+    app.caution = Duration::ZERO;
+    key(&mut app, KeyCode::Char('a'));
+    key(&mut app, KeyCode::Enter);
+    let screen = shown(&app);
+    let row = |text: &str| screen.lines().position(|line| line.contains(text));
+    let asked = row("What is it called?").unwrap_or_else(|| panic!("{screen}"));
+    assert_eq!(row(" Your answer for "), Some(asked + 2), "{screen}");
+    assert!(!screen.contains("Write my"), "{screen}");
 }

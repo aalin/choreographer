@@ -32,18 +32,20 @@ pub fn draw_details(frame: &mut Frame<'_>, app: &App, area: Rect) -> Option<&'st
     let form = app.form.as_ref();
     let form = form.filter(|_| app.writes_beside_details());
     let notes = notes(app);
-    let height = form.map_or(notes.len() as u16, |form| {
-        form_height(app, form, true, area)
-    });
-    let [area, bottom] =
-        Layout::vertical([Constraint::Fill(1), Constraint::Length(height)]).areas(area);
-    match form {
-        Some(form) => draw_form(frame, app, form, true, bottom),
-        None => draw_notes(frame, app, notes, bottom),
-    }
-    let area = match app.choosing() {
-        Some(kept) => question::draw_list(frame, app, kept, area),
-        None => area,
+    let whole = area.height;
+    let area = if let Some(kept) = app.choosing() {
+        question::draw_answering(frame, app, kept, form, area)
+    } else {
+        let height = form.map_or(notes.len() as u16, |form| {
+            form_height(app, form, true, area)
+        });
+        let [area, bottom] =
+            Layout::vertical([Constraint::Fill(1), Constraint::Length(height)]).areas(area);
+        match form {
+            Some(form) => draw_form(frame, app, form, true, bottom),
+            None => draw_notes(frame, app, notes, bottom),
+        }
+        area
     };
     // The list has all of the question.
     if area.is_empty() || app.view() == View::Question && app.choosing().is_some() {
@@ -55,7 +57,7 @@ pub fn draw_details(frame: &mut Frame<'_>, app: &App, area: Rect) -> Option<&'st
     let rows = tabs.last().map_or(1, |(place, _, _)| place.y + 1);
     let rows = if is_low { 1 } else { rows };
     // At least half of the pane, with its edges, is for the text.
-    let text = (area.height + bottom.height + 2).div_ceil(2);
+    let text = (whole + 2).div_ceil(2);
     let most = area.height.saturating_sub(text + rows).max(3);
     let place = decision::place(app).filter(|_| app.choosing().is_none());
     let decision = place.as_ref().map(|place| {

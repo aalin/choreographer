@@ -69,6 +69,8 @@ pub enum Spot {
     Row(usize),
     /// One of the answers in the overview.
     Topic(usize),
+    /// A place in the row of all questions, with the overview after the last one.
+    Place(usize),
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -279,7 +281,8 @@ impl Choice {
         match spot {
             Spot::Row(row) => return self.choose(row),
             Spot::Topic(topic) if topic < self.topics.len() => self.go_to(topic),
-            Spot::Topic(_) => {}
+            Spot::Place(place) if place <= self.last() => self.go_to(place),
+            Spot::Topic(_) | Spot::Place(_) => {}
         }
         Outcome::Done
     }
@@ -425,15 +428,22 @@ impl Choice {
         self.go_on()
     }
 
-    /// Goes to the next question, or to the overview if there is none without an answer.
+    /// Where enter leads as soon as the current question has an answer: to the next place, or to
+    /// the overview if no other question is without an answer.
+    pub fn next(&self) -> usize {
+        let mut states = self.states.iter().enumerate();
+        match states.all(|(index, state)| index == self.current || state.is_answered()) {
+            true => self.topics.len(),
+            false => self.current + 1,
+        }
+    }
+
+    /// Leaves the current question, which has an answer now.
     fn go_on(&mut self) -> Outcome {
         if self.topics.len() == 1 {
             return Outcome::Send;
         }
-        self.go_to(match self.unanswered() {
-            None => self.topics.len(),
-            Some(_) => self.current + 1,
-        });
+        self.go_to(self.next());
         Outcome::Done
     }
 
