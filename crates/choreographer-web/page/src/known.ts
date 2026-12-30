@@ -9,6 +9,7 @@ import type { Overview, Project, ProjectId, Section } from "./types";
 
 const PREFIX = "known ";
 const LIST = `${PREFIX}projects`;
+const LAST = `${PREFIX}last`;
 const keyOf = (project: ProjectId) => `${PREFIX}project ${project}`;
 /** Much can change at once, and writing takes time. */
 const PAUSE = 1_000;
@@ -73,6 +74,21 @@ export function known(project: ProjectId | null): Known {
   };
 }
 
+/** The project that was opened last, also before the page was loaded again. */
+export function lastOpened(): ProjectId | undefined {
+  const { project } = read(LAST);
+  return Number.isSafeInteger(project) ? (project as ProjectId) : undefined;
+}
+
+export function keepLastOpened(project: ProjectId) {
+  try {
+    localStorage.setItem(LAST, JSON.stringify({ project }));
+  } catch {
+    // The storage is full. An older one would lead to the wrong project.
+    localStorage.removeItem(LAST);
+  }
+}
+
 const waiting = new Map<string, Known>();
 let timer: number | undefined;
 
@@ -99,6 +115,7 @@ export function keep(project: ProjectId | null, { projects, project: one, overvi
     if (!projects) return;
     waiting.set(LIST, { projects });
     const keys = new Set([LIST, ...projects.map(({ id }) => keyOf(id))]);
+    if (projects.some(({ id }) => id === lastOpened())) keys.add(LAST);
     forget((key) => !keys.has(key));
   } else {
     waiting.set(keyOf(project), { project: one, overview, sections });
