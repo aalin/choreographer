@@ -1316,6 +1316,18 @@ fn details_hints(app: &App) -> Vec<Hint> {
             false => ("s", "show as picture"),
         });
     }
+    if let Some(is_full) = app.graph_fills().filter(|_| app.graph_has_focus()) {
+        hints.push(match is_full {
+            true => ("f", "show panes"),
+            false => ("f", "fill window"),
+        });
+    }
+    if app.graph_zooms() {
+        hints.push(("+ or -", "zoom"));
+        if app.graph_view.is_zoomed() {
+            hints.push(("=", "show all"));
+        }
+    }
     hints.extend(hold_hint(app));
     hints.extend(app.model_task().map(|_| ("M", "model")));
     // The instructions say what applies now.

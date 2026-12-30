@@ -74,7 +74,9 @@ pub fn draw_details(frame: &mut Frame<'_>, app: &App, area: Rect) -> Option<&'st
             let back = back.as_ref().map_or(0, |(place, _, _)| place.width + 1);
             let has_title = place.as_ref().is_some_and(decision::Place::has_title);
             let line;
-            (line, buttons) = graph_heading(app, has_title, area.width.saturating_sub(back));
+            let is_low = area.height.saturating_sub(height) < SPLIT;
+            let width = area.width.saturating_sub(back);
+            (line, buttons) = graph_heading(app, has_title, is_low, width);
             (line.into_iter().collect(), false)
         }
         (Some(decision), Some(place)) if place.has_title() => (Vec::new(), decision.is_cut),
@@ -200,9 +202,19 @@ fn heading(app: &App, width: usize) -> (Line<'static>, bool) {
 
 /// The line above the graph, if it is needed: the revision, unless something else is the title, and
 /// the buttons of the graph. Without room for both, the revision is left out.
-fn graph_heading(app: &App, has_title: bool, width: u16) -> (Option<Line<'static>>, Vec<Tab>) {
+fn graph_heading(
+    app: &App,
+    has_title: bool,
+    is_low: bool,
+    width: u16,
+) -> (Option<Line<'static>>, Vec<Tab>) {
+    // In a low pane, the button for the window is not worth a line of its own. It has a key.
+    let has_others = app.graph_finished().is_some() || app.picture_switch().is_some();
+    if has_title && is_low && !has_others {
+        return (None, Vec::new());
+    }
     let title = format!("Plan, revision {}", app.plan.revision);
-    let buttons = in_line(graph::buttons(app));
+    let buttons = in_line(graph::buttons(app, width));
     let Some((last, _, _)) = buttons.last() else {
         let title = cut(&title, width.into()).bold();
         return ((!has_title).then(|| title.into()), buttons);

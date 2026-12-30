@@ -34,7 +34,7 @@ pub struct Line {
     pub arrives: bool,
 }
 
-#[derive(Debug, Default)]
+#[derive(Debug, Default, PartialEq, Eq)]
 pub struct Layout {
     pub nodes: Vec<Node>,
     pub lines: Vec<Line>,

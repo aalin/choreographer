@@ -4,9 +4,14 @@
 use crate::graph::{BOX_HEIGHT, BOX_WIDTH, Layout, Node};
 use choreographer_core::graph::TaskId;
 use ratatui::layout::Rect;
+use std::sync::Arc;
 
 /// Texts are at most so much larger than those of the terminal, also if there are few tasks.
 const LARGEST: f64 = 1.15;
+/// The user can zoom in until a box is so many times as large as in the text graph.
+const CLOSEST: f64 = 2.0;
+/// So much of the graph stays visible at least, in cells of the terminal.
+const LEAST: f64 = 2.0;
 /// Smaller boxes have only the number, because nobody could read the title.
 const READABLE: f64 = 0.65;
 /// The free space around a box within its cells, in columns and rows.
@@ -25,6 +30,27 @@ pub struct Part {
     pub left: f64,
     pub top: f64,
 }
+
+/// What the user chose to see. It means the same in every pane and with every font.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Place {
+    /// Like in [`Part`].
+    pub scale: f64,
+    /// What is in the middle of the pane, in cells of the arrangement.
+    pub middle: (f64, f64),
+}
+
+/// The arrangement and the area in which it is shown. Zooming and moving start from it.
+#[derive(Debug, Clone)]
+pub struct Sheet {
+    pub layout: Arc<Layout>,
+    pub area: Rect,
+    /// The size of a cell of the terminal, in pixels.
+    pub cell: (u16, u16),
+}
+
+/// From the first to the last of something in one direction.
+type Range = (f64, f64);
 
 /// The corners of something, in pixels.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -157,6 +183,215 @@ impl Part {
             }
         }
         targets
+    }
+}
+
+impl Sheet {
+    pub fn whole(&self) -> Part {
+        Part::whole(&self.layout, self.cell, self.area.width, self.area.height)
+    }
+
+    /// Whether this is larger than showing everything. The pane can have grown since it was chosen.
+    pub fn is_zoomed(&self, place: Place) -> bool {
+        place.scale > self.whole().scale * 1.001
+    }
+
+    /// Without a place, or if it is not larger, this shows everything.
+    pub fn part(&self, place: Option<Place>) -> Part {
+        let Some(place) = place.filter(|place| self.is_zoomed(*place)) else {
+            return self.whole();
+        };
+        let cell = (f64::from(self.cell.0), f64::from(self.cell.1));
+        let (width, height) = self.size();
+        let scale = place.scale;
+        Part {
+            cell,
+            scale,
+            left: width / 2.0 - place.middle.0 * cell.0 * scale,
+            top: height / 2.0 - place.middle.1 * cell.1 * scale,
+        }
+    }
+
+    /// The area in pixels.
+    fn size(&self) -> (f64, f64) {
+        let pixels = |cells: u16, cell: u16| f64::from(cells) * f64::from(cell);
+        (
+            pixels(self.area.width, self.cell.0),
+            pixels(self.area.height, self.cell.1),
+        )
+    }
+
+    /// The middle of a cell of the terminal, in pixels of the area.
+    pub fn point(&self, column: u16, row: u16) -> (f64, f64) {
+        let pixels = |at: u16, start: u16, cell: u16| {
+            (f64::from(at) - f64::from(start) + 0.5) * f64::from(cell)
+        };
+        (
+            pixels(column, self.area.x, self.cell.0),
+            pixels(row, self.area.y, self.cell.1),
+        )
+    }
+
+    /// The middle of a task as far as it is visible, otherwise the middle of the area.
+    pub fn center(&self, place: Option<Place>, task: Option<TaskId>) -> (f64, f64) {
+        let (width, height) = self.size();
+        let frame = task.and_then(|task| self.layout.node(task));
+        let frame = frame.map(|node| self.part(place).frame(node));
+        let is_visible = |frame: &Frame| {
+            frame.right > 0.0 && frame.left < width && frame.bottom > 0.0 && frame.top < height
+        };
+        match frame.filter(is_visible) {
+            Some(frame) => (
+                f64::midpoint(frame.left, frame.right).clamp(0.0, width),
+                f64::midpoint(frame.top, frame.bottom).clamp(0.0, height),
+            ),
+            None => (width / 2.0, height / 2.0),
+        }
+    }
+
+    /// Changes the scale, and keeps what is at a point in pixels. Nothing if everything is visible
+    /// then.
+    pub fn zoom(&self, place: Option<Place>, point: (f64, f64), factor: f64) -> Option<Place> {
+        let before = self.part(place);
+        let scale = (before.scale * factor).min(CLOSEST);
+        let by = scale / before.scale;
+        let after = Part {
+            scale,
+            left: point.0 - (point.0 - before.left) * by,
+            top: point.1 - (point.1 - before.top) * by,
+            ..before
+        };
+        let ((width, height), unit) = (self.size(), after.unit());
+        let place = Place {
+            scale,
+            middle: (
+                (width / 2.0 - after.left) / unit.0,
+                (height / 2.0 - after.top) / unit.1,
+            ),
+        };
+        self.is_zoomed(place).then(|| self.limit(place))
+    }
+
+    /// Moves the visible part by cells of the terminal.
+    pub fn pan(&self, place: Place, x: f64, y: f64) -> Place {
+        let middle = (
+            place.middle.0 + x / place.scale,
+            place.middle.1 + y / place.scale,
+        );
+        self.limit(Place { middle, ..place })
+    }
+
+    /// What is visible, in cells of the arrangement.
+    fn visible(&self, place: Place) -> (Range, Range) {
+        let range = |middle: f64, cells: u16| {
+            let half = f64::from(cells) / 2.0 / place.scale;
+            (middle - half, middle + half)
+        };
+        (
+            range(place.middle.0, self.area.width),
+            range(place.middle.1, self.area.height),
+        )
+    }
+
+    /// The middle of the area stays within the graph, and something of the graph is visible.
+    pub fn limit(&self, mut place: Place) -> Place {
+        place.middle.0 = place.middle.0.clamp(0.0, self.layout.width as f64);
+        place.middle.1 = place.middle.1.clamp(0.0, self.layout.height as f64);
+        let (across, down) = self.visible(place);
+        let least = LEAST / place.scale;
+        let boxes = self.layout.nodes.iter().map(area_of);
+        let lines = self.layout.lines.iter().flat_map(|line| {
+            line.points.windows(2).map(|ends| {
+                let range = |a: usize, b: usize| (a.min(b) as f64, a.max(b) as f64 + 1.0);
+                let ((x1, y1), (x2, y2)) = (ends[0], ends[1]);
+                (range(x1, x2), range(y1, y2))
+            })
+        });
+        let ways =
+            (boxes.chain(lines)).map(|(x, y)| (toward(across, x, least), toward(down, y, least)));
+        let length = |way: &(f64, f64)| way.0.abs() + way.1.abs();
+        if let Some((x, y)) = ways.min_by(|a, b| length(a).total_cmp(&length(b))) {
+            place.middle.0 += x;
+            place.middle.1 += y;
+        }
+        place
+    }
+
+    /// Moves the visible part only as far as needed to show a task.
+    pub fn show(&self, mut place: Place, task: TaskId) -> Place {
+        if let Some(node) = self.layout.node(task).filter(|_| self.is_zoomed(place)) {
+            let ((x, y), (across, down)) = (area_of(node), self.visible(place));
+            place.middle.0 += reveal(across, x);
+            place.middle.1 += reveal(down, y);
+        }
+        place
+    }
+
+    /// Keeps things where they were when the arrangement or the area has changed: the selected
+    /// task if it was visible, otherwise what was next to the middle.
+    pub fn follow(&self, mut place: Place, before: &Self, selected: Option<TaskId>) -> Place {
+        if self.layout != before.layout {
+            let (across, down) = before.visible(place);
+            let is_visible = |node: &&Node| {
+                let (x, y) = area_of(node);
+                toward(across, x, 0.0) == 0.0 && toward(down, y, 0.0) == 0.0
+            };
+            let distance = |node: &Node| {
+                let (x, y) = area_of(node);
+                let middle = (f64::midpoint(x.0, x.1), f64::midpoint(y.0, y.1));
+                (middle.0 - place.middle.0).hypot(middle.1 - place.middle.1)
+            };
+            let selected = selected.and_then(|task| before.layout.node(task));
+            let selected = selected.filter(is_visible);
+            let nodes = selected.into_iter().chain(&before.layout.nodes);
+            let kept = nodes.filter_map(|old| Some((old, self.layout.node(old.task)?)));
+            let nearest = kept.min_by(|(a, _), (b, _)| {
+                let rank = |node: &Node| (Some(node.task) != selected.map(|one| one.task)) as u8;
+                (rank(a).cmp(&rank(b))).then(distance(a).total_cmp(&distance(b)))
+            });
+            if let Some((old, new)) = nearest {
+                place.middle.0 += new.x as f64 - old.x as f64;
+                place.middle.1 += new.y as f64 - old.y as f64;
+            }
+        }
+        let same = Rect {
+            height: before.area.height,
+            ..self.area
+        };
+        if same == before.area {
+            // The details of a task have opened or closed below. A second click has to find it.
+            let more = f64::from(self.area.height) - f64::from(before.area.height);
+            place.middle.1 += more / 2.0 / place.scale;
+        }
+        place
+    }
+}
+
+/// The cells of the arrangement that a box takes.
+fn area_of(node: &Node) -> (Range, Range) {
+    let (x, y) = (node.x as f64, node.y as f64);
+    ((x, x + BOX_WIDTH as f64), (y, y + BOX_HEIGHT as f64))
+}
+
+/// How far the visible part has to move until it has `least` of something. Nothing if a part of
+/// that is visible already.
+fn toward(visible: Range, thing: Range, least: f64) -> f64 {
+    if visible.1 <= thing.0 {
+        thing.0 - visible.1 + least
+    } else if visible.0 >= thing.1 {
+        thing.1 - visible.0 - least
+    } else {
+        0.0
+    }
+}
+
+/// How far the visible part has to move until all of something is visible, or its start if it is
+/// larger.
+fn reveal(visible: Range, thing: Range) -> f64 {
+    if thing.0 < visible.0 || thing.1 - thing.0 > visible.1 - visible.0 {
+        thing.0 - visible.0
+    } else {
+        (thing.1 - visible.1).max(0.0)
     }
 }
 

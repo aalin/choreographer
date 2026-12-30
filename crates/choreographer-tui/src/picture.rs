@@ -10,9 +10,11 @@ pub mod font;
 pub mod paint;
 pub mod part;
 
+use crate::graph::Layout;
 use crate::graphics::{self, Used};
 use choreographer_core::graph::TaskId;
 use paint::Scene;
+use part::Part;
 use ratatui::layout::Rect;
 use std::cell::{Cell, RefCell};
 use std::collections::VecDeque;
@@ -33,6 +35,27 @@ pub struct Picture {
     pub place: Rect,
     /// Within the area of the graph as well.
     pub targets: Vec<(Rect, TaskId)>,
+    /// What it was made from.
+    pub part: Part,
+    pub layout: Arc<Layout>,
+}
+
+impl Picture {
+    /// By how many columns and rows this picture has to move to be where another part has the same.
+    /// Nothing if that shows something else, or has another scale.
+    pub fn moved(&self, part: &Part, layout: &Layout) -> (i32, i32) {
+        let is_same = self.part.cell == part.cell
+            && (self.part.scale - part.scale).abs() < 1e-9
+            && *self.layout == *layout;
+        if !is_same {
+            return (0, 0);
+        }
+        let cells = |from: f64, to: f64, cell: f64| ((to - from) / cell).round() as i32;
+        (
+            cells(self.part.left, part.left, part.cell.0),
+            cells(self.part.top, part.top, part.cell.1),
+        )
+    }
 }
 
 /// Something for the thread that draws. Newer ones have higher numbers.

@@ -106,6 +106,7 @@ pub fn keys(name: &'static str) -> Vec<(&'static str, ratatui::crossterm::event:
         vec![(one, first.into()), (other, second.into())]
     };
     match name {
+        "+ or -" => two("+", KeyCode::Char('+'), "-", KeyCode::Char('-')),
         "[ or ]" => two("[", KeyCode::Char('['), "]", KeyCode::Char(']')),
         "\u{2190} \u{2192}" => two("\u{2190}", KeyCode::Left, "\u{2192}", KeyCode::Right),
         "\u{2191}\u{2193}" => two("\u{2191}", KeyCode::Up, "\u{2193}", KeyCode::Down),

@@ -37,7 +37,7 @@ fn finished_tasks_are_shown_and_hidden() {
     assert_eq!(in_graph(&app), [3, 4]);
     let layout = app.graph_layout();
     assert_eq!(layout.node(TaskId(3)).unwrap().column, 0);
-    let shown = sized(&app, 120, 40);
+    let shown = sized(&app, 160, 40);
     assert!(shown.contains("Plan, revision"), "{shown}");
     click(&mut app, "d Show 2 finished");
     assert_eq!(in_graph(&app), [1, 2, 3, 4]);

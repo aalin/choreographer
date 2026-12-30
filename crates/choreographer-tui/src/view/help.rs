@@ -588,7 +588,8 @@ const KEYS: [(&str, &[(&str, &str)]); 14] = [
             ("< >", "hide or show the tasks, or the conversation"),
             (
                 "+ -",
-                "make the pane with the focus wider or narrower. The middle takes from both sides",
+                "make the pane with the focus wider or narrower. The middle takes from both sides. \
+                 In the picture of the graph, they zoom",
             ),
             (
                 "=",
@@ -647,6 +648,16 @@ const KEYS: [(&str, &[(&str, &str)]); 14] = [
                 "s",
                 "in the graph, switch between the picture and the text, if the terminal can show \
                  pictures",
+            ),
+            (
+                "f",
+                "in the graph, give it the whole window, or bring back the panes. esc does that, too",
+            ),
+            (
+                "+ - =",
+                "in the picture of the graph, zoom in, zoom out, or show everything again. The \
+                 wheel zooms to the pointer, dragging moves the picture, and shift with the wheel \
+                 moves it sideways",
             ),
             ("arrows", "in the graph, select a task"),
             (

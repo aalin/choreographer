@@ -107,8 +107,8 @@ pub struct Panes {
     beside: Pane,
     /// What the user has changed. It stays when the terminal is too small for it.
     layout: PaneLayout,
-    /// Whether the tasks and the conversation make room for a review. Nothing of this is kept, and
-    /// it says nothing about what the user has hidden.
+    /// Whether the tasks and the conversation make room for a review or the graph. Nothing of this
+    /// is kept, and it says nothing about what the user has hidden.
     away: [bool; 2],
     grab: Option<Grab>,
     /// The last click on a border.

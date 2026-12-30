@@ -18,6 +18,10 @@ use ratatui::style::{Style, Stylize};
 use ratatui::text::{Line, Span};
 use ratatui::widgets::Paragraph;
 use std::collections::BTreeMap;
+use std::sync::Arc;
+
+/// How to see the rest of the graph.
+const DRAG: &str = " drag to move ";
 
 /// The sides of a cell that a line touches.
 const UP: u8 = 1;
@@ -28,23 +32,47 @@ const RIGHT: u8 = 8;
 /// The sides of a cell that lines touch, and whether one of them belongs to the selected task.
 type Cells = BTreeMap<(usize, usize), (u8, bool)>;
 
-/// The buttons for what the graph shows. Each does the same as its key.
-pub fn buttons(app: &App) -> Vec<(Target, Vec<Span<'static>>)> {
+/// The buttons for what the graph shows, as far as they fit. Each does the same as its key.
+pub fn buttons(app: &App, width: u16) -> Vec<(Target, Vec<Span<'static>>)> {
+    let button = |key: char, text: &str| {
+        let target = Target::Key(KeyCode::Char(key).into());
+        (target, style::action(&key.to_string(), text))
+    };
     let finished = app
         .graph_finished()
         .map(|(is_shown, count)| match is_shown {
-            true => ('d', "Hide finished".to_owned()),
-            false => ('d', format!("Show {count} finished")),
+            true => button('d', "Hide finished"),
+            false => button('d', &format!("Show {count} finished")),
         });
     let picture = app.picture_switch().map(|is_picture| match is_picture {
-        true => ('s', "Show as text".to_owned()),
-        false => ('s', "Show as picture".to_owned()),
+        true => button('s', "Show as text"),
+        false => button('s', "Show as picture"),
     });
-    let buttons = finished.into_iter().chain(picture).map(|(key, text)| {
-        let target = Target::Key(KeyCode::Char(key).into());
-        (target, style::action(&key.to_string(), &text))
+    let mut buttons: Vec<_> = finished.into_iter().chain(picture).collect();
+    let fills = app.graph_fills().map(|is_full| match is_full {
+        true => vec![button('f', "Show panes")],
+        false => vec![button('f', "Fill window")],
     });
-    buttons.collect()
+    let zoom = app.shows_picture().then(|| {
+        let names = [('+', "Zoom in"), ('-', "Zoom out"), ('=', "Show all")];
+        // The keys alone still say what they do.
+        let long = names.map(|(key, name)| button(key, name)).to_vec();
+        [long, names.map(|(key, _)| button(key, "")).to_vec()]
+    });
+    // These must not push the others away.
+    let fits = |buttons: &[(Target, Vec<Span<'static>>)], more: &[(Target, Vec<Span<'static>>)]| {
+        let all = buttons.iter().chain(more);
+        let sizes = all.map(|(_, button)| style::width(button) + 1);
+        sizes.sum::<u16>() <= width + 1
+    };
+    if let Some(more) = fills.filter(|more| fits(&buttons, more)) {
+        buttons.extend(more);
+    }
+    let mut zoom = zoom.into_iter().flatten();
+    if let Some(more) = zoom.find(|more| fits(&buttons, more)) {
+        buttons.extend(more);
+    }
+    buttons
 }
 
 /// Says why the graph is empty, and how to fill it.
@@ -62,7 +90,7 @@ fn draw_all_finished(frame: &mut Frame<'_>, app: &App, count: usize, area: Rect)
 /// Returns how to see the rest, if the graph does not fit.
 pub fn draw_graph(frame: &mut Frame<'_>, app: &App, inner: Rect) -> Option<&'static str> {
     let graph = app.shown_graph();
-    let layout = app.graph_layout();
+    let layout = Arc::new(app.graph_layout());
     let (width, height) = (inner.width as usize, inner.height as usize);
     app.hits.borrow_mut().add_area(inner, Area::Graph);
     if layout.nodes.is_empty() {
@@ -70,7 +98,7 @@ pub fn draw_graph(frame: &mut Frame<'_>, app: &App, inner: Rect) -> Option<&'sta
         return None;
     }
     if picture::draw(frame, app, &layout, inner) {
-        return None;
+        return app.graph_view.is_zoomed().then_some(DRAG);
     }
 
     let (mut left, mut top) = app.pan.get();
@@ -134,7 +162,7 @@ pub fn draw_graph(frame: &mut Frame<'_>, app: &App, inner: Rect) -> Option<&'sta
     let lines = [top, height, layout.height];
     draw_scrollbar(frame, &app.hits, Scrolled::Graph, inner, lines);
     let is_cut = layout.width > width || layout.height > height;
-    is_cut.then_some(" drag to move ")
+    is_cut.then_some(DRAG)
 }
 
 /// Moves the visible part as little as possible to show something. If it is larger than the

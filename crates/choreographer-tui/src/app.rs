@@ -49,6 +49,7 @@ use self::ready::Ready;
 use self::related::Trail;
 use self::scrollbars::Scrolled;
 use self::themes::{ThemeList, Themes};
+use self::wide::Wide;
 use crate::animation::Animations;
 use crate::arrival::Arrived;
 use crate::bars::Bars;
@@ -359,8 +360,8 @@ pub struct App {
     /// Which workers show their approach first, if nobody decided it for the task.
     pub approach_setting: ApproachSetting,
     pub panes: Panes,
-    /// The work whose review has the whole width.
-    wide: Option<AssignmentId>,
+    /// What has the whole width.
+    wide: Option<Wide>,
     pub animations: Animations,
     /// Whether the terminal tells the user what waits for them. `notify.rs` does it.
     pub notifications: bool,
@@ -420,7 +421,7 @@ pub struct App {
     pub trail: Trail,
     /// The column and row of the graph in the upper left corner. Drawing limits it.
     pub pan: Cell<(usize, usize)>,
-    graph_view: GraphView,
+    pub graph_view: GraphView,
     /// The selected task has to be moved into view with the next drawing of the graph.
     pub reveal: Cell<bool>,
     pub help: Help,
@@ -897,6 +898,7 @@ impl App {
             KeyCode::BackTab => self.panes.next(false),
             KeyCode::Char('<') => self.panes.toggle(Pane::Tasks),
             KeyCode::Char('>') => self.panes.toggle(Pane::Planner),
+            KeyCode::Char(key @ ('+' | '-' | '=')) if self.graph_zooms() => self.zoom_key(key),
             KeyCode::Char('+') => {
                 if !self.panes.widen(true) {
                     self.notice = Some("This pane cannot get wider here".into());
@@ -919,6 +921,9 @@ impl App {
             KeyCode::Char('u') => self.open_usage(),
             KeyCode::Char('i') => self.open_ideas(),
             KeyCode::Char('g') => self.toggle_graph(),
+            KeyCode::Char('f') if self.graph_has_focus() && self.graph_fills().is_some() => {
+                self.toggle_full_graph();
+            }
             KeyCode::Char('d') if self.graph_has_focus() => self.toggle_graph_finished(),
             KeyCode::Char('s') if self.graph_has_focus() && self.picture.is_supported() => {
                 self.toggle_picture();
@@ -955,7 +960,7 @@ impl App {
             KeyCode::Enter if self.related_row().is_some() => return self.open_related(),
             KeyCode::Char('x') if self.remove_related() => {}
             KeyCode::Enter => self.open(),
-            KeyCode::Esc if self.leave_related() => {}
+            KeyCode::Esc if self.leave_related() || self.leave_full_graph() => {}
             KeyCode::Esc => self.back(),
             KeyCode::Char('p') if self.is_running() => {
                 return self.send(|path| Command::Pause { path });
@@ -1628,6 +1633,9 @@ impl App {
         }
         let position = Position::new(mouse.column, mouse.row);
         let area = self.hits.borrow().area(position);
+        if area == Some(Area::Graph) && self.wheel_zooms(&mouse) {
+            return Vec::new();
+        }
         match mouse.kind {
             MouseEventKind::Down(MouseButton::Left) => {
                 self.dragged = position;
@@ -2127,9 +2135,8 @@ impl App {
     }
 
     fn pan_by(&mut self, x: isize, y: isize) {
-        // The picture shows everything. The place of the text graph stays as it is.
         if self.shows_picture() {
-            return;
+            return self.graph_view.pan(x, y);
         }
         let (column, row) = self.pan.get();
         self.pan.set((
@@ -2279,9 +2286,13 @@ impl App {
     }
 
     fn show_view(&mut self, view: View) {
+        let was_graph = self.panes.is_visible(Pane::Details) && self.view() == View::Graph;
         self.panes.show(Pane::Details);
         self.as_graph = view == View::Graph;
         self.reveal.set(true);
+        if self.as_graph && !was_graph {
+            self.widen_graph();
+        }
         let views = [
             View::Output,
             View::SoFar,
@@ -2501,6 +2512,7 @@ impl App {
         self.finished.leave();
         self.open_finished(selection);
         self.reveal.set(true);
+        self.graph_view.show_selected();
     }
 
     /// Follows the selection when the plan has changed.

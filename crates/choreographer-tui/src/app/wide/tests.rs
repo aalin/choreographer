@@ -1,8 +1,8 @@
-use crate::app::tests::{assignment, event, press, reviewed, working};
+use crate::app::tests::{assignment, event, press, proposing, reviewed, working};
 use crate::app::{App, Message, View};
 use crate::layout::PaneLayout;
 use crate::panes::Pane::{self, Details, Planner, Tasks};
-use crate::view::tests::{click_text, sized};
+use crate::view::tests::{click_text, planned, sized};
 use choreographer_core::assignment::AssignmentState::{Approved, InReview};
 use choreographer_core::protocol::Event;
 use ratatui::crossterm::event::KeyCode;
@@ -129,4 +129,98 @@ fn fewer_columns_hide_only_the_tasks_or_nothing() {
     press(&mut app, 'z');
     sized(&app, 120, 30);
     assert_eq!(visible(&app), ALL, "nothing has made room");
+}
+
+/// Four tasks as a graph that has the focus.
+fn graph() -> App {
+    let mut app = planned(&[&[], &[1], &[2], &[3]]);
+    app.panes.focus(Details);
+    sized(&app, 160, 50);
+    app
+}
+
+#[test]
+fn the_graph_fills_the_window_until_it_is_left() {
+    let mut app = graph();
+    click_text(&mut app, (160, 50), "f Fill window");
+    assert_eq!((visible(&app), app.view()), (vec![Details], View::Graph));
+    assert!(sized(&app, 160, 50).contains("f Show panes"));
+    // Whoever closes it gets it back like this.
+    press(&mut app, 'g');
+    assert_eq!(visible(&app), ALL);
+    press(&mut app, 'g');
+    assert_eq!(visible(&app), [Details]);
+    // Opening a task brings back the panes.
+    key(&mut app, KeyCode::Right);
+    key(&mut app, KeyCode::Enter);
+    assert_eq!(visible(&app), ALL);
+    assert!(app.view() != View::Graph && app.selected_id().is_some());
+    // So does another pane, with a graph beside it.
+    press(&mut app, 'g');
+    press(&mut app, '<');
+    assert_eq!((visible(&app), app.view()), (ALL.into(), View::Graph));
+    for back in [KeyCode::Char('f'), KeyCode::Esc] {
+        press(&mut app, '2');
+        press(&mut app, 'f');
+        assert_eq!(visible(&app), [Details]);
+        key(&mut app, back);
+        assert_eq!((visible(&app), app.view()), (ALL.into(), View::Graph));
+        press(&mut app, 'g');
+        press(&mut app, 'g');
+        assert_eq!(visible(&app), ALL, "the user has left the full window");
+    }
+    key(&mut app, KeyCode::Esc);
+    assert_ne!(app.view(), View::Graph);
+}
+
+#[test]
+fn a_full_graph_leaves_hidden_panes_and_the_layout_alone() {
+    let mut app = graph();
+    press(&mut app, '>');
+    let layout = app.panes.layout();
+    press(&mut app, 'f');
+    assert_eq!(visible(&app), [Details]);
+    press(&mut app, 'f');
+    assert_eq!(visible(&app), [Tasks, Details]);
+    assert_eq!(app.panes.layout(), layout);
+    // With one column there is nothing to hide.
+    let shown = sized(&app, 50, 40);
+    assert!(!shown.contains("Fill window") && !shown.contains("fill window"));
+    press(&mut app, 'f');
+    sized(&app, 160, 50);
+    assert_eq!(visible(&app), [Tasks, Details]);
+}
+
+#[test]
+fn a_wide_review_follows_a_full_graph_and_leads_back() {
+    let mut app = waiting();
+    let plan = planned(&[&[], &[1]]).plan;
+    event(&mut app, Event::PlanChanged { plan });
+    press(&mut app, 'g');
+    press(&mut app, 'f');
+    assert_eq!((visible(&app), app.view()), (vec![Details], View::Graph));
+    press(&mut app, 'o');
+    assert_eq!((visible(&app), app.view()), (vec![Details], View::Review));
+    press(&mut app, 'z');
+    assert_eq!((visible(&app), app.view()), (ALL.into(), View::Review));
+    press(&mut app, 'z');
+    press(&mut app, 'g');
+    assert_eq!((visible(&app), app.view()), (vec![Details], View::Graph));
+    press(&mut app, 'f');
+    assert_eq!(visible(&app), ALL);
+}
+
+#[test]
+fn a_proposal_can_be_decided_in_a_full_graph() {
+    let mut app = proposing();
+    app.show_view(View::Graph);
+    app.panes.focus(Details);
+    press(&mut app, 'f');
+    let shown = sized(&app, 160, 50);
+    assert!(
+        shown.contains("a Accept") && shown.contains("NEEDS YOU"),
+        "{shown}"
+    );
+    press(&mut app, 'a');
+    assert!(app.confirming.is_some());
 }
