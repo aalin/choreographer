@@ -1,13 +1,16 @@
 //! Serves a page with which the user controls Choreographer from their phone, through Tailscale.
 
+mod daemon;
 mod devices;
 mod guard;
 mod messages;
+mod open;
 mod server;
 
 use choreographer_client::{Paths, RUN_VARIABLE};
 use devices::{Memory, Pairing, Remembered};
 use guard::{Guard, Tailscale};
+use open::OpenProjects;
 use server::Site;
 use std::error::Error;
 use std::io::{self, BufRead, ErrorKind};
@@ -76,6 +79,7 @@ pub fn run(paths: &Paths, options: Options) -> Result<()> {
         guard: Guard::new(port, tailscale),
         memory,
         pairing: Mutex::new(Pairing::default()),
+        open: OpenProjects::default(),
         tell: |text| println!("{text}"),
     });
     if remembered.count() == 0 {

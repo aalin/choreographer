@@ -102,3 +102,41 @@ button {
 button:active {
   opacity: 0.6;
 }
+
+button:disabled {
+  opacity: 0.6;
+}
+
+li:has(> a) {
+  padding: 0;
+}
+
+li > a {
+  display: block;
+  padding: 0.75rem 1rem;
+  color: inherit;
+  text-decoration: none;
+}
+
+li > a:active {
+  opacity: 0.6;
+}
+
+/* Large enough for a finger. */
+.back {
+  display: inline-flex;
+  align-items: center;
+  min-width: 2.75rem;
+  min-height: 2.75rem;
+  color: var(--quiet);
+  text-decoration: none;
+}
+
+section {
+  margin: 1rem 0;
+}
+
+section button {
+  min-height: 4rem;
+  font-size: 1.125rem;
+}

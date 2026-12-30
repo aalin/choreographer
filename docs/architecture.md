@@ -261,7 +261,10 @@ Good places to start reading:
 - **The types of the page follow from the Rust types**, with `ts-rs`. It is behind the feature `typescript` of the core, which only a test turns on. The test compares the committed file.
 - **Requests are POSTs, and the live connection is one long response** in the format of server-sent events, read with `fetch`. `WebSocket` and `EventSource` in a browser cannot send a header with the secret. The server is blocking, like all our programs, so no async runtime is compiled.
 - **The page has a list of its own of what it may ask for**, `FromPage`, and names projects by their ID. The protocol of the daemon also has commands for agents and takes any path.
-- **The server reads `Status` every two seconds** while a page is connected, and opens no project. A page that is left open therefore does not keep work going. It starts the daemon only at its own start, so it never undoes `choreographer daemon stop`.
+- **The server keeps a project open once the user has chosen it on the page** (`open.rs`), until `choreographer web` ends. New work only starts while a client has the project open, and the user decided that it goes on until they pause it, also while the phone is locked. So this does not depend on the connections of the page. There is one connection to the daemon for each project, which all devices share, and its events go on to the pages. The terminal says when a project is opened, so that somebody who has quit the TUI finds out why work still starts.
+- **A stopped project is only started by its button.** `Open` would start it, so the server reads the state first, also when the daemon comes back. While the project is stopped, it looks every second whether somebody has started it, and then opens it. If it is stopped just between reading and opening, it starts again: only the daemon could prevent this.
+- **The list of projects opens nothing.** While a page shows it, the server reads `Status` every two seconds.
+- **The daemon is started only when `choreographer web` starts**, and never later, so the page does not undo `choreographer daemon stop`. The server waits until the daemon is back.
 
 Whoever reaches the page can control agents on your computer, so every request passes these checks (`guard.rs`), and gets the same plain refusal otherwise:
 
@@ -276,5 +279,4 @@ It does not protect against an agent that has left its sandbox, because it runs 
 
 ## Not built yet
 
-- **Most of the web page.** It only shows the projects. Planned, in this order: what needs you and the list of tasks, answering questions and deciding about plans, reviewing with a diff, talking to the planner, and the details of a task. The graph and drag and drop come much later. It replaces the desktop app that was planned before.
-  - *These parts have to open projects*, because only then the daemon sends events. A project with a client starts new work, so it has to be decided whether work goes on when the phone sleeps.
+- **Most of the web page.** It shows the projects, and pauses, resumes and starts them. Planned, in this order: what needs you and the list of tasks, answering questions and deciding about plans, reviewing with a diff, talking to the planner, and the details of a task. The graph and drag and drop come much later. It replaces the desktop app that was planned before.

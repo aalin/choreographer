@@ -111,7 +111,7 @@ If the directory cannot be opened, the screen says why and shows the commands th
 
 ## On your phone
 
-`choreographer web` serves a page for your phone, through [Tailscale](https://tailscale.com). For now it only shows your projects and their states.
+`choreographer web` serves a page for your phone, through [Tailscale](https://tailscale.com). It shows your projects and their states. Tap one to open it, and to pause, resume or start it.
 
 Do this once:
 
@@ -135,7 +135,8 @@ After that, `choreographer web` and `tailscale serve 7433` are enough, and your 
 - `--port` chooses another port. If Tailscale does not listen on 443, add its port to the name, as in `--tailscale-host mac.tail1234.ts.net:8443`.
 - `choreographer web --forget-devices` removes all devices at once, for example after you lost your phone.
 - Safari may forget a device that has not opened the page for a week. Then enter a new code.
-- The page does not count as an open project, so no new work starts because of it.
+- **A project that you open on the page stays open**, so new work starts, also while your phone is locked or the TUI is closed. It goes on until you pause the project or end `choreographer web`, which says in its terminal what it has opened. The list alone opens nothing.
+- A stopped project stays stopped until you tap "Start", or start it on your computer.
 - If the daemon was stopped, the page says so and connects again when it runs. After an update of Choreographer, end `choreographer web` and start it again.
 
 Only your Tailscale user gets in, and only from a device that has entered a code. Others in your tailnet, devices with a tag and visitors through Funnel are refused. Agents run as your user, though, and are [not isolated](#start) from your computer. See [docs/architecture.md](docs/architecture.md#the-web-page) for what this protects against, and what not.

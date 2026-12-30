@@ -1,10 +1,13 @@
 use super::*;
 use crate::guard::Tailscale;
-use choreographer_core::protocol::{PROTOCOL, ServerMessage, Welcome};
+use choreographer_core::project::{Project, ProjectId, ProjectState};
+use choreographer_core::protocol::{Event, Opened, PROTOCOL, Reply, ServerMessage, Welcome};
 use serde_json::{Value, json};
 use std::io::{BufRead, BufReader};
 use std::net::{TcpListener, TcpStream};
-use std::os::unix::net::UnixListener;
+use std::os::unix::net::{UnixListener, UnixStream};
+use std::path::PathBuf;
+use std::sync::atomic::AtomicBool;
 use tempfile::TempDir;
 
 const NAME: &str = "mac.tail1234.ts.net";
@@ -35,6 +38,7 @@ fn start() -> Server {
         guard: Guard::new(port, Some(tailscale)),
         memory,
         pairing: Mutex::default(),
+        open: OpenProjects::default(),
         tell: |_| {},
     });
     let server = tiny_http::Server::from_listener(listener, None).unwrap();
@@ -95,6 +99,7 @@ fn with(headers: &[String], name: &str, value: Option<&str>) -> Vec<String> {
 }
 
 const LIST: &str = r#"{"type":"list_projects"}"#;
+const LIVE: &str = r#"{"project":null}"#;
 
 #[test]
 fn only_the_user_gets_in() {
@@ -181,7 +186,7 @@ fn only_the_user_gets_in() {
         ),
     ];
     for (what, headers, expected) in cases {
-        for (path, body) in [("/api/send", LIST), ("/api/live", "")] {
+        for (path, body) in [("/api/send", LIST), ("/api/live", LIVE)] {
             let (status, mut rest) = server.send(&format!("POST {path}"), &headers, body);
             assert_eq!(status, expected, "{what}, {path}");
             if expected != 200 {
@@ -263,11 +268,251 @@ fn messages_go_to_the_daemon_and_back() {
     let projects = r#"{"type":"projects","projects":[]}"#;
     assert!(lines.any(|line| line == projects));
 
-    let (_, response) = server.send("POST /api/live", &headers, "");
+    let (_, response) = server.send("POST /api/live", &headers, LIVE);
     let mut events = response.lines().map(Result::unwrap);
     let mut event = || events.find_map(|line| line.strip_prefix("data: ").map(String::from));
     assert_eq!(event().unwrap(), projects);
     daemon.join().unwrap();
     let ended = r#"{"type":"no_daemon","reason":"not_running"}"#;
     assert_eq!(event().unwrap(), ended);
+}
+
+/// Plays a daemon with one project, for any number of connections until it ends.
+struct Daemon {
+    socket: PathBuf,
+    shared: Arc<Shared>,
+    accepting: thread::JoinHandle<()>,
+}
+
+struct Shared {
+    state: Mutex<ProjectState>,
+    /// All commands except `status`, as name and path.
+    commands: Mutex<Vec<String>>,
+    connections: Mutex<Vec<UnixStream>>,
+    /// The connections that have the project open.
+    open: Mutex<Vec<UnixStream>>,
+    is_over: AtomicBool,
+}
+
+impl Daemon {
+    fn start(server: &Server, state: ProjectState) -> Self {
+        let socket = server.site.paths.socket();
+        let listener = UnixListener::bind(&socket).unwrap();
+        let shared = Arc::new(Shared {
+            state: Mutex::new(state),
+            commands: Mutex::default(),
+            connections: Mutex::default(),
+            open: Mutex::default(),
+            is_over: AtomicBool::new(false),
+        });
+        let accepted = shared.clone();
+        let accepting = thread::spawn(move || {
+            for stream in listener.incoming().map(Result::unwrap) {
+                if accepted.is_over.load(Ordering::SeqCst) {
+                    return;
+                }
+                let kept = stream.try_clone().unwrap();
+                accepted.connections.lock().unwrap().push(kept);
+                let shared = accepted.clone();
+                // An error only means that the other side has gone.
+                thread::spawn(move || shared.answer(&stream));
+            }
+        });
+        Self {
+            socket: socket.clone(),
+            shared,
+            accepting,
+        }
+    }
+
+    /// Ends the daemon and returns the commands that it got.
+    fn end(self) -> Vec<String> {
+        self.shared.is_over.store(true, Ordering::SeqCst);
+        // Only so that it looks at the variable.
+        let _ = UnixStream::connect(&self.socket).unwrap();
+        self.accepting.join().unwrap();
+        std::fs::remove_file(&self.socket).unwrap();
+        for stream in self.shared.connections.lock().unwrap().iter() {
+            let _ = stream.shutdown(std::net::Shutdown::Both);
+        }
+        self.shared.commands.lock().unwrap().clone()
+    }
+}
+
+impl Shared {
+    fn answer(&self, stream: &UnixStream) -> io::Result<()> {
+        let mut lines = BufReader::new(stream.try_clone()?).lines();
+        lines.next().unwrap()?;
+        let welcome = Welcome {
+            protocol: PROTOCOL,
+            version: "test".into(),
+            pid: 1,
+        };
+        say(stream, &welcome)?;
+        for line in lines {
+            let request: Value = serde_json::from_str(&line?)?;
+            let name = request["command"].as_str().unwrap();
+            if name != "status" {
+                let path = request["path"].as_str().unwrap();
+                self.commands.lock().unwrap().push(format!("{name} {path}"));
+            }
+            let result = match name {
+                "status" => Reply::Projects {
+                    projects: vec![project(*self.state.lock().unwrap())],
+                },
+                "open" => {
+                    self.open.lock().unwrap().push(stream.try_clone()?);
+                    self.change(ProjectState::Active)?;
+                    Reply::Opened(Box::new(opened(ProjectState::Active)))
+                }
+                "pause" => {
+                    self.change(ProjectState::Paused)?;
+                    Reply::Done
+                }
+                "resume" => {
+                    let is_open = !self.open.lock().unwrap().is_empty();
+                    self.change(if is_open {
+                        ProjectState::Active
+                    } else {
+                        ProjectState::Idle
+                    })?;
+                    Reply::Done
+                }
+                other => panic!("{other}"),
+            };
+            let id = request["id"].as_u64().unwrap();
+            say(stream, &ServerMessage::Response { id, result })?;
+        }
+        Ok(())
+    }
+
+    fn change(&self, state: ProjectState) -> io::Result<()> {
+        *self.state.lock().unwrap() = state;
+        for stream in self.open.lock().unwrap().iter() {
+            let project = project(state);
+            let event = Box::new(Event::ProjectChanged { project });
+            say(stream, &ServerMessage::Event(event))?;
+        }
+        Ok(())
+    }
+}
+
+fn say(mut stream: &UnixStream, message: &impl Serialize) -> io::Result<()> {
+    stream.write_all(format!("{}\n", serde_json::to_string(message)?).as_bytes())
+}
+
+fn project(state: ProjectState) -> Project {
+    let usage = json!({ "micro_usd": 0, "is_minimum": false });
+    serde_json::from_value(json!({
+        "id": 3, "path": "/code/shop", "state": state, "clients": 0, "runs": 0, "max_workers": 4,
+        "planning": false, "usage": { "total": usage, "planner": usage }, "problem": null,
+        "mistakes": [], "untrusted": [],
+    }))
+    .unwrap()
+}
+
+fn opened(state: ProjectState) -> Opened {
+    serde_json::from_value(json!({
+        "project": project(state), "assignments": [], "history": [],
+        "plan": choreographer_core::protocol::Plan::default(), "chat": [], "planner_read": null,
+        "questions": [], "planner_activity": null, "planner_now": null, "limits": {},
+        "settings": {
+            "notifications": false, "animations": false, "models": [], "approach_first": "never",
+        },
+    }))
+    .unwrap()
+}
+
+impl Server {
+    fn ask(&self, kind: &str, project: i64) -> ToPage {
+        let body = json!({ "type": kind, "project": project }).to_string();
+        let (status, response) = self.send("POST /api/send", &self.through_tailscale(), &body);
+        assert_eq!(status, 200);
+        let mut lines = response.lines().map(Result::unwrap);
+        serde_json::from_str(&lines.find(|line| line.starts_with('{')).unwrap()).unwrap()
+    }
+
+    fn watch(&self) -> Watching {
+        let live = r#"{"project":3}"#;
+        let (status, response) = self.send("POST /api/live", &self.through_tailscale(), live);
+        assert_eq!(status, 200);
+        Watching(response)
+    }
+}
+
+/// A page with a live connection for the project.
+struct Watching(BufReader<TcpStream>);
+
+impl Watching {
+    fn wait_for(&mut self, is_right: impl Fn(&ToPage) -> bool) {
+        loop {
+            let mut line = String::new();
+            assert_ne!(self.0.read_line(&mut line).unwrap(), 0);
+            if let Some(message) = line.strip_prefix("data: ")
+                && is_right(&serde_json::from_str(message).unwrap())
+            {
+                return;
+            }
+        }
+    }
+
+    fn wait_for_state(&mut self, state: ProjectState) {
+        self.wait_for(
+            |message| matches!(message, ToPage::Project { project } if project.state == state),
+        );
+    }
+
+    fn wait_for_end(&mut self) {
+        self.wait_for(|message| *message == daemon::not_running());
+    }
+}
+
+#[test]
+fn a_stopped_project_starts_only_when_the_user_says_so() {
+    let server = start();
+    let first = Daemon::start(&server, ProjectState::Stopped);
+    let ToPage::Project { project } = server.ask("open_project", 3) else {
+        panic!("not opened");
+    };
+    assert_eq!(project.state, ProjectState::Stopped);
+    let mut page = server.watch();
+    page.wait_for_state(ProjectState::Stopped);
+    assert_eq!(first.end(), [""; 0]);
+    page.wait_for_end();
+
+    let second = Daemon::start(&server, ProjectState::Stopped);
+    page.wait_for_state(ProjectState::Stopped);
+    assert_eq!(*second.shared.commands.lock().unwrap(), [""; 0]);
+    assert_eq!(server.ask("resume_project", 3), ToPage::Done {});
+    page.wait_for_state(ProjectState::Active);
+    assert_eq!(second.end(), ["resume /code/shop", "open /code/shop"]);
+}
+
+#[test]
+fn a_project_stays_open_without_a_page() {
+    let server = start();
+    let first = Daemon::start(&server, ProjectState::Idle);
+    server.ask("open_project", 3);
+    let mut page = server.watch();
+    page.wait_for_state(ProjectState::Active);
+    drop(page);
+
+    server.ask("open_project", 3);
+    let (mut page, mut other) = (server.watch(), server.watch());
+    assert_eq!(server.ask("pause_project", 3), ToPage::Done {});
+    page.wait_for_state(ProjectState::Paused);
+    other.wait_for_state(ProjectState::Paused);
+    assert_eq!(server.ask("resume_project", 3), ToPage::Done {});
+    page.wait_for_state(ProjectState::Active);
+    for kind in ["open_project", "pause_project", "resume_project"] {
+        assert!(matches!(server.ask(kind, 4), ToPage::Failed { .. }));
+    }
+    assert!(server.site.open.get(ProjectId(4)).is_none());
+    let commands = ["open /code/shop", "pause /code/shop", "resume /code/shop"];
+    assert_eq!(first.end(), commands);
+    page.wait_for_end();
+
+    let second = Daemon::start(&server, ProjectState::Idle);
+    page.wait_for_state(ProjectState::Active);
+    assert_eq!(second.end(), ["open /code/shop"]);
 }

@@ -1,6 +1,6 @@
 //! What the page and its server say to each other. The TypeScript types follow from these.
 
-use choreographer_core::project::Project;
+use choreographer_core::project::{Project, ProjectId};
 use serde::{Deserialize, Serialize};
 
 /// Everything that the page may ask for. A list of its own instead of the commands of the daemon,
@@ -10,6 +10,26 @@ use serde::{Deserialize, Serialize};
 #[serde(tag = "type", rename_all = "snake_case", deny_unknown_fields)]
 pub enum FromPage {
     ListProjects {},
+    /// Open a project and keep it open. A stopped one stays stopped.
+    OpenProject {
+        project: ProjectId,
+    },
+    PauseProject {
+        project: ProjectId,
+    },
+    /// Let a paused or stopped project go on, and open it.
+    ResumeProject {
+        project: ProjectId,
+    },
+}
+
+/// What the live connection is about.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+#[serde(deny_unknown_fields)]
+pub struct Live {
+    /// A project that was opened before, or none for the list of all.
+    pub project: Option<ProjectId>,
 }
 
 /// What the page gets, as the answer to a request or through the live connection.
@@ -20,6 +40,11 @@ pub enum ToPage {
     Projects {
         projects: Vec<Project>,
     },
+    Project {
+        project: Box<Project>,
+    },
+    /// The daemon did what was asked. What follows from it comes through the live connection.
+    Done {},
     NoDaemon {
         reason: NoDaemon,
     },
@@ -81,6 +106,7 @@ mod tests {
         let config = Config::new().with_large_int("number");
         let mut found = Declarations(config, BTreeMap::new());
         found.visit::<FromPage>();
+        found.visit::<Live>();
         found.visit::<ToPage>();
         found.visit::<Pair>();
         found.visit::<Paired>();

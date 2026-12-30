@@ -1,7 +1,12 @@
 // Made from the Rust types by `bin/build-web`.
 
 export type AssignmentId = number;
-export type FromPage = { "type": "list_projects", };
+export type FromPage = { "type": "list_projects", } | { "type": "open_project", project: ProjectId, } | { "type": "pause_project", project: ProjectId, } | { "type": "resume_project", project: ProjectId, };
+export type Live = {
+/**
+ * A project that was opened before, or none for the list of all.
+ */
+project: ProjectId | null, };
 export type MergedWork = { assignment: AssignmentId,
 /**
  * Work outside of the plan has none.
@@ -65,7 +70,7 @@ commit: string, commits: number,
  */
 work: Array<MergedWork>, };
 export type TaskId = number;
-export type ToPage = { "type": "projects", projects: Array<Project>, } | { "type": "no_daemon", reason: NoDaemon, } | { "type": "failed", message: string, };
+export type ToPage = { "type": "projects", projects: Array<Project>, } | { "type": "project", project: Project, } | { "type": "done", } | { "type": "no_daemon", reason: NoDaemon, } | { "type": "failed", message: string, };
 export type Usage = {
 /**
  * Millionths of a US dollar.

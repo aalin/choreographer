@@ -412,8 +412,10 @@ async function pair(code) {
   localStorage.setItem(SECRET, paired.secret);
   return true;
 }
+var PATIENCE = 1e4;
 async function send(message) {
-  const response = await request("/api/send", { body: JSON.stringify(message) });
+  const signal = AbortSignal.timeout(PATIENCE);
+  const response = await request("/api/send", { body: JSON.stringify(message), signal });
   return response.json();
 }
 async function request(path, init) {
@@ -432,8 +434,20 @@ async function request(path, init) {
 // src/live.ts
 var SILENCE = 25e3;
 var LONGEST_WAIT = 5e3;
-function connect(onMessage, onConnection) {
-  let current = new AbortController();
+function useLive(project, onNotPaired) {
+  const [connection, setConnection] = s2("connecting");
+  const [message, setMessage] = s2();
+  y2(
+    () => connect(project, setMessage, (connection2) => {
+      setConnection(connection2);
+      if (connection2 === "not_paired") onNotPaired();
+    }),
+    [project]
+  );
+  return [connection, message];
+}
+function connect(project, onMessage, onConnection) {
+  let current2 = new AbortController();
   let isOver = false;
   let heard = 0;
   let wait = 1e3;
@@ -442,19 +456,27 @@ function connect(onMessage, onConnection) {
   const run = async () => {
     onConnection("connecting");
     while (!isOver) {
-      current = new AbortController();
+      current2 = new AbortController();
       heard = Date.now();
       try {
-        const response = await request("/api/live", { signal: current.signal });
-        onConnection("connected");
-        wait = 1e3;
-        await read(response, (message) => !isOver && onMessage(message), () => heard = Date.now());
+        if (await open()) {
+          const body = { project };
+          const response = await request("/api/live", {
+            signal: current2.signal,
+            body: JSON.stringify(body)
+          });
+          if (isOver) return;
+          onConnection("connected");
+          wait = 1e3;
+          await read(response, (message) => !isOver && onMessage(message), () => heard = Date.now());
+          if (!isOver) onConnection("lost");
+        }
       } catch (error) {
         if (isOver) return;
         if (error instanceof NotPaired) return end("not_paired");
+        onConnection("lost");
       }
       if (isOver) return;
-      onConnection("lost");
       await new Promise((resolve) => {
         wake = resolve;
         setTimeout(resolve, wait);
@@ -462,20 +484,28 @@ function connect(onMessage, onConnection) {
       wait = Math.min(wait * 2, LONGEST_WAIT);
     }
   };
+  const open = async () => {
+    if (project === null) return true;
+    const answer = await send({ type: "open_project", project });
+    if (isOver) return false;
+    onConnection("connected");
+    onMessage(answer);
+    return answer.type === "project";
+  };
   const again = () => {
     wait = 1e3;
-    current.abort();
+    current2.abort();
     wake();
   };
   const watch = () => {
-    if (Date.now() - heard > SILENCE) current.abort();
+    if (Date.now() - heard > SILENCE) current2.abort();
   };
   const onVisible = async () => {
     if (document.visibilityState !== "visible") return;
     if (Date.now() - heard > SILENCE / 2) return again();
     try {
       const message = await send({ type: "list_projects" });
-      if (!isOver) onMessage(message);
+      if (!isOver && project === null) onMessage(message);
     } catch {
       again();
     }
@@ -488,7 +518,7 @@ function connect(onMessage, onConnection) {
     clearInterval(timer);
     document.removeEventListener("visibilitychange", onVisible);
     window.removeEventListener("online", again);
-    current.abort();
+    current2.abort();
     wake();
   };
   const end = (connection) => {
@@ -513,6 +543,33 @@ async function read(response, onMessage, onHeard) {
   }
 }
 
+// src/status.ts
+var STATES = {
+  active: ["good", "active"],
+  draining: ["warning", "finishing current work"],
+  idle: ["quiet", "idle"],
+  paused: ["warning", "paused"],
+  stopped: ["quiet", "stopped"]
+};
+function nameOf(project) {
+  return project.path.split("/").pop() || project.path;
+}
+function status(connection, message) {
+  if (connection === "lost") return ["bad", "Not connected. Trying again..."];
+  if (connection !== "connected" || !message) return ["quiet", "Connecting..."];
+  return problemIn(message) ?? ["good", "Connected"];
+}
+function problemIn(message) {
+  switch (message.type) {
+    case "failed":
+      return ["bad", message.message];
+    case "no_daemon":
+      return message.reason === "incompatible" ? ["bad", "The daemon has another version. End `choreographer web` and start it again."] : ["warning", "The daemon is not running. It starts when you open Choreographer on your computer."];
+    default:
+      return void 0;
+  }
+}
+
 // node_modules/preact/jsx-runtime/dist/jsxRuntime.mjs
 var f3 = /* @__PURE__ */ Symbol.for("pv");
 var o3 = 0;
@@ -524,10 +581,186 @@ function a3(t3, e3, n2, u3, a4, i3) {
   return (a4 || i3) && (s3.__source = a4, s3.__self = i3), n.vnode && n.vnode(s3), s3;
 }
 
+// src/run-button.tsx
+var PAUSE = {
+  request: "pause_project",
+  name: "Pause",
+  running: "Pausing...",
+  meaning: "After a pause, current work finishes and nothing new starts."
+};
+var RESUME = {
+  request: "resume_project",
+  name: "Resume",
+  running: "Resuming...",
+  meaning: "Current work finishes and nothing new starts, until you resume."
+};
+var START = {
+  request: "resume_project",
+  name: "Start",
+  running: "Starting...",
+  meaning: "The project stays stopped until you start it."
+};
+var ACTIONS = {
+  active: PAUSE,
+  draining: PAUSE,
+  idle: PAUSE,
+  paused: RESUME,
+  stopped: START
+};
+var SHORTEST = 600;
+var LONGEST = 3e3;
+var sleep = (time) => new Promise((resolve) => setTimeout(resolve, time));
+function RunButton({ project, isCurrent }) {
+  const [pressed, setPressed] = s2();
+  const [problem, setProblem] = s2("");
+  const isWaiting = pressed && !(pressed.isDone && pressed.from !== project.state);
+  const action = isWaiting ? pressed.action : ACTIONS[project.state];
+  const press = async () => {
+    if (isWaiting) return;
+    const from = project.state;
+    setProblem("");
+    setPressed({ action, from, isDone: false });
+    const request2 = { type: action.request, project: project.id };
+    try {
+      const [answer] = await Promise.all([send(request2), sleep(SHORTEST)]);
+      const failed = problemIn(answer);
+      if (failed) {
+        setProblem(failed[1]);
+        return setPressed(void 0);
+      }
+    } catch {
+      setProblem("The server did not answer. Look at the state, and try again.");
+      return setPressed(void 0);
+    }
+    const done = { action, from, isDone: true };
+    setPressed(done);
+    await sleep(LONGEST);
+    setPressed((now) => now === done ? void 0 : now);
+  };
+  return /* @__PURE__ */ a3("section", { children: [
+    /* @__PURE__ */ a3("button", { type: "button", onClick: press, disabled: !isCurrent || !!isWaiting, children: isWaiting ? action.running : action.name }),
+    /* @__PURE__ */ a3("p", { class: "quiet", children: action.meaning }),
+    /* @__PURE__ */ a3("p", { class: "bad", role: "alert", children: problem })
+  ] });
+}
+
+// src/route.ts
+var PREFIX = "#project=";
+var CHANGED = "route-changed";
+function current() {
+  const { hash } = location;
+  const id = hash.startsWith(PREFIX) ? hash.slice(PREFIX.length) : "";
+  return /^\d{1,15}$/.test(id) ? Number(id) : null;
+}
+function useRoute() {
+  const [project, setProject] = s2(current);
+  y2(() => {
+    const update = () => setProject(current());
+    addEventListener("popstate", update);
+    addEventListener(CHANGED, update);
+    return () => {
+      removeEventListener("popstate", update);
+      removeEventListener(CHANGED, update);
+    };
+  }, []);
+  return project;
+}
+function addressOf(project) {
+  return PREFIX + project;
+}
+function showProject(project) {
+  history.pushState({ isFromList: true }, "", addressOf(project));
+  dispatchEvent(new Event(CHANGED));
+  scrollTo(0, 0);
+}
+function showList() {
+  if (history.state?.isFromList) return history.back();
+  history.replaceState(null, "", location.pathname);
+  dispatchEvent(new Event(CHANGED));
+}
+
+// src/project.tsx
+function ProjectPage({ id, onNotPaired }) {
+  const [connection, message] = useLive(id, onNotPaired);
+  const [project, setProject] = s2();
+  y2(() => {
+    if (message?.type === "project") setProject(message.project);
+  }, [message]);
+  const [kind, text] = status(connection, message);
+  const isCurrent = kind === "good";
+  const back = (event) => {
+    event.preventDefault();
+    showList();
+  };
+  return /* @__PURE__ */ a3("main", { children: [
+    /* @__PURE__ */ a3("a", { class: "back", href: "/", onClick: back, children: "‹ Projects" }),
+    /* @__PURE__ */ a3("h1", { children: project ? nameOf(project) : "Project" }),
+    /* @__PURE__ */ a3("p", { class: kind, role: "status", children: text }),
+    project && /* @__PURE__ */ a3("div", { class: isCurrent ? "" : "old", children: [
+      /* @__PURE__ */ a3(State, { project }),
+      /* @__PURE__ */ a3(RunButton, { project, isCurrent })
+    ] })
+  ] });
+}
+function State({ project }) {
+  const [kind, state] = STATES[project.state];
+  return /* @__PURE__ */ a3("section", { children: [
+    /* @__PURE__ */ a3("p", { class: kind, children: [
+      state,
+      ", ",
+      project.runs,
+      " of ",
+      project.max_workers,
+      " workers"
+    ] }),
+    project.problem && /* @__PURE__ */ a3("p", { class: "bad", children: project.problem }),
+    project.state === "active" && /* @__PURE__ */ a3("p", { class: "quiet", children: "Work goes on while your phone is locked, until you pause it." })
+  ] });
+}
+
+// src/projects.tsx
+function Projects({ onNotPaired }) {
+  const [connection, message] = useLive(null, onNotPaired);
+  const [projects, setProjects] = s2();
+  y2(() => {
+    if (message?.type === "projects") setProjects(message.projects);
+  }, [message]);
+  const [kind, text] = status(connection, message);
+  return /* @__PURE__ */ a3("main", { children: [
+    /* @__PURE__ */ a3("h1", { children: "Choreographer" }),
+    /* @__PURE__ */ a3("p", { class: kind, role: "status", children: text }),
+    projects?.length === 0 && /* @__PURE__ */ a3("p", { children: "No projects yet." }),
+    /* @__PURE__ */ a3("ul", { class: kind === "good" ? "" : "old", children: projects?.map((project) => /* @__PURE__ */ a3(ProjectItem, { project }, project.id)) })
+  ] });
+}
+function ProjectItem({ project }) {
+  const [kind, state] = STATES[project.state];
+  const open = (event) => {
+    event.preventDefault();
+    showProject(project.id);
+  };
+  return /* @__PURE__ */ a3("li", { children: /* @__PURE__ */ a3("a", { href: addressOf(project.id), onClick: open, children: [
+    /* @__PURE__ */ a3("h2", { children: nameOf(project) }),
+    /* @__PURE__ */ a3("p", { class: kind, children: [
+      state,
+      ", ",
+      project.runs,
+      " of ",
+      project.max_workers,
+      " workers"
+    ] }),
+    /* @__PURE__ */ a3("p", { class: "quiet", children: project.path }),
+    project.problem && /* @__PURE__ */ a3("p", { class: "bad", children: project.problem })
+  ] }) });
+}
+
 // src/app.tsx
 function App() {
   const [paired, setPaired] = s2(isPaired);
-  return paired ? /* @__PURE__ */ a3(Projects, { onNotPaired: () => setPaired(false) }) : /* @__PURE__ */ a3(Pairing, { onPaired: () => setPaired(true) });
+  const project = useRoute();
+  if (!paired) return /* @__PURE__ */ a3(Pairing, { onPaired: () => setPaired(true) });
+  const onNotPaired = () => setPaired(false);
+  return project === null ? /* @__PURE__ */ a3(Projects, { onNotPaired }) : /* @__PURE__ */ a3(ProjectPage, { id: project, onNotPaired }, project);
 }
 function Pairing({ onPaired }) {
   const [code, setCode] = s2("");
@@ -565,66 +798,6 @@ function Pairing({ onPaired }) {
       /* @__PURE__ */ a3("button", { type: "submit", children: "Connect this device" }),
       /* @__PURE__ */ a3("p", { class: "bad", role: "alert", children: problem })
     ] })
-  ] });
-}
-function Projects({ onNotPaired }) {
-  const [connection, setConnection] = s2("connecting");
-  const [message, setMessage] = s2();
-  const [projects, setProjects] = s2();
-  y2(
-    () => connect(
-      (message2) => {
-        setMessage(message2);
-        if (message2.type === "projects") setProjects(message2.projects);
-      },
-      (connection2) => {
-        setConnection(connection2);
-        if (connection2 === "not_paired") onNotPaired();
-      }
-    ),
-    []
-  );
-  const [kind, text] = status(connection, message);
-  return /* @__PURE__ */ a3("main", { children: [
-    /* @__PURE__ */ a3("h1", { children: "Choreographer" }),
-    /* @__PURE__ */ a3("p", { class: kind, role: "status", children: text }),
-    projects?.length === 0 && /* @__PURE__ */ a3("p", { children: "No projects yet." }),
-    /* @__PURE__ */ a3("ul", { class: kind === "good" ? "" : "old", children: projects?.map((project) => /* @__PURE__ */ a3(ProjectItem, { project }, project.id)) })
-  ] });
-}
-function status(connection, message) {
-  if (connection === "lost") return ["bad", "Not connected. Trying again..."];
-  if (connection !== "connected" || !message) return ["quiet", "Connecting..."];
-  switch (message.type) {
-    case "projects":
-      return ["good", "Connected"];
-    case "failed":
-      return ["bad", message.message];
-    case "no_daemon":
-      return message.reason === "incompatible" ? ["bad", "The daemon has another version. End `choreographer web` and start it again."] : ["warning", "The daemon is not running. It starts when you open Choreographer on your computer."];
-  }
-}
-var STATES = {
-  active: ["good", "active"],
-  draining: ["warning", "finishing current work"],
-  idle: ["quiet", "idle"],
-  paused: ["warning", "paused"],
-  stopped: ["quiet", "stopped"]
-};
-function ProjectItem({ project }) {
-  const [kind, state] = STATES[project.state];
-  return /* @__PURE__ */ a3("li", { children: [
-    /* @__PURE__ */ a3("h2", { children: project.path.split("/").pop() || project.path }),
-    /* @__PURE__ */ a3("p", { class: kind, children: [
-      state,
-      ", ",
-      project.runs,
-      " of ",
-      project.max_workers,
-      " workers"
-    ] }),
-    /* @__PURE__ */ a3("p", { class: "quiet", children: project.path }),
-    project.problem && /* @__PURE__ */ a3("p", { class: "bad", children: project.problem })
   ] });
 }
 J(/* @__PURE__ */ a3(App, {}), document.body);

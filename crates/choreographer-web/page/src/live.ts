@@ -1,8 +1,9 @@
 // The live connection to the server: one long response, in the format of server-sent events.
 // `EventSource` cannot send the secret, so this reads it with `fetch`.
 
+import { useEffect, useState } from "preact/hooks";
 import { NotPaired, request, send } from "./api";
-import type { ToPage } from "./types";
+import type { Live, ProjectId, ToPage } from "./types";
 
 export type Connection = "connecting" | "connected" | "lost" | "not_paired";
 
@@ -10,8 +11,27 @@ export type Connection = "connecting" | "connected" | "lost" | "not_paired";
 const SILENCE = 25_000;
 const LONGEST_WAIT = 5_000;
 
+/** What the server says about a project, or about the list of all, for as long as it is shown. */
+export function useLive(
+  project: ProjectId | null,
+  onNotPaired: () => void,
+): [Connection, ToPage | undefined] {
+  const [connection, setConnection] = useState<Connection>("connecting");
+  const [message, setMessage] = useState<ToPage>();
+  useEffect(
+    () =>
+      connect(project, setMessage, (connection) => {
+        setConnection(connection);
+        if (connection === "not_paired") onNotPaired();
+      }),
+    [project],
+  );
+  return [connection, message];
+}
+
 /** Stays connected until the device is not paired any more, or until the result is called. */
-export function connect(
+function connect(
+  project: ProjectId | null,
   onMessage: (message: ToPage) => void,
   onConnection: (connection: Connection) => void,
 ): () => void {
@@ -27,22 +47,40 @@ export function connect(
       current = new AbortController();
       heard = Date.now();
       try {
-        const response = await request("/api/live", { signal: current.signal });
-        onConnection("connected");
-        wait = 1_000;
-        await read(response, (message) => !isOver && onMessage(message), () => (heard = Date.now()));
+        if (await open()) {
+          const body: Live = { project };
+          const response = await request("/api/live", {
+            signal: current.signal,
+            body: JSON.stringify(body),
+          });
+          if (isOver) return;
+          onConnection("connected");
+          wait = 1_000;
+          await read(response, (message) => !isOver && onMessage(message), () => (heard = Date.now()));
+          if (!isOver) onConnection("lost");
+        }
       } catch (error) {
         if (isOver) return;
         if (error instanceof NotPaired) return end("not_paired");
+        onConnection("lost");
       }
       if (isOver) return;
-      onConnection("lost");
       await new Promise<void>((resolve) => {
         wake = resolve;
         setTimeout(resolve, wait);
       });
       wait = Math.min(wait * 2, LONGEST_WAIT);
     }
+  };
+
+  /** Every time, because the server forgets its open projects when it ends. */
+  const open = async (): Promise<boolean> => {
+    if (project === null) return true;
+    const answer = await send({ type: "open_project", project });
+    if (isOver) return false;
+    onConnection("connected");
+    onMessage(answer);
+    return answer.type === "project";
   };
 
   const again = () => {
@@ -59,7 +97,8 @@ export function connect(
     if (Date.now() - heard > SILENCE / 2) return again();
     try {
       const message = await send({ type: "list_projects" });
-      if (!isOver) onMessage(message);
+      // For a project, this may be older than what the live connection says.
+      if (!isOver && project === null) onMessage(message);
     } catch {
       again();
     }

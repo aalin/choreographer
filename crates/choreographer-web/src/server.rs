@@ -1,10 +1,12 @@
 //! Answers the requests of the page. Every one of them passes the [`Guard`] first.
 
+use crate::daemon;
 use crate::devices::{Attempt, Memory, Pairing};
 use crate::guard::{Guard, Origin};
-use crate::messages::{FromPage, NoDaemon, Pair, Paired, ToPage};
-use choreographer_client::{Client, ConnectError, Paths};
-use choreographer_core::protocol::{Command, Reply};
+use crate::messages::{FromPage, Live, Pair, Paired, ToPage};
+use crate::open::{OpenProject, OpenProjects};
+use choreographer_client::Paths;
+use choreographer_core::protocol::Command;
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 use std::io::{self, Read, Write};
@@ -14,8 +16,8 @@ use std::thread;
 use std::time::{Duration, Instant};
 use tiny_http::{Header, Method, Request, Response};
 
-/// How often the projects are read while a page is connected. Without opening a project, there
-/// are no events.
+/// How often the list of projects is read while a page shows it, because events only come from
+/// open projects. Also how often a live connection checks that its device is still allowed.
 const REFRESH: Duration = Duration::from_secs(2);
 /// The page takes the connection for lost if it hears nothing for longer, see `live.ts`.
 const SIGN_OF_LIFE: Duration = Duration::from_secs(10);
@@ -63,7 +65,8 @@ pub struct Site {
     pub guard: Guard,
     pub memory: Memory,
     pub pairing: Mutex<Pairing>,
-    /// Tells the user in the terminal what happened to their code.
+    pub open: OpenProjects,
+    /// Tells the user in the terminal what happens because of the page.
     pub tell: fn(&str),
 }
 
@@ -140,7 +143,14 @@ impl Site {
                 Some(message) => respond_json(request, &self.carry_out(&message)),
                 None => refuse(request, 400),
             },
-            "/api/live" => self.live(request, secret),
+            "/api/live" => match read::<Live>(&mut request) {
+                Some(Live { project: None }) => self.live_list(request, secret),
+                Some(Live { project: Some(id) }) => match self.open.get(id) {
+                    Some(project) => self.live_project(request, secret, &project),
+                    None => refuse(request, 404),
+                },
+                None => refuse(request, 400),
+            },
             _ => refuse(request, 404),
         }
     }
@@ -169,50 +179,52 @@ impl Site {
     }
 
     fn carry_out(&self, message: &FromPage) -> ToPage {
-        let command = match message {
-            FromPage::ListProjects {} => Command::Status { path: None },
-        };
-        match self.connect() {
-            Ok(mut client) => ask(&mut client, command).unwrap_or_else(|_| not_running()),
-            Err(message) => message,
+        self.try_to(message).unwrap_or_else(|problem| problem)
+    }
+
+    fn try_to(&self, message: &FromPage) -> Result<ToPage, ToPage> {
+        let mut client = daemon::connect(&self.paths)?;
+        match *message {
+            FromPage::ListProjects {} => {
+                let projects = daemon::projects(&mut client)?;
+                Ok(ToPage::Projects { projects })
+            }
+            FromPage::OpenProject { project } => {
+                let project = daemon::project(&mut client, project)?;
+                self.open.keep(project.clone(), &self.paths, self.tell);
+                let project = Box::new(project);
+                Ok(ToPage::Project { project })
+            }
+            FromPage::PauseProject { project } => {
+                let path = daemon::project(&mut client, project)?.path;
+                daemon::request(&mut client, Command::Pause { path })?;
+                Ok(ToPage::Done {})
+            }
+            FromPage::ResumeProject { project } => {
+                let project = daemon::project(&mut client, project)?;
+                let path = project.path.clone();
+                daemon::request(&mut client, Command::Resume { path })?;
+                self.open.keep(project, &self.paths, self.tell);
+                Ok(ToPage::Done {})
+            }
         }
     }
 
-    /// Never starts the daemon, because the user may have stopped it.
-    fn connect(&self) -> Result<Client, ToPage> {
-        Client::connect(&self.paths).map_err(|error| match error {
-            ConnectError::Incompatible(_) => ToPage::NoDaemon {
-                reason: NoDaemon::Incompatible,
-            },
-            ConnectError::NotRunning | ConnectError::Io(_) => not_running(),
-        })
-    }
-
-    /// Sends what changes until the page is gone or its device was removed.
-    fn live(&self, request: Request, secret: &str) -> io::Result<()> {
-        let mut page = Stream::start(request)?;
+    /// Sends the list of projects when it changes, until the page is gone or its device was
+    /// removed.
+    fn live_list(&self, request: Request, secret: &str) -> io::Result<()> {
+        let mut page = Feed::start(request)?;
         let mut client = None;
-        let mut last = None;
-        let mut sent = Instant::now();
         while self.is_allowed(secret) {
-            let now = match client.take().map_or_else(|| self.connect(), Ok) {
-                Ok(mut connected) => match ask(&mut connected, Command::Status { path: None }) {
-                    Ok(answer) => {
-                        client = Some(connected);
-                        answer
-                    }
-                    Err(_) => not_running(),
-                },
-                Err(message) => message,
-            };
-            if last.as_ref() != Some(&now) {
-                page.send(&format!("data: {}\n\n", serde_json::to_string(&now)?))?;
-                last = Some(now);
-                sent = Instant::now();
-            } else if sent.elapsed() >= SIGN_OF_LIFE {
-                page.send(":\n\n")?;
-                sent = Instant::now();
-            }
+            let connected = client
+                .take()
+                .map_or_else(|| daemon::connect(&self.paths), Ok);
+            let now = connected.and_then(|mut connected| {
+                let projects = daemon::projects(&mut connected)?;
+                client = Some(connected);
+                Ok(ToPage::Projects { projects })
+            });
+            page.show(now.unwrap_or_else(|problem| problem))?;
             // This notices at once when the daemon ends.
             let waited = client.as_mut().map(|client| client.wait(REFRESH));
             match waited {
@@ -221,24 +233,23 @@ impl Site {
                 Some(Err(_)) => client = None,
             }
         }
-        page.end()
+        page.stream.end()
     }
-}
 
-fn not_running() -> ToPage {
-    ToPage::NoDaemon {
-        reason: NoDaemon::NotRunning,
+    /// Like [`Self::live_list`], for one project. The project stays open afterwards.
+    fn live_project(
+        &self,
+        request: Request,
+        secret: &str,
+        project: &OpenProject,
+    ) -> io::Result<()> {
+        let mut page = Feed::start(request)?;
+        while self.is_allowed(secret) {
+            let now = project.wait(page.last.as_ref(), REFRESH);
+            page.show(now)?;
+        }
+        page.stream.end()
     }
-}
-
-fn ask(client: &mut Client, command: Command) -> io::Result<ToPage> {
-    Ok(match client.request(command)? {
-        Reply::Projects { projects } => ToPage::Projects { projects },
-        Reply::Error { message } => ToPage::Failed { message },
-        _ => ToPage::Failed {
-            message: "The daemon gave an unexpected answer.".into(),
-        },
-    })
 }
 
 /// Reads a small message in JSON.
@@ -268,6 +279,37 @@ fn respond(request: Request, status: u16, kind: &str, content: &str) -> io::Resu
         response.add_header(header);
     }
     request.respond(response)
+}
+
+/// Sends a page what changes, and otherwise a sign of life now and then.
+struct Feed {
+    stream: Stream,
+    last: Option<ToPage>,
+    sent: Instant,
+}
+
+impl Feed {
+    fn start(request: Request) -> io::Result<Self> {
+        Ok(Self {
+            stream: Stream::start(request)?,
+            last: None,
+            sent: Instant::now(),
+        })
+    }
+
+    fn show(&mut self, now: ToPage) -> io::Result<()> {
+        if self.last.as_ref() != Some(&now) {
+            let message = serde_json::to_string(&now)?;
+            self.stream.send(&format!("data: {message}\n\n"))?;
+            self.last = Some(now);
+        } else if self.sent.elapsed() >= SIGN_OF_LIFE {
+            self.stream.send(":\n\n")?;
+        } else {
+            return Ok(());
+        }
+        self.sent = Instant::now();
+        Ok(())
+    }
 }
 
 /// A response that goes on, in the format of server-sent events. `tiny_http` would keep small

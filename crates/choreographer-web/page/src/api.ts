@@ -23,8 +23,12 @@ export async function pair(code: string): Promise<boolean> {
   return true;
 }
 
+/** Without a connection, a phone would wait much longer than this for an answer. */
+const PATIENCE = 10_000;
+
 export async function send(message: FromPage): Promise<ToPage> {
-  const response = await request("/api/send", { body: JSON.stringify(message) });
+  const signal = AbortSignal.timeout(PATIENCE);
+  const response = await request("/api/send", { body: JSON.stringify(message), signal });
   return response.json();
 }
 
