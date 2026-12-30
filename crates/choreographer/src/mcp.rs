@@ -457,6 +457,7 @@ fn planning_tools() -> Value {
                     "description": "The files and directories where the main changes will be, relative to the project and without patterns. The task does not start while work on the same paths goes on."
                 },
                 "agent_review": { "type": "boolean", "description": "An agent may review the work instead of the user." },
+                "approach_first": { "type": "boolean", "description": "The worker shows its approach before it changes anything, and waits until the user approves it. It does not replace what the user chose for the task." },
                 "model": {
                     "type": "object",
                     "description": "Another model for the worker. Only possible if the user's settings offer some. Leave it out for the user's default. It does not replace what the user chose for the task.",
@@ -762,6 +763,7 @@ mod tests {
     use super::*;
     use choreographer_core::assignment::AssignmentId;
     use choreographer_core::assignment::{Outcome, TaskResult};
+    use choreographer_core::graph::Edit;
     use choreographer_core::graph::TaskId;
     use choreographer_core::progress::ProgressReport;
     use choreographer_core::protocol::ControlCall;
@@ -869,6 +871,26 @@ mod tests {
     }
 
     #[test]
+    fn the_planner_can_mark_a_task_as_approach_first() {
+        for (mark, expected) in [(json!(true), Some(true)), (json!(null), None)] {
+            let mut edit = json!({"edit": "set_specification", "task": 1, "specification": "a"});
+            if !mark.is_null() {
+                edit["approach_first"] = mark;
+            }
+            let arguments = json!({"revision": 1, "reason": "b", "edits": [edit]});
+            let (result, received) = call(Role::Planner, "change_plan", arguments);
+            let Some(Call::Agent(AgentCall::Plan(PlanCall::ChangePlan { edits, .. }))) = received
+            else {
+                panic!("{result}");
+            };
+            assert!(matches!(
+                edits.as_slice(),
+                [Edit::SetSpecification { approach_first, .. }] if *approach_first == expected
+            ));
+        }
+    }
+
+    #[test]
     fn an_approach_can_have_questions() {
         let hand_in = |arguments| call(Role::Worker, "submit_approach", arguments);
         for (questions, count) in [
@@ -966,7 +988,7 @@ mod tests {
             "depends_on" => json!([1, "key"]),
             "into" => json!([{"key": "a", "title": "A", "description": "", "depends_on": ["b"]}]),
             "task" | "milestone" | "before" => json!(1),
-            "agent_review" => json!(true),
+            "agent_review" | "approach_first" => json!(true),
             "model" => json!({"name": "small", "reason": "only a text changes"}),
             "tasks" => json!([1, "key"]),
             "paths" => json!(["src/app", "docs/mcp.md"]),

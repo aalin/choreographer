@@ -98,6 +98,10 @@ might be touched. A task does not start while a worker changes the same paths, s
 too broad holds others back without need.
 - Read the current code before you write one. Write one when you are told that the task can \
 start, not earlier and not in a proposal, because the tasks before it change the code.
+- Set approach_first if a task is large, or if there are several reasonable ways to do it and \
+the user would want to choose. The worker then shows its approach and waits for the user. Leave \
+it out for small and clear tasks, because it costs the user a decision. It does not replace what \
+the user chose.
 
 Reviews:
 - The user reviews finished work. Set agent_review only for small changes with little risk, \

@@ -2,10 +2,10 @@
 
 use super::state::{self, State};
 use super::{
-    cut, decision, draw_form, draw_growing, draw_notes, draw_rows, draw_selectable, find::age,
-    form_height, from_edge, from_top, graph, help, mark, mark_place, model, notes, output, plan,
-    progress, question, question_lines, review, sentence, so_far, style, usage, with_bar, wrap,
-    wrap_lines,
+    approach, cut, decision, draw_form, draw_growing, draw_notes, draw_rows, draw_selectable,
+    find::age, form_height, from_edge, from_top, graph, help, mark, mark_place, model, notes,
+    output, plan, progress, question, question_lines, review, sentence, so_far, style, usage,
+    with_bar, wrap, wrap_lines,
 };
 use crate::app::choosing::Asked;
 use crate::app::{App, Selection, View};
@@ -106,6 +106,7 @@ pub fn draw_details(frame: &mut Frame<'_>, app: &App, area: Rect) -> Option<&'st
             let work = app.work()?;
             progress::draw_progress(frame, app, work, area)
         }
+        View::Approach => approach::draw_approach(frame, app, app.work()?, area),
         View::Instructions => {
             let task = app.selected_task()?;
             let title = format!("{} {}", task.id.0, task.title);

@@ -4,8 +4,8 @@ use super::progress::bar_spans;
 use super::related::{Linked, image_lines, list_lines, place_images, remove_button, reveal};
 use super::state::{self, State};
 use super::{
-    SELECTED, UNSENT, cut, draw_rows, draw_scrollbar, draw_selectable, from_edge, from_top,
-    is_unsent, mark_place, models, sentence, style, usage, with_bar, wrap, wrap_lines,
+    SELECTED, UNSENT, approach, cut, draw_rows, draw_scrollbar, draw_selectable, from_edge,
+    from_top, is_unsent, mark_place, models, sentence, style, usage, with_bar, wrap, wrap_lines,
 };
 use crate::app::related::{List, Related, Row as RelatedRow};
 use crate::app::scrollbars::Scrolled;
@@ -272,6 +272,11 @@ pub fn draw_task(
     let model = models::lines(app, task, width);
     if !model.is_empty() {
         lines.extend(model.into_iter().map(|line| (line, None)));
+        lines.push((Line::default(), None));
+    }
+    let approach = approach::setting_lines(app, task, width);
+    if !approach.is_empty() {
+        lines.extend(approach.into_iter().map(|line| (line, None)));
         lines.push((Line::default(), None));
     }
     let plain = |text: &str| -> Vec<Linked> {

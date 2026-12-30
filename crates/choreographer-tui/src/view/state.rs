@@ -31,6 +31,8 @@ pub enum State {
     /// The project has a problem, or commands that the user has not allowed.
     CannotStart,
     Working,
+    /// It only reads until the user has approved its approach.
+    PreparesApproach,
     /// Its finished work has conflicts with other merged work.
     ResolvesConflicts,
     /// A check fails on its finished work together with other merged work.
@@ -41,6 +43,7 @@ pub enum State {
     AgentReviews,
     AsksPlanner,
     NeedsAnswer,
+    NeedsApproval,
     NeedsReview,
     WaitsForMerge,
     Merging,
@@ -54,9 +57,10 @@ impl State {
     pub fn symbol(&self) -> &'static str {
         match self {
             Self::NeedsAnswer => "?",
-            Self::NeedsReview => "\u{25c6}",
+            Self::NeedsApproval | Self::NeedsReview => "\u{25c6}",
             Self::Failed => "\u{2717}",
             Self::Working
+            | Self::PreparesApproach
             | Self::ResolvesConflicts
             | Self::FixesChecksAfterMerge
             | Self::FixesCheck
@@ -94,6 +98,7 @@ impl State {
             Self::Paused => "project is paused",
             Self::CannotStart => "cannot start, see NEEDS YOU",
             Self::Working => "working",
+            Self::PreparesApproach => "prepares its approach, changes nothing yet",
             Self::ResolvesConflicts => "resolving conflicts",
             Self::FixesChecksAfterMerge => "fixing checks after merge",
             Self::FixesCheck => "fixing a failed check",
@@ -101,6 +106,7 @@ impl State {
             Self::AgentReviews => "an agent reviews it",
             Self::AsksPlanner => "asks the planner",
             Self::NeedsAnswer => "needs your answer",
+            Self::NeedsApproval => "shows you its approach",
             Self::NeedsReview => "needs your review",
             Self::WaitsForMerge => "waits its turn to merge",
             Self::Merging => "being merged",
@@ -200,6 +206,7 @@ pub fn of_task(app: &App, queue: &Queue, task: &Task, state: &TaskState) -> Stat
 pub fn of_work(app: &App, work: &Assignment) -> State {
     match work.state {
         AssignmentState::Queued => waiting(app),
+        AssignmentState::Running if work.is_before_approval() => State::PreparesApproach,
         AssignmentState::Running => match &*work.fit {
             Fit::Misfit(Misfit::Conflicts(_)) => State::ResolvesConflicts,
             Fit::Misfit(misfit) if misfit.is_alone() => State::FixesCheck,
@@ -207,6 +214,7 @@ pub fn of_work(app: &App, work: &Assignment) -> State {
             Fit::Fits | Fit::Unknown | Fit::Unchecked(_) => State::Working,
         },
         AssignmentState::NeedsInput if is_with_planner(work) => State::AsksPlanner,
+        AssignmentState::NeedsInput if work.waiting_approach().is_some() => State::NeedsApproval,
         AssignmentState::NeedsInput => State::NeedsAnswer,
         AssignmentState::Reviewing if is_running(work, RunKind::Review) => State::AgentReviews,
         AssignmentState::Reviewing => State::WaitsForReviewer,

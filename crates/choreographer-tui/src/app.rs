@@ -1,5 +1,6 @@
 //! What the TUI knows and how it reacts. Nothing here touches the terminal or the network.
 
+pub mod approach;
 pub mod choosing;
 pub mod decision;
 pub mod dragging;
@@ -59,6 +60,7 @@ use crate::slide::Slides;
 use crate::so_far::Watched;
 use crate::usage::Spent;
 use choreographer_core::activity::{EntryId, What};
+use choreographer_core::approach::ApproachSetting;
 use choreographer_core::assignment::{
     Assignment, AssignmentId, AssignmentState, FileVersions, Fit, Question, Respondent,
 };
@@ -184,6 +186,8 @@ pub enum Confirm {
     Accept(ProposalId, i64),
     /// Approve the commit that was shown.
     Approve(AssignmentId, String),
+    /// Approve this version of an approach, which has no questions.
+    ApproveApproach(AssignmentId, u32),
     /// Close a question of the planner without an answer.
     Dismiss(QuestionId),
     /// Leave the review and lose its comments.
@@ -225,6 +229,8 @@ pub enum View {
     SoFar,
     /// The steps of the worker, and its notes.
     Progress,
+    /// What the worker will do, before it changes anything.
+    Approach,
     /// What the worker has to do.
     Instructions,
     Review,
@@ -232,12 +238,13 @@ pub enum View {
     Graph,
 }
 
-/// What the middle pane shows, and about what.
+/// What the middle pane shows, and about what. The number is the version of an approach.
 type Shown = (
     View,
     Option<Selection>,
     Option<ProposalId>,
     Option<QuestionId>,
+    Option<u32>,
 );
 
 impl View {
@@ -283,6 +290,8 @@ pub enum Kind {
     PlannerQuestion,
     /// Of a worker.
     Question,
+    /// Of a worker, before it changes anything.
+    Approach,
     Review,
     Failure,
 }
@@ -332,6 +341,8 @@ pub struct App {
     /// The models that can be chosen for a task.
     pub models: Vec<Offered>,
     pub model_list: Option<models::ModelList>,
+    /// Which workers show their approach first, if nobody decided it for the task.
+    pub approach_setting: ApproachSetting,
     pub panes: Panes,
     pub animations: Animations,
     /// Whether the terminal tells the user what waits for them. `notify.rs` does it.
@@ -480,6 +491,7 @@ impl App {
             choices: Choices::default(),
             models: Vec::new(),
             model_list: None,
+            approach_setting: ApproachSetting::default(),
             panes: Panes::default(),
             animations: Animations::default(),
             notifications: true,
@@ -516,7 +528,7 @@ impl App {
             needs_pages: Pages::default(),
             now_pages: Pages::default(),
             notices: Reading::default(),
-            shown: (View::Log, None, None, None),
+            shown: (View::Log, None, None, None, None),
             trail: Trail::default(),
             pan: Cell::new((0, 0)),
             reveal: Cell::new(false),
@@ -562,6 +574,7 @@ impl App {
     fn settle(&mut self) -> Vec<Action> {
         self.check_choices();
         self.check_models();
+        self.check_approach();
         self.check_texts();
         self.check_after();
         self.trail.check(self.selection);
@@ -621,7 +634,10 @@ impl App {
     fn showing(&self) -> Shown {
         let proposal = self.shown_proposal().map(|proposal| proposal.id);
         let question = self.shown_question().map(|question| question.id);
-        (self.view(), self.selection, proposal, question)
+        let view = self.view();
+        let work = self.work().filter(|_| view == View::Approach);
+        let version = work.and_then(|work| Some(work.approach.as_ref()?.version));
+        (view, self.selection, proposal, question, version)
     }
 
     fn react(&mut self, message: Message) -> Vec<Action> {
@@ -899,6 +915,7 @@ impl App {
             }
             KeyCode::Char('H') => return self.toggle_hold(),
             KeyCode::Char('M') => self.open_models(),
+            KeyCode::Char('F') => return self.toggle_approach(),
             KeyCode::Char('U') => return self.ungroup(),
             KeyCode::Char('T') => self.open_themes(),
             KeyCode::Char('C') => return self.copy_newest_code(),
@@ -1030,6 +1047,7 @@ impl App {
         self.notifications = settings.notifications;
         self.animations.turn(settings.animations);
         self.models = settings.models;
+        self.approach_setting = settings.approach_first;
         // What arrived while nothing could move is not news any more.
         self.pulse.opened(self);
     }
@@ -1055,7 +1073,13 @@ impl App {
         if self.shows_details() && is_covered {
             return None;
         }
-        let views = [View::Output, View::SoFar, View::Instructions, View::Review];
+        let views = [
+            View::Output,
+            View::SoFar,
+            View::Approach,
+            View::Instructions,
+            View::Review,
+        ];
         let has_details = self.shows_details() && views.contains(&self.view());
         let target = Target::Select(Selection::Task(task));
         if !has_details && !self.hits.borrow().shows(target) {
@@ -1118,6 +1142,7 @@ impl App {
                 let sent = self.send(|_| Command::Approve { assignment, commit });
                 self.decided(Decided::Approved, Target::Decide(assignment), sent)
             }
+            Confirm::ApproveApproach(work, version) => self.approve_approach(work, version),
             Confirm::Dismiss(question) => {
                 let sent = self.send(|path| Command::DismissQuestion { path, question });
                 self.decided(Decided::Dismissed, Target::Question(question), sent)
@@ -1166,7 +1191,7 @@ impl App {
         // The graph and the log do not show the work of one task.
         let shows_work = matches!(
             view,
-            View::Output | View::SoFar | View::Progress | View::Instructions
+            View::Output | View::SoFar | View::Progress | View::Approach | View::Instructions
         );
         let work = self.work().filter(|_| shows_work)?;
         let (assignment, state) = (work.id, work.state);
@@ -1175,6 +1200,9 @@ impl App {
             // nothing to approve.
             KeyCode::Char('a' | 'r') if state == AssignmentState::InReview => {
                 return self.review_key(key).then(Vec::new);
+            }
+            KeyCode::Char('a' | 'r') if work.waiting_approach().is_some() => {
+                self.approach_key(key);
             }
             KeyCode::Char('a') if state == AssignmentState::NeedsInput => {
                 self.answer_worker(assignment);
@@ -1296,7 +1324,12 @@ impl App {
             }
             // Texts are read from the start, and those that grow from the end.
             View::Output | View::Log => self.details_follow.move_by(step),
-            View::Changes | View::Question | View::Progress | View::Instructions | View::Graph => {
+            View::Changes
+            | View::Question
+            | View::Progress
+            | View::Approach
+            | View::Instructions
+            | View::Graph => {
                 scroll(&self.details_scroll, step);
             }
         }
@@ -1312,7 +1345,7 @@ impl App {
         } else if is_message && self.panes.is_visible(Pane::Planner) {
             Area::Pane(Pane::Planner)
         } else if self.choosing().is_some() {
-            Area::Question
+            return self.scroll_question_or_text(step);
         } else {
             Area::Pane(Pane::Details)
         };
@@ -1333,6 +1366,7 @@ impl App {
                 self.panes.show(Pane::Details);
             }
             Purpose::Changes { .. } => self.show_view(View::Review),
+            Purpose::Approach { .. } => self.show_view(View::Approach),
             _ => self.panes.show(Pane::Details),
         }
         let mut drafts = self.drafts.iter();
@@ -1410,6 +1444,10 @@ impl App {
         match purpose {
             Purpose::Title | Purpose::Description { .. } | Purpose::Message => None,
             Purpose::Answer { asked, .. } => self.answer_over(*asked),
+            Purpose::Approach {
+                assignment,
+                version,
+            } => self.approach_over(*assignment, *version),
             Purpose::Comment {
                 assignment, commit, ..
             }
@@ -2056,11 +2094,17 @@ impl App {
         ] {
             let waiting = self.assignments.iter();
             let waiting = waiting.filter(|a| a.state == state && !is_with_planner(a));
-            decisions.extend(waiting.map(|work| Decision {
-                kind,
-                title: title_of(work),
-                target: Target::Decide(work.id),
-                is_open: self.is_shown(kind, Target::Decide(work.id)),
+            decisions.extend(waiting.map(|work| {
+                let kind = match work.waiting_approach() {
+                    Some(_) => Kind::Approach,
+                    None => kind,
+                };
+                Decision {
+                    kind,
+                    title: title_of(work),
+                    target: Target::Decide(work.id),
+                    is_open: self.is_shown(kind, Target::Decide(work.id)),
+                }
             }));
         }
         decisions
@@ -2101,6 +2145,9 @@ impl App {
             return;
         };
         match work.state {
+            AssignmentState::NeedsInput if work.waiting_approach().is_some() => {
+                self.approach_key(KeyCode::Enter);
+            }
             AssignmentState::NeedsInput => {
                 let id = work.id;
                 self.answer_worker(id);
@@ -2165,6 +2212,7 @@ impl App {
             View::Output,
             View::SoFar,
             View::Progress,
+            View::Approach,
             View::Instructions,
             View::Review,
         ];
@@ -2190,6 +2238,9 @@ impl App {
             }
             if work.is_some_and(|work| !work.progress.steps.is_empty()) {
                 views.push(View::Progress);
+            }
+            if work.is_some_and(|work| work.approach.is_some()) {
+                views.push(View::Approach);
             }
             if matches!(selection, Selection::Task(_)) {
                 views.push(View::Instructions);
@@ -2224,13 +2275,25 @@ impl App {
         if let (Some(Purpose::Answer { asked, .. }), Some(work)) = (written, self.work())
             && asked.work() == Some(work.id)
         {
+            if matches!(asked, Asked::Approach(..)) {
+                return View::Approach;
+            }
             // The output ends with the question.
             return View::Output;
         }
         if let Some(chosen) = self.chosen.filter(|view| self.views().contains(view)) {
             return chosen;
         }
-        match (selection, self.work().map(|work| work.state)) {
+        let work = self.work();
+        // While the worker waits for its turn, the approach is the newest there is.
+        let is_about_approach = work.is_some_and(|work| {
+            work.waiting_approach().is_some()
+                || work.state == AssignmentState::Queued && work.approach.is_some()
+        });
+        if is_about_approach {
+            return View::Approach;
+        }
+        match (selection, work.map(|work| work.state)) {
             (_, Some(AssignmentState::InReview)) => View::Review,
             // Nobody works on it, so there is nothing newer than the instructions.
             (
@@ -2571,6 +2634,10 @@ impl App {
                 topic,
                 writing,
             } => self.answer_written(asked, topic, writing, &text),
+            Purpose::Approach {
+                assignment,
+                version,
+            } => self.comment_approach(assignment, version, text),
         }
     }
 
@@ -2580,6 +2647,10 @@ impl App {
             return Some(reason.into());
         }
         let work = match &form.purpose {
+            Purpose::Approach {
+                assignment,
+                version,
+            } => return self.comment_problem(*assignment, *version),
             Purpose::Comment { assignment, .. } | Purpose::Changes { assignment, .. } => assignment,
             _ => return None,
         };
@@ -2945,6 +3016,7 @@ pub mod tests {
         notifications: true,
         animations: false,
         models: Vec::new(),
+        approach_first: ApproachSetting::Marked,
     };
 
     pub fn project(state: ProjectState) -> Project {

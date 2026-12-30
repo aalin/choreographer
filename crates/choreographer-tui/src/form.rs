@@ -36,6 +36,11 @@ pub enum Purpose {
         assignment: AssignmentId,
         commit: String,
     },
+    /// What has to be different in this version of an approach.
+    Approach {
+        assignment: AssignmentId,
+        version: u32,
+    },
     /// Why the user rejects a proposal.
     Rejection {
         proposal: ProposalId,
@@ -64,9 +69,9 @@ impl Purpose {
     pub fn assignment(&self) -> Option<AssignmentId> {
         match self {
             Self::Answer { asked, .. } => asked.work(),
-            Self::Comment { assignment, .. } | Self::Changes { assignment, .. } => {
-                Some(*assignment)
-            }
+            Self::Comment { assignment, .. }
+            | Self::Changes { assignment, .. }
+            | Self::Approach { assignment, .. } => Some(*assignment),
             Self::Title
             | Self::Description { .. }
             | Self::Message

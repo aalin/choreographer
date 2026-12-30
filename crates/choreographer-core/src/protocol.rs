@@ -5,6 +5,7 @@
 //! that the client sends [`Request`]s and the daemon sends [`ServerMessage`]s.
 
 use crate::activity::Entry;
+use crate::approach::ApproachSetting;
 use crate::assignment::{Assignment, AssignmentId, Member, Outcome, Question, Review, Versions};
 use crate::graph::{Edit, Graph, Progress, Proposal, ProposalId, Readiness, TaskId};
 use crate::image::{Image, ImageId, NewImage};
@@ -20,7 +21,7 @@ use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
 
 /// Increase this whenever a message changes in a way that older programs cannot read.
-pub const PROTOCOL: u32 = 25;
+pub const PROTOCOL: u32 = 26;
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Hello {
@@ -557,6 +558,8 @@ pub struct ClientSettings {
     pub animations: bool,
     /// The models that can be chosen for a task.
     pub models: Vec<Offered>,
+    /// Which workers show their approach first, unless the user decided it for a task.
+    pub approach_first: ApproachSetting,
 }
 
 /// What the planner does while it writes nothing.

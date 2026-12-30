@@ -91,6 +91,7 @@ pub fn name(decision: &Decision) -> (String, Color) {
         Kind::Proposal => ("\u{25c6} New plan", theme::NEEDS_YOU),
         Kind::PlannerQuestion => ("? Planner", theme::NEEDS_YOU),
         Kind::Question => ("? Answer", theme::NEEDS_YOU),
+        Kind::Approach => ("\u{25c6} Approach", theme::NEEDS_YOU),
         Kind::Review => ("\u{25c6} Review", theme::NEEDS_YOU),
         Kind::Failure => ("\u{2717} Failed", theme::FAILED),
     };
@@ -105,11 +106,15 @@ fn title(decision: &Decision) -> String {
 /// The same title for the list in which the user answers, also if the question is over.
 pub fn question_title(app: &App, kept: &Kept) -> String {
     let (kind, name, target) = match kept.asked {
-        Asked::Worker(id, _) => {
+        Asked::Worker(id, _) | Asked::Approach(id, _) => {
             let mut works = app.assignments.iter();
             let name = works.find(|work| work.id == id).map(title_of);
             let name = name.unwrap_or_default();
-            (Kind::Question, name, Target::Decide(id))
+            let kind = match kept.asked {
+                Asked::Approach(..) => Kind::Approach,
+                _ => Kind::Question,
+            };
+            (kind, name, Target::Decide(id))
         }
         Asked::Planner(id) => {
             let topics = kept.choice.topics().iter();
@@ -153,9 +158,10 @@ fn target(confirm: &Confirm) -> Option<Target> {
     match confirm {
         Confirm::Accept(id, _) => Some(Target::Proposal(*id)),
         Confirm::Dismiss(id) => Some(Target::Question(*id)),
-        Confirm::Cancel(id) | Confirm::Approve(id, _) | Confirm::LeaveReview(id) => {
-            Some(Target::Decide(*id))
-        }
+        Confirm::Cancel(id)
+        | Confirm::Approve(id, _)
+        | Confirm::ApproveApproach(id, _)
+        | Confirm::LeaveReview(id) => Some(Target::Decide(*id)),
         Confirm::Stop
         | Confirm::Quit
         | Confirm::Open(_)
@@ -227,6 +233,15 @@ fn question(app: &App, confirm: &Confirm) -> Place {
                 "No",
             )
         }
+        Confirm::ApproveApproach(id, _) => (
+            format!(
+                "Approve the approach for {}? Its worker starts the work then.",
+                name(id)
+            ),
+            theme::NEEDS_YOU,
+            ("Yes, approve", Look::Likely),
+            "No",
+        ),
         Confirm::Open(address) => (
             format!("Open this address?\n{}", address.as_str()),
             theme::NEEDS_YOU,
@@ -282,6 +297,21 @@ fn writing(app: &App, decision: &Decision) -> Place {
             "Write in the box below what the worker has to change.",
             "Write below what has to change.",
         ),
+        Some(Purpose::Approach { .. }) => {
+            let has_choice =
+                matches!(decision.target, Target::Decide(work) if app.has_choice(work));
+            let also = match has_choice {
+                true => " The answers that you have chosen are sent, too.",
+                false => "",
+            };
+            place.task(
+                format!(
+                    "Write in the box below what has to be different. The worker then hands in a \
+                     new version.{also}"
+                ),
+                "Write below what has to be different.",
+            );
+        }
         Some(Purpose::Rejection { .. }) => place.task(
             "Write in the box below why you reject this. It may stay empty.",
             "Write below why you reject this.",
@@ -311,6 +341,8 @@ fn decided(app: &App, after: &After) -> Place {
             "Answered. The planner reads it."
         }
         Decided::Answered => "Answered. The worker goes on.",
+        Decided::ApproachApproved => "Approved. The worker starts the work when it is its turn.",
+        Decided::ApproachCommented => "Sent. The worker writes a new version of its approach.",
         Decided::Dismissed => "Dismissed. The planner is told.",
         Decided::Approved if is_over => "Approved. It is done.",
         Decided::Approved if is_back => {
@@ -349,6 +381,7 @@ fn what(app: &App, decision: &Decision) -> String {
         Kind::Proposal => "read a new plan".into(),
         Kind::PlannerQuestion => "answer the planner".into(),
         Kind::Question => format!("answer {name}"),
+        Kind::Approach => format!("read the approach for {name}"),
         Kind::Review => format!("review {name}"),
         Kind::Failure => format!("look at {name}, which failed"),
     }
@@ -364,6 +397,7 @@ fn waiting(app: &App, decision: &Decision) -> Place {
         }
         Target::Decide(id) => match decision.kind {
             Kind::Question => about_question(app, id, &mut place),
+            Kind::Approach => about_approach(app, id, &mut place),
             Kind::Failure => about_failure(app, id, &mut place),
             _ => about_review(app, id, &mut place),
         },
@@ -425,13 +459,6 @@ fn about_proposal(app: &App, id: ProposalId, place: &mut Place) {
 
 fn about_question(app: &App, id: AssignmentId, place: &mut Place) {
     let name = start(app, id);
-    let mut works = app.assignments.iter();
-    if works.any(|work| work.id == id && work.waiting_approach().is_some()) {
-        let text = "The worker waits for your decision about its approach.";
-        place.task(format!("{name} has handed in its approach. {text}"), text);
-        place.answers = vec![answer("c", "Cancel this work", Look::Drops)];
-        return;
-    }
     place.task(
         format!("{name} waits for your answer. Read the question below, then answer it."),
         "Read the question, then answer it.",
@@ -439,6 +466,45 @@ fn about_question(app: &App, id: AssignmentId, place: &mut Place) {
     place.answers = vec![
         answer("a", "Answer", Look::Likely),
         answer("c", "Cancel this work", Look::Drops),
+    ];
+}
+
+fn about_approach(app: &App, id: AssignmentId, place: &mut Place) {
+    let name = start(app, id);
+    let mut works = app.assignments.iter();
+    let work = works.find(|work| work.id == id);
+    let Some(approach) = work.and_then(|work| work.waiting_approach()) else {
+        return;
+    };
+    let comment = Purpose::Approach {
+        assignment: id,
+        version: approach.version,
+    };
+    let cancel = || answer("c", "Cancel this work", Look::Drops);
+    if app.draft(&comment).is_some() {
+        // An approval would drop it.
+        place.task(
+            format!("{name} shows its approach. Send your comment to the worker."),
+            "Send your comment.",
+        );
+        let text = "You cannot approve while you have an unsent comment.";
+        place.notes.push((text.into(), theme::WARNING));
+        place.answers = vec![answer("r", "Comment", Look::Likely), cancel()];
+        return;
+    }
+    let what = match approach.parts.len() {
+        0 => "approve it or comment on it",
+        1 => "answer its question to approve it, or comment on it",
+        _ => "answer its questions to approve it, or comment on it",
+    };
+    place.task(
+        format!("{name} shows what it will do. Nothing has changed yet. Read it, then {what}."),
+        format!("Read it, then {what}."),
+    );
+    place.answers = vec![
+        answer("a", "Approve", Look::Likely),
+        answer("r", "Comment", Look::Plain),
+        cancel(),
     ];
 }
 

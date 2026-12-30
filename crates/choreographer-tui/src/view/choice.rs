@@ -39,6 +39,8 @@ pub struct Setting<'a> {
     pub unfinished: Vec<(usize, Writing)>,
     /// The user writes in a box, which gets the keys.
     pub is_writing: bool,
+    /// The answers approve something with them.
+    pub approves: bool,
 }
 
 /// All lines of the list at a width, before anything is left out.
@@ -82,7 +84,13 @@ pub fn arrange(setting: &Setting<'_>, choice: &Choice, width: u16) -> Arranged {
         None => (
             vec![
                 Line::from("Your answers".fg(theme::HEADING).bold()),
-                Line::from("Check them, then send them together.".fg(theme::SECONDARY)),
+                Line::from(
+                    match setting.approves {
+                        true => "Check them, then approve with them.",
+                        false => "Check them, then send them together.",
+                    }
+                    .fg(theme::SECONDARY),
+                ),
             ],
             overview(setting, choice, width),
         ),
@@ -306,9 +314,11 @@ fn buttons(
             .position()
             .is_some_and(|p| choice.chosen(p).is_some());
         let enter = match choice.position() {
+            None if choice.sends() && setting.approves => "Approve with these answers",
             None if choice.sends() => "Send all answers",
             None => "Go to what is missing",
             Some(_) if is_own && !(is_multiple && is_chosen) => "Write",
+            Some(_) if choice.sends() && setting.approves => "Approve with this answer",
             Some(_) if choice.sends() => "Send",
             Some(_) => "Next",
         };

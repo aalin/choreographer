@@ -81,8 +81,8 @@ fn waiting(app: &App) -> Vec<Waiting> {
     let decisions = app.decisions().into_iter().map(|decision| {
         let kind = match decision.kind {
             Kind::Proposal => "New plan",
-            Kind::Question if has_approach(app, &decision.target) => "Approach",
             Kind::Question => "Question",
+            Kind::Approach => "Approach",
             Kind::PlannerQuestion => "Planner asks",
             Kind::Review => "Review",
             Kind::Failure => "Failed",
@@ -112,12 +112,6 @@ fn waiting(app: &App) -> Vec<Waiting> {
         });
     }
     all
-}
-
-/// Whether the work waits with an approach, and not with a question.
-fn has_approach(app: &App, target: &Target) -> bool {
-    let mut works = app.assignments.iter();
-    works.any(|work| *target == Target::Decide(work.id) && work.waiting_approach().is_some())
 }
 
 /// Titles come from agents. They must neither control the terminal nor fill the screen.

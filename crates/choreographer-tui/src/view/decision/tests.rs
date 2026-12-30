@@ -1,4 +1,5 @@
 use super::*;
+use crate::app::approach::tests::approach;
 use crate::app::tests::{
     activity, assignment, choose, event, opened, planned_work, press, propose, proposing,
     question as asked, respond, reviewed,
@@ -7,7 +8,6 @@ use crate::app::{Action, CAUTION, Message, Selection};
 use crate::board::tests::{group, planned};
 use crate::theme::Mode;
 use crate::view::tests::{cells, click_at, click_text, in_box, sized, texts};
-use choreographer_core::approach::{Approach, ApproachState};
 use choreographer_core::assignment::{Assignment, AssignmentId, Member, Misfit, TaskResult};
 use choreographer_core::graph::{Progress, TaskId};
 use choreographer_core::project::ProjectState;
@@ -41,26 +41,13 @@ fn ask(app: &mut App, index: usize, question: &str) {
     app.assignments[index].question = Some(asked(index as i64, question, &["left", "right"]));
 }
 
-#[test]
-fn an_approach_is_not_taken_for_a_question() {
+/// Task 1 shows its approach, and the middle pane shows that.
+fn showing_approach() -> App {
     let mut app = waiting_in(AssignmentState::NeedsInput);
     let work = &mut app.assignments[0];
     (work.question, work.approach_first) = (None, true);
-    work.approach = Some(Box::new(Approach {
-        version: 1,
-        text: "Plan".into(),
-        parts: Vec::new(),
-        state: ApproachState::Waiting,
-        answers: String::new(),
-        comment: String::new(),
-        at: 0,
-    }));
-    for code in [KeyCode::Char('a'), KeyCode::Enter, KeyCode::Char('o')] {
-        assert!(key(&mut app, code).is_empty());
-    }
-    let shown = texts(&cells(&app, LARGE.0, LARGE.1)).join("\n");
-    assert!(shown.contains("decision about its approach"), "{shown}");
-    assert!(!shown.contains("a Answer"), "{shown}");
+    work.approach = Some(Box::new(approach(1, &[])));
+    app
 }
 
 /// A review without failed checks.
@@ -83,6 +70,11 @@ fn all() -> Vec<(App, &'static str, Vec<&'static str>)> {
             waiting_in(NeedsInput),
             "\u{25b8}? Answer: NeedsInput",
             vec!["a Answer", "c Cancel this work"],
+        ),
+        (
+            showing_approach(),
+            "\u{25b8}\u{25c6} Approach: NeedsInput",
+            vec!["a Approve", "r Comment", "c Cancel this work"],
         ),
         (
             passed(waiting_in(InReview)),
@@ -132,6 +124,7 @@ fn a_sentence_says_what_to_do() {
     let sentences = [
         "The planner proposes to change the plan.",
         "Task 1 waits for your answer.",
+        "Task 1 shows what it will do.",
         "Task 1 is finished. Look at the changes",
         "Task 1 has failed.",
     ];
@@ -562,13 +555,15 @@ fn if_nothing_is_left_the_place_says_so_and_goes_away() {
 
 #[test]
 fn every_decision_is_confirmed_in_words() {
-    let decide: [(usize, &str, &str); 6] = [
+    let decide: [(usize, &str, &str); 8] = [
         (0, "ay", "Accepted."),
         (0, "x\n", "Rejected."),
         (1, "a2\n", "Answered. The worker goes on."),
-        (2, "rNo\n", "Sent. The worker makes the changes."),
-        (3, "r", "It is tried again"),
-        (3, "cy", "Cancelled. Its branch is kept."),
+        (2, "ay", "Approved. The worker starts the work"),
+        (2, "rNo\n", "Sent. The worker writes a new version"),
+        (3, "rNo\n", "Sent. The worker makes the changes."),
+        (4, "r", "It is tried again"),
+        (4, "cy", "Cancelled. Its branch is kept."),
     ];
     for (index, keys, text) in decide {
         let mut app = all().swap_remove(index).0;
