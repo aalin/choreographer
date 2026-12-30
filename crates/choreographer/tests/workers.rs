@@ -277,6 +277,34 @@ fn a_task_becomes_one_commit_on_its_own_branch() {
 }
 
 #[test]
+fn an_agent_cannot_send_commands_to_the_daemon() {
+    let workers = Workers::new();
+    let mut client = workers.setup.open();
+    let answer = workers.file("answer");
+    let script = format!(
+        "(cd {:?} && CHOREOGRAPHER_HOME={:?} {:?} pause) > {answer:?} 2>&1
+        echo hello > new; submit changed Done",
+        workers.setup.project(),
+        workers.setup.paths.home(),
+        env!("CARGO_BIN_EXE_choreographer"),
+    );
+    add(&mut client, &workers, "Tries to pause", &script);
+    // Its tool call works, and so do the commands of this test.
+    wait(&mut client, &workers, AssignmentState::InReview);
+    let answer = fs::read_to_string(answer).unwrap();
+    let refusal = "agents can only use the tools of their role";
+    assert!(answer.contains(refusal), "{answer}");
+    assert_ne!(workers.setup.state(&mut client), ProjectState::Paused);
+
+    let log = fs::read_to_string(workers.setup.paths.log()).unwrap();
+    let refused: Vec<_> = (log.lines())
+        .filter(|line| line.contains("refused a command"))
+        .collect();
+    assert_eq!(refused.len(), 1, "{log}");
+    assert!(refused[0].contains("Pause"), "{log}");
+}
+
+#[test]
 fn the_files_decide_whether_something_changed() {
     let workers = Workers::new();
     let mut client = workers.setup.open();

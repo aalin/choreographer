@@ -14,6 +14,7 @@ mod images;
 pub mod init;
 mod instructions;
 mod pause;
+mod peer;
 mod planner;
 pub mod process;
 pub mod promote;

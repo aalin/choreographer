@@ -255,6 +255,7 @@ dependencies = [
  "choreographer-client",
  "choreographer-core",
  "jiff",
+ "nix 0.32.0",
  "rusqlite",
  "rustix",
  "serde",

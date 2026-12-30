@@ -29,6 +29,8 @@ clap = { version = "4", features = ["derive"] }
 image = { version = "0.25", default-features = false, features = ["gif", "jpeg", "png", "webp"] }
 getrandom = "0.4"
 jiff = "0.2"
+# Only for the process on the other side of a socket, which `rustix` cannot tell on macOS.
+nix = { version = "0.32", default-features = false, features = ["socket"] }
 # Without the renderer to HTML.
 pulldown-cmark = { version = "0.13", default-features = false }
 ratatui = "0.30"
