@@ -1,9 +1,9 @@
-//! Which tasks start next, and what the daemon does about them. Nothing here draws.
+//! Which tasks start next, and what the daemon does about them. Clients show this.
 
-use crate::app::App;
-use choreographer_core::assignment::AssignmentState;
-use choreographer_core::graph::{Graph, Progress, Task, TaskId};
-use choreographer_core::scheduler::{self, WorkState, WorkStates};
+use crate::assignment::AssignmentState;
+use crate::graph::{Graph, Progress, Task, TaskId};
+use crate::known::Known;
+use crate::scheduler::{self, WorkState, WorkStates};
 use std::collections::BTreeSet;
 
 pub struct Queue {
@@ -17,21 +17,21 @@ pub struct Queue {
 }
 
 impl Queue {
-    pub fn new(app: &App) -> Self {
-        let graph = &app.plan.graph;
-        let states = app.plan.states.iter();
+    pub fn new(known: Known<'_>) -> Self {
+        let graph = &known.plan.graph;
+        let states = known.plan.states.iter();
         let work: WorkStates = states
             .filter_map(|now| {
-                let known = app.work_on(now.task).map(WorkState::from);
+                let work = known.work_on(now.task).map(WorkState::from);
                 // Starting it failed before its work was announced.
                 let unknown =
                     (now.progress != Progress::Open).then_some(AssignmentState::Queued.into());
-                Some((now.task, known.or(unknown)?))
+                Some((now.task, work.or(unknown)?))
             })
             .collect();
         let startable = scheduler::startable(graph, &work);
         // The daemon asks for as many as there are workers.
-        let workers = app.project.as_ref().map_or(0, |p| p.max_workers);
+        let workers = known.project.map_or(0, |p| p.max_workers);
         Self {
             order: scheduler::expected_order(graph, &work),
             wanted: scheduler::wanted(graph, &work, workers),
@@ -52,14 +52,14 @@ impl Queue {
     }
 
     /// The tasks on hold that a task waits for.
-    pub fn held(&self, app: &App, task: &Task) -> BTreeSet<TaskId> {
-        scheduler::waits_for_held(&app.plan.graph, task, &self.work)
+    pub fn held(&self, known: Known<'_>, task: &Task) -> BTreeSet<TaskId> {
+        scheduler::waits_for_held(&known.plan.graph, task, &self.work)
     }
 
     /// The task that starts before this one, because both change the same code. Neither of them
     /// is being worked on.
-    pub fn comes_after(&self, app: &App, task: &Task) -> Option<TaskId> {
-        let graph = &app.plan.graph;
+    pub fn comes_after(&self, known: Known<'_>, task: &Task) -> Option<TaskId> {
+        let graph = &known.plan.graph;
         let mut together = graph.together(task.id).into_iter();
         if together.any(|task| self.startable.contains(&task.id)) {
             return None;

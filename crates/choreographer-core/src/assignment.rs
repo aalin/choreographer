@@ -4,7 +4,7 @@ use crate::approach::{Approach, ApproachState};
 use crate::graph::{Author, TaskId, listed};
 use crate::progress::WorkProgress;
 use crate::question::{Part, Pointer, QuestionId};
-use crate::usage::{RunUsage, Usage};
+use crate::usage::{Cost, RunKind, RunUsage, Usage};
 use serde::{Deserialize, Serialize};
 use std::fmt;
 
@@ -757,6 +757,36 @@ pub fn changes(comment: &str) -> String {
         "Your work was reviewed and needs changes:\n\n{comment}\n\nMake these changes. Then call \
          submit_work again, with a summary of the whole task."
     )
+}
+
+/// Whether the planner still looks at the question of this work. The user can answer it, but does
+/// not have to.
+pub fn is_with_planner(assignment: &Assignment) -> bool {
+    let question = assignment.question.as_ref();
+    question.is_some_and(|question| question.waits_for == Respondent::Planner)
+}
+
+/// Whether an agent or a merge works on this now.
+pub fn is_running(assignment: &Assignment) -> bool {
+    let last = assignment.runs.last();
+    assignment.state == AssignmentState::Running
+        // Checking work again is not worth a look as long as it fits.
+        || !assignment.state.is_finished()
+            && last.is_some_and(|run| run.cost == Cost::Running && run.kind != RunKind::Check)
+}
+
+/// The numbers of the tasks of a group.
+pub fn numbers_of(work: &Assignment) -> String {
+    listed(work.group.iter().map(|member| &member.task))
+}
+
+/// What is shown as the title of work that waits for the user. A group is there once, with the
+/// numbers of all its tasks.
+pub fn title_of(work: &Assignment) -> String {
+    match work.group.is_empty() {
+        true => work.title.clone(),
+        false => format!("{}: {}", numbers_of(work), work.title),
+    }
 }
 
 #[cfg(test)]

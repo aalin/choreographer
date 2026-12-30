@@ -2,7 +2,7 @@
 
 use super::progress::bar_spans;
 use super::related::{Linked, image_lines, list_lines, place_images, remove_button, reveal};
-use super::state::{self, State};
+use super::state::{self, Colored, State};
 use super::{
     SELECTED, UNSENT, approach, cut, draw_rows, draw_scrollbar, draw_selectable, from_edge,
     from_top, is_unsent, mark_place, models, sentence, style, usage, with_bar, wrap, wrap_lines,
@@ -13,10 +13,10 @@ use crate::app::scrollbars::Scrolled;
 use crate::app::{App, Selection};
 use crate::bars::BarKey;
 use crate::mouse::Target;
-use crate::queue::{Queue, ordinal};
 use crate::selection::{Region, decoration};
 use crate::theme;
 use choreographer_core::graph::{Detail, Kind, MilestoneId, Progress, Proposal, Task};
+use choreographer_core::queue::{Queue, ordinal};
 use choreographer_core::search;
 use ratatui::Frame;
 use ratatui::layout::Rect;
@@ -32,7 +32,7 @@ pub fn draw_tasks(frame: &mut Frame<'_>, app: &App, area: Rect) -> Option<&'stat
     let area = from_edge(area);
     let width = area.width as usize;
     let mut rows: Vec<Row> = Vec::new();
-    let queue = Queue::new(app);
+    let queue = Queue::new(app.known());
     let current_line = app.finished_line().map(|(section, _)| section);
     for listed in app.listed() {
         add_heading(&mut rows, heading(app, listed.section), width);
@@ -55,13 +55,13 @@ pub fn draw_tasks(frame: &mut Frame<'_>, app: &App, area: Rect) -> Option<&'stat
                 ListRow::Item(ListItem::Task(task, state)) => Item {
                     selection: Selection::Task(task.id),
                     title: format!("{} {}", task.id.0, task.title),
-                    state: state::of_task(app, &queue, task, state),
+                    state: state::of_task(app.known(), &queue, task, state),
                     place: queue.place(task.id),
                 },
                 ListRow::Item(ListItem::Work(work)) => Item {
                     selection: Selection::Work(work.id),
                     title: work.title.clone(),
-                    state: state::of_work(app, work),
+                    state: state::of_work(app.known(), work),
                     place: None,
                 },
             };
@@ -305,7 +305,7 @@ pub fn draw_task(
         lines.extend(text);
         lines.push((Line::default(), None));
     };
-    let queue = Queue::new(app);
+    let queue = Queue::new(app.known());
     // Without the changes of a proposal, because this is about what happens now.
     let state = app.state_of(&queue, task.id);
     let related = app.related(&queue, task);

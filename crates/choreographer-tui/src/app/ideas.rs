@@ -82,10 +82,7 @@ impl Idea {
     }
 
     pub fn title(&self) -> String {
-        match self.summary.title.as_str() {
-            "" => format!("Idea {}", self.summary.id.0),
-            title => title.into(),
-        }
+        self.summary.name()
     }
 
     /// The questions that the user can answer, the oldest first.
@@ -111,14 +108,14 @@ impl Idea {
     }
 
     pub fn is_open(&self) -> bool {
-        self.summary.state == IdeaState::Open
+        self.summary.is_open()
     }
 
     /// Whether the user should look at it.
     fn waits(&self) -> bool {
         let summary = &self.summary;
         let needs_user = self.is_new || summary.problem.is_some() || summary.open_questions > 0;
-        self.is_open() && (needs_user || self.draft_waits())
+        self.is_open() && (needs_user || summary.draft_waits())
     }
 }
 
@@ -233,15 +230,13 @@ impl Ideas {
         self.all.iter_mut().find(|idea| idea.summary.id == id)
     }
 
-    /// Those that can go on, and then the others. The newest is first in both, so that nothing
-    /// moves below the mouse when an agent writes.
+    /// Those that can go on, and then the others.
     pub fn ordered(&self) -> [Vec<&Idea>; 2] {
-        let (mut open, mut others): (Vec<_>, Vec<_>) =
-            self.all.iter().partition(|idea| idea.is_open());
-        for ideas in [&mut open, &mut others] {
-            ideas.sort_by_key(|idea| std::cmp::Reverse(idea.summary.id));
-        }
-        [open, others]
+        idea::ordered(&self.all, |idea| &idea.summary)
+    }
+
+    pub(super) fn summaries(&self) -> impl Iterator<Item = &IdeaSummary> {
+        self.all.iter().map(|idea| &idea.summary)
     }
 
     /// How many ideas the user should look at.

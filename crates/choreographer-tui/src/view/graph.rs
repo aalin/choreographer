@@ -1,14 +1,15 @@
 //! The plan as boxes and lines.
 
+use super::state::Colored;
 use super::style::CURRENT;
 use super::{cut, draw_scrollbar, state};
 use crate::app::scrollbars::Scrolled;
 use crate::app::{App, Selection};
 use crate::graph::{BOX_HEIGHT, BOX_WIDTH, Layout, Node};
 use crate::mouse::{Area, Target};
-use crate::queue::Queue;
 use crate::theme::{self, Color};
 use choreographer_core::graph::{Task, TaskId};
+use choreographer_core::queue::Queue;
 use ratatui::Frame;
 use ratatui::layout::Rect;
 use ratatui::style::{Style, Stylize};
@@ -63,7 +64,7 @@ pub fn draw_graph(frame: &mut Frame<'_>, app: &App, inner: Rect) -> Option<&'sta
         }
     }
 
-    let queue = Queue::new(app);
+    let queue = Queue::new(app.known());
     for node in &layout.nodes {
         // The part of the box that is visible.
         let (x1, x2) = (node.x.max(left), (node.x + BOX_WIDTH).min(left + width));
@@ -197,7 +198,7 @@ fn label(app: &App, queue: &Queue, task: &Task) -> (String, Color) {
     let mut states = app.plan.states.iter();
     let state = states.find(|state| state.task == task.id);
     state.map_or((String::new(), theme::QUIET), |state| {
-        let state = state::of_task(app, queue, before, state);
+        let state = state::of_task(app.known(), queue, before, state);
         (state.text(), state.color())
     })
 }

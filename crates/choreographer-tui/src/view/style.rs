@@ -3,9 +3,9 @@
 
 use super::cut;
 use crate::app::Selection;
-use crate::queue::ordinal;
 use crate::selection::decoration;
 use crate::theme::{self, Color};
+use choreographer_core::queue::ordinal;
 use ratatui::style::{Modifier, Style, Stylize};
 use ratatui::text::{Line, Span};
 

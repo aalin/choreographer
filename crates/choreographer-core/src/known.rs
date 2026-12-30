@@ -1,0 +1,146 @@
+//! What clients know of a project. The rules about it only borrow this, wherever a client keeps it.
+
+use crate::assignment::{Assignment, AssignmentId};
+use crate::graph::TaskId;
+use crate::project::Project;
+use crate::protocol::Plan;
+
+#[derive(Debug, Clone, Copy)]
+pub struct Known<'a> {
+    /// Nothing until the daemon has sent it.
+    pub project: Option<&'a Project>,
+    pub plan: &'a Plan,
+    pub assignments: &'a [Assignment],
+}
+
+impl<'a> Known<'a> {
+    /// The work on a task, if it has started.
+    pub fn work_on(&self, task: TaskId) -> Option<&'a Assignment> {
+        let state = self.plan.states.iter().find(|state| state.task == task)?;
+        let id = state.assignment?;
+        self.assignments.iter().find(|a| a.id == id)
+    }
+
+    pub fn task_of(&self, id: AssignmentId) -> Option<TaskId> {
+        let mut states = self.plan.states.iter();
+        let state = states.find(|state| state.assignment == Some(id))?;
+        Some(state.task)
+    }
+
+    /// Whether this work is paused.
+    pub fn is_put_aside(&self, id: AssignmentId) -> bool {
+        let mut works = self.assignments.iter();
+        works.any(|work| work.id == id && work.pause.is_some())
+    }
+}
+
+#[cfg(test)]
+pub mod tests {
+    use super::*;
+    use crate::assignment::AssignmentState;
+    use crate::graph::{Graph, Progress, Readiness, Task};
+    use crate::project::{ProjectId, ProjectState};
+    use crate::protocol::TaskState;
+    use crate::usage::{ProjectUsage, Usage};
+
+    /// What a client keeps.
+    pub struct Kept {
+        pub project: Project,
+        pub plan: Plan,
+        pub assignments: Vec<Assignment>,
+    }
+
+    impl Kept {
+        pub fn known(&self) -> Known<'_> {
+            Known {
+                project: Some(&self.project),
+                plan: &self.plan,
+                assignments: &self.assignments,
+            }
+        }
+    }
+
+    pub fn project(state: ProjectState) -> Project {
+        Project {
+            id: ProjectId(1),
+            path: "/work/demo".into(),
+            state,
+            clients: 1,
+            runs: 0,
+            max_workers: 3,
+            all_busy: false,
+            planning: false,
+            planner_model: None,
+            usage: ProjectUsage::default(),
+            problem: None,
+            mistakes: Vec::new(),
+            untrusted: Vec::new(),
+            ready_for_main: None,
+            lacks_instructions: false,
+        }
+    }
+
+    pub fn assignment(id: i64, state: AssignmentState) -> Assignment {
+        Assignment {
+            group: Vec::new(),
+            id: AssignmentId(id),
+            title: format!("Task {id}"),
+            state,
+            outcome: None,
+            summary: None,
+            problem: None,
+            question: None,
+            usage: Usage::default(),
+            runs: Vec::new(),
+            progress: Box::default(),
+            fit: Box::default(),
+            approach_first: false,
+            approach: None,
+            pause: None,
+            messages: Vec::new(),
+        }
+    }
+
+    /// Tasks 1, 2 and so on without work. They are ready, except that those with needs wait.
+    pub fn planned(needs: &[&[i64]]) -> Kept {
+        let task = |(id, needs): (i64, &&[i64])| Task {
+            id: TaskId(id),
+            milestone: None,
+            title: format!("Task {id}"),
+            description: String::new(),
+            specification: None,
+            paths: Default::default(),
+            agent_review: false,
+            model: None,
+            approach_first: None,
+            depends_on: needs.iter().copied().map(TaskId).collect(),
+            images: Vec::new(),
+            idea: None,
+            on_hold: None,
+        };
+        let tasks: Vec<_> = (1..).zip(needs).map(task).collect();
+        let states = tasks.iter().map(|task| TaskState {
+            task: task.id,
+            progress: Progress::Open,
+            readiness: match task.depends_on.len() {
+                0 => Readiness::Ready,
+                _ => Readiness::Blocked,
+            },
+            held_back_by: None,
+            assignment: None,
+        });
+        Kept {
+            project: project(ProjectState::Active),
+            plan: Plan {
+                revision: 1,
+                states: states.collect(),
+                graph: Graph {
+                    tasks,
+                    ..Graph::default()
+                },
+                proposals: Vec::new(),
+            },
+            assignments: Vec::new(),
+        }
+    }
+}

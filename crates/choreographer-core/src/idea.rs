@@ -52,6 +52,40 @@ pub struct IdeaSummary {
     pub problem: Option<String>,
 }
 
+impl IdeaSummary {
+    /// The title, or the number as long as there is none.
+    pub fn name(&self) -> String {
+        match self.title.as_str() {
+            "" => format!("Idea {}", self.id.0),
+            title => title.into(),
+        }
+    }
+
+    pub fn is_open(&self) -> bool {
+        self.state == IdeaState::Open
+    }
+
+    /// Whether the agent has finished a draft, and the user has to decide about it. The draft
+    /// itself may not have been read.
+    pub fn draft_waits(&self) -> bool {
+        self.is_open() && self.has_draft && self.open_questions == 0 && !self.is_working
+    }
+}
+
+/// Those that can go on, and then the others. The newest is first in both, so that nothing
+/// moves below the mouse when an agent writes.
+pub fn ordered<T>(
+    ideas: impl IntoIterator<Item = T>,
+    summary: impl Fn(&T) -> &IdeaSummary,
+) -> [Vec<T>; 2] {
+    let (mut open, mut others): (Vec<_>, Vec<_>) =
+        ideas.into_iter().partition(|idea| summary(idea).is_open());
+    for ideas in [&mut open, &mut others] {
+        ideas.sort_by_key(|idea| std::cmp::Reverse(summary(idea).id));
+    }
+    [open, others]
+}
+
 /// Something that was settled in the discussion.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Decision {

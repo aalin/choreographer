@@ -3,10 +3,10 @@
 
 use super::{Action, App, Confirm, Selection, Shown, View};
 use crate::panes::Pane;
-use crate::queue::Queue;
 use crate::view::state::{self, State};
 use choreographer_core::graph::{Task, TaskId};
 use choreographer_core::image::ImageId;
+use choreographer_core::queue::Queue;
 use std::cell::Cell;
 use std::collections::BTreeSet;
 
@@ -111,7 +111,7 @@ impl App {
     pub fn state_of(&self, queue: &Queue, id: TaskId) -> Option<State> {
         let now = self.plan.states.iter().find(|state| state.task == id)?;
         let task = self.plan.graph.task(id)?;
-        Some(state::of_task(self, queue, task, now))
+        Some(state::of_task(self.known(), queue, task, now))
     }
 
     /// The other tasks that the worker of this one has or gets together with it.
@@ -196,7 +196,7 @@ impl App {
         let Some(task) = self.selected_task().filter(|_| is_visible) else {
             return Vec::new();
         };
-        let lists = self.related(&Queue::new(self), task);
+        let lists = self.related(&Queue::new(self.known()), task);
         let images = task.images.iter().map(|image| Row::Image(image.id));
         // The graph has no place for them.
         let images = images.filter(|_| self.view() == View::Instructions);

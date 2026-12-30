@@ -2,7 +2,7 @@
 
 pub mod current;
 
-use super::state::State;
+use super::state::{Colored, State};
 use super::{
     MORE, draw_background, draw_keys, draw_rows, draw_scrollbar, draw_usage, from_top, sentence,
     style, wrap,

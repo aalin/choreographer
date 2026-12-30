@@ -4,11 +4,11 @@
 use super::{Action, App, Selection};
 use crate::board::{Card, Cards, Column};
 use crate::mouse::{Area, Target};
-use crate::queue::Queue;
 use crate::selection::STEP;
 use crate::view::state::State;
 use choreographer_core::graph::{Progress, TaskId};
 use choreographer_core::protocol::{Command, Plan};
+use choreographer_core::queue::Queue;
 use ratatui::crossterm::event::{
     KeyCode, KeyEvent, KeyModifiers, MouseButton, MouseEvent, MouseEventKind,
 };
@@ -230,7 +230,7 @@ fn reach(app: &App, cards: &Cards, column: Column, task: TaskId) -> Reach {
     let mut graph = app.plan.graph.clone();
     let mut moves = Vec::new();
     if graph.task(task).is_some() {
-        let queue = Queue::new(app);
+        let queue = Queue::new(app.known());
         let is_open = |id| is_open(app, Selection::Task(id)).is_some();
         let others = app.plan.graph.tasks.iter().map(|one| one.id);
         let others = others.filter(|id| *id != task && !follows(app, task, Selection::Task(*id)));

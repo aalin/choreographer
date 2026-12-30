@@ -13,6 +13,7 @@ use crate::signs;
 use crate::theme::{self, Color};
 use choreographer_core::assignment::{Assignment, AssignmentState};
 use choreographer_core::limits::{FIVE_HOUR, Limits, SEVEN_DAY, Window};
+use choreographer_core::needs::{self, Note};
 use choreographer_core::project::ProjectState;
 use jiff::{Timestamp, Zoned};
 use ratatui::Frame;
@@ -103,6 +104,20 @@ impl Status {
 }
 
 fn needs(app: &App, width: usize, lines: usize) -> Labelled {
+    // These are explained below the row, with a button. A click here must not allow commands.
+    let notes = needs::notes(app.project.as_ref()).into_iter();
+    let notes = notes.map(|note| Item {
+        text: match note {
+            Note::Commands => "! Allow commands, see below".into(),
+            Note::Mistake(_) => "! Mistake in the settings, see below".into(),
+            Note::Problem(_) => "! Problem, see below".into(),
+        },
+        model: None,
+        color: theme::NEEDS_YOU,
+        target: None,
+        is_open: false,
+        works: false,
+    });
     let decisions = app.decisions().into_iter().map(|decision| {
         let (text, color) = decision::name(&decision);
         Item {
@@ -114,31 +129,7 @@ fn needs(app: &App, width: usize, lines: usize) -> Labelled {
             works: false,
         }
     });
-    let mut items: Vec<_> = decisions.collect();
-    // These are explained below the row, with a button. A click here must not allow commands.
-    let mut note = |text: &str| {
-        let text = text.into();
-        items.insert(
-            0,
-            Item {
-                text,
-                model: None,
-                color: theme::NEEDS_YOU,
-                target: None,
-                is_open: false,
-                works: false,
-            },
-        );
-    };
-    if app.project.as_ref().is_some_and(|p| p.problem.is_some()) {
-        note("! Problem, see below");
-    }
-    if app.project.as_ref().is_some_and(|p| !p.mistakes.is_empty()) {
-        note("! Mistake in the settings, see below");
-    }
-    if !app.untrusted().is_empty() {
-        note("! Allow commands, see below");
-    }
+    let items: Vec<_> = notes.chain(decisions).collect();
     let label = match items.len() {
         0 => " NEEDS YOU ".into(),
         count => format!(" NEEDS YOU {count} "),
@@ -222,7 +213,7 @@ fn agent(app: &App, work: &Assignment) -> String {
         Some(task) => format!("Task {}", task.0),
         None => cut(&work.title, 24),
     };
-    let state = state::of_work(app, work);
+    let state = state::of_work(app.known(), work);
     if state == state::State::WorkPausing {
         return format!("{name}: {}", state.words());
     }

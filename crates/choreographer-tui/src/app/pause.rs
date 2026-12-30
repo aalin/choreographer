@@ -103,8 +103,7 @@ impl App {
 
     /// Whether this is about paused work.
     pub fn is_put_aside(&self, target: Target) -> bool {
-        let mut works = self.assignments.iter();
-        works.any(|work| target == Target::Decide(work.id) && work.pause.is_some())
+        matches!(target, Target::Decide(id) if self.known().is_put_aside(id))
     }
 }
 

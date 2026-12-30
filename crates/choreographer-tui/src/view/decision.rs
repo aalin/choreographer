@@ -4,7 +4,7 @@
 
 use super::style::{self, CURRENT, Look};
 use super::{cut, key, ready, wrap};
-use crate::app::choosing::{self, Asked, Kept};
+use crate::app::choosing::{Asked, Kept};
 use crate::app::decision::{After, Decided};
 use crate::app::ideas::Idea;
 use crate::app::{App, Confirm, Decision, Kind, View, title_of};
@@ -13,6 +13,7 @@ use crate::mouse::Target;
 use crate::theme::{self, Color};
 use choreographer_core::assignment::{AssignmentId, AssignmentState, Fit};
 use choreographer_core::graph::{Author, Edit, ProposalId};
+use choreographer_core::needs;
 use choreographer_core::question::Part;
 use ratatui::Frame;
 use ratatui::layout::Rect;
@@ -104,17 +105,13 @@ impl Place {
 
 /// How a decision is called, with the symbol of its state, and its color.
 pub fn name(decision: &Decision) -> (String, Color) {
-    let (what, color) = match decision.kind {
-        Kind::Proposal => ("\u{25c6} New plan", theme::NEEDS_YOU),
-        Kind::PlannerQuestion => ("? Planner", theme::NEEDS_YOU),
-        Kind::IdeaQuestion => ("? Idea", theme::NEEDS_YOU),
-        Kind::IdeaDraft => ("\u{25c6} Draft", theme::NEEDS_YOU),
-        Kind::Question => ("? Answer", theme::NEEDS_YOU),
-        Kind::Approach => ("\u{25c6} Approach", theme::NEEDS_YOU),
-        Kind::Review => ("\u{25c6} Review", theme::NEEDS_YOU),
-        Kind::Failure => ("\u{2717} Failed", theme::FAILED),
+    let kind = decision.kind;
+    let color = match kind {
+        Kind::Failure => theme::FAILED,
+        _ => theme::NEEDS_YOU,
     };
-    (format!("{what}: {}", decision.title), color)
+    let text = format!("{} {}: {}", kind.symbol(), kind.words(), decision.title);
+    (text, color)
 }
 
 /// The title of the place, which looks like the open item in NEEDS YOU.
@@ -138,7 +135,7 @@ pub fn question_title(app: &App, kept: &Kept) -> String {
         Asked::Planner(id) => {
             let topics = kept.choice.topics().iter();
             let parts: Vec<_> = topics.map(|one| Part::new(&one.question, &[])).collect();
-            let name = choosing::title(&parts);
+            let name = needs::title(&parts);
             (Kind::PlannerQuestion, name, Target::Question(id))
         }
         Asked::Idea(id, _) => {

@@ -31,7 +31,6 @@ mod panes;
 mod pointer;
 mod previews;
 mod pulse;
-mod queue;
 mod review;
 mod rows;
 mod scroll;

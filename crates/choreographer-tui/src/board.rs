@@ -2,11 +2,11 @@
 //! gets, and how the user moves around. Nothing here draws.
 
 use crate::app::{App, Selection};
-use crate::queue::Queue;
 use crate::view::state::{self, State};
 use choreographer_core::assignment::{Assignment, AssignmentState};
 use choreographer_core::graph::{Graph, Progress};
 use choreographer_core::protocol::TaskState;
+use choreographer_core::queue::Queue;
 use std::cell::Cell;
 
 /// The space between two columns.
@@ -110,13 +110,13 @@ type Rank = (usize, i64);
 
 impl Cards {
     pub fn of(app: &App) -> Self {
-        let queue = Queue::new(app);
+        let queue = Queue::new(app.known());
         let mut columns: [Vec<(Rank, Card)>; 5] = Default::default();
         let tasks = app.plan.graph.tasks.iter().zip(&app.plan.states);
         for (index, (task, now)) in tasks.enumerate() {
             let card = Card {
                 selection: Selection::Task(task.id),
-                state: state::of_task(app, &queue, task, now),
+                state: state::of_task(app.known(), &queue, task, now),
                 place: queue.place(task.id),
             };
             if let Some(column) = Column::of(&card.state) {
@@ -127,7 +127,7 @@ impl Cards {
         for work in app.other_work() {
             let card = Card {
                 selection: Selection::Work(work.id),
-                state: state::of_work(app, work),
+                state: state::of_work(app.known(), work),
                 place: None,
             };
             if let Some(column) = Column::of(&card.state) {

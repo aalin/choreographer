@@ -75,21 +75,25 @@ use crate::view::review::look_around;
 use choreographer_core::activity::{EntryId, What};
 use choreographer_core::approach::ApproachSetting;
 use choreographer_core::assignment::{
-    Assignment, AssignmentId, AssignmentState, FileVersions, Fit, Question, Respondent,
+    Assignment, AssignmentId, AssignmentState, FileVersions, Fit, Question,
 };
+pub use choreographer_core::assignment::{is_running, is_with_planner, numbers_of, title_of};
 use choreographer_core::graph::{
-    Edit, Graph, Progress, Proposal, ProposalId, Readiness, Task, TaskId, listed,
+    Edit, Graph, Progress, Proposal, ProposalId, Readiness, Task, TaskId,
 };
 use choreographer_core::idea::IdeaId;
 use choreographer_core::image::{Image, ImageId};
+use choreographer_core::known::Known;
 use choreographer_core::limits::Limits;
 use choreographer_core::model::Offered;
+pub use choreographer_core::needs::Kind;
+use choreographer_core::needs::{self, About, Need};
 use choreographer_core::project::{Project, ProjectState};
 use choreographer_core::protocol::{
     ClientSettings, Command, Event, LogEntry, Plan, Reply, ServerMessage, Speaker,
 };
 use choreographer_core::question::QuestionId;
-use choreographer_core::usage::{Cost, RunKind};
+use choreographer_core::usage::Cost;
 use jiff::tz::TimeZone;
 use ratatui::crossterm::event::{
     KeyCode, KeyEvent, KeyModifiers, MouseButton, MouseEvent, MouseEventKind,
@@ -306,24 +310,6 @@ enum PressedOn {
     /// The button that copies this code.
     Code(Rc<str>),
     Target(Option<Target>),
-}
-
-/// What the user has to decide about.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Kind {
-    Proposal,
-    /// Of the planner.
-    PlannerQuestion,
-    /// All questions of an idea.
-    IdeaQuestion,
-    /// Of an idea, which the user can put into the plan.
-    IdeaDraft,
-    /// Of a worker.
-    Question,
-    /// Of a worker, before it changes anything.
-    Approach,
-    Review,
-    Failure,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -2139,64 +2125,42 @@ impl App {
     /// Everything that waits for a decision of the user, most important first. Paused work is put
     /// aside, so it is not there.
     pub fn decisions(&self) -> Vec<Decision> {
-        let mut decisions = self.possible_decisions();
-        decisions.retain(|one| !self.is_put_aside(one.target));
-        decisions
+        let ideas = self.ideas.summaries();
+        self.shown_as(needs::decisions(self.known(), &self.chat.questions, ideas))
     }
 
     /// The same with paused work, about which the user can decide, too.
     fn possible_decisions(&self) -> Vec<Decision> {
-        let proposals = self.plan.proposals.iter().map(|proposal| Decision {
-            kind: Kind::Proposal,
-            title: proposal.reason.lines().next().unwrap_or_default().into(),
-            target: Target::Proposal(proposal.id),
-            is_open: self.is_shown(Kind::Proposal, Target::Proposal(proposal.id)),
-        });
-        let mut decisions: Vec<_> = proposals.collect();
-        decisions.extend(self.chat.questions.iter().map(|question| Decision {
-            kind: Kind::PlannerQuestion,
-            title: choosing::title(&question.parts),
-            target: Target::Question(question.id),
-            is_open: self.is_shown(Kind::PlannerQuestion, Target::Question(question.id)),
-        }));
+        let ideas = self.ideas.summaries();
+        self.shown_as(needs::possible_decisions(
+            self.known(),
+            &self.chat.questions,
+            ideas,
+        ))
+    }
 
-        // The conversation may not have been read, so only the number of its questions is known.
-        let [ideas, _] = self.ideas.ordered();
-        let asking = ideas.iter().filter(|idea| idea.summary.open_questions > 0);
-        decisions.extend(asking.map(|idea| Decision {
-            kind: Kind::IdeaQuestion,
-            title: idea.title(),
-            target: Target::IdeaQuestion(idea.summary.id, None),
-            is_open: self.ideas.shows(idea.summary.id),
-        }));
-        let drafted = ideas.iter().filter(|idea| idea.draft_waits());
-        decisions.extend(drafted.map(|idea| Decision {
-            kind: Kind::IdeaDraft,
-            title: idea.title(),
-            target: Target::IdeaDraft(idea.summary.id),
-            is_open: self.ideas.shows(idea.summary.id),
-        }));
-        for (kind, state) in [
-            (Kind::Question, AssignmentState::NeedsInput),
-            (Kind::Review, AssignmentState::InReview),
-            (Kind::Failure, AssignmentState::Failed),
-        ] {
-            let waiting = self.assignments.iter();
-            let waiting = waiting.filter(|a| a.state == state && !is_with_planner(a));
-            decisions.extend(waiting.map(|work| {
-                let kind = match work.waiting_approach() {
-                    Some(_) => Kind::Approach,
-                    None => kind,
-                };
-                Decision {
-                    kind,
-                    title: title_of(work),
-                    target: Target::Decide(work.id),
-                    is_open: self.is_shown(kind, Target::Decide(work.id)),
-                }
-            }));
-        }
-        decisions
+    /// Where a click on these leads, and which of them is open.
+    fn shown_as(&self, needs: Vec<Need>) -> Vec<Decision> {
+        let decision = |Need { kind, title, about }| {
+            let target = match about {
+                About::Proposal(id) => Target::Proposal(id),
+                About::Question(id) => Target::Question(id),
+                About::Idea(id) if kind == Kind::IdeaDraft => Target::IdeaDraft(id),
+                About::Idea(id) => Target::IdeaQuestion(id, None),
+                About::Work(id) => Target::Decide(id),
+            };
+            let is_open = match about {
+                About::Idea(id) => self.ideas.shows(id),
+                _ => self.is_shown(kind, target),
+            };
+            Decision {
+                kind,
+                title,
+                target,
+                is_open,
+            }
+        };
+        needs.into_iter().map(decision).collect()
     }
 
     /// What the user calls this work. Only tasks have numbers.
@@ -2464,17 +2428,21 @@ impl App {
         self.assignments.iter().find(|a| a.id == id)
     }
 
-    /// The work on a task, if it has started.
+    /// What the rules of the core need.
+    pub fn known(&self) -> Known<'_> {
+        Known {
+            project: self.project.as_ref(),
+            plan: &self.plan,
+            assignments: &self.assignments,
+        }
+    }
+
     pub fn work_on(&self, task: TaskId) -> Option<&Assignment> {
-        let state = self.plan.states.iter().find(|state| state.task == task)?;
-        let id = state.assignment?;
-        self.assignments.iter().find(|a| a.id == id)
+        self.known().work_on(task)
     }
 
     pub fn task_of(&self, id: AssignmentId) -> Option<TaskId> {
-        let mut states = self.plan.states.iter();
-        let state = states.find(|state| state.assignment == Some(id))?;
-        Some(state.task)
+        self.known().task_of(id)
     }
 
     pub fn selection_of(&self, id: AssignmentId) -> Selection {
@@ -3059,22 +3027,6 @@ fn page(key: KeyCode) -> isize {
     }
 }
 
-/// Whether the planner still looks at the question of this work. The user can answer it, but does
-/// not have to.
-pub fn is_with_planner(assignment: &Assignment) -> bool {
-    let question = assignment.question.as_ref();
-    question.is_some_and(|question| question.waits_for == Respondent::Planner)
-}
-
-/// Whether an agent or a merge works on this now.
-pub fn is_running(assignment: &Assignment) -> bool {
-    let last = assignment.runs.last();
-    assignment.state == AssignmentState::Running
-        // Checking work again is not worth a look as long as it fits.
-        || !assignment.state.is_finished()
-            && last.is_some_and(|run| run.cost == Cost::Running && run.kind != RunKind::Check)
-}
-
 /// Whenever this changes, there are new numbers of tokens.
 fn ended_runs(assignment: &Assignment) -> usize {
     let runs = assignment.runs.iter();
@@ -3084,20 +3036,6 @@ fn ended_runs(assignment: &Assignment) -> usize {
 /// Drawing limits the result to what exists.
 fn scroll(position: &Cell<usize>, step: isize) {
     position.set(position.get().saturating_add_signed(step));
-}
-
-/// The numbers of the tasks of a group.
-pub fn numbers_of(work: &Assignment) -> String {
-    listed(work.group.iter().map(|member| &member.task))
-}
-
-/// What is shown as the title of work that waits for the user. A group is there once, with the
-/// numbers of all its tasks.
-pub fn title_of(work: &Assignment) -> String {
-    match work.group.is_empty() {
-        true => work.title.clone(),
-        false => format!("{}: {}", numbers_of(work), work.title),
-    }
 }
 
 #[cfg(test)]

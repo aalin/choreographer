@@ -1,5 +1,6 @@
 //! The search, above everything else.
 
+use super::state::Colored;
 use super::{SELECTED, cut, draw_background, draw_keys, draw_scrollbar, style};
 use crate::app::App;
 use crate::app::finding::{Find, Goal, Row};

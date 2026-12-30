@@ -1,0 +1,250 @@
+//! What needs the user, and how it is called. Every client shows the same in NEEDS YOU.
+
+use crate::assignment::{AssignmentId, AssignmentState, Question, is_with_planner, title_of};
+use crate::graph::ProposalId;
+use crate::idea::{self, IdeaId, IdeaSummary};
+use crate::known::Known;
+use crate::project::Project;
+use crate::question::{self, Part, QuestionId};
+
+/// How many characters of a question of the planner are its name.
+const TITLE: usize = 60;
+
+/// What the user has to decide about.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Kind {
+    Proposal,
+    /// Of the planner.
+    PlannerQuestion,
+    /// All questions of an idea.
+    IdeaQuestion,
+    /// Of an idea, which the user can put into the plan.
+    IdeaDraft,
+    /// Of a worker.
+    Question,
+    /// Of a worker, before it changes anything.
+    Approach,
+    Review,
+    Failure,
+}
+
+impl Kind {
+    /// The symbol of its state.
+    pub fn symbol(self) -> &'static str {
+        match self {
+            Self::PlannerQuestion | Self::IdeaQuestion | Self::Question => "?",
+            Self::Proposal | Self::IdeaDraft | Self::Approach | Self::Review => "\u{25c6}",
+            Self::Failure => "\u{2717}",
+        }
+    }
+
+    pub fn words(self) -> &'static str {
+        match self {
+            Self::Proposal => "New plan",
+            Self::PlannerQuestion => "Planner",
+            Self::IdeaQuestion => "Idea",
+            Self::IdeaDraft => "Draft",
+            Self::Question => "Answer",
+            Self::Approach => "Approach",
+            Self::Review => "Review",
+            Self::Failure => "Failed",
+        }
+    }
+}
+
+/// What a decision is about.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum About {
+    Proposal(ProposalId),
+    /// Of the planner.
+    Question(QuestionId),
+    Idea(IdeaId),
+    Work(AssignmentId),
+}
+
+/// Something that the user has to decide.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Need {
+    pub kind: Kind,
+    pub title: String,
+    pub about: About,
+}
+
+/// Everything that waits for a decision of the user, most important first. Paused work is put
+/// aside, so it is not there. The questions are those of the planner, and the ideas can have any
+/// order.
+pub fn decisions<'a>(
+    known: Known<'_>,
+    questions: &[Question],
+    ideas: impl IntoIterator<Item = &'a IdeaSummary>,
+) -> Vec<Need> {
+    let mut decisions = possible_decisions(known, questions, ideas);
+    decisions.retain(|one| !matches!(one.about, About::Work(id) if known.is_put_aside(id)));
+    decisions
+}
+
+/// The same with paused work, about which the user can decide, too.
+pub fn possible_decisions<'a>(
+    known: Known<'_>,
+    questions: &[Question],
+    ideas: impl IntoIterator<Item = &'a IdeaSummary>,
+) -> Vec<Need> {
+    let proposals = known.plan.proposals.iter().map(|proposal| Need {
+        kind: Kind::Proposal,
+        title: proposal.reason.lines().next().unwrap_or_default().into(),
+        about: About::Proposal(proposal.id),
+    });
+    let mut decisions: Vec<_> = proposals.collect();
+    decisions.extend(questions.iter().map(|question| Need {
+        kind: Kind::PlannerQuestion,
+        title: title(&question.parts),
+        about: About::Question(question.id),
+    }));
+
+    // The conversation may not have been read, so only the number of its questions is known.
+    let [ideas, _] = idea::ordered(ideas, |idea| idea);
+    let asking = ideas.iter().filter(|idea| idea.open_questions > 0);
+    decisions.extend(asking.map(|idea| Need {
+        kind: Kind::IdeaQuestion,
+        title: idea.name(),
+        about: About::Idea(idea.id),
+    }));
+    let drafted = ideas.iter().filter(|idea| idea.draft_waits());
+    decisions.extend(drafted.map(|idea| Need {
+        kind: Kind::IdeaDraft,
+        title: idea.name(),
+        about: About::Idea(idea.id),
+    }));
+    for (kind, state) in [
+        (Kind::Question, AssignmentState::NeedsInput),
+        (Kind::Review, AssignmentState::InReview),
+        (Kind::Failure, AssignmentState::Failed),
+    ] {
+        let waiting = known.assignments.iter();
+        let waiting = waiting.filter(|a| a.state == state && !is_with_planner(a));
+        decisions.extend(waiting.map(|work| {
+            let kind = match work.waiting_approach() {
+                Some(_) => Kind::Approach,
+                None => kind,
+            };
+            Need {
+                kind,
+                title: title_of(work),
+                about: About::Work(work.id),
+            }
+        }));
+    }
+    decisions
+}
+
+/// Something about the whole project that needs the user. It comes before the decisions.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Note<'a> {
+    /// There are commands that the user has not allowed.
+    Commands,
+    /// The first mistake in the settings.
+    Mistake(&'a str),
+    /// Why new work cannot start.
+    Problem(&'a str),
+}
+
+/// The notes in the order in which they are shown.
+pub fn notes(project: Option<&Project>) -> Vec<Note<'_>> {
+    let Some(project) = project else {
+        return Vec::new();
+    };
+    let commands = (!project.untrusted.is_empty()).then_some(Note::Commands);
+    let mistake = project.mistakes.first().map(|text| Note::Mistake(text));
+    let problem = project.problem.as_deref().map(Note::Problem);
+    [commands, mistake, problem].into_iter().flatten().collect()
+}
+
+/// How a question of the planner is called.
+pub fn title(parts: &[Part]) -> String {
+    let title = question::title(parts);
+    match title.char_indices().nth(TITLE) {
+        None => title,
+        Some(_) => title.chars().take(TITLE - 1).chain(['\u{2026}']).collect(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::assignment::{Pause, Respondent};
+    use crate::graph::{Author, Graph, Proposal};
+    use crate::idea::IdeaState;
+    use crate::known::tests::{assignment, planned};
+
+    #[test]
+    fn what_needs_the_user_has_an_order_and_leaves_out_what_does_not() {
+        let mut kept = planned(&[]);
+        kept.plan.proposals = vec![Proposal {
+            id: ProposalId(1),
+            author: Author::Planner,
+            reason: "It is needed\nfor more".into(),
+            edits: Vec::new(),
+            revision: 1,
+            result: Ok(Graph::default()),
+        }];
+        let question = |id| Question::new(QuestionId(id), vec![Part::new("**Which?**", &[])]);
+        let mut with_planner = assignment(4, AssignmentState::NeedsInput);
+        with_planner.question = Some(Question {
+            waits_for: Respondent::Planner,
+            ..question(8)
+        });
+        let mut paused = assignment(5, AssignmentState::NeedsInput);
+        paused.pause = Some(Box::new(Pause {
+            by: Author::User,
+            reason: None,
+        }));
+        kept.assignments = vec![
+            assignment(1, AssignmentState::Failed),
+            assignment(2, AssignmentState::InReview),
+            assignment(3, AssignmentState::NeedsInput),
+            with_planner,
+            paused,
+            assignment(6, AssignmentState::Running),
+        ];
+        let idea = |id, open_questions, state| IdeaSummary {
+            id: IdeaId(id),
+            title: String::new(),
+            state,
+            was_planned: false,
+            created_at: 0,
+            changed_at: 0,
+            open_questions,
+            has_draft: true,
+            is_working: false,
+            problem: None,
+        };
+        let ideas = [
+            idea(1, 0, IdeaState::Open),
+            idea(2, 1, IdeaState::Open),
+            idea(3, 1, IdeaState::Closed),
+            idea(4, 1, IdeaState::Open),
+        ];
+        let shown = |needs: Vec<Need>| {
+            let texts = needs.into_iter().map(|need| {
+                let kind = need.kind;
+                format!("{} {}: {}", kind.symbol(), kind.words(), need.title)
+            });
+            texts.collect::<Vec<_>>()
+        };
+        let mut expected = vec![
+            "\u{25c6} New plan: It is needed",
+            "? Planner: Which?",
+            "? Idea: Idea 4",
+            "? Idea: Idea 2",
+            "\u{25c6} Draft: Idea 1",
+            "? Answer: Task 3",
+            "\u{25c6} Review: Task 2",
+            "\u{2717} Failed: Task 1",
+        ];
+        let questions = [question(7)];
+        assert_eq!(shown(decisions(kept.known(), &questions, &ideas)), expected);
+        expected.insert(6, "? Answer: Task 5");
+        let all = possible_decisions(kept.known(), &questions, &ideas);
+        assert_eq!(shown(all), expected);
+    }
+}

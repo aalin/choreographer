@@ -4,7 +4,7 @@ use super::glide::draw_glides;
 use super::plan::first_step;
 use super::progress;
 use super::sentence;
-use super::state::{self, State};
+use super::state::{self, Colored, State};
 use super::status::latest;
 use super::style::{self, CURRENT};
 use super::{

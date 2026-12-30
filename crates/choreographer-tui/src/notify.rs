@@ -5,6 +5,7 @@
 
 use crate::app::{App, Kind};
 use crate::mouse::Target;
+use choreographer_core::needs::{self, Note};
 use std::path::Path;
 use std::time::{Duration, Instant};
 
@@ -95,24 +96,21 @@ fn waiting(app: &App) -> Vec<Waiting> {
         }
     });
     let mut all: Vec<_> = decisions.collect();
-    if let Some(problem) = app.project.as_ref().and_then(|p| p.problem.as_ref()) {
-        all.push(Waiting {
+    let notes = needs::notes(app.project.as_ref()).into_iter().rev();
+    all.extend(notes.map(|note| match note {
+        Note::Problem(problem) => Waiting {
             subject: Subject::Problem,
             text: format!("Problem: {}", printable(problem)),
-        });
-    }
-    if let Some(mistake) = app.project.as_ref().and_then(|p| p.mistakes.first()) {
-        all.push(Waiting {
+        },
+        Note::Mistake(mistake) => Waiting {
             subject: Subject::Mistake,
             text: format!("Settings: {}", printable(mistake)),
-        });
-    }
-    if !app.untrusted().is_empty() {
-        all.push(Waiting {
+        },
+        Note::Commands => Waiting {
             subject: Subject::Commands,
             text: "Commands: choreographer.toml needs your consent".into(),
-        });
-    }
+        },
+    }));
     all
 }
 

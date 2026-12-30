@@ -8,10 +8,10 @@ use crate::editor::Editor;
 use crate::find::{Entry, Found, Query};
 use crate::mouse::{Area, Target};
 use crate::panes::Pane;
-use crate::queue::Queue;
 use crate::view::find::heights;
 use crate::view::state::{self, State};
 use choreographer_core::protocol::Command;
+use choreographer_core::queue::Queue;
 use choreographer_core::search::{Hit, Kind};
 use ratatui::crossterm::event::{
     KeyCode, KeyEvent, KeyModifiers, MouseButton, MouseEvent, MouseEventKind,
@@ -245,13 +245,14 @@ impl App {
             .filter_map(|card| row(card.selection, card.state))
             .collect();
         // The board does not show what was cancelled.
-        let queue = Queue::new(self);
+        let queue = Queue::new(self.known());
         let tasks = self.plan.graph.tasks.iter().filter_map(|task| {
             let state = self.state_of(&queue, task.id)?;
             Some((Selection::Task(task.id), state))
         });
         let works = self.other_work();
-        let works = works.map(|work| (Selection::Work(work.id), state::of_work(self, work)));
+        let works =
+            works.map(|work| (Selection::Work(work.id), state::of_work(self.known(), work)));
         let cancelled = tasks
             .chain(works)
             .filter(|(_, state)| Column::of(state).is_none());

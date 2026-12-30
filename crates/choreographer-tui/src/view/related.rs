@@ -1,6 +1,6 @@
 //! The lists of tasks that belong to the shown one. Each row leads to its task.
 
-use super::state::State;
+use super::state::{Colored, State};
 use super::{SELECTED, cut, preview, wrap, wrap_lines};
 use crate::app::App;
 use crate::app::related::{List, Related, Row};

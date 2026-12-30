@@ -12,7 +12,7 @@ Choreographer runs several coding agents in parallel. A planner keeps a graph of
 
 All are in `crates/`.
 
-- `choreographer-core`: domain types, graph rules, scheduling and the protocol. No I/O.
+- `choreographer-core`: domain types, graph rules, scheduling and the protocol. Clients share `known.rs` (data for these rules), `needs.rs` (what needs the user), `state.rs` (names of states) and `queue.rs` (what starts next). No I/O.
 - `choreographer-daemon`: storage, processes, git, worktrees, settings, and the adapters for Claude Code and Codex.
 - `choreographer-client`: connects to the daemon and starts it, knows where files are (`paths.rs`), starts programs (`start.rs`).
 - `choreographer-syntax`: finds keywords, strings and functions in code.
@@ -24,14 +24,14 @@ All are in `crates/`.
 
 ### TUI (`crates/choreographer-tui/src`)
 
-`App` in `app.rs` has the state and reacts, without terminal or network. `view.rs` draws it. `lib.rs` connects both to the terminal and the daemon, and carries out each `Action`.
+`App` in `app.rs` has the state and reacts. `view.rs` draws it. `lib.rs` connects both to the terminal and the daemon, and carries out each `Action`.
 
 - **Key:** `App::key` in `app.rs`, or what it calls: `decide` (answers for agents), `review_key`, `board_key`, `usage_key`. Keys of text boxes are in `form.rs` and `editor.rs`. The hints at the bottom come from `hints`, `pane_hints`, `details_hints`, `work_hints` and `form_hints` in `view.rs`.
 - **Button:** draw it with the styles in `view/style.rs` and record its place with `app.hits.borrow_mut().add(area, Target::...)`. `Target` is in `mouse.rs`, and `App::activate` does what a click means. `Target::Key` does the same as a key.
 - **Question before an action:** `Confirm` and `App::confirmed` in `app.rs`, drawn by `view/decision.rs`.
-- **View in the middle pane:** `View` with `View::name`, `App::views` and `App::show_view` in `app.rs`, then `draw_details` in `view/details.rs`. Search for `View::SoFar` to see every place that a view needs.
-- **Other parts of the screen:** `view/status.rs` (top), `view/plan.rs` (tasks, with `app/finished.rs`), `view/chat.rs` (conversations, state in `app/conversation.rs`), `view/ideas.rs`, `view/board.rs`, `view/usage.rs` (tokens), `view/graph.rs`, `view/review.rs`, `view/opening.rs`, `view/output.rs`, `view/find.rs` (search). Their state is mostly in a module with a similar name, or in `app/`.
-- **Names and symbols of states:** `view/state.rs`. **Text boxes:** `Purpose` in `form.rs`, `App::submit`, `own_editor.rs`.
+- **View in the middle pane:** `View` with `View::name`, `App::views` and `App::show_view` in `app.rs`, then `draw_details` in `view/details.rs`. `View::SoFar` shows all places.
+- **Other parts of the screen:** `view/status.rs` (top), `view/plan.rs` (tasks, with `app/finished.rs`), `view/chat.rs` (conversations, state in `app/conversation.rs`), `view/ideas.rs`, `view/board.rs`, `view/usage.rs` (tokens), `view/graph.rs`, `view/review.rs`, `view/opening.rs`, `view/output.rs`, `view/find.rs` (search). Their state is in similar modules, or in `app/`.
+- **Colors of states:** `view/state.rs`. **Text boxes:** `Purpose` in `form.rs`, `App::submit`, `own_editor.rs`.
 - **Colors:** `theme.rs`. Themes: `theme/`, `app/themes.rs`, `view/themes.rs`. **Help:** `view/help/`, `app/help.rs`. **Movement:** `animation.rs`, with `slide.rs` (panes), `glide.rs` (cards of the board), `appearing.rs` (messages), `bars.rs`, `signs.rs` (running agents) and `pulse.rs`. **Markdown:** `markdown.rs`. **Image previews:** `previews.rs` and `graphics.rs`. **Wheel:** `wheel.rs`.
 - **What arrives from the daemon:** `App::event` for events, `App::response` for replies.
 
@@ -70,10 +70,10 @@ A new kind of change to the plan is an `Edit` in the core's `graph.rs`, which al
 
 ## Rules
 
-- **Raise `PROTOCOL` in `protocol.rs` by one** if older programs cannot read a changed message, and say in the summary that the daemon must be restarted. Git reports no conflict if two changes raise it to the same number, so compare it when your work is adapted.
+- **Raise `PROTOCOL` in `protocol.rs` by one** if older programs cannot read a changed message, and say in the summary that the daemon must be restarted. Git sees no conflict if two changes raise it, so compare it when your work is adapted.
 - **Colors are constants in `theme.rs`**, named by what they mean. Only `theme/` mentions others. Add new ones to `theme/palette.rs`, and their backgrounds to `theme/readable.rs`.
 - **What looks like a button must react, and every action has a key.** The hints, `view/help.rs` and the README change with it.
-- **Texts for the user are plain and short**, with the same words everywhere. Take the names of states from `view/state.rs`.
+- **Texts for the user are plain and short**, with the same words everywhere. Take the names of states from the core's `state.rs`.
 - **Start programs only with `choreographer_client::start`**, also in tests. Clippy rejects other ways, and `start.rs` says why.
 - **The core does no I/O**, and only the daemon opens the database.
 - **Texts of agents and commands can contain anything.** Clean them with `text.rs` in the daemon before they reach a client.
@@ -116,4 +116,4 @@ Search them, do not read them whole.
 
 ## Keep this file up to date
 
-If you move, rename or add something named here, change its line. Leave out single tasks and history. Agents read this file at every step, so keep it below 120 lines and 1,500 words.
+If something named here moves or changes, change its line. Leave out tasks and history. Agents read it at every step: keep it below 120 lines and 1,500 words.

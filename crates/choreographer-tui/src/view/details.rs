@@ -1,6 +1,6 @@
 //! The middle pane: the selected task and its work, a proposal, the graph or the log.
 
-use super::state::{self, State};
+use super::state::{self, Colored, State};
 use super::{
     approach, cut, decision, draw_form, draw_growing, draw_notes, draw_rows, draw_selectable,
     find::age, form_height, from_edge, from_top, graph, help, mark, mark_place, model, notes,
@@ -10,12 +10,12 @@ use super::{
 use crate::app::choosing::Asked;
 use crate::app::{App, Selection, View};
 use crate::mouse::Target;
-use crate::queue::Queue;
 use crate::rows::{Row, can_page, pack_tabs};
 use crate::selection::{Region, decoration};
 use crate::theme;
 use choreographer_core::assignment::{Assignment, AssignmentState, Fit};
 use choreographer_core::protocol::LogEntry;
+use choreographer_core::queue::Queue;
 use choreographer_core::search::Kind;
 use jiff::{Timestamp, tz::TimeZone};
 use ratatui::Frame;
@@ -172,13 +172,13 @@ fn heading(app: &App, width: usize) -> (Line<'static>, bool) {
             let found = states.find(|state| state.task == id);
             // The plan has what the task depends on now, also while a proposal is shown.
             let found = found.zip(app.plan.graph.task(id));
-            let queue = Queue::new(app);
-            let found = found.map(|(state, task)| state::of_task(app, &queue, task, state));
+            let queue = Queue::new(app.known());
+            let found = found.map(|(state, task)| state::of_task(app.known(), &queue, task, state));
             state(found, format!("{} {title}", id.0))
         }
         Some(Selection::Work(_)) => {
             let work = app.work();
-            let found = work.map(|work| state::of_work(app, work));
+            let found = work.map(|work| state::of_work(app.known(), work));
             state(found, work.map_or("", |work| &work.title).into())
         }
         None => {
@@ -340,7 +340,7 @@ fn draw_output(
         result.push(Line::default());
     }
     if let Some(summary) = &assignment.summary {
-        let color = state::of_work(app, assignment).color();
+        let color = state::of_work(app.known(), assignment).color();
         let lines = app.markdown.format(summary, width.saturating_sub(2));
         result.extend(with_bar(lines.to_vec(), color));
     }

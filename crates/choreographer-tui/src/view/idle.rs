@@ -1,11 +1,11 @@
 //! Why agents do not work: nothing runs, or some workers are free. All rules about this are here.
 
 use crate::app::{App, Kind, is_running, is_with_planner};
-use crate::queue::Queue;
 use choreographer_core::assignment::{Assignment, AssignmentState};
 use choreographer_core::graph::{Progress, Readiness, TaskId};
 use choreographer_core::project::{Project, ProjectState};
 use choreographer_core::protocol::TaskState;
+use choreographer_core::queue::Queue;
 
 /// More numbers would not help.
 const NAMED: usize = 3;
@@ -172,7 +172,7 @@ pub fn nothing_runs(app: &App) -> String {
     let mut other = app.other_work().filter(|work| !work.state.is_finished());
     let has_work = open.next().is_some() || other.next().is_some();
     let waits_for_merge = |work: &Assignment| work.state == AssignmentState::Approved;
-    let why = why(app, project, &Queue::new(app));
+    let why = why(app, project, &Queue::new(app.known()));
     match why {
         // Also without any work.
         _ if matches!(project.state, ProjectState::Paused | ProjectState::Stopped) => {
@@ -227,7 +227,7 @@ pub fn free_workers(app: &App) -> Option<(String, String)> {
     if free == 0 {
         return None;
     }
-    let reason = match why(app, project, &Queue::new(app))? {
+    let reason = match why(app, project, &Queue::new(app.known()))? {
         // It takes a moment, and is not worth a line.
         Why::Starts => return None,
         Why::Paused => "the project is paused. Press p to resume it".into(),

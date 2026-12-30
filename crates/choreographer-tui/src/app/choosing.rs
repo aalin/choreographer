@@ -9,14 +9,11 @@ use crate::panes::Pane;
 use choreographer_core::assignment::{AssignmentId, AssignmentState, Question};
 use choreographer_core::idea::IdeaId;
 use choreographer_core::protocol::Command;
-use choreographer_core::question::{self, Answer, Part, QuestionId};
+use choreographer_core::question::{Answer, QuestionId};
 use ratatui::crossterm::event::{KeyCode, KeyEvent};
 use std::borrow::Cow;
 
 const OVER: &str = "This question does not wait for an answer any more";
-
-/// How many characters of a question of the planner are its name.
-const TITLE: usize = 60;
 
 /// A question, and whose it is. Workers, the planner and each idea number theirs separately.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -45,15 +42,6 @@ impl Asked {
             Self::Planner(question) => Target::Question(question),
             Self::Idea(idea, question) => Target::IdeaQuestion(idea, Some(question)),
         }
-    }
-}
-
-/// How a question of the planner is called.
-pub fn title(parts: &[Part]) -> String {
-    let title = question::title(parts);
-    match title.char_indices().nth(TITLE) {
-        None => title,
-        Some(_) => title.chars().take(TITLE - 1).chain(['\u{2026}']).collect(),
     }
 }
 
