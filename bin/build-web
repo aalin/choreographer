@@ -20,9 +20,10 @@ if ! cmp -s "$page/package-lock.json" "$installed"; then
 	cp "$page/package-lock.json" "$installed"
 fi
 
-# The tests in Rust check that these are up to date.
+# The tests in Rust check that these are up to date. With `-p choreographer`, this shares the builds
+# of bin/check.
 [ -n "$check" ] || CHOREOGRAPHER_WRITE_TYPES=1 cargo test --quiet --locked \
-	--manifest-path "$root/Cargo.toml" -p choreographer-web --lib the_types_of_the_page
+	--manifest-path "$root/Cargo.toml" -p choreographer -p choreographer-web --lib the_types_of_the_page
 
 "$page/node_modules/.bin/tsc" --project "$page"
 "$page/node_modules/.bin/tsc" --project "$page/worker"

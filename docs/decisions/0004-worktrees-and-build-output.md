@@ -54,7 +54,35 @@ These settings belong to each project. Choreographer should let `choreographer.t
 ## Other findings
 
 - **`node_modules` works too.** A clone of 162 MB took 1 s, and `npm run build` (TypeScript and Vite) succeeded in the new location. Tools that store absolute paths may still need a setup command.
-- Not tested: how build output grows over many assignments. The size limit for a slot covers this.
+- Build output grows with every new variant of a crate, see below. How large it becomes over many assignments was not measured. The size limit for a slot covers this.
+
+## Why build output of this repository grew, and what was changed
+
+Tested on 2026-12-30. One worktree had reached 6.3 GB in a day, with 12 variants of the test program of `choreographer-tui`.
+
+**Cause:** Cargo turns on the features that the selected packages need together, also in crates of others (`syn`, `libc`, `once_cell`, `thiserror`). `--workspace`, `-p choreographer` and `-p choreographer-tui` selected different ones, so each built its own variant of nearly all our crates. Every change of a dependency or its features then adds a new set of variants, and Cargo never deletes the old ones. The lock file or a manifest changed in 25 commits within four days.
+
+**Change:** commands for one crate also select `-p choreographer`, which depends on all others. Its dev-dependencies turn on `typescript` in the core, as those of `choreographer-web` do, so it selects the same features as `--workspace`. A feature that only the dev-dependencies of another crate turn on has to be added there too. The installed program does not contain `ts-rs`, because dev-dependencies are not part of it.
+
+| Size of a fresh `target` | Before | After |
+|---|---|---|
+| Build and Clippy of `bin/check` | 1,285 MB | 1,294 MB |
+| Then a TUI test, an integration test, Clippy for the TUI, `bin/build-web`, `bin/try-tui` | 2,027 MB | 1,294 MB |
+| Added by the same commands after one more feature of `rustix` | 1,182 MB | 550 MB |
+| One TUI test after a changed line, median of 5 | 19 s (13 to 30) | 25 s (18 to 30) |
+
+Other agents were building, so times vary widely. Both commands for the TUI test compile exactly one unit, the test program, so the difference is not caused by the change. Tests and Clippy still have separate builds.
+
+**Debug info of our own crates**, for `cargo test --workspace --no-run`, single runs. The profile was not changed:
+
+| Setting | Size | `.rcgu.o` | Clean build | After a changed line in the core | Backtrace of a failing test |
+|---|---|---|---|---|---|
+| `line-tables-only` (today) | 1,199 MB | 241 MB | 128 s, CPU 489 s | 220 s, CPU 196 s | functions and lines |
+| `debug = false` | 815 MB | 0 | 87 s, CPU 397 s | 33 s, CPU 127 s | functions |
+| `split-debuginfo = "packed"` | 1,164 MB | 0, but 261 MB of dSYM | 143 s, CPU 412 s | 51 s, CPU 191 s | functions and lines |
+| `split-debuginfo = "off"` | 892 MB | 0 | 108 s, CPU 478 s | 65 s, CPU 174 s | functions, no lines for our crates |
+
+Compare the CPU times, because the load changed between runs. The message of a panic names its file and line with every setting.
 
 ## Baseline for this repository
 

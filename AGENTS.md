@@ -81,17 +81,17 @@ A new kind of change to the plan is an `Edit` in the core's `graph.rs`, which al
 
 ## Tests
 
-Write few and focused tests, and run only those of your change, once. Choreographer runs the complete `bin/check` when you hand in the work, so do not run it yourself.
+Write few and focused tests, and run only those of your change, once. Do not run `bin/check`: Choreographer does when you hand in the work.
 
-`-q` and `tail` keep the output out of your context:
+`-q` and `tail` keep the output short. Always add `-p choreographer`, so that Cargo reuses builds:
 
 ```sh
 # one unit test, by a part of its name
-timeout 600 cargo test -q -p choreographer-tui --lib exactly_what_looks_like 2>&1 | tail -n 40
+timeout 600 cargo test -q -p choreographer -p choreographer-tui --lib exactly_what_looks_like 2>&1 | tail -n 40
 # one integration test: starts a real daemon with a scripted agent, so only if you need it
 timeout 600 cargo test -q -p choreographer --test daemon files_are_only_accessible 2>&1 | tail -n 40
 # the lints of one crate, and the format
-timeout 600 cargo clippy -q -p choreographer-tui --all-targets -- -D warnings 2>&1 | tail -n 40
+timeout 600 cargo clippy -q -p choreographer -p choreographer-tui --all-targets -- -D warnings 2>&1 | tail -n 40
 cargo fmt --all
 ```
 
