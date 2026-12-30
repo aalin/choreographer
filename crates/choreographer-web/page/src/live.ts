@@ -3,7 +3,7 @@
 
 import { useEffect, useReducer, useState } from "preact/hooks";
 import { NotPaired, request, send } from "./api";
-import type { Live, Overview, Project, ProjectId, Section, ToPage } from "./types";
+import type { Live, OpenQuestion, Overview, Project, ProjectId, Section, ToPage } from "./types";
 
 export type Connection = "connecting" | "connected" | "lost" | "not_paired";
 
@@ -13,16 +13,19 @@ const LONGEST_WAIT = 5_000;
 
 /** The newest of each part, because several messages can arrive before the page is drawn again. */
 export type Heard = {
-  /** The newest message, except for the tasks: they say nothing about the connection. */
+  /** The newest message, except for questions and tasks: they say nothing about the connection. */
   last?: ToPage;
   projects?: Project[];
   project?: Project;
   overview?: Overview;
+  questions?: OpenQuestion[];
   sections?: Section[];
 };
 
 function add(heard: Heard, message: ToPage): Heard {
   switch (message.type) {
+    case "questions":
+      return { ...heard, questions: message.questions };
     case "tasks":
       return { ...heard, sections: message.sections };
     case "projects":

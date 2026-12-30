@@ -4,7 +4,7 @@ use choreographer_core::assignment::AssignmentId;
 use choreographer_core::graph::{ProposalId, TaskId};
 use choreographer_core::idea::IdeaId;
 use choreographer_core::project::{Project, ProjectId};
-use choreographer_core::question::QuestionId;
+use choreographer_core::question::{Answer, QuestionId};
 use serde::{Deserialize, Serialize};
 
 /// Everything that the page may ask for. A list of its own instead of the commands of the daemon,
@@ -24,6 +24,18 @@ pub enum FromPage {
     /// Let a paused or stopped project go on, and open it.
     ResumeProject {
         project: ProjectId,
+    },
+    /// Answer all parts of a question of the planner, or of the worker on `work`.
+    AnswerQuestion {
+        project: ProjectId,
+        work: Option<AssignmentId>,
+        question: QuestionId,
+        answers: Vec<Answer>,
+    },
+    /// Close a question of the planner without an answer.
+    DismissQuestion {
+        project: ProjectId,
+        question: QuestionId,
     },
 }
 
@@ -53,6 +65,11 @@ pub enum ToPage {
     /// The large part of an open project, which changes rarely.
     Tasks {
         sections: Vec<Section>,
+    },
+    /// All questions of an open project that can be answered on the page. They come before the
+    /// project that names them.
+    Questions {
+        questions: Vec<OpenQuestion>,
     },
     /// The daemon did what was asked. What follows from it comes through the live connection.
     Done {},
@@ -92,8 +109,10 @@ pub enum About {
     Proposal {
         id: ProposalId,
     },
-    /// Of the planner.
+    /// One of [`ToPage::Questions`]. Without work, it is of the planner. Workers number theirs
+    /// separately.
     Question {
+        work: Option<AssignmentId>,
         id: QuestionId,
     },
     Idea {
@@ -101,6 +120,112 @@ pub enum About {
     },
     Work {
         id: AssignmentId,
+    },
+}
+
+/// Never changes into another question, but a recommendation can come later.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+pub struct OpenQuestion {
+    /// Nothing if the planner asks.
+    pub work: Option<AssignmentId>,
+    pub id: QuestionId,
+    /// The planner, or the task with its number and title.
+    pub from: String,
+    /// All of them are answered together.
+    pub parts: Vec<QuestionPart>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+pub struct QuestionPart {
+    pub text: Vec<Block>,
+    /// A recommendation that is about no single option.
+    pub note: Option<Recommendation>,
+    /// Without any, the answer is a text.
+    pub options: Vec<QuestionOption>,
+    /// Several options can be chosen together.
+    pub multiple: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+pub struct QuestionOption {
+    pub title: Vec<Block>,
+    pub explanation: Vec<Block>,
+    pub recommendations: Vec<Recommendation>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+pub struct Recommendation {
+    /// Such as "The planner recommends".
+    pub who: String,
+    /// Can be empty.
+    pub reason: Vec<Block>,
+}
+
+/// A part of a text in Markdown, see `markdown.rs`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+#[serde(tag = "type", rename_all = "snake_case")]
+pub enum Block {
+    Paragraph {
+        content: Vec<Inline>,
+    },
+    Heading {
+        /// From 1 to 6.
+        level: u8,
+        content: Vec<Inline>,
+    },
+    Code {
+        text: String,
+    },
+    Quote {
+        blocks: Vec<Block>,
+    },
+    List {
+        items: Vec<ListItem>,
+    },
+    Table {
+        head: Vec<Vec<Inline>>,
+        rows: Vec<Vec<Vec<Inline>>>,
+    },
+    Rule {},
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+pub struct ListItem {
+    /// Nothing in a list without numbers.
+    pub number: Option<u64>,
+    pub blocks: Vec<Block>,
+}
+
+/// A part of a line. Texts can have line breaks.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+#[serde(tag = "type", rename_all = "snake_case")]
+pub enum Inline {
+    Text {
+        text: String,
+    },
+    Code {
+        text: String,
+    },
+    Emphasis {
+        content: Vec<Inline>,
+    },
+    Strong {
+        content: Vec<Inline>,
+    },
+    Strikethrough {
+        content: Vec<Inline>,
+    },
+    /// Only to `http` and `https`.
+    Link {
+        address: String,
+        content: Vec<Inline>,
     },
 }
 

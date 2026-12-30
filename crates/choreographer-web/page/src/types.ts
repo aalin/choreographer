@@ -1,6 +1,6 @@
 // Made from the Rust types by `bin/build-web`.
 
-export type About = { "type": "proposal", id: ProposalId, } | { "type": "question", id: QuestionId, } | { "type": "idea", id: IdeaId, } | { "type": "work", id: AssignmentId, };
+export type About = { "type": "proposal", id: ProposalId, } | { "type": "question", work: AssignmentId | null, id: QuestionId, } | { "type": "idea", id: IdeaId, } | { "type": "work", id: AssignmentId, };
 export type Agent = { symbol: string,
 /**
  * Its task and its role.
@@ -14,9 +14,24 @@ does: string,
  * The planner has none.
  */
 work: AssignmentId | null, };
+export type Answer = {
+/**
+ * Counts from 1, like the options.
+ */
+question: number, options: Array<number>,
+/**
+ * An answer in own words. It replaces the options, or adds to them if several can be chosen.
+ */
+own: string, comment: string, };
 export type AssignmentId = number;
-export type FromPage = { "type": "list_projects", } | { "type": "open_project", project: ProjectId, } | { "type": "pause_project", project: ProjectId, } | { "type": "resume_project", project: ProjectId, };
+export type Block = { "type": "paragraph", content: Array<Inline>, } | { "type": "heading",
+/**
+ * From 1 to 6.
+ */
+level: number, content: Array<Inline>, } | { "type": "code", text: string, } | { "type": "quote", blocks: Array<Block>, } | { "type": "list", items: Array<ListItem>, } | { "type": "table", head: Array<Array<Inline>>, rows: Array<Array<Array<Inline>>>, } | { "type": "rule", };
+export type FromPage = { "type": "list_projects", } | { "type": "open_project", project: ProjectId, } | { "type": "pause_project", project: ProjectId, } | { "type": "resume_project", project: ProjectId, } | { "type": "answer_question", project: ProjectId, work: AssignmentId | null, question: QuestionId, answers: Array<Answer>, } | { "type": "dismiss_question", project: ProjectId, question: QuestionId, };
 export type IdeaId = number;
+export type Inline = { "type": "text", text: string, } | { "type": "code", text: string, } | { "type": "emphasis", content: Array<Inline>, } | { "type": "strong", content: Array<Inline>, } | { "type": "strikethrough", content: Array<Inline>, } | { "type": "link", address: string, content: Array<Inline>, };
 export type Item = {
 /**
  * Its number. Work outside of the plan has none.
@@ -30,6 +45,11 @@ work: AssignmentId | null, title: string, symbol: string,
  * What its state is called.
  */
 words: string, };
+export type ListItem = {
+/**
+ * Nothing in a list without numbers.
+ */
+number: number | null, blocks: Array<Block>, };
 export type Live = {
 /**
  * A project that was opened before, or none for the list of all.
@@ -46,6 +66,19 @@ export type Need = { symbol: string, words: string, title: string,
  */
 about: About | null, };
 export type NoDaemon = "not_running" | "incompatible";
+export type OpenQuestion = {
+/**
+ * Nothing if the planner asks.
+ */
+work: AssignmentId | null, id: QuestionId,
+/**
+ * The planner, or the task with its number and title.
+ */
+from: string,
+/**
+ * All of them are answered together.
+ */
+parts: Array<QuestionPart>, };
 export type Overview = {
 /**
  * The most important first.
@@ -100,6 +133,20 @@ export type ProjectUsage = {
 total: Usage, planner: Usage, };
 export type ProposalId = number;
 export type QuestionId = number;
+export type QuestionOption = { title: Array<Block>, explanation: Array<Block>, recommendations: Array<Recommendation>, };
+export type QuestionPart = { text: Array<Block>,
+/**
+ * A recommendation that is about no single option.
+ */
+note: Recommendation | null,
+/**
+ * Without any, the answer is a text.
+ */
+options: Array<QuestionOption>,
+/**
+ * Several options can be chosen together.
+ */
+multiple: boolean, };
 export type ReadyForMain = {
 /**
  * Unknown if the branch has an unusual name that is not in `choreographer.toml`.
@@ -113,6 +160,15 @@ commit: string, commits: number,
  * The work that these commits belong to, the newest first.
  */
 work: Array<MergedWork>, };
+export type Recommendation = {
+/**
+ * Such as "The planner recommends".
+ */
+who: string,
+/**
+ * Can be empty.
+ */
+reason: Array<Block>, };
 export type Section = {
 /**
  * Stays the same while its content changes.
@@ -123,7 +179,7 @@ export type ToPage = { "type": "projects", projects: Array<Project>, } | { "type
 /**
  * Nothing for a stopped project, and until the server has opened it.
  */
-overview: Overview | null, } | { "type": "tasks", sections: Array<Section>, } | { "type": "done", } | { "type": "no_daemon", reason: NoDaemon, } | { "type": "failed", message: string, };
+overview: Overview | null, } | { "type": "tasks", sections: Array<Section>, } | { "type": "questions", questions: Array<OpenQuestion>, } | { "type": "done", } | { "type": "no_daemon", reason: NoDaemon, } | { "type": "failed", message: string, };
 export type Usage = {
 /**
  * Millionths of a US dollar.

@@ -72,6 +72,7 @@ pub struct Pointer {
 
 /// The answer to one of the questions.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "typescript", derive(ts_rs::TS))]
 #[serde(deny_unknown_fields)]
 pub struct Answer {
     /// Counts from 1, like the options.

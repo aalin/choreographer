@@ -1,7 +1,7 @@
 import { useState } from "preact/hooks";
-import { send } from "./api";
 import * as styles from "./run-button.module.css";
-import { COLORS, problemIn } from "./status";
+import { carryOut } from "./sending";
+import { COLORS } from "./status";
 import type { FromPage, Project, ProjectState } from "./types";
 
 type Action = {
@@ -38,8 +38,7 @@ const ACTIONS: Record<ProjectState, Action> = {
   stopped: START,
 };
 
-/** A second tap by accident must not undo the first. */
-const SHORTEST = 600;
+const NO_ANSWER = "The server did not answer. Look at the state, and try again.";
 /** How long the new state may take after the answer. */
 const LONGEST = 3_000;
 
@@ -59,15 +58,9 @@ export function RunButton({ project, isCurrent }: { project: Project; isCurrent:
     setProblem("");
     setPressed({ action, from, isDone: false });
     const request: FromPage = { type: action.request, project: project.id };
-    try {
-      const [answer] = await Promise.all([send(request), sleep(SHORTEST)]);
-      const failed = problemIn(answer);
-      if (failed) {
-        setProblem(failed[1]);
-        return setPressed(undefined);
-      }
-    } catch {
-      setProblem("The server did not answer. Look at the state, and try again.");
+    const failed = await carryOut(request, NO_ANSWER);
+    if (failed !== undefined) {
+      setProblem(failed);
       return setPressed(undefined);
     }
     const done = { action, from, isDone: true };

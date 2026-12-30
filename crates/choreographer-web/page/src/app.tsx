@@ -10,13 +10,14 @@ import { useRoute } from "./route";
 
 function App() {
   const [paired, setPaired] = useState(isPaired);
-  const project = useRoute();
+  const route = useRoute();
+  const { project } = route;
   if (!paired) return <Pairing onPaired={() => setPaired(true)} />;
   const onNotPaired = () => setPaired(false);
-  return project === null ? (
+  return project === undefined ? (
     <Projects onNotPaired={onNotPaired} />
   ) : (
-    <ProjectPage key={project} id={project} onNotPaired={onNotPaired} />
+    <ProjectPage key={project} id={project} route={route} onNotPaired={onNotPaired} />
   );
 }
 

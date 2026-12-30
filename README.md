@@ -115,11 +115,13 @@ If the directory cannot be opened, the screen says why and shows the commands th
 
 The page of an open project shows, in the same words as the TUI:
 
-- **NEEDS YOU**: what waits for your decision, and problems of the project. For now, you decide in the TUI.
+- **NEEDS YOU**: what waits for your decision, and problems of the project. Tap a question of the planner or of a worker to answer it. For now, you decide about everything else in the TUI: plans, approaches, ideas, reviews and failed work.
 - **NOW**: the agents that run, each with its step.
 - **The tasks** below their milestones, with their states. Tap "12 finished" to see the finished ones.
 
-It changes by itself while it is open, and is up to date again after your phone was asleep. For a stopped project, it only shows the state.
+For a question, choose an option and add a comment if you like, or write your own answer. If several questions belong together, answer all of them and send them at once. What you have not sent stays when the browser loads the page again, until you close its tab. You can also dismiss a question of the planner.
+
+The page changes by itself while it is open, and is up to date again after your phone was asleep. For a stopped project, it only shows the state.
 
 Do this once:
 

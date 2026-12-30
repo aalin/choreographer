@@ -5,6 +5,7 @@ use crate::daemon;
 use crate::messages::ToPage;
 use crate::overview::{Kept, Shown};
 use choreographer_client::{Client, Paths};
+use choreographer_core::assignment::AssignmentId;
 use choreographer_core::project::{Project, ProjectId, ProjectState};
 use choreographer_core::protocol::{Command, Reply, ServerMessage};
 use std::collections::BTreeMap;
@@ -55,6 +56,10 @@ impl OpenProject {
         let is_old = |now: &mut Shown| Some(&*now) == last;
         let waited = self.changed.wait_timeout_while(now, patience, is_old);
         waited.unwrap().0.clone()
+    }
+
+    pub fn has_work(&self, work: AssignmentId) -> bool {
+        self.now.lock().unwrap().has_work(work)
     }
 
     fn show(&self, now: Shown) {

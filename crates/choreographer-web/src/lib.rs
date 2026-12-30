@@ -3,6 +3,7 @@
 mod daemon;
 mod devices;
 mod guard;
+mod markdown;
 mod messages;
 mod open;
 mod overview;

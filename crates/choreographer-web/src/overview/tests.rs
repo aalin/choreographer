@@ -121,7 +121,7 @@ fn the_page_shows_needs_agents_and_tasks_in_their_order() {
 fn a_page_gets_only_the_parts_that_changed() {
     let mut kept = kept();
     let before = kept.shown();
-    assert_eq!(before.new_since(None).count(), 2);
+    assert_eq!(before.new_since(None).count(), 3);
     assert_eq!(before.new_since(Some(&before)).count(), 0);
     let entry =
         json!({ "id": { "run": 1, "number": 0 }, "what": { "type": "message", "text": "Hello" } });
@@ -155,6 +155,7 @@ fn a_page_gets_only_the_parts_that_changed() {
     };
     assert_eq!(*overview, None);
     assert_eq!(kept.shown().tasks, None);
+    assert_eq!(kept.shown().questions, None);
 }
 
 #[test]
@@ -167,4 +168,75 @@ fn replaced_work_is_no_other_work() {
     assert!(kept.apply(Event::PlanChanged { plan }));
     let other: Vec<_> = kept.known().other_work().map(|work| work.id.0).collect();
     assert_eq!(other, [9]);
+}
+
+/// Work with one question, for which the planner recommends the second option.
+fn asking() -> Value {
+    let mut asking = work(14, "needs_input", 1, &[4, 5]);
+    asking["question"] = json!({
+        "id": 7, "waits_for": "user", "recommendation": "It is *safe*",
+        "recommended": [{ "question": 1, "option": 2 }],
+        "parts": [{ "question": "Which?", "options": [
+            { "title": "Fast", "explanation": "Now", "recommendation": "It is there" },
+            { "title": "Slow" },
+        ] }],
+    });
+    asking
+}
+
+fn questions(kept: &Kept) -> Vec<OpenQuestion> {
+    match kept.shown().questions {
+        Some(ToPage::Questions { questions }) => questions,
+        other => panic!("{other:?}"),
+    }
+}
+
+#[test]
+fn open_questions_are_sent_with_what_is_recommended_until_they_are_over() {
+    let mut kept = kept();
+    change(&mut kept, asking());
+    let mut approach = work(12, "needs_input", 1, &[]);
+    approach["approach"] = json!({
+        "text": "I do this", "version": 1, "state": "waiting", "answers": "", "comment": "",
+        "at": 0, "parts": [{ "question": "Really?" }],
+    });
+    change(&mut kept, approach);
+    change(&mut kept, work(9, "in_review", 2, &[]));
+    let of_planner = json!([{ "id": 7, "parts": [{ "question": "Go on?" }] }]);
+    let of_planner = serde_json::from_value(of_planner).unwrap();
+    kept.apply(Event::QuestionsChanged {
+        questions: of_planner,
+    });
+
+    let shown = questions(&kept);
+    let from = shown.iter().map(|one| (one.work, one.id.0, &*one.from));
+    let worker = Some(AssignmentId(14));
+    let expected = [(None, 7, "Planner"), (worker, 7, "Tasks 4 and 5: Work 14")];
+    assert_eq!(from.collect::<Vec<_>>(), expected);
+    let part = &shown[1].parts[0];
+    assert_eq!(part.note, None);
+    let recommended = part.options.iter().map(|option| {
+        let all = option.recommendations.iter();
+        let all = all.map(|one| (&*one.who, one.reason.clone()));
+        all.collect::<Vec<_>>()
+    });
+    let expected = [
+        ("The worker recommends", markdown::parse("It is there")),
+        ("The planner recommends", markdown::parse("It is *safe*")),
+    ];
+    assert_eq!(
+        recommended.collect::<Vec<_>>(),
+        expected.map(|one| vec![one])
+    );
+    let needs = kept.needs().into_iter();
+    let to_open = needs.filter_map(|need| match need.about {
+        Some(About::Question { work, id }) => Some((work, id.0)),
+        _ => None,
+    });
+    assert_eq!(to_open.collect::<Vec<_>>(), [(None, 7), (worker, 7)]);
+
+    let none = Vec::new();
+    kept.apply(Event::QuestionsChanged { questions: none });
+    change(&mut kept, work(14, "queued", 1, &[4, 5]));
+    assert_eq!(questions(&kept), []);
 }

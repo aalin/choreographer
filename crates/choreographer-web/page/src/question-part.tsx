@@ -1,0 +1,128 @@
+import { useId } from "preact/hooks";
+import type { PartDraft } from "./drafts";
+import { Markdown } from "./markdown";
+import * as styles from "./question-part.module.css";
+import { Recommendation } from "./recommendation";
+import { COLORS } from "./status";
+import type { QuestionOption, QuestionPart } from "./types";
+
+type Props = {
+  part: QuestionPart;
+  /** Such as "Question 1 of 2". Empty for a single one. */
+  title: string;
+  draft: PartDraft;
+  /** Nothing can be changed, but everything can be read. */
+  isFixed: boolean;
+  onChange: (draft: PartDraft) => void;
+};
+
+/** One of the questions that are asked together, with the answer of the user. */
+export function Part({ part, title, draft, isFixed, onChange }: Props) {
+  const id = useId();
+  const { options, multiple } = part;
+
+  const choose = (number: number) => {
+    if (!multiple) return onChange({ ...draft, options: [number], hasOwn: false });
+    const others = draft.options.filter((one) => one !== number);
+    const isNew = others.length === draft.options.length;
+    const chosen = isNew ? [...others, number].sort((a, b) => a - b) : others;
+    onChange({ ...draft, options: chosen });
+  };
+  const useOwn = (hasOwn: boolean, own: string) =>
+    onChange({ ...draft, own, hasOwn, options: hasOwn && !multiple ? [] : draft.options });
+  // To write is to choose this answer.
+  const write = (own: string) => useOwn(own.trim() !== "", own);
+
+  const ownText = (
+    <textarea
+      aria-label="My own answer"
+      rows={options.length === 0 ? 4 : 2}
+      placeholder="Write my own answer"
+      value={draft.own}
+      readOnly={isFixed}
+      onInput={(event) => write(event.currentTarget.value)}
+    />
+  );
+  return (
+    <section class={styles.part}>
+      {title && <h2>{title}</h2>}
+      <div id={`${id}-text`}><Markdown blocks={part.text} /></div>
+      {part.note && <Recommendation {...part.note} />}
+      {options.length === 0 ? (
+        <div class={styles.only}>{ownText}</div>
+      ) : (
+        <div role={multiple ? "group" : "radiogroup"} aria-labelledby={`${id}-text`}>
+          {multiple && <p class={COLORS.quiet}>You can choose several.</p>}
+          {options.map((option, index) => (
+            <Option
+              key={index}
+              option={option}
+              group={id}
+              multiple={multiple}
+              isChosen={draft.options.includes(index + 1)}
+              isFixed={isFixed}
+              onChoose={() => choose(index + 1)}
+            />
+          ))}
+          <div class={styles.option}>
+            <label class={styles.row}>
+              <input
+                class={styles.mark}
+                type={multiple ? "checkbox" : "radio"}
+                name={id}
+                checked={draft.hasOwn}
+                disabled={isFixed}
+                onChange={(event) => useOwn(event.currentTarget.checked, draft.own)}
+              />
+              <span class={styles.title}>My own answer</span>
+            </label>
+            {ownText}
+          </div>
+        </div>
+      )}
+      {draft.options.length > 0 && (
+        <label class={styles.comment}>
+          Comment (optional)
+          <textarea
+            rows={2}
+            value={draft.comment}
+            readOnly={isFixed}
+            onInput={(event) => onChange({ ...draft, comment: event.currentTarget.value })}
+          />
+        </label>
+      )}
+    </section>
+  );
+}
+
+function Option({ option, group, multiple, isChosen, isFixed, onChoose }: {
+  option: QuestionOption;
+  group: string;
+  multiple: boolean;
+  isChosen: boolean;
+  isFixed: boolean;
+  onChoose: () => void;
+}) {
+  const id = useId();
+  return (
+    <label class={`${styles.option} ${styles.row}`}>
+      <input
+        class={styles.mark}
+        type={multiple ? "checkbox" : "radio"}
+        name={group}
+        aria-labelledby={`${id}-title`}
+        aria-describedby={`${id}-more`}
+        checked={isChosen}
+        disabled={isFixed}
+        onChange={onChoose}
+      />
+      <div class={styles.content}>
+        <div id={`${id}-title`} class={styles.title}><Markdown blocks={option.title} /></div>
+        <div id={`${id}-more`}>
+          <Markdown blocks={option.explanation} />
+          {option.recommendations.map((one) => <Recommendation key={one.who} {...one} />)}
+        </div>
+      </div>
+    </label>
+  );
+}

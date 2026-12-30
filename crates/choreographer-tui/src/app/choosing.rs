@@ -2,7 +2,7 @@
 
 use super::decision::Decided;
 use super::{Action, App, View, approach, page, scroll};
-use crate::choice::{Adviser, Choice, Item, Mark, Outcome, Spot, Topic, Writing};
+use crate::choice::{Choice, Outcome, Spot, Writing};
 use crate::form::Purpose;
 use crate::mouse::{Area, Target};
 use crate::panes::Pane;
@@ -10,6 +10,7 @@ use choreographer_core::assignment::{AssignmentId, AssignmentState, Question};
 use choreographer_core::idea::IdeaId;
 use choreographer_core::protocol::Command;
 use choreographer_core::question::{Answer, QuestionId};
+use choreographer_core::topic::{self, Adviser, Topic};
 use ratatui::crossterm::event::{KeyCode, KeyEvent};
 use std::borrow::Cow;
 
@@ -75,56 +76,14 @@ impl Choices {
     }
 }
 
-/// The parts of a question for the list. The recommendation of the planner has more weight,
-/// because it has seen the one of the worker.
+/// The parts of a question for the list.
 pub fn topics(asked: Asked, question: &Question) -> Vec<Topic> {
     let asks = match asked {
         Asked::Worker(..) | Asked::Approach(..) => Adviser::Worker,
         Asked::Planner(_) => Adviser::Planner,
         Asked::Idea(..) => Adviser::Agent,
     };
-    let recommendation = question.recommendation.as_deref();
-    // With a single option, the words of the planner belong to it.
-    let is_about_one = question.recommended.len() == 1 && question.parts.len() == 1;
-    let parts = question.parts.iter().enumerate();
-    let topics = parts.map(|(index, part)| {
-        let options = part.options.iter().enumerate().map(|(row, option)| {
-            let mut named = question.recommended.iter();
-            let is_named = named.any(|one| (one.question, one.option) == (index + 1, row + 1));
-            let reason = recommendation.filter(|_| is_about_one);
-            let own = option.recommendation.as_deref();
-            let mark = |by, reason: Option<&str>, weight| Mark {
-                by,
-                reason: reason.map(Into::into),
-                weight,
-            };
-            let mut marks = Vec::new();
-            if is_named {
-                marks.push(mark(Adviser::Planner, reason, 2));
-            }
-            if own.is_some() {
-                marks.push(mark(asks, own, 1));
-            }
-            Item {
-                title: option.title.clone(),
-                explanation: option.explanation.clone(),
-                marks,
-            }
-        });
-        // It is about all parts, and the user reads them one after the other.
-        let note = recommendation.filter(|_| !is_about_one && index == 0);
-        Topic {
-            question: part.question.clone(),
-            note: note.map(|note| Mark {
-                by: Adviser::Planner,
-                reason: Some(note.into()),
-                weight: 0,
-            }),
-            options: options.collect(),
-            multiple: part.multiple,
-        }
-    });
-    topics.collect()
+    topic::topics(asks, question)
 }
 
 /// What was chosen for the questions that have an answer.

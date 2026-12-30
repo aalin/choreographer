@@ -1,18 +1,24 @@
 //! What the page of a project shows: what needs the user, who works, and the tasks. The rules and
 //! the words are those of the core, so that every client says the same.
 
-use crate::messages::{About, Agent, Item, Need, Overview, Section, ToPage};
+use crate::markdown;
+use crate::messages::{
+    About, Agent, Item, Need, OpenQuestion, Overview, QuestionOption, QuestionPart, Recommendation,
+    Section, ToPage,
+};
 use choreographer_core::assignment::{
-    Assignment, AssignmentState, Question, is_running, numbers_of, role_of, short_step_of,
+    Assignment, AssignmentId, AssignmentState, Question, is_running, numbers_of, role_of,
+    short_step_of,
 };
 use choreographer_core::graph::{Milestone, Progress, Task};
 use choreographer_core::idea::IdeaSummary;
 use choreographer_core::known::{Known, forget_replaced};
-use choreographer_core::needs::{self, Note};
+use choreographer_core::needs::{self, Kind, Note};
 use choreographer_core::project::{Project, ProjectState};
 use choreographer_core::protocol::{Event, Opened, Plan, TaskState};
 use choreographer_core::queue::Queue;
 use choreographer_core::state::{State, of_task, of_work};
+use choreographer_core::topic::{self, Adviser};
 
 /// What this keeps of an open project: first from [`Opened`], and then from the events.
 pub struct Kept {
@@ -30,13 +36,21 @@ pub struct Kept {
 pub struct Shown {
     /// The project, the list of all projects, or what is wrong.
     first: ToPage,
-    /// Nothing if the project is not open.
+    /// Nothing if the project is not open. The same for the tasks.
+    questions: Option<ToPage>,
     tasks: Option<ToPage>,
+    /// All work of the open project, which no page gets.
+    works: Vec<AssignmentId>,
 }
 
 impl From<ToPage> for Shown {
     fn from(first: ToPage) -> Self {
-        Self { first, tasks: None }
+        Self {
+            first,
+            questions: None,
+            tasks: None,
+            works: Vec::new(),
+        }
     }
 }
 
@@ -44,9 +58,19 @@ impl Shown {
     /// The parts that a page does not have yet, if this is the last that it got.
     pub fn new_since(&self, last: Option<&Self>) -> impl Iterator<Item = &ToPage> {
         let first = Some(&self.first).filter(|first| last.is_none_or(|last| last.first != **first));
-        let had = last.and_then(|last| last.tasks.as_ref());
-        let tasks = self.tasks.as_ref().filter(|tasks| had != Some(*tasks));
-        first.into_iter().chain(tasks)
+        let changed = |part: fn(&Self) -> Option<&ToPage>| {
+            let had = last.and_then(part);
+            part(self).filter(|part| had != Some(*part))
+        };
+        // The page looks for a question as soon as the project says that it is there or over.
+        let questions = changed(|shown| shown.questions.as_ref());
+        let tasks = changed(|shown| shown.tasks.as_ref());
+        questions.into_iter().chain(first).chain(tasks)
+    }
+
+    /// Whether this work is part of the project, as far as the server knows now.
+    pub fn has_work(&self, work: AssignmentId) -> bool {
+        self.works.contains(&work)
     }
 }
 
@@ -93,10 +117,13 @@ impl Kept {
             needs: self.needs(),
             agents: self.agents(),
         });
+        let questions = self.open_questions();
         let sections = self.sections();
         Shown {
             first: ToPage::Project { project, overview },
+            questions: Some(ToPage::Questions { questions }),
             tasks: Some(ToPage::Tasks { sections }),
+            works: self.assignments.iter().map(|work| work.id).collect(),
         }
     }
 
@@ -114,10 +141,61 @@ impl Kept {
         let decisions = decisions.into_iter().map(|need| Need {
             symbol: need.kind.symbol().into(),
             words: need.kind.words().into(),
+            about: Some(self.about(&need)),
             title: need.title,
-            about: Some(need.about.into()),
         });
         notes.chain(decisions).collect()
+    }
+
+    /// What the page needs to find the thing that this is about.
+    fn about(&self, need: &needs::Need) -> About {
+        match need.about {
+            needs::About::Proposal(id) => About::Proposal { id },
+            needs::About::Question(id) => About::Question { work: None, id },
+            needs::About::Idea(id) => About::Idea { id },
+            needs::About::Work(id) => match self.asked_by_worker(need) {
+                Some((_, question)) => About::Question {
+                    work: Some(id),
+                    id: question.id,
+                },
+                None => About::Work { id },
+            },
+        }
+    }
+
+    /// The question of a worker with its work, if this is one, and not an approach or a review.
+    fn asked_by_worker(&self, need: &needs::Need) -> Option<(&Assignment, &Question)> {
+        let needs::About::Work(id) = need.about else {
+            return None;
+        };
+        let mut works = self.assignments.iter();
+        let work = works.find(|work| work.id == id && need.kind == Kind::Question)?;
+        Some((work, work.question.as_ref()?))
+    }
+
+    /// Those of the planner and of workers, also of paused ones: an answer to them counts too.
+    fn open_questions(&self) -> Vec<OpenQuestion> {
+        let planner = self.questions.iter();
+        let planner = planner.map(|one| open_question(None, "Planner".into(), one));
+        let needs = needs::possible_decisions(self.known(), &[], &[]);
+        let workers = needs.iter().filter_map(|need| {
+            let (work, question) = self.asked_by_worker(need)?;
+            let from = match self.tasks_of(work) {
+                Some(tasks) => format!("{tasks}: {}", work.title),
+                None => work.title.clone(),
+            };
+            Some(open_question(Some(work.id), from, question))
+        });
+        planner.chain(workers).collect()
+    }
+
+    /// The numbers of the tasks that this work is about. Other work has none.
+    fn tasks_of(&self, work: &Assignment) -> Option<String> {
+        if !work.group.is_empty() {
+            return Some(format!("Tasks {}", numbers_of(work)));
+        }
+        let task = self.known().task_of(work.id)?;
+        Some(format!("Task {}", task.0))
     }
 
     fn agents(&self) -> Vec<Agent> {
@@ -136,11 +214,7 @@ impl Kept {
 
     fn agent(&self, work: &Assignment) -> Agent {
         let state = of_work(self.known(), work);
-        let name = match self.known().task_of(work.id) {
-            _ if !work.group.is_empty() => format!("Tasks {}", numbers_of(work)),
-            Some(task) => format!("Task {}", task.0),
-            None => work.title.clone(),
-        };
+        let name = self.tasks_of(work).unwrap_or_else(|| work.title.clone());
         let does = match short_step_of(work) {
             Some(_) if state == State::WorkPausing => state.words(),
             Some(step) if state.is_adapting() => format!("{}: {step}", state.words()),
@@ -245,14 +319,34 @@ fn item(task: Option<&Task>, title: &str, state: &State, work: Option<&Assignmen
     }
 }
 
-impl From<needs::About> for About {
-    fn from(about: needs::About) -> Self {
-        match about {
-            needs::About::Proposal(id) => Self::Proposal { id },
-            needs::About::Question(id) => Self::Question { id },
-            needs::About::Idea(id) => Self::Idea { id },
-            needs::About::Work(id) => Self::Work { id },
-        }
+/// With its texts formatted, and what is recommended by whom.
+fn open_question(work: Option<AssignmentId>, from: String, question: &Question) -> OpenQuestion {
+    let asks = match work {
+        Some(_) => Adviser::Worker,
+        None => Adviser::Planner,
+    };
+    let format = |text: Option<String>| markdown::parse(&text.unwrap_or_default());
+    let recommendation = |mark: topic::Mark| Recommendation {
+        who: mark.by.recommends().into(),
+        reason: format(mark.reason),
+    };
+    let option = |option: topic::Item| QuestionOption {
+        title: markdown::parse(&option.title),
+        explanation: format(option.explanation),
+        recommendations: option.marks.into_iter().map(recommendation).collect(),
+    };
+    let topics = topic::topics(asks, question).into_iter();
+    let parts = topics.map(|topic| QuestionPart {
+        text: markdown::parse(&topic.question),
+        note: topic.note.map(recommendation),
+        options: topic.options.into_iter().map(option).collect(),
+        multiple: topic.multiple,
+    });
+    OpenQuestion {
+        work,
+        id: question.id,
+        from,
+        parts: parts.collect(),
     }
 }
 

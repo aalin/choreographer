@@ -1,0 +1,20 @@
+.first {
+  margin-top: 1.5rem;
+  background: none;
+}
+
+.confirm {
+  margin-top: 1.5rem;
+}
+
+.confirm p {
+  margin-top: 0.75rem;
+}
+
+.confirm button:first-child {
+  margin-top: 0;
+}
+
+.yes {
+  color: var(--bad);
+}

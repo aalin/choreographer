@@ -15,6 +15,25 @@
   border-left: 0.1875rem solid var(--needs-you);
 }
 
+.open {
+  position: relative;
+  margin-bottom: 0.75rem;
+  padding: 0.75rem 2.25rem 0.75rem 0.75rem;
+  border-left: 0.1875rem solid var(--needs-you);
+  border-radius: 0 0.75rem 0.75rem 0;
+  background: var(--card);
+}
+
+.open::after {
+  position: absolute;
+  top: 50%;
+  right: 0.875rem;
+  translate: 0 -50%;
+  color: var(--quiet);
+  font-size: 1.5rem;
+  content: "›";
+}
+
 .kind,
 .title {
   margin: 0;

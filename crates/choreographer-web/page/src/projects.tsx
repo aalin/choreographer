@@ -1,5 +1,5 @@
 import { useLive } from "./live";
-import { addressOf, showProject } from "./route";
+import { PageLink } from "./links";
 import * as styles from "./projects.module.css";
 import * as states from "./states.module.css";
 import { COLORS, nameOf, STATES, status } from "./status";
@@ -23,20 +23,16 @@ export function Projects({ onNotPaired }: { onNotPaired: () => void }) {
 
 function ProjectItem({ project }: { project: Project }) {
   const [kind, state] = STATES[project.state];
-  const open = (event: Event) => {
-    event.preventDefault();
-    showProject(project.id);
-  };
   return (
     <li class={styles.item}>
-      <a class={styles.link} href={addressOf(project.id)} onClick={open}>
+      <PageLink class={styles.link} to={{ project: project.id }}>
         <h2>{nameOf(project)}</h2>
         <p class={COLORS[kind]}>
           {state}, {project.runs} of {project.max_workers} workers
         </p>
         <p class={COLORS.quiet}>{project.path}</p>
         {project.problem && <p class={COLORS.bad}>{project.problem}</p>}
-      </a>
+      </PageLink>
     </li>
   );
 }

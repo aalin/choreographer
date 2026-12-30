@@ -7,6 +7,8 @@ use crate::messages::{FromPage, Live, Pair, Paired, ToPage};
 use crate::open::{OpenProject, OpenProjects};
 use crate::overview::Shown;
 use choreographer_client::Paths;
+use choreographer_core::assignment::AssignmentId;
+use choreographer_core::project::ProjectId;
 use choreographer_core::protocol::Command;
 use serde::Serialize;
 use serde::de::DeserializeOwned;
@@ -210,7 +212,49 @@ impl Site {
                 self.open.keep(project, &self.paths, self.tell);
                 Ok(ToPage::Done {})
             }
+            FromPage::AnswerQuestion {
+                project,
+                work,
+                question,
+                ref answers,
+            } => {
+                let path = daemon::project(&mut client, project)?.path;
+                let answers = answers.clone();
+                let command = match work {
+                    None => Command::AnswerPlanner {
+                        path,
+                        question,
+                        answers,
+                    },
+                    Some(assignment) => {
+                        self.check_work(project, assignment)?;
+                        Command::Answer {
+                            assignment,
+                            question,
+                            answers,
+                        }
+                    }
+                };
+                daemon::request(&mut client, command)?;
+                Ok(ToPage::Done {})
+            }
+            FromPage::DismissQuestion { project, question } => {
+                let path = daemon::project(&mut client, project)?.path;
+                daemon::request(&mut client, Command::DismissQuestion { path, question })?;
+                Ok(ToPage::Done {})
+            }
         }
+    }
+
+    /// The daemon takes the ID of any work, so this makes sure that it is of the right project.
+    fn check_work(&self, project: ProjectId, work: AssignmentId) -> Result<(), ToPage> {
+        let open = self.open.get(project);
+        if open.is_some_and(|open| open.has_work(work)) {
+            return Ok(());
+        }
+        Err(ToPage::Failed {
+            message: "This work is not in the open project any more.".into(),
+        })
     }
 
     /// Sends the list of projects when it changes, until the page is gone or its device was

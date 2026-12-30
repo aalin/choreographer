@@ -1,49 +1,12 @@
 //! A list in which the user chooses answers to one question or a few related ones. It knows
 //! nothing about who asks, and `view/choice.rs` draws it.
 
+use choreographer_core::topic::Topic;
 use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use std::cell::{Cell, RefCell};
 use std::collections::BTreeSet;
 use std::ops::Range;
 use std::time::{Duration, Instant};
-
-/// One of the questions.
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
-pub struct Topic {
-    /// Markdown, like all other texts here.
-    pub question: String,
-    /// A recommendation that is about no single option.
-    pub note: Option<Mark>,
-    pub options: Vec<Item>,
-    /// Several options can be chosen together.
-    pub multiple: bool,
-}
-
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
-pub struct Item {
-    pub title: String,
-    pub explanation: Option<String>,
-    /// Who recommends this, and why. The list starts at the first option with the most weight.
-    pub marks: Vec<Mark>,
-}
-
-/// A recommendation.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Mark {
-    pub by: Adviser,
-    pub reason: Option<String>,
-    /// The mark with the highest weight is where the list starts.
-    pub weight: u8,
-}
-
-/// Who recommends something.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Adviser {
-    Planner,
-    Worker,
-    /// The agent of an idea.
-    Agent,
-}
 
 /// What was chosen for one topic.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -487,6 +450,7 @@ fn start(topic: &Topic) -> usize {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use choreographer_core::topic::{Adviser, Item, Mark};
 
     pub fn topic(options: &[&str], multiple: bool) -> Topic {
         let options = options.iter().map(|title| Item {

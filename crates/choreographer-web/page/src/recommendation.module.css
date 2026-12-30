@@ -1,0 +1,9 @@
+.recommendation {
+  margin-top: 0.5rem;
+}
+
+.who {
+  margin: 0;
+  color: var(--good);
+  font-weight: 600;
+}

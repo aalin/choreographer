@@ -6,6 +6,8 @@
   --quiet: light-dark(#5c6168, #a2a7ae);
   --background: light-dark(#f5f5f6, #17181a);
   --card: light-dark(#ffffff, #222427);
+  --code: light-dark(#ececef, #2d3034);
+  --line: light-dark(#c9ccd1, #4a4e54);
   --good: light-dark(#1a7f37, #57c273);
   --warning: light-dark(#9a5b00, #e5a73b);
   --bad: light-dark(#b3261e, #f28b82);
@@ -43,7 +45,8 @@ p {
 }
 
 /* At least 1rem, or iOS zooms in when the field gets the focus. */
-input,
+input:where(:not([type="radio"], [type="checkbox"])),
+textarea,
 button {
   width: 100%;
   min-height: 3rem;
@@ -53,6 +56,13 @@ button {
   color: inherit;
   background: var(--card);
   font: inherit;
+}
+
+textarea {
+  display: block;
+  resize: vertical;
+  /* Grows with its text, where the browser can do that. */
+  field-sizing: content;
 }
 
 button {

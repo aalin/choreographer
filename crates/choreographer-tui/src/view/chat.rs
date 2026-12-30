@@ -15,7 +15,6 @@ use crate::app::place::Place;
 use crate::app::scrollbars::Scrolled;
 use crate::app::sent::Sent;
 use crate::app::{App, WRITING};
-use crate::choice;
 use crate::links::is_unsafe;
 use crate::mouse::Target;
 use crate::panes::Columns;
@@ -23,7 +22,7 @@ use crate::selection::{Region, decoration, left_out};
 use crate::theme::{self, Color};
 use choreographer_core::protocol::{ChatMessage, Speaker};
 use choreographer_core::question::{QuestionId, title};
-use choreographer_core::search;
+use choreographer_core::{search, topic};
 use jiff::civil::Date;
 use jiff::{Timestamp, Zoned};
 use ratatui::Frame;
@@ -784,9 +783,9 @@ fn question_text(app: &App, index: usize, width: usize) -> Option<Vec<Line<'stat
         lines.extend(app.markdown.format(&part.question, width).iter().cloned());
         for (number, option) in (1..).zip(&part.options) {
             let star = option.recommendation.as_ref().map_or("", |_| " \u{2605}");
-            let short = choice::Item {
+            let short = topic::Item {
                 title: format!("{}{star}", option.title),
-                ..choice::Item::default()
+                ..topic::Item::default()
             };
             let lead = vec![style::key(&number.to_string())];
             lines.extend(option_lines(&app.markdown, lead, &short, width));

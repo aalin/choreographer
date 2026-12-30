@@ -1,0 +1,80 @@
+.markdown > :first-child {
+  margin-top: 0;
+}
+
+.markdown > :last-child {
+  margin-bottom: 0;
+}
+
+/* Line breaks stay as they were written. */
+.text {
+  margin: 0.5rem 0;
+  white-space: pre-wrap;
+}
+
+.heading {
+  margin: 0.75rem 0 0.25rem;
+  font-size: 1rem;
+}
+
+.list {
+  margin: 0.5rem 0;
+  padding-left: 1.5rem;
+}
+
+.list .text {
+  margin: 0.125rem 0;
+}
+
+.quote {
+  margin: 0.5rem 0;
+  padding-left: 0.75rem;
+  border-left: 0.1875rem solid var(--quiet);
+  color: var(--quiet);
+}
+
+/* Scrolls on its own, so that the page does not. */
+.wide {
+  margin: 0.5rem 0;
+  overflow-x: auto;
+  overflow-wrap: normal;
+}
+
+pre.wide {
+  padding: 0.75rem;
+  border-radius: 0.5rem;
+  background: var(--code);
+}
+
+.wide code,
+.code {
+  font: 0.875rem/1.5 ui-monospace, monospace;
+}
+
+.code {
+  padding: 0.0625rem 0.25rem;
+  border-radius: 0.25rem;
+  background: var(--code);
+}
+
+.table {
+  border-collapse: collapse;
+}
+
+.table th,
+.table td {
+  padding: 0.25rem 0.75rem 0.25rem 0;
+  border-bottom: 1px solid var(--line);
+  text-align: left;
+  vertical-align: top;
+}
+
+.rule {
+  margin: 0.75rem 0;
+  border: 0;
+  border-top: 1px solid var(--line);
+}
+
+.link {
+  color: var(--working);
+}

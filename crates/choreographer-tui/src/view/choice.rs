@@ -4,11 +4,12 @@
 use super::style::{self, CURRENT, Look};
 use super::{UNSENT, cut, draw_rows, draw_scrollbar, wrap};
 use crate::app::scrollbars::Scrolled;
-use crate::choice::{Adviser, Choice, Item, Mark, Spot, Topic, Writing};
+use crate::choice::{Choice, Spot, Writing};
 use crate::markdown::Markdown;
 use crate::mouse::{Area, Hits, Target};
 use crate::selection::{Region, Selecting, decoration};
 use crate::theme;
+use choreographer_core::topic::{Adviser, Item, Mark, Topic};
 use ratatui::Frame;
 use ratatui::crossterm::event::KeyCode;
 use ratatui::layout::Rect;
@@ -335,11 +336,7 @@ fn color(by: Adviser) -> Color {
 
 /// Who recommends something, in a color of their own, and why.
 pub fn recommendation(markdown: &Markdown, mark: &Mark, width: usize) -> Vec<Line<'static>> {
-    let who = match mark.by {
-        Adviser::Planner => "The planner recommends",
-        Adviser::Worker => "The worker recommends",
-        Adviser::Agent => "The agent recommends",
-    };
+    let who = mark.by.recommends();
     let (label, reason) = match &mark.reason {
         // Something like a list has to start on a line of its own.
         Some(reason) if reason.contains('\n') => (format!("{who}:"), format!("\n\n{reason}")),

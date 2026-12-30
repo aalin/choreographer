@@ -317,6 +317,7 @@ dependencies = [
  "choreographer-client",
  "choreographer-core",
  "getrandom 0.4.4",
+ "pulldown-cmark",
  "serde",
  "serde_json",
  "sha2",

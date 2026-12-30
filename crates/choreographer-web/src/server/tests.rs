@@ -286,7 +286,7 @@ struct Daemon {
 
 struct Shared {
     state: Mutex<ProjectState>,
-    /// All commands except `status`, as name and path.
+    /// All commands except `status`, as name and path, or the work instead.
     commands: Mutex<Vec<String>>,
     connections: Mutex<Vec<UnixStream>>,
     /// The connections that have the project open.
@@ -353,8 +353,12 @@ impl Shared {
             let request: Value = serde_json::from_str(&line?)?;
             let name = request["command"].as_str().unwrap();
             if name != "status" {
-                let path = request["path"].as_str().unwrap();
-                self.commands.lock().unwrap().push(format!("{name} {path}"));
+                let path = request["path"].as_str().map(String::from);
+                let about = path.unwrap_or_else(|| format!("work {}", request["assignment"]));
+                self.commands
+                    .lock()
+                    .unwrap()
+                    .push(format!("{name} {about}"));
             }
             let result = match name {
                 "status" => Reply::Projects {
@@ -376,6 +380,10 @@ impl Shared {
                     } else {
                         ProjectState::Idle
                     })?;
+                    Reply::Done
+                }
+                "answer" | "answer_planner" | "dismiss_question" => {
+                    assert_eq!(request["question"], 5);
                     Reply::Done
                 }
                 other => panic!("{other}"),
@@ -427,7 +435,11 @@ fn opened(state: ProjectState) -> Opened {
 
 impl Server {
     fn ask(&self, kind: &str, project: i64) -> ToPage {
-        let body = json!({ "type": kind, "project": project }).to_string();
+        self.ask_with(&json!({ "type": kind, "project": project }))
+    }
+
+    fn ask_with(&self, message: &Value) -> ToPage {
+        let body = message.to_string();
         let (status, response) = self.send("POST /api/send", &self.through_tailscale(), &body);
         assert_eq!(status, 200);
         let mut lines = response.lines().map(Result::unwrap);
@@ -552,4 +564,42 @@ fn a_page_gets_all_parts_and_what_changes() {
     // Another page gets it, too.
     server.watch().wait_for(has_tasks(1));
     daemon.end();
+}
+
+#[test]
+fn answers_go_only_to_work_of_the_project() {
+    let server = start();
+    let daemon = Daemon::start(&server, ProjectState::Active);
+    server.ask("open_project", 3);
+    let mut page = server.watch();
+    page.wait_for(|message| matches!(message, ToPage::Tasks { .. }));
+    let assignment = serde_json::from_value(json!({
+        "id": 14, "title": "Pay", "state": "needs_input", "outcome": null, "summary": null,
+        "problem": null, "question": null, "usage": { "micro_usd": 0, "is_minimum": false },
+        "runs": [], "group": [], "progress": { "steps": [], "done": 0, "notes": [] },
+    }));
+    let assignment = assignment.unwrap();
+    let event = Event::AssignmentChanged { assignment };
+    daemon.shared.publish(event).unwrap();
+    page.wait_for(|message| matches!(message, ToPage::Tasks { sections } if !sections.is_empty()));
+
+    let answer = |project: i64, work: Option<i64>| {
+        server.ask_with(&json!({
+            "type": "answer_question", "project": project, "work": work, "question": 5,
+            "answers": [{ "question": 1, "options": [2], "own": "", "comment": "" }],
+        }))
+    };
+    assert!(matches!(answer(3, Some(15)), ToPage::Failed { .. }));
+    assert!(matches!(answer(4, Some(14)), ToPage::Failed { .. }));
+    assert_eq!(answer(3, Some(14)), ToPage::Done {});
+    assert_eq!(answer(3, None), ToPage::Done {});
+    let dismiss = json!({ "type": "dismiss_question", "project": 3, "question": 5 });
+    assert_eq!(server.ask_with(&dismiss), ToPage::Done {});
+    let commands = [
+        "open /code/shop",
+        "answer work 14",
+        "answer_planner /code/shop",
+        "dismiss_question /code/shop",
+    ];
+    assert_eq!(daemon.end(), commands);
 }
