@@ -1,0 +1,90 @@
+/* `useKeyboard` moves it. */
+.page {
+  position: relative;
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr) auto;
+  grid-template-columns: minmax(0, 1fr);
+  height: 100%;
+  overflow: hidden;
+  background: var(--ground);
+}
+
+.middle {
+  position: relative;
+  min-height: 0;
+}
+
+.list {
+  height: 100%;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+/* A short conversation is at the bottom, next to the field. */
+.content {
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  min-height: 100%;
+  padding: 14px 0 0.75rem;
+}
+
+.hint {
+  margin: auto 0;
+  padding: 0 2rem;
+  color: var(--quiet);
+  text-align: center;
+  text-wrap: balance;
+}
+
+/* The line goes on at both sides of the day. */
+.day {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  margin-top: 1rem;
+  padding: 0 1rem;
+  color: var(--quiet);
+  font-size: 0.9375rem;
+}
+
+.day::before,
+.day::after {
+  flex: 1;
+  height: 3px;
+  border-radius: 2px;
+  background: var(--raised);
+  content: "";
+}
+
+.does {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  padding: 0.9rem 1rem 0;
+  color: var(--planner-text);
+  font-size: 0.9375rem;
+  font-weight: 600;
+}
+
+/* One line, or the conversation would move with each command. */
+.does > :last-child {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.newest {
+  position: absolute;
+  bottom: 0.5rem;
+  left: 50%;
+  min-height: 44px;
+  padding: 0 1.1rem;
+  border-radius: 22px;
+  color: #ffffff;
+  background: var(--plate);
+  box-shadow: 0 2px 8px var(--shade);
+  font: 700 1rem/1.1 var(--din);
+  white-space: nowrap;
+  translate: -50% 0;
+}

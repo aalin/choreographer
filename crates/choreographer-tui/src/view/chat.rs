@@ -10,7 +10,6 @@ use super::{
     cut, draw_message, draw_rows, draw_text, form_height, from_edge, mark, message_form, preview,
     sentence, style, wrap,
 };
-use crate::activity::doing;
 use crate::app::place::Place;
 use crate::app::scrollbars::Scrolled;
 use crate::app::sent::Sent;
@@ -20,8 +19,10 @@ use crate::mouse::Target;
 use crate::panes::Columns;
 use crate::selection::{Region, decoration, left_out};
 use crate::theme::{self, Color};
+use choreographer_core::doing::doing;
 use choreographer_core::protocol::{ChatMessage, Speaker};
 use choreographer_core::question::{QuestionId, title};
+use choreographer_core::report::{self, Outcome, outcome};
 use choreographer_core::{search, topic};
 use jiff::civil::Date;
 use jiff::{Timestamp, Zoned};
@@ -33,10 +34,6 @@ use ratatui::text::{Line, Span};
 use std::ops::{Deref, Range};
 use std::rc::Rc;
 
-/// Reports are cut, so that they do not hide what was said.
-const EVENT_LENGTH: usize = 90;
-/// Of the title of a task in an event, so that there is room for what happened.
-const TITLE_LENGTH: usize = 48;
 /// Messages belong together if there is less time between them, in milliseconds.
 const GROUP: i64 = 5 * 60 * 1000;
 /// From this width on, a bubble leaves so much free that everybody sees its side.
@@ -798,49 +795,14 @@ fn question_text(app: &App, index: usize, width: usize) -> Option<Vec<Line<'stat
     Some(lines)
 }
 
-/// What an event says about a task, and where these words are in its text.
-struct Outcome {
-    title: Range<usize>,
-    words: Range<usize>,
-    symbol: &'static str,
-    color: Color,
-}
-
-/// Finds how work ended in what the daemon says about it, such as `Task 7 (Title) is merged`. A
-/// title can contain the same words, so only what follows it counts.
-fn outcome(text: &str) -> Option<Outcome> {
-    const OUTCOMES: [(&str, &str, Color); 6] = [
-        ("is merged", "\u{2713}", theme::DONE),
-        ("is finished", "\u{2713}", theme::DONE),
-        ("needed no change", "\u{2713}", theme::DONE),
-        ("failed", "\u{2717}", theme::FAILED),
-        ("asks", "?", theme::NEEDS_YOU),
-        ("was cancelled", "\u{2013}", theme::SECONDARY),
-    ];
-    let rest = text.strip_prefix("The worker on task ");
-    let rest = rest.or_else(|| text.strip_prefix("Task "))?;
-    let rest = rest.trim_start_matches(|c: char| c.is_ascii_digit());
-    let start = text.len() - rest.strip_prefix(" (")?.len();
-    let mut open = 1;
-    let length = text[start..].find(|character| {
-        match character {
-            '(' => open += 1,
-            ')' => open -= 1,
-            _ => {}
-        }
-        open == 0
-    })?;
-    let title = start..start + length;
-    let rest = text[title.end..].strip_prefix(") ")?;
-    let start = text.len() - rest.len();
-    let mut outcomes = OUTCOMES.into_iter();
-    let (words, symbol, color) = outcomes.find(|(words, _, _)| rest.starts_with(words))?;
-    Some(Outcome {
-        title,
-        words: start..start + words.len(),
-        symbol,
-        color,
-    })
+/// The color of what a report says about a task.
+fn outcome_color(outcome: &Outcome) -> Color {
+    match outcome.symbol {
+        "\u{2713}" => theme::DONE,
+        "\u{2717}" => theme::FAILED,
+        "?" => theme::NEEDS_YOU,
+        _ => theme::SECONDARY,
+    }
 }
 
 /// What is shown of an event. The work itself shows the whole report, unless the user looks for
@@ -850,17 +812,9 @@ fn shown_event(app: &App, message: &ChatMessage) -> String {
         let text = message.text.replace("\r\n", "\n").replace('\t', "    ");
         return text.replace(|c| c != '\n' && is_unsafe(c), "");
     }
-    let mut text = message.text.lines().next().unwrap_or_default().to_owned();
-    if let Some(outcome) = outcome(&text) {
-        let title = cut(&text[outcome.title.clone()], TITLE_LENGTH);
-        text.replace_range(outcome.title, &title);
-    }
-    let text = cut(&text.replace(is_unsafe, " "), EVENT_LENGTH);
-    match text.strip_suffix('\u{2026}') {
-        // Half of a number would lead to another task.
-        Some(start) => format!("{}\u{2026}", start.trim_end_matches(char::is_numeric)),
-        None => text,
-    }
+    report::short(&message.text, |text, width| {
+        cut(&text.replace(is_unsafe, " "), width)
+    })
 }
 
 /// The lines of an event without what is around them. The symbol and a space are before them.
@@ -870,11 +824,15 @@ fn event_text(app: &App, message: &ChatMessage, width: usize) -> Rc<[Line<'stati
     app.markdown.format_plain(&text, room, || {
         let plain = Style::new().fg(theme::QUIET);
         match outcome(&text) {
-            Some(Outcome { words, color, .. }) => vec![
-                (0..words.start, plain),
-                (words.clone(), Style::new().fg(color)),
-                (words.end..text.len(), plain),
-            ],
+            Some(outcome) => {
+                let color = outcome_color(&outcome);
+                let words = outcome.words;
+                vec![
+                    (0..words.start, plain),
+                    (words.clone(), Style::new().fg(color)),
+                    (words.end..text.len(), plain),
+                ]
+            }
             None => vec![(0..text.len(), plain)],
         }
     })
@@ -882,7 +840,7 @@ fn event_text(app: &App, message: &ChatMessage, width: usize) -> Rc<[Line<'stati
 
 fn event_lines(app: &App, message: &ChatMessage, width: usize) -> Vec<Line<'static>> {
     let (symbol, color) = match outcome(message.text.lines().next().unwrap_or_default()) {
-        Some(outcome) => (outcome.symbol, outcome.color),
+        Some(outcome) => (outcome.symbol, outcome_color(&outcome)),
         None => ("\u{b7}", theme::QUIET),
     };
     let mut lines = event_text(app, message, width).to_vec();

@@ -31,7 +31,10 @@ question: number, options: Array<number>,
  * An answer in own words. It replaces the options, or adds to them if several can be chosen.
  */
 own: string, comment: string, };
+export type Asked = { text: Array<Block>, options: Array<AskedOption>, };
+export type AskedOption = { title: Array<Block>, is_recommended: boolean, };
 export type AssignmentId = number;
+export type Author = { "type": "user", } | { "type": "planner", } | { "type": "agent", } | { "type": "report", symbol: string, };
 export type Block = { "type": "paragraph", content: Array<Inline>, } | { "type": "heading",
 /**
  * From 1 to 6.
@@ -79,7 +82,7 @@ placed: Array<PlacedComment>,
 /**
  * On earlier versions of the work.
  */
-earlier: Array<EarlierComment>, } | { "type": "reject_work", project: ProjectId, work: AssignmentId, reason: string, };
+earlier: Array<EarlierComment>, } | { "type": "reject_work", project: ProjectId, work: AssignmentId, reason: string, } | { "type": "tell_planner", project: ProjectId, text: string, };
 export type IdeaId = number;
 export type Inline = { "type": "text", text: string, } | { "type": "code", text: string, } | { "type": "emphasis", content: Array<Inline>, } | { "type": "strong", content: Array<Inline>, } | { "type": "strikethrough", content: Array<Inline>, } | { "type": "link", address: string, content: Array<Inline>, };
 export type Item = {
@@ -116,6 +119,35 @@ export type MergedWork = { assignment: AssignmentId,
  * Work outside of the plan has none.
  */
 task: TaskId | null, title: string, };
+export type Message = { id: number, from: Author,
+/**
+ * Milliseconds since the Unix epoch.
+ */
+at: number,
+/**
+ * Empty if the message asks something.
+ */
+text: Array<Block>,
+/**
+ * What the planner asks with this message. The question has the ID of the message.
+ */
+asks: Array<Asked>,
+/**
+ * The question that this message answers, if that is not the message before it.
+ */
+answers: string | null,
+/**
+ * The names of its images.
+ */
+images: Array<string>,
+/**
+ * The planner was interrupted while it wrote this.
+ */
+is_unfinished: boolean,
+/**
+ * What the user wrote, so that the page recognises what it has sent.
+ */
+source: string | null, };
 export type Need = { symbol: string, words: string, title: string,
 /**
  * What the user decides about. A note about the project has none.
@@ -330,7 +362,19 @@ checks: Array<Check>,
 /**
  * Such as "3 files, 12 lines added, 4 removed".
  */
-total: string, files: Array<ChangedFile>, } | { "type": "done", } | { "type": "no_daemon", reason: NoDaemon, } | { "type": "failed", message: string, };
+total: string, files: Array<ChangedFile>, } | { "type": "conversation",
+/**
+ * All messages, or only those that are new or have changed.
+ */
+messages: Array<Message>, is_all: boolean,
+/**
+ * The planner has started a turn with all messages up to this one.
+ */
+read: number,
+/**
+ * What the planner does, if it works and writes nothing.
+ */
+does: string | null, writing: Writing, } | { "type": "done", } | { "type": "no_daemon", reason: NoDaemon, } | { "type": "failed", message: string, };
 export type Told = { who: string, text: Array<Block>, };
 export type Usage = {
 /**
@@ -343,3 +387,8 @@ micro_usd: number,
 is_minimum: boolean, };
 export type Weight = "note" | "warning" | "problem";
 export type WhyToLook = { text: string, weight: Weight, };
+export type Writing = {
+/**
+ * How many blocks of what the page has stay. The others are replaced by `blocks`.
+ */
+keep: number, blocks: Array<Block>, };

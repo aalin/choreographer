@@ -3,7 +3,6 @@
 //! [`app`] holds the state and decides what happens, [`view`] draws it, and this file
 //! connects both to the terminal and the daemon.
 
-mod activity;
 mod animation;
 mod answers;
 mod app;

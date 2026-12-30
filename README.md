@@ -135,11 +135,15 @@ Tap a line of the changes to comment on it, or the sign beside the name of an op
 
 If there is a new version of the work while you read, the page says so, and you decide when to go to it. Your comments on lines do not move to the new version, because the lines can be different there. They are listed above the changes with their old places, and are sent with the others unless you remove them.
 
-It works like an app: swipe sideways to move between your projects and the plan of the one that you opened last, or tap a stop on the line at the bottom. A swipe on the cards of NEEDS YOU moves the cards, and the plan scrolls to the task that the card in front is about, and marks it for a moment. While you look at the list, a gray number at "Plan" says how many decisions waited there when you last saw it. Pull a sheet down to close it, or go back with the gesture of your phone, which closes the sheet first and then the project. What you opened before is there at once, gray until the page is connected, and you can only decide after that.
+**Planner**, the third stop on the line at the bottom, is the conversation with the planner. You see its newest 200 messages, what the planner does now, and its text while it writes. Three dots at the stop say that it works, also while you are elsewhere. Reports about tasks are one line each, and "Answer" below a question opens it.
+
+Write to the planner in the field at the bottom. Enter makes a new line, and "Send" sends. Below your message you see how far it has come: "Sending", "Sent", and "Read" when the planner has started a turn with it. If it was not sent, or nobody knows whether it has arrived, the page says so and sends nothing again by itself: "Write again" puts the text back into the field. What you have not sent stays when the browser loads the page again. In a paused project, the planner answers when the project goes on. Images are only named, and you can only attach them in the TUI.
+
+It works like an app: swipe sideways to move between your projects and the plan and the planner of the one that you opened last, or tap a stop on the line at the bottom. A swipe on the cards of NEEDS YOU moves the cards, and the plan scrolls to the task that the card in front is about, and marks it for a moment. While you look at the list, a gray number at "Plan" says how many decisions waited there when you last saw it. Pull a sheet down to close it, or go back with the gesture of your phone, which closes the sheet first and then the project. What you opened before is there at once, gray until the page is connected, and you can only decide after that.
 
 The plan is a line that runs from top to bottom. Each milestone is a plate, and each task a stop with its state. The line is solid where work is finished, dashed where it waits, and moves where an agent works. "NOW" says which step a worker is at, with one dot for each step. For tasks that one worker does together, this is at the first of them. Finished tasks are folded into one stop: tap it to see them. What belongs to no task, such as the planner, is above the first milestone while it runs. Tasks that a proposal would add are already there, dashed and with "+": tap one to decide about the proposal.
 
-The page changes by itself while it is open, and is up to date again after your phone was asleep. For a stopped project, it only shows the state.
+The page changes by itself while it is open, and is up to date again after your phone was asleep. For a stopped project, it only shows the state, without tasks and conversation.
 
 Do this once:
 

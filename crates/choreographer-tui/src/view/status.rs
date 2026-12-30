@@ -3,7 +3,6 @@
 use super::{
     cut, decision, draw_scrollbar, idle, model, progress, ready, sentence, state, style, wrap,
 };
-use crate::activity::short;
 use crate::app::scrollbars::Scrolled;
 use crate::app::{App, Connection, is_running, numbers_of};
 use crate::mouse::{Area, Target};
@@ -12,6 +11,7 @@ use crate::rows::{Packed, Row, pack};
 use crate::signs;
 use crate::theme::{self, Color};
 use choreographer_core::assignment::{Assignment, AssignmentState, role_of};
+use choreographer_core::doing::short;
 use choreographer_core::limits::{FIVE_HOUR, Limits, SEVEN_DAY, Window};
 use choreographer_core::needs::{self, Note};
 use choreographer_core::project::ProjectState;

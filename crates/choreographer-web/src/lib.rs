@@ -1,5 +1,6 @@
 //! Serves a page with which the user controls Choreographer from their phone, through Tailscale.
 
+mod chat;
 mod daemon;
 mod devices;
 mod guard;

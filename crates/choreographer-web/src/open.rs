@@ -1,6 +1,7 @@
 //! Keeps the projects open that the user chose on the page. New work only starts while a client
 //! has the project open, and the phone may be locked, so this does not depend on its requests.
 
+use crate::chat::{self, Chat};
 use crate::daemon;
 use crate::messages::ToPage;
 use crate::overview::{Kept, Shown};
@@ -9,11 +10,12 @@ use choreographer_core::assignment::AssignmentId;
 use choreographer_core::graph::ProposalId;
 use choreographer_core::project::{Project, ProjectId, ProjectState};
 use choreographer_core::protocol::{Command, Reply, ServerMessage};
+use std::borrow::Cow;
 use std::collections::BTreeMap;
 use std::convert::Infallible;
 use std::sync::{Arc, Condvar, Mutex};
 use std::thread;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 /// How often to look whether the daemon is back, or whether a stopped project was started.
 /// Neither sends an event.
@@ -25,8 +27,51 @@ pub struct OpenProjects(Mutex<BTreeMap<ProjectId, Arc<OpenProject>>>);
 
 /// What the pages of a project show now.
 pub struct OpenProject {
-    now: Mutex<Shown>,
+    now: Mutex<Now>,
     changed: Condvar,
+}
+
+/// The conversation is on its own, because it changes much more often than the rest. A copy costs
+/// little.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Now {
+    shown: Arc<Shown>,
+    /// Nothing if the project is not open.
+    chat: Option<Chat>,
+}
+
+impl From<ToPage> for Now {
+    fn from(first: ToPage) -> Self {
+        Self {
+            shown: Arc::new(first.into()),
+            chat: None,
+        }
+    }
+}
+
+impl Now {
+    /// The parts that a page does not have yet, if this is the last that it got.
+    pub fn new_since<'a>(
+        &'a self,
+        last: Option<&'a Self>,
+    ) -> impl Iterator<Item = Cow<'a, ToPage>> {
+        let shown = self.shown.new_since(last.map(|last| &*last.shown));
+        let had = last.and_then(|last| last.chat.as_ref());
+        let chat = self.chat.as_ref().filter(|chat| had != Some(*chat));
+        let chat = chat.map(|chat| Cow::Owned(chat.new_since(had)));
+        shown.map(Cow::Borrowed).chain(chat)
+    }
+
+    /// Whether nothing else is new than the text that the planner writes.
+    fn is_only_text(&self, last: Option<&Self>) -> bool {
+        let Some(last) = last.filter(|last| last.shown == self.shown) else {
+            return false;
+        };
+        let (Some(now), Some(last)) = (&self.chat, &last.chat) else {
+            return false;
+        };
+        now.differs_only_in_text(last)
+    }
 }
 
 impl OpenProjects {
@@ -51,24 +96,44 @@ impl OpenProjects {
 }
 
 impl OpenProject {
-    /// Waits until there is something else than `last`, but not longer than `patience`.
-    pub fn wait(&self, last: Option<&Shown>, patience: Duration) -> Shown {
-        let now = self.now.lock().unwrap();
-        let is_old = |now: &mut Shown| Some(&*now) == last;
-        let waited = self.changed.wait_timeout_while(now, patience, is_old);
-        waited.unwrap().0.clone()
+    /// Waits until there is something else than `last`, but not longer than `patience`. If only
+    /// the text that the planner writes is new, this waits until `text_from`.
+    pub fn wait(&self, last: Option<&Now>, patience: Duration, text_from: Option<Instant>) -> Now {
+        let end = Instant::now() + patience;
+        let mut now = self.now.lock().unwrap();
+        loop {
+            let until = if last == Some(&*now) {
+                end
+            } else if now.is_only_text(last) {
+                text_from.map_or(end, |from| from.min(end))
+            } else {
+                break;
+            };
+            let left = until.saturating_duration_since(Instant::now());
+            if left.is_zero() {
+                break;
+            }
+            now = self.changed.wait_timeout(now, left).unwrap().0;
+        }
+        now.clone()
     }
 
     pub fn has_work(&self, work: AssignmentId) -> bool {
-        self.now.lock().unwrap().has_work(work)
+        self.now.lock().unwrap().shown.has_work(work)
     }
 
     pub fn has_proposal(&self, proposal: ProposalId) -> bool {
-        self.now.lock().unwrap().has_proposal(proposal)
+        self.now.lock().unwrap().shown.has_proposal(proposal)
     }
 
-    fn show(&self, now: Shown) {
+    fn show(&self, now: Now) {
         *self.now.lock().unwrap() = now;
+        self.changed.notify_all();
+    }
+
+    /// The rest stays as it is.
+    fn show_chat(&self, chat: Option<Chat>) {
+        self.now.lock().unwrap().chat = chat;
         self.changed.notify_all();
     }
 
@@ -102,17 +167,27 @@ impl OpenProject {
         let Reply::Opened(opened) = daemon::request(&mut client, Command::Open { path })? else {
             return Err(daemon::unexpected());
         };
-        let mut kept = Kept::new(*opened);
+        let mut opened = *opened;
+        let mut chat = chat::Kept::new(&mut opened);
+        let mut kept = Kept::new(opened);
         on_open(kept.project());
-        self.show(kept.shown());
+        let now = |kept: &Kept, chat: &chat::Kept| Now {
+            shown: Arc::new(kept.shown()),
+            chat: chat.shown(),
+        };
+        self.show(now(&kept, &chat));
         // This drops the events from before the reply, which are already part of it.
         let (_sender, mut events) = client.split();
         loop {
             let message = events.next().map_err(|_| daemon::not_running())?;
-            if let ServerMessage::Event(event) = message
-                && kept.apply(*event)
-            {
-                self.show(kept.shown());
+            let ServerMessage::Event(event) = message else {
+                continue;
+            };
+            let is_chat_new = chat.apply(&event);
+            if kept.apply(*event) {
+                self.show(now(&kept, &chat));
+            } else if is_chat_new {
+                self.show_chat(chat.shown());
             }
         }
     }
@@ -138,7 +213,7 @@ fn may_open(state: ProjectState) -> bool {
 }
 
 /// What the page shows of a project that is not open.
-fn not_open(project: Project) -> Shown {
+fn not_open(project: Project) -> Now {
     let project = Box::new(project);
     let overview = None;
     ToPage::Project { project, overview }.into()
@@ -147,6 +222,7 @@ fn not_open(project: Project) -> Shown {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use choreographer_core::protocol::Event;
 
     #[test]
     fn only_a_stopped_project_is_not_opened() {
@@ -159,5 +235,48 @@ mod tests {
         ] {
             assert!(may_open(state), "{state}");
         }
+    }
+    #[test]
+    fn a_growing_text_sends_nothing_else_and_not_too_often() {
+        let opened = serde_json::json!({
+            "project": {
+                "id": 3, "path": "/code/shop", "state": "active", "clients": 1, "runs": 0,
+                "max_workers": 4, "planning": true, "problem": null, "mistakes": [],
+                "untrusted": [], "usage": {
+                    "total": { "micro_usd": 0, "is_minimum": false },
+                    "planner": { "micro_usd": 0, "is_minimum": false },
+                },
+            },
+            "assignments": [], "history": [], "plan": choreographer_core::protocol::Plan::default(),
+            "chat": [], "planner_read": null, "questions": [], "planner_activity": null,
+            "planner_now": null, "planner_text": "One", "limits": {}, "settings": {
+                "notifications": false, "animations": false, "models": [],
+                "approach_first": "never",
+            },
+        });
+        let mut opened = serde_json::from_value(opened).unwrap();
+        let mut chat = chat::Kept::new(&mut opened);
+        let before = Now {
+            shown: Arc::new(Kept::new(opened).shown()),
+            chat: chat.shown(),
+        };
+        let project = OpenProject {
+            now: Mutex::new(before.clone()),
+            changed: Condvar::new(),
+        };
+        let text = " two".into();
+        assert!(chat.apply(&Event::PlannerText { from: 3, text }));
+        project.show_chat(chat.shown());
+
+        // Its time is over at once, and that of everything else never.
+        let never = Duration::from_secs(3600);
+        let now = project.wait(Some(&before), never, Some(Instant::now()));
+        let parts: Vec<_> = now.new_since(Some(&before)).collect();
+        assert!(matches!(&parts[..], [part] if matches!(**part, ToPage::Conversation { .. })));
+        // Until then it waits, here for as long as its patience lasts.
+        let start = Instant::now();
+        let patience = Duration::from_millis(20);
+        project.wait(Some(&before), patience, Some(start + never));
+        assert!(start.elapsed() >= patience);
     }
 }

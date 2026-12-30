@@ -4,6 +4,7 @@
 
 import type { ComponentChildren } from "preact";
 import { useLayoutEffect, useRef } from "preact/hooks";
+import { Dots } from "./dots";
 import { follow } from "./finger";
 import { Growing, growOutOf } from "./growing";
 import { useIsKeyboardOpen } from "./keyboard";
@@ -18,7 +19,7 @@ export type Count = {
   isCurrent: boolean;
 };
 
-export type Stop = { name: string; route: Route; count?: Count };
+export type Stop = { name: string; route: Route; count?: Count; isWorking?: boolean };
 
 /** Pixels in one millisecond. A quicker finger changes the place, however short its way is. */
 const FLICK = 0.4;
@@ -212,22 +213,24 @@ export function Places({ stops, current, card, onArrive, children }: Props) {
 
 type StopProps = { stop: Stop; isCurrent: boolean; onOpen: () => void };
 
-function StopLink({ stop: { name, route, count }, isCurrent, onOpen }: StopProps) {
+function StopLink({ stop: { name, route, count, isWorking }, isCurrent, onOpen }: StopProps) {
   const open = (event: Event) => {
     event.preventDefault();
     onOpen();
   };
   const shown = !isCurrent && count && count.number > 0 ? count : undefined;
   const waits = shown && `, ${shown.number} ${shown.isCurrent ? "need you" : "needed you when last seen"}`;
+  const label = `${name}${waits || ""}${isWorking ? ", works now" : ""}`;
   return (
     <a
       class={styles.link}
       href={addressOf(route)}
       aria-current={isCurrent ? "page" : undefined}
-      aria-label={waits && `${name}${waits}`}
+      aria-label={label === name ? undefined : label}
       onClick={open}
     >
       {name}
+      {isWorking && <span class={styles.works}><Dots /></span>}
       {shown && <span class={`${styles.count} ${shown.isCurrent ? "" : styles.old}`}>{shown.number}</span>}
     </a>
   );

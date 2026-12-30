@@ -33,8 +33,14 @@ pub fn parse(source: &str) -> Vec<Block> {
     reader.open.remove(0).into_blocks()
 }
 
+/// A text that is not in Markdown.
+pub fn plain(text: String) -> Vec<Block> {
+    let content = vec![Inline::Text { text }];
+    vec![Block::Paragraph { content }]
+}
+
 /// Control characters, and those that change the direction of the text around them.
-fn is_unsafe(character: char) -> bool {
+pub fn is_unsafe(character: char) -> bool {
     character != '\n' && character.is_control()
         || matches!(character, '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}')
 }
