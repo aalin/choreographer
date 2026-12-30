@@ -83,7 +83,8 @@ const DECISIONS: (&str, &[(&str, &str)]) = (
         ),
         (
             "x",
-            "reject a proposal, or dismiss a question of the planner without an answer",
+            "reject a proposal, or finished work, whose task is then on hold until you release it with \
+             H. Or dismiss a question of the planner without an answer",
         ),
         (
             "c",
@@ -635,9 +636,13 @@ const KEYS: [(&str, &[(&str, &str)]); 14] = [
                 "Images",
                 "what a task shows its worker and reviewers. While you see the instructions of a \
                  task, a dragged file or ctrl+v adds an image. A click opens one, and so do [ or ] \
-                 and enter. Its \u{2717}, or x after [ or ], removes it, after a question",
+                 and enter. Its \u{2717}, or x after [ or ], removes it, after a question. Without a selected \
+                 image, x rejects finished work",
             ),
-            ("c", "cancel the work, or reject it when it is finished"),
+            (
+                "c",
+                "cancel the work as long as it is not finished. x rejects finished work",
+            ),
             (
                 "long title",
                 "in a low pane, the instructions start with the whole title",
@@ -718,6 +723,11 @@ const KEYS: [(&str, &[(&str, &str)]); 14] = [
             (
                 "a",
                 "approve and merge. This is not possible while there are comments",
+            ),
+            (
+                "x",
+                "reject the work, from every view. You can say why. Its branch is kept, comments are \
+                 not sent, and the task is on hold until you release it with H",
             ),
             (
                 "esc",

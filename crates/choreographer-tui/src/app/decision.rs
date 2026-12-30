@@ -20,6 +20,10 @@ pub enum Decided {
     ChangesRequested,
     Retried,
     Cancelled,
+    /// Finished work, with this many tasks of the plan.
+    WorkRejected {
+        tasks: usize,
+    },
 }
 
 /// A decision that was sent. It is shown until the user goes on.

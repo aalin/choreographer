@@ -628,6 +628,10 @@ fn form_title(app: &App, form: &Form) -> String {
             format!(" What has to be different in {name}? ")
         }
         Purpose::Rejection { .. } => " Why not? The planner reads your comment ".into(),
+        Purpose::RejectWork { assignment } => {
+            let name = app.name(*assignment);
+            format!(" Why reject {name}? This may stay empty ")
+        }
         Purpose::Hold { task } => {
             format!(" Why put task {} on hold? This may stay empty ", task.0)
         }
@@ -772,7 +776,8 @@ fn form_color(form: &Form) -> theme::Color {
         Purpose::Answer { .. }
         | Purpose::Changes { .. }
         | Purpose::Approach { .. }
-        | Purpose::Rejection { .. } => theme::NEEDS_YOU,
+        | Purpose::Rejection { .. }
+        | Purpose::RejectWork { .. } => theme::NEEDS_YOU,
         _ => theme::ACCENT,
     }
 }
@@ -844,9 +849,16 @@ fn notes(app: &App) -> Vec<Note> {
     };
     let mut notes = Vec::new();
     if app.shows_details() {
+        if let Some(form) = app.unsent_rejection() {
+            let mut note = note("reason to reject", form, 'x');
+            note.target = Target::Reject;
+            notes.push(note);
+        }
         if let Some(reviewing) = app.reviewing() {
             for form in app.unsent_about(reviewing.review.assignment) {
                 notes.push(match &form.purpose {
+                    // Its note is the same in all views.
+                    Purpose::RejectWork { .. } => continue,
                     Purpose::Comment { row, place, .. } => {
                         let what = format!("comment on {place}");
                         let mut note = note(&what, form, 'c');
@@ -1140,6 +1152,7 @@ fn form_hints(app: &App, form: &Form) -> Vec<Hint> {
         Purpose::Title => "continue",
         Purpose::Hold { .. } => "put on hold",
         Purpose::Pause { .. } => "pause",
+        Purpose::RejectWork { .. } => "reject",
         Purpose::Comment { .. } => "add",
         _ => "send",
     };
@@ -1359,9 +1372,8 @@ fn work_hints(app: &App) -> Vec<Hint> {
                     vec![("a", "answer"), ("c", "cancel")]
                 }
                 Some(AssignmentState::InReview) if app.has_read_changes() => {
-                    vec![("enter", "review"), ("c", "reject")]
+                    vec![("enter", "review")]
                 }
-                Some(AssignmentState::InReview) => vec![("c", "reject")],
                 Some(
                     AssignmentState::Queued
                     | AssignmentState::Running

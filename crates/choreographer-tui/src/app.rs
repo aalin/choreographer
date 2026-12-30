@@ -19,6 +19,7 @@ mod pause;
 pub mod place;
 pub mod pointer;
 pub mod ready;
+mod reject;
 pub mod related;
 pub mod scrollbars;
 pub mod sent;
@@ -1173,6 +1174,9 @@ impl App {
             }
             return Some(Vec::new());
         }
+        if self.reject_key(key) {
+            return Some(Vec::new());
+        }
         let view = self.view();
         if view == View::Review {
             return (self.wide_key(key) || self.review_key(key)).then(Vec::new);
@@ -1221,7 +1225,7 @@ impl App {
             return true;
         }
         let has_focus = self.panes.focused() == Pane::Details;
-        let has_draft = self.unsent_about(work).next().is_some();
+        let has_draft = self.unsent_before_approval(work).next().is_some();
         let Some(reviewing) = self.reviews.get_mut(&work) else {
             return false;
         };
@@ -1482,6 +1486,11 @@ impl App {
                 }
             }
             Purpose::Pause { assignment } => self.pause_over(*assignment),
+            Purpose::RejectWork { assignment } => {
+                let work = work(assignment);
+                let waits = work.is_some_and(|work| work.state == AssignmentState::InReview);
+                (!waits).then(|| work.map_or(DECIDED, not_waiting))
+            }
             Purpose::Rejection { proposal } => {
                 let mut proposals = self.plan.proposals.iter();
                 let waits = proposals.any(|waiting| waiting.id == *proposal);
@@ -1920,6 +1929,7 @@ impl App {
             | Target::Preview(_)
             | Target::Newest
             | Target::Trust
+            | Target::Reject
             | Target::Scrollbar(_)
             | Target::Toggle(_) => {}
         }
@@ -1928,6 +1938,7 @@ impl App {
             Target::Choice(spot) => return self.choice_click(spot),
             Target::Model(row) => return self.click_model(row),
             Target::Image(index) => self.remove_draft(index),
+            Target::Reject => self.reject(),
             Target::Preview(index) => return self.open_draft(index),
             Target::Pane(pane) => self.panes.focus(pane),
             Target::Toggle(pane) => self.toggle_pane(pane),
@@ -2677,6 +2688,7 @@ impl App {
                 });
                 self.decided(Decided::Rejected, Target::Proposal(proposal), sent)
             }
+            Purpose::RejectWork { assignment } => self.send_rejection(assignment, text),
             Purpose::Hold { task } => self.send(|path| Command::HoldTask {
                 path,
                 task,

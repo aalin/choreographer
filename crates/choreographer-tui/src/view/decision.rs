@@ -35,11 +35,27 @@ struct Answer {
     key: &'static str,
     text: String,
     look: Look,
+    /// What a click does.
+    target: Option<Target>,
 }
 
 fn answer(key: &'static str, text: impl Into<String>, look: Look) -> Answer {
     let text = text.into();
-    Answer { key, text, look }
+    let target = self::key(key).map(Target::Key);
+    Answer {
+        key,
+        text,
+        look,
+        target,
+    }
+}
+
+/// The last answer about finished work. A click never means a selected image, like the key does.
+fn reject() -> Answer {
+    Answer {
+        target: Some(Target::Reject),
+        ..answer("x", "Reject", Look::Drops)
+    }
 }
 
 /// Everything that the place says.
@@ -361,6 +377,10 @@ fn writing(app: &App, decision: &Decision) -> Place {
             "Write in the box below why you pause this work. It may stay empty.",
             "Write below why you pause this.",
         ),
+        Some(Purpose::RejectWork { .. }) => place.task(
+            "Write in the box below why you reject this work. It may stay empty.",
+            "Write below why you reject this.",
+        ),
         Some(Purpose::Rejection { .. }) => place.task(
             "Write in the box below why you reject this. It may stay empty.",
             "Write below why you reject this.",
@@ -411,6 +431,13 @@ fn decided(app: &App, after: &After) -> Place {
         Decided::ChangesRequested => "Sent. The worker makes the changes.",
         Decided::Retried => "It is tried again when a worker is free.",
         Decided::Cancelled => "Cancelled. Its branch is kept.",
+        Decided::WorkRejected { tasks: 0 } => "Rejected. Its branch is kept.",
+        Decided::WorkRejected { tasks: 1 } => {
+            "Rejected. The task is on hold until you release it with H."
+        }
+        Decided::WorkRejected { .. } => {
+            "Rejected. Its tasks are on hold until you release each of them with H."
+        }
     };
     let mut place = Place::new(theme::DONE);
     place.notes.push((text.into(), theme::DONE));
@@ -589,7 +616,10 @@ fn about_review(app: &App, id: AssignmentId, place: &mut Place) {
     let Some(reviewing) = app.reviews.get(&id) else {
         let (text, button) = if app.view() == View::Review {
             place.task(
-                format!("{name} is finished. You can decide as soon as you see the changes."),
+                format!(
+                    "{name} is finished. You can approve it or ask for changes as soon as you see \
+                     them."
+                ),
                 "",
             );
             ("The changes are still being read.", "Read them again")
@@ -598,10 +628,13 @@ fn about_review(app: &App, id: AssignmentId, place: &mut Place) {
                 format!("{name} is finished. Look at the changes first."),
                 "",
             );
-            ("You can decide when you see them.", "Look at the changes")
+            (
+                "Before you have seen them, you can only reject the work.",
+                "Look at the changes",
+            )
         };
         place.notes.push((text.into(), theme::WARNING));
-        place.answers = vec![answer("enter", button, Look::Likely)];
+        place.answers = vec![answer("enter", button, Look::Likely), reject()];
         return;
     };
     let failed = reviewing.failed_checks();
@@ -616,24 +649,27 @@ fn about_review(app: &App, id: AssignmentId, place: &mut Place) {
         place.notes.push((text, theme::FAILED));
     }
     let comments = reviewing.comments.len();
-    if comments > 0 || app.unsent_about(id).next().is_some() {
+    if comments > 0 || app.unsent_before_approval(id).next().is_some() {
         // An approval would drop them.
         place.task(
             format!("{name} is finished. Send your comments to the worker."),
             "Send your comments.",
         );
         let text = if comments > 0 {
-            "You cannot approve while there are comments."
+            "You cannot approve while there are comments. Rejecting does not send them."
         } else {
-            "You cannot approve while you have unsent text."
+            "You cannot approve while you have unsent text. Rejecting does not send it."
         };
         place.notes.push((text.into(), theme::WARNING));
-        place.answers = vec![answer("r", "Request changes", Look::Likely)];
+        place.answers = vec![answer("r", "Request changes", Look::Likely), reject()];
         return;
     }
     place.task(
-        format!("{name} is finished. Look at the changes, then approve them or ask for changes."),
-        "Approve the changes, or ask for others.",
+        format!(
+            "{name} is finished. Look at the changes, then approve them, ask for others or reject \
+             the work."
+        ),
+        "Approve, ask for changes, or reject.",
     );
     place.answers = if failed > 0 {
         vec![
@@ -646,6 +682,7 @@ fn about_review(app: &App, id: AssignmentId, place: &mut Place) {
             answer("r", "Request changes", Look::Plain),
         ]
     };
+    place.answers.push(reject());
 }
 
 /// A place whose texts are wrapped.
@@ -657,8 +694,8 @@ pub struct Arranged {
     /// Not all of the title fits.
     pub is_cut: bool,
     text: Vec<(String, Color, bool)>,
-    /// The rows with their buttons: the key and the button.
-    buttons: Vec<Vec<(&'static str, Vec<Span<'static>>)>>,
+    /// The rows with their buttons: what a click does, and the button.
+    buttons: Vec<Vec<(Option<Target>, Vec<Span<'static>>)>>,
     /// Large buttons have an edge above and below.
     is_large: bool,
     /// What it is about, so that no click for something else hits a button.
@@ -688,11 +725,11 @@ pub fn arrange(place: &Place, width: u16, most: u16, room: u16) -> Arranged {
             match rows.last_mut() {
                 Some(row) if used + 1 + size <= width => {
                     used += 1 + size;
-                    row.push((one.key, button));
+                    row.push((one.target, button));
                 }
                 _ => {
                     used = size;
-                    rows.push(vec![(one.key, button)]);
+                    rows.push(vec![(one.target, button)]);
                 }
             }
         }
@@ -706,7 +743,7 @@ pub fn arrange(place: &Place, width: u16, most: u16, room: u16) -> Arranged {
         let share = (width + 1) / place.answers.len();
         let buttons = place.answers.iter().map(|one| {
             let text = cut(&one.text, share.saturating_sub(one.key.len() + 4));
-            (one.key, style::answer(one.key, &text, one.look, 0))
+            (one.target, style::answer(one.key, &text, one.look, 0))
         });
         small = vec![buttons.collect()];
     }
@@ -791,7 +828,7 @@ pub fn draw(frame: &mut Frame<'_>, app: &App, place: &Arranged, area: Rect) {
             frame.render_widget(Line::from(bar()), *line);
         }
         let mut x = area.x + 1;
-        for (name, button) in buttons {
+        for (target, button) in buttons {
             let width = style::width(button);
             for (index, line) in lines.iter().enumerate() {
                 let part = Rect::new(x, line.y, width, 1).intersection(*line);
@@ -807,9 +844,9 @@ pub fn draw(frame: &mut Frame<'_>, app: &App, place: &Arranged, area: Rect) {
                     let edge = edge.repeat(part.width.into()).fg(color);
                     frame.render_widget(Line::from(edge), part);
                 }
-                if let Some(key) = key(name) {
+                if let Some(target) = target {
                     let mut hits = app.hits.borrow_mut();
-                    hits.add_decision(part, Target::Key(key), &place.about);
+                    hits.add_decision(part, *target, &place.about);
                 }
             }
             x += width + 1;
