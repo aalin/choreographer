@@ -126,7 +126,8 @@ pub fn events(event: &Value, calls: &mut Calls) -> Vec<AgentEvent> {
             let blocks = blocks.filter_map(|one| block(one, origin, calls));
             let size = context_size(&message["usage"]).filter(|_| origin.parent.is_none());
             let tokens = step_tokens(message);
-            let known = model.into_iter().chain(size).chain(tokens);
+            let step = step_id(message).filter(|_| origin.parent.is_none());
+            let known = model.into_iter().chain(size).chain(step).chain(tokens);
             known.chain(blocks).collect()
         }
         // The results of tools. What else is in it was not written by the user.
@@ -206,6 +207,12 @@ fn model(name: &str) -> Option<&str> {
 
 fn model_event(name: &Value) -> Option<AgentEvent> {
     Some(AgentEvent::Model(model(name.as_str()?)?.to_owned()))
+}
+
+/// A message that a model wrote, and not Claude Code itself.
+fn step_id(message: &Value) -> Option<AgentEvent> {
+    model(message["model"].as_str()?)?;
+    Some(AgentEvent::Step(message["id"].as_str()?.to_owned()))
 }
 
 /// The tokens of one step. The output is not final, and usually too low.

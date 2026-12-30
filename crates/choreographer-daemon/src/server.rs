@@ -607,6 +607,10 @@ impl State {
                 let project = self.locate(&path)?;
                 Ok(Reply::Plan(Box::new(self.plan(project.id)?)))
             }
+            Command::ReadUsage { path } => {
+                let project = self.locate(&path)?.id;
+                Ok(Reply::Usage(Box::new(self.store.spending(project)?)))
+            }
             Command::Search { path, text } => {
                 let hits = self.store.search(self.locate(&path)?.id, &text)?;
                 Ok(Reply::Hits { text, hits })
@@ -1745,6 +1749,31 @@ pub(crate) mod tests {
         assert_eq!((max_workers, problem), (7, None));
         assert!(mistakes[0].contains("config.toml") && mistakes[0].contains("max_worker"));
         assert_eq!(reload(valid), (7, vec![], None));
+    }
+
+    #[test]
+    fn clients_can_read_what_tokens_were_used_for() {
+        let temp = tempfile::tempdir().unwrap();
+        let (_, mut state) = state(temp.path());
+        let project = state.store.project_at(temp.path()).unwrap().id;
+        let read = |state: &mut State| {
+            let path = temp.path().to_owned();
+            match state.execute(1, Command::ReadUsage { path }).unwrap() {
+                Reply::Usage(spending) => *spending,
+                other => panic!("unexpected reply: {other:?}"),
+            }
+        };
+        assert_eq!(read(&mut state), Default::default(), "nothing has run");
+        state.store.add_task(project, "Unused", "x").unwrap();
+        let id = state.store.add_task(project, "Task", "x").unwrap();
+        let task = state.store.assignment(id).unwrap().tasks[0].id;
+        let kind = choreographer_core::usage::RunKind::Work;
+        state.store.start_run(id, kind).unwrap();
+        let spending = read(&mut state);
+        assert_eq!(spending.runs.len(), 1);
+        assert_eq!(spending.runs[0].tasks, [task]);
+        assert_eq!(spending.titles, [(task, "Task".to_owned())]);
+        assert_eq!(spending.left_out, 0);
     }
 
     #[test]

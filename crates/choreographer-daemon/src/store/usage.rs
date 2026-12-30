@@ -7,10 +7,15 @@ use choreographer_core::assignment::{AssignmentId, Member};
 use choreographer_core::graph::TaskId;
 use choreographer_core::project::ProjectId;
 use choreographer_core::usage::{
-    Cost, ModelTokens, ProjectUsage, Purpose, RunKind, RunTokens, RunUsage, TokenRun, Tokens,
+    Cost, ModelTokens, ProjectUsage, Purpose, RunKind, RunTokens, RunUsage, Spending, TokenRun,
+    Tokens,
 };
 use rusqlite::{OptionalExtension, params};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
+
+/// More runs are not sent to clients. A run takes about 350 bytes, so all of them are below the
+/// 4 MB that the output of a run can have, too.
+const MAX_RUNS: usize = 10_000;
 
 /// A run, and its assignment unless it is a turn of the planner.
 type OwnedRun = (Option<AssignmentId>, RunUsage);
@@ -121,19 +126,42 @@ impl Store {
             }
         }
         transaction.execute(
-            "UPDATE runs SET largest_context = ?2, has_counted = 1 WHERE id = ?1",
-            params![run.0, counted.largest_context.map(number)],
+            "UPDATE runs SET largest_context = ?2, steps = ?3, has_counted = 1, has_steps = 1
+             WHERE id = ?1",
+            params![
+                run.0,
+                counted.largest_context.map(number),
+                counted.steps().map(number),
+            ],
         )?;
         transaction.commit()?;
         Ok(())
     }
 
-    /// Ended runs of agents whose output was not searched for tokens yet, oldest first.
-    pub fn uncounted_runs(&self) -> Result<Vec<RunId>> {
-        let sql = "SELECT id FROM runs WHERE has_counted = 0 AND ended_at IS NOT NULL
+    /// Records the steps of a run whose tokens are already stored.
+    pub fn set_steps(&mut self, run: RunId, steps: Option<u64>) -> Result<()> {
+        let steps = steps.map(|steps| i64::try_from(steps).unwrap_or(i64::MAX));
+        let sql = "UPDATE runs SET steps = ?2, has_steps = 1 WHERE id = ?1";
+        self.db.execute(sql, params![run.0, steps])?;
+        Ok(())
+    }
+
+    /// Makes all runs like those from before steps were counted, and changes the output of one.
+    #[cfg(test)]
+    pub fn before_steps(&mut self, run: RunId, output: i64) {
+        let sql = "UPDATE runs SET steps = NULL, has_steps = 0";
+        self.db.execute(sql, []).unwrap();
+        let sql = "UPDATE tokens SET output = ?2 WHERE run_id = ?1";
+        self.db.execute(sql, params![run.0, output]).unwrap();
+    }
+
+    /// Ended runs of agents whose output was not searched for tokens or steps yet, oldest first,
+    /// and whether their tokens are stored.
+    pub fn uncounted_runs(&self) -> Result<Vec<(RunId, bool)>> {
+        let sql = "SELECT id, has_counted FROM runs WHERE has_steps = 0 AND ended_at IS NOT NULL
                    AND session IS NOT NULL ORDER BY id";
         let mut query = self.db.prepare(sql)?;
-        let runs = query.query_map([], |row| Ok(RunId(row.get(0)?)))?;
+        let runs = query.query_map([], |row| Ok((RunId(row.get(0)?), row.get(1)?)))?;
         Ok(runs.collect::<rusqlite::Result<_>>()?)
     }
 
@@ -143,7 +171,8 @@ impl Store {
         let mut reported = self.reported_tokens(project)?;
         let mut query = self.db.prepare(
             "SELECT r.id, r.kind, r.is_handover, r.planner_of IS NOT NULL, r.session, a.for_task,
-                 r.started_at, r.ended_at, r.model, r.largest_context, a.members
+                 r.started_at, r.ended_at, r.model, r.largest_context, a.members,
+                 r.steps
              FROM runs r LEFT JOIN assignments a ON a.id = r.assignment_id
              WHERE a.project_id = ?1 OR r.planner_of = ?1 ORDER BY r.id",
         )?;
@@ -169,6 +198,7 @@ impl Store {
                 }
             };
             let context: Option<i64> = row.get(9)?;
+            let steps: Option<i64> = row.get(11)?;
             let members: Option<String> = row.get(10)?;
             let members: Vec<Member> = members.map_or(Ok(Vec::new()), |json| from_json(&json))?;
             let task: Option<i64> = row.get(5)?;
@@ -183,9 +213,28 @@ impl Store {
                 model: row.get(8)?,
                 tokens,
                 largest_context: context.map(|size| size as u64),
+                steps: steps.map(|steps| steps as u64),
             });
         }
         Ok(runs)
+    }
+
+    /// The newest runs of a project with their tokens, and the titles of their tasks.
+    pub fn spending(&self, project: ProjectId) -> Result<Spending> {
+        let mut runs = self.token_runs(project)?;
+        let left_out = runs.len().saturating_sub(MAX_RUNS);
+        runs.drain(..left_out);
+        let used: HashSet<_> = runs.iter().flat_map(|run| &run.tasks).collect();
+        let sql = "SELECT id, title FROM tasks WHERE project_id = ?1 ORDER BY id";
+        let mut query = self.db.prepare(sql)?;
+        let titles = query.query_map([project.0], |row| Ok((TaskId(row.get(0)?), row.get(1)?)))?;
+        let mut titles = titles.collect::<rusqlite::Result<Vec<_>>>()?;
+        titles.retain(|(task, _)| used.contains(task));
+        Ok(Spending {
+            runs,
+            titles,
+            left_out,
+        })
     }
 
     /// What the agents of a project reported, by the ID of the run.
@@ -361,6 +410,34 @@ mod tests {
             let usage = self.store.project_usage(self.project).unwrap();
             (usage.total.to_string(), usage.planner.to_string())
         }
+    }
+
+    #[test]
+    fn the_most_runs_fit_into_a_message() {
+        let model = ModelTokens {
+            model: Some("claude-sonnet-5-6".into()),
+            tokens: Tokens {
+                input: 10_000,
+                cache_write: 1_000_000,
+                cache_read: 100_000_000,
+                output: 100_000,
+            },
+        };
+        let run = TokenRun {
+            purpose: Purpose::Planning,
+            tasks: vec![TaskId(1000)],
+            started_at: 1_800_000_000_000,
+            ended_at: Some(1_800_000_000_000),
+            model: Some("claude-sonnet-5-6".into()),
+            tokens: RunTokens::Known {
+                models: vec![model],
+                is_incomplete: false,
+            },
+            largest_context: Some(200_000),
+            steps: Some(100),
+        };
+        let size = serde_json::to_string(&run).unwrap().len();
+        assert!(size * MAX_RUNS < 4_000_000, "{size}");
     }
 
     #[test]

@@ -15,6 +15,7 @@ What a contributor can trip over. The linked records and code comments have the 
 - **A whole message of the planner can be incomplete.** After an interruption, Claude reports the text so far like any other message, and says only in the next `message_delta` that it is cut off. See [decision 1](decisions/0001-controlling-claude.md).
 - **Tokens are sums over the session**, in `modelUsage` of Claude's `result` and in `usage` of Codex's `turn.completed`. The `usage` of a `result` is only about its turn. A sum can also start from zero again.
 - **Claude repeats steps.** Several `assistant` events can have the same `message.id` and the same `usage`, whose `output_tokens` are too low. Models can have `[1m]` at the end in one place and not in another.
+- **`num_turns` of a `result` is not the number of steps.** A run with 18 steps and 42 calls of tools reported 43. So the different `message.id` of the main agent are counted. Codex reports no steps.
 - **A killed Claude may lose its tokens.** The next sum of the session does not always include them, so `store/usage.rs` compares it with the steps.
 - **The input of Codex includes cached tokens**, both read and written. With Claude they are separate. A failed turn reports nothing, and one without an answer of the model reports zeros. See [decision 2](decisions/0002-controlling-codex.md).
 - **Silence counts as inactivity.** A long test run gives no output, so `idle_minutes` must be longer than that.

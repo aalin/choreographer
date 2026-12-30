@@ -4,6 +4,8 @@ use super::*;
 
 /// The contrast that a text needs, see the Web Content Accessibility Guidelines.
 pub const ENOUGH: f64 = 4.5;
+/// The contrast that a shape of a chart needs, from the same guidelines.
+pub const VISIBLE: f64 = 3.0;
 /// How much a color changes at once.
 const STEP: f32 = 0.02;
 
@@ -58,6 +60,7 @@ pub fn pairs() -> Vec<(Color, Color)> {
     add(&[SELECTION], &[INVERSE]);
     add(&[ON_HOLD_BAND], &[ON_HOLD]);
     add(&[PLACE_BAND], &[PLACE]);
+    add(&TILES.map(|(_, behind)| behind), &[TEXT, NUMBER, HEADING]);
     add(&[NEXT_BAND], &[NEXT]);
     add(&[WORKING_BAND], &[WORKING]);
     add(&[NEEDS_YOU_BAND], &[NEEDS_YOU]);
@@ -102,14 +105,24 @@ pub fn pairs() -> Vec<(Color, Color)> {
     pairs
 }
 
-/// Moves each text that is too weak towards `strong`, which is black or white, until it is readable
+/// The shapes of the charts and what is behind them, as names.
+pub fn shapes() -> Vec<(Color, Color)> {
+    let tokens = [NEW_CONTEXT, OUTPUT, CACHED];
+    let edges = TILES.map(|(edge, _)| edge);
+    let all = tokens.into_iter().chain(KINDS).chain(edges);
+    all.map(|shape| (shape, PANE)).collect()
+}
+
+/// Moves each text or shape that is too weak towards `strong`, which is black or white, until it is readable
 /// on all of its backgrounds. The text on a strong color stays, and that color moves instead.
 pub fn improve(colors: &mut [Color], strong: Color) {
     let number = |name| match name {
         Color::Indexed(number) => usize::from(number),
         _ => unreachable!("{name:?} is no name"),
     };
-    for (text, background) in pairs() {
+    let texts = pairs().into_iter().map(|pair| (pair, ENOUGH));
+    let shapes = shapes().into_iter().map(|pair| (pair, VISIBLE));
+    for ((text, background), enough) in texts.chain(shapes) {
         let (text, background) = (number(text), number(background));
         let moving = match text == number(INVERSE) {
             true => background,
@@ -117,7 +130,7 @@ pub fn improve(colors: &mut [Color], strong: Color) {
         };
         let mut part = 0.0;
         let start = colors[moving];
-        while contrast(colors[text], colors[background]) < ENOUGH && part < 1.0 {
+        while contrast(colors[text], colors[background]) < enough && part < 1.0 {
             part += STEP;
             colors[moving] = mix(start, strong, part);
         }

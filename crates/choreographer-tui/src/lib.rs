@@ -39,6 +39,7 @@ mod signs;
 mod slide;
 mod so_far;
 mod theme;
+mod usage;
 mod view;
 #[cfg(test)]
 mod walk;
@@ -360,6 +361,7 @@ fn run_in(paths: &Paths, client: Client, mut app: App, notifier: &mut Notifier) 
                     let stops = matches!(command, Command::Stop { .. });
                     let tells = matches!(command, Command::Tell { .. });
                     let moves = matches!(command, Command::MoveTask { .. });
+                    let reads_usage = matches!(command, Command::ReadUsage { .. });
                     // A failure here also ends the listening thread, which reports it.
                     let sent = sender.as_mut().and_then(|sender| sender.send(command).ok());
                     if stops {
@@ -370,6 +372,9 @@ fn run_in(paths: &Paths, client: Client, mut app: App, notifier: &mut Notifier) 
                     }
                     if moves {
                         app.move_requested(sent);
+                    }
+                    if reads_usage {
+                        app.spent.requested(sent);
                     }
                 }
                 Action::Open(address) => {

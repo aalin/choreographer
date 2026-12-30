@@ -40,7 +40,7 @@ impl App {
 
     /// Handles the keys for links. Returns nothing if the key does what it always does.
     pub(super) fn link_key(&mut self, key: KeyEvent) -> Option<Vec<Action>> {
-        if self.board.is_open() {
+        if self.covers_panes() {
             return None;
         }
         if key.code == KeyCode::Char('L') {

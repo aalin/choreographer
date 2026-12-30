@@ -224,6 +224,19 @@ pub struct TokenRun {
     pub tokens: RunTokens,
     /// How large the context of the main agent became, in tokens. Codex does not report it.
     pub largest_context: Option<u64>,
+    /// How often the main agent called the model. Codex does not report it.
+    pub steps: Option<u64>,
+}
+
+/// What the agents of a project used, for clients that show it.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Spending {
+    /// Oldest first.
+    pub runs: Vec<TokenRun>,
+    /// The titles of their tasks, also of those that are not in the plan any more.
+    pub titles: Vec<(TaskId, String)>,
+    /// How many older runs are missing, because a message has a limit.
+    pub left_out: usize,
 }
 
 #[cfg(test)]

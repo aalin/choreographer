@@ -226,12 +226,16 @@ fn states() -> Vec<(State, &'static str)> {
     ]
 }
 
-const KEYS: [(&str, &[(&str, &str)]); 11] = [
+const KEYS: [(&str, &[(&str, &str)]); 12] = [
     (
         "Everywhere",
         &[
             ("o", "go to what needs a decision"),
             ("b", "show all tasks as a board, or go back to the panes"),
+            (
+                "u",
+                "show what tokens were used for, or go back to the panes",
+            ),
             (
                 "/",
                 "find a task by its number, words of its title or description, or a state such as \
@@ -373,6 +377,48 @@ const KEYS: [(&str, &[(&str, &str)]); 11] = [
                 "the same with the selected card, by one place",
             ),
             ("b, esc", "close the board"),
+        ],
+    ),
+    (
+        "What tokens were used for",
+        &[
+            (
+                "new context",
+                "what the agents read for the first time. Together with the output, it decides \
+                 about the bars and the order",
+            ),
+            ("output", "what the agents wrote, including their thoughts"),
+            (
+                "cached",
+                "what they read again, which costs much less but is much more. c adds it to the \
+                 charts",
+            ),
+            (
+                "steps",
+                "how often the agent called its model. It reads everything again each time, so \
+                 many steps mean many cached tokens. Codex does not report them",
+            ),
+            (
+                "\u{2265}",
+                "at least this, because some runs were cut off, go on or reported nothing",
+            ),
+            ("d, w, a", "today, the last 7 days, or everything"),
+            ("s", "switch between tasks and milestones"),
+            (
+                "g",
+                "switch between the list and the map, in which each task is as large as its share",
+            ),
+            (
+                "[ or ]",
+                "choose a column of the chart to see its exact numbers. In the list, \u{2190} \
+                 \u{2192} do the same. A click does, too",
+            ),
+            (
+                "enter",
+                "show the tasks of a milestone, the runs of a task or of the planner, and from \
+                 there the task itself. A click does the same",
+            ),
+            ("esc", "back, and at last close the view"),
         ],
     ),
     (

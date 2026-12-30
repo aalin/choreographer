@@ -25,11 +25,11 @@ All are in `crates/`.
 
 `App` in `app.rs` has the state and reacts, without terminal or network. `view.rs` draws it. `lib.rs` connects both to the terminal and the daemon, and carries out each `Action`.
 
-- **Key:** `App::key` in `app.rs`, or what it calls: `decide` (answers to what needs the user), `review_key`, `board_key`. Keys of a text box are in `form.rs` and `editor.rs`. The hints at the bottom come from `hints`, `pane_hints`, `details_hints`, `work_hints` and `form_hints` in `view.rs`.
+- **Key:** `App::key` in `app.rs`, or what it calls: `decide` (answers for agents), `review_key`, `board_key`, `usage_key`. Keys of text boxes are in `form.rs` and `editor.rs`. The hints at the bottom come from `hints`, `pane_hints`, `details_hints`, `work_hints` and `form_hints` in `view.rs`.
 - **Button:** draw it with the styles in `view/style.rs` and record its place with `app.hits.borrow_mut().add(area, Target::...)`. `Target` is in `mouse.rs`, and `App::activate` does what a click means. `Target::Key` does the same as a key.
 - **Question before an action:** `Confirm` and `App::confirmed` in `app.rs`, drawn by `view/decision.rs`.
 - **View in the middle pane:** `View` with `View::name`, `App::views` and `App::show_view` in `app.rs`, then `draw_details` in `view/details.rs`. Search for `View::SoFar` to see every place that a view needs.
-- **Other parts of the screen:** `view/status.rs` (top), `view/plan.rs` (list of tasks), `view/chat.rs` (conversation), `view/board.rs`, `view/graph.rs`, `view/review.rs`, `view/output.rs`, `view/find.rs` (search). The state of most is in a module of the same or a similar name next to `view.rs` or in `app/`.
+- **Other parts of the screen:** `view/status.rs` (top), `view/plan.rs` (list of tasks), `view/chat.rs` (conversation), `view/board.rs`, `view/usage.rs` (tokens), `view/graph.rs`, `view/review.rs`, `view/output.rs`, `view/find.rs` (search). The state of most is in a module with a similar name next to `view.rs` or in `app/`.
 - **Names and symbols of states:** `view/state.rs`. **Text boxes:** `Purpose` in `form.rs` and `App::submit`.
 - **Colors:** `theme.rs`. Themes: `theme/`, `app/themes.rs`, `view/themes.rs`. **Help:** `view/help.rs`. **Movement:** `animation.rs`, with `slide.rs` (panes), `glide.rs` (cards of the board), `appearing.rs` (new messages), `bars.rs`, `signs.rs` (running agents) and `pulse.rs`. **Markdown:** `markdown.rs`. **Previews of images:** `previews.rs` and `graphics.rs`.
 - **What arrives from the daemon:** `App::event` for events, `App::response` for replies.
@@ -57,7 +57,7 @@ A new kind of change to the plan is an `Edit` in the core's `graph.rs`, which al
 - **Git:** `worktree.rs` (worktrees, diffs, merging), `commits.rs` (messages), `promote.rs` (from the integration branch to main).
 - **Database:** `store.rs` and `store/`. For a change of the schema, add an entry at the end of `MIGRATIONS`. Never change an existing one.
 - **Settings:** `GlobalConfig` and `ProjectConfig` in `config.rs`. What the TUI needs of them goes through `ClientSettings` in `protocol.rs`. README, "Settings", lists all of them.
-- **Tokens of runs:** `tokens.rs` reads them from the output, also of earlier runs, and `store/usage.rs` finds what each run used.
+- **Tokens and steps of runs:** `tokens.rs` reads them from the output, and `store/usage.rs` finds what each run used.
 - **Turns for heavy commands:** `turns.rs`.
 
 ## Rules

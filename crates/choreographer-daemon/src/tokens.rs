@@ -71,6 +71,8 @@ pub struct Counted {
     open: HashMap<String, (String, Tokens)>,
     /// The messages in `before`.
     known: HashSet<String>,
+    /// The messages of the main agent.
+    steps: HashSet<String>,
     pub largest_context: Option<u64>,
 }
 
@@ -79,6 +81,9 @@ impl Counted {
         match event {
             AgentEvent::ContextSize(size) => {
                 self.largest_context = self.largest_context.max(Some(*size));
+            }
+            AgentEvent::Step(message) => {
+                self.steps.insert(message.clone());
             }
             AgentEvent::StepTokens {
                 message,
@@ -107,6 +112,11 @@ impl Counted {
         after
     }
 
+    /// How often the main agent called the model, if the output says it.
+    pub fn steps(&self) -> Option<u64> {
+        (!self.steps.is_empty()).then_some(self.steps.len() as u64)
+    }
+
     fn is_empty(&self) -> bool {
         self.session.is_empty() && self.open.is_empty()
     }
@@ -127,7 +137,8 @@ fn read(file: &Path, run: RunId) -> std::io::Result<Counted> {
 }
 
 impl Server {
-    /// Fills in the tokens of runs that ended before they were counted, or whose daemon crashed.
+    /// Fills in the tokens and steps of runs that ended before they were counted, or whose daemon
+    /// crashed. Tokens that are already stored stay as they are.
     /// Each run is stored on its own, so this can go on after an interruption.
     pub(crate) fn count_earlier_runs(&self) {
         match self.count_earlier() {
@@ -141,7 +152,7 @@ impl Server {
     fn count_earlier(&self) -> Result<(usize, usize)> {
         let runs = self.state().store.uncounted_runs()?;
         let (mut filled, mut unknown) = (0, 0);
-        for run in runs {
+        for (run, has_tokens) in runs {
             let file = self.paths.runs().join(run.0.to_string()).join(OUTPUT);
             // Nobody has to wait for this, because the state is not locked meanwhile.
             let counted = read(&file, run).unwrap_or_else(|error| {
@@ -150,6 +161,10 @@ impl Server {
                 }
                 Counted::default()
             });
+            if has_tokens {
+                self.state().store.set_steps(run, counted.steps())?;
+                continue;
+            }
             self.state().store.set_tokens(run, &counted)?;
             if counted.is_empty() {
                 unknown += 1;
@@ -344,6 +359,44 @@ mod tests {
         runs.server.count_earlier().unwrap();
         assert_eq!(runs.shown(), ["a [3, 60, 2050, 34], b [9000, 0, 0, 10]+"]);
         assert_eq!(runs.all()[0].largest_context, Some(1061));
+    }
+
+    #[test]
+    fn steps_are_the_messages_of_the_main_agent() {
+        let numbers = [2, 50, 1000, 3];
+        let synthetic = step("m9", None, "<synthetic>", [0; 4]);
+        let lines = [
+            step("m1", None, "a", numbers),
+            step("m1", None, "a", numbers),
+            step("m2", Some("toolu_1"), "b", numbers),
+            step("m3", None, "a", numbers),
+            synthetic,
+            result(&[("a", [4, 100, 2000, 30])]),
+        ];
+        let runs = Runs::new();
+        let output = lines.join("\n");
+        let first = runs.add("one", Some(output.as_bytes()));
+        runs.add("two", Some(codex(100, 40, 50, 10).as_bytes()));
+        runs.server.count_earlier().unwrap();
+        let steps = |runs: &Runs| runs.all().iter().map(|run| run.steps).collect::<Vec<_>>();
+        assert_eq!(steps(&runs), [Some(2), None]);
+
+        // Its tokens were stored before steps were counted, and differ from the output now.
+        let shown = |runs: &Runs| runs.shown()[0].clone();
+        runs.server.state().store.before_steps(first, 77);
+        let before = shown(&runs);
+        assert!(before.contains("77"), "{before}");
+        runs.server.count_earlier().unwrap();
+        assert_eq!(steps(&runs), [Some(2), None]);
+        assert_eq!(shown(&runs), before);
+        assert!(
+            runs.server
+                .state()
+                .store
+                .uncounted_runs()
+                .unwrap()
+                .is_empty()
+        );
     }
 
     #[test]

@@ -24,6 +24,9 @@ pub enum Scrolled {
     Changes,
     Graph,
     Column(Column),
+    /// The list of what used tokens, and that of its runs.
+    Usage,
+    UsedRuns,
     Help,
     Notices,
     /// The list in which the user answers: the question, and the options below it.
@@ -273,6 +276,8 @@ impl App {
             }
             Scrolled::Graph => self.pan.set((self.pan.get().0, line)),
             Scrolled::Column(column) => self.board.top(column).set(line),
+            Scrolled::Usage => self.spent.top.set(line),
+            Scrolled::UsedRuns => self.spent.details_top.set(line),
             Scrolled::Help => self.help_scroll.set(line),
             Scrolled::Notices => self.notices.show_line(line),
             Scrolled::Question => {

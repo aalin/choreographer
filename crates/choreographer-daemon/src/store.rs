@@ -351,6 +351,12 @@ const MIGRATIONS: &[&str] = &[
     UPDATE assignments SET for_task = (SELECT id FROM tasks WHERE assignment_id = assignments.id)
     WHERE merges IS NULL AND members = '[]';
 ",
+    "
+    -- How often the main agent called the model, if it is known.
+    ALTER TABLE runs ADD COLUMN steps INTEGER;
+    -- Whether the output of the run was searched for them. Then it was for its tokens, too.
+    ALTER TABLE runs ADD COLUMN has_steps INTEGER NOT NULL DEFAULT 0;
+",
 ];
 
 const ALREADY_ANSWERED: &str = "this question was already answered";

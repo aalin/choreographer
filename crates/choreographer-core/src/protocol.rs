@@ -15,11 +15,12 @@ use crate::project::{Project, ProjectId};
 use crate::question::{Answer, Part, Pointer, QuestionId};
 use crate::search::{Around, Hit, Kind, Whole};
 use crate::so_far::SoFar;
+use crate::usage::Spending;
 use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
 
 /// Increase this whenever a message changes in a way that older programs cannot read.
-pub const PROTOCOL: u32 = 21;
+pub const PROTOCOL: u32 = 22;
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Hello {
@@ -192,6 +193,10 @@ pub enum Command {
     Promote {
         path: PathBuf,
         commit: String,
+    },
+    /// Read which tokens the runs of a project used.
+    ReadUsage {
+        path: PathBuf,
     },
     /// Find what was written in a project.
     Search {
@@ -376,6 +381,7 @@ pub enum Reply {
     },
     Plan(Box<Plan>),
     Review(Box<Review>),
+    Usage(Box<Spending>),
     /// How a promote ended. If the main branch did not move, the text says why.
     Promoted {
         has_moved: bool,

@@ -299,6 +299,7 @@ impl Server {
                     }
                     AgentEvent::Model(_)
                     | AgentEvent::ContextSize(_)
+                    | AgentEvent::Step(_)
                     | AgentEvent::StepTokens { .. }
                     | AgentEvent::SessionTokens(_)
                     | AgentEvent::Did(_)

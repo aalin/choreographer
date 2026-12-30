@@ -140,11 +140,12 @@ impl App {
         }
         let has_focus = |pane| self.panes.is_visible(pane) && self.panes.focused() == pane;
         match target {
-            Target::Pane(pane) => self.board.is_open() || self.form.is_some() || !has_focus(pane),
+            Target::Pane(pane) => self.covers_panes() || self.form.is_some() || !has_focus(pane),
             Target::View(view) => self.view() != view || !has_focus(Pane::Details),
             Target::Column(column) => {
                 self.board.current(&Cards::of(self), self.selection) != column
             }
+            Target::Usage(spot) => self.spot_reacts(spot),
             Target::Proposal(id) => {
                 let is_shown = self.shown_proposal().is_some_and(|one| one.id == id);
                 !(is_shown && self.view() == View::Changes && has_focus(Pane::Details))

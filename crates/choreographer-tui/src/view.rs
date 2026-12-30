@@ -30,6 +30,7 @@ pub mod state;
 mod status;
 mod style;
 mod themes;
+mod usage;
 
 use self::question::question_lines;
 use crate::app::choosing::Asked;
@@ -92,7 +93,7 @@ fn draw_screen(frame: &mut Frame<'_>, app: &App) {
     app.panes.columns.set(Columns::of(frame.area().width));
     let (message, _) = footer_message(app, area);
     let footer_height = message.len().max(1) as u16;
-    if app.help || app.board.is_open() {
+    if app.help || app.covers_panes() {
         app.slides.stop(&app.panes);
     }
     if app.help || !app.board.is_open() {
@@ -115,7 +116,7 @@ fn draw_screen(frame: &mut Frame<'_>, app: &App) {
     let status = status::Status::new(app, frame.area());
     // With three panes, the box for messages is part of the conversation.
     let message_height = match message_form(app) {
-        _ if app.panes.columns.get() == Columns::Three && !app.board.is_open() => 0,
+        _ if app.panes.columns.get() == Columns::Three && !app.covers_panes() => 0,
         None => 1,
         Some((form, has_focus)) => form_height(app, form, has_focus, frame.area()),
     };
@@ -141,6 +142,8 @@ fn draw_screen(frame: &mut Frame<'_>, app: &App) {
     status::draw_status(frame, app, &status, [needs, notices, now]);
     if app.board.is_open() {
         board::draw_board(frame, app, panes);
+    } else if app.spent.is_open() {
+        usage::draw_usage(frame, app, panes);
     } else {
         draw_panes(frame, app, panes);
     }
@@ -231,14 +234,22 @@ fn draw_frame(frame: &mut Frame<'_>, app: &App, place: &Place, area: Rect) -> Re
         }
     }
     let mut end = line.right();
-    // The first pane is always there, whatever is selected.
-    let board = style::action("b", "Board");
-    let start = line.right().saturating_sub(style::width(&board));
-    if area.x == frame.area().x && x <= start {
-        let button = Rect::new(start, area.y, style::width(&board), 1);
-        hits.add(button, Target::Key(KeyCode::Char('b').into()));
-        frame.render_widget(Line::from(board), button);
-        end = start;
+    for (key, name) in [('b', "Board"), ('u', "Usage")] {
+        let target = Target::Key(KeyCode::Char(key).into());
+        // Both places are always there. The place does not depend on the panes that slide.
+        let is_here = match key {
+            'b' => area.x == frame.area().x,
+            _ => place.tabs.contains(&Pane::Details),
+        };
+        let text = style::action(&key.to_string(), name);
+        let width = style::width(&text);
+        let start = end.saturating_sub(width);
+        if is_here && x <= start {
+            let button = Rect::new(start, area.y, width, 1);
+            hits.add(button, target);
+            frame.render_widget(Line::from(text), button);
+            end = start.saturating_sub(1);
+        }
     }
     let model = model::of_planner(app).filter(|_| place.shown == Pane::Planner);
     if let Some(model) = model.map(|model| format!(" {model} ").fg(theme::SECONDARY)) {
@@ -1083,7 +1094,7 @@ fn hints(app: &App) -> Vec<Hint> {
         hints.push(("o", "decide"));
     }
     let is_connected = app.connection == Connection::Connected;
-    let has_panes = !app.board.is_open();
+    let has_panes = !app.covers_panes();
     // Otherwise the box for messages is visible anyway.
     if is_connected && app.panes.columns.get() == Columns::Three && has_panes {
         hints.push(match app.draft(&Purpose::Message) {
@@ -1093,6 +1104,7 @@ fn hints(app: &App) -> Vec<Hint> {
     }
     if has_panes {
         hints.push(("b", "board"));
+        hints.push(("u", "usage"));
     }
     hints.push(("q", "leave"));
     if is_connected {
@@ -1409,7 +1421,7 @@ pub(crate) mod tests {
         // It does not fit next to how to scroll.
         assert!(!sized(&app, 40, 12).contains("usage $12.70"));
         let unused = opened(ProjectState::Active, &[]);
-        assert!(!sized(&unused, 80, 12).contains("usage"));
+        assert!(!sized(&unused, 80, 12).contains(" usage $"));
     }
 
     #[test]
@@ -1755,7 +1767,7 @@ pub(crate) mod tests {
         let mut app = opened(ProjectState::Active, &[]);
         app.help = true;
         for width in [120, 40] {
-            let shown = sized(&app, width, 600);
+            let shown = sized(&app, width, 800);
             for text in [
                 "\u{25c6} needs your review",
                 "\u{25cb} after 2, 3",

@@ -324,6 +324,9 @@ pub enum AgentEvent {
     /// How many tokens the main agent has read for its newest step, which is the size of its
     /// context. Only Claude reports it.
     ContextSize(u64),
+    /// The main agent called the model, with the ID of the message that came back. It can be
+    /// repeated. Only Claude reports it: Codex says nothing about single calls.
+    Step(String),
     /// The tokens of one step, also of a subagent. A step can be reported several times.
     StepTokens {
         message: String,

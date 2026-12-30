@@ -3,9 +3,10 @@
 use crate::app::finding::Goal;
 use crate::app::related;
 use crate::app::scrollbars::{Scrollbars, Scrolled};
+use crate::app::usage::Spot;
 use crate::app::{Selection, View};
 use crate::board::Column;
-use crate::choice::Spot;
+use crate::choice::Spot as Answer;
 use crate::panes::Pane;
 use crate::rows::Row as ItemRow;
 use crate::theme::{self, Color};
@@ -42,6 +43,8 @@ pub enum Target {
     Found(Goal),
     /// Opens a column of the board.
     Column(Column),
+    /// Something in the view of the tokens that were used.
+    Usage(Spot),
     /// Shows the items that did not fit into a row at the top.
     More(ItemRow),
     /// Goes to a task that belongs to the shown one, or shows more of them.
@@ -59,7 +62,7 @@ pub enum Target {
     /// Goes to the first new message of the conversation, or to its end.
     Newest,
     /// Chooses an answer in the list.
-    Choice(Spot),
+    Choice(Answer),
     /// Chooses the model in this row of the list for a task.
     Model(usize),
     /// Keeps the color theme in this row of the list.
@@ -78,6 +81,8 @@ pub enum Area {
     Graph,
     /// A column of the board.
     Column(Column),
+    /// The view of the tokens that were used.
+    Usage,
     Help,
     /// The text box in which the user writes.
     Form,

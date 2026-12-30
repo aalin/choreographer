@@ -146,6 +146,32 @@ meanings! {
     /// Code inside a text.
     pub const CODE = 0x00b8_db87;
 
+    /// The kinds of tokens. They have the same colors in all charts.
+    pub const NEW_CONTEXT = 0x0039_87e5;
+    pub const OUTPUT = 0x00c9_8500;
+    pub const CACHED = 0x008a_63d2;
+    // See [`KINDS`].
+    const KIND_WORK = 0x001f_a3a8;
+    const KIND_PLANNING = 0x00d5_5181;
+    const KIND_REVIEW = 0x008f_9a1c;
+    // See [`TILES`].
+    const TILE_1 = 0x0039_87e5;
+    const TILE_2 = 0x00d9_5926;
+    const TILE_3 = 0x0019_9e70;
+    const TILE_4 = 0x00d5_5181;
+    const TILE_5 = 0x00c9_8500;
+    const TILE_6 = 0x0090_85e9;
+    const TILE_7 = 0x002f_a8b8;
+    const TILE_8 = 0x00e6_6767;
+    const BEHIND_1 = 0x001e_3a63;
+    const BEHIND_2 = 0x0056_2a16;
+    const BEHIND_3 = 0x0013_432f;
+    const BEHIND_4 = 0x0056_2339;
+    const BEHIND_5 = 0x004a_3508;
+    const BEHIND_6 = 0x0037_2f66;
+    const BEHIND_7 = 0x0010_424b;
+    const BEHIND_8 = 0x0057_2628;
+
     // Code in its colors. They are only for 24-bit colors.
     const SYNTAX_KEYWORD = 0x00c9_b0ff;
     const SYNTAX_LITERAL = 0x00e8_c48c;
@@ -169,6 +195,22 @@ pub const ON_HOLD: Color = SECONDARY;
 pub const ADDED: Color = DONE;
 pub const CHANGED: Color = WARNING;
 pub const REMOVED: Color = FAILED;
+
+/// The kinds of work in the charts: work, planning, reviews and other. Colors next to each other can
+/// be told apart by people who see fewer colors, and each has a filling of its own, too.
+pub const KINDS: [Color; 4] = [KIND_WORK, KIND_PLANNING, KIND_REVIEW, QUIET];
+/// A rectangle of the map: its edge, and what is behind its text.
+pub const TILES: [(Color, Color); 8] = [
+    (TILE_1, BEHIND_1),
+    (TILE_2, BEHIND_2),
+    (TILE_3, BEHIND_3),
+    (TILE_4, BEHIND_4),
+    (TILE_5, BEHIND_5),
+    (TILE_6, BEHIND_6),
+    (TILE_7, BEHIND_7),
+    (TILE_8, BEHIND_8),
+];
+
 /// The color of a part of the code. Few colors stay calm, so some kinds share one.
 pub fn syntax(kind: Kind) -> Color {
     match kind {
@@ -467,7 +509,20 @@ fn basic(text: Color, background: Color) -> (Color, Color) {
         REMOVED_LINE | REMOVED_WORD => return (Color::Red, Color::Reset),
         _ => {}
     }
+    if let Some(index) = KINDS[..3].iter().position(|kind| *kind == text) {
+        return (
+            [Color::Cyan, Color::Magenta, Color::Yellow][index],
+            Color::Reset,
+        );
+    }
+    if let Some(index) = TILES.iter().position(|(edge, _)| *edge == text) {
+        let colors = [Color::Blue, Color::Red, Color::Green, Color::Magenta];
+        return (colors[index % colors.len()], Color::Reset);
+    }
     let text = match text {
+        NEW_CONTEXT => Color::Blue,
+        OUTPUT => Color::Yellow,
+        CACHED => Color::Magenta,
         ACCENT | KEY | WORKING | NUMBER | LOCATION | TITLE_FOCUSED | SCROLLBAR | LINK => {
             Color::Cyan
         }
@@ -526,6 +581,14 @@ pub mod tests {
                 let style = needs_you(percent as f32 / 100.0);
                 (style.fg.unwrap(), style.bg.unwrap())
             });
+            for (shape, background) in readable::shapes() {
+                let contrast = contrast(theme.color(shape), theme.color(background));
+                let name = &theme.name;
+                assert!(
+                    contrast >= readable::VISIBLE,
+                    "{name}: {shape} on {background} has {contrast:.2}"
+                );
+            }
             for (text, background) in readable::pairs().into_iter().chain(label) {
                 let contrast = contrast(theme.color(text), theme.color(background));
                 let name = &theme.name;

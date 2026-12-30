@@ -113,7 +113,7 @@ impl App {
         self.after = None;
         self.leave();
         self.leave_choice();
-        self.board.close();
+        self.uncover_panes();
         let is_loaded = match hit.kind {
             Kind::Conversation => {
                 self.panes.focus(Pane::Planner);

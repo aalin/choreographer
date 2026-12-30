@@ -15,6 +15,7 @@ pub mod scrollbars;
 pub mod sent;
 mod so_far;
 pub mod themes;
+pub mod usage;
 
 use self::choosing::{Asked, Choices};
 use self::decision::{After, Decided};
@@ -52,6 +53,7 @@ use crate::selection::{Region, Released, STEP, Selecting};
 use crate::signs::Signs;
 use crate::slide::Slides;
 use crate::so_far::Watched;
+use crate::usage::Spent;
 use choreographer_core::activity::{EntryId, What};
 use choreographer_core::assignment::{
     Assignment, AssignmentId, AssignmentState, Fit, Question, Respondent,
@@ -323,6 +325,8 @@ pub struct App {
     pub appearing: Appearing,
     /// Covers the panes when it is open.
     pub board: Board,
+    /// The view of the tokens that were used. It covers the panes, too.
+    pub spent: Spent,
     /// The card of the board that the user moves.
     pub dragging: Dragging,
     /// The view that the user chose for the selection. Otherwise its state decides.
@@ -463,6 +467,7 @@ impl App {
             signs: Signs::default(),
             appearing: Appearing::default(),
             board: Board::default(),
+            spent: Spent::default(),
             dragging: Dragging::default(),
             chosen: None,
             as_graph: false,
@@ -576,6 +581,9 @@ impl App {
         }
         commands.extend(self.follow_changes());
         commands.extend(self.search_texts());
+        if self.connection == Connection::Connected {
+            commands.extend(self.ask_usage());
+        }
         if self.connection != Connection::Connected {
             // The answer to `Open` asks again.
             return Vec::new();
@@ -632,6 +640,7 @@ impl App {
                 self.stop_request = None;
                 self.lose_sent();
                 self.lose_moves();
+                self.spent.disconnected();
                 if let Some(list) = &mut self.ready {
                     list.is_promoting = false;
                 }
@@ -726,6 +735,10 @@ impl App {
                     self.help = false;
                     self.open_board();
                 }
+                KeyCode::Char('u') => {
+                    self.help = false;
+                    self.open_usage();
+                }
                 KeyCode::Char('P') => {
                     self.help = false;
                     self.open_ready();
@@ -761,6 +774,9 @@ impl App {
             return actions;
         }
         if self.board.is_open() && self.board_key(key.code) {
+            return Vec::new();
+        }
+        if self.spent.is_open() && self.usage_key(key.code) {
             return Vec::new();
         }
         // These keys decide about something, so it must be visible.
@@ -804,6 +820,7 @@ impl App {
                 }
             }
             KeyCode::Char('b') => self.open_board(),
+            KeyCode::Char('u') => self.open_usage(),
             KeyCode::Char('g') => self.toggle_graph(),
             KeyCode::Char('v') => {
                 let views = self.views();
@@ -845,7 +862,7 @@ impl App {
 
     /// Whether the user sees what the middle pane shows.
     pub fn shows_details(&self) -> bool {
-        !self.board.is_open() && self.panes.is_visible(Pane::Details)
+        !self.covers_panes() && self.panes.is_visible(Pane::Details)
     }
 
     fn shows_output(&self) -> bool {
@@ -859,6 +876,7 @@ impl App {
     }
 
     fn open_board(&mut self) {
+        self.spent.close();
         self.board.open(&Cards::of(self), self.selection);
     }
 
@@ -885,7 +903,9 @@ impl App {
                 self.board.close();
                 return false;
             }
-            KeyCode::Char('?' | 'q' | 'S' | 'P' | 'o' | 'm' | 'n' | 'p' | 'g' | 'H' | 'U') => {
+            KeyCode::Char(
+                '?' | 'q' | 'S' | 'P' | 'o' | 'm' | 'n' | 'p' | 'g' | 'H' | 'U' | 'u',
+            ) => {
                 return false;
             }
             _ => {}
@@ -1220,6 +1240,8 @@ impl App {
         let is_message = self.form.as_ref().map(|form| &form.purpose) == Some(&Purpose::Message);
         let area = if self.board.is_open() {
             Area::Column(self.board.current(&Cards::of(self), self.selection))
+        } else if self.spent.is_open() {
+            Area::Usage
         } else if is_message && self.panes.is_visible(Pane::Planner) {
             Area::Pane(Pane::Planner)
         } else if self.choosing().is_some() {
@@ -1236,7 +1258,7 @@ impl App {
         self.after = None;
         match purpose {
             // It has a place for them of its own.
-            _ if self.board.is_open() => {}
+            _ if self.covers_panes() => {}
             Purpose::Message => self.panes.focus(Pane::Planner),
             Purpose::Answer { .. } => {
                 self.as_graph = false;
@@ -1735,7 +1757,8 @@ impl App {
                 | Area::Find
                 | Area::FindText
                 | Area::Ready
-                | Area::Themes,
+                | Area::Themes
+                | Area::Usage,
             )
             | None => {}
         }
@@ -1750,11 +1773,12 @@ impl App {
             | Target::Question(_)
             | Target::Decide(_)
             | Target::Show(_)
-            | Target::Found(_) => self.board.close(),
+            | Target::Found(_) => self.uncover_panes(),
             Target::Key(_)
             | Target::Typed(_)
             | Target::Select(_)
             | Target::Column(_)
+            | Target::Usage(_)
             | Target::More(_)
             | Target::Row(_)
             | Target::Related(_)
@@ -1807,6 +1831,7 @@ impl App {
                 self.open();
             }
             Target::Column(column) => self.board.choose(column),
+            Target::Usage(spot) => return self.click_used(spot),
             Target::Select(selection) if self.board.is_open() => {
                 self.board.clicked();
                 if self.selection == Some(selection) {
@@ -1868,6 +1893,7 @@ impl App {
             Some(Area::Notice) => self.notices.move_by(y),
             Some(Area::Graph) => self.pan_by(x * 2, y),
             Some(Area::Column(column)) => self.board.scroll(column, y),
+            Some(Area::Usage) => self.wheel_used(y),
             Some(Area::Question) => self.scroll_question(y),
             Some(Area::Options) => self.wheel_over_options(y),
             // Usually the list takes all of the pane while the user writes below it.
@@ -2532,7 +2558,11 @@ impl App {
             }
             Event::AssignmentChanged { assignment } => {
                 let mut known = self.assignments.iter_mut();
-                match known.find(|known| known.id == assignment.id) {
+                let known = known.find(|known| known.id == assignment.id);
+                if known.as_deref().map_or(0, ended_runs) != ended_runs(&assignment) {
+                    self.spent.changed();
+                }
+                match known {
                     Some(known) => *known = assignment,
                     None => self.assignments.push(assignment),
                 }
@@ -2598,6 +2628,9 @@ impl App {
             self.planner_activity = None;
             self.planner_now = None;
             self.writing.get_mut().clear();
+            if self.project.as_ref().is_some_and(|before| before.planning) {
+                self.spent.changed();
+            }
         }
         self.project = Some(project);
     }
@@ -2624,6 +2657,10 @@ impl App {
             return Vec::new();
         }
         let was_message = self.answered(id, problem);
+        if self.spent.answered(id, problem) && problem.is_some() {
+            // The view says it.
+            return Vec::new();
+        }
         match result {
             Reply::Error { message } if was_message => {
                 // The conversation can be hidden.
@@ -2663,6 +2700,7 @@ impl App {
                 self.set_plan(opened.plan);
                 self.followed = None;
                 self.so_far.forget_request();
+                self.spent.changed();
                 self.latest.clear();
                 self.latest_entries.clear();
                 // What is selected is requested anyway.
@@ -2719,6 +2757,7 @@ impl App {
                     self.reviews.insert(id, reviewing);
                 }
             }
+            Reply::Usage(spending) => self.spent.arrived(*spending, &self.zone),
             Reply::Promoted { has_moved, text } => self.promoted(has_moved, text),
             Reply::Hits { text, hits } => self.texts_found(text, hits),
             Reply::Found(whole) => self.text_read(whole),
@@ -2776,6 +2815,12 @@ pub fn is_running(assignment: &Assignment) -> bool {
         // Checking work again is not worth a look as long as it fits.
         || !assignment.state.is_finished()
             && last.is_some_and(|run| run.cost == Cost::Running && run.kind != RunKind::Check)
+}
+
+/// Whenever this changes, there are new numbers of tokens.
+fn ended_runs(assignment: &Assignment) -> usize {
+    let runs = assignment.runs.iter();
+    runs.filter(|run| run.cost != Cost::Running).count()
 }
 
 /// Drawing limits the result to what exists.
