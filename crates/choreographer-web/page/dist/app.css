@@ -29,6 +29,13 @@
   --label-text: light-dark(#3a4374, #c3cbf0);
   --added: light-dark(#dcf3de, #1f4040);
   --removed: light-dark(#fde0e3, #4c2845);
+  --added-word: light-dark(#b0e2b6, #29544a);
+  --removed-word: light-dark(#fabfc7, #6e3357);
+  --code-keyword: light-dark(#6b2fb3, #d3b5ff);
+  --code-literal: light-dark(#7a4300, #ffc79a);
+  --code-comment: light-dark(#4a5374, #b5bde2);
+  --code-type: light-dark(#00566f, #8adcf0);
+  --code-name: light-dark(#2440ad, #aac4ff);
   --din:
     "DIN Alternate",
     "Avenir Next",
@@ -1799,6 +1806,27 @@ details[open] > .map_summary::after {
 }
 .changes_removed .changes_sign {
   color: var(--bad-text);
+}
+.changes_keyword {
+  color: var(--code-keyword);
+}
+.changes_literal {
+  color: var(--code-literal);
+}
+.changes_remark {
+  color: var(--code-comment);
+}
+.changes_type {
+  color: var(--code-type);
+}
+.changes_called {
+  color: var(--code-name);
+}
+.changes_added .changes_changed {
+  background: var(--added-word);
+}
+.changes_removed .changes_changed {
+  background: var(--removed-word);
 }
 .changes_hunk,
 .changes_note {

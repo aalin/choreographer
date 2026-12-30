@@ -270,8 +270,32 @@ const LOOKS: Record<Exclude<LineKind, "hunk" | "note">, [string, string]> = {
 /** More would leave no room for the code. */
 const DEEPEST = 12;
 
+/** The classes by the numbers of the server, see `looks` in `review.rs`. */
+const GROUPS = [undefined, styles.keyword, styles.literal, styles.remark, styles.type, styles.called];
+/** Added to the number of a word that changed. */
+const CHANGED = 10;
+
+const classOf = (look: number) =>
+  look < CHANGED ? GROUPS[look] : [styles.changed, GROUPS[look - CHANGED]].filter(Boolean).join(" ");
+
+/** The text in its colors. What has none gets no element, because there can be thousands of lines. */
+function drawCode(text: string, looks: number[]) {
+  const pieces = [];
+  let start = 0;
+  for (let index = 0; index < looks.length; index += 2) {
+    const end = start + looks[index]!;
+    const piece = text.slice(start, end);
+    const look = classOf(looks[index + 1]!);
+    pieces.push(look ? <span class={look}>{piece}</span> : piece);
+    start = end;
+  }
+  // Whatever the numbers say, all of the text is there.
+  pieces.push(text.slice(start));
+  return pieces;
+}
+
 // The lines never move, so their places are good keys.
-function drawLine({ kind, number, text }: Line, key: number, isFirst: boolean, isMarked: boolean) {
+function drawLine({ kind, number, text, looks }: Line, key: number, isFirst: boolean, isMarked: boolean) {
   if (kind === "note") return <p key={key} class={`can-select ${styles.note}`}>{text}</p>;
   if (kind === "hunk") {
     // Such as `@@ -10,3 +10,4 @@ fn main() {`. The lines have their numbers.
@@ -295,7 +319,7 @@ function drawLine({ kind, number, text }: Line, key: number, isFirst: boolean, i
       <span class={styles.at}>{number}</span>
       <span class={styles.sign}>{sign}</span>
       <span class={`can-select ${styles.code}`} style={indent > 0 ? { "--indent": indent } : undefined}>
-        {text}
+        {looks ? drawCode(text, looks) : text}
       </span>
     </div>
   );

@@ -1,14 +1,14 @@
 //! Reading finished work and collecting comments on it.
 
 pub mod align;
-mod code;
 pub mod outline;
 
 use crate::markdown::visible_lines;
 use choreographer_core::assignment::{Review, WorkMessage};
 use choreographer_core::comments::{self, Comment, Place};
 use choreographer_core::diff;
-pub use code::{Code, Marks};
+use choreographer_syntax::marks;
+pub use choreographer_syntax::marks::{Code, Marks};
 use outline::Outline;
 use std::cell::{Cell, RefCell};
 use std::collections::{BTreeMap, BTreeSet};
@@ -93,6 +93,28 @@ impl From<diff::Row> for Row {
             text: row.text,
             number: row.number,
         }
+    }
+}
+
+impl marks::Row for Row {
+    fn kind(&self) -> Option<diff::Kind> {
+        match self.kind {
+            Kind::File => Some(diff::Kind::File),
+            Kind::Hunk => Some(diff::Kind::Hunk),
+            Kind::Added => Some(diff::Kind::Added),
+            Kind::Removed => Some(diff::Kind::Removed),
+            Kind::Context => Some(diff::Kind::Context),
+            Kind::Note => Some(diff::Kind::Note),
+            Kind::Summary | Kind::Told | Kind::Text | Kind::Passed | Kind::Failed => None,
+        }
+    }
+
+    fn text(&self) -> &str {
+        &self.text
+    }
+
+    fn number(&self) -> Option<usize> {
+        self.number
     }
 }
 

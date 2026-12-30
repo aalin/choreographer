@@ -107,7 +107,13 @@ export type Line = { kind: LineKind,
 /**
  * In the new file, or in the old one if it was removed.
  */
-number: number | null, text: string, };
+number: number | null, text: string,
+/**
+ * The colors of the text from its start: how many UTF-16 units, then their look, and so on.
+ * The rest is plain. For the looks, see `looks` in `review.rs`. Numbers alone, because there
+ * can be many thousand lines.
+ */
+looks?: Array<number>, };
 export type LineKind = "hunk" | "added" | "removed" | "context" | "note";
 export type ListItem = {
 /**

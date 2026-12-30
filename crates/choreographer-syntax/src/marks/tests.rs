@@ -1,16 +1,21 @@
 use super::*;
-use crate::review::Reviewing;
-use choreographer_core::assignment::{AssignmentId, Review};
-use choreographer_syntax::Kind as Syntax;
+use crate::Kind as Syntax;
+
+struct Reviewing {
+    rows: Vec<diff::Row>,
+    code: Code,
+}
+
+impl Reviewing {
+    fn marks(&self, row: usize) -> Option<&Marks> {
+        self.code.marks(&self.rows, row)
+    }
+}
 
 fn reviewing(file: &str, hunks: &str) -> Reviewing {
-    let review = Review {
-        assignment: AssignmentId(1),
-        commit: "abc".into(),
-        checks: Vec::new(),
-        diff: format!("diff --git a/{file} b/{file}\n{hunks}"),
-    };
-    Reviewing::new(review, "Done", &[])
+    let rows = diff::parse(&format!("diff --git a/{file} b/{file}\n{hunks}"));
+    let code = Code::new(&rows);
+    Reviewing { rows, code }
 }
 
 /// The words with their kinds, in the row with this text.

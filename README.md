@@ -125,7 +125,7 @@ For a new plan, you see who proposes it and why, and then each task and mileston
 
 For an approach, answer its questions, if it has any, and tap "Approve". Or tap "Comment" and say what has to be different: the answers that you have chosen are sent, too. You cannot approve while you have an unsent comment. If the worker hands in a newer version while you read, the page says so, and you decide when to go to it.
 
-For finished work, you see its summary, the checks and then the changes, file by file. Tap the name of a file to open or close it, and a failed check to read its output. Long files are closed at first.
+For finished work, you see its summary, the checks and then the changes, file by file. Tap the name of a file to open or close it, and a failed check to read its output. Long files are closed at first. Code has colors, as in the TUI. The background says which lines were added or removed, and is stronger behind the words that changed.
 
 Tap a line of the changes to comment on it, or the sign beside the name of an open file to comment on the whole file. "Add" keeps the comment, and shows it below its line. Tap it to change or remove it. A closed file says how many comments it has. A long press on a line still selects its code. With a keyboard, the tab key goes to the lines of a file, the arrow keys move between them, and `enter` comments. Then:
 

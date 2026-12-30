@@ -11,7 +11,7 @@ mod palette;
 mod readable;
 
 use choreographer_client::themes::{self, Palette};
-use choreographer_syntax::Kind;
+use choreographer_syntax::{Group, Kind};
 use ratatui::buffer::{Buffer, Cell};
 pub use ratatui::style::Color;
 use ratatui::style::{Modifier, Style};
@@ -214,14 +214,14 @@ pub const TILES: [(Color, Color); 8] = [
     (TILE_8, BEHIND_8),
 ];
 
-/// The color of a part of the code. Few colors stay calm, so some kinds share one.
+/// The color of a part of the code.
 pub fn syntax(kind: Kind) -> Color {
-    match kind {
-        Kind::Keyword | Kind::Tag => SYNTAX_KEYWORD,
-        Kind::String | Kind::Literal => SYNTAX_LITERAL,
-        Kind::Comment => SYNTAX_COMMENT,
-        Kind::Type | Kind::Attribute => SYNTAX_TYPE,
-        Kind::Function | Kind::Property | Kind::Title => SYNTAX_NAME,
+    match kind.group() {
+        Group::Keyword => SYNTAX_KEYWORD,
+        Group::Literal => SYNTAX_LITERAL,
+        Group::Comment => SYNTAX_COMMENT,
+        Group::Type => SYNTAX_TYPE,
+        Group::Name => SYNTAX_NAME,
     }
 }
 

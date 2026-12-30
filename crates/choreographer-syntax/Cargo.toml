@@ -10,6 +10,7 @@ publish.workspace = true
 workspace = true
 
 [dependencies]
+choreographer-core.workspace = true
 tree-sitter-bash.workspace = true
 tree-sitter-css.workspace = true
 tree-sitter-html.workspace = true
@@ -24,3 +25,4 @@ tree-sitter-toml-ng.workspace = true
 tree-sitter-typescript.workspace = true
 tree-sitter-yaml.workspace = true
 tree-sitter.workspace = true
+unicode-segmentation.workspace = true

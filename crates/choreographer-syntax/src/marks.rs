@@ -1,11 +1,13 @@
 //! What the code in a diff consists of, and which words of a line changed.
 //!
-//! A part of a file is only looked at when it is drawn for the first time.
+//! A part of a file is only looked at when somebody asks for one of its lines.
 
-use super::{Kind, Row};
-use choreographer_syntax::{Language, Lines, MAX_LINE, MAX_TEXT, Token, highlight_part};
-use std::cell::{Cell, OnceCell};
+use crate::{Language, Lines, MAX_LINE, MAX_TEXT, Token, highlight_part};
+use choreographer_core::diff::{self, Kind};
 use std::ops::Range;
+use std::sync::OnceLock;
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::thread;
 use unicode_segmentation::UnicodeSegmentation;
 
 /// After so many parts that took too long, the others are not tried any more.
@@ -16,11 +18,36 @@ const MAX_CANDIDATES: usize = 10;
 const MAX_WORDS: usize = 200;
 /// How many pairs of words are compared for one part of a diff.
 const MAX_PAIRS: usize = 5_000_000;
+/// How many threads look at all parts together.
+const MAX_THREADS: usize = 4;
+
+/// A row of a diff. A client can have others between them.
+pub trait Row {
+    /// Nothing if it does not come from the diff.
+    fn kind(&self) -> Option<Kind>;
+    fn text(&self) -> &str;
+    /// The line in the new file, or in the old one if it was removed.
+    fn number(&self) -> Option<usize>;
+}
+
+impl Row for diff::Row {
+    fn kind(&self) -> Option<Kind> {
+        Some(self.kind)
+    }
+
+    fn text(&self) -> &str {
+        &self.text
+    }
+
+    fn number(&self) -> Option<usize> {
+        self.number
+    }
+}
 
 #[derive(Debug, Default)]
 pub struct Code {
     parts: Vec<Part>,
-    failures: Cell<usize>,
+    failures: AtomicUsize,
 }
 
 /// The lines after one `@@` of the diff.
@@ -28,7 +55,7 @@ pub struct Code {
 struct Part {
     rows: Range<usize>,
     language: Option<Language>,
-    marks: OnceCell<Vec<Marks>>,
+    marks: OnceLock<Vec<Marks>>,
 }
 
 /// All ranges are bytes in the text of the row.
@@ -40,32 +67,32 @@ pub struct Marks {
 }
 
 impl Code {
-    pub fn new(rows: &[Row]) -> Self {
+    pub fn new(rows: &[impl Row]) -> Self {
         let mut parts = Vec::new();
         let mut file = None;
         for (index, row) in rows.iter().enumerate() {
-            match row.kind {
-                Kind::File => file = Some((&*row.text, None)),
-                Kind::Hunk => {
+            match row.kind() {
+                Some(Kind::File) => file = Some((row.text(), None)),
+                Some(Kind::Hunk) => {
                     let start = index + 1;
                     let count = rows[start..].iter().take_while(|row| {
-                        matches!(row.kind, Kind::Added | Kind::Removed | Kind::Context)
+                        matches!(row.kind(), Some(Kind::Added | Kind::Removed | Kind::Context))
                             // Git says that a file has no line break at its end.
-                            || (row.kind == Kind::Note && row.text.starts_with('\\'))
+                            || (row.kind() == Some(Kind::Note) && row.text().starts_with('\\'))
                     });
                     let rows_of_part = start..start + count.count();
                     let language = file.as_mut().and_then(|(name, language)| {
                         *language.get_or_insert_with(|| {
                             // The new version comes after the old one.
                             let mut lines = rows[rows_of_part.clone()].iter().rev();
-                            let first = lines.find(|row| row.number == Some(1));
-                            Language::from_file(name, first.map(|row| &*row.text))
+                            let first = lines.find(|row| row.number() == Some(1));
+                            Language::from_file(name, first.map(|row| row.text()))
                         })
                     });
                     parts.push(Part {
                         rows: rows_of_part,
                         language,
-                        marks: OnceCell::new(),
+                        marks: OnceLock::new(),
                     });
                 }
                 _ => {}
@@ -73,19 +100,19 @@ impl Code {
         }
         Self {
             parts,
-            failures: Cell::new(0),
+            failures: AtomicUsize::new(0),
         }
     }
 
     /// `rows` are the same as before.
-    pub fn marks(&self, rows: &[Row], index: usize) -> Option<&Marks> {
+    pub fn marks(&self, rows: &[impl Row], index: usize) -> Option<&Marks> {
         let part = self.parts.partition_point(|part| part.rows.end <= index);
         let part = self.parts.get(part)?;
         let at = index.checked_sub(part.rows.start)?;
         let marks = part.marks.get_or_init(|| {
             let rows = &rows[part.rows.clone()];
             let mut marks = vec![Marks::default(); rows.len()];
-            if rows.iter().map(|row| row.text.len() + 1).sum::<usize>() <= MAX_TEXT {
+            if rows.iter().map(|row| row.text().len() + 1).sum::<usize>() <= MAX_TEXT {
                 self.add_tokens(part.language, rows, &mut marks);
                 add_changes(rows, &mut marks);
             }
@@ -94,29 +121,51 @@ impl Code {
         marks.get(at)
     }
 
-    /// How many parts were looked at.
-    #[cfg(test)]
+    /// Looks at all parts now, for a client that needs every line. `rows` are the same as before.
+    pub fn prepare(&self, rows: &[impl Row + Sync]) {
+        let next = AtomicUsize::new(0);
+        let work = || {
+            while let Some(part) = self.parts.get(next.fetch_add(1, Ordering::Relaxed)) {
+                self.marks(rows, part.rows.start);
+            }
+        };
+        let threads = thread::available_parallelism().map_or(1, usize::from);
+        thread::scope(|scope| {
+            for _ in 1..threads.min(MAX_THREADS).min(self.parts.len()) {
+                // Without another thread, this one does it all.
+                let _ = thread::Builder::new().spawn_scoped(scope, work);
+            }
+            work();
+        });
+    }
+
+    fn has_failed(&self) -> bool {
+        self.failures.load(Ordering::Relaxed) >= MAX_FAILURES
+    }
+
+    /// How many parts were looked at. For tests.
     pub fn parsed(&self) -> usize {
         let parsed = self.parts.iter().filter(|part| part.marks.get().is_some());
         parsed.count()
     }
 
     /// The old and the new version are parsed separately, because together they make no sense.
-    fn add_tokens(&self, language: Option<Language>, rows: &[Row], marks: &mut [Marks]) {
+    fn add_tokens(&self, language: Option<Language>, rows: &[impl Row], marks: &mut [Marks]) {
         let Some(language) = language else {
             return;
         };
         for (changed, other) in [(Kind::Removed, Kind::Added), (Kind::Added, Kind::Removed)] {
-            if !rows.iter().any(|row| row.kind == changed) || self.failures.get() >= MAX_FAILURES {
+            if !rows.iter().any(|row| row.kind() == Some(changed)) || self.has_failed() {
                 continue;
             }
             let lines = rows.iter().enumerate();
-            let lines = lines.filter(|(_, row)| ![other, Kind::Note].contains(&row.kind));
+            let lines =
+                lines.filter(|(_, row)| ![Some(other), Some(Kind::Note)].contains(&row.kind()));
             let (places, lines): (Vec<_>, Vec<_>) =
-                lines.map(|(place, row)| (place, &*row.text)).unzip();
+                lines.map(|(place, row)| (place, row.text())).unzip();
             match highlight_part(language, &lines.join("\n")) {
                 Some(tokens) => put(tokens, &places, marks),
-                None => self.failures.set(self.failures.get() + 1),
+                None => _ = self.failures.fetch_add(1, Ordering::Relaxed),
             }
         }
     }
@@ -131,17 +180,22 @@ fn put(tokens: Lines, places: &[usize], marks: &mut [Marks]) {
 
 /// Finds the added line that replaces each removed one: the first that is similar enough, in the
 /// order of the lines.
-fn add_changes(rows: &[Row], marks: &mut [Marks]) {
+fn add_changes(rows: &[impl Row], marks: &mut [Marks]) {
     let mut budget = MAX_PAIRS;
     let mut start = 0;
     while start < rows.len() {
         let count = |from: usize, kind| {
-            let same = rows[from..].iter().take_while(|row| row.kind == kind);
+            let same = rows[from..]
+                .iter()
+                .take_while(|row| row.kind() == Some(kind));
             same.count()
         };
         let removed = start..start + count(start, Kind::Removed);
         let mut added = removed.end;
-        if rows.get(added).is_some_and(|row| row.kind == Kind::Note) {
+        if rows
+            .get(added)
+            .is_some_and(|row| row.kind() == Some(Kind::Note))
+        {
             added += 1;
         }
         let end = added + count(added, Kind::Added);
@@ -149,7 +203,7 @@ fn add_changes(rows: &[Row], marks: &mut [Marks]) {
         for old in removed {
             let mut candidates = added..end.min(added + MAX_CANDIDATES);
             let found = candidates.find_map(|new| {
-                let changes = changes(&rows[old].text, &rows[new].text, &mut budget)?;
+                let changes = changes(rows[old].text(), rows[new].text(), &mut budget)?;
                 Some((new, changes))
             });
             if let Some((new, (before, after))) = found {

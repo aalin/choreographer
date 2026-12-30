@@ -203,6 +203,34 @@
   color: var(--bad-text);
 }
 
+.keyword {
+  color: var(--code-keyword);
+}
+
+.literal {
+  color: var(--code-literal);
+}
+
+.remark {
+  color: var(--code-comment);
+}
+
+.type {
+  color: var(--code-type);
+}
+
+.called {
+  color: var(--code-name);
+}
+
+.added .changed {
+  background: var(--added-word);
+}
+
+.removed .changed {
+  background: var(--removed-word);
+}
+
 .hunk,
 .note {
   padding: 0.2rem 1.25rem;

@@ -541,6 +541,12 @@ pub struct Line {
     /// In the new file, or in the old one if it was removed.
     pub number: Option<usize>,
     pub text: String,
+    /// The colors of the text from its start: how many UTF-16 units, then their look, and so on.
+    /// The rest is plain. For the looks, see `looks` in `review.rs`. Numbers alone, because there
+    /// can be many thousand lines.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(test, ts(optional))]
+    pub looks: Option<Vec<usize>>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]

@@ -1,12 +1,13 @@
 //! Finds keywords, strings, comments and more in code.
 //!
-//! It knows neither colors nor a terminal nor diffs, so any client can use it. The code can come
-//! from anybody and can be broken, so [`highlight`] gives up when a text is too long or takes too
-//! much time.
+//! It knows neither colors nor a terminal, so any client can use it. [`marks`] does the same for the
+//! lines of a diff. The code can come from anybody and can be broken, so [`highlight`] gives up when a
+//! text is too long or takes too much time.
 
 mod definitions;
 mod guard;
 mod language;
+pub mod marks;
 mod parse;
 
 pub use definitions::{Definition, DefinitionKind};
@@ -48,6 +49,28 @@ pub enum Kind {
     Tag,
     Attribute,
     Title,
+}
+
+/// Kinds with the same color, because few colors stay calm.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum Group {
+    Keyword,
+    Literal,
+    Comment,
+    Type,
+    Name,
+}
+
+impl Kind {
+    pub fn group(self) -> Group {
+        match self {
+            Self::Keyword | Self::Tag => Group::Keyword,
+            Self::String | Self::Literal => Group::Literal,
+            Self::Comment => Group::Comment,
+            Self::Type | Self::Attribute => Group::Type,
+            Self::Function | Self::Property | Self::Title => Group::Name,
+        }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]

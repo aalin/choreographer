@@ -286,6 +286,7 @@ dependencies = [
 name = "choreographer-syntax"
 version = "0.1.0"
 dependencies = [
+ "choreographer-core",
  "tree-sitter",
  "tree-sitter-bash",
  "tree-sitter-css",
@@ -300,6 +301,7 @@ dependencies = [
  "tree-sitter-toml-ng",
  "tree-sitter-typescript",
  "tree-sitter-yaml",
+ "unicode-segmentation",
 ]
 
 [[package]]
@@ -331,6 +333,7 @@ version = "0.1.0"
 dependencies = [
  "choreographer-client",
  "choreographer-core",
+ "choreographer-syntax",
  "getrandom 0.4.4",
  "pulldown-cmark",
  "qrcode",

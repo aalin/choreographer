@@ -36,6 +36,15 @@
   /* Changed lines of code. */
   --added: light-dark(#dcf3de, #1f4040);
   --removed: light-dark(#fde0e3, #4c2845);
+  /* The words in them that changed. */
+  --added-word: light-dark(#b0e2b6, #29544a);
+  --removed-word: light-dark(#fabfc7, #6e3357);
+  /* What code consists of. Readable on the sheet and on all four backgrounds above. */
+  --code-keyword: light-dark(#6b2fb3, #d3b5ff);
+  --code-literal: light-dark(#7a4300, #ffc79a);
+  --code-comment: light-dark(#4a5374, #b5bde2);
+  --code-type: light-dark(#00566f, #8adcf0);
+  --code-name: light-dark(#2440ad, #aac4ff);
   --din: "DIN Alternate", "Avenir Next", "Roboto", system-ui, sans-serif;
   --ease: cubic-bezier(0.22, 0.9, 0.24, 1);
   --safe-top: env(safe-area-inset-top, 0px);

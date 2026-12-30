@@ -3369,9 +3369,9 @@ function QuestionSheet(props) {
   }
   const parts = drafts ?? question.parts.map(() => EMPTY);
   const change2 = (index, draft) => {
-    const changed2 = parts.map((one, at3) => at3 === index ? draft : one);
-    setDrafts(changed2);
-    keepDraft(route, { question, parts: changed2 });
+    const changed3 = parts.map((one, at3) => at3 === index ? draft : one);
+    setDrafts(changed3);
+    keepDraft(route, { question, parts: changed3 });
   };
   const about3 = { type: "question", ...place4 };
   const forget2 = () => removeDraft(route);
@@ -3465,6 +3465,12 @@ var sign2 = "changes_sign";
 var code2 = "changes_code";
 var added2 = "changes_added";
 var removed2 = "changes_removed";
+var keyword = "changes_keyword";
+var literal = "changes_literal";
+var remark = "changes_remark";
+var type = "changes_type";
+var called = "changes_called";
+var changed2 = "changes_changed";
 var hunk = "changes_hunk";
 var note = "changes_note";
 var end = "changes_end";
@@ -3667,7 +3673,23 @@ var LOOKS = {
   context: ["", line3]
 };
 var DEEPEST = 12;
-function drawLine({ kind: kind3, number: number2, text: text4 }, key2, isFirst2, isMarked) {
+var GROUPS = [void 0, keyword, literal, remark, type, called];
+var CHANGED2 = 10;
+var classOf = (look) => look < CHANGED2 ? GROUPS[look] : [changed2, GROUPS[look - CHANGED2]].filter(Boolean).join(" ");
+function drawCode(text4, looks) {
+  const pieces = [];
+  let start = 0;
+  for (let index = 0; index < looks.length; index += 2) {
+    const end2 = start + looks[index];
+    const piece = text4.slice(start, end2);
+    const look = classOf(looks[index + 1]);
+    pieces.push(look ? /* @__PURE__ */ a3("span", { class: look, children: piece }) : piece);
+    start = end2;
+  }
+  pieces.push(text4.slice(start));
+  return pieces;
+}
+function drawLine({ kind: kind3, number: number2, text: text4, looks }, key2, isFirst2, isMarked) {
   if (kind3 === "note") return /* @__PURE__ */ a3("p", { class: `can-select ${note}`, children: text4 }, key2);
   if (kind3 === "hunk") {
     const [, from, around = ""] = /^@@ -(\d+)\S* \S+ @@ ?(.*)$/.exec(text4) ?? [];
@@ -3691,7 +3713,7 @@ function drawLine({ kind: kind3, number: number2, text: text4 }, key2, isFirst2,
       children: [
         /* @__PURE__ */ a3("span", { class: at2, children: number2 }),
         /* @__PURE__ */ a3("span", { class: sign2, children: sign3 }),
-        /* @__PURE__ */ a3("span", { class: `can-select ${code2}`, style: indent > 0 ? { "--indent": indent } : void 0, children: text4 })
+        /* @__PURE__ */ a3("span", { class: `can-select ${code2}`, style: indent > 0 ? { "--indent": indent } : void 0, children: looks ? drawCode(text4, looks) : text4 })
       ]
     },
     key2

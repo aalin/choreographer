@@ -10,6 +10,8 @@ use choreographer_core::assignment::{Assignment, Review, TaskResult};
 use choreographer_core::comments::{self, Comment, Place};
 use choreographer_core::diff::{self, Kind, Row};
 use choreographer_core::graph::{Author, Graph, TaskId};
+use choreographer_syntax::Group;
+use choreographer_syntax::marks::{Code, Marks};
 
 /// `tasks` are those of the work.
 pub fn open(work: &Assignment, tasks: Vec<TaskId>, graph: &Graph) -> OpenReview {
@@ -61,15 +63,20 @@ pub fn read(review: Review) -> ToPage {
         commit: review.commit,
         checks,
         total: diff::total(&rows),
-        files: files(rows),
+        files: files(&rows),
     }
 }
 
-fn files(rows: Vec<Row>) -> Vec<ChangedFile> {
+fn files(rows: &[Row]) -> Vec<ChangedFile> {
+    let code = Code::new(rows);
+    code.prepare(rows);
     let mut files: Vec<ChangedFile> = Vec::new();
-    for Row { kind, text, number } in rows {
-        let text = visible(&text);
-        let kind = match kind {
+    for (index, row) in rows.iter().enumerate() {
+        let (text, looks) = match code.marks(rows, index) {
+            Some(marks) => looks(&row.text, marks),
+            None => (visible(&row.text), None),
+        };
+        let kind = match row.kind {
             Kind::File => {
                 files.push(ChangedFile {
                     name: text,
@@ -91,9 +98,64 @@ fn files(rows: Vec<Row>) -> Vec<ChangedFile> {
         };
         file.added += usize::from(kind == LineKind::Added);
         file.removed += usize::from(kind == LineKind::Removed);
-        file.lines.push(Line { kind, number, text });
+        file.lines.push(Line {
+            kind,
+            number: row.number,
+            text,
+            looks,
+        });
     }
     files
+}
+
+/// Added to the look of a word that changed. The page has the same numbers in `changes.tsx`.
+const CHANGED: usize = 10;
+
+/// The visible text of a line, and how its pieces look, see [`Line::looks`]. Each piece is made
+/// visible on its own, so its length is the one that the page sees.
+fn looks(text: &str, marks: &Marks) -> (String, Option<Vec<usize>>) {
+    let tokens = marks.tokens.iter().map(|token| &token.range);
+    let ranges = tokens.chain(&marks.changed);
+    let mut ends: Vec<_> = ranges.flat_map(|range| [range.start, range.end]).collect();
+    ends.sort_unstable();
+    ends.dedup();
+    let mut shown = String::new();
+    let mut looks: Vec<usize> = Vec::new();
+    let (mut start, mut tokens, mut changed) = (0, &marks.tokens[..], &marks.changed[..]);
+    for end in ends {
+        // Both are in their order and do not overlap.
+        while let [token, rest @ ..] = tokens
+            && token.range.end <= start
+        {
+            tokens = rest;
+        }
+        while let [range, rest @ ..] = changed
+            && range.end <= start
+        {
+            changed = rest;
+        }
+        let token = tokens.first().filter(|token| token.range.start <= start);
+        let group = token.map_or(0, |token| match token.kind.group() {
+            Group::Keyword => 1,
+            Group::Literal => 2,
+            Group::Comment => 3,
+            Group::Type => 4,
+            Group::Name => 5,
+        });
+        let is_changed = changed.first().is_some_and(|range| range.start <= start);
+        let look = group + if is_changed { CHANGED } else { 0 };
+        let piece = visible(&text[start..end]);
+        let length = piece.encode_utf16().count();
+        shown += &piece;
+        start = end;
+        match looks[..] {
+            _ if length == 0 => {}
+            [.., ref mut last, same] if same == look => *last += length,
+            _ => looks.extend([length, look]),
+        }
+    }
+    shown += &visible(&text[start..]);
+    (shown, Some(looks).filter(|looks| !looks.is_empty()))
 }
 
 /// All comments as one message to the worker, with the code as it really is. Refuses them if they
@@ -220,6 +282,36 @@ mod tests {
         assert_eq!((files[0].added, files[0].removed), (1, 1));
         assert_eq!(files[1].name, "b.png");
         assert_eq!(files[1].lines.len(), 2);
+    }
+
+    #[test]
+    fn colors_and_changed_words_fit_the_text_that_the_page_shows() {
+        let diff = "diff --git a/a.rs b/a.rs\n@@ -7 +7 @@\n\
+                    -let größe = \"é😀\u{202e}\" + 1; // same words\n\
+                    +let größe = \"é😀\u{202e}\" + 25; // same words";
+        let files = files(&diff::parse(diff));
+        let line = &files[0].lines[2];
+        assert_eq!(line.text, "let größe = \"é😀<U+202E>\" + 25; // same words");
+        let units: Vec<_> = line.text.encode_utf16().collect();
+        let mut start = 0;
+        let pieces = line.looks.as_ref().unwrap().chunks(2).map(|piece| {
+            let text = String::from_utf16(&units[start..start + piece[0]]).unwrap();
+            start += piece[0];
+            (text, piece[1])
+        });
+        let expected = [
+            ("let", 1),
+            (" größe = ", 0),
+            ("\"é😀<U+202E>\"", 2),
+            (" + ", 0),
+            ("25", 2 + CHANGED),
+            ("; ", 0),
+            ("// same words", 3),
+        ];
+        let expected = expected.map(|(text, look)| (text.to_owned(), look));
+        assert_eq!(pieces.collect::<Vec<_>>(), expected);
+        // The head of a hunk is no code.
+        assert_eq!(files[0].lines[0].looks, None);
     }
 
     const DIFF: &str = "diff --git a/a.rs b/a.rs\nindex 1..2 100644\n--- a/a.rs\n+++ b/a.rs\n\
