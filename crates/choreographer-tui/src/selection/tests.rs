@@ -596,7 +596,7 @@ fn a_drag_that_starts_on_something_else_does_not_trigger_it() {
     let mut app = crate::app::tests::planned_work(&[AssignmentState::Running; 2]);
     press(&mut app, 'j');
     let before = (app.view(), app.selection);
-    for text in ["Instructions", "2 Running"] {
+    for text in ["Changes so far", "2 Running"] {
         let from = find(&app, SIZE, text);
         let to = find(&app, SIZE, "appears here");
         for (kind, place) in [(DOWN, from), (DRAG, to), (UP, to)] {

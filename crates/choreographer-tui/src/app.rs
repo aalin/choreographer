@@ -410,6 +410,9 @@ pub struct App {
     /// Which items the rows at the top show.
     pub needs_pages: Pages,
     pub now_pages: Pages,
+    pub tab_pages: Pages,
+    /// What the tabs were drawn for. For anything else, they start with the first page.
+    pub tabs_of: Cell<Option<(Option<Selection>, View)>>,
     /// How much of the notices at the top the user has seen.
     pub notices: Reading,
     /// What `details_scroll` and `details_follow` belong to.
@@ -530,6 +533,8 @@ impl App {
             finished: Finished::default(),
             needs_pages: Pages::default(),
             now_pages: Pages::default(),
+            tab_pages: Pages::default(),
+            tabs_of: Cell::default(),
             notices: Reading::default(),
             shown: (View::Log, None, None, None, None),
             trail: Trail::default(),
@@ -2016,6 +2021,7 @@ impl App {
             }
             Target::More(Row::Needs) => self.needs_pages.next(),
             Target::More(Row::Now) => self.now_pages.next(),
+            Target::More(Row::Tabs) => self.tab_pages.next(),
             Target::Row(row) => {
                 let can_comment = self.view() == View::Review;
                 match self.shown_diff() {

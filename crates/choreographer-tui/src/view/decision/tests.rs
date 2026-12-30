@@ -152,8 +152,10 @@ fn half_of_the_pane_is_left_for_the_text() {
                 });
             }
             let shown = sized(&app, 80, 24);
-            // The switches are the last line above the text.
-            let (last, _) = find(&app, (80, 24), " g Graph ").unwrap();
+            // The switches are the last line above the text. It ends with one of these.
+            let ends = [" g Graph ", " more "];
+            let mut ends = ends.iter().filter_map(|end| find(&app, (80, 24), end));
+            let (last, _) = ends.next().unwrap();
             let (first, _) = find(&app, (80, 24), "2 Details").unwrap();
             let pane = 24 - 2 - first;
             assert!(last - first < pane / 2 + 1, "{title} in\n{shown}");

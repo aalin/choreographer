@@ -1,4 +1,5 @@
-//! Puts items next to each other in a few lines at the top of the screen.
+//! Puts items next to each other in a few lines at the top of the screen, and the tabs of the middle
+//! pane in one line.
 
 use std::cell::Cell;
 
@@ -10,11 +11,15 @@ const MIN: usize = 22;
 const COMFORTABLE: usize = 34;
 /// The space for a button such as " +12 more ".
 const MORE: usize = 11;
+/// The space for a button such as " +2 more ", with the gap before it. There are never ten tabs.
+const MORE_TABS: usize = 10;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Row {
     Needs,
     Now,
+    /// The tabs of the middle pane.
+    Tabs,
 }
 
 /// Which items of a row are shown, if not all fit.
@@ -28,6 +33,11 @@ impl Pages {
     /// Shows the items after those that are visible, and at the end the first ones again.
     pub fn next(&self) {
         self.first.set(self.first.get() + self.count.get().max(1));
+    }
+
+    /// Shows the first items again.
+    pub fn restart(&self) {
+        self.first.set(0);
     }
 }
 
@@ -76,6 +86,54 @@ pub fn pack(widths: &[usize], width: usize, lines: usize, pages: &Pages) -> Pack
     let mut packed = packed(items, Some((more, x)));
     packed.lines = lines;
     packed
+}
+
+/// Whether every tab fits beside the open one, with the button for the others if there are more.
+pub fn can_page(widths: &[usize], open: usize, width: usize) -> bool {
+    let all: usize = widths.iter().map(|tab| tab + GAP).sum();
+    let mut others = widths.iter().enumerate().filter(|(tab, _)| *tab != open);
+    let fits = |tab: usize| widths[open] + GAP + tab + MORE_TABS <= width;
+    all <= width + GAP || others.all(|(_, tab)| fits(*tab))
+}
+
+/// Which tabs with these widths are visible in one line, in their order. No tab is cut. If some are
+/// left out, there is room for the button that shows them.
+///
+/// The open tab is always there. Only if some tab does not fit beside it, the others take its place
+/// one after the other, because the mouse could not reach them otherwise.
+pub fn pack_tabs(widths: &[usize], open: usize, width: usize, pages: &Pages) -> Vec<usize> {
+    let size = |tabs: &[usize]| tabs.iter().map(|tab| widths[*tab] + GAP).sum::<usize>();
+    let all: Vec<_> = (0..widths.len()).collect();
+    if size(&all) <= width + GAP {
+        pages.restart();
+        return all;
+    }
+    let fits = |tabs: &[usize]| size(tabs) + MORE_TABS <= width + GAP;
+    let mut others = all;
+    others.retain(|tab| *tab != open);
+    let mut shown = Vec::new();
+    if can_page(widths, open, width) {
+        shown.push(open);
+    } else {
+        others.insert(0, open);
+    }
+    let fixed = shown.len();
+    if pages.first.get() >= others.len() {
+        pages.restart();
+    }
+    for tab in others.into_iter().skip(pages.first.get()) {
+        shown.push(tab);
+        if !fits(&shown) {
+            shown.pop();
+            break;
+        }
+    }
+    pages.count.set(shown.len() - fixed);
+    if shown.is_empty() {
+        shown.push(open);
+    }
+    shown.sort_unstable();
+    shown
 }
 
 fn packed(items: Vec<Placed>, more: Option<(usize, usize)>) -> Packed {
@@ -146,5 +204,42 @@ mod tests {
             pack(&[50; 5], width, 1);
             pack(&[3, 90], width, 2);
         }
+    }
+
+    #[test]
+    fn every_tab_can_be_reached_and_none_is_cut() {
+        let widths = [8, 16, 10, 10, 14, 8, 9];
+        for open in 0..widths.len() {
+            // From the widest tab with the button, to all of them.
+            for width in 26..=90 {
+                let pages = Pages::default();
+                let mut seen = std::collections::BTreeSet::new();
+                for page in 0..widths.len() {
+                    let shown = pack_tabs(&widths, open, width, &pages);
+                    let used: usize = shown.iter().map(|tab| widths[*tab] + GAP).sum();
+                    let more = if shown.len() < widths.len() {
+                        MORE_TABS
+                    } else {
+                        0
+                    };
+                    assert!(used + more <= width + GAP, "{shown:?} in {width}");
+                    // The widest two and the button need 41.
+                    assert!(shown.contains(&open) || page > 0 && width < 41);
+                    seen.extend(shown);
+                    pages.next();
+                }
+                assert_eq!(seen.len(), widths.len(), "{open} in {width}");
+            }
+        }
+        let pages = Pages::default();
+        assert_eq!(pack_tabs(&widths, 0, 46, &pages), [0, 1, 2]);
+        pages.next();
+        assert_eq!(pack_tabs(&widths, 0, 46, &pages), [0, 3, 4]);
+        assert_eq!(pack_tabs(&widths, 0, 90, &pages).len(), widths.len());
+        assert_eq!(
+            pack_tabs(&widths, 0, 46, &pages),
+            [0, 1, 2],
+            "it starts again"
+        );
     }
 }

@@ -335,8 +335,8 @@ fn draw_row(frame: &mut Frame<'_>, app: &App, row: &Labelled, label: Style, area
                     does.to_owned().fg(theme::SECONDARY),
                 ]
             }
-            (Row::Needs, None) => vec![cut(&item.text, place.width).fg(item.color)],
-            (Row::Needs, Some(_)) => {
+            (_, None) => vec![cut(&item.text, place.width).fg(item.color)],
+            (_, Some(_)) => {
                 let room = place.width.saturating_sub(2 + usize::from(item.is_open));
                 vec![style::decision(
                     &cut(&item.text, room),
