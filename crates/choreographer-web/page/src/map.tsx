@@ -1,0 +1,212 @@
+// The plan as a line with stops: milestones are plates, and tasks are stops with their state.
+
+import type { ComponentChildren } from "preact";
+import { useEffect, useRef, useState } from "preact/hooks";
+import { Disc } from "./disc";
+import { PageLink } from "./links";
+import * as styles from "./map.module.css";
+import { COLORS, colorOf, type Look, lookOf } from "./status";
+import { keyOf, keyOfFinished, useChanges } from "./stops";
+import type { Agent, Item, ProjectId, ProposalId, Section, Sketch, Steps, TaskId } from "./types";
+
+type Props = {
+  project: ProjectId;
+  /** Nothing until it is known. The same for the sections. */
+  agents: Agent[] | undefined;
+  sections: Section[] | undefined;
+  /** Otherwise nobody knows whether anything still runs, so nothing moves. */
+  isCurrent: boolean;
+};
+
+const NEW = "New in a plan";
+
+export function PlanMap({ project, agents: known, sections, isCurrent }: Props) {
+  const agents = known ?? [];
+  const map = useRef<HTMLDivElement>(null);
+  useChanges(map, sections, isCurrent);
+  const stops = new Set(sections?.flatMap(({ open }) => open.map(({ task }) => task)));
+  const others = agents.filter(({ task }) => task === null || !stops.has(task));
+  const link = (proposal: ProposalId) => ({ project, proposal });
+  return (
+    <div ref={map}>
+      {known?.length === 0 && <p class={`${styles.agent} ${COLORS.quiet}`}>Nothing runs.</p>}
+      {others.length > 0 && (
+        <ul>
+          {others.map(({ work, symbol, name, does }) => (
+            <li key={work ?? "planner"} class={styles.agent}>
+              <Disc symbol={symbol} isSmall />
+              <p><b>{name}</b> <span class={colorOf(symbol)}>{does}</span></p>
+            </li>
+          ))}
+        </ul>
+      )}
+      {sections?.length === 0 && <p class={`${styles.none} ${COLORS.quiet}`}>There are no tasks yet.</p>}
+      {sections?.map((section) => {
+        const { key, title, open, finished, sketches, proposal } = section;
+        const count = finished.length + open.length;
+        const sketched = (place: TaskId | null) =>
+          sketches.filter(({ after }) => after === place).map((sketch) => (
+            <SketchStop key={`${sketch.proposal} ${sketch.task}`} sketch={sketch} to={link(sketch.proposal)} />
+          ));
+        return (
+          <section key={key} class={styles.section}>
+            {proposal === null
+              ? (
+                <div class={styles.plate}>
+                  <h2>{title}</h2>
+                  {(count > 0 || sketches.length === 0) && <span>{finished.length} of {count} done</span>}
+                </div>
+              )
+              : (
+                <h2 class={styles.newMilestone} data-proposal={proposal}>
+                  <PageLink class={`${styles.plate} ${styles.sketchedPlate}`} to={link(proposal)}>
+                    {title}<span>{NEW}</span>
+                  </PageLink>
+                </h2>
+              )}
+            {finished.length > 0 && <Finished section={section} />}
+            <ul>
+              {sketched(null)}
+              {open.map((item) => [
+                <Stop
+                  key={keyOf(item)}
+                  item={item}
+                  agent={agents.find(({ work, task }) => work !== null && work === item.work && task !== null)}
+                  isCurrent={isCurrent}
+                />,
+                ...sketched(item.task),
+              ])}
+            </ul>
+          </section>
+        );
+      })}
+    </div>
+  );
+}
+
+const TRACKS: Record<Look, string> = {
+  good: styles.good,
+  bad: styles.bad,
+  working: styles.working,
+  you: styles.you,
+  rest: styles.rest,
+};
+
+/** The part of the line behind a stop. */
+function Track({ look, isMoving }: { look: Look; isMoving?: boolean }) {
+  return <span class={`${styles.track} ${TRACKS[look]} ${isMoving ? styles.moving : ""}`} aria-hidden="true" />;
+}
+
+function StopDisc({ children }: { children: ComponentChildren }) {
+  return <span class={styles.disc} data-disc>{children}</span>;
+}
+
+function Title({ task, title }: { task: TaskId | null; title: string }) {
+  return (
+    <p class={styles.title}>
+      {task !== null && <span class={styles.number}>{task} </span>}
+      {title}
+    </p>
+  );
+}
+
+type StopProps = {
+  item: Item;
+  /** Who works on it now. For a group, this is shown at the first of its tasks. */
+  agent: Agent | undefined;
+  isCurrent: boolean;
+};
+
+function Stop({ item, agent, isCurrent }: StopProps) {
+  const { symbol, work, task, title, words } = item;
+  const stop = useRef<HTMLLIElement>(null);
+  const look = lookOf(symbol);
+  const isWorking = isCurrent && look === "working";
+  const isMoving = useIsVisible(stop, isWorking) && isWorking;
+  const isFirst = agent?.task === task;
+  return (
+    <li ref={stop} class={styles.stop} data-stop={keyOf(item)} data-work={work ?? undefined}>
+      <Track look={look} isMoving={isMoving} />
+      <div class={styles.body}>
+        <StopDisc><Disc symbol={symbol} /></StopDisc>
+        <Title task={task} title={title} />
+        {agent && isFirst
+          ? (
+            <>
+              <p class={`${styles.state} ${colorOf(agent.symbol)}`}>
+                <span class={styles.now}>NOW</span> {agent.does}
+              </p>
+              {agent.steps && <StepBar steps={agent.steps} isMoving={isMoving} />}
+            </>
+          )
+          : <p class={`${styles.state} ${colorOf(symbol)}`}>{words}{agent && `, together with ${agent.task}`}</p>}
+      </div>
+    </li>
+  );
+}
+
+/** The text next to it says the same. */
+function StepBar({ steps: { number, count }, isMoving }: { steps: Steps; isMoving: boolean }) {
+  const lookOf = (step: number) => {
+    if (step < number) return styles.full;
+    return step === number ? `${styles.at} ${isMoving ? styles.moving : ""}` : "";
+  };
+  return (
+    <div class={styles.steps} aria-hidden="true">
+      {Array.from({ length: count }, (_, index) => <i key={index} class={lookOf(index + 1)} />)}
+    </div>
+  );
+}
+
+/** Nothing here sets `open`, so what the user has opened stays open. */
+function Finished({ section }: { section: Section }) {
+  const { finished } = section;
+  return (
+    <div class={styles.stop}>
+      <Track look="good" />
+      <details>
+        <summary class={`${styles.body} ${styles.summary}`} data-stop={keyOfFinished(section)}>
+          <StopDisc><Disc symbol="✓" /></StopDisc>
+          {finished.length} finished
+        </summary>
+        <ul>
+          {finished.map((item) => (
+            <li key={keyOf(item)} class={`${styles.body} ${styles.small}`} data-work={item.work ?? undefined}>
+              <StopDisc><Disc symbol={item.symbol} isSmall /></StopDisc>
+              <Title task={item.task} title={item.title} />
+            </li>
+          ))}
+        </ul>
+      </details>
+    </div>
+  );
+}
+
+/** A task that does not exist yet. */
+function SketchStop({ sketch, to }: { sketch: Sketch; to: { project: ProjectId; proposal: ProposalId } }) {
+  return (
+    <li class={`${styles.stop} ${styles.sketch}`} data-proposal={sketch.proposal}>
+      <span class={styles.track} aria-hidden="true" />
+      <PageLink class={styles.body} to={to}>
+        <StopDisc><Disc symbol="+" /></StopDisc>
+        <Title task={sketch.task} title={sketch.title} />
+        <p class={`${styles.state} ${COLORS.warning}`}>{NEW}</p>
+      </PageLink>
+    </li>
+  );
+}
+
+/** Whether the user can see it. Only watches it if `isWanted`. */
+function useIsVisible(element: { current: Element | null }, isWanted: boolean): boolean {
+  const [isVisible, setVisible] = useState(false);
+  useEffect(() => {
+    if (!isWanted) return;
+    const observer = new IntersectionObserver((entries) => setVisible(entries.at(-1)!.isIntersecting));
+    observer.observe(element.current!);
+    return () => {
+      observer.disconnect();
+      setVisible(false);
+    };
+  }, [isWanted]);
+  return isVisible;
+}

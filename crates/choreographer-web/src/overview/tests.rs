@@ -1,5 +1,5 @@
 use super::*;
-use choreographer_core::graph::{Author, TaskId};
+use choreographer_core::graph::{Author, Graph, TaskId};
 use serde_json::{Value, json};
 
 fn project() -> Value {
@@ -385,4 +385,108 @@ fn a_review_has_its_own_kind_and_texts_and_failed_work_does_not() {
     assert_eq!(results.collect::<Vec<_>>(), expected);
     let told: Vec<_> = shown.told.iter().map(|one| &one.text).collect();
     assert_eq!(told, [&markdown::parse("Use A")]);
+}
+
+#[test]
+fn running_work_has_its_steps_at_the_first_of_its_tasks() {
+    let mut kept = kept();
+    change(&mut kept, work(14, "running", 0, &[4, 5]));
+    // The second task of the group comes first on the map.
+    kept.plan.graph.tasks[4].milestone = Some(kept.plan.graph.milestones[0].id);
+    let agents = |kept: &Kept| {
+        let agents = kept.agents().into_iter();
+        let agents = agents.map(|one| {
+            let steps = one.steps.map(|steps| (steps.number, steps.count));
+            (one.work.map(|id| id.0), one.task.map(|id| id.0), steps)
+        });
+        agents.collect::<Vec<_>>()
+    };
+    let expected = [
+        (Some(12), Some(2), Some((2, 2))),
+        (Some(14), Some(5), Some((1, 2))),
+        (Some(9), None, None),
+        (None, None, None),
+    ];
+    assert_eq!(agents(&kept), expected);
+
+    let mut pausing = work(12, "running", 1, &[]);
+    pausing["pause"] = json!({ "by": "user", "reason": null });
+    pausing["runs"] = json!([]);
+    change(&mut kept, pausing);
+    assert!(agents(&kept).contains(&(Some(12), Some(2), None)));
+}
+
+/// The sections with what they sketch: its proposal, its number and the task before it.
+fn sketched(kept: &Kept) -> Vec<String> {
+    let sections = kept.sections().into_iter();
+    let sections = sections.map(|section| {
+        let sketches = section.sketches.iter().map(|one| {
+            let after = one.after.map_or(0, |task| task.0);
+            format!("{}: {} after {after}", one.proposal.0, one.task.0)
+        });
+        let sketches: Vec<_> = sketches.collect();
+        format!("{}: [{}]", section.key, sketches.join(", "))
+    });
+    sections.collect()
+}
+
+#[test]
+fn what_proposals_would_add_is_sketched_at_its_place() {
+    let mut kept = kept();
+    let graph = kept.plan.graph.clone();
+    let milestone = graph.milestones[0].clone();
+    let new = |id: i64, milestone: Option<&Milestone>| {
+        let mut task = graph.tasks[0].clone();
+        task.id = TaskId(id);
+        task.milestone = milestone.map(|one| one.id);
+        task
+    };
+    let mut added = milestone.clone();
+    added.id.0 = 2;
+
+    // Behind the finished task, at the end of the milestone, in a new one, and without one.
+    let mut first = graph.clone();
+    first.milestones.push(added.clone());
+    first.tasks.insert(1, new(6, Some(&milestone)));
+    first.tasks.push(new(7, Some(&milestone)));
+    first.tasks.push(new(8, Some(&milestone)));
+    first.tasks.push(new(9, Some(&added)));
+    first.tasks.push(new(10, None));
+    // The same numbers, and the same milestone at the top.
+    let mut second = graph.clone();
+    second.milestones.insert(0, added.clone());
+    second.tasks.push(new(6, Some(&milestone)));
+    second.tasks.push(new(7, Some(&added)));
+    let proposal = |id: i64, result| Proposal {
+        id: ProposalId(id),
+        author: Author::Planner,
+        reason: String::new(),
+        edits: Vec::new(),
+        revision: 1,
+        result,
+    };
+    kept.plan.proposals = vec![
+        proposal(1, Ok(first)),
+        proposal(2, Ok(second)),
+        proposal(3, Err("task 5 is gone".into())),
+    ];
+    let expected = [
+        "proposal 2 milestone 2: [2: 7 after 0]",
+        "milestone 1: [1: 6 after 0, 1: 7 after 3, 1: 8 after 3, 2: 6 after 3]",
+        "proposal 1 milestone 2: [1: 9 after 0]",
+        "rest: [1: 10 after 5]",
+        "other: []",
+    ];
+    assert_eq!(sketched(&kept), expected);
+
+    // The first plan of a project.
+    let first = Graph {
+        tasks: vec![new(1, None)],
+        ..Graph::default()
+    };
+    kept.plan.graph = Graph::default();
+    kept.plan.states.clear();
+    kept.plan.proposals = vec![proposal(1, Ok(first))];
+    kept.assignments.clear();
+    assert_eq!(sketched(&kept), ["rest: [1: 1 after 0]"]);
 }

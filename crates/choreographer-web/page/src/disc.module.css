@@ -11,6 +11,13 @@
   font: 800 1rem/1 system-ui;
 }
 
+/* Only its color. */
+.small {
+  width: 18px;
+  height: 18px;
+  font-size: 0;
+}
+
 .good {
   background: var(--good);
 }

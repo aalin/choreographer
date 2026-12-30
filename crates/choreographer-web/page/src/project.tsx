@@ -1,9 +1,9 @@
-import { useEffect } from "preact/hooks";
+import { useEffect, useRef } from "preact/hooks";
 import { ApproachSheet } from "./approach";
 import { useDecided } from "./decided";
 import { type Heard, useLive } from "./live";
+import { PlanMap } from "./map";
 import { Notice } from "./notice";
-import { Now } from "./now";
 import { type Count, Place } from "./places";
 import * as styles from "./project.module.css";
 import { PlanSheet } from "./plan";
@@ -15,7 +15,7 @@ import { TasksShape } from "./shapes";
 import { useSheet } from "./sheet";
 import * as states from "./states.module.css";
 import { COLORS, isEmpty, nameOf, STATES, stateOf, status } from "./status";
-import { Tasks } from "./tasks";
+import { showStop } from "./stops";
 import { Tray } from "./tray";
 import type { Project, ProjectId } from "./types";
 
@@ -45,6 +45,7 @@ export function ProjectPage({ id, isOpen, isShown, route, onCount, onNotPaired }
   const [cards, decide] = useDecided(overview?.needs ?? []);
   const count = isRunning && overview ? cards.filter(({ result }) => !result).length : undefined;
   useEffect(() => onCount(count === undefined ? undefined : { number: count, isCurrent }), [count, isCurrent]);
+  const map = useRef<HTMLDivElement>(null);
   const [sheet, frame] = useSheet(route, { project: id }, now);
   return (
     <>
@@ -58,8 +59,8 @@ export function ProjectPage({ id, isOpen, isShown, route, onCount, onNotPaired }
             {project && <RunButton project={project} isCurrent={isCurrent} />}
             <div class={styles.notice}><Notice status={now} /></div>
           </header>
-          <div class={`${styles.tasks} ${isCurrent ? "" : states.old}`}>
-            {project && <Content project={project} heard={heard} />}
+          <div ref={map} class={`${styles.tasks} ${isCurrent ? "" : states.old}`}>
+            {project && <Content project={project} heard={heard} isCurrent={isCurrent} />}
             {isRunning && isEmpty(heard) && <TasksShape />}
           </div>
           <Tray
@@ -67,6 +68,7 @@ export function ProjectPage({ id, isOpen, isShown, route, onCount, onNotPaired }
             cards={isRunning && overview ? cards : undefined}
             isEmpty={isRunning && isEmpty(heard)}
             isCurrent={isCurrent}
+            onSwipe={({ about }) => about && map.current && showStop(map.current, about)}
           />
         </main>
       </Place>
@@ -107,7 +109,7 @@ export function ProjectPage({ id, isOpen, isShown, route, onCount, onNotPaired }
   );
 }
 
-function Content({ project, heard }: { project: Project; heard: Heard }) {
+function Content({ project, heard, isCurrent }: { project: Project; heard: Heard; isCurrent: boolean }) {
   const { overview, sections } = heard;
   if (project.state === "stopped") {
     return (
@@ -118,10 +120,5 @@ function Content({ project, heard }: { project: Project; heard: Heard }) {
       </div>
     );
   }
-  return (
-    <>
-      {overview && <Now agents={overview.agents} />}
-      {sections && <Tasks sections={sections} />}
-    </>
-  );
+  return <PlanMap project={project.id} agents={overview?.agents} sections={sections} isCurrent={isCurrent} />;
 }

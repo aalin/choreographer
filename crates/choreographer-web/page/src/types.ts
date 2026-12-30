@@ -13,7 +13,15 @@ does: string,
 /**
  * The planner has none.
  */
-work: AssignmentId | null, };
+work: AssignmentId | null,
+/**
+ * The task at which it is shown, for a group the first. Nothing if it is about no task.
+ */
+task: TaskId | null,
+/**
+ * Nothing if it has not said any, or does something else now.
+ */
+steps: Steps | null, };
 export type Answer = {
 /**
  * Counts from 1, like the options.
@@ -243,7 +251,29 @@ export type Section = {
 /**
  * Stays the same while its content changes.
  */
-key: string, title: string, open: Array<Item>, finished: Array<Item>, };
+key: string, title: string, open: Array<Item>, finished: Array<Item>,
+/**
+ * What proposals would add here. Those at the same place are in their order.
+ */
+sketches: Array<Sketch>,
+/**
+ * The proposal that would add this milestone, which does not exist yet.
+ */
+proposal: ProposalId | null, };
+export type Sketch = { proposal: ProposalId,
+/**
+ * The number that it would get. Tasks of several proposals can have the same.
+ */
+task: TaskId, title: string,
+/**
+ * The open task of the section that it follows. Without one, it comes before all of them.
+ */
+after: TaskId | null, };
+export type Steps = {
+/**
+ * The one that it is at now, counted from 1.
+ */
+number: number, count: number, };
 export type TaskId = number;
 export type TaskOutcome = {
 /**

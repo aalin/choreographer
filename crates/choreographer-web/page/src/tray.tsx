@@ -3,7 +3,7 @@ import { Needs } from "./needs";
 import { NeedsShape } from "./shapes";
 import * as states from "./states.module.css";
 import * as styles from "./tray.module.css";
-import type { ProjectId } from "./types";
+import type { Need, ProjectId } from "./types";
 
 type Props = {
   project: ProjectId;
@@ -12,14 +12,16 @@ type Props = {
   /** Whether it will be known soon. */
   isEmpty: boolean;
   isCurrent: boolean;
+  /** The user has swiped to this card. */
+  onSwipe: (need: Need) => void;
 };
 
 /** The lower part of a project: NEEDS YOU. */
-export function Tray({ project, cards, isEmpty, isCurrent }: Props) {
+export function Tray({ project, cards, isEmpty, isCurrent, onSwipe }: Props) {
   if (!cards && !isEmpty) return null;
   return (
     <div class={`${styles.tray} ${isCurrent ? "" : states.old}`}>
-      {cards ? <Needs project={project} cards={cards} /> : <NeedsShape />}
+      {cards ? <Needs project={project} cards={cards} onSwipe={onSwipe} /> : <NeedsShape />}
     </div>
   );
 }

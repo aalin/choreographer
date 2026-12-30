@@ -1,0 +1,280 @@
+/* A line at the left goes through all discs. Its middle is 36px from the edge. */
+
+.agent {
+  display: flex;
+  gap: 0.6rem;
+  align-items: baseline;
+  padding: 0.15rem 1.25rem;
+  font-size: 0.9375rem;
+}
+
+/* In the middle of the first line. */
+.agent > span {
+  align-self: flex-start;
+  margin-top: 0.1rem;
+}
+
+.none {
+  padding: 1.25rem;
+}
+
+.section {
+  position: relative;
+  padding-top: 26px;
+}
+
+/* The line between two milestones. */
+.section + .section::before {
+  position: absolute;
+  top: 0;
+  left: 31px;
+  width: 10px;
+  height: 26px;
+  background: linear-gradient(var(--rail) 60%, transparent 0) 0 3px / 10px 13px;
+  content: "";
+}
+
+.plate {
+  position: relative;
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 0.75rem;
+  margin: 0 0.75rem;
+  padding: 0.7rem 1rem;
+  border-radius: 10px;
+  color: #ffffff;
+  background: var(--plate);
+  font-size: 1.25rem;
+}
+
+.plate h2 {
+  font-size: inherit;
+}
+
+.plate span {
+  font-family: system-ui, sans-serif;
+  font-size: 0.875rem;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.newMilestone {
+  position: relative;
+  margin: 0 0.75rem;
+}
+
+.sketchedPlate {
+  margin: 0;
+  border: 3px dashed var(--you-text);
+  color: var(--you-text);
+  background: var(--ground);
+}
+
+.stop {
+  position: relative;
+}
+
+.track {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 31px;
+  width: 10px;
+  overflow: clip;
+}
+
+.good {
+  background: var(--good);
+}
+
+.bad {
+  background: var(--bad);
+}
+
+.you {
+  background: var(--you);
+}
+
+.rest {
+  background: linear-gradient(var(--rail) 60%, transparent 0) 0 3px / 10px 13px;
+}
+
+/* Longer than its stop by one part of the pattern, which is how far it moves. */
+.working::before {
+  position: absolute;
+  inset: -26px 0 0;
+  background: linear-gradient(var(--working) 60%, color-mix(in srgb, var(--working) 45%, var(--ground)) 0) 0 0 / 10px 26px;
+  content: "";
+}
+
+.working.moving::before {
+  animation: ride 1s linear infinite;
+}
+
+@keyframes ride {
+  to {
+    transform: translateY(26px);
+  }
+}
+
+.body {
+  position: relative;
+  display: block;
+  min-height: 58px;
+  padding: 0.55rem 1.25rem 0.8rem 4.5rem;
+}
+
+.disc {
+  position: absolute;
+  top: 0.5rem;
+  left: 20px;
+}
+
+/* The mark of `showStop` in `stops.ts`. */
+.disc::after,
+.newMilestone::after {
+  position: absolute;
+  inset: 0;
+  border-radius: 50%;
+  box-shadow: 0 0 0 7px color-mix(in srgb, var(--you) 60%, transparent);
+  opacity: 0;
+  pointer-events: none;
+  content: "";
+}
+
+.newMilestone::after {
+  border-radius: 10px;
+}
+
+.title {
+  font-size: 1.0625rem;
+  font-weight: 600;
+  line-height: 1.32;
+}
+
+.number {
+  font-family: var(--din);
+  font-weight: 700;
+}
+
+.state {
+  margin-top: 0.1rem;
+  font-size: 0.9375rem;
+  font-weight: 600;
+}
+
+.now {
+  display: inline-block;
+  margin-right: 0.15rem;
+  padding: 0.25rem 0.45rem;
+  border-radius: 5px;
+  color: var(--sign);
+  background: var(--working);
+  font: 700 0.8125rem/1 var(--din);
+}
+
+/* One part for each step, closer together if they are many. */
+.steps {
+  display: flex;
+  margin-top: 0.45rem;
+}
+
+.steps i {
+  position: relative;
+  flex: 0 1 34px;
+  height: 12px;
+}
+
+.steps i:last-child {
+  flex: none;
+  width: 12px;
+}
+
+.steps i::before,
+.steps .at::after {
+  position: absolute;
+  left: 0;
+  width: 12px;
+  height: 12px;
+  border: 3px solid var(--working-text);
+  border-radius: 50%;
+  content: "";
+}
+
+.steps .full::before,
+.steps .at::after {
+  background: var(--working-text);
+}
+
+/* The way to the next step. */
+.steps i:not(:last-child) {
+  background: linear-gradient(var(--working-text), var(--working-text)) 12px 50% / 100% 3px no-repeat;
+}
+
+.steps .at.moving::after {
+  animation: blink 1.4s ease-in-out infinite;
+}
+
+@keyframes blink {
+  50% {
+    opacity: 0;
+  }
+}
+
+.summary {
+  display: flex;
+  gap: 0.5rem;
+  align-items: center;
+  padding-block: 0.55rem;
+  color: var(--good-text);
+  font-weight: 600;
+  list-style: none;
+  cursor: pointer;
+}
+
+.summary::-webkit-details-marker {
+  display: none;
+}
+
+.summary > .disc {
+  top: calc(50% - 16px);
+}
+
+.summary::after {
+  font-size: 1.375rem;
+  line-height: 1;
+  transition: transform 0.2s;
+  content: "›";
+}
+
+details[open] > .summary::after {
+  transform: rotate(90deg);
+}
+
+.small {
+  min-height: 40px;
+  padding-block: 0.25rem;
+}
+
+.small > .disc {
+  top: 0.45rem;
+  left: 27px;
+}
+
+.small > .title {
+  color: var(--quiet);
+  font-size: 1rem;
+  font-weight: 400;
+}
+
+.sketch > .track {
+  border-inline: 3px dashed var(--you-text);
+}
+
+.sketch .disc > span {
+  border-color: var(--you-text);
+  border-style: dashed;
+  color: var(--you-text);
+  background: var(--ground);
+}

@@ -28,6 +28,25 @@
   background: var(--raised);
 }
 
+.agent {
+  margin-left: 1.25rem;
+}
+
+.items {
+  position: relative;
+}
+
+/* The line through the discs. */
+.items::before {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 31px;
+  width: 10px;
+  background: var(--raised);
+  content: "";
+}
+
 .item {
   display: grid;
   grid-template-columns: 32px minmax(0, 1fr);

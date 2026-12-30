@@ -1,6 +1,7 @@
 //! What the page of a project shows: what needs the user, who works, and the tasks. The rules and
 //! the words are those of the core, so that every client says the same.
 
+use crate::map;
 use crate::markdown;
 use crate::messages::{
     About, Agent, Change, ChangeDetail, ChangeKind, Item, Need, OpenApproach, OpenProposal,
@@ -307,6 +308,8 @@ impl Kept {
                 name: "Planner".into(),
                 does: State::Working.words(),
                 work: None,
+                task: None,
+                steps: None,
             });
         }
         agents
@@ -321,11 +324,14 @@ impl Kept {
             Some(step) => step,
             None => state.words(),
         };
+        let steps = map::steps_of(work).filter(|_| state != State::WorkPausing);
         Agent {
             symbol: state.symbol().into(),
             name: format!("{name} {}", role_of(work)),
             does,
             work: Some(work.id),
+            task: map::stop_of(&self.plan, work.id),
+            steps,
         }
     }
 
@@ -343,7 +349,7 @@ impl Kept {
         let mut sections: Vec<_> = milestones
             .iter()
             .map(|milestone| {
-                let key = format!("milestone {}", milestone.id.0);
+                let key = map::key_of(Some(milestone.id));
                 section(key, &milestone.title, tasks_of(Some(milestone)))
             })
             .collect();
@@ -356,11 +362,12 @@ impl Kept {
             (item, work.state == AssignmentState::Done)
         });
         let others = [
-            section("rest".into(), rest, tasks_of(None)),
+            section(map::key_of(None), rest, tasks_of(None)),
             section("other".into(), "Other work", other),
         ];
         let others = others.into_iter();
         sections.extend(others.filter(|one| !one.open.is_empty() || !one.finished.is_empty()));
+        map::sketch(&self.plan, rest, &mut sections);
         sections
     }
 }
@@ -400,6 +407,8 @@ fn section(key: String, title: &str, items: impl Iterator<Item = (Item, bool)>) 
         title: title.into(),
         open: items(open),
         finished: items(finished),
+        sketches: Vec::new(),
+        proposal: None,
     }
 }
 

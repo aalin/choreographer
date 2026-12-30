@@ -3,10 +3,19 @@ import type { Card } from "./decided";
 import { PageLink } from "./links";
 import * as styles from "./needs.module.css";
 import type { Route } from "./route";
+import { useSwipe } from "./swipe";
 import type { Need, ProjectId } from "./types";
 
+type Props = {
+  project: ProjectId;
+  cards: Card[];
+  /** The user has swiped to this card. Nothing else calls it. */
+  onSwipe: (need: Need) => void;
+};
+
 /** What waits for the user, as cards to swipe through. */
-export function Needs({ project, cards }: { project: ProjectId; cards: Card[] }) {
+export function Needs({ project, cards, onSwipe }: Props) {
+  const swipe = useSwipe((index) => cards[index] && onSwipe(cards[index].need));
   if (cards.length === 0) {
     return <h2 class={`${styles.title} ${styles.free}`}>✓ NEEDS YOU <span>Nothing right now.</span></h2>;
   }
@@ -15,7 +24,7 @@ export function Needs({ project, cards }: { project: ProjectId; cards: Card[] })
     <section>
       <h2 class={styles.title}>NEEDS YOU {cards.length}</h2>
       {/* A swipe here never changes the place, see `places.tsx`. */}
-      <ul class={styles.cards} data-sideways>
+      <ul class={styles.cards} data-sideways {...swipe}>
         {cards.map((card) => (
           <NeedCard key={card.key} card={card} to={sheetOf(project, card.need)} />
         ))}

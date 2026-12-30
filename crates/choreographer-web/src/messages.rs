@@ -464,6 +464,19 @@ pub struct Agent {
     pub does: String,
     /// The planner has none.
     pub work: Option<AssignmentId>,
+    /// The task at which it is shown, for a group the first. Nothing if it is about no task.
+    pub task: Option<TaskId>,
+    /// Nothing if it has not said any, or does something else now.
+    pub steps: Option<Steps>,
+}
+
+/// How far a worker has come.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+pub struct Steps {
+    /// The one that it is at now, counted from 1.
+    pub number: usize,
+    pub count: usize,
 }
 
 /// The tasks of a milestone, those without one, or other work.
@@ -475,6 +488,22 @@ pub struct Section {
     pub title: String,
     pub open: Vec<Item>,
     pub finished: Vec<Item>,
+    /// What proposals would add here. Those at the same place are in their order.
+    pub sketches: Vec<Sketch>,
+    /// The proposal that would add this milestone, which does not exist yet.
+    pub proposal: Option<ProposalId>,
+}
+
+/// A task that a proposal would add.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+pub struct Sketch {
+    pub proposal: ProposalId,
+    /// The number that it would get. Tasks of several proposals can have the same.
+    pub task: TaskId,
+    pub title: String,
+    /// The open task of the section that it follows. Without one, it comes before all of them.
+    pub after: Option<TaskId>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

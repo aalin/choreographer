@@ -51,8 +51,7 @@ export function Unreached() {
         <ul>
           <li>Tailscale is connected on this phone.</li>
           <li>Your computer is awake and online.</li>
-          <li><code>choreographer web</code> runs on it.</li>
-          <li><code>tailscale serve 7433</code> runs on it.</li>
+          <li><code>choreographer web --tailscale</code> runs on it.</li>
         </ul>
       </div>
       <p class={styles.trying}>This page tries again by itself.</p>

@@ -10,6 +10,7 @@ const COLORS: Record<Look, string> = {
 };
 
 /** The symbol of a state. Words next to it have to say the same. */
-export function Disc({ symbol }: { symbol: string }) {
-  return <span class={`${styles.disc} ${COLORS[lookOf(symbol)]}`} aria-hidden="true">{symbol}</span>;
+export function Disc({ symbol, isSmall }: { symbol: string; isSmall?: boolean }) {
+  const size = isSmall ? styles.small : "";
+  return <span class={`${styles.disc} ${size} ${COLORS[lookOf(symbol)]}`} aria-hidden="true">{symbol}</span>;
 }

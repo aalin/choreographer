@@ -19,16 +19,20 @@ export type Known = {
   sections?: Section[];
 };
 
-// What the page draws of each. An entry without it is damaged, or of an older page.
+// What the page draws of each. An entry without it is damaged, or of an older page. What may be
+// nothing only has to be there.
+const ANY = undefined;
 const PROJECT = { id: 0, path: "", state: "", runs: 0, max_workers: 0 };
 const OVERVIEW = {
   needs: [{ symbol: "", words: "", title: "" }],
-  agents: [{ symbol: "", name: "", does: "" }],
+  agents: [{ symbol: "", name: "", does: "", work: ANY, task: ANY, steps: ANY }],
 };
-const ITEM = { symbol: "", title: "", words: "" };
-const SECTIONS = [{ key: "", title: "", open: [ITEM], finished: [ITEM] }];
+const ITEM = { symbol: "", title: "", words: "", work: ANY, task: ANY };
+const SKETCH = { proposal: 0, task: 0, title: "", after: ANY };
+const SECTIONS = [{ key: "", title: "", open: [ITEM], finished: [ITEM], sketches: [SKETCH], proposal: ANY }];
 
 function isLike(value: unknown, sample: unknown): boolean {
+  if (sample === ANY) return value !== undefined;
   if (Array.isArray(sample)) return Array.isArray(value) && value.every((one) => isLike(one, sample[0]));
   if (typeof sample !== "object" || sample === null) return typeof value === typeof sample;
   if (typeof value !== "object" || value === null) return false;
