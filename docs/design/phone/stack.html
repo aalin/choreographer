@@ -1,0 +1,550 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Stack: one decision at a time</title>
+<style>
+/* The same in all three designs. */
+:root { color-scheme: light dark; --safe-top: env(safe-area-inset-top, 0px); --safe-bottom: env(safe-area-inset-bottom, 0px); }
+:root[data-theme="light"] { color-scheme: light; }
+:root[data-theme="dark"] { color-scheme: dark; }
+/* In index.html, as much room as the clock and the line at the bottom of an iPhone take. */
+:root.phone { --safe-top: 50px; --safe-bottom: 28px; }
+*, *::before, *::after { box-sizing: border-box; }
+* { margin: 0; -webkit-tap-highlight-color: transparent; }
+html, body { height: 100%; }
+body { overflow: hidden; overflow-wrap: anywhere; -webkit-text-size-adjust: 100%; }
+#app { position: relative; height: 100dvh; max-width: 480px; margin: 0 auto; overflow: hidden; }
+button { border: 0; padding: 0; color: inherit; background: none; font: inherit; text-align: inherit; cursor: pointer; touch-action: manipulation; }
+textarea { display: block; width: 100%; font: inherit; font-size: 1rem; color: inherit; resize: none; }
+ul, ol { padding: 0; list-style: none; }
+[hidden] { display: none !important; }
+.scroll { overflow-y: auto; overscroll-behavior: contain; scrollbar-width: none; }
+.scroll::-webkit-scrollbar { display: none; }
+.hanging, .code { display: block; }
+.indent2 { padding-left: 3ch; } .indent4 { padding-left: 5ch; } .indent6 { padding-left: 7ch; }
+.code { text-indent: -1ch; margin-left: 1ch; white-space: pre-wrap; min-width: 0; }
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation-duration: 1ms !important; animation-iteration-count: 1 !important; transition-duration: 1ms !important; }
+}
+
+/* Stack. Every place has one color that fills the screen: orange needs you, blue works,
+   purple is the planner, green is done. Colors: Catppuccin. */
+:root {
+  --ink: light-dark(#1e1e2e, #cdd6f4);
+  --soft: light-dark(#5c5f77, #a6adc8);
+  --paper: light-dark(#ffffff, #1e1e2e);
+  --ground: light-dark(#eff1f5, #11111b);
+  --raised: light-dark(#e6e9ef, #313244);
+  --you: light-dark(#ff9e64, #63351a);
+  --on-you: light-dark(#2b1406, #ffd0b0);
+  --you-deep: light-dark(#a33d00, #fab387);
+  --sky: light-dark(#8bd5f7, #0f3f57);
+  --on-sky: light-dark(#06283a, #b5e8ff);
+  --sky-deep: light-dark(#00618f, #89dceb);
+  --violet: light-dark(#cfb0f8, #3a2a60);
+  --on-violet: light-dark(#23103f, #e2d2ff);
+  --go: light-dark(#7fd97a, #a6e3a1);
+  --on-go: #0d2b12;
+  --good-deep: light-dark(#1f6f1a, #a6e3a1);
+  --bad-deep: light-dark(#b0102f, #f38ba8);
+  --free: light-dark(#7fd97a, #1d472b);
+  --on-free: light-dark(#0d2b12, #b9f0b4);
+  --rest: light-dark(#f6dc9a, #4a3c17);
+  --on-rest: light-dark(#3a2b00, #f9e2af);
+  --still: light-dark(#ccd0da, #2a2b3d);
+  --poster: "Helvetica Neue", "Avenir Next Condensed", "Roboto Condensed", system-ui, sans-serif;
+  --ease: cubic-bezier(.2, .8, .2, 1);
+}
+body { background: var(--ground); color: var(--ink); font: 1.0625rem/1.45 system-ui, sans-serif; }
+h1, h2, h3, .poster { font-family: var(--poster); font-stretch: condensed; font-weight: 900; line-height: 1.02; letter-spacing: -.01em; text-wrap: balance; }
+code { font: .88em/1 ui-monospace, Menlo, monospace; padding: .12em .35em; border-radius: 5px; background: color-mix(in srgb, currentColor 11%, transparent); }
+.screen { position: absolute; inset: 0; display: flex; flex-direction: column; background: var(--ground); }
+button:active { transform: scale(.97); }
+button { transition: transform .12s; }
+:focus-visible { outline: 3px solid currentColor; outline-offset: 2px; }
+.key { display: flex; align-items: center; justify-content: center; gap: .5rem; min-height: 56px; padding: 0 1.25rem; border-radius: 18px; font-weight: 700; font-size: 1.125rem; text-align: center; }
+.key.go { background: var(--go); color: var(--on-go); }
+.key.plain { background: var(--raised); color: var(--ink); }
+.mark.you { color: var(--you-deep); } .mark.working { color: var(--sky-deep); } .mark.good { color: var(--good-deep); }
+.mark.waiting, .mark.hold { color: var(--soft); }
+
+/* Projects: the one that needs you takes the most room. */
+.projects { background: var(--still); }
+.band { position: relative; display: flex; flex-direction: column; justify-content: flex-end; width: 100%; flex: 1.25 1 0; padding: 1.25rem; border-radius: 32px 32px 0 0; margin-top: -32px; padding-bottom: calc(32px + 1.1rem); }
+.band:first-child { margin-top: 0; border-radius: 0; flex-grow: 3.5; padding-top: var(--safe-top); }
+.band:last-child { padding-bottom: calc(var(--safe-bottom) + 1rem); }
+.band:active { transform: none; filter: brightness(.94); }
+.band h2 { font-size: 2.125rem; }
+.band:first-child h2 { font-size: 3.75rem; }
+.band p { font-weight: 600; margin-top: .25rem; }
+.band.active { background: var(--sky); color: var(--on-sky); }
+.band.needs { background: var(--you); color: var(--on-you); }
+.band.paused { background: var(--rest); color: var(--on-rest); }
+.band.stopped { background: var(--still); color: var(--ink); }
+.signs { display: flex; gap: .6rem; margin-bottom: auto; padding-top: 1.5rem; }
+.signs span { width: 104px; height: 142px; border-radius: 22px; display: grid; place-items: center; font: 800 4rem/1 system-ui; background: var(--paper); color: var(--you-deep); box-shadow: 0 2px 0 color-mix(in srgb, var(--on-you) 25%, transparent); }
+.signs span:nth-child(1) { transform: rotate(-5deg); } .signs span:nth-child(2) { transform: translateY(6px) rotate(2deg); } .signs span:nth-child(3) { transform: rotate(6deg); }
+.need-count { font-size: 1.375rem; margin-bottom: .35rem; }
+
+/* A project: the open decisions as a stack of cards, then what runs, then the plan. */
+.project .scroll { flex: 1; padding-bottom: calc(var(--safe-bottom) + 92px); }
+.top { display: flex; align-items: center; gap: .75rem; }
+.round { flex: none; width: 48px; height: 48px; border-radius: 50%; display: grid; place-items: center; font-size: 1.5rem; line-height: 1; background: color-mix(in srgb, currentColor 13%, transparent); }
+.field { padding: 1.25rem 1.25rem 3.25rem; border-radius: 32px 32px 0 0; margin-top: -32px; }
+.field.you { background: var(--you); color: var(--on-you); margin: 0; border-radius: 0; padding-top: calc(var(--safe-top) + .5rem); }
+.field.free { background: var(--free); color: var(--on-free); } .field.stopped { background: var(--still); min-height: 100%; }
+.field.free, .field.stopped { margin: 0; border-radius: 0; padding-top: calc(var(--safe-top) + .5rem); }
+.top h1 { font-size: 1.75rem; } .top p { font-size: .9375rem; font-weight: 600; }
+.field h2 { font-size: 2rem; }
+.stack { display: grid; margin-top: .75rem; }
+.card { display: flex; flex-direction: column; justify-content: flex-start; width: 100%; min-height: 104px; padding: .85rem 1.1rem 1.6rem; border-radius: 22px; background: var(--paper); color: var(--ink); box-shadow: 0 -1px 0 color-mix(in srgb, var(--on-you) 35%, transparent), 0 -8px 18px -10px color-mix(in srgb, var(--on-you) 45%, transparent); transition: transform .35s var(--ease); }
+.card + .card { margin-top: -14px; }
+.card:last-child { padding-bottom: 1rem; }
+.kind { font-weight: 700; font-size: .9375rem; color: var(--you-deep); }
+.card h3 { font-size: 1.5rem; margin-top: .2rem; }
+.empty { font-size: 1.125rem; font-weight: 600; padding: .75rem 0 .5rem; }
+.field.now { background: var(--sky); color: var(--on-sky); }
+.field.now.paused { background: var(--rest); color: var(--on-rest); }
+.agent { margin-top: 1rem; }
+.agent h3 { font-size: 1.375rem; }
+.agent p { font-weight: 500; }
+.steps { display: flex; gap: 4px; margin-top: .5rem; }
+.steps i { flex: 1; height: 8px; border-radius: 4px; background: color-mix(in srgb, currentColor 22%, transparent); }
+.steps i.full { background: currentColor; }
+.steps i.here { background: linear-gradient(90deg, currentColor 50%, color-mix(in srgb, currentColor 22%, transparent) 50%) 100% 0 / 200% 100%; animation: fill 2.4s ease-in-out infinite; }
+.paused .steps i.here { animation-duration: 2.4s; }
+@keyframes fill { 0% { background-position: 100% 0; } 70%, 100% { background-position: 0 0; } }
+.spread { justify-content: space-between; } .needs-title { margin-top: 1rem; }
+.run { min-height: 48px; padding: 0 1.4rem; border-radius: 24px; background: var(--on-sky); color: var(--sky); }
+.paused .run { background: var(--on-rest); color: var(--rest); }
+.plan { background: var(--ground); color: var(--ink); padding-bottom: 0; }
+.plan h2 { font-size: 1.75rem; }
+.plan section + section { margin-top: 2.25rem; }
+.task { display: grid; grid-template-columns: 1.75rem 1fr; gap: 0 .35rem; padding: .7rem 0; width: 100%; }
+.task .mark { font-weight: 800; font-size: 1.125rem; }
+.task strong { font-weight: 600; } .task small { grid-column: 2; font-size: .9375rem; color: var(--soft); }
+button.task { position: relative; } button.task small { color: var(--you-deep); font-weight: 600; }
+button.task::after { content: "›"; position: absolute; right: 0; top: .5rem; font-size: 1.5rem; color: var(--you-deep); } button.task strong { padding-right: 1.25rem; }
+summary { display: flex; align-items: center; min-height: 48px; font-weight: 600; color: var(--good-deep); cursor: pointer; list-style: none; gap: .5rem; }
+summary::-webkit-details-marker { display: none; }
+summary::after { content: "›"; font-size: 1.5rem; transition: transform .2s; } details[open] summary::after { transform: rotate(90deg); }
+details .task { padding: .35rem 0; } details strong { font-weight: 400; color: var(--soft); }
+.dock { position: absolute; left: 0; right: 0; bottom: 0; display: grid; grid-template-columns: 1fr 1fr; gap: .6rem; padding: 1.5rem 1rem calc(var(--safe-bottom) + .75rem); background: linear-gradient(transparent, var(--ground) 45%); }
+.dock .key { box-shadow: 0 6px 20px -8px rgb(0 0 0 / .45); }
+.dock .decide { background: light-dark(#1e1e2e, #fab387); color: light-dark(#ffffff, #2b1406); }
+.dock .planner { background: var(--violet); color: var(--on-violet); }
+.project:has(.field.stopped) { background: var(--still); }
+.dock.stopped { background: none; } .dock.single { grid-template-columns: 1fr; }
+
+/* A decision fills the screen. */
+.decision { background: var(--you); }
+.decision .head { color: var(--on-you); display: flex; align-items: center; gap: .75rem; padding: calc(var(--safe-top) + .4rem) 1.25rem .75rem; }
+.segments { flex: 1; display: flex; gap: 5px; } .segments i { flex: 1; height: 8px; border-radius: 4px; background: color-mix(in srgb, currentColor 22%, transparent); } .segments i.full { background: currentColor; }
+.head b { font-size: .9375rem; }
+.sheet { flex: 1; min-height: 0; display: flex; flex-direction: column; background: var(--paper); border-radius: 30px 30px 0 0; overflow: hidden; }
+.sheet .scroll { flex: 1; padding: 1.35rem 1.25rem 1.5rem; }
+.sheet h1 { font-size: 2.5rem; margin: .3rem 0 .9rem; }
+.text p, .text ul { margin-bottom: .75rem; } .text li { position: relative; padding-left: 1.1rem; margin-bottom: .35rem; }
+.text li::before { content: "•"; position: absolute; left: .1rem; color: var(--you-deep); font-weight: 800; }
+.option { display: block; width: 100%; padding: .9rem 1.1rem; margin-top: .6rem; border-radius: 20px; background: var(--raised); border: 3px solid transparent; transition: background .2s, transform .12s; }
+.option b { display: flex; justify-content: space-between; gap: .75rem; font-size: 1.125rem; line-height: 1.3; }
+.option b::after { content: "○"; font-size: 1.25rem; color: var(--soft); }
+.option[aria-checked="true"] { background: color-mix(in srgb, var(--you) 26%, var(--paper)); border-color: var(--you-deep); }
+.option[aria-checked="true"] b::after { content: "✓"; color: var(--you-deep); font-weight: 900; }
+.option p { margin-top: .3rem; font-size: 1rem; } .option .star { color: var(--good-deep); font-weight: 600; }
+.own { padding: 0 1.1rem; } .own textarea { min-height: 54px; padding: .85rem 0; border: 0; background: none; outline: 0; } textarea::placeholder { color: var(--soft); opacity: 1; }
+.own:focus-within, .own:has(textarea:not(:placeholder-shown)) { border-color: var(--you-deep); }
+.actions { display: grid; gap: .6rem; grid-template-columns: 1fr 1fr; padding: .75rem 1rem calc(var(--safe-bottom) + .75rem); background: var(--paper); border-top: 1px solid var(--raised); }
+.actions.one { grid-template-columns: auto 1fr; } .actions.two { grid-template-columns: 1.15fr 1fr; } .actions.two .key { padding: 0 .75rem; }
+.actions .wide { grid-column: 1 / -1; border-radius: 18px; background: var(--raised); padding: .85rem 1.1rem; border: 3px solid var(--you-deep); outline: 0; min-height: 110px; }
+.check { color: var(--good-deep); font-weight: 600; margin-bottom: 1rem; }
+.edit { display: grid; grid-template-columns: 5.25rem 1fr; padding: .8rem 0; border-top: 2px solid var(--raised); } .edit b { color: var(--good-deep); } .edit b.changed { color: var(--sky-deep); }
+.pages { display: flex; gap: .5rem; margin: 0 -1.25rem; padding: 0 1.25rem; overflow-x: auto; scroll-snap-type: x mandatory; scroll-padding: 0 1.25rem; scrollbar-width: none; align-items: flex-start; }
+.pages article { flex: 0 0 calc(100% - 1.25rem); scroll-snap-align: start; background: var(--ground); border-radius: 18px; overflow: hidden; }
+.pages header { padding: .75rem .9rem; font-weight: 600; font-size: .9375rem; line-height: 1.3; } .pages header small { display: flex; justify-content: space-between; color: var(--soft); font-size: .875rem; font-weight: 500; }
+.plus { color: var(--good-deep); } .minus { color: var(--bad-deep); }
+.diff { font: .8125rem/1.55 ui-monospace, Menlo, monospace; padding-bottom: .5rem; }
+.line { display: grid; grid-template-columns: 1.9rem 1.1rem 1fr; padding-right: .6rem; } .at { text-align: right; color: var(--soft); font-size: .75rem; padding-right: .35rem; } .sign { text-align: center; font-weight: 700; }
+.added { background: light-dark(#d9f3d6, #1d3a29); } .removed { background: light-dark(#fbdce2, #4a2030); }
+.keyword { color: light-dark(#7a2bd8, #cba6f7); } .string { color: light-dark(#1f6416, #a6e3a1); } .comment { color: light-dark(#53566b, #a6adc8); }
+.done { position: absolute; inset: 0; z-index: 9; display: grid; place-content: center; justify-items: center; background: var(--free); color: var(--on-free); text-align: center; animation: flood .45s var(--ease) both; }
+.done .mark-big { font: 900 9rem/1 system-ui; animation: pop .5s .12s var(--ease) both; } .done h1 { font-size: 3.5rem; } .done p { font-weight: 600; margin-top: .5rem; }
+@keyframes flood { from { clip-path: circle(0 at 72% 92%); } to { clip-path: circle(130% at 72% 92%); } }
+@keyframes pop { from { transform: scale(.3) rotate(-20deg); } }
+
+/* The planner: no bubbles for it, its words are the page. */
+.chat { background: var(--violet); color: var(--on-violet); }
+.chat .head { display: flex; align-items: center; gap: .75rem; padding: calc(var(--safe-top) + .4rem) 1.25rem .75rem; } .chat h1 { font-size: 1.75rem; }
+.chat .scroll { flex: 1; padding: .5rem 1.25rem 1.25rem; }
+.message { margin-bottom: 1.5rem; } .message p + p, .message ul, .message ul + p { margin-top: .6rem; }
+.message.planner { font-size: 1.125rem; line-height: 1.45; } .message time { display: block; font-size: .875rem; margin-bottom: .15rem; }
+.message li { padding-left: 1.1rem; position: relative; margin-top: .4rem; } .message li::before { content: "•"; position: absolute; left: 0; font-weight: 800; }
+.message.you { margin-left: 3rem; padding: .7rem 1.1rem .85rem; border-radius: 22px 22px 6px 22px; background: light-dark(#0c5c55, #94e2d5); color: light-dark(#ffffff, #06302b); font-weight: 500; }
+.message.event { font-size: .9375rem; font-weight: 600; }
+.link { display: inline; font-weight: 700; text-decoration: underline; text-decoration-thickness: 2px; text-underline-offset: 3px; padding: .35rem 0; margin: -.35rem 0; }
+.write { display: flex; align-items: flex-end; gap: .5rem; padding: .5rem 1rem calc(var(--safe-bottom) + .75rem); }
+.write textarea { flex: 1; height: 56px; padding: .95rem 1.15rem; border-radius: 28px; border: 0; background: var(--paper); color: var(--ink); }
+.write button { flex: none; width: 56px; height: 56px; border-radius: 50%; background: var(--go); color: var(--on-go); font-size: 1.5rem; font-weight: 800; display: grid; place-items: center; }
+.thinks i { display: inline-block; width: 9px; height: 9px; margin-right: 5px; border-radius: 50%; background: currentColor; animation: hop 1s infinite; } .thinks i:nth-child(2) { animation-delay: .15s; } .thinks i:nth-child(3) { animation-delay: .3s; }
+@keyframes hop { 40% { transform: translateY(-7px); } 0%, 80% { transform: none; } }
+</style>
+</head>
+<body>
+<div id="app"></div>
+<script>
+// The sample data. It is the same in all three designs.
+const PROJECTS = [
+  { name: "trailmap", path: "~/code/trailmap", state: "active", runs: 2, workers: 4, needs: 3 },
+  { name: "pocket-ledger", path: "~/code/pocket-ledger", state: "paused", runs: 0, workers: 2, needs: 0 },
+  { name: "birdsong", path: "~/code/birdsong", state: "stopped", runs: 0, workers: 2, needs: 0 },
+];
+const NEEDS = [
+  { id: "plan", symbol: "◆", words: "New plan", title: "Check a file before its routes are imported" },
+  { id: "question", symbol: "?", words: "Answer", title: "Show the map without a connection", task: 14 },
+  { id: "review", symbol: "◆", words: "Review", title: "Save a route as a favorite", task: 9 },
+];
+const AGENTS = [
+  { task: 11, title: "Read GPX files from other apps", step: 3, steps: 5, does: "Keep the good routes of a broken file" },
+  { task: 12, title: "Draw the height of a route", step: 1, steps: 4, does: "Read the heights along the route" },
+];
+const MILESTONES = [
+  {
+    title: "Hike without a connection",
+    open: [
+      { task: 9, title: "Save a route as a favorite", symbol: "◆", words: "needs your review", need: "review" },
+      { task: 11, title: "Read GPX files from other apps", symbol: "●", words: "working" },
+      { task: 14, title: "Show the map without a connection", symbol: "?", words: "needs your answer", need: "question" },
+      { task: 16, title: "Warn before the battery is empty", symbol: "○", words: "after 14" },
+    ],
+    finished: [
+      { task: 1, title: "Show a map" },
+      { task: 2, title: "Find the position of the phone" },
+      { task: 3, title: "Record a hike" },
+      { task: 6, title: "Store hikes on the phone" },
+      { task: 8, title: "Show the length of a route" },
+    ],
+  },
+  {
+    title: "Hike with friends",
+    open: [
+      { task: 12, title: "Draw the height of a route", symbol: "●", words: "working" },
+      { task: 17, title: "Let friends follow a hike live on the map, even if their phone was locked, the app was closed in between, or the connection was lost for more than an hour", symbol: "○", words: "after 9, 14" },
+      { task: 18, title: "Send photos of a hike", symbol: "■", words: "on hold: until the privacy text is ready" },
+      { task: 19, title: "Compare two hikes", symbol: "○", words: "same code as 12" },
+    ],
+    finished: [
+      { task: 4, title: "Add friends with a link" },
+      { task: 7, title: "Show the hikes of friends" },
+    ],
+  },
+];
+// What the second project shows. The third is stopped, so nobody knows what is in it.
+const OTHER_MILESTONES = [
+  {
+    title: "Close a month",
+    open: [
+      { task: 5, title: "Find entries that are there twice", symbol: "○", words: "project is paused" },
+      { task: 6, title: "Compare a month with the bank", symbol: "○", words: "after 5" },
+    ],
+    finished: [{ task: 1, title: "Read a file of the bank" }, { task: 3, title: "Sort entries by month" }],
+  },
+];
+const PLAN = {
+  text: "One broken line in a file loses the whole import today. If the file is checked first, the good routes are kept.",
+  edits: [
+    { what: "New", task: 20, title: "Check a file before the import" },
+    { what: "New", task: 21, title: "Show which routes could not be read" },
+    { what: "Changed", task: 11, title: "Read GPX files from other apps" },
+  ],
+};
+const QUESTION = {
+  task: 14,
+  title: "Show the map without a connection",
+  text: [
+    "The maps of one hike take **about 80 MB**. The phone has two places for them:",
+    ["`Caches` is emptied by the phone when space runs low", "`Documents` stays, but is part of the backup"],
+    "Where should the maps go?",
+  ],
+  options: [
+    { title: "`Documents`, but not in the backup", why: "Without a connection, a hiker cannot load a lost map again.", text: "No map disappears on its own. The app needs a button that deletes old maps." },
+    { title: "`Caches`", text: "The least work. A map can be missing in the middle of a hike." },
+    { title: "Let the hiker choose", text: "Fits everybody, but adds a setting that is hard to explain." },
+  ],
+};
+const REVIEW = {
+  task: 9,
+  title: "Save a route as a favorite",
+  text: "A star at the top of a route saves it as a favorite. The list shows favorites first, and they are kept when the app is updated.",
+  check: "bin/check",
+  files: [
+    { path: "src/routes/store.ts", start: 41, lines: [
+      " export class RouteStore {",
+      "-  all(): Route[] {",
+      "-    return this.routes;",
+      "+  /** Favorites first, then the newest. */",
+      "+  all(): Route[] {",
+      "+    return [...this.routes].sort(",
+      "+      (a, b) => Number(b.favorite) - Number(a.favorite) || b.date - a.date,",
+      "+    );",
+      "   }",
+      " ",
+      "+  async setFavorite(id: RouteId, favorite: boolean) {",
+      "+    await this.database.update(\"routes\", id, { favorite });",
+      "+    this.changed.emit(id);",
+      "+  }",
+    ] },
+    { path: "src/routes/header.tsx", start: 12, lines: [
+      "   return (",
+      "-    <header>",
+      "+    <header class={styles.withStar}>",
+      "       <h1>{route.name}</h1>",
+      "+      <Star on={route.favorite} onPress={toggle} />",
+      "     </header>",
+      "   );",
+    ] },
+    { path: "tests/favorites.test.ts", start: 1, lines: [
+      "+test(\"favorites come first\", async () => {",
+      "+  const store = await storeWith(\"Lake\", \"Summit\");",
+      "+  await store.setFavorite(idOf(\"Summit\"), true);",
+      "+  expect(namesOf(store.all())).toEqual([\"Summit\", \"Lake\"]);",
+      "+});",
+    ] },
+  ],
+};
+const CHAT = [
+  { from: "you", time: "09:12", text: ["Can friends see where I am while I hike?"] },
+  { from: "planner", time: "09:13", text: [
+    "Yes. I planned it as [task 17](17), in three parts:",
+    ["The phone sends its position every **30 seconds**. More often would empty the battery twice as fast.", "Friends open a link and see the hike on their map. They need no account.", "If the connection is lost, the positions are kept and sent later."],
+    "It starts after [task 9](9) and [task 14](14), because all three change how a route is stored. You can speed it up: both wait for your decision.",
+  ] },
+  { from: "you", time: "09:15", text: ["30 seconds is fine. Nobody should see me after the hike."] },
+  { from: "event", time: "09:16", text: ["✓ Task 8 (Show the length of a route) is merged."] },
+  { from: "planner", time: "09:16", text: ["Then the link ends with the hike. I added it to [task 17](17)."] },
+];
+
+// What is the same in all three designs: texts, colors of code, and the messages of index.html.
+const $ = (selector, from = document) => from.querySelector(selector);
+const $$ = (selector, from = document) => [...from.querySelectorAll(selector)];
+const isCalm = () => matchMedia("(prefers-reduced-motion: reduce)").matches;
+const sleep = (time) => new Promise((resolve) => setTimeout(resolve, time));
+const esc = (text) => text.replace(/[&<>"]/g, (one) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[one]);
+const inline = (text) => esc(text)
+  .replace(/\*\*(.+?)\*\*/g, "<strong>$1</strong>")
+  .replace(/`(.+?)`/g, "<code>$1</code>")
+  .replace(/\[(.+?)\]\((\d+)\)/g, '<button class="link" data-task="$2">$1</button>');
+const rich = (parts) => parts.map((part) => Array.isArray(part)
+  ? `<ul>${part.map((item) => `<li>${inline(item)}</li>`).join("")}</ul>`
+  : `<p>${inline(part)}</p>`).join("");
+const TOKENS = /(\/\*.*?\*\/|\/\/.*)|("[^"]*")|\b(export|class|return|async|await|const|this|true|false|test)\b/g;
+const code = (line) => {
+  let html = "", last = 0;
+  for (const found of line.matchAll(TOKENS)) {
+    const kind = found[1] ? "comment" : found[2] ? "string" : "keyword";
+    html += `${esc(line.slice(last, found.index))}<span class="${kind}">${esc(found[0])}</span>`;
+    last = found.index + found[0].length;
+  }
+  return html + esc(line.slice(last));
+};
+const count = (file, sign) => file.lines.filter((line) => line[0] === sign).length;
+const counts = (file) => `<span class="plus">+${count(file, "+")}</span> <span class="minus">−${count(file, "-")}</span>`;
+// Long lines wrap below their own beginning. Nothing has to be scrolled sideways.
+const diff = (file) => {
+  let number = file.start;
+  return `<div class="diff">${file.lines.map((line) => {
+    const kind = { "+": "added", "-": "removed" }[line[0]] ?? "same";
+    const indent = line.slice(1).match(/^ */)[0].length;
+    const shown = kind === "removed" ? "" : number++;
+    return `<div class="line ${kind}"><span class="at">${shown}</span><span class="sign">${{ added: "+", removed: "−", same: "" }[kind]}</span><span class="code indent${indent}">${code(line.slice(1).trimStart()) || "&nbsp;"}</span></div>`;
+  }).join("")}</div>`;
+};
+const KIND = { "●": "working", "✓": "good", "✗": "bad", "?": "you", "◆": "you", "○": "waiting", "■": "hold" };
+const mark = (symbol) => `<span class="mark ${KIND[symbol]}" aria-hidden="true">${symbol}</span>`;
+
+const fresh = () => structuredClone({ project: 0, projects: PROJECTS, needs: NEEDS, milestones: MILESTONES, agents: AGENTS, chat: CHAT, choice: 0, own: "" });
+let sample = fresh();
+const RESULTS = {
+  plan: { accept: "Accepted", reject: "Rejected" },
+  question: { send: "Sent" },
+  review: { approve: "Approved", change: "Sent" },
+};
+/** Takes an entry out of NEEDS YOU, and gives its task the state that follows. */
+function decide(id, how) {
+  sample.needs = sample.needs.filter((need) => need.id !== id);
+  sample.projects[0].needs = sample.needs.length;
+  for (const task of sample.milestones.flatMap((milestone) => milestone.open)) {
+    if (task.need !== id) continue;
+    delete task.need;
+    if (how !== "approve") {
+      sample.agents.push({ task: task.task, title: task.title, step: 1, steps: 3, does: id === "question" ? "Keep the maps on the phone" : "Read what should change" });
+      sample.projects[0].runs++;
+    }
+    [task.symbol, task.words] = how === "approve" ? ["○", "waits its turn to merge"] : ["●", "working"];
+  }
+}
+/** Shows where a task is in the plan. */
+function point(task) {
+  const row = $(`[data-row="${task}"]`);
+  row?.scrollIntoView({ block: "center" });
+  row?.animate([{ backgroundColor: "rgb(128 160 255 / .55)" }, { backgroundColor: "transparent" }], { duration: 1600 });
+}
+const theProject = () => sample.projects[sample.project];
+/** What the open project shows. */
+const content = () => sample.project === 0
+  ? { needs: sample.needs, agents: sample.agents, milestones: sample.milestones }
+  : { needs: [], agents: [], milestones: sample.project === 1 ? OTHER_MILESTONES : [] };
+const stateOf = (project) => `${project.state}, ${project.runs} of ${project.workers} workers`;
+const toggleRun = () => { theProject().state = theProject().state === "active" ? "paused" : "active"; };
+const runName = (project = theProject()) => ({ active: "Pause", paused: "Resume", stopped: "Start" })[project.state];
+
+function setTheme(theme) {
+  if (theme) document.documentElement.dataset.theme = theme;
+}
+/** `show` opens a screen without a movement: projects, project, question, review or chat. */
+function listen(show) {
+  const wanted = new URLSearchParams(location.search);
+  if (wanted.has("phone")) document.documentElement.classList.add("phone");
+  setTheme(wanted.get("theme"));
+  addEventListener("message", ({ data }) => {
+    if (data.theme) setTheme(data.theme);
+    if (data.screen) { sample = fresh(); show(data.screen); }
+  });
+  show(wanted.get("screen") ?? "projects");
+}
+
+const app = $("#app");
+const steps = (agent) => `<div class="steps" aria-hidden="true">${Array.from({ length: agent.steps }, (_, at) => `<i class="${at < agent.step - 1 ? "full" : at === agent.step - 1 ? "here" : ""}"></i>`).join("")}</div>`;
+const kind = (need) => `<p class="kind">${need.symbol} ${need.words}</p>`;
+
+const screens = {
+  projects: () => `<div class="screen projects">${sample.projects.map((one, at) => `
+    <button class="band ${one.needs ? "needs" : one.state}" data-go="project" data-project="${at}">
+      ${one.needs ? `<div class="signs" aria-hidden="true">${sample.needs.map((need) => `<span>${need.symbol}</span>`).join("")}</div><p class="poster need-count">NEEDS YOU ${one.needs}</p>` : ""}
+      <h2>${one.name}</h2><p>${stateOf(one)}</p>
+    </button>`).join("")}</div>`,
+
+  project: () => {
+    const one = theProject(), { needs, agents, milestones } = content();
+    return `<div class="screen project"><div class="scroll">
+      <section class="field ${one.state === "stopped" ? "stopped" : needs.length ? "you" : "free"}">
+        <div class="top"><button class="round" data-go="projects" data-back aria-label="Projects">‹</button><div><h1>${one.name}</h1><p>${stateOf(one)}</p></div></div>
+        ${one.state === "stopped" ? "" : `<h2 class="needs-title">NEEDS YOU ${needs.length || ""}</h2>
+        ${needs.length ? `<div class="stack">${needs.map((need) => `<button class="card" data-decide="${need.id}">${kind(need)}<h3>${esc(need.title)}</h3></button>`).join("")}</div>` : `<p class="empty">Nothing right now.</p>`}`}
+      </section>
+      ${one.state === "stopped" ? "" : `      <section class="field now ${one.state}">
+        <div class="top spread"><h2>NOW</h2><button class="key run" data-run>${runName()}</button></div>
+        ${agents.length ? "" : `<p class="empty">Nothing runs.</p>`}${agents.map((agent) => `<div class="agent"><h3>${agent.task} ${agent.title}</h3><p>${agent.step}/${agent.steps} ${agent.does}</p>${steps(agent)}</div>`).join("")}
+      </section>
+      <div class="field plan">${milestones.map((milestone) => `<section><h2>${milestone.title}</h2>
+        ${milestone.open.map((task) => { const tag = task.need ? "button" : "div"; return `<${tag} class="task" data-row="${task.task}" ${task.need ? `data-decide="${task.need}"` : ""}>${mark(task.symbol)}<strong>${task.task} ${esc(task.title)}</strong><small>${task.words}</small></${tag}>`; }).join("")}
+        <details><summary>✓ ${milestone.finished.length} finished</summary>${milestone.finished.map((task) => `<div class="task">${mark("✓")}<strong>${task.task} ${task.title}</strong></div>`).join("")}</details></section>`).join("")}</div>`}
+    </div>
+    <div class="dock ${one.state} ${needs.length ? "" : "single"}">${one.state === "stopped" ? `<button class="key go" data-run>Start</button>` : `<button class="key planner" data-go="chat">Planner</button>`}${needs.length ? `<button class="key decide" data-decide="${needs[0].id}">Decide ${needs.length}</button>` : ""}</div></div>`;
+  },
+
+  chat: () => `<div class="screen chat"><div class="head"><button class="round" data-go="project" data-back aria-label="Back">‹</button><h1>Planner</h1></div>
+    <div class="scroll">${sample.chat.map(message).join("")}</div>
+    <form class="write"><textarea rows="1" placeholder="Write to the planner…" aria-label="Write to the planner"></textarea><button aria-label="Send">↑</button></form></div>`,
+
+  plan: () => decision("plan", `<div class="text">${rich([PLAN.text])}</div>${PLAN.edits.map((edit) => `<div class="edit"><b class="${edit.what === "New" ? "" : "changed"}">${edit.what}</b><span>${edit.task} ${edit.title}</span></div>`).join("")}`,
+    `<button class="key plain" data-send="reject">Reject</button><button class="key go" data-send="accept">Accept</button>`, "two"),
+
+  question: () => decision("question", `<div class="text">${rich(QUESTION.text)}</div><div role="radiogroup">${QUESTION.options.map((option, at) => `
+      <button class="option" role="radio" aria-checked="${at === sample.choice}" data-choice="${at}"><b><span>${inline(option.title)}</span></b>${option.why ? `<p class="star">★ The worker recommends: ${option.why}</p>` : ""}<p>${option.text}</p></button>`).join("")}
+      <div class="option own"><textarea rows="1" placeholder="Write my own answer" aria-label="Write my own answer">${esc(sample.own)}</textarea></div></div>`,
+    `<button class="key plain" data-later>Later</button><button class="key go" data-send="send">Send</button>`, "one"),
+
+  review: () => decision("review", `<div class="text"><p>${REVIEW.text}</p></div><p class="check">✓ passed: <code>${REVIEW.check}</code></p>
+      <div class="pages" data-wide="1">${REVIEW.files.map((file, at) => `<article><header><small><span>${at + 1} of ${REVIEW.files.length} files</span><span>${counts(file)}</span></small>${file.path}</header>${diff(file)}</article>`).join("")}</div>`,
+    `<button class="key plain" data-change>Request changes</button><button class="key go" data-send="approve">Approve</button>`, "two"),
+};
+
+function message({ from, time, text }) {
+  return `<div class="message ${from}">${from === "event" ? "" : `<time>${from === "you" ? "You" : "Planner"} ${time}</time>`}${rich(text)}</div>`;
+}
+
+let total = NEEDS.length;
+function decision(id, body, actions, layout) {
+  const need = NEEDS.find((one) => one.id === id), left = sample.needs.length, at = total - left + 1 + Math.max(0, sample.needs.findIndex((one) => one.id === id));
+  return `<div class="screen decision" data-need="${id}"><div class="head"><button class="round" data-go="project" data-back aria-label="Close">✕</button>
+    <div class="segments" aria-hidden="true">${Array.from({ length: total }, (_, one) => `<i class="${one < at ? "full" : ""}"></i>`).join("")}</div><b>${at} of ${total}</b></div>
+    <div class="sheet"><div class="scroll">${kind(need)}<h1>${need.task ? `${need.task} ` : ""}${esc(need.title)}</h1>${body}</div><div class="actions ${layout}">${actions}</div></div></div>`;
+}
+
+let current = "projects";
+/** The next screen comes over the old one, or the old one goes and shows what is below. */
+async function go(name, how = "none", from) {
+  if (name === "project" || !["plan", "question", "review"].includes(name)) total = Math.max(sample.needs.length, 1);
+  const old = app.lastElementChild;
+  const holder = document.createElement("template");
+  holder.innerHTML = screens[name]();
+  const next = holder.content.firstElementChild;
+  how === "back" ? app.prepend(next) : app.append(next);
+  current = name;
+  if (name === "chat") { const list = $(".scroll", next); list.scrollTop = list.scrollHeight; }
+  if (old && how !== "none" && !isCalm()) {
+    const timing = { duration: 380, easing: "cubic-bezier(.2,.8,.2,1)", fill: "both" };
+    const height = app.clientHeight;
+    const moves = {
+      up: () => next.animate([{ transform: "translateY(100%)" }, { transform: "none" }], timing),
+      back: () => old.animate([{ transform: "none" }, { transform: "translateY(100%)" }], { ...timing, easing: "ease-in", duration: 240 }),
+      grow: () => next.animate([{ clipPath: `inset(${from.top}px ${from.left}px ${height - from.bottom}px ${from.left}px round 24px)` }, { clipPath: "inset(0 0 0 0 round 0px)" }], timing),
+    };
+    await moves[how]().finished;
+    next.getAnimations().forEach((one) => one.cancel());
+  }
+  old?.remove();
+}
+
+const openNext = (how) => go(sample.needs[0]?.id ?? "project", how);
+async function sent(id, how) {
+  decide(id, how);
+  const left = sample.needs.length;
+  app.insertAdjacentHTML("beforeend", `<div class="done" role="status"><div class="mark-big">✓</div><h1>${RESULTS[id][how]}</h1><p>${left ? `${left} left` : "Nothing else needs you."}</p></div>`);
+  const flood = app.lastElementChild;
+  await sleep(1150);
+  const under = $(".screen", app);
+  under.remove();
+  if (left) await openNext("up"); else await go("project", "back");
+  flood.remove();
+}
+
+app.addEventListener("click", async (event) => {
+  const button = event.target.closest("button");
+  if (!button || $(".done", app)) return;
+  if (button.dataset.project) sample.project = Number(button.dataset.project);
+  const { go: to, decide: id, choice, send, task } = button.dataset, box = button.getBoundingClientRect(), edge = app.getBoundingClientRect();
+  const from = { top: box.top, bottom: box.bottom, left: box.left - edge.left };
+  if (to) go(to, "back" in button.dataset ? "back" : current === "projects" ? "grow" : "up", from);
+  else if (id) go(id, button.classList.contains("card") ? "grow" : "up", from);
+  else if ("run" in button.dataset) { toggleRun(); const list = $(".scroll", app), top = list.scrollTop; await go("project"); $(".scroll", app).scrollTop = top; }
+  else if (choice) { sample.choice = Number(choice); $$("[data-choice]", app).forEach((one) => one.setAttribute("aria-checked", one === button)); }
+  else if ("later" in button.dataset) { const need = sample.needs.find((one) => one.id === current); sample.needs = [...sample.needs.filter((one) => one !== need), need]; go(sample.needs[0].id, "up"); }
+  else if ("change" in button.dataset) {
+    const bar = button.parentElement;
+    bar.innerHTML = `<textarea class="wide" placeholder="What should change?" aria-label="What should change?"></textarea><button type="button" class="key plain" data-undo>Back</button><button class="key go" data-send="change">Send</button>`;
+    $("textarea", bar).focus({ preventScroll: true });
+  }
+  else if ("undo" in button.dataset) go("review");
+  else if (send) sent(current, send);
+  else if (task) { const need = sample.needs.find((one) => one.task === Number(task)); await go(need?.id ?? "project", need ? "up" : "back"); if (!need) point(task); }
+});
+app.addEventListener("focusin", (event) => {
+  if (event.target.closest(".own")) { sample.choice = -1; $$("[data-choice]", app).forEach((one) => one.setAttribute("aria-checked", false)); }
+});
+app.addEventListener("submit", async (event) => {
+  event.preventDefault();
+  const field = $("textarea", event.target), text = field.value.trim(), list = $(".scroll", app);
+  if (!text) return field.focus();
+  const add = (html) => { list.insertAdjacentHTML("beforeend", html); list.scrollTo({ top: list.scrollHeight, behavior: isCalm() ? "auto" : "smooth" }); };
+  const mine = { from: "you", time: "09:20", text: [text] };
+  sample.chat.push(mine); field.value = ""; add(message(mine));
+  await sleep(700);
+  add(`<div class="message planner thinks" role="status" aria-label="The planner works"><i></i><i></i><i></i></div>`);
+});
+listen((name) => { app.innerHTML = ""; go(name); });
+</script>
+</body>
+</html>
