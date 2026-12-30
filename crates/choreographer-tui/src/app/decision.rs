@@ -12,6 +12,9 @@ pub enum Decided {
     Accepted,
     Rejected,
     Answered,
+    /// The approach of a worker.
+    ApproachApproved,
+    ApproachCommented,
     Dismissed,
     Approved,
     ChangesRequested,
@@ -55,6 +58,13 @@ impl App {
         actions: Vec<Action>,
     ) -> Vec<Action> {
         if !actions.is_empty() {
+            if matches!(
+                decided,
+                Decided::ApproachApproved | Decided::ApproachCommented
+            ) {
+                // What comes next opens by itself: the output, or the next version.
+                self.chosen = None;
+            }
             self.after = Some(After {
                 decided,
                 target,

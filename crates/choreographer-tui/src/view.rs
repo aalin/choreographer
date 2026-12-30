@@ -1,5 +1,6 @@
 //! Drawing the TUI.
 
+mod approach;
 mod board;
 mod borders;
 mod chat;
@@ -585,6 +586,10 @@ fn form_title(app: &App, form: &Form) -> String {
             let name = app.name(*assignment);
             format!(" What must change in {name}? Comments are sent too ")
         }
+        Purpose::Approach { assignment, .. } => {
+            let name = app.name(*assignment);
+            format!(" What has to be different in {name}? ")
+        }
         Purpose::Rejection { .. } => " Why not? The planner reads your comment ".into(),
         Purpose::Hold { task } => {
             format!(" Why put task {} on hold? This may stay empty ", task.0)
@@ -608,7 +613,11 @@ fn form_title(app: &App, form: &Form) -> String {
             let whom = asked
                 .work()
                 .map_or("the planner".into(), |work| app.name(work));
-            format!(" Your {what} for {whom}{which} ")
+            let also = match (asked, count, writing) {
+                (Asked::Approach(..), 1, Writing::Own) => ". It approves the approach",
+                _ => "",
+            };
+            format!(" Your {what} for {whom}{which}{also} ")
         }
     }
 }
@@ -771,9 +780,10 @@ fn draw_images(frame: &mut Frame<'_>, app: &App, form: &Form, has_focus: bool, a
 /// A text that decides about something has the color of the place for decisions.
 fn form_color(form: &Form) -> theme::Color {
     match form.purpose {
-        Purpose::Answer { .. } | Purpose::Changes { .. } | Purpose::Rejection { .. } => {
-            theme::NEEDS_YOU
-        }
+        Purpose::Answer { .. }
+        | Purpose::Changes { .. }
+        | Purpose::Approach { .. }
+        | Purpose::Rejection { .. } => theme::NEEDS_YOU,
         _ => theme::ACCENT,
     }
 }
@@ -866,9 +876,12 @@ fn notes(app: &App) -> Vec<Note> {
             notes.extend(note.or_else(|| app.has_planner_choice(id).then(unsent_choice)));
         } else if matches!(
             app.view(),
-            View::Output | View::SoFar | View::Progress | View::Instructions
+            View::Output | View::SoFar | View::Progress | View::Approach | View::Instructions
         ) {
             if let Some(work) = app.work() {
+                let mut forms = app.unsent_about(work.id);
+                let form = forms.find(|form| matches!(form.purpose, Purpose::Approach { .. }));
+                notes.extend(form.map(|form| note("comment", form, 'r')));
                 let mut forms = app.unsent_about(work.id);
                 let form = forms.find(|form| matches!(form.purpose, Purpose::Answer { .. }));
                 let note = form.map(|form| note("answer", form, 'a'));
@@ -1113,6 +1126,10 @@ fn form_hints(app: &App, form: &Form) -> Vec<Hint> {
         } => "add",
         Purpose::Answer { .. } if is_multiple => "add",
         Purpose::Answer { .. } if list.is_some_and(|list| list.topics().len() > 1) => "continue",
+        Purpose::Answer {
+            asked: Asked::Approach(..),
+            ..
+        } => "approve",
         Purpose::Title => "continue",
         Purpose::Hold { .. } => "put on hold",
         Purpose::Comment { .. } => "add",
@@ -1226,6 +1243,15 @@ fn details_hints(app: &App) -> Vec<Hint> {
     hints.extend(work_hints(app));
     hints.extend(hold_hint(app));
     hints.extend(app.model_task().map(|_| ("M", "model")));
+    // The instructions say what applies now.
+    if let Some((task, _)) = app.holdable()
+        && app.view() == View::Instructions
+    {
+        hints.push(match app.needs_approach(task) {
+            true => ("F", "no approach first"),
+            false => ("F", "approach first"),
+        });
+    }
     if app.view() == View::Output && app.output.can_fold() {
         hints.push(match app.output.all_open() {
             true => ("e", "close all"),
@@ -1281,14 +1307,9 @@ fn work_hints(app: &App) -> Vec<Hint> {
         View::Graph | View::Changes | View::Question | View::Review => {
             return vec![("esc", "back")];
         }
-        View::Output | View::SoFar | View::Progress | View::Instructions => {
+        View::Output | View::SoFar | View::Progress | View::Approach | View::Instructions => {
             match work.map(|work| work.state) {
                 // Otherwise these are large buttons.
-                Some(AssignmentState::NeedsInput)
-                    if work.is_some_and(|work| work.question.is_none()) =>
-                {
-                    vec![("c", "cancel")]
-                }
                 Some(AssignmentState::NeedsInput) if app.deciding().is_none() => {
                     vec![("a", "answer"), ("c", "cancel")]
                 }

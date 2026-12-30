@@ -837,7 +837,10 @@ mod tests {
         // Nothing else may start.
         state.closing = true;
         let project = state.store.project_at(directory).unwrap().id;
-        let id = state.store.add_task(project, "Task", "x").unwrap();
+        let id = state
+            .store
+            .add_task(project, "Task", "x", Default::default())
+            .unwrap();
         let run = state.store.start_run(id, RunKind::Work).unwrap();
         let owner = Owner::Assignment(id);
         let active = Active::new(run, project, None, String::new());

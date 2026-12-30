@@ -9,6 +9,7 @@ use crate::layout::PaneLayout;
 use crate::mouse::Target;
 use crate::view::draw;
 use crate::view::tests::drag;
+use choreographer_core::approach::ApproachSetting;
 use choreographer_core::assignment::AssignmentState::Running;
 use choreographer_core::protocol::{ClientSettings, Event, Speaker};
 use ratatui::Terminal;
@@ -544,6 +545,7 @@ fn a_movement_ends_at_its_target_if_animations_are_turned_off() {
             animations,
             notifications: true,
             models: Vec::new(),
+            approach_first: ApproachSetting::Marked,
         };
         event(&mut stage.app, Event::SettingsChanged { settings });
     };

@@ -21,7 +21,7 @@ const STEPS: [&str; 5] = [
     "Press m and tell the planner what you want to build.",
     "The planner proposes tasks. Press o to read the proposal and to decide.",
     "Workers do the tasks by themselves, each in its own copy of the project.",
-    "Press o when something needs you: a question, or finished work to review.",
+    "Press o when something needs you: a question, an approach, or finished work to review.",
     "Press P to see what is merged, and to bring it into your main branch.",
 ];
 
@@ -74,11 +74,11 @@ const DECISIONS: (&str, &[(&str, &str)]) = (
         ),
         (
             "a",
-            "accept a proposal, answer a question, or approve and merge",
+            "accept a proposal, answer a question, approve an approach, or approve and merge",
         ),
         (
             "r",
-            "request changes with all your comments, or try failed work again",
+            "request changes with all your comments, comment on an approach, or try failed work again",
         ),
         (
             "x",
@@ -86,7 +86,7 @@ const DECISIONS: (&str, &[(&str, &str)]) = (
         ),
         (
             "c",
-            "cancel work that asks or has failed. In a review, c comments on the line",
+            "cancel work that asks, shows its approach or has failed. In a review, c comments on the line",
         ),
         (
             "y, n",
@@ -166,9 +166,17 @@ fn states() -> Vec<(State, &'static str)> {
     let task = TaskId;
     vec![
         (State::NeedsAnswer, "an agent asked you something"),
+        (
+            State::NeedsApproval,
+            "the worker says what it will do, and waits for you",
+        ),
         (State::NeedsReview, "finished, and you decide about it"),
         (State::Failed, "it goes on when you press r, or ends with c"),
         (State::Working, "a worker is on it"),
+        (
+            State::PreparesApproach,
+            "the worker reads, and then shows you what it will do",
+        ),
         (
             State::ResolvesConflicts,
             "other merged work changed the same places, so its worker adapts it",
@@ -230,7 +238,7 @@ fn states() -> Vec<(State, &'static str)> {
     ]
 }
 
-const KEYS: [(&str, &[(&str, &str)]); 12] = [
+const KEYS: [(&str, &[(&str, &str)]); 13] = [
     (
         "Everywhere",
         &[
@@ -275,6 +283,11 @@ const KEYS: [(&str, &[(&str, &str)]); 12] = [
             (
                 "M",
                 "choose the model for a task that has not started, if your settings offer several",
+            ),
+            (
+                "F",
+                "choose whether the worker of a task that has not started shows its approach first. \
+                 The instructions of the task say what applies and why",
             ),
             (
                 "U",
@@ -371,7 +384,10 @@ const KEYS: [(&str, &[(&str, &str)]); 12] = [
                 "the place of a task in this order. The number after it is that of the task",
             ),
             ("Working", "agents work on it, review it or merge it"),
-            ("Needs you", "a question, a review or a failure"),
+            (
+                "Needs you",
+                "a question, an approach, a review or a failure",
+            ),
             ("Done", "the highest number is at the top"),
             (
                 "arrows",
@@ -504,7 +520,7 @@ const KEYS: [(&str, &[(&str, &str)]); 12] = [
         &[
             (
                 "v",
-                "next view: output, changes so far, progress, instructions, review, graph",
+                "next view: output, changes so far, progress, approach, instructions, review, graph",
             ),
             (
                 "e",
@@ -544,6 +560,26 @@ const KEYS: [(&str, &[(&str, &str)]); 12] = [
         &[
             ("a, x", "accept or reject it"),
             ("esc", "put it aside. o shows it again"),
+        ],
+    ),
+    (
+        "Approach: what a worker will do, before it changes anything",
+        &[
+            (
+                "a",
+                "approve it, and the worker starts. If it has questions, you answer them first in a \
+                 list, whose last step approves",
+            ),
+            (
+                "r",
+                "comment on it. The worker gets the comment with the answers that you have chosen so \
+                 far, and writes a new version. You cannot approve while a comment is unsent",
+            ),
+            (
+                "page up/down",
+                "scroll it, also below the list of its questions",
+            ),
+            ("c", "cancel the work"),
         ],
     ),
     (

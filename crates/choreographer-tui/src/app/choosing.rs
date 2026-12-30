@@ -1,7 +1,7 @@
 //! Answering the question of a worker or of the planner with the list of [`crate::choice`].
 
 use super::decision::Decided;
-use super::{Action, App};
+use super::{Action, App, View, approach, page, scroll};
 use crate::choice::{Choice, Item, Mark, Outcome, Spot, Topic, Writing};
 use crate::form::Purpose;
 use crate::mouse::{Area, Target};
@@ -10,6 +10,7 @@ use choreographer_core::assignment::{AssignmentId, AssignmentState, Question};
 use choreographer_core::protocol::Command;
 use choreographer_core::question::{self, Answer, Part, QuestionId};
 use ratatui::crossterm::event::{KeyCode, KeyEvent};
+use std::borrow::Cow;
 
 const OVER: &str = "This question does not wait for an answer any more";
 
@@ -22,20 +23,22 @@ pub enum Asked {
     /// The same work can ask again.
     Worker(AssignmentId, QuestionId),
     Planner(QuestionId),
+    /// This version of an approach, whose approval needs the answers.
+    Approach(AssignmentId, u32),
 }
 
 impl Asked {
     /// The work that waits for the answer.
     pub fn work(self) -> Option<AssignmentId> {
         match self {
-            Self::Worker(work, _) => Some(work),
+            Self::Worker(work, _) | Self::Approach(work, _) => Some(work),
             Self::Planner(_) => None,
         }
     }
 
     fn target(self) -> Target {
         match self {
-            Self::Worker(work, _) => Target::Decide(work),
+            Self::Worker(work, _) | Self::Approach(work, _) => Target::Decide(work),
             Self::Planner(question) => Target::Question(question),
         }
     }
@@ -84,7 +87,7 @@ impl Choices {
 /// because it has seen the one of the worker.
 pub fn topics(asked: Asked, question: &Question) -> Vec<Topic> {
     let asks = match asked {
-        Asked::Worker(..) => "The worker recommends",
+        Asked::Worker(..) | Asked::Approach(..) => "The worker recommends",
         Asked::Planner(_) => "The planner recommends",
     };
     let recommendation = question.recommendation.as_deref();
@@ -129,6 +132,20 @@ pub fn topics(asked: Asked, question: &Question) -> Vec<Topic> {
     topics.collect()
 }
 
+/// What was chosen for the questions that have an answer.
+pub(super) fn answers(choice: &Choice) -> Vec<Answer> {
+    let answers = (0..choice.topics().len()).filter_map(|topic| {
+        let chosen = choice.chosen(topic)?;
+        Some(Answer {
+            question: topic + 1,
+            options: chosen.options.iter().map(|option| option + 1).collect(),
+            own: chosen.own.unwrap_or_default(),
+            comment: chosen.comment,
+        })
+    });
+    answers.collect()
+}
+
 /// Something like a list has to start on a line of its own.
 fn gap(text: &str) -> &'static str {
     if text.contains('\n') { "\n\n" } else { " " }
@@ -142,7 +159,7 @@ impl App {
     }
 
     /// The question, if the user can answer it now.
-    fn waiting_question(&self, asked: Asked) -> Option<&Question> {
+    fn waiting_question(&self, asked: Asked) -> Option<Cow<'_, Question>> {
         let (question, id) = match asked {
             Asked::Worker(work, id) => {
                 let mut works = self.assignments.iter();
@@ -151,8 +168,12 @@ impl App {
                 (work.question.as_ref().filter(|_| waits)?, id)
             }
             Asked::Planner(id) => (self.questions.iter().find(|one| one.id == id)?, id),
+            Asked::Approach(work, version) => {
+                let approach = self.waiting_approach(work, version)?;
+                return Some(Cow::Owned(approach::question(approach)));
+            }
         };
-        (question.id == id).then_some(question)
+        (question.id == id).then_some(Cow::Borrowed(question))
     }
 
     pub(super) fn answer_worker(&mut self, assignment: AssignmentId) {
@@ -169,7 +190,7 @@ impl App {
         let Some(question) = self.waiting_question(asked) else {
             return;
         };
-        let topics = topics(asked, question);
+        let topics = topics(asked, &question);
         self.leave();
         self.after = None;
         let is_text = topics.len() == 1 && topics[0].options.is_empty();
@@ -182,7 +203,7 @@ impl App {
             });
         }
         // The output of a worker ends with its question, so it needs no list to show it.
-        if !is_text || asked.work().is_none() {
+        if !is_text || !matches!(asked, Asked::Worker(..)) {
             self.as_graph = false;
             self.panes.focus(Pane::Details);
             self.choices.open = Some(asked);
@@ -221,6 +242,10 @@ impl App {
     pub(super) fn choice_key(&mut self, key: KeyEvent) -> Option<Vec<Action>> {
         let caution = self.caution;
         let open = self.choices.open?;
+        if matches!(key.code, KeyCode::PageUp | KeyCode::PageDown) {
+            self.scroll_question_or_text(page(key.code));
+            return Some(Vec::new());
+        }
         let kept = self.choices.get(open)?;
         let outcome = match (kept.over, key.code) {
             (None, _) => kept.choice.key(key, caution),
@@ -247,6 +272,26 @@ impl App {
     pub(super) fn scroll_question(&self, step: isize) {
         if let Some(kept) = self.choosing() {
             kept.choice.scroll(step);
+        }
+    }
+
+    /// Scrolls the question, and after its end the approach below it.
+    pub(super) fn scroll_question_or_text(&self, step: isize) {
+        let Some(kept) = self.choosing() else {
+            return;
+        };
+        let has_text = matches!(kept.asked, Asked::Approach(..)) && self.view() == View::Approach;
+        if has_text && step < 0 && self.details_scroll.get() > 0 {
+            return scroll(&self.details_scroll, step);
+        }
+        let place = || {
+            let choice = &kept.choice;
+            (choice.question_scroll.get(), choice.option_scroll.get())
+        };
+        let before = place();
+        kept.choice.scroll(step);
+        if has_text && step > 0 && place() == before {
+            scroll(&self.details_scroll, step);
         }
     }
 
@@ -383,16 +428,12 @@ impl App {
             self.notice = Some(text);
             return Vec::new();
         }
-        let answers = (0..kept.choice.topics().len()).map(|topic| {
-            let chosen = kept.choice.chosen(topic).unwrap_or_default();
-            Answer {
-                question: topic + 1,
-                options: chosen.options.iter().map(|option| option + 1).collect(),
-                own: chosen.own.unwrap_or_default(),
-                comment: chosen.comment,
-            }
-        });
-        let answers = answers.collect();
+        let answers = answers(&kept.choice);
+        if let Asked::Approach(work, version) = asked
+            && self.keeps_comment(work, version)
+        {
+            return Vec::new();
+        }
         let sent = self.send(|path| match asked {
             Asked::Worker(assignment, question) => Command::Answer {
                 assignment,
@@ -404,21 +445,42 @@ impl App {
                 question,
                 answers,
             },
+            Asked::Approach(assignment, version) => Command::ApproveApproach {
+                assignment,
+                version,
+                answers,
+            },
         });
         if !sent.is_empty() {
             self.leave_choice();
-            if let Some(kept) = self.choices.get(asked) {
-                kept.is_sent = true;
-            }
+            self.choice_sent(asked);
         }
-        self.decided(Decided::Answered, asked.target(), sent)
+        let decided = match asked {
+            Asked::Approach(..) => Decided::ApproachApproved,
+            Asked::Worker(..) | Asked::Planner(_) => Decided::Answered,
+        };
+        self.decided(decided, asked.target(), sent)
+    }
+
+    /// What was chosen for this question is on its way, so it is not lost.
+    pub(super) fn choice_sent(&mut self, asked: Asked) {
+        if let Some(kept) = self.choices.get(asked) {
+            kept.is_sent = true;
+        }
+    }
+
+    /// What the user has chosen for this question, also while the list is closed.
+    pub(super) fn kept(&self, asked: Asked) -> Option<&Kept> {
+        self.choices.kept.iter().find(|kept| kept.asked == asked)
     }
 
     /// Follows the questions: they change, are answered elsewhere, or are not visible any more.
     pub(super) fn check_choices(&mut self) {
         let here = self.work().map(|work| work.id);
         let is_here = |asked| match asked {
-            Asked::Worker(work, _) => Some(work) == here && self.shown_question().is_none(),
+            Asked::Worker(work, _) | Asked::Approach(work, _) => {
+                Some(work) == here && self.shown_question().is_none()
+            }
             // It can be over while the user still writes.
             Asked::Planner(question) => self.open_question == Some(question),
         };
@@ -430,19 +492,20 @@ impl App {
         let open = self.choices.open;
         for mut kept in std::mem::take(&mut self.choices.kept) {
             let is_open = open == Some(kept.asked);
+            let over = self.answer_over(kept.asked).unwrap_or(OVER);
             if let Some(question) = self.waiting_question(kept.asked) {
-                kept.choice.update(topics(kept.asked, question));
+                kept.choice.update(topics(kept.asked, &question));
             } else if is_open && (kept.asked.work().is_some() || self.form.is_some()) {
                 if kept.over.is_none() {
-                    self.notice = Some(OVER.into());
+                    self.notice = Some(over.into());
                 }
-                kept.over = Some(OVER);
+                kept.over = Some(over);
             } else {
                 if !kept.is_sent && kept.over.is_none() {
                     if kept.choice.is_touched() {
-                        self.notice = Some(format!("{OVER}. Your choice was dropped"));
+                        self.notice = Some(format!("{over}. Your choice was dropped"));
                     } else if is_open {
-                        self.notice = Some(OVER.into());
+                        self.notice = Some(over.into());
                     }
                 }
                 if is_open {
@@ -459,7 +522,12 @@ impl App {
 
     /// Why an answer to this question cannot be sent any more.
     pub(super) fn answer_over(&self, asked: Asked) -> Option<&'static str> {
-        self.waiting_question(asked).is_none().then_some(OVER)
+        match asked {
+            Asked::Approach(work, version) => self.approach_over(work, version),
+            Asked::Worker(..) | Asked::Planner(_) => {
+                self.waiting_question(asked).is_none().then_some(OVER)
+            }
+        }
     }
 }
 

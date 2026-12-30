@@ -64,6 +64,7 @@ fn main() -> Result<()> {
         };
         asks("Log in with a password")
             && asks("Show the nearest shop on a map")
+            && work(opened, "Pay with an invoice").is_some_and(|w| w.waiting_approach().is_some())
             && is(opened, database, AssignmentState::Done)
             && is(
                 opened,

@@ -474,6 +474,7 @@ fn says(app: &App, card: &Card) -> String {
         (State::Working, Some(latest)) => latest,
         // The state comes first, because the end is cut.
         (state, Some(latest)) if state.is_adapting() => format!("{}: {latest}", state.words()),
+        (State::PreparesApproach, Some(latest)) => format!("approach: {latest}"),
         (State::AgentReviews, Some(latest)) => format!("reviewer: {latest}"),
         (state, _) => state.words(),
     }

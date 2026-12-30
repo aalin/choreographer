@@ -326,6 +326,20 @@ else
 	submit changed "The map shows the nearest shop."
 fi
 END
+# Shows its approach first. After a comment, it hands in the same one again.
+cat >"$temp/work/invoice" <<'END'
+case $message in
+*"The user approved your approach"*)
+	echo "invoice" > invoice.txt
+	submit changed "Companies can pay with an invoice." ;;
+*)
+	say "I read how orders are paid, and change nothing yet."
+	call submit_approach "{\"text\":\"$(cat "$sessions/../work/invoice.approach")\",$(cat "$sessions/../work/invoice.questions")}" >/dev/null ;;
+esac
+END
+cat >"$temp/work/invoice.questions" <<'END'
+"questions":[{"question":"How many **days** does a company have to pay?","options":[{"title":"14 days","explanation":"Usual for small shops.","recommendation":"The shop gets its money sooner."},{"title":"30 days","explanation":"Large companies often ask for this."}]},{"question":"Who can pay with an invoice?","options":[{"title":"Every company","explanation":"Simple, but some may never pay."},{"title":"Only companies that ordered before","explanation":"Less risk. New customers pay at once."}]}]
+END
 # What the planner asks the user.
 cat >"$temp/work/currency.questions" <<'END'
 {"questions":[{"question":"Which **currencies** does the shop accept?\u000a\u000aThe table for orders has a single total now, so this is easier to decide before there are real orders.","options":[{"title":"Only euros","explanation":"Nothing changes. Customers from other countries pay the fees of their bank.","recommendation":"You sell in one country at first, and a second currency can come later."},{"title":"Euros and dollars","explanation":"Every order stores its currency, and somebody has to keep two prices up to date."},{"title":"The currency of the customer","explanation":"It needs a service for exchange rates."}]}]}
@@ -351,6 +365,7 @@ echo "Customers can change their name and address." >"$temp/work/profile.txt"
 echo "Find products by a part of their name. The best result comes first." >"$temp/work/search.txt"
 echo "Limit the search to a range of prices, with two fields above the results." >"$temp/work/filter.txt"
 echo 'submit no_change "Nothing to do."' >"$temp/work/filter"
+echo "Companies can pay with an invoice, by bank transfer. Orders show whether they are paid." >"$temp/work/invoice.txt"
 echo "Show the shop that is nearest to the address of the customer. Ask what the map should look like." >"$temp/work/map.txt"
 
 # Longer texts with Markdown, as a part of JSON. See below for \u000a and \u0022.
@@ -392,6 +407,28 @@ let order = load(&database, 42);
 ```
 
 See [the documentation of SQLite](https://example.com/sqlite).
+END
+as_json >"$temp/work/invoice.approach" <<'END'
+I add invoices as a **second way to pay**, next to the payment at once.
+
+## What changes
+
+- `src/orders.rs`: an order knows how it is paid and until when
+- `src/invoice.rs`, new: the text of the invoice with its number
+- `web/orders.js`: the list shows which orders are still open
+
+## Decisions
+
+1. The number of an invoice is the number of its order. A separate number would need a table of its own.
+2. Nobody is reminded automatically. That is a task for later.
+
+## Risks
+
+An order counts as paid only after somebody says so, because the shop does not know its bank account.
+
+## Tests
+
+Two: an open invoice, and one that is too late.
 END
 as_json >"$temp/work/login.question" <<'END'
 Passwords can be hashed in **two ways**:
@@ -515,12 +552,16 @@ for task in $asked; do
 	8) name=search ;;
 	12) name=filter ;;
 	14) name=map ;;
+	16) name=invoice ;;
 	# It never gets to the others.
 	*) continue ;;
 	esac
 	# These change the same code, so they run one after the other.
 	paths=
-	case $name in search | filter) paths='"paths":["src/search.rs"],' ;; esac
+	case $name in
+	search | filter) paths='"paths":["src/search.rs"],' ;;
+	invoice) paths='"approach_first":true,' ;;
+	esac
 	# The first line plays the script. \u000a is a line break and \u0022 a quote, which reach the
 	# daemon unchanged.
 	text=". \u0022\$sessions/../work/$name\u0022; return\u000a\u000a$(cat "$work/$name.txt")"
@@ -547,7 +588,8 @@ case $message in
 		{"edit":"add_task","key":"filter","milestone":"checkout","title":"Filter the search by price","description":"Two fields limit the price.","depends_on":["database"]},
 		{"edit":"add_task","key":"sort","milestone":"checkout","title":"Sort the results of the search","description":"By price or by name.","depends_on":["filter"]},
 		{"edit":"add_task","key":"map","milestone":"accounts","title":"Show the nearest shop on a map","description":"The address of the customer is the center.","depends_on":["database"]},
-		{"edit":"add_task","key":"launch","milestone":"accounts","title":"Open the shop","description":"Everything that customers need on the first day is ready.","depends_on":["database","orders","receipt","refund","login","profile","search","filter"]}' >/dev/null
+		{"edit":"add_task","key":"launch","milestone":"accounts","title":"Open the shop","description":"Everything that customers need on the first day is ready.","depends_on":["database","orders","receipt","refund","login","profile","search","filter"]},
+		{"edit":"add_task","key":"invoice","milestone":"checkout","title":"Pay with an invoice","description":"Companies pay later, by bank transfer.","depends_on":["database"]}' >/dev/null
 	say "I propose two milestones: checkout first, then accounts." ;;
 *"also want coupons"*)
 	plan "$(revision)" "Coupons need a task of their own\u000a\u000aThe task for refunds has to consider them, but **only its description** changes." '

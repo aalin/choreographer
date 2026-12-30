@@ -73,6 +73,7 @@ impl Column {
             | State::Paused
             | State::CannotStart => Self::Next,
             State::Working
+            | State::PreparesApproach
             | State::ResolvesConflicts
             | State::FixesChecksAfterMerge
             | State::FixesCheck
@@ -81,7 +82,9 @@ impl Column {
             | State::AsksPlanner
             | State::WaitsForMerge
             | State::Merging => Self::Working,
-            State::NeedsAnswer | State::NeedsReview | State::Failed => Self::NeedsYou,
+            State::NeedsAnswer | State::NeedsApproval | State::NeedsReview | State::Failed => {
+                Self::NeedsYou
+            }
             State::Done => Self::Done,
             State::Cancelled => return None,
         })

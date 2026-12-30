@@ -21,7 +21,26 @@ pub fn question_lines(
     question: &Question,
     width: usize,
 ) -> Vec<Line<'static>> {
-    let width = width.saturating_sub(2);
+    let mut lines = text_lines(app, asked, question, width.saturating_sub(2));
+    let color = match question.waits_for {
+        Respondent::User => theme::NEEDS_YOU,
+        Respondent::Planner => {
+            let text = "The planner looks at this first, but you can answer too.";
+            let width = width.saturating_sub(2);
+            lines.extend(wrap_lines(text, width, Style::new().fg(theme::WORKING)));
+            theme::WORKING
+        }
+    };
+    with_bar(lines, color)
+}
+
+/// The questions with their options, and with what is recommended.
+pub fn text_lines(
+    app: &App,
+    asked: Asked,
+    question: &Question,
+    width: usize,
+) -> Vec<Line<'static>> {
     let topics = topics(asked, question);
     let mut lines = Vec::new();
     for (index, topic) in topics.iter().enumerate() {
@@ -38,19 +57,12 @@ pub fn question_lines(
             lines.extend(app.markdown.format(note, width).to_vec());
         }
     }
-    let color = match question.waits_for {
-        Respondent::User => theme::NEEDS_YOU,
-        Respondent::Planner => {
-            let text = "The planner looks at this first, but you can answer too.";
-            lines.extend(wrap_lines(text, width, Style::new().fg(theme::WORKING)));
-            theme::WORKING
-        }
-    };
-    with_bar(lines, color)
+    lines
 }
 
 /// Draws the list at the top of the middle pane, and returns what is left below it.
 pub fn draw_list(frame: &mut Frame<'_>, app: &App, kept: &Kept, area: Rect) -> Rect {
+    let is_approach = matches!(kept.asked, Asked::Approach(..));
     let setting = Setting {
         markdown: &app.markdown,
         hits: &app.hits,
@@ -59,6 +71,7 @@ pub fn draw_list(frame: &mut Frame<'_>, app: &App, kept: &Kept, area: Rect) -> R
         over: kept.over,
         unfinished: app.unfinished(kept),
         is_writing: app.form.is_some(),
+        approves: is_approach,
     };
     // From the edge of the pane to the scrollbar.
     let wide = super::from_edge(area);
@@ -66,6 +79,11 @@ pub fn draw_list(frame: &mut Frame<'_>, app: &App, kept: &Kept, area: Rect) -> R
     let wide = wide.intersection(frame.area());
     let arranged = arrange(&setting, &kept.choice, wide.width);
     let needed = arranged.height().min(area.height.into()) as u16;
+    // The user compares the approach with its questions. The list can scroll.
+    let needed = match is_approach && area.height >= 3 * LEFT {
+        true => needed.min(area.height - LEFT),
+        false => needed,
+    };
     let left = area.height - needed;
     let height = if left < LEFT { area.height } else { needed };
     let place = Rect { height, ..wide };

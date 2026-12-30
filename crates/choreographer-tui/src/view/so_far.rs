@@ -18,6 +18,9 @@ pub fn draw_so_far(frame: &mut Frame<'_>, app: &App, work: &Assignment, area: Re
     let width = area.width as usize;
     let shown = app.so_far.shown();
     let now = match work.state {
+        AssignmentState::Running if work.is_before_approval() => {
+            "The worker prepares its approach and changes nothing yet."
+        }
         AssignmentState::Running => "The worker is still working on it.",
         AssignmentState::NeedsInput if work.waiting_approach().is_some() => {
             "The worker waits for your decision about its approach."

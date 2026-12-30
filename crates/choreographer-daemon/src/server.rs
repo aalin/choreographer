@@ -979,6 +979,7 @@ impl State {
             notifications: self.global.config.notifications,
             animations: self.global.config.animations,
             models: self.global.config.offered_models().to_vec(),
+            approach_first: self.global.config.approach_first,
         }
     }
 
