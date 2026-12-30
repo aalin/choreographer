@@ -249,6 +249,8 @@ mod tests {
         let ProjectConfig {
             max_workers: _,
             main_branch: _,
+            // Not in the file, because the TUI gives the user the line for it.
+            theme: _,
             workspace:
                 Workspace {
                     copy: _,

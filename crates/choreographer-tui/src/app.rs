@@ -579,7 +579,12 @@ impl App {
     }
 
     pub fn update(&mut self, message: Message) -> Vec<Action> {
+        let followed = self.themes.choice().follows;
         let mut actions = self.react(message);
+        if !followed && self.themes.choice().follows {
+            // The background can have changed since the start.
+            actions.push(Action::AskBackground);
+        }
         actions.extend(self.settle());
         actions
     }
@@ -1081,6 +1086,7 @@ impl App {
         self.animations.turn(settings.animations);
         self.models = settings.models;
         self.approach_setting = settings.approach_first;
+        self.set_themes(self.themes.project().cloned(), settings.theme);
         // What arrived while nothing could move is not news any more.
         self.pulse.opened(self);
     }
@@ -2848,6 +2854,7 @@ impl App {
                 self.spent.changed();
             }
         }
+        self.set_themes(project.theme.clone(), self.themes.global().cloned());
         self.project = Some(project);
     }
 
@@ -3068,6 +3075,7 @@ pub mod tests {
         animations: false,
         models: Vec::new(),
         approach_first: ApproachSetting::Marked,
+        theme: None,
     };
 
     pub fn project(state: ProjectState) -> Project {
@@ -3087,6 +3095,7 @@ pub mod tests {
             untrusted: Vec::new(),
             ready_for_main: None,
             lacks_instructions: false,
+            theme: None,
         }
     }
 

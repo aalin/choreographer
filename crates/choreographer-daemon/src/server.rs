@@ -1050,6 +1050,7 @@ impl State {
                 .get(&project.id)
                 .and_then(|(_, ready)| ready.clone().map(Box::new)),
             lacks_instructions: self.lacks_instructions(project),
+            theme: config.theme,
         })
     }
 
@@ -1102,6 +1103,7 @@ impl State {
             animations: self.global.config.animations,
             models: self.global.config.offered_models().to_vec(),
             approach_first: self.global.config.approach_first,
+            theme: self.global.config.theme.clone(),
         }
     }
 

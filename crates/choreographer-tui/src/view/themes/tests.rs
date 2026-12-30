@@ -5,6 +5,7 @@ use crate::view::draw;
 use crate::view::tests::{button, click_at, screens, sized};
 use choreographer_core::assignment::AssignmentState;
 use choreographer_core::project::ProjectState;
+use choreographer_core::theme::ThemeSetting;
 use ratatui::Terminal;
 use ratatui::backend::TestBackend;
 use ratatui::buffer::Buffer;
@@ -74,7 +75,7 @@ fn colors_are_mixed_from_the_theme() {
 }
 
 #[test]
-fn moving_shows_a_theme_and_only_enter_or_a_click_keeps_it() {
+fn moving_shows_a_theme_and_only_enter_or_a_click_uses_it() {
     let mut app = opened(ProjectState::Active, &[]);
     app.pulse.has_shades = true;
     let of = |theme: &Theme| theme.color(theme::HEADER);
@@ -223,5 +224,39 @@ fn the_switch_and_own_themes_work_with_keys_and_the_mouse() {
 
     let (column, _, row) = button(&app, SIZE, " a Follow light and dark ");
     click_at(&mut app, column, row);
-    assert!(!app.themes.choice.follows && app.theme_list.is_some());
+    assert!(!app.themes.choice().follows && app.theme_list.is_some());
+}
+
+#[test]
+fn the_list_has_the_line_that_keeps_a_theme() {
+    let mut app = opened(ProjectState::Active, &[]);
+    press(&mut app, 'T');
+    let shown = sized(&app, SIZE.0, SIZE.1);
+    assert!(!shown.contains("until you quit") && !shown.contains(" y  copy "));
+    assert_eq!(press(&mut app, 'y'), []);
+    press(&mut app, 'j');
+    let line = "theme = \"catppuccin-latte\"";
+    let shown = sized(&app, SIZE.0, SIZE.1);
+    for text in ["until you quit", "line to config.toml for all", line] {
+        assert!(shown.contains(text), "{text}\n{shown}");
+    }
+    let (column, _, row) = button(&app, SIZE, " y copy ");
+    assert_eq!(click_at(&mut app, column, row), [Action::Copy(line.into())]);
+    let shown = sized(&app, 80, 24);
+    assert!(shown.contains("above the first [table]"), "{shown}");
+
+    // The screen shows only a part of this one.
+    press(&mut app, 'a');
+    let both = "theme = { light = \"catppuccin-latte\", dark = \"choreographer\" }";
+    assert!(sized(&app, SIZE.0, SIZE.1).contains(&both[..40]));
+    assert_eq!(press(&mut app, 'y'), [Action::Copy(both.into())]);
+    // The themes need the room more than the explanation.
+    press(&mut app, 'k');
+    let small = sized(&app, 80, 18);
+    assert!(!small.contains("until you quit"), "{small}");
+    assert!(small.contains(&both[..40]), "{small}");
+
+    // It would be the second one in the same file.
+    app.set_themes(None, Some(ThemeSetting::One("nord".into())));
+    assert!(sized(&app, SIZE.0, SIZE.1).contains("replace the theme in"));
 }

@@ -297,7 +297,13 @@ ready_for_main: ReadyForMain | null,
 /**
  * The merged files have no instructions for agents, and the user has not answered the hint.
  */
-lacks_instructions: boolean, };
+lacks_instructions: boolean,
+/**
+ * The color theme from `choreographer.toml`. It counts before the one of [`ClientSettings`].
+ *
+ * [`ClientSettings`]: crate::protocol::ClientSettings
+ */
+theme: ThemeSetting | null, };
 export type ProjectId = number;
 export type ProjectState = "active" | "draining" | "idle" | "paused" | "stopped";
 export type ProjectUsage = {
@@ -442,6 +448,7 @@ words: string,
  * Can be empty.
  */
 reason: string, };
+export type ThemeSetting = string | { light: string, dark: string, };
 export type ToPage = { "type": "projects", projects: Array<Project>, } | { "type": "project", project: Project,
 /**
  * Nothing for a stopped project, and until the server has opened it.

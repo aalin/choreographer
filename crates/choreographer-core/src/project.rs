@@ -2,6 +2,7 @@
 
 use crate::assignment::AssignmentId;
 use crate::graph::TaskId;
+use crate::theme::ThemeSetting;
 use crate::usage::ProjectUsage;
 use serde::{Deserialize, Serialize};
 use std::fmt;
@@ -121,6 +122,11 @@ pub struct Project {
     /// The merged files have no instructions for agents, and the user has not answered the hint.
     #[serde(default)]
     pub lacks_instructions: bool,
+    /// The color theme from `choreographer.toml`. It counts before the one of [`ClientSettings`].
+    ///
+    /// [`ClientSettings`]: crate::protocol::ClientSettings
+    #[serde(default)]
+    pub theme: Option<ThemeSetting>,
 }
 
 /// What a promote would bring into the main branch.

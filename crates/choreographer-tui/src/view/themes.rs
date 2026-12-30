@@ -14,12 +14,14 @@ use ratatui::style::{Style, Stylize};
 use ratatui::text::Line;
 
 // The usual path of the file for own themes fits into one line.
-const WIDTH: u16 = 40;
+const WIDTH: u16 = 46;
 const FEW_COLORS: &str =
     "Themes need 24-bit colors. This terminal shows fewer, so all of them look the same here.";
 const NO_ANSWER: &str = "The terminal does not tell its background, so the dark theme is used.";
 /// The themes keep at least this many rows, before anything else is left out.
 const FEW_ROWS: usize = 6;
+/// The same before the explanation of the line for the settings.
+const MOST_ROWS: usize = 11;
 
 pub fn draw_themes(frame: &mut Frame<'_>, app: &App) {
     let Some(list) = &app.theme_list else {
@@ -27,7 +29,7 @@ pub fn draw_themes(frame: &mut Frame<'_>, app: &App) {
     };
     let screen = frame.area();
     let width = screen.width.saturating_sub(2).min(WIDTH);
-    let choice = &app.themes.choice;
+    let choice = app.themes.choice();
     let room = usize::from(width).saturating_sub(2);
     // The parts around the themes, without the switch.
     let mut above = Vec::new();
@@ -46,17 +48,35 @@ pub fn draw_themes(frame: &mut Frame<'_>, app: &App) {
             room,
         ));
     }
+    // The line that keeps the theme, and what to do with it.
+    let line = app.themes.line(app.shown_theme());
+    let keeps = usize::from(line.is_some());
+    let mut explained = Vec::new();
+    if line.is_some() {
+        explained.push(String::new());
+        let place = app.themes.place();
+        let text = format!("This lasts until you quit. To keep it, {place}");
+        explained.extend(wrap(&text, room));
+    }
     let count = app.themes.list().count();
-    // The edges, the switch, and a free line above the keys.
-    let most = usize::from(screen.height.saturating_sub(2)).saturating_sub(4);
+    // The edges, the switch, and a free line above the keys. The last line of the screen stays
+    // free for what is said after copying.
+    let most = usize::from(screen.height.saturating_sub(3)).saturating_sub(4);
     let themes = count.min(FEW_ROWS);
-    if themes + above.len() + below.len() > most {
+    let more = count.min(MOST_ROWS);
+    if more + above.len() + below.len() + explained.len() + keeps > most {
         below.clear();
     }
-    if themes + above.len() > most {
+    if more + above.len() + explained.len() + keeps > most {
+        explained.clear();
+    }
+    if themes + above.len() + keeps > most {
         above.clear();
     }
-    let height = (count + above.len() + below.len()).min(most) + 4;
+    let line = line.filter(|_| themes < most);
+    below.extend(explained);
+    let last = below.len() + usize::from(line.is_some());
+    let height = (count + above.len() + last).min(most) + 4;
     let x = screen.right().saturating_sub(width + 1);
     let area = Rect::new(x, 1, width, height as u16).intersection(screen);
     let inner = find::draw_box(frame, app, "Themes", area, Area::Themes);
@@ -79,9 +99,11 @@ pub fn draw_themes(frame: &mut Frame<'_>, app: &App) {
     // One row stays free above the keys.
     let mut rows: Vec<_> = rows.collect();
     rows.pop();
-    let last = rows.split_off(rows.len().saturating_sub(below.len()));
-    for (line, place) in below.into_iter().zip(last) {
-        frame.render_widget(Line::from(line.fg(theme::SECONDARY)), place);
+    let last = rows.split_off(rows.len().saturating_sub(last));
+    let below = below.into_iter().map(|text| text.fg(theme::SECONDARY));
+    let line = line.map(|line| cut(&line, room).fg(theme::CODE));
+    for (text, place) in below.chain(line).zip(last) {
+        frame.render_widget(Line::from(text), place);
     }
     // The current row stays visible.
     let first = (list.row + 1).saturating_sub(rows.len());
@@ -105,17 +127,20 @@ pub fn draw_themes(frame: &mut Frame<'_>, app: &App) {
         frame.render_widget(marks, place);
         app.hits.borrow_mut().add(place, Target::Theme(row));
     }
-    let hints = [
-        ("enter", "keep"),
-        ("\u{2191}\u{2193}", "move"),
+    let mut hints = vec![
+        ("enter", "use"),
         ("esc", "back"),
+        ("\u{2191}\u{2193}", "move"),
     ];
+    if keeps > 0 {
+        hints.insert(1, ("y", "copy"));
+    }
     draw_keys(frame, app, area, area.width, &hints);
 }
 
 /// What is special about a theme, such as "yours ✓ dark".
 fn marks(app: &App, theme: &Theme) -> String {
-    let choice = &app.themes.choice;
+    let choice = app.themes.choice();
     let is = |id: &Option<String>| choice.follows && id.as_ref() == Some(&theme.id);
     let mut words = Vec::new();
     if theme.is_own() {
