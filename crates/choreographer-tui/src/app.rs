@@ -57,7 +57,6 @@ use crate::board::{Board, Cards, Step};
 use crate::clipboard;
 use crate::form::{Form, Outcome, Purpose};
 use crate::glide::Glides;
-use crate::graph::Direction;
 use crate::links::Address;
 use crate::markdown::{self, Markdown};
 use crate::mouse::{Area, Hits, Target};
@@ -88,6 +87,7 @@ use choreographer_core::graph::{
 use choreographer_core::idea::IdeaId;
 use choreographer_core::image::{Image, ImageId};
 use choreographer_core::known::{Known, forget_replaced};
+use choreographer_core::layout::Direction;
 use choreographer_core::limits::Limits;
 use choreographer_core::model::Offered;
 pub use choreographer_core::needs::Kind;
@@ -3810,6 +3810,17 @@ pub mod tests {
             tasks: titles.iter().enumerate().map(task).collect(),
             groups: Vec::new(),
         }
+    }
+
+    /// A graph with the tasks 1, 2 and so on, and what each of them depends on.
+    pub fn connected(needs: &[&[i64]]) -> Graph {
+        let titles: Vec<_> = (1..=needs.len()).map(|id| format!("Task {id}")).collect();
+        let mut graph = graph(&titles.iter().map(String::as_str).collect::<Vec<_>>());
+        for (task, needs) in graph.tasks.iter_mut().zip(needs) {
+            task.description.clear();
+            task.depends_on = needs.iter().copied().map(TaskId).collect();
+        }
+        graph
     }
 
     /// A plan with one task, and a proposal to add a second one.

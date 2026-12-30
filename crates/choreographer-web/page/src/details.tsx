@@ -2,7 +2,7 @@
 
 import type { ComponentChildren } from "preact";
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
-import { send } from "./api";
+import { ask } from "./api";
 import type { Card } from "./decided";
 import * as styles from "./details.module.css";
 import { Disc } from "./disc";
@@ -21,7 +21,6 @@ import type {
   Block,
   CallState,
   Entry,
-  FromPage,
   Item,
   Need,
   Overview,
@@ -30,7 +29,6 @@ import type {
   Section,
   TaskDetails,
   TaskId,
-  ToPage,
 } from "./types";
 
 /** The time between an answer with the newest output and the next request. */
@@ -40,6 +38,8 @@ const NO_ANSWER = "The server did not answer.";
 type Props = {
   frame: Frame;
   project: Project;
+  /** The graph is below it, and stays there. */
+  isGraph: true | undefined;
   isCurrent: boolean;
   task: TaskId;
   sections: Section[] | undefined;
@@ -49,7 +49,7 @@ type Props = {
 };
 
 /** Shows another task in the same sheet when the address changes, so it does not slide again. */
-export function TaskSheet({ frame, project, isCurrent, task, sections, overview, cards }: Props) {
+export function TaskSheet({ frame, project, isGraph, isCurrent, task, sections, overview, cards }: Props) {
   const isStopped = project.state === "stopped";
   const items = new Map(sections?.flatMap(({ open, finished }) => [...open, ...finished])
     .map((item) => [item.task, item]));
@@ -74,7 +74,7 @@ export function TaskSheet({ frame, project, isCurrent, task, sections, overview,
     content?.focus({ preventScroll: true });
   }, [task]);
 
-  const show = (other: TaskId) => goOver({ project: project.id, task: other });
+  const show = (other: TaskId) => goOver({ project: project.id, isGraph, task: other });
   const canShow = (other: TaskId) => other !== task && items.has(other);
   const list = (name: string, tasks: TaskId[]) => <Tasks {...{ name, tasks, items, canShow }} onShow={show} />;
   const need = cards.find(({ need, result }) => !result && need.about && need.tasks.includes(task))?.need;
@@ -90,7 +90,7 @@ export function TaskSheet({ frame, project, isCurrent, task, sections, overview,
       <p key="problem" class={COLORS.bad} role="alert">{problem && `The details could not be read. ${problem}`}</p>
       <p key="notice" class={COLORS.quiet} role="status">{notice}</p>
       {problem && canRead && <button key="again" class={keys.key} type="button" onClick={readAgain}>Try again</button>}
-      {!isGone && need && <Decide project={project.id} need={need} />}
+      {!isGone && need && <Decide project={project.id} isGraph={isGraph} need={need} />}
     </>
   );
   if (!item) {
@@ -146,13 +146,13 @@ const DECIDE: Partial<Record<NonNullable<Need["about"]>["type"], string>> = {
 };
 
 /** Where the user decides about it, one tap away. */
-function Decide({ project, need }: { project: ProjectId; need: Need }) {
+function Decide({ project, isGraph, need }: { project: ProjectId; isGraph: true | undefined; need: Need }) {
   const to = sheetOf(project, need);
   const name = need.about && DECIDE[need.about.type];
   if (!to || !name) return <p class={COLORS.warning}>You decide about this in the TUI.</p>;
   const [, KindIcon] = SIGNS[need.icon];
   return (
-    <button class={`${keys.key} ${styles.decide}`} type="button" onClick={() => goOver(to)}>
+    <button class={`${keys.key} ${styles.decide}`} type="button" onClick={() => goOver({ ...to, isGraph })}>
       <KindIcon />{name}
     </button>
   );
@@ -342,16 +342,6 @@ function useDetails(project: ProjectId, task: TaskId, canRead: boolean, changing
       }));
   }, [project, task, canRead, JSON.stringify(changing), attempt]);
   return [read.task === task ? read : {}, () => setAttempt((last) => last + 1)];
-}
-
-/** Sends a request. The result makes sure that nobody hears the answer any more. */
-function ask(message: FromPage, onAnswer: (answer: ToPage | undefined) => void): () => void {
-  const leaving = new AbortController();
-  const { signal } = leaving;
-  void send(message, { signal })
-    .catch(() => undefined)
-    .then((answer) => !signal.aborted && onAnswer(answer));
-  return () => leaving.abort();
 }
 
 /**

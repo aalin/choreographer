@@ -434,7 +434,7 @@ fn half_round([left, top, width, height]: [f32; 4], corner: f32) -> Option<Path>
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::graph::{BOX_HEIGHT, BOX_WIDTH};
+    use choreographer_core::layout::{BOX_HEIGHT, BOX_WIDTH};
 
     const TEXT: &str = "Highlight syntax in the review of the work and in the changes so far";
 

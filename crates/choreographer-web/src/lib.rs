@@ -4,6 +4,7 @@ mod chat;
 mod daemon;
 mod details;
 mod devices;
+mod graph;
 mod guard;
 mod map;
 mod markdown;

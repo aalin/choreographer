@@ -1,10 +1,10 @@
 //! Which tasks the graph shows, and how it is arranged.
 
 use super::{App, Selection, View};
-use crate::graph::{Direction, Layout};
 use crate::panes::Pane;
 use crate::picture::part::{Part, Place, Sheet};
 use choreographer_core::graph::{Progress, Task, TaskId};
+use choreographer_core::layout::{Direction, Layout};
 use ratatui::crossterm::event::{KeyModifiers, MouseEvent, MouseEventKind};
 use std::cell::{Cell, RefCell};
 use std::collections::BTreeSet;

@@ -145,6 +145,15 @@ It works like an app: swipe sideways to move between your projects and the plan 
 
 The plan is a line that runs from top to bottom. Each milestone is a plate, and each task a stop with its state. The line is solid where work is finished, dashed where it waits, and moves where an agent works. "NOW" says which step a worker is at, with one dot for each step. For tasks that one worker does together, this is at the first of them. Finished tasks are folded into one stop: tap it to see them. What belongs to no task, such as the planner, is above the first milestone while it runs. Tap a task, also a finished one, to open its details: what it waits for, the steps and the newest output of its worker, its summary or why it failed, and its instructions. If it waits for your decision, the button at the bottom leads there. The output stays current while you look at it.
 
+**Graph**, the button above NEEDS YOU, shows which task waits for which, on the whole screen or in the whole window of your browser. Work flows from left to right, as in the graph of the TUI. It starts at a task that needs you, or else at one that is being worked on, and has the open tasks only: "Show 12 finished" adds the others.
+
+- **With a finger**, move the graph. Two fingers zoom, and a double tap zooms in.
+- **With a mouse**, drag it. The wheel zooms at the pointer, and moves it sideways with shift.
+- **With the keyboard**, the arrow keys move it, `+` and `-` zoom, and `0` shows everything. The tab key goes from task to task, `enter` selects one, and `esc` ends the selection and then leads back to the plan.
+- The three round buttons zoom in, zoom out and show everything. "Plan", or the back gesture of your phone, leads back.
+
+Zooming in shows more of the title and then the state, not larger letters. Small boxes have the number and the beginning of the title, and the smallest only the color of their state, with the number if there is room. Tap a task to highlight it with the tasks that it directly waits for and those that wait for it. Its whole title and its state are then at the bottom: tap them for its details. A tap beside the boxes ends that. The graph follows the plan while you look at it, and the selected task stays in its place.
+
 Tasks that a proposal would add are already in the plan, dashed and with a plus: tap one to decide about the proposal.
 
 The number of a task is a small label before its title. Each stop has an icon, and the words next to it say the same:

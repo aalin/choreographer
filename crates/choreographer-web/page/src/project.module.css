@@ -36,6 +36,7 @@
 }
 
 .tasks {
+  grid-area: 2 / 1;
   /* What is above what in it is no matter of the tray. */
   isolation: isolate;
   padding: 0 0 calc(var(--behind-tray) + 1.25rem);

@@ -361,6 +361,14 @@ impl Site {
                 let details = Box::new(details);
                 Ok(ToPage::Task { details })
             }
+            FromPage::ReadGraph { project, finished } => {
+                let open = self.open.get(project);
+                let graph = open.and_then(|open| open.graph(finished));
+                let graph = graph.ok_or_else(|| ToPage::Failed {
+                    message: "This project is not open any more.".into(),
+                })?;
+                Ok(ToPage::Graph { graph })
+            }
             FromPage::ReadOutput {
                 project,
                 work: assignment,

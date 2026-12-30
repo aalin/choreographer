@@ -25,10 +25,14 @@ export const PauseIcon = draw("M8.5 5.5v13M15.5 5.5v13");
 export const CommentIcon = draw("M4.5 5h15v10.5H12l-4.5 4v-4h-3z");
 export const GoOnIcon = draw("M8 5.5l10 6.5-10 6.5z", true);
 export const TickIcon = draw("M5 12.5l4.5 4.5L19 7.5");
+// Three stops with lines between them.
+export const GraphIcon = draw("M4 9.5h5v5H4zM15 4h5v5h-5zM15 15h5v5h-5zM9 12h2.5M15 6.5h-1.5q-2 0-2 2v7q0 2 2 2H15");
+// The corners of a frame.
+export const AllIcon = draw("M4.5 9V4.5H9M15 4.5h4.5V9M19.5 15v4.5H15M9 19.5H4.5V15");
 export const CrossIcon = draw("M6.5 6.5l11 11M17.5 6.5l-11 11");
 
-const MinusIcon = draw("M6 12h12");
-const PlusIcon = draw("M12 5.5v13M5.5 12h13");
+export const MinusIcon = draw("M6 12h12");
+export const PlusIcon = draw("M12 5.5v13M5.5 12h13");
 const PencilIcon = draw("M5 19l1-4.5L15.5 5l3.5 3.5L9.5 18z");
 
 /** How something looks. `Disc` has it as an area, and `colorOf` as a text. */

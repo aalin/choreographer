@@ -2,7 +2,6 @@
 
 use super::graph::Shown;
 use crate::app::{App, Selection};
-use crate::graph::{Layout, Line};
 use crate::graphics;
 use crate::mouse::Target;
 use crate::picture::Picture;
@@ -10,6 +9,7 @@ use crate::picture::paint::{Card, Colors, Scene, Way};
 use crate::picture::part::{Part, Sheet};
 use crate::theme;
 use choreographer_core::graph::TaskId;
+use choreographer_core::layout::{Layout, Line};
 use choreographer_core::queue::Queue;
 use ratatui::Frame;
 use ratatui::layout::Rect;

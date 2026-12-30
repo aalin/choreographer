@@ -15,6 +15,8 @@ export type Route = {
   project?: ProjectId;
   /** The place is the conversation with the planner, and not the plan. */
   isPlanner?: true;
+  /** The graph is open above the plan. Sheets can be above it. */
+  isGraph?: true;
   question?: QuestionPlace;
   proposal?: ProposalId;
   approach?: ApproachPlace;
@@ -34,7 +36,9 @@ function current(): Route {
   };
   const project = number("project");
   if (project === undefined) return {};
-  const place: Route = parts.has("planner") ? { project, isPlanner: true } : { project };
+  const place: Route = parts.has("planner")
+    ? { project, isPlanner: true }
+    : parts.has("graph") ? { project, isGraph: true } : { project };
   const work = number("work");
   const proposal = number("proposal");
   if (proposal !== undefined) return { ...place, proposal };
@@ -69,12 +73,14 @@ export function mayMove(): boolean {
  */
 function addAbove() {
   const route = current();
-  const { project, isPlanner } = route;
+  const { project, isPlanner, isGraph } = route;
   const place: Route = { project, isPlanner };
   if (project === undefined || history.state) return;
   history.replaceState(null, "", addressOf({}));
   history.pushState({ isFromAbove: true }, "", addressOf(place));
-  if (addressOf(route) !== addressOf(place)) {
+  const graph: Route = { project, isGraph };
+  if (isGraph) history.pushState({ isFromAbove: true }, "", addressOf(graph));
+  if (addressOf(route) !== addressOf(isGraph ? graph : place)) {
     history.pushState({ isFromAbove: true }, "", addressOf(route));
   }
 }
@@ -102,9 +108,10 @@ export function useRoute(): Route {
   return route;
 }
 
-export function addressOf({ project, isPlanner, question, proposal, approach, review, task }: Route): string {
+export function addressOf(route: Route): string {
+  const { project, isPlanner, isGraph, question, proposal, approach, review, task } = route;
   if (project === undefined) return location.pathname;
-  const address = `#project=${project}${isPlanner ? "&planner" : ""}`;
+  const address = `#project=${project}${isPlanner ? "&planner" : isGraph ? "&graph" : ""}`;
   if (proposal !== undefined) return `${address}&proposal=${proposal}`;
   if (review !== undefined) return `${address}&review=${review}`;
   if (task !== undefined) return `${address}&task=${task}`;

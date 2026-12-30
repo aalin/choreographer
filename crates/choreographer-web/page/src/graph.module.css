@@ -1,0 +1,410 @@
+/* In the plan: above the end of the tasks, which can be scrolled clear of it. */
+.open {
+  z-index: 1;
+  display: flex;
+  grid-area: 2 / 1;
+  align-items: center;
+  align-self: end;
+  justify-self: end;
+  gap: 0.45rem;
+  min-height: 46px;
+  margin: 0 1rem calc(var(--behind-tray) + 0.75rem);
+  padding: 0.25rem 1.1rem 0.25rem 0.9rem;
+  border-radius: 23px;
+  color: var(--accent);
+  background: var(--sheet);
+  box-shadow: 0 2px 14px -3px var(--shade), 0 0 0 1px var(--raised);
+  font: 700 1.0625rem/1.1 var(--din);
+}
+
+/* It covers the page, also while it fades out and is no open dialog any more. */
+.place {
+  position: fixed;
+  z-index: 10;
+  inset: 0;
+  display: block;
+  width: 100%;
+  max-width: none;
+  height: 100%;
+  max-height: none;
+  padding: 0;
+  border: 0;
+  overflow: clip;
+  color: inherit;
+  background: none;
+}
+
+.place::backdrop {
+  display: none;
+}
+
+.leaving {
+  pointer-events: none;
+}
+
+.page {
+  position: absolute;
+  inset: 0;
+  background: var(--ground);
+}
+
+/* `clip`, because the browser would scroll to a box that gets the focus. */
+.surface {
+  position: absolute;
+  inset: 0;
+  overflow: clip;
+  outline: 0;
+  cursor: grab;
+}
+
+.surface:active {
+  cursor: grabbing;
+}
+
+/* All fingers are for the graph. */
+.surface,
+.surface * {
+  touch-action: none;
+}
+
+/* The script reads both colors: of the lines, and of those of the selected task. */
+.ways {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  border: 0 solid var(--accent);
+  color: color-mix(in srgb, var(--quiet) 55%, var(--rail));
+}
+
+/* The script sets the size of the boxes, of their text and its lines, and `data-size`. */
+.world {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 0;
+  height: 0;
+  transform-origin: 0 0;
+  will-change: transform;
+}
+
+.box {
+  --state: var(--rest);
+  position: absolute;
+  top: 0;
+  left: 0;
+  display: flex;
+  align-items: center;
+  width: var(--width);
+  height: var(--height);
+  padding: 0 calc(var(--font) * 0.4) 0 calc(var(--font) * 0.9);
+  border-radius: calc(var(--height) * 0.15);
+  overflow: hidden;
+  contain: strict;
+  content-visibility: auto;
+  background: var(--sheet);
+  box-shadow: 0 0 0 1px var(--rail);
+  font-size: var(--font);
+  line-height: var(--line);
+  transition: opacity 0.15s;
+}
+
+.box:focus-visible {
+  outline-offset: 3px;
+}
+
+.box[data-touched] {
+  background: var(--raised);
+}
+
+.good {
+  --state: var(--good);
+}
+
+.bad {
+  --state: var(--bad);
+}
+
+.working {
+  --state: var(--working);
+}
+
+.you {
+  --state: var(--you);
+}
+
+.hold {
+  --state: var(--rail);
+}
+
+/* The line of the plan. */
+.strip {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 0;
+  width: calc(var(--font) * 0.5);
+  overflow: clip;
+  background: var(--state);
+}
+
+.rest .strip,
+.hold .strip {
+  background: linear-gradient(var(--rail) 60%, transparent 0) 0 3px / 100% 13px;
+}
+
+/* Longer than its box by one part of the pattern, which is how far it moves. */
+.working .strip::before {
+  position: absolute;
+  inset: -26px 0 0;
+  background: linear-gradient(var(--working) 60%, color-mix(in srgb, var(--working) 45%, var(--sheet)) 0) 0 0 / 100% 26px;
+  content: "";
+}
+
+.box[data-moving] .strip::before {
+  animation: ride 1s linear infinite;
+}
+
+@keyframes ride {
+  to {
+    transform: translateY(26px);
+  }
+}
+
+/* As high as its lines, so none of them is cut through. The title comes first. */
+.text {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  justify-content: center;
+  min-width: 0;
+  max-height: calc(var(--lines) * var(--line));
+  overflow: hidden;
+}
+
+.title {
+  display: -webkit-box;
+  flex: none;
+  overflow: hidden;
+  font-weight: 600;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: var(--lines);
+}
+
+.hold .title {
+  color: var(--quiet);
+  font-weight: 400;
+}
+
+.state {
+  display: -webkit-box;
+  flex: 0 1 auto;
+  min-height: 0;
+  overflow: hidden;
+  font-size: 0.88em;
+  font-weight: 600;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: var(--below, none);
+}
+
+.icon {
+  display: inline-block;
+  height: 1em;
+  margin-right: 0.1em;
+  vertical-align: -0.12em;
+}
+
+.icon > span {
+  width: 1.3em;
+  height: 1.3em;
+  margin-top: -0.15em;
+  border-width: 0.12em;
+}
+
+.icon svg {
+  width: 0.8em;
+  height: 0.8em;
+}
+
+/* The font is that of the box, also if it is small. */
+.number > span {
+  padding-block: 0.1em 0.06em;
+  font-size: 0.82em;
+}
+
+.only {
+  display: none;
+}
+
+.world[data-size="small"] .icon,
+.world[data-size="small"] .state,
+.world:is([data-size="least"], [data-size="none"]) :is(.text, .strip) {
+  display: none;
+}
+
+/* Only the color of the state, with the number if it can be read. */
+.world:is([data-size="least"], [data-size="none"]) .box {
+  justify-content: center;
+  padding: 0;
+  color: var(--sign);
+  background: var(--state);
+}
+
+.world:is([data-size="least"], [data-size="none"]) .hold {
+  color: var(--quiet);
+  background: var(--ground);
+  box-shadow: inset 0 0 0 1px var(--quiet);
+}
+
+.world[data-size="least"] .only {
+  display: block;
+  font: 700 var(--font)/1 var(--din);
+}
+
+.selecting .box {
+  opacity: 0.35;
+}
+
+.selecting .related {
+  box-shadow: 0 0 0 2px var(--accent);
+  opacity: 1;
+}
+
+.selecting .selected {
+  box-shadow: 0 0 0 4px var(--accent);
+  opacity: 1;
+}
+
+.top {
+  position: absolute;
+  top: 0;
+  right: 0;
+  left: 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.6rem;
+  justify-content: space-between;
+  padding: calc(var(--safe-top) + 0.6rem) 0.75rem 0.4rem;
+  pointer-events: none;
+}
+
+.top > *,
+.zoom,
+.bottom {
+  pointer-events: auto;
+}
+
+.pill,
+.round {
+  border-radius: 23px;
+  color: var(--accent);
+  background: var(--sheet);
+  box-shadow: 0 2px 14px -3px var(--shade), 0 0 0 1px var(--raised);
+}
+
+.pill {
+  min-height: 46px;
+  padding: 0.25rem 1.1rem;
+  font: 700 1.0625rem/1.1 var(--din);
+}
+
+.pill:disabled {
+  color: var(--quiet);
+}
+
+.notice {
+  flex: 1 0 100%;
+}
+
+.notice > * {
+  max-width: var(--column);
+}
+
+.problem {
+  width: fit-content;
+  padding: 0.35rem 0.8rem;
+  border-radius: 14px;
+  background: var(--sheet);
+}
+
+.problem {
+  display: grid;
+  gap: 0.5rem;
+}
+
+.empty {
+  position: absolute;
+  top: 40%;
+  right: 1.25rem;
+  left: 1.25rem;
+  text-align: center;
+  pointer-events: none;
+}
+
+.low {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  pointer-events: none;
+}
+
+.zoom {
+  display: grid;
+  gap: 0.5rem;
+  width: fit-content;
+  margin: 0 0.75rem calc(var(--safe-bottom) + 0.75rem) auto;
+}
+
+.round {
+  display: grid;
+  place-items: center;
+  width: 46px;
+  height: 46px;
+}
+
+.bottom {
+  max-width: var(--column);
+}
+
+.card {
+  display: flex;
+  gap: 0.75rem;
+  max-height: 45dvh;
+  margin: 0 0.75rem calc(var(--safe-bottom) + 0.75rem);
+  padding: 0.8rem 1rem 0.9rem;
+  border-radius: 18px;
+  overflow-y: auto;
+  background: var(--sheet);
+  box-shadow: 0 2px 20px -4px var(--shade), 0 0 0 1px var(--raised);
+}
+
+.about {
+  display: grid;
+  flex: 1;
+  gap: 0.15rem;
+  min-width: 0;
+  font-size: 0.9375rem;
+  font-weight: 600;
+}
+
+.about b {
+  font-size: 1.0625rem;
+  font-weight: 600;
+  line-height: 1.32;
+}
+
+.more {
+  color: var(--accent);
+  font: 700 1rem/1.4 var(--din);
+}
+
+/* The card is beside the buttons. */
+@media (min-width: 640px) {
+  .low {
+    display: flex;
+    flex-direction: row-reverse;
+    align-items: flex-end;
+    justify-content: space-between;
+  }
+}

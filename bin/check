@@ -112,10 +112,11 @@ finish() {
 }
 
 # Cargo compiles for one command at a time, so the tests are compiled before anything uses them.
-echo "-- step 1 of 2 starts: format, build, web"
+echo "-- step 1 of 2 starts: format, build, web, page-tests"
 start format cargo fmt --all --check
 start build cargo test --workspace --locked --no-run
 start web bin/build-web --check
+start page-tests node --test crates/choreographer-web/page/tests/*.mjs
 finish
 
 # Together these run what `cargo test --workspace` runs. Only one part may use `--test`: each such

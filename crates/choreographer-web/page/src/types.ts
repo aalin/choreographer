@@ -35,6 +35,11 @@ question: number, options: Array<number>,
  * An answer in own words. It replaces the options, or adds to them if several can be chosen.
  */
 own: string, comment: string, };
+export type Arrangement = { width: number, height: number,
+/**
+ * The size of every box.
+ */
+box_width: number, box_height: number, boxes: Array<TaskBox>, ways: Array<Way>, };
 export type Asked = { text: Array<Block>, options: Array<AskedOption>, };
 export type AskedOption = { title: Array<Block>, is_recommended: boolean, };
 export type AssignmentId = number;
@@ -80,7 +85,7 @@ export type Entry = {
  * Stays the same when the entry changes.
  */
 id: string, said: Said, };
-export type FromPage = { "type": "list_projects", } | { "type": "open_project", project: ProjectId, } | { "type": "pause_project", project: ProjectId, } | { "type": "resume_project", project: ProjectId, } | { "type": "answer_question", project: ProjectId, work: AssignmentId | null, question: QuestionId, answers: Array<Answer>, } | { "type": "dismiss_question", project: ProjectId, question: QuestionId, } | { "type": "accept_proposal", project: ProjectId, proposal: ProposalId, revision: number, } | { "type": "reject_proposal", project: ProjectId, proposal: ProposalId, comment: string, } | { "type": "approve_approach", project: ProjectId, work: AssignmentId, version: number, answers: Array<Answer>, } | { "type": "comment_approach", project: ProjectId, work: AssignmentId, version: number, comment: string, answers: Array<Answer>, } | { "type": "read_review", project: ProjectId, work: AssignmentId, } | { "type": "read_task", project: ProjectId, task: TaskId, } | { "type": "read_output", project: ProjectId, work: AssignmentId, } | { "type": "read_since", project: ProjectId, work: AssignmentId, commit: string, } | { "type": "approve_work", project: ProjectId, work: AssignmentId, commit: string, } | { "type": "request_changes", project: ProjectId, work: AssignmentId, commit: string,
+export type FromPage = { "type": "list_projects", } | { "type": "open_project", project: ProjectId, } | { "type": "pause_project", project: ProjectId, } | { "type": "resume_project", project: ProjectId, } | { "type": "answer_question", project: ProjectId, work: AssignmentId | null, question: QuestionId, answers: Array<Answer>, } | { "type": "dismiss_question", project: ProjectId, question: QuestionId, } | { "type": "accept_proposal", project: ProjectId, proposal: ProposalId, revision: number, } | { "type": "reject_proposal", project: ProjectId, proposal: ProposalId, comment: string, } | { "type": "approve_approach", project: ProjectId, work: AssignmentId, version: number, answers: Array<Answer>, } | { "type": "comment_approach", project: ProjectId, work: AssignmentId, version: number, comment: string, answers: Array<Answer>, } | { "type": "read_review", project: ProjectId, work: AssignmentId, } | { "type": "read_task", project: ProjectId, task: TaskId, } | { "type": "read_graph", project: ProjectId, finished: boolean, } | { "type": "read_output", project: ProjectId, work: AssignmentId, } | { "type": "read_since", project: ProjectId, work: AssignmentId, commit: string, } | { "type": "approve_work", project: ProjectId, work: AssignmentId, commit: string, } | { "type": "request_changes", project: ProjectId, work: AssignmentId, commit: string,
 /**
  * About the work as a whole. May be empty if there are others.
  */
@@ -383,6 +388,7 @@ export type Steps = {
  * The one that it is at now, counted from 1.
  */
 number: number, count: number, };
+export type TaskBox = { task: TaskId, column: number, x: number, y: number, };
 export type TaskDetails = { task: TaskId, milestone: string | null,
 /**
  * These have to be done first.
@@ -446,7 +452,7 @@ export type ToPage = { "type": "projects", projects: Array<Project>, } | { "type
 /**
  * Nothing for a stopped project, and until the server has opened it.
  */
-overview: Overview | null, } | { "type": "tasks", sections: Array<Section>, } | { "type": "questions", questions: Array<OpenQuestion>, } | { "type": "proposals", proposals: Array<OpenProposal>, } | { "type": "approaches", approaches: Array<OpenApproach>, } | { "type": "reviews", reviews: Array<OpenReview>, } | { "type": "review",
+overview: Overview | null, } | { "type": "tasks", sections: Array<Section>, } | { "type": "graph_mark", mark: number, } | { "type": "questions", questions: Array<OpenQuestion>, } | { "type": "proposals", proposals: Array<OpenProposal>, } | { "type": "approaches", approaches: Array<OpenApproach>, } | { "type": "reviews", reviews: Array<OpenReview>, } | { "type": "review",
 /**
  * Any later change of the work gives it another one.
  */
@@ -467,7 +473,7 @@ was_reviewed: boolean, } | { "type": "since", commit: string,
 /**
  * Nothing if there is nothing to compare.
  */
-changes: NewChanges | null, } | { "type": "task", details: TaskDetails, } | { "type": "output", entries: Array<Entry>, } | { "type": "conversation",
+changes: NewChanges | null, } | { "type": "task", details: TaskDetails, } | { "type": "graph", graph: Arrangement, } | { "type": "output", entries: Array<Entry>, } | { "type": "conversation",
 /**
  * All messages, or only those that are new or have changed.
  */
@@ -495,6 +501,19 @@ micro_usd: number,
  * An agent ran without reporting its cost, so the real sum is higher.
  */
 is_minimum: boolean, };
+export type Way = { from: TaskId,
+/**
+ * All tasks that this part leads to.
+ */
+to: Array<TaskId>,
+/**
+ * The corners, including both ends.
+ */
+points: Array<[number, number]>,
+/**
+ * It ends at a box.
+ */
+arrives: boolean, };
 export type Weight = "note" | "warning" | "problem";
 export type WhyToLook = { text: string, weight: Weight, };
 export type Words = { "type": "text", text: string, } | { "type": "tasks", tasks: Array<TaskId>, };

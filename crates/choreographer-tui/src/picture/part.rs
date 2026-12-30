@@ -1,8 +1,8 @@
 //! Which part of the graph the picture shows, and how large. Both the drawing and the clicks are
 //! calculated from it.
 
-use crate::graph::{BOX_HEIGHT, BOX_WIDTH, Layout, Node};
 use choreographer_core::graph::TaskId;
+use choreographer_core::layout::{BOX_HEIGHT, BOX_WIDTH, Layout, Node};
 use ratatui::layout::Rect;
 use std::sync::Arc;
 
@@ -127,7 +127,7 @@ impl Part {
     }
 
     /// The corners of a line between the edges of its boxes.
-    pub fn corners(&self, line: &crate::graph::Line) -> Vec<(f64, f64)> {
+    pub fn corners(&self, line: &choreographer_core::layout::Line) -> Vec<(f64, f64)> {
         let last = line.points.len() - 1;
         let corners = line.points.iter().enumerate().map(|(index, &(x, y))| {
             let x = match index {
@@ -406,10 +406,10 @@ fn range(start: f64, end: f64, cell: f64, count: u16) -> (u16, u16) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::graph::tests::graph;
+    use crate::app::tests::connected;
 
     fn layout(needs: &[&[i64]]) -> Layout {
-        Layout::new(&graph(needs).tasks.iter().collect::<Vec<_>>())
+        Layout::new(&connected(needs).tasks.iter().collect::<Vec<_>>())
     }
 
     #[test]

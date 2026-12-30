@@ -6,10 +6,10 @@ use super::{cut, draw_rows, draw_scrollbar, picture, sentence, state, style, wra
 use crate::app::graph::Change;
 use crate::app::scrollbars::Scrolled;
 use crate::app::{App, Selection};
-use crate::graph::{BOX_HEIGHT, BOX_WIDTH, Layout, Node};
 use crate::mouse::{Area, Target};
 use crate::theme::{self, Color};
 use choreographer_core::graph::{Task, TaskId};
+use choreographer_core::layout::{BOX_HEIGHT, BOX_WIDTH, Layout, Node};
 use choreographer_core::queue::Queue;
 use ratatui::Frame;
 use ratatui::crossterm::event::KeyCode;

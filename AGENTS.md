@@ -1,10 +1,10 @@
 # Choreographer
 
-Choreographer runs several coding agents in parallel. A planner keeps a graph of tasks, workers do them in separate git worktrees, and reviewed work is merged into the branch `choreographer/integration`. A background daemon owns the agents and all data. The TUI, the commands, the MCP server and the web page are its clients.
+A planner keeps a graph of tasks, coding agents do them in parallel in separate git worktrees, and reviewed work is merged into the branch `choreographer/integration`. A background daemon owns the agents and all data. The TUI, the commands, the MCP server and the web page are its clients.
 
 ## How to find your way
 
-- Start with the map below, then search for the symbol and read only that part. `rg '^//!' crates/<crate>/src` shows what each module is for.
+- Use the map below, then search the symbol. `rg '^//!' crates/<crate>/src` shows what each module is for.
 - Never read whole: `workers.rs` (integration tests), `app.rs` and `view.rs` in the TUI, `server.rs`, `store.rs`, `runs.rs` and `worktree.rs` in the daemon, `graph.rs` in the core, `mcp.rs`.
 - Unit tests are in `mod tests` at the end of a file, or in `tests.rs` in the directory of the module.
 
@@ -12,12 +12,12 @@ Choreographer runs several coding agents in parallel. A planner keeps a graph of
 
 All are in `crates/`.
 
-- `choreographer-core`: domain types, graph rules, scheduling and the protocol. Clients share `known.rs` (data for these rules), `needs.rs` (what needs the user), `state.rs` (names of states), `queue.rs` (what starts next) and `diff.rs`. No I/O.
+- `choreographer-core`: domain types, graph rules, scheduling and the protocol. Clients share `known.rs` (data for these rules), `needs.rs` (what needs the user), `state.rs` (names of states), `queue.rs` (what starts next), `layout.rs` (places in the graph) and `diff.rs`. No I/O.
 - `choreographer-daemon`: storage, processes, git, worktrees, settings, and the adapters for Claude Code and Codex.
 - `choreographer-client`: connects to and starts the daemon, file places (`paths.rs`), starts programs (`start.rs`), color themes (`themes.rs`).
 - `choreographer-syntax`: finds keywords, strings, functions in code. `marks.rs`: diffs.
 - `choreographer-tui`: the terminal client.
-- `choreographer-web`: the page for the phone and its server.
+- `choreographer-web`: the web page and its server.
 - `choreographer`: the binary with its commands (`main.rs`), the MCP server (`mcp.rs`) and the integration tests.
 
 ## Where changes begin
@@ -33,12 +33,12 @@ All are in `crates/`.
 - **Other parts:** `view/status.rs` (top), `view/plan.rs` (tasks, with `app/finished.rs`), `view/chat.rs` (conversations, state in `app/conversation.rs`), `view/ideas.rs`, `view/board.rs`, `view/usage.rs` (tokens), `view/graph.rs` (picture: `view/picture.rs`, `picture/`), `view/review.rs`, `view/opening.rs`, `view/output.rs`, `view/find.rs` (search). Their state is in similar modules, or in `app/`.
 - **Colors of states:** `view/state.rs`. **Text boxes:** `Purpose` in `form.rs`, `App::submit`, `own_editor.rs`.
 - **Colors:** `theme.rs`, `theme/`. Themes: client's `themes/`, `app/themes.rs`, `view/themes.rs`. **Help:** `view/help/`, `app/help.rs`. **Movement:** `animation.rs`, with `slide.rs` (panes), `glide.rs` (cards of the board), `appearing.rs` (messages), `bars.rs`, `signs.rs` (running agents) and `pulse.rs`. **Markdown:** `markdown.rs`. **Image previews:** `previews.rs` and `graphics.rs`. **Wheel:** `wheel.rs`.
-- **What arrives from the daemon:** `App::event` for events, `App::response` for replies.
+- **From the daemon:** `App::event` for events, `App::response` for replies.
 
 ### Web page (`crates/choreographer-web`)
 
-- **Page:** `page/src/app.tsx`, connection: `live.ts`. Touch: `finger.ts`, `motion.ts`. Styles: `<component>.module.css`, `base.css`. Icons: `Icon`, `icons.tsx`. After changes (also of Rust types): `bin/build-web`. Never edit `page/dist`, `types.ts`. Offline: `page/worker/`, `unreached.tsx`. App icons: `bin/build-icons`.
-- **Project:** `src/overview.rs`, `review.rs`. **Task:** `src/details.rs`, `details.tsx`. **Conversation:** `src/chat.rs`, `planner.tsx`. **Requests:** `FromPage` in `messages.rs`, then `server.rs`. **Protection:** `guard.rs`, `devices.rs`. **`--tailscale`:** `tailscale.rs`.
+- **Page:** `page/src/app.tsx`, connection: `live.ts`. Touch: `finger.ts`, `motion.ts`. Tests: `page/tests`. Styles: `<component>.module.css`, `base.css`. Icons: `Icon`, `icons.tsx`. After changes (also of Rust types): `bin/build-web`. Never edit `page/dist`, `types.ts`. Offline: `page/worker/`, `unreached.tsx`. App icons: `bin/build-icons`.
+- **Project:** `src/overview.rs`, `review.rs`. **Task:** `src/details.rs`, `details.tsx`. **Graph:** `src/graph.rs`, `graph.tsx`, `view.ts`, `camera.ts`, `pinch.ts`. **Conversation:** `src/chat.rs`, `planner.tsx`. **Requests:** `FromPage` in `messages.rs`, then `server.rs`. **Protection:** `guard.rs`, `devices.rs`. **`--tailscale`:** `tailscale.rs`.
 
 ### Between client and daemon
 
@@ -101,7 +101,7 @@ cargo fmt --all
 - `bin/try-tui` shows the TUI with sample data in a temporary home. Only if the result is visible.
 - Never touch the user's daemon or data: run `choreographer` only with a `CHOREOGRAPHER_HOME` of your own.
 - Create no other build directories.
-- Put temporary files into your own `mktemp -d`, because sessions share the temporary directory.
+- Put temporary files into your own `mktemp -d`: sessions share the directory.
 
 ## Documents
 

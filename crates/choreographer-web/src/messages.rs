@@ -77,6 +77,11 @@ pub enum FromPage {
         project: ProjectId,
         task: TaskId,
     },
+    /// Read where the graph has the tasks and the lines between them.
+    ReadGraph {
+        project: ProjectId,
+        finished: bool,
+    },
     /// Read the newest output of the work on a task.
     ReadOutput {
         project: ProjectId,
@@ -173,6 +178,10 @@ pub enum ToPage {
     Tasks {
         sections: Vec<Section>,
     },
+    /// Another number says that [`FromPage::ReadGraph`] has another answer now.
+    GraphMark {
+        mark: u32,
+    },
     /// All questions of an open project that can be answered on the page. They come before the
     /// project that names them.
     Questions {
@@ -213,6 +222,10 @@ pub enum ToPage {
     /// The answer to [`FromPage::ReadTask`].
     Task {
         details: Box<TaskDetails>,
+    },
+    /// The answer to [`FromPage::ReadGraph`]. The page has the titles and states already.
+    Graph {
+        graph: Arrangement,
     },
     /// The answer to [`FromPage::ReadOutput`], the newest entry last.
     Output {
@@ -782,6 +795,41 @@ pub struct Item {
     pub icon: Icon,
     /// What its state is called.
     pub words: Vec<Words>,
+}
+
+/// Where the graph has everything, in cells as those of a terminal.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+pub struct Arrangement {
+    pub width: usize,
+    pub height: usize,
+    /// The size of every box.
+    pub box_width: usize,
+    pub box_height: usize,
+    pub boxes: Vec<TaskBox>,
+    pub ways: Vec<Way>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+pub struct TaskBox {
+    pub task: TaskId,
+    pub column: usize,
+    pub x: usize,
+    pub y: usize,
+}
+
+/// A part of the line from a task to those that wait for it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+pub struct Way {
+    pub from: TaskId,
+    /// All tasks that this part leads to.
+    pub to: Vec<TaskId>,
+    /// The corners, including both ends.
+    pub points: Vec<(usize, usize)>,
+    /// It ends at a box.
+    pub arrives: bool,
 }
 
 /// Everything about a task that is not in its [`Item`].

@@ -2,6 +2,7 @@ import { useEffect, useRef } from "preact/hooks";
 import { ApproachSheet } from "./approach";
 import { useDecided } from "./decided";
 import { TaskSheet } from "./details";
+import { GraphButton, GraphPage } from "./graph";
 import { type Heard, useLive } from "./live";
 import { PlanMap } from "./map";
 import { Notice } from "./notice";
@@ -52,8 +53,8 @@ export function ProjectPage({ id, isOpen, isShown, route, onCount, onPlanning, o
   const map = useRef<HTMLDivElement>(null);
   const isPlanning = isCurrent && !!project?.planning;
   useEffect(() => onPlanning(isPlanning), [isPlanning]);
-  const { isPlanner } = route;
-  const [sheet, frame] = useSheet(route, { project: id, isPlanner }, now);
+  const { isPlanner, isGraph } = route;
+  const [sheet, frame] = useSheet(route, { project: id, isPlanner, isGraph }, now);
   return (
     <>
       <Place isCurrent={isOpen && !isPlanner}>
@@ -77,6 +78,7 @@ export function ProjectPage({ id, isOpen, isShown, route, onCount, onPlanning, o
             )}
             {isRunning && isEmpty(heard) && <TasksShape />}
           </div>
+          {isRunning && <GraphButton project={id} sections={heard.sections} />}
           <Tray
             project={id}
             cards={isRunning && overview ? cards : undefined}
@@ -89,6 +91,7 @@ export function ProjectPage({ id, isOpen, isShown, route, onCount, onPlanning, o
       <Place isCurrent={isOpen && !!isPlanner}>
         <PlannerPage {...{ id, project, conversation }} questions={heard.questions} status={now} />
       </Place>
+      {project && <GraphPage isOpen={!!isGraph} {...{ project, heard, isCurrent }} status={now} />}
       {project && sheet?.question && (
         <QuestionSheet
           key={addressOf(sheet)}
@@ -117,7 +120,7 @@ export function ProjectPage({ id, isOpen, isShown, route, onCount, onPlanning, o
         // The same for all tasks, because one leads to another.
         <TaskSheet
           key="task"
-          {...{ frame, project, isCurrent, cards }}
+          {...{ frame, project, isGraph, isCurrent, cards }}
           task={sheet.task}
           sections={heard.sections}
           overview={overview}

@@ -1989,7 +1989,7 @@ pub(crate) mod tests {
         let mut plan = app.plan.clone();
         let state = plan.states[0].clone();
         plan.proposals.clear();
-        plan.graph = crate::graph::tests::graph(needs);
+        plan.graph = crate::app::tests::connected(needs);
         let ids = plan.graph.tasks.iter().map(|task| task.id);
         plan.states = ids.map(|task| TaskState { task, ..state }).collect();
         event(&mut app, Event::PlanChanged { plan });

@@ -3,7 +3,7 @@
 //! Every task is in the column after the last task it depends on, so work flows from left to
 //! right. A line that passes a column gets a lane there, so that it never crosses a task.
 
-use choreographer_core::graph::{Task, TaskId};
+use crate::graph::{Task, TaskId};
 use std::collections::{BTreeMap, BTreeSet};
 
 pub const BOX_WIDTH: usize = 32;
@@ -326,12 +326,12 @@ fn tracks(links: &[(usize, usize)], from: &Rows, to: &Rows) -> Option<Vec<usize>
 }
 
 #[cfg(test)]
-pub mod tests {
+mod tests {
     use super::*;
-    use choreographer_core::graph::Graph;
+    use crate::graph::Graph;
 
     /// A graph with the tasks 1, 2 and so on, and what each of them depends on.
-    pub fn graph(needs: &[&[i64]]) -> Graph {
+    fn graph(needs: &[&[i64]]) -> Graph {
         let task = |(index, needs): (usize, &&[i64])| Task {
             id: TaskId(index as i64 + 1),
             milestone: None,

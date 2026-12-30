@@ -10,9 +10,9 @@ pub mod font;
 pub mod paint;
 pub mod part;
 
-use crate::graph::Layout;
 use crate::graphics::{self, Used};
 use choreographer_core::graph::TaskId;
+use choreographer_core::layout::Layout;
 use paint::Scene;
 use part::Part;
 use ratatui::layout::Rect;

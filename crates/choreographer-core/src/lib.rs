@@ -10,6 +10,7 @@ pub mod graph;
 pub mod idea;
 pub mod image;
 pub mod known;
+pub mod layout;
 pub mod limits;
 pub mod model;
 pub mod needs;

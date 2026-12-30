@@ -16,7 +16,6 @@ mod editor;
 mod find;
 mod form;
 mod glide;
-mod graph;
 mod graphics;
 mod layout;
 mod links;

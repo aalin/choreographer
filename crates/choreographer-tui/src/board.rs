@@ -520,7 +520,7 @@ pub mod tests {
         let mut app = opened(ProjectState::Active, &[]);
         let mut plan = proposing().plan;
         plan.proposals.clear();
-        plan.graph = crate::graph::tests::graph(needs);
+        plan.graph = crate::app::tests::connected(needs);
         let state = plan.states[0].clone();
         let states = plan.graph.tasks.iter().map(|task| TaskState {
             task: task.id,

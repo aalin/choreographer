@@ -166,7 +166,7 @@ fn a_task_on_hold_and_those_that_come_after_others_have_their_icons_and_tasks() 
 fn a_page_gets_only_the_parts_that_changed() {
     let mut kept = kept();
     let before = kept.shown();
-    assert_eq!(before.new_since(None).count(), 6);
+    assert_eq!(before.new_since(None).count(), 7);
     assert_eq!(before.new_since(Some(&before)).count(), 0);
     let entry =
         json!({ "id": { "run": 1, "number": 0 }, "what": { "type": "message", "text": "Hello" } });

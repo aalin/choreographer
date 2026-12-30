@@ -40,6 +40,8 @@ export type Heard = {
   approaches?: OpenApproach[];
   reviews?: OpenReview[];
   sections?: Section[];
+  /** Another one says that the graph has to be read again. */
+  mark?: number;
 };
 
 function add(heard: Heard, message: ToPage | "nothing"): Heard {
@@ -55,6 +57,8 @@ function add(heard: Heard, message: ToPage | "nothing"): Heard {
       return { ...heard, reviews: message.reviews };
     case "tasks":
       return { ...heard, sections: message.sections };
+    case "graph_mark":
+      return { ...heard, mark: message.mark };
     case "projects":
       return { ...heard, last: message, projects: message.projects };
     case "project": {

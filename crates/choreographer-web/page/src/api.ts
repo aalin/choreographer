@@ -74,3 +74,13 @@ export async function request(path: string, init: RequestInit): Promise<Response
   if (!response.ok) throw new Error(`the server answered ${response.status}`);
   return response;
 }
+
+/** Sends a request. The result makes sure that nobody hears the answer any more. */
+export function ask(message: FromPage, onAnswer: (answer: ToPage | undefined) => void): () => void {
+  const leaving = new AbortController();
+  const { signal } = leaving;
+  void send(message, { signal })
+    .catch(() => undefined)
+    .then((answer) => !signal.aborted && onAnswer(answer));
+  return () => leaving.abort();
+}

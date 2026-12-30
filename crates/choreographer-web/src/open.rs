@@ -4,7 +4,8 @@
 use crate::chat::{self, Chat};
 use crate::daemon;
 use crate::details;
-use crate::messages::{TaskDetails, ToPage};
+use crate::graph;
+use crate::messages::{Arrangement, TaskDetails, ToPage};
 use crate::overview::{Kept, Shown};
 use choreographer_client::{Client, Paths};
 use choreographer_core::assignment::AssignmentId;
@@ -135,6 +136,12 @@ impl OpenProject {
     pub fn task(&self, task: TaskId) -> Option<TaskDetails> {
         let kept = self.kept.lock().unwrap();
         details::task(kept.as_ref()?.known(), task)
+    }
+
+    /// Nothing if the project is not open.
+    pub fn graph(&self, finished: bool) -> Option<Arrangement> {
+        let kept = self.kept.lock().unwrap();
+        Some(graph::arrange(kept.as_ref()?.known().plan, finished))
     }
 
     fn show(&self, now: Now) {
