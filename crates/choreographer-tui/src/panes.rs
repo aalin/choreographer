@@ -107,6 +107,9 @@ pub struct Panes {
     beside: Pane,
     /// What the user has changed. It stays when the terminal is too small for it.
     layout: PaneLayout,
+    /// Whether the tasks and the conversation make room for a review. Nothing of this is kept, and
+    /// it says nothing about what the user has hidden.
+    away: [bool; 2],
     grab: Option<Grab>,
     /// The last click on a border.
     clicked: Option<(Pane, Instant)>,
@@ -126,6 +129,7 @@ impl Default for Panes {
             focused: Pane::Tasks,
             beside: Pane::Details,
             layout: PaneLayout::default(),
+            away: [false; 2],
             grab: None,
             clicked: None,
             columns: Cell::new(Columns::Three),
@@ -142,13 +146,16 @@ impl Panes {
     }
 
     pub fn is_visible(&self, pane: Pane) -> bool {
+        let [tasks_away, planner_away] = self.away;
         match (self.columns.get(), pane) {
             (Columns::One, _) => self.focused == pane,
             // The focus can be there since the terminal was smaller.
-            (_, Pane::Tasks) => !self.layout.tasks_hidden || self.focused == pane,
+            (_, Pane::Tasks) => !self.layout.tasks_hidden && !tasks_away || self.focused == pane,
             (Columns::Two, _) => self.beside == pane,
             (Columns::Three, Pane::Details) => true,
-            (Columns::Three, Pane::Planner) => !self.layout.planner_hidden || self.focused == pane,
+            (Columns::Three, Pane::Planner) => {
+                !self.layout.planner_hidden && !planner_away || self.focused == pane
+            }
         }
     }
 
@@ -160,8 +167,14 @@ impl Panes {
         // A pane without a place of its own says nothing about what the user wants in a larger
         // terminal.
         match (self.columns.get(), pane) {
-            (Columns::Two | Columns::Three, Pane::Tasks) => self.layout.tasks_hidden = false,
-            (Columns::Three, Pane::Planner) => self.layout.planner_hidden = false,
+            (Columns::Two | Columns::Three, Pane::Tasks) => {
+                self.layout.tasks_hidden = false;
+                self.away[0] = false;
+            }
+            (Columns::Three, Pane::Planner) => {
+                self.layout.planner_hidden = false;
+                self.away[1] = false;
+            }
             _ => {}
         }
     }
@@ -200,12 +213,47 @@ impl Panes {
         }
     }
 
+    /// Gives the middle the whole width for a while.
+    pub fn make_room(&mut self) {
+        self.focus(Pane::Details);
+        self.away = [true; 2];
+    }
+
+    /// Brings back what has made room. What the user has hidden stays hidden.
+    pub fn end_room(&mut self) {
+        self.away = [false; 2];
+    }
+
+    /// Whether the middle has the whole width, for whatever reason.
+    pub fn is_middle_alone(&self) -> bool {
+        self.is_visible(Pane::Details)
+            && !self.is_visible(Pane::Tasks)
+            && !self.is_visible(Pane::Planner)
+    }
+
+    /// Whether [`Self::end_room`] would show another pane.
+    pub fn can_end_room(&self) -> bool {
+        let [tasks, planner] = self.away;
+        match self.columns.get() {
+            Columns::One => false,
+            Columns::Two => tasks && !self.layout.tasks_hidden,
+            Columns::Three => {
+                tasks && !self.layout.tasks_hidden || planner && !self.layout.planner_hidden
+            }
+        }
+    }
+
     /// Focuses the next pane, or the previous one. Panes that the user has hidden are left out.
     pub fn next(&mut self, forward: bool) {
         let is_hidden = |pane| match self.columns.get() {
             Columns::One => false,
-            Columns::Two => pane == Pane::Tasks && !self.is_visible(pane),
-            Columns::Three => !self.is_visible(pane),
+            _ if pane == self.focused => false,
+            Columns::Two => pane == Pane::Tasks && self.layout.tasks_hidden,
+            Columns::Three => match pane {
+                Pane::Tasks => self.layout.tasks_hidden,
+                Pane::Details => false,
+                Pane::Planner => self.layout.planner_hidden,
+            },
         };
         let step = if forward { 1 } else { Pane::ALL.len() - 1 };
         let next = |pane| Pane::ALL[(pane as usize + step) % Pane::ALL.len()];

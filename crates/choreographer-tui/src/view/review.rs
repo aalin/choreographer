@@ -4,8 +4,8 @@ use super::code::mark;
 use super::{
     UNSENT, cut, draw_recorded, draw_scrollbar, from_edge, steer, style, wrap, wrap_lines,
 };
-use crate::app::App;
 use crate::app::scrollbars::Scrolled;
+use crate::app::{App, View};
 use crate::form::Purpose;
 use crate::mouse::Target;
 use crate::review::{Kind, Reviewing};
@@ -26,6 +26,8 @@ const MARGIN: usize = 8;
 const NEAR: usize = 12;
 /// Below this width, the name of the file needs all of the line.
 const MIN_WITH_BUTTON: u16 = 30;
+/// The columns that stay for the names beside the button for the whole width.
+const NAMES: u16 = 16;
 /// Marks what the user has not seen before.
 pub const NEW: &str = "\u{258c}";
 
@@ -49,7 +51,8 @@ pub fn draw_review(frame: &mut Frame<'_>, app: &App, reviewing: &Reviewing, area
     draw_changes(frame, app, reviewing, &drafts.collect(), inner);
 }
 
-/// Names the file and the function of the cursor, with the button that lists all of them.
+/// Names the file and the function of the cursor, with the button that lists all of them. A review
+/// has one for its width, too.
 pub fn draw_place(
     frame: &mut Frame<'_>,
     app: &App,
@@ -57,14 +60,22 @@ pub fn draw_place(
     before_files: &str,
     area: Rect,
 ) {
-    let button = Line::from(style::action("f", "files"));
+    let files = Line::from(style::action("f", "files"));
     let has_files = reviewing.rows.iter().any(|row| row.kind == Kind::File);
     let size = match area.width >= MIN_WITH_BUTTON && has_files {
-        true => button.width() as u16,
+        true => files.width() as u16,
         false => 0,
     };
-    let [names, place] =
-        Layout::horizontal([Constraint::Fill(1), Constraint::Length(size)]).areas(area);
+    let wide = app.wide_hint().filter(|_| app.view() == View::Review);
+    let wide = wide.map(|text| Line::from(style::action("z", text)));
+    let wide = wide.filter(|wide| area.width >= NAMES + wide.width() as u16 + 1 + size);
+    let [names, wide_place, _, place] = Layout::horizontal([
+        Constraint::Fill(1),
+        Constraint::Length(wide.as_ref().map_or(0, |wide| wide.width() as u16)),
+        Constraint::Length(u16::from(wide.is_some() && size > 0)),
+        Constraint::Length(size),
+    ])
+    .areas(area);
     let width = usize::from(names.width);
     let file = reviewing.file(reviewing.cursor).unwrap_or(before_files);
     let mut line = vec![cut(file, width).fg(theme::HEADING)];
@@ -73,8 +84,13 @@ pub fn draw_place(
         line.push(cut(&format!("  {function}"), left).fg(theme::TEXT));
     }
     frame.render_widget(Line::from(line), names);
+    if let Some(wide) = wide {
+        frame.render_widget(wide, wide_place);
+        let key = KeyCode::Char('z').into();
+        app.hits.borrow_mut().add(wide_place, Target::Key(key));
+    }
     if !place.is_empty() {
-        frame.render_widget(button, place);
+        frame.render_widget(files, place);
         let key = KeyCode::Char('f').into();
         app.hits.borrow_mut().add(place, Target::Key(key));
     }

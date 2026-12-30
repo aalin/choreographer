@@ -26,6 +26,7 @@ mod so_far;
 mod steer;
 pub mod themes;
 pub mod usage;
+pub mod wide;
 
 use self::choosing::{Asked, Choices};
 use self::conversation::Conversation;
@@ -358,6 +359,8 @@ pub struct App {
     /// Which workers show their approach first, if nobody decided it for the task.
     pub approach_setting: ApproachSetting,
     pub panes: Panes,
+    /// The work whose review has the whole width.
+    wide: Option<AssignmentId>,
     pub animations: Animations,
     /// Whether the terminal tells the user what waits for them. `notify.rs` does it.
     pub notifications: bool,
@@ -497,6 +500,7 @@ impl App {
             model_list: None,
             approach_setting: ApproachSetting::default(),
             panes: Panes::default(),
+            wide: None,
             animations: Animations::default(),
             notifications: true,
             slides: Slides::default(),
@@ -584,6 +588,7 @@ impl App {
         self.refresh_find();
         self.check_drag();
         self.check_files();
+        self.check_wide();
         let shown = self.showing();
         if shown != self.shown {
             self.shown = shown;
@@ -925,6 +930,7 @@ impl App {
                 let views = self.views();
                 let current = views.iter().position(|view| *view == self.view());
                 self.show_view(views[current.map_or(0, |index| (index + 1) % views.len())]);
+                self.widen_review();
             }
             KeyCode::Char('e') if self.shows_output() => {
                 self.details_follow.hold();
@@ -1037,6 +1043,7 @@ impl App {
                 self.uncover();
                 self.as_graph = false;
                 self.panes.focus(Pane::Details);
+                self.widen_review();
             }
             // The user looks at another column.
             _ => self.select_card(Step::Down(0)),
@@ -1168,7 +1175,7 @@ impl App {
         }
         let view = self.view();
         if view == View::Review {
-            return self.review_key(key).then(Vec::new);
+            return (self.wide_key(key) || self.review_key(key)).then(Vec::new);
         }
         if view == View::SoFar && self.changes_key(key) {
             return Some(Vec::new());
@@ -1934,7 +1941,10 @@ impl App {
             }
             // The mouse holds it, which is no click.
             Target::Border(_) | Target::Scrollbar(_) => {}
-            Target::View(view) => self.show_view(view),
+            Target::View(view) => {
+                self.show_view(view);
+                self.widen_review();
+            }
             Target::Proposal(id) => {
                 self.open_question = None;
                 self.open_proposal = Some(id);
@@ -2169,6 +2179,11 @@ impl App {
 
     /// Shows the selection in detail, and asks for the decision that it needs, if any.
     fn open(&mut self) {
+        self.open_selection();
+        self.widen_review();
+    }
+
+    fn open_selection(&mut self) {
         let was_visible = self.panes.is_visible(Pane::Details);
         self.panes.focus(Pane::Details);
         // The user has to see first what this is about.

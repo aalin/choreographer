@@ -1345,7 +1345,11 @@ fn work_hints(app: &App) -> Vec<Hint> {
         View::Graph if app.deciding().is_none() && app.selected_task().is_some() => {
             return vec![("enter", "details")];
         }
-        View::Graph | View::Changes | View::Question | View::Review => {
+        View::Review => {
+            let wide = app.wide_hint().map(|text| ("z", text));
+            return wide.into_iter().chain([("esc", "back")]).collect();
+        }
+        View::Graph | View::Changes | View::Question => {
             return vec![("esc", "back")];
         }
         View::Output | View::SoFar | View::Progress | View::Approach | View::Instructions => {

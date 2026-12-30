@@ -690,6 +690,12 @@ const KEYS: [(&str, &[(&str, &str)]); 14] = [
         "Review of finished work",
         &[
             (
+                "z",
+                "show the tasks and the conversation beside the review, or give it the whole width \
+                 again. It has the whole width when you open it, and the panes come back when you \
+                 leave it",
+            ),
+            (
                 "\u{2191} \u{2193}",
                 "move by line, when the details have the focus",
             ),
