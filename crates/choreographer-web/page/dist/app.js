@@ -403,8 +403,8 @@ var NotPaired = class extends Error {
 function isPaired() {
   return localStorage.getItem(SECRET) !== null;
 }
-async function pair(code) {
-  const body = { code };
+async function pair(code2) {
+  const body = { code: code2 };
   const response = await fetch("/api/pair", { method: "POST", body: JSON.stringify(body) });
   if (response.status === 401) return false;
   if (!response.ok) throw new Error(`the server answered ${response.status}`);
@@ -431,6 +431,102 @@ async function request(path, init) {
   return response;
 }
 
+// src/pairing.module.css
+var label = "pairing_label";
+var code = "pairing_code";
+
+// src/states.module.css
+var good = "states_good";
+var warning = "states_warning";
+var bad = "states_bad";
+var quiet = "states_quiet";
+var old = "states_old";
+
+// src/status.ts
+var COLORS = {
+  good,
+  warning,
+  bad,
+  quiet
+};
+var STATES = {
+  active: ["good", "active"],
+  draining: ["warning", "finishing current work"],
+  idle: ["quiet", "idle"],
+  paused: ["warning", "paused"],
+  stopped: ["quiet", "stopped"]
+};
+function nameOf(project) {
+  return project.path.split("/").pop() || project.path;
+}
+function status(connection, message) {
+  if (connection === "lost") return ["bad", "Not connected. Trying again..."];
+  if (connection !== "connected" || !message) return ["quiet", "Connecting..."];
+  return problemIn(message) ?? ["good", "Connected"];
+}
+function problemIn(message) {
+  switch (message.type) {
+    case "failed":
+      return ["bad", message.message];
+    case "no_daemon":
+      return message.reason === "incompatible" ? ["bad", "The daemon has another version. End `choreographer web` and start it again."] : ["warning", "The daemon is not running. It starts when you open Choreographer on your computer."];
+    default:
+      return void 0;
+  }
+}
+
+// node_modules/preact/jsx-runtime/dist/jsxRuntime.mjs
+var f3 = /* @__PURE__ */ Symbol.for("pv");
+var o3 = 0;
+function a3(t3, e3, n2, u3, a4, i3) {
+  e3 || (e3 = {});
+  var c3, l3, p3 = e3;
+  if ("ref" in p3 && "function" != typeof t3) for (l3 in p3 = {}, e3) "ref" == l3 ? c3 = e3[l3] : p3[l3] = e3[l3];
+  var s3 = { type: t3, props: p3, key: n2, ref: c3, __k: null, __: null, __b: 0, __e: null, __c: null, constructor: f3, __v: --o3, __i: -1, __u: 0 };
+  return (a4 || i3) && (s3.__source = a4, s3.__self = i3), n.vnode && n.vnode(s3), s3;
+}
+
+// src/pairing.tsx
+function Pairing({ onPaired }) {
+  const [code2, setCode] = s2("");
+  const [problem, setProblem] = s2("");
+  const submit = async (event) => {
+    event.preventDefault();
+    setProblem("");
+    try {
+      if (await pair(code2)) return onPaired();
+      setProblem("This code is wrong or not valid any more. Press enter in the terminal for a new one.");
+    } catch {
+      setProblem("The server cannot be reached.");
+    }
+  };
+  return /* @__PURE__ */ a3("main", { children: [
+    /* @__PURE__ */ a3("h1", { children: "Choreographer" }),
+    /* @__PURE__ */ a3("form", { onSubmit: submit, children: [
+      /* @__PURE__ */ a3("label", { class: label, for: "code", children: [
+        "Enter the code that ",
+        /* @__PURE__ */ a3("code", { children: "choreographer web" }),
+        " shows in the terminal."
+      ] }),
+      /* @__PURE__ */ a3(
+        "input",
+        {
+          class: code,
+          id: "code",
+          value: code2,
+          onInput: (event) => setCode(event.currentTarget.value),
+          autocomplete: "off",
+          autocapitalize: "characters",
+          spellcheck: false,
+          required: true
+        }
+      ),
+      /* @__PURE__ */ a3("button", { type: "submit", children: "Connect this device" }),
+      /* @__PURE__ */ a3("p", { class: COLORS.bad, role: "alert", children: problem })
+    ] })
+  ] });
+}
+
 // src/live.ts
 var SILENCE = 25e3;
 var LONGEST_WAIT = 5e3;
@@ -453,7 +549,7 @@ function connect(project, onMessage, onConnection) {
   let wait = 1e3;
   let wake = () => {
   };
-  const run = async () => {
+  const run2 = async () => {
     onConnection("connecting");
     while (!isOver) {
       current2 = new AbortController();
@@ -525,7 +621,7 @@ function connect(project, onMessage, onConnection) {
     stop();
     onConnection(connection);
   };
-  void run();
+  void run2();
   return stop;
 }
 async function read(response, onMessage, onHeard) {
@@ -543,43 +639,13 @@ async function read(response, onMessage, onHeard) {
   }
 }
 
-// src/status.ts
-var STATES = {
-  active: ["good", "active"],
-  draining: ["warning", "finishing current work"],
-  idle: ["quiet", "idle"],
-  paused: ["warning", "paused"],
-  stopped: ["quiet", "stopped"]
-};
-function nameOf(project) {
-  return project.path.split("/").pop() || project.path;
-}
-function status(connection, message) {
-  if (connection === "lost") return ["bad", "Not connected. Trying again..."];
-  if (connection !== "connected" || !message) return ["quiet", "Connecting..."];
-  return problemIn(message) ?? ["good", "Connected"];
-}
-function problemIn(message) {
-  switch (message.type) {
-    case "failed":
-      return ["bad", message.message];
-    case "no_daemon":
-      return message.reason === "incompatible" ? ["bad", "The daemon has another version. End `choreographer web` and start it again."] : ["warning", "The daemon is not running. It starts when you open Choreographer on your computer."];
-    default:
-      return void 0;
-  }
-}
+// src/project.module.css
+var back = "project_back";
+var state = "project_state";
 
-// node_modules/preact/jsx-runtime/dist/jsxRuntime.mjs
-var f3 = /* @__PURE__ */ Symbol.for("pv");
-var o3 = 0;
-function a3(t3, e3, n2, u3, a4, i3) {
-  e3 || (e3 = {});
-  var c3, l3, p3 = e3;
-  if ("ref" in p3 && "function" != typeof t3) for (l3 in p3 = {}, e3) "ref" == l3 ? c3 = e3[l3] : p3[l3] = e3[l3];
-  var s3 = { type: t3, props: p3, key: n2, ref: c3, __k: null, __: null, __b: 0, __e: null, __c: null, constructor: f3, __v: --o3, __i: -1, __u: 0 };
-  return (a4 || i3) && (s3.__source = a4, s3.__self = i3), n.vnode && n.vnode(s3), s3;
-}
+// src/run-button.module.css
+var run = "run_button_run";
+var button = "run_button_button";
 
 // src/run-button.tsx
 var PAUSE = {
@@ -637,10 +703,19 @@ function RunButton({ project, isCurrent }) {
     await sleep(LONGEST);
     setPressed((now) => now === done ? void 0 : now);
   };
-  return /* @__PURE__ */ a3("section", { children: [
-    /* @__PURE__ */ a3("button", { type: "button", onClick: press, disabled: !isCurrent || !!isWaiting, children: isWaiting ? action.running : action.name }),
-    /* @__PURE__ */ a3("p", { class: "quiet", children: action.meaning }),
-    /* @__PURE__ */ a3("p", { class: "bad", role: "alert", children: problem })
+  return /* @__PURE__ */ a3("section", { class: run, children: [
+    /* @__PURE__ */ a3(
+      "button",
+      {
+        class: button,
+        type: "button",
+        onClick: press,
+        disabled: !isCurrent || !!isWaiting,
+        children: isWaiting ? action.running : action.name
+      }
+    ),
+    /* @__PURE__ */ a3("p", { class: COLORS.quiet, children: action.meaning }),
+    /* @__PURE__ */ a3("p", { class: COLORS.bad, role: "alert", children: problem })
   ] });
 }
 
@@ -688,35 +763,40 @@ function ProjectPage({ id, onNotPaired }) {
   }, [message]);
   const [kind, text] = status(connection, message);
   const isCurrent = kind === "good";
-  const back = (event) => {
+  const back2 = (event) => {
     event.preventDefault();
     showList();
   };
   return /* @__PURE__ */ a3("main", { children: [
-    /* @__PURE__ */ a3("a", { class: "back", href: "/", onClick: back, children: "‹ Projects" }),
+    /* @__PURE__ */ a3("a", { class: back, href: "/", onClick: back2, children: "‹ Projects" }),
     /* @__PURE__ */ a3("h1", { children: project ? nameOf(project) : "Project" }),
-    /* @__PURE__ */ a3("p", { class: kind, role: "status", children: text }),
-    project && /* @__PURE__ */ a3("div", { class: isCurrent ? "" : "old", children: [
+    /* @__PURE__ */ a3("p", { class: COLORS[kind], role: "status", children: text }),
+    project && /* @__PURE__ */ a3("div", { class: isCurrent ? "" : old, children: [
       /* @__PURE__ */ a3(State, { project }),
       /* @__PURE__ */ a3(RunButton, { project, isCurrent })
     ] })
   ] });
 }
 function State({ project }) {
-  const [kind, state] = STATES[project.state];
-  return /* @__PURE__ */ a3("section", { children: [
-    /* @__PURE__ */ a3("p", { class: kind, children: [
-      state,
+  const [kind, state2] = STATES[project.state];
+  return /* @__PURE__ */ a3("section", { class: state, children: [
+    /* @__PURE__ */ a3("p", { class: COLORS[kind], children: [
+      state2,
       ", ",
       project.runs,
       " of ",
       project.max_workers,
       " workers"
     ] }),
-    project.problem && /* @__PURE__ */ a3("p", { class: "bad", children: project.problem }),
-    project.state === "active" && /* @__PURE__ */ a3("p", { class: "quiet", children: "Work goes on while your phone is locked, until you pause it." })
+    project.problem && /* @__PURE__ */ a3("p", { class: COLORS.bad, children: project.problem }),
+    project.state === "active" && /* @__PURE__ */ a3("p", { class: COLORS.quiet, children: "Work goes on while your phone is locked, until you pause it." })
   ] });
 }
+
+// src/projects.module.css
+var list = "projects_list";
+var item = "projects_item";
+var link = "projects_link";
 
 // src/projects.tsx
 function Projects({ onNotPaired }) {
@@ -728,29 +808,29 @@ function Projects({ onNotPaired }) {
   const [kind, text] = status(connection, message);
   return /* @__PURE__ */ a3("main", { children: [
     /* @__PURE__ */ a3("h1", { children: "Choreographer" }),
-    /* @__PURE__ */ a3("p", { class: kind, role: "status", children: text }),
+    /* @__PURE__ */ a3("p", { class: COLORS[kind], role: "status", children: text }),
     projects?.length === 0 && /* @__PURE__ */ a3("p", { children: "No projects yet." }),
-    /* @__PURE__ */ a3("ul", { class: kind === "good" ? "" : "old", children: projects?.map((project) => /* @__PURE__ */ a3(ProjectItem, { project }, project.id)) })
+    /* @__PURE__ */ a3("ul", { class: `${list} ${kind === "good" ? "" : old}`, children: projects?.map((project) => /* @__PURE__ */ a3(ProjectItem, { project }, project.id)) })
   ] });
 }
 function ProjectItem({ project }) {
-  const [kind, state] = STATES[project.state];
+  const [kind, state2] = STATES[project.state];
   const open = (event) => {
     event.preventDefault();
     showProject(project.id);
   };
-  return /* @__PURE__ */ a3("li", { children: /* @__PURE__ */ a3("a", { href: addressOf(project.id), onClick: open, children: [
+  return /* @__PURE__ */ a3("li", { class: item, children: /* @__PURE__ */ a3("a", { class: link, href: addressOf(project.id), onClick: open, children: [
     /* @__PURE__ */ a3("h2", { children: nameOf(project) }),
-    /* @__PURE__ */ a3("p", { class: kind, children: [
-      state,
+    /* @__PURE__ */ a3("p", { class: COLORS[kind], children: [
+      state2,
       ", ",
       project.runs,
       " of ",
       project.max_workers,
       " workers"
     ] }),
-    /* @__PURE__ */ a3("p", { class: "quiet", children: project.path }),
-    project.problem && /* @__PURE__ */ a3("p", { class: "bad", children: project.problem })
+    /* @__PURE__ */ a3("p", { class: COLORS.quiet, children: project.path }),
+    project.problem && /* @__PURE__ */ a3("p", { class: COLORS.bad, children: project.problem })
   ] }) });
 }
 
@@ -761,43 +841,5 @@ function App() {
   if (!paired) return /* @__PURE__ */ a3(Pairing, { onPaired: () => setPaired(true) });
   const onNotPaired = () => setPaired(false);
   return project === null ? /* @__PURE__ */ a3(Projects, { onNotPaired }) : /* @__PURE__ */ a3(ProjectPage, { id: project, onNotPaired }, project);
-}
-function Pairing({ onPaired }) {
-  const [code, setCode] = s2("");
-  const [problem, setProblem] = s2("");
-  const submit = async (event) => {
-    event.preventDefault();
-    setProblem("");
-    try {
-      if (await pair(code)) return onPaired();
-      setProblem("This code is wrong or not valid any more. Press enter in the terminal for a new one.");
-    } catch {
-      setProblem("The server cannot be reached.");
-    }
-  };
-  return /* @__PURE__ */ a3("main", { children: [
-    /* @__PURE__ */ a3("h1", { children: "Choreographer" }),
-    /* @__PURE__ */ a3("form", { onSubmit: submit, children: [
-      /* @__PURE__ */ a3("label", { for: "code", children: [
-        "Enter the code that ",
-        /* @__PURE__ */ a3("code", { children: "choreographer web" }),
-        " shows in the terminal."
-      ] }),
-      /* @__PURE__ */ a3(
-        "input",
-        {
-          id: "code",
-          value: code,
-          onInput: (event) => setCode(event.currentTarget.value),
-          autocomplete: "off",
-          autocapitalize: "characters",
-          spellcheck: false,
-          required: true
-        }
-      ),
-      /* @__PURE__ */ a3("button", { type: "submit", children: "Connect this device" }),
-      /* @__PURE__ */ a3("p", { class: "bad", role: "alert", children: problem })
-    ] })
-  ] });
 }
 J(/* @__PURE__ */ a3(App, {}), document.body);

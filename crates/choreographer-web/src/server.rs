@@ -54,9 +54,9 @@ const FILES: &[(&str, &str, &str)] = &[
         include_str!("../page/dist/app.js"),
     ),
     (
-        "/style.css",
+        "/app.css",
         "text/css; charset=utf-8",
-        include_str!("../page/style.css"),
+        include_str!("../page/dist/app.css"),
     ),
 ];
 

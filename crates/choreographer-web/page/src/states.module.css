@@ -1,0 +1,23 @@
+/* For all parts of the page. `COLORS` in `status.ts` has the classes with the colors. */
+
+.good {
+  color: var(--good);
+}
+
+.warning {
+  color: var(--warning);
+}
+
+.bad {
+  color: var(--bad);
+}
+
+.quiet {
+  color: var(--quiet);
+  font-size: 0.875rem;
+}
+
+/* What may not be true any more, because the connection is lost. */
+.old {
+  opacity: 0.6;
+}

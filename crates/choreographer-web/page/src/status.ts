@@ -1,10 +1,22 @@
-// Words and colors for states. Each comes with the class that has its color.
+// Words and colors for states.
 
 import type { Connection } from "./live";
+import * as states from "./states.module.css";
 import type { Project, ProjectState, ToPage } from "./types";
 
+/** What a text says about something. Use this in conditions, and never the class. */
+export type Kind = "good" | "warning" | "bad" | "quiet";
+
+/** The class for each kind. */
+export const COLORS: Record<Kind, string> = {
+  good: states.good,
+  warning: states.warning,
+  bad: states.bad,
+  quiet: states.quiet,
+};
+
 // The words of `ProjectState` in the core.
-export const STATES: Record<ProjectState, [string, string]> = {
+export const STATES: Record<ProjectState, [Kind, string]> = {
   active: ["good", "active"],
   draining: ["warning", "finishing current work"],
   idle: ["quiet", "idle"],
@@ -17,13 +29,13 @@ export function nameOf(project: Project): string {
 }
 
 /** What to say about the connection. What the page shows is only up to date if this is good. */
-export function status(connection: Connection, message: ToPage | undefined): [string, string] {
+export function status(connection: Connection, message: ToPage | undefined): [Kind, string] {
   if (connection === "lost") return ["bad", "Not connected. Trying again..."];
   if (connection !== "connected" || !message) return ["quiet", "Connecting..."];
   return problemIn(message) ?? ["good", "Connected"];
 }
 
-export function problemIn(message: ToPage): [string, string] | undefined {
+export function problemIn(message: ToPage): [Kind, string] | undefined {
   switch (message.type) {
     case "failed":
       return ["bad", message.message];

@@ -1,6 +1,7 @@
 import { useState } from "preact/hooks";
 import { send } from "./api";
-import { problemIn } from "./status";
+import * as styles from "./run-button.module.css";
+import { COLORS, problemIn } from "./status";
 import type { FromPage, Project, ProjectState } from "./types";
 
 type Action = {
@@ -76,12 +77,17 @@ export function RunButton({ project, isCurrent }: { project: Project; isCurrent:
   };
 
   return (
-    <section>
-      <button type="button" onClick={press} disabled={!isCurrent || !!isWaiting}>
+    <section class={styles.run}>
+      <button
+        class={styles.button}
+        type="button"
+        onClick={press}
+        disabled={!isCurrent || !!isWaiting}
+      >
         {isWaiting ? action.running : action.name}
       </button>
-      <p class="quiet">{action.meaning}</p>
-      <p class="bad" role="alert">{problem}</p>
+      <p class={COLORS.quiet}>{action.meaning}</p>
+      <p class={COLORS.bad} role="alert">{problem}</p>
     </section>
   );
 }

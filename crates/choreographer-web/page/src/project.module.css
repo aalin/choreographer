@@ -1,0 +1,13 @@
+/* Large enough for a finger. */
+.back {
+  display: inline-flex;
+  align-items: center;
+  min-width: 2.75rem;
+  min-height: 2.75rem;
+  color: var(--quiet);
+  text-decoration: none;
+}
+
+.state {
+  margin: 1rem 0;
+}
