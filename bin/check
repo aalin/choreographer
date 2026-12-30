@@ -1,6 +1,6 @@
 #!/bin/bash
 # Run every check that CI runs. Parts that do not wait for each other run at the same time. Each
-# writes to its own file, which is shown when the part has ended.
+# writes to its own file. A line says when a part ends, and the files are shown after all of them.
 set -euo pipefail
 
 cd "$(dirname "$0")/.."
@@ -57,29 +57,43 @@ trap 'rm -rf "$temp"' EXIT
 # shell from making the parts ignore SIGINT, which the tests need.
 set -m
 
+# timed NAME COMMAND...: runs a part, and says at once how it ended and how long it took.
+timed() {
+	local name=$1 begin=$SECONDS code=0
+	shift
+	"$@" >"$temp/$name" 2>&1 </dev/null || code=$?
+	if [ "$code" -eq 0 ]; then
+		echo "-- $name passed after $((SECONDS - begin)) s"
+	else
+		echo "-- $name FAILED after $((SECONDS - begin)) s"
+	fi
+	return "$code"
+}
+
 # start NAME COMMAND...: runs a part in the background.
 start() {
-	local name=$1
-	shift
-	"$@" >"$temp/$name" 2>&1 </dev/null &
-	names+=("$name")
+	timed "$@" &
+	names+=("$1")
 	pids+=($!)
 }
 
-# Waits for all parts, and shows those that failed last.
+# Waits for all parts, and then shows them, those that failed last.
 finish() {
-	local i name
+	local i name passed=()
 	for i in "${!pids[@]}"; do
 		name=${names[$i]}
 		if wait "${pids[$i]}"; then
-			echo "== $name: passed"
-			cat "$temp/$name"
+			passed+=("$name")
 		else
 			failed+=("$name")
 		fi
 	done
 	names=()
 	pids=()
+	for name in ${passed[@]+"${passed[@]}"}; do
+		echo "== $name: passed"
+		cat "$temp/$name"
+	done
 	[ ${#failed[@]} -gt 0 ] || return 0
 	for name in "${failed[@]}"; do
 		echo "== $name: FAILED"
@@ -98,6 +112,7 @@ finish() {
 }
 
 # Cargo compiles for one command at a time, so the tests are compiled before anything uses them.
+echo "-- step 1 of 2 starts: format, build, web"
 start format cargo fmt --all --check
 start build cargo test --workspace --locked --no-run
 start web bin/build-web --check
@@ -106,6 +121,7 @@ finish
 # Together these run what `cargo test --workspace` runs. Only one part may use `--test`: each such
 # command replaces target/debug/choreographer, also when it is up to date, and the integration
 # tests run that program.
+echo "-- step 2 of 2 starts: integration-tests, unit-tests, doc-tests, clippy"
 start integration-tests cargo test --workspace --locked --test '*'
 start unit-tests cargo test --workspace --locked --lib --bins
 start doc-tests cargo test --workspace --locked --doc

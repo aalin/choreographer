@@ -11,10 +11,16 @@ permissions:
 jobs:
   check:
     runs-on: macos-latest
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
       - run: rustup toolchain install 1.93.0 --profile minimal --component rustfmt,clippy
       - run: rustup default 1.93.0
+      # Keeps the compiled dependencies. After the toolchain, because its version is part of the key.
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          # A failing test must not make the next run slow again.
+          cache-on-failure: true
       - uses: actions/setup-node@v4
         with:
           node-version: 26.8.2
