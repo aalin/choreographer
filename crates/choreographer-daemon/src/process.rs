@@ -6,11 +6,13 @@
 use crate::Result;
 use choreographer_client::start;
 use rustix::io::Errno;
-use rustix::process::{Pid, Signal, kill_process, test_kill_process};
+use rustix::process::{Pid, Signal, kill_process, kill_process_group, test_kill_process};
 use std::collections::HashSet;
-use std::process::Command;
+use std::io;
+use std::process::{Child, Command, ExitStatus};
 use std::thread::sleep;
 use std::time::{Duration, Instant};
+use tracing::warn;
 
 /// A process that cannot be confused with a later one that got the same ID.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
@@ -160,12 +162,89 @@ fn signal(process: &Process, signal: Signal) {
     }
 }
 
+/// A program that was started as the leader of its own process group.
+pub struct Started {
+    pub child: Child,
+    /// What was found of it and of what it started.
+    pub family: HashSet<Process>,
+    /// Its end was noticed. From then on, its number can belong to another process or group.
+    is_reaped: bool,
+}
+
+impl Started {
+    pub fn new(child: Child) -> Self {
+        Self {
+            child,
+            family: HashSet::new(),
+            is_reaped: false,
+        }
+    }
+
+    pub fn has_ended(&mut self) -> io::Result<bool> {
+        let status = self.child.try_wait();
+        // After an error it is no child of ours any more.
+        self.is_reaped = !matches!(status, Ok(None));
+        Ok(status?.is_some())
+    }
+
+    pub fn wait(&mut self) -> io::Result<ExitStatus> {
+        // Also if it fails, for the same reason.
+        self.is_reaped = true;
+        self.child.wait()
+    }
+
+    /// Ends the program and everything it started, after supervising it has failed. Whatever
+    /// goes wrong here is only logged, and the next step is tried anyway.
+    pub fn clean_up(&mut self, mark: &str) {
+        let pid = self.child.id();
+        // Look first: what is in a group of its own can only be found through its parent or the
+        // mark.
+        if !self.is_reaped {
+            match identify(pid).and_then(|root| root.as_ref().map_or(Ok(Vec::new()), tree)) {
+                Ok(found) => self.family.extend(found),
+                Err(error) => warn!(%error, pid, "could not find what an agent started"),
+            }
+        }
+        match marked(mark) {
+            Ok(found) => self.family.extend(found),
+            Err(error) => warn!(%error, pid, "could not find what detached from an agent"),
+        }
+        // `ps` can also fail without an error. Then it does not even find this process.
+        if !matches!(identify(std::process::id()), Ok(Some(_))) {
+            warn!(
+                pid,
+                "`ps` does not work, so processes of an agent may go on"
+            );
+        }
+        if !self.is_reaped {
+            // This needs no `ps`.
+            kill_group(&self.child);
+            if let Err(error) = self.wait() {
+                warn!(%error, pid, "could not wait for the end of an agent");
+            }
+        }
+        // Without `ps` this signals nothing, because the numbers may have been reused.
+        if let Err(error) = terminate(&Vec::from_iter(self.family.clone())) {
+            warn!(%error, pid, "could not end what an agent started");
+        }
+    }
+}
+
+/// Kills everything in the group that this child leads. Only for a child that was not waited
+/// for: until then, nothing else can get its number, even if it has ended.
+fn kill_group(child: &Child) {
+    let pid = Pid::from_child(child);
+    // It fails if nothing in the group is alive.
+    let _ = kill_process_group(pid, Signal::KILL);
+    // The child may have moved to another group, and whoever waits for it needs its end.
+    let _ = kill_process(pid, Signal::KILL);
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
-    use rustix::process::kill_process_group;
     use std::os::unix::process::CommandExt;
-    use std::process::{Child, Stdio};
+    use std::process::Stdio;
     use std::sync::atomic::{AtomicBool, Ordering};
     use std::thread;
 
@@ -252,6 +331,15 @@ mod tests {
         let started = Instant::now();
         stop(&root, Duration::from_secs(120)).unwrap();
         assert!(started.elapsed() < Duration::from_secs(60));
+        assert_eq!(alive(&family).unwrap(), []);
+    }
+
+    #[test]
+    fn a_group_is_killed_without_looking_for_its_processes() {
+        let (group, root) = shell("trap '' INT TERM; sleep 300 & wait");
+        let family = family(&root, 2);
+        kill_group(&group.0);
+        wait_until_gone(&family, Duration::from_secs(60)).unwrap();
         assert_eq!(alive(&family).unwrap(), []);
     }
 

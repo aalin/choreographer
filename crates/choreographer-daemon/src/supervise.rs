@@ -4,7 +4,7 @@ use crate::agent::{Agent, AgentEvent, Launch, Reader, Role, is_piece, own_line};
 use crate::changed::Watch;
 use crate::config::{ProjectConfig, Provider};
 use crate::images::Attached;
-use crate::process::{self, Process};
+use crate::process::{self, Process, Started};
 use crate::server::{Server, State};
 use crate::store::{Owner, RunId};
 use crate::tokens::Counted;
@@ -420,7 +420,7 @@ impl Server {
         mut command: Command,
         input: &str,
         output: &str,
-        mut on_line: impl FnMut(&str) -> bool,
+        on_line: impl FnMut(&str) -> bool,
     ) -> Result<Option<ExitStatus>> {
         let directory = self.run_directory(context.run)?;
         let append = |name| {
@@ -431,7 +431,7 @@ impl Server {
                 .mode(0o600)
                 .open(directory.join(name))
         };
-        let mut log: File = append(output)?;
+        let log = append(output)?;
         // What we set on purpose counts more, and has what it needs from the project's.
         let own: HashSet<_> = command
             .get_envs()
@@ -452,25 +452,44 @@ impl Server {
             return Ok(None);
         }
         let program = command.get_program().to_string_lossy().into_owned();
-        let mut child = start::spawn(&mut command).map_err(|error| {
+        let child = start::spawn(&mut command).map_err(|error| {
             // Checks and setup commands come here too.
             match program == context.agent.program {
                 true => context.agent.not_started(&error),
                 false => Error(format!("could not start `{program}`: {error}")),
             }
         })?;
-        let process = process::identify(child.id())?;
+        // Nothing may return between the start and this.
+        let mut started = Started::new(child);
+        let status = self.follow(context, &mut started, &directory, log, input, on_line);
+        if status.is_err() {
+            started.clean_up(&context.mark);
+        }
+        status.map(Some)
+    }
+
+    /// The part of [`Self::supervise`] after the start. If it fails, the caller has to clean up.
+    fn follow(
+        &self,
+        context: &Context,
+        running: &mut Started,
+        directory: &Path,
+        mut log: File,
+        input: &str,
+        mut on_line: impl FnMut(&str) -> bool,
+    ) -> Result<ExitStatus> {
+        let process = process::identify(running.child.id())?;
         if let Some(process) = &process {
             self.state().set_process(context.owner, process)?;
             // The run may have been stopped while the process was starting.
             self.reconcile();
         }
-        let mut stdin = child.stdin.take().expect("stdin is piped");
+        let mut stdin = running.child.stdin.take().expect("stdin is piped");
         let input = input.to_owned();
         thread::spawn(move || stdin.write_all(input.as_bytes()));
 
         let (sender, lines) = channel();
-        let stdout = BufReader::new(child.stdout.take().expect("stdout is piped"));
+        let stdout = BufReader::new(running.child.stdout.take().expect("stdout is piped"));
         thread::spawn(move || {
             for line in stdout.split(b'\n').map_while(std::result::Result::ok) {
                 let line = String::from_utf8_lossy(&line).into_owned();
@@ -484,7 +503,6 @@ impl Server {
         let mut started = Instant::now();
         let mut last_output = started;
         let mut finished: Option<Instant> = None;
-        let mut family = HashSet::new();
         let mut looked: Option<Instant> = None;
         let waiting = directory.join(turns::WAITING_FILE);
         let (mut waits, mut last_tick) = (false, started);
@@ -506,14 +524,14 @@ impl Server {
                 Err(RecvTimeoutError::Disconnected) => break,
                 Err(RecvTimeoutError::Timeout) if shown_later.is_some() => continue,
                 // Something that the agent started may keep its output open.
-                Err(RecvTimeoutError::Timeout) if child.try_wait()?.is_some() => break,
+                Err(RecvTimeoutError::Timeout) if running.has_ended()? => break,
                 Err(RecvTimeoutError::Timeout) => {}
             }
             if let Some(process) = &process
                 && looked.is_none_or(|looked| looked.elapsed() > FAMILY_INTERVAL)
             {
                 // Processes that detach lose their parent, so remember them early.
-                family.extend(process::tree(process)?);
+                running.family.extend(process::tree(process)?);
                 looked = Some(Instant::now());
             }
             if last_tick.elapsed() >= TICK {
@@ -552,10 +570,10 @@ impl Server {
                 }
             }
         }
-        let status = child.wait()?;
-        family.extend(process::marked(&context.mark)?);
-        process::terminate(&family.into_iter().collect::<Vec<_>>())?;
-        Ok(Some(status))
+        let status = running.wait()?;
+        running.family.extend(process::marked(&context.mark)?);
+        process::terminate(&Vec::from_iter(running.family.clone()))?;
+        Ok(status)
     }
 
     pub(crate) fn stop(&self, owner: Owner, stop: Stop) {
@@ -788,4 +806,102 @@ pub(crate) fn tail(file: &Path) -> Option<String> {
     let lines: Vec<_> = text.trim().lines().collect();
     let last = lines[lines.len().saturating_sub(5)..].join("\n");
     (!last.is_empty()).then_some(last)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::server::tests::state;
+    use choreographer_core::usage::RunKind;
+    use rustix::process::{Pid, getpgid};
+    use std::sync::Arc;
+
+    /// Starts a child in a process group of its own. Both go on until `alive` is deleted, so they
+    /// also end if this test fails, with the temporary directory.
+    const AGENT: &str = r#"
+        cd "$1"
+        set -m
+        (while [ -e alive ]; do sleep 0.1; done) > /dev/null 2>&1 &
+        echo "$$ $!" > pids.new
+        mv pids.new pids
+        while [ -e alive ] && [ ! -e go ]; do sleep 0.1; done
+        echo line
+        while [ -e alive ]; do sleep 0.1; done
+    "#;
+
+    #[test]
+    fn an_error_while_supervising_ends_the_agent_and_its_children() {
+        let temp = tempfile::tempdir().unwrap();
+        let directory = temp.path();
+        let (paths, mut state) = state(directory);
+        // Nothing else may start.
+        state.closing = true;
+        let project = state.store.project_at(directory).unwrap().id;
+        let id = state.store.add_task(project, "Task", "x").unwrap();
+        let run = state.store.start_run(id, RunKind::Work).unwrap();
+        let owner = Owner::Assignment(id);
+        let active = Active::new(run, project, None, String::new());
+        state.runs.insert(owner, active);
+        let context = Context {
+            owner,
+            role: Role::Worker,
+            run,
+            project,
+            path: directory.to_owned(),
+            config: ProjectConfig::default(),
+            agent: state.global.config.agent(Role::Worker, None),
+            token: String::new(),
+            mark: mark(&paths, run),
+            images: Attached::new(&paths, project, &[]),
+            reader: Mutex::new(Reader::new(run.0)),
+        };
+        let server = Server {
+            state: Arc::new(Mutex::new(state)),
+            paths: Arc::new(paths),
+            stop: channel().0,
+        };
+
+        let log = directory.join("log");
+        let made = start::output(Command::new("mkfifo").arg(&log)).unwrap();
+        assert!(made.status.success(), "{made:?}");
+        // Opening only one end of a pipe would wait for the other one.
+        let reading_end = OpenOptions::new().read(true).write(true).open(&log);
+        let reading_end = reading_end.unwrap();
+        fs::write(directory.join("alive"), "").unwrap();
+        let mut command = Command::new("sh");
+        command.args(["-c", AGENT, "sh"]).arg(directory);
+
+        let (error, started) = thread::scope(|scope| {
+            // It must not panic, because the agent would then wait for it.
+            let breaks_log = scope.spawn(|| {
+                let deadline = Instant::now() + Duration::from_secs(60);
+                let pids = directory.join("pids");
+                while !pids.exists() && Instant::now() < deadline {
+                    thread::sleep(Duration::from_millis(20));
+                }
+                let pids = fs::read_to_string(pids).unwrap_or_default();
+                let pids = pids.split_whitespace().filter_map(|pid| pid.parse().ok());
+                let started: Vec<_> = pids
+                    .map(|pid: i32| {
+                        let group = Pid::from_raw(pid).map(|pid| getpgid(Some(pid)));
+                        (pid, group, process::identify(pid as u32))
+                    })
+                    .collect();
+                drop(reading_end);
+                fs::write(directory.join("go"), "").map(|()| started)
+            });
+            let log = log.to_str().unwrap();
+            let result = server.supervise(&context, command, "", log, |_| false);
+            (result.unwrap_err(), breaks_log.join().unwrap().unwrap())
+        });
+
+        assert!(error.0.contains("Broken pipe"), "{error}");
+        assert_eq!(started.len(), 2, "the agent did not start its child");
+        for (pid, group, process) in started {
+            assert_eq!(group, Some(Ok(Pid::from_raw(pid).unwrap())));
+            let process = process.unwrap().expect("it was alive before the error");
+            let now = process::identify(pid as u32).unwrap();
+            assert_ne!(now, Some(process), "it survived");
+        }
+    }
 }
