@@ -496,7 +496,7 @@ const KEYS: [(&str, &[(&str, &str)]); 14] = [
         ],
     ),
     (
-        "What tokens were used for",
+        "What tokens and dollars were used for",
         &[
             (
                 "new context",
@@ -519,6 +519,11 @@ const KEYS: [(&str, &[(&str, &str)]); 14] = [
                 "at least this, because some runs were cut off, go on or reported nothing",
             ),
             ("d, w, a", "today, the last 7 days, or everything"),
+            (
+                "$",
+                "switch between tokens and dollars. These are list prices reported by Claude, and \
+                 with a subscription not your bill. The cost of Codex is unknown",
+            ),
             ("s", "switch between tasks and milestones"),
             (
                 "g",

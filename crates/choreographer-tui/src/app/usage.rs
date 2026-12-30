@@ -1,4 +1,4 @@
-//! The view of the tokens that were used: how it reacts to keys and the mouse.
+//! The view of the tokens and dollars that were used: how it reacts to keys and the mouse.
 
 use super::{Action, App, PAGE, Selection, scroll};
 use crate::usage::context::Context;
@@ -16,6 +16,8 @@ pub enum Spot {
     Period(Period),
     By(By),
     Shape(Shape),
+    /// Dollars or tokens.
+    Dollars(bool),
     /// A column of the chart over time.
     Column(usize),
     /// A row of the list, or a rectangle of the map.
@@ -110,11 +112,11 @@ impl App {
 
     /// The rows of the list now.
     pub fn used_rows(&self, used: &[&Used]) -> Vec<Row> {
-        let (graph, with_cached) = (&self.plan.graph, self.spent.with_cached);
+        let (graph, measure) = (&self.plan.graph, self.spent.measure());
         if let Some(within) = &self.spent.within {
             return self.used_tasks(used, within);
         }
-        rows(used, with_cached, |of| match self.spent.by {
+        rows(used, measure, |of| match self.spent.by {
             By::Tasks => of.clone(),
             By::Milestones => of.milestone(graph),
         })
@@ -124,7 +126,7 @@ impl App {
     pub fn used_tasks(&self, used: &[&Used], within: &Of) -> Vec<Row> {
         let used = used.iter().copied();
         let used = used.filter(|one| one.of.milestone(&self.plan.graph) == *within);
-        rows(&used.collect::<Vec<_>>(), self.spent.with_cached, Of::clone)
+        rows(&used.collect::<Vec<_>>(), self.spent.measure(), Of::clone)
     }
 
     /// The task that the details of the view are about, if it can be opened.
@@ -162,15 +164,18 @@ impl App {
                 }
             }
             // They are about the runs, which are hidden.
-            KeyCode::Char('d' | 'w' | 'a' | 'c') if is_context => {}
+            KeyCode::Char('d' | 'w' | 'a' | 'c' | '$') if is_context => {}
             KeyCode::Char('d') => self.choose_period(Period::Today),
             KeyCode::Char('w') => self.choose_period(Period::Week),
             KeyCode::Char('a') => self.choose_period(Period::All),
+            // Costs are not divided into kinds of tokens.
+            KeyCode::Char('c') if self.spent.in_dollars => {}
             KeyCode::Char('c') => {
                 self.spent.with_cached = !self.spent.with_cached;
                 self.spent.reveal.set(true);
                 self.spent.grow();
             }
+            KeyCode::Char('$') => self.show_dollars(!self.spent.in_dollars),
             KeyCode::Char('s') if !is_details => self.show_by(match self.spent.by {
                 By::Tasks => By::Milestones,
                 By::Milestones => By::Tasks,
@@ -232,6 +237,14 @@ impl App {
             self.spent.within = None;
             self.spent.selected = None;
             self.spent.top.set(0);
+        }
+    }
+
+    fn show_dollars(&mut self, in_dollars: bool) {
+        if self.spent.in_dollars != in_dollars {
+            self.spent.in_dollars = in_dollars;
+            self.spent.reveal.set(true);
+            self.spent.grow();
         }
     }
 
@@ -369,6 +382,7 @@ impl App {
             Spot::Period(period) => self.choose_period(period),
             Spot::By(by) => self.show_by(by),
             Spot::Shape(shape) => self.show_shape(shape),
+            Spot::Dollars(in_dollars) => self.show_dollars(in_dollars),
             Spot::Column(column) => {
                 let was_chosen = self.spent.column == Some(column);
                 self.spent.column = (!was_chosen).then_some(column);
@@ -390,6 +404,7 @@ impl App {
             Spot::Period(period) => self.spent.period != period,
             Spot::By(by) => self.spent.by != by || self.spent.within.is_some(),
             Spot::Shape(shape) => self.spent.shape != shape,
+            Spot::Dollars(in_dollars) => self.spent.in_dollars != in_dollars,
             Spot::Column(_) | Spot::Row(_) | Spot::Tile(_) => true,
         }
     }

@@ -109,9 +109,9 @@ pub fn pairs() -> Vec<(Color, Color)> {
 
 /// The shapes of the charts and what is behind them, as names.
 pub fn shapes() -> Vec<(Color, Color)> {
-    let tokens = [NEW_CONTEXT, OUTPUT, CACHED];
+    let amounts = [NEW_CONTEXT, OUTPUT, CACHED, COST];
     let edges = TILES.map(|(edge, _)| edge);
-    let all = tokens.into_iter().chain(KINDS).chain(edges);
+    let all = amounts.into_iter().chain(KINDS).chain(edges);
     all.map(|shape| (shape, PANE)).collect()
 }
 

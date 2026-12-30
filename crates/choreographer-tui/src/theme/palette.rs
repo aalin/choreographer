@@ -199,6 +199,7 @@ impl Palette {
             NEW_CONTEXT: blue,
             OUTPUT: yellow,
             CACHED: purple,
+            COST: green,
             KIND_WORK: teal,
             KIND_PLANNING: pink,
             KIND_REVIEW: yellow,

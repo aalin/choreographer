@@ -1,4 +1,5 @@
-//! The view of the tokens that were used, with its charts. `usage.rs` calculates what they show.
+//! The view of the tokens and dollars that were used, with its charts. `usage.rs` calculates what
+//! they show.
 //!
 //! Charts are drawn with block characters. The widgets of ratatui have no stacked columns, and do
 //! not say where a click hits a column. Each part has a filling of its own, so that the charts can
@@ -14,7 +15,7 @@ use crate::app::usage::Spot;
 use crate::mouse::{Area, Target};
 use crate::theme::{self, Color};
 use crate::usage::{
-    self, By, Column, KINDS, Of, Period, Row, Shape, Sum, Tile, Used, axis, bar, exact, map,
+    self, By, Column, KINDS, Measure, Of, Period, Row, Shape, Sum, Tile, Used, bar, exact, map,
     percents, short, total,
 };
 use choreographer_core::graph::listed;
@@ -30,6 +31,8 @@ use ratatui::text::{Line, Span};
 const FILLINGS: [&str; 3] = ["\u{2588}", "\u{2593}", "\u{2591}"];
 const TOKENS: [Color; 3] = [theme::NEW_CONTEXT, theme::OUTPUT, theme::CACHED];
 const NAMES: [&str; 3] = ["new context", "output", "cached"];
+/// What dollars are, because they look like a bill.
+const DOLLARS: &str = "List prices reported by Claude. With a subscription, this is not your bill.";
 /// The same for the kinds of work.
 const KIND_FILLINGS: [&str; 4] = ["\u{2588}", "\u{2593}", "\u{2592}", "\u{2591}"];
 /// The ends of bars, in eighths of a cell.
@@ -118,6 +121,10 @@ fn draw_text(frame: &mut Frame<'_>, text: &str, area: Rect) {
 /// The keys of the view, the most important first.
 fn hints(app: &App) -> Vec<Hint> {
     let spent = &app.spent;
+    let unit = match spent.in_dollars {
+        true => ("$", "tokens"),
+        false => ("$", "dollars"),
+    };
     if spent.details.is_some() {
         let task = app.used_task().map(|_| ("enter", "open task"));
         let mut hints: Vec<_> = task.into_iter().collect();
@@ -129,6 +136,9 @@ fn hints(app: &App) -> Vec<Hint> {
             _ => {}
         }
         hints.extend([("esc", "back"), ("u", "close")]);
+        if spent.context.is_none() {
+            hints.push(unit);
+        }
         return hints;
     }
     let mut hints = vec![("enter", "show")];
@@ -147,6 +157,7 @@ fn hints(app: &App) -> Vec<Hint> {
         Shape::List => ("g", "map"),
         Shape::Map => ("g", "list"),
     });
+    hints.push(unit);
     hints
 }
 
@@ -192,23 +203,38 @@ fn draw_title(frame: &mut Frame<'_>, app: &App, line: Rect) {
         let target = Target::Usage(Spot::Period(period));
         x = draw_button(frame, app, (x, line), button, target);
     }
+    let mut buttons = Vec::new();
+    for (name, in_dollars) in [("Tokens", false), ("Dollars", true)] {
+        let button = switch("$", name, app.spent.in_dollars == in_dollars);
+        buttons.push((button, Target::Usage(Spot::Dollars(in_dollars))));
+    }
+    // It has no meaning for dollars, and needs more room than is left in a narrow window.
     let name = match app.spent.with_cached {
         true => "Cached included",
         false => "Include cached",
     };
-    let button = switch("c", name, app.spent.with_cached);
-    let start = line.right().saturating_sub(style::width(&button)).max(x);
-    let target = Target::Key(KeyCode::Char('c').into());
-    draw_button(frame, app, (start, line), button, target);
+    let cached = switch("c", name, app.spent.with_cached);
+    let width = |buttons: &[(Vec<Span<'static>>, Target)]| -> u16 {
+        let widths = buttons.iter().map(|(button, _)| style::width(button) + 1);
+        widths.sum()
+    };
+    let room = (line.right() + 1).saturating_sub(x);
+    if !app.spent.in_dollars && width(&buttons) + style::width(&cached) < room {
+        buttons.insert(0, (cached, Target::Key(KeyCode::Char('c').into())));
+    }
+    x = x.max((line.right() + 1).saturating_sub(width(&buttons)));
+    for (button, target) in buttons {
+        x = draw_button(frame, app, (x, line), button, target);
+    }
 }
 
 /// A number that can be too low, or is not known at all.
-fn at_least(number: u64, sum: Sum) -> String {
-    match (number, sum.is_minimum()) {
-        (0, true) if sum.unclear == 0 => "running".into(),
-        (0, true) => "unknown".into(),
-        (_, true) => format!("\u{2265} {}", short(number)),
-        (_, false) => short(number),
+fn at_least(number: u64, sum: Sum, measure: Measure) -> String {
+    match (measure.is_nothing(number), sum.is_minimum(measure)) {
+        (true, true) if sum.unclear(measure) == 0 => "running".into(),
+        (true, true) => "unknown".into(),
+        (false, true) => format!("\u{2265} {}", measure.short(number)),
+        (_, false) => measure.short(number),
     }
 }
 
@@ -234,15 +260,33 @@ fn counted_steps(sum: Sum) -> String {
     format!("{} step{plural}", steps(sum))
 }
 
-/// The three numbers with their fillings, which explain the charts, too.
-fn draw_sum(frame: &mut Frame<'_>, sum: Sum, line: Rect) {
+/// The numbers with their names: the three kinds of tokens, or the cost.
+fn amounts(sum: Sum, measure: Measure) -> Vec<(u64, &'static str)> {
+    match measure {
+        Measure::Dollars => vec![(sum.micro_usd, "at list prices")],
+        Measure::Tokens | Measure::WithCached => [sum.new, sum.output, sum.cached]
+            .into_iter()
+            .zip(NAMES)
+            .collect(),
+    }
+}
+
+/// The color of a part of a bar.
+fn color(part: usize, measure: Measure) -> Color {
+    match measure {
+        Measure::Dollars => theme::COST,
+        Measure::Tokens | Measure::WithCached => TOKENS[part],
+    }
+}
+
+/// The numbers with their fillings, which explain the charts, too.
+fn draw_sum(frame: &mut Frame<'_>, sum: Sum, measure: Measure, line: Rect) {
     let mut spans = Vec::new();
-    let numbers = [sum.new, sum.output, sum.cached];
-    for (index, number) in numbers.into_iter().enumerate() {
+    for (index, (number, name)) in amounts(sum, measure).into_iter().enumerate() {
         spans.extend([
-            FILLINGS[index].fg(TOKENS[index]),
-            format!(" {}", at_least(number, sum)).bold(),
-            format!(" {}   ", NAMES[index]).fg(theme::SECONDARY),
+            FILLINGS[index].fg(color(index, measure)),
+            format!(" {}", at_least(number, sum, measure)).bold(),
+            format!(" {name}   ").fg(theme::SECONDARY),
         ]);
     }
     let rest = [counted(sum.runs, "run"), counted_steps(sum)];
@@ -259,10 +303,16 @@ fn draw_sum(frame: &mut Frame<'_>, sum: Sum, line: Rect) {
 fn notes(app: &App, sum: Sum) -> Vec<String> {
     let mut notes = Vec::new();
     let mut runs = Vec::new();
-    if sum.unclear > 0 {
-        let verb = if sum.unclear == 1 { "has" } else { "have" };
-        let runs_of = counted(sum.unclear, "run");
-        runs.push(format!("{runs_of} {verb} incomplete or unknown numbers"));
+    let measure = app.spent.measure();
+    let unclear = sum.unclear(measure);
+    if unclear > 0 {
+        let verb = if unclear == 1 { "has" } else { "have" };
+        let runs_of = counted(unclear, "run");
+        let what = match measure {
+            Measure::Dollars => "no known cost",
+            Measure::Tokens | Measure::WithCached => "incomplete or unknown numbers",
+        };
+        runs.push(format!("{runs_of} {verb} {what}"));
     }
     if sum.running > 0 {
         let verb = if sum.running == 1 { "goes" } else { "go" };
@@ -297,13 +347,23 @@ fn draw_notes(frame: &mut Frame<'_>, notes: Vec<String>, rows: &mut Rows) {
     }
 }
 
+/// Says what the dollars are, unless the window is so low that this would hide something else.
+fn draw_dollars(frame: &mut Frame<'_>, app: &App, height: u16, rows: &mut Rows) {
+    if app.spent.in_dollars && height >= 16 {
+        let line = rows.next(1);
+        let text = cut(DOLLARS, line.width.into());
+        frame.render_widget(text.fg(theme::SECONDARY), line);
+    }
+}
+
 fn draw_overview(frame: &mut Frame<'_>, app: &App, used: &[&Used], mut rows: Rows) {
     let height = rows.area.height;
     let sum = total(used);
     let grown = app.spent.grown(&app.animations);
     let space = u16::from(height >= 26);
     rows.next(space);
-    draw_sum(frame, sum, rows.next(1));
+    draw_sum(frame, sum, app.spent.measure(), rows.next(1));
+    draw_dollars(frame, app, height, &mut rows);
     draw_notes(frame, notes(app, sum), &mut rows);
     if height >= 14 {
         rows.next(space);
@@ -353,14 +413,13 @@ fn draw_switches(frame: &mut Frame<'_>, app: &App, line: Rect) {
 }
 
 /// The exact numbers of a column, as far as they fit.
-fn column_numbers(column: &Column, width: usize) -> String {
+fn column_numbers(column: &Column, measure: Measure, width: usize) -> String {
     let sum = column.sum;
-    let numbers = [sum.new, sum.output, sum.cached];
-    let numbers = numbers.into_iter().zip(NAMES).map(|(number, name)| {
-        let number = match (number, sum.is_minimum()) {
-            (0, true) => "unknown".into(),
-            (number, true) => format!("\u{2265} {}", exact(number)),
-            (number, false) => exact(number),
+    let numbers = amounts(sum, measure).into_iter().map(|(number, name)| {
+        let number = match (measure.is_nothing(number), sum.is_minimum(measure)) {
+            (true, true) => "unknown".into(),
+            (false, true) => format!("\u{2265} {}", measure.exact(number)),
+            (_, false) => measure.exact(number),
         };
         format!("{number} {name}")
     });
@@ -377,7 +436,7 @@ fn draw_chart(frame: &mut Frame<'_>, app: &App, used: &[&Used], grown: f32, area
     if area.height < 4 || area.width < AXIS + 24 {
         return;
     }
-    let with_cached = app.spent.with_cached;
+    let measure = app.spent.measure();
     let plot = Rect {
         x: area.x + AXIS,
         y: area.y + 1,
@@ -394,27 +453,27 @@ fn draw_chart(frame: &mut Frame<'_>, app: &App, used: &[&Used], grown: f32, area
     app.spent.columns.set(columns.len());
     let chosen = app.spent.column.map(|column| column.min(columns.len() - 1));
 
-    let title = match with_cached {
-        true => "Over time, with cached",
-        false => "Over time",
+    let title = match measure {
+        Measure::WithCached => "Over time, with cached",
+        Measure::Tokens | Measure::Dollars => "Over time",
     };
     let line = Rect { height: 1, ..area };
     let numbers = chosen.map(|index| {
         // Without the title, all numbers fit into a narrow window.
         let room = usize::from(line.width);
-        let beside = column_numbers(&columns[index], usize::MAX);
+        let beside = column_numbers(&columns[index], measure, usize::MAX);
         let width = Span::raw(&beside).width();
         match width + title.len() + 3 <= room {
             true => format!("{title}   {beside}"),
-            false => column_numbers(&columns[index], room),
+            false => column_numbers(&columns[index], measure, room),
         }
     });
     let text = numbers.unwrap_or_else(|| title.into());
     frame.render_widget(Line::from(text.fg(theme::HEADING).bold()), line);
 
-    let sizes = columns.iter().map(|column| column.sum.size(with_cached));
-    let top = axis(sizes.max().unwrap_or(0));
-    draw_axis(frame, top, area, plot);
+    let sizes = columns.iter().map(|column| column.sum.size(measure));
+    let top = measure.axis(sizes.max().unwrap_or(0));
+    draw_axis(frame, (measure, top), area, plot);
 
     let slot = (plot.width / count).clamp(1, WIDE);
     let gap = (slot / 4).max(1).min(slot - 1);
@@ -434,7 +493,7 @@ fn draw_chart(frame: &mut Frame<'_>, app: &App, used: &[&Used], grown: f32, area
         draw_column(
             frame,
             column.sum,
-            (with_cached, top, grown),
+            (measure, top, grown),
             Rect::new(x, plot.y, slot - gap, plot.height),
         );
         let name = if slot >= 7 {
@@ -459,7 +518,7 @@ fn draw_chart(frame: &mut Frame<'_>, app: &App, used: &[&Used], grown: f32, area
     }
 }
 
-fn draw_axis(frame: &mut Frame<'_>, top: u64, area: Rect, plot: Rect) {
+fn draw_axis(frame: &mut Frame<'_>, (measure, top): (Measure, u64), area: Rect, plot: Rect) {
     let middle = plot.y + plot.height / 2;
     for y in plot.y..=plot.bottom() {
         // The upper edge of a row is what its number is about.
@@ -470,7 +529,7 @@ fn draw_axis(frame: &mut Frame<'_>, top: u64, area: Rect, plot: Rect) {
             _ => None,
         };
         let (number, sign) = match number {
-            Some(number) => (short(number), "\u{2524}"),
+            Some(number) => (measure.mark(number), "\u{2524}"),
             None => (String::new(), "\u{2502}"),
         };
         let line = Rect::new(area.x, y, AXIS, 1);
@@ -485,11 +544,11 @@ fn draw_axis(frame: &mut Frame<'_>, top: u64, area: Rect, plot: Rect) {
 fn draw_column(
     frame: &mut Frame<'_>,
     sum: Sum,
-    (with_cached, top, grown): (bool, u64, f32),
+    (measure, top, grown): (Measure, u64, f32),
     area: Rect,
 ) {
-    let cells = bar(sum.parts(with_cached), top, area.height.into(), grown);
-    if cells.is_empty() && sum.is_minimum() {
+    let cells = bar(sum.parts(measure), top, area.height.into(), grown);
+    if cells.is_empty() && sum.is_minimum(measure) {
         // Nobody knows how high it is.
         let line = Rect::new(area.x, area.bottom() - 1, area.width, 1);
         frame.render_widget("?".fg(theme::WARNING), line);
@@ -497,7 +556,8 @@ fn draw_column(
     for (index, (part, eighths)) in cells.into_iter().enumerate() {
         let line = Rect::new(area.x, area.bottom() - 1 - index as u16, area.width, 1);
         let symbol = filling(part, eighths, &STANDING);
-        frame.render_widget(symbol.repeat(area.width.into()).fg(TOKENS[part]), line);
+        let color = color(part, measure);
+        frame.render_widget(symbol.repeat(area.width.into()).fg(color), line);
     }
 }
 
@@ -509,14 +569,15 @@ fn filling(part: usize, eighths: u8, ends: &[&'static str; 7]) -> &'static str {
 }
 
 /// A bar that lies, and always has `width` columns.
-fn lying(sum: Sum, with_cached: bool, scale: u64, width: usize, grown: f32) -> Vec<Span<'static>> {
-    let cells = bar(sum.parts(with_cached), scale, width, grown);
-    if cells.is_empty() && sum.is_minimum() {
+fn lying(sum: Sum, measure: Measure, scale: u64, width: usize, grown: f32) -> Vec<Span<'static>> {
+    let cells = bar(sum.parts(measure), scale, width, grown);
+    if cells.is_empty() && sum.is_minimum(measure) {
         return vec![format!("{:<width$}", "?").fg(theme::WARNING)];
     }
     let free = width - cells.len();
     let cells = cells.into_iter();
-    let cells = cells.map(|(part, eighths)| filling(part, eighths, &LYING).fg(TOKENS[part]));
+    let cells =
+        cells.map(|(part, eighths)| filling(part, eighths, &LYING).fg(color(part, measure)));
     cells.chain([" ".repeat(free).into()]).collect()
 }
 
@@ -524,8 +585,9 @@ fn draw_kinds(frame: &mut Frame<'_>, app: &App, used: &[&Used], grown: f32, area
     if area.height < 2 {
         return;
     }
+    let measure = app.spent.measure();
     let sums = usage::kinds(used);
-    let sizes = sums.map(|sum| sum.size(app.spent.with_cached));
+    let sizes = sums.map(|sum| sum.size(measure));
     let all = sizes.into_iter().fold(0, u64::saturating_add);
     let name = "By kind   ";
     let mut spans = vec![name.fg(theme::HEADING).bold()];
@@ -553,7 +615,7 @@ fn draw_kinds(frame: &mut Frame<'_>, app: &App, used: &[&Used], grown: f32, area
     let mut spans = vec![" ".repeat(name.len()).into()];
     for (index, percent) in percents(sizes).into_iter().enumerate() {
         let share = match (sizes[index], percent) {
-            (0, _) if sums[index].is_minimum() => "unknown".into(),
+            (0, _) if sums[index].is_minimum(measure) => "unknown".into(),
             (1.., 0) => "<1%".into(),
             _ => format!("{percent}%"),
         };
@@ -628,8 +690,8 @@ fn draw_list(frame: &mut Frame<'_>, app: &App, rows: &[Row], grown: f32, area: R
             .min(selected);
     }
     app.spent.top.set(first);
-    let with_cached = app.spent.with_cached;
-    let sizes = rows.iter().map(|row| row.sum.size(with_cached));
+    let measure = app.spent.measure();
+    let sizes = rows.iter().map(|row| row.sum.size(measure));
     let scale = sizes.max().unwrap_or(0);
 
     let width = usize::from(area.width);
@@ -659,8 +721,8 @@ fn draw_list(frame: &mut Frame<'_>, app: &App, rows: &[Row], grown: f32, area: R
         let mark = if is_selected { CURRENT } else { " " };
         let mut spans = vec![mark.fg(theme::ACCENT), " ".into()];
         spans.extend(name(app, &row.of, titles, style));
-        spans.extend(lying(row.sum, with_cached, scale, bars, grown));
-        let size = at_least(row.sum.size(with_cached), row.sum);
+        spans.extend(lying(row.sum, measure, scale, bars, grown));
+        let size = at_least(row.sum.size(measure), row.sum, measure);
         spans.push(format!(" {size:>8} ").bold());
         if has_runs {
             let runs = counted(row.sum.runs, "run");
@@ -712,9 +774,9 @@ fn tile_colors(app: &App, of: &Of, within: Option<&Of>) -> (Color, Color) {
 
 fn draw_map(frame: &mut Frame<'_>, app: &App, used: &[&Used], area: Rect) {
     let rows = app.used_rows(used);
-    let with_cached = app.spent.with_cached;
+    let measure = app.spent.measure();
     let positive = |rows: &[Row]| {
-        let sizes = rows.iter().map(|row| row.sum.size(with_cached));
+        let sizes = rows.iter().map(|row| row.sum.size(measure));
         sizes.collect::<Vec<_>>()
     };
     let sizes = positive(&rows);
@@ -732,7 +794,7 @@ fn draw_map(frame: &mut Frame<'_>, app: &App, used: &[&Used], area: Rect) {
         let missing = &rows[shown(&places)..];
         let mut sum = Sum::default();
         missing.iter().for_each(|row| sum.add(row.sum));
-        let size = at_least(sum.size(with_cached), sum);
+        let size = at_least(sum.size(measure), sum, measure);
         let text = format!(
             "Not on the map, too small or unknown: {} ({size})",
             missing.len()
@@ -752,11 +814,9 @@ fn draw_map(frame: &mut Frame<'_>, app: &App, used: &[&Used], area: Rect) {
 /// Draws a milestone with its tasks inside. Its first line opens it.
 fn draw_milestone(frame: &mut Frame<'_>, app: &App, used: &[&Used], row: &Row, area: Rect) {
     let of = &row.of;
+    let measure = app.spent.measure();
     let tasks = app.used_tasks(used, of);
-    let sizes: Vec<_> = tasks
-        .iter()
-        .map(|row| row.sum.size(app.spent.with_cached))
-        .collect();
+    let sizes: Vec<_> = tasks.iter().map(|row| row.sum.size(measure)).collect();
     let inner = Rect {
         y: area.y + 1,
         height: area.height - 1,
@@ -772,7 +832,7 @@ fn draw_milestone(frame: &mut Frame<'_>, app: &App, used: &[&Used], row: &Row, a
     let is_selected = app.spent.selected.as_ref() == Some(of);
     let mark = if is_selected { CURRENT } else { " " };
     let (_, title) = names(app, of);
-    let size = at_least(row.sum.size(app.spent.with_cached), row.sum);
+    let size = at_least(row.sum.size(measure), row.sum, measure);
     let shown: usize = places.iter().map(|one| one.count).sum();
     let hidden = match tasks.len() - shown {
         0 => String::new(),
@@ -861,7 +921,8 @@ fn draw_tile(
 
     let width = usize::from(area.width).saturating_sub(3);
     let mark = if is_selected { CURRENT } else { "" };
-    let size = at_least(sum.size(app.spent.with_cached), sum);
+    let measure = app.spent.measure();
+    let size = at_least(sum.size(measure), sum, measure);
     let mut lines: Vec<Line<'_>> = Vec::new();
     // In a low one, the size is beside the number.
     let is_low = area.height < 3;
@@ -980,13 +1041,20 @@ fn draw_details(frame: &mut Frame<'_>, app: &App, used: &[&Used], of: &Of, area:
         draw_text(frame, "Nothing in this time.", rows.area);
         return;
     }
-    draw_sum(frame, sum, rows.next(1));
+    let measure = app.spent.measure();
+    draw_sum(frame, sum, measure, rows.next(1));
+    draw_dollars(frame, app, area.height, &mut rows);
     draw_notes(frame, notes(app, sum), &mut rows);
     rows.next(space);
 
     let width = usize::from(rows.area.width);
-    // Purpose, start, duration, steps, three numbers and the largest context.
-    let fixed = 9 + 13 + 7 + 6 + 3 * 8 + 8;
+    // A cost is the only number, and can be longer.
+    let (names, wide): (&[&str], usize) = match measure {
+        Measure::Dollars => (&["Cost"], 9),
+        Measure::Tokens | Measure::WithCached => (&["New", "Output", "Cached"], 7),
+    };
+    // Purpose, start, duration, steps, the numbers and the largest context.
+    let fixed = 9 + 13 + 7 + 6 + names.len() * (wide + 1) + 8;
     let left = width.saturating_sub(fixed);
     let models = if left >= 9 { left.min(16) } else { 0 };
     let bars = (left - models).min(24);
@@ -995,10 +1063,10 @@ fn draw_details(frame: &mut Frame<'_>, app: &App, used: &[&Used], of: &Of, area:
     if models > 0 {
         head += &format!("{:<models$}", "Model");
     }
-    head += &format!(
-        "{:<13}{:>6} {:>5} {:>7} {:>7} {:>7} ",
-        "Started", "Time", "Steps", "New", "Output", "Cached"
-    );
+    head += &format!("{:<13}{:>6} {:>5} ", "Started", "Time", "Steps");
+    for name in names {
+        head += &format!("{name:>wide$} ");
+    }
     // The names are the same as everywhere, if there is room.
     head += if bars >= 8 {
         " Largest context"
@@ -1035,8 +1103,8 @@ fn draw_details(frame: &mut Frame<'_>, app: &App, used: &[&Used], of: &Of, area:
         };
         spans.push(format!("{time:>6} ").fg(theme::SECONDARY));
         spans.push(format!("{:>5} ", steps(sum)).into());
-        for (index, number) in [sum.new, sum.output, sum.cached].into_iter().enumerate() {
-            let number = format!("{:>7} ", at_least(number, sum));
+        for (index, (number, _)) in amounts(sum, measure).into_iter().enumerate() {
+            let number = format!("{:>wide$} ", at_least(number, sum, measure));
             // Cached tokens cost little.
             spans.push(match index {
                 2 => number.fg(theme::SECONDARY),

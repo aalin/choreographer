@@ -150,6 +150,8 @@ meanings! {
     pub const NEW_CONTEXT = 0x0039_87e5;
     pub const OUTPUT = 0x00c9_8500;
     pub const CACHED = 0x008a_63d2;
+    /// Money, instead of tokens.
+    pub const COST = 0x0019_9e70;
     // See [`KINDS`].
     const KIND_WORK = 0x001f_a3a8;
     const KIND_PLANNING = 0x00d5_5181;
@@ -523,6 +525,7 @@ fn basic(text: Color, background: Color) -> (Color, Color) {
         NEW_CONTEXT => Color::Blue,
         OUTPUT => Color::Yellow,
         CACHED => Color::Magenta,
+        COST => Color::Green,
         ACCENT | KEY | WORKING | NUMBER | LOCATION | TITLE_FOCUSED | SCROLLBAR | LINK => {
             Color::Cyan
         }

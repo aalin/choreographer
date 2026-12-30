@@ -82,7 +82,7 @@ impl RunKind {
 }
 
 /// What is known about the cost of a single run.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Cost {
     /// Agents report the cost at the end.
@@ -90,6 +90,7 @@ pub enum Cost {
     /// There was nothing to pay for, such as in a merge.
     NoAgent,
     /// The agent was cut off, or reports no cost.
+    #[default]
     Unknown,
     Reported {
         micro_usd: u64,
@@ -210,7 +211,7 @@ pub enum RunTokens {
     },
 }
 
-/// A run of a project with its own tokens, without those of earlier runs in the same session.
+/// A run of a project with its own tokens and cost, without those of earlier runs in the same session.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct TokenRun {
     pub purpose: Purpose,
@@ -224,6 +225,9 @@ pub struct TokenRun {
     /// The last model of the main agent, if it named one.
     pub model: Option<String>,
     pub tokens: RunTokens,
+    /// Older daemons do not send it.
+    #[serde(default)]
+    pub cost: Cost,
     /// How large the context of the main agent became, in tokens. Codex does not report it.
     pub largest_context: Option<u64>,
     /// How often the main agent called the model. Codex does not report it.
@@ -334,6 +338,14 @@ mod tests {
         assert_eq!(shown(0, true), "unknown");
         assert_eq!(shown(300, false), "<$0.01");
         assert_eq!(shown(300, true), "unknown");
+    }
+
+    #[test]
+    fn a_run_from_an_older_daemon_has_an_unknown_cost() {
+        let run = r#"{"purpose":"work","tasks":[1],"started_at":0,"ended_at":1,"model":null,
+            "tokens":"unknown","largest_context":null,"steps":null}"#;
+        let run: TokenRun = serde_json::from_str(run).unwrap();
+        assert_eq!(run.cost, Cost::Unknown);
     }
 
     #[test]

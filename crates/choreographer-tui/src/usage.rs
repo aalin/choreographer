@@ -1,4 +1,4 @@
-//! What tokens were spent on: periods, sums, the order of rows, and the axis of the chart. Nothing
+//! What tokens and dollars were spent on: periods, sums, the order of rows, and the axis of the chart. Nothing
 //! here draws or knows a terminal. `usage/map.rs` finds the places in the map.
 
 pub mod context;
@@ -6,7 +6,7 @@ pub mod map;
 
 use crate::animation::{Animations, Movement};
 use choreographer_core::graph::{Graph, MilestoneId, TaskId};
-use choreographer_core::usage::{Purpose, RunTokens, Spending, TokenRun};
+use choreographer_core::usage::{Cost, Purpose, RunTokens, Spending, TokenRun};
 use context::Context;
 use jiff::civil::Date;
 use jiff::{Timestamp, ToSpan, tz::TimeZone};
@@ -42,6 +42,73 @@ pub enum Shape {
     Map,
 }
 
+/// One cent, in millionths of a dollar.
+const CENT: u64 = 10_000;
+
+/// What charts, sums and the order of rows are about.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Measure {
+    /// New context and output.
+    Tokens,
+    WithCached,
+    /// Millionths of a dollar.
+    Dollars,
+}
+
+impl Measure {
+    /// Whether an amount is so small that it looks like nothing.
+    pub fn is_nothing(self, amount: u64) -> bool {
+        match self {
+            Self::Tokens | Self::WithCached => amount == 0,
+            Self::Dollars => amount < CENT,
+        }
+    }
+
+    /// An amount in a few characters, such as "326k" or "$1.20".
+    pub fn short(self, amount: u64) -> String {
+        const DOLLARS: u64 = 100 * CENT;
+        match self {
+            Self::Tokens | Self::WithCached => short(amount),
+            // The cents say nothing any more, and there is little room.
+            Self::Dollars if amount >= 100 * DOLLARS - CENT / 2 => {
+                format!("${}", short((amount + DOLLARS / 2) / DOLLARS))
+            }
+            Self::Dollars => self.exact(amount),
+        }
+    }
+
+    /// An amount with all its digits, such as "326,104" or "$1,204.50".
+    pub fn exact(self, amount: u64) -> String {
+        match (self, amount) {
+            (Self::Tokens | Self::WithCached, _) => exact(amount),
+            (Self::Dollars, 1..CENT) => "<$0.01".into(),
+            (Self::Dollars, _) => {
+                let cents = (amount + CENT / 2) / CENT;
+                format!("${}.{:02}", exact(cents / 100), cents % 100)
+            }
+        }
+    }
+
+    /// The top of an axis for this amount. It and its half are round.
+    pub fn axis(self, most: u64) -> u64 {
+        match self {
+            Self::Tokens | Self::WithCached => axis(most),
+            // There is nothing between two cents.
+            Self::Dollars => axis(most.max(2 * CENT)),
+        }
+    }
+
+    /// A number of the axis in at most four characters, such as "$20" or "50\u{a2}".
+    pub fn mark(self, amount: u64) -> String {
+        match (self, amount / CENT) {
+            (Self::Tokens | Self::WithCached, _) => short(amount),
+            (Self::Dollars, 0) => "$0".into(),
+            (Self::Dollars, cents @ 1..100) => format!("{cents}\u{a2}"),
+            (Self::Dollars, cents) => format!("${}", short(cents / 100)),
+        }
+    }
+}
+
 /// What some runs used together.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct Sum {
@@ -49,11 +116,15 @@ pub struct Sum {
     pub new: u64,
     pub output: u64,
     pub cached: u64,
+    /// Millionths of a dollar.
+    pub micro_usd: u64,
     /// Runs without an agent, such as most merges, do not count.
     pub runs: usize,
-    /// Runs that used more than this, or nobody knows how much.
-    pub unclear: usize,
-    /// Runs that go on. Their tokens are known at the end.
+    /// Runs that used more tokens than this, or nobody knows how many.
+    pub unclear_tokens: usize,
+    /// Ended runs whose cost is not known.
+    pub unclear_costs: usize,
+    /// Runs that go on. Their tokens and costs are known at the end.
     pub running: usize,
     pub steps: u64,
     /// Ended runs whose steps are not known.
@@ -68,7 +139,7 @@ impl Sum {
         };
         match &run.tokens {
             RunTokens::Running => sum.running = 1,
-            RunTokens::Unknown => sum.unclear = 1,
+            RunTokens::Unknown => sum.unclear_tokens = 1,
             RunTokens::NoAgent => sum.runs = 0,
             RunTokens::Known {
                 models,
@@ -81,8 +152,13 @@ impl Sum {
                     sum.output = sum.output.saturating_add(tokens.output);
                     sum.cached = sum.cached.saturating_add(tokens.cache_read);
                 }
-                sum.unclear = usize::from(*is_incomplete);
+                sum.unclear_tokens = usize::from(*is_incomplete);
             }
+        }
+        match run.cost {
+            Cost::Reported { micro_usd } => sum.micro_usd = micro_usd,
+            Cost::Unknown => sum.unclear_costs = 1,
+            Cost::Running | Cost::NoAgent => {}
         }
         match run.steps {
             Some(steps) => sum.steps = steps,
@@ -96,29 +172,41 @@ impl Sum {
         self.new = self.new.saturating_add(other.new);
         self.output = self.output.saturating_add(other.output);
         self.cached = self.cached.saturating_add(other.cached);
+        self.micro_usd = self.micro_usd.saturating_add(other.micro_usd);
         self.runs += other.runs;
-        self.unclear += other.unclear;
+        self.unclear_tokens += other.unclear_tokens;
+        self.unclear_costs += other.unclear_costs;
         self.running += other.running;
         self.steps = self.steps.saturating_add(other.steps);
         self.unclear_steps += other.unclear_steps;
     }
 
-    /// The parts of a bar.
-    pub fn parts(self, with_cached: bool) -> [u64; 3] {
-        let cached = if with_cached { self.cached } else { 0 };
-        [self.new, self.output, cached]
+    /// The parts of a bar. Claude does not say how a cost is divided.
+    pub fn parts(self, measure: Measure) -> [u64; 3] {
+        match measure {
+            Measure::Tokens => [self.new, self.output, 0],
+            Measure::WithCached => [self.new, self.output, self.cached],
+            Measure::Dollars => [self.micro_usd, 0, 0],
+        }
     }
 
     /// What charts and the order of rows are about.
-    pub fn size(self, with_cached: bool) -> u64 {
-        self.parts(with_cached)
-            .into_iter()
-            .fold(0, u64::saturating_add)
+    pub fn size(self, measure: Measure) -> u64 {
+        self.parts(measure).into_iter().fold(0, u64::saturating_add)
+    }
+
+    /// How many ended runs used more than this. A cost can be known without the tokens, and the
+    /// other way around.
+    pub fn unclear(self, measure: Measure) -> usize {
+        match measure {
+            Measure::Tokens | Measure::WithCached => self.unclear_tokens,
+            Measure::Dollars => self.unclear_costs,
+        }
     }
 
     /// Whether the real numbers are higher.
-    pub fn is_minimum(self) -> bool {
-        self.unclear + self.running > 0
+    pub fn is_minimum(self, measure: Measure) -> bool {
+        self.unclear(measure) + self.running > 0
     }
 
     pub fn has_minimum_steps(self) -> bool {
@@ -387,7 +475,7 @@ pub struct Row {
 }
 
 /// The sums of everything that `name` puts together, the largest first.
-pub fn rows(used: &[&Used], with_cached: bool, name: impl Fn(&Of) -> Of) -> Vec<Row> {
+pub fn rows(used: &[&Used], measure: Measure, name: impl Fn(&Of) -> Of) -> Vec<Row> {
     let mut sums: HashMap<&Of, Sum> = HashMap::new();
     for one in used {
         sums.entry(&one.of).or_default().add(one.sum);
@@ -415,7 +503,7 @@ pub fn rows(used: &[&Used], with_cached: bool, name: impl Fn(&Of) -> Of) -> Vec<
     });
     let mut rows: Vec<_> = rows.collect();
     rows.sort_by(|one, other| {
-        let size = |row: &Row| row.sum.size(with_cached);
+        let size = |row: &Row| row.sum.size(measure);
         size(other)
             .cmp(&size(one))
             .then_with(|| one.of.cmp(&other.of))
@@ -487,7 +575,9 @@ pub struct Spent {
     pub period: Period,
     pub by: By,
     pub shape: Shape,
+    /// It has no meaning in dollars, but comes back with the tokens.
     pub with_cached: bool,
+    pub in_dollars: bool,
     /// The milestone whose tasks are shown.
     pub within: Option<Of>,
     /// What the runs are shown of.
@@ -529,6 +619,14 @@ impl Spent {
     pub fn close(&mut self) {
         self.is_open = false;
         self.context = None;
+    }
+
+    pub fn measure(&self) -> Measure {
+        match (self.in_dollars, self.with_cached) {
+            (true, _) => Measure::Dollars,
+            (false, true) => Measure::WithCached,
+            (false, false) => Measure::Tokens,
+        }
     }
 
     /// The bars grow from nothing with the next drawing.

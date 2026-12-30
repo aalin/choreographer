@@ -31,9 +31,15 @@ pub fn run(tasks: &[i64], started_at: i64, [new, output, cached]: [u64; 3]) -> T
             }],
             is_incomplete: false,
         },
+        cost: Cost::Unknown,
         largest_context: Some(cached / 10),
         steps: Some(12),
     }
+}
+
+pub fn costing(run: TokenRun, micro_usd: u64) -> TokenRun {
+    let cost = Cost::Reported { micro_usd };
+    TokenRun { cost, ..run }
 }
 
 pub fn incomplete(mut run: TokenRun) -> TokenRun {
@@ -129,9 +135,9 @@ fn the_largest_row_is_first_and_unclear_numbers_are_marked() {
     ];
     let numbers = numbers(runs, &TimeZone::UTC);
     let used = numbers.within(Period::All, date(1970, 1, 1));
-    let order = |with_cached| {
-        let rows = rows(&used, with_cached, Of::clone).into_iter();
-        rows.map(|row| (row.of, row.sum.size(with_cached), row.sum.is_minimum()))
+    let order = |measure| {
+        let rows = rows(&used, measure, Of::clone).into_iter();
+        rows.map(|row| (row.of, row.sum.size(measure), row.sum.is_minimum(measure)))
             .collect::<Vec<_>>()
     };
     let expected = [
@@ -142,10 +148,14 @@ fn the_largest_row_is_first_and_unclear_numbers_are_marked() {
         (Of::Other, 2, false),
         (tasks(&[5]), 0, true),
     ];
-    assert_eq!(order(false), expected);
-    assert_eq!(order(true)[0], (tasks(&[1]), 9220, false));
+    assert_eq!(order(Measure::Tokens), expected);
+    assert_eq!(order(Measure::WithCached)[0], (tasks(&[1]), 9220, false));
     let sum = total(&used);
-    assert_eq!((sum.runs, sum.unclear), (9, 2), "a merge used nothing");
+    assert_eq!(
+        (sum.runs, sum.unclear_tokens),
+        (9, 2),
+        "a merge used nothing"
+    );
     assert_eq!((sum.steps, sum.unclear_steps), (8 * 12, 1));
 }
 
@@ -170,7 +180,7 @@ fn milestones_have_the_same_sum_as_tasks() {
     ];
     let numbers = numbers(runs, &TimeZone::UTC);
     let used = numbers.within(Period::All, date(1970, 1, 1));
-    let rows = rows(&used, false, |of| of.milestone(&app.plan.graph));
+    let rows = rows(&used, Measure::Tokens, |of| of.milestone(&app.plan.graph));
     let shown: Vec<_> = rows
         .iter()
         .map(|row| (row.of.clone(), row.sum.new, row.tasks))
@@ -211,4 +221,42 @@ fn a_bar_shows_its_parts_in_eighths_and_never_nothing() {
     assert_eq!(bar([1, 0, 0], 1_000_000, 4, 1.0), [(0, 1)]);
     assert_eq!(bar([50, 50, 0], 100, 4, 0.5), [(0, 8), (0, 8)], "it grows");
     assert_eq!(bar([0; 3], 100, 4, 1.0), []);
+}
+
+#[test]
+fn a_sum_is_a_minimum_only_in_what_is_unknown() {
+    let runs = vec![
+        costing(run(&[1], 0, [100, 10, 0]), 1_500_000),
+        // Codex reports tokens, but no cost.
+        run(&[2], 0, [300, 10, 0]),
+    ];
+    let numbers = numbers(runs, &TimeZone::UTC);
+    let sum = total(&numbers.within(Period::All, date(1970, 1, 1)));
+    let shown = |measure| (sum.size(measure), sum.is_minimum(measure));
+    assert_eq!(shown(Measure::Tokens), (420, false));
+    assert_eq!(shown(Measure::Dollars), (1_500_000, true));
+}
+
+#[test]
+fn dollars_are_short_and_their_axes_are_round() {
+    let measure = Measure::Dollars;
+    let numbers = [0, 300, 1_204_999, 99_994_999, 99_996_000, 1_234_000_000];
+    let shown = numbers.map(|number| measure.short(number));
+    assert_eq!(
+        shown,
+        ["$0.00", "<$0.01", "$1.20", "$99.99", "$100", "$1.2k"]
+    );
+    assert_eq!(measure.exact(1_234_567_000), "$1,234.57");
+    let marks = [0, 130_000, 900_000, 1_300_000, 170_000_000].map(|most| {
+        let top = measure.axis(most);
+        [top, top / 2].map(|number| measure.mark(number))
+    });
+    let expected = [
+        ["2\u{a2}", "1\u{a2}"],
+        ["20\u{a2}", "10\u{a2}"],
+        ["$1", "50\u{a2}"],
+        ["$2", "$1"],
+        ["$200", "$100"],
+    ];
+    assert_eq!(marks, expected);
 }

@@ -1,7 +1,7 @@
 use crate::animation::Animations;
 use crate::app::tests::{NOW, press};
 use crate::app::usage::tests::{sample, showing};
-use crate::usage::tests::{incomplete, run, unknown};
+use crate::usage::tests::{costing, incomplete, run, unknown};
 use crate::usage::{By, Of, Period, Shape};
 use crate::view::tests::{button, click_at, sized};
 use choreographer_core::graph::TaskId;
@@ -175,4 +175,58 @@ fn bars_grow_only_with_animations() {
     assert!(blocks(&at(&app, 0)) < blocks(&at(&app, 100)));
     assert_eq!(at(&app, 400), still);
     assert_eq!(app.animations.idle(start), None);
+}
+
+#[test]
+fn dollars_replace_tokens_everywhere() {
+    for size in [(120, 40), (80, 24)] {
+        let mut app = showing(vec![
+            costing(run(&[1], NOW, [900_000, 0, 0]), 1_250_000),
+            costing(run(&[2], NOW, [1000, 0, 0]), 12_000_000),
+            // Codex reports tokens, but no cost.
+            run(&[3], NOW, [500_000, 0, 0]),
+        ]);
+        let order = |app: &crate::app::App| {
+            let rows = app.used_rows(&app.used()).into_iter();
+            rows.map(|row| row.of).collect::<Vec<_>>()
+        };
+        let tasks = |ids: [i64; 3]| ids.map(|id| Of::Tasks(vec![TaskId(id)])).to_vec();
+        assert_eq!(order(&app), tasks([1, 3, 2]));
+        let in_tokens = sized(&app, size.0, size.1);
+        assert!(!in_tokens.contains("bill"));
+
+        press(&mut app, '$');
+        assert_eq!(order(&app), tasks([2, 1, 3]));
+        let shown = sized(&app, size.0, size.1);
+        has(
+            &shown,
+            &[
+                "\u{2265} $13.25 at list prices",
+                "With a subscription, this is not your bill.",
+                "1 run has no known cost",
+                "$20",
+                "$12.00",
+                "unknown",
+            ],
+        );
+        assert!(!shown.contains("cached"), "{shown}");
+        press(&mut app, 'c');
+        assert!(!app.spent.with_cached);
+
+        let (column, _, row) = button(&app, size, " $ Tokens ");
+        click_at(&mut app, column, row);
+        assert_eq!(sized(&app, size.0, size.1), in_tokens);
+        let (column, _, row) = button(&app, size, " $ Dollars ");
+        click_at(&mut app, column, row);
+        assert_eq!(sized(&app, size.0, size.1), shown);
+
+        // The runs, and then the context, which has no dollars.
+        app.spent.details = Some(Of::Tasks(vec![TaskId(2)]));
+        let details = sized(&app, size.0, size.1);
+        has(&details, &["Cost", "$12.00"]);
+        assert!(!details.contains("Output"), "{details}");
+        press(&mut app, 'f');
+        press(&mut app, '$');
+        assert!(app.spent.in_dollars);
+    }
 }
