@@ -1,0 +1,44 @@
+/* Above the list, which stays where it is. */
+.place {
+  position: fixed;
+  z-index: 5;
+  inset: 0;
+  max-width: var(--column);
+  margin: 0 auto;
+  transform-origin: 0 0;
+}
+
+/* These two move against each other. So the page stays, and its lower end is cut off. */
+.window,
+.page {
+  height: 100%;
+  overflow: clip;
+}
+
+.page {
+  position: relative;
+  background: var(--ground);
+}
+
+/* It has the focus only so that screen readers begin here. */
+.page:focus {
+  outline: 0;
+}
+
+/* The next touch is for the list. */
+.leaving {
+  pointer-events: none;
+}
+
+.face {
+  position: absolute;
+  z-index: 3;
+  top: 0;
+  left: 0;
+  transform-origin: 0 0;
+  pointer-events: none;
+}
+
+.face:empty {
+  display: none;
+}

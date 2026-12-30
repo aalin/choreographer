@@ -74,7 +74,7 @@ export function RunButton({ project, isCurrent }: { project: Project; isCurrent:
 
   return (
     <>
-      <p class={`${styles.problem} ${COLORS.bad}`} role="alert">{problem}</p>
+      <p class={`can-select ${styles.problem} ${COLORS.bad}`} role="alert">{problem}</p>
       <button
         class={action === START ? keys.go : keys.key}
         type="button"

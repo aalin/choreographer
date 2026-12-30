@@ -37,7 +37,7 @@ All are in `crates/`.
 
 ### Web page (`crates/choreographer-web`)
 
-- **Page:** `page/src/app.tsx` draws it, `live.ts` connects it. Styles: `<component>.module.css`, `base.css`. After changes, also of Rust types: `bin/build-web`. Never edit `page/dist` or `types.ts`. Offline: `page/worker/`, `unreached.tsx`. Icons: `bin/build-icons`.
+- **Page:** `page/src/app.tsx`, connection: `live.ts`. Touch: `finger.ts`, `motion.ts`. Styles: `<component>.module.css`, `base.css`. After changes (and of Rust types): `bin/build-web`. Never edit `page/dist`, `types.ts`. Offline: `page/worker/`, `unreached.tsx`. Icons: `bin/build-icons`.
 - **What a project shows:** `src/overview.rs`. **Requests:** `FromPage` in `messages.rs`, carried out in `server.rs`. **Protection:** `guard.rs` and `devices.rs`.
 
 ### Between client and daemon

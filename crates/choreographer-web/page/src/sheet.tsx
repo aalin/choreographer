@@ -2,12 +2,13 @@
 // `useSheet` once, and gives the frame to the component of its sheet, which draws a `Sheet`.
 
 import type { ComponentChildren } from "preact";
-import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
+import { useLayoutEffect, useRef, useState } from "preact/hooks";
 import { Disc } from "./disc";
+import { follow } from "./finger";
 import { useKeyboard } from "./keyboard";
-import { move } from "./motion";
+import { Movement } from "./motion";
 import { Notice } from "./notice";
-import { addressOf, goUpTo, type Route } from "./route";
+import { addressOf, goUpTo, mayMove, type Route } from "./route";
 import * as styles from "./sheet.module.css";
 import type { Status } from "./status";
 
@@ -40,8 +41,33 @@ export function useSheet(route: Route, above: Route, status: Status): [Route | u
   return [isOpen ? route : last, { isOpen, onLeave, onGone, status }];
 }
 
-/** How far the finger has to pull a sheet down to close it. */
-const FAR = 110;
+/** Pixels in one millisecond. A quicker finger closes the sheet, however short its way is. */
+const FLICK = 0.5;
+/** But not one that only trembles. */
+const SHORTEST = 16;
+/** A slow finger has to pull it down by this part of its height. */
+const FAR = 1 / 3;
+/** Beyond the lower end, so that it does not slow down before it is gone. */
+const GONE = 1.15;
+
+/** Whether a sheet closes when the finger leaves it. Both are pixels, down from where it was. */
+function closes(way: number, speed: number, height: number): boolean {
+  if (Math.abs(speed) > FLICK) return speed > 0 && way > SHORTEST;
+  return way > height * FAR;
+}
+
+const FIELDS = 'textarea, input:not([type="radio"], [type="checkbox"])';
+
+/** Whether a pull from here can only mean the sheet, and not its text or a list in it. */
+function isFree(from: Element, sheet: Element): boolean {
+  const { activeElement } = document;
+  if (activeElement?.matches(FIELDS) && sheet.contains(activeElement)) return false;
+  if (getSelection()?.isCollapsed === false) return false;
+  for (let one: Element | null = from; one && one !== sheet; one = one.parentElement) {
+    if (one.scrollTop > 0) return false;
+  }
+  return true;
+}
 
 type Props = {
   frame: Frame;
@@ -55,98 +81,89 @@ type Props = {
 
 export function Sheet({ frame, symbol, name, actions, children }: Props) {
   const { isOpen, onLeave, onGone, status } = frame;
-  const sheet = useRef<HTMLDialogElement>(null);
-  const isBeside = useRef(false);
+  const dialog = useRef<HTMLDialogElement>(null);
+  const shade = useRef<HTMLDivElement>(null);
+  const sheet = useRef<HTMLDivElement>(null);
+  const head = useRef<HTMLElement>(null);
+  /** From 0, open, to 1, below the page. */
+  const movement = useRef<Movement | undefined>(undefined);
   useKeyboard(sheet);
 
-  // The browser keeps the focus in it, and nobody can use what is behind.
-  useLayoutEffect(() => sheet.current!.showModal(), []);
-  useEffect(() => {
-    if (isOpen) return;
-    const element = sheet.current!;
-    let isBack = false;
-    const animations = element.getAnimations().map((animation) => animation.finished);
-    void Promise.allSettled(animations).then(() => {
-      if (isBack) return;
-      // This gives the focus back to what has opened it.
-      element.close();
-      onGone();
-    });
-    return () => {
-      // The user has opened it again meanwhile.
-      isBack = true;
-      element.style.transform = "";
-    };
+  useLayoutEffect(() => {
+    const element = dialog.current!;
+    if (isOpen) {
+      // The browser keeps the focus in it, and nobody can use what is behind.
+      if (!element.open) element.showModal();
+      movement.current ??= new Movement([
+        [sheet.current!, (at) => ({ transform: at === 0 ? "none" : `translateY(${at * 100}%)` })],
+        [shade.current!, (at) => ({ opacity: `${1 - at}` })],
+      ], mayMove() ? 1 : 0);
+      void movement.current.to(0);
+      return;
+    }
+    // This gives the focus back to what has opened it, and the next touch is for the page.
+    element.close();
+    if (!mayMove()) return onGone();
+    void movement.current!.to(GONE).then((hasArrived) => hasArrived && onGone());
   }, [isOpen]);
 
-  const isOutside = ({ clientX: x, clientY: y }: MouseEvent) => {
-    const { left, right, top } = sheet.current!.getBoundingClientRect();
-    return x < left || x > right || y < top;
-  };
+  // The finger calls the newest.
+  const leave = useRef(onLeave);
+  leave.current = onLeave;
+  useLayoutEffect(() => {
+    const element = sheet.current!;
+    const moving = movement.current!;
+    let from = 0;
+    let height = 1;
+    const stop = follow(element, {
+      axis: "y",
+      isOurs: (target, way, isMouse) => {
+        if (!dialog.current!.open) return false;
+        if (head.current!.contains(target)) return !isMouse || !target.closest("button");
+        return !isMouse && way > 0 && isFree(target, element);
+      },
+      onBegin: () => {
+        from = moving.now().at;
+        height = element.offsetHeight;
+      },
+      onMove: (way) => moving.put(from + way / height),
+      onEnd: (way, speed) => {
+        if (!closes(way + from * height, speed, height)) return void moving.to(0, speed / height);
+        void moving.to(GONE, speed / height);
+        leave.current();
+      },
+      onCancel: () => void moving.to(0),
+    });
+    return () => {
+      stop();
+      moving.put(1);
+    };
+  }, []);
+
   return (
     <dialog
-      ref={sheet}
-      class={`${styles.sheet} ${isOpen ? "" : styles.leaving}`}
+      ref={dialog}
+      class={`${styles.place} ${isOpen ? "" : styles.leaving}`}
       aria-label={name}
+      inert={!isOpen}
       // Esc, and the back gesture where it closes dialogs.
       onCancel={(event) => {
         event.preventDefault();
         onLeave();
       }}
-      // A browser may close it without asking.
-      onClose={onLeave}
-      // Also where it begins, because one can select a text and end beside the sheet.
-      onPointerDown={(event) => (isBeside.current = isOutside(event))}
-      onClick={(event) => isBeside.current && isOutside(event) && onLeave()}
+      // A browser may close it without asking. It can also be open again already.
+      onClose={(event) => !event.currentTarget.open && onLeave()}
     >
-      <Head sheet={sheet} onLeave={onLeave}>
-        <p class={styles.name}><Disc symbol={symbol} />{name}</p>
-      </Head>
-      <div class={styles.notice}><Notice status={status} /></div>
-      <div class={styles.content} tabIndex={-1} autofocus>{children}</div>
-      <div class={styles.actions}>{actions}</div>
+      <div ref={shade} class={styles.shade} onClick={onLeave} />
+      <div ref={sheet} class={styles.sheet}>
+        <header ref={head} class={styles.head}>
+          <p class={styles.name}><Disc symbol={symbol} />{name}</p>
+          <button class={styles.close} type="button" aria-label="Close" onClick={onLeave}>✕</button>
+        </header>
+        <div class={styles.notice}><Notice status={status} /></div>
+        <div class={styles.content} tabIndex={-1} autofocus>{children}</div>
+        <div class={styles.actions}>{actions}</div>
+      </div>
     </dialog>
-  );
-}
-
-/** The sheet can be pulled down here. */
-function Head({ sheet, onLeave, children }: {
-  sheet: { current: HTMLDialogElement | null };
-  onLeave: () => void;
-  children: ComponentChildren;
-}) {
-  const from = useRef<number | undefined>(undefined);
-  type Pull = PointerEvent & { currentTarget: HTMLElement };
-  const begin = (event: Pull) => {
-    if ((event.target as Element).closest("button")) return;
-    from.current = event.clientY;
-    event.currentTarget.setPointerCapture(event.pointerId);
-  };
-  const wayOf = (event: Pull) =>
-    from.current === undefined ? undefined : Math.max(0, event.clientY - from.current);
-  const pull = (event: Pull) => {
-    const way = wayOf(event);
-    if (way !== undefined) sheet.current!.style.transform = `translateY(${way}px)`;
-  };
-  const end = (event: Pull, canClose: boolean) => {
-    const way = wayOf(event);
-    from.current = undefined;
-    if (way === undefined) return;
-    if (canClose && way > FAR) return onLeave();
-    const { style } = sheet.current!;
-    move(sheet.current!, [{ transform: style.transform }, { transform: "none" }], 200);
-    style.transform = "";
-  };
-  return (
-    <header
-      class={styles.head}
-      onPointerDown={begin}
-      onPointerMove={pull}
-      onPointerUp={(event) => end(event, true)}
-      onPointerCancel={(event) => end(event, false)}
-    >
-      {children}
-      <button class={styles.close} type="button" aria-label="Close" onClick={onLeave}>✕</button>
-    </header>
   );
 }

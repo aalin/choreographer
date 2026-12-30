@@ -1,24 +1,38 @@
 import { PageLink } from "./links";
 import { useLive } from "./live";
-import { growFrom } from "./motion";
 import { Notice } from "./notice";
 import * as styles from "./projects.module.css";
+import { CardShape } from "./shapes";
 import * as states from "./states.module.css";
-import { COLORS, nameOf, STATES, stateOf, status } from "./status";
-import type { Project } from "./types";
+import { COLORS, isEmpty, nameOf, STATES, stateOf, status } from "./status";
+import type { Project, ProjectId } from "./types";
 
-export function Projects({ onNotPaired }: { onNotPaired: () => void }) {
-  const [connection, heard] = useLive(null, onNotPaired);
+/** The element in which the card of a project is. The project grows out of it. */
+export const cardOf = (project: ProjectId) => `project-${project}`;
+
+type Props = {
+  /** Otherwise a project is above it. It keeps its place for the way back. */
+  isShown: boolean;
+  onNotPaired: () => void;
+};
+
+export function Projects({ isShown, onNotPaired }: Props) {
+  const [connection, heard] = useLive(null, isShown, onNotPaired);
   const { projects } = heard;
   const now = status(connection, heard);
   const [kind, text] = now;
   return (
-    <main class={styles.page}>
+    <main class={styles.page} inert={!isShown}>
       <header class={styles.title}>
-        <h1>Projects</h1>
+        <div class={styles.line}>
+          <h1>Projects</h1>
+          {kind === "quiet" && <p class={COLORS.quiet}>{text}</p>}
+        </div>
         <Notice status={now} />
       </header>
-      {!projects && kind === "quiet" && <p class={`${styles.empty} ${COLORS.quiet}`}>{text}</p>}
+      {isEmpty(heard) && (
+        <div class={styles.list} aria-hidden="true"><CardShape /><CardShape /></div>
+      )}
       {projects?.length === 0 && (
         <p class={styles.empty}>No projects yet. Open one with Choreographer on your computer.</p>
       )}
@@ -33,8 +47,8 @@ export function Projects({ onNotPaired }: { onNotPaired: () => void }) {
 
 function ProjectItem({ project }: { project: Project }) {
   return (
-    <li>
-      <PageLink class={styles.project} to={{ project: project.id }} onOpen={growFrom}>
+    <li id={cardOf(project.id)}>
+      <PageLink class={styles.project} to={{ project: project.id }}>
         <h2>{nameOf(project)}</h2>
         <p class={`${styles.state} ${COLORS[STATES[project.state][0]]}`}>{stateOf(project)}</p>
         {/* Two projects can have the same name. */}

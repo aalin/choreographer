@@ -1,0 +1,38 @@
+// The shape of a page of which nothing is known yet. The words above it say that it connects.
+
+import * as styles from "./shapes.module.css";
+
+export function CardShape() {
+  return (
+    <div class={styles.card}>
+      <div class={styles.line} />
+      <div class={styles.line} />
+    </div>
+  );
+}
+
+export function TasksShape() {
+  return (
+    <div aria-hidden="true">
+      <ItemShape />
+      <div class={styles.plate} />
+      {[1, 2, 3, 4].map((key) => <ItemShape key={key} />)}
+    </div>
+  );
+}
+
+function ItemShape() {
+  return (
+    <div class={styles.item}>
+      <div class={styles.disc} />
+      <div>
+        <div class={styles.line} />
+        <div class={styles.line} />
+      </div>
+    </div>
+  );
+}
+
+export function NeedsShape() {
+  return <div class={`${styles.line} ${styles.needs}`} aria-hidden="true" />;
+}

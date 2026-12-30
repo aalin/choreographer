@@ -27,10 +27,38 @@ function current(): Route {
   return { project, question: { work: work ?? null, id } };
 }
 
+/** Whether the page was just loaded, or the browser has moved it with the back gesture. */
+let isInPlace = true;
+/** The browser takes a moment to go back, and a second tap would go one more. */
+let isGoingBack = false;
+
+/** Whether the last change of the route is shown with a movement. */
+export function mayMove(): boolean {
+  return !isInPlace;
+}
+
+/**
+ * A page that is opened with the address of something, such as from a link, gets what is above it in
+ * the history. So going back always leaves only one thing.
+ */
+function addAbove() {
+  const { project, question } = current();
+  if (project === undefined || history.state) return;
+  history.replaceState(null, "", addressOf({}));
+  history.pushState({ isFromAbove: true }, "", addressOf({ project }));
+  if (question) history.pushState({ isFromAbove: true }, "", addressOf({ project, question }));
+}
+
+addAbove();
+
 export function useRoute(): Route {
   const [route, setRoute] = useState(current);
   useEffect(() => {
-    const update = () => setRoute(current());
+    const update = (event: Event) => {
+      isInPlace = event instanceof PopStateEvent && event.hasUAVisualTransition;
+      isGoingBack = false;
+      setRoute(current());
+    };
     addEventListener("popstate", update);
     addEventListener(CHANGED, update);
     return () => {
@@ -58,7 +86,11 @@ export function goTo(route: Route) {
 /** Leaves what is shown now for what is above it. */
 export function goUpTo(route: Route) {
   // Otherwise the back gesture would lead here again.
-  if (history.state?.isFromAbove) return history.back();
+  if (history.state?.isFromAbove) {
+    if (!isGoingBack) history.back();
+    isGoingBack = true;
+    return;
+  }
   history.replaceState(null, "", addressOf(route));
   dispatchEvent(new Event(CHANGED));
 }

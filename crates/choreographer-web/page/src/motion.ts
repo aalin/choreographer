@@ -1,27 +1,98 @@
-// Movements that need a script. All others are animations in the styles, and `base.css` ends those
-// at once for people who want no movement.
+// Movements that a finger can take over at any time, and that go on with its speed. All others are
+// animations in the styles. Only `transform` and `opacity` change, so that they stay smooth.
 
-const EASE = "cubic-bezier(0.22, 0.9, 0.24, 1)";
+/** How fast it gets there, in one millisecond. It never swings beyond its goal. */
+const PULL = 0.02;
+const FRAME = 1000 / 60;
+const LONGEST = 1_500;
+/** Nobody sees a smaller part of the way. */
+const SMALLEST = 0.0005;
 
-export function move(element: Element, frames: Keyframe[], duration: number) {
-  if (matchMedia("(prefers-reduced-motion: reduce)").matches) return;
-  element.animate(frames, { duration, easing: EASE });
+export type Look = { transform?: string; opacity?: string };
+
+/** An element, and how it looks at each place on the way. */
+export type Part = [element: HTMLElement, look: (at: number) => Look];
+
+type Place = { at: number; speed: number };
+
+/** Where something is on a way from 0 to `end`, such as a sheet from open to closed. */
+export class Movement {
+  private running?: { animations: Animation[]; path: (time: number) => Place; stop: () => void };
+
+  constructor(
+    private readonly parts: Part[],
+    private at: number,
+    private readonly end = 1,
+  ) {
+    this.put(at);
+  }
+
+  /** Also while it moves. The speed is for one millisecond. */
+  now(): Place {
+    if (!this.running) return { at: this.at, speed: 0 };
+    const { animations, path } = this.running;
+    const { at, speed } = path(Number(animations[0]?.currentTime ?? 0));
+    return { at: this.limit(at), speed };
+  }
+
+  /** Puts it somewhere at once, such as below the finger. */
+  put(at: number) {
+    this.running?.stop();
+    this.at = this.limit(at);
+    for (const [element, look] of this.parts) Object.assign(element.style, look(this.at));
+  }
+
+  /**
+   * Lets it move on to `goal` with the speed that it has, or that the finger had. A goal beyond the
+   * end makes it leave without slowing down there. Returns whether it arrived: something else can
+   * take it over on the way.
+   */
+  to(goal: number, speed = this.now().speed): Promise<boolean> {
+    const from = this.now().at;
+    const end = this.limit(goal);
+    this.put(end);
+    if (from === end || matchMedia("(prefers-reduced-motion: reduce)").matches) {
+      return Promise.resolve(true);
+    }
+    const path = spring(from, speed, goal);
+    const places = [from];
+    for (let time = FRAME; time < LONGEST; time += FRAME) {
+      const at = this.limit(path(time).at);
+      const left = (end - at) * Math.sign(end - from);
+      if (left < SMALLEST) break;
+      places.push(at);
+    }
+    places.push(end);
+    const duration = (places.length - 1) * FRAME;
+    const animations = this.parts.map(([element, look]) =>
+      element.animate(places.map((at) => look(at) as Keyframe), duration),
+    );
+    return new Promise((resolve) => {
+      const finish = (hasArrived: boolean) => {
+        if (this.running !== running) return;
+        this.running = undefined;
+        for (const animation of animations) animation.cancel();
+        resolve(hasArrived);
+      };
+      const running = { animations, path, stop: () => finish(false) };
+      this.running = running;
+      for (const animation of animations) animation.finished.catch(() => {});
+      animations[0]?.finished.then(() => finish(true), () => {});
+    });
+  }
+
+  private limit(at: number): number {
+    return Math.min(this.end, Math.max(0, at));
+  }
 }
 
-let tapped: DOMRect | undefined;
-
-/** The next page grows out of this element. */
-export function growFrom(element: Element) {
-  tapped = element.getBoundingClientRect();
-}
-
-/** Lets a page grow out of what was tapped, if something was. */
-export function grow(page: Element) {
-  if (!tapped) return;
-  const from = tapped;
-  const to = page.getBoundingClientRect();
-  tapped = undefined;
-  const sides = [from.top - to.top, to.right - from.right, to.bottom - from.bottom, from.left - to.left];
-  const inset = sides.map((side) => `${Math.max(0, side)}px`).join(" ");
-  move(page, [{ clipPath: `inset(${inset} round 22px)` }, { clipPath: "inset(0 0 0 0 round 0)" }], 380);
+/** Where something is after a time that a spring pulls to `goal`, without swinging. */
+function spring(from: number, speed: number, goal: number): (time: number) => Place {
+  const way = from - goal;
+  const push = speed + PULL * way;
+  return (time) => {
+    const rest = Math.exp(-PULL * time);
+    const left = way + push * time;
+    return { at: goal + left * rest, speed: (push - PULL * left) * rest };
+  };
 }

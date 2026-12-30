@@ -11,7 +11,7 @@ export function Notice({ status: [kind, text] }: { status: Status }) {
       {isShown && (
         <p class={`${styles.notice} ${kind === "bad" ? styles.bad : ""}`}>
           <Disc symbol={kind === "bad" ? "✗" : "!"} />
-          <span>{text}</span>
+          <span class="can-select">{text}</span>
         </p>
       )}
     </div>
