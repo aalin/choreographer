@@ -11,6 +11,7 @@ use crate::idea;
 use crate::images::{self, Attached};
 use crate::instructions::Looked;
 use crate::pause::one_line;
+use crate::peer::Peer;
 use crate::planner::HANDS_OVER;
 use crate::process::{self, Process};
 use crate::repository;
@@ -283,6 +284,7 @@ impl Server {
     }
 
     fn serve(&self, mut stream: UnixStream) -> Result<()> {
+        let mut peer = Peer::of(&stream);
         stream.set_read_timeout(Some(GREETING_TIMEOUT))?;
         stream.set_write_timeout(Some(WRITE_TIMEOUT))?;
         let mut lines = BufReader::new(stream.try_clone()?).lines();
@@ -304,7 +306,14 @@ impl Server {
         let connection = self.state().connect(stream);
         let result = lines.try_for_each(|line| {
             let request: Request = parse(&line?)?;
-            self.handle(connection, request);
+            match self.check_sender(&mut peer, &request.command) {
+                Ok(()) => self.handle(connection, request),
+                Err(Error(message)) => {
+                    let (id, result) = (request.id, Reply::Error { message });
+                    let answer = ServerMessage::Response { id, result };
+                    self.state().send(connection, answer);
+                }
+            }
             Ok(())
         });
         self.state().disconnect(connection);

@@ -57,7 +57,7 @@ A new kind of change to the plan is an `Edit` in the core's `graph.rs`, which al
 ### Daemon (`crates/choreographer-daemon/src`)
 
 - **What agents are told:** `WORKER`, `PLANNER`, `REVIEWER` and `COMPARER` in `agent.rs`. The message of a single run is made by `prompt` and `review_prompt` in `runs.rs`, and by `prepare_turn` in `planner.rs`.
-- **How agents are started and their output is read:** `agent/claude.rs` and `agent/codex.rs`, with what they share in `agent.rs`. `supervise.rs` watches a run, with limits and stopping. `process.rs` finds and ends its processes.
+- **How agents are started and their output is read:** `agent/claude.rs` and `agent/codex.rs`, with what they share in `agent.rs`. `supervise.rs` watches a run, with limits and stopping. `process.rs` finds and ends its processes, and `peer.rs` refuses commands that they send.
 - **Runs:** `runs.rs` works, checks, reviews and merges. `start_next` and `start_merge` in `server.rs` start them. The core's `assignment.rs` decides what follows (`after_run`, `after_review`, `after_merge`), and its `scheduler.rs` what starts next. `reuse.rs` picks earlier sessions.
 - **Groups of tasks** (one worker, one assignment): `Group` and `Graph::together` in the core's `graph.rs`. `assign`, `set_results` and `reopen_undone` in `store/plan.rs`.
 - **Messages to workers:** `steer.rs`.
@@ -65,7 +65,7 @@ A new kind of change to the plan is an `Edit` in the core's `graph.rs`, which al
 - **Git:** `worktree.rs` (worktrees, diffs, merging), `commits.rs` (messages), `promote.rs` (from the integration branch to main).
 - **Database:** `store.rs` and `store/`. For a change of the schema, add an entry at the end of `MIGRATIONS`. Never change an existing one.
 - **Settings:** `GlobalConfig` and `ProjectConfig` in `config.rs`. What the TUI needs of them goes through `ClientSettings` in `protocol.rs`. README, "Settings", lists all of them.
-- **Tokens and steps of runs:** `tokens.rs` reads them, `store/usage.rs` finds what each run used, and `context.rs` what fills the context.
+- **Tokens and steps of runs:** `tokens.rs`, `store/usage.rs` (each run), `context.rs` (what fills the context).
 - **Turns for heavy commands:** `turns.rs`.
 
 ## Rules

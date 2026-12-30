@@ -253,6 +253,19 @@ Good places to start reading:
   - *Problems never stop work.* Without the files, a command runs at once and says why. If `choreographer` is missing, the links lead nowhere and the shell finds the real program.
 - **No general "executor" layer in advance.** The worktree code stays in one module, `worktree.rs`. A second environment, such as a container, can shape the interface when we add it.
 
+## Commands of agents
+
+An agent that has left its sandbox can connect to the socket of the daemon like the TUI does. It could then approve its own work or allow commands. So the daemon finds out which process has connected (`peer.rs`), and what belongs to a run may only use the tools of that run.
+
+- **A process belongs to a run in two ways**: the process of the run is the process itself or one of its ancestors, or its environment has the mark of a run of this daemon. The mark finds what has detached. It also tells daemons with different homes apart, so a worker can test a daemon of its own.
+- **A token only counts from its own run**, so a worker cannot use the one of a reviewer. If no run is found for a process, a valid token is enough, because a real tool call must not fail for that reason.
+- **Everything else is refused and logged**, with the process, the run and the name of the command. The contents are not logged, because they can have a token.
+- **An unknown sender is refused while agents run**, except for tool calls. This is a process that has already ended, or one that the system does not name.
+- **If `ps` does not work, commands are allowed**, with a warning in the log. You must always be able to stop agents.
+- **The daemon looks once per connection**, at the first command while something runs, because `ps` is slow. The TUI and the web server keep their connections. The state is not locked meanwhile.
+
+This stops an agent that takes the direct way, not one that hides. Agents run as the same user as you. So one can still detach and clear its environment, let another program connect for it, or change `web.json` and the database. macOS also hides the environment of its own programs, so the mark does not find those that have detached. Only real separation, such as containers, prevents all this.
+
 ## The web page
 
 `choreographer web` is one more client of the daemon. `crates/choreographer-web` has the server and, in `page/`, the page in TypeScript with Preact.
@@ -275,7 +288,7 @@ Whoever reaches the page can control agents on your computer, so every request p
 - **Each device needs its secret**, which it gets for a code from the terminal. This is what keeps out programs on the same computer, which can invent all headers. Only a hash is stored, in `web.json`.
 - **The secret is in `localStorage`, not in a cookie.** Browsers send a cookie to all ports of a host, so the test server of a worker would get it. A script in the page could read it, which the strict Content Security Policy prevents, and texts are never inserted as HTML.
 
-It does not protect against an agent that has left its sandbox, because it runs as the same user. Such an agent can send commands to the socket of the daemon or change `web.json`. It could also listen on the port while the server does not run.
+It does not protect against an agent that has left its sandbox, because it runs as the same user. The daemon refuses commands that such an agent sends to its socket, within the limits described in "Commands of agents". But the agent can change `web.json`. It could also listen on the port while the server does not run.
 
 ## Not built yet
 

@@ -21,13 +21,13 @@ pub struct Process {
     pub started: String,
 }
 
-struct Row {
-    process: Process,
-    parent: i32,
+pub(crate) struct Row {
+    pub(crate) process: Process,
+    pub(crate) parent: i32,
 }
 
 /// All processes that are alive.
-fn table() -> Result<Vec<Row>> {
+pub(crate) fn table() -> Result<Vec<Row>> {
     list(&["-ax"])
 }
 
@@ -114,6 +114,20 @@ pub fn marked(mark: &str) -> Result<Vec<Process>> {
         .filter_map(|line| line.split_whitespace().next()?.parse().ok())
         .collect();
     Ok(only(pids)?.into_iter().map(|row| row.process).collect())
+}
+
+/// The command of a process, followed by its environment if the system shows it. Empty if the
+/// process has ended.
+pub(crate) fn environment(pid: i32) -> Result<String> {
+    // Linux only knows this option without a dash.
+    let show = if cfg!(target_os = "linux") {
+        "eww"
+    } else {
+        "-Eww"
+    };
+    let pid = pid.to_string();
+    let output = start::output(Command::new("ps").args([show, "-p", &pid, "-o", "command="]))?;
+    Ok(String::from_utf8_lossy(&output.stdout).into_owned())
 }
 
 /// Gives the agent up to `grace` to end its turn, and then terminates everything it left.
