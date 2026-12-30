@@ -7,6 +7,7 @@ mod commits;
 pub mod config;
 mod history;
 mod images;
+mod instructions;
 mod planner;
 pub mod process;
 pub mod promote;

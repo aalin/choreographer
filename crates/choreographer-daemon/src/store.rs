@@ -357,6 +357,10 @@ const MIGRATIONS: &[&str] = &[
     -- Whether the output of the run was searched for them. Then it was for its tokens, too.
     ALTER TABLE runs ADD COLUMN has_steps INTEGER NOT NULL DEFAULT 0;
 ",
+    "
+    -- The user has answered the hint that there are no instructions for agents.
+    ALTER TABLE projects ADD COLUMN has_ended_hint INTEGER NOT NULL DEFAULT 0;
+",
 ];
 
 const ALREADY_ANSWERED: &str = "this question was already answered";
@@ -374,6 +378,8 @@ pub struct StoredProject {
     pub intent: Intent,
     /// The commands from `choreographer.toml` that the user has agreed to run.
     pub trusted_commands: Vec<String>,
+    /// Never show again that there are no instructions for agents.
+    pub has_ended_hint: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -504,6 +510,11 @@ impl Store {
         let sql = "UPDATE projects SET trusted_commands = ?2 WHERE id = ?1";
         self.db.execute(sql, params![id.0, list])?;
         Ok(())
+    }
+
+    /// The user does not want to see again that there are no instructions for agents.
+    pub fn end_hint(&mut self, id: ProjectId) -> Result<()> {
+        end_hint(&self.db, id)
     }
 
     /// Changes the path of a project whose directory was moved.
@@ -1099,6 +1110,12 @@ fn migrate(db: &mut Connection, migrations: &[&str]) -> Result<()> {
     Ok(())
 }
 
+fn end_hint(db: &Connection, id: ProjectId) -> Result<()> {
+    let sql = "UPDATE projects SET has_ended_hint = 1 WHERE id = ?1";
+    db.execute(sql, [id.0])?;
+    Ok(())
+}
+
 fn read_project(row: &Row<'_>) -> rusqlite::Result<StoredProject> {
     let intent: String = row.get("intent")?;
     let commands: String = row.get("trusted_commands")?;
@@ -1108,6 +1125,7 @@ fn read_project(row: &Row<'_>) -> rusqlite::Result<StoredProject> {
         intent: Intent::parse(&intent).expect("the schema only allows known intents"),
         // Unreadable trust means no trust.
         trusted_commands: serde_json::from_str(&commands).unwrap_or_default(),
+        has_ended_hint: row.get("has_ended_hint")?,
     })
 }
 

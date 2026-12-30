@@ -115,6 +115,9 @@ pub struct Project {
     /// Merged work that the main branch does not have yet, if there is any.
     #[serde(default)]
     pub ready_for_main: Option<Box<ReadyForMain>>,
+    /// The merged files have no instructions for agents, and the user has not answered the hint.
+    #[serde(default)]
+    pub lacks_instructions: bool,
 }
 
 /// What a promote would bring into the main branch.

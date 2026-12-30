@@ -1,6 +1,6 @@
 //! The planner of a project: its session, and the messages from and to it.
 
-use super::{ALREADY_ANSWERED, Owner, RunId, Store, asking, now, plan};
+use super::{ALREADY_ANSWERED, Owner, RunId, Store, asking, end_hint, now, plan};
 use crate::config::Provider;
 use crate::{Error, Result};
 use choreographer_core::assignment::{AssignmentId, RunEnd};
@@ -71,6 +71,15 @@ impl Store {
         transaction.execute(sql, params![message.id, json])?;
         transaction.commit()?;
         message.images = images.to_vec();
+        Ok(message)
+    }
+
+    /// Adds the user's request for instructions, and ends the hint about them with it.
+    pub fn ask_for_instructions(&mut self, project: ProjectId, text: &str) -> Result<ChatMessage> {
+        let transaction = self.db.transaction()?;
+        let message = add(&transaction, project, Speaker::User, text)?;
+        end_hint(&transaction, project)?;
+        transaction.commit()?;
         Ok(message)
     }
 

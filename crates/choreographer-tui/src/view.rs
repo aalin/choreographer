@@ -12,6 +12,7 @@ mod glide;
 mod graph;
 mod help;
 mod idle;
+mod instructions;
 mod model;
 mod models;
 pub mod output;
@@ -126,11 +127,22 @@ fn draw_screen(frame: &mut Frame<'_>, app: &App) {
     } else {
         notes(app)
     };
-    let [header, needs, notices, now, panes, unsent, line, footer] = Layout::vertical([
+    let [
+        header,
+        needs,
+        notices,
+        now,
+        hint,
+        panes,
+        unsent,
+        line,
+        footer,
+    ] = Layout::vertical([
         Constraint::Length(1),
         Constraint::Length(status.needs.height()),
         Constraint::Length(status.notice_height),
         Constraint::Length(status.now.height()),
+        Constraint::Length(instructions::height(app, frame.area())),
         Constraint::Fill(1),
         Constraint::Length(notes.len() as u16),
         Constraint::Length(message_height),
@@ -140,6 +152,7 @@ fn draw_screen(frame: &mut Frame<'_>, app: &App) {
 
     status::draw_header(frame, app, header);
     status::draw_status(frame, app, &status, [needs, notices, now]);
+    instructions::draw(frame, app, hint);
     if app.board.is_open() {
         board::draw_board(frame, app, panes);
     } else if app.spent.is_open() {

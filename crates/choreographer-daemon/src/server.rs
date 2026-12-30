@@ -7,6 +7,7 @@ use crate::adapted;
 use crate::agent::{AgentEvent, Reader, Role};
 use crate::config::{GlobalConfig, LastValid, ProjectConfig, ProjectConfigs, Provider};
 use crate::images::{self, Attached};
+use crate::instructions::Looked;
 use crate::planner::HANDS_OVER;
 use crate::process::{self, Process};
 use crate::repository;
@@ -84,6 +85,7 @@ pub fn run(paths: &Paths) -> Result<()> {
         last_starts: HashMap::new(),
         announced: HashMap::new(),
         merged: HashMap::new(),
+        instructions: HashMap::new(),
         closing: false,
         global: LastValid::new(global),
         projects: ProjectConfigs::default(),
@@ -220,6 +222,8 @@ pub(crate) struct State {
     announced: HashMap<ProjectId, Project>,
     /// What waits for the main branch, and the branches for which this was found out.
     pub(crate) merged: HashMap<ProjectId, (Branches, Option<ReadyForMain>)>,
+    /// Whether the merged files have instructions for agents.
+    pub(crate) instructions: HashMap<ProjectId, Looked>,
     /// The daemon is about to end, so nothing may start.
     pub(crate) closing: bool,
     /// Runs that go on keep a copy of what they need, so a change applies to new ones.
@@ -503,6 +507,14 @@ impl State {
                 let images = self.keep_images(project.id, &images)?;
                 let message = self.store.tell(project.id, text, &images)?;
                 self.publish(project.id, Event::Chat { message });
+                Ok(Reply::Done)
+            }
+            Command::AskForInstructions { path } => {
+                self.ask_for_instructions(&path)?;
+                Ok(Reply::Done)
+            }
+            Command::DismissInstructions { path } => {
+                self.dismiss_instructions(&path)?;
                 Ok(Reply::Done)
             }
             Command::AnswerPlanner {
@@ -860,6 +872,7 @@ impl State {
                 .merged
                 .get(&project.id)
                 .and_then(|(_, ready)| ready.clone().map(Box::new)),
+            lacks_instructions: self.lacks_instructions(project),
         })
     }
 
@@ -1713,6 +1726,7 @@ pub(crate) mod tests {
             last_starts: HashMap::new(),
             announced: HashMap::new(),
             merged: HashMap::new(),
+            instructions: HashMap::new(),
             closing: false,
             global: LastValid::new(GlobalConfig::default()),
             projects: ProjectConfigs::default(),

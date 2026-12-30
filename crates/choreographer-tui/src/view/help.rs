@@ -50,6 +50,10 @@ const SCREEN: (&str, &[(&str, &str)]) = (
             "merged work that your main branch does not have yet. Click it, or press P",
         ),
         (
+            "No AGENTS.md",
+            "agents have no description of the project. The planner can propose a task that writes one",
+        ),
+        (
             "+2 more",
             "click to see the others. The list of tasks has them, too",
         ),
@@ -249,6 +253,11 @@ const KEYS: [(&str, &[(&str, &str)]); 12] = [
                 "list the merged work that is not in your main branch yet. P again promotes it, \
                  after a question. Nothing is pushed. `choreographer promote` does the same in a \
                  shell",
+            ),
+            (
+                "A, D",
+                "while the top says that there is no AGENTS.md: A asks the planner to propose a task \
+                 that writes one, and D never shows this again for the project",
             ),
             (
                 "L",

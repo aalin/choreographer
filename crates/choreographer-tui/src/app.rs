@@ -5,6 +5,7 @@ pub mod decision;
 pub mod dragging;
 pub mod finding;
 pub mod images;
+pub mod instructions;
 pub mod linked;
 pub mod models;
 pub mod place;
@@ -752,6 +753,9 @@ impl App {
             return Vec::new();
         }
         if let Some(actions) = self.link_key(key) {
+            return actions;
+        }
+        if let Some(actions) = self.instructions_key(key) {
             return actions;
         }
         if let Some(actions) = self.choice_key(key) {
@@ -2878,6 +2882,7 @@ pub mod tests {
             mistakes: Vec::new(),
             untrusted: Vec::new(),
             ready_for_main: None,
+            lacks_instructions: false,
         }
     }
 

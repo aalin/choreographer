@@ -70,6 +70,7 @@ choreographer
 - `q` leaves. Work that has started finishes in the background, but nothing new starts until you come back.
 - Merged work stays on the branch `choreographer/integration` until you promote it. The first line shows how much waits, such as **5 tasks ready for main**. `P`, or a click there, lists these tasks and the number of commits, and `enter` or a click opens one. `P` again, or the button **Promote**, asks once and then moves your main branch forward by exactly these commits. If that is not possible, for example because of changes that you have not committed, the list says why and what to do, and nothing is changed.
 - `choreographer promote` does the same in a shell, with everything that is merged. Nothing else touches your branches, and nothing is ever pushed.
+- If the merged files have no `AGENTS.md`, a line at the top says so, because agents then have to explore the code for each task. `A`, or **ask the planner**, sends the planner a message that asks for a task to write a short one. You decide about its proposal as usual. `D`, or **never show**, only removes the line. Both end it for good in this project. For Claude, a `CLAUDE.md` or `.claude/CLAUDE.md` is enough. Codex does not read these. The line is not there if the project has fewer than 10 files, if the window is small, or while something below NEEDS YOU has to be read first.
 
 `choreographer --help` lists the other commands. To plan from another Claude Code or Codex session, see [docs/mcp.md](docs/mcp.md).
 

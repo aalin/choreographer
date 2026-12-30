@@ -848,6 +848,7 @@ impl Server {
             None => None,
         };
         let integrated = worktree::tip(path, INTEGRATION)?;
+        self.look_for_instructions(project, integrated.as_deref());
         // Without an integration branch, the next work starts from the newest commit anyway.
         if let (Some(main), Some(commit), Some(integrated)) = (&main, &on_main, &integrated)
             && !worktree::is_ancestor(path, commit, integrated)?
