@@ -22,8 +22,10 @@ use ratatui::style::{Style, Stylize};
 use ratatui::text::{Line, Span};
 use ratatui::widgets::Paragraph;
 
-/// Below this height, each row has a single line.
+/// From this height, there are two lines for decisions and two for agents.
 const TALL: u16 = 30;
+/// Below this height, the panes need the line for the note.
+const LOW: u16 = 24;
 /// The space for each running agent. It does not depend on the text, which changes all the time.
 const AGENT_WIDTH: usize = 60;
 /// Reports about limits come during turns. Later they say how old they are.
@@ -42,6 +44,8 @@ struct Item {
 
 /// A name, and items next to it.
 pub struct Labelled {
+    /// The lines that it takes, also if some stay empty.
+    pub height: u16,
     label: String,
     items: Vec<Item>,
     packed: Packed,
@@ -51,9 +55,14 @@ pub struct Labelled {
     note: Option<(String, String)>,
 }
 
-impl Labelled {
-    pub fn height(&self) -> u16 {
-        (self.packed.lines.max(self.empty.len()) + usize::from(self.note.is_some())) as u16
+/// The lines for decisions, for agents, and for the note below the agents. They depend only on the
+/// height of the screen. If they followed what is in the rows, the panes would move while the user
+/// reads or is about to click.
+fn heights(screen: u16) -> [usize; 3] {
+    match screen {
+        TALL.. => [2, 2, 1],
+        LOW.. => [1, 1, 1],
+        _ => [1, 1, 0],
     }
 }
 
@@ -69,7 +78,7 @@ pub struct Status {
 impl Status {
     pub fn new(app: &App, screen: Rect) -> Self {
         let width = screen.width as usize;
-        let lines = if screen.height >= TALL { 2 } else { 1 };
+        let [decisions, agents, note] = heights(screen.height);
         // Long lists must not push everything else away.
         let most = (screen.height / 2).max(2);
         let mut notice_width = screen.width.saturating_sub(2);
@@ -84,8 +93,8 @@ impl Status {
             count => (count + 1).min(most),
         };
         Self {
-            needs: needs(app, width, lines),
-            now: now(app, width, lines),
+            needs: needs(app, width, decisions),
+            now: now(app, width, agents, note),
             notices,
             notice_width,
             notice_height,
@@ -142,6 +151,7 @@ fn needs(app: &App, width: usize, lines: usize) -> Labelled {
     let room = width.saturating_sub(label.len());
     let packed = pack(&widths, room, lines, &app.needs_pages);
     Labelled {
+        height: lines as u16,
         label,
         items,
         packed,
@@ -150,7 +160,7 @@ fn needs(app: &App, width: usize, lines: usize) -> Labelled {
     }
 }
 
-fn now(app: &App, width: usize, lines: usize) -> Labelled {
+fn now(app: &App, width: usize, lines: usize, note: usize) -> Labelled {
     const LABEL: &str = " NOW ";
     let room = width.saturating_sub(LABEL.len());
     let is_connected = app.connection == Connection::Connected;
@@ -184,16 +194,18 @@ fn now(app: &App, width: usize, lines: usize) -> Labelled {
         "Unknown without the daemon.".into()
     };
     let mut empty = wrap(&reason, room);
-    if empty.len() > lines {
-        let rest = empty.split_off(lines - 1).concat();
+    let height = lines + note;
+    if empty.len() > height {
+        let rest = empty.split_off(height - 1).concat();
         empty.push(sentence::fit(&rest, room));
     }
     Labelled {
+        height: height as u16,
         label: LABEL.into(),
         packed: pack(&vec![AGENT_WIDTH; items.len()], room, lines, &app.now_pages),
         empty: if items.is_empty() { empty } else { Vec::new() },
         // If nothing runs, the text above says why.
-        note: idle::free_workers(app).filter(|_| !items.is_empty()),
+        note: idle::free_workers(app).filter(|_| note > 0 && !items.is_empty()),
         items,
     }
 }
@@ -614,6 +626,40 @@ mod tests {
         lines.skip(1).take_while(|line| !is_pane(line)).collect()
     }
 
+    /// How many rows there are from `NEEDS YOU` to the panes, and where `NOW` begins.
+    fn places((_, height): (u16, u16)) -> (usize, usize) {
+        match height {
+            30.. => (5, 2),
+            24.. => (3, 1),
+            _ => (2, 1),
+        }
+    }
+
+    #[test]
+    fn the_panes_stay_where_they_are() {
+        use AssignmentState::{Failed, InReview, NeedsInput};
+        let many = [NeedsInput, InReview, InReview, InReview, Failed, Failed];
+        let apps = [
+            opened(ProjectState::Active, &[]),
+            planned_work(&[NeedsInput]),
+            planned_work(&many),
+            busy(),
+        ];
+        for size in SIZES {
+            let (count, now) = places(size);
+            for app in &apps {
+                let top = top(app, size);
+                assert_eq!(top.len(), count, "{top:?}");
+                assert!(top[now].starts_with(" NOW "), "{top:?}");
+            }
+            // The row is one block, also where it is empty.
+            let cells = cells(&apps[1], size.0, size.1);
+            for row in &cells[1..=now] {
+                assert_eq!(row.last().unwrap().bg, theme::NEEDS_YOU_ROW);
+            }
+        }
+    }
+
     #[test]
     fn nothing_waits_and_nothing_runs() {
         for size in SIZES {
@@ -624,10 +670,9 @@ mod tests {
                 "{top:?}"
             );
             assert!(
-                top[1].starts_with(" NOW Nothing runs: there is "),
+                top[places(size).1].starts_with(" NOW Nothing runs: there is "),
                 "{top:?}"
             );
-            assert!(top.len() <= 3, "{top:?}");
         }
     }
 
@@ -644,7 +689,8 @@ mod tests {
             }
             let top = top(&app(), size);
             assert!(top[0].starts_with(" NEEDS YOU 1  ?"), "{top:?}");
-            assert!(top[1].contains("everything waits for "), "{top:?}");
+            let now = &top[places(size).1];
+            assert!(now.contains("everything waits for "), "{top:?}");
         }
     }
 
@@ -663,7 +709,7 @@ mod tests {
             for _ in 0..states.len() {
                 let top = top(&app, size);
                 assert!(top[0].starts_with(" NEEDS YOU 7 "), "{top:?}");
-                assert!(size.1 >= TALL || top.len() == 2, "{top:?}");
+                assert_eq!(top.len(), places(size).0, "{top:?}");
                 for id in 11..18 {
                     if top.iter().any(|line| line.contains(&format!(": {id} "))) {
                         reached.insert(id);
@@ -743,7 +789,7 @@ mod tests {
                     .iter()
                     .position(|line| line.starts_with(" NOW "))
                     .unwrap();
-                assert!(top.len() <= 3, "{top:?}");
+                assert_eq!(top.len(), places(size).0, "{top:?}");
                 let rows = top[row..].join(" ");
                 for name in ["Task 1 w", "Task 2 r", "Task 3 m", "Planner:"] {
                     if rows.contains(name) {
@@ -814,9 +860,9 @@ mod tests {
         }
         let mut app = busy();
         let rows = cells(&app, 200, 60);
-        let line: Vec<_> = rows[2].iter().map(|cell| cell.symbol()).collect();
+        let line: Vec<_> = rows[3].iter().map(|cell| cell.symbol()).collect();
         let column = line.windows(4).position(|w| w == ["P", "l", "a", "n"]);
-        click_at(&mut app, column.unwrap() as u16, 2);
+        click_at(&mut app, column.unwrap() as u16, 3);
         assert_eq!(app.panes.focused(), Pane::Planner);
     }
 

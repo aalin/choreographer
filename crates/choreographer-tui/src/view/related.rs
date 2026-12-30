@@ -509,7 +509,7 @@ mod tests {
         let size = (120, 40);
         open(&mut app, 4);
         assert!(!sized(&app, 120, 40).contains("Back to"));
-        app.details_scroll.set(36);
+        app.details_scroll.set(39);
         click_row(&mut app, size, needs(3));
         assert_eq!((selected(&app), app.details_scroll.get()), (3, 0));
         sized(&app, 120, 40);
@@ -530,7 +530,7 @@ mod tests {
         button(&app, size, " backspace Back to 4 ");
         key(&mut app, KeyCode::Backspace);
         sized(&app, 120, 40);
-        assert_eq!((selected(&app), app.details_scroll.get()), (4, 36));
+        assert_eq!((selected(&app), app.details_scroll.get()), (4, 39));
         assert_eq!(app.way_back(), None);
         key(&mut app, KeyCode::Backspace);
         assert_eq!(selected(&app), 4);

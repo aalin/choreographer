@@ -454,7 +454,8 @@ mod tests {
         for (width, height) in [(200, 60), (120, 40), (80, 24), (60, 20)] {
             let shown = sized(&app, width, height);
             let text = "1 worker free: task 2 waits for task 1";
-            assert!(shown.contains(text), "{shown}");
+            // Below 24 lines, the panes need the room.
+            assert_eq!(shown.contains(text), height >= 24, "{shown}");
             assert!(shown.contains("Task 1 worker"), "{shown}");
         }
     }
