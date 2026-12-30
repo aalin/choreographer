@@ -1,6 +1,6 @@
 //! A question: at the end of the output of the worker that asks, for itself if the planner asks, and as the list in which the user answers.
 
-use super::choice::{Setting, arrange, draw, option_lines};
+use super::choice::{Setting, arrange, draw, option_lines, recommendation};
 use super::{decision, style, with_bar, wrap_lines};
 use crate::app::App;
 use crate::app::choosing::{Asked, Kept, topics};
@@ -54,7 +54,7 @@ pub fn text_lines(
             lines.extend(option_lines(&app.markdown, lead, option, width));
         }
         if let Some(note) = &topic.note {
-            lines.extend(app.markdown.format(note, width).to_vec());
+            lines.extend(recommendation(&app.markdown, note, width));
         }
     }
     lines
@@ -80,7 +80,7 @@ pub fn fits(app: &App, kept: &Kept, area: Rect) -> bool {
         ..setting(app, kept)
     };
     let width = super::from_edge(area).width + 1;
-    arrange(&setting, &kept.choice, width).height() <= area.height.into()
+    arrange(&setting, &kept.choice, width).close() <= area.height.into()
 }
 
 /// Draws the list at the top of a pane, and returns what is left below it.
@@ -92,7 +92,7 @@ pub fn draw_list(frame: &mut Frame<'_>, app: &App, kept: &Kept, area: Rect) -> R
     let wide = Rect::new(wide.x, wide.y, wide.width + 1, wide.height);
     let wide = wide.intersection(frame.area());
     let arranged = arrange(&setting, &kept.choice, wide.width);
-    let needed = arranged.height().min(area.height.into()) as u16;
+    let needed = arranged.height_in(area.height.into()) as u16;
     // The user compares the approach with its questions. The list can scroll.
     let needed = match is_approach && area.height >= 3 * LEFT {
         true => needed.min(area.height - LEFT),

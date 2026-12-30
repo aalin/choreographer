@@ -2,7 +2,7 @@
 
 use super::decision::Decided;
 use super::{Action, App, View, approach, page, scroll};
-use crate::choice::{Choice, Item, Mark, Outcome, Spot, Topic, Writing};
+use crate::choice::{Adviser, Choice, Item, Mark, Outcome, Spot, Topic, Writing};
 use crate::form::Purpose;
 use crate::mouse::{Area, Target};
 use crate::panes::Pane;
@@ -91,9 +91,9 @@ impl Choices {
 /// because it has seen the one of the worker.
 pub fn topics(asked: Asked, question: &Question) -> Vec<Topic> {
     let asks = match asked {
-        Asked::Worker(..) | Asked::Approach(..) => "The worker recommends",
-        Asked::Planner(_) => "The planner recommends",
-        Asked::Idea(..) => "The agent recommends",
+        Asked::Worker(..) | Asked::Approach(..) => Adviser::Worker,
+        Asked::Planner(_) => Adviser::Planner,
+        Asked::Idea(..) => Adviser::Agent,
     };
     let recommendation = question.recommendation.as_deref();
     // With a single option, the words of the planner belong to it.
@@ -105,16 +105,14 @@ pub fn topics(asked: Asked, question: &Question) -> Vec<Topic> {
             let is_named = named.any(|one| (one.question, one.option) == (index + 1, row + 1));
             let reason = recommendation.filter(|_| is_about_one);
             let own = option.recommendation.as_deref();
-            let mark = |who: &str, reason: Option<&str>, weight| Mark {
-                text: match reason {
-                    Some(reason) => format!("**{who}:**{}{reason}", gap(reason)),
-                    None => format!("**{who} this**"),
-                },
+            let mark = |by, reason: Option<&str>, weight| Mark {
+                by,
+                reason: reason.map(Into::into),
                 weight,
             };
             let mut marks = Vec::new();
             if is_named {
-                marks.push(mark("The planner recommends", reason, 2));
+                marks.push(mark(Adviser::Planner, reason, 2));
             }
             if own.is_some() {
                 marks.push(mark(asks, own, 1));
@@ -129,7 +127,11 @@ pub fn topics(asked: Asked, question: &Question) -> Vec<Topic> {
         let note = recommendation.filter(|_| !is_about_one && index == 0);
         Topic {
             question: part.question.clone(),
-            note: note.map(|note| format!("**The planner recommends:**{}{note}", gap(note))),
+            note: note.map(|note| Mark {
+                by: Adviser::Planner,
+                reason: Some(note.into()),
+                weight: 0,
+            }),
             options: options.collect(),
             multiple: part.multiple,
         }
@@ -149,11 +151,6 @@ pub(super) fn answers(choice: &Choice) -> Vec<Answer> {
         })
     });
     answers.collect()
-}
-
-/// Something like a list has to start on a line of its own.
-fn gap(text: &str) -> &'static str {
-    if text.contains('\n') { "\n\n" } else { " " }
 }
 
 impl App {

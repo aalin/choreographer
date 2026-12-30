@@ -3,9 +3,10 @@ use crate::app::tests::{assignment, choose, event, planned_work, press, question
 use crate::app::{CAUTION, Message, View};
 use crate::theme;
 use crate::theme::tests::contrast;
-use crate::view::tests::{at, cells, click_text, sized};
+use crate::view::tests::{at, cells, click_text, sized, texts};
 use choreographer_core::protocol::{ChatMessage, Event, Speaker};
 use choreographer_core::question::{Choice as Option_, Part, Pointer};
+use ratatui::buffer::Cell;
 use ratatui::crossterm::event::{MouseButton, MouseEventKind};
 use std::time::Duration;
 
@@ -355,6 +356,142 @@ fn the_planner_and_the_worker_can_recommend_different_options() {
         }
     }
     assert_eq!(app.choosing().unwrap().choice.cursor(), 0);
+}
+
+/// The planner and the worker recommend the second of two options.
+fn recommended() -> Question {
+    let mut asked = several();
+    asked.parts.truncate(1);
+    asked.recommendation = Some("It is known.".into());
+    asked.recommended = vec![Pointer {
+        question: 1,
+        option: 2,
+    }];
+    asked
+}
+
+/// The column and the row where a text begins.
+fn find(app: &App, (width, height): (u16, u16), text: &str) -> (usize, usize) {
+    let shown = texts(&cells(app, width, height));
+    let found = shown.iter().enumerate().find_map(|(row, line)| {
+        let start = line.find(text)?;
+        Some((line[..start].chars().count(), row))
+    });
+    found.unwrap_or_else(|| panic!("{text} is missing in\n{shown:#?}"))
+}
+
+#[test]
+fn an_option_says_what_it_means_and_then_who_recommends_it_in_their_color() {
+    let app = asking(recommended());
+    let mut closed = asking(recommended());
+    key(&mut closed, KeyCode::Esc);
+    for app in [app, closed] {
+        let rows = cells(&app, LARGE.0, LARGE.1);
+        let (_, meaning) = find(&app, LARGE, "It needs a server.");
+        for (line, label, color) in [
+            (1, "\u{2605} The planner recommends:", theme::PLANNER),
+            (2, "\u{2605} The worker recommends:", theme::WORKING),
+        ] {
+            let (column, row) = find(&app, LARGE, label);
+            assert_eq!(row, meaning + line, "{label}");
+            let end = column + label.chars().count();
+            let is_colored = |cell: &Cell| cell.symbol() == " " || cell.fg == color;
+            assert!(rows[row][column..end].iter().all(is_colored), "{label}");
+            assert_eq!(rows[row][end + 1].fg, theme::TEXT, "the reason");
+        }
+    }
+}
+
+#[test]
+fn a_recommendation_above_the_options_has_the_color_also_when_it_is_wrapped() {
+    let mut asked = several();
+    asked.recommendation = Some("Take the simple ones.".into());
+    let app = asking(asked);
+    for size in [LARGE, (24, 40)] {
+        let rows = cells(&app, size.0, size.1);
+        for (text, color) in [
+            ("The planner", theme::PLANNER),
+            ("recommends:", theme::PLANNER),
+            ("Take", theme::TEXT),
+        ] {
+            let (column, row) = find(&app, size, text);
+            assert_eq!(rows[row][column].fg, color, "{text} at {size:?}");
+        }
+    }
+}
+
+#[test]
+fn free_lines_divide_the_options_if_there_is_room_and_clicks_hit_the_right_one() {
+    for (size, distance) in [(LARGE, 3), ((120, 19), 2)] {
+        for (row, text) in ["SQLite", "It needs a server."].into_iter().enumerate() {
+            let mut app = asking(recommended());
+            let first = find(&app, size, "SQLite").1;
+            let second = find(&app, size, "Postgres").1;
+            assert_eq!(second - first, distance, "{}", sized(&app, size.0, size.1));
+            click_text(&mut app, size, text);
+            let chosen = app.choosing().unwrap().choice.chosen(0).unwrap();
+            assert_eq!(chosen.options.into_iter().collect::<Vec<_>>(), [row]);
+        }
+    }
+    // The free line belongs to neither of its neighbours.
+    let mut app = asking(recommended());
+    let (column, row) = find(&app, LARGE, "Postgres");
+    let button = MouseButton::Left;
+    let place = (column as u16, row as u16 - 1);
+    assert_ne!(
+        cells(&app, LARGE.0, LARGE.1)[row - 1][column].bg,
+        theme::SELECTED
+    );
+    app.update(at(place, MouseEventKind::Down(button)));
+    app.update(at(place, MouseEventKind::Up(button)));
+    assert!(app.choosing().unwrap().choice.chosen(0).is_none());
+
+    let last = find(&app, LARGE, "Write my own answer").1;
+    assert_eq!(
+        find(&app, LARGE, "enter ").1,
+        last + 2,
+        "one above the buttons"
+    );
+
+    let short = asking(simple());
+    let rows = ["left", "right"].map(|text| find(&short, LARGE, text).1);
+    assert_eq!(rows[1] - rows[0], 1, "a short list stays together");
+}
+
+#[test]
+fn the_buttons_begin_at_the_text_of_the_options() {
+    let mut app = asking(several());
+    for text in ["SQLite", "Logs", "Write my answer", "Where do we"] {
+        let (column, _) = find(&app, LARGE, text);
+        // The colored area begins one column before the name of the key.
+        let (button, row) = find(&app, LARGE, "enter ");
+        assert_eq!(button - 1, column, "{text}");
+        let row = &cells(&app, LARGE.0, LARGE.1)[row];
+        assert_ne!(row[column].bg, row[column - 1].bg, "{text}");
+        key(&mut app, KeyCode::Right);
+    }
+}
+
+#[test]
+fn all_buttons_react_in_a_narrow_pane() {
+    let narrow = (24, 40);
+    let second = || {
+        let mut app = asking(several());
+        key(&mut app, KeyCode::Right);
+        app
+    };
+    let mut app = second();
+    click_text(&mut app, narrow, "On or off");
+    assert!(app.choosing().unwrap().choice.chosen(1).is_some());
+    click_text(&mut app, narrow, "Back");
+    assert_eq!(app.choosing().unwrap().choice.position(), Some(0));
+    click_text(&mut app, narrow, "Next");
+    assert_eq!(app.choosing().unwrap().choice.position(), Some(1));
+    click_text(&mut app, narrow, "Leave");
+    assert!(app.choosing().is_none());
+    let mut app = second();
+    click_text(&mut app, narrow, "Comment");
+    assert!(app.form.is_some());
 }
 
 /// A question with more than any place has room for.

@@ -4,7 +4,7 @@
 use super::style::{self, CURRENT, Look};
 use super::{UNSENT, cut, draw_rows, draw_scrollbar, wrap};
 use crate::app::scrollbars::Scrolled;
-use crate::choice::{Choice, Item, Spot, Topic, Writing};
+use crate::choice::{Adviser, Choice, Item, Mark, Spot, Topic, Writing};
 use crate::markdown::Markdown;
 use crate::mouse::{Area, Hits, Target};
 use crate::selection::{Region, Selecting, decoration};
@@ -12,7 +12,7 @@ use crate::theme;
 use ratatui::Frame;
 use ratatui::crossterm::event::KeyCode;
 use ratatui::layout::Rect;
-use ratatui::style::{Style, Stylize};
+use ratatui::style::{Color, Style, Stylize};
 use ratatui::text::{Line, Span};
 use std::cell::RefCell;
 
@@ -21,6 +21,8 @@ const RECOMMENDED: &str = "\u{2605}";
 const CHOSEN: &str = "\u{2713}";
 /// The bar on the left, and a free column on both sides of the text.
 const EDGES: u16 = 3;
+/// Where the questions begin in the overview, behind their numbers.
+const INDENT: usize = 3;
 /// The question gets at least this share of a place that is too low for everything.
 const SHARE: usize = 3;
 /// With this many lines, a line divides the question from the options if both cannot be complete.
@@ -43,14 +45,21 @@ pub struct Setting<'a> {
     pub approves: bool,
 }
 
+/// A button with its key.
+type Button = (KeyCode, Vec<Span<'static>>);
+
 /// All lines of the list at a width, before anything is left out.
 pub struct Arranged {
     title: Vec<String>,
     question: Vec<Line<'static>>,
     rows: Vec<(Spot, Vec<Line<'static>>)>,
+    /// A free line divides the rows if there is room.
+    is_apart: bool,
     /// The comment, and what is wrong.
     notes: Vec<Line<'static>>,
-    buttons: Vec<Vec<(KeyCode, Vec<Span<'static>>)>>,
+    buttons: Vec<Vec<Button>>,
+    /// Where the buttons begin: at the text of the options.
+    column: usize,
 }
 
 impl Arranged {
@@ -62,13 +71,43 @@ impl Arranged {
         self.rows.iter().map(|(_, lines)| lines.len()).sum()
     }
 
-    /// The lines that it takes with free lines between its parts.
-    pub fn height(&self) -> usize {
+    /// The free lines between the rows.
+    fn between(&self) -> usize {
+        match self.is_apart {
+            true => self.rows.len().saturating_sub(1),
+            false => 0,
+        }
+    }
+
+    /// The lines that it takes with free lines between its parts, but not between the rows.
+    pub fn close(&self) -> usize {
         self.fixed() + self.question.len() + self.options() + self.gaps()
     }
 
+    /// The lines that it takes in a place of this height. The free lines between the rows are the
+    /// first to go.
+    pub fn height_in(&self, height: usize) -> usize {
+        let all = self.close() + self.between();
+        if all <= height {
+            all
+        } else {
+            self.close().min(height)
+        }
+    }
+
+    /// Moves the buttons to the left if they need fewer rows there.
+    fn pack_buttons(&mut self, width: usize) {
+        let all: Vec<_> = self.buttons.iter().flatten().cloned().collect();
+        let least = divide(all.clone(), width).len();
+        let mut columns = (0..=self.column).rev();
+        let fits = |column: &usize| divide(all.clone(), width - column).len() == least;
+        self.column = columns.find(fits).unwrap_or_default();
+        self.buttons = divide(all, width - self.column);
+    }
+
     fn gaps(&self) -> usize {
-        2 + usize::from(!self.buttons.is_empty())
+        // Without notes, a single free line is above the buttons.
+        2 + usize::from(!self.notes.is_empty() && !self.buttons.is_empty())
     }
 }
 
@@ -95,6 +134,23 @@ pub fn arrange(setting: &Setting<'_>, choice: &Choice, width: u16) -> Arranged {
             overview(setting, choice, width),
         ),
     };
+    let (is_apart, column) = match choice.topic() {
+        Some(topic) => {
+            let says_more =
+                |option: &Item| option.explanation.is_some() || !option.marks.is_empty();
+            let column = usize::from(style::width(&lead(choice, topic, 0)));
+            (topic.options.iter().any(says_more), column)
+        }
+        None => (true, INDENT),
+    };
+    let buttons = match setting.is_writing {
+        true => Vec::new(),
+        false => buttons(setting, choice),
+    };
+    // No button may be cut off.
+    let widest = buttons.iter().map(|(_, button)| style::width(button));
+    let widest = usize::from(widest.max().unwrap_or_default());
+    let column = column.min(width.saturating_sub(widest));
     let mut notes = Vec::new();
     if let Some(position) = choice.position() {
         let comment = choice.text(position, Writing::Comment);
@@ -113,11 +169,10 @@ pub fn arrange(setting: &Setting<'_>, choice: &Choice, width: u16) -> Arranged {
         title,
         question,
         rows,
+        is_apart,
         notes,
-        buttons: match setting.is_writing {
-            true => Vec::new(),
-            false => buttons(setting, choice, width),
-        },
+        buttons: divide(buttons, width - column),
+        column,
     }
 }
 
@@ -141,9 +196,29 @@ fn question(
         );
     }
     if let Some(note) = &topic.note {
-        lines.extend(setting.markdown.format(note, width).to_vec());
+        lines.extend(recommendation(setting.markdown, note, width));
     }
     lines
+}
+
+/// What comes before the title of an option.
+fn lead(choice: &Choice, topic: &Topic, row: usize) -> Vec<Span<'static>> {
+    let marker = if row == choice.cursor() { CURRENT } else { " " };
+    let check = match (topic.multiple, choice.is_chosen(row)) {
+        (true, true) => "[x] ",
+        (true, false) => "[ ] ",
+        (false, true) => "\u{2713} ",
+        (false, false) => "  ",
+    };
+    let number = match row {
+        0..9 => (row + 1).to_string(),
+        _ => " ".into(),
+    };
+    vec![
+        marker.fg(theme::NEEDS_YOU).bold(),
+        style::key(&number),
+        check.fg(theme::DONE).bold(),
+    ]
 }
 
 fn rows(
@@ -152,24 +227,7 @@ fn rows(
     topic: &Topic,
     width: usize,
 ) -> Vec<(Spot, Vec<Line<'static>>)> {
-    let lead = |row: usize| {
-        let marker = if row == choice.cursor() { CURRENT } else { " " };
-        let check = match (topic.multiple, choice.is_chosen(row)) {
-            (true, true) => "[x] ",
-            (true, false) => "[ ] ",
-            (false, true) => "\u{2713} ",
-            (false, false) => "  ",
-        };
-        let number = match row {
-            0..9 => (row + 1).to_string(),
-            _ => " ".into(),
-        };
-        vec![
-            marker.fg(theme::NEEDS_YOU).bold(),
-            style::key(&number),
-            check.fg(theme::DONE).bold(),
-        ]
-    };
+    let lead = |row| lead(choice, topic, row);
     let options = topic.options.iter().enumerate();
     let mut rows: Vec<_> = options
         .map(|(row, option)| {
@@ -202,7 +260,57 @@ fn rows(
     rows
 }
 
-/// An option with who recommends it and what follows from it. `lead` comes before its title.
+/// The color of who recommends something, the same as elsewhere on the screen.
+fn color(by: Adviser) -> Color {
+    match by {
+        Adviser::Planner | Adviser::Agent => theme::PLANNER,
+        Adviser::Worker => theme::WORKING,
+    }
+}
+
+/// Who recommends something, in a color of their own, and why.
+pub fn recommendation(markdown: &Markdown, mark: &Mark, width: usize) -> Vec<Line<'static>> {
+    let who = match mark.by {
+        Adviser::Planner => "The planner recommends",
+        Adviser::Worker => "The worker recommends",
+        Adviser::Agent => "The agent recommends",
+    };
+    let (label, reason) = match &mark.reason {
+        // Something like a list has to start on a line of its own.
+        Some(reason) if reason.contains('\n') => (format!("{who}:"), format!("\n\n{reason}")),
+        Some(reason) => (format!("{who}:"), format!(" {reason}")),
+        None => (format!("{who} this"), String::new()),
+    };
+    let text = format!("**{label}**{reason}");
+    let mut lines = markdown.format(&text, width).to_vec();
+    // The label can be wrapped, which only changes its spaces.
+    let mut left = label.chars().filter(|c| !c.is_whitespace()).count();
+    for line in &mut lines {
+        for mut span in std::mem::take(&mut line.spans) {
+            let mut end = 0;
+            for (at, c) in span.content.char_indices() {
+                if left == 0 {
+                    break;
+                }
+                left -= usize::from(!c.is_whitespace());
+                end = at + c.len_utf8();
+            }
+            let rest = span.content[end..].to_owned();
+            if end > 0 {
+                let part = span.content[..end].to_owned();
+                line.spans
+                    .push(Span::styled(part, span.style.fg(color(mark.by))));
+            }
+            if !rest.is_empty() {
+                span.content = rest.into();
+                line.spans.push(span);
+            }
+        }
+    }
+    lines
+}
+
+/// An option with what follows from it and who recommends it. `lead` comes before its title.
 pub fn option_lines(
     markdown: &Markdown,
     mut lead: Vec<Span<'static>>,
@@ -224,18 +332,17 @@ pub fn option_lines(
             }
         }
     }
-    for mark in &option.marks {
-        let mut star = Some(format!("{RECOMMENDED} "));
-        let text = markdown.format(&mark.text, room.saturating_sub(2).max(1));
-        for mut line in text.iter().cloned() {
-            let star = star.take().unwrap_or_else(|| "  ".into());
-            line.spans
-                .insert(0, decoration(star.fg(theme::DONE).bold()));
-            lines.push(line);
-        }
-    }
     if let Some(explanation) = &option.explanation {
         lines.extend(markdown.format(explanation, room).iter().cloned());
+    }
+    for mark in &option.marks {
+        let mut star = Some(format!("{RECOMMENDED} "));
+        for mut line in recommendation(markdown, mark, room.saturating_sub(2).max(1)) {
+            let star = star.take().unwrap_or_else(|| "  ".into());
+            line.spans
+                .insert(0, decoration(star.fg(color(mark.by)).bold()));
+            lines.push(line);
+        }
     }
     for line in &mut lines {
         let before = std::mem::replace(&mut lead, vec![" ".repeat(indent).into()]);
@@ -250,7 +357,6 @@ fn overview(
     choice: &Choice,
     width: usize,
 ) -> Vec<(Spot, Vec<Line<'static>>)> {
-    const INDENT: usize = 3;
     let room = width.saturating_sub(INDENT).max(1);
     let topics = choice.topics().iter().enumerate();
     let rows = topics.map(|(index, topic)| {
@@ -293,12 +399,8 @@ fn overview(
     rows.collect()
 }
 
-/// The keys as buttons, in as many rows as they need.
-fn buttons(
-    setting: &Setting<'_>,
-    choice: &Choice,
-    width: usize,
-) -> Vec<Vec<(KeyCode, Vec<Span<'static>>)>> {
+/// The keys as buttons.
+fn buttons(setting: &Setting<'_>, choice: &Choice) -> Vec<Button> {
     let mut all = Vec::new();
     let mut add = |key: KeyCode, name: &str, text: &str, look| {
         all.push((key, style::answer(name, text, look, 0)));
@@ -338,6 +440,11 @@ fn buttons(
         }
         add(KeyCode::Esc, "esc", "Leave", Look::Plain);
     }
+    all
+}
+
+/// Puts the buttons into as many rows as they need.
+fn divide(all: Vec<Button>, width: usize) -> Vec<Vec<Button>> {
     let mut rows: Vec<Vec<_>> = Vec::new();
     let mut used = 0;
     for button in all {
@@ -366,6 +473,9 @@ pub fn draw(
     area: Rect,
 ) {
     let height = usize::from(area.height);
+    if arranged.fixed() + 4 > height {
+        arranged.pack_buttons(inside(area).width.into());
+    }
     // The options matter more than anything around them.
     if arranged.fixed() + 4 > height {
         arranged.title.truncate(1);
@@ -390,14 +500,16 @@ pub fn draw(
         frame.buffer_mut().set_style(row, style);
         frame.render_widget(Line::styled(format!(" {title}"), style), row);
     }
-    let has_gaps = arranged.height() <= height;
+    arranged.is_apart &= arranged.close() + arranged.between() <= height;
+    let has_gaps = arranged.close() <= height;
     let gap = usize::from(has_gaps);
     let gaps = if has_gaps { arranged.gaps() } else { 0 };
     let mut room = height.saturating_sub(arranged.fixed() + gaps);
+    let rows = arranged.options() + arranged.between();
     // Without a line, the rest of an option would look like the end of the question.
-    let has_line = arranged.question.len() + arranged.options() > room && room >= LINE;
+    let has_line = arranged.question.len() + rows > room && room >= LINE;
     room -= usize::from(has_line);
-    let (question, options) = share(arranged.question.len(), arranged.options(), room);
+    let (question, options) = share(arranged.question.len(), rows, room);
     let start = area.y + arranged.title.len() as u16;
 
     let place = inside(take(question));
@@ -440,7 +552,7 @@ pub fn draw(
     }
     for buttons in &arranged.buttons {
         let row = inside(take(1));
-        let mut x = row.x;
+        let mut x = row.x + arranged.column as u16;
         for (key, button) in buttons {
             let width = style::width(button);
             let place = Rect::new(x, row.y, width, 1).intersection(row);
@@ -497,15 +609,17 @@ fn draw_options(
 ) {
     let height = usize::from(area.height);
     let current = choice.position().map(|_| Spot::Row(choice.cursor()));
+    let gap = usize::from(arranged.is_apart);
+    let all = arranged.options() + arranged.between();
     let mut start = 0;
-    let (mut from, mut size) = (0, arranged.options());
+    let (mut from, mut size) = (0, all);
     let mut option_lines = Vec::with_capacity(arranged.rows.len());
     for (spot, lines) in &arranged.rows {
         if Some(*spot) == current {
             (from, size) = (start, lines.len());
         }
         option_lines.push(start..start + lines.len());
-        start += lines.len();
+        start += lines.len() + gap;
     }
     choice.option_lines.replace(option_lines);
     let hidden = size.saturating_sub(height);
@@ -517,7 +631,7 @@ fn draw_options(
         from + scroll
     } else {
         let end = (from + size).saturating_sub(height);
-        let last = arranged.options().saturating_sub(height);
+        let last = all.saturating_sub(height);
         let top = if current.is_some() {
             choice.top.get()
         } else {
@@ -547,15 +661,29 @@ fn draw_options(
                 hits.add_decision(place, Target::Choice(*spot), &about);
             }
         }
-        start += lines.len();
+        start += lines.len() + gap;
     }
-    let lines = [first, height, start];
+    let lines = [first, height, all];
     draw_scrollbar(frame, setting.hits, Scrolled::Options, inner, lines);
 }
 
 #[cfg(test)]
 mod tests {
-    use super::share;
+    use super::*;
+    use crate::app::choosing::{Asked, topics};
+    use choreographer_core::idea::IdeaId;
+    use choreographer_core::question::QuestionId;
+
+    #[test]
+    fn the_agent_of_an_idea_has_the_color_of_the_planner() {
+        let mut question = crate::app::tests::question(8, "Which one?", &["left"]);
+        question.parts[0].options[0].recommendation = Some("It is short.".into());
+        let topics = topics(Asked::Idea(IdeaId(1), QuestionId(8)), &question);
+        let mark = &topics[0].options[0].marks[0];
+        let line = &recommendation(&Markdown::default(), mark, 60)[0];
+        assert_eq!(line.to_string(), "The agent recommends: It is short.");
+        assert_eq!(line.spans[0].style.fg, Some(theme::PLANNER));
+    }
 
     #[test]
     fn both_parts_have_room_in_a_low_place() {

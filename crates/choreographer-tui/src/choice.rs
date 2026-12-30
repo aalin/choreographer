@@ -12,8 +12,8 @@ use std::time::{Duration, Instant};
 pub struct Topic {
     /// Markdown, like all other texts here.
     pub question: String,
-    /// Something that helps to decide, such as a recommendation that is about no single option.
-    pub note: Option<String>,
+    /// A recommendation that is about no single option.
+    pub note: Option<Mark>,
     pub options: Vec<Item>,
     /// Several options can be chosen together.
     pub multiple: bool,
@@ -30,9 +30,19 @@ pub struct Item {
 /// A recommendation.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Mark {
-    pub text: String,
+    pub by: Adviser,
+    pub reason: Option<String>,
     /// The mark with the highest weight is where the list starts.
     pub weight: u8,
+}
+
+/// Who recommends something.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Adviser {
+    Planner,
+    Worker,
+    /// The agent of an idea.
+    Agent,
 }
 
 /// What was chosen for one topic.
@@ -602,7 +612,8 @@ mod tests {
     #[test]
     fn the_list_starts_at_what_is_recommended_and_stays_there() {
         let mark = |weight| Mark {
-            text: "Good".into(),
+            by: Adviser::Worker,
+            reason: Some("Good".into()),
             weight,
         };
         let mut topic = topic(&["a", "b", "c"], false);
