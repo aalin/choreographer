@@ -3,6 +3,7 @@
 // - `data-stop`: its key
 // - `data-work`, `data-proposal`: what it is about
 // - `data-disc`: the part that moves
+// - `data-heading`: the heading of its section, which sticks to the top
 
 import type { RefObject } from "preact";
 import { useLayoutEffect, useRef } from "preact/hooks";
@@ -49,10 +50,17 @@ function show(map: HTMLElement, shown: HTMLElement[]) {
   marks = [];
   const [first] = shown;
   if (!first) return;
-  const place = first.getBoundingClientRect();
-  const free = map.clientHeight - place.height;
+  const { height } = first.getBoundingClientRect();
+  const section = first.closest("section")!;
+  const heading = section.querySelector<HTMLElement>("[data-heading]")!;
+  const isHeading = first === heading;
+  // A heading that is stuck is not at its place in the list, but its section is.
+  const top = isHeading
+    ? section.getBoundingClientRect().top + parseFloat(getComputedStyle(section).paddingTop)
+    : first.getBoundingClientRect().top;
+  const covered = isHeading ? 0 : heading.offsetHeight;
   map.scrollTo({
-    top: map.scrollTop + place.top - map.getBoundingClientRect().top - Math.max(0, free / 3),
+    top: map.scrollTop + top - map.getBoundingClientRect().top - Math.max(covered, (map.clientHeight - height) / 3),
     behavior: isCalm() ? "auto" : "smooth",
   });
   const look = isCalm()
@@ -67,6 +75,43 @@ function show(map: HTMLElement, shown: HTMLElement[]) {
     const disc = stop.querySelector("[data-disc]") ?? stop;
     marks.push(disc.animate(look, { duration: 2_400, pseudoElement: "::after" }));
   }
+}
+
+/** Scrolls up to a part of a section if it is behind the heading, or further up. */
+export function uncover(part: HTMLElement) {
+  const section = part.closest("section")!;
+  const map = section.parentElement!.parentElement!;
+  const heading = section.querySelector<HTMLElement>("[data-heading]")!;
+  const hidden = map.getBoundingClientRect().top + heading.offsetHeight - part.getBoundingClientRect().top;
+  if (hidden > 0) map.scrollTop -= hidden;
+}
+
+let release = () => {};
+
+/**
+ * Call it before something in the list closes. If the list gets too short for the place where the
+ * user is, it keeps its height until they scroll up. Otherwise the view would jump.
+ */
+export function holdPlace(list: HTMLElement) {
+  release();
+  const map = list.parentElement!;
+  const others = map.scrollHeight - list.offsetHeight;
+  let held = Infinity;
+  const fit = () => {
+    held = Math.min(held, map.scrollTop + map.clientHeight - others);
+    list.style.minHeight = `${held}px`;
+  };
+  const onScroll = () => {
+    fit();
+    const content = list.lastElementChild!.getBoundingClientRect().bottom - list.getBoundingClientRect().top;
+    if (content >= held) release();
+  };
+  release = () => {
+    map.removeEventListener("scroll", onScroll);
+    list.style.minHeight = "";
+  };
+  fit();
+  map.addEventListener("scroll", onScroll, { passive: true });
 }
 
 const keyOfTask = (task: TaskId) => `task ${task}`;

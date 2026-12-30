@@ -2362,7 +2362,7 @@ function useSwipe(onFront) {
     clearTimeout(swipe.timer);
     swipe.timer = setTimeout(() => rest4(list4), QUIET);
   };
-  const release2 = ({ currentTarget, touches }) => {
+  const release3 = ({ currentTarget, touches }) => {
     swipe.isHeld = touches.length > 0;
     restSoon(currentTarget);
   };
@@ -2371,8 +2371,8 @@ function useSwipe(onFront) {
       begin(currentTarget);
       swipe.isHeld = true;
     },
-    onTouchEnd: release2,
-    onTouchCancel: release2,
+    onTouchEnd: release3,
+    onTouchCancel: release3,
     onWheel: ({ currentTarget }) => {
       begin(currentTarget);
       swipe.wheel = performance.now();
@@ -2593,11 +2593,11 @@ function Line({ entry: { said: said2 } }) {
     result3 && /* @__PURE__ */ a3("span", { class: result, children: result3 })
   ] });
 }
-function Text({ name: name4, blocks, note: note3 }) {
-  if (blocks.length === 0 && !note3) return null;
+function Text({ name: name4, blocks, note: note4 }) {
+  if (blocks.length === 0 && !note4) return null;
   return /* @__PURE__ */ a3("section", { class: part2, children: [
     /* @__PURE__ */ a3("h2", { children: name4 }),
-    note3 && /* @__PURE__ */ a3("p", { class: `can-select ${note}`, children: note3 }),
+    note4 && /* @__PURE__ */ a3("p", { class: `can-select ${note}`, children: note4 }),
     /* @__PURE__ */ a3(Markdown, { blocks })
   ] });
 }
@@ -2873,8 +2873,10 @@ async function read2(response, onMessage, onHeard) {
 var agent = "map_agent";
 var none = "map_none";
 var section = "map_section";
+var heading2 = "map_heading";
 var plate = "map_plate";
-var newMilestone = "map_newMilestone";
+var milestone2 = "map_milestone";
+var note2 = "map_note";
 var sketchedPlate = "map_sketchedPlate";
 var stop3 = "map_stop";
 var track = "map_track";
@@ -2928,10 +2930,14 @@ function show(map, shown) {
   marks = [];
   const [first2] = shown;
   if (!first2) return;
-  const place4 = first2.getBoundingClientRect();
-  const free2 = map.clientHeight - place4.height;
+  const { height } = first2.getBoundingClientRect();
+  const section2 = first2.closest("section");
+  const heading3 = section2.querySelector("[data-heading]");
+  const isHeading = first2 === heading3;
+  const top = isHeading ? section2.getBoundingClientRect().top + parseFloat(getComputedStyle(section2).paddingTop) : first2.getBoundingClientRect().top;
+  const covered = isHeading ? 0 : heading3.offsetHeight;
   map.scrollTo({
-    top: map.scrollTop + place4.top - map.getBoundingClientRect().top - Math.max(0, free2 / 3),
+    top: map.scrollTop + top - map.getBoundingClientRect().top - Math.max(covered, (map.clientHeight - height) / 3),
     behavior: isCalm() ? "auto" : "smooth"
   });
   const look = isCalm() ? [{ opacity: 1 }, { opacity: 1 }] : [
@@ -2944,6 +2950,36 @@ function show(map, shown) {
     const disc4 = stop4.querySelector("[data-disc]") ?? stop4;
     marks.push(disc4.animate(look, { duration: 2400, pseudoElement: "::after" }));
   }
+}
+function uncover(part6) {
+  const section2 = part6.closest("section");
+  const map = section2.parentElement.parentElement;
+  const heading3 = section2.querySelector("[data-heading]");
+  const hidden = map.getBoundingClientRect().top + heading3.offsetHeight - part6.getBoundingClientRect().top;
+  if (hidden > 0) map.scrollTop -= hidden;
+}
+var release = () => {
+};
+function holdPlace(list4) {
+  release();
+  const map = list4.parentElement;
+  const others = map.scrollHeight - list4.offsetHeight;
+  let held = Infinity;
+  const fit = () => {
+    held = Math.min(held, map.scrollTop + map.clientHeight - others);
+    list4.style.minHeight = `${held}px`;
+  };
+  const onScroll = () => {
+    fit();
+    const content3 = list4.lastElementChild.getBoundingClientRect().bottom - list4.getBoundingClientRect().top;
+    if (content3 >= held) release();
+  };
+  release = () => {
+    map.removeEventListener("scroll", onScroll);
+    list4.style.minHeight = "";
+  };
+  fit();
+  map.addEventListener("scroll", onScroll, { passive: true });
 }
 var keyOfTask = (task2) => `task ${task2}`;
 var keyOf5 = ({ task: task2, work }) => task2 === null ? `work ${work}` : keyOfTask(task2);
@@ -3006,19 +3042,20 @@ function PlanMap({ project: project2, agents: known2, sections, isCurrent, onSho
       const count4 = finished.length + open2.length;
       const sketched = (place4) => sketches.filter(({ after }) => after === place4).map((sketch2) => /* @__PURE__ */ a3(SketchStop, { sketch: sketch2, to: link4(sketch2.proposal) }, `${sketch2.proposal} ${sketch2.task}`));
       return /* @__PURE__ */ a3("section", { class: section, children: [
-        proposal === null ? /* @__PURE__ */ a3("div", { class: plate, children: [
-          /* @__PURE__ */ a3("h2", { children: title7 }),
-          (count4 > 0 || sketches.length === 0) && /* @__PURE__ */ a3("span", { children: [
+        proposal === null ? /* @__PURE__ */ a3("div", { class: heading2, "data-heading": true, children: /* @__PURE__ */ a3("div", { class: plate, children: [
+          /* @__PURE__ */ a3("h2", { class: milestone2, children: title7 }),
+          (count4 > 0 || sketches.length === 0) && /* @__PURE__ */ a3("span", { class: note2, children: [
             finished.length,
             " of ",
             count4,
             " done"
           ] })
-        ] }) : /* @__PURE__ */ a3("h2", { class: newMilestone, "data-proposal": proposal, children: /* @__PURE__ */ a3(PageLink, { class: `${plate} ${sketchedPlate}`, to: link4(proposal), children: [
-          title7,
-          /* @__PURE__ */ a3("span", { children: NEW })
+        ] }) }) : /* @__PURE__ */ a3("h2", { class: heading2, "data-heading": true, "data-proposal": proposal, children: /* @__PURE__ */ a3(PageLink, { class: `${plate} ${sketchedPlate}`, to: link4(proposal), children: [
+          /* @__PURE__ */ a3("span", { class: milestone2, children: title7 }),
+          " ",
+          /* @__PURE__ */ a3("span", { class: note2, children: NEW })
         ] }) }),
-        finished.length > 0 && /* @__PURE__ */ a3(Finished, { project: project2, section: section2 }),
+        finished.length > 0 && /* @__PURE__ */ a3(Finished, { project: project2, section: section2, onClose: () => holdPlace(map.current) }),
         /* @__PURE__ */ a3("ul", { children: [
           sketched(null),
           open2.map((item3) => [
@@ -3108,16 +3145,27 @@ function StepBar({ steps: { number: number2, count: count4 }, isMoving }) {
   };
   return /* @__PURE__ */ a3("div", { class: steps, "aria-hidden": "true", children: Array.from({ length: count4 }, (_3, index) => /* @__PURE__ */ a3("i", { class: lookOf(index + 1) }, index)) });
 }
-function Finished({ project: project2, section: section2 }) {
+function Finished({ project: project2, section: section2, onClose }) {
   const { finished } = section2;
+  const summary2 = _2(null);
+  const details = _2(null);
   return /* @__PURE__ */ a3("div", { class: stop3, children: [
     /* @__PURE__ */ a3(Track, { look: "good" }),
-    /* @__PURE__ */ a3("details", { children: [
-      /* @__PURE__ */ a3("summary", { class: `${body} ${summary}`, "data-stop": keyOfFinished(section2), children: [
-        /* @__PURE__ */ a3(StopDisc, { children: /* @__PURE__ */ a3(Disc, { icon: "done" }) }),
-        finished.length,
-        " finished"
-      ] }),
+    /* @__PURE__ */ a3("details", { ref: details, onToggle: () => uncover(summary2.current), children: [
+      /* @__PURE__ */ a3(
+        "summary",
+        {
+          ref: summary2,
+          class: `${body} ${summary}`,
+          "data-stop": keyOfFinished(section2),
+          onClick: () => details.current.open && onClose(),
+          children: [
+            /* @__PURE__ */ a3(StopDisc, { children: /* @__PURE__ */ a3(Disc, { icon: "done" }) }),
+            finished.length,
+            " finished"
+          ]
+        }
+      ),
       /* @__PURE__ */ a3("ul", { children: finished.map((item3) => /* @__PURE__ */ a3("li", { class: `${body} ${small2}`, "data-work": item3.work ?? void 0, children: [
         /* @__PURE__ */ a3(StopDisc, { children: /* @__PURE__ */ a3(Disc, { icon: item3.icon, isSmall: true }) }),
         /* @__PURE__ */ a3(Title, { task: item3.task, title: item3.title, project: project2 })
@@ -3950,7 +3998,7 @@ var type = "changes_type";
 var called = "changes_called";
 var changed2 = "changes_changed";
 var hunk = "changes_hunk";
-var note2 = "changes_note";
+var note3 = "changes_note";
 var end = "changes_end";
 
 // src/changes.tsx
@@ -4168,7 +4216,7 @@ function drawCode(text5, looks) {
   return pieces;
 }
 function drawLine({ kind: kind3, number: number2, text: text5, looks }, key2, isFirst2, isMarked) {
-  if (kind3 === "note") return /* @__PURE__ */ a3("p", { class: `can-select ${note2}`, children: text5 }, key2);
+  if (kind3 === "note") return /* @__PURE__ */ a3("p", { class: `can-select ${note3}`, children: text5 }, key2);
   if (kind3 === "hunk") {
     const [, from, around = ""] = /^@@ -(\d+)\S* \S+ @@ ?(.*)$/.exec(text5) ?? [];
     if (Number(from) <= 1 && !around) return null;
@@ -4930,7 +4978,7 @@ var SLOP2 = 8;
 var SHORTEST4 = 90;
 var touched;
 var isTouch = false;
-function release() {
+function release2() {
   if (!touched) return;
   const { element, time } = touched;
   touched = void 0;
@@ -4943,7 +4991,7 @@ function reactToTouches() {
   addEventListener("pointerdown", (event) => {
     isTouch = event.pointerType !== "mouse";
     if (!event.isPrimary || event.button !== 0 || !(event.target instanceof Element)) return;
-    release();
+    release2();
     const element = event.target.closest(REACTS);
     if (!element) return;
     touched = { element, x: event.clientX, y: event.clientY, time: performance.now() };
@@ -4951,10 +4999,10 @@ function reactToTouches() {
   }, passive);
   addEventListener("pointermove", (event) => {
     if (!touched || !event.isPrimary) return;
-    if (Math.hypot(event.clientX - touched.x, event.clientY - touched.y) > SLOP2) release();
+    if (Math.hypot(event.clientX - touched.x, event.clientY - touched.y) > SLOP2) release2();
   }, passive);
-  addEventListener("pointerup", release, passive);
-  addEventListener("pointercancel", release, passive);
+  addEventListener("pointerup", release2, passive);
+  addEventListener("pointercancel", release2, passive);
   addEventListener("contextmenu", (event) => isTouch && !isText(event) && event.preventDefault());
   addEventListener("dragstart", (event) => !isText(event) && event.preventDefault());
 }

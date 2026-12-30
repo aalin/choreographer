@@ -8,7 +8,7 @@ import { PageLink } from "./links";
 import * as styles from "./map.module.css";
 import { TaskLinks, TaskNumbers } from "./number";
 import { COLORS, colorOf } from "./status";
-import { keyOf, keyOfFinished, useChanges } from "./stops";
+import { holdPlace, keyOf, keyOfFinished, uncover, useChanges } from "./stops";
 import type { Agent, Item, ProjectId, ProposalId, Section, Sketch, Steps, TaskId } from "./types";
 
 type Props = {
@@ -56,19 +56,25 @@ export function PlanMap({ project, agents: known, sections, isCurrent, onShow }:
           <section key={key} class={styles.section}>
             {proposal === null
               ? (
-                <div class={styles.plate}>
-                  <h2>{title}</h2>
-                  {(count > 0 || sketches.length === 0) && <span>{finished.length} of {count} done</span>}
+                <div class={styles.heading} data-heading>
+                  <div class={styles.plate}>
+                    <h2 class={styles.milestone}>{title}</h2>
+                    {(count > 0 || sketches.length === 0) && (
+                      <span class={styles.note}>{finished.length} of {count} done</span>
+                    )}
+                  </div>
                 </div>
               )
               : (
-                <h2 class={styles.newMilestone} data-proposal={proposal}>
+                <h2 class={styles.heading} data-heading data-proposal={proposal}>
                   <PageLink class={`${styles.plate} ${styles.sketchedPlate}`} to={link(proposal)}>
-                    {title}<span>{NEW}</span>
+                    <span class={styles.milestone}>{title}</span> <span class={styles.note}>{NEW}</span>
                   </PageLink>
                 </h2>
               )}
-            {finished.length > 0 && <Finished project={project} section={section} />}
+            {finished.length > 0 && (
+              <Finished project={project} section={section} onClose={() => holdPlace(map.current!)} />
+            )}
             <ul>
               {sketched(null)}
               {open.map((item) => [
@@ -189,14 +195,29 @@ function StepBar({ steps: { number, count }, isMoving }: { steps: Steps; isMovin
   );
 }
 
+type FinishedProps = {
+  project: ProjectId;
+  section: Section;
+  /** Just before it closes. */
+  onClose: () => void;
+};
+
 /** Nothing here sets `open`, so what the user has opened stays open. */
-function Finished({ project, section }: { project: ProjectId; section: Section }) {
+function Finished({ project, section, onClose }: FinishedProps) {
   const { finished } = section;
+  const summary = useRef<HTMLElement>(null);
+  const details = useRef<HTMLDetailsElement>(null);
   return (
     <div class={styles.stop}>
       <Track look="good" />
-      <details>
-        <summary class={`${styles.body} ${styles.summary}`} data-stop={keyOfFinished(section)}>
+      {/* With the keyboard, it can be closed while only its tasks are in view. */}
+      <details ref={details} onToggle={() => uncover(summary.current!)}>
+        <summary
+          ref={summary}
+          class={`${styles.body} ${styles.summary}`}
+          data-stop={keyOfFinished(section)}
+          onClick={() => details.current!.open && onClose()}
+        >
           <StopDisc><Disc icon="done" /></StopDisc>
           {finished.length} finished
         </summary>

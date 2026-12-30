@@ -34,13 +34,21 @@
   content: "";
 }
 
+/* Stays at the top while the tasks of its section scroll. Its background covers all that passes
+   behind it, also beside the plate and at the round corners. */
+.heading {
+  position: sticky;
+  z-index: 2;
+  top: 0;
+  padding: 0 0.75rem;
+  background: var(--ground);
+}
+
 .plate {
-  position: relative;
   display: flex;
   align-items: baseline;
   justify-content: space-between;
   gap: 0.75rem;
-  margin: 0 0.75rem;
   padding: 0.7rem 1rem;
   border-radius: 10px;
   color: #ffffff;
@@ -48,24 +56,23 @@
   font-size: 1.25rem;
 }
 
-.plate h2 {
+/* Never higher, because it covers the tasks. Screen readers still read all of it. */
+.milestone {
+  display: -webkit-box;
+  overflow: hidden;
   font-size: inherit;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
 }
 
-.plate span {
+.note {
   font-family: system-ui, sans-serif;
   font-size: 0.875rem;
   font-weight: 600;
   white-space: nowrap;
 }
 
-.newMilestone {
-  position: relative;
-  margin: 0 0.75rem;
-}
-
 .sketchedPlate {
-  margin: 0;
   border: 3px dashed var(--you-text);
   color: var(--you-text);
   background: var(--ground);
@@ -73,6 +80,11 @@
 
 .stop {
   position: relative;
+}
+
+/* The focus never ends behind the heading, which has two lines at most. */
+.stop :is(a, button, summary) {
+  scroll-margin-top: 5rem;
 }
 
 .track {
@@ -133,7 +145,7 @@
 
 /* The mark of `showStop` in `stops.ts`. */
 .disc::after,
-.newMilestone::after {
+.heading::after {
   position: absolute;
   inset: 0;
   border-radius: 50%;
@@ -143,7 +155,8 @@
   content: "";
 }
 
-.newMilestone::after {
+.heading::after {
+  inset: 0 0.75rem;
   border-radius: 10px;
 }
 
