@@ -3,7 +3,7 @@
 
 pub(crate) mod calls;
 pub mod claude;
-mod codex;
+pub(crate) mod codex;
 
 use crate::config::Provider;
 use crate::images::Attached;

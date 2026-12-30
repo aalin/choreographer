@@ -239,6 +239,80 @@ pub struct Spending {
     pub left_out: usize,
 }
 
+/// Whose sessions are asked for.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ContextOf {
+    Planner,
+    /// Exactly these tasks, which one worker did together if there are several.
+    Tasks(Vec<TaskId>),
+}
+
+/// What something in the context of an agent is.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ContextKind {
+    /// Everything that was there before the agent did something.
+    Instructions,
+    /// What the agent kept when its context was compacted.
+    Summary,
+    Files,
+    Commands,
+    /// The results of all other tools.
+    Tools,
+    /// Messages, and the input of calls.
+    Own,
+    /// What is left of the measured size, such as thoughts.
+    NotVisible,
+}
+
+impl ContextKind {
+    pub const ALL: [Self; 7] = [
+        Self::Instructions,
+        Self::Summary,
+        Self::Files,
+        Self::Commands,
+        Self::Tools,
+        Self::Own,
+        Self::NotVisible,
+    ];
+}
+
+/// Something single in the context, or the same file or command several times.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ContextItem {
+    pub kind: ContextKind,
+    /// Such as a path or a command.
+    pub name: String,
+    /// An estimate.
+    pub tokens: u64,
+    pub times: usize,
+}
+
+/// What fills the context of an agent at the end of a session, or so far.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SessionContext {
+    /// Which session it is, counted from zero and the oldest first, and how many there are.
+    pub index: usize,
+    pub count: usize,
+    pub purpose: Purpose,
+    /// In milliseconds since the Unix epoch.
+    pub started_at: i64,
+    pub model: Option<String>,
+    pub is_running: bool,
+    /// The size that the agent reported for its last step. Codex does not report it.
+    pub measured: Option<u64>,
+    /// The size of each kind that is known. They add up to the measured size. Only the
+    /// instructions are measured, and everything else is an estimate.
+    pub parts: Vec<(ContextKind, u64)>,
+    /// The largest first.
+    pub items: Vec<ContextItem>,
+    /// How often the context was compacted. The parts are what is there since the last time.
+    pub compactions: usize,
+    /// A part of the output cannot be read.
+    pub is_incomplete: bool,
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

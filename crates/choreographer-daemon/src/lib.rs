@@ -5,6 +5,7 @@ pub mod agent;
 mod changed;
 mod commits;
 pub mod config;
+mod context;
 mod history;
 mod images;
 mod instructions;

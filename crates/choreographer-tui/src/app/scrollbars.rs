@@ -279,7 +279,7 @@ impl App {
             Scrolled::Graph => self.pan.set((self.pan.get().0, line)),
             Scrolled::Column(column) => self.board.top(column).set(line),
             Scrolled::Usage => self.spent.top.set(line),
-            Scrolled::UsedRuns => self.spent.details_top.set(line),
+            Scrolled::UsedRuns => self.spent.details_line().set(line),
             Scrolled::Help => self.help_scroll.set(line),
             Scrolled::Notices => self.notices.show_line(line),
             Scrolled::Question => {

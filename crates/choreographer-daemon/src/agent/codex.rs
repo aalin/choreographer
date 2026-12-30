@@ -297,7 +297,7 @@ fn reason(message: &str) -> String {
     inner.unwrap_or_else(|| message.to_owned())
 }
 
-fn call(item: &Value) -> Option<Call> {
+pub fn call(item: &Value) -> Option<Call> {
     let call = |name: &str, target: &str| Call::new(name, text::target(target));
     match item["type"].as_str()? {
         "command_execution" => Some(call("Shell", script(item["command"].as_str()?))),

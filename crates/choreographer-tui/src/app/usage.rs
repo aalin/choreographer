@@ -1,9 +1,11 @@
 //! The view of the tokens that were used: how it reacts to keys and the mouse.
 
 use super::{Action, App, PAGE, Selection, scroll};
+use crate::usage::context::Context;
 use crate::usage::{By, Of, Period, Row, Shape, Used, map, rows};
 use choreographer_core::graph::TaskId;
 use choreographer_core::protocol::Command;
+use choreographer_core::usage::{ContextOf, SessionContext};
 use jiff::Timestamp;
 use jiff::civil::Date;
 use ratatui::crossterm::event::KeyCode;
@@ -38,9 +40,57 @@ impl App {
         self.spent.open();
     }
 
-    pub(super) fn ask_usage(&mut self) -> Option<Command> {
-        let path = self.path.clone();
-        self.spent.asks().then_some(Command::ReadUsage { path })
+    /// What the view needs to know now.
+    pub(super) fn ask_usage(&mut self) -> Vec<Command> {
+        let mut commands = Vec::new();
+        if self.spent.asks() {
+            let path = self.path.clone();
+            commands.push(Command::ReadUsage { path });
+        }
+        if let Some(of) = self.context_of()
+            && let Some(context) = &mut self.spent.context
+            && context.asks()
+        {
+            commands.push(Command::ReadContext {
+                path: self.path.clone(),
+                of,
+                session: context.index(),
+            });
+        }
+        commands
+    }
+
+    /// Whose context the details can show.
+    pub fn context_of(&self) -> Option<ContextOf> {
+        match self.spent.details.as_ref()? {
+            Of::Planner => Some(ContextOf::Planner),
+            Of::Tasks(tasks) => Some(ContextOf::Tasks(tasks.clone())),
+            Of::Other | Of::Several | Of::Milestone(_) => None,
+        }
+    }
+
+    /// Opens what fills the context, or goes back to the runs.
+    fn toggle_context(&mut self) {
+        let opens = self.spent.context.is_none() && self.context_of().is_some();
+        self.spent.context = opens.then(Context::default);
+        self.spent.grow();
+    }
+
+    /// Whether this answers the request for the context with a problem.
+    pub(super) fn context_failed(&mut self, request: u64, problem: Option<&str>) -> bool {
+        let context = self.spent.context.as_mut();
+        problem
+            .zip(context)
+            .is_some_and(|(problem, context)| context.failed(request, problem))
+    }
+
+    pub(super) fn context_arrived(&mut self, request: u64, session: Option<Box<SessionContext>>) {
+        if let Some(context) = &mut self.spent.context {
+            let was_empty = context.session.is_none();
+            if context.arrived(request, session.map(|session| *session)) && was_empty {
+                self.spent.grow();
+            }
+        }
     }
 
     pub fn today(&self) -> Date {
@@ -93,6 +143,7 @@ impl App {
     /// is done.
     pub(super) fn usage_key(&mut self, key: KeyCode) -> bool {
         let is_details = self.spent.details.is_some();
+        let is_context = self.spent.context.is_some();
         match key {
             KeyCode::Char('u') => self.spent.close(),
             KeyCode::Esc => self.leave_used(),
@@ -102,6 +153,14 @@ impl App {
                 }
             }
             KeyCode::Enter => self.open_selected(),
+            KeyCode::Char('f') if is_details => self.toggle_context(),
+            KeyCode::Char('[' | ']') if is_context => {
+                if let Some(context) = &mut self.spent.context {
+                    context.switch(key == KeyCode::Char(']'));
+                }
+            }
+            // They are about the runs, which are hidden.
+            KeyCode::Char('d' | 'w' | 'a' | 'c') if is_context => {}
             KeyCode::Char('d') => self.choose_period(Period::Today),
             KeyCode::Char('w') => self.choose_period(Period::Week),
             KeyCode::Char('a') => self.choose_period(Period::All),
@@ -141,6 +200,9 @@ impl App {
     /// Goes back by one step, and closes the view at last.
     fn leave_used(&mut self) {
         self.spent.reveal.set(true);
+        if self.spent.context.take().is_some() {
+            return self.spent.grow();
+        }
         if self.spent.details.take().is_some() {
             return;
         }
@@ -190,7 +252,7 @@ impl App {
 
     fn move_used(&mut self, x: isize, y: isize) {
         if self.spent.details.is_some() {
-            scroll(&self.spent.details_top, y);
+            scroll(self.spent.details_line(), y);
         } else if self.moves_in_map() {
             self.move_in_map(x, y);
         } else if x != 0 {
@@ -202,7 +264,7 @@ impl App {
 
     fn page_used(&mut self, step: isize) {
         if self.spent.details.is_some() {
-            scroll(&self.spent.details_top, step);
+            scroll(self.spent.details_line(), step);
         } else if !self.moves_in_map() {
             self.select_used(step);
         }
@@ -330,7 +392,7 @@ impl App {
 
     pub(super) fn wheel_used(&mut self, y: isize) {
         match self.spent.details {
-            Some(_) => scroll(&self.spent.details_top, y),
+            Some(_) => scroll(self.spent.details_line(), y),
             None => scroll(&self.spent.top, y),
         }
     }

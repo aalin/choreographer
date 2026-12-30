@@ -125,6 +125,7 @@ pub fn events(event: &Value, calls: &mut Calls) -> Vec<AgentEvent> {
             let model = model_event(&message["model"]).filter(|_| origin.parent.is_none());
             let blocks = blocks.filter_map(|one| block(one, origin, calls));
             let size = context_size(&message["usage"]).filter(|_| origin.parent.is_none());
+            let size = size.map(AgentEvent::ContextSize);
             let tokens = step_tokens(message);
             let step = step_id(message).filter(|_| origin.parent.is_none());
             let known = model.into_iter().chain(size).chain(step).chain(tokens);
@@ -251,7 +252,7 @@ fn session_tokens(models: &Value) -> Option<AgentEvent> {
 }
 
 /// The size of the context in one step. The `result` at the end has sums over all steps instead.
-fn context_size(usage: &Value) -> Option<AgentEvent> {
+pub fn context_size(usage: &Value) -> Option<u64> {
     let parts = [
         "input_tokens",
         "cache_read_input_tokens",
@@ -259,7 +260,7 @@ fn context_size(usage: &Value) -> Option<AgentEvent> {
     ];
     let size = parts.iter().filter_map(|part| usage[part].as_u64()).sum();
     // Messages that Claude Code wrote itself have zeros.
-    (size > 0).then_some(AgentEvent::ContextSize(size))
+    (size > 0).then_some(size)
 }
 
 fn block(block: &Value, origin: Origin<'_>, calls: &mut Calls) -> Option<AgentEvent> {

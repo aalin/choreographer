@@ -1,11 +1,13 @@
 //! What tokens were spent on: periods, sums, the order of rows, and the axis of the chart. Nothing
 //! here draws or knows a terminal. `usage/map.rs` finds the places in the map.
 
+pub mod context;
 pub mod map;
 
 use crate::animation::{Animations, Movement};
 use choreographer_core::graph::{Graph, MilestoneId, TaskId};
 use choreographer_core::usage::{Purpose, RunTokens, Spending, TokenRun};
+use context::Context;
 use jiff::civil::Date;
 use jiff::{Timestamp, ToSpan, tz::TimeZone};
 use ratatui::layout::Rect;
@@ -246,14 +248,14 @@ pub fn kinds(used: &[&Used]) -> [Sum; 4] {
 }
 
 /// Whole percents that are 100 together.
-pub fn percents(sizes: [u64; 4]) -> [u64; 4] {
+pub fn percents<const N: usize>(sizes: [u64; N]) -> [u64; N] {
     let total: u128 = sizes.iter().map(|size| u128::from(*size)).sum();
     if total == 0 {
-        return [0; 4];
+        return [0; N];
     }
     let exact = sizes.map(|size| u128::from(size) * 100);
     let mut percents = exact.map(|size| (size / total) as u64);
-    let mut order = [0, 1, 2, 3];
+    let mut order: [usize; N] = std::array::from_fn(|index| index);
     order.sort_by_key(|index| std::cmp::Reverse(exact[*index] % total));
     let missing = 100 - percents.iter().sum::<u64>();
     for index in order.into_iter().take(missing as usize) {
@@ -490,6 +492,8 @@ pub struct Spent {
     pub within: Option<Of>,
     /// What the runs are shown of.
     pub details: Option<Of>,
+    /// What fills the context of an agent, instead of the runs.
+    pub context: Option<Context>,
     pub selected: Option<Of>,
     /// The chosen column of the chart.
     pub column: Option<usize>,
@@ -516,6 +520,7 @@ impl Spent {
         self.problem = None;
         self.within = None;
         self.details = None;
+        self.context = None;
         self.column = None;
         self.top.set(0);
         self.grow();
@@ -523,6 +528,7 @@ impl Spent {
 
     pub fn close(&mut self) {
         self.is_open = false;
+        self.context = None;
     }
 
     /// The bars grow from nothing with the next drawing.
@@ -551,6 +557,9 @@ impl Spent {
     /// Something ended, so there are new numbers.
     pub fn changed(&mut self) {
         self.is_old = true;
+        if let Some(context) = &mut self.context {
+            context.changed();
+        }
     }
 
     /// Whether to ask for the numbers now. There is only one request at a time.
@@ -572,6 +581,17 @@ impl Spent {
     pub fn disconnected(&mut self) {
         self.request = Request::None;
         self.is_old = true;
+        if let Some(context) = &mut self.context {
+            context.disconnected();
+        }
+    }
+
+    /// The first visible line of what the details show.
+    pub fn details_line(&self) -> &Cell<usize> {
+        match &self.context {
+            Some(context) => &context.top,
+            None => &self.details_top,
+        }
     }
 
     /// Whether this answers the request for the numbers.

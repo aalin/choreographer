@@ -432,6 +432,20 @@ const KEYS: [(&str, &[(&str, &str)]); 12] = [
                 "show the tasks of a milestone, the runs of a task or of the planner, and from \
                  there the task itself. A click does the same",
             ),
+            (
+                "f",
+                "in the runs of a task or of the planner: show what fills the context of the \
+                 agent, and the largest files and results in it",
+            ),
+            (
+                "[ or ]",
+                "there: the session before, or the next one. A session goes on over several runs",
+            ),
+            (
+                "~",
+                "estimated from the length of the text. The size of the whole context is measured, \
+                 but Codex does not report it",
+            ),
             ("esc", "back, and at last close the view"),
         ],
     ),

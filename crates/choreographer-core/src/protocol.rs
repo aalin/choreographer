@@ -15,12 +15,12 @@ use crate::project::{Project, ProjectId};
 use crate::question::{Answer, Part, Pointer, QuestionId};
 use crate::search::{Around, Hit, Kind, Whole};
 use crate::so_far::SoFar;
-use crate::usage::Spending;
+use crate::usage::{ContextOf, SessionContext, Spending};
 use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
 
 /// Increase this whenever a message changes in a way that older programs cannot read.
-pub const PROTOCOL: u32 = 23;
+pub const PROTOCOL: u32 = 24;
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Hello {
@@ -213,6 +213,13 @@ pub enum Command {
     ReadUsage {
         path: PathBuf,
     },
+    /// Read what fills the context of an agent in one session.
+    ReadContext {
+        path: PathBuf,
+        of: ContextOf,
+        /// The oldest session is 0. Without a choice, it is the newest one that matters most.
+        session: Option<usize>,
+    },
     /// Find what was written in a project.
     Search {
         path: PathBuf,
@@ -398,6 +405,10 @@ pub enum Reply {
     Review(Box<Review>),
     Usage(Box<Spending>),
     Versions(Box<Versions>),
+    /// Nothing if no agent has worked on it.
+    Context {
+        session: Option<Box<SessionContext>>,
+    },
     /// How a promote ended. If the main branch did not move, the text says why.
     Promoted {
         has_moved: bool,

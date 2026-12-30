@@ -170,6 +170,7 @@ else
 	report "$steps,\"Make the changes from your review\"" 3 "I read your comments and start with the first one." >/dev/null
 	echo "// Changed after your review, turn $turn" >> src/orders.rs
 fi
+read_context 78600
 say "The orders are saved now. I run the tests."
 begin t1 Bash '{"command":"cargo test"}'
 result t1 '""' "$(tests_passed)"
@@ -188,9 +189,18 @@ tests_passed() {
 END
 # One of each kind, before the work begins.
 cat >"$temp/work/orders.start" <<'END'
+# As JSON: a number of lines of code.
+code() {
+	awk -v count="$1" 'BEGIN { printf "\""; for (line = 1; line <= count; line++) printf "%d\\tlet order_%d = load(&database, %d);\\n", line, line, line; printf "\"" }'
+}
+read_context 21400
 say "I read \`src/orders.rs\` first, and **another agent** looks for the tests.\u000a\u000a- \`save\` is not finished\u000a- \`load\` is missing"
 begin o1 Read "{\"file_path\":\"$PWD/src/orders.rs\"}"
-result o1 '"..."' '{"type":"text","file":{"numLines":8}}'
+result o1 "$(code 900)" '{"type":"text","file":{"numLines":8}}'
+begin o10 Read "{\"file_path\":\"$PWD/src/orders.rs\"}"
+result o10 "$(code 900)" '{"type":"text","file":{"numLines":8}}'
+begin o11 Bash '{"command":"cat web/orders.js web/customers.js web/checkout.js"}'
+result o11 "$(code 500)" '{"stdout":"","stderr":""}'
 begin o2 Grep '{"pattern":"orders::"}'
 result o2 '"src/checkout.rs:12:orders::save(&order)\nsrc/checkout.rs:40:orders::save(&order)"' '{"mode":"content","numLines":2}'
 begin o3 Agent '{"description":"Find the tests for orders","prompt":"Look for tests."}'

@@ -168,6 +168,9 @@ Good places to start reading:
   - *Unknown is not zero.* A run that was cut off has the tokens of its steps and is marked as incomplete. Its output is too low. If the next sum of the session includes these steps, they are taken off there. If a run is unknown, the next run of the session can include its tokens.
   - *Earlier runs are filled in from their saved output*, once, in a thread of the daemon. `has_counted` says which are done, also if nothing was found. A run whose daemon crashed is counted the same way.
   - *Work remembers its task* in `for_task`, also after another attempt has replaced it. The tokens of a group belong to all its tasks together and are not divided. Attempts that were replaced before this was recorded have no task.
+- **What fills the context is found when somebody asks for it**, by `context.rs` from the saved outputs, and is not stored. The unit is the session, because a later run has everything from the earlier ones in its context without repeating it in its output.
+  - *Only the whole size and the instructions are measured.* The rest is estimated from the length of the text, and scaled down if it is more than what was measured. What is left stays visible as a part of its own, because thoughts are empty in the output.
+  - *It is what was there in the last step*, so a result that the model has not read yet does not count. After a compaction, only its summary and the messages that Claude Code kept are left.
 - **The graph keeps the name of the model for a task, not the model.** The settings of the user say what the name means, and are asked for each run. So a wrong model can be corrected, and `choreographer.toml` cannot choose one.
   - *The choice of the planner belongs to the specification* and goes with it. That of the user stays.
   - *A group uses a model only if it was chosen for all its tasks*, because one worker does them. Otherwise it gets the setting for workers, and the log and the details say so.

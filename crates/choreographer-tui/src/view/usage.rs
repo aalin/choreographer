@@ -4,6 +4,8 @@
 //! not say where a click hits a column. Each part has a filling of its own, so that the charts can
 //! be read without colors.
 
+mod context;
+
 use super::style::{self, CURRENT};
 use super::{Hint, cut, draw_keys, draw_scrollbar, model, wrap};
 use crate::app::App;
@@ -88,7 +90,9 @@ pub fn draw_usage(frame: &mut Frame<'_>, app: &App, area: Rect) {
         return;
     };
     let used = app.used();
-    if used.is_empty() {
+    if let (Some(of), Some(context)) = (&app.spent.details, &app.spent.context) {
+        context::draw(frame, app, of, context, rows.area);
+    } else if used.is_empty() {
         let text = match numbers.used.is_empty() {
             true => {
                 "No agent has run yet. This shows what tokens were used for after the first run."
@@ -117,6 +121,13 @@ fn hints(app: &App) -> Vec<Hint> {
     if spent.details.is_some() {
         let task = app.used_task().map(|_| ("enter", "open task"));
         let mut hints: Vec<_> = task.into_iter().collect();
+        match &spent.context {
+            Some(context) if context.others() != (false, false) => {
+                hints.push(("[ or ]", "other session"));
+            }
+            None if app.context_of().is_some() => hints.push(("f", "what fills the context")),
+            _ => {}
+        }
         hints.extend([("esc", "back"), ("u", "close")]);
         return hints;
     }
@@ -167,6 +178,10 @@ fn draw_title(frame: &mut Frame<'_>, app: &App, line: Rect) {
     if line.width >= 60 {
         frame.render_widget("Usage".fg(theme::HEADING).bold(), line);
         x += 7;
+    }
+    if app.spent.context.is_some() {
+        // The rest is about the runs.
+        return;
     }
     for (key, name, period) in [
         ("d", "Today", Period::Today),
@@ -923,6 +938,13 @@ fn time_of(milliseconds: i64) -> String {
     }
 }
 
+/// Such as "29 Dec 14:05".
+fn start_of(app: &App, milliseconds: i64) -> String {
+    let start = Timestamp::from_millisecond(milliseconds).unwrap_or_default();
+    let start = start.to_zoned(app.zone.clone());
+    start.strftime("%-d %b %H:%M").to_string()
+}
+
 /// The runs of a task or of the planner, oldest first.
 fn draw_details(frame: &mut Frame<'_>, app: &App, used: &[&Used], of: &Of, area: Rect) {
     let grown = app.spent.grown(&app.animations);
@@ -933,8 +955,16 @@ fn draw_details(frame: &mut Frame<'_>, app: &App, used: &[&Used], of: &Of, area:
     let space = u16::from(area.height >= 16);
     rows.next(space);
     let line = rows.next(1);
-    let title = name(app, of, line.width.into(), Style::new().bold());
-    frame.render_widget(Line::from(title), line);
+    let button = style::action("f", "What fills the context");
+    let width = style::width(&button);
+    let mut titles = line;
+    if app.context_of().is_some() && line.width >= width + 20 {
+        titles.width -= width + 1;
+        let target = Target::Key(KeyCode::Char('f').into());
+        draw_button(frame, app, (titles.right() + 1, line), button, target);
+    }
+    let title = name(app, of, titles.width.into(), Style::new().bold());
+    frame.render_widget(Line::from(title), titles);
     if let Of::Tasks(tasks) = of
         && tasks.len() > 1
     {
@@ -997,9 +1027,8 @@ fn draw_details(frame: &mut Frame<'_>, app: &App, used: &[&Used], of: &Of, area:
             let name = cut(&name.unwrap_or_else(|| "?".into()), models - 1);
             spans.push(format!("{name:<models$}").fg(theme::SECONDARY));
         }
-        let start = Timestamp::from_millisecond(run.started_at).unwrap_or_default();
-        let start = start.to_zoned(app.zone.clone()).strftime("%-d %b %H:%M");
-        spans.push(format!("{:<13}", start.to_string()).fg(theme::SECONDARY));
+        let start = start_of(app, run.started_at);
+        spans.push(format!("{start:<13}").fg(theme::SECONDARY));
         let time = match run.ended_at {
             Some(end) => time_of(end - run.started_at),
             None => "now".into(),

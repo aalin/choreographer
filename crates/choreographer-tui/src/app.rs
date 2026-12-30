@@ -2738,6 +2738,9 @@ impl App {
             // The view says it.
             return Vec::new();
         }
+        if self.context_failed(id, problem) {
+            return Vec::new();
+        }
         match result {
             Reply::Error { message } if was_message => {
                 // The conversation can be hidden.
@@ -2837,6 +2840,7 @@ impl App {
                     self.reviews.insert(id, reviewing);
                 }
             }
+            Reply::Context { session } => self.context_arrived(id, session),
             Reply::Usage(spending) => self.spent.arrived(*spending, &self.zone),
             Reply::Versions(versions) => return self.files_read(*versions),
             Reply::Promoted { has_moved, text } => self.promoted(has_moved, text),

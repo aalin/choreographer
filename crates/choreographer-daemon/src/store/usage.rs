@@ -7,10 +7,10 @@ use choreographer_core::assignment::{AssignmentId, Member};
 use choreographer_core::graph::TaskId;
 use choreographer_core::project::ProjectId;
 use choreographer_core::usage::{
-    Cost, ModelTokens, ProjectUsage, Purpose, RunKind, RunTokens, RunUsage, Spending, TokenRun,
-    Tokens,
+    ContextOf, Cost, ModelTokens, ProjectUsage, Purpose, RunKind, RunTokens, RunUsage, Spending,
+    TokenRun, Tokens,
 };
-use rusqlite::{OptionalExtension, params};
+use rusqlite::{OptionalExtension, Row, params};
 use std::collections::{HashMap, HashSet};
 
 /// More runs are not sent to clients. A run takes about 350 bytes, so all of them are below the
@@ -19,6 +19,19 @@ const MAX_RUNS: usize = 10_000;
 
 /// A run, and its assignment unless it is a turn of the planner.
 type OwnedRun = (Option<AssignmentId>, RunUsage);
+
+/// A session of an agent, which can go over several runs.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Session {
+    /// What its first run was for.
+    pub purpose: Purpose,
+    pub started_at: i64,
+    /// The last one that is known.
+    pub model: Option<String>,
+    pub is_running: bool,
+    /// Oldest first.
+    pub runs: Vec<RunId>,
+}
 
 /// What the agent of a run reported, as it is stored.
 #[derive(Default)]
@@ -72,6 +85,25 @@ impl SessionSoFar {
             is_incomplete,
         }
     }
+}
+
+/// What a run was for. Its row begins with the ID, the kind, and whether it is a handover and one of
+/// the planner.
+fn purpose(row: &Row<'_>) -> Result<Purpose> {
+    let kind: Option<String> = row.get(1)?;
+    let kind = kind.as_deref().and_then(RunKind::parse);
+    Ok(match (row.get(2)?, row.get(3)?) {
+        (true, _) => Purpose::Handover,
+        (false, true) => Purpose::Planning,
+        (false, false) => kind.unwrap_or(RunKind::Work).into(),
+    })
+}
+
+/// All tasks of an assignment.
+fn tasks(task: Option<i64>, members: Option<String>) -> Result<Vec<TaskId>> {
+    let members: Vec<Member> = members.map_or(Ok(Vec::new()), |json| from_json(&json))?;
+    let members = members.into_iter().map(|member| member.task);
+    Ok(task.map(TaskId).into_iter().chain(members).collect())
 }
 
 impl Store {
@@ -180,13 +212,7 @@ impl Store {
         let mut sessions: HashMap<String, SessionSoFar> = HashMap::new();
         let mut runs = Vec::new();
         while let Some(row) = rows.next()? {
-            let kind: Option<String> = row.get(1)?;
-            let kind = kind.as_deref().and_then(RunKind::parse);
-            let purpose = match (row.get(2)?, row.get(3)?) {
-                (true, _) => Purpose::Handover,
-                (false, true) => Purpose::Planning,
-                (false, false) => kind.unwrap_or(RunKind::Work).into(),
-            };
+            let purpose = purpose(row)?;
             let ended_at: Option<i64> = row.get(7)?;
             let session: Option<String> = row.get(4)?;
             let tokens = match session {
@@ -199,12 +225,7 @@ impl Store {
             };
             let context: Option<i64> = row.get(9)?;
             let steps: Option<i64> = row.get(11)?;
-            let members: Option<String> = row.get(10)?;
-            let members: Vec<Member> = members.map_or(Ok(Vec::new()), |json| from_json(&json))?;
-            let task: Option<i64> = row.get(5)?;
-            let tasks = task.map(TaskId).into_iter();
-            let tasks = tasks.chain(members.into_iter().map(|member| member.task));
-            let tasks = tasks.collect();
+            let tasks = tasks(row.get(5)?, row.get(10)?)?;
             runs.push(TokenRun {
                 purpose,
                 tasks,
@@ -217,6 +238,48 @@ impl Store {
             });
         }
         Ok(runs)
+    }
+
+    /// The sessions of the planner, or those for exactly these tasks. The oldest comes first.
+    pub fn sessions(&self, project: ProjectId, of: &ContextOf) -> Result<Vec<Session>> {
+        let mut query = self.db.prepare(
+            "SELECT r.id, r.kind, r.is_handover, r.planner_of IS NOT NULL, r.session, r.started_at,
+                 r.ended_at IS NULL, r.model, a.for_task, a.members
+             FROM runs r LEFT JOIN assignments a ON a.id = r.assignment_id
+             WHERE (a.project_id = ?1 OR r.planner_of = ?1) AND r.session IS NOT NULL
+             ORDER BY r.id",
+        )?;
+        let mut rows = query.query([project.0])?;
+        let mut indexes: HashMap<String, usize> = HashMap::new();
+        let mut sessions: Vec<Session> = Vec::new();
+        while let Some(row) = rows.next()? {
+            let is_planner: bool = row.get(3)?;
+            let is_wanted = match of {
+                ContextOf::Planner => is_planner,
+                ContextOf::Tasks(wanted) => {
+                    let tasks: HashSet<_> = tasks(row.get(8)?, row.get(9)?)?.into_iter().collect();
+                    !is_planner && !tasks.is_empty() && tasks == wanted.iter().copied().collect()
+                }
+            };
+            if !is_wanted {
+                continue;
+            }
+            let index = *indexes.entry(row.get(4)?).or_insert(sessions.len());
+            if index == sessions.len() {
+                sessions.push(Session {
+                    purpose: purpose(row)?,
+                    started_at: row.get(5)?,
+                    model: None,
+                    is_running: false,
+                    runs: Vec::new(),
+                });
+            }
+            let session = &mut sessions[index];
+            session.runs.push(RunId(row.get(0)?));
+            session.is_running |= row.get::<_, bool>(6)?;
+            session.model = row.get::<_, Option<String>>(7)?.or(session.model.take());
+        }
+        Ok(sessions)
     }
 
     /// The newest runs of a project with their tokens, and the titles of their tasks.

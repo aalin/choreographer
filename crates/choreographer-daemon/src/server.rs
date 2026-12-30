@@ -303,8 +303,11 @@ impl Server {
 
     fn handle(&self, connection: u64, request: Request) {
         let shutdown = request.command == Command::Shutdown;
-        // It comes with every key that the user types, and changes nothing.
-        let searches = matches!(request.command, Command::Search { .. });
+        // They change nothing, and a search comes with every key that the user types.
+        let only_reads = matches!(
+            request.command,
+            Command::Search { .. } | Command::ReadContext { .. }
+        );
         let looks = matches!(
             request.command,
             Command::LookAt {
@@ -324,6 +327,10 @@ impl Server {
                 let result = self.versions(assignment, commit, &files);
                 (self.state(), result)
             }
+            Command::ReadContext { path, of, session } => {
+                let result = self.read_context(&path, &of, session);
+                (self.state(), result)
+            }
             command => {
                 let mut state = self.state();
                 let result = state.execute(connection, command);
@@ -339,7 +346,7 @@ impl Server {
         }
         if shutdown {
             let _ = self.stop.send(());
-        } else if !searches {
+        } else if !only_reads {
             self.reconcile();
         }
     }
@@ -654,7 +661,9 @@ impl State {
                 };
                 Ok(Reply::Text { text })
             }
-            Command::Promote { .. } | Command::ReadVersions { .. } => {
+            Command::Promote { .. }
+            | Command::ReadVersions { .. }
+            | Command::ReadContext { .. } => {
                 unreachable!("it runs without the lock")
             }
             Command::Shutdown => {

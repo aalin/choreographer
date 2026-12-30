@@ -416,6 +416,7 @@ fn run_in(paths: &Paths, client: Client, mut app: App, notifier: &mut Notifier) 
                     let tells = matches!(command, Command::Tell { .. });
                     let moves = matches!(command, Command::MoveTask { .. });
                     let reads_usage = matches!(command, Command::ReadUsage { .. });
+                    let reads_context = matches!(command, Command::ReadContext { .. });
                     // A failure here also ends the listening thread, which reports it.
                     let sent = sender.as_mut().and_then(|sender| sender.send(command).ok());
                     if stops {
@@ -429,6 +430,9 @@ fn run_in(paths: &Paths, client: Client, mut app: App, notifier: &mut Notifier) 
                     }
                     if reads_usage {
                         app.spent.requested(sent);
+                    }
+                    if reads_context && let Some(context) = &mut app.spent.context {
+                        context.requested(sent);
                     }
                 }
                 Action::FindFunctions {
