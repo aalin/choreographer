@@ -88,7 +88,7 @@ fn the_whole_message_replaces_the_text_without_a_visible_change() {
         shown(&app);
     }
     // NOW shows the last message.
-    let panes = |app: &App| shown(app).lines().skip(3).collect::<Vec<_>>().join("\n");
+    let panes = |app: &App| shown(app).lines().skip(6).collect::<Vec<_>>().join("\n");
     let before = panes(&app);
     assert!(before.contains("End"));
     says(&mut app, 2, Speaker::Planner, text);
@@ -335,7 +335,7 @@ fn messages_of_one_speaker_are_a_group_and_a_line_separates_days() {
         "Planner  07:59",
         "Third",
     ];
-    let shown: Vec<_> = chat[4..]
+    let shown: Vec<_> = chat[7..]
         .iter()
         .map(|row| row.trim_matches('\u{2580}'))
         .collect();

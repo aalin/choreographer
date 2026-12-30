@@ -163,9 +163,9 @@ fn draw_screen(frame: &mut Frame<'_>, app: &App) {
         footer,
     ] = Layout::vertical([
         Constraint::Length(1),
-        Constraint::Length(status.needs.height()),
+        Constraint::Length(status.needs.height),
         Constraint::Length(status.notice_height),
-        Constraint::Length(status.now.height()),
+        Constraint::Length(status.now.height),
         Constraint::Length(instructions::height(app, frame.area())),
         Constraint::Fill(1),
         Constraint::Length(notes.len() as u16),
@@ -1949,7 +1949,7 @@ pub(crate) mod tests {
             }));
             assert_eq!(app.panes.focused(), pane);
             let shown = sized(&app, 120, 30);
-            let title = &cells(&app, 120, 30)[3];
+            let title = &cells(&app, 120, 30)[6];
             let focused = |column: usize| title[column].bg == theme::TITLE_FOCUSED;
             // The first column of each title.
             assert_eq!([0, 31, 82].map(focused), {
@@ -2762,7 +2762,7 @@ pub(crate) mod tests {
             (200, [52, 82, 64]),
             (300, [60, 148, 90]),
         ] {
-            let row = &cells(&app, width, 30)[3];
+            let row = &cells(&app, width, 30)[6];
             // Only the background is between the panes.
             let panes = row.split(|cell| cell.bg == theme::BACKGROUND);
             assert_eq!(panes.map(<[_]>::len).collect::<Vec<_>>(), expected);
@@ -3217,7 +3217,7 @@ pub(crate) mod tests {
         assert_eq!(press_link(&mut app, SIZE, "/end"), opens(&address));
 
         // Its start is not visible any more.
-        let mut app = chat(&format!("{address}{}", "\n\nafter".repeat(14)));
+        let mut app = chat(&format!("{address}{}", "\n\nafter".repeat(13)));
         assert!(!sized(&app, SIZE.0, SIZE.1).contains("https://"));
         assert_eq!(press_link(&mut app, SIZE, "/end"), NOTHING);
         assert!(matches!(app.confirming, Some(Confirm::Open(_))));
@@ -3771,7 +3771,7 @@ pub(crate) mod tests {
                         if shown.contains(last) {
                             return;
                         }
-                        step(app, (width - 5, 5));
+                        step(app, (width - 5, 8));
                     }
                     panic!("{last} is not reached at {width}, writes: {writes}");
                 };

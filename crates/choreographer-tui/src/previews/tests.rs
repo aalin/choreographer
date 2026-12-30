@@ -234,7 +234,7 @@ fn a_preview_is_cut_while_scrolling_and_removed_far_away() {
     assert!(settle(&app).contains("a=T"));
     assert_eq!(rows(&app).len(), 8);
     let top = rows(&app)[0].1;
-    app.chat.follow.move_by(isize::try_from(top).unwrap() + 1);
+    app.chat.follow.move_by(isize::try_from(top).unwrap() - 2);
     let left = rows(&app).len();
     assert!((1..8).contains(&left), "{left}");
     // The lower part is left.
