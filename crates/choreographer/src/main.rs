@@ -1,4 +1,5 @@
 mod mcp;
+mod reading_tools;
 
 use choreographer_client::{Client, ConnectError, Paths, terminate_daemon};
 use choreographer_core::graph::Progress;

@@ -29,6 +29,9 @@ const SETTINGS: [&str; 5] = [
     "advice.addEmbeddedRepo=false",
 ];
 
+/// So that no setting of the user can hide a part of a diff.
+const COMPLETE: [&str; 3] = ["--no-textconv", "--no-renames", "--ignore-submodules=none"];
+
 /// The content of larger files is not compared.
 const LARGE: &str = "core.bigFileThreshold=1m";
 
@@ -42,6 +45,15 @@ pub struct Snapshots {
 /// All files that git does not ignore, as a tree of git.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Snapshot(String);
+
+/// A changed file of a review.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Changed {
+    pub path: String,
+    pub kind: ChangeKind,
+    /// How many were added and removed. Nothing if it is binary or large.
+    pub lines: Option<(usize, usize)>,
+}
 
 /// A changed file, as git names it in its list.
 struct Listed {
@@ -177,6 +189,56 @@ impl Snapshots {
         files: &Snapshot,
         gives_up: &dyn Fn() -> bool,
     ) -> Result<Option<String>> {
+        let diff = self.reviewed(base, merges, files, &[], gives_up)?;
+        Ok(diff.map(|diff| String::from_utf8_lossy(&diff).trim_end().to_owned()))
+    }
+
+    /// All files that [`Self::review`] shows, but a renamed one counts as removed and added.
+    pub fn changed(
+        &self,
+        base: &str,
+        merges: Option<&str>,
+        files: &Snapshot,
+        gives_up: &dyn Fn() -> bool,
+    ) -> Result<Option<Vec<Changed>>> {
+        let more = [&COMPLETE[..], &["--raw", "--numstat", "-z"]].concat();
+        let more: Vec<_> = more.into_iter().map(OsStr::new).collect();
+        let list = self.reviewed(base, merges, files, &more, gives_up)?;
+        Ok(list.map(|list| {
+            let (listed, counts) = parse_list(list.trim_ascii_start());
+            let changed = listed.into_iter().map(|file| Changed {
+                lines: counts.get(&file.path).copied(),
+                path: file.path.to_string_lossy().into_owned(),
+                kind: file.kind,
+            });
+            changed.collect()
+        }))
+    }
+
+    /// The part of the diff for these files and directories.
+    pub fn diff_of(
+        &self,
+        base: &str,
+        merges: Option<&str>,
+        files: &Snapshot,
+        paths: &[String],
+        gives_up: &dyn Fn() -> bool,
+    ) -> Result<Option<String>> {
+        let more = COMPLETE.into_iter().chain(["--patch", "--"]);
+        let more = more.chain(paths.iter().map(String::as_str));
+        let more: Vec<_> = more.map(OsStr::new).collect();
+        let diff = self.reviewed(base, merges, files, &more, gives_up)?;
+        Ok(diff.map(|diff| String::from_utf8_lossy(&diff).trim_end().to_owned()))
+    }
+
+    fn reviewed(
+        &self,
+        base: &str,
+        merges: Option<&str>,
+        files: &Snapshot,
+        more: &[&OsStr],
+        gives_up: &dyn Fn() -> bool,
+    ) -> Result<Option<Vec<u8>>> {
         let mut result = files.0.clone();
         if let Some(merges) = merges {
             // Git compares a merge only as a commit. This one is with our own objects.
@@ -194,9 +256,16 @@ impl Snapshots {
             result = String::from_utf8_lossy(&commit).trim().to_owned();
         }
         let args = worktree::diff_args(base, &result, merges.is_some());
-        let args: Vec<_> = args.into_iter().map(OsStr::new).collect();
-        let diff = self.git(&args, &[0], gives_up)?;
-        Ok(diff.map(|diff| String::from_utf8_lossy(&diff).trim_end().to_owned()))
+        // The review itself also shows large files.
+        let options = ["-c", LARGE, "--literal-pathspecs"].into_iter();
+        let args = options.filter(|_| !more.is_empty()).chain(args);
+        let args: Vec<_> = args.map(OsStr::new).chain(more.iter().copied()).collect();
+        self.git(&args, &[0], gives_up)
+    }
+
+    /// How git names the files. Other files have another name.
+    pub fn name<'a>(&self, files: &'a Snapshot) -> &'a str {
+        &files.0
     }
 
     /// Whether the newest snapshot has this file. It has none that git ignores.

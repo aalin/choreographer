@@ -344,6 +344,10 @@ impl Server {
                 | Command::ReadContext { .. }
                 | Command::ListFiles { .. }
                 | Command::ReadFile { .. }
+                | Command::Connected {
+                    call: ConnectedCall::Read(_),
+                    ..
+                }
         );
         let looks = matches!(
             request.command,
@@ -378,6 +382,13 @@ impl Server {
             }
             Command::ReadFile { path, file } => {
                 let result = self.read_file(&path, file);
+                (self.state(), result)
+            }
+            Command::Connected {
+                path,
+                call: ConnectedCall::Read(call),
+            } => {
+                let result = self.read_call(&path, call);
                 (self.state(), result)
             }
             command => {
@@ -820,6 +831,7 @@ impl State {
                     }
                     ConnectedCall::Talk(call) => self.talk_call(project, call)?,
                     ConnectedCall::Control(call) => self.control_call(&path, project, call)?,
+                    ConnectedCall::Read(_) => unreachable!("it runs without the lock"),
                 };
                 Ok(Reply::Text { text })
             }

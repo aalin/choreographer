@@ -3,6 +3,7 @@
 
 use crate::repository;
 use crate::server::{Server, unknown};
+use crate::store::StoredProject;
 use crate::versions::batch;
 use crate::worktree::{INTEGRATION, tip};
 use crate::{Error, Result};
@@ -12,8 +13,9 @@ use choreographer_client::start;
 use choreographer_core::files::{FileContent, FileKind, FileList, FileRead, ListedFile, NotShown};
 use choreographer_core::image;
 use choreographer_core::protocol::Reply;
+use std::fs::File;
 use std::io::{self, Read};
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::process::Command;
 
 struct Limits {
@@ -36,20 +38,20 @@ const START: u64 = 16;
 impl Server {
     /// `known` is the commit of the list that the client already has.
     pub(crate) fn list_files(&self, path: &Path, known: Option<&str>) -> Result<Reply> {
-        let list = list(&self.root(path)?, known, &LIMITS)?;
+        let list = list(&self.found(path)?.path, known, &LIMITS)?;
         Ok(Reply::Files(Box::new(list)))
     }
 
     pub(crate) fn read_file(&self, path: &Path, file: String) -> Result<Reply> {
-        let read = read(&self.root(path)?, file, &LIMITS)?;
+        let read = read(&self.found(path)?.path, file, &LIMITS)?;
         Ok(Reply::File(Box::new(read)))
     }
 
     /// Like `State::locate`, but git runs without the state's lock.
-    fn root(&self, path: &Path) -> Result<PathBuf> {
+    pub(crate) fn found(&self, path: &Path) -> Result<StoredProject> {
         let root = repository::resolve(path).unwrap_or_else(|_| path.to_owned());
         let project = self.state().store.find_project(&root)?;
-        Ok(project.ok_or_else(|| unknown(path))?.path)
+        project.ok_or_else(|| unknown(path))
     }
 }
 
@@ -60,7 +62,22 @@ fn list(project: &Path, known: Option<&str>, limits: &Limits) -> Result<FileList
     if known == Some(&*commit) {
         return Ok(FileList::Unchanged);
     }
-    let output = ls_tree(project, &["-r", &commit])?;
+    let (files, left_out) = files_of(project, &commit, limits)?;
+    Ok(FileList::Files {
+        commit,
+        files,
+        left_out,
+    })
+}
+
+/// All files of a commit.
+pub(crate) fn all_of(project: &Path, commit: &str) -> Result<Vec<ListedFile>> {
+    Ok(files_of(project, commit, &LIMITS)?.0)
+}
+
+/// The files of a commit, and how many are left out.
+fn files_of(project: &Path, commit: &str, limits: &Limits) -> Result<(Vec<ListedFile>, usize)> {
+    let output = ls_tree(project, &["-r", commit])?;
     let mut entries = entries(&output);
     let files = entries.by_ref().take(limits.files);
     let files = files
@@ -71,23 +88,14 @@ fn list(project: &Path, known: Option<&str>, limits: &Limits) -> Result<FileList
             })
         })
         .collect::<Result<_>>()?;
-    Ok(FileList::Files {
-        commit,
-        files,
-        left_out: entries.count(),
-    })
+    Ok((files, entries.count()))
 }
 
 fn read(project: &Path, path: String, limits: &Limits) -> Result<FileRead> {
     let commit = tip(project, INTEGRATION)?;
-    let entry = match &commit {
-        Some(commit) => find(project, commit, &path)?,
-        None => None,
-    };
-    let size = entry.as_ref().and_then(|entry| entry.size);
-    let content = match entry {
-        Some(entry) => content(project, entry, limits)?,
-        None => FileContent::Missing,
+    let (content, size) = match &commit {
+        Some(commit) => read_from(project, commit, &path, limits)?,
+        None => (FileContent::Missing, None),
     };
     Ok(FileRead {
         path,
@@ -95,6 +103,48 @@ fn read(project: &Path, path: String, limits: &Limits) -> Result<FileRead> {
         size,
         content,
     })
+}
+
+/// The content of a file in a commit, and its size.
+pub(crate) fn read_of(
+    project: &Path,
+    commit: &str,
+    path: &str,
+) -> Result<(FileContent, Option<u64>)> {
+    read_from(project, commit, path, &LIMITS)
+}
+
+fn read_from(
+    project: &Path,
+    commit: &str,
+    path: &str,
+    limits: &Limits,
+) -> Result<(FileContent, Option<u64>)> {
+    let entry = find(project, commit, path)?;
+    let size = entry.as_ref().and_then(|entry| entry.size);
+    let content = match entry {
+        Some(entry) => content(project, entry, limits)?,
+        None => FileContent::Missing,
+    };
+    Ok((content, size))
+}
+
+/// Reads a normal file that is open, without showing images. The size is the one it has now.
+pub(crate) fn read_open(file: &File) -> Result<(FileContent, u64)> {
+    let size = file.metadata()?.len();
+    let mut bytes = Vec::new();
+    if size <= LIMITS.text {
+        // It can grow meanwhile.
+        file.take(LIMITS.text + 1).read_to_end(&mut bytes)?;
+    }
+    let size = size.max(bytes.len() as u64);
+    let content = match size > LIMITS.text {
+        true => FileContent::NotShown {
+            reason: NotShown::TooLarge,
+        },
+        false => show(bytes, None, &LIMITS),
+    };
+    Ok((content, size))
 }
 
 /// Finds the entry with exactly this path. Folders are none.

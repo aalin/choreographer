@@ -24,6 +24,7 @@ mod peer;
 mod planner;
 pub mod process;
 pub mod promote;
+mod reading;
 pub mod repository;
 mod reuse;
 mod runs;

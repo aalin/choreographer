@@ -1,6 +1,7 @@
 //! The MCP server: agents that the daemon runs report through it, and agents that the user
 //! connected can read and change plans, and control projects and their work.
 
+use crate::reading_tools;
 use choreographer_client::{Client, Paths, RUN_VARIABLE, TOKEN_VARIABLE};
 use choreographer_core::approach::MAX_TEXT;
 use choreographer_core::progress::{MAX_NOTE, MAX_STEP, MAX_STEPS};
@@ -167,6 +168,7 @@ fn read_call(params: &Value, role: Role) -> Result<Call, String> {
                 "tell_planner" | "read_conversation" | "read_work" => {
                     from_value(call).map(ConnectedCall::Talk)
                 }
+                name if reading_tools::has(name) => from_value(call).map(ConnectedCall::Read),
                 // The planner's tool of the same name takes a task instead.
                 "pause_project" | "resume_project" | "stop_project" | "cancel_work"
                 | "retry_work" => from_value(call).map(ConnectedCall::Control),
@@ -410,6 +412,7 @@ fn user_tools() -> Value {
         }
     ]);
     list.extend(more.as_array().into_iter().flatten().cloned());
+    list.extend(reading_tools::tools());
     for tool in list.iter_mut() {
         tool["inputSchema"]["properties"]["project"] = json!({
             "type": "string",

@@ -26,17 +26,21 @@ All tools use the project in the current directory, unless the agent passes anot
 |---|---|
 | `list_projects` | Lists the known projects and their state |
 | `read_plan`, `read_task`, `read_history` | Read the graph, one task with its work, and the changes to the graph. Of finished tasks, `read_plan` only gives the numbers, unless `all` is true. It leaves out fields without a value. `read_history` is described below |
+| `read_overview` | Says in one short answer where the project stands: whether work can start, the milestones, what is worked on, what waits for whom, what is blocked or has failed, and what happened last |
 | `search` | Finds what was written in the project: the conversation, instructions, questions, reviews, summaries and the log. It returns the best passages with their kind, task and date |
 | `change_plan` | Changes the graph, also the order in which tasks start, which are on hold, and which one worker does together as a group (`group_tasks`, `ungroup_tasks`). `read_plan` lists them in this order |
 | `tell_planner`, `read_conversation` | Write to the planner, and read its answers |
 | `read_work` | Shows the state of an assignment with the steps and notes of its worker, and what the worker did: its messages and calls in short, without their results |
+| `read_changes` | Lists the files that an assignment has changed, or returns the diffs of the `files` that the agent names. This also works while the work is unfinished |
+| `read_checks` | Shows the latest results of the commands in `[checks]` for an assignment, with the output of those that failed |
+| `read_files` | Reads files, or only the lines from `from_line` to `to_line`, and lists directories. It reads the integration branch, or the files of an assignment |
 | `pause_project` | Starts nothing new. Current runs finish |
 | `resume_project` | Allows new work after a pause or a stop |
 | `stop_project` | Ends the running processes and keeps their work. The project starts again when you open it or it is resumed |
 | `cancel_work` | Gives up an assignment, and stops its worker if it is running. The task is open again, without a specification, and so are all tasks of a group, which is dissolved |
 | `retry_work` | Continues an assignment that failed |
 
-`read_work`, `cancel_work` and `retry_work` take the number of an assignment, not of a task. `read_task` shows it as the `id` in `work`.
+`read_work`, `read_changes`, `read_checks`, `read_files`, `cancel_work` and `retry_work` take the number of an assignment, not of a task. `read_overview` shows it, and `read_task` as the `id` in `work`.
 
 If a worker had to show its approach first, `work` in `read_task` has the newest version as `approach`, with its questions, your answers, your comment and its state: `waiting`, `approved` or `commented`. Only you can approve it or comment on it.
 
@@ -45,6 +49,18 @@ If a worker had to show its approach first, `work` in `read_task` has the newest
 - `since`: only revisions after this number, to see what has changed.
 - `before`: only revisions before this number, to go further back.
 - `task`: only revisions with an edit about this task, including the one that added it.
+
+### Changes, checks and files
+
+`read_changes`, `read_checks` and `read_files` say which version they are about: a commit, or unfinished work with the commit that it is based on. `read_changes` and `read_checks` also say whether the results of the checks belong to the changes as they are now. Reading never changes a worktree, so it does not disturb a worker.
+
+These answers have at most about 20,000 characters. A longer one ends with the number to go on from: the agent calls the same tool with the same parameters and this number as `start`. `read_overview` always stays below 6,000 characters and says how much it leaves out.
+
+`read_files` reads the worktree while a worker uses it. While work waits, for example for an answer, it reads what the work has saved. Work that is over has no files of its own any more, and then the integration branch has what was merged. It never reads:
+
+- anything outside of the project, and nothing through a link. It only names the target of a link
+- files that git ignores, such as `.env`, and `.git`
+- binary files, and files of more than 1 MB. It names them with their size
 
 ## Limits
 

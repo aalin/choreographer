@@ -22,7 +22,7 @@ const PAUSE: Duration = Duration::from_secs(1);
 /// A slow comparison is followed by a pause that is several times as long.
 const SLOWER: u32 = 5;
 /// A comparison that takes longer is given up.
-const PATIENCE: Duration = Duration::from_secs(30);
+pub(crate) const PATIENCE: Duration = Duration::from_secs(30);
 /// One failure can come from a file that changes at this moment.
 const FAILURES: usize = 2;
 
@@ -46,23 +46,36 @@ impl Look {
 
 /// Where the changes are now, and what they are based on.
 #[derive(Debug, Clone, PartialEq, Eq)]
-struct Source {
-    base: String,
-    merges: Option<String>,
-    place: Place,
+pub(crate) struct Source {
+    pub(crate) base: String,
+    pub(crate) merges: Option<String>,
+    pub(crate) place: Place,
     /// A branch moves only at the end of a run.
     runs: usize,
     is_active: bool,
 }
 
+impl Source {
+    /// Finished work that no run changes.
+    pub(crate) fn finished(work: &StoredAssignment, base: &str, commit: &str) -> Self {
+        Self {
+            base: base.to_owned(),
+            merges: work.merges.clone(),
+            place: Place::Commit(commit.to_owned()),
+            runs: work.shown.runs.len(),
+            is_active: false,
+        }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
-enum Place {
+pub(crate) enum Place {
     Files(PathBuf),
     /// A commit or a branch.
     Commit(String),
 }
 
-enum Found {
+pub(crate) enum Found {
     /// There is nothing yet.
     Nothing,
     /// What was shown last is still the best that is known.
@@ -230,7 +243,7 @@ impl Looking {
 
 impl State {
     /// Where the changes of this work are now.
-    fn changes_of(&self, id: AssignmentId) -> Result<Found> {
+    pub(crate) fn changes_of(&self, id: AssignmentId) -> Result<Found> {
         let work = self.store.assignment(id)?;
         let active = self.runs.get(&Owner::Assignment(id));
         let source = |work: &StoredAssignment, base: &str, place| {

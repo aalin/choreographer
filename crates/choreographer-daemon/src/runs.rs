@@ -26,6 +26,8 @@ use choreographer_core::assignment::{
 use choreographer_core::project::{ProjectId, ReadyForMain};
 use choreographer_core::protocol::{Reply, WorkerCall};
 use std::collections::{BTreeSet, VecDeque};
+use std::fs;
+use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::thread;
@@ -33,7 +35,7 @@ use std::time::{Duration, Instant};
 use tracing::{info, warn};
 
 /// How much of a check's output is kept.
-const CHECK_LINES: usize = 60;
+pub(crate) const CHECK_LINES: usize = 60;
 
 /// A longer diff needs a human, because an agent would have to read it all at once.
 const MAX_DIFF: usize = 200_000;
@@ -44,6 +46,11 @@ const MAX_ROUNDS: usize = 3;
 /// How often the checks run when work is handed in, if other work is merged each time meanwhile.
 /// After that, the work is compared again while it waits for its review.
 const MAX_CHECKS: usize = 3;
+
+/// The file of a run with the whole output of one of the checks.
+pub(crate) fn check_log(index: usize) -> String {
+    format!("check-{}.log", index + 1)
+}
 
 /// What came out of trying to merge finished work, before anything has moved.
 enum Tried {
@@ -476,8 +483,16 @@ impl Server {
     /// Runs the project's checks in the slot. Returns nothing if the run was stopped.
     fn check(&self, job: &Job) -> Result<Option<Vec<Check>>> {
         let mut checks = Vec::new();
-        for text in &job.context.config.checks.commands {
-            let Some(check) = self.run_command(job, text, "checks.log")? else {
+        let directory = self.run_directory(job.context.run)?;
+        for (index, text) in job.context.config.checks.commands.iter().enumerate() {
+            let log = check_log(index);
+            // Checks can run several times in a run, and only the last results count.
+            if let Err(error) = fs::remove_file(directory.join(&log))
+                && error.kind() != ErrorKind::NotFound
+            {
+                return Err(error.into());
+            }
+            let Some(check) = self.run_command(job, text, &log)? else {
                 return Ok(None);
             };
             checks.push(check);

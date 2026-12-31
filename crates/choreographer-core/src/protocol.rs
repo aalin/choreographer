@@ -27,7 +27,7 @@ use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
 
 /// Increase this whenever a message changes in a way that older programs cannot read.
-pub const PROTOCOL: u32 = 37;
+pub const PROTOCOL: u32 = 38;
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Hello {
@@ -400,6 +400,7 @@ pub enum AgentCall {
 pub enum ConnectedCall {
     Plan(PlanCall),
     Talk(TalkCall),
+    Read(ReadCall),
     Control(ControlCall),
 }
 
@@ -425,6 +426,39 @@ pub enum TalkCall {
     ReadWork {
         assignment: AssignmentId,
     },
+}
+
+/// Reading more about a project and its work. It changes nothing. `start` is where a long answer
+/// goes on, in characters.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "tool", rename_all = "snake_case")]
+pub enum ReadCall {
+    /// The changed files, or the diffs of some of them.
+    ReadChanges {
+        assignment: AssignmentId,
+        #[serde(default)]
+        files: Vec<String>,
+        #[serde(default)]
+        start: usize,
+    },
+    /// The latest results of the project's checks.
+    ReadChecks {
+        assignment: AssignmentId,
+        #[serde(default)]
+        start: usize,
+    },
+    /// Files and directories of the integration branch, or of this work.
+    ReadFiles {
+        assignment: Option<AssignmentId>,
+        #[serde(default)]
+        paths: Vec<String>,
+        /// The first and the last line, counted from 1.
+        from_line: Option<usize>,
+        to_line: Option<usize>,
+        #[serde(default)]
+        start: usize,
+    },
+    ReadOverview,
 }
 
 /// Reading and changing the graph.
