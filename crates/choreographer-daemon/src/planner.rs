@@ -11,7 +11,7 @@ use crate::store::{
     Change, Decision, Owner, StoredAssignment, StoredProject, Wanted, list_questions,
 };
 use crate::supervise::{Active, Context, mark, now};
-use crate::worktree::Slot;
+use crate::worktree::{OutputLimit, Slot};
 use crate::{Error, Result};
 use choreographer_client::Paths;
 use choreographer_core::activity::{CallState, Log};
@@ -140,7 +140,7 @@ impl Server {
         let shown = {
             // Two at once would find the files of the other half changed.
             let _alone = PREPARES.lock().unwrap_or_else(PoisonError::into_inner);
-            slot.show_integration(&Workspace::default(), u64::MAX)
+            slot.show_integration(&Workspace::default(), &OutputLimit::new(u64::MAX))
         };
         let end =
             shown.and_then(|_| self.converse(context, session, &slot.directory, prompt, cost));

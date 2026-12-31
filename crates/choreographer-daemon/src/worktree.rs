@@ -11,7 +11,7 @@ use std::fs;
 use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
 use std::process::Command;
-use std::sync::Mutex;
+use std::sync::{Mutex, OnceLock};
 
 pub const INTEGRATION: &str = "choreographer/integration";
 
@@ -48,6 +48,50 @@ pub struct Slot<'a> {
     /// The user's own checkout. Only files that git does not track are read from it.
     pub project: &'a Path,
     pub directory: PathBuf,
+}
+
+/// How large the directories under `clone` can get in a slot, and what was found out about it.
+pub struct OutputLimit {
+    max_bytes: u64,
+    /// Set if a slot was above the limit and the user's own directories are too.
+    own: OnceLock<OwnOutput>,
+}
+
+/// The directories in the user's checkout that new slots get a copy of.
+struct OwnOutput {
+    directories: Vec<String>,
+    bytes: u64,
+}
+
+impl OutputLimit {
+    pub fn new(max_bytes: u64) -> Self {
+        Self {
+            max_bytes,
+            own: OnceLock::new(),
+        }
+    }
+
+    /// Tells the user why the limit has little effect, if that was found out.
+    pub fn problem(&self) -> Option<String> {
+        const GB: f64 = 1e9;
+        let own = self.own.get()?;
+        Some(format!(
+            "Your own build output in {} has {:.1} GB, more than the limit of {} GB. Worktrees start \
+             with a copy of it, so the limit has little effect. Clean it up or raise \
+             max_build_output_gb.",
+            own.directories.join(", "),
+            // Rounded up, so that it never looks equal to the limit.
+            (own.bytes as f64 / GB * 10.0).ceil() / 10.0,
+            self.max_bytes as f64 / GB,
+        ))
+    }
+}
+
+/// Whether a slot gets a new copy of the user's build output. If the copy is above the limit too,
+/// this only helps once the slot is larger by more than the limit. Otherwise it would lose its
+/// build before almost every task.
+fn is_worth_replacing(slot: u64, copy: u64, max: u64) -> bool {
+    slot > max && (copy <= max || slot.saturating_sub(copy) > max)
 }
 
 /// Creates the integration branch from the current commit if it does not exist.
@@ -337,9 +381,14 @@ pub(crate) fn diff_args<'a>(base: &'a str, commit: &'a str, is_merge: bool) -> V
 
 impl Slot<'_> {
     /// Puts the slot on a new branch for the assignment, and returns the commit it starts from.
-    pub fn start(&self, id: AssignmentId, workspace: &Workspace, max_bytes: u64) -> Result<String> {
+    pub fn start(
+        &self,
+        id: AssignmentId,
+        workspace: &Workspace,
+        limit: &OutputLimit,
+    ) -> Result<String> {
         ensure_integration(self.project)?;
-        self.start_at(id, INTEGRATION, workspace, max_bytes)?;
+        self.start_at(id, INTEGRATION, workspace, limit)?;
         self.head()
     }
 
@@ -350,9 +399,9 @@ impl Slot<'_> {
         id: AssignmentId,
         base: &str,
         workspace: &Workspace,
-        max_bytes: u64,
+        limit: &OutputLimit,
     ) -> Result<()> {
-        self.prepare(workspace, max_bytes)?;
+        self.prepare(workspace, limit)?;
         let branch = work_branch(id);
         let args = ["checkout", "--quiet", "--no-track", "-B", &branch, base];
         run_alone(&self.directory, &args)?;
@@ -384,9 +433,9 @@ impl Slot<'_> {
         commit: &str,
         merges: Option<&str>,
         workspace: &Workspace,
-        max_bytes: u64,
+        limit: &OutputLimit,
     ) -> Result<String> {
-        let base = self.start(id, workspace, max_bytes)?;
+        let base = self.start(id, workspace, limit)?;
         let mut args = UNATTENDED.to_vec();
         if merges == Some(commit) {
             args.extend(["merge", "--quiet", "--no-ff", "--no-commit", commit]);
@@ -446,24 +495,29 @@ impl Slot<'_> {
     }
 
     /// Puts the slot back on the branch of an assignment that was started earlier.
-    pub fn resume(&self, id: AssignmentId, workspace: &Workspace, max_bytes: u64) -> Result<()> {
-        self.prepare(workspace, max_bytes)?;
+    pub fn resume(
+        &self,
+        id: AssignmentId,
+        workspace: &Workspace,
+        limit: &OutputLimit,
+    ) -> Result<()> {
+        self.prepare(workspace, limit)?;
         run_alone(&self.directory, &["checkout", "--quiet", &work_branch(id)])?;
         self.copy_files(workspace)
     }
 
     /// Shows the integrated work without a branch, and returns its commit.
-    pub fn show_integration(&self, workspace: &Workspace, max_bytes: u64) -> Result<String> {
+    pub fn show_integration(&self, workspace: &Workspace, limit: &OutputLimit) -> Result<String> {
         ensure_integration(self.project)?;
-        self.prepare(workspace, max_bytes)?;
+        self.prepare(workspace, limit)?;
         self.detach(INTEGRATION)?;
         self.copy_files(workspace)?;
         self.head()
     }
 
     /// Shows finished work, for an agent that only reads.
-    pub fn show(&self, commit: &str, workspace: &Workspace, max_bytes: u64) -> Result<()> {
-        self.prepare(workspace, max_bytes)?;
+    pub fn show(&self, commit: &str, workspace: &Workspace, limit: &OutputLimit) -> Result<()> {
+        self.prepare(workspace, limit)?;
         self.detach(commit)
     }
 
@@ -520,7 +574,7 @@ impl Slot<'_> {
         Ok(())
     }
 
-    fn prepare(&self, workspace: &Workspace, max_bytes: u64) -> Result<()> {
+    fn prepare(&self, workspace: &Workspace, limit: &OutputLimit) -> Result<()> {
         if !self.directory.join(".git").exists() {
             return self.create(workspace);
         }
@@ -528,7 +582,20 @@ impl Slot<'_> {
         self.release()?;
         self.discard()?;
         let cloned = || workspace.clone.iter().map(|name| self.directory.join(name));
-        if cloned().map(|path| size(&path)).sum::<u64>() > max_bytes {
+        let used = cloned().map(|path| size(&path)).sum();
+        // Large directories take a while to measure, so the user's own only if it matters.
+        if used <= limit.max_bytes {
+            return Ok(());
+        }
+        let directories = self.sources(workspace)?;
+        let sizes = directories
+            .iter()
+            .map(|name| size(&self.project.join(name)));
+        let bytes = sizes.sum();
+        if bytes > limit.max_bytes {
+            limit.own.get_or_init(|| OwnOutput { directories, bytes });
+        }
+        if is_worth_replacing(used, bytes, limit.max_bytes) {
             for path in cloned().filter(|path| path.exists()) {
                 fs::remove_dir_all(path)?;
             }
@@ -562,17 +629,25 @@ impl Slot<'_> {
                 INTEGRATION,
             ],
         )?;
-        for name in &workspace.clone {
-            let source = self.project.join(name);
-            // Cloning a tracked directory would bring in the user's unfinished changes.
-            if source.is_dir() && self.is_ignored(name)? {
-                let target = self.directory.join(name);
-                fs::create_dir_all(target.parent().expect("the path is inside the slot"))?;
-                clone_directory(&source, &target)?;
-            }
+        for name in self.sources(workspace)? {
+            let target = self.directory.join(&name);
+            fs::create_dir_all(target.parent().expect("the path is inside the slot"))?;
+            clone_directory(&self.project.join(&name), &target)?;
         }
         run(&self.directory, &["reset", "--quiet", "--hard"])?;
         Ok(())
+    }
+
+    /// The directories of the project that a new slot gets a copy of.
+    fn sources(&self, workspace: &Workspace) -> Result<Vec<String>> {
+        let mut names = Vec::new();
+        for name in &workspace.clone {
+            // Cloning a tracked directory would bring in the user's unfinished changes.
+            if self.project.join(name).is_dir() && self.is_ignored(name)? {
+                names.push(name.clone());
+            }
+        }
+        Ok(names)
     }
 
     fn copy_files(&self, workspace: &Workspace) -> Result<()> {
@@ -718,7 +793,9 @@ mod tests {
         }
 
         fn start(&self, id: AssignmentId) -> String {
-            self.slot().start(id, &self.workspace, u64::MAX).unwrap()
+            self.slot()
+                .start(id, &self.workspace, &OutputLimit::new(u64::MAX))
+                .unwrap()
         }
 
         fn read(&self, name: &str) -> String {
@@ -782,7 +859,10 @@ mod tests {
                     };
                     let id = AssignmentId(round * 8 + number);
                     let workspace = &setup.workspace;
-                    scope.spawn(move || slot.start(id, workspace, u64::MAX).unwrap());
+                    scope.spawn(move || {
+                        slot.start(id, workspace, &OutputLimit::new(u64::MAX))
+                            .unwrap()
+                    });
                 }
             });
         }
@@ -821,7 +901,7 @@ mod tests {
 
         setup
             .slot()
-            .resume(ONE, &setup.workspace, u64::MAX)
+            .resume(ONE, &setup.workspace, &OutputLimit::new(u64::MAX))
             .unwrap();
         assert_eq!(
             (setup.read("code"), setup.read("new")),
@@ -842,7 +922,7 @@ mod tests {
         setup.slot().release().unwrap();
         setup
             .slot()
-            .resume(ONE, &setup.workspace, u64::MAX)
+            .resume(ONE, &setup.workspace, &OutputLimit::new(u64::MAX))
             .unwrap();
         setup.write("code", "done");
         assert!(
@@ -978,14 +1058,41 @@ mod tests {
     fn a_slot_that_grew_too_large_starts_from_a_fresh_clone() {
         let setup = Setup::new();
         setup.start(ONE);
-        setup.write("deps/junk", "x");
+        setup.write("deps/junk", &"x".repeat(1_000_000));
         setup.slot().release().unwrap();
-        setup.slot().start(TWO, &setup.workspace, 0).unwrap();
+        let limit = OutputLimit::new(500_000);
+        setup.slot().start(TWO, &setup.workspace, &limit).unwrap();
+        assert_eq!(limit.problem(), None);
         assert_eq!(
             (setup.read("deps/library"), setup.read("deps/junk")),
             ("v1".into(), "missing".into())
         );
         assert_eq!(setup.read("code"), "original");
+    }
+
+    #[test]
+    fn build_output_is_only_replaced_if_that_saves_space() {
+        // The slot, a new copy and the limit.
+        assert!(!is_worth_replacing(10, 0, 10));
+        assert!(is_worth_replacing(11, 10, 10));
+        assert!(!is_worth_replacing(11, 11, 10));
+        assert!(!is_worth_replacing(21, 11, 10));
+        assert!(is_worth_replacing(22, 11, 10));
+        assert!(!is_worth_replacing(11, 30, 10));
+    }
+
+    #[test]
+    fn a_slot_keeps_its_output_if_a_new_copy_is_too_large_as_well() {
+        let setup = Setup::new();
+        fs::write(setup.project.join("deps/library"), "x".repeat(1_000_000)).unwrap();
+        setup.start(ONE);
+        setup.write("deps/built", "warm");
+        setup.slot().release().unwrap();
+        let limit = OutputLimit::new(500_000);
+        setup.slot().start(TWO, &setup.workspace, &limit).unwrap();
+        assert_eq!(setup.read("deps/built"), "warm");
+        let problem = limit.problem().unwrap();
+        assert!(problem.contains("in deps has 0.1 GB"), "{problem}");
     }
 
     #[test]
@@ -1005,7 +1112,7 @@ mod tests {
         setup.workspace.copy = vec!["notes".into()];
         let error = setup
             .slot()
-            .start(ONE, &setup.workspace, u64::MAX)
+            .start(ONE, &setup.workspace, &OutputLimit::new(u64::MAX))
             .unwrap_err();
         assert!(error.to_string().contains("does not ignore"), "{error}");
     }

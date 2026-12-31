@@ -342,7 +342,7 @@ Merges are always called `Merge "Keep the order of search results"`. The review 
 ```toml
 max_workers = 4
 min_free_disk_gb = 5
-max_build_output_gb = 10
+max_build_output_gb = 10        # above it, a worktree gets a new copy of your own build output, if that saves space
 max_heavy_commands = 2          # builds and tests that run at the same time
 heavy_commands = ["cargo test", "make", "bin/build"]   # replaces the list for workers
 notifications = true            # the terminal tells you when something needs you

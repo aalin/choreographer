@@ -14,7 +14,7 @@ use crate::store::{Compared, Owner, StoredAssignment, StoredProject, may_go_back
 use crate::supervise::{Changes, Context, ERRORS, GRACE, Stop, tail};
 use crate::text::Collected;
 use crate::turns;
-use crate::worktree::{self, Combined, INTEGRATION, Merge, Slot};
+use crate::worktree::{self, Combined, INTEGRATION, Merge, OutputLimit, Slot};
 use crate::{Error, Result, text};
 use choreographer_core::activity::{CallState, Entry, Output, What};
 use choreographer_core::assignment::{
@@ -64,7 +64,7 @@ pub struct Job {
     pub images: Option<String>,
     /// What was decided about the ideas that the tasks come from.
     pub decisions: Option<String>,
-    pub max_build_output: u64,
+    pub max_build_output: OutputLimit,
     pub slot: PathBuf,
 }
 
@@ -391,7 +391,8 @@ impl Server {
         };
         let workspace = &context.config.workspace;
         job.slot()
-            .show(&review.commit, workspace, job.max_build_output)?;
+            .show(&review.commit, workspace, &job.max_build_output)?;
+        self.report_own_output(job)?;
         let prompt = review_prompt(job, &review, &requests);
         let end = self.converse(context, None, &job.slot, &prompt, cost)?;
         let verdict = self.state().runs[&context.owner].verdict.clone();
@@ -429,7 +430,8 @@ impl Server {
         };
         // Without the changes of the worker, which could include instructions for agents.
         job.slot()
-            .show(base, &context.config.workspace, job.max_build_output)?;
+            .show(base, &context.config.workspace, &job.max_build_output)?;
+        self.report_own_output(job)?;
         let mark = uuid::Uuid::new_v4().to_string();
         let prompt = adapted::prompt(work, approval, &comparison, &mark);
         let end = self.converse(context, None, &job.slot, &prompt, cost)?;
@@ -536,7 +538,8 @@ impl Server {
         let commit = work.commit.as_deref();
         let commit = commit.ok_or_else(|| Error("there is no finished work".into()))?;
         let workspace = &context.config.workspace;
-        let integrated = slot.show_integration(workspace, job.max_build_output)?;
+        let integrated = slot.show_integration(workspace, &job.max_build_output)?;
+        self.report_own_output(job)?;
         let mut compared = Compared {
             integrated: integrated.clone(),
             tree: None,
@@ -718,7 +721,7 @@ impl Server {
 
     fn work(&self, job: &Job, cost: &mut Option<f64>) -> Result<RunEnd> {
         let id = job.id();
-        let (workspace, limit) = (&job.context.config.workspace, job.max_build_output);
+        let (workspace, limit) = (&job.context.config.workspace, &job.max_build_output);
         let commit = job.assignment.commit.as_deref();
         let mut message = job.assignment.prompt.clone();
         if let Some(approval) = &job.assignment.approval {
@@ -766,6 +769,7 @@ impl Server {
             // Only now, so that an interrupted setup starts from the beginning.
             self.state().store.set_base(id, &base)?;
         }
+        self.report_own_output(job)?;
         let checks = &job.context.config.checks.commands;
         let answers = self.state().store.answers(id)?;
         let introduction = self.introduction(job)?;
@@ -780,6 +784,16 @@ impl Server {
         let message = steer::prompt(&message, &messages, is_new);
         let prompt = prompt(job, introduction, &message, checks, &answers);
         self.converse(&job.context, session, &job.slot, &prompt, cost)
+    }
+
+    /// Tells the user if their own build output is above the limit for worktrees.
+    fn report_own_output(&self, job: &Job) -> Result<()> {
+        match job.max_build_output.problem() {
+            Some(problem) => self
+                .state()
+                .report_own_output(job.context.project, &problem),
+            None => Ok(()),
+        }
     }
 
     /// What a session has to know first if it goes on from an earlier task.

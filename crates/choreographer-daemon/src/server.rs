@@ -21,7 +21,7 @@ use crate::so_far::Look;
 use crate::store::{Owner, RunId, Store, StoredAssignment, StoredProject, numbered};
 use crate::supervise::{Active, Changes, Context, OUTPUT, Stop, mark};
 use crate::turns::Turns;
-use crate::worktree::{self, Slot};
+use crate::worktree::{self, OutputLimit, Slot};
 use crate::{Error, Result, text};
 use choreographer_client::Paths;
 use choreographer_core::activity::{Entry, Log, What};
@@ -45,7 +45,7 @@ use choreographer_core::question;
 use choreographer_core::scheduler::{self, Candidate, Slots, Work};
 use choreographer_core::search::Kind;
 use choreographer_core::usage::RunKind;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::fs::{self, File, OpenOptions, Permissions, TryLockError};
 use std::io::{BufRead, BufReader, ErrorKind, Write};
 use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
@@ -93,6 +93,7 @@ pub fn run(paths: &Paths) -> Result<()> {
         announced: HashMap::new(),
         merged: HashMap::new(),
         instructions: HashMap::new(),
+        told_own_output: HashSet::new(),
         closing: false,
         global: LastValid::new(global),
         projects: ProjectConfigs::default(),
@@ -236,6 +237,8 @@ pub(crate) struct State {
     pub(crate) merged: HashMap<ProjectId, (Branches, Option<ReadyForMain>)>,
     /// Whether the merged files have instructions for agents.
     pub(crate) instructions: HashMap<ProjectId, Looked>,
+    /// Projects whose user was told that their own build output is above the limit.
+    told_own_output: HashSet<ProjectId>,
     /// The daemon is about to end, so nothing may start.
     pub(crate) closing: bool,
     /// Runs that go on keep a copy of what they need, so a change applies to new ones.
@@ -1061,6 +1064,14 @@ impl State {
         Ok(())
     }
 
+    /// Says once for each project that the user's own build output is above the limit.
+    pub(crate) fn report_own_output(&mut self, project: ProjectId, problem: &str) -> Result<()> {
+        if self.told_own_output.insert(project) {
+            self.log(project, problem)?;
+        }
+        Ok(())
+    }
+
     pub(crate) fn announce(&mut self, id: ProjectId) -> Result<()> {
         let project = self.view(&self.store.project(id)?)?;
         self.announced.insert(id, project.clone());
@@ -1655,7 +1666,9 @@ impl State {
             images: told,
             decisions: decided,
             assignment,
-            max_build_output: self.global.config.max_build_output_gb * 1_000_000_000,
+            max_build_output: OutputLimit::new(
+                self.global.config.max_build_output_gb * 1_000_000_000,
+            ),
             slot: directory,
         })
     }
@@ -2061,6 +2074,7 @@ pub(crate) mod tests {
             announced: HashMap::new(),
             merged: HashMap::new(),
             instructions: HashMap::new(),
+            told_own_output: HashSet::new(),
             closing: false,
             global: LastValid::new(GlobalConfig::default()),
             projects: ProjectConfigs::default(),
@@ -2091,6 +2105,19 @@ pub(crate) mod tests {
         let file = OpenOptions::new().append(true).open(file).unwrap();
         file.set_modified(SystemTime::now() - Duration::from_secs(60))
             .unwrap();
+    }
+
+    #[test]
+    fn too_much_own_build_output_is_reported_once_for_each_project() {
+        let temp = tempfile::tempdir().unwrap();
+        let (_, mut state) = state(temp.path());
+        let one = state.store.project_at(temp.path()).unwrap().id;
+        let two = state.store.project_at(&temp.path().join("two")).unwrap().id;
+        for (project, expected) in [(one, 1), (one, 0), (two, 1), (one, 0)] {
+            let received = connect(&mut state, project);
+            state.report_own_output(project, "too large").unwrap();
+            assert_eq!(received.try_iter().count(), expected);
+        }
     }
 
     #[test]
