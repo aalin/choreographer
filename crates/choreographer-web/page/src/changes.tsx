@@ -35,8 +35,6 @@ const LONG = 450;
 /** The changed files. Give it another key for another version, so that it starts again. */
 export function Files({ commit, isNew, total, files, comments, marked, onComment }: Props) {
   const [open] = useState(() => openAtFirst(files));
-  // The tap that ends a selection has already ended it when the click arrives.
-  const press = useRef({ time: Infinity, hadSelection: false });
   const comment = (target: EventTarget | null) => {
     const element = target instanceof Element ? target.closest<HTMLElement>("[data-at]") : null;
     const file = Number(element?.closest<HTMLElement>("[data-file]")?.dataset.file);
@@ -47,30 +45,9 @@ export function Files({ commit, isNew, total, files, comments, marked, onComment
     const { number = null, kind } = (line === null ? undefined : about.lines[line]) ?? {};
     onComment({ commit, isNew, file, line, name: about.name, number, isRemoved: kind === "removed" });
   };
-  // One listener for all lines, because there can be thousands.
+  const presses = usePresses(comment);
   return (
-    <section
-      class={styles.files}
-      onPointerDown={(event) => {
-        press.current = { time: event.timeStamp, hadSelection: isSelecting() };
-      }}
-      onClick={(event) => {
-        const { time, hadSelection } = press.current;
-        // The keyboard and screen readers click without a pointer.
-        press.current = { time: Infinity, hadSelection: false };
-        if (hadSelection || isSelecting() || event.timeStamp - time > LONG) return;
-        comment(event.target);
-      }}
-      onKeyDown={(event) => {
-        const { key, target } = event;
-        if (!(target instanceof HTMLElement) || target.getAttribute("role") !== "button") return;
-        if (key === "Enter" || key === " ") comment(target);
-        else if (key === "ArrowDown" || key === "ArrowUp") nextLine(target, key === "ArrowDown")?.focus();
-        else return;
-        event.preventDefault();
-      }}
-      onFocusIn={(event) => keepTabStop(event.target)}
-    >
+    <section class={styles.files} {...presses}>
       <h2 class={styles.total}>{total}</h2>
       {files.map((file, index) => (
         <File
@@ -85,6 +62,36 @@ export function Files({ commit, isNew, total, files, comments, marked, onComment
       ))}
     </section>
   );
+}
+
+/**
+ * Listens for taps and keys that choose a line, but not for those that select its text. One listener
+ * for all lines, because there can be thousands. Each file needs `data-file`.
+ */
+export function usePresses(choose: (target: EventTarget | null) => void) {
+  // The tap that ends a selection has already ended it when the click arrives.
+  const press = useRef({ time: Infinity, hadSelection: false });
+  return {
+    onPointerDown: (event: PointerEvent) => {
+      press.current = { time: event.timeStamp, hadSelection: isSelecting() };
+    },
+    onClick: (event: MouseEvent) => {
+      const { time, hadSelection } = press.current;
+      // The keyboard and screen readers click without a pointer.
+      press.current = { time: Infinity, hadSelection: false };
+      if (hadSelection || isSelecting() || event.timeStamp - time > LONG) return;
+      choose(event.target);
+    },
+    onKeyDown: (event: KeyboardEvent) => {
+      const { key, target } = event;
+      if (!(target instanceof HTMLElement) || target.getAttribute("role") !== "button") return;
+      if (key === "Enter" || key === " ") choose(target);
+      else if (key === "ArrowDown" || key === "ArrowUp") nextLine(target, key === "ArrowDown")?.focus();
+      else return;
+      event.preventDefault();
+    },
+    onFocusIn: (event: FocusEvent) => keepTabStop(event.target),
+  };
 }
 
 const isSelecting = () => getSelection()?.isCollapsed === false;

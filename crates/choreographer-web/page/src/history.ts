@@ -145,6 +145,12 @@ export function entriesOf(route: Route): string[] {
   return entries;
 }
 
+/**
+ * The same for a route that was opened from another place, so that going back leads there. `above` are
+ * the entries down to that place.
+ */
+export const entriesBelow = (above: string[], route: Route) => [...above, ...entriesOf(route).slice(1)];
+
 export type Way = {
   /** So many entries are left first. */
   back: number;

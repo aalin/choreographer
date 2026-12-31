@@ -23,12 +23,15 @@ import * as shimmer from "./shimmer.module.css";
 import * as states from "./states.module.css";
 import { COLORS, nameOf, type Status } from "./status";
 import { useStore } from "./store";
+import { focusEnd } from "./text-field";
 import type { LimitWindow, Message, OpenQuestion, Project, ProjectId, SeenPicture } from "./types";
 import { Write } from "./write";
 
 type Props = {
   id: ProjectId;
   project: Project | undefined;
+  /** The user is here. */
+  isActive: boolean;
   conversation: Conversation;
   questions: OpenQuestion[] | undefined;
   limits: LimitWindow[] | undefined;
@@ -57,7 +60,7 @@ function isFirst(last: Message | undefined, from: string, at: number): boolean {
   return last?.from.type !== from || at - last.at >= GROUP || dayOf(last.at) !== dayOf(at);
 }
 
-export function PlannerPage({ id, project, conversation, questions, limits, status }: Props) {
+export function PlannerPage({ id, project, isActive, conversation, questions, limits, status }: Props) {
   const outbox = outboxOf(id);
   useStore(conversation);
   useStore(outbox);
@@ -75,6 +78,12 @@ export function PlannerPage({ id, project, conversation, questions, limits, stat
   const field = useRef<HTMLTextAreaElement>(null);
   useKeyboard(page);
   useCovered({ page, list, title });
+  // At once and not after the movement, because a phone opens its keyboard only for a tap.
+  useLayoutEffect(() => {
+    if (!isActive || !outbox.wantsFocus || !field.current) return;
+    outbox.wantsFocus = false;
+    focusEnd(field.current);
+  });
   const [isAtEnd, toEnd] = useFollowing(list, content, `talk ${id}`);
   /** The newest message when the user was last at the end. */
   const [seen] = useKeptState(`seen ${id}`, () => ({ current: 0 }));

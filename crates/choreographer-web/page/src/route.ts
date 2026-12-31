@@ -3,7 +3,7 @@
 // leaves it. A new kind of sheet needs a field in `Route` here, and its place in `project.tsx`.
 
 import { useEffect, useState } from "preact/hooks";
-import { addressOf, entriesOf, routeOf, wayTo } from "./history";
+import { addressOf, entriesBelow, entriesOf, routeOf, wayTo } from "./history";
 import { hold } from "./latest";
 import type { AssignmentId, ImageId, ProjectId, ProposalId, QuestionId, TaskId } from "./types";
 
@@ -111,11 +111,36 @@ function goToNext() {
   if (after) goBeside(after);
 }
 
+/** What an entry knows about itself. */
+type Entry = {
+  /** The page has made it, below another one. */
+  isFromAbove: true;
+  /** The entries before its place, if that was opened from another one, see `goAside`. */
+  above?: string[];
+};
+
+const entry = () => history.state as Entry | null;
+
+/** The entries that lead to what is shown now. */
+function entriesNow(): string[] {
+  const from = current();
+  if (!entry()?.isFromAbove) return [addressOf(from)];
+  const above = entry()?.above;
+  return above ? entriesBelow(above, from) : entriesOf(from);
+}
+
 /** Goes to something below what is shown now. */
 export function goTo(route: Route) {
   // What is above the planner or the files does not know how the plan is shown.
   const place = route.isPlanner || route.isFiles ? { ...route, view: current().view } : route;
-  history.pushState({ isFromAbove: true }, "", addressOf(place));
+  history.pushState({ isFromAbove: true, above: entry()?.above } satisfies Entry, "", addressOf(place));
+  dispatchEvent(new Event(CHANGED));
+}
+
+/** Goes to another place, so that going back leads here again. `goBeside` would leave this one. */
+export function goAside(route: Route) {
+  if (isGoingBack) return;
+  history.pushState({ isFromAbove: true, above: entriesNow() } satisfies Entry, "", addressOf(route));
   dispatchEvent(new Event(CHANGED));
 }
 
@@ -150,10 +175,7 @@ export function goBeside(route: Route) {
   }
   const from = current();
   if (addressOf(route) === addressOf(from)) return;
-  const { back, over, below } = wayTo(
-    history.state?.isFromAbove ? entriesOf(from) : [addressOf(from)],
-    entriesOf(route),
-  );
+  const { back, over, below } = wayTo(entriesNow(), entriesOf(route));
   if (back > 0) {
     isGoingBack = true;
     hasGoneBack = hold();

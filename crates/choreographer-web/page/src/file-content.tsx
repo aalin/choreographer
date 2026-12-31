@@ -2,8 +2,9 @@
 
 import type { ComponentChildren } from "preact";
 import { Component } from "preact";
+import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import * as code from "./changes.module.css";
-import { drawCode, indentOf, PART, useParts } from "./changes";
+import { drawCode, indentOf, PART, useParts, usePresses } from "./changes";
 import * as styles from "./file-content.module.css";
 import { type FilePlace, FilePicture, nameIn } from "./file-picture";
 import * as files from "./files.module.css";
@@ -31,16 +32,18 @@ type Props = {
   view: ViewName | undefined;
   file: OpenFile;
   onBack: () => void;
+  /** Asks the planner about this line. */
+  onAsk: (line: number) => void;
 };
 
-export function FileContent({ project, path, view, file, onBack }: Props) {
+export function FileContent({ project, path, view, file, onBack, onAsk }: Props) {
   const { content, size, commit } = file;
   /** Nothing until the user has chosen. */
   const [chosen, choose] = useKeptState<boolean | null>(`source ${project} ${path}`, () => null, true);
   const here = { project, path, view, commit };
   if (content.type === "text" && content.lines.length > 0) {
     const { lines, drawn } = content;
-    if (!drawn) return <CodeLines lines={lines} />;
+    if (!drawn) return <CodeLines {...{ lines, onAsk }} />;
     const isMarkdown = drawn.type === "markdown";
     const isSource = chosen ?? !isMarkdown;
     const button = (name: string, isForSource: boolean) => (
@@ -60,7 +63,7 @@ export function FileContent({ project, path, view, file, onBack }: Props) {
           {button("Source", true)}
         </div>
         {isSource
-          ? <CodeLines lines={lines} />
+          ? <CodeLines {...{ lines, onAsk }} />
           : drawn.type === "markdown"
             ? <div class={styles.document}><Markdown blocks={drawn.blocks} file={here} /></div>
             : <WholePicture here={here} size={size} />}
@@ -105,30 +108,92 @@ function sentenceOf(content: Exclude<Content, { type: "image" }>): ComponentChil
   }
 }
 
-function CodeLines({ lines }: { lines: CodeLine[] }) {
+type LinesProps = { lines: CodeLine[]; onAsk: (line: number) => void };
+
+function CodeLines({ lines, onAsk }: LinesProps) {
   const { starts, end, isComplete } = useParts(lines.length);
+  const all = useRef<HTMLDivElement>(null);
+  const [chosen, choose] = useState<{ number: number; text: string }>();
+  // After a merge, another line can have this number.
+  const marked = chosen && lines[chosen.number - 1]?.text === chosen.text ? chosen.number : undefined;
+  const presses = usePresses((target) => {
+    const line = target instanceof Element ? target.closest<HTMLElement>("[data-line]") : null;
+    const number = Number(line?.dataset.line);
+    choose(line && number !== marked ? { number, text: lines[number - 1]!.text } : undefined);
+  });
+  useLayoutEffect(() => {
+    if (marked === undefined) return;
+    // Not behind the button.
+    all.current!.querySelector(`[data-line="${marked}"]`)?.scrollIntoView({ block: "nearest" });
+  }, [marked]);
+  useEffect(() => {
+    if (marked === undefined) return;
+    const leave = ({ target }: MouseEvent) => {
+      if (!all.current!.contains(target as Node)) choose(undefined);
+    };
+    document.addEventListener("click", leave);
+    return () => document.removeEventListener("click", leave);
+  }, [marked]);
   return (
-    <div class={`${code.lines} ${files.lines}`} style={{ "--digits": Math.max(2, `${lines.length}`.length) }}>
-      {starts.map((start) => <CodePart key={start} lines={lines} start={start} />)}
-      {!isComplete && <div ref={end} class={code.end}>More lines follow...</div>}
+    <div ref={all}>
+      <div
+        class={`${code.lines} ${files.lines}`}
+        style={{ "--digits": Math.max(2, `${lines.length}`.length) }}
+        data-file
+        {...presses}
+      >
+        {starts.map((start) => (
+          <CodePart
+            key={start}
+            {...{ lines, start }}
+            marked={marked !== undefined && marked > start && marked <= start + PART ? marked : undefined}
+          />
+        ))}
+        {!isComplete && <div ref={end} class={code.end}>More lines follow...</div>}
+      </div>
+      {marked !== undefined && (
+        <button
+          class={styles.ask}
+          type="button"
+          onClick={() => {
+            choose(undefined);
+            onAsk(marked);
+          }}
+        >
+          Ask the planner about line {marked}
+        </button>
+      )}
     </div>
   );
 }
 
-type CodeProps = { lines: CodeLine[]; start: number };
+type CodeProps = {
+  lines: CodeLine[];
+  start: number;
+  /** The number of the line that is chosen, if it is in this part. */
+  marked: number | undefined;
+};
 
 class CodePart extends Component<CodeProps> {
-  shouldComponentUpdate({ lines }: CodeProps): boolean {
-    return lines !== this.props.lines;
+  shouldComponentUpdate({ lines, marked }: CodeProps): boolean {
+    return lines !== this.props.lines || marked !== this.props.marked;
   }
 
-  render({ lines, start }: CodeProps) {
+  render({ lines, start, marked }: CodeProps) {
     return (
       <div class={code.part}>
         {lines.slice(start, start + PART).map(({ text, looks }, index) => {
           const number = start + index + 1;
           return (
-            <div key={number} class={files.line} data-line={number}>
+            <div
+              key={number}
+              class={files.line}
+              role="button"
+              // The tab key stops here until another line had the focus.
+              tabIndex={number === 1 ? 0 : -1}
+              aria-pressed={number === marked}
+              data-line={number}
+            >
               <span class={code.at}>{number}</span>
               {/* Without the break, an empty line would be missing in a copy. */}
               <span class={`can-select ${code.code}`} style={indentOf(text)}>

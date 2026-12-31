@@ -17,9 +17,10 @@ import { type FilesView, keepFilesView, knownFilesView } from "./known";
 import { LimitsButton } from "./limits";
 import { useMedia } from "./media";
 import { Notice } from "./notice";
+import { outboxOf } from "./outbox";
 import * as titles from "./project.module.css";
 import { useFile, useFileList } from "./reading-files";
-import { goBeside, goOver, goTo, goUpTo, mayMove, type Route, type ViewName } from "./route";
+import { goAside, goBeside, goOver, goTo, goUpTo, mayMove, type Route, type ViewName } from "./route";
 import { RunButton } from "./run-button";
 import { wordsIn } from "./search.ts";
 import { FilesShape } from "./shapes";
@@ -110,6 +111,11 @@ export function FilesPage({ id, project, place, isActive, view, limits, status, 
 
   const here = { project: id, isFiles: true, view } as const;
   const toTree = () => goUpTo({ ...here, folder: parentOf(path ?? "") });
+  /** Puts the open file, or a line of it, into the message to the planner. */
+  const askAbout = (line?: number) => {
+    outboxOf(id).mention(line === undefined ? path! : `${path}:${line}`);
+    goAside({ project: id, isPlanner: true, view });
+  };
   const old = isCurrent ? "" : states.old;
   const listProblem = list.problem && isCurrent && (
     <Problem text={`The files could not be read. ${list.problem}`} onAgain={listAgain} />
@@ -119,7 +125,13 @@ export function FilesPage({ id, project, place, isActive, view, limits, status, 
       {files.leftOut.toLocaleString("en")} more {files.leftOut === 1 ? "file is" : "files are"} not shown.
     </p>
   );
-  const fileTitle = hasFile && <FileTitle name={read.file?.name ?? withoutHidden(path)} onBack={toTree} />;
+  const fileTitle = hasFile && (
+    <FileTitle
+      name={read.file?.name ?? withoutHidden(path)}
+      onBack={toTree}
+      onAsk={hasNoBranch || read.file?.content.type === "missing" ? undefined : () => askAbout()}
+    />
+  );
   const filePart = hasFile && (
     <FilePart key={path} name={`file ${id} ${path}`} {...{ content, isActive, isBeside }} old={isBeside ? "" : old}>
       {!isBeside && listProblem}
@@ -129,7 +141,7 @@ export function FilesPage({ id, project, place, isActive, view, limits, status, 
       {hasNoBranch
         ? <p class={styles.hint}>The files appear here after the first merged work.</p>
         : read.file
-          ? <FileContent {...{ path, view }} project={id} file={read.file} onBack={toTree} />
+          ? <FileContent {...{ path, view }} project={id} file={read.file} onBack={toTree} onAsk={askAbout} />
           : !read.problem && !list.problem && <FilesShape />}
     </FilePart>
   );
@@ -247,7 +259,14 @@ function FilesSwitch({ view, onChoose }: { view: FilesView; onChoose: (view: Fil
   );
 }
 
-function FileTitle({ name, onBack }: { name: string; onBack: () => void }) {
+type TitleProps = {
+  name: string;
+  onBack: () => void;
+  /** Nothing if there is no such file. */
+  onAsk: (() => void) | undefined;
+};
+
+function FileTitle({ name, onBack, onAsk }: TitleProps) {
   const folder = parentOf(name);
   return (
     <div class={styles.file}>
@@ -256,6 +275,7 @@ function FileTitle({ name, onBack }: { name: string; onBack: () => void }) {
         <h2>{name.slice(folder ? folder.length + 1 : 0)}</h2>
         {folder && <p class={COLORS.quiet}><ShortName name={folder} /></p>}
       </div>
+      {onAsk && <button class={styles.ask} type="button" onClick={onAsk}>Ask the planner</button>}
     </div>
   );
 }

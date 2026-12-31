@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 
 globalThis.location = { pathname: "/" };
-const { addressOf, entriesOf, keyIn, routeOf, sheetOf, wayTo } = await import("../src/history.ts");
+const { addressOf, entriesBelow, entriesOf, keyIn, routeOf, sheetOf, wayTo } = await import("../src/history.ts");
 
 /** The entries after going from one route to another, as the browser has them. */
 function go(entries, route) {
@@ -76,6 +76,17 @@ test("back from a file leads to its folder, and then to the projects", () => {
   const planner = go(file, PLANNER);
   assert.deepEqual(planner, ["/", "#project=1&planner&board"]);
   assert.deepEqual(go(planner, FILE), file);
+});
+
+test("back from the planner leads to the file that the user asks about", () => {
+  const FILE = { project: 1, isFiles: true, file: "src/a.rs", view: "board" };
+  const file = entriesOf(FILE);
+  const planner = entriesBelow(file, PLANNER);
+  assert.deepEqual(planner, [...file, addressOf(PLANNER)]);
+  assert.deepEqual(entriesBelow(file, { ...PLANNER, usage: true }), [...planner, `${addressOf(PLANNER)}&usage`]);
+  // The stops leave nothing behind.
+  assert.deepEqual(go(planner, FILE), file);
+  assert.deepEqual(go(planner, BOARD), entriesOf(BOARD));
 });
 
 test("folders and files in columns take the place of each other", () => {

@@ -3,6 +3,7 @@
 
 import { send, sendImage } from "./api";
 import { sortOut, type Told } from "./arrived";
+import { withCode } from "./code";
 import { keepDraft, readDraft, removeDraft } from "./drafts";
 import { hold } from "./latest";
 import { give } from "./pictures";
@@ -35,6 +36,8 @@ export class Outbox extends Store {
   /** What went wrong with images, for the user. */
   problem = "";
   told: Told[] = [];
+  /** Something was put into the text elsewhere, so the user goes on writing here. */
+  wantsFocus = false;
   private readonly place: Route;
   /** One after the other, so that they arrive in their order. */
   private queue = Promise.resolve();
@@ -65,6 +68,12 @@ export class Outbox extends Store {
   write(text: string) {
     this.text = text;
     this.keep();
+  }
+
+  /** Puts a file, or a line such as `src/orders.rs:12`, behind what the user has written. */
+  mention(place: string) {
+    this.wantsFocus = true;
+    this.write(withCode(this.text, place));
   }
 
   add(files: File[]) {

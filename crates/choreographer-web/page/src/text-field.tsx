@@ -113,6 +113,15 @@ function fit(field: HTMLTextAreaElement, copy: HTMLElement) {
   copy.setAttribute("data-differs", "");
 }
 
+/** To go on writing at the end of the text. */
+export function focusEnd(field: HTMLTextAreaElement) {
+  // The place of the field can still be on its way to the screen, and must not jump there.
+  field.focus({ preventScroll: true });
+  field.setSelectionRange(field.value.length, field.value.length);
+  const scroll = field.parentElement!.parentElement!;
+  scroll.scrollTop = scroll.scrollHeight;
+}
+
 /** The browser does this before the field has grown, so it is not enough for several new lines. */
 function showCursor(field: HTMLTextAreaElement, copy: HTMLElement) {
   const scroll = copy.parentElement!.parentElement!;

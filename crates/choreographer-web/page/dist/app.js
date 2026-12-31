@@ -1624,6 +1624,7 @@ function entriesOf(route) {
   }
   return entries;
 }
+var entriesBelow = (above, route) => [...above, ...entriesOf(route).slice(1)];
 function wayTo(from, to) {
   let same = 0;
   while (same < from.length && same < to.length && from[same] === to[same]) same += 1;
@@ -1682,9 +1683,21 @@ function goToNext() {
   next = void 0;
   if (after) goBeside(after);
 }
+var entry = () => history.state;
+function entriesNow() {
+  const from = current();
+  if (!entry()?.isFromAbove) return [addressOf(from)];
+  const above = entry()?.above;
+  return above ? entriesBelow(above, from) : entriesOf(from);
+}
 function goTo(route) {
   const place8 = route.isPlanner || route.isFiles ? { ...route, view: current().view } : route;
-  history.pushState({ isFromAbove: true }, "", addressOf(place8));
+  history.pushState({ isFromAbove: true, above: entry()?.above }, "", addressOf(place8));
+  dispatchEvent(new Event(CHANGED));
+}
+function goAside(route) {
+  if (isGoingBack) return;
+  history.pushState({ isFromAbove: true, above: entriesNow() }, "", addressOf(route));
   dispatchEvent(new Event(CHANGED));
 }
 function goOver(route) {
@@ -1709,10 +1722,7 @@ function goBeside(route) {
   }
   const from = current();
   if (addressOf(route) === addressOf(from)) return;
-  const { back: back2, over, below: below2 } = wayTo(
-    history.state?.isFromAbove ? entriesOf(from) : [addressOf(from)],
-    entriesOf(route)
-  );
+  const { back: back2, over, below: below2 } = wayTo(entriesNow(), entriesOf(route));
   if (back2 > 0) {
     isGoingBack = true;
     hasGoneBack = hold();
@@ -2143,6 +2153,12 @@ function codeIn(text11) {
   };
   return ranges.map(([start2, end3]) => [placeOf4(start2), placeOf4(end3)]);
 }
+function withCode(text11, code5) {
+  const longest = Math.max(0, ...[...code5.matchAll(/`+/g)].map(([run]) => run.length));
+  const sign4 = "`".repeat(longest + 1);
+  const inside = longest > 0 ? ` ${code5} ` : code5;
+  return `${text11}${/\S$/.test(text11) ? " " : ""}${sign4}${inside}${sign4}`;
+}
 var ESCAPED = /\\([!-/:-@[-`{-~\n])/g;
 function blocksOf(text11) {
   const source = cleaned(text11.trim());
@@ -2282,6 +2298,12 @@ function fit(field2, copy3) {
   if (Math.abs(needed - given) <= 2) return;
   copy3.style.minHeight = `${needed}px`;
   copy3.setAttribute("data-differs", "");
+}
+function focusEnd(field2) {
+  field2.focus({ preventScroll: true });
+  field2.setSelectionRange(field2.value.length, field2.value.length);
+  const scroll2 = field2.parentElement.parentElement;
+  scroll2.scrollTop = scroll2.scrollHeight;
 }
 function showCursor(field2, copy3) {
   const scroll2 = copy3.parentElement.parentElement;
@@ -4284,7 +4306,7 @@ function Output({ above, panel: panel2, entries, isLate, isRunning }) {
 }
 function Lines({ above, list: list7, entries, nothing }) {
   return /* @__PURE__ */ a3("ul", { ref: list7, class: output, children: [
-    entries?.map((entry) => /* @__PURE__ */ a3(Line, { above, entry }, entry.id)),
+    entries?.map((entry2) => /* @__PURE__ */ a3(Line, { above, entry: entry2 }, entry2.id)),
     !entries?.length && /* @__PURE__ */ a3("li", { class: COLORS.quiet, children: entries ? nothing : "Reading the output..." })
   ] });
 }
@@ -4963,7 +4985,6 @@ var AHEAD2 = "2500px";
 var LONG = 450;
 function Files({ commit, isNew, total: total2, files: files3, comments, marked, onComment }) {
   const [open8] = s2(() => openAtFirst(files3));
-  const press = _2({ time: Infinity, hadSelection: false });
   const comment3 = (target) => {
     const element = target instanceof Element ? target.closest("[data-at]") : null;
     const file3 = Number(element?.closest("[data-file]")?.dataset.file);
@@ -4974,45 +4995,45 @@ function Files({ commit, isNew, total: total2, files: files3, comments, marked, 
     const { number: number4 = null, kind: kind3 } = (line7 === null ? void 0 : about7.lines[line7]) ?? {};
     onComment({ commit, isNew, file: file3, line: line7, name: about7.name, number: number4, isRemoved: kind3 === "removed" });
   };
-  return /* @__PURE__ */ a3(
-    "section",
-    {
-      class: files,
-      onPointerDown: (event) => {
-        press.current = { time: event.timeStamp, hadSelection: isSelecting() };
+  const presses = usePresses(comment3);
+  return /* @__PURE__ */ a3("section", { class: files, ...presses, children: [
+    /* @__PURE__ */ a3("h2", { class: total, children: total2 }),
+    files3.map((file3, index) => /* @__PURE__ */ a3(
+      File,
+      {
+        file: file3,
+        index,
+        isOpenAtFirst: open8[index] ?? false,
+        comments: comments.filter((one) => one.file === index),
+        prefix: prefixOf({ commit, isNew, file: index }),
+        marked
       },
-      onClick: (event) => {
-        const { time, hadSelection } = press.current;
-        press.current = { time: Infinity, hadSelection: false };
-        if (hadSelection || isSelecting() || event.timeStamp - time > LONG) return;
-        comment3(event.target);
-      },
-      onKeyDown: (event) => {
-        const { key: key2, target } = event;
-        if (!(target instanceof HTMLElement) || target.getAttribute("role") !== "button") return;
-        if (key2 === "Enter" || key2 === " ") comment3(target);
-        else if (key2 === "ArrowDown" || key2 === "ArrowUp") nextLine(target, key2 === "ArrowDown")?.focus();
-        else return;
-        event.preventDefault();
-      },
-      onFocusIn: (event) => keepTabStop(event.target),
-      children: [
-        /* @__PURE__ */ a3("h2", { class: total, children: total2 }),
-        files3.map((file3, index) => /* @__PURE__ */ a3(
-          File,
-          {
-            file: file3,
-            index,
-            isOpenAtFirst: open8[index] ?? false,
-            comments: comments.filter((one) => one.file === index),
-            prefix: prefixOf({ commit, isNew, file: index }),
-            marked
-          },
-          index
-        ))
-      ]
-    }
-  );
+      index
+    ))
+  ] });
+}
+function usePresses(choose) {
+  const press = _2({ time: Infinity, hadSelection: false });
+  return {
+    onPointerDown: (event) => {
+      press.current = { time: event.timeStamp, hadSelection: isSelecting() };
+    },
+    onClick: (event) => {
+      const { time, hadSelection } = press.current;
+      press.current = { time: Infinity, hadSelection: false };
+      if (hadSelection || isSelecting() || event.timeStamp - time > LONG) return;
+      choose(event.target);
+    },
+    onKeyDown: (event) => {
+      const { key: key2, target } = event;
+      if (!(target instanceof HTMLElement) || target.getAttribute("role") !== "button") return;
+      if (key2 === "Enter" || key2 === " ") choose(target);
+      else if (key2 === "ArrowDown" || key2 === "ArrowUp") nextLine(target, key2 === "ArrowDown")?.focus();
+      else return;
+      event.preventDefault();
+    },
+    onFocusIn: (event) => keepTabStop(event.target)
+  };
 }
 var isSelecting = () => getSelection()?.isCollapsed === false;
 var LINE = '[role="button"]';
@@ -5106,7 +5127,7 @@ function useParts(total2) {
   y2(() => {
     if (isComplete) return;
     const watcher = new IntersectionObserver(
-      (entries) => entries.some((entry) => entry.isIntersecting) && setCount(count6 + 1),
+      (entries) => entries.some((entry2) => entry2.isIntersecting) && setCount(count6 + 1),
       { scrollMargin: AHEAD2 }
     );
     watcher.observe(end3.current);
@@ -5211,6 +5232,7 @@ function drawLine({ kind: kind3, number: number4, text: text11, looks }, key2, i
 var choice = "file_content_choice";
 var document2 = "file_content_document";
 var picture = "file_content_picture";
+var ask2 = "file_content_ask";
 
 // src/files.module.css
 var page5 = "files_page";
@@ -5219,6 +5241,7 @@ var title4 = "files_title";
 var file2 = "files_file";
 var back = "files_back";
 var names = "files_names";
+var ask3 = "files_ask";
 var middle = "files_middle";
 var beside = "files_beside";
 var pane = "files_pane";
@@ -5239,13 +5262,13 @@ function sizeOf(bytes) {
   const [size2, unit] = bytes < KB * KB ? [bytes / KB, "kB"] : [bytes / KB / KB, "MB"];
   return `${size2.toLocaleString("en", { maximumFractionDigits: 1 })} ${unit}`;
 }
-function FileContent({ project: project2, path: path2, view, file: file3, onBack }) {
+function FileContent({ project: project2, path: path2, view, file: file3, onBack, onAsk }) {
   const { content: content5, size: size2, commit } = file3;
   const [chosen2, choose] = useKeptState(`source ${project2} ${path2}`, () => null, true);
   const here2 = { project: project2, path: path2, view, commit };
   if (content5.type === "text" && content5.lines.length > 0) {
     const { lines: lines3, drawn } = content5;
-    if (!drawn) return /* @__PURE__ */ a3(CodeLines, { lines: lines3 });
+    if (!drawn) return /* @__PURE__ */ a3(CodeLines, { ...{ lines: lines3, onAsk } });
     const isMarkdown = drawn.type === "markdown";
     const isSource = chosen2 ?? !isMarkdown;
     const button6 = (name7, isForSource) => /* @__PURE__ */ a3(
@@ -5263,7 +5286,7 @@ function FileContent({ project: project2, path: path2, view, file: file3, onBack
         isMarkdown ? button6("Formatted", false) : button6("Picture", false),
         button6("Source", true)
       ] }),
-      isSource ? /* @__PURE__ */ a3(CodeLines, { lines: lines3 }) : drawn.type === "markdown" ? /* @__PURE__ */ a3("div", { class: document2, children: /* @__PURE__ */ a3(Markdown, { blocks: drawn.blocks, file: here2 }) }) : /* @__PURE__ */ a3(WholePicture, { here: here2, size: size2 })
+      isSource ? /* @__PURE__ */ a3(CodeLines, { ...{ lines: lines3, onAsk } }) : drawn.type === "markdown" ? /* @__PURE__ */ a3("div", { class: document2, children: /* @__PURE__ */ a3(Markdown, { blocks: drawn.blocks, file: here2 }) }) : /* @__PURE__ */ a3(WholePicture, { here: here2, size: size2 })
     ] });
   }
   if (content5.type === "image") return /* @__PURE__ */ a3(WholePicture, { here: here2, size: size2 });
@@ -5303,24 +5326,88 @@ function sentenceOf(content5) {
       return "This file is not on the branch choreographer/integration, or not any more.";
   }
 }
-function CodeLines({ lines: lines3 }) {
+function CodeLines({ lines: lines3, onAsk }) {
   const { starts, end: end3, isComplete } = useParts(lines3.length);
-  return /* @__PURE__ */ a3("div", { class: `${lines} ${lines2}`, style: { "--digits": Math.max(2, `${lines3.length}`.length) }, children: [
-    starts.map((start2) => /* @__PURE__ */ a3(CodePart, { lines: lines3, start: start2 }, start2)),
-    !isComplete && /* @__PURE__ */ a3("div", { ref: end3, class: end2, children: "More lines follow..." })
+  const all4 = _2(null);
+  const [chosen2, choose] = s2();
+  const marked = chosen2 && lines3[chosen2.number - 1]?.text === chosen2.text ? chosen2.number : void 0;
+  const presses = usePresses((target) => {
+    const line7 = target instanceof Element ? target.closest("[data-line]") : null;
+    const number4 = Number(line7?.dataset.line);
+    choose(line7 && number4 !== marked ? { number: number4, text: lines3[number4 - 1].text } : void 0);
+  });
+  d2(() => {
+    if (marked === void 0) return;
+    all4.current.querySelector(`[data-line="${marked}"]`)?.scrollIntoView({ block: "nearest" });
+  }, [marked]);
+  y2(() => {
+    if (marked === void 0) return;
+    const leave = ({ target }) => {
+      if (!all4.current.contains(target)) choose(void 0);
+    };
+    document.addEventListener("click", leave);
+    return () => document.removeEventListener("click", leave);
+  }, [marked]);
+  return /* @__PURE__ */ a3("div", { ref: all4, children: [
+    /* @__PURE__ */ a3(
+      "div",
+      {
+        class: `${lines} ${lines2}`,
+        style: { "--digits": Math.max(2, `${lines3.length}`.length) },
+        "data-file": true,
+        ...presses,
+        children: [
+          starts.map((start2) => /* @__PURE__ */ a3(
+            CodePart,
+            {
+              ...{ lines: lines3, start: start2 },
+              marked: marked !== void 0 && marked > start2 && marked <= start2 + PART ? marked : void 0
+            },
+            start2
+          )),
+          !isComplete && /* @__PURE__ */ a3("div", { ref: end3, class: end2, children: "More lines follow..." })
+        ]
+      }
+    ),
+    marked !== void 0 && /* @__PURE__ */ a3(
+      "button",
+      {
+        class: ask2,
+        type: "button",
+        onClick: () => {
+          choose(void 0);
+          onAsk(marked);
+        },
+        children: [
+          "Ask the planner about line ",
+          marked
+        ]
+      }
+    )
   ] });
 }
 var CodePart = class extends x {
-  shouldComponentUpdate({ lines: lines3 }) {
-    return lines3 !== this.props.lines;
+  shouldComponentUpdate({ lines: lines3, marked }) {
+    return lines3 !== this.props.lines || marked !== this.props.marked;
   }
-  render({ lines: lines3, start: start2 }) {
+  render({ lines: lines3, start: start2, marked }) {
     return /* @__PURE__ */ a3("div", { class: part4, children: lines3.slice(start2, start2 + PART).map(({ text: text11, looks }, index) => {
       const number4 = start2 + index + 1;
-      return /* @__PURE__ */ a3("div", { class: line3, "data-line": number4, children: [
-        /* @__PURE__ */ a3("span", { class: at2, children: number4 }),
-        /* @__PURE__ */ a3("span", { class: `can-select ${code4}`, style: indentOf(text11), children: text11 === "" ? /* @__PURE__ */ a3("br", {}) : looks ? drawCode(text11, looks) : text11 })
-      ] }, number4);
+      return /* @__PURE__ */ a3(
+        "div",
+        {
+          class: line3,
+          role: "button",
+          tabIndex: number4 === 1 ? 0 : -1,
+          "aria-pressed": number4 === marked,
+          "data-line": number4,
+          children: [
+            /* @__PURE__ */ a3("span", { class: at2, children: number4 }),
+            /* @__PURE__ */ a3("span", { class: `can-select ${code4}`, style: indentOf(text11), children: text11 === "" ? /* @__PURE__ */ a3("br", {}) : looks ? drawCode(text11, looks) : text11 })
+          ]
+        },
+        number4
+      );
     }) });
   }
 };
@@ -5595,6 +5682,296 @@ function ageOf(age) {
   return hours < 48 ? `${hours} h ago` : `${Math.floor(hours / 24)} days ago`;
 }
 
+// src/arrived.ts
+var areSame = (some2, others) => some2.length === others.length && some2.every(({ name: name7 }, index) => name7 === others[index].name);
+function sortOut(messages, told) {
+  let left4 = told;
+  const arrived = [];
+  const isSame3 = (one, other3) => one.text === other3.text && areSame(one.images, other3.images);
+  const order = [...told].sort((a4, b) => Number(a4.phase === "unknown") - Number(b.phase === "unknown"));
+  for (const { key: key2 } of order) {
+    const one = left4.find((one2) => one2.key === key2);
+    if (!one || one.phase === "failed" || one.phase === "waiting") continue;
+    const found2 = messages.find(({ id, source, images: images4 }) => id > one.after && source === one.text && areSame(images4, one.images));
+    if (!found2) continue;
+    arrived.push([one, found2]);
+    left4 = left4.filter((other3) => other3 !== one).map((other3) => isSame3(other3, one) ? { ...other3, after: Math.max(other3.after, found2.id) } : other3);
+  }
+  return { left: left4, arrived };
+}
+var notIn = (messages, told) => sortOut(messages, told).left;
+
+// src/shrink.ts
+var LONGEST4 = 2576;
+var SMALL = 2 * 1024 * 1024;
+var QUALITY = 0.85;
+var LARGEST = 10 * 1024 * 1024;
+function kindOf3(bytes) {
+  const text11 = String.fromCharCode(...bytes.subarray(0, 12));
+  if (text11.startsWith("PNG\r\n\n")) return "png";
+  if (text11.startsWith("ÿØÿ")) return "jpeg";
+  if (/^GIF8[79]a/.test(text11)) return "gif";
+  return /^RIFF[^]{4}WEBP/.test(text11) ? "webp" : "other";
+}
+function sizeFor(kind3, { width, height }, bytes) {
+  if (kind3 === "gif") return void 0;
+  const part7 = Math.min(1, LONGEST4 / Math.max(width, height));
+  if ((kind3 === "png" || kind3 === "webp") && part7 === 1 && bytes < SMALL) return void 0;
+  const scaled = (length) => Math.max(1, Math.round(length * part7));
+  return { width: scaled(width), height: scaled(height) };
+}
+var Unusable = class extends Error {
+};
+async function shrink(file3) {
+  let bytes;
+  try {
+    bytes = await file3.arrayBuffer();
+  } catch {
+    throw new Unusable(`${file3.name} cannot be read. Add it again.`);
+  }
+  const kind3 = kindOf3(new Uint8Array(bytes));
+  const blob = new Blob([bytes], { type: kind3 === "other" ? file3.type : `image/${kind3}` });
+  const address = URL.createObjectURL(blob);
+  try {
+    const image5 = await open5(address);
+    const size2 = sizeFor(kind3, { width: image5.naturalWidth, height: image5.naturalHeight }, blob.size);
+    const result3 = size2 ? await encode2(image5, size2) : blob;
+    if (result3.size <= LARGEST) return result3;
+  } catch {
+    throw new Unusable(`${file3.name} cannot be opened here. Save it as JPEG or PNG and add it again.`);
+  } finally {
+    URL.revokeObjectURL(address);
+  }
+  throw new Unusable(`${file3.name} is larger than 10 MB. Make it smaller first.`);
+}
+function open5(address) {
+  const image5 = new Image();
+  return new Promise((resolve, reject2) => {
+    image5.onload = () => image5.naturalWidth > 0 ? resolve(image5) : reject2(new Error("it has no size"));
+    image5.onerror = () => reject2(new Error("the browser does not know it"));
+    image5.src = address;
+  });
+}
+async function encode2(image5, { width, height }) {
+  const canvas = document.createElement("canvas");
+  Object.assign(canvas, { width, height });
+  const context = canvas.getContext("2d");
+  context.fillStyle = "#ffffff";
+  context.fillRect(0, 0, width, height);
+  context.imageSmoothingQuality = "high";
+  context.drawImage(image5, 0, 0, width, height);
+  const blob = await new Promise((resolve) => canvas.toBlob(resolve, "image/jpeg", QUALITY));
+  canvas.width = canvas.height = 0;
+  if (!blob) throw new Error("the image could not be encoded");
+  return blob;
+}
+
+// src/store.ts
+var Store = class {
+  listeners = /* @__PURE__ */ new Set();
+  listen(listener) {
+    this.listeners.add(listener);
+    return () => void this.listeners.delete(listener);
+  }
+  changed() {
+    for (const listener of this.listeners) listener();
+  }
+};
+function useStore(store) {
+  const [, draw3] = p2((count6, _3) => count6 + 1, 0);
+  d2(() => store.listen(() => draw3()), [store]);
+}
+
+// src/outbox.ts
+var MOST2 = 10;
+var TOO_MANY = `A message has room for ${MOST2} images, so the others were left out.`;
+var requestOf = (project2, text11, images4) => ({ type: "tell_planner", project: project2, text: text11, images: images4 });
+function isTooLong(project2, text11) {
+  return tooLongBy(requestOf(project2, text11.trim(), Array(MOST2).fill("0".repeat(64)))) > 0;
+}
+var Outbox = class extends Store {
+  constructor(project2) {
+    super();
+    this.project = project2;
+    this.place = { project: project2, isPlanner: true };
+    const draft = readDraft(this.place);
+    if (!draft) return;
+    this.text = draft.text;
+    this.images = draft.images ?? [];
+    this.told = draft.told.map(({ images: images4 = [], ...one }) => {
+      if (one.phase === "sending") return { ...one, images: images4, phase: "unknown" };
+      if (one.phase !== "waiting") return { ...one, images: images4 };
+      return { ...one, images: images4, phase: "failed", problem: "The page was closed before that." };
+    });
+    void this.restore();
+  }
+  project;
+  text = "";
+  /** The images for the next message. */
+  images = [];
+  /** What went wrong with images, for the user. */
+  problem = "";
+  told = [];
+  /** Something was put into the text elsewhere, so the user goes on writing here. */
+  wantsFocus = false;
+  place;
+  /** One after the other, so that they arrive in their order. */
+  queue = Promise.resolve();
+  /** The same for making images smaller, because a large photo needs much memory. */
+  preparing = Promise.resolve();
+  /** Whether all images can be sent. */
+  get isReady() {
+    return this.images.every(({ key: key2 }) => urlOf(key2));
+  }
+  write(text11) {
+    this.text = text11;
+    this.keep();
+  }
+  /** Puts a file, or a line such as `src/orders.rs:12`, behind what the user has written. */
+  mention(place8) {
+    this.wantsFocus = true;
+    this.write(withCode(this.text, place8));
+  }
+  add(files3) {
+    if (files3.length === 0) return;
+    const room = MOST2 - this.images.length;
+    this.problem = files3.length > room ? TOO_MANY : "";
+    for (const file3 of files3.slice(0, room)) {
+      const image5 = { key: crypto.randomUUID(), name: file3.name || "image" };
+      this.images = [...this.images, image5];
+      const release4 = hold();
+      this.preparing = this.preparing.then(async () => {
+        await this.prepare(image5, file3);
+        release4();
+      });
+    }
+    this.keep();
+  }
+  remove(key2) {
+    this.images = this.images.filter((one) => one.key !== key2);
+    this.problem = "";
+    dropImage(key2);
+    this.keep();
+  }
+  /** Sends the text and the images. `newest` is the newest message of the conversation. */
+  tell(newest3) {
+    const { images: images4 } = this;
+    const text11 = this.text.trim();
+    const key2 = Math.max(0, ...this.told.map((one) => one.key)) + 1;
+    this.told = [...this.told, { key: key2, text: text11, images: images4, at: Date.now(), after: newest3, phase: "waiting" }];
+    this.text = this.problem = "";
+    this.images = [];
+    this.keep();
+    const release4 = hold();
+    this.queue = this.queue.then(async () => {
+      this.change(key2, await this.deliver(key2, text11, images4));
+      release4();
+    });
+  }
+  /** Puts a message that was not sent back into the field, above what is there. */
+  takeBack(key2) {
+    const one = this.told.find((one2) => one2.key === key2);
+    if (!one) return;
+    this.told = this.told.filter((other3) => other3 !== one);
+    this.text = [one.text, this.text].filter((text11) => text11.trim()).join("\n\n");
+    const images4 = [...one.images, ...this.images];
+    this.images = images4.slice(0, MOST2);
+    this.problem = images4.length > MOST2 ? TOO_MANY : "";
+    for (const { key: key3 } of images4.slice(MOST2)) dropImage(key3);
+    void this.restore();
+    this.keep();
+  }
+  /** Forgets those that have arrived. */
+  settle(messages) {
+    const { left: left4, arrived } = sortOut(messages, this.told);
+    if (arrived.length === 0) return;
+    for (const [{ images: images4 }, message2] of arrived) {
+      images4.forEach(({ key: key2 }, index) => {
+        const blob = blobOf(key2);
+        if (blob) give2(this.project, message2.images[index].id, blob);
+        dropImage(key2);
+      });
+    }
+    this.told = left4;
+    this.keep();
+  }
+  async prepare(image5, file3) {
+    const isWanted = () => this.images.includes(image5);
+    try {
+      const blob = isWanted() && await shrink(file3);
+      if (blob && isWanted()) await keepImage(image5.key, blob);
+    } catch (error) {
+      if (!isWanted()) return;
+      this.images = this.images.filter((one) => one !== image5);
+      this.report(error instanceof Unusable ? error.message : `${image5.name} could not be added.`);
+    }
+    if (!isWanted()) dropImage(image5.key);
+    this.keep();
+  }
+  report(problem9) {
+    this.problem = [this.problem, problem9].filter(Boolean).join(" ");
+  }
+  /** Gets the images back that were stored before the page was loaded again. */
+  async restore() {
+    const release4 = hold();
+    const keys = [...this.images, ...this.told.flatMap(({ images: images4 }) => images4)].map(({ key: key2 }) => key2);
+    await this.preparing;
+    const missing = await bringBack(keys);
+    const gone4 = this.images.filter(({ key: key2 }) => missing.has(key2));
+    if (gone4.length > 0) {
+      this.images = this.images.filter((one) => !gone4.includes(one));
+      this.report(`${gone4.map(({ name: name7 }) => name7).join(", ")} could not be kept. Add it again.`);
+    }
+    this.keep();
+    release4();
+  }
+  change(key2, change3) {
+    this.told = this.told.map((one) => one.key === key2 ? { ...one, ...change3 } : one);
+    this.keep();
+  }
+  /** Uploads the images and then sends the message. Until that, it was certainly not sent. */
+  async deliver(key2, text11, images4) {
+    const tokens = [];
+    const named2 = [];
+    for (const image5 of images4) {
+      const failed6 = (problem9) => ({ phase: "failed", problem: problem9 });
+      const blob = blobOf(image5.key);
+      if (!blob) return failed6(`${image5.name} is not there any more.`);
+      try {
+        const answer2 = await sendImage(this.project, image5.name, blob);
+        if (answer2.type !== "uploaded") return failed6(problemIn(answer2)?.[1] ?? "The server gave an unexpected answer.");
+        tokens.push(answer2.token);
+        named2.push({ ...image5, name: answer2.name });
+      } catch {
+        return failed6(`${image5.name} could not be uploaded.`);
+      }
+    }
+    this.change(key2, { phase: "sending", images: named2 });
+    return post(requestOf(this.project, text11, tokens));
+  }
+  keep() {
+    const { text: text11, images: images4, told } = this;
+    if (text11 || images4.length > 0 || told.length > 0) keepDraft(this.place, { text: text11, images: images4, told });
+    else removeDraft(this.place);
+    this.changed();
+  }
+};
+async function post(request2) {
+  try {
+    const answer2 = await send(request2);
+    if (answer2.type === "done") return { phase: "sent" };
+    if (answer2.type === "failed") return { phase: "failed", problem: problemIn(answer2)?.[1] };
+  } catch {
+  }
+  return { phase: "unknown" };
+}
+var all3 = /* @__PURE__ */ new Map();
+function outboxOf(project2) {
+  const outbox = all3.get(project2) ?? new Outbox(project2);
+  all3.set(project2, outbox);
+  return outbox;
+}
+
 // src/project.module.css
 var page6 = "project_page";
 var title5 = "project_title";
@@ -5686,7 +6063,7 @@ var ACTIONS = {
   stopped: START
 };
 var NO_ANSWER3 = "The server did not answer. Look at the state, and try again.";
-var LONGEST4 = 3e3;
+var LONGEST5 = 3e3;
 var sleep3 = (time) => new Promise((resolve) => setTimeout(resolve, time));
 function RunButton({ project: project2, isCurrent }) {
   const [pressed, setPressed] = s2();
@@ -5706,7 +6083,7 @@ function RunButton({ project: project2, isCurrent }) {
     }
     const done2 = { action, from, isDone: true };
     setPressed(done2);
-    await sleep3(LONGEST4);
+    await sleep3(LONGEST5);
     setPressed((now2) => now2 === done2 ? void 0 : now2);
   };
   return /* @__PURE__ */ a3($, { children: [
@@ -5840,6 +6217,10 @@ function FilesPage({ id, project: project2, place: place8, isActive, view, limit
   useKeptScroll(results2, `found ${id}`, void 0, true);
   const here2 = { project: id, isFiles: true, view };
   const toTree = () => goUpTo({ ...here2, folder: parentOf(path2 ?? "") });
+  const askAbout = (line7) => {
+    outboxOf(id).mention(line7 === void 0 ? path2 : `${path2}:${line7}`);
+    goAside({ project: id, isPlanner: true, view });
+  };
   const old3 = isCurrent ? "" : old;
   const listProblem = list7.problem && isCurrent && /* @__PURE__ */ a3(Problem, { text: `The files could not be read. ${list7.problem}`, onAgain: listAgain });
   const leftOut = !!files3 && files3.leftOut > 0 && /* @__PURE__ */ a3("p", { class: hint, children: [
@@ -5848,11 +6229,18 @@ function FilesPage({ id, project: project2, place: place8, isActive, view, limit
     files3.leftOut === 1 ? "file is" : "files are",
     " not shown."
   ] });
-  const fileTitle = hasFile && /* @__PURE__ */ a3(FileTitle, { name: read3.file?.name ?? withoutHidden(path2), onBack: toTree });
+  const fileTitle = hasFile && /* @__PURE__ */ a3(
+    FileTitle,
+    {
+      name: read3.file?.name ?? withoutHidden(path2),
+      onBack: toTree,
+      onAsk: hasNoBranch || read3.file?.content.type === "missing" ? void 0 : () => askAbout()
+    }
+  );
   const filePart = hasFile && /* @__PURE__ */ a3(FilePart, { name: `file ${id} ${path2}`, ...{ content: content5, isActive, isBeside }, old: isBeside ? "" : old3, children: [
     !isBeside && listProblem,
     !list7.problem && read3.problem && isCurrent && /* @__PURE__ */ a3(Problem, { text: `This file could not be read. ${read3.problem}`, onAgain: readAgain }),
-    hasNoBranch ? /* @__PURE__ */ a3("p", { class: hint, children: "The files appear here after the first merged work." }) : read3.file ? /* @__PURE__ */ a3(FileContent, { ...{ path: path2, view }, project: id, file: read3.file, onBack: toTree }) : !read3.problem && !list7.problem && /* @__PURE__ */ a3(FilesShape, {})
+    hasNoBranch ? /* @__PURE__ */ a3("p", { class: hint, children: "The files appear here after the first merged work." }) : read3.file ? /* @__PURE__ */ a3(FileContent, { ...{ path: path2, view }, project: id, file: read3.file, onBack: toTree, onAsk: askAbout }) : !read3.problem && !list7.problem && /* @__PURE__ */ a3(FilesShape, {})
   ] }, path2);
   const result3 = () => results2.current?.querySelector('[tabindex="0"]');
   const resultsPart = isSearching && /* @__PURE__ */ a3("div", { ref: results2, class: `${list3} ${results} ${inColumns ? "" : old3}`, inert: isAbove, children: [
@@ -5948,14 +6336,15 @@ function FilesSwitch({ view, onChoose }) {
     name7
   ] }, one)) });
 }
-function FileTitle({ name: name7, onBack }) {
+function FileTitle({ name: name7, onBack, onAsk }) {
   const folder3 = parentOf(name7);
   return /* @__PURE__ */ a3("div", { class: file2, children: [
     /* @__PURE__ */ a3("button", { class: back, type: "button", "aria-label": "Back to all files", onClick: onBack, children: /* @__PURE__ */ a3(BackIcon, {}) }),
     /* @__PURE__ */ a3("div", { class: `can-select ${names}`, children: [
       /* @__PURE__ */ a3("h2", { children: name7.slice(folder3 ? folder3.length + 1 : 0) }),
       folder3 && /* @__PURE__ */ a3("p", { class: COLORS.quiet, children: /* @__PURE__ */ a3(ShortName, { name: folder3 }) })
-    ] })
+    ] }),
+    onAsk && /* @__PURE__ */ a3("button", { class: ask3, type: "button", onClick: onAsk, children: "Ask the planner" })
   ] });
 }
 function Problem({ text: text11, onAgain }) {
@@ -5976,7 +6365,7 @@ function FilePart({ name: name7, content: content5, isActive, isBeside, old: old
 // src/view.ts
 var CELL = { x: 7.25, y: 23 };
 var NORMAL = 1;
-var LARGEST = 2;
+var LARGEST2 = 2;
 var MARGIN = 16;
 var SLACK = { room: 0.4, graph: 0.5 };
 var clamp = (value, least, most2) => Math.min(most2, Math.max(least, value));
@@ -5986,7 +6375,7 @@ function smallest(graph, room) {
   return clamp(Math.min(wide4, high), 0.01, NORMAL);
 }
 function largest(box5, room) {
-  return clamp((room.right - room.left - 2 * MARGIN) / (box5.width * CELL.x), NORMAL, LARGEST);
+  return clamp((room.right - room.left - 2 * MARGIN) / (box5.width * CELL.x), NORMAL, LARGEST2);
 }
 function whole(graph, room, corner) {
   const scale = smallest(graph, room);
@@ -6167,7 +6556,7 @@ var MOMENT2 = 80;
 var DOUBLE = { time: 320, way: 30 };
 var WHEEL = 16e-4;
 var PINCH = 0.01;
-var LONGEST5 = 120;
+var LONGEST6 = 120;
 var LINE2 = 20;
 function followAll(element, mover) {
   const pointers = /* @__PURE__ */ new Map();
@@ -6252,7 +6641,7 @@ function followAll(element, mover) {
     mover.onBegin();
     if (Math.abs(x3) > Math.abs(y3)) return mover.onMove(at4, { x: at4.x - x3, y: at4.y }, 1);
     if (event.shiftKey) return mover.onMove(at4, { x: at4.x - y3, y: at4.y }, 1);
-    const way = Math.max(-LONGEST5, Math.min(LONGEST5, y3));
+    const way = Math.max(-LONGEST6, Math.min(LONGEST6, y3));
     mover.onMove(at4, at4, Math.exp(-way * (event.ctrlKey ? PINCH : WHEEL)));
   };
   element.addEventListener("pointerdown", onDown);
@@ -6269,22 +6658,6 @@ function followAll(element, mover) {
     element.removeEventListener("click", onClick, { capture: true });
     element.removeEventListener("wheel", onWheel);
   };
-}
-
-// src/store.ts
-var Store = class {
-  listeners = /* @__PURE__ */ new Set();
-  listen(listener) {
-    this.listeners.add(listener);
-    return () => void this.listeners.delete(listener);
-  }
-  changed() {
-    for (const listener of this.listeners) listener();
-  }
-};
-function useStore(store) {
-  const [, draw3] = p2((count6, _3) => count6 + 1, 0);
-  d2(() => store.listen(() => draw3()), [store]);
 }
 
 // src/theme.ts
@@ -6818,7 +7191,7 @@ function drawWays(canvas, graph, view, selected2, screen) {
 }
 
 // src/conversation.ts
-var MOST2 = 400;
+var MOST3 = 400;
 var FEWEST = 200;
 var Conversation = class extends Store {
   /** Nothing until the server has sent them. */
@@ -6838,8 +7211,8 @@ var Conversation = class extends Store {
     } else if (messages.length > 0) {
       const all4 = new Map([...this.messages, ...messages].map((message2) => [message2.id, message2]));
       const sorted2 = [...all4.values()].sort((a4, b) => a4.id - b.id);
-      this.messages = sorted2.length > MOST2 ? sorted2.slice(-FEWEST) : sorted2;
-      if (sorted2.length > MOST2) {
+      this.messages = sorted2.length > MOST3 ? sorted2.slice(-FEWEST) : sorted2;
+      if (sorted2.length > MOST3) {
         const oldest = this.messages[0].id;
         this.images = this.images.filter(({ after }) => after >= oldest);
       }
@@ -7734,25 +8107,6 @@ function Detail({ kind: kind3, detail }) {
   ] });
 }
 
-// src/arrived.ts
-var areSame = (some2, others) => some2.length === others.length && some2.every(({ name: name7 }, index) => name7 === others[index].name);
-function sortOut(messages, told) {
-  let left4 = told;
-  const arrived = [];
-  const isSame3 = (one, other3) => one.text === other3.text && areSame(one.images, other3.images);
-  const order = [...told].sort((a4, b) => Number(a4.phase === "unknown") - Number(b.phase === "unknown"));
-  for (const { key: key2 } of order) {
-    const one = left4.find((one2) => one2.key === key2);
-    if (!one || one.phase === "failed" || one.phase === "waiting") continue;
-    const found2 = messages.find(({ id, source, images: images4 }) => id > one.after && source === one.text && areSame(images4, one.images));
-    if (!found2) continue;
-    arrived.push([one, found2]);
-    left4 = left4.filter((other3) => other3 !== one).map((other3) => isSame3(other3, one) ? { ...other3, after: Math.max(other3.after, found2.id) } : other3);
-  }
-  return { left: left4, arrived };
-}
-var notIn = (messages, told) => sortOut(messages, told).left;
-
 // src/between.ts
 function placeImages(messages, images4) {
   const places2 = /* @__PURE__ */ new Map();
@@ -7880,254 +8234,6 @@ function OnItsWay({ told, isFirst: isFirst2, onTakeBack }) {
 }
 function Growing2({ blocks, isFirst: isFirst2 }) {
   return /* @__PURE__ */ a3(Bubble, { from: "planner", isFirst: isFirst2, children: /* @__PURE__ */ a3(Markdown, { blocks }) });
-}
-
-// src/shrink.ts
-var LONGEST6 = 2576;
-var SMALL = 2 * 1024 * 1024;
-var QUALITY = 0.85;
-var LARGEST2 = 10 * 1024 * 1024;
-function kindOf3(bytes) {
-  const text11 = String.fromCharCode(...bytes.subarray(0, 12));
-  if (text11.startsWith("PNG\r\n\n")) return "png";
-  if (text11.startsWith("ÿØÿ")) return "jpeg";
-  if (/^GIF8[79]a/.test(text11)) return "gif";
-  return /^RIFF[^]{4}WEBP/.test(text11) ? "webp" : "other";
-}
-function sizeFor(kind3, { width, height }, bytes) {
-  if (kind3 === "gif") return void 0;
-  const part7 = Math.min(1, LONGEST6 / Math.max(width, height));
-  if ((kind3 === "png" || kind3 === "webp") && part7 === 1 && bytes < SMALL) return void 0;
-  const scaled = (length) => Math.max(1, Math.round(length * part7));
-  return { width: scaled(width), height: scaled(height) };
-}
-var Unusable = class extends Error {
-};
-async function shrink(file3) {
-  let bytes;
-  try {
-    bytes = await file3.arrayBuffer();
-  } catch {
-    throw new Unusable(`${file3.name} cannot be read. Add it again.`);
-  }
-  const kind3 = kindOf3(new Uint8Array(bytes));
-  const blob = new Blob([bytes], { type: kind3 === "other" ? file3.type : `image/${kind3}` });
-  const address = URL.createObjectURL(blob);
-  try {
-    const image5 = await open5(address);
-    const size2 = sizeFor(kind3, { width: image5.naturalWidth, height: image5.naturalHeight }, blob.size);
-    const result3 = size2 ? await encode2(image5, size2) : blob;
-    if (result3.size <= LARGEST2) return result3;
-  } catch {
-    throw new Unusable(`${file3.name} cannot be opened here. Save it as JPEG or PNG and add it again.`);
-  } finally {
-    URL.revokeObjectURL(address);
-  }
-  throw new Unusable(`${file3.name} is larger than 10 MB. Make it smaller first.`);
-}
-function open5(address) {
-  const image5 = new Image();
-  return new Promise((resolve, reject2) => {
-    image5.onload = () => image5.naturalWidth > 0 ? resolve(image5) : reject2(new Error("it has no size"));
-    image5.onerror = () => reject2(new Error("the browser does not know it"));
-    image5.src = address;
-  });
-}
-async function encode2(image5, { width, height }) {
-  const canvas = document.createElement("canvas");
-  Object.assign(canvas, { width, height });
-  const context = canvas.getContext("2d");
-  context.fillStyle = "#ffffff";
-  context.fillRect(0, 0, width, height);
-  context.imageSmoothingQuality = "high";
-  context.drawImage(image5, 0, 0, width, height);
-  const blob = await new Promise((resolve) => canvas.toBlob(resolve, "image/jpeg", QUALITY));
-  canvas.width = canvas.height = 0;
-  if (!blob) throw new Error("the image could not be encoded");
-  return blob;
-}
-
-// src/outbox.ts
-var MOST3 = 10;
-var TOO_MANY = `A message has room for ${MOST3} images, so the others were left out.`;
-var requestOf = (project2, text11, images4) => ({ type: "tell_planner", project: project2, text: text11, images: images4 });
-function isTooLong(project2, text11) {
-  return tooLongBy(requestOf(project2, text11.trim(), Array(MOST3).fill("0".repeat(64)))) > 0;
-}
-var Outbox = class extends Store {
-  constructor(project2) {
-    super();
-    this.project = project2;
-    this.place = { project: project2, isPlanner: true };
-    const draft = readDraft(this.place);
-    if (!draft) return;
-    this.text = draft.text;
-    this.images = draft.images ?? [];
-    this.told = draft.told.map(({ images: images4 = [], ...one }) => {
-      if (one.phase === "sending") return { ...one, images: images4, phase: "unknown" };
-      if (one.phase !== "waiting") return { ...one, images: images4 };
-      return { ...one, images: images4, phase: "failed", problem: "The page was closed before that." };
-    });
-    void this.restore();
-  }
-  project;
-  text = "";
-  /** The images for the next message. */
-  images = [];
-  /** What went wrong with images, for the user. */
-  problem = "";
-  told = [];
-  place;
-  /** One after the other, so that they arrive in their order. */
-  queue = Promise.resolve();
-  /** The same for making images smaller, because a large photo needs much memory. */
-  preparing = Promise.resolve();
-  /** Whether all images can be sent. */
-  get isReady() {
-    return this.images.every(({ key: key2 }) => urlOf(key2));
-  }
-  write(text11) {
-    this.text = text11;
-    this.keep();
-  }
-  add(files3) {
-    if (files3.length === 0) return;
-    const room = MOST3 - this.images.length;
-    this.problem = files3.length > room ? TOO_MANY : "";
-    for (const file3 of files3.slice(0, room)) {
-      const image5 = { key: crypto.randomUUID(), name: file3.name || "image" };
-      this.images = [...this.images, image5];
-      const release4 = hold();
-      this.preparing = this.preparing.then(async () => {
-        await this.prepare(image5, file3);
-        release4();
-      });
-    }
-    this.keep();
-  }
-  remove(key2) {
-    this.images = this.images.filter((one) => one.key !== key2);
-    this.problem = "";
-    dropImage(key2);
-    this.keep();
-  }
-  /** Sends the text and the images. `newest` is the newest message of the conversation. */
-  tell(newest3) {
-    const { images: images4 } = this;
-    const text11 = this.text.trim();
-    const key2 = Math.max(0, ...this.told.map((one) => one.key)) + 1;
-    this.told = [...this.told, { key: key2, text: text11, images: images4, at: Date.now(), after: newest3, phase: "waiting" }];
-    this.text = this.problem = "";
-    this.images = [];
-    this.keep();
-    const release4 = hold();
-    this.queue = this.queue.then(async () => {
-      this.change(key2, await this.deliver(key2, text11, images4));
-      release4();
-    });
-  }
-  /** Puts a message that was not sent back into the field, above what is there. */
-  takeBack(key2) {
-    const one = this.told.find((one2) => one2.key === key2);
-    if (!one) return;
-    this.told = this.told.filter((other3) => other3 !== one);
-    this.text = [one.text, this.text].filter((text11) => text11.trim()).join("\n\n");
-    const images4 = [...one.images, ...this.images];
-    this.images = images4.slice(0, MOST3);
-    this.problem = images4.length > MOST3 ? TOO_MANY : "";
-    for (const { key: key3 } of images4.slice(MOST3)) dropImage(key3);
-    void this.restore();
-    this.keep();
-  }
-  /** Forgets those that have arrived. */
-  settle(messages) {
-    const { left: left4, arrived } = sortOut(messages, this.told);
-    if (arrived.length === 0) return;
-    for (const [{ images: images4 }, message2] of arrived) {
-      images4.forEach(({ key: key2 }, index) => {
-        const blob = blobOf(key2);
-        if (blob) give2(this.project, message2.images[index].id, blob);
-        dropImage(key2);
-      });
-    }
-    this.told = left4;
-    this.keep();
-  }
-  async prepare(image5, file3) {
-    const isWanted = () => this.images.includes(image5);
-    try {
-      const blob = isWanted() && await shrink(file3);
-      if (blob && isWanted()) await keepImage(image5.key, blob);
-    } catch (error) {
-      if (!isWanted()) return;
-      this.images = this.images.filter((one) => one !== image5);
-      this.report(error instanceof Unusable ? error.message : `${image5.name} could not be added.`);
-    }
-    if (!isWanted()) dropImage(image5.key);
-    this.keep();
-  }
-  report(problem9) {
-    this.problem = [this.problem, problem9].filter(Boolean).join(" ");
-  }
-  /** Gets the images back that were stored before the page was loaded again. */
-  async restore() {
-    const release4 = hold();
-    const keys = [...this.images, ...this.told.flatMap(({ images: images4 }) => images4)].map(({ key: key2 }) => key2);
-    await this.preparing;
-    const missing = await bringBack(keys);
-    const gone4 = this.images.filter(({ key: key2 }) => missing.has(key2));
-    if (gone4.length > 0) {
-      this.images = this.images.filter((one) => !gone4.includes(one));
-      this.report(`${gone4.map(({ name: name7 }) => name7).join(", ")} could not be kept. Add it again.`);
-    }
-    this.keep();
-    release4();
-  }
-  change(key2, change3) {
-    this.told = this.told.map((one) => one.key === key2 ? { ...one, ...change3 } : one);
-    this.keep();
-  }
-  /** Uploads the images and then sends the message. Until that, it was certainly not sent. */
-  async deliver(key2, text11, images4) {
-    const tokens = [];
-    const named2 = [];
-    for (const image5 of images4) {
-      const failed6 = (problem9) => ({ phase: "failed", problem: problem9 });
-      const blob = blobOf(image5.key);
-      if (!blob) return failed6(`${image5.name} is not there any more.`);
-      try {
-        const answer2 = await sendImage(this.project, image5.name, blob);
-        if (answer2.type !== "uploaded") return failed6(problemIn(answer2)?.[1] ?? "The server gave an unexpected answer.");
-        tokens.push(answer2.token);
-        named2.push({ ...image5, name: answer2.name });
-      } catch {
-        return failed6(`${image5.name} could not be uploaded.`);
-      }
-    }
-    this.change(key2, { phase: "sending", images: named2 });
-    return post(requestOf(this.project, text11, tokens));
-  }
-  keep() {
-    const { text: text11, images: images4, told } = this;
-    if (text11 || images4.length > 0 || told.length > 0) keepDraft(this.place, { text: text11, images: images4, told });
-    else removeDraft(this.place);
-    this.changed();
-  }
-};
-async function post(request2) {
-  try {
-    const answer2 = await send(request2);
-    if (answer2.type === "done") return { phase: "sent" };
-    if (answer2.type === "failed") return { phase: "failed", problem: problemIn(answer2)?.[1] };
-  } catch {
-  }
-  return { phase: "unknown" };
-}
-var all3 = /* @__PURE__ */ new Map();
-function outboxOf(project2) {
-  const outbox = all3.get(project2) ?? new Outbox(project2);
-  all3.set(project2, outbox);
-  return outbox;
 }
 
 // src/planner.module.css
@@ -8389,7 +8495,7 @@ function dayName(at4) {
 function isFirst(last2, from, at4) {
   return last2?.from.type !== from || at4 - last2.at >= GROUP || dayOf(last2.at) !== dayOf(at4);
 }
-function PlannerPage({ id, project: project2, conversation, questions: questions2, limits: limits2, status: status2 }) {
+function PlannerPage({ id, project: project2, isActive, conversation, questions: questions2, limits: limits2, status: status2 }) {
   const outbox = outboxOf(id);
   useStore(conversation);
   useStore(outbox);
@@ -8404,6 +8510,11 @@ function PlannerPage({ id, project: project2, conversation, questions: questions
   const field2 = _2(null);
   useKeyboard(page12);
   useCovered({ page: page12, list: list7, title: title13 });
+  d2(() => {
+    if (!isActive || !outbox.wantsFocus || !field2.current) return;
+    outbox.wantsFocus = false;
+    focusEnd(field2.current);
+  });
   const [isAtEnd, toEnd] = useFollowing(list7, content5, `talk ${id}`);
   const [seen2] = useKeptState(`seen ${id}`, () => ({ current: 0 }));
   const last2 = messages?.at(-1);
@@ -9949,7 +10060,15 @@ function ProjectPage({ id, isOpen, isShown, route, files: files3, onCount, onPla
       /* @__PURE__ */ a3(GraphPage, { ...viewOf("graph") }),
       /* @__PURE__ */ a3(BoardPage, { ...viewOf("board") })
     ] }) }),
-    /* @__PURE__ */ a3(Place, { isCurrent: isOpen && !!isPlanner, children: /* @__PURE__ */ a3(PlannerPage, { ...{ id, project: project2, conversation, limits: limits2 }, questions: heard.questions, status: now2 }) }),
+    /* @__PURE__ */ a3(Place, { isCurrent: isOpen && !!isPlanner, children: /* @__PURE__ */ a3(
+      PlannerPage,
+      {
+        ...{ id, project: project2, conversation, limits: limits2 },
+        isActive: isOpen && !!isPlanner,
+        questions: heard.questions,
+        status: now2
+      }
+    ) }),
     /* @__PURE__ */ a3(Place, { isCurrent: isOpen && !!isFiles, children: /* @__PURE__ */ a3(
       FilesPage,
       {
@@ -10075,7 +10194,7 @@ function impossible() {
   const isInstalled = matchMedia("(display-mode: standalone)").matches;
   return isApple && !isInstalled ? "Add this page to your home screen first, and open it from there." : "This browser cannot receive notifications.";
 }
-async function ask2(asked) {
+async function ask4(asked) {
   let answer2;
   try {
     const init = { body: JSON.stringify(asked), signal: AbortSignal.timeout(PATIENCE4) };
@@ -10124,7 +10243,7 @@ async function subscribe(server) {
     public_key: encode3(own3.getKey("p256dh")),
     secret: encode3(own3.getKey("auth"))
   };
-  return ask2({ type: "turn_on", subscription });
+  return ask4({ type: "turn_on", subscription });
 }
 var Push = class extends Store {
   impossible = impossible();
@@ -10154,14 +10273,14 @@ var Push = class extends Store {
   check() {
     if (this.impossible || !isPaired()) return;
     void this.next(async () => {
-      let server = await ask2({ type: "read" });
+      let server = await ask4({ type: "read" });
       this.server = server;
       if (server.test.type === "ended") localStorage.removeItem(WANTED);
       if (this.isWanted && Notification.permission === "granted") {
         server = await subscribe(server);
       } else {
         await unsubscribe();
-        if (server.endpoint !== null) server = await ask2({ type: "turn_off" });
+        if (server.endpoint !== null) server = await ask4({ type: "turn_off" });
       }
       this.show(server);
     });
@@ -10173,10 +10292,10 @@ var Push = class extends Store {
     void this.next(async () => {
       const permission = await asking;
       if (permission !== "granted") throw new Problem2(permission === "denied" ? DENIED : NOT_ALLOWED);
-      const server = await subscribe(await ask2({ type: "read" }));
+      const server = await subscribe(await ask4({ type: "read" }));
       localStorage.setItem(WANTED, "on");
       this.show(server);
-      this.show(await ask2({ type: "test" }));
+      this.show(await ask4({ type: "test" }));
     }, "on");
   }
   turnOff() {
@@ -10184,12 +10303,12 @@ var Push = class extends Store {
     localStorage.removeItem(WANTED);
     void this.next(async () => {
       await unsubscribe();
-      this.show(await ask2({ type: "turn_off" }));
+      this.show(await ask4({ type: "turn_off" }));
     }, "off");
   }
   testLater() {
     if (this.doing) return;
-    void this.next(async () => this.show(await ask2({ type: "test_later" })), "test");
+    void this.next(async () => this.show(await ask4({ type: "test_later" })), "test");
   }
   /** The device is not connected any more. */
   forget() {

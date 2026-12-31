@@ -141,7 +141,12 @@ export function ProjectPage({ id, isOpen, isShown, route, files, onCount, onPlan
         </main>
       </Place>
       <Place isCurrent={isOpen && !!isPlanner}>
-        <PlannerPage {...{ id, project, conversation, limits }} questions={heard.questions} status={now} />
+        <PlannerPage
+          {...{ id, project, conversation, limits }}
+          isActive={isOpen && !!isPlanner}
+          questions={heard.questions}
+          status={now}
+        />
       </Place>
       <Place isCurrent={isOpen && !!isFiles}>
         <FilesPage

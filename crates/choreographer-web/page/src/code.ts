@@ -227,6 +227,15 @@ export function codeIn(text: string): Range[] {
   return ranges.map(([start, end]) => [placeOf(start), placeOf(end)]);
 }
 
+/** The text with this code at its end, such as the path of a file. */
+export function withCode(text: string, code: string): string {
+  const longest = Math.max(0, ...[...code.matchAll(/`+/g)].map(([run]) => run.length));
+  const sign = "`".repeat(longest + 1);
+  // A backtick at its beginning or end must not touch the sign.
+  const inside = longest > 0 ? ` ${code} ` : code;
+  return `${text}${/\S$/.test(text) ? " " : ""}${sign}${inside}${sign}`;
+}
+
 /** A sign that means only itself, or the end of a line. */
 const ESCAPED = /\\([!-/:-@[-`{-~\n])/g;
 
