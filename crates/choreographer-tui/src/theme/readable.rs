@@ -60,6 +60,7 @@ pub fn pairs() -> Vec<(Color, Color)> {
         &[TEXT, SECONDARY, HEADING, KEY, NEEDS_YOU, WORKING, FAILED],
     );
     add(&[NEEDS_YOU_ROW], &[TEXT, NEEDS_YOU]);
+    add(&[WARNING_ROW], &[TEXT]);
     add(
         &[NEEDS_YOU_ROW, FAILED_ROW, DONE_ROW],
         &[TEXT, SECONDARY, FAILED, WARNING],
@@ -90,7 +91,7 @@ pub fn pairs() -> Vec<(Color, Color)> {
     add(&[ADDED_LINE, REMOVED_LINE], &code);
     add(&[ADDED_WORD, REMOVED_WORD], &code);
     add(&[BUTTON, TAB], &[TEXT, KEY]);
-    add(&[ACCENT, NEEDS_YOU, FAILED, DONE], &[INVERSE]);
+    add(&[ACCENT, NEEDS_YOU, FAILED, DONE, WARNING], &[INVERSE]);
     pairs
 }
 

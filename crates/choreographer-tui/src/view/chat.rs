@@ -8,8 +8,8 @@ use super::choice::option_lines;
 use super::output::status_line;
 use super::seen::Strip;
 use super::{
-    cut, draw_message, draw_rows, draw_text, form_height, from_edge, mark, message_form, preview,
-    sentence, style, who, wrap,
+    cut, draw_message, draw_rows, draw_text, form_height, from_edge, mark, message_form, paused,
+    preview, sentence, style, who, wrap,
 };
 use crate::app::place::Place;
 use crate::app::scrollbars::Scrolled;
@@ -130,11 +130,12 @@ impl Deref for Text<'_> {
 
 /// The conversation with the planner. With three panes, the box for messages is below it.
 pub fn draw_planner(frame: &mut Frame<'_>, app: &App, area: Rect) -> Option<&'static str> {
+    let above = paused::height_above(app, area.width);
     let height = match message_form(app) {
         _ if app.panes.columns.get() != Columns::Three => 0,
-        Some((form, has_focus)) => form_height(app, form, has_focus, area),
-        _ if area.height < 8 => 1,
-        _ => 3,
+        Some((form, has_focus)) => form_height(app, form, has_focus, area) + above,
+        _ if area.height < 8 + above => 1,
+        _ => 3 + above,
     };
     let [area, bottom] =
         Layout::vertical([Constraint::Fill(1), Constraint::Length(height)]).areas(area);

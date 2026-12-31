@@ -187,7 +187,8 @@ pub fn nothing_runs(app: &App) -> String {
     match why {
         // Also without any work.
         _ if matches!(project.state, ProjectState::Paused | ProjectState::Stopped) => {
-            "Nothing runs: the project is paused. Press p to resume it."
+            // The line below the header says why.
+            "Nothing runs."
         }
         _ if project.problem.is_some() || !project.untrusted.is_empty() => {
             "Nothing runs: everything waits for you."
@@ -240,9 +241,8 @@ pub fn free_workers(app: &App) -> Option<(String, String)> {
         return None;
     }
     let reason = match why(app, project, &Queue::new(app.known()))? {
-        // It takes a moment, and is not worth a line. A limit has a place of its own.
-        Why::Starts | Why::Limit => return None,
-        Why::Paused => "the project is paused. Press p to resume it".into(),
+        // It takes a moment, and is not worth a line. The others have a place of their own.
+        Why::Starts | Why::Limit | Why::Paused => return None,
         Why::NeedsUserFirst => "new work waits for you, see NEEDS YOU".into(),
         Why::OtherProjects => "other projects use all other workers".into(),
         Why::Decision(tasks, needs) => {
@@ -298,7 +298,7 @@ mod tests {
         use AssignmentState::{Approved, Done, InReview, Queued};
         let mut app = planned_work(&[InReview, Queued]);
         app.project.as_mut().unwrap().state = ProjectState::Paused;
-        assert!(nothing_runs(&app).contains("paused"));
+        assert_eq!(nothing_runs(&app), "Nothing runs.");
         app.project.as_mut().unwrap().state = ProjectState::Active;
         assert!(nothing_runs(&app).contains("free worker"));
         app.project.as_mut().unwrap().all_busy = true;
@@ -410,7 +410,7 @@ mod tests {
         app.project.as_mut().unwrap().planning = true;
         assert_eq!(reason(&app), "the planner prepares task 3");
         app.project.as_mut().unwrap().state = ProjectState::Paused;
-        assert!(reason(&app).contains("paused"));
+        assert_eq!(free_workers(&app), None, "a line of its own says it");
     }
 
     #[test]

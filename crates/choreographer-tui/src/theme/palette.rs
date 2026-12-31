@@ -65,6 +65,7 @@ pub fn colors(palette: &Palette) -> Vec<Color> {
             false => mix(mix(pane, BLACK, 0.2), teal, 0.3),
         },
         NEEDS_YOU_ROW: tint(orange, 0.22),
+        WARNING_ROW: tint(yellow, 0.22),
         FLASH: tint(orange, 0.7),
         FLASH_TEXT: mix(text, strong, 0.8),
         FAILED_ROW: tint(red, 0.26),

@@ -1,6 +1,6 @@
 //! The help: first the keys of the current place in a box, then everything.
 
-use super::{Action, App, Pressed, PressedOn, WHEEL, page, permissions, scroll};
+use super::{Action, App, Connection, Pressed, PressedOn, WHEEL, page, permissions, scroll};
 use crate::mouse::{Area, Target};
 use ratatui::crossterm::event::{KeyCode, MouseButton, MouseEvent, MouseEventKind};
 use ratatui::layout::Position;
@@ -32,6 +32,16 @@ impl App {
     fn show_help(&mut self, help: Help) {
         self.help = help;
         self.help_scroll.set(0);
+    }
+
+    /// Whether the key lets a paused or stopped project go on. The complete help leaves the line
+    /// with this button visible.
+    pub(super) fn help_resumes(&self, key: KeyCode) -> bool {
+        let is_connected = self.connection == Connection::Connected;
+        key == KeyCode::Char('p')
+            && self.help == Help::Complete
+            && is_connected
+            && !self.is_running()
     }
 
     /// All keys while the help is open. What does not scroll or lead elsewhere only closes it,

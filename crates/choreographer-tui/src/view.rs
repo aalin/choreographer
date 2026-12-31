@@ -22,6 +22,7 @@ mod model;
 mod models;
 mod opening;
 pub mod output;
+mod paused;
 mod permissions;
 mod picture;
 mod plan;
@@ -117,12 +118,15 @@ fn draw_screen(frame: &mut Frame<'_>, app: &App) {
         app.hits.borrow_mut().forget_cards();
     }
     if is_complete {
-        let rows = [1, 0, footer_height].map(|height| match height {
-            0 => Constraint::Fill(1),
-            height => Constraint::Length(height),
-        });
-        let [header, body, footer] = Layout::vertical(rows).areas(frame.area());
+        let [header, paused, body, footer] = Layout::vertical([
+            Constraint::Length(1),
+            Constraint::Length(paused::height(app)),
+            Constraint::Fill(1),
+            Constraint::Length(footer_height),
+        ])
+        .areas(frame.area());
         status::draw_header(frame, app, header);
+        paused::draw(frame, app, paused);
         help::draw_help(frame, app, body);
         draw_footer(frame, app, footer);
         find::draw_find(frame, app);
@@ -152,7 +156,10 @@ fn draw_screen(frame: &mut Frame<'_>, app: &App) {
         // It is below the conversation about the idea.
         _ if app.ideas.is_open() => 0,
         None => 1,
-        Some((form, has_focus)) => form_height(app, form, has_focus, frame.area()),
+        Some((form, has_focus)) => {
+            let above = paused::height_above(app, frame.area().width);
+            form_height(app, form, has_focus, frame.area()) + above
+        }
     };
     // Usually they are in the middle pane.
     let notes = if app.shows_details() {
@@ -162,6 +169,7 @@ fn draw_screen(frame: &mut Frame<'_>, app: &App) {
     };
     let [
         header,
+        paused,
         needs,
         notices,
         now,
@@ -172,6 +180,7 @@ fn draw_screen(frame: &mut Frame<'_>, app: &App) {
         footer,
     ] = Layout::vertical([
         Constraint::Length(1),
+        Constraint::Length(paused::height(app)),
         Constraint::Length(status.needs.height),
         Constraint::Length(status.notice_height),
         Constraint::Length(status.now.height),
@@ -187,6 +196,7 @@ fn draw_screen(frame: &mut Frame<'_>, app: &App) {
     .areas(frame.area());
 
     status::draw_header(frame, app, header);
+    paused::draw(frame, app, paused);
     status::draw_status(frame, app, &status, [needs, notices, now]);
     instructions::draw(frame, app, hint);
     permissions::draw_hint(frame, app, hint);
@@ -815,6 +825,7 @@ fn message_form(app: &App) -> Option<(&Form, bool)> {
 
 /// The place for messages to the planner: a line, or a box if there is room.
 fn draw_message(frame: &mut Frame<'_>, app: &App, area: Rect) {
+    let area = paused::draw_above(frame, app, area);
     if let Some((form, has_focus)) = message_form(app) {
         return draw_form(frame, app, form, has_focus, area);
     }
@@ -823,7 +834,7 @@ fn draw_message(frame: &mut Frame<'_>, app: &App, area: Rect) {
     frame
         .buffer_mut()
         .set_style(area, Style::new().bg(theme::RAISED));
-    let text = Line::from(vec![
+    let mut text = Line::from(vec![
         style::key("m"),
         match app.message_purpose() {
             Purpose::Idea(None) => "Describe your idea\u{2026}",
@@ -835,6 +846,8 @@ fn draw_message(frame: &mut Frame<'_>, app: &App, area: Rect) {
     let place = if area.height >= 3 {
         area.inner(Margin::new(1, 1))
     } else {
+        let room = usize::from(area.width).saturating_sub(text.width());
+        text.extend(paused::beside(app, room));
         area
     };
     frame.render_widget(text, place);

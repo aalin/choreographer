@@ -5,7 +5,7 @@
 
 use super::{
     Hint, SELECTED, UNSENT, chat, cut, draft, draw_background, draw_keys, draw_message,
-    draw_scrollbar, draw_text, find::age, form_height, message_form, question, style, who,
+    draw_scrollbar, draw_text, find::age, form_height, message_form, paused, question, style, who,
     with_lead,
 };
 use crate::app::App;
@@ -599,11 +599,12 @@ fn draw_idea(frame: &mut Frame<'_>, app: &App, area: Rect) {
     let is_answering = app.choosing().is_some();
     let has_focus = !is_answering && (app.form.is_some() || !app.ideas.shows_list());
     let inner = draw_frame(frame, app, area, has_focus, title, &buttons);
+    let above = paused::height_above(app, inner.width);
     let height = match message_form(app) {
         _ if !app.can_write() => 1,
-        Some((form, has_focus)) => form_height(app, form, has_focus, inner),
-        _ if inner.height < 8 => 1,
-        _ => 3,
+        Some((form, has_focus)) => form_height(app, form, has_focus, inner) + above,
+        _ if inner.height < 8 + above => 1,
+        _ => 3 + above,
     };
     let switch = idea.filter(|_| app.ideas.has_switch.get());
     let gap = u16::from(switch.is_some() && inner.height >= TALL);

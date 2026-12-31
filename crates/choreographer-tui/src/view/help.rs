@@ -347,7 +347,9 @@ const KEYS: [(&str, &[(&str, &str)]); 14] = [
             ),
             (
                 "p",
-                "pause or resume: running work goes on, nothing new starts",
+                "pause or resume the project. While it is paused, running work is finished, nothing new \
+                 starts, and the planner and the agents of ideas answer no new messages. A line at \
+                 the top says so, and its button resumes, too",
             ),
             (
                 "q",
@@ -358,7 +360,11 @@ const KEYS: [(&str, &[(&str, &str)]); 14] = [
                 "while a usage limit is reached and work waits for it: try now, because the limit can \
                  be lifted earlier. If it is still reached, the work waits again",
             ),
-            ("S", "stop all work and leave"),
+            (
+                "S",
+                "stop all work at once and leave. The work is kept, and goes on when you open the \
+                 project again",
+            ),
             (
                 "r",
                 "while the screen says that the directory cannot be opened: try again, after you did \

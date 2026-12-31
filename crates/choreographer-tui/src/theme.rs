@@ -87,6 +87,8 @@ meanings! {
     pub const TAB = 0x0026_504e;
     /// The rows about what needs the user.
     pub const NEEDS_YOU_ROW = 0x0040_2a1c;
+    /// The row that says that the whole project is paused or stopped.
+    pub const WARNING_ROW = 0x003c_321c;
     /// The label of these rows and its text at the height of a flash.
     const FLASH = 0x00a0_501a;
     const FLASH_TEXT = 0x00ff_ece0;
@@ -286,13 +288,14 @@ fn current() -> Arc<Theme> {
     CURRENT.with_borrow(|theme| theme.as_ref().unwrap_or(&built_in()[0]).clone())
 }
 
-/// The backgrounds of everything that looks like a button, and of the open one of several tabs. The
-/// other tabs have [`TAB`].
-pub const BUTTONS: [Color; 7] = [
+/// The backgrounds of everything that looks like a button, of the open one of several tabs, and
+/// of strong titles. The other tabs have [`TAB`].
+pub const BUTTONS: [Color; 8] = [
     ACCENT,
     NEEDS_YOU,
     FAILED,
     DONE,
+    WARNING,
     BUTTON,
     NEEDS_YOU_BUTTON,
     FAILED_BUTTON,
@@ -490,7 +493,7 @@ fn basic(text: Color, background: Color) -> (Color, Color) {
     match background {
         SELECTION => return (Color::Black, Color::Magenta),
         ACCENT => return (Color::Black, Color::Cyan),
-        NEEDS_YOU => return (Color::Black, Color::Yellow),
+        NEEDS_YOU | WARNING => return (Color::Black, Color::Yellow),
         FAILED => return (Color::Black, Color::Red),
         DONE => return (Color::Black, Color::Green),
         NEEDS_YOU_BUTTON => return (Color::Black, Color::Gray),

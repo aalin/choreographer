@@ -871,6 +871,9 @@ impl App {
             self.open_find();
             return Vec::new();
         }
+        if self.help_resumes(key.code) {
+            return self.send(|path| Command::Resume { path });
+        }
         if self.help.is_open() {
             self.help_key(key.code);
             return Vec::new();
