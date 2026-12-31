@@ -1,8 +1,10 @@
 #!/bin/sh
 # Stands in for Claude Code. See `fake-agent` for what it does.
 
-echo "$*" >>"$(dirname "$0")/arguments"
-sessions=$(dirname "$0")/sessions
+# Starting a program costs more than what most of them would do here, so the shell does it.
+here=${0%/*}
+echo "$*" >>"$here/arguments"
+sessions=$here/sessions
 while [ $# -gt 0 ]; do
 	case $1 in
 	--mcp-config) config=$2 ;;
@@ -16,11 +18,13 @@ while [ $# -gt 0 ]; do
 	esac
 	shift
 done
-# shellcheck disable=SC2034
-role=$(sed 's/.*"args":\["mcp","\([a-z]*\)"\].*/\1/' "$config")
+IFS= read -r settings <"$config"
+role=${settings##*'"args":["mcp","'}
+role=${role%%'"'*}
 
 setting() {
-	sed "s/.*\"$1\":\"\([^\"]*\)\".*/\1/" "$config"
+	value=${settings##*"\"$1\":\""}
+	echo "${value%%'"'*}"
 }
 
 serve() {
@@ -122,9 +126,9 @@ finish_turn() {
 
 trap 'exit 0' INT
 named=
-model=$(dirname "$0")/model-$role
+model=$here/model-$role
 [ ! -e "$model" ] || use_model "$(cat "$model")"
 start_turn
 # shellcheck source=crates/choreographer/tests/support/fake-agent
-. "$(dirname "$0")/fake-agent"
+. "$here/fake-agent"
 finish_turn

@@ -5,8 +5,9 @@ use choreographer_client::{Client, Paths, start};
 use choreographer_core::project::{Project, ProjectState};
 use choreographer_core::protocol::{Command, Event, PROTOCOL, Reply, Welcome};
 use rustix::process::{Pid, Signal, kill_process};
-use std::fs::{self, OpenOptions};
+use std::fs::{self, DirBuilder, OpenOptions};
 use std::io::{BufRead, BufReader, Write};
+use std::os::unix::fs::{DirBuilderExt, symlink};
 use std::os::unix::net::UnixStream;
 use std::path::{Path, PathBuf};
 use std::process::{Command as Process, Output};
@@ -23,9 +24,28 @@ impl Setup {
     pub fn new() -> Self {
         let temp = tempfile::tempdir().unwrap();
         let paths = Paths::in_directory(temp.path().join("home")).unwrap();
+        // The daemon would copy the program to here. macOS checks each new program at its first
+        // start, one after the other for the whole computer, which takes 2 seconds for ours. A
+        // link is no new program, and the daemon keeps it.
+        let program = paths.program();
+        let mut directory = DirBuilder::new();
+        directory.recursive(true).mode(0o700);
+        directory.create(program.parent().unwrap()).unwrap();
+        symlink(env!("CARGO_BIN_EXE_choreographer"), program).unwrap();
         let setup = Self { temp, paths };
         setup.repository("project");
         setup
+    }
+
+    /// Puts the scripted agents next to the project. The programs are links, for the same reason
+    /// as above, so a test must not write to them. What they share is a copy.
+    pub fn fake_agents(&self) {
+        let support = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/support");
+        let file = |name: &str| self.temp.path().join(name);
+        fs::copy(support.join("fake-agent"), file("fake-agent")).unwrap();
+        for name in ["fake-claude", "fake-codex"] {
+            symlink(support.join(name), file(name)).unwrap();
+        }
     }
 
     pub fn repository(&self, name: &str) -> PathBuf {

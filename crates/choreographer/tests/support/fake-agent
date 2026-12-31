@@ -3,9 +3,10 @@
 # turn. `$turn` is the number of the turn, and `$message` is what the agent was told. The planner,
 # agents of ideas and reviewers play the files `planner`, `idea` and `reviewer` instead.
 #
-# Before they read this file, they set `$session`, the directory of the session, and `$role`, and
-# define `say`, which shows a message, and `serve`, which runs our MCP server. `fake-claude` also
-# has `use_tool`, `read_context`, `begin_text`, `piece`, `write`, `begin`, `result`, `failure`, `use_model`, `limits`, `start_turn` and
+# Before they read this file, they set `$here`, the directory of these files, `$session`, the
+# directory of the session, and `$role`, and define `say`, which shows a message, and `serve`,
+# which runs our MCP server. `fake-claude` also has `use_tool`, `read_context`, `begin_text`,
+# `piece`, `write`, `begin`, `result`, `failure`, `use_model`, `limits`, `start_turn` and
 # `finish_turn`, and `fake-codex` has `item`.
 
 message=$(cat)
@@ -17,7 +18,7 @@ fi
 echo "$message" >>"$session/messages"
 echo >>"$session/turns"
 # shellcheck disable=SC2034
-turn=$(wc -l <"$session/turns" | tr -d ' ')
+turn=$(($(wc -l <"$session/turns")))
 
 call() {
 	echo "{\"id\":1,\"method\":\"tools/call\",\"params\":{\"name\":\"$1\",\"arguments\":$2}}" | serve
@@ -65,6 +66,6 @@ plan() {
 
 [ "$role" = planner ] || [ "$role" = idea ] || say "turn $turn"
 script=$session/script
-[ "$role" = worker ] || script=$(dirname "$0")/$role
+[ "$role" = worker ] || script=$here/$role
 # shellcheck disable=SC1090
 . "$script"

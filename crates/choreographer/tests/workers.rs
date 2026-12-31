@@ -44,11 +44,7 @@ impl Workers {
     /// `settings` is the project's `choreographer.toml`.
     fn with_settings(settings: &str) -> Self {
         let setup = Setup::new();
-        let support = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/support");
-        for file in ["fake-agent", "fake-claude", "fake-codex"] {
-            fs::copy(support.join(file), setup.temp.path().join(file)).unwrap();
-        }
-        fs::create_dir_all(setup.paths.home()).unwrap();
+        setup.fake_agents();
         if !settings.is_empty() {
             fs::write(setup.project().join("choreographer.toml"), settings).unwrap();
         }
@@ -163,18 +159,25 @@ fn wait_for(
     state: AssignmentState,
 ) -> Assignment {
     let mut last = None;
+    let ended = [
+        AssignmentState::Done,
+        AssignmentState::Failed,
+        AssignmentState::Cancelled,
+    ];
+    // Asking makes the daemon start git, so the many other changes do not count.
+    let can_decide = |event: &Event| match event {
+        Event::AssignmentChanged { assignment } => {
+            assignment.state == state || ended.contains(&assignment.state)
+        }
+        _ => false,
+    };
     happens_after(
         client,
         &format!("assignment {index} is {state:?}"),
-        is_assignment,
+        can_decide,
         |client| {
             last = Some(assignments(client, workers)[index].clone());
             let last = last.as_ref().unwrap();
-            let ended = [
-                AssignmentState::Done,
-                AssignmentState::Failed,
-                AssignmentState::Cancelled,
-            ];
             assert!(
                 last.state == state || !ended.contains(&last.state),
                 "{last:?}"

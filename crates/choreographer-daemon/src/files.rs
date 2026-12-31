@@ -49,6 +49,10 @@ impl Server {
 
     /// Like `State::locate`, but git runs without the state's lock.
     pub(crate) fn found(&self, path: &Path) -> Result<StoredProject> {
+        let known = self.state().store.find_project(path)?;
+        if let Some(project) = known {
+            return Ok(project);
+        }
         let root = repository::resolve(path).unwrap_or_else(|_| path.to_owned());
         let project = self.state().store.find_project(&root)?;
         project.ok_or_else(|| unknown(path))

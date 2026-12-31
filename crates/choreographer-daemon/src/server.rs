@@ -1094,6 +1094,10 @@ impl State {
     /// Finds a known project. It must stay reachable when its directory is gone, so that it
     /// can still be stopped.
     pub(crate) fn locate(&self, path: &Path) -> Result<StoredProject> {
+        // Clients usually send the path that they got from us, which needs no git.
+        if let Some(project) = self.store.find_project(path)? {
+            return Ok(project);
+        }
         let root = repository::resolve(path).unwrap_or_else(|_| path.to_owned());
         self.store.find_project(&root)?.ok_or_else(|| unknown(path))
     }

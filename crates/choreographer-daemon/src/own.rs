@@ -5,7 +5,7 @@
 use choreographer_client::Paths;
 use std::fs::{self, DirBuilder, Permissions};
 use std::io;
-use std::os::unix::fs::{DirBuilderExt, PermissionsExt};
+use std::os::unix::fs::{DirBuilderExt, MetadataExt, PermissionsExt};
 use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
 use tracing::warn;
@@ -34,6 +34,10 @@ pub(crate) fn program() -> io::Result<PathBuf> {
 
 /// Not a hard link, because that would change with a file that is overwritten in place.
 fn copy(from: &Path, to: &Path) -> io::Result<()> {
+    // A daemon that was started from the copy keeps it. macOS would check a new one again.
+    if is_same_file(from, to) {
+        return Ok(());
+    }
     if let Some(directory) = to.parent() {
         let mut builder = DirBuilder::new();
         builder.recursive(true).mode(0o700).create(directory)?;
@@ -49,6 +53,11 @@ fn copy(from: &Path, to: &Path) -> io::Result<()> {
         let _ = remove(&new);
     }
     copied
+}
+
+fn is_same_file(one: &Path, other: &Path) -> bool {
+    let id = |path| fs::metadata(path).map(|file| (file.dev(), file.ino()));
+    matches!((id(one), id(other)), (Ok(one), Ok(other)) if one == other)
 }
 
 fn remove(file: &Path) -> io::Result<()> {
@@ -75,8 +84,10 @@ mod tests {
         assert_eq!(mode & 0o777, 0o500);
 
         // The next daemon can be started from the copy, or from the new program.
+        let before = fs::metadata(&kept).unwrap().ino();
         copy(&kept, &kept).unwrap();
         assert_eq!(fs::read_to_string(&kept).unwrap(), "old");
+        assert_eq!(fs::metadata(&kept).unwrap().ino(), before);
         copy(&installed, &kept).unwrap();
         assert_eq!(fs::read_to_string(&kept).unwrap(), "new");
         assert_eq!(

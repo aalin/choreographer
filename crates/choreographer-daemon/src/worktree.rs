@@ -94,18 +94,20 @@ fn is_worth_replacing(slot: u64, copy: u64, max: u64) -> bool {
     slot > max && (copy <= max || slot.saturating_sub(copy) > max)
 }
 
-/// Creates the integration branch from the current commit if it does not exist.
-pub fn ensure_integration(project: &Path) -> Result<()> {
-    let reference = format!("refs/heads/{INTEGRATION}");
-    let exists = || git(project, &["rev-parse", "--verify", "--quiet", &reference]);
-    if exists()?.is_none()
-        && let Err(error) = run(project, &["branch", "--no-track", INTEGRATION, "HEAD"])
-        // Another worker may have created it at the same moment.
-        && exists()?.is_none()
-    {
-        return Err(error);
+/// The newest integrated commit. Creates the integration branch from the current commit if it does
+/// not exist.
+pub fn integration(project: &Path) -> Result<String> {
+    if let Some(commit) = tip(project, INTEGRATION)? {
+        return Ok(commit);
     }
-    Ok(())
+    let created = run(project, &["branch", "--no-track", INTEGRATION, "HEAD"]);
+    // Another worker may have created it at the same moment.
+    match tip(project, INTEGRATION)? {
+        Some(commit) => Ok(commit),
+        None => Err(created
+            .err()
+            .unwrap_or_else(|| Error(format!("could not create the branch {INTEGRATION}")))),
+    }
 }
 
 /// The worktree in which a branch is checked out.
@@ -144,13 +146,6 @@ pub fn move_integration(project: &Path, from: &str, to: &str) -> Result<()> {
     }
     run(project, &["update-ref", &reference, to, from])?;
     Ok(())
-}
-
-/// The newest integrated commit.
-pub fn integration(project: &Path) -> Result<String> {
-    ensure_integration(project)?;
-    let reference = format!("refs/heads/{INTEGRATION}");
-    run(project, &["rev-parse", "--verify", &reference])
 }
 
 /// The files of a commit, as a tree of git. Commits with the same files have the same tree.
@@ -387,7 +382,7 @@ impl Slot<'_> {
         workspace: &Workspace,
         limit: &OutputLimit,
     ) -> Result<String> {
-        ensure_integration(self.project)?;
+        integration(self.project)?;
         self.start_at(id, INTEGRATION, workspace, limit)?;
         self.head()
     }
@@ -508,7 +503,7 @@ impl Slot<'_> {
 
     /// Shows the integrated work without a branch, and returns its commit.
     pub fn show_integration(&self, workspace: &Workspace, limit: &OutputLimit) -> Result<String> {
-        ensure_integration(self.project)?;
+        integration(self.project)?;
         self.prepare(workspace, limit)?;
         self.detach(INTEGRATION)?;
         self.copy_files(workspace)?;

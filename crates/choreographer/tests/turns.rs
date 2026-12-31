@@ -19,14 +19,10 @@ use support::{Setup, eventually, happens_after, kill, open};
 fn with_one_turn(heavy: &str, project: &str) -> (Setup, Client) {
     let setup = Setup::new();
     let file = |name: &str| setup.temp.path().join(name);
-    let support = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/support");
-    for name in ["fake-agent", "fake-claude"] {
-        fs::copy(support.join(name), file(name)).unwrap();
-    }
+    setup.fake_agents();
     fs::create_dir(file("bin")).unwrap();
     fs::write(file("bin/heavy"), format!("#!/bin/sh\n{heavy}")).unwrap();
     fs::set_permissions(file("bin/heavy"), Permissions::from_mode(0o755)).unwrap();
-    fs::create_dir_all(setup.paths.home()).unwrap();
     let config = format!(
         "min_free_disk_gb = 0\nmax_heavy_commands = 1\nheavy_commands = [\"heavy\"]\n\
          [claude]\nprogram = {:?}\n",

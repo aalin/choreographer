@@ -6,8 +6,9 @@ if [ "$1" = mcp ]; then
 	echo '[{"name":"choreographer"}]'
 	exit
 fi
-echo "$*" >>"$(dirname "$0")/arguments"
-sessions=$(dirname "$0")/sessions
+here=${0%/*}
+echo "$*" >>"$here/arguments"
+sessions=$here/sessions
 [ "$1 $2" != "exec resume" ] || resumed=yes
 while [ $# -gt 1 ]; do
 	case $1 in
@@ -63,8 +64,8 @@ item() {
 
 # An interrupted turn has no closing event.
 trap 'exit 1' INT
-[ ! -e "$(dirname "$0")/crash" ] || kill -9 $$
+[ ! -e "$here/crash" ] || kill -9 $$
 echo "{\"type\":\"thread.started\",\"thread_id\":\"$thread\"}"
 # shellcheck source=crates/choreographer/tests/support/fake-agent
-. "$(dirname "$0")/fake-agent"
+. "$here/fake-agent"
 echo '{"type":"turn.completed","usage":{"input_tokens":1,"output_tokens":1}}'
