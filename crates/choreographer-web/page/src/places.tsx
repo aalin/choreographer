@@ -28,24 +28,24 @@ const SHORTEST = 16;
 /** A slow finger has to pull a place by this part of its width. */
 const FAR = 1 / 3;
 /** The back gesture of Android begins in this strip at both edges, in pixels. */
-const EDGE = 32;
+export const EDGE = 32;
 /** The first and the last place give way by less than this part of their width. */
-const GIVE = 0.12;
+export const GIVE = 0.12;
 /** The part of the finger's way that they follow at first. */
 const LOOSE = 0.35;
 
 /** Where a finger that pulls beyond an end has it. */
-const give = (over: number) => (GIVE * over) / (over + GIVE / LOOSE);
+export const give = (over: number) => (GIVE * over) / (over + GIVE / LOOSE);
 /** The other way round, so that nothing jumps when a finger takes it over there. */
-const ungive = (given: number) => (given * GIVE) / LOOSE / (GIVE - given);
+export const ungive = (given: number) => (given * GIVE) / LOOSE / (GIVE - given);
 
-function beyondEnds(at: number, last: number, change: (over: number) => number): number {
+export function beyondEnds(at: number, last: number, change: (over: number) => number): number {
   if (at < 0) return -change(-at);
   return at > last ? last + change(at - last) : at;
 }
 
 /** The place to go to when the finger leaves. Its way and speed are pixels to the right. */
-function goalOf(at: number, way: number, speed: number, last: number): number {
+export function goalOf(at: number, way: number, speed: number, last: number): number {
   const isFlick = Math.abs(speed) > FLICK && Math.abs(way) > SHORTEST;
   const isOnward = (isFlick ? speed : way) < 0;
   const before = Math.floor(at);

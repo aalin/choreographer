@@ -7,7 +7,7 @@ import { useKeptScroll, useKeptState } from "./kept";
 /** Places are not always whole pixels. */
 const CLOSE = 4;
 
-/** `content` is the only child of `list`, which scrolls. Returns whether it is at the end. */
+/** `content` is the last thing in `list`, which scrolls. Returns whether it is at the end. */
 export function useFollowing(
   list: RefObject<HTMLElement | null>,
   content: RefObject<HTMLElement | null>,

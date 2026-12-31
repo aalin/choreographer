@@ -1,7 +1,7 @@
 // What opens above a project. Its address says which one is open, see `route.ts`. A page has
 // `useSheet` once, and gives the frame to the component of its sheet, which draws a `Sheet`.
 
-import type { ComponentChildren } from "preact";
+import type { ComponentChildren, RefObject } from "preact";
 import { useLayoutEffect, useRef, useState } from "preact/hooks";
 import { Disc } from "./disc";
 import { follow } from "./finger";
@@ -78,16 +78,23 @@ type Props = {
   name: string;
   /** Texts and buttons that stay at the bottom, in reach of the thumb. */
   actions: ComponentChildren;
+  /** What stays above the content while that scrolls. */
+  top?: ComponentChildren;
+  /** The content fills the sheet and scrolls inside, such as `Tabs`. */
+  isFilled?: boolean;
+  /** Gets the element around the content. */
+  content?: RefObject<HTMLDivElement | null>;
   children: ComponentChildren;
 };
 
-export function Sheet({ frame, icon, name, actions, children }: Props) {
+export function Sheet({ frame, icon, name, actions, top, isFilled, content: given, children }: Props) {
   const { isOpen, onLeave, onGone, status } = frame;
   const dialog = useRef<HTMLDialogElement>(null);
   const shade = useRef<HTMLDivElement>(null);
   const sheet = useRef<HTMLDivElement>(null);
   const head = useRef<HTMLElement>(null);
-  const content = useRef<HTMLDivElement>(null);
+  const own = useRef<HTMLDivElement>(null);
+  const content = given ?? own;
   // Its address says what is in it.
   useKeptScroll(content, `sheet ${location.hash}`);
   /** From 0, open, to 1, below the page. */
@@ -168,7 +175,10 @@ export function Sheet({ frame, icon, name, actions, children }: Props) {
           </button>
         </header>
         <div class={styles.notice}><Notice status={status} /></div>
-        <div ref={content} class={styles.content} tabIndex={-1} autofocus>{children}</div>
+        {top && <div class={styles.top}>{top}</div>}
+        <div ref={content} class={`${styles.content} ${isFilled ? styles.filled : ""}`} tabIndex={-1} autofocus>
+          {children}
+        </div>
         <div class={styles.actions}>{actions}</div>
       </div>
     </dialog>

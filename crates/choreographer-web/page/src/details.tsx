@@ -1,13 +1,12 @@
 // The details of one task: what it is about, how its work goes, and what its worker did last.
 
-import type { ComponentChildren } from "preact";
+import type { ComponentChildren, RefObject } from "preact";
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { ask } from "./api";
 import type { Card } from "./decided";
 import * as styles from "./details.module.css";
 import { Disc } from "./disc";
 import { useFollowing } from "./following";
-import { Fold } from "./fold";
 import { SIGNS } from "./icons";
 import * as keys from "./keys.module.css";
 import { Markdown } from "./markdown";
@@ -16,6 +15,7 @@ import { TaskLinks, TaskNumber, TaskNumbers } from "./number";
 import { goOver } from "./route";
 import { type Frame, Sheet } from "./sheet";
 import { COLORS, colorOf, problemIn } from "./status";
+import { type Tab, Tabs } from "./tabs";
 import type {
   AssignmentId,
   Block,
@@ -63,15 +63,16 @@ export function TaskSheet({ frame, project, isGraph, isCurrent, task, sections, 
   const [{ details, problem, isNewer }, readAgain] = useDetails(project.id, task, canRead, [now, overview]);
   const { entries, isLate } = useOutput(project.id, details?.work ?? null, canRead && !!details?.is_running);
 
-  const title = useRef<HTMLHeadingElement>(null);
+  const content = useRef<HTMLDivElement>(null);
+  const output = useRef<HTMLDivElement>(null);
+  const [title, isCut] = useIsCut(item?.title);
   const before = useRef(task);
   useLayoutEffect(() => {
     if (before.current === task) return;
     before.current = task;
     // What was tapped is gone, so the focus goes to where the new task begins.
-    const content = title.current?.parentElement;
-    content?.scrollTo(0, 0);
-    content?.focus({ preventScroll: true });
+    content.current?.scrollTo(0, 0);
+    content.current?.focus({ preventScroll: true });
   }, [task]);
 
   const show = (other: TaskId) => goOver({ project: project.id, isGraph, task: other });
@@ -95,16 +96,16 @@ export function TaskSheet({ frame, project, isGraph, isCurrent, task, sections, 
   );
   if (!item) {
     return (
-      <Sheet frame={frame} icon="needs_instructions" name="Task" actions={actions}>
-        <h1 ref={title}><TaskNumber task={task} /></h1>
+      <Sheet frame={frame} icon="needs_instructions" name="Task" actions={actions} content={content}>
+        <h1><TaskNumber task={task} /></h1>
         {!notice && <p class={COLORS.quiet}>The task is not here yet.</p>}
       </Sheet>
     );
   }
   const [, StateIcon] = SIGNS[item.icon];
-  return (
-    <Sheet frame={frame} icon={item.icon} name="Task" actions={actions}>
-      <h1 ref={title}><TaskNumbers tasks={[task]} />{item.title}</h1>
+  const top = (
+    <>
+      <h1 ref={title} class={styles.title}><TaskNumbers tasks={[task]} />{item.title}</h1>
       {details?.milestone && <p class={styles.milestone}>{details.milestone}</p>}
       <p class={`can-select ${styles.state} ${colorOf(item.icon)}`}>
         <StateIcon />{" "}
@@ -113,27 +114,69 @@ export function TaskSheet({ frame, project, isGraph, isCurrent, task, sections, 
             ? part.text
             : <TaskLinks tasks={part.tasks} canShow={canShow} onShow={show} />)}
       </p>
-      {!details && !problem && canRead && <p class={`${styles.part} ${COLORS.quiet}`}>Reading the details...</p>}
-      {details && (
-        // Another task has its own folds, and its output begins at the end.
-        <div key={task}>
-          {list("Waits for", details.waits_for)}
-          {list("Wait for this task", details.needed_by)}
-          {details.steps.length > 0 && <Steps names={details.steps} done={details.steps_done} />}
-          {(details.is_running || !!entries?.length) && (
-            <Output entries={entries} isLate={isLate} isRunning={details.is_running} />
-          )}
+    </>
+  );
+  const tabsOf = (details: TaskDetails): [Tab, ...Tab[]] => {
+    const tabs: [Tab, ...Tab[]] = [{
+      key: "overview",
+      name: "Overview",
+      content: (
+        <>
           <Text
             name={details.has_failed ? "Why it failed" : "Summary"}
             blocks={details.summary}
             note={details.result}
           />
+          {isCut && (
+            <section class={styles.part}>
+              <h2>Title</h2>
+              <p class="can-select">{item.title}</p>
+            </section>
+          )}
           <Text name="Description" blocks={details.description} />
-          <Instructions blocks={details.specification} />
+          {list("Waits for", details.waits_for)}
+          {list("Wait for this task", details.needed_by)}
           <More details={details}>
             {details.group && list("One worker does these together", details.group.tasks)}
           </More>
-        </div>
+        </>
+      ),
+    }];
+    const hasOutput = details.is_running || !!entries?.length;
+    if (hasOutput || details.steps.length > 0) {
+      tabs.push({
+        key: "work",
+        name: "Work",
+        panel: output,
+        content: (
+          <>
+            {details.steps.length > 0 && <Steps names={details.steps} done={details.steps_done} />}
+            {hasOutput && <Output panel={output} entries={entries} isLate={isLate} isRunning={details.is_running} />}
+          </>
+        ),
+      });
+    }
+    if (details.specification.length > 0) {
+      tabs.push({
+        key: "instructions",
+        name: "Instructions",
+        content: <Markdown blocks={details.specification} />,
+      });
+    }
+    return tabs;
+  };
+  return (
+    <Sheet frame={frame} icon={item.icon} name="Task" actions={actions} top={top} isFilled={!!details} content={content}>
+      {!details && !problem && canRead && <p class={COLORS.quiet}>Reading the details...</p>}
+      {details && (
+        // Another task begins with its own tab, at the top, and its output at the end.
+        <Tabs
+          key={task}
+          label="Details of the task"
+          name={`task ${project.id} ${task}`}
+          tabs={tabsOf(details)}
+          first={details.is_running ? "work" : "overview"}
+        />
       )}
     </Sheet>
   );
@@ -214,6 +257,8 @@ function Steps({ names, done }: { names: string[]; done: number }) {
 }
 
 type OutputProps = {
+  /** What scrolls. */
+  panel: RefObject<HTMLDivElement | null>;
   /** Nothing until it is read. */
   entries: Entry[] | undefined;
   /** It could not be read the last time. */
@@ -221,28 +266,29 @@ type OutputProps = {
   isRunning: boolean;
 };
 
-/** Scrolls on its own, and follows the newest entry if the user is at the end. */
-function Output({ entries, isLate, isRunning }: OutputProps) {
-  const list = useRef<HTMLDivElement>(null);
+/** Follows the newest entry if the user is at the end. */
+function Output({ panel, entries, isLate, isRunning }: OutputProps) {
   const content = useRef<HTMLUListElement>(null);
-  const [isAtEnd, toEnd] = useFollowing(list, content, `output ${location.hash}`);
+  const [isAtEnd, toEnd] = useFollowing(panel, content, `output ${location.hash}`);
   return (
     <section class={styles.part}>
       <h2>{isRunning ? "Newest output" : "Last output"}</h2>
-      <div ref={list} class={styles.output} role="region" aria-label="Output of the worker" tabIndex={0}>
-        <ul ref={content}>
-          {entries?.map((entry) => <Line key={entry.id} entry={entry} />)}
-          {!entries?.length && (
-            <li class={COLORS.quiet}>
-              {entries
-                ? "There is no output yet. It appears here as soon as the agent does something."
-                : "Reading the output..."}
-            </li>
-          )}
-        </ul>
-      </div>
-      {!isAtEnd && isRunning && <button class={styles.newest} type="button" onClick={toEnd}>↓ Newest</button>}
+      <ul ref={content} class={styles.output}>
+        {entries?.map((entry) => <Line key={entry.id} entry={entry} />)}
+        {!entries?.length && (
+          <li class={COLORS.quiet}>
+            {entries
+              ? "There is no output yet. It appears here as soon as the agent does something."
+              : "Reading the output..."}
+          </li>
+        )}
+      </ul>
       {isLate && isRunning && <p class={COLORS.quiet}>The output could not be read. Trying again...</p>}
+      {!isAtEnd && isRunning && (
+        <div class={styles.toNewest}>
+          <button class={styles.newest} type="button" onClick={toEnd}>↓ Newest</button>
+        </div>
+      )}
     </section>
   );
 }
@@ -277,14 +323,6 @@ function Text({ name, blocks, note }: { name: string; blocks: Block[]; note?: st
   );
 }
 
-/** About a screen on a phone. The marks around the texts count, too. */
-const LONG = 2_000;
-
-function Instructions({ blocks }: { blocks: Block[] }) {
-  if (JSON.stringify(blocks).length < LONG) return <Text name="Instructions" blocks={blocks} />;
-  return <div class={styles.part}><Fold title="Instructions" blocks={blocks} /></div>;
-}
-
 type MoreProps = {
   details: TaskDetails;
   /** The tasks of the group. */
@@ -310,6 +348,24 @@ function More({ details: { images, model, group }, children }: MoreProps) {
       {group?.text && <p class={`can-select ${COLORS.quiet}`}>{group.text}</p>}
     </>
   );
+}
+
+/** For a title that shows only its first lines. Returns whether some of it is missing. */
+function useIsCut(text: string | undefined): [RefObject<HTMLHeadingElement | null>, boolean] {
+  const title = useRef<HTMLHeadingElement>(null);
+  const [isCut, setCut] = useState(false);
+  useLayoutEffect(() => {
+    const element = title.current;
+    if (!element) return;
+    // Letters can reach a little beyond their line, but not by half of one.
+    const measure = () =>
+      setCut(element.scrollHeight - element.clientHeight > parseFloat(getComputedStyle(element).lineHeight) / 2);
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, [text]);
+  return [title, isCut];
 }
 
 type Read = {

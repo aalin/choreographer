@@ -103,6 +103,22 @@
   overscroll-behavior: contain;
 }
 
+/* A large text size leaves room for the content. */
+.top {
+  flex: none;
+  max-height: 40%;
+  padding: 0.35rem 1.25rem 0.5rem;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+.filled {
+  display: flex;
+  flex-direction: column;
+  padding: 0;
+  overflow: clip;
+}
+
 /* It has the focus only so that the keys scroll it. */
 .content:focus {
   outline: 0;

@@ -1,7 +1,20 @@
+/* Lower than in other sheets, because it stays. */
+.title {
+  display: -webkit-box;
+  margin-bottom: 0.35rem;
+  overflow: hidden;
+  font-size: 1.375rem;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+
 .milestone {
+  overflow: hidden;
   color: var(--quiet);
   font-size: 0.9375rem;
   font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .state {
@@ -11,6 +24,10 @@
 
 .part {
   margin-top: 1.5rem;
+}
+
+.part:first-child {
+  margin-top: 0;
 }
 
 .part h2 {
@@ -106,19 +123,8 @@
   font-weight: 700;
 }
 
-/* At its ends, the finger goes on with the sheet. */
 .output {
-  max-height: 46dvh;
-  padding: 0.7rem 0.9rem;
-  overflow-y: auto;
-  border-radius: 12px;
-  background: var(--raised);
   font-size: 0.9375rem;
-}
-
-/* The background of code is that of the box otherwise. */
-.output pre {
-  background: var(--sheet);
 }
 
 .said:not(:first-child),
@@ -190,11 +196,26 @@
   --mark: var(--you-text);
 }
 
+/* Above the end of what is in view, without a place of its own in the text. */
+.toNewest {
+  position: sticky;
+  bottom: 0;
+  height: 0;
+}
+
 .newest {
+  position: absolute;
+  bottom: 0;
+  left: 50%;
   min-height: 44px;
-  padding: 0 0.5rem;
-  color: var(--accent);
-  font-weight: 700;
+  padding: 0 1.1rem;
+  border-radius: 22px;
+  color: #ffffff;
+  background: var(--plate);
+  box-shadow: var(--shadow-middle);
+  font: 700 1rem/1.1 var(--din);
+  white-space: nowrap;
+  translate: -50% 0;
 }
 
 .decide {
