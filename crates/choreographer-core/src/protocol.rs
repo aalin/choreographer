@@ -521,8 +521,11 @@ pub enum PlanCall {
         #[serde(default)]
         all: bool,
     },
+    /// `decisions` also returns those about the idea of the task. Only the planner has to ask.
     ReadTask {
         task: TaskId,
+        #[serde(default)]
+        decisions: bool,
     },
     /// The newest revisions in short form. The fields can be combined.
     ReadHistory {
@@ -534,9 +537,7 @@ pub enum PlanCall {
         task: Option<TaskId>,
     },
     /// Find what was written in the project.
-    Search {
-        text: String,
-    },
+    Search { text: String },
     ChangePlan {
         /// The revision that the author looked at.
         revision: i64,
@@ -544,24 +545,13 @@ pub enum PlanCall {
         edits: Vec<Edit>,
     },
     /// Stop the work on a task, so that the task can be changed. Only for the planner.
-    CancelWork {
-        task: TaskId,
-        reason: String,
-    },
+    CancelWork { task: TaskId, reason: String },
     /// Stop the work on a task until it is resumed, and keep it. Only for the planner.
-    PauseWork {
-        task: TaskId,
-        reason: String,
-    },
+    PauseWork { task: TaskId, reason: String },
     /// Let paused work go on. Only for the planner.
-    ResumeWork {
-        task: TaskId,
-    },
+    ResumeWork { task: TaskId },
     /// Tell the worker of a task something that it has to know now. Only for the planner.
-    MessageWorker {
-        task: TaskId,
-        text: String,
-    },
+    MessageWorker { task: TaskId, text: String },
     /// Answer the open question of a task's worker, with one text or with `answers` for all of
     /// its parts. Only for the planner.
     AnswerQuestion {
@@ -580,13 +570,9 @@ pub enum PlanCall {
         options: Vec<Pointer>,
     },
     /// Ask the user something. The turn goes on. Only for the planner.
-    AskUser {
-        parts: Vec<Part>,
-    },
+    AskUser { parts: Vec<Part> },
     /// Take back a question to the user. Only for the planner.
-    WithdrawQuestion {
-        question: QuestionId,
-    },
+    WithdrawQuestion { question: QuestionId },
 }
 
 /// What the agent of an idea does in its own idea. The turn goes on after each of these. It reads

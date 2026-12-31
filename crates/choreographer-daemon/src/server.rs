@@ -15,7 +15,7 @@ use crate::limited::{self, Clock};
 use crate::own;
 use crate::pause::one_line;
 use crate::peer::Peer;
-use crate::planner::HANDS_OVER;
+use crate::planner::{self, HANDS_OVER};
 use crate::process::{self, Process};
 use crate::repository;
 use crate::reuse;
@@ -1313,7 +1313,10 @@ impl State {
         let undone = assignment.shown.group.iter();
         let undone = undone.filter(|m| has_ended && m.result == Some(TaskResult::NotDone));
         let undone: Vec<_> = undone.map(|member| member.task).collect();
-        let summary = assignment.shown.summary.unwrap_or_default();
+        let mut summary = assignment.shown.summary.unwrap_or_default();
+        if undone.is_empty() && matches!(end, RunEnd::Merged | RunEnd::Submitted) {
+            summary = planner::report(&summary);
+        }
         let what = match (end, assignment.shown.state, assignment.shown.outcome) {
             (RunEnd::Merged, ..) => format!("is merged. The worker reports: {summary}"),
             (RunEnd::Submitted, _, Some(Outcome::NoChange)) => {
