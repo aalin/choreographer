@@ -1,5 +1,6 @@
 # The tests start many processes, so more workers would slow each other down.
 max_workers = 3
+theme = "gruvbox-dark"
 
 [workspace]
 clone = ["target", "crates/choreographer-web/page/node_modules"]
