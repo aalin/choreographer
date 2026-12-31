@@ -73,6 +73,8 @@ export function sheetOf(project: ProjectId, { about }: Need): Route | undefined 
       return { project, approach: { work: about.id, version: about.version } };
     case "review":
       return { project, review: about.id };
+    case "work":
+      return { project, failure: about.id };
     default:
       return undefined;
   }

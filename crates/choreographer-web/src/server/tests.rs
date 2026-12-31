@@ -512,7 +512,7 @@ impl Shared {
                     assert_eq!(request["commit"], "abc");
                     Reply::Done
                 }
-                "reject" | "reject_work" => Reply::Done,
+                "reject" | "reject_work" | "retry" | "cancel" => Reply::Done,
                 other => panic!("{other}"),
             };
             let id = request["id"].as_u64().unwrap();
@@ -818,6 +818,44 @@ fn decisions_are_only_about_what_is_in_the_project() {
         "read_review work 14",
         "activity work 14",
     ];
+    assert_eq!(daemon.end(), commands);
+}
+
+/// The daemon also cancels running work, so an old page must not reach it.
+#[test]
+fn only_failed_work_is_tried_again_or_cancelled() {
+    let server = start();
+    let daemon = Daemon::start(&server, ProjectState::Active);
+    server.ask("open_project", 3);
+    let mut page = server.watch();
+    page.wait_for(|message| matches!(message, ToPage::Failures { .. }));
+    let mut become_state = |state: &str, failed: usize| {
+        let assignment = serde_json::from_value(json!({
+            "id": 14, "title": "Pay", "state": state, "outcome": null, "summary": "No network",
+            "problem": null, "question": null, "usage": { "micro_usd": 0, "is_minimum": false },
+            "runs": [], "group": [], "progress": { "steps": [], "done": 0, "notes": [] },
+        }));
+        let assignment = assignment.unwrap();
+        let event = Event::AssignmentChanged { assignment };
+        daemon.shared.publish(event).unwrap();
+        page.wait_for(
+            |message| matches!(message, ToPage::Failures { failures } if failures.len() == failed),
+        );
+    };
+    let decide = |project: i64, work: i64| {
+        ["retry_work", "cancel_work"]
+            .map(|kind| server.ask_with(&json!({ "type": kind, "project": project, "work": work })))
+    };
+    become_state("failed", 1);
+    for refused in decide(3, 15).into_iter().chain(decide(4, 14)) {
+        assert!(matches!(refused, ToPage::Failed { .. }));
+    }
+    assert_eq!(decide(3, 14), [const { ToPage::Done {} }; 2]);
+    become_state("running", 0);
+    for refused in decide(3, 14) {
+        assert!(matches!(refused, ToPage::Failed { .. }));
+    }
+    let commands = ["open /code/shop", "retry work 14", "cancel work 14"];
     assert_eq!(daemon.end(), commands);
 }
 

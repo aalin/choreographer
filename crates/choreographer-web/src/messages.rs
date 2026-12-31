@@ -120,6 +120,16 @@ pub enum FromPage {
         work: AssignmentId,
         reason: String,
     },
+    /// Let failed work go on.
+    RetryWork {
+        project: ProjectId,
+        work: AssignmentId,
+    },
+    /// Cancel failed work. Its branch is kept.
+    CancelWork {
+        project: ProjectId,
+        work: AssignmentId,
+    },
     /// Write to the planner. The text may be empty if there are images.
     TellPlanner {
         project: ProjectId,
@@ -221,6 +231,10 @@ pub enum ToPage {
     /// All finished work that waits for a decision, without its changes.
     Reviews {
         reviews: Vec<OpenReview>,
+    },
+    /// All work that has failed.
+    Failures {
+        failures: Vec<OpenFailure>,
     },
     /// The answer to [`FromPage::ReadReview`].
     Review {
@@ -517,7 +531,7 @@ pub enum About {
     Review {
         id: AssignmentId,
     },
-    /// Work that has failed.
+    /// One of [`ToPage::Failures`].
     Work {
         id: AssignmentId,
     },
@@ -616,6 +630,18 @@ pub struct OpenReview {
     pub results: Vec<TaskOutcome>,
     /// What the worker has read during the work, the oldest first.
     pub told: Vec<Told>,
+}
+
+/// Work that has failed. The user lets it try again or cancels it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+pub struct OpenFailure {
+    pub work: AssignmentId,
+    /// The title of the work.
+    pub from: String,
+    pub tasks: Vec<TaskId>,
+    /// Empty if nobody has said it.
+    pub reason: Vec<Block>,
 }
 
 /// Why the user has to look at the work, maybe again.

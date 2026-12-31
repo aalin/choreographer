@@ -116,7 +116,7 @@ If the directory cannot be opened, the screen says why and shows the commands th
 
 The page of an open project shows, in the same words as the TUI:
 
-- **NEEDS YOU**: what waits for your decision, and problems of the project. Tap a question, a new plan, the approach of a worker or finished work to decide about it. For now, you decide about everything else in the TUI: ideas and failed work.
+- **NEEDS YOU**: what waits for your decision, and problems of the project. Tap a question, a new plan, the approach of a worker, finished work or failed work to decide about it. For now, you decide about ideas in the TUI.
 - **NOW**: the agents that run, each with its step.
 - **The tasks** below their milestones, with their states. Tap "12 finished" to see the finished ones.
 
@@ -137,6 +137,8 @@ Tap a line of the changes to comment on it, or the sign beside the name of an op
 - **Reject** cancels the work and puts its tasks on hold until you release them in the TUI. The reason may stay empty.
 
 If there is a new version of the work while you read, the page says so, and you decide when to go to it. Your comments on lines do not move to the new version, because the lines can be different there. They are listed above the changes with their old places, and are sent with the others unless you remove them. Comments on lines that only the other button shows are listed there, too.
+
+For failed work, you see why it failed and the last output of its worker. **Try again** lets the worker go on, without another question. **Cancel the work** asks once more, and keeps the branch of the work.
 
 **Planner**, the third stop on the line at the bottom, is the conversation with the planner. You see its newest 200 messages, what the planner does now, and its text while it writes. A soft light moves through the name and the ring of the stop while it works, also while you are elsewhere. Reports about tasks are one line each, and "Answer" below a question opens it.
 

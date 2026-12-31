@@ -6,9 +6,9 @@ use crate::graph::mark;
 use crate::map;
 use crate::markdown;
 use crate::messages::{
-    About, Agent, Change, ChangeDetail, ChangeKind, Icon, Item, Need, OpenApproach, OpenProposal,
-    OpenQuestion, OpenReview, Overview, QuestionOption, QuestionPart, Recommendation, Section,
-    ToPage,
+    About, Agent, Change, ChangeDetail, ChangeKind, Icon, Item, Need, OpenApproach, OpenFailure,
+    OpenProposal, OpenQuestion, OpenReview, Overview, QuestionOption, QuestionPart, Recommendation,
+    Section, ToPage,
 };
 use crate::review;
 use choreographer_core::approach::Approach;
@@ -48,6 +48,7 @@ pub struct Shown {
     proposals: Option<ToPage>,
     approaches: Option<ToPage>,
     reviews: Option<ToPage>,
+    failures: Option<ToPage>,
     tasks: Option<ToPage>,
     board: Option<ToPage>,
     /// Only a few bytes, because the pages that show the graph read it on their own.
@@ -66,6 +67,7 @@ impl From<ToPage> for Shown {
             proposals: None,
             approaches: None,
             reviews: None,
+            failures: None,
             tasks: None,
             board: None,
             graph: None,
@@ -88,10 +90,11 @@ impl Shown {
         let proposals = changed(|shown| shown.proposals.as_ref());
         let approaches = changed(|shown| shown.approaches.as_ref());
         let reviews = changed(|shown| shown.reviews.as_ref());
+        let failures = changed(|shown| shown.failures.as_ref());
         let tasks = changed(|shown| shown.tasks.as_ref());
         let board = changed(|shown| shown.board.as_ref());
         let graph = changed(|shown| shown.graph.as_ref());
-        let decisions = [questions, proposals, approaches, reviews]
+        let decisions = [questions, proposals, approaches, reviews, failures]
             .into_iter()
             .flatten();
         decisions
@@ -104,6 +107,12 @@ impl Shown {
     /// Whether this work is part of the project, as far as the server knows now.
     pub fn has_work(&self, work: AssignmentId) -> bool {
         self.works.contains(&work)
+    }
+
+    /// Whether this work is part of the project and has failed, as far as the server knows now.
+    pub fn has_failed(&self, work: AssignmentId) -> bool {
+        matches!(&self.failures, Some(ToPage::Failures { failures })
+            if failures.iter().any(|one| one.work == work))
     }
 
     /// The same for a proposal that waits for the user.
@@ -160,6 +169,7 @@ impl Kept {
         let proposals = waiting.iter().map(|one| self.open_proposal(one)).collect();
         let approaches = self.open_approaches();
         let reviews = self.open_reviews();
+        let failures = self.open_failures();
         let sections = self.sections();
         Shown {
             first: ToPage::Project { project, overview },
@@ -167,6 +177,7 @@ impl Kept {
             proposals: Some(ToPage::Proposals { proposals }),
             approaches: Some(ToPage::Approaches { approaches }),
             reviews: Some(ToPage::Reviews { reviews }),
+            failures: Some(ToPage::Failures { failures }),
             tasks: Some(ToPage::Tasks { sections }),
             board: Some(board::arrange(self.known())),
             graph: Some(ToPage::GraphMark {
@@ -281,6 +292,21 @@ impl Kept {
             .filter_map(|need| self.work_of(need, Kind::Review));
         let reviews = works.map(|work| review::open(work, self.tasks_of(work), &self.plan.graph));
         reviews.collect()
+    }
+
+    /// All work that has failed, also if it is paused.
+    fn open_failures(&self) -> Vec<OpenFailure> {
+        let needs = needs::possible_decisions(self.known(), &[], &[]);
+        let works = needs
+            .iter()
+            .filter_map(|need| self.work_of(need, Kind::Failure));
+        let failures = works.map(|work| OpenFailure {
+            work: work.id,
+            from: work.title.clone(),
+            tasks: self.tasks_of(work),
+            reason: markdown::parse(work.summary.as_deref().unwrap_or_default()),
+        });
+        failures.collect()
     }
 
     fn open_proposal(&self, proposal: &Proposal) -> OpenProposal {

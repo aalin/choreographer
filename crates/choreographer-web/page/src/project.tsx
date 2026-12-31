@@ -4,6 +4,7 @@ import { BoardPage } from "./board";
 import { useCovered } from "./covered";
 import { useDecided } from "./decided";
 import { TaskSheet } from "./details";
+import { FailedSheet } from "./failed";
 import { GraphPage } from "./graph";
 import { useKeptScroll } from "./kept";
 import { type Heard, useLive } from "./live";
@@ -165,6 +166,15 @@ export function ProjectPage({ id, isOpen, isShown, route, onCount, onPlanning, o
           {...{ frame, project, isCurrent, decide }}
           work={sheet.review}
           reviews={heard.reviews}
+          sections={heard.sections}
+        />
+      )}
+      {project && sheet?.failure !== undefined && (
+        <FailedSheet
+          key={addressOf(sheet)}
+          {...{ frame, project, isCurrent, decide }}
+          work={sheet.failure}
+          failures={heard.failures}
           sections={heard.sections}
         />
       )}

@@ -9,6 +9,7 @@ import { colors } from "./theme";
 import type {
   Live,
   OpenApproach,
+  OpenFailure,
   OpenProposal,
   OpenQuestion,
   OpenReview,
@@ -42,6 +43,7 @@ export type Heard = {
   proposals?: OpenProposal[];
   approaches?: OpenApproach[];
   reviews?: OpenReview[];
+  failures?: OpenFailure[];
   sections?: Section[];
   /** Which task is where on the board. For a moment, it can have others than the sections. */
   board?: Board;
@@ -60,6 +62,8 @@ function add(heard: Heard, message: ToPage | "nothing"): Heard {
       return { ...heard, approaches: message.approaches };
     case "reviews":
       return { ...heard, reviews: message.reviews };
+    case "failures":
+      return { ...heard, failures: message.failures };
     case "tasks":
       return { ...heard, sections: message.sections };
     case "board":

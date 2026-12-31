@@ -4,12 +4,13 @@
 import type { Route } from "./route";
 
 export function addressOf(route: Route): string {
-  const { project, isPlanner, view, question, proposal, approach, review, task, image } = route;
+  const { project, isPlanner, view, question, proposal, approach, review, failure, task, image } = route;
   if (project === undefined) return location.pathname;
   const address = `#project=${project}${isPlanner ? "&planner" : ""}${view ? `&${view}` : ""}`;
   if (image !== undefined) return `${address}&image=${image}`;
   if (proposal !== undefined) return `${address}&proposal=${proposal}`;
   if (review !== undefined) return `${address}&review=${review}`;
+  if (failure !== undefined) return `${address}&failure=${failure}`;
   if (task !== undefined) return `${address}&task=${task}`;
   if (approach) return `${address}&work=${approach.work}&approach=${approach.version}`;
   if (!question) return address;

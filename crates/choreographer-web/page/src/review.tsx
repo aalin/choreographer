@@ -11,7 +11,7 @@ import { CrossIcon, TickIcon } from "./icons";
 import { useKeptState } from "./kept";
 import * as keys from "./keys.module.css";
 import { Markdown } from "./markdown";
-import { TaskNumber, textOf, WorkTitle } from "./number";
+import { TaskNumber, WorkTitle, wordsOf } from "./number";
 import {
   count,
   find,
@@ -485,13 +485,6 @@ function onHold(tasks: number): string {
   return tasks === 1
     ? "Its task is put on hold until you release it in the TUI. "
     : "Its tasks are put on hold until you release them in the TUI. ";
-}
-
-/** What the state of this work is called now. */
-function wordsOf(work: AssignmentId, sections: Section[] | undefined): string | undefined {
-  const items = sections?.flatMap(({ open, finished }) => [...open, ...finished]);
-  const item = items?.find((item) => item.work === work);
-  return item && textOf(item.words);
 }
 
 const WEIGHTS: Record<Weight, Kind> = { note: "quiet", warning: "warning", problem: "bad" };

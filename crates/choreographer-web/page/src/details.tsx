@@ -186,6 +186,7 @@ const DECIDE: Partial<Record<NonNullable<Need["about"]>["type"], string>> = {
   question: "Answer",
   approach: "Look at the approach",
   review: "Review",
+  work: "Try again or cancel",
 };
 
 /** Where the user decides about it, one tap away. */
@@ -273,22 +274,47 @@ function Output({ panel, entries, isLate, isRunning }: OutputProps) {
   return (
     <section class={styles.part}>
       <h2>{isRunning ? "Newest output" : "Last output"}</h2>
-      <ul ref={content} class={styles.output}>
-        {entries?.map((entry) => <Line key={entry.id} entry={entry} />)}
-        {!entries?.length && (
-          <li class={COLORS.quiet}>
-            {entries
-              ? "There is no output yet. It appears here as soon as the agent does something."
-              : "Reading the output..."}
-          </li>
-        )}
-      </ul>
+      <Lines
+        list={content}
+        entries={entries}
+        nothing="There is no output yet. It appears here as soon as the agent does something."
+      />
       {isLate && isRunning && <p class={COLORS.quiet}>The output could not be read. Trying again...</p>}
       {!isAtEnd && isRunning && (
         <div class={styles.toNewest}>
           <button class={styles.newest} type="button" onClick={toEnd}>↓ Newest</button>
         </div>
       )}
+    </section>
+  );
+}
+
+type LinesProps = {
+  list?: RefObject<HTMLUListElement | null>;
+  /** Nothing until they are read. */
+  entries: Entry[] | undefined;
+  /** What to say if there are none. */
+  nothing: string;
+};
+
+function Lines({ list, entries, nothing }: LinesProps) {
+  return (
+    <ul ref={list} class={styles.output}>
+      {entries?.map((entry) => <Line key={entry.id} entry={entry} />)}
+      {!entries?.length && <li class={COLORS.quiet}>{entries ? nothing : "Reading the output..."}</li>}
+    </ul>
+  );
+}
+
+/** The last output of work that has ended, below something else. It is read while `canRead`. */
+export function LastOutput({ project, work, canRead }: { project: ProjectId; work: AssignmentId; canRead: boolean }) {
+  const { entries, isLate } = useOutput(project, work, false, canRead);
+  if (!entries && !canRead) return null;
+  return (
+    <section class={styles.part}>
+      <h2>Last output</h2>
+      <Lines entries={entries} nothing="There is no output." />
+      {isLate && canRead && <p class={COLORS.quiet}>The output could not be read. Trying again...</p>}
     </section>
   );
 }
@@ -312,7 +338,7 @@ function Line({ entry: { said } }: { entry: Entry }) {
   );
 }
 
-function Text({ name, blocks, note }: { name: string; blocks: Block[]; note?: string | null }) {
+export function Text({ name, blocks, note }: { name: string; blocks: Block[]; note?: string | null }) {
   if (blocks.length === 0 && !note) return null;
   return (
     <section class={styles.part}>
@@ -402,13 +428,19 @@ function useDetails(project: ProjectId, task: TaskId, canRead: boolean, changing
 
 /**
  * The newest output of this work. It is read again and again while `isRunning` and the page is
- * visible, and once more when the work has ended. What was read stays.
+ * visible, and once more when the work has ended. With `hasEnded`, it is read until that has worked
+ * once. What was read stays.
  */
-function useOutput(project: ProjectId, work: AssignmentId | null, isRunning: boolean): { entries?: Entry[]; isLate: boolean } {
+function useOutput(
+  project: ProjectId,
+  work: AssignmentId | null,
+  isRunning: boolean,
+  hasEnded = false,
+): { entries?: Entry[]; isLate: boolean } {
   const [read, setRead] = useState<{ work: AssignmentId | null; entries?: Entry[]; isLate: boolean }>({ work, isLate: false });
   const wasRunning = useRef<AssignmentId | null>(null);
   useEffect(() => {
-    if (work === null || (!isRunning && wasRunning.current !== work)) return;
+    if (work === null || (!isRunning && !hasEnded && wasRunning.current !== work)) return;
     wasRunning.current = isRunning ? work : null;
     let timer: number | undefined;
     let stop = () => {};
@@ -424,7 +456,7 @@ function useOutput(project: ProjectId, work: AssignmentId | null, isRunning: boo
           entries: entries ?? (last.work === work ? last.entries : undefined),
           isLate: !entries,
         }));
-        if (isRunning) timer = setTimeout(next, PAUSE);
+        if (isRunning || (hasEnded && !entries)) timer = setTimeout(next, PAUSE);
       });
     };
     next();
@@ -434,6 +466,6 @@ function useOutput(project: ProjectId, work: AssignmentId | null, isRunning: boo
       clearTimeout(timer);
       stop();
     };
-  }, [project, work, isRunning]);
+  }, [project, work, isRunning, hasEnded]);
   return read.work === work ? read : { isLate: false };
 }

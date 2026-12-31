@@ -142,6 +142,10 @@ impl OpenProject {
         self.now.lock().unwrap().shown.has_work(work)
     }
 
+    pub fn has_failed(&self, work: AssignmentId) -> bool {
+        self.now.lock().unwrap().shown.has_failed(work)
+    }
+
     pub fn has_proposal(&self, proposal: ProposalId) -> bool {
         self.now.lock().unwrap().shown.has_proposal(proposal)
     }

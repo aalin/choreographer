@@ -1,6 +1,6 @@
 // What this device has seen last, so that a page is there at once. It may be old, and nobody can
-// decide on it. The texts of questions, plans, approaches
-// and reviews are not kept, only their titles, and nothing of the conversation with the planner.
+// decide on it. The texts of questions, plans, approaches,
+// reviews and failures are not kept, only their titles, and nothing of the conversation with the planner.
 
 import { isPaired } from "./api";
 import { SIGNS } from "./icons";

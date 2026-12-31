@@ -120,7 +120,7 @@ placed: Array<PlacedComment>,
 /**
  * On earlier versions of the work.
  */
-earlier: Array<EarlierComment>, } | { "type": "reject_work", project: ProjectId, work: AssignmentId, reason: string, } | { "type": "tell_planner", project: ProjectId, text: string,
+earlier: Array<EarlierComment>, } | { "type": "reject_work", project: ProjectId, work: AssignmentId, reason: string, } | { "type": "retry_work", project: ProjectId, work: AssignmentId, } | { "type": "cancel_work", project: ProjectId, work: AssignmentId, } | { "type": "tell_planner", project: ProjectId, text: string,
 /**
  * The tokens of [`ToPage::Uploaded`].
  */
@@ -235,6 +235,15 @@ from: string, tasks: Array<TaskId>, text: Array<Block>,
  * Often none.
  */
 parts: Array<QuestionPart>, };
+export type OpenFailure = { work: AssignmentId,
+/**
+ * The title of the work.
+ */
+from: string, tasks: Array<TaskId>,
+/**
+ * Empty if nobody has said it.
+ */
+reason: Array<Block>, };
 export type OpenProposal = { id: ProposalId,
 /**
  * Such as "The planner proposes".
@@ -508,7 +517,7 @@ columns: Array<BoardColumn>,
 /**
  * The one to look at first.
  */
-first: Column, } | { "type": "graph_mark", mark: number, } | { "type": "questions", questions: Array<OpenQuestion>, } | { "type": "proposals", proposals: Array<OpenProposal>, } | { "type": "approaches", approaches: Array<OpenApproach>, } | { "type": "reviews", reviews: Array<OpenReview>, } | { "type": "review",
+first: Column, } | { "type": "graph_mark", mark: number, } | { "type": "questions", questions: Array<OpenQuestion>, } | { "type": "proposals", proposals: Array<OpenProposal>, } | { "type": "approaches", approaches: Array<OpenApproach>, } | { "type": "reviews", reviews: Array<OpenReview>, } | { "type": "failures", failures: Array<OpenFailure>, } | { "type": "review",
 /**
  * Any later change of the work gives it another one.
  */

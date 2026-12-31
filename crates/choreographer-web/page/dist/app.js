@@ -1355,12 +1355,13 @@ var old2 = "places_old";
 
 // src/history.ts
 function addressOf(route) {
-  const { project: project2, isPlanner, view, question, proposal, approach, review, task: task2, image: image4 } = route;
+  const { project: project2, isPlanner, view, question, proposal, approach, review, failure, task: task2, image: image4 } = route;
   if (project2 === void 0) return location.pathname;
   const address = `#project=${project2}${isPlanner ? "&planner" : ""}${view ? `&${view}` : ""}`;
   if (image4 !== void 0) return `${address}&image=${image4}`;
   if (proposal !== void 0) return `${address}&proposal=${proposal}`;
   if (review !== void 0) return `${address}&review=${review}`;
+  if (failure !== void 0) return `${address}&failure=${failure}`;
   if (task2 !== void 0) return `${address}&task=${task2}`;
   if (approach) return `${address}&work=${approach.work}&approach=${approach.version}`;
   if (!question) return address;
@@ -1407,6 +1408,8 @@ function current() {
   if (proposal !== void 0) return { ...place7, proposal };
   const review = number4("review");
   if (review !== void 0) return { ...place7, review };
+  const failure = number4("failure");
+  if (failure !== void 0) return { ...place7, failure };
   const task2 = number4("task");
   if (task2 !== void 0) return { ...place7, task: task2 };
   const version2 = number4("approach");
@@ -2166,7 +2169,7 @@ function useDecision(props, isWaiting, words) {
     if (!canSend) return;
     setProblem("");
     setSending(true);
-    const failed5 = await decide2(about5, result3, () => carryOut(request2, NO_ANSWER));
+    const failed5 = await decide2(about5, result3, () => carryOut(request2, words.noAnswer ?? NO_ANSWER));
     if (failed5 === void 0) {
       onSent();
       if (isShown.current) frame2.onLeave();
@@ -2348,6 +2351,11 @@ function TaskLinks({ tasks: tasks2, canShow, onShow }) {
 }
 function textOf(words) {
   return words.map((part7) => part7.type === "text" ? part7.text : part7.tasks.join(", ")).join("");
+}
+function wordsOf(work, sections) {
+  const items2 = sections?.flatMap(({ open: open6, finished: finished3 }) => [...open6, ...finished3]);
+  const item3 = items2?.find((item4) => item4.work === work);
+  return item3 && textOf(item3.words);
 }
 
 // src/question-part.module.css
@@ -3509,6 +3517,8 @@ function sheetOf(project2, { about: about5 }) {
       return { project: project2, approach: { work: about5.id, version: about5.version } };
     case "review":
       return { project: project2, review: about5.id };
+    case "work":
+      return { project: project2, failure: about5.id };
     default:
       return void 0;
   }
@@ -3783,7 +3793,8 @@ function TaskSheet({ frame: frame2, project: project2, view, isCurrent, task: ta
 var DECIDE = {
   question: "Answer",
   approach: "Look at the approach",
-  review: "Review"
+  review: "Review",
+  work: "Try again or cancel"
 };
 function Decide({ project: project2, view, need }) {
   const to = sheetOf(project2, need);
@@ -3831,12 +3842,31 @@ function Output({ panel: panel2, entries, isLate, isRunning }) {
   const [isAtEnd, toEnd] = useFollowing(panel2, content4, `output ${location.hash}`);
   return /* @__PURE__ */ a3("section", { class: part3, children: [
     /* @__PURE__ */ a3("h2", { children: isRunning ? "Newest output" : "Last output" }),
-    /* @__PURE__ */ a3("ul", { ref: content4, class: output, children: [
-      entries?.map((entry) => /* @__PURE__ */ a3(Line, { entry }, entry.id)),
-      !entries?.length && /* @__PURE__ */ a3("li", { class: COLORS.quiet, children: entries ? "There is no output yet. It appears here as soon as the agent does something." : "Reading the output..." })
-    ] }),
+    /* @__PURE__ */ a3(
+      Lines,
+      {
+        list: content4,
+        entries,
+        nothing: "There is no output yet. It appears here as soon as the agent does something."
+      }
+    ),
     isLate && isRunning && /* @__PURE__ */ a3("p", { class: COLORS.quiet, children: "The output could not be read. Trying again..." }),
     !isAtEnd && isRunning && /* @__PURE__ */ a3("div", { class: toNewest, children: /* @__PURE__ */ a3("button", { class: newest, type: "button", onClick: toEnd, children: "↓ Newest" }) })
+  ] });
+}
+function Lines({ list: list6, entries, nothing }) {
+  return /* @__PURE__ */ a3("ul", { ref: list6, class: output, children: [
+    entries?.map((entry) => /* @__PURE__ */ a3(Line, { entry }, entry.id)),
+    !entries?.length && /* @__PURE__ */ a3("li", { class: COLORS.quiet, children: entries ? nothing : "Reading the output..." })
+  ] });
+}
+function LastOutput({ project: project2, work, canRead }) {
+  const { entries, isLate } = useOutput(project2, work, false, canRead);
+  if (!entries && !canRead) return null;
+  return /* @__PURE__ */ a3("section", { class: part3, children: [
+    /* @__PURE__ */ a3("h2", { children: "Last output" }),
+    /* @__PURE__ */ a3(Lines, { entries, nothing: "There is no output." }),
+    isLate && canRead && /* @__PURE__ */ a3("p", { class: COLORS.quiet, children: "The output could not be read. Trying again..." })
   ] });
 }
 var CALLS = {
@@ -3907,11 +3937,11 @@ function useDetails(project2, task2, canRead, changing) {
   }, [project2, task2, canRead, JSON.stringify(changing), attempt]);
   return [read3.task === task2 ? read3 : {}, () => setAttempt((last) => last + 1)];
 }
-function useOutput(project2, work, isRunning) {
+function useOutput(project2, work, isRunning, hasEnded = false) {
   const [read3, setRead] = s2({ work, isLate: false });
   const wasRunning = _2(null);
   y2(() => {
-    if (work === null || !isRunning && wasRunning.current !== work) return;
+    if (work === null || !isRunning && !hasEnded && wasRunning.current !== work) return;
     wasRunning.current = isRunning ? work : null;
     let timer3;
     let stop5 = () => {
@@ -3927,7 +3957,7 @@ function useOutput(project2, work, isRunning) {
           entries: entries ?? (last.work === work ? last.entries : void 0),
           isLate: !entries
         }));
-        if (isRunning) timer3 = setTimeout(next2, PAUSE2);
+        if (isRunning || hasEnded && !entries) timer3 = setTimeout(next2, PAUSE2);
       });
     };
     next2();
@@ -3937,8 +3967,59 @@ function useOutput(project2, work, isRunning) {
       clearTimeout(timer3);
       stop5();
     };
-  }, [project2, work, isRunning]);
+  }, [project2, work, isRunning, hasEnded]);
   return read3.work === work ? read3 : { isLate: false };
+}
+
+// src/failed.tsx
+function FailedSheet(props) {
+  const { frame: frame2, project: project2, work, failures, sections, isCurrent } = props;
+  const [isCancelling, setCancelling] = s2(false);
+  const open6 = failures?.find((one) => one.work === work);
+  const last = _2(void 0);
+  if (open6) last.current = open6;
+  const failure = last.current;
+  const now2 = wordsOf(work, sections);
+  const { isSending, isOver, canSend, notice: notice4, problem: problem7, send: send4 } = useDecision(props, !!open6, {
+    stopped: "The project is stopped. Start it to decide about this work.",
+    over: `This work does not wait for your decision any more.${now2 ? ` Its state now: ${now2}.` : ""}`,
+    noAnswer: "The server did not answer. Try again."
+  });
+  if (!failure) {
+    return /* @__PURE__ */ a3(Sheet, { frame: frame2, icon: "failed", name: "Failed", actions: /* @__PURE__ */ a3("p", { role: "status", children: notice4 }), children: !notice4 && /* @__PURE__ */ a3("p", { class: COLORS.quiet, children: "The failed work is not here yet." }) });
+  }
+  const about5 = { type: "work", id: work };
+  const target = { project: project2.id, work };
+  const retry = () => send4(about5, "Trying again", { type: "retry_work", ...target }, () => {
+  });
+  const cancel = () => send4(about5, "Cancelled", { type: "cancel_work", ...target }, () => {
+  });
+  const isAsking = isCurrent && !notice4 && isCancelling;
+  const why2 = !isCurrent ? "You can decide when the page is connected." : notice4 || (isCancelling ? `Cancel the work on ${nameOf5(failure)}? Its branch is kept.` : "");
+  const buttons = isCancelling ? /* @__PURE__ */ a3($, { children: [
+    /* @__PURE__ */ a3("button", { class: key, type: "button", disabled: isSending, onClick: () => setCancelling(false), children: "No, keep it" }, "no"),
+    /* @__PURE__ */ a3("button", { class: bad2, type: "button", disabled: !canSend, onClick: cancel, children: isSending ? "Sending..." : "Yes, cancel it" }, "yes")
+  ] }) : /* @__PURE__ */ a3($, { children: [
+    /* @__PURE__ */ a3("button", { class: bad2, type: "button", disabled: !canSend, onClick: () => setCancelling(true), children: "Cancel the work" }, "cancel"),
+    /* @__PURE__ */ a3("button", { class: go, type: "button", disabled: !canSend, onClick: retry, children: isSending ? "Sending..." : "Try again" }, "retry")
+  ] });
+  const actions2 = /* @__PURE__ */ a3($, { children: [
+    /* @__PURE__ */ a3("p", { class: `can-select ${COLORS.bad}`, role: "alert", children: problem7 }, "problem"),
+    /* @__PURE__ */ a3("p", { class: isAsking ? COLORS.bad : COLORS.quiet, role: "status", children: why2 }, "why"),
+    !isOver && buttons
+  ] });
+  return /* @__PURE__ */ a3(Sheet, { frame: frame2, icon: "failed", name: "Failed", actions: actions2, children: [
+    /* @__PURE__ */ a3("h1", { children: /* @__PURE__ */ a3(WorkTitle, { title: failure.from, tasks: failure.tasks }) }),
+    failure.reason.length > 0 ? /* @__PURE__ */ a3(Text, { name: "Why it failed", blocks: failure.reason }) : /* @__PURE__ */ a3("section", { class: part3, children: [
+      /* @__PURE__ */ a3("h2", { children: "Why it failed" }),
+      /* @__PURE__ */ a3("p", { class: COLORS.quiet, children: "The reason is not known." })
+    ] }),
+    /* @__PURE__ */ a3(LastOutput, { project: project2.id, work, canRead: isCurrent && project2.state !== "stopped" && !!open6 })
+  ] });
+}
+function nameOf5({ from, tasks: tasks2 }) {
+  if (tasks2.length === 0) return `"${from}"`;
+  return `${tasks2.length === 1 ? "task" : "tasks"} ${tasks2.join(", ")}`;
 }
 
 // src/view.ts
@@ -4807,6 +4888,8 @@ function add(heard, message2) {
       return { ...heard, approaches: message2.approaches };
     case "reviews":
       return { ...heard, reviews: message2.reviews };
+    case "failures":
+      return { ...heard, failures: message2.failures };
     case "tasks":
       return { ...heard, sections: message2.sections };
     case "board":
@@ -6846,14 +6929,14 @@ function File({ file: file2, index, isOpenAtFirst, comments, prefix, marked }) {
       isOpen && /* @__PURE__ */ a3("button", { class: comment2, type: "button", "data-at": "file", "aria-label": `Comment on ${name6}`, children: /* @__PURE__ */ a3(CommentIcon, {}) })
     ] }),
     isOpen && own3 && /* @__PURE__ */ a3(Card2, { comment: own3 }),
-    isOpen && /* @__PURE__ */ a3(Lines, { lines: lines2, comments, marked: at4 === void 0 ? NaN : Number(at4) })
+    isOpen && /* @__PURE__ */ a3(Lines2, { lines: lines2, comments, marked: at4 === void 0 ? NaN : Number(at4) })
   ] });
 }
 var Card2 = ({ comment: comment3 }) => /* @__PURE__ */ a3("button", { class: `${placed} ${card5}`, type: "button", "data-at": comment3.line ?? "file", children: [
   /* @__PURE__ */ a3("span", { class: whose, children: "Your comment: " }),
   comment3.text
 ] });
-function Lines({ lines: lines2, comments, marked }) {
+function Lines2({ lines: lines2, comments, marked }) {
   const [count5, setCount] = s2(1);
   const end2 = _2(null);
   const isComplete = count5 * PART >= lines2.length;
@@ -7461,11 +7544,6 @@ function onHold(tasks2) {
   if (tasks2 === 0) return "";
   return tasks2 === 1 ? "Its task is put on hold until you release it in the TUI. " : "Its tasks are put on hold until you release them in the TUI. ";
 }
-function wordsOf(work, sections) {
-  const items2 = sections?.flatMap(({ open: open6, finished: finished3 }) => [...open6, ...finished3]);
-  const item3 = items2?.find((item4) => item4.work === work);
-  return item3 && textOf(item3.words);
-}
 var WEIGHTS = { note: "quiet", warning: "warning", problem: "bad" };
 function Summary({ about: { why: why2, summary: summary2, results, told } }) {
   return /* @__PURE__ */ a3($, { children: [
@@ -7771,6 +7849,16 @@ function ProjectPage({ id, isOpen, isShown, route, onCount, onPlanning, onNotPai
         ...{ frame: frame2, project: project2, isCurrent, decide: decide2 },
         work: sheet2.review,
         reviews: heard.reviews,
+        sections: heard.sections
+      },
+      addressOf(sheet2)
+    ),
+    project2 && sheet2?.failure !== void 0 && /* @__PURE__ */ a3(
+      FailedSheet,
+      {
+        ...{ frame: frame2, project: project2, isCurrent, decide: decide2 },
+        work: sheet2.failure,
+        failures: heard.failures,
         sections: heard.sections
       },
       addressOf(sheet2)

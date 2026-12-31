@@ -499,6 +499,22 @@ impl Site {
                 daemon::request(&mut client, Command::RejectWork { assignment, reason })?;
                 Ok(ToPage::Done {})
             }
+            FromPage::RetryWork {
+                project,
+                work: assignment,
+            } => {
+                self.check_failed(project, assignment)?;
+                daemon::request(&mut client, Command::Retry { assignment })?;
+                Ok(ToPage::Done {})
+            }
+            FromPage::CancelWork {
+                project,
+                work: assignment,
+            } => {
+                self.check_failed(project, assignment)?;
+                daemon::request(&mut client, Command::Cancel { assignment })?;
+                Ok(ToPage::Done {})
+            }
             FromPage::TellPlanner {
                 project,
                 ref text,
@@ -527,6 +543,19 @@ impl Site {
         }
         Err(ToPage::Failed {
             message: "This work is not in the open project any more.".into(),
+        })
+    }
+
+    /// The daemon also cancels work that is running. So a page that has not heard yet that the
+    /// work goes on must not reach it.
+    fn check_failed(&self, project: ProjectId, work: AssignmentId) -> Result<(), ToPage> {
+        self.check_work(project, work)?;
+        let open = self.open.get(project);
+        if open.is_some_and(|open| open.has_failed(work)) {
+            return Ok(());
+        }
+        Err(ToPage::Failed {
+            message: "This work is not failed any more.".into(),
         })
     }
 

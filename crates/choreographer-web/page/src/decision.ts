@@ -22,6 +22,8 @@ type Words = {
   stopped: string;
   /** What to say when it was decided elsewhere. */
   over: string;
+  /** What to say without an answer, if the user cannot have written anything. */
+  noAnswer?: string;
 };
 
 export type Decision = {
@@ -51,7 +53,7 @@ export function useDecision(props: SheetProps, isWaiting: boolean, words: Words)
     if (!canSend) return;
     setProblem("");
     setSending(true);
-    const failed = await decide(about, result, () => carryOut(request, NO_ANSWER));
+    const failed = await decide(about, result, () => carryOut(request, words.noAnswer ?? NO_ANSWER));
     if (failed === undefined) {
       onSent();
       // The user may have gone somewhere else meanwhile.

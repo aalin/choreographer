@@ -2,7 +2,7 @@
 
 import { Fragment } from "preact";
 import * as styles from "./number.module.css";
-import type { TaskId, Words } from "./types";
+import type { AssignmentId, Section, TaskId, Words } from "./types";
 
 export function TaskNumber({ task }: { task: TaskId }) {
   return <span class={styles.number}>{task}</span>;
@@ -50,4 +50,11 @@ export function TaskLinks({ tasks, canShow, onShow }: LinksProps) {
 /** The words of a state as a text. */
 export function textOf(words: Words[]): string {
   return words.map((part) => (part.type === "text" ? part.text : part.tasks.join(", "))).join("");
+}
+
+/** What the state of this work is called now. */
+export function wordsOf(work: AssignmentId, sections: Section[] | undefined): string | undefined {
+  const items = sections?.flatMap(({ open, finished }) => [...open, ...finished]);
+  const item = items?.find((item) => item.work === work);
+  return item && textOf(item.words);
 }

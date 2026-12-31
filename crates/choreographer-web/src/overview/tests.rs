@@ -210,7 +210,7 @@ fn the_board_has_all_tasks_and_other_work_in_its_columns() {
 fn a_page_gets_only_the_parts_that_changed() {
     let mut kept = kept();
     let before = kept.shown();
-    assert_eq!(before.new_since(None).count(), 8);
+    assert_eq!(before.new_since(None).count(), 9);
     assert_eq!(before.new_since(Some(&before)).count(), 0);
     let entry =
         json!({ "id": { "run": 1, "number": 0 }, "what": { "type": "message", "text": "Hello" } });
@@ -460,12 +460,22 @@ fn a_review_has_its_own_kind_and_texts_and_failed_work_does_not() {
     let message = |text: &str, read: Option<i64>| json!({ "by": "planner", "text": text, "sent_at": 1, "delivered_at": read });
     finished["messages"] = json!([message("Use A", Some(2)), message("Use B", None)]);
     change(&mut kept, finished);
-    change(&mut kept, work(12, "failed", 1, &[]));
+    let mut broken = work(12, "failed", 1, &[]);
+    broken["summary"] = json!("It *broke*");
+    change(&mut kept, broken);
 
     let about: Vec<_> = kept.needs().into_iter().filter_map(|n| n.about).collect();
     let (review, failed) = (AssignmentId(14), AssignmentId(12));
     let expected = [About::Review { id: review }, About::Work { id: failed }];
     assert_eq!(about, expected);
+    let Some(ToPage::Failures { failures }) = kept.shown().failures else {
+        panic!("no failures");
+    };
+    let [failure] = &failures[..] else {
+        panic!("{failures:?}");
+    };
+    assert_eq!((failure.work, failure.from.as_str()), (failed, "Work 12"));
+    assert_eq!(failure.reason, markdown::parse("It *broke*"));
     let Some(ToPage::Reviews { reviews }) = kept.shown().reviews else {
         panic!("no reviews");
     };

@@ -27,6 +27,8 @@ export type Route = {
   approach?: ApproachPlace;
   /** Finished work. */
   review?: AssignmentId;
+  /** Failed work. */
+  failure?: AssignmentId;
   /** The details of a task. */
   task?: TaskId;
   /** An image of the conversation, over the whole screen. */
@@ -54,6 +56,8 @@ function current(): Route {
   if (proposal !== undefined) return { ...place, proposal };
   const review = number("review");
   if (review !== undefined) return { ...place, review };
+  const failure = number("failure");
+  if (failure !== undefined) return { ...place, failure };
   const task = number("task");
   if (task !== undefined) return { ...place, task };
   const version = number("approach");
