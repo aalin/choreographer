@@ -18,6 +18,20 @@
   /* Moves through it while the planner works, so it has to be as easy to read. */
   --planner-light: light-dark(#ad2a9c, #ffe3fa);
   --shade: light-dark(rgb(27 34 80 / 0.28), rgb(0 0 0 / 0.6));
+  /* What content scrolls behind: nearly solid, so that `--quiet` and the texts about states stay
+     readable even in front of a plate. */
+  --clear-ground: color-mix(in srgb, var(--ground) 86%, transparent);
+  --clear-sheet: color-mix(in srgb, var(--sheet) 86%, transparent);
+  --blur: blur(14px);
+  /* The page behind a sheet. */
+  --blur-behind: blur(6px);
+  /* What is on top: cards, then bars and buttons above a list, then sheets. In the dark, a lighter
+     edge shows what the shadow cannot. */
+  --shadow: light-dark(color-mix(in srgb, var(--text) 24%, transparent), rgb(0 0 0 / 0.55));
+  --rim: light-dark(transparent, color-mix(in srgb, var(--text) 13%, transparent));
+  --shadow-low: 0 1px 4px -1px var(--shadow), 0 0 0 1px var(--rim);
+  --shadow-middle: 0 0 22px -4px var(--shadow), 0 0 0 1px var(--rim);
+  --shadow-high: 0 0 48px -4px var(--shadow), 0 0 0 1px var(--rim);
   /* Areas have the same colors in light and dark, with dark signs and texts on them. */
   --you: #ff9e64;
   --on-you: #35170a;
@@ -53,6 +67,23 @@
   --safe-bottom: env(safe-area-inset-bottom, 0px);
   /* On a computer, the page is a column. */
   --column: 480px;
+}
+
+/* Solid instead. */
+@media (prefers-reduced-transparency: reduce), (forced-colors: active) {
+  :root {
+    --clear-ground: var(--ground);
+    --clear-sheet: var(--sheet);
+    --blur: none;
+    --blur-behind: none;
+  }
+}
+
+@supports not (backdrop-filter: blur(1px)) {
+  :root {
+    --clear-ground: var(--ground);
+    --clear-sheet: var(--sheet);
+  }
 }
 
 *,

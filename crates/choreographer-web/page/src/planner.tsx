@@ -2,6 +2,7 @@
 
 import { useEffect, useLayoutEffect, useMemo, useRef } from "preact/hooks";
 import type { Conversation } from "./conversation";
+import { useCovered } from "./covered";
 import { Dots } from "./dots";
 import { useFollowing } from "./following";
 import { useKeyboard } from "./keyboard";
@@ -60,10 +61,12 @@ export function PlannerPage({ id, project, conversation, questions, status }: Pr
   useEffect(() => outbox.settle(messages ?? []), [messages, outbox.told]);
 
   const page = useRef<HTMLElement>(null);
+  const title = useRef<HTMLElement>(null);
   const list = useRef<HTMLDivElement>(null);
   const content = useRef<HTMLDivElement>(null);
   const field = useRef<HTMLTextAreaElement>(null);
   useKeyboard(page);
+  useCovered({ page, list, title });
   const [isAtEnd, toEnd] = useFollowing(list, content);
   /** The newest message when the user was last at the end. */
   const seen = useRef(0);
@@ -84,7 +87,7 @@ export function PlannerPage({ id, project, conversation, questions, status }: Pr
 
   return (
     <main ref={page} class={styles.page}>
-      <header class={titles.title}>
+      <header ref={title} class={`${titles.title} ${styles.title}`}>
         <h1>Planner</h1>
         <p class={`${titles.state} ${COLORS.quiet}`}>
           {project && status[0] !== "quiet" ? nameOf(project) : status[1]}

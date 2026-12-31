@@ -1,5 +1,6 @@
 import { useEffect, useRef } from "preact/hooks";
 import { ApproachSheet } from "./approach";
+import { useCovered } from "./covered";
 import { useDecided } from "./decided";
 import { TaskSheet } from "./details";
 import { GraphButton, GraphPage } from "./graph";
@@ -18,7 +19,7 @@ import { TasksShape } from "./shapes";
 import { useSheet } from "./sheet";
 import * as states from "./states.module.css";
 import { COLORS, isEmpty, nameOf, STATES, stateOf, status } from "./status";
-import { showStop, showTask } from "./stops";
+import { showStop, showTask, useStuck } from "./stops";
 import { Tray } from "./tray";
 import type { Project, ProjectId, TaskId } from "./types";
 
@@ -50,7 +51,12 @@ export function ProjectPage({ id, isOpen, isShown, route, onCount, onPlanning, o
   const [cards, decide] = useDecided(overview?.needs ?? []);
   const count = isRunning && overview ? cards.filter(({ result }) => !result).length : undefined;
   useEffect(() => onCount(count === undefined ? undefined : { number: count, isCurrent }), [count, isCurrent]);
+  const page = useRef<HTMLElement>(null);
+  const title = useRef<HTMLElement>(null);
   const map = useRef<HTMLDivElement>(null);
+  const low = useRef<HTMLDivElement>(null);
+  useCovered({ page, list: map, title, low });
+  useStuck(map, heard.sections);
   const isPlanning = isCurrent && !!project?.planning;
   useEffect(() => onPlanning(isPlanning), [isPlanning]);
   const { isPlanner, isGraph } = route;
@@ -58,8 +64,8 @@ export function ProjectPage({ id, isOpen, isShown, route, onCount, onPlanning, o
   return (
     <>
       <Place isCurrent={isOpen && !isPlanner}>
-        <main class={styles.page}>
-          <header class={styles.title}>
+        <main ref={page} class={styles.page}>
+          <header ref={title} class={styles.title}>
             <h1>{project ? nameOf(project) : "Project"}</h1>
             {project && now[0] !== "quiet"
               ? <p class={`${styles.state} ${COLORS[STATES[project.state][0]]}`}>{stateOf(project)}</p>
@@ -79,13 +85,15 @@ export function ProjectPage({ id, isOpen, isShown, route, onCount, onPlanning, o
             {isRunning && isEmpty(heard) && <TasksShape />}
           </div>
           {isRunning && <GraphButton project={id} sections={heard.sections} />}
-          <Tray
-            project={id}
-            cards={isRunning && overview ? cards : undefined}
-            isEmpty={isRunning && isEmpty(heard)}
-            isCurrent={isCurrent}
-            onSwipe={({ about }) => about && map.current && showStop(map.current, about)}
-          />
+          <div ref={low} class={styles.low}>
+            <Tray
+              project={id}
+              cards={isRunning && overview ? cards : undefined}
+              isEmpty={isRunning && isEmpty(heard)}
+              isCurrent={isCurrent}
+              onSwipe={({ about }) => about && map.current && showStop(map.current, about)}
+            />
+          </div>
         </main>
       </Place>
       <Place isCurrent={isOpen && !!isPlanner}>

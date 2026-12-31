@@ -195,7 +195,7 @@ export function Places({ stops, current, card, onArrive, children }: Props) {
 
   return (
     <div class={styles.page}>
-      <div ref={all} class={`${styles.places} ${stops.length > 1 ? styles.aboveBar : ""}`}>{children}</div>
+      <div ref={all} class={`${styles.places} ${isKeyboardOpen ? styles.withoutBar : ""}`}>{children}</div>
       {stops.length > 1 && (
         <nav class={styles.bar} aria-label="Places" hidden={isKeyboardOpen}>
           <ul class={styles.stops}>

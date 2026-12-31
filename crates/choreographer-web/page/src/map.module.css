@@ -34,14 +34,19 @@
   content: "";
 }
 
-/* Stays at the top while the tasks of its section scroll. Its background covers all that passes
-   behind it, also beside the plate and at the round corners. */
+/* Stays below the title while the tasks of its section scroll. What passes behind it is behind
+   `.tasks::before` in `project.module.css`, also beside the plate and at the round corners. */
 .heading {
   position: sticky;
   z-index: 2;
-  top: 0;
+  top: var(--covered-above);
   padding: 0 0.75rem;
-  background: var(--ground);
+  transition: opacity 0.15s;
+}
+
+/* The end of its section pushes it behind the title, whose text has to stay readable. */
+.heading[data-leaving]:not(:focus-within) {
+  opacity: 0;
 }
 
 .plate {

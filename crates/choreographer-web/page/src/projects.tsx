@@ -1,4 +1,5 @@
-import { useEffect } from "preact/hooks";
+import { useEffect, useRef } from "preact/hooks";
+import { useCovered } from "./covered";
 import { PageLink } from "./links";
 import { useLive } from "./live";
 import { Notice } from "./notice";
@@ -25,11 +26,14 @@ export function Projects({ isShown, onList, onNotPaired }: Props) {
   useEffect(() => {
     if (last?.type === "projects") onList(last.projects);
   }, [last]);
+  const page = useRef<HTMLElement>(null);
+  const title = useRef<HTMLElement>(null);
+  useCovered({ page, list: page, title });
   const now = status(connection, heard);
   const [kind, text] = now;
   return (
-    <main class={styles.page}>
-      <header class={styles.title}>
+    <main ref={page} class={styles.page}>
+      <header ref={title} class={styles.title}>
         <div class={styles.line}>
           <h1>Projects</h1>
           {kind === "quiet" && <p class={COLORS.quiet}>{text}</p>}

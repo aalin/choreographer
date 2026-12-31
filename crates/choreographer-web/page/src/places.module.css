@@ -1,7 +1,7 @@
 .page {
   --bar: 3.25rem;
   display: grid;
-  grid-template-rows: minmax(0, 1fr) auto;
+  grid-template-rows: minmax(0, 1fr);
   height: 100dvh;
   max-width: var(--column);
   margin: 0 auto;
@@ -9,6 +9,7 @@
 
 /* No layer of its own, because sheets in it are above the bar. */
 .places {
+  grid-area: 1 / 1;
   position: relative;
   overflow: clip;
 }
@@ -17,21 +18,24 @@
   position: absolute;
   isolation: isolate;
   inset: 0;
-  /* Where the bar will be, so that nothing jumps when it comes. */
+  /* The bar is above the places. Its room is always free, so that nothing jumps when it comes. */
   --safe-bottom: calc(env(safe-area-inset-bottom, 0px) + var(--bar));
   transform-origin: 0 0;
 }
 
-.aboveBar > .place {
+.withoutBar > .place {
   --safe-bottom: 0px;
 }
 
 .bar {
   position: relative;
   z-index: 1;
+  grid-area: 1 / 1;
+  align-self: end;
   padding: 0 0.75rem var(--safe-bottom);
-  background: var(--sheet);
-  box-shadow: 0 -1px 0 var(--raised);
+  background: var(--clear-sheet);
+  box-shadow: 0 -1px 0 var(--raised), var(--shadow-middle);
+  backdrop-filter: var(--blur);
 }
 
 .bar[hidden] {

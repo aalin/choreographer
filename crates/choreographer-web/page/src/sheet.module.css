@@ -29,6 +29,8 @@
   position: absolute;
   inset: 0;
   background: var(--shade);
+  /* The opacity of the shade is also that of its blur. */
+  backdrop-filter: var(--blur-behind);
 }
 
 .sheet {
@@ -45,6 +47,7 @@
   overflow: clip;
   color: var(--text);
   background: var(--sheet);
+  box-shadow: var(--shadow-high);
 }
 
 .head {

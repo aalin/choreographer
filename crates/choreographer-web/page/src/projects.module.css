@@ -2,6 +2,7 @@
   display: flex;
   flex-direction: column;
   height: 100%;
+  scroll-padding: var(--covered-above) 0 calc(var(--safe-bottom) + 0.75rem);
   overflow-y: auto;
   overscroll-behavior: contain;
 }
@@ -11,7 +12,12 @@
   z-index: 1;
   top: 0;
   padding: calc(var(--safe-top) + 0.4rem) 1.25rem 0.75rem;
-  background: var(--ground);
+  background: var(--clear-ground);
+  backdrop-filter: var(--blur);
+}
+
+.page[data-scrolled] > .title {
+  box-shadow: var(--shadow-middle);
 }
 
 .line {
@@ -44,6 +50,7 @@
   padding: 1.1rem 1.1rem 1.15rem;
   border-radius: 22px;
   background: var(--sheet);
+  box-shadow: var(--shadow-low);
 }
 
 .project h2 {

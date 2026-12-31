@@ -44,6 +44,50 @@ export function showTask(map: HTMLElement, task: TaskId) {
   show(map, [...map.querySelectorAll<HTMLElement>(`[data-stop="${keyOfTask(task)}"]`)]);
 }
 
+/** The blurred area ends so far below a heading that is stuck, in pixels. */
+const BELOW_HEADING = 8;
+
+/** The parts of the map behind the title and the tray, from `project.module.css`. */
+function coveredOf(map: HTMLElement): { above: number; below: number } {
+  const { scrollPaddingTop, scrollPaddingBottom } = getComputedStyle(map);
+  return { above: parseFloat(scrollPaddingTop) || 0, below: parseFloat(scrollPaddingBottom) || 0 };
+}
+
+/** Where a heading would be if it did not stick. */
+const topOf = (section: HTMLElement) =>
+  section.getBoundingClientRect().top + parseFloat(getComputedStyle(section).paddingTop);
+
+/** Tells the styles which heading is stuck, and whether the end of its section pushes it away. */
+export function useStuck(map: RefObject<HTMLElement | null>, sections: Section[] | undefined) {
+  const update = useRef(() => {});
+  useLayoutEffect(() => {
+    const element = map.current!;
+    let shown: HTMLElement | undefined;
+    let height = 0;
+    update.current = () => {
+      const edge = element.getBoundingClientRect().top + coveredOf(element).above;
+      const all = [...element.querySelectorAll<HTMLElement>("section")];
+      const section = all.filter((one) => topOf(one) < edge).at(-1);
+      const heading = section?.querySelector<HTMLElement>("[data-heading]") ?? undefined;
+      const now = heading ? heading.offsetHeight + BELOW_HEADING : 0;
+      const isLeaving = !!heading && section!.getBoundingClientRect().bottom < edge + heading.offsetHeight - 1;
+      if (now !== height) element.style.setProperty("--stuck", `${now}px`);
+      if (heading !== shown) shown?.removeAttribute("data-leaving");
+      heading?.toggleAttribute("data-leaving", isLeaving);
+      [shown, height] = [heading, now];
+    };
+    const onChange = () => update.current();
+    element.addEventListener("scroll", onChange, { passive: true });
+    const observer = new ResizeObserver(onChange);
+    observer.observe(element);
+    return () => {
+      element.removeEventListener("scroll", onChange);
+      observer.disconnect();
+    };
+  }, []);
+  useLayoutEffect(() => update.current(), [sections]);
+}
+
 /** Scrolls to the first of these stops, and marks all of them for a moment. */
 function show(map: HTMLElement, shown: HTMLElement[]) {
   for (const mark of marks) mark.cancel();
@@ -55,12 +99,12 @@ function show(map: HTMLElement, shown: HTMLElement[]) {
   const heading = section.querySelector<HTMLElement>("[data-heading]")!;
   const isHeading = first === heading;
   // A heading that is stuck is not at its place in the list, but its section is.
-  const top = isHeading
-    ? section.getBoundingClientRect().top + parseFloat(getComputedStyle(section).paddingTop)
-    : first.getBoundingClientRect().top;
-  const covered = isHeading ? 0 : heading.offsetHeight;
+  const top = isHeading ? topOf(section) : first.getBoundingClientRect().top;
+  const { above, below } = coveredOf(map);
+  const free = map.clientHeight - above - below;
+  const covered = isHeading ? 0 : heading.offsetHeight + BELOW_HEADING;
   map.scrollTo({
-    top: map.scrollTop + top - map.getBoundingClientRect().top - Math.max(covered, (map.clientHeight - height) / 3),
+    top: map.scrollTop + top - map.getBoundingClientRect().top - above - Math.max(covered, (free - height) / 3),
     behavior: isCalm() ? "auto" : "smooth",
   });
   const look = isCalm()
@@ -82,7 +126,8 @@ export function uncover(part: HTMLElement) {
   const section = part.closest("section")!;
   const map = section.parentElement!.parentElement!;
   const heading = section.querySelector<HTMLElement>("[data-heading]")!;
-  const hidden = map.getBoundingClientRect().top + heading.offsetHeight - part.getBoundingClientRect().top;
+  const covered = coveredOf(map).above + heading.offsetHeight + BELOW_HEADING;
+  const hidden = map.getBoundingClientRect().top + covered - part.getBoundingClientRect().top;
   if (hidden > 0) map.scrollTop -= hidden;
 }
 

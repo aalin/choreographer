@@ -2,18 +2,18 @@
 .open {
   z-index: 1;
   display: flex;
-  grid-area: 2 / 1;
+  grid-area: 1 / 1 / -1 / -1;
   align-items: center;
   align-self: end;
   justify-self: end;
   gap: 0.45rem;
   min-height: 46px;
-  margin: 0 1rem calc(var(--behind-tray) + 0.75rem);
+  margin: 0 1rem calc(var(--covered-below) + 0.75rem);
   padding: 0.25rem 1.1rem 0.25rem 0.9rem;
   border-radius: 23px;
   color: var(--accent);
   background: var(--sheet);
-  box-shadow: 0 2px 14px -3px var(--shade), 0 0 0 1px var(--raised);
+  box-shadow: 0 0 0 1px var(--raised), var(--shadow-middle);
   font: 700 1.0625rem/1.1 var(--din);
 }
 
@@ -299,7 +299,7 @@
   border-radius: 23px;
   color: var(--accent);
   background: var(--sheet);
-  box-shadow: 0 2px 14px -3px var(--shade), 0 0 0 1px var(--raised);
+  box-shadow: 0 0 0 1px var(--raised), var(--shadow-middle);
 }
 
 .pill {
@@ -376,7 +376,7 @@
   border-radius: 18px;
   overflow-y: auto;
   background: var(--sheet);
-  box-shadow: 0 2px 20px -4px var(--shade), 0 0 0 1px var(--raised);
+  box-shadow: 0 0 0 1px var(--raised), var(--shadow-middle);
 }
 
 .about {

@@ -1,6 +1,4 @@
 .page {
-  /* How far the tasks go on behind the round corners of the tray. */
-  --behind-tray: 26px;
   display: grid;
   grid-template-rows: auto minmax(0, 1fr) auto;
   grid-template-columns: minmax(0, 1fr);
@@ -13,8 +11,9 @@
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
   column-gap: 0.75rem;
+  z-index: 2;
+  grid-area: 1 / 1;
   padding: calc(var(--safe-top) + 0.4rem) 1.25rem 0.35rem;
-  background: var(--ground);
 }
 
 .title h1 {
@@ -35,25 +34,50 @@
   grid-column: 1 / -1;
 }
 
+/* It fills the page. `useCovered` measures what lies above both of its ends. */
 .tasks {
-  grid-area: 2 / 1;
-  /* What is above what in it is no matter of the tray. */
+  grid-area: 1 / 1 / -1 / -1;
+  /* What is above what in it is no matter of the title and the tray. */
   isolation: isolate;
-  padding: 0 0 calc(var(--behind-tray) + 1.25rem);
+  /* The last task can be scrolled clear of the tray, and of the button for the graph above it. */
+  padding: 0 0 calc(var(--covered-below) + 4.75rem);
+  scroll-padding: var(--covered-above) 0 var(--covered-below);
   overflow-y: auto;
   overscroll-behavior: contain;
 }
 
-/* The tasks fade out below the title. A heading that is stuck covers this, see `map.module.css`. */
+/* Set on the list by `useStuck`. Not inherited, or each change would cost the styles of all tasks. */
+@property --stuck {
+  syntax: "<length>";
+  inherits: false;
+  initial-value: 0px;
+}
+
+/* Behind the title, and also behind a heading that is stuck: one area, so that there is no edge
+   between them. In the list it only takes the room of the title, however high it is. */
 .tasks::before {
+  --stuck: inherit;
+  --height: calc(var(--covered-above) + var(--stuck));
   position: sticky;
   z-index: 1;
   top: 0;
   display: block;
-  height: 14px;
-  background: linear-gradient(var(--ground), transparent);
+  height: var(--height);
+  margin-bottom: calc(var(--covered-above) + 14px - var(--height));
+  background: var(--clear-ground);
+  backdrop-filter: var(--blur);
   pointer-events: none;
   content: "";
+}
+
+.tasks[data-scrolled]::before {
+  box-shadow: var(--shadow-middle);
+}
+
+.low {
+  z-index: 2;
+  grid-area: 3 / 1;
+  margin-bottom: var(--safe-bottom);
 }
 
 .stopped {

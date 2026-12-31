@@ -1067,7 +1067,7 @@ function spring(from, speed, goal) {
 var page3 = "places_page";
 var places = "places_places";
 var place = "places_place";
-var aboveBar = "places_aboveBar";
+var withoutBar = "places_withoutBar";
 var bar = "places_bar";
 var stops = "places_stops";
 var stop = "places_stop";
@@ -1306,7 +1306,7 @@ function Places({ stops: stops2, current: current2, card: card5, onArrive, child
     };
   }, []);
   return /* @__PURE__ */ a3("div", { class: page3, children: [
-    /* @__PURE__ */ a3("div", { ref: all2, class: `${places} ${stops2.length > 1 ? aboveBar : ""}`, children }),
+    /* @__PURE__ */ a3("div", { ref: all2, class: `${places} ${isKeyboardOpen ? withoutBar : ""}`, children }),
     stops2.length > 1 && /* @__PURE__ */ a3("nav", { class: bar, "aria-label": "Places", hidden: isKeyboardOpen, children: /* @__PURE__ */ a3("ul", { class: stops, children: stops2.map((stop4, index) => /* @__PURE__ */ a3("li", { class: stop, children: [
       /* @__PURE__ */ a3(StopLink, { stop: stop4, isCurrent: index === current2, onOpen: () => goTo2(index) }),
       index === 0 && /* @__PURE__ */ a3("span", { ref: marker2, class: marker, "aria-hidden": "true" })
@@ -1459,10 +1459,10 @@ function UnsentComment({ text: text7, count: count4 = 1 }) {
     /* @__PURE__ */ a3("p", { class: "can-select", children: text7 })
   ] });
 }
-function OtherComments({ title: title8, about: about4, where = "", comments, marked, onOpen }) {
+function OtherComments({ title: title9, about: about4, where = "", comments, marked, onOpen }) {
   if (comments.length === 0) return null;
   return /* @__PURE__ */ a3("section", { class: earlier, children: [
-    /* @__PURE__ */ a3("h2", { children: title8 }),
+    /* @__PURE__ */ a3("h2", { children: title9 }),
     /* @__PURE__ */ a3("p", { children: about4 }),
     sorted(comments).map((comment3) => /* @__PURE__ */ a3(
       "button",
@@ -1621,10 +1621,10 @@ function TaskNumbers({ tasks: tasks2 }) {
     " "
   ] }, task2));
 }
-function WorkTitle({ title: title8, tasks: tasks2 = [] }) {
+function WorkTitle({ title: title9, tasks: tasks2 = [] }) {
   return /* @__PURE__ */ a3($, { children: [
     /* @__PURE__ */ a3(TaskNumbers, { tasks: tasks2 }),
-    title8
+    title9
   ] });
 }
 function TaskLinks({ tasks: tasks2, canShow, onShow }) {
@@ -1668,7 +1668,7 @@ function Recommendation({ who, reason }) {
 }
 
 // src/question-part.tsx
-function Part({ part: part6, title: title8, draft, isFixed, onChange }) {
+function Part({ part: part6, title: title9, draft, isFixed, onChange }) {
   const id = j2();
   const { options: options2, multiple: multiple2 } = part6;
   const hasComment = draft.options.length > 0 || draft.comment !== "" && !draft.hasOwn;
@@ -1695,7 +1695,7 @@ function Part({ part: part6, title: title8, draft, isFixed, onChange }) {
     }
   );
   return /* @__PURE__ */ a3("section", { class: part, children: [
-    title8 && /* @__PURE__ */ a3("h2", { children: title8 }),
+    title9 && /* @__PURE__ */ a3("h2", { children: title9 }),
     /* @__PURE__ */ a3("div", { id: `${id}-text`, children: /* @__PURE__ */ a3(Markdown, { blocks: part6.text }) }),
     part6.note && /* @__PURE__ */ a3(Recommendation, { ...part6.note }),
     options2.length === 0 ? /* @__PURE__ */ a3("div", { class: only, children: ownText }) : /* @__PURE__ */ a3(
@@ -2134,6 +2134,31 @@ function lonelyIn(parts) {
   return `You commented on ${name4(lonely)} without an answer. Choose one, or empty that comment.`;
 }
 
+// src/covered.ts
+function useCovered({ page: page9, list: list4, title: title9, low: low3 }) {
+  d2(() => {
+    const [all2, scrolling] = [page9.current, list4.current];
+    const onScroll = () => {
+      const isScrolled = scrolling.scrollTop > 0;
+      for (const element of [all2, scrolling]) element.toggleAttribute("data-scrolled", isScrolled);
+    };
+    const measure = () => {
+      all2.style.setProperty("--covered-above", `${title9.current.offsetHeight}px`);
+      const height = low3?.current?.offsetHeight ?? 0;
+      all2.style.setProperty("--covered-below", `calc(${height}px + var(--safe-bottom))`);
+    };
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(title9.current);
+    if (low3) observer.observe(low3.current);
+    scrolling.addEventListener("scroll", onScroll, { passive: true });
+    return () => {
+      observer.disconnect();
+      scrolling.removeEventListener("scroll", onScroll);
+    };
+  }, []);
+}
+
 // src/decided.ts
 var SHOWN = 1700;
 var LEAVING = 260;
@@ -2191,8 +2216,8 @@ function nameOf3(about4) {
   const version2 = about4.type === "approach" ? about4.version : "";
   return `${about4.type} ${work} ${about4.id} ${version2}`;
 }
-function keyOf4({ words, title: title8, about: about4 }) {
-  if (!about4) return `${words} ${title8}`;
+function keyOf4({ words, title: title9, about: about4 }) {
+  if (!about4) return `${words} ${title9}`;
   return `${words} ${nameOf3(about4)}`;
 }
 
@@ -2262,12 +2287,12 @@ var about = "fold_about";
 var text3 = "fold_text";
 
 // src/fold.tsx
-function Fold({ title: title8, blocks }) {
+function Fold({ title: title9, blocks }) {
   return (
     // The browser keeps it open, because nothing here sets `open`.
     /* @__PURE__ */ a3("details", { class: fold, children: [
       /* @__PURE__ */ a3("summary", { children: [
-        /* @__PURE__ */ a3("span", { class: title2, children: title8 }),
+        /* @__PURE__ */ a3("span", { class: title2, children: title9 }),
         /* @__PURE__ */ a3("span", { class: about, children: contentOf(blocks) })
       ] }),
       /* @__PURE__ */ a3("div", { class: text3, children: /* @__PURE__ */ a3(Markdown, { blocks }) })
@@ -2461,12 +2486,12 @@ function TaskSheet({ frame, project: project2, isGraph, isCurrent, task: task2, 
   const canRead = isCurrent && !isStopped && !!now2;
   const [{ details, problem: problem6, isNewer }, readAgain] = useDetails(project2.id, task2, canRead, [now2, overview]);
   const { entries, isLate } = useOutput(project2.id, details?.work ?? null, canRead && !!details?.is_running);
-  const title8 = _2(null);
+  const title9 = _2(null);
   const before = _2(task2);
   d2(() => {
     if (before.current === task2) return;
     before.current = task2;
-    const content3 = title8.current?.parentElement;
+    const content3 = title9.current?.parentElement;
     content3?.scrollTo(0, 0);
     content3?.focus({ preventScroll: true });
   }, [task2]);
@@ -2483,13 +2508,13 @@ function TaskSheet({ frame, project: project2, isGraph, isCurrent, task: task2, 
   ] });
   if (!item3) {
     return /* @__PURE__ */ a3(Sheet, { frame, icon: "needs_instructions", name: "Task", actions: actions2, children: [
-      /* @__PURE__ */ a3("h1", { ref: title8, children: /* @__PURE__ */ a3(TaskNumber, { task: task2 }) }),
+      /* @__PURE__ */ a3("h1", { ref: title9, children: /* @__PURE__ */ a3(TaskNumber, { task: task2 }) }),
       !notice5 && /* @__PURE__ */ a3("p", { class: COLORS.quiet, children: "The task is not here yet." })
     ] });
   }
   const [, StateIcon] = SIGNS[item3.icon];
   return /* @__PURE__ */ a3(Sheet, { frame, icon: item3.icon, name: "Task", actions: actions2, children: [
-    /* @__PURE__ */ a3("h1", { ref: title8, children: [
+    /* @__PURE__ */ a3("h1", { ref: title9, children: [
       /* @__PURE__ */ a3(TaskNumbers, { tasks: [task2] }),
       item3.title
     ] }),
@@ -3328,7 +3353,7 @@ var LOOKS = {
   rest: rest3,
   hold: hold2
 };
-function Box({ item: { icon: sign3, title: title8 }, icon: icon2, state: state6, task: task2, isSelected, isRelated }) {
+function Box({ item: { icon: sign3, title: title9 }, icon: icon2, state: state6, task: task2, isSelected, isRelated }) {
   const [look] = SIGNS[sign3];
   const relation = isSelected ? selected : isRelated ? related : "";
   return /* @__PURE__ */ a3(
@@ -3338,7 +3363,7 @@ function Box({ item: { icon: sign3, title: title8 }, icon: icon2, state: state6,
       type: "button",
       "data-task": task2,
       "data-look": look,
-      "aria-label": `${task2} ${title8}, ${state6}`,
+      "aria-label": `${task2} ${title9}, ${state6}`,
       "aria-pressed": isSelected,
       children: [
         /* @__PURE__ */ a3("span", { class: strip }),
@@ -3348,7 +3373,7 @@ function Box({ item: { icon: sign3, title: title8 }, icon: icon2, state: state6,
             /* @__PURE__ */ a3("span", { class: icon, children: /* @__PURE__ */ a3(Disc, { icon: sign3 }) }),
             /* @__PURE__ */ a3("span", { class: number2, children: /* @__PURE__ */ a3(TaskNumber, { task: task2 }) }),
             " ",
-            title8
+            title9
           ] }),
           /* @__PURE__ */ a3("span", { class: `${state2} ${colorOf(icon2)}`, children: state6 })
         ] })
@@ -3463,8 +3488,8 @@ function drawWays(canvas, graph, view, selected2, screen) {
         return placeOf(view, { x: x3 + part6, y: y3 + 0.5 });
       });
       const [first2, last] = [points[0], points.at(-1)];
-      const [low2, up] = [Math.max(first2.y, last.y), Math.min(first2.y, last.y)];
-      if (last.x < -length || first2.x > width + length || low2 < -length || up > height + length) continue;
+      const [low3, up] = [Math.max(first2.y, last.y), Math.min(first2.y, last.y)];
+      if (last.x < -length || first2.x > width + length || low3 < -length || up > height + length) continue;
       if (way.arrives) {
         arrows.moveTo(last.x, last.y);
         arrows.lineTo(last.x - length, last.y - half);
@@ -3736,6 +3761,42 @@ function showStop(map, about4) {
 function showTask(map, task2) {
   show(map, [...map.querySelectorAll(`[data-stop="${keyOfTask(task2)}"]`)]);
 }
+var BELOW_HEADING = 8;
+function coveredOf(map) {
+  const { scrollPaddingTop, scrollPaddingBottom } = getComputedStyle(map);
+  return { above: parseFloat(scrollPaddingTop) || 0, below: parseFloat(scrollPaddingBottom) || 0 };
+}
+var topOf = (section2) => section2.getBoundingClientRect().top + parseFloat(getComputedStyle(section2).paddingTop);
+function useStuck(map, sections) {
+  const update = _2(() => {
+  });
+  d2(() => {
+    const element = map.current;
+    let shown;
+    let height = 0;
+    update.current = () => {
+      const edge = element.getBoundingClientRect().top + coveredOf(element).above;
+      const all2 = [...element.querySelectorAll("section")];
+      const section2 = all2.filter((one) => topOf(one) < edge).at(-1);
+      const heading3 = section2?.querySelector("[data-heading]") ?? void 0;
+      const now2 = heading3 ? heading3.offsetHeight + BELOW_HEADING : 0;
+      const isLeaving = !!heading3 && section2.getBoundingClientRect().bottom < edge + heading3.offsetHeight - 1;
+      if (now2 !== height) element.style.setProperty("--stuck", `${now2}px`);
+      if (heading3 !== shown) shown?.removeAttribute("data-leaving");
+      heading3?.toggleAttribute("data-leaving", isLeaving);
+      [shown, height] = [heading3, now2];
+    };
+    const onChange = () => update.current();
+    element.addEventListener("scroll", onChange, { passive: true });
+    const observer = new ResizeObserver(onChange);
+    observer.observe(element);
+    return () => {
+      element.removeEventListener("scroll", onChange);
+      observer.disconnect();
+    };
+  }, []);
+  d2(() => update.current(), [sections]);
+}
 function show(map, shown) {
   for (const mark2 of marks) mark2.cancel();
   marks = [];
@@ -3745,10 +3806,12 @@ function show(map, shown) {
   const section2 = first2.closest("section");
   const heading3 = section2.querySelector("[data-heading]");
   const isHeading = first2 === heading3;
-  const top2 = isHeading ? section2.getBoundingClientRect().top + parseFloat(getComputedStyle(section2).paddingTop) : first2.getBoundingClientRect().top;
-  const covered = isHeading ? 0 : heading3.offsetHeight;
+  const top2 = isHeading ? topOf(section2) : first2.getBoundingClientRect().top;
+  const { above, below } = coveredOf(map);
+  const free2 = map.clientHeight - above - below;
+  const covered = isHeading ? 0 : heading3.offsetHeight + BELOW_HEADING;
   map.scrollTo({
-    top: map.scrollTop + top2 - map.getBoundingClientRect().top - Math.max(covered, (map.clientHeight - height) / 3),
+    top: map.scrollTop + top2 - map.getBoundingClientRect().top - above - Math.max(covered, (free2 - height) / 3),
     behavior: isCalm2() ? "auto" : "smooth"
   });
   const look = isCalm2() ? [{ opacity: 1 }, { opacity: 1 }] : [
@@ -3766,7 +3829,8 @@ function uncover(part6) {
   const section2 = part6.closest("section");
   const map = section2.parentElement.parentElement;
   const heading3 = section2.querySelector("[data-heading]");
-  const hidden = map.getBoundingClientRect().top + heading3.offsetHeight - part6.getBoundingClientRect().top;
+  const covered = coveredOf(map).above + heading3.offsetHeight + BELOW_HEADING;
+  const hidden = map.getBoundingClientRect().top + covered - part6.getBoundingClientRect().top;
   if (hidden > 0) map.scrollTop -= hidden;
 }
 var release = () => {
@@ -3849,12 +3913,12 @@ function PlanMap({ project: project2, agents: known2, sections, isCurrent, onSho
     ] }, work ?? "planner")) }),
     sections?.length === 0 && /* @__PURE__ */ a3("p", { class: `${none} ${COLORS.quiet}`, children: "There are no tasks yet." }),
     sections?.map((section2) => {
-      const { key: key2, title: title8, open: open3, finished, sketches, proposal } = section2;
+      const { key: key2, title: title9, open: open3, finished, sketches, proposal } = section2;
       const count4 = finished.length + open3.length;
       const sketched = (place5) => sketches.filter(({ after }) => after === place5).map((sketch2) => /* @__PURE__ */ a3(SketchStop, { sketch: sketch2, to: link4(sketch2.proposal) }, `${sketch2.proposal} ${sketch2.task}`));
       return /* @__PURE__ */ a3("section", { class: section, children: [
         proposal === null ? /* @__PURE__ */ a3("div", { class: heading2, "data-heading": true, children: /* @__PURE__ */ a3("div", { class: plate, children: [
-          /* @__PURE__ */ a3("h2", { class: milestone2, children: title8 }),
+          /* @__PURE__ */ a3("h2", { class: milestone2, children: title9 }),
           (count4 > 0 || sketches.length === 0) && /* @__PURE__ */ a3("span", { class: note2, children: [
             finished.length,
             " of ",
@@ -3862,7 +3926,7 @@ function PlanMap({ project: project2, agents: known2, sections, isCurrent, onSho
             " done"
           ] })
         ] }) }) : /* @__PURE__ */ a3("h2", { class: heading2, "data-heading": true, "data-proposal": proposal, children: /* @__PURE__ */ a3(PageLink, { class: `${plate} ${sketchedPlate}`, to: link4(proposal), children: [
-          /* @__PURE__ */ a3("span", { class: milestone2, children: title8 }),
+          /* @__PURE__ */ a3("span", { class: milestone2, children: title9 }),
           " ",
           /* @__PURE__ */ a3("span", { class: note2, children: NEW })
         ] }) }),
@@ -3903,15 +3967,15 @@ function Track({ look, isMoving }) {
 function StopDisc({ children }) {
   return /* @__PURE__ */ a3("span", { class: disc2, "data-disc": true, children });
 }
-function Title({ task: task2, title: title8, project: project2 }) {
+function Title({ task: task2, title: title9, project: project2 }) {
   const content3 = /* @__PURE__ */ a3($, { children: [
     task2 !== null && /* @__PURE__ */ a3(TaskNumbers, { tasks: [task2] }),
-    title8
+    title9
   ] });
   return /* @__PURE__ */ a3("p", { class: title5, children: project2 !== void 0 && task2 !== null ? /* @__PURE__ */ a3(PageLink, { class: whole2, to: { project: project2, task: task2 }, children: content3 }) : content3 });
 }
 function Stop({ project: project2, item: item3, agent: agent3, isCurrent, canShow, onShow }) {
-  const { icon: icon2, work, task: task2, title: title8, words } = item3;
+  const { icon: icon2, work, task: task2, title: title9, words } = item3;
   const stop4 = _2(null);
   const [look] = SIGNS[icon2];
   const isWorking = isCurrent && look === "working";
@@ -3929,7 +3993,7 @@ function Stop({ project: project2, item: item3, agent: agent3, isCurrent, canSho
         /* @__PURE__ */ a3(Track, { look, isMoving }),
         /* @__PURE__ */ a3("div", { class: body, children: [
           /* @__PURE__ */ a3(StopDisc, { children: /* @__PURE__ */ a3(Disc, { icon: icon2 }) }),
-          /* @__PURE__ */ a3(Title, { task: task2, title: title8, project: project2 }),
+          /* @__PURE__ */ a3(Title, { task: task2, title: title9, project: project2 }),
           agent3 && isFirst2 ? /* @__PURE__ */ a3($, { children: [
             /* @__PURE__ */ a3("p", { class: `${state3} ${colorOf(agent3.icon)}`, children: [
               /* @__PURE__ */ a3("span", { class: now, children: "NOW" }),
@@ -4014,6 +4078,7 @@ var title6 = "project_title";
 var state4 = "project_state";
 var notice4 = "project_notice";
 var tasks = "project_tasks";
+var low2 = "project_low";
 var stopped = "project_stopped";
 
 // src/plan.module.css
@@ -4164,14 +4229,14 @@ function Changes({ changes }) {
     )) })
   ] });
 }
-function ChangeCard({ change: { kind: kind3, task: task2, title: title8, details } }) {
+function ChangeCard({ change: { kind: kind3, task: task2, title: title9, details } }) {
   const [word2, color] = KINDS[kind3];
   return /* @__PURE__ */ a3("li", { class: `${change} ${color}`, children: [
     /* @__PURE__ */ a3("span", { class: sign, children: /* @__PURE__ */ a3(Disc, { icon: kind3 }) }),
     /* @__PURE__ */ a3("p", { class: kind2, children: word2 }),
     /* @__PURE__ */ a3("h3", { children: [
       /* @__PURE__ */ a3(TaskNumbers, { tasks: task2 === null ? [] : [task2] }),
-      title8
+      title9
     ] }),
     details.map((detail, index) => /* @__PURE__ */ a3(Detail, { kind: kind3, detail }, index)),
     kind3 === "changed" && details.length === 0 && /* @__PURE__ */ a3("p", { class: COLORS.quiet, children: "Something was taken out of it. Nothing is new." })
@@ -4181,10 +4246,10 @@ function Detail({ kind: kind3, detail }) {
   if (detail.type === "line") return /* @__PURE__ */ a3("p", { class: `can-select ${line}`, children: detail.text });
   const { name: name4, text: text7, old: old3 } = detail;
   const isNew = kind3 === "changed" && old3.length === 0;
-  const title8 = name4 ?? "Description";
+  const title9 = name4 ?? "Description";
   return /* @__PURE__ */ a3("div", { class: text5, children: [
-    name4 === null ? /* @__PURE__ */ a3(Markdown, { blocks: text7 }) : /* @__PURE__ */ a3(Fold, { title: old3.length > 0 ? `${title8}, changed` : isNew ? `${title8}, new` : title8, blocks: text7 }),
-    old3.length > 0 && /* @__PURE__ */ a3(Fold, { title: `${title8} until now`, blocks: old3 })
+    name4 === null ? /* @__PURE__ */ a3(Markdown, { blocks: text7 }) : /* @__PURE__ */ a3(Fold, { title: old3.length > 0 ? `${title9}, changed` : isNew ? `${title9}, new` : title9, blocks: text7 }),
+    old3.length > 0 && /* @__PURE__ */ a3(Fold, { title: `${title9} until now`, blocks: old3 })
   ] });
 }
 
@@ -4398,6 +4463,7 @@ function outboxOf(project2) {
 
 // src/planner.module.css
 var page6 = "planner_page";
+var title7 = "planner_title";
 var middle = "planner_middle";
 var list2 = "planner_list";
 var content2 = "planner_content";
@@ -4604,10 +4670,12 @@ function PlannerPage({ id, project: project2, conversation, questions: questions
   const told = A2(() => notIn(messages ?? [], outbox.told), [messages, outbox.told]);
   y2(() => outbox.settle(messages ?? []), [messages, outbox.told]);
   const page9 = _2(null);
+  const title9 = _2(null);
   const list4 = _2(null);
   const content3 = _2(null);
   const field2 = _2(null);
   useKeyboard(page9);
+  useCovered({ page: page9, list: list4, title: title9 });
   const [isAtEnd, toEnd] = useFollowing(list4, content3);
   const seen = _2(0);
   const last = messages?.at(-1);
@@ -4623,7 +4691,7 @@ function PlannerPage({ id, project: project2, conversation, questions: questions
   );
   const isEmpty2 = messages?.length === 0 && told.length === 0 && writing.length === 0;
   return /* @__PURE__ */ a3("main", { ref: page9, class: page6, children: [
-    /* @__PURE__ */ a3("header", { class: title6, children: [
+    /* @__PURE__ */ a3("header", { ref: title9, class: `${title6} ${title7}`, children: [
       /* @__PURE__ */ a3("h1", { children: "Planner" }),
       /* @__PURE__ */ a3("p", { class: `${state4} ${COLORS.quiet}`, children: project2 && status2[0] !== "quiet" ? nameOf(project2) : status2[1] }),
       project2 && (isStopped || project2.state === "paused") && /* @__PURE__ */ a3(RunButton, { project: project2, isCurrent }),
@@ -5588,13 +5656,13 @@ function Summary({ about: { why: why2, summary: summary2, results, told } }) {
     /* @__PURE__ */ a3(Markdown, { blocks: summary2 }),
     results.length > 0 && /* @__PURE__ */ a3("section", { class: part5, children: [
       /* @__PURE__ */ a3("h2", { children: "Tasks" }),
-      /* @__PURE__ */ a3("ul", { children: results.map(({ task: task2, title: title8, icon: icon2, words, reason }) => /* @__PURE__ */ a3("li", { class: result2, children: [
+      /* @__PURE__ */ a3("ul", { children: results.map(({ task: task2, title: title9, icon: icon2, words, reason }) => /* @__PURE__ */ a3("li", { class: result2, children: [
         /* @__PURE__ */ a3(Disc, { icon: icon2 }),
         /* @__PURE__ */ a3("div", { children: [
           /* @__PURE__ */ a3("h3", { children: [
             /* @__PURE__ */ a3(TaskNumber, { task: task2 }),
             " ",
-            title8
+            title9
           ] }),
           /* @__PURE__ */ a3("p", { class: "can-select", children: reason ? `${words}: ${reason}` : words })
         ] })
@@ -5649,14 +5717,19 @@ function ProjectPage({ id, isOpen, isShown, route, onCount, onPlanning, onNotPai
   const [cards2, decide2] = useDecided(overview?.needs ?? []);
   const count4 = isRunning && overview ? cards2.filter(({ result: result3 }) => !result3).length : void 0;
   y2(() => onCount(count4 === void 0 ? void 0 : { number: count4, isCurrent }), [count4, isCurrent]);
+  const page9 = _2(null);
+  const title9 = _2(null);
   const map = _2(null);
+  const low3 = _2(null);
+  useCovered({ page: page9, list: map, title: title9, low: low3 });
+  useStuck(map, heard.sections);
   const isPlanning = isCurrent && !!project2?.planning;
   y2(() => onPlanning(isPlanning), [isPlanning]);
   const { isPlanner, isGraph } = route;
   const [sheet2, frame] = useSheet(route, { project: id, isPlanner, isGraph }, now2);
   return /* @__PURE__ */ a3($, { children: [
-    /* @__PURE__ */ a3(Place, { isCurrent: isOpen && !isPlanner, children: /* @__PURE__ */ a3("main", { class: page5, children: [
-      /* @__PURE__ */ a3("header", { class: title6, children: [
+    /* @__PURE__ */ a3(Place, { isCurrent: isOpen && !isPlanner, children: /* @__PURE__ */ a3("main", { ref: page9, class: page5, children: [
+      /* @__PURE__ */ a3("header", { ref: title9, class: title6, children: [
         /* @__PURE__ */ a3("h1", { children: project2 ? nameOf(project2) : "Project" }),
         project2 && now2[0] !== "quiet" ? /* @__PURE__ */ a3("p", { class: `${state4} ${COLORS[STATES[project2.state][0]]}`, children: stateOf(project2) }) : /* @__PURE__ */ a3("p", { class: `${state4} ${COLORS.quiet}`, children: now2[1] }),
         project2 && /* @__PURE__ */ a3(RunButton, { project: project2, isCurrent }),
@@ -5675,7 +5748,7 @@ function ProjectPage({ id, isOpen, isShown, route, onCount, onPlanning, onNotPai
         isRunning && isEmpty(heard) && /* @__PURE__ */ a3(TasksShape, {})
       ] }),
       isRunning && /* @__PURE__ */ a3(GraphButton, { project: id, sections: heard.sections }),
-      /* @__PURE__ */ a3(
+      /* @__PURE__ */ a3("div", { ref: low3, class: low2, children: /* @__PURE__ */ a3(
         Tray,
         {
           project: id,
@@ -5684,7 +5757,7 @@ function ProjectPage({ id, isOpen, isShown, route, onCount, onPlanning, onNotPai
           isCurrent,
           onSwipe: ({ about: about4 }) => about4 && map.current && showStop(map.current, about4)
         }
-      )
+      ) })
     ] }) }),
     /* @__PURE__ */ a3(Place, { isCurrent: isOpen && !!isPlanner, children: /* @__PURE__ */ a3(PlannerPage, { ...{ id, project: project2, conversation }, questions: heard.questions, status: now2 }) }),
     project2 && /* @__PURE__ */ a3(GraphPage, { isOpen: !!isGraph, ...{ project: project2, heard, isCurrent }, status: now2 }),
@@ -5752,7 +5825,7 @@ function Content({ project: project2, heard, isCurrent, onShow }) {
 
 // src/projects.module.css
 var page7 = "projects_page";
-var title7 = "projects_title";
+var title8 = "projects_title";
 var line4 = "projects_line";
 var list3 = "projects_list";
 var project = "projects_project";
@@ -5769,10 +5842,13 @@ function Projects({ isShown, onList, onNotPaired }) {
   y2(() => {
     if (last?.type === "projects") onList(last.projects);
   }, [last]);
+  const page9 = _2(null);
+  const title9 = _2(null);
+  useCovered({ page: page9, list: page9, title: title9 });
   const now2 = status(connection, heard);
   const [kind3, text7] = now2;
-  return /* @__PURE__ */ a3("main", { class: page7, children: [
-    /* @__PURE__ */ a3("header", { class: title7, children: [
+  return /* @__PURE__ */ a3("main", { ref: page9, class: page7, children: [
+    /* @__PURE__ */ a3("header", { ref: title9, class: title8, children: [
       /* @__PURE__ */ a3("div", { class: line4, children: [
         /* @__PURE__ */ a3("h1", { children: "Projects" }),
         kind3 === "quiet" && /* @__PURE__ */ a3("p", { class: COLORS.quiet, children: text7 })
