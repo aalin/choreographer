@@ -1,11 +1,15 @@
 # The tests start many processes, so more workers would slow each other down.
-max_workers = 3
+max_workers = 1
 theme = "gruvbox-dark"
 
 [workspace]
 clone = ["target", "crates/choreographer-web/page/node_modules"]
 # Smaller build output, because every worktree has its own.
 env = { CARGO_INCREMENTAL = "0" }
+
+[generated]
+paths = ["crates/choreographer-web/page/dist", "crates/choreographer-web/page/src/types.ts"]
+command = "bin/build-web"
 
 [checks]
 commands = ["bin/check"]
