@@ -1,3 +1,4 @@
+import { CodeBlock } from "./code-block";
 import * as styles from "./markdown.module.css";
 import type { Block, Inline } from "./types";
 
@@ -17,8 +18,7 @@ function drawBlock(block: Block, key: number) {
       return <Heading key={key} class={styles.heading}>{block.content.map(drawInline)}</Heading>;
     }
     case "code":
-      // The keyboard can scroll it only with the focus.
-      return <pre key={key} class={styles.wide} tabIndex={0}><code>{block.text}</code></pre>;
+      return <CodeBlock key={key} text={block.text} />;
     case "quote":
       return <blockquote key={key} class={styles.quote}>{block.blocks.map(drawBlock)}</blockquote>;
     case "list": {

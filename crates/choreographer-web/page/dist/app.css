@@ -607,6 +607,62 @@ code {
   background: var(--raised);
 }
 
+/* src/code-block.module.css */
+.code_block_block {
+  margin: 0.65rem 0;
+}
+.code_block_box {
+  display: flex;
+  align-items: flex-start;
+  border-radius: 10px;
+  background: var(--raised);
+}
+.code_block_code {
+  min-width: 0;
+  flex: 1;
+  padding: 0.75rem;
+  overflow-x: auto;
+  overflow-wrap: normal;
+}
+.code_block_code code {
+  padding: 0;
+  background: none;
+  font-size: 0.875rem;
+  line-height: 1.5;
+}
+.code_block_copy {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 44px;
+  height: 44px;
+  border-radius: 10px;
+  color: var(--quiet);
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+}
+.code_block_copied {
+  color: var(--good-text);
+}
+.code_block_hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+.code_block_problem {
+  margin: 0.35rem 0 0;
+  color: var(--bad-text);
+  font-size: 0.875rem;
+}
+.code_block_problem:empty {
+  margin: 0;
+}
+
 /* src/markdown.module.css */
 .markdown_markdown > :first-child {
   margin-top: 0;
@@ -659,17 +715,6 @@ ol.markdown_list {
   margin: 0.65rem 0;
   overflow-x: auto;
   overflow-wrap: normal;
-}
-pre.markdown_wide {
-  padding: 0.75rem;
-  border-radius: 10px;
-  background: var(--raised);
-}
-pre.markdown_wide code {
-  padding: 0;
-  background: none;
-  font-size: 0.875rem;
-  line-height: 1.5;
 }
 .markdown_table {
   border-collapse: collapse;
