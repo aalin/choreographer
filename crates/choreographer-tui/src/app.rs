@@ -9,6 +9,7 @@ pub mod dragging;
 mod files;
 pub mod finding;
 pub mod finished;
+mod fresh;
 pub mod graph;
 pub mod help;
 pub mod ideas;
@@ -219,6 +220,8 @@ pub enum Confirm {
     Dismiss(QuestionId),
     /// Leave the review and lose its comments.
     LeaveReview(AssignmentId),
+    /// Let the planner go on in a new session.
+    StartFresh,
     /// Open a link whose text does not say where it leads.
     Open(Address),
     /// Close an idea without tasks.
@@ -949,6 +952,7 @@ impl App {
             KeyCode::Char('G') => self.talk().show_newest(),
             KeyCode::Char('m') => self.open_form(Purpose::Message),
             KeyCode::Char('n') => self.open_form(Purpose::Title),
+            KeyCode::Char('N') => self.ask_fresh_start(),
             KeyCode::Enter | KeyCode::Char(' ') if self.focused_line().is_some() => {
                 self.toggle_line();
             }
@@ -1139,6 +1143,7 @@ impl App {
                 self.chosen = Some(View::Output);
                 Vec::new()
             }
+            Confirm::StartFresh => self.start_fresh(),
             Confirm::Open(address) => vec![Action::Open(address)],
             Confirm::CloseIdea(idea) => self.send(|path| Command::CloseIdea { path, idea }),
             Confirm::DismissInIdea(idea, question) => {
@@ -3086,6 +3091,7 @@ pub mod tests {
             all_busy: false,
             planning: false,
             planner_model: None,
+            planner_session: None,
             usage: ProjectUsage::default(),
             problem: None,
             mistakes: Vec::new(),

@@ -26,7 +26,7 @@ use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
 
 /// Increase this whenever a message changes in a way that older programs cannot read.
-pub const PROTOCOL: u32 = 35;
+pub const PROTOCOL: u32 = 36;
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Hello {
@@ -184,6 +184,11 @@ pub enum Command {
         text: String,
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         images: Vec<NewImage>,
+    },
+    /// Let the planner write notes and go on with them in a new session, after its current turn if it
+    /// has one. This fails if there is nothing to do, or if the planner cannot work now.
+    StartFresh {
+        path: PathBuf,
     },
     /// Ask the planner to propose a task that writes instructions for agents. This ends the hint
     /// that there are none.

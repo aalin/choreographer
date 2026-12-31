@@ -627,6 +627,12 @@ const KEYS: [(&str, &[(&str, &str)]); 14] = [
                 "go to the first new message, or to the end. The button below the messages does \
                  the same, and is there while you read further up",
             ),
+            (
+                "N",
+                "start fresh, after a question: the planner writes short notes and goes on with \
+                 them, which costs less than a long session. Good before a long break. The \
+                 conversation stays visible",
+            ),
         ],
     ),
     (

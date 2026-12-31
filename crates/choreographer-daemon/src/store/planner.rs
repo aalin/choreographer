@@ -57,6 +57,16 @@ impl Store {
         Ok(message)
     }
 
+    /// Adds a message about an event for the user. The planner is not woken for it.
+    pub fn note(&mut self, project: ProjectId, text: &str) -> Result<ChatMessage> {
+        let transaction = self.db.transaction()?;
+        let message = add(&transaction, project, Speaker::Event, text)?;
+        let sql = "UPDATE messages SET delivered = 1 WHERE id = ?1";
+        transaction.execute(sql, [message.id])?;
+        transaction.commit()?;
+        Ok(message)
+    }
+
     /// Adds a message of the user with images.
     pub fn tell(
         &mut self,

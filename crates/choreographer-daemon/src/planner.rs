@@ -1,7 +1,7 @@
 //! Turns of the planner. The daemon wakes it when somebody wrote to it, when something happened
 //! to the work, or when a task can start but has no specification.
 
-use crate::agent::{Reader, Role};
+use crate::agent::{Agent, Reader, Role};
 use crate::config::{ProjectConfig, Workspace};
 use crate::decisions;
 use crate::history;
@@ -175,6 +175,9 @@ impl State {
             {
                 continue;
             }
+            if let Some(job) = self.start_fresh(&project, planner.session.as_deref())? {
+                return Ok(Some(job));
+            }
             let unread = self.store.unread(id)?;
             let wanted = self.wanted_specifications(id, view.max_workers)?;
             let mut asked = Vec::new();
@@ -308,7 +311,8 @@ impl State {
         Ok(config)
     }
 
-    /// Prepares the turn for the handover if a turn has completed and the session is too large.
+    /// Prepares the turn for the handover if a turn has completed and the session is too large, or
+    /// if the user has asked for it.
     /// It belongs to that turn, so it also follows if the project was paused meanwhile.
     fn start_handover(&mut self, job: &PlannerJob, end: &RunEnd) -> Result<Option<PlannerJob>> {
         let id = job.context.project;
@@ -319,12 +323,43 @@ impl State {
         let Some(planner) = self.store.planner(id)? else {
             return Ok(None);
         };
-        if planner.session.is_none() || planner.context.is_none_or(|size| size <= MAX_CONTEXT) {
+        let is_large = planner.context.is_some_and(|size| size > MAX_CONTEXT);
+        let is_wanted = is_large || self.fresh_starts.contains(&id);
+        let Some(session) = planner.session.filter(|_| is_wanted) else {
             return Ok(None);
-        }
+        };
+        let (config, agent) = (job.context.config.clone(), job.context.agent.clone());
+        self.hand_over(&project, session, config, agent).map(Some)
+    }
+
+    /// Prepares the turn for the handover without a turn before it.
+    pub(crate) fn hand_over_idle(
+        &mut self,
+        project: &StoredProject,
+        session: Option<&str>,
+    ) -> Result<Option<PlannerJob>> {
+        let agent = self.global.config.agent(Role::Planner, None);
+        let owner = Owner::Planner(project.id);
+        let is_forgotten = self.store.forget_other_session(owner, agent.provider)?;
+        let Some(session) = session.filter(|_| !is_forgotten) else {
+            return Ok(None);
+        };
+        let config = self.config_for_reading(project)?;
+        self.hand_over(project, session.into(), config, agent)
+            .map(Some)
+    }
+
+    fn hand_over(
+        &mut self,
+        project: &StoredProject,
+        session: String,
+        config: ProjectConfig,
+        agent: Agent,
+    ) -> Result<PlannerJob> {
+        let id = project.id;
         let run = self.store.start_handover(id)?;
         let token = uuid::Uuid::new_v4().to_string();
-        let owner = job.context.owner;
+        let owner = Owner::Planner(id);
         let mut active = Active::new(run, id, None, token.clone());
         active.handover = Some(String::new());
         active.writing.does(Some(HANDS_OVER.into()), now());
@@ -335,7 +370,7 @@ impl State {
         if let Some(now) = doing {
             self.publish(id, Event::PlannerNow { now });
         }
-        Ok(Some(PlannerJob {
+        Ok(PlannerJob {
             context: Context {
                 reader: Mutex::new(Reader::new(run.0).with_whole_messages()),
                 owner,
@@ -343,9 +378,9 @@ impl State {
                 role: Role::Planner,
                 run,
                 project: id,
-                path: job.context.path.clone(),
-                config: job.context.config.clone(),
-                agent: job.context.agent.clone(),
+                path: project.path.clone(),
+                config,
+                agent,
                 mark: mark(&self.paths, run),
                 token,
                 images: Attached {
@@ -353,11 +388,11 @@ impl State {
                     ..Attached::new(&self.paths, id, &[])
                 },
             },
-            session: planner.session,
+            session: Some(session),
             prompt: HANDOVER.into(),
             last: None,
             is_handover: true,
-        }))
+        })
     }
 
     /// Keeps the handover, so that the next turn starts a new session with it. If there is none,
@@ -376,6 +411,7 @@ impl State {
         }
         self.store
             .end_handover(run, project, end, handover.as_deref(), cost)?;
+        self.fresh_start_ended(project, handover.is_some())?;
         self.announce(project)
     }
 
@@ -429,6 +465,10 @@ impl State {
             warn!(%error, project = project.0, "could not start the handover of the planner");
             None
         });
+        // After a crash, the planner is tried again, and a fresh start follows before that.
+        if handover.is_none() && (*end != RunEnd::Crashed || ended.stuck) {
+            self.fresh_start_ended(project, false)?;
+        }
         self.announce(project)?;
         Ok(handover)
     }
@@ -961,8 +1001,9 @@ fn only_planner(author: Author, refusal: &str) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::server::tests::state;
+    use crate::server::tests::{connect, state};
     use choreographer_core::assignment::Outcome;
+    use choreographer_core::fresh::{FAILED, FreshStart, NOTHING_TO_DO, STARTED};
     use choreographer_core::protocol::WorkerCall;
     use choreographer_core::usage::RunKind;
     use std::path::Path;
@@ -1052,6 +1093,64 @@ mod tests {
         .map(|text| next.prompt.find(text).expect(text));
         assert!(places.is_sorted(), "{}", next.prompt);
         assert_eq!(next.prompt.matches("And bread").count(), 1);
+    }
+
+    #[test]
+    fn an_idle_planner_starts_fresh_at_once_whatever_its_size() {
+        let temp = tempfile::tempdir().unwrap();
+        let mut planner = Planner::new(temp.path());
+        let ask = |planner: &mut Planner| planner.state.ask_fresh_start(temp.path());
+        assert_eq!(ask(&mut planner).unwrap_err().0, NOTHING_TO_DO);
+        let _client = connect(&mut planner.state, planner.project);
+        planner.say(Speaker::User, "Hello");
+        assert!(planner.turn(Some(5_000)).is_none());
+
+        let id = planner.project;
+        planner.state.store.set_intent(id, Intent::Pause).unwrap();
+        let refused = ask(&mut planner).unwrap_err().0;
+        assert!(refused.ends_with("the project is paused"), "{refused}");
+        planner.state.store.set_intent(id, Intent::Run).unwrap();
+
+        for (text, session, expected) in [("", Some("s"), FAILED), ("Notes", None, STARTED)] {
+            ask(&mut planner).unwrap();
+            let job = planner.state.start_planner(&planner.paths).unwrap();
+            let job = job.unwrap();
+            assert_eq!((job.prompt.as_str(), job.is_handover), (HANDOVER, true));
+            let known = planner.state.planner_session(id).unwrap().unwrap();
+            assert_eq!(known.fresh_start, Some(FreshStart::Runs));
+            planner.hand_over(&job, &RunEnd::Incomplete, text);
+            assert_eq!(planner.planner().session.as_deref(), session);
+            let chat = planner.state.store.chat(id, 1).unwrap();
+            assert_eq!(chat[0].text, expected);
+            // The line is only for the user, so no turn follows.
+            assert!(
+                planner
+                    .state
+                    .start_planner(&planner.paths)
+                    .unwrap()
+                    .is_none()
+            );
+        }
+        assert_eq!(ask(&mut planner).unwrap_err().0, NOTHING_TO_DO);
+    }
+
+    #[test]
+    fn a_busy_planner_starts_fresh_once_after_its_turn() {
+        let temp = tempfile::tempdir().unwrap();
+        let mut planner = Planner::new(temp.path());
+        planner.say(Speaker::User, "Hello");
+        assert!(planner.turn(Some(5_000)).is_none());
+        let _running = planner.start();
+        for _ in 0..2 {
+            planner.state.ask_fresh_start(temp.path()).unwrap();
+        }
+        let known = planner.state.planner_session(planner.project).unwrap();
+        assert_eq!(known.unwrap().fresh_start, Some(FreshStart::Waits));
+        // Ends this turn, because there is only one at a time.
+        let job = planner.turn(Some(6_000)).unwrap();
+        assert!(job.is_handover);
+        planner.hand_over(&job, &RunEnd::Incomplete, "Notes");
+        assert!(planner.turn(Some(5_000)).is_none(), "it runs once");
     }
 
     #[test]
