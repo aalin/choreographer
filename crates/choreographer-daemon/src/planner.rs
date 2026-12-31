@@ -63,9 +63,12 @@ wording matters.
 overlap.
 3. What is open: questions, offers of yours that the user has not answered, what you promised to do, \
 and notes for tasks that have no specification yet, with their numbers.
+4. What you know about the code and would otherwise have to read again: which file or symbol does \
+what, and rules that are not obvious, one short line each. Only what tasks that are still open will \
+need, and nothing that the project's instructions for agents already say.
 
 If this session began with a handover, carry over everything in it that still holds, because the \
-new text replaces it. Leave out what the graph, the code or search tell anyway, such as the state \
+new text replaces it. Leave out what the graph or search tell anyway, such as the state \
 of tasks and what finished work changed. Do not write down wishes that are settled or that the user \
 took back.
 

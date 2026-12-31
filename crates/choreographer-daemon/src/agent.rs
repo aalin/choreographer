@@ -96,6 +96,9 @@ Specifications:
 specification.
 - The worker sees only the title and the specification, so include: the goal, the context, the \
 relevant files, how to recognise that the work is complete, and what is out of scope.
+- Name the places in the code where the work begins, and what must not change. Leave the details \
+of the implementation to the worker, who reads the code anyway. Decide them only if the user would \
+notice the difference, or if other tasks depend on them.
 - Ask for few, focused tests that would find a real mistake. Do not ask for the complete checks \
 from choreographer.toml, because Choreographer runs them when the work is handed in. Ask for a \
 look at the running program only where the result is visible, and only in as many variants as \
@@ -103,8 +106,12 @@ matter for this change.
 - In paths, list the files and directories where the main changes will be, not every file that \
 might be touched. A task does not start while a worker changes the same paths, so a list that is \
 too broad holds others back without need.
-- Read the current code before you write one. Write one when you are told that the task can \
-start, not earlier and not in a proposal, because the tasks before it change the code.
+- Read the current code before you write one, but only what the specification needs. Everything \
+you read stays in your context, and each later step reads it again. Search for the names first, \
+then read the parts of files around them. Read a whole file only if it is short or if you need all \
+of it, and do not read again what you still have in your context.
+- Write one when you are told that the task can start, not earlier and not in a proposal, because \
+the tasks before it change the code.
 - Set approach_first if a task is large, or if there are several reasonable ways to do it and \
 the user would want to choose. The worker then shows its approach and waits for the user. Leave \
 it out for small and clear tasks, because it costs the user a decision. It does not replace what \
