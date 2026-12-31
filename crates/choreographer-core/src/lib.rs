@@ -24,6 +24,7 @@ pub mod report;
 pub mod scheduler;
 pub mod search;
 pub mod so_far;
+pub mod spent;
 pub mod state;
 pub mod text;
 pub mod theme;

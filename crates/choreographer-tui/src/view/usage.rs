@@ -1,5 +1,5 @@
-//! The view of the tokens and dollars that were used, with its charts. `usage.rs` calculates what
-//! they show.
+//! The view of the tokens and dollars that were used, with its charts. The core's `spent.rs`
+//! calculates what they show.
 //!
 //! Charts are drawn with block characters. The widgets of ratatui have no stacked columns, and do
 //! not say where a click hits a column. Each part has a filling of its own, so that the charts can
@@ -14,11 +14,14 @@ use crate::app::scrollbars::Scrolled;
 use crate::app::usage::Spot;
 use crate::mouse::{Area, Target};
 use crate::theme::{self, Color};
-use crate::usage::{
-    self, By, Column, KINDS, Measure, Of, Period, Row, Shape, Sum, Tile, Used, bar, exact, map,
-    percents, short, total,
-};
+use crate::usage::{Shape, Tile, bar, map};
 use choreographer_core::graph::listed;
+use choreographer_core::spent::words::{
+    self, DOLLARS, NAMES, at_least, counted, counted_steps, steps, task_count,
+};
+use choreographer_core::spent::{
+    self, By, Column, KINDS, Measure, Of, Period, Row, Sum, Used, percents, short, total,
+};
 use choreographer_core::usage::Purpose;
 use jiff::Timestamp;
 use ratatui::Frame;
@@ -27,13 +30,10 @@ use ratatui::layout::Rect;
 use ratatui::style::{Style, Stylize};
 use ratatui::text::{Line, Span};
 
-/// New context, output and cached: the fillings, colors and names.
+/// New context, output and cached: the fillings and colors.
 const FILLINGS: [&str; 3] = ["\u{2588}", "\u{2593}", "\u{2591}"];
 const TOKENS: [Color; 3] = [theme::NEW_CONTEXT, theme::OUTPUT, theme::CACHED];
-const NAMES: [&str; 3] = ["new context", "output", "cached"];
-/// What dollars are, because they look like a bill.
-const DOLLARS: &str = "List prices reported by Claude. With a subscription, this is not your bill.";
-/// The same for the kinds of work.
+/// The fillings of the kinds of work.
 const KIND_FILLINGS: [&str; 4] = ["\u{2588}", "\u{2593}", "\u{2592}", "\u{2591}"];
 /// The ends of bars, in eighths of a cell.
 const LYING: [&str; 7] = [
@@ -228,38 +228,6 @@ fn draw_title(frame: &mut Frame<'_>, app: &App, line: Rect) {
     }
 }
 
-/// A number that can be too low, or is not known at all.
-fn at_least(number: u64, sum: Sum, measure: Measure) -> String {
-    match (measure.is_nothing(number), sum.is_minimum(measure)) {
-        (true, true) if sum.unclear(measure) == 0 => "running".into(),
-        (true, true) => "unknown".into(),
-        (false, true) => format!("\u{2265} {}", measure.short(number)),
-        (_, false) => measure.short(number),
-    }
-}
-
-fn steps(sum: Sum) -> String {
-    match (sum.steps, sum.has_minimum_steps()) {
-        (0, true) => "?".into(),
-        (steps, true) => format!("\u{2265} {}", exact(steps)),
-        (steps, false) => exact(steps),
-    }
-}
-
-fn counted(count: usize, what: &str) -> String {
-    let plural = if count == 1 { "" } else { "s" };
-    format!("{} {what}{plural}", exact(count as u64))
-}
-
-fn counted_steps(sum: Sum) -> String {
-    let plural = if (sum.steps, sum.has_minimum_steps()) == (1, false) {
-        ""
-    } else {
-        "s"
-    };
-    format!("{} step{plural}", steps(sum))
-}
-
 /// The numbers with their names: the three kinds of tokens, or the cost.
 fn amounts(sum: Sum, measure: Measure) -> Vec<(u64, &'static str)> {
     match measure {
@@ -299,44 +267,11 @@ fn draw_sum(frame: &mut Frame<'_>, sum: Sum, measure: Measure, line: Rect) {
     frame.render_widget(Line::from(spans), line);
 }
 
-/// What the numbers leave out, in at most two sentences.
 fn notes(app: &App, sum: Sum) -> Vec<String> {
-    let mut notes = Vec::new();
-    let mut runs = Vec::new();
-    let measure = app.spent.measure();
-    let unclear = sum.unclear(measure);
-    if unclear > 0 {
-        let verb = if unclear == 1 { "has" } else { "have" };
-        let runs_of = counted(unclear, "run");
-        let what = match measure {
-            Measure::Dollars => "no known cost",
-            Measure::Tokens | Measure::WithCached => "incomplete or unknown numbers",
-        };
-        runs.push(format!("{runs_of} {verb} {what}"));
-    }
-    if sum.running > 0 {
-        let verb = if sum.running == 1 { "goes" } else { "go" };
-        runs.push(format!("{} {verb} on", counted(sum.running, "run")));
-    }
-    if sum.unclear_steps > 0 {
-        let runs_of = counted(sum.unclear_steps, "run");
-        runs.push(format!("the steps of {runs_of} are unknown"));
-    }
-    if !runs.is_empty() {
-        notes.push(format!("\u{2265} at least: {}", runs.join(", ")));
-    }
-    let numbers = app.spent.numbers.as_ref();
-    let left_out = numbers.map_or(0, |numbers| numbers.left_out);
-    if left_out > 0 && app.spent.period == Period::All {
-        let runs = counted(left_out, "older run");
-        notes.push(format!(
-            "{runs} are not included, because there are too many"
-        ));
-    }
-    if app.spent.problem.is_some() {
-        notes.push("The newest numbers cannot be read, so these are older".into());
-    }
-    notes
+    let spent = &app.spent;
+    let is_old = spent.problem.is_some();
+    let numbers = spent.numbers.as_ref();
+    words::notes(sum, spent.measure(), spent.period, numbers, is_old)
 }
 
 fn draw_notes(frame: &mut Frame<'_>, notes: Vec<String>, rows: &mut Rows) {
@@ -443,7 +378,7 @@ fn draw_chart(frame: &mut Frame<'_>, app: &App, used: &[&Used], grown: f32, area
         width: area.width - AXIS,
         height: area.height - 2,
     };
-    let columns = usage::columns(
+    let columns = spent::columns(
         used,
         app.spent.period,
         app.today(),
@@ -586,7 +521,7 @@ fn draw_kinds(frame: &mut Frame<'_>, app: &App, used: &[&Used], grown: f32, area
         return;
     }
     let measure = app.spent.measure();
-    let sums = usage::kinds(used);
+    let sums = spent::kinds(used);
     let sizes = sums.map(|sum| sum.size(measure));
     let all = sizes.into_iter().fold(0, u64::saturating_add);
     let name = "By kind   ";
@@ -634,30 +569,8 @@ fn draw_kinds(frame: &mut Frame<'_>, app: &App, used: &[&Used], grown: f32, area
     );
 }
 
-/// The numbers of the tasks, such as "#5, #6", and a title.
 fn names(app: &App, of: &Of) -> (String, String) {
-    let title = match of {
-        Of::Planner => "Planner".into(),
-        Of::Other => "Other work, such as commits of the main branch".into(),
-        Of::Several => "Groups with tasks of several milestones".into(),
-        Of::Milestone(None) => "No milestone".into(),
-        Of::Milestone(Some(id)) => {
-            let mut milestones = app.plan.graph.milestones.iter();
-            let milestone = milestones.find(|milestone| milestone.id == *id);
-            milestone.map_or_else(String::new, |milestone| milestone.title.clone())
-        }
-        Of::Tasks(tasks) => {
-            let numbers: Vec<_> = tasks.iter().map(|task| format!("#{}", task.0)).collect();
-            let numbers_of = app.spent.numbers.as_ref();
-            let titles = tasks.iter().filter_map(|task| {
-                let now = app.plan.graph.task(*task).map(|task| &task.title);
-                now.or_else(|| numbers_of?.titles.get(task))
-            });
-            let titles: Vec<_> = titles.map(String::as_str).collect();
-            return (numbers.join(", "), titles.join("; "));
-        }
-    };
-    (String::new(), title)
+    words::names(of, &app.plan.graph, app.spent.numbers.as_ref())
 }
 
 /// The numbers and the title in exactly `width` columns.
@@ -729,7 +642,7 @@ fn draw_list(frame: &mut Frame<'_>, app: &App, rows: &[Row], grown: f32, area: R
             spans.push(format!("{runs:>10} ").fg(theme::SECONDARY));
         }
         if has_tasks {
-            spans.push(format!("{:>13} ", task_count(app, row)).fg(theme::SECONDARY));
+            spans.push(format!("{:>13} ", task_count(row, &app.plan.graph)).fg(theme::SECONDARY));
         }
         if has_steps {
             spans.push(format!("{:>15}", counted_steps(row.sum)).fg(theme::SECONDARY));
@@ -741,19 +654,6 @@ fn draw_list(frame: &mut Frame<'_>, app: &App, rows: &[Row], grown: f32, area: R
     }
     let lines = [first, visible, count];
     draw_scrollbar(frame, &app.hits, Scrolled::Usage, area, lines);
-}
-
-/// How many tasks of a milestone have used tokens.
-fn task_count(app: &App, row: &Row) -> String {
-    match row.of {
-        Of::Milestone(Some(id)) => {
-            let tasks = app.plan.graph.tasks.iter();
-            let all = tasks.filter(|task| task.milestone == Some(id)).count();
-            format!("{} of {}", row.tasks, counted(all, "task"))
-        }
-        Of::Milestone(None) | Of::Several => counted(row.tasks, "task"),
-        _ => String::new(),
-    }
 }
 
 /// The edge of a rectangle and what is behind its text. A task keeps its color in every period.

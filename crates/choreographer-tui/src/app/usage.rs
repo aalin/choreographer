@@ -2,9 +2,10 @@
 
 use super::{Action, App, PAGE, Selection, scroll};
 use crate::usage::context::Context;
-use crate::usage::{By, Of, Period, Row, Shape, Used, map, rows};
+use crate::usage::{Shape, map};
 use choreographer_core::graph::TaskId;
 use choreographer_core::protocol::Command;
+use choreographer_core::spent::{self, By, Of, Period, Row, Used};
 use choreographer_core::usage::{ContextOf, SessionContext};
 use jiff::Timestamp;
 use jiff::civil::Date;
@@ -112,21 +113,14 @@ impl App {
 
     /// The rows of the list now.
     pub fn used_rows(&self, used: &[&Used]) -> Vec<Row> {
-        let (graph, measure) = (&self.plan.graph, self.spent.measure());
-        if let Some(within) = &self.spent.within {
-            return self.used_tasks(used, within);
-        }
-        rows(used, measure, |of| match self.spent.by {
-            By::Tasks => of.clone(),
-            By::Milestones => of.milestone(graph),
-        })
+        let (graph, spent) = (&self.plan.graph, &self.spent);
+        let within = spent.within.as_ref();
+        spent::used_rows(used, graph, spent.measure(), spent.by, within)
     }
 
     /// The rows of the tasks in a milestone.
     pub fn used_tasks(&self, used: &[&Used], within: &Of) -> Vec<Row> {
-        let used = used.iter().copied();
-        let used = used.filter(|one| one.of.milestone(&self.plan.graph) == *within);
-        rows(&used.collect::<Vec<_>>(), self.spent.measure(), Of::clone)
+        spent::used_tasks(used, &self.plan.graph, self.spent.measure(), within)
     }
 
     /// The task that the details of the view are about, if it can be opened.

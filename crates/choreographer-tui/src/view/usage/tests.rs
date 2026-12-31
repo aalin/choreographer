@@ -1,10 +1,11 @@
 use crate::animation::Animations;
 use crate::app::tests::{NOW, press};
 use crate::app::usage::tests::{sample, showing};
+use crate::usage::Shape;
 use crate::usage::tests::{costing, incomplete, run, unknown};
-use crate::usage::{By, Of, Period, Shape};
 use crate::view::tests::{button, click_at, sized};
 use choreographer_core::graph::TaskId;
+use choreographer_core::spent::{By, Of, Period};
 use std::time::{Duration, Instant};
 
 fn has(shown: &str, texts: &[&str]) {
