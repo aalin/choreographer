@@ -102,16 +102,16 @@ cargo fmt --all
 - `bin/try-web FILE` follows steps on the web page in Chrome, with pictures. See `--help`. Use no pipe or heredoc.
 - Never touch the user's daemon or data: run `choreographer` only with a `CHOREOGRAPHER_HOME` of your own.
 - Create no other build directories.
-- Put temporary files into your own `mktemp -d`: sessions share the directory.
+- Put temporary files into your own `mktemp -d`: sessions share `$TMPDIR`. Delete only there, by the full path that it printed, never through `$TMPDIR`: outside the sandbox, that is the user's directory.
 
 ## Documents (search them)
 
 - `docs/architecture.md`: terms, and why things are as they are.
 - `docs/quirks.md`: surprises with agents, processes, git, terminals, Chrome and tests. Read it before such work.
-- `docs/mcp.md`: setup, tools and limits of connected agents.
-- `docs/lessons-risks-questions.md`: known risks and open questions, for decisions about the product.
-- `docs/decisions/`: experiments with Claude Code (0001), Codex (0002), stopping agents (0003), worktrees with build output (0004), and weave and sem (0005).
-- `README.md`: how the program is used, for changes that the user sees.
+- `docs/mcp.md`: connected agents.
+- `docs/lessons-risks-questions.md`: known risks and open questions.
+- `docs/decisions/`: experiments, such as stopping agents (0003) and worktrees with build output (0004).
+- `README.md`: how the program is used.
 
 ## Keep this file up to date
 
