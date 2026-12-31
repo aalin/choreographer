@@ -5,16 +5,19 @@ use crate::chat::{self, Chat};
 use crate::daemon;
 use crate::details;
 use crate::graph;
-use crate::messages::{Arrangement, Need, TaskDetails, ToPage, Waiting};
+use crate::messages::{Arrangement, Need, Spent, TaskDetails, ToPage, Waiting};
 use crate::news::Heard;
 use crate::overview::{Kept, Shown};
 use crate::theme::Settings;
+use crate::usage;
 use choreographer_client::{Client, Paths};
 use choreographer_core::assignment::AssignmentId;
 use choreographer_core::graph::{ProposalId, TaskId};
 use choreographer_core::image::ImageId;
 use choreographer_core::project::{Project, ProjectId, ProjectState};
 use choreographer_core::protocol::{Command, Event, Reply, ServerMessage};
+use choreographer_core::usage::Spending;
+use jiff::Zoned;
 use std::borrow::Cow;
 use std::collections::BTreeMap;
 use std::convert::Infallible;
@@ -206,6 +209,16 @@ impl OpenProject {
     pub fn graph(&self, finished: bool) -> Option<Arrangement> {
         let kept = self.kept.lock().unwrap();
         Some(graph::arrange(kept.as_ref()?.known().plan, finished))
+    }
+
+    /// Nothing if the project is not open.
+    pub fn spent(&self, spending: Spending, now: &Zoned) -> Option<Spent> {
+        let kept = self.kept.lock().unwrap();
+        Some(usage::spent(
+            spending,
+            &kept.as_ref()?.known().plan.graph,
+            now,
+        ))
     }
 
     /// The file of an image in the conversation. Nothing if it is not there, or the project is not

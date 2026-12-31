@@ -350,6 +350,7 @@ dependencies = [
  "choreographer-core",
  "choreographer-syntax",
  "getrandom 0.4.4",
+ "jiff",
  "pulldown-cmark",
  "qrcode",
  "ring",

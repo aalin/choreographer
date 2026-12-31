@@ -27,6 +27,7 @@ import { showStop, showTask } from "./stops";
 import { tidy } from "./tidy";
 import { Tray } from "./tray";
 import type { Project, ProjectId, TaskId } from "./types";
+import { Graphs } from "./usage";
 import { ImageViewer, UnsentViewer } from "./viewer";
 import { ViewSwitch } from "./views";
 
@@ -142,7 +143,9 @@ export function ProjectPage({ id, isOpen, isShown, route, onCount, onPlanning, o
         <UnsentViewer key={sheet.unsent} frame={frame} project={id} image={sheet.unsent} />
       )}
       {project && sheet?.usage && (
-        <UsageSheet key="usage" {...{ frame, isCurrent }} windows={limits} isStopped={!isRunning} />
+        <UsageSheet key="usage" {...{ frame, isCurrent }} windows={limits} isStopped={!isRunning}>
+          <Graphs {...{ project, isCurrent }} place={{ project: id, isPlanner, view }} sections={heard.sections} />
+        </UsageSheet>
       )}
       {project && sheet?.question && (
         <QuestionSheet

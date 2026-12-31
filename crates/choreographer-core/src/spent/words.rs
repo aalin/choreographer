@@ -1,6 +1,6 @@
 //! The words for what was spent, and for what is not known about it.
 
-use super::{Measure, Numbers, Of, Period, Row, Sum, exact};
+use super::{Measure, Numbers, Of, Period, Row, Sum, exact, percents};
 use crate::graph::Graph;
 
 /// New context, output and cached.
@@ -17,6 +17,41 @@ pub fn at_least(number: u64, sum: Sum, measure: Measure) -> String {
         (false, true) => format!("\u{2265} {}", measure.short(number)),
         (_, false) => measure.short(number),
     }
+}
+
+/// The numbers with their names: the three kinds of tokens, or the cost.
+pub fn amounts(sum: Sum, measure: Measure) -> Vec<(u64, &'static str)> {
+    match measure {
+        Measure::Dollars => vec![(sum.micro_usd, "at list prices")],
+        Measure::Tokens | Measure::WithCached => [sum.new, sum.output, sum.cached]
+            .into_iter()
+            .zip(NAMES)
+            .collect(),
+    }
+}
+
+/// The same with all digits, such as "326,104 new context, 20,000 output, 0 cached".
+pub fn exact_amounts(sum: Sum, measure: Measure) -> String {
+    let numbers = amounts(sum, measure).into_iter().map(|(number, name)| {
+        let number = match (measure.is_nothing(number), sum.is_minimum(measure)) {
+            (true, true) => "unknown".into(),
+            (false, true) => format!("\u{2265} {}", measure.exact(number)),
+            (_, false) => measure.exact(number),
+        };
+        format!("{number} {name}")
+    });
+    numbers.collect::<Vec<_>>().join(", ")
+}
+
+/// What part of all each of these has, such as "40%".
+pub fn shares<const N: usize>(sums: [Sum; N], measure: Measure) -> [String; N] {
+    let sizes = sums.map(|sum| sum.size(measure));
+    let percents = percents(sizes);
+    std::array::from_fn(|index| match (sizes[index], percents[index]) {
+        (0, _) if sums[index].is_minimum(measure) => "unknown".into(),
+        (1.., 0) => "<1%".into(),
+        (_, percent) => format!("{percent}%"),
+    })
 }
 
 pub fn steps(sum: Sum) -> String {

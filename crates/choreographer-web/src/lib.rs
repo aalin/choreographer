@@ -21,6 +21,7 @@ mod server;
 pub mod style;
 mod tailscale;
 mod theme;
+mod usage;
 
 use choreographer_client::{Paths, RUN_VARIABLE};
 use devices::{Memory, Pairing, Remembered};

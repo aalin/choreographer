@@ -124,6 +124,14 @@ The page of an open project shows, in the same words as the TUI:
 
 With a Claude subscription, the button at the top right, such as `5h 61% · 7d 63%`, shows what is left of its limits for five hours and seven days, also above the planner. Tap it to see when they reset and how old the last report is.
 
+Below the limits are graphs of what this project used today, in the last 7 days or in all time, in the time zone of your phone. The numbers are the same as in the TUI:
+
+- **Over time**: new context and output. Tap a column for its exact numbers, or slide a finger to the next ones. A `?` means that something was used, but nobody knows how much.
+- **By kind**: the shares of work, planning, reviews and other.
+- **What used most**: tasks or milestones. Tap a task to open it.
+
+"Dollars" shows list prices, which are not your bill with a subscription. The map, a chart with cached tokens, the single runs of a task and what fills the context of an agent are only in the TUI.
+
 For a question, choose an option and add a comment if you like, or write your own answer. If several questions belong together, answer all of them and send them at once. What you have not sent stays when the browser loads the page again, until you close its tab. You can also dismiss a question of the planner.
 
 For a new plan, you see who proposes it and why, and then each task and milestone that is added, changed or removed. Specifications are closed at first: tap one to read it. For a changed text, you can also open the one until now. "Accept" needs one tap. "Reject" asks for a comment for the planner, which may stay empty. If the plan changes while you read, the page shows the new state, and you can accept it after "Read it again".

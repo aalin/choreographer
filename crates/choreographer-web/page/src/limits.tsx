@@ -1,6 +1,7 @@
 // What is left of the subscription's limits: the button in the titles of a project and of its
-// planner, and the sheet that it opens.
+// planner, and the sheet that it opens. The graphs in the sheet are in `usage.tsx`.
 
+import type { ComponentChildren } from "preact";
 import { useEffect, useState } from "preact/hooks";
 import * as styles from "./limits.module.css";
 import { PageLink } from "./links";
@@ -84,11 +85,13 @@ type SheetProps = {
   windows: LimitWindow[] | undefined;
   isCurrent: boolean;
   isStopped: boolean;
+  /** What is below the limits, unless the project is stopped. */
+  children: ComponentChildren;
 };
 
-export function UsageSheet({ frame, windows, isCurrent, isStopped }: SheetProps) {
+export function UsageSheet({ frame, windows, isCurrent, isStopped, children }: SheetProps) {
   return (
-    <Sheet frame={frame} icon="usage" name="Usage">
+    <Sheet frame={frame} icon="usage" name="Usage" isPlaceKept>
       {windows && !isStopped
         ? <Limits {...{ windows, isCurrent }} />
         : (
@@ -96,6 +99,7 @@ export function UsageSheet({ frame, windows, isCurrent, isStopped }: SheetProps)
             {isStopped ? "The project is stopped. Start it to see the limits." : "The limits are not here yet."}
           </p>
         )}
+      {!isStopped && children}
     </Sheet>
   );
 }

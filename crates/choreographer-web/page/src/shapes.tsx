@@ -49,3 +49,18 @@ export function TalkShape() {
     </div>
   );
 }
+
+/** As high as the graphs in `usage.tsx`. */
+export function GraphsShape() {
+  return (
+    <div class={styles.graphs} aria-hidden="true">
+      <div class={styles.line} />
+      <div class={styles.line} />
+      <div class={styles.chart}>
+        {[45, 80, 30, 65, 50, 90, 60].map((height, key) => <div key={key} style={{ height: `${height}%` }} />)}
+      </div>
+      <div class={styles.kinds} />
+      {[1, 2, 3, 4, 5].map((key) => <div key={key} class={styles.row}><div class={styles.line} /></div>)}
+    </div>
+  );
+}

@@ -31,7 +31,7 @@ export type Route = {
   failure?: AssignmentId;
   /** The details of a task. */
   task?: TaskId;
-  /** What is left of the limits. */
+  /** What is left of the limits, and what was used. */
   usage?: true;
   /** An image of the conversation, over the whole screen. */
   image?: ImageId;

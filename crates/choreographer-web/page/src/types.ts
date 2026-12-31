@@ -26,6 +26,7 @@ task: TaskId | null,
  * Nothing if it has not said any, or does something else now.
  */
 steps: Steps | null, };
+export type Amount = { amount: string, name: string, };
 export type Answer = {
 /**
  * Counts from 1, like the options.
@@ -109,7 +110,11 @@ export type Entry = {
  * Stays the same when the entry changes.
  */
 id: string, said: Said, };
-export type FromPage = { "type": "list_projects", } | { "type": "open_project", project: ProjectId, } | { "type": "pause_project", project: ProjectId, } | { "type": "resume_project", project: ProjectId, } | { "type": "answer_question", project: ProjectId, work: AssignmentId | null, question: QuestionId, answers: Array<Answer>, } | { "type": "dismiss_question", project: ProjectId, question: QuestionId, } | { "type": "accept_proposal", project: ProjectId, proposal: ProposalId, revision: number, } | { "type": "reject_proposal", project: ProjectId, proposal: ProposalId, comment: string, } | { "type": "approve_approach", project: ProjectId, work: AssignmentId, version: number, answers: Array<Answer>, } | { "type": "comment_approach", project: ProjectId, work: AssignmentId, version: number, comment: string, answers: Array<Answer>, } | { "type": "read_review", project: ProjectId, work: AssignmentId, } | { "type": "read_task", project: ProjectId, task: TaskId, } | { "type": "read_graph", project: ProjectId, finished: boolean, } | { "type": "read_output", project: ProjectId, work: AssignmentId, } | { "type": "read_since", project: ProjectId, work: AssignmentId, commit: string, } | { "type": "approve_work", project: ProjectId, work: AssignmentId, commit: string, } | { "type": "request_changes", project: ProjectId, work: AssignmentId, commit: string,
+export type FromPage = { "type": "list_projects", } | { "type": "open_project", project: ProjectId, } | { "type": "pause_project", project: ProjectId, } | { "type": "resume_project", project: ProjectId, } | { "type": "answer_question", project: ProjectId, work: AssignmentId | null, question: QuestionId, answers: Array<Answer>, } | { "type": "dismiss_question", project: ProjectId, question: QuestionId, } | { "type": "accept_proposal", project: ProjectId, proposal: ProposalId, revision: number, } | { "type": "reject_proposal", project: ProjectId, proposal: ProposalId, comment: string, } | { "type": "approve_approach", project: ProjectId, work: AssignmentId, version: number, answers: Array<Answer>, } | { "type": "comment_approach", project: ProjectId, work: AssignmentId, version: number, comment: string, answers: Array<Answer>, } | { "type": "read_review", project: ProjectId, work: AssignmentId, } | { "type": "read_task", project: ProjectId, task: TaskId, } | { "type": "read_graph", project: ProjectId, finished: boolean, } | { "type": "read_usage", project: ProjectId,
+/**
+ * The name of the time zone of the device, such as "Europe/Berlin". Days begin there.
+ */
+zone: string, } | { "type": "read_output", project: ProjectId, work: AssignmentId, } | { "type": "read_since", project: ProjectId, work: AssignmentId, commit: string, } | { "type": "approve_work", project: ProjectId, work: AssignmentId, commit: string, } | { "type": "request_changes", project: ProjectId, work: AssignmentId, commit: string,
 /**
  * About the work as a whole. May be empty if there are others.
  */
@@ -196,6 +201,27 @@ is_light: boolean,
  * The values of the variables in `base.css`, by their names without `--`.
  */
 colors: { [key in string]: string }, };
+export type Measured = {
+/**
+ * The parts of the columns in their order, and then what is not in them.
+ */
+amounts: Array<Amount>,
+/**
+ * What the numbers leave out.
+ */
+notes: Array<string>,
+/**
+ * The size at the top of the axis.
+ */
+top: number,
+/**
+ * The numbers at the top, in the middle and at the bottom.
+ */
+marks: [string, string, string], columns: Array<SpentColumn>, kinds: Array<SpentKind>,
+/**
+ * The largest first, and the last one can stand for all others.
+ */
+tasks: Array<SpentRow>, milestones: Array<SpentRow>, };
 export type MergedWork = { assignment: AssignmentId,
 /**
  * Work outside of the plan has none.
@@ -466,6 +492,59 @@ task: TaskId, title: string,
  * The open task of the section that it follows. Without one, it comes before all of them.
  */
 after: TaskId | null, };
+export type Spent = {
+/**
+ * No agent has run yet.
+ */
+is_empty: boolean, today: SpentIn, week: SpentIn, all: SpentIn,
+/**
+ * What the dollars are.
+ */
+prices: string, };
+export type SpentColumn = {
+/**
+ * For below it, such as "24 Dec".
+ */
+label: string,
+/**
+ * Such as "Thu 24 Dec".
+ */
+name: string,
+/**
+ * All digits, and the runs.
+ */
+numbers: string,
+/**
+ * The sizes, from the bottom.
+ */
+parts: Array<number>,
+/**
+ * Something was used, but nobody knows how much.
+ */
+is_unknown: boolean, };
+export type SpentIn = {
+/**
+ * Such as "12 runs". Nothing if there was none.
+ */
+runs: string | null, tokens: Measured, dollars: Measured, };
+export type SpentKind = { name: string,
+/**
+ * Such as "40%".
+ */
+share: string, size: number, };
+export type SpentRow = {
+/**
+ * Empty for everything that is no task. Several if one worker did them together.
+ */
+tasks: Array<TaskId>, title: string,
+/**
+ * How many tasks a milestone has. Can be empty.
+ */
+count: string, amount: string,
+/**
+ * The sizes, like those of a column. Nothing for the row that stands for all others.
+ */
+parts: Array<number> | null, };
 export type Steps = {
 /**
  * The one that it is at now, counted from 1.
@@ -588,7 +667,7 @@ was_reviewed: boolean, } | { "type": "since", commit: string,
 /**
  * Nothing if there is nothing to compare.
  */
-changes: NewChanges | null, } | { "type": "task", details: TaskDetails, } | { "type": "graph", graph: Arrangement, } | { "type": "output", entries: Array<Entry>, } | { "type": "conversation",
+changes: NewChanges | null, } | { "type": "task", details: TaskDetails, } | { "type": "graph", graph: Arrangement, } | { "type": "usage", spent: Spent, } | { "type": "output", entries: Array<Entry>, } | { "type": "conversation",
 /**
  * All messages, or only those that are new or have changed.
  */

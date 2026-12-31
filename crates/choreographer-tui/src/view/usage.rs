@@ -17,10 +17,11 @@ use crate::theme::{self, Color};
 use crate::usage::{Shape, Tile, bar, map};
 use choreographer_core::graph::listed;
 use choreographer_core::spent::words::{
-    self, DOLLARS, NAMES, at_least, counted, counted_steps, steps, task_count,
+    self, DOLLARS, amounts, at_least, counted, counted_steps, exact_amounts, shares, steps,
+    task_count,
 };
 use choreographer_core::spent::{
-    self, By, Column, KINDS, Measure, Of, Period, Row, Sum, Used, percents, short, total,
+    self, By, Column, KINDS, Measure, Of, Period, Row, Sum, Used, short, total,
 };
 use choreographer_core::usage::Purpose;
 use jiff::Timestamp;
@@ -228,17 +229,6 @@ fn draw_title(frame: &mut Frame<'_>, app: &App, line: Rect) {
     }
 }
 
-/// The numbers with their names: the three kinds of tokens, or the cost.
-fn amounts(sum: Sum, measure: Measure) -> Vec<(u64, &'static str)> {
-    match measure {
-        Measure::Dollars => vec![(sum.micro_usd, "at list prices")],
-        Measure::Tokens | Measure::WithCached => [sum.new, sum.output, sum.cached]
-            .into_iter()
-            .zip(NAMES)
-            .collect(),
-    }
-}
-
 /// The color of a part of a bar.
 fn color(part: usize, measure: Measure) -> Color {
     match measure {
@@ -350,15 +340,7 @@ fn draw_switches(frame: &mut Frame<'_>, app: &App, line: Rect) {
 /// The exact numbers of a column, as far as they fit.
 fn column_numbers(column: &Column, measure: Measure, width: usize) -> String {
     let sum = column.sum;
-    let numbers = amounts(sum, measure).into_iter().map(|(number, name)| {
-        let number = match (measure.is_nothing(number), sum.is_minimum(measure)) {
-            (true, true) => "unknown".into(),
-            (false, true) => format!("\u{2265} {}", measure.exact(number)),
-            (_, false) => measure.exact(number),
-        };
-        format!("{number} {name}")
-    });
-    let text = numbers.collect::<Vec<_>>().join(", ");
+    let text = exact_amounts(sum, measure);
     let text = format!("{CURRENT} {}: {text}", column.name);
     let whole = format!("{text}, {}", counted(sum.runs, "run"));
     if Span::raw(&whole).width() <= width {
@@ -548,12 +530,7 @@ fn draw_kinds(frame: &mut Frame<'_>, app: &App, used: &[&Used], grown: f32, area
     frame.render_widget(Line::from(spans), line);
 
     let mut spans = vec![" ".repeat(name.len()).into()];
-    for (index, percent) in percents(sizes).into_iter().enumerate() {
-        let share = match (sizes[index], percent) {
-            (0, _) if sums[index].is_minimum(measure) => "unknown".into(),
-            (1.., 0) => "<1%".into(),
-            _ => format!("{percent}%"),
-        };
+    for (index, share) in shares(sums, measure).into_iter().enumerate() {
         spans.extend([
             KIND_FILLINGS[index].fg(theme::KINDS[index]),
             format!(" {} ", KINDS[index]).fg(theme::SECONDARY),
