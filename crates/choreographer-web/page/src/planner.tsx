@@ -6,6 +6,7 @@ import { useCovered } from "./covered";
 import { Dots } from "./dots";
 import { useFollowing } from "./following";
 import { useKeyboard } from "./keyboard";
+import { useKeptState } from "./kept";
 import { Growing, OnItsWay, Said } from "./message";
 import { Notice } from "./notice";
 import { notIn, outboxOf } from "./outbox";
@@ -67,9 +68,9 @@ export function PlannerPage({ id, project, conversation, questions, status }: Pr
   const field = useRef<HTMLTextAreaElement>(null);
   useKeyboard(page);
   useCovered({ page, list, title });
-  const [isAtEnd, toEnd] = useFollowing(list, content);
+  const [isAtEnd, toEnd] = useFollowing(list, content, `talk ${id}`);
   /** The newest message when the user was last at the end. */
-  const seen = useRef(0);
+  const [seen] = useKeptState(`seen ${id}`, () => ({ current: 0 }));
   const last = messages?.at(-1);
   useLayoutEffect(() => {
     if (isAtEnd) seen.current = last?.id ?? 0;

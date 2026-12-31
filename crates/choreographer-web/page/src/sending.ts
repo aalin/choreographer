@@ -1,4 +1,5 @@
 import { send } from "./api";
+import { hold } from "./latest";
 import { problemIn } from "./status";
 import type { FromPage } from "./types";
 
@@ -13,10 +14,13 @@ const sleep = (time: number) => new Promise((resolve) => setTimeout(resolve, tim
 /** Lets the daemon do something. Returns what went wrong, and `noAnswer` if nobody knows. */
 export async function carryOut(request: FromPage, noAnswer: string): Promise<string | undefined> {
   const patience = request.type === "request_changes" ? PATIENCE_FOR_CHANGES : undefined;
+  const release = hold();
   try {
     const [answer] = await Promise.all([send(request, { patience }), sleep(SHORTEST)]);
     return problemIn(answer)?.[1];
   } catch {
     return noAnswer;
+  } finally {
+    release();
   }
 }

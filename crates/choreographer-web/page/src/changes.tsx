@@ -3,6 +3,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import * as styles from "./changes.module.css";
 import * as comments from "./comment.module.css";
 import { CommentIcon } from "./icons";
+import { useKeptState } from "./kept";
 import { count as countOf, isSame, type Place, type Placed, prefixOf } from "./placed";
 import type { ChangedFile, Line, LineKind } from "./types";
 
@@ -135,7 +136,7 @@ type FileProps = {
 
 function File({ file, index, isOpenAtFirst, comments, prefix, marked }: FileProps) {
   const { name, added, removed, lines } = file;
-  const [isOpen, setOpen] = useState(isOpenAtFirst);
+  const [isOpen, setOpen] = useKeptState(`file ${prefix}`, () => isOpenAtFirst);
   const place = useRef<HTMLElement>(null);
   const button = useRef<HTMLButtonElement>(null);
   // Its name was above its lines on the screen. Without this, the screen would show other files.

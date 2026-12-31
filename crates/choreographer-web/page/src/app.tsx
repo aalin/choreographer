@@ -4,6 +4,7 @@ import { useEffect, useLayoutEffect, useState } from "preact/hooks";
 import "./base.css";
 import { isPaired } from "./api";
 import { forgetAll, keepLastOpened, lastOpened } from "./known";
+import { watchUser } from "./latest";
 import { Pairing } from "./pairing";
 import { type Count, Place, Places } from "./places";
 import { ProjectPage } from "./project";
@@ -85,4 +86,7 @@ function App() {
 
 reactToTouches();
 render(isCopy ? <Unreached /> : <App />, document.body);
-if (!isCopy) startWorker();
+if (!isCopy) {
+  watchUser();
+  startWorker();
+}

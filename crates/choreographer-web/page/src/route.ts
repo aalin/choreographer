@@ -3,6 +3,7 @@
 // leaves it. A new kind of sheet needs a field in `Route` here, and its place in `project.tsx`.
 
 import { useEffect, useState } from "preact/hooks";
+import { hold } from "./latest";
 import type { AssignmentId, ProjectId, ProposalId, QuestionId, TaskId } from "./types";
 
 /** A question of the planner, or of the worker on `work`. */
@@ -59,6 +60,7 @@ function current(): Route {
 let isInPlace = true;
 /** The browser takes a moment to go back, and a second tap would go one more. */
 let isGoingBack = false;
+let hasGoneBack = () => {};
 /** The place to go to after that, if the user has changed it again meanwhile. */
 let next: Route | undefined;
 
@@ -93,6 +95,7 @@ export function useRoute(): Route {
     const update = (event: Event) => {
       isInPlace = event instanceof PopStateEvent && event.hasUAVisualTransition;
       isGoingBack = false;
+      hasGoneBack();
       setRoute(current());
       const after = next;
       next = undefined;
@@ -137,8 +140,10 @@ export function goOver(route: Route) {
 export function goUpTo(route: Route) {
   // Otherwise the back gesture would lead here again.
   if (history.state?.isFromAbove) {
-    if (!isGoingBack) history.back();
+    if (isGoingBack) return;
     isGoingBack = true;
+    hasGoneBack = hold();
+    history.back();
     return;
   }
   history.replaceState(null, "", addressOf(route));

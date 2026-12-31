@@ -1,6 +1,7 @@
 // Requests to the server. Each carries the secret of this device, so it goes only where we send it:
 // a cookie would also reach every other program with a port on the same host.
 
+import { compareVersion, hold } from "./latest";
 import type { FromPage, Pair, Paired, ToPage } from "./types";
 
 const SECRET = "secret";
@@ -15,12 +16,18 @@ export function isPaired(): boolean {
 /** Exchanges the code from the terminal for a secret. Returns whether the code was right. */
 export async function pair(code: string): Promise<boolean> {
   const body: Pair = { code };
-  const response = await fetch("/api/pair", { method: "POST", body: JSON.stringify(body) });
-  if (response.status === 401) return false;
-  if (!response.ok) throw new Error(`the server answered ${response.status}`);
-  const paired: Paired = await response.json();
-  localStorage.setItem(SECRET, paired.secret);
-  return true;
+  const release = hold();
+  try {
+    const response = await fetch("/api/pair", { method: "POST", body: JSON.stringify(body) });
+    compareVersion(response);
+    if (response.status === 401) return false;
+    if (!response.ok) throw new Error(`the server answered ${response.status}`);
+    const paired: Paired = await response.json();
+    localStorage.setItem(SECRET, paired.secret);
+    return true;
+  } finally {
+    release();
+  }
 }
 
 /** Without a connection, a phone would wait much longer than this for an answer. */
@@ -66,6 +73,7 @@ export async function request(path: string, init: RequestInit): Promise<Response
   if (secret === null) throw new NotPaired();
   const headers = { Authorization: `Bearer ${secret}` };
   const response = await fetch(path, { ...init, method: "POST", headers });
+  compareVersion(response);
   if (response.status === 401) {
     // Another tab may have a new secret already.
     if (localStorage.getItem(SECRET) === secret) localStorage.removeItem(SECRET);

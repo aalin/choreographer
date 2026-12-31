@@ -1,6 +1,8 @@
 // Movements that a finger can take over at any time, and that go on with its speed. All others are
 // animations in the styles. Only `transform` and `opacity` change, so that they stay smooth.
 
+import { hold } from "./latest";
+
 /** How fast it gets there, in one millisecond. It never swings beyond its goal. */
 const PULL = 0.02;
 const FRAME = 1000 / 60;
@@ -69,10 +71,12 @@ export class Movement {
     const animations = this.parts.map(([element, look]) =>
       element.animate(places.map((at) => look(at) as Keyframe), duration),
     );
+    const release = hold();
     return new Promise((resolve) => {
       const finish = (hasArrived: boolean) => {
         if (this.running !== running) return;
         this.running = undefined;
+        release();
         for (const animation of animations) animation.cancel();
         resolve(hasArrived);
       };

@@ -8,6 +8,7 @@ import { keepDraft, readDraft, removeDraft } from "./drafts";
 import { Fold } from "./fold";
 import * as folds from "./fold.module.css";
 import { CrossIcon, TickIcon } from "./icons";
+import { useKeptState } from "./kept";
 import * as keys from "./keys.module.css";
 import { Markdown } from "./markdown";
 import { TaskNumber, textOf, WorkTitle } from "./number";
@@ -68,7 +69,7 @@ export function ReviewSheet(props: Props) {
   /** The comment on a line or a file in the box. The changes only show it when it is kept. */
   const [writing, setWriting] = useState<Placed>();
   /** What the user has left in the box, by its place. */
-  const left = useRef(new Map<string, string>());
+  const [left] = useKeptState(`left ${work}`, (): Record<string, string> => ({}));
   const step = writing ? "place" : chosen;
   const open = reviews?.find((one) => one.work === work);
   const last = useRef<OpenReview>(undefined);
@@ -101,10 +102,10 @@ export function ReviewSheet(props: Props) {
 
   const [since, readSinceAgain] = useSince(project.id, work, changes, isReadable && !!open);
   const { changes: fresh } = since;
-  const [wantsNew, setWantsNew] = useState(false);
+  const [wantsNew, setWantsNew] = useKeptState(`new ${work}`, () => false);
   const isNew = wantsNew && since.state !== "none";
   // From then on both are there, and what the user has opened in each stays open.
-  const [hasSeenNew, setSeenNew] = useState(false);
+  const [hasSeenNew, setSeenNew] = useState(wantsNew);
   const choose = (isNew: boolean) => {
     setWantsNew(isNew);
     if (isNew) setSeenNew(true);
@@ -203,12 +204,12 @@ export function ReviewSheet(props: Props) {
     write({ placed: comments });
   };
   const add = (written: Placed) => {
-    left.current.delete(keyOf(written));
+    delete left[keyOf(written)];
     close(put(placed, written));
   };
   const leave = (written: Placed) => {
     const isChanged = written.text !== (find(placed, written)?.text ?? "");
-    if (isChanged) left.current.set(keyOf(written), written.text);
+    if (isChanged) left[keyOf(written)] = written.text;
     close(placed);
   };
   onComment.current = (tapped) => {
@@ -219,7 +220,7 @@ export function ReviewSheet(props: Props) {
     if (isOver || isSending || marked === keyOf(place)) return;
     if (writing) write({ placed: comments });
     const { commit, isNew, file, line, name, number, isRemoved } = place;
-    const text = left.current.get(keyOf(place)) ?? find(comments, place)?.text ?? "";
+    const text = left[keyOf(place)] ?? find(comments, place)?.text ?? "";
     setWriting({ commit, isNew, file, line, name, number, isRemoved, text });
   };
   const what: About = { type: "review", id: work };

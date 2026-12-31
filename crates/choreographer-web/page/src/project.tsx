@@ -4,6 +4,7 @@ import { useCovered } from "./covered";
 import { useDecided } from "./decided";
 import { TaskSheet } from "./details";
 import { GraphButton, GraphPage } from "./graph";
+import { useKeptScroll } from "./kept";
 import { type Heard, useLive } from "./live";
 import { PlanMap } from "./map";
 import { Notice } from "./notice";
@@ -57,6 +58,7 @@ export function ProjectPage({ id, isOpen, isShown, route, onCount, onPlanning, o
   const low = useRef<HTMLDivElement>(null);
   useCovered({ page, list: map, title, low });
   useStuck(map, heard.sections);
+  useKeptScroll(map, `plan ${id}`);
   const isPlanning = isCurrent && !!project?.planning;
   useEffect(() => onPlanning(isPlanning), [isPlanning]);
   const { isPlanner, isGraph } = route;

@@ -1,7 +1,8 @@
 // Keeps the end of a list in view while it grows, but only if the user is there.
 
 import type { RefObject } from "preact";
-import { useLayoutEffect, useRef, useState } from "preact/hooks";
+import { useLayoutEffect, useState } from "preact/hooks";
+import { useKeptScroll, useKeptState } from "./kept";
 
 /** Places are not always whole pixels. */
 const CLOSE = 4;
@@ -10,10 +11,12 @@ const CLOSE = 4;
 export function useFollowing(
   list: RefObject<HTMLElement | null>,
   content: RefObject<HTMLElement | null>,
+  name: string,
 ): [boolean, toEnd: () => void] {
-  const [isAtEnd, setAtEnd] = useState(true);
-  /** The same, at once. */
-  const follows = useRef(true);
+  /** Whether it is at the end, at once. */
+  const [follows] = useKeptState(`follows ${name}`, () => ({ current: true }));
+  const [isAtEnd, setAtEnd] = useState(follows.current);
+  useKeptScroll(list, name, () => !follows.current);
   const toEnd = () => {
     follows.current = true;
     setAtEnd(true);

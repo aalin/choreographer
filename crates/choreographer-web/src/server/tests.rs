@@ -227,6 +227,52 @@ fn every_file_has_its_type_and_the_same_protection() {
     }
 }
 
+/// The version in the head of an answer, and the rest of it.
+fn version_in(response: BufReader<TcpStream>) -> (String, String) {
+    let text = response.lines().map(Result::unwrap).collect::<Vec<_>>();
+    let (head, body) = text.split_at(text.iter().position(String::is_empty).unwrap());
+    let version = head
+        .iter()
+        .find_map(|line| line.strip_prefix("Page-Version: "));
+    (version.unwrap().into(), body.join("\n"))
+}
+
+#[test]
+fn the_page_and_every_answer_name_the_same_version() {
+    let server = start();
+    let user = server.through_tailscale();
+    let (version, page) = version_in(server.send("GET /", &user, "").1);
+    assert_eq!(version.len(), 64);
+    let line = format!(r#"<meta name="version" content="{version}">"#);
+    assert!(page.contains(&line), "{page}");
+    // Only so can the copy of the page know what it is, see `worker.ts`.
+    for file in [r#""/app.js""#, r#""/app.css""#] {
+        assert_eq!(page.matches(file).count(), 1, "{file}");
+    }
+    let (_, worker) = version_in(server.send(&format!("GET {WORKER}"), &user, "").1);
+    assert!(worker.ends_with(&format!("// {version}")));
+
+    let unknown = with(&user, "Authorization", None);
+    let foreign = with(&user, "Origin", None);
+    for (path, headers, body, status) in [
+        ("/api/send", &user, LIST, 200),
+        ("/api/send", &user, "{}", 400),
+        ("/api/pair", &user, "{}", 401),
+        ("/api/live", &unknown, LIVE, 401),
+        ("/api/live", &foreign, LIVE, 403),
+    ] {
+        let (answered, response) = server.send(&format!("POST {path}"), headers, body);
+        assert_eq!(
+            (answered, version_in(response).0),
+            (status, version.clone())
+        );
+    }
+    let (status, live) = server.send("POST /api/live", &user, LIVE);
+    let mut lines = live.lines().map(Result::unwrap);
+    assert_eq!(status, 200);
+    assert!(lines.any(|line| line == format!("Page-Version: {version}")));
+}
+
 #[test]
 fn the_colors_around_the_page_are_those_of_its_ground() {
     let styles = include_str!("../../page/src/base.css");

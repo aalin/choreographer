@@ -3,6 +3,7 @@
 
 import { send } from "./api";
 import { keepDraft, readDraft, removeDraft } from "./drafts";
+import { hold } from "./latest";
 import { tooLongBy } from "./placed";
 import type { Route } from "./route";
 import { problemIn } from "./status";
@@ -60,10 +61,13 @@ export class Outbox extends Store {
     this.told = [...this.told, { key, text, at: Date.now(), after: newest, phase: "sending" }];
     this.text = "";
     this.keep();
+    // From now on, because it can wait for those before it.
+    const release = hold();
     this.queue = this.queue.then(async () => {
       const result = await post(requestOf(this.project, text));
       this.told = this.told.map((one) => (one.key === key ? { ...one, ...result } : one));
       this.keep();
+      release();
     });
   }
 

@@ -12,7 +12,7 @@ declare const self: ServiceWorkerGlobalScope;
 const NAME = "page";
 const COPY = "?copy";
 const FILES = ["/app.js", "/app.css"];
-/** Until there is an answer. The page tries again, so a slow connection only takes longer. */
+/** Until there is an answer. The page tries again, so a slow connection only takes longer. `unreached.tsx` waits for less. */
 const PATIENCE = 6_000;
 /** Tailscale answers with these if our server does not run. We never send them ourselves. */
 const NOT_REACHED = [502, 504];

@@ -11,6 +11,7 @@ import { Camera } from "./camera";
 import { Disc } from "./disc";
 import * as styles from "./graph.module.css";
 import { AllIcon, GraphIcon, type Look, MinusIcon, PlusIcon, type Sign, SIGNS } from "./icons";
+import { useKeptState } from "./kept";
 import * as keys from "./keys.module.css";
 import { PageLink } from "./links";
 import type { Heard } from "./live";
@@ -153,11 +154,11 @@ function Graph({ isOpen, project, heard, isCurrent, status, onGone }: Props & { 
   const bottom = useRef<HTMLDivElement>(null);
 
   const isStopped = project.state === "stopped";
-  const [finished, setFinished] = useState(false);
+  const [finished, setFinished] = useKeptState(`finished ${project.id}`, () => false);
   const [read, readAgain] = useArrangement(project.id, heard.mark, finished, isOpen && isCurrent && !isStopped);
   const graph = isStopped ? undefined : read.graph;
   const shown = useMemo(() => shownOf(heard), [heard.sections, heard.overview]);
-  const [chosen, setChosen] = useState<TaskId>();
+  const [chosen, setChosen] = useKeptState<TaskId | undefined>(`chosen ${project.id}`, () => undefined);
   // A task that is finished meanwhile can be gone.
   const selected = graph?.boxes.some(({ task }) => task === chosen) ? chosen : undefined;
   const related = useMemo(() => (graph ? relatedTo(selected, graph) : new Set<TaskId>()), [graph, selected]);
@@ -173,7 +174,10 @@ function Graph({ isOpen, project, heard, isCurrent, status, onGone }: Props & { 
   const placed = useRef<Placed>({ boxes: [], scale: 0, cut: new Set() });
   const settling = useRef<number | undefined>(undefined);
   /** The user wants to see everything, also if it changes. */
-  const isWhole = useRef(false);
+  const [seen] = useKeptState<{ view?: View; isWhole?: boolean }>(`graph ${project.id}`, () => ({}));
+  const isWhole = useRef(!!seen.isWhole);
+  /** Where the user was before the page loaded itself again, until the graph is there. */
+  const back = useRef({ view: seen.view, chosen });
   const moveWorld = () => {
     const { x, y, scale } = camera.now();
     const stretch = scale / placed.current.scale;
@@ -197,6 +201,7 @@ function Graph({ isOpen, project, heard, isCurrent, status, onGone }: Props & { 
     const { graph, selected, isCurrent } = now.current;
     if (!graph) return;
     const view = camera.now();
+    Object.assign(seen, { view, isWhole: isWhole.current });
     const { boxes, scale } = placed.current;
     // To break all texts anew takes too long for each step of the fingers.
     if (view.scale > scale * STRETCH || view.scale < scale / STRETCH) place();
@@ -289,6 +294,11 @@ function Graph({ isOpen, project, heard, isCurrent, status, onGone }: Props & { 
   useLayoutEffect(() => {
     const last = before.current;
     before.current = graph;
+    const { view: earlier } = back.current;
+    if (graph && earlier) {
+      back.current.view = undefined;
+      return camera.put(isWhole.current ? whole(graph, room.current, corner.current) : zoomed(earlier, { x: 0, y: 0 }, 1));
+    }
     if (!graph || !last) {
       const first = graph && firstOf(graph, shown);
       if (first) camera.put(startAt(first, sizeOf(graph), graph, room.current));
@@ -302,7 +312,10 @@ function Graph({ isOpen, project, heard, isCurrent, status, onGone }: Props & { 
 
   useLayoutEffect(() => {
     const box = graph?.boxes.find(({ task }) => task === selected);
-    if (box) show(box);
+    // The user may have moved away from it.
+    const wasChosen = box && box.task === back.current.chosen;
+    if (box) back.current.chosen = undefined;
+    if (box && !wasChosen) show(box);
   }, [selected]);
 
   useLayoutEffect(() => {

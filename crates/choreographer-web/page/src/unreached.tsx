@@ -3,8 +3,11 @@ import * as keys from "./keys.module.css";
 import * as styles from "./unreached.module.css";
 
 const WAIT = 5_000;
-/** Without a connection, a phone would wait much longer than this for an answer. */
-const PATIENCE = 10_000;
+/**
+ * Less than in `worker.ts`: whoever answers only after this could be too slow for the worker as well,
+ * and this page would load itself again and again.
+ */
+const PATIENCE = 5_000;
 
 /** Whether our server answers. A refusal counts too, because the user has to see it. */
 async function isReached(): Promise<boolean> {

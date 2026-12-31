@@ -17,7 +17,7 @@ use serde::de::DeserializeOwned;
 use sha2::{Digest, Sha256};
 use std::io::{self, Read, Write};
 use std::sync::atomic::{AtomicUsize, Ordering};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, LazyLock, Mutex};
 use std::thread;
 use std::time::{Duration, Instant};
 use tiny_http::{Header, Method, Request, Response};
@@ -61,6 +61,12 @@ const PNG: &str = "image/png";
 /// Shows a copy of the page if we cannot be reached, see `page/worker/worker.ts`.
 const WORKER: &str = "/worker.js";
 
+/// Names the version of the page in each answer, so that an open page of another version loads itself
+/// again, see `page/src/latest.ts`.
+const VERSION_HEADER: &str = "Page-Version";
+/// The place for it in the page itself.
+const NO_VERSION: &str = r#"<meta name="version" content="">"#;
+
 /// The files of the page: path, type and content.
 const FILES: &[(&str, &str, &[u8])] = &[
     ("/", HTML, include_bytes!("../page/index.html")),
@@ -99,15 +105,27 @@ const FILES: &[(&str, &str, &[u8])] = &[
     ),
 ];
 
-/// The worker with a line that changes with the files. The browser compares it when the page is
-/// opened, and only a different one copies the files again.
-fn worker(content: &[u8]) -> Vec<u8> {
+/// A hash of all files.
+static VERSION: LazyLock<String> = LazyLock::new(|| {
     let mut hash = Sha256::new();
     for (.., content) in FILES {
         hash.update(content);
     }
-    let version = hex(&hash.finalize());
-    [content, format!("// {version}\n").as_bytes()].concat()
+    hex(&hash.finalize())
+});
+
+/// The worker with a line that changes with the files. The browser compares it when the page is
+/// opened, and only a different one copies the files again.
+fn worker(content: &[u8]) -> Vec<u8> {
+    [content, format!("// {}\n", *VERSION).as_bytes()].concat()
+}
+
+/// The page with its version.
+fn page(content: &[u8]) -> Vec<u8> {
+    let line = format!(r#"<meta name="version" content="{}">"#, *VERSION);
+    String::from_utf8_lossy(content)
+        .replace(NO_VERSION, &line)
+        .into_bytes()
 }
 
 pub struct Site {
@@ -167,6 +185,7 @@ impl Site {
             let file = FILES.iter().find(|(name, ..)| *name == path);
             return match file {
                 Some((WORKER, kind, content)) => respond(request, 200, kind, worker(content)),
+                Some(("/", kind, content)) => respond(request, 200, kind, page(content)),
                 Some((_, kind, content)) => respond(request, 200, kind, *content),
                 None => refuse(request, 404),
             };
@@ -524,6 +543,12 @@ fn read_since(
     }
 }
 
+/// The headers of every answer.
+fn headers(kind: &str) -> impl Iterator<Item = (&str, &str)> {
+    let own = [("Content-Type", kind), (VERSION_HEADER, VERSION.as_str())];
+    HEADERS.iter().copied().chain(own)
+}
+
 /// Reads a small message in JSON.
 fn read<T: DeserializeOwned>(request: &mut Request) -> Option<T> {
     // Without a length, the body could go on without end.
@@ -551,8 +576,8 @@ fn respond(
     content: impl Into<Vec<u8>>,
 ) -> io::Result<()> {
     let mut response = Response::from_data(content).with_status_code(status);
-    for (name, value) in HEADERS.iter().chain([&("Content-Type", kind)]) {
-        let header = Header::from_bytes(*name, *value).expect("our headers are valid");
+    for (name, value) in headers(kind) {
+        let header = Header::from_bytes(name, value).expect("our headers are valid");
         response.add_header(header);
     }
     request.respond(response)
@@ -602,10 +627,7 @@ struct Stream(Box<dyn Write + Send>);
 impl Stream {
     fn start(request: Request) -> io::Result<Self> {
         let mut head = String::from("HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n");
-        for (name, value) in HEADERS
-            .iter()
-            .chain([&("Content-Type", "text/event-stream")])
-        {
+        for (name, value) in headers("text/event-stream") {
             head += &format!("{name}: {value}\r\n");
         }
         let mut writer = request.into_writer();

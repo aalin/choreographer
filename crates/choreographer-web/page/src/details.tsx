@@ -225,7 +225,7 @@ type OutputProps = {
 function Output({ entries, isLate, isRunning }: OutputProps) {
   const list = useRef<HTMLDivElement>(null);
   const content = useRef<HTMLUListElement>(null);
-  const [isAtEnd, toEnd] = useFollowing(list, content);
+  const [isAtEnd, toEnd] = useFollowing(list, content, `output ${location.hash}`);
   return (
     <section class={styles.part}>
       <h2>{isRunning ? "Newest output" : "Last output"}</h2>

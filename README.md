@@ -168,7 +168,7 @@ The number of a task is a small label before its title. Each stop has an icon, a
 
 The cards of NEEDS YOU have the same icons. Those of a new plan, the planner, an idea and its draft are a map, a speech bubble, a light bulb and a sheet of paper, and a problem of the project has an exclamation mark.
 
-The page changes by itself while it is open, and is up to date again after your phone was asleep. For a stopped project, it only shows the state, without tasks and conversation.
+The page changes by itself while it is open, and is up to date again after your phone was asleep. After an update of Choreographer, open pages also move to the new version by themselves as soon as you run `choreographer web` again. For a stopped project, it only shows the state, without tasks and conversation.
 
 Do this once:
 

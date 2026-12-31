@@ -1,6 +1,7 @@
 // Answers and comments that were not sent yet. They survive a reload, because phones drop pages in the
 // background.
 
+import { hold } from "./latest";
 import { addressOf, type Route } from "./route";
 import type { Answer, QuestionPart } from "./types";
 
@@ -24,16 +25,28 @@ export function readDraft<Draft>(place: Route): Draft | undefined {
   return text === null ? undefined : JSON.parse(text);
 }
 
+/** Those that are only in this page. It must not load again until they are stored or removed. */
+const unstored = new Map<string, () => void>();
+
+function release(key: string) {
+  unstored.get(key)?.();
+  unstored.delete(key);
+}
+
 export function keepDraft<Draft>(place: Route, draft: Draft) {
+  const key = keyOf(place);
   try {
-    sessionStorage.setItem(keyOf(place), JSON.stringify(draft));
+    sessionStorage.setItem(key, JSON.stringify(draft));
+    release(key);
   } catch {
     // The storage is full. The page still has everything until it is loaded again.
+    if (!unstored.has(key)) unstored.set(key, hold());
   }
 }
 
 export function removeDraft(place: Route) {
   sessionStorage.removeItem(keyOf(place));
+  release(keyOf(place));
 }
 
 /** Nothing if this part has no answer yet. */

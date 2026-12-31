@@ -6,6 +6,7 @@ import { useLayoutEffect, useRef, useState } from "preact/hooks";
 import { Disc } from "./disc";
 import { follow } from "./finger";
 import { CrossIcon, type Sign } from "./icons";
+import { useKeptScroll } from "./kept";
 import { useKeyboard } from "./keyboard";
 import { Movement } from "./motion";
 import { Notice } from "./notice";
@@ -86,6 +87,9 @@ export function Sheet({ frame, icon, name, actions, children }: Props) {
   const shade = useRef<HTMLDivElement>(null);
   const sheet = useRef<HTMLDivElement>(null);
   const head = useRef<HTMLElement>(null);
+  const content = useRef<HTMLDivElement>(null);
+  // Its address says what is in it.
+  useKeptScroll(content, `sheet ${location.hash}`);
   /** From 0, open, to 1, below the page. */
   const movement = useRef<Movement | undefined>(undefined);
   useKeyboard(sheet);
@@ -164,7 +168,7 @@ export function Sheet({ frame, icon, name, actions, children }: Props) {
           </button>
         </header>
         <div class={styles.notice}><Notice status={status} /></div>
-        <div class={styles.content} tabIndex={-1} autofocus>{children}</div>
+        <div ref={content} class={styles.content} tabIndex={-1} autofocus>{children}</div>
         <div class={styles.actions}>{actions}</div>
       </div>
     </dialog>

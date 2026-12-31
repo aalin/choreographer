@@ -1,5 +1,6 @@
 import { useEffect, useRef } from "preact/hooks";
 import { useCovered } from "./covered";
+import { useKeptScroll } from "./kept";
 import { PageLink } from "./links";
 import { useLive } from "./live";
 import { Notice } from "./notice";
@@ -29,6 +30,7 @@ export function Projects({ isShown, onList, onNotPaired }: Props) {
   const page = useRef<HTMLElement>(null);
   const title = useRef<HTMLElement>(null);
   useCovered({ page, list: page, title });
+  useKeptScroll(page, "projects");
   const now = status(connection, heard);
   const [kind, text] = now;
   return (
