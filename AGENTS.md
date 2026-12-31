@@ -30,7 +30,7 @@ All are in `crates/`.
 - **Button:** draw it with the styles in `view/style.rs` and record its place with `app.hits.borrow_mut().add(area, Target::...)`. `Target` is in `mouse.rs`, and `App::activate` does what a click means. `Target::Key` does the same as a key.
 - **Question before an action:** `Confirm` and `App::confirmed` in `app.rs`, drawn by `view/decision.rs`.
 - **View in the middle pane:** `View` with `View::name`, `App::views` and `App::show_view` in `app.rs`, then `draw_details` in `view/details.rs`. `View::SoFar` shows all places.
-- **Other parts:** `view/status.rs`, `view/paused.rs`, `view/plan.rs` (with `app/finished.rs`), `view/chat.rs` (conversations, state in `app/conversation.rs`), `view/ideas.rs`, `view/board.rs`, `view/usage.rs`, `view/graph.rs` (picture: `view/picture.rs`, `picture/`), `view/review.rs`, `view/opening.rs`, `view/output.rs`, `view/find.rs` (search). Their state is in similar modules, or in `app/`.
+- **Other parts:** `view/status.rs`, `view/paused.rs`, `view/plan.rs` (with `app/finished.rs`), `view/chat.rs` (conversations, state in `app/conversation.rs`), `view/ideas.rs`, `view/board.rs`, `view/usage.rs`, `view/graph.rs` (picture: `view/picture.rs`, `picture/`), `view/review.rs`, `view/opening.rs`, `view/output.rs`, `view/find.rs` (search). Their state: similar modules, or `app/`.
 - **Colors of states:** `view/state.rs`. **Text boxes:** `Purpose` in `form.rs`, `App::submit`, `own_editor.rs`.
 - **Colors:** `theme.rs`, `theme/`. Themes: client's `themes/`, `app/themes.rs`, `view/themes.rs`. **Help:** `view/help/`, `app/help.rs`. **Movement:** `animation.rs`, with `slide.rs` (panes), `glide.rs` (cards of the board), `appearing.rs` (messages), `bars.rs`, `signs.rs` (running agents) and `pulse.rs`. **Markdown:** `markdown.rs`. **Image previews:** `previews.rs`, `graphics.rs`. Agents: `seen.rs`. **Wheel:** `wheel.rs`. Connected: `permissions.rs`, `settled.rs`.
 - **From the daemon:** `App::event`, `App::response` (replies).
@@ -49,7 +49,7 @@ All are in `crates/`.
 
 1. The schema: `worker_tools`, `planning_tools` (planner and connected agents), `idea_tools` or `user_tools` (connected agents) in `crates/choreographer/src/mcp.rs`, or `reading_tools.rs`. `tools` chooses by role and has those only for the planner, and `read_call` turns a call into a message.
 2. The message in `protocol.rs`: `WorkerCall`, `PlanCall`, `IdeaCall`, `TalkCall`, `ControlCall`, `ReadCall`, `WaitCall`, `SignedCall` (with the agent's name).
-3. What it does in the daemon: `State::report`, `State::control_call` in `server.rs`, `State::plan_call`, `State::talk_call` in `planner.rs`, `State::idea_call` in `idea.rs`, `State::signed_call` in `steer.rs`, `reading.rs` (`ReadCall`), `reading/events.rs`, `waits.rs`, `store/happened.sql`.
+3. What it does in the daemon: `State::report`, `State::control_call` in `server.rs`, `State::plan_call`, `State::talk_call` in `planner.rs`, `State::idea_call` in `idea.rs`, `State::signed_call` in `steer.rs`, `reading.rs` (`ReadCall`), `reading/`, `waits.rs`, `store/happened.sql`.
 4. `Role::tools` in the daemon's `agent.rs` allows it. Tools for connected agents: `docs/mcp.md`.
 
 A new kind of change to the plan is an `Edit` in the core's `graph.rs`, which also decides if it needs approval.
@@ -61,7 +61,7 @@ A new kind of change to the plan is an `Edit` in the core's `graph.rs`, which al
 - **Runs:** `runs.rs` works, checks, reviews and merges. `start_next` and `start_merge` in `server.rs` start them. The core's `assignment.rs` decides what follows (`after_run`, `after_review`, `after_merge`), and its `scheduler.rs` what starts next. `reuse.rs` picks earlier sessions. `since.rs`: what is new since a review.
 - **Groups of tasks** (one worker, one assignment): `Group` and `Graph::together` in the core's `graph.rs`. `assign`, `set_results` and `reopen_undone` in `store/plan.rs`.
 - **Messages to workers:** `steer.rs`. **Fresh planner session:** `fresh.rs`.
-- **Ideas:** `idea.rs` in the core and the daemon, `store/idea.rs`. **Who decided:** `settled.rs`, `store/settled.rs`, `asked.rs`.
+- **Ideas:** `idea.rs` in the core and the daemon, `store/idea.rs`, `store/drafts.rs`. **Who decided:** `settled.rs`, `store/settled.rs`, `asked.rs`.
 - **Git:** `worktree.rs` (worktrees, diffs, merging), `commits.rs` (messages), `promote.rs` (integration branch to main), `files.rs` (reads its files; types: core).
 - **Database:** `store.rs` and `store/`. Schema changes: a new entry at the end of `MIGRATIONS`.
 - **Settings:** `GlobalConfig` and `ProjectConfig` in `config.rs`. What the TUI needs of them goes through `ClientSettings` in `protocol.rs`. All: README. Permissions of connected agents: `require_permission` in `permissions.rs`.

@@ -6,6 +6,7 @@ mod changes;
 mod checks;
 mod events;
 mod files;
+mod ideas;
 mod overview;
 #[cfg(test)]
 mod tests;
@@ -179,6 +180,17 @@ impl Server {
             }
             ReadCall::ReadDecisions { before, start } => {
                 (self.state().read_decisions(&project, before)?, start)
+            }
+            ReadCall::ListIdeas { state, start } => {
+                (self.state().list_ideas(&project, state)?, start)
+            }
+            ReadCall::ReadIdea {
+                idea,
+                conversation,
+                start,
+            } => {
+                let answer = self.state().whole_idea(&project, idea, conversation)?;
+                (answer, start)
             }
             ReadCall::ReadEvents {
                 cursor,

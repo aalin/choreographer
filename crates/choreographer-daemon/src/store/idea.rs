@@ -4,7 +4,7 @@
 //! The texts of the agent are cleaned here, so that no way to a client can leave it out.
 
 use super::settled::{Settling, Source};
-use super::{By, RunId, Store, asking, now, plan, planner};
+use super::{By, RunId, Store, asking, drafts, now, plan, planner};
 use crate::{Error, Result, text};
 use choreographer_core::assignment::{Question, RunEnd};
 use choreographer_core::graph::{Author, Edit};
@@ -441,14 +441,18 @@ impl Store {
         Ok(Draft { edits, misfit })
     }
 
-    /// Replaces the draft, if the new one fits the newest graph. An empty one removes it.
+    /// Replaces the draft, if the new one fits the newest graph. An empty one removes it. Each
+    /// change is a new revision.
     pub fn set_idea_draft(&mut self, project: ProjectId, id: IdeaId, edits: &[Edit]) -> Result<()> {
         let edits: Vec<Edit> = cleaned(edits);
         self.check_open(project, id)?;
         self.draft_fits(project, &edits)?;
-        let draft = serde_json::to_string(&edits).expect("edits are valid JSON");
-        let sql = "UPDATE ideas SET draft = ?2, changed_at = ?3 WHERE id = ?1";
-        self.db.execute(sql, params![id.0, draft, now()])?;
+        if self.idea_draft(project, id)?.edits == edits {
+            return Ok(());
+        }
+        let transaction = self.db.transaction()?;
+        drafts::add(&transaction, id, &edits)?;
+        transaction.commit()?;
         Ok(())
     }
 

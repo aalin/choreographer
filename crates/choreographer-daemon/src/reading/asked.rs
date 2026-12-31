@@ -93,7 +93,7 @@ pub(super) fn state_of(asked: &Asked) -> &'static str {
     }
 }
 
-fn entry(asked: &Asked) -> String {
+pub(super) fn entry(asked: &Asked) -> String {
     let (what, who) = match asked.id.origin() {
         Origin::Worker => ("a question of a worker", "The worker"),
         Origin::Planner => ("a question of the planner", "The planner"),

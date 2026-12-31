@@ -6,12 +6,14 @@ use serde_json::{Value, json};
 /// The tool whose answer takes a while.
 pub const WAIT: &str = "wait_for_events";
 
-const NAMES: [&str; 7] = [
+const NAMES: [&str; 9] = [
+    "list_ideas",
     "read_changes",
     "read_checks",
     "read_decisions",
     "read_events",
     "read_files",
+    "read_idea",
     "read_overview",
     "read_questions",
 ];
@@ -119,6 +121,30 @@ pub fn tools() -> Vec<Value> {
                     "before": { "type": "integer", "description": "Only older decisions than the one with this number, to go further back. The answer names it." },
                     "start": start
                 }
+            }
+        }),
+        json!({
+            "name": "list_ideas",
+            "description": "List the ideas that the user discusses with an agent before they become tasks, the newest first: number, title, state, times, how many questions wait for the user, whether there is a draft, and whether one became tasks. read_idea has the rest.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "state": { "type": "string", "enum": ["open", "planned", "closed"], "description": "Only those in this state. planned: a draft became tasks, and the idea was not opened again. closed: the user ended it without tasks. All if left out." },
+                    "start": start
+                }
+            }
+        }),
+        json!({
+            "name": "read_idea",
+            "description": "Read everything about one idea: what the user proposed, the whole draft with its revision and whether it still fits the plan, the decisions with who made them, all questions with their identifiers and answers, the tasks that came from it, and the images with their paths. Every change of a draft gives it a new revision number.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "idea": { "type": "integer", "description": "The number of the idea, from list_ideas. The number in an identifier such as idea-7 is that of a question." },
+                    "conversation": { "type": "boolean", "description": "Also return all messages between the user and the agent of the idea. The default is false." },
+                    "start": start
+                },
+                "required": ["idea"]
             }
         }),
         json!({

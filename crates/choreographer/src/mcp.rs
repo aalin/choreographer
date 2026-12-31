@@ -1358,7 +1358,8 @@ mod tests {
         for tool in user_tools().as_array().unwrap() {
             let name = tool["name"].as_str().unwrap();
             let arguments = json!({
-                "text": "x", "assignment": 1, "task": 1, "revision": 1, "reason": "x", "edits": []
+                "text": "x", "assignment": 1, "task": 1, "idea": 1, "revision": 1, "reason": "x",
+                "edits": []
             });
             let (result, call) = call(Role::User, name, arguments);
             assert!(call.is_some(), "{name}: {result}");
@@ -1470,7 +1471,7 @@ mod tests {
         assert!(!is_wait(&request("read_events"), Role::User));
         for role in [Role::Worker, Role::Planner, Role::Idea, Role::Reviewer] {
             assert!(!is_wait(&request("wait_for_events"), role));
-            for name in ["read_events", "wait_for_events"] {
+            for name in ["read_events", "wait_for_events", "list_ideas", "read_idea"] {
                 let (_, received) = call(role, name, json!({}));
                 assert_eq!(received, None, "{name} for {role:?}");
                 let tools = tools(role);

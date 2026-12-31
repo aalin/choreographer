@@ -53,7 +53,7 @@ Good places to start reading:
 - `server.rs` in the daemon: commands from clients, and starting what the scheduler chose.
 - `runs.rs` in the daemon: working, checking, fitting work to what was merged, reviewing and merging.
 - `approach.rs` in the daemon: what agents are told about an approach. `approach.rs` in the core has its rules, and `store/approach.rs` keeps all versions.
-- `idea.rs` in the daemon: what clients do with ideas. `idea.rs` in the core has the types and rules, and `store/idea.rs` keeps them. `store/planned.rs` turns a draft into tasks, and `decisions.rs` in the daemon tells agents what was decided.
+- `idea.rs` in the daemon: what clients do with ideas. `idea.rs` in the core has the types and rules, and `store/idea.rs` keeps them, with all revisions of their drafts in `store/drafts.rs`. `store/planned.rs` turns a draft into tasks, and `decisions.rs` in the daemon tells agents what was decided.
 - `settled.rs` in the core: who settled a question or an approach. `store/settled.rs` keeps it, and `settled.rs` in the daemon has the list for clients.
 - `commits.rs` in the daemon: the messages of the commits.
 - `adapted.rs` in the daemon: who has to look at work that was adapted after your approval.
@@ -210,6 +210,7 @@ Good places to start reading:
   - *`set_draft` replaces the whole draft*, so the agent never has to know what an earlier edit left behind. If the new one does not fit, the earlier one stays. If the plan changes later so that a draft does not fit any more, the agent reads that in its next turn.
   - *`Command::PlanIdea` puts the draft that you saw into the plan.* It has the whole draft, so one that the agent has changed since is refused. Other changes of the plan do not matter as long as the draft fits. In one transaction, the draft becomes a revision, the idea is planned, its open questions are closed, and the draft is emptied, so that opening the idea again cannot add the tasks twice. The turn of its agent ends as when you close the idea, but only if nothing speaks against the draft.
   - *The planner hears about the new tasks* and writes their specifications as usual. If you never wrote to it, this creates it. If it had failed, this lets it try again, like a message of yours.
+  - *Every change of a draft is a revision that stays*, in the table `idea_drafts`, numbered from 1 in each idea. `ideas.draft` is the draft that waits now, and is written in the same transaction. Putting it into the plan makes no new revision, but marks the newest one with the time. After that the newest revision is no draft that waits, so who needs one has to look at `planned_at`. Ideas from before this have `may_lack_drafts`.
   - *A task knows its idea* (`Task::idea`), and so do its parts after a split. No edit sets it. The decisions are not copied: `read_task` (for the planner only with `decisions`), a new session of a worker and a reviewing agent read them as they are at that time, with who made them. A session that goes on does not hear about later changes.
   - *The agent of an idea that is opened again* reads in every turn which tasks already come from it, so that it does not draft them again.
   - *Runs of ideas have both `idea_id` and `planner_of`*, which is their project. So their tokens count for the project, as planning. Whoever looks for runs of the planner has to leave out those with an `idea_id`.

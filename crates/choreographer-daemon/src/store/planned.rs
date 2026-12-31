@@ -2,7 +2,7 @@
 
 use super::idea::{New, add};
 use super::plan::{add_revision, apply, newest};
-use super::{Change, Store, now, planner};
+use super::{Change, Store, drafts, now, planner};
 use crate::{Error, Result};
 use choreographer_core::graph::{Author, Edit, TaskId};
 use choreographer_core::idea::{self, IdeaId};
@@ -86,6 +86,7 @@ impl Store {
         let sql = "UPDATE ideas SET is_open = 0, was_planned = 1, draft = '[]', changed_at = ?2
                    WHERE id = ?1";
         transaction.execute(sql, params![id.0, now()])?;
+        drafts::set_planned(&transaction, id)?;
 
         planner::wake(&transaction, project)?;
         let numbers: Vec<_> = tasks.iter().map(|task| format!("#{}", task.0)).collect();

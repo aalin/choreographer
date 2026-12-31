@@ -13,7 +13,7 @@ use crate::assignment::{
 use crate::events::{Cursor, EventKind};
 use crate::files::{FileList, FileRead};
 use crate::graph::{Edit, Graph, Progress, Proposal, ProposalId, Readiness, TaskId};
-use crate::idea::{Decider, Decision, DecisionId, Draft, Idea, IdeaId, IdeaSummary};
+use crate::idea::{Decider, Decision, DecisionId, Draft, Idea, IdeaId, IdeaState, IdeaSummary};
 use crate::image::{Image, ImageId, NewImage};
 use crate::limits::Limits;
 use crate::model::Offered;
@@ -31,7 +31,7 @@ use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
 
 /// Increase this whenever a message changes in a way that older programs cannot read.
-pub const PROTOCOL: u32 = 47;
+pub const PROTOCOL: u32 = 48;
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Hello {
@@ -514,6 +514,22 @@ pub enum ReadCall {
         origin: Option<Origin>,
         #[serde(default)]
         state: StateFilter,
+        #[serde(default)]
+        start: usize,
+    },
+    /// The ideas in short form, newest first.
+    ListIdeas {
+        /// Only those in this state.
+        state: Option<IdeaState>,
+        #[serde(default)]
+        start: usize,
+    },
+    /// Everything about an idea.
+    ReadIdea {
+        idea: IdeaId,
+        /// Also all messages.
+        #[serde(default)]
+        conversation: bool,
         #[serde(default)]
         start: usize,
     },

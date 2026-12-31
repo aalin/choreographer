@@ -5,6 +5,7 @@ mod approach;
 mod approval;
 mod asking;
 mod conflicts;
+mod drafts;
 mod fit;
 mod happened;
 mod history;
@@ -28,6 +29,7 @@ mod usage;
 pub use all_asked::{About, Asked, AskedFilter};
 pub use approval::Approval;
 pub use asking::list as list_questions;
+pub use drafts::DraftRevision;
 pub use fit::{Compared, may_go_back};
 pub use happened::{EventFilter, Happened};
 pub use history::Wanted;
@@ -443,6 +445,7 @@ const MIGRATIONS: &[&str] = &[
     ALTER TABLE runs ADD COLUMN reason TEXT;
 ",
     include_str!("store/steer_agents.sql"),
+    include_str!("store/drafts.sql"),
 ];
 
 const ALREADY_ANSWERED: &str = "this question was already answered";

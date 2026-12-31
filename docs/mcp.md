@@ -36,6 +36,7 @@ All tools use the project in the current directory, unless the agent passes anot
 | `read_files` | Reads files, or only the lines from `from_line` to `to_line`, and lists directories. It reads the integration branch, or the files of an assignment |
 | `read_questions` | Shows the questions and approaches that wait for a decision, and on request those that are settled |
 | `read_decisions` | Shows what connected agents have decided, the newest first |
+| `list_ideas`, `read_idea` | List the ideas of the project, and read one with its draft, decisions, questions and tasks |
 | `read_events` | Shows what has happened since a cursor, the oldest first |
 | `wait_for_events` | Waits until something happens that needs a look, or until a time limit is over |
 | `message_worker` | Gives the worker of a task advice. Needs the permission `message_workers`, see below |
@@ -75,6 +76,23 @@ Without parameters, it returns only what is open. The parameters can be combined
 The answer also says when nothing new starts after a decision, because the project is not open in the TUI or the web app, or is paused or stopped.
 
 `read_decisions` returns what connected agents have decided, with agent, time, task, question, answer and reason. If there are older ones, it says with which number to go on as `before`. It marks nothing as read. The name of the agent is only what its program calls itself.
+
+### Ideas
+
+`list_ideas` returns the ideas of the project, the newest first. Each has its number, title, state and times, how many questions wait for you, whether there is a draft, and whether one became tasks. `state` limits it to `open`, `planned` or `closed`. An idea that you opened again is `open`, also if an earlier draft became tasks.
+
+`read_idea` takes the number of an `idea` and returns:
+
+- What you proposed at first, and the images of the whole conversation with name and path.
+- The whole draft with its revision and time, and whether it still fits the plan. If it became tasks, it says so.
+- The decisions with who made them. If a connected agent answered the question that a decision follows from, it says that, too.
+- All questions, open and settled, with the same identifiers and texts as in `read_questions`. The number in `idea-7` is that of the question, not of the idea.
+- The tasks in the plan that came from the idea, with their state.
+- The conversation, only if `conversation` is true.
+
+Each idea counts its drafts from 1. Every change gives a new revision, also when the draft is removed, and all of them are kept. Drafts from before Choreographer kept revisions cannot be restored if they were replaced, removed or accepted. `read_idea` says so for ideas that are old enough. A draft that existed at the update is revision 1, and its time is not known.
+
+Both tools need no permission and change nothing.
 
 ### Events, and waiting for them
 
@@ -124,7 +142,7 @@ The same agent can use other tools during a wait. The wait ends when the agent c
 
 `read_changes`, `read_checks` and `read_files` say which version they are about: a commit, or unfinished work with the commit that it is based on. `read_changes` and `read_checks` also say whether the results of the checks belong to the changes as they are now. Reading never changes a worktree, so it does not disturb a worker.
 
-These answers, and those of `read_questions` and `read_decisions`, have at most about 20,000 characters. A longer one ends with the number to go on from: the agent calls the same tool with the same parameters and this number as `start`. `read_overview` always stays below 6,000 characters and says how much it leaves out.
+These answers, and those of `read_questions`, `read_decisions`, `list_ideas` and `read_idea`, have at most about 20,000 characters. A longer one ends with the number to go on from: the agent calls the same tool with the same parameters and this number as `start`. `read_overview` always stays below 6,000 characters and says how much it leaves out.
 
 `read_files` reads the worktree while a worker uses it. While work waits, for example for an answer, it reads what the work has saved. Work that is over has no files of its own any more, and then the integration branch has what was merged. It never reads:
 
