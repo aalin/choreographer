@@ -1,0 +1,137 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink"
+     viewBox="304 304 1440 1440" role="img" aria-labelledby="title">
+  <title id="title">Choreographer — three agents</title>
+  <defs>
+    <filter id="shadow" x="-5%" y="-5%" width="110%" height="110%">
+      <feGaussianBlur in="SourceAlpha" stdDeviation="6"/>
+      <feOffset dy="2"/>
+      <feComponentTransfer><feFuncA type="linear" slope=".55"/></feComponentTransfer>
+      <feMerge><feMergeNode/><feMergeNode in="SourceGraphic"/></feMerge>
+    </filter>
+    <path id="hat" d="M-104-31
+      C-82-136 -74-148 -31-131 C-4-119 4-119 31-131
+      C74-148 82-136 104-31
+      C146-24 173-13 173 0 C173 21 95 39 0 39
+      S-173 21 -173 0 C-173-13 -146-24 -104-31Z"/>
+    <path id="glasses" d="M-107 75 V65 Q-107 58 -99 58 H-34
+      C-18 58 -17 59 -11 66 H11 C17 59 18 58 34 58 H99
+      Q107 58 107 65 V75 C89 81 106 119 72 119 H39
+      C10 119 21 79 0 79 S-10 119 -39 119 H-72
+      C-106 119 -89 81 -107 75Z"/>
+    <path id="center" d="M784 729 Q853 700 931 689
+      C865 1015 1164 1001 1185 1200
+      C1205 1386 1024 1368 1024 1588"/>
+    <path id="arm" d="M784 729
+      C865 881 810 984 683 1050 S552 1200 623 1312"/>
+    <path id="body" d="M396 761 C476 854 536 842 624 792
+      C693 923 614 1041 802 1149
+      C918 1216 1024 1252 1024 1424 V1643"/>
+    <g id="head">
+      <use xlink:href="#hat"/>
+      <path fill="#fff" opacity=".23" d="M-104-31
+        C-82-136 -74-148 -31-131 C-4-119 4-119 31-131
+        C74-148 82-136 104-31 L95-29
+        C74-127 68-135 35-122 Q0-106 -35-122
+        C-68-135 -74-127 -95-29Z
+        M-173 2 Q-172-20 -104-31 L-105-22 Q-151-14 -173 2
+        M173 2 Q172-20 104-31 L105-22 Q151-14 173 2"/>
+    </g>
+    <g id="accessories">
+      <path d="M-101-46 Q0-15 101-46 L107-17 Q0 21 -107-17Z"/>
+      <path opacity=".8" d="M-173 0 C-173 21 -95 39 0 39
+        S173 21 173 0 C154 17 86 29 0 29 S-154 17 -173 0Z"/>
+      <use xlink:href="#glasses"/>
+    </g>
+    <!-- Paint contact shadows only on the strand passing underneath. -->
+    <radialGradient id="weave" gradientUnits="userSpaceOnUse" cx="1024" cy="985" r="95">
+      <stop offset=".2" stop-opacity=".4"/>
+      <stop offset="1" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="loop" gradientUnits="userSpaceOnUse" cx="1181" cy="1180" r="99">
+      <stop offset=".2" stop-opacity=".4"/>
+      <stop offset="1" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="join" gradientUnits="userSpaceOnUse" cx="1024" cy="1440" r="125">
+      <stop offset=".2" stop-opacity=".4"/>
+      <stop offset="1" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="elbow" gradientUnits="userSpaceOnUse" cx="686" cy="1050" r="93">
+      <stop offset=".2" stop-opacity=".4"/>
+      <stop offset="1" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="stem" gradientUnits="userSpaceOnUse" cx="1040" cy="1375" r="117">
+      <stop offset=".2" stop-opacity=".4"/>
+      <stop offset="1" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="shoulder" gradientUnits="userSpaceOnUse" cx="784" cy="729" r="74">
+      <stop offset=".2" stop-opacity=".4"/>
+      <stop offset="1" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="jade" x2="0" y2="1">
+      <stop stop-color="#00b980"/>
+      <stop offset="1" stop-color="#00aa94"/>
+    </linearGradient>
+  </defs>
+  <g filter="url(#shadow)">
+    <g transform="translate(1024 487)">
+      <use xlink:href="#head" fill="#206df5"/>
+      <use xlink:href="#accessories" fill="#194faf"/>
+    </g>
+    <g transform="translate(628 564) rotate(-21.5)">
+      <use xlink:href="#head" fill="#ff492f"/>
+      <use xlink:href="#accessories" fill="#c63129"/>
+    </g>
+    <g transform="translate(1420 564) rotate(21.5)">
+      <use xlink:href="#head" fill="#00b87c"/>
+      <use xlink:href="#accessories" fill="#007c6c"/>
+    </g>
+    <g fill="none" stroke-width="66" stroke-linecap="round" stroke-linejoin="round">
+      <g>
+        <use xlink:href="#center" stroke="#1554bf"/>
+        <use xlink:href="#center" stroke="#5094ff" stroke-width="57" y="-4.5"/>
+        <use xlink:href="#center" stroke="#206df5" stroke-width="48"/>
+        <use xlink:href="#center" stroke="url(#shoulder)"/>
+        <use xlink:href="#center" stroke="url(#weave)"/>
+        <use xlink:href="#center" stroke="url(#loop)"/>
+        <use xlink:href="#center" stroke="url(#join)"/>
+      </g>
+      <g transform="translate(2048 0) scale(-1 1)">
+        <use xlink:href="#center" stroke="#1554bf"/>
+        <use xlink:href="#center" stroke="#5094ff" stroke-width="57" y="-4.5"/>
+        <use xlink:href="#center" stroke="#206df5" stroke-width="48"/>
+        <use xlink:href="#center" stroke="url(#shoulder)"/>
+        <use xlink:href="#center" stroke="url(#loop)"/>
+        <use xlink:href="#center" stroke="url(#join)"/>
+      </g>
+      <g>
+        <use xlink:href="#arm" stroke="#da3622"/>
+        <use xlink:href="#arm" stroke="#ff7358" stroke-width="57" y="-4.5"/>
+        <use xlink:href="#arm" stroke="#ff492f" stroke-width="48"/>
+        <use xlink:href="#arm" stroke="url(#elbow)"/>
+      </g>
+      <g transform="translate(2048 0) scale(-1 1)">
+        <use xlink:href="#arm" stroke="#009575"/>
+        <use xlink:href="#arm" stroke="#40d2a2" stroke-width="57" y="-4.5"/>
+        <use xlink:href="#arm" stroke="url(#jade)" stroke-width="48"/>
+        <use xlink:href="#arm" stroke="url(#elbow)"/>
+      </g>
+      <g>
+        <use xlink:href="#body" stroke="#da3622"/>
+        <use xlink:href="#body" stroke="#ff7358" stroke-width="57" y="-4.5"/>
+        <use xlink:href="#body" stroke="#ff492f" stroke-width="48"/>
+        <use xlink:href="#body" stroke="url(#stem)"/>
+      </g>
+      <g transform="translate(2048 0) scale(-1 1)">
+        <use xlink:href="#body" stroke="#009575"/>
+        <use xlink:href="#body" stroke="#40d2a2" stroke-width="57" y="-4.5"/>
+        <use xlink:href="#body" stroke="url(#jade)" stroke-width="48"/>
+      </g>
+    </g>
+    <g transform="translate(1024 1643)">
+      <circle r="56.5" fill="#009582"/>
+      <circle cy="-4.5" r="52" fill="#00aa94"/>
+      <path d="M-29-43 A52 52 0 0 0 -52-2 M29-43 A52 52 0 0 1 52-2"
+            fill="none" stroke="#26bca1" stroke-width="9" stroke-linecap="round"/>
+    </g>
+  </g>
+</svg>

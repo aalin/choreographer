@@ -5,13 +5,18 @@ set -euo pipefail
 
 icons=$(cd "$(dirname "$0")/../crates/choreographer-web/page/icons" && pwd)
 
-# The icon as it is, for systems that cut it into their own shape.
+for size in 16 32; do
+	resvg --width "$size" "$icons/favicon.svg" "$icons/favicon-$size.png"
+done
+
+# Android can crop to a circle.
 resvg --width 512 "$icons/icon.svg" "$icons/maskable-512.png"
-resvg --width 180 "$icons/icon.svg" "$icons/apple-touch-icon.png"
 resvg --width 512 "$icons/monochrome.svg" "$icons/monochrome-512.png"
 
-# For everywhere else, a closer view with round corners. Its middle is lower, because the logo
-# reaches further down than up.
+# Zoom in for the other icons. Apple rounds its own corners.
+sed 's/viewBox="0 0 512 512"/viewBox="36 50 440 440"/' "$icons/icon.svg" |
+	resvg --resources-dir "$icons" --width 180 - "$icons/apple-touch-icon.png"
+
 for size in 192 512; do
 	sed -e 's/viewBox="0 0 512 512"/viewBox="36 50 440 440"/' \
 		-e 's/<rect width="512" height="512"/<rect x="36" y="50" width="440" height="440" rx="96"/' \
