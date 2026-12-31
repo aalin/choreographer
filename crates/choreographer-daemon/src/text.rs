@@ -15,8 +15,22 @@ const LINE_START: usize = 700;
 const LINE_END: usize = 200;
 /// How much is kept of what a tool was used on, such as a long script. The same for errors.
 const TARGET: [(usize, usize); 2] = [(40, 3_000), (10, 1_000)];
+/// Characters of the name of a connected agent.
+const MAX_NAME: usize = 60;
 /// Only a mistake makes a message longer than this.
 const MESSAGE: [(usize, usize); 2] = [(1_000, 40_000), (200, 10_000)];
+
+/// The name of a connected agent as one short line, which cannot end the quotes around it. Empty
+/// if it has none.
+pub fn label(name: &str) -> String {
+    let name = clean(name).replace('"', "'");
+    let name = name.split_whitespace().collect::<Vec<_>>().join(" ");
+    name.chars()
+        .take(MAX_NAME)
+        .collect::<String>()
+        .trim()
+        .into()
+}
 
 /// Removes everything that could control the terminal: escape sequences with their content, other
 /// control characters, and those that change the direction of the text around them. Only line

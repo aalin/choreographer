@@ -442,6 +442,7 @@ const MIGRATIONS: &[&str] = &[
     UPDATE assignments SET reason = NULL WHERE id IN (SELECT assignment_id FROM runs);
     ALTER TABLE runs ADD COLUMN reason TEXT;
 ",
+    include_str!("store/steer_agents.sql"),
 ];
 
 const ALREADY_ANSWERED: &str = "this question was already answered";

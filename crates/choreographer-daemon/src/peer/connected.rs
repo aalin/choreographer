@@ -214,7 +214,10 @@ fn decision(command: &Command) -> Option<Decision<'_>> {
             ("send finished work back", None, Work(*assignment))
         }
         Command::RejectWork { assignment, .. } => ("reject finished work", None, Work(*assignment)),
-        Command::MessageWorker { assignment, .. } => ("write to workers", None, Work(*assignment)),
+        Command::MessageWorker { assignment, .. } => {
+            let what = "write to workers without a permission";
+            (what, Some("message_worker"), Work(*assignment))
+        }
         Command::Promote { path, .. } => ("bring work into the main branch", None, Project(path)),
         Command::Accept { proposal, .. } => {
             ("accept changes of the plan", None, Proposal(*proposal))

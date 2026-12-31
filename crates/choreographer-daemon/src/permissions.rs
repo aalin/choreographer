@@ -62,10 +62,6 @@ impl Withdrawn {
 impl State {
     /// Whether connected agents may do this now: a valid file asks for it, and the user has
     /// confirmed it. Everything that needs a permission asks here.
-    #[cfg_attr(
-        not(test),
-        expect(dead_code, reason = "the tools that need permissions follow")
-    )]
     pub(crate) fn is_permitted(
         &mut self,
         project: &StoredProject,
@@ -75,6 +71,25 @@ impl State {
         let is_requested = requested.is_ok_and(|requested| requested.contains(&permission));
         let decided = self.store.permissions(project.id)?;
         Ok(is_requested && decided.contains(&(permission, true)))
+    }
+
+    /// Fails if connected agents may not do this now, and tells the agent how the user can allow it.
+    pub(crate) fn require_permission(
+        &mut self,
+        project: ProjectId,
+        permission: Permission,
+    ) -> Result<()> {
+        let project = self.store.project(project)?;
+        if self.is_permitted(&project, permission)? {
+            return Ok(());
+        }
+        let name = permission.key();
+        Err(Error(format!(
+            "nothing was done, because this needs the permission {name}, which connected agents do \
+             not have in this project. Only the user can give it: with `{name} = true` under [mcp] \
+             in choreographer.toml, and then by confirming it with E in the TUI. While that file \
+             has a mistake, no permission counts"
+        )))
     }
 
     /// Deletes what the user has decided about permissions that the file no longer asks for.

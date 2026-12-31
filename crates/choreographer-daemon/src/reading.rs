@@ -11,6 +11,8 @@ mod overview;
 mod tests;
 mod worktree;
 
+pub(crate) use overview::cannot_start;
+
 use crate::server::{Server, State};
 use crate::snapshot::{Snapshot, Snapshots};
 use crate::so_far::{Found, PATIENCE, Place, Source};

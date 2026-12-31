@@ -9,7 +9,7 @@ use crate::messages::{
 use choreographer_core::assignment::{self, Assignment, Review, Since, TaskResult};
 use choreographer_core::comments::{self, Comment, Place};
 use choreographer_core::diff::{self, Kind, Row};
-use choreographer_core::graph::{Author, Graph, TaskId};
+use choreographer_core::graph::{Graph, TaskId};
 use choreographer_core::seen::SeenImage;
 use choreographer_syntax::Group;
 use choreographer_syntax::marks::{Code, Marks};
@@ -19,12 +19,7 @@ pub fn open(work: &Assignment, tasks: Vec<TaskId>, graph: &Graph) -> OpenReview 
     let why = work.why_to_look();
     let read = work.messages.iter().filter(|m| m.delivered_at.is_some());
     let told = read.map(|message| Told {
-        who: match message.by {
-            Author::User => "You",
-            Author::Planner => "The planner",
-            Author::Mcp => "A connected agent",
-        }
-        .into(),
+        who: message.who(),
         text: markdown::parse(&message.text),
     });
     let results = work.group.iter().map(|member| {

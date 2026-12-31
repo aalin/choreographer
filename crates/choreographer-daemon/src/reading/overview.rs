@@ -152,7 +152,7 @@ impl Section {
 }
 
 /// Why nothing new starts in this state, also after an answer. Nothing if it does.
-pub(super) fn cannot_start(state: ProjectState) -> Option<&'static str> {
+pub(crate) fn cannot_start(state: ProjectState) -> Option<&'static str> {
     match state {
         ProjectState::Active => None,
         ProjectState::Paused | ProjectState::Stopped => Some(

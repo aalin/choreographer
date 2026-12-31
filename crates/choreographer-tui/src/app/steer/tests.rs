@@ -35,6 +35,7 @@ fn becomes(app: &mut App, id: i64, state: AssignmentState) {
 fn told(by: Author, text: &str, is_read: bool) -> WorkMessage {
     WorkMessage {
         by,
+        agent: None,
         text: text.into(),
         sent_at: NOW,
         delivered_at: is_read.then_some(NOW),
@@ -134,6 +135,10 @@ fn the_output_shows_each_message_once_where_it_was_read() {
         told(Author::Planner, "Mind the\nnames", true),
         told(Author::User, "And hurry", false),
         told(Author::User, &long, true),
+        WorkMessage {
+            agent: Some("Codex".into()),
+            ..told(Author::Mcp, "Try the parser", true)
+        },
     ];
     let mut app = working(vec![work]);
     let note = |text: &str| What::Note { text: text.into() };
@@ -148,6 +153,7 @@ fn the_output_shows_each_message_once_where_it_was_read() {
         note("The planner wrote to the worker: Mind the names"),
         says("I mind them"),
         note(&cut),
+        note("Codex, a connected agent, wrote to the worker: Try the parser"),
         note("You wrote to the worker: And hurry"),
         says("The last words"),
     ];
@@ -164,12 +170,14 @@ fn the_output_shows_each_message_once_where_it_was_read() {
         "Mind the",
         "I mind them",
         "Long word",
+        "Codex, a connected agent  08:00",
+        "Try the parser",
         "The last words",
         "Not read yet",
         "And hurry",
     ];
     assert!(places.map(place).is_sorted(), "{shown}");
-    assert_eq!(shown.matches("Read by the worker").count(), 3);
+    assert_eq!(shown.matches("Read by the worker").count(), 4);
     assert_eq!(shown.matches("Planner  08:00").count(), 1, "{shown}");
     assert!(!shown.contains("wrote to the worker"), "{shown}");
 }

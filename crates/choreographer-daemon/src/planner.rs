@@ -642,7 +642,7 @@ impl State {
         Ok(found)
     }
 
-    fn work_on(&self, project: ProjectId, task: TaskId) -> Result<AssignmentId> {
+    pub(crate) fn work_on(&self, project: ProjectId, task: TaskId) -> Result<AssignmentId> {
         let assignment = self.store.task_assignments(project)?.remove(&task);
         assignment.ok_or_else(|| Error(format!("nobody works on task {}", task.0)))
     }
@@ -762,7 +762,7 @@ impl State {
             PlanCall::MessageWorker { task, text } => {
                 only_planner(author, "only the planner can write to the worker of a task")?;
                 let assignment = self.work_on(project, task)?;
-                self.message_worker(assignment, Author::Planner, &text)
+                self.message_worker(assignment, Author::Planner, None, &text)
             }
             PlanCall::AnswerQuestion {
                 task,

@@ -38,6 +38,7 @@ All tools use the project in the current directory, unless the agent passes anot
 | `read_decisions` | Shows what connected agents have decided, the newest first |
 | `read_events` | Shows what has happened since a cursor, the oldest first |
 | `wait_for_events` | Waits until something happens that needs a look, or until a time limit is over |
+| `message_worker` | Gives the worker of a task advice. Needs the permission `message_workers`, see below |
 | `pause_project` | Starts nothing new. Current runs finish |
 | `resume_project` | Allows new work after a pause or a stop |
 | `stop_project` | Ends the running processes and keeps their work. The project starts again when you open it or it is resumed |
@@ -110,6 +111,15 @@ Every answer ends with a cursor, also when the time is over or nothing fits. Wit
 
 The same agent can use other tools during a wait. The wait ends when the agent cancels it or goes away, or the daemon stops. Then the agent goes on from its last cursor. Waiting does not keep the project open. Both answers say when new work cannot start, as `read_questions` does.
 
+### Messages to workers
+
+`message_worker` takes the number of a task and the text. It needs the permission `message_workers`: put `message_workers = true` under `[mcp]` in `choreographer.toml` and confirm it with `E` in the TUI. Without it, nothing is sent, and the agent is told how you can give it.
+
+- A running worker stops what it is doing, reads the message and goes on. Work that is paused or has failed keeps the message until it goes on. The answer says which of these applies, and whether work cannot start now.
+- The worker is told the name of the agent, and that this is advice and not from you: it grants no permission, replaces no decision and changes no scope.
+- While the worker waits for an answer, for a decision about its approach or for a review, the message is refused. The agent is asked to tell you what it would answer or change.
+- You see the message with the name of the agent in the output of the task, in the review and in the log, such as “Codex, a connected agent”. The name is only what its program calls itself.
+
 ### Changes, checks and files
 
 `read_changes`, `read_checks` and `read_files` say which version they are about: a commit, or unfinished work with the commit that it is based on. `read_changes` and `read_checks` also say whether the results of the checks belong to the changes as they are now. Reading never changes a worktree, so it does not disturb a worker.
@@ -129,7 +139,7 @@ These answers, and those of `read_questions` and `read_decisions`, have at most 
 - The history shows that a change came from a connected agent. The project's log does the same when an agent pauses, resumes or stops the project, or cancels or retries work.
 - An agent can only cancel or retry work of the project that it names. Work that is done or cancelled cannot be cancelled, and only failed work can be retried.
 - A connected agent does not count as a client. Work only starts while the project is open in the TUI, also after `resume_project` and `retry_work`.
-- `[mcp]` in `choreographer.toml` can ask for five permissions for connected agents, and you confirm or revoke each with `E` in the TUI. No tool uses them yet. There is no tool and no command to confirm them. See [Settings](../README.md#settings).
+- `[mcp]` in `choreographer.toml` can ask for five permissions for connected agents, and you confirm or revoke each with `E` in the TUI. Only `message_workers` is used so far, by `message_worker`. There is no tool and no command to confirm them. See [Settings](../README.md#settings).
 - The shell of a connected agent is no way around this. The daemon refuses commands for what you decide, such as `choreographer trust`, `choreographer add` or `choreographer import`, tells the agent which tool to use instead, if there is one, and notes it in the project's log. Commands that read, pause or stop still work, such as `choreographer status`.
   - This also applies to what you type inside the agent, such as `! choreographer trust` in Claude Code. Use a terminal that no agent has started.
   - It only works for Claude Code and Codex, and not for a Codex whose app server was started by an app or an editor.

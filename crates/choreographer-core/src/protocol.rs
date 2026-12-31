@@ -31,7 +31,7 @@ use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
 
 /// Increase this whenever a message changes in a way that older programs cannot read.
-pub const PROTOCOL: u32 = 44;
+pub const PROTOCOL: u32 = 47;
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Hello {
@@ -438,6 +438,19 @@ pub enum ConnectedCall {
     /// Not a [`ReadCall`], because its answer takes a while.
     Wait(WaitCall),
     Control(ControlCall),
+    Signed {
+        /// What the program of the agent calls itself. Nobody has verified it.
+        agent: String,
+        call: SignedCall,
+    },
+}
+
+/// What others see together with the name of the agent.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "tool", rename_all = "snake_case")]
+pub enum SignedCall {
+    /// Advice for the worker of a task. Needs [`Permission::MessageWorkers`].
+    MessageWorker { task: TaskId, text: String },
 }
 
 /// Controlling a project and its work, like the user does with the commands of the same names.
@@ -575,7 +588,8 @@ pub enum PlanCall {
     PauseWork { task: TaskId, reason: String },
     /// Let paused work go on. Only for the planner.
     ResumeWork { task: TaskId },
-    /// Tell the worker of a task something that it has to know now. Only for the planner.
+    /// Tell the worker of a task something that it has to know now. Only for the planner. Connected
+    /// agents have [`SignedCall::MessageWorker`].
     MessageWorker { task: TaskId, text: String },
     /// Answer the open question of a task's worker, with one text or with `answers` for all of
     /// its parts. Only for the planner.

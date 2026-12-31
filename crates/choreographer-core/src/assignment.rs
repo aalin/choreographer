@@ -131,7 +131,7 @@ pub struct Assignment {
     /// The work does not go on until it is resumed. The state says what it waits for then.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub pause: Option<Box<Pause>>,
-    /// What the user and the planner wrote to the worker, oldest first.
+    /// What the user, the planner and connected agents wrote to the worker, oldest first.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub messages: Vec<WorkMessage>,
     /// The questions that connected agents answered, oldest first.
@@ -143,6 +143,9 @@ pub struct Assignment {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct WorkMessage {
     pub by: Author,
+    /// What the program of a connected agent calls itself, if it has a name. Nobody has verified it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub agent: Option<String>,
     pub text: String,
     /// In milliseconds since the Unix epoch, like the next one.
     pub sent_at: i64,
@@ -150,6 +153,24 @@ pub struct WorkMessage {
     /// is part of the next turn.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub delivered_at: Option<i64>,
+}
+
+impl WorkMessage {
+    /// Who wrote it, for the user and at the start of a text. An unverified name never stands alone.
+    pub fn who(&self) -> String {
+        match (self.by, &self.agent) {
+            (Author::User, _) => "You".into(),
+            (Author::Planner, _) => "The planner".into(),
+            (Author::Mcp, Some(name)) => format!("{name}, a connected agent"),
+            (Author::Mcp, None) => "A connected agent".into(),
+        }
+    }
+
+    /// How the note about it begins, in the log and in the output of the worker.
+    pub fn note_start(&self) -> String {
+        let comma = if self.agent.is_some() { "," } else { "" };
+        format!("{}{comma} wrote to the worker: ", self.who())
+    }
 }
 
 /// Who stopped the work on an assignment without giving it up, and why.

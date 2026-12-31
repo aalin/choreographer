@@ -43,13 +43,13 @@ All are in `crates/`.
 ### Between client and daemon
 
 - **Command, reply or event:** `Command`, `Reply` and `Event` in `crates/choreographer-core/src/protocol.rs`. `State::execute` in the daemon's `server.rs` handles commands. `State::publish` sends events.
-- **Command of the program**, such as `choreographer status`: `Action` in `crates/choreographer/src/main.rs`.
+- **Command of the program**: `Action` in `crates/choreographer/src/main.rs`.
 
 ### Tools for agents
 
 1. The schema: `worker_tools`, `planning_tools` (planner and connected agents), `idea_tools` or `user_tools` (connected agents) in `crates/choreographer/src/mcp.rs`, or `reading_tools.rs`. `tools` chooses by role and has those only for the planner, and `read_call` turns a call into a message.
-2. The message in `protocol.rs`: `WorkerCall`, `PlanCall`, `IdeaCall`, `TalkCall`, `ControlCall`, `ReadCall`, `WaitCall`.
-3. What it does in the daemon: `State::report`, `State::control_call` in `server.rs`, `State::plan_call`, `State::talk_call` in `planner.rs`, `State::idea_call` in `idea.rs`, `reading.rs` (`ReadCall`), `reading/events.rs`, `waits.rs`, `store/happened.sql`.
+2. The message in `protocol.rs`: `WorkerCall`, `PlanCall`, `IdeaCall`, `TalkCall`, `ControlCall`, `ReadCall`, `WaitCall`, `SignedCall` (with the agent's name).
+3. What it does in the daemon: `State::report`, `State::control_call` in `server.rs`, `State::plan_call`, `State::talk_call` in `planner.rs`, `State::idea_call` in `idea.rs`, `State::signed_call` in `steer.rs`, `reading.rs` (`ReadCall`), `reading/events.rs`, `waits.rs`, `store/happened.sql`.
 4. `Role::tools` in the daemon's `agent.rs` allows it. Tools for connected agents: `docs/mcp.md`.
 
 A new kind of change to the plan is an `Edit` in the core's `graph.rs`, which also decides if it needs approval.
@@ -57,21 +57,21 @@ A new kind of change to the plan is an `Edit` in the core's `graph.rs`, which al
 ### Daemon (`crates/choreographer-daemon/src`)
 
 - **What agents are told:** `WORKER`, `PLANNER`, `REVIEWER` and `COMPARER` in `agent.rs`. Messages of single runs: `prompt` and `review_prompt` in `runs.rs`, `prepare_turn` in `planner.rs`.
-- **How agents are started and their output is read:** `agent/claude.rs` and `agent/codex.rs`, shared parts in `agent.rs`. `supervise.rs` watches and stops a run. `process.rs` finds and ends its processes, and `peer.rs`, `peer/` refuse commands of agents.
+- **Starting agents and reading output:** `agent/claude.rs` and `agent/codex.rs`, shared parts in `agent.rs`. `supervise.rs` watches and stops a run. `process.rs` finds and ends its processes, and `peer.rs`, `peer/` refuse commands of agents.
 - **Runs:** `runs.rs` works, checks, reviews and merges. `start_next` and `start_merge` in `server.rs` start them. The core's `assignment.rs` decides what follows (`after_run`, `after_review`, `after_merge`), and its `scheduler.rs` what starts next. `reuse.rs` picks earlier sessions. `since.rs`: what is new since a review.
 - **Groups of tasks** (one worker, one assignment): `Group` and `Graph::together` in the core's `graph.rs`. `assign`, `set_results` and `reopen_undone` in `store/plan.rs`.
 - **Messages to workers:** `steer.rs`. **Fresh planner session:** `fresh.rs`.
 - **Ideas:** `idea.rs` in the core and the daemon, `store/idea.rs`. **Who decided:** `settled.rs`, `store/settled.rs`, `asked.rs`.
 - **Git:** `worktree.rs` (worktrees, diffs, merging), `commits.rs` (messages), `promote.rs` (integration branch to main), `files.rs` (reads its files; types: core).
 - **Database:** `store.rs` and `store/`. Schema changes: a new entry at the end of `MIGRATIONS`.
-- **Settings:** `GlobalConfig` and `ProjectConfig` in `config.rs`. What the TUI needs of them goes through `ClientSettings` in `protocol.rs`. All: README. Permissions of connected agents: `permissions.rs`.
+- **Settings:** `GlobalConfig` and `ProjectConfig` in `config.rs`. What the TUI needs of them goes through `ClientSettings` in `protocol.rs`. All: README. Permissions of connected agents: `require_permission` in `permissions.rs`.
 - **Tokens and steps of runs:** `tokens.rs`, `store/{usage,reason}.rs` (each run), `context.rs` (what fills the context).
 - **Reached limits:** `limited.rs`, core's `reached.rs`.
 - **Turns for heavy commands:** `turns.rs`.
 
 ## Rules
 
-- **Raise `PROTOCOL` in `protocol.rs` by one** if older programs cannot read a changed message, and say in the summary that the daemon must be restarted. Git sees no conflict if two changes raise it, so compare it when your work is adapted.
+- **Raise `PROTOCOL` in `protocol.rs` by one** if older programs cannot read a changed message, and say in the summary that the daemon must be restarted. Git sees no conflict if two changes raise it, so compare it when adapting.
 - **Colors are constants in `theme.rs`**, named by what they mean. Only `theme/` mentions others. Add new ones to `theme/palette.rs`, and their backgrounds to `theme/readable.rs`.
 - **What looks like a button must react, and every action has a key.** The hints, `view/help.rs` and the README change with it.
 - **Texts for the user are plain and short**, with the same words everywhere. Take the names of states from the core's `state.rs`.

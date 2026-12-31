@@ -23,6 +23,10 @@ pub fn message(app: &App, message: &WorkMessage, width: usize) -> Vec<Line<'stat
         Author::Planner => Speaker::Planner,
         Author::Mcp => Speaker::Mcp,
     });
+    let name = match message.agent {
+        Some(_) => message.who(),
+        None => name.into(),
+    };
     let day = |at| chat::zoned(app, at).date();
     let mut time = chat::time(app, message.sent_at);
     let (sent, today) = (day(message.sent_at), day((app.clock)()));
@@ -98,13 +102,7 @@ pub fn arrange<'a>(messages: &'a [WorkMessage], entries: &[Entry]) -> Arranged<'
 /// Whether this is what `line` in the daemon's `steer.rs` says about the message. It leaves out
 /// the middle of a long one.
 fn is_about(note: &str, message: &WorkMessage) -> bool {
-    let who = match message.by {
-        Author::User => "You",
-        Author::Planner => "The planner",
-        Author::Mcp => "A connected agent",
-    };
-    let note = note.strip_prefix(who);
-    let Some(note) = note.and_then(|note| note.strip_prefix(" wrote to the worker: ")) else {
+    let Some(note) = note.strip_prefix(&message.note_start()) else {
         return false;
     };
     let words: Vec<_> = message.text.split_whitespace().collect();

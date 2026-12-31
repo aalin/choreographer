@@ -589,7 +589,7 @@ impl State {
                 Ok(Reply::Done)
             }
             Command::MessageWorker { assignment, text } => {
-                self.message_worker(assignment, Author::User, &text)?;
+                self.message_worker(assignment, Author::User, None, &text)?;
                 Ok(Reply::Done)
             }
             Command::Retry { assignment } => {
@@ -866,6 +866,9 @@ impl State {
                     }
                     ConnectedCall::Talk(call) => self.talk_call(project, call)?,
                     ConnectedCall::Control(call) => self.control_call(&path, project, call)?,
+                    ConnectedCall::Signed { agent, call } => {
+                        self.signed_call(project, &agent, call)?
+                    }
                     ConnectedCall::Read(_) | ConnectedCall::Wait(_) => {
                         unreachable!("it runs without the lock")
                     }

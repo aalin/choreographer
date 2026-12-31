@@ -44,6 +44,8 @@ enum Call {
 
 /// Answers requests until the agent closes the connection.
 pub fn serve(paths: &Paths, role: Role) -> Result<(), Box<dyn Error>> {
+    // What the program of a connected agent calls itself.
+    let mut name = String::new();
     let token = if role == Role::User {
         // A worker must not control its orchestrator through the user's own MCP settings.
         if std::env::var_os(RUN_VARIABLE).is_some() {
@@ -65,7 +67,12 @@ pub fn serve(paths: &Paths, role: Role) -> Result<(), Box<dyn Error>> {
                 let _ = waits.cancel(&request["params"]["requestId"]);
                 None
             }
-            Ok(request) => answer(&request, role, |call| send(paths, &token, call, |_| Ok(()))),
+            Ok(request) => {
+                name = name_of(&request).unwrap_or(name);
+                answer(&request, role, &name, |call| {
+                    send(paths, &token, call, |_| Ok(()))
+                })
+            }
             Err(error) => Some(failure(&Value::Null, -32700, &error.to_string())),
         };
         if let Some(answer) = answer {
@@ -96,7 +103,7 @@ fn begin_wait(paths: &Paths, waits: &Waits, request: Value) {
     waits.begin(&request["id"]);
     thread::spawn(move || {
         let id = &request["id"];
-        let answer = answer(&request, Role::User, |call| {
+        let answer = answer(&request, Role::User, "", |call| {
             send(&paths, "", call, |client| {
                 let connection = client.connection().map_err(|error| error.to_string())?;
                 waits.connected(id, connection)
@@ -144,10 +151,24 @@ fn send(
     }
 }
 
-/// Notifications have no ID and get no answer.
+/// The name in the first request of a connection. The daemon cleans it.
+fn name_of(request: &Value) -> Option<String> {
+    if request["method"] != "initialize" {
+        return None;
+    }
+    let client = &request["params"]["clientInfo"];
+    // The title is for people, and not every program has one.
+    let mut names = [&client["title"], &client["name"]]
+        .into_iter()
+        .filter_map(Value::as_str);
+    names.find(|name| !name.trim().is_empty()).map(Into::into)
+}
+
+/// Notifications have no ID and get no answer. `name` is that of the agent.
 fn answer(
     request: &Value,
     role: Role,
+    name: &str,
     send: impl Fn(Call) -> Result<String, String>,
 ) -> Option<Value> {
     let id = request.get("id")?;
@@ -161,7 +182,7 @@ fn answer(
         "ping" => json!({}),
         "tools/list" => json!({ "tools": tools(role) }),
         "tools/call" => {
-            let result = read_call(params, role).and_then(send);
+            let result = read_call(params, role, name).and_then(send);
             let failed = result.is_err();
             let text = result.unwrap_or_else(|error| error);
             json!({ "content": [{ "type": "text", "text": text }], "isError": failed })
@@ -171,7 +192,7 @@ fn answer(
     Some(json!({ "jsonrpc": "2.0", "id": id, "result": result }))
 }
 
-fn read_call(params: &Value, role: Role) -> Result<Call, String> {
+fn read_call(params: &Value, role: Role, agent: &str) -> Result<Call, String> {
     let mut call = params["arguments"].clone();
     if !call.is_object() {
         return Err("the arguments must be an object".into());
@@ -220,6 +241,10 @@ fn read_call(params: &Value, role: Role) -> Result<Call, String> {
                     from_value(call).map(ConnectedCall::Talk)
                 }
                 reading_tools::WAIT => from_value(call).map(ConnectedCall::Wait),
+                "message_worker" => from_value(call).map(|call| ConnectedCall::Signed {
+                    agent: agent.to_owned(),
+                    call,
+                }),
                 name if reading_tools::has(name) => from_value(call).map(ConnectedCall::Read),
                 // The planner's tool of the same name takes a task instead.
                 "pause_project" | "resume_project" | "stop_project" | "cancel_work"
@@ -445,6 +470,18 @@ fn user_tools() -> Value {
                 "type": "object",
                 "properties": { "assignment": { "type": "integer" } },
                 "required": ["assignment"]
+            }
+        },
+        {
+            "name": "message_worker",
+            "description": "Give the worker of a task advice that it should know now. This needs the permission message_workers of the user. It stops the command that the worker is running, and the worker goes on with your message, its files and its session. If the work is paused or has failed, the message waits until it goes on. If the task is in a group, the worker of the group gets it. The worker is told your name and that this is not from the user: it grants no permission, replaces no decision and changes no scope. Not possible while the worker waits for an answer, for a decision about its approach or for a review.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "task": { "type": "integer", "description": "The number of the task, not of the assignment." },
+                    "text": { "type": "string", "description": "What the worker should know. It sees nothing of your conversation. The user can read it." }
+                },
+                "required": ["task", "text"]
             }
         },
         {
@@ -978,7 +1015,7 @@ mod tests {
     use choreographer_core::graph::Edit;
     use choreographer_core::graph::TaskId;
     use choreographer_core::progress::ProgressReport;
-    use choreographer_core::protocol::{ControlCall, WaitCall};
+    use choreographer_core::protocol::{ControlCall, SignedCall, WaitCall};
     use choreographer_daemon::agent;
     use std::cell::RefCell;
     use std::collections::BTreeSet;
@@ -987,7 +1024,7 @@ mod tests {
         let received = RefCell::new(None);
         let params = json!({ "name": name, "arguments": arguments });
         let request = json!({ "id": 1, "method": "tools/call", "params": params });
-        let answer = answer(&request, role, |call| {
+        let answer = answer(&request, role, "Codex", |call| {
             received.replace(Some(call));
             Ok("fine".into())
         });
@@ -1379,9 +1416,39 @@ mod tests {
             for role in [Role::Worker, Role::Planner, Role::Reviewer, Role::User] {
                 let tools = tools(role);
                 let is_listed = tools.as_array().unwrap().iter().any(|t| t["name"] == name);
-                assert_eq!(is_listed, role == Role::Planner, "{name} for {role:?}");
+                // It needs a permission, see the next test.
+                let is_users = role == Role::User && name == "message_worker";
+                let expected = role == Role::Planner || is_users;
+                assert_eq!(is_listed, expected, "{name} for {role:?}");
             }
         }
+    }
+
+    #[test]
+    fn a_connected_agent_writes_to_workers_in_its_own_name() {
+        let arguments = json!({"task": 1, "text": "x"});
+        let (_, received) = call(Role::User, "message_worker", arguments);
+        let expected = Call::Connected {
+            project: None,
+            call: ConnectedCall::Signed {
+                agent: "Codex".into(),
+                call: SignedCall::MessageWorker {
+                    task: TaskId(1),
+                    text: "x".into(),
+                },
+            },
+        };
+        assert_eq!(received, Some(expected));
+
+        let named = |client: Value| {
+            name_of(&json!({ "method": "initialize", "params": { "clientInfo": client } }))
+        };
+        let both = json!({ "name": "codex-mcp-client", "title": "Codex" });
+        assert_eq!(named(both).as_deref(), Some("Codex"));
+        let one = json!({ "name": "claude-code", "title": " " });
+        assert_eq!(named(one).as_deref(), Some("claude-code"));
+        assert_eq!(named(Value::Null), None);
+        assert_eq!(name_of(&json!({ "method": "ping" })), None);
     }
 
     #[test]
@@ -1427,6 +1494,7 @@ mod tests {
     #[test]
     fn notifications_get_no_answer() {
         let request = json!({ "method": "notifications/initialized" });
-        assert_eq!(answer(&request, Role::Worker, |_| Ok(String::new())), None);
+        let answer = answer(&request, Role::Worker, "", |_| Ok(String::new()));
+        assert_eq!(answer, None);
     }
 }

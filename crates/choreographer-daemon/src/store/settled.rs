@@ -16,8 +16,6 @@ use rusqlite::{Connection, OptionalExtension, Row, params};
 
 /// How many decisions are read at once.
 const PORTION: usize = 50;
-/// Characters of the name of a connected agent.
-const MAX_NAME: usize = 60;
 
 /// Who settles something now.
 #[derive(Debug, Clone, Copy)]
@@ -74,7 +72,7 @@ impl Settling {
                     reason: String::new(),
                 });
             }
-            By::Connected { name, reason } => (label(name), text::clean(reason)),
+            By::Connected { name, reason } => (text::label(name), text::clean(reason)),
         };
         let reason = reason.trim();
         if reason.is_empty() {
@@ -126,17 +124,6 @@ impl Settling {
         transaction.execute(&sql, values)?;
         Ok(())
     }
-}
-
-/// A name as one short line, which cannot end the quotes around it.
-fn label(name: &str) -> String {
-    let name = text::clean(name).replace('"', "'");
-    let name = name.split_whitespace().collect::<Vec<_>>().join(" ");
-    name.chars()
-        .take(MAX_NAME)
-        .collect::<String>()
-        .trim()
-        .into()
 }
 
 /// Reads who decided from a row that was joined with `settled`. Nothing if that is not known.

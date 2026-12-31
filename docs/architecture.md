@@ -117,6 +117,7 @@ Good places to start reading:
   - *A worker is not interrupted for a message before its first reaction*, because its session may not exist yet. A lost session would count as a crash.
   - *What arrives first counts.* While a newer message waits, the daemon refuses a result, a question or an approach. After one of these, it refuses the message and says what to do instead.
   - *The work keeps its slot and worktree.* `State::goes_on` starts it before anything else, also in a paused project, because the user sees one turn. It is not kept after a restart, and then the work waits in the queue like other work.
+  - *A message of a connected agent is only advice*, and its worker and reviewer are told so with the name of the agent. While the worker waits for a decision, the agent gets other words than you and the planner, because it cannot decide (`instead_for_connected`).
   - *The reviewing agent reads delivered messages*, because they can explain why the work differs from its task.
 - **Finished work is fitted to the merged work before the review, not after the approval.** Otherwise each approval could lead to a conflict and then to another review of the same work. The merge still checks everything, because something can be merged at any moment.
 - **Waiting work is compared in two steps.** `git merge-tree` finds conflicts at once and needs no worktree. If there are none, the checks run in the worktree for merges: one at a time in all projects, and only when nothing waits to be merged. An approval of other work stops such a check, because its result would be about an old state. The database keeps the result together with the tree that was checked, so the same files are never checked twice, also not by the merge.
@@ -326,6 +327,8 @@ This does not stop an agent that hides. It runs as you, so it can detach its com
 - **There is no command and no MCP tool to confirm**, because an agent can also answer the prompt of a terminal.
 - **They hold up no work**, unlike commands that are not trusted. An unconfirmed permission only means that connected agents may do less.
 - **`State::is_permitted` is the only place that decides.** It reads the file at that moment and never uses the last valid settings, because a request that was removed must not live on in them.
+- **`State::require_permission` refuses for all tools**, with one text that tells the agent how you can give the permission.
+- **What an agent does in its own name is a `SignedCall`.** `choreographer mcp` takes the name from `clientInfo` of the first request, preferably its title, and sends it along. `text::label` in the daemon makes it one short line.
 - **A removed request deletes the confirmation.** Every read of the file by any part of the daemon notes what a valid file does not ask for, and the daemon reads the files of all projects with confirmations every five seconds, also without a client. A line that is removed and restored between two reads, or while the daemon does not run, is not noticed.
 - **An empty or missing file deletes nothing for a second**, because an editor may be saving it. Until then, no permission counts. The file of a directory that is missing as a whole deletes nothing either.
 - **A permission counts for all connected agents of the project**, because the name of an agent is only what its program says.
