@@ -1,5 +1,6 @@
 import { useId, useRef } from "preact/hooks";
 import type { PartDraft } from "./drafts";
+import * as headings from "./headings.module.css";
 import { Markdown } from "./markdown";
 import * as styles from "./question-part.module.css";
 import { Recommendation } from "./recommendation";
@@ -50,7 +51,7 @@ export function Part({ part, title, draft, isFixed, onChange }: Props) {
   );
   return (
     <section class={styles.part}>
-      {title && <h2>{title}</h2>}
+      {title && <h2 class={headings.label}>{title}</h2>}
       <div id={`${id}-text`}><Markdown blocks={part.text} /></div>
       {part.note && <Recommendation {...part.note} />}
       {options.length === 0 ? (

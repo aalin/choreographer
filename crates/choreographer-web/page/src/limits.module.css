@@ -31,10 +31,6 @@
   margin-bottom: 1.5rem;
 }
 
-.limit h2 {
-  font-size: 1.125rem;
-}
-
 .left {
   font-weight: 700;
   font-variant-numeric: tabular-nums;
@@ -44,7 +40,7 @@
 .bar {
   grid-column: 1 / -1;
   height: 12px;
-  margin: 0.45rem 0 0.4rem;
+  margin-bottom: 0.4rem;
   border-radius: 6px;
   overflow: clip;
   background: var(--raised);

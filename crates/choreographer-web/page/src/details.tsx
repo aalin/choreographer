@@ -7,6 +7,7 @@ import type { Card } from "./decided";
 import * as styles from "./details.module.css";
 import { Disc } from "./disc";
 import { useFollowing } from "./following";
+import * as headings from "./headings.module.css";
 import { sheetOf } from "./history";
 import { SIGNS } from "./icons";
 import * as keys from "./keys.module.css";
@@ -98,7 +99,7 @@ export function TaskSheet({ frame, project, view, isCurrent, task, sections, ove
   if (!item) {
     return (
       <Sheet frame={frame} icon="needs_instructions" name="Task" actions={actions} content={content}>
-        <h1><TaskNumber task={task} /></h1>
+        <h1 class={headings.title}><TaskNumber task={task} /></h1>
         {!notice && <p class={COLORS.quiet}>The task is not here yet.</p>}
       </Sheet>
     );
@@ -106,7 +107,7 @@ export function TaskSheet({ frame, project, view, isCurrent, task, sections, ove
   const [, StateIcon] = SIGNS[item.icon];
   const top = (
     <>
-      <h1 ref={title} class={styles.title}><TaskNumbers tasks={[task]} />{item.title}</h1>
+      <h1 ref={title} class={`${headings.title} ${styles.title}`}><TaskNumbers tasks={[task]} />{item.title}</h1>
       {details?.milestone && <p class={styles.milestone}>{details.milestone}</p>}
       <p class={`can-select ${styles.state} ${colorOf(item.icon)}`}>
         <StateIcon />{" "}
@@ -129,8 +130,8 @@ export function TaskSheet({ frame, project, view, isCurrent, task, sections, ove
             note={details.result}
           />
           {isCut && (
-            <section class={styles.part}>
-              <h2>Title</h2>
+            <section class={headings.part}>
+              <h2 class={headings.section}>Title</h2>
               <p class="can-select">{item.title}</p>
             </section>
           )}
@@ -214,8 +215,8 @@ type TasksProps = {
 function Tasks({ name, tasks, items, canShow, onShow }: TasksProps) {
   if (tasks.length === 0) return null;
   return (
-    <section class={styles.part}>
-      <h2>{name}</h2>
+    <section class={headings.part}>
+      <h2 class={headings.section}>{name}</h2>
       <ul>
         {tasks.map((task) => {
           const item = items.get(task);
@@ -240,8 +241,8 @@ function Tasks({ name, tasks, items, canShow, onShow }: TasksProps) {
 
 function Steps({ names, done }: { names: string[]; done: number }) {
   return (
-    <section class={styles.part}>
-      <h2>Steps</h2>
+    <section class={headings.part}>
+      <h2 class={headings.section}>Steps</h2>
       <ol>
         {names.map((name, index) => {
           const [look, words] = index < done
@@ -277,8 +278,8 @@ function Output({ above, panel, entries, isLate, isRunning }: OutputProps) {
   const content = useRef<HTMLUListElement>(null);
   const [isAtEnd, toEnd] = useFollowing(panel, content, `output ${location.hash}`);
   return (
-    <section class={styles.part}>
-      <h2>{isRunning ? "Newest output" : "Last output"}</h2>
+    <section class={headings.part}>
+      <h2 class={headings.section}>{isRunning ? "Newest output" : "Last output"}</h2>
       <Lines
         above={above}
         list={content}
@@ -318,8 +319,8 @@ export function LastOutput({ above, work, canRead }: { above: Above; work: Assig
   const { entries, isLate } = useOutput(above.project, work, false, canRead);
   if (!entries && !canRead) return null;
   return (
-    <section class={styles.part}>
-      <h2>Last output</h2>
+    <section class={headings.part}>
+      <h2 class={headings.section}>Last output</h2>
       <Lines above={above} entries={entries} nothing="There is no output." />
       {isLate && canRead && <p class={COLORS.quiet}>The output could not be read. Trying again...</p>}
     </section>
@@ -355,8 +356,8 @@ function Line({ above, entry: { said } }: { above: Above; entry: Entry }) {
 export function Text({ name, blocks, note }: { name: string; blocks: Block[]; note?: string | null }) {
   if (blocks.length === 0 && !note) return null;
   return (
-    <section class={styles.part}>
-      <h2>{name}</h2>
+    <section class={headings.part}>
+      <h2 class={headings.section}>{name}</h2>
       {note && <p class={`can-select ${styles.note}`}>{note}</p>}
       <Markdown blocks={blocks} />
     </section>
@@ -373,14 +374,14 @@ function More({ details: { images, model, group }, children }: MoreProps) {
   return (
     <>
       {images.length > 0 && (
-        <section class={styles.part}>
-          <h2>{images.length === 1 ? "Image" : "Images"}</h2>
+        <section class={headings.part}>
+          <h2 class={headings.section}>{images.length === 1 ? "Image" : "Images"}</h2>
           <ul>{images.map((name, index) => <li key={index} class="can-select">{name}</li>)}</ul>
         </section>
       )}
       {model && (
-        <section class={styles.part}>
-          <h2>Model</h2>
+        <section class={headings.part}>
+          <h2 class={headings.section}>Model</h2>
           <p class="can-select">{model}</p>
         </section>
       )}

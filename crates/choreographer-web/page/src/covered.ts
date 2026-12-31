@@ -18,27 +18,33 @@ type Parts = {
   scrolls?: string;
 };
 
+/** Says with `data-scrolled` on both whether something is scrolled away. Returns what ends that. */
+export function markScrolled(page: HTMLElement, list: HTMLElement): () => void {
+  const onScroll = () => {
+    const isScrolled = list.scrollTop > 0;
+    for (const element of [page, list]) element.toggleAttribute("data-scrolled", isScrolled);
+  };
+  onScroll();
+  list.addEventListener("scroll", onScroll, { passive: true });
+  return () => list.removeEventListener("scroll", onScroll);
+}
+
 export function useCovered({ page, list, title, low, scrolls }: Parts) {
   useLayoutEffect(() => {
-    const [all, scrolling] = [page.current!, list.current!];
-    const onScroll = () => {
-      const isScrolled = scrolling.scrollTop > 0;
-      for (const element of [all, scrolling]) element.toggleAttribute("data-scrolled", isScrolled);
-    };
+    const all = page.current!;
     const measure = () => {
       all.style.setProperty("--covered-above", `${title.current!.offsetHeight}px`);
       const height = low?.current?.offsetHeight ?? 0;
       all.style.setProperty("--covered-below", `calc(${height}px + var(--safe-bottom))`);
     };
     measure();
-    onScroll();
+    const stop = markScrolled(all, list.current!);
     const observer = new ResizeObserver(measure);
     observer.observe(title.current!);
     if (low) observer.observe(low.current!);
-    scrolling.addEventListener("scroll", onScroll, { passive: true });
     return () => {
       observer.disconnect();
-      scrolling.removeEventListener("scroll", onScroll);
+      stop();
     };
   }, [scrolls]);
 }

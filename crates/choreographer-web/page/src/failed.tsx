@@ -1,7 +1,7 @@
 import { useRef, useState } from "preact/hooks";
 import { type SheetProps, useDecision } from "./decision";
 import { LastOutput, Text } from "./details";
-import * as details from "./details.module.css";
+import * as headings from "./headings.module.css";
 import * as keys from "./keys.module.css";
 import { WorkTitle, wordsOf } from "./number";
 import type { ViewName } from "./route";
@@ -79,12 +79,12 @@ export function FailedSheet(props: Props) {
   );
   return (
     <Sheet frame={frame} icon="failed" name="Failed" actions={actions}>
-      <h1><WorkTitle title={failure.from} tasks={failure.tasks} /></h1>
+      <h1 class={headings.title}><WorkTitle title={failure.from} tasks={failure.tasks} /></h1>
       {failure.reason.length > 0
         ? <Text name="Why it failed" blocks={failure.reason} />
         : (
-          <section class={details.part}>
-            <h2>Why it failed</h2>
+          <section class={headings.part}>
+            <h2 class={headings.section}>Why it failed</h2>
             <p class={COLORS.quiet}>The reason is not known.</p>
           </section>
         )}

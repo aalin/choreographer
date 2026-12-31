@@ -33,7 +33,7 @@ type Props = {
   children?: ComponentChildren;
 };
 
-const GROUNDS = { scrolls: styles.ground, always: styles.raised, own: "" };
+const GROUNDS = { scrolls: `${styles.ground} ${styles.rising}`, always: styles.raised, own: "" };
 
 export function Bar(props: Props) {
   const { bar, title, canSelect, state, stateColor = COLORS.quiet, status, back, own, runs, limits, children } = props;

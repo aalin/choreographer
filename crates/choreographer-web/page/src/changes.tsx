@@ -2,6 +2,7 @@ import { Component } from "preact";
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import * as styles from "./changes.module.css";
 import * as comments from "./comment.module.css";
+import * as headings from "./headings.module.css";
 import { CommentIcon } from "./icons";
 import { useKeptState } from "./kept";
 import { OpenFileButton } from "./path-link";
@@ -48,8 +49,8 @@ export function Files({ commit, isNew, total, files, comments, marked, onComment
   };
   const presses = usePresses(comment);
   return (
-    <section class={styles.files} {...presses}>
-      <h2 class={styles.total}>{total}</h2>
+    <section class={`${headings.part} ${styles.files}`} {...presses}>
+      <h2 class={`${headings.section} ${styles.total}`}>{total}</h2>
       {files.map((file, index) => (
         <File
           key={index}

@@ -2,16 +2,6 @@
   margin-top: 2rem;
 }
 
-.graphs h2 {
-  margin-bottom: 0.7rem;
-  font-size: 1.375rem;
-}
-
-.graphs h3 {
-  margin: 1.5rem 0 0.6rem;
-  font-size: 1.125rem;
-}
-
 .problem {
   display: grid;
   gap: 0.75rem;
@@ -278,14 +268,7 @@
 .most {
   display: flex;
   flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
   gap: 0.6rem;
-  margin: 1.5rem 0 0.5rem;
-}
-
-.most h3 {
-  margin: 0;
 }
 
 .most > div {

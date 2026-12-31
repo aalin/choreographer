@@ -4,6 +4,7 @@ import { type SheetProps, useDecision } from "./decision";
 import { keepDraft, readDraft, removeDraft } from "./drafts";
 import { Disc } from "./disc";
 import { Fold } from "./fold";
+import * as headings from "./headings.module.css";
 import * as keys from "./keys.module.css";
 import { Markdown } from "./markdown";
 import { TaskNumbers } from "./number";
@@ -151,7 +152,7 @@ export function PlanSheet(props: Props) {
   );
   return (
     <Sheet frame={props.frame} icon="plan" name="New plan" actions={actions}>
-      <h1 ref={top}>{proposal.who} a change</h1>
+      <h1 ref={top} class={headings.title}>{proposal.who} a change</h1>
       <Markdown blocks={proposal.reason} />
       {fits ? (
         <Changes changes={proposal.changes} />
@@ -180,15 +181,15 @@ function Changes({ changes }: { changes: Change[] }) {
     return count > 0 ? [`${count} ${kind}`] : [];
   });
   return (
-    <>
-      <h2 class={styles.counts}>{counts.join(", ") || "No changes to show"}</h2>
+    <section class={headings.part}>
+      <h2 class={headings.section}>{counts.join(", ") || "No changes to show"}</h2>
       <ul>
         {changes.map((change, index) => (
           // With its name, so that an open text closes if something else takes its place.
           <ChangeCard key={`${index} ${change.task} ${change.title}`} change={change} />
         ))}
       </ul>
-    </>
+    </section>
   );
 }
 
@@ -198,7 +199,7 @@ function ChangeCard({ change: { kind, task, title, details } }: { change: Change
     <li class={`${styles.change} ${color}`}>
       <span class={styles.sign}><Disc icon={kind} /></span>
       <p class={styles.kind}>{word}</p>
-      <h3><TaskNumbers tasks={task === null ? [] : [task]} />{title}</h3>
+      <h3 class={headings.section}><TaskNumbers tasks={task === null ? [] : [task]} />{title}</h3>
       {details.map((detail, index) => <Detail key={index} kind={kind} detail={detail} />)}
       {kind === "changed" && details.length === 0 && (
         <p class={COLORS.quiet}>Something was taken out of it. Nothing is new.</p>

@@ -1,11 +1,10 @@
 /* As wide as the sheet, because code needs the room. */
 .files {
-  margin: 1.5rem -1.25rem 0;
+  margin-inline: -1.25rem;
 }
 
 .total {
-  padding: 0 1.25rem 0.7rem;
-  font-size: 1.125rem;
+  padding: 0 1.25rem;
 }
 
 .file {

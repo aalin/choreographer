@@ -18,9 +18,7 @@
 }
 
 .unsent h2 {
-  margin-bottom: 0.35rem;
   color: var(--you-text);
-  font-size: 1.0625rem;
 }
 
 .unsent p {
@@ -51,14 +49,8 @@
   font-weight: 600;
 }
 
-.earlier {
-  display: grid;
-  gap: 0.6rem;
-  margin-top: 1.5rem;
-}
-
-.earlier h2 {
-  font-size: 1.125rem;
+.earlier > .placed {
+  margin-top: 0.6rem;
 }
 
 .earlier p {

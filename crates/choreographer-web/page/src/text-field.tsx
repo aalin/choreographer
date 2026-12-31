@@ -59,8 +59,10 @@ export function TextField({
   // Another width or text size, or a keyboard that leaves less room.
   useEffect(() => {
     const watcher = new ResizeObserver(() => {
-      fit(text.current!, copy.current!);
-      if (growing.current?.playState !== "running") height.current = frame.current!.offsetHeight;
+      // It reports once more when the field has just closed.
+      if (!text.current || !copy.current || !frame.current) return;
+      fit(text.current, copy.current);
+      if (growing.current?.playState !== "running") height.current = frame.current.offsetHeight;
     });
     watcher.observe(frame.current!);
     return () => watcher.disconnect();

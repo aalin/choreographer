@@ -6,6 +6,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { ask } from "./api";
 import { columnAfter, type Label, labelsOf, nearest } from "./chart";
 import { follow } from "./finger";
+import * as headings from "./headings.module.css";
 import { useKeptState } from "./kept";
 import * as keys from "./keys.module.css";
 import { PageLink } from "./links";
@@ -100,7 +101,7 @@ export function Graphs({ project, place, isCurrent, sections }: Props) {
   const measured = inDollars ? shown?.dollars : shown?.tokens;
   return (
     <section class={styles.graphs}>
-      <h2>Used in {nameOf(project)}</h2>
+      <h2 class={headings.title}>Used in {nameOf(project)}</h2>
       {problem && isCurrent && (
         <div class={styles.problem}>
           <p class={COLORS.bad} role="alert">
@@ -148,8 +149,8 @@ export function Graphs({ project, place, isCurrent, sections }: Props) {
                     />
                     {measured.notes.map((note) => <p key={note} class={styles.note}>{note}</p>)}
                     <Kinds measured={measured} />
-                    <div class={styles.most}>
-                      <h3>What used most</h3>
+                    <div class={`${headings.part} ${headings.row} ${styles.most}`}>
+                      <h3 class={headings.section}>What used most</h3>
                       <Switch
                         label="Rows"
                         options={[[false, "Tasks"], [true, "Milestones"]]}
@@ -275,8 +276,8 @@ function Chart({ measured: { columns, top, marks }, isHours, chosen, onChoose }:
   };
   const [first, last] = [columns[0], columns.at(-1)];
   return (
-    <>
-      <h3>Over time</h3>
+    <section class={headings.part}>
+      <h3 class={headings.section}>Over time</h3>
       <div class={styles.chart}>
         <div class={styles.axis} aria-hidden="true">{marks.map((mark, at) => <span key={at}>{mark}</span>)}</div>
         <div
@@ -304,7 +305,7 @@ function Chart({ measured: { columns, top, marks }, isHours, chosen, onChoose }:
       <p class={styles.exact}>
         {column ? <><b>{column.name}</b><br />{column.numbers.replaceAll("≥ ", "≥\u00a0")}</> : "Tap a column for its exact numbers."}
       </p>
-    </>
+    </section>
   );
 }
 
@@ -352,8 +353,8 @@ function Labels({ columns, isHours, chosen }: { columns: SpentColumn[]; isHours:
 function Kinds({ measured: { kinds } }: { measured: Measured }) {
   const all = kinds.reduce((sum, { size }) => sum + size, 0);
   return (
-    <>
-      <h3>By kind</h3>
+    <section class={headings.part}>
+      <h3 class={headings.section}>By kind</h3>
       <div class={styles.whole} aria-hidden="true">
         {kinds.map(({ name, size }, at) => (
           <div key={name} class={`${KINDS[at]} ${size > 0 ? styles.some : ""}`} style={{ width: percent(size, all) }} />
@@ -364,7 +365,7 @@ function Kinds({ measured: { kinds } }: { measured: Measured }) {
           <li key={name}><i class={`${styles.mark} ${KINDS[at]}`} />{name} <b>{share}</b></li>
         ))}
       </ul>
-    </>
+    </section>
   );
 }
 

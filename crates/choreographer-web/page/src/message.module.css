@@ -85,12 +85,6 @@
   margin-top: 0.9rem;
 }
 
-.part h2 {
-  margin-bottom: 0.25rem;
-  color: var(--quiet);
-  font-size: 1rem;
-}
-
 .options {
   margin-top: 0.4rem;
   padding-left: 1.6rem;

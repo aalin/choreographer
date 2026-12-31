@@ -1,6 +1,7 @@
 import { useRef, useState } from "preact/hooks";
 import { type SheetProps, useDecision } from "./decision";
 import { answerOf, EMPTY, keepDraft, type PartDraft, readDraft, removeDraft } from "./drafts";
+import * as headings from "./headings.module.css";
 import * as keys from "./keys.module.css";
 import { WorkTitle } from "./number";
 import { missingIn, Part } from "./question-part";
@@ -121,7 +122,7 @@ export function QuestionSheet(props: Props) {
   );
   return (
     <Sheet frame={frame} icon={icon} name="Question" actions={actions}>
-      <h1><WorkTitle title={question.from} tasks={question.tasks} /></h1>
+      <h1 class={headings.title}><WorkTitle title={question.from} tasks={question.tasks} /></h1>
       {question.parts.map((part, index) => (
         <Part
           key={index}

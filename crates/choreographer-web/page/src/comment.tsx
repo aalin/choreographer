@@ -1,5 +1,6 @@
 import { useLayoutEffect, useRef } from "preact/hooks";
 import * as styles from "./comment.module.css";
+import * as headings from "./headings.module.css";
 import { keyOf, nameOf, type Place, type Placed, sorted } from "./placed";
 import { TextField } from "./text-field";
 
@@ -28,7 +29,7 @@ export function UnsentComment({ text, count = 1 }: { text: string; count?: numbe
   if (!text.trim()) return null;
   return (
     <section class={styles.unsent}>
-      <h2>{count === 1 ? "Your comment was" : `Your ${count} comments were`} not sent</h2>
+      <h2 class={headings.section}>{count === 1 ? "Your comment was" : `Your ${count} comments were`} not sent</h2>
       <p class="can-select">{text}</p>
     </section>
   );
@@ -47,8 +48,8 @@ export function OtherComments({ title, about, where = "", comments, marked, onOp
 }) {
   if (comments.length === 0) return null;
   return (
-    <section class={styles.earlier}>
-      <h2>{title}</h2>
+    <section class={`${headings.part} ${styles.earlier}`}>
+      <h2 class={headings.section}>{title}</h2>
       <p>{about}</p>
       {sorted(comments).map((comment) => (
         <button

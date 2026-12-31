@@ -7,6 +7,7 @@ import { Disc } from "./disc";
 import { keepDraft, readDraft, removeDraft } from "./drafts";
 import { Fold } from "./fold";
 import * as folds from "./fold.module.css";
+import * as headings from "./headings.module.css";
 import { CrossIcon, TickIcon } from "./icons";
 import { useKeptState } from "./kept";
 import * as keys from "./keys.module.css";
@@ -176,7 +177,7 @@ export function ReviewSheet(props: Props) {
         name="Review"
         actions={<><p role="status">{notice}</p>{isOver && unsent}</>}
       >
-        {draft && <h1><WorkTitle title={draft.from} tasks={draft.tasks} /></h1>}
+        {draft && <h1 class={headings.title}><WorkTitle title={draft.from} tasks={draft.tasks} /></h1>}
         {!notice && <p class={COLORS.quiet}>The review is not here yet.</p>}
       </Sheet>
     );
@@ -425,7 +426,7 @@ export function ReviewSheet(props: Props) {
   );
   return (
     <Sheet frame={props.frame} icon="review" name="Review" actions={actions}>
-      <h1 ref={top}><WorkTitle title={about.from} tasks={about.tasks} /></h1>
+      <h1 ref={top} class={headings.title}><WorkTitle title={about.from} tasks={about.tasks} /></h1>
       <Summary about={about} />
       {changes && <Checks checks={changes.checks} />}
       {changes && <Images above={route} files={changes.images} />}
@@ -455,7 +456,7 @@ export function ReviewSheet(props: Props) {
         </div>
       )}
       {!changes && !isOver && reading.state === "reading" && (
-        <p class={`${styles.part} ${COLORS.quiet}`}>Reading the changes...</p>
+        <p class={`${headings.part} ${COLORS.quiet}`}>Reading the changes...</p>
       )}
     </Sheet>
   );
@@ -504,14 +505,14 @@ function Summary({ about: { why, summary, results, told } }: { about: OpenReview
       {why && <p class={`can-select ${styles.why} ${COLORS[WEIGHTS[why.weight]]}`}>{why.text}</p>}
       <Markdown blocks={summary} />
       {results.length > 0 && (
-        <section class={styles.part}>
-          <h2>Tasks</h2>
+        <section class={headings.part}>
+          <h2 class={headings.section}>Tasks</h2>
           <ul>
             {results.map(({ task, title, icon, words, reason }) => (
               <li key={task} class={styles.result}>
                 <Disc icon={icon} />
                 <div>
-                  <h3><TaskNumber task={task} /> {title}</h3>
+                  <h3 class={headings.section}><TaskNumber task={task} /> {title}</h3>
                   <p class="can-select">{reason ? `${words}: ${reason}` : words}</p>
                 </div>
               </li>
@@ -520,8 +521,8 @@ function Summary({ about: { why, summary, results, told } }: { about: OpenReview
         </section>
       )}
       {told.length > 0 && (
-        <section class={styles.part}>
-          <h2>Messages that the worker has read</h2>
+        <section class={headings.part}>
+          <h2 class={headings.section}>Messages that the worker has read</h2>
           {told.map(({ who, text }, index) => <Fold key={index} title={who} blocks={text} />)}
         </section>
       )}
@@ -532,8 +533,8 @@ function Summary({ about: { why, summary, results, told } }: { about: OpenReview
 function Checks({ checks }: { checks: Check[] }) {
   if (checks.length === 0) return null;
   return (
-    <section class={styles.part}>
-      <h2>Checks</h2>
+    <section class={headings.part}>
+      <h2 class={headings.section}>Checks</h2>
       {checks.map(({ command, passed, output }, index) => {
         const color = passed ? COLORS.good : COLORS.bad;
         const name = <>{passed ? <TickIcon /> : <CrossIcon />} {passed ? "passed" : "failed"}: <code>{command}</code></>;
@@ -577,9 +578,9 @@ function Images({ above, files }: { above: Route & { project: ProjectId; review:
   if (isEmpty) return null;
   const shown = showsAll ? files : files.slice(0, fitting);
   return (
-    <section class={styles.part}>
-      <div class={styles.images}>
-        <h2>Images</h2>
+    <section class={headings.part}>
+      <div class={headings.row}>
+        <h2 class={headings.section}>Images</h2>
         {files.length > fitting && (
           <button class={styles.more} type="button" onClick={() => setShowsAll(!showsAll)}>
             {showsAll ? "Show fewer" : `Show all ${files.length}`}

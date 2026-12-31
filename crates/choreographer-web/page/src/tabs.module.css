@@ -7,11 +7,20 @@
 
 .list {
   position: relative;
+  z-index: 2;
   display: grid;
   flex: none;
   grid-auto-columns: minmax(0, 1fr);
   grid-auto-flow: column;
-  box-shadow: inset 0 -1px 0 var(--rail);
+}
+
+/* Its line. The shadow is for what is scrolled below it. */
+.list::before {
+  position: absolute;
+  inset: auto 0 0;
+  height: 1px;
+  background: var(--rail);
+  content: "";
 }
 
 /* A large text size must not make a name wider than its part of the screen. */
@@ -68,4 +77,9 @@
   padding: 1rem 1.25rem 1.25rem;
   overflow: hidden auto;
   overscroll-behavior: contain;
+}
+
+/* Nothing is above it. */
+.panel > :first-child {
+  margin-top: 0;
 }

@@ -3,6 +3,7 @@
 
 import type { ComponentChildren } from "preact";
 import { useEffect, useState } from "preact/hooks";
+import * as headings from "./headings.module.css";
 import * as styles from "./limits.module.css";
 import { PageLink } from "./links";
 import type { Route } from "./route";
@@ -128,7 +129,7 @@ function Limit({ window, now }: { window: LimitWindow; now: number }) {
   const left = isNew ? 100 : window.is_reached ? 0 : window.left;
   return (
     <div class={styles.limit}>
-      <h2>{fullName(window.name)}</h2>
+      <h2 class={headings.section}>{fullName(window.name)}</h2>
       <p class={`${styles.left} ${color}`}>{isNew ? "was reset" : window.words}</p>
       {left !== null && (
         <div class={`${styles.bar} ${color}`} aria-hidden="true">

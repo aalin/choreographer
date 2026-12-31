@@ -50,13 +50,31 @@
   box-shadow: var(--shadow-high);
 }
 
+/* What stays above the content. A large text size leaves room for that. */
+.above {
+  display: flex;
+  position: relative;
+  z-index: 3;
+  flex: none;
+  flex-direction: column;
+  max-height: calc(40% + 3.5rem);
+  background: var(--sheet);
+}
+
+/* The tabs are the lower end, so the shadow is below them. */
+.above:has(+ .filled [role="tablist"]) {
+  box-shadow: none;
+}
+
+/* As high as the bar of the page, with the same distances at the sides. */
 .head {
   position: relative;
   display: flex;
   flex: none;
   align-items: center;
   justify-content: space-between;
-  padding: 1.05rem 0.75rem 0.35rem 1.25rem;
+  min-height: 3.5rem;
+  padding: 0 1rem;
   cursor: grab;
   touch-action: none;
 }
@@ -76,7 +94,7 @@
   display: inline-flex;
   align-items: center;
   gap: 0.5rem;
-  font: 700 1.0625rem var(--din);
+  font: 700 1.375rem/1.15 var(--din);
 }
 
 .close {
@@ -92,7 +110,11 @@
 
 .notice {
   flex: none;
-  padding: 0 1.25rem 0.35rem;
+  padding: 0 1.25rem;
+}
+
+.notice p {
+  margin: 0 0 0.5rem;
 }
 
 .content {
@@ -108,10 +130,8 @@
   padding-bottom: calc(var(--safe-bottom) + 1.25rem);
 }
 
-/* A large text size leaves room for the content. */
 .top {
-  flex: none;
-  max-height: 40%;
+  min-height: 0;
   padding: 0.35rem 1.25rem 0.5rem;
   overflow-y: auto;
   overscroll-behavior: contain;
@@ -127,12 +147,6 @@
 /* It has the focus only so that the keys scroll it. */
 .content:focus {
   outline: 0;
-}
-
-.content > h1 {
-  margin-bottom: 0.7rem;
-  font-size: 1.75rem;
-  text-wrap: balance;
 }
 
 .actions {

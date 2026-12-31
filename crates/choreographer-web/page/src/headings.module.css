@@ -1,0 +1,38 @@
+/* The three styles for headings inside of sheets and pages. The title of the bar is in
+   `bar.module.css`. */
+
+/* What a sheet or a page is about. As large as the title of the bar. */
+.title {
+  margin-bottom: 0.5rem;
+  font-size: 1.375rem;
+  text-wrap: balance;
+}
+
+/* Around a section with its heading. */
+.part {
+  margin-top: 1.5rem;
+}
+
+.section {
+  margin-bottom: 0.5rem;
+  font-size: 1.125rem;
+}
+
+/* A small label above a part. */
+.label {
+  margin-bottom: 0.35rem;
+  color: var(--quiet);
+  font-size: 1rem;
+}
+
+/* A heading with a button beside it. */
+.row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 0.5rem;
+}
+
+.row > .section {
+  margin-bottom: 0;
+}

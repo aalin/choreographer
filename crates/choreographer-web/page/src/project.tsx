@@ -128,7 +128,7 @@ export function ProjectPage({ id, isOpen, isShown, route, files, onCount, onPlan
             {hasSwitch && <ViewSwitch project={id} view={view} />}
           </Bar>
           <div class={styles.list} inert={!!view} data-view>
-            <div class={`${bars.ground} ${styles.behind}`} />
+            <div class={`${bars.ground} ${bars.rising} ${styles.behind}`} />
             <div ref={map} class={`${styles.tasks} ${isCurrent ? "" : states.old}`}>
               {project && (
                 <Content

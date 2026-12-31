@@ -3,6 +3,7 @@ import * as styles from "./approach.module.css";
 import { CommentBox, UnsentComment } from "./comment";
 import { type SheetProps, useDecision } from "./decision";
 import { answerOf, EMPTY, keepDraft, type PartDraft, readDraft, removeDraft } from "./drafts";
+import * as headings from "./headings.module.css";
 import * as keys from "./keys.module.css";
 import { Markdown } from "./markdown";
 import { WorkTitle } from "./number";
@@ -172,7 +173,7 @@ export function ApproachSheet(props: Props) {
   const isSeveral = approach.parts.length > 1;
   return (
     <Sheet frame={props.frame} icon="approach" name="Approach" actions={actions}>
-      <h1><WorkTitle title={approach.from} tasks={approach.tasks} /></h1>
+      <h1 class={headings.title}><WorkTitle title={approach.from} tasks={approach.tasks} /></h1>
       <p class={`${styles.version} ${COLORS.quiet}`}>
         Version {version}{isOver ? "" : ". Nothing has changed yet."}
       </p>

@@ -15,18 +15,20 @@
     max(var(--side), var(--safe-left) - (var(--beside)));
 }
 
-/* What scrolls passes behind it. `useCovered` says when. */
+/* What scrolls passes behind it. */
 .ground,
 .raised {
   background: var(--clear-ground);
   backdrop-filter: var(--blur);
 }
 
-.ground {
+/* Also for the header of a sheet. It has a shadow only while something is scrolled below it, see
+   `markScrolled`. */
+.rising {
   transition: box-shadow 0.15s;
 }
 
-[data-scrolled] .ground,
+[data-scrolled] .rising,
 .raised {
   box-shadow: var(--shadow-middle);
 }
@@ -138,7 +140,7 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .ground {
+  .rising {
     transition: none;
   }
 }

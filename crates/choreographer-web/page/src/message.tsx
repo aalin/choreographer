@@ -4,6 +4,7 @@ import type { ComponentChildren } from "preact";
 import { useMemo } from "preact/hooks";
 import type { Told } from "./arrived";
 import { blocksOf } from "./code";
+import * as headings from "./headings.module.css";
 import { SIGNS } from "./icons";
 import { PageLink } from "./links";
 import { Markdown } from "./markdown";
@@ -74,7 +75,7 @@ export function Said({ project, message, isFirst, isOpen, state }: SaidProps) {
       {text.length > 0 && <Markdown blocks={text} />}
       {asks.map((part, index) => (
         <div key={index} class={styles.part}>
-          {asks.length > 1 && <h2>Question {index + 1} of {asks.length}</h2>}
+          {asks.length > 1 && <h2 class={headings.label}>Question {index + 1} of {asks.length}</h2>}
           <Markdown blocks={part.text} />
           <ol class={styles.options}>
             {part.options.map((option, index) => (
