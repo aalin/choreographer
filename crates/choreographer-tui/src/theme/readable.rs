@@ -51,6 +51,7 @@ pub fn pairs() -> Vec<(Color, Color)> {
     add(&[WORKING_BAND], &[WORKING]);
     add(&[NEEDS_YOU_BAND], &[NEEDS_YOU]);
     add(&[DONE_BAND], &[DONE]);
+    add(&[MILESTONE_BAND], &[TEXT]);
     add(&[CURSOR], &[TEXT, SECONDARY, HEADING, LOCATION]);
     add(&[TITLE, TITLE_FOCUSED], &[TEXT]);
     add(&[SECTION], &[TEXT, HEADING]);

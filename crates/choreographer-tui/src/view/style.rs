@@ -144,6 +144,13 @@ pub fn place(place: usize) -> Span<'static> {
     Span::styled(format!(" {} ", ordinal(place)), style).bold()
 }
 
+/// The milestone of a card, on a band of its own. The text must already fit: the label adds one free
+/// column on both sides.
+pub fn milestone(name: &str) -> Span<'static> {
+    let style = Style::new().fg(theme::TEXT).bg(theme::MILESTONE_BAND);
+    Span::styled(format!(" {name} "), style)
+}
+
 /// The first line of a title, after it was cut or wrapped. The number of a task differs from the
 /// words. Other work has no number, so digits at its start belong to the title.
 pub fn numbered(line: &str, selection: Selection, title: Style) -> Vec<Span<'static>> {

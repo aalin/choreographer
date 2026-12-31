@@ -72,6 +72,8 @@ meanings! {
     pub const WORKING_BAND = 0x0014_3f58;
     pub const NEEDS_YOU_BAND = 0x0055_331c;
     pub const DONE_BAND = 0x0026_4229;
+    /// The label of the milestone of a card of the board, on [`RAISED`] and [`SELECTED`].
+    pub const MILESTONE_BAND = 0x0043_3570;
     /// Where the user writes. A text box that waits is [`RAISED`].
     pub const INPUT = 0x0030_3654;
     /// Selected text in it.

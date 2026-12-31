@@ -316,8 +316,20 @@ fn draw_lifted(frame: &mut Frame<'_>, app: &App, cards: &Cards, board: Rect) {
         }
         frame.render_widget(Clear, row);
         frame.render_widget(line, row);
+        let buffer = frame.buffer_mut();
+        // The label of the milestone keeps its band and its text.
+        let labels: Vec<_> = row
+            .positions()
+            .filter_map(|position| {
+                let cell = &buffer[position];
+                (cell.bg == theme::MILESTONE_BAND).then(|| (position, cell.clone()))
+            })
+            .collect();
         let style = Style::new().bg(theme::LIFTED).fg(theme::TEXT);
-        frame.buffer_mut().set_style(row, style);
+        buffer.set_style(row, style);
+        for (position, cell) in labels {
+            buffer[position] = cell;
+        }
     }
 }
 
@@ -409,8 +421,8 @@ fn card_lines(app: &App, card: &Card, width: usize) -> Vec<Line<'static>> {
         spans.extend(style::numbered(&line[filler..], card.subject, style));
         texts.push(spans.into());
     }
-    if let Some(about) = about(app, card.subject) {
-        texts.push(cut(&about, width).fg(theme::SECONDARY).into());
+    if let Some(about) = about(app, card.subject, width) {
+        texts.push(about);
     }
     let symbol = card.state.symbol();
     let state = format!("{symbol} {}", says(app, card));
@@ -442,19 +454,36 @@ fn card_lines(app: &App, card: &Card, width: usize) -> Vec<Line<'static>> {
     lines.collect()
 }
 
-/// The group of a task, and its milestone.
-fn about(app: &App, selection: Selection) -> Option<String> {
+/// The group of a task in plain text, and its milestone in a label of its own. The label is left out
+/// when less than five columns would be left for its title.
+fn about(app: &App, selection: Selection, width: usize) -> Option<Line<'static>> {
     let Selection::Task(id) = selection else {
-        return Some("Not in the plan".into());
+        return Some(cut("Not in the plan", width).fg(theme::SECONDARY).into());
     };
     let others = app.fellows(id);
     let group = (!others.is_empty()).then(|| format!("with {}", listed(&others)));
     let milestone = app.plan.graph.task(id)?.milestone;
     let mut milestones = app.plan.graph.milestones.iter();
     let milestone = milestones.find(|one| Some(one.id) == milestone);
-    let milestone = milestone.map(|milestone| milestone.title.clone());
-    let parts: Vec<_> = group.into_iter().chain(milestone).collect();
-    (!parts.is_empty()).then(|| parts.join(", "))
+    let Some(milestone) = milestone.map(|milestone| milestone.title.clone()) else {
+        return group.map(|group| cut(&group, width).fg(theme::SECONDARY).into());
+    };
+    let group = group.unwrap_or_default();
+    // The group, one space, and the label with its two free columns.
+    let used = match group.is_empty() {
+        true => 0,
+        false => Span::raw(&group).width() + 1,
+    };
+    let room = width.saturating_sub(used + 2);
+    if room < 5 {
+        return (!group.is_empty()).then(|| cut(&group, width).fg(theme::SECONDARY).into());
+    }
+    let mut spans = Vec::new();
+    if !group.is_empty() {
+        spans.extend([group.fg(theme::SECONDARY), " ".into()]);
+    }
+    spans.push(style::milestone(&cut(&milestone, room)));
+    Some(spans.into())
 }
 
 /// What a card waits for, what its agent does, or what the user has to do.
@@ -506,19 +535,22 @@ pub fn hints(app: &App) -> Vec<Hint> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::animation::Animations;
     use crate::app::help::Help;
     use crate::app::tests::{
         activity, assignment, event, opened, planned_work, press, propose, proposing, reviewed,
     };
     use crate::app::{Action, Message, View};
-    use crate::board::tests::{hold, planned, work};
+    use crate::board::tests::{group, hold, planned, work};
     use crate::panes::Pane;
-    use crate::view::tests::{answers, button, cells, click, click_at, sized};
+    use crate::view::tests::{answers, at, button, cells, click, click_at, sized};
     use choreographer_core::assignment::{AssignmentId, AssignmentState, Fit, Misfit};
     use choreographer_core::graph::{Milestone, MilestoneId, TaskId};
     use choreographer_core::project::ProjectState;
     use choreographer_core::protocol::Command;
-    use ratatui::crossterm::event::{KeyCode, KeyModifiers, MouseEvent, MouseEventKind};
+    use ratatui::crossterm::event::{
+        KeyCode, KeyModifiers, MouseButton, MouseEvent, MouseEventKind,
+    };
     use ratatui::style::Modifier;
 
     const SIZES: [(u16, u16); 6] = [
@@ -620,6 +652,116 @@ mod tests {
             "b close board",
         ] {
             assert!(shown.contains(text), "{text} is missing in\n{shown}");
+        }
+    }
+
+    /// Three ready tasks in one column. Task 3 has the milestone, and tasks 1 and 3 are a group if
+    /// asked. The board is open.
+    fn with_milestone(title: &str, grouped: bool) -> App {
+        let mut app = planned(&[&[], &[], &[]]);
+        let id = MilestoneId(1);
+        app.plan.graph.milestones.push(Milestone {
+            id,
+            title: title.into(),
+            goal: String::new(),
+        });
+        app.plan.graph.tasks[2].milestone = Some(id);
+        if grouped {
+            group(&mut app, &[1, 3]);
+        }
+        press(&mut app, 'b');
+        app
+    }
+
+    /// The cells of a text on the screen.
+    fn cells_of(app: &App, size: (u16, u16), text: &str) -> Vec<ratatui::buffer::Cell> {
+        let (column, row) = find(app, size, text);
+        let row = &cells(app, size.0, size.1)[usize::from(row)];
+        row[usize::from(column)..][..text.chars().count()].to_vec()
+    }
+
+    #[test]
+    fn the_milestone_of_a_card_has_a_band_of_its_own() {
+        const SIZE: (u16, u16) = (200, 60);
+        let is_label = |cells: &[ratatui::buffer::Cell]| {
+            cells
+                .iter()
+                .all(|cell| cell.bg == theme::MILESTONE_BAND && cell.fg == theme::TEXT)
+        };
+        let mut app = with_milestone("Web UI", false);
+        assert!(is_label(&cells_of(&app, SIZE, " Web UI ")), "normal card");
+        app.selection = Some(Selection::Task(TaskId(3)));
+        assert!(is_label(&cells_of(&app, SIZE, " Web UI ")), "selected card");
+
+        // The card that the mouse holds is drawn above the others, with its label. Without
+        // animations, no card glides on its way, and its highlight covers nothing.
+        app.animations = Animations::new(false);
+        app.selection = None;
+        let (from, to) = (find(&app, SIZE, "Task 3"), find(&app, SIZE, "Task 1"));
+        let down = at((from.0, from.1), MouseEventKind::Down(MouseButton::Left));
+        app.update(down);
+        app.update(at((to.0, to.1), MouseEventKind::Drag(MouseButton::Left)));
+        assert!(app.dragging.held().is_some());
+        // Every label on the screen, by the column of its first cell.
+        let screen = cells(&app, SIZE.0, SIZE.1);
+        let mut labels = Vec::new();
+        for (row, line) in screen.iter().enumerate() {
+            let symbols: Vec<&str> = line.iter().map(ratatui::buffer::Cell::symbol).collect();
+            for (column, window) in symbols.windows(8).enumerate() {
+                if window.concat() == " Web UI " {
+                    labels.push((row, column));
+                }
+            }
+        }
+        assert!(!labels.is_empty(), "the held card has no label");
+        // The card at its old place is faded: its text is dimmer, but its band stays.
+        let is_band = |cells: &[ratatui::buffer::Cell]| {
+            cells.iter().all(|cell| cell.bg == theme::MILESTONE_BAND)
+        };
+        let mut is_text = false;
+        for (row, column) in labels {
+            let label = &screen[row][column..column + 8];
+            assert!(is_band(label), "label at {column},{row}");
+            is_text |= is_label(label);
+        }
+        assert!(is_text, "the held card has no label in its text color");
+    }
+
+    #[test]
+    fn the_group_of_a_card_is_plain_text_before_its_label() {
+        const SIZE: (u16, u16) = (200, 60);
+        let app = with_milestone("Web UI", true);
+        let (column, row) = find(&app, SIZE, " Web UI ");
+        let screen = cells(&app, SIZE.0, SIZE.1);
+        let before = &screen[usize::from(row)][..usize::from(column)];
+        // The group is plain text, and one space comes before the label.
+        assert!(before.iter().all(|cell| cell.bg != theme::MILESTONE_BAND));
+        let text: String = before.iter().map(ratatui::buffer::Cell::symbol).collect();
+        assert!(text.ends_with("with 1 "), "{text:?}");
+    }
+
+    #[test]
+    fn a_long_milestone_stays_in_its_card_also_behind_a_group() {
+        let title = "设计检查点 wide 设计检查点 wide 设计检查点 wide";
+        let app = with_milestone(title, true);
+        let cards = Cards::of(app.known());
+        let card = cards
+            .column(Column::Next)
+            .iter()
+            .find(|card| card.subject == Selection::Task(TaskId(3)));
+        let card = card.expect("task 3 is in the next column");
+        for width in 6..=48 {
+            let lines = card_lines(&app, card, width);
+            for line in &lines {
+                assert!(line.width() <= width, "{width}: {line:?}");
+            }
+            let labelled = lines.iter().any(|line| {
+                line.spans
+                    .iter()
+                    .any(|span| span.style.bg == Some(theme::MILESTONE_BAND))
+            });
+            // Behind "with 1" five columns are left for the title, which needs the two free columns.
+            assert_eq!(labelled, width >= 17, "{width}");
         }
     }
 

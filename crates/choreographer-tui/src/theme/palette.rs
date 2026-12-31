@@ -55,6 +55,7 @@ pub fn colors(palette: &Palette) -> Vec<Color> {
         WORKING_BAND: tint(sky, 0.35),
         NEEDS_YOU_BAND: tint(orange, 0.35),
         DONE_BAND: tint(green, 0.35),
+        MILESTONE_BAND: tint(purple, 0.4),
         INPUT: mix(raised, blue, 0.08),
         SELECTED_TEXT: tint(blue, 0.55),
         SELECTION: mix(text, blue, 0.35),
