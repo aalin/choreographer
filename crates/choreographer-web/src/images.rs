@@ -1,11 +1,12 @@
 //! Images on their way from the page to the planner, and those of the conversation on their way
-//! back. The page never names a file: only a token for what it has sent, or the ID of an image.
+//! back. The page never names a file of the user: only a token for what it has sent, or the ID of an
+//! image. Those that agents opened have names that the daemon gave, and no others are accepted.
 
 use crate::chat;
 use crate::devices::{hex, random};
 use crate::messages::ToPage;
 use choreographer_client::Paths;
-use choreographer_client::images::{self, Draft, Drafts, Problem};
+use choreographer_client::images::{self, Content, Draft, Drafts, Problem};
 use choreographer_core::image::{MAX_BYTES, clean_name};
 use choreographer_core::project::ProjectId;
 use std::io::{self, Read};
@@ -138,7 +139,19 @@ pub fn stored(
     project: ProjectId,
     file: &str,
 ) -> Result<(&'static str, Vec<u8>), Problem> {
-    let (bytes, ending) = images::read(&images::directory(paths, project).join(file))?;
+    with_type(images::read(&images::directory(paths, project).join(file))?)
+}
+
+/// The same for an image that an agent opened. `file` can be anything.
+pub fn seen(
+    paths: &Paths,
+    project: ProjectId,
+    file: &str,
+) -> Result<(&'static str, Vec<u8>), Problem> {
+    with_type(images::read_seen(paths, project, file)?)
+}
+
+fn with_type((bytes, ending): Content) -> Result<(&'static str, Vec<u8>), Problem> {
     let kind = kind_of(ending).ok_or(Problem::NoImage)?;
     Ok((kind, bytes))
 }

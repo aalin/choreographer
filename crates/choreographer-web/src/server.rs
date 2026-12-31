@@ -14,7 +14,7 @@ use crate::push::Push;
 use crate::review;
 use crate::theme::{OwnThemes, Settings};
 use crate::usage;
-use choreographer_client::images::Draft;
+use choreographer_client::images::{Draft, Problem};
 use choreographer_client::{Client, Paths};
 use choreographer_core::assignment::{AssignmentId, Since};
 use choreographer_core::files::FileRead;
@@ -237,8 +237,8 @@ impl Site {
             }
             "/api/images/read" => match read::<ReadImage>(&mut request) {
                 Some(wanted) => match self.image(&wanted) {
-                    Some((kind, content)) => respond(request, 200, kind, content),
-                    None => refuse(request, 404),
+                    Ok((kind, content)) => respond(request, 200, kind, content),
+                    Err(status) => refuse(request, status),
                 },
                 None => refuse(request, 400),
             },
@@ -282,10 +282,23 @@ impl Site {
         respond_json(request, &answer)
     }
 
-    /// The type and the content of an image in the conversation of an open project.
-    fn image(&self, wanted: &ReadImage) -> Option<(&'static str, Vec<u8>)> {
-        let file = self.open.get(wanted.project)?.image(wanted.image)?;
-        images::stored(&self.paths, wanted.project, &file).ok()
+    /// The type and the content of an image of an open project, or the status that refuses it. 410
+    /// says that an image which an agent opened is not kept any more.
+    fn image(&self, wanted: &ReadImage) -> Result<(&'static str, Vec<u8>), u16> {
+        let (ReadImage::Sent { project, .. } | ReadImage::Seen { project, .. }) = *wanted;
+        let open = self.open.get(project).ok_or(404_u16)?;
+        let content = match wanted {
+            ReadImage::Sent { image, .. } => {
+                let file = open.image(*image).ok_or(404_u16)?;
+                images::stored(&self.paths, project, &file)
+            }
+            ReadImage::Seen { .. } if !open.is_open() => return Err(404),
+            ReadImage::Seen { file, .. } => images::seen(&self.paths, project, file),
+        };
+        content.map_err(|problem| match problem {
+            Problem::Gone => 410,
+            _ => 404,
+        })
     }
 
     /// The type and the content of an image on the integration branch.

@@ -15,7 +15,8 @@ use choreographer_core::assignment::AssignmentId;
 use choreographer_core::graph::{ProposalId, TaskId};
 use choreographer_core::image::ImageId;
 use choreographer_core::project::{Project, ProjectId, ProjectState};
-use choreographer_core::protocol::{Command, Event, Reply, ServerMessage};
+use choreographer_core::protocol::{Command, Event, Opened, Reply, ServerMessage};
+use choreographer_core::seen::{SeenImage, SeenIn};
 use choreographer_core::usage::Spending;
 use jiff::Zoned;
 use std::borrow::Cow;
@@ -221,6 +222,11 @@ impl OpenProject {
         ))
     }
 
+    /// Whether the pages show what is in the project.
+    pub fn is_open(&self) -> bool {
+        self.now.lock().unwrap().chat.is_some()
+    }
+
     /// The file of an image in the conversation. Nothing if it is not there, or the project is not
     /// open.
     pub fn image(&self, image: ImageId) -> Option<String> {
@@ -283,7 +289,8 @@ impl OpenProject {
             return Err(daemon::unexpected());
         };
         let mut opened = *opened;
-        let mut chat = chat::Kept::new(&mut opened);
+        let seen = read_seen(paths, &opened)?;
+        let mut chat = chat::Kept::new(&mut opened, seen);
         let mut theme = Settings {
             project: opened.project.theme.clone(),
             global: opened.settings.theme.take(),
@@ -350,6 +357,20 @@ impl OpenProject {
             let waited = client.wait(LOOK_AGAIN);
             waited.map_err(|_| daemon::not_running())?;
         }
+    }
+}
+
+/// The images that the planner opened since the oldest message of `opened`. This has a connection of
+/// its own, because the events on the other one must wait meanwhile. An image can also be in them.
+fn read_seen(paths: &Paths, opened: &Opened) -> Result<Vec<SeenImage>, ToPage> {
+    let from = chat::oldest(opened);
+    let command = Command::ListSeen {
+        path: opened.project.path.clone(),
+        of: SeenIn::Conversation { from },
+    };
+    match daemon::request(&mut daemon::connect(paths)?, command)? {
+        Reply::Seen { images } => Ok(images),
+        _ => Err(daemon::unexpected()),
     }
 }
 
@@ -460,7 +481,7 @@ mod tests {
             },
         });
         let mut opened = serde_json::from_value(opened).unwrap();
-        let mut chat = chat::Kept::new(&mut opened);
+        let mut chat = chat::Kept::new(&mut opened, Vec::new());
         let before = Now {
             shown: Arc::new(Kept::new(opened).shown()),
             chat: chat.shown(),

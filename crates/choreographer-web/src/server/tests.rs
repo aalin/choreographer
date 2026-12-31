@@ -385,7 +385,7 @@ struct Daemon {
 
 struct Shared {
     state: Mutex<ProjectState>,
-    /// All commands except `status`, as name and path, or the work instead.
+    /// All commands except `status` and `list_seen`, as name and path, or the work instead.
     commands: Mutex<Vec<String>>,
     connections: Mutex<Vec<UnixStream>>,
     /// The connections that have the project open.
@@ -451,7 +451,7 @@ impl Shared {
         for line in lines {
             let request: Value = serde_json::from_str(&line?)?;
             let name = request["command"].as_str().unwrap();
-            if name != "status" {
+            if !matches!(name, "status" | "list_seen") {
                 let about = match (&request["path"], &request["proposal"]) {
                     (Value::String(path), _) => path.clone(),
                     (_, Value::Null) => format!("work {}", request["assignment"]),
@@ -472,6 +472,7 @@ impl Shared {
                     self.change(ProjectState::Active)?;
                     Reply::Opened(Box::new(opened(ProjectState::Active)))
                 }
+                "list_seen" => Reply::Seen { images: Vec::new() },
                 "pause" => {
                     self.change(ProjectState::Paused)?;
                     Reply::Done
@@ -948,7 +949,7 @@ fn images_go_only_to_and_from_the_conversation_of_their_project() {
     let file = choreographer_client::images::directory(paths, ProjectId(3)).join("abc.gif");
     choreographer_client::images::write(&file, GIF.as_bytes()).unwrap();
     let read = |headers: &[String], project: i64, image: i64| {
-        let body = json!({ "project": project, "image": image }).to_string();
+        let body = json!({ "type": "sent", "project": project, "image": image }).to_string();
         server.send("POST /api/images/read", headers, &body)
     };
     assert_eq!(read(&user, 3, 7).0, 404);
@@ -997,4 +998,46 @@ fn an_image_of_the_repository_needs_the_device_and_a_running_project() {
     daemon.shared.change(ProjectState::Stopped).unwrap();
     assert_eq!(read(&user, "web/a.svg").0, 404);
     daemon.end();
+}
+
+#[test]
+fn images_that_agents_opened_are_only_read_from_their_open_project() {
+    const GIF: &str = "GIF89a...";
+    let server = start();
+    let daemon = Daemon::start(&server, ProjectState::Active);
+    let paths = &server.site.paths;
+    let write = |project: i64, letter: &str| {
+        let file = format!("{}.gif", letter.repeat(64));
+        let directory = choreographer_client::images::seen_directory(paths, ProjectId(project));
+        choreographer_client::images::write(&directory.join(&file), GIF.as_bytes()).unwrap();
+        file
+    };
+    let (own, other) = (write(3, "a"), write(4, "b"));
+    let user = server.through_tailscale();
+    let read = |headers: &[String], project: i64, file: &str| {
+        let body = json!({ "type": "seen", "project": project, "file": file }).to_string();
+        server.send("POST /api/images/read", headers, &body)
+    };
+    assert_eq!(read(&user, 3, &own).0, 404);
+    server.ask("open_project", 3);
+    let mut page = server.watch();
+    page.wait_for(|message| matches!(message, ToPage::Conversation { .. }));
+    let (status, response) = read(&user, 3, &own);
+    assert_eq!(status, 200);
+    let mut answer = String::new();
+    { response }.read_to_string(&mut answer).unwrap();
+    assert!(answer.contains("Content-Type: image/gif") && answer.ends_with(GIF));
+
+    let unknown = with(&user, "Authorization", None);
+    assert_eq!(read(&unknown, 3, &own).0, 401);
+    assert_eq!(read(&user, 4, &other).0, 404);
+    let elsewhere = format!("../4/{other}");
+    // The page says that these are not kept any more.
+    for file in [&other, &elsewhere, "../../devices.json", ""] {
+        assert_eq!(read(&user, 3, file).0, 410, "{file}");
+    }
+    let path = choreographer_client::images::seen_directory(paths, ProjectId(3)).join(&own);
+    std::fs::remove_file(path).unwrap();
+    assert_eq!(read(&user, 3, &own).0, 410);
+    assert_eq!(daemon.end(), ["open /code/shop"]);
 }

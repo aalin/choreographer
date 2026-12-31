@@ -43,6 +43,8 @@ export type Route = {
   picture?: string;
   /** The same for an image of the message that is not sent yet, by its key. */
   unsent?: string;
+  /** The file of an image that an agent opened. It is above the place or the sheet that shows it. */
+  seen?: string;
 };
 
 export { addressOf };

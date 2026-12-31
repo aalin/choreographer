@@ -128,7 +128,7 @@
 }
 
 .said:not(:first-child),
-.said + .call {
+.said + li {
   margin-top: 0.6rem;
 }
 
@@ -194,6 +194,11 @@
 
 .unfinished {
   --mark: var(--you-text);
+}
+
+/* Below the words of its call. */
+.images {
+  padding: 0.25rem 0 0.35rem 1rem;
 }
 
 /* Above the end of what is in view, without a place of its own in the text. */

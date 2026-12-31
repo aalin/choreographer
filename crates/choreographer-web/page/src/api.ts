@@ -2,7 +2,7 @@
 // a cookie would also reach every other program with a port on the same host.
 
 import { compareVersion, hold } from "./latest";
-import type { FromPage, ImageId, Pair, Paired, ProjectId, ReadFileImage, ReadImage, ToPage } from "./types";
+import type { FromPage, Pair, Paired, ProjectId, ReadFileImage, ReadImage, ToPage } from "./types";
 
 const SECRET = "secret";
 
@@ -82,9 +82,11 @@ export async function sendImage(project: ProjectId, name: string, image: Blob): 
   return response.json();
 }
 
-/** Reads an image of the conversation. */
-export function readImage(project: ProjectId, image: ImageId): Promise<Blob> {
-  const wanted: ReadImage = { project, image };
+/** The image is not kept any more. */
+export class Gone extends Error {}
+
+/** Reads an image of the conversation, or one that an agent opened. */
+export function readImage(wanted: ReadImage): Promise<Blob> {
   return readBytes("/api/images/read", wanted);
 }
 
@@ -111,6 +113,7 @@ export async function request(path: string, init: RequestInit): Promise<Response
     if (localStorage.getItem(SECRET) === secret) localStorage.removeItem(SECRET);
     throw new NotPaired();
   }
+  if (response.status === 410) throw new Gone();
   if (!response.ok) throw new Error(`the server answered ${response.status}`);
   return response;
 }

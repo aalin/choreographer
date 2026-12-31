@@ -24,7 +24,7 @@ fn kept(chat: &[Value], text: &str) -> Kept {
             "notifications": false, "animations": false, "models": [], "approach_first": "never",
         },
     });
-    Kept::new(&mut serde_json::from_value(opened).unwrap())
+    Kept::new(&mut serde_json::from_value(opened).unwrap(), Vec::new())
 }
 
 fn apply(kept: &mut Kept, event: Value) -> bool {
@@ -107,4 +107,32 @@ fn an_answer_says_what_it_is_about_unless_that_is_clear() {
     assert_eq!(report.from, Author::Report { icon });
     let line = "Task 7 (Pay) is merged";
     assert_eq!(report.text, markdown::plain(line.into()));
+}
+
+#[test]
+fn a_page_gets_each_image_that_the_planner_opened_once() {
+    let chat: Vec<_> = (1..=200).map(|id| message(id, "user", "Look")).collect();
+    let mut kept = kept(&chat, "");
+    let saw = |kept: &mut Kept, number: u32, after: i64| {
+        let entry = json!({ "run": 7, "number": number });
+        let image = json!({ "file": "a.png", "entry": entry, "at": 1, "after": after });
+        apply(kept, json!({ "event": "planner_saw", "image": image }))
+    };
+    let seen = |now: &Chat, last: Option<&Chat>| match now.new_since(last) {
+        ToPage::Conversation { seen, .. } => seen.iter().map(|one| one.after).collect::<Vec<_>>(),
+        other => panic!("{other:?}"),
+    };
+    assert!(saw(&mut kept, 1, 1));
+    let before = kept.shown().unwrap();
+    // It was in the list and in an event.
+    assert!(!saw(&mut kept, 1, 1));
+    assert!(saw(&mut kept, 2, 200));
+    let now = kept.shown().unwrap();
+    assert!(!now.differs_only_in_text(&before));
+    assert_eq!(seen(&now, Some(&before)), [200]);
+    assert_eq!(seen(&now, None), [1, 200]);
+    // The oldest message goes, and its image with it.
+    let event = json!({ "event": "chat", "message": message(201, "planner", "Yes") });
+    assert!(apply(&mut kept, event));
+    assert_eq!(seen(&kept.shown().unwrap(), None), [200]);
 }

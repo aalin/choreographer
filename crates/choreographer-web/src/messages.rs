@@ -160,13 +160,15 @@ pub enum FromPage {
     },
 }
 
-/// Which image of the conversation with the planner to read. The answer is its content.
+/// Which image to read. The answer is its content.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(test, derive(ts_rs::TS))]
-#[serde(deny_unknown_fields)]
-pub struct ReadImage {
-    pub project: ProjectId,
-    pub image: ImageId,
+#[serde(tag = "type", rename_all = "snake_case", deny_unknown_fields)]
+pub enum ReadImage {
+    /// One that the user sent, in the conversation with the planner.
+    Sent { project: ProjectId, image: ImageId },
+    /// One that an agent opened.
+    Seen { project: ProjectId, file: String },
 }
 
 /// Which image of the repository to read, as it is on the integration branch. The answer is its
@@ -376,6 +378,8 @@ pub enum ToPage {
     Conversation {
         /// All messages, or only those that are new or have changed.
         messages: Vec<Message>,
+        /// The same for the images that the planner opened, in this order.
+        seen: Vec<SeenPicture>,
         is_all: bool,
         /// The planner has started a turn with all messages up to this one.
         read: i64,
@@ -466,6 +470,17 @@ pub struct Message {
     pub is_unfinished: bool,
     /// What the user wrote, so that the page recognises what it has sent.
     pub source: Option<String>,
+}
+
+/// An image that the planner opened. [`ReadImage`] gets its content.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+pub struct SeenPicture {
+    /// The planner can open the same file several times.
+    pub id: String,
+    pub file: String,
+    /// The ID of the newest message at that time, or 0.
+    pub after: i64,
 }
 
 /// An image of a message. [`ReadImage`] gets its content.
@@ -1374,6 +1389,8 @@ pub enum Said {
         result: Option<String>,
         /// Nothing if it cannot fail, such as a note.
         state: Option<CallState>,
+        /// The files of the images that it opened.
+        images: Vec<String>,
     },
 }
 

@@ -230,7 +230,8 @@ tests_passed() {
 }
 END
 # Opens an image: the ID of the call, and the name of the file.
-cp "$root"/docs/*.png "$root/crates/choreographer-web/page/icons/icon-192.png" "$temp/work"
+icons=$root/crates/choreographer-web/page/icons
+cp "$root"/docs/*.png "$icons/icon-192.png" "$icons/monochrome-512.png" "$temp/work"
 cat >"$temp/work/look" <<'END'
 look() {
 	begin "$1" Read "{\"file_path\":\"/tmp/$2\"}"
@@ -298,6 +299,7 @@ Exit code 101\n\u001b[1mCompiling\u001b[0m shop v0.1.0\nrunning 3 tests\ntest ma
 END
 cat >"$temp/work/receipt" <<'END'
 . "$sessions/../work/tools"
+. "$sessions/../work/look"
 say "$(cat "$sessions/../work/receipt.message")"
 steps='"Find out how to send mail","Choose what the mail contains","Write the template","Send it after the payment","Test it with a local mail server","Describe the settings"'
 report "$steps" 0 "I look at what the shop already has for mail." >/dev/null
@@ -328,6 +330,7 @@ while [ "$number" -le 600 ]; do
 	else
 		result $id-2 '""' "$(tests_passed)"
 	fi
+	look $id-3 icon-192.png
 	number=$((number + 1))
 done
 submit changed "The receipt is sent."
@@ -682,7 +685,13 @@ case $message in
 	. "$work/look"
 	look refund board.png
 	say "After that, it is a small task." ;;
-*"a question about refunds"*) say "Go ahead." ;;
+# The last image is removed below, as if it was too old.
+*"a question about refunds"*)
+	. "$work/look"
+	look i1 question.png
+	look i2 review.png
+	look i3 monochrome-512.png
+	say "Go ahead." ;;
 *"task 5 "*"asks:"* | *"task 14 "*"asks:"*)
 	# Both can arrive in the same turn.
 	case $message in *"task 5 "*"asks:"*)
@@ -759,6 +768,8 @@ END
 
 echo "Preparing the sample project..."
 "$target/debug/examples/sample" "$program" "$temp/shop"
+removed=$(shasum -a 256 "$temp/work/monochrome-512.png")
+rm "$CHOREOGRAPHER_HOME/seen-images/1/${removed%% *}.png"
 # The first messages are from yesterday, so that the conversation has two days.
 if command -v sqlite3 >/dev/null; then
 	sqlite3 "$CHOREOGRAPHER_HOME/choreographer.db" ".timeout 5000" \

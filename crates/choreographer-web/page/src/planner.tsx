@@ -2,6 +2,7 @@
 
 import { useLayoutEffect, useMemo, useRef } from "preact/hooks";
 import { notIn } from "./arrived";
+import { placeImages } from "./between";
 import type { Conversation } from "./conversation";
 import { useCovered } from "./covered";
 import { Dots } from "./dots";
@@ -13,6 +14,7 @@ import { Growing, OnItsWay, Said } from "./message";
 import { EASE, isCalm } from "./motion";
 import { Notice } from "./notice";
 import { outboxOf } from "./outbox";
+import { SeenPictures } from "./picture";
 import * as styles from "./planner.module.css";
 import * as titles from "./project.module.css";
 import { RunButton } from "./run-button";
@@ -21,7 +23,7 @@ import * as shimmer from "./shimmer.module.css";
 import * as states from "./states.module.css";
 import { COLORS, nameOf, type Status } from "./status";
 import { useStore } from "./store";
-import type { LimitWindow, Message, OpenQuestion, Project, ProjectId } from "./types";
+import type { LimitWindow, Message, OpenQuestion, Project, ProjectId, SeenPicture } from "./types";
 import { Write } from "./write";
 
 type Props = {
@@ -59,7 +61,7 @@ export function PlannerPage({ id, project, conversation, questions, limits, stat
   const outbox = outboxOf(id);
   useStore(conversation);
   useStore(outbox);
-  const { messages, read, does, writing } = conversation;
+  const { messages, images, read, does, writing } = conversation;
   const isCurrent = status[0] === "good";
   // What has just arrived is never there twice, not even for a moment.
   const told = useMemo(() => notIn(messages ?? [], outbox.told), [messages, outbox.told]);
@@ -100,10 +102,10 @@ export function PlannerPage({ id, project, conversation, questions, limits, stat
   const isStopped = project?.state === "stopped";
   // They stay the same while the planner writes, so its text costs the same after 200 messages.
   const said = useMemo(
-    () => messages && <Messages {...{ project: id, messages, questions, read }} hasLater={told.length > 0} />,
-    [messages, questions, read, told.length > 0],
+    () => messages && <Messages {...{ project: id, messages, images, questions, read }} hasLater={told.length > 0} />,
+    [messages, images, questions, read, told.length > 0],
   );
-  const isEmpty = messages?.length === 0 && told.length === 0 && writing.length === 0;
+  const isEmpty = messages?.length === 0 && images.length === 0 && told.length === 0 && writing.length === 0;
 
   return (
     <main ref={page} class={styles.page}>
@@ -176,13 +178,15 @@ export function PlannerPage({ id, project, conversation, questions, limits, stat
 type MessagesProps = {
   project: ProjectId;
   messages: Message[];
+  /** Those that the planner opened. */
+  images: SeenPicture[];
   questions: OpenQuestion[] | undefined;
   read: number;
   /** The user has sent something that is not in the conversation yet. */
   hasLater: boolean;
 };
 
-function Messages({ project, messages, questions, read, hasLater }: MessagesProps) {
+function Messages({ project, messages, images, questions, read, hasLater }: MessagesProps) {
   const open = new Set(questions?.filter(({ work }) => work === null).map(({ id }) => id));
   const lastOwn = messages.filter(({ from }) => from.type === "user").at(-1)?.id;
   /** For the older ones it is clear. */
@@ -191,8 +195,22 @@ function Messages({ project, messages, questions, read, hasLater }: MessagesProp
     if (id > read) return "✓ Sent";
     return id === lastOwn && !hasLater ? "✓✓ Read" : undefined;
   };
+  const places = placeImages(messages, images);
+  const after = (id: number) => {
+    const row = places.get(id);
+    return row && (
+      <div key={`images ${id}`} class={styles.images}>
+        <SeenPictures
+          above={{ project, isPlanner: true }}
+          images={row.map(({ id, file }) => ({ key: id, file }))}
+          by="the planner"
+        />
+      </div>
+    );
+  };
   return (
     <>
+      {after(0)}
       {messages.map((message, index) => {
         const last = messages[index - 1];
         const startsDay = !last || dayOf(last.at) !== dayOf(message.at);
@@ -206,8 +224,8 @@ function Messages({ project, messages, questions, read, hasLater }: MessagesProp
             state={stateOf(message)}
           />
         );
-        if (!startsDay) return said;
-        return [<h2 key={`day ${message.id}`} class={styles.day}>{dayName(message.at)}</h2>, said];
+        const day = startsDay && <h2 key={`day ${message.id}`} class={styles.day}>{dayName(message.at)}</h2>;
+        return [day, said, after(message.id)];
       })}
     </>
   );

@@ -100,7 +100,10 @@ fn the_output_is_short_and_ends_with_the_newest() {
     let mut all = vec![json!({ "type": "note", "text": "old" }); ENTRIES];
     all.extend([
         json!({ "type": "message", "text": "I **look**" }),
-        call("worked", json!({ "summary": "Read 12 lines" })),
+        call(
+            "worked",
+            json!({ "summary": "Read 12 lines", "images": ["a.png"] }),
+        ),
         call("worked", json!({ "changes": changes })),
         call(
             "failed",
@@ -126,11 +129,16 @@ fn the_output_is_short_and_ends_with_the_newest() {
                 words,
                 result,
                 state,
-            } => format!("{words}, {result:?}, {:?}", state.unwrap()),
+                images,
+            } => format!(
+                "{words}, {result:?}, {:?}{}",
+                state.unwrap(),
+                images.concat()
+            ),
         });
     let expected = [
         "1 block",
-        "runs ./test, Some(\"Read 12 lines\"), Worked",
+        "runs ./test, Some(\"Read 12 lines\"), Workeda.png",
         "runs ./test, Some(\"+3 \u{2212}1\"), Worked",
         "runs ./test, Some(\"2 failed\"), Failed",
         "Running ./test, None, Running",

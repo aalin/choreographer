@@ -1,5 +1,6 @@
-// An image over the whole screen: one of the conversation, of the message that is not sent yet, or of
-// the repository. Its address says which one, so the back gesture closes it like a sheet.
+// An image over the whole screen: one of the conversation, of the message that is not sent yet, of the
+// repository, or one that an agent opened. Its address says which one, so the back gesture closes it
+// like a sheet.
 
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { Above } from "./above";
@@ -9,7 +10,8 @@ import { CrossIcon } from "./icons";
 import * as keys from "./keys.module.css";
 import { outboxOf } from "./outbox";
 import { nameIn } from "./file-picture";
-import { fileImage, sentImage, usePicture } from "./pictures";
+import { GONE } from "./picture";
+import { fileImage, seenImage, sentImage, usePicture } from "./pictures";
 import { followAll } from "./pinch";
 import type { Frame } from "./sheet";
 import { useStore } from "./store";
@@ -52,6 +54,27 @@ export function FileViewer({ frame, project, path, isCurrent }: FileProps) {
   }, [isCurrent]);
   const shown = usePicture(fileImage(project, path), wasThere);
   return <Viewer {...{ frame, ...shown }} url={shown.url} missing={undefined} name={nameIn(path)} />;
+}
+
+type SeenProps = {
+  frame: Frame;
+  project: ProjectId;
+  file: string;
+  conversation: Conversation;
+  isCurrent: boolean;
+};
+
+/** One that an agent opened. */
+export function SeenViewer({ frame, project, file, conversation, isCurrent }: SeenProps) {
+  useStore(conversation);
+  // As above: with the conversation, the server has opened the project.
+  const canRead = isCurrent && !!conversation.messages;
+  const [couldRead, setCouldRead] = useState(canRead);
+  useEffect(() => {
+    if (canRead) setCouldRead(true);
+  }, [canRead]);
+  const { url, hasFailed, isGone, onRetry, onBroken } = usePicture(seenImage(project, file), couldRead);
+  return <Viewer {...{ frame, url, hasFailed, onRetry, onBroken }} name={undefined} missing={isGone ? GONE : undefined} />;
 }
 
 type UnsentProps = {

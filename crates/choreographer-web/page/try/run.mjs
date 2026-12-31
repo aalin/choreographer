@@ -170,6 +170,8 @@ class Page {
       if (source === "network" && !this.gate.isOpen) return;
       // Chrome looks for this by itself where a file names no icon.
       if (url === `${this.address}/favicon.ico`) return;
+      // An image of an agent that is not kept any more. The page says so.
+      if (url === `${this.address}/api/images/read` && / 410 /.test(text)) return;
       this.report(source === "network" && url ? `${text} (${url})` : text);
     }
   }

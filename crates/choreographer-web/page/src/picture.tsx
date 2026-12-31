@@ -1,10 +1,11 @@
-// The images in a message. Each has its size before it is there, so that nothing moves when it
-// arrives.
+// Previews of images: those in a message, and those that agents opened. Each has its size before it is
+// there, so that nothing moves when it arrives.
 
 import { useEffect, useRef, useState } from "preact/hooks";
 import { PageLink } from "./links";
 import * as styles from "./picture.module.css";
-import { sentImage, usePicture } from "./pictures";
+import { seenImage, sentImage, type Source, usePicture } from "./pictures";
+import type { Route } from "./route";
 import type { Picture, ProjectId } from "./types";
 import { type Unsent, urlOf } from "./unsent";
 
@@ -24,12 +25,45 @@ export function Pictures({ project, images }: { project: ProjectId; images: Pict
   if (images.length === 0) return null;
   return (
     <ul class={kindOf(images.length)}>
-      {images.map((image) => <li key={image.id}><Sent project={project} image={image} /></li>)}
+      {images.map(({ id, name }) => (
+        <li key={id}>
+          <Preview source={sentImage(project, id)} name={name} to={{ project, isPlanner: true, image: id }} />
+        </li>
+      ))}
     </ul>
   );
 }
 
-function Sent({ project, image: { id, name } }: { project: ProjectId; image: Picture }) {
+export const GONE = "This image is not kept any more.";
+
+type SeenProps = {
+  /** The place or the sheet that shows them. The viewer opens above it. */
+  above: Route & { project: ProjectId };
+  images: { key: string; file: string }[];
+  /** Who opened them, such as "the planner". */
+  by: string;
+};
+
+/** Small previews of images that an agent opened. They wrap, so a swipe over them stays one. */
+export function SeenPictures({ above, images, by }: SeenProps) {
+  if (images.length === 0) return null;
+  return (
+    <ul class={`${styles.images} ${styles.seen}`} aria-label={`Images that ${by} opened`}>
+      {images.map(({ key, file }, index) => (
+        <li key={key}>
+          <Preview
+            source={seenImage(above.project, file)}
+            name={images.length === 1 ? `Image that ${by} opened` : `Image ${index + 1} that ${by} opened`}
+            to={{ ...above, seen: file }}
+          />
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+/** It has its size before it is loaded, and is only loaded near the visible part. */
+function Preview({ source, name, to }: { source: Source; name: string; to: Route }) {
   const place = useRef<HTMLDivElement>(null);
   const [isNear, setNear] = useState(false);
   useEffect(() => {
@@ -39,15 +73,15 @@ function Sent({ project, image: { id, name } }: { project: ProjectId; image: Pic
     observer.observe(element);
     return () => observer.disconnect();
   }, []);
-  const { url, hasFailed, onRetry, onBroken } = usePicture(sentImage(project, id), isNear);
+  const { url, hasFailed, isGone, onRetry, onBroken } = usePicture(source, isNear);
   return (
     <div ref={place} class={styles.place}>
-      {hasFailed ? (
+      {isGone ? <p class={styles.gone}>{GONE}</p> : hasFailed ? (
         <button class={styles.failed} type="button" onClick={onRetry}>
           <span class={styles.name}>{name}</span>Try again
         </button>
       ) : (
-        <PageLink class={styles.open} to={{ project, isPlanner: true, image: id }}>
+        <PageLink class={styles.open} to={to} label={name}>
           {url
             ? <img class={styles.image} src={url} alt={name} onError={onBroken} />
             : <span class={styles.hidden}>{name}</span>}

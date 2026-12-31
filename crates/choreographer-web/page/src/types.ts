@@ -508,7 +508,7 @@ export type ReadFileImage = { project: ProjectId,
  * From the root of the repository.
  */
 path: string, };
-export type ReadImage = { project: ProjectId, image: ImageId, };
+export type ReadImage = { "type": "sent", project: ProjectId, image: ImageId, } | { "type": "seen", project: ProjectId, file: string, };
 export type ReadyForMain = {
 /**
  * Unknown if the branch has an unusual name that is not in `choreographer.toml`.
@@ -543,7 +543,11 @@ result: string | null,
 /**
  * Nothing if it cannot fail, such as a note.
  */
-state: CallState | null, };
+state: CallState | null,
+/**
+ * The files of the images that it opened.
+ */
+images: Array<string>, };
 export type Section = {
 /**
  * Stays the same while its content changes.
@@ -557,6 +561,15 @@ sketches: Array<Sketch>,
  * The proposal that would add this milestone, which does not exist yet.
  */
 proposal: ProposalId | null, };
+export type SeenPicture = {
+/**
+ * The planner can open the same file several times.
+ */
+id: string, file: string,
+/**
+ * The ID of the newest message at that time, or 0.
+ */
+after: number, };
 export type Sketch = { proposal: ProposalId,
 /**
  * The number that it would get. Tasks of several proposals can have the same.
@@ -745,7 +758,11 @@ changes: NewChanges | null, } | { "type": "task", details: TaskDetails, } | { "t
 /**
  * All messages, or only those that are new or have changed.
  */
-messages: Array<Message>, is_all: boolean,
+messages: Array<Message>,
+/**
+ * The same for the images that the planner opened, in this order.
+ */
+seen: Array<SeenPicture>, is_all: boolean,
 /**
  * The planner has started a turn with all messages up to this one.
  */

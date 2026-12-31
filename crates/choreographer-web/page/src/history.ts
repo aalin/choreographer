@@ -11,6 +11,11 @@ export function keyIn(text: string | null): string | undefined {
   return text && /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.test(text) ? text : undefined;
 }
 
+/** The file of an image that an agent opened, if this text is one. The daemon gives these names. */
+function seenIn(text: string | null): string | undefined {
+  return text && /^[0-9a-f]{64}\.(png|jpg|gif|webp)$/.test(text) ? text : undefined;
+}
+
 /** Everything but `/`, which stays readable. */
 const encode = (path: string) => encodeURIComponent(path).replaceAll("%2F", "/");
 
@@ -23,6 +28,13 @@ function placeIn({ isPlanner, isFiles, folder, file }: Route): string {
 }
 
 export function addressOf(route: Route): string {
+  const { project, seen } = route;
+  const below = addressBelow(route);
+  return project !== undefined && seen !== undefined ? `${below}&seen=${seen}` : below;
+}
+
+/** The address without the image that is above everything else. */
+function addressBelow(route: Route): string {
   const { project, view, question, proposal, approach, review, failure, task, usage, image, picture, unsent } = route;
   if (project === undefined) return location.pathname;
   const address = `#project=${project}${placeIn(route)}${view ? `&${view}` : ""}`;
@@ -52,6 +64,12 @@ function placeOf(parts: URLSearchParams): Route {
 /** What the part of an address after its `#` names. Everything that it does not know is left out. */
 export function routeOf(hash: string): Route {
   const parts = new URLSearchParams(hash);
+  const route = routeBelow(parts);
+  const seen = seenIn(parts.get("seen"));
+  return route.project !== undefined && seen ? { ...route, seen } : route;
+}
+
+function routeBelow(parts: URLSearchParams): Route {
   const number = (name: string) => {
     const text = parts.get(name) ?? "";
     return /^\d{1,15}$/.test(text) ? Number(text) : undefined;
@@ -106,7 +124,8 @@ export function sheetOf(project: ProjectId, { about }: Need): Route | undefined 
 /**
  * The addresses from the list of projects down to this route: going back leaves one after the other.
  * The planner and the files take the place of the plan. The board and the graph are below the list of
- * tasks, and a file is below the tree, open at its folder.
+ * tasks, and a file is below the tree, open at its folder. An image that an agent opened is below its
+ * sheet.
  */
 export function entriesOf(route: Route): string[] {
   const { project, isPlanner, isFiles, folder, file, view } = route;
@@ -120,8 +139,9 @@ export function entriesOf(route: Route): string[] {
     entries.push(addressOf({ project }));
     if (view) entries.push(addressOf({ project, view }));
   }
-  const own = addressOf(route);
-  if (entries.at(-1) !== own) entries.push(own);
+  for (const own of [addressBelow(route), addressOf(route)]) {
+    if (entries.at(-1) !== own) entries.push(own);
+  }
   return entries;
 }
 

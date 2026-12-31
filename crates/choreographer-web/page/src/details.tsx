@@ -11,8 +11,9 @@ import { sheetOf } from "./history";
 import { SIGNS } from "./icons";
 import * as keys from "./keys.module.css";
 import { Markdown } from "./markdown";
+import { SeenPictures } from "./picture";
 import { TaskLinks, TaskNumber, TaskNumbers } from "./number";
-import { goOver, type ViewName } from "./route";
+import { goOver, type Route, type ViewName } from "./route";
 import { type Frame, Sheet } from "./sheet";
 import { COLORS, colorOf, problemIn } from "./status";
 import { type Tab, Tabs } from "./tabs";
@@ -151,7 +152,7 @@ export function TaskSheet({ frame, project, view, isCurrent, task, sections, ove
         content: (
           <>
             {details.steps.length > 0 && <Steps names={details.steps} done={details.steps_done} />}
-            {hasOutput && <Output panel={output} entries={entries} isLate={isLate} isRunning={details.is_running} />}
+            {hasOutput && <Output above={{ project: project.id, view, task }} panel={output} entries={entries} isLate={isLate} isRunning={details.is_running} />}
           </>
         ),
       });
@@ -257,7 +258,11 @@ function Steps({ names, done }: { names: string[]; done: number }) {
   );
 }
 
+/** The sheet with the output, for the viewer above it. */
+type Above = Route & { project: ProjectId };
+
 type OutputProps = {
+  above: Above;
   /** What scrolls. */
   panel: RefObject<HTMLDivElement | null>;
   /** Nothing until it is read. */
@@ -268,13 +273,14 @@ type OutputProps = {
 };
 
 /** Follows the newest entry if the user is at the end. */
-function Output({ panel, entries, isLate, isRunning }: OutputProps) {
+function Output({ above, panel, entries, isLate, isRunning }: OutputProps) {
   const content = useRef<HTMLUListElement>(null);
   const [isAtEnd, toEnd] = useFollowing(panel, content, `output ${location.hash}`);
   return (
     <section class={styles.part}>
       <h2>{isRunning ? "Newest output" : "Last output"}</h2>
       <Lines
+        above={above}
         list={content}
         entries={entries}
         nothing="There is no output yet. It appears here as soon as the agent does something."
@@ -290,6 +296,7 @@ function Output({ panel, entries, isLate, isRunning }: OutputProps) {
 }
 
 type LinesProps = {
+  above: Above;
   list?: RefObject<HTMLUListElement | null>;
   /** Nothing until they are read. */
   entries: Entry[] | undefined;
@@ -297,23 +304,23 @@ type LinesProps = {
   nothing: string;
 };
 
-function Lines({ list, entries, nothing }: LinesProps) {
+function Lines({ above, list, entries, nothing }: LinesProps) {
   return (
     <ul ref={list} class={styles.output}>
-      {entries?.map((entry) => <Line key={entry.id} entry={entry} />)}
+      {entries?.map((entry) => <Line key={entry.id} above={above} entry={entry} />)}
       {!entries?.length && <li class={COLORS.quiet}>{entries ? nothing : "Reading the output..."}</li>}
     </ul>
   );
 }
 
 /** The last output of work that has ended, below something else. It is read while `canRead`. */
-export function LastOutput({ project, work, canRead }: { project: ProjectId; work: AssignmentId; canRead: boolean }) {
-  const { entries, isLate } = useOutput(project, work, false, canRead);
+export function LastOutput({ above, work, canRead }: { above: Above; work: AssignmentId; canRead: boolean }) {
+  const { entries, isLate } = useOutput(above.project, work, false, canRead);
   if (!entries && !canRead) return null;
   return (
     <section class={styles.part}>
       <h2>Last output</h2>
-      <Lines entries={entries} nothing="There is no output." />
+      <Lines above={above} entries={entries} nothing="There is no output." />
       {isLate && canRead && <p class={COLORS.quiet}>The output could not be read. Trying again...</p>}
     </section>
   );
@@ -326,14 +333,21 @@ const CALLS: Record<CallState, [look: string, words: string | undefined]> = {
   unfinished: [styles.unfinished, "not finished"],
 };
 
-function Line({ entry: { said } }: { entry: Entry }) {
+function Line({ above, entry: { said } }: { above: Above; entry: Entry }) {
   if (said.type === "text") return <li class={styles.said}><Markdown blocks={said.text} /></li>;
   const [look, words] = said.state ? CALLS[said.state] : ["", undefined];
   const result = [words, said.result].filter(Boolean).join(": ");
   return (
-    <li class={`can-select ${styles.call} ${look}`}>
-      <span class={styles.what}>{said.words}</span>
-      {result && <span class={styles.result}>{result}</span>}
+    <li>
+      <div class={`can-select ${styles.call} ${look}`}>
+        <span class={styles.what}>{said.words}</span>
+        {result && <span class={styles.result}>{result}</span>}
+      </div>
+      {said.images.length > 0 && (
+        <div class={styles.images}>
+          <SeenPictures above={above} images={said.images.map((file) => ({ key: file, file }))} by="the agent" />
+        </div>
+      )}
     </li>
   );
 }

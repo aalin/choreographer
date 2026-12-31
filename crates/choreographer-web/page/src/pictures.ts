@@ -1,8 +1,8 @@
-// Loads the images of the conversation and of the repository. An address cannot carry the secret of
-// this device, so the bytes are read with `fetch` and shown as a `blob:`.
+// Loads the images of the conversation, of the repository, and those that agents opened. An address
+// cannot carry the secret of this device, so the bytes are read with `fetch` and shown as a `blob:`.
 
 import { useEffect, useReducer } from "preact/hooks";
-import { readFileImage, readImage } from "./api";
+import { Gone, readFileImage, readImage } from "./api";
 import type { ImageId, ProjectId } from "./types";
 
 /** How many are loaded at the same time. */
@@ -20,7 +20,11 @@ export type Source = {
 
 /** An image of the conversation. It never changes. */
 export const sentImage = (project: ProjectId, image: ImageId): Source =>
-  ({ key: `${project} ${image}`, read: () => readImage(project, image) });
+  ({ key: `${project} ${image}`, read: () => readImage({ type: "sent", project, image }) });
+
+/** An image that an agent opened. Its name comes from its content. */
+export const seenImage = (project: ProjectId, file: string): Source =>
+  ({ key: `${project} seen ${file}`, read: () => readImage({ type: "seen", project, file }) });
 
 /** An image of the repository, as it is in this commit or a newer one. */
 export const fileImage = (project: ProjectId, path: string, commit?: string | null): Source =>
@@ -34,6 +38,7 @@ type Picture = {
   url?: string;
   isLoading?: boolean;
   hasFailed?: boolean;
+  isGone?: boolean;
   /** Draws again what shows it. */
   shown: Set<() => void>;
 };
@@ -58,8 +63,8 @@ function change(picture: Picture, change: Partial<Picture>) {
 function loadNext() {
   for (const picture of all.values()) {
     if (loading >= AT_ONCE) return;
-    const { url, isOld, isLoading, hasFailed, shown } = picture;
-    if ((!url || isOld) && !isLoading && !hasFailed && shown.size > 0) void load(picture);
+    const { url, isOld, isLoading, hasFailed, isGone, shown } = picture;
+    if ((!url || isOld) && !isLoading && !hasFailed && !isGone && shown.size > 0) void load(picture);
   }
 }
 
@@ -68,17 +73,21 @@ async function load(picture: Picture) {
   picture.isLoading = true;
   const isNewer = picture.isOld;
   picture.isOld = false;
-  const blob = await picture.source.read().catch(() => undefined);
+  const read = await picture.source.read().then(
+    (blob) => ({ url: URL.createObjectURL(blob) }),
+    (error: unknown) => (error instanceof Gone ? { isGone: true } : { hasFailed: true }),
+  );
   loading -= 1;
   picture.isLoading = false;
   // Then the next that shows it tries again.
-  if (isNewer && !blob) picture.version = undefined;
-  if (isNewer && blob && picture.url) {
+  if (isNewer && !("url" in read)) picture.version = undefined;
+  if (isNewer && "url" in read && picture.url) {
     URL.revokeObjectURL(picture.url);
     picture.url = undefined;
   }
   // It can be there already, see `give`.
-  if (!picture.url) change(picture, blob ? { url: URL.createObjectURL(blob) } : { hasFailed: true });
+  if (!picture.url) change(picture, read);
+  else if ("url" in read) URL.revokeObjectURL(read.url);
   tidy();
   loadNext();
 }
@@ -101,6 +110,8 @@ export function give(project: ProjectId, image: ImageId, blob: Blob) {
 type Shown = {
   url?: string;
   hasFailed: boolean;
+  /** It is not kept any more. */
+  isGone: boolean;
   onRetry: () => void;
   /** The browser cannot show it. */
   onBroken: () => void;
@@ -133,6 +144,7 @@ export function usePicture(source: Source, isWanted: boolean): Shown {
   return {
     url: picture?.url,
     hasFailed: !!picture?.hasFailed,
+    isGone: !!picture?.isGone,
     onRetry: () => {
       change(pictureOf(source), { hasFailed: false });
       loadNext();

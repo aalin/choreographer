@@ -95,6 +95,18 @@ test("an image that is not sent yet is closed alone, and only a whole key opens 
   }
 });
 
+test("an image of an agent is closed alone, above its sheet or its place", () => {
+  const seen = `${"0a".repeat(32)}.png`;
+  for (const below of [{ ...BOARD, task: 7 }, { ...LIST, failure: 14 }, PLANNER]) {
+    const image = { ...below, seen };
+    assert.deepEqual(entriesOf(image), [...entriesOf(below), addressOf(image)]);
+    assert.equal(addressOf(routeOf(addressOf(image).slice(1))), addressOf(image));
+  }
+  for (const text of ["", "../a.png", `${seen}/`, seen.toUpperCase(), seen.slice(1)]) {
+    assert.equal(addressOf(routeOf(`project=1&task=7&seen=${encodeURIComponent(text)}`)), "#project=1&task=7");
+  }
+});
+
 // `addresses_are_those_of_the_page` in `news.rs` has the same addresses.
 test("a notification leads to the sheet of its decision, and back to its project", () => {
   for (const [about, expected] of [

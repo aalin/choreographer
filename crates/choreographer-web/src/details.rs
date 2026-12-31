@@ -137,6 +137,10 @@ fn said(entry: &activity::Entry, project: &Path) -> Said {
         words: cut(&words, LINE),
         result: result(&entry.what).map(|result| cut(&result, RESULT)),
         state,
+        images: match &entry.what {
+            What::Call(call) => call.images.clone(),
+            _ => Vec::new(),
+        },
     }
 }
 

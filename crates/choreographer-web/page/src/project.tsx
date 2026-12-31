@@ -1,4 +1,4 @@
-import { useEffect, useRef } from "preact/hooks";
+import { useEffect, useMemo, useRef } from "preact/hooks";
 import { ApproachSheet } from "./approach";
 import { BoardPage } from "./board";
 import { useCovered } from "./covered";
@@ -29,7 +29,7 @@ import { tidy } from "./tidy";
 import { Tray } from "./tray";
 import type { Project, ProjectId, TaskId } from "./types";
 import { Graphs } from "./usage";
-import { FileViewer, ImageViewer, UnsentViewer } from "./viewer";
+import { FileViewer, ImageViewer, SeenViewer, UnsentViewer } from "./viewer";
 import { ViewSwitch } from "./views";
 
 type Props = {
@@ -78,7 +78,10 @@ export function ProjectPage({ id, isOpen, isShown, route, files, onCount, onPlan
   const { isPlanner, isFiles, folder, file, view } = route;
   /** What is below a sheet. */
   const place: Route = { project: id, isPlanner, isFiles, folder, file, view };
-  const [sheet, frame] = useSheet(route, place, now);
+  /** Without the image of an agent, which can be above a sheet. */
+  const below = useMemo((): Route => ({ ...route, seen: undefined }), [route]);
+  const [sheet, frame] = useSheet(below, place, now);
+  const [above, imageFrame] = useSheet(route, below, now);
   const isPlan = isOpen && !isPlanner && !isFiles;
   const limits = isRunning ? heard.limits : undefined;
   const hasTasks = heard.sections?.some(({ open, finished }) => [...open, ...finished].some(({ task }) => task !== null));
@@ -210,10 +213,20 @@ export function ProjectPage({ id, isOpen, isShown, route, files, onCount, onPlan
       {project && sheet?.failure !== undefined && (
         <FailedSheet
           key={addressOf(sheet)}
-          {...{ frame, project, isCurrent, decide }}
+          {...{ frame, project, view, isCurrent, decide }}
           work={sheet.failure}
           failures={heard.failures}
           sections={heard.sections}
+        />
+      )}
+      {/* The last one, so that it is above a sheet that opens at the same time. */}
+      {project && above?.seen !== undefined && (
+        <SeenViewer
+          key={`seen ${above.seen}`}
+          {...{ isCurrent, conversation }}
+          frame={imageFrame}
+          project={id}
+          file={above.seen}
         />
       )}
     </>

@@ -1544,7 +1544,7 @@ label.question_part_option:first-of-type::before {
   font-size: 0.9375rem;
 }
 .details_said:not(:first-child),
-.details_said + .details_call {
+.details_said + li {
   margin-top: 0.6rem;
 }
 .details_call {
@@ -1599,6 +1599,9 @@ label.question_part_option:first-of-type::before {
 .details_unfinished {
   --mark: var(--you-text);
 }
+.details_images {
+  padding: 0.25rem 0 0.35rem 1rem;
+}
 .details_toNewest {
   position: sticky;
   bottom: 0;
@@ -1621,6 +1624,102 @@ label.question_part_option:first-of-type::before {
 .details_decide {
   color: var(--on-you);
   background: var(--you);
+}
+
+/* src/picture.module.css */
+.picture_images {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+  margin-bottom: 0.4rem;
+}
+.picture_images:last-child {
+  margin-bottom: 0.15rem;
+}
+.picture_place {
+  width: 6rem;
+  height: 6rem;
+  overflow: clip;
+  border-radius: 12px;
+  background: var(--raised);
+}
+.picture_single,
+.picture_single .picture_place {
+  width: 15rem;
+  max-width: 100%;
+}
+.picture_single > li {
+  width: 100%;
+}
+.picture_single .picture_place {
+  height: 11rem;
+}
+.picture_open {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+.picture_open:focus-visible,
+.picture_failed:focus-visible {
+  outline-offset: -3px;
+}
+.picture_image {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.picture_failed {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  width: 100%;
+  height: 100%;
+  padding: 0.4rem;
+  font-size: 0.8125rem;
+  font-weight: 700;
+  text-align: center;
+}
+.picture_name {
+  display: -webkit-box;
+  overflow: hidden;
+  color: var(--quiet);
+  font-weight: 400;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+}
+.picture_hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+.picture_seen .picture_place {
+  width: 5rem;
+  height: 5rem;
+  border-radius: 10px;
+}
+.picture_seen .picture_image {
+  border-radius: 10px;
+  outline: 1px solid var(--rail);
+  outline-offset: -1px;
+}
+.picture_seen .picture_failed,
+.picture_gone {
+  font-size: 0.6875rem;
+  line-height: 1.25;
+}
+.picture_seen .picture_name {
+  -webkit-line-clamp: 2;
+}
+.picture_gone {
+  display: grid;
+  place-content: center;
+  height: 100%;
+  padding: 0.3rem;
+  color: var(--quiet);
+  text-align: center;
 }
 
 /* src/tabs.module.css */
@@ -3491,76 +3590,6 @@ details[open] > .map_summary::after {
   min-width: 0;
 }
 
-/* src/picture.module.css */
-.picture_images {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0.4rem;
-  margin-bottom: 0.4rem;
-}
-.picture_images:last-child {
-  margin-bottom: 0.15rem;
-}
-.picture_place {
-  width: 6rem;
-  height: 6rem;
-  overflow: clip;
-  border-radius: 12px;
-  background: var(--raised);
-}
-.picture_single,
-.picture_single .picture_place {
-  width: 15rem;
-  max-width: 100%;
-}
-.picture_single > li {
-  width: 100%;
-}
-.picture_single .picture_place {
-  height: 11rem;
-}
-.picture_open {
-  display: block;
-  width: 100%;
-  height: 100%;
-}
-.picture_open:focus-visible,
-.picture_failed:focus-visible {
-  outline-offset: -3px;
-}
-.picture_image {
-  display: block;
-  width: 100%;
-  height: 100%;
-  object-fit: cover;
-}
-.picture_failed {
-  display: flex;
-  flex-direction: column;
-  justify-content: center;
-  width: 100%;
-  height: 100%;
-  padding: 0.4rem;
-  font-size: 0.8125rem;
-  font-weight: 700;
-  text-align: center;
-}
-.picture_name {
-  display: -webkit-box;
-  overflow: hidden;
-  color: var(--quiet);
-  font-weight: 400;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 3;
-}
-.picture_hidden {
-  position: absolute;
-  width: 1px;
-  height: 1px;
-  overflow: hidden;
-  clip-path: inset(50%);
-}
-
 /* src/planner.module.css */
 .planner_page {
   position: relative;
@@ -3611,6 +3640,9 @@ details[open] > .map_summary::after {
 .planner_talk {
   display: flex;
   flex-direction: column;
+}
+.planner_images {
+  padding: 0.6rem 1.75rem 0 0.75rem;
 }
 .planner_hint {
   margin: auto 0;

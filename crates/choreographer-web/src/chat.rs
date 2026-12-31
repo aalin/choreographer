@@ -3,13 +3,16 @@
 
 use crate::images::shown_name;
 use crate::markdown::{self, is_unsafe};
-use crate::messages::{Asked, AskedOption, Author, Icon, Message, Picture, ToPage, Writing};
+use crate::messages::{
+    Asked, AskedOption, Author, Icon, Message, Picture, SeenPicture, ToPage, Writing,
+};
 use choreographer_core::doing::doing;
 use choreographer_core::image::ImageId;
 use choreographer_core::project::{Project, ProjectState};
 use choreographer_core::protocol::{ChatMessage, Event, Opened, PlannerNow, Speaker};
 use choreographer_core::question::{Part, title};
 use choreographer_core::report;
+use choreographer_core::seen::SeenImage;
 use std::collections::BTreeMap;
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -29,6 +32,8 @@ pub struct Kept {
     /// about.
     titles: BTreeMap<i64, String>,
     images: Arc<BTreeMap<ImageId, String>>,
+    /// Those that the planner opened since the oldest message, in this order.
+    seen: Arc<Vec<SeenPicture>>,
     read: i64,
     now: Option<PlannerNow>,
     /// What the planner has written of a message that is not complete.
@@ -43,14 +48,21 @@ pub struct Chat {
     /// The files of the images, for the server only. Also those of messages that were here before,
     /// because a page can have more of them.
     images: Arc<BTreeMap<ImageId, String>>,
+    seen: Arc<Vec<SeenPicture>>,
     read: i64,
     does: Option<String>,
     writing: String,
 }
 
+/// The ID of the oldest message that the page shows, or 0 if there are no older ones.
+pub fn oldest(opened: &Opened) -> i64 {
+    let first = opened.chat.len().checked_sub(MAX_MESSAGES);
+    first.map_or(0, |first| opened.chat[first].id)
+}
+
 impl Kept {
-    /// Takes the conversation out of `opened`.
-    pub fn new(opened: &mut Opened) -> Self {
+    /// Takes the conversation out of `opened`. `seen` are the images that the planner opened.
+    pub fn new(opened: &mut Opened, seen: Vec<SeenImage>) -> Self {
         let mut kept = Self {
             path: PathBuf::new(),
             state: opened.project.state,
@@ -58,12 +70,16 @@ impl Kept {
             messages: Vec::new(),
             titles: BTreeMap::new(),
             images: Arc::default(),
+            seen: Arc::default(),
             read: opened.planner_read.unwrap_or(0),
             now: opened.planner_now.take(),
             writing: std::mem::take(&mut opened.planner_text),
         };
         for message in std::mem::take(&mut opened.chat) {
             kept.add(&message);
+        }
+        for image in &seen {
+            kept.add_seen(image);
         }
         kept.project_changed(&opened.project);
         kept
@@ -81,6 +97,7 @@ impl Kept {
                 }
                 self.add(message);
             }
+            Event::PlannerSaw { image } => return self.add_seen(image),
             Event::PlannerRead { message } => self.read = self.read.max(*message),
             Event::PlannerNow { now } => self.now = Some(now.clone()),
             Event::PlannerText { from, text } => {
@@ -106,6 +123,7 @@ impl Kept {
         Some(Chat {
             messages: self.messages.clone(),
             images: self.images.clone(),
+            seen: self.seen.clone(),
             read: self.read,
             does: now.map(|now| match &now.running {
                 Some(line) => cut(&doing(line, &self.path), MAX_DOING),
@@ -149,7 +167,28 @@ impl Kept {
             None => self.messages.push(shown),
         }
         let excess = self.messages.len().saturating_sub(MAX_MESSAGES);
+        if excess == 0 {
+            return;
+        }
         self.messages.drain(..excess);
+        let first = self.messages[0].id;
+        if self.seen.iter().any(|image| image.after < first) {
+            Arc::make_mut(&mut self.seen).retain(|image| image.after >= first);
+        }
+    }
+
+    /// Returns whether it is new.
+    fn add_seen(&mut self, image: &SeenImage) -> bool {
+        let id = format!("{} {} {}", image.entry.run, image.entry.number, image.file);
+        if self.seen.iter().any(|known| known.id == id) {
+            return false;
+        }
+        Arc::make_mut(&mut self.seen).push(SeenPicture {
+            id,
+            file: image.file.clone(),
+            after: image.after.unwrap_or(0),
+        });
+        true
     }
 
     /// `place` is how many messages are before it.
@@ -241,8 +280,12 @@ impl Chat {
             })
         };
         let messages = self.messages.iter().filter(is_new);
+        let seen = self.seen.iter().filter(|image| {
+            goes_on.is_none_or(|last| !last.seen.iter().any(|old| old.id == image.id))
+        });
         ToPage::Conversation {
             messages: messages.map(|one| (**one).clone()).collect(),
+            seen: seen.cloned().collect(),
             is_all: goes_on.is_none(),
             read: self.read,
             does: self.does.clone(),
@@ -253,6 +296,7 @@ impl Chat {
     /// Whether the other one has the same, apart from the text that the planner writes.
     pub fn differs_only_in_text(&self, other: &Self) -> bool {
         self.messages == other.messages
+            && self.seen == other.seen
             && self.read == other.read
             && self.does == other.does
             && self.writing != other.writing
