@@ -21,7 +21,7 @@ import { TasksShape } from "./shapes";
 import { useSheet } from "./sheet";
 import * as states from "./states.module.css";
 import { COLORS, isEmpty, nameOf, STATES, stateOf, status } from "./status";
-import { showStop, showTask, useStuck } from "./stops";
+import { showStop, showTask } from "./stops";
 import { Tray } from "./tray";
 import type { Project, ProjectId, TaskId } from "./types";
 import { ViewLinks } from "./views";
@@ -59,7 +59,6 @@ export function ProjectPage({ id, isOpen, isShown, route, onCount, onPlanning, o
   const map = useRef<HTMLDivElement>(null);
   const low = useRef<HTMLDivElement>(null);
   useCovered({ page, list: map, title, low });
-  useStuck(map, heard.sections);
   useKeptScroll(map, `plan ${id}`);
   const isPlanning = isCurrent && !!project?.planning;
   useEffect(() => onPlanning(isPlanning), [isPlanning]);
