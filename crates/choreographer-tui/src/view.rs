@@ -2595,6 +2595,29 @@ pub(crate) mod tests {
     }
 
     #[test]
+    fn the_graph_of_a_proposal_has_the_new_milestones() {
+        use choreographer_core::graph::{Milestone, MilestoneId};
+        let mut app = proposing();
+        let mut plan = app.plan.clone();
+        let milestone = |id, title: &str| Milestone {
+            id: MilestoneId(id),
+            title: title.into(),
+            goal: String::new(),
+        };
+        plan.graph.milestones = vec![milestone(1, "Before")];
+        plan.graph.tasks[0].milestone = Some(MilestoneId(1));
+        let mut next = plan.graph.clone();
+        next.milestones.push(milestone(2, "After"));
+        next.tasks[0].milestone = Some(MilestoneId(2));
+        plan.proposals[0].result = Ok(next);
+        event(&mut app, Event::PlanChanged { plan });
+        click(&mut app, "g Graph");
+        let shown = screen(&app);
+        assert!(shown.contains("\u{2570}\u{2500} After \u{2500}"), "{shown}");
+        assert!(!shown.contains("\u{2500} Before "), "{shown}");
+    }
+
+    #[test]
     fn a_new_user_is_told_what_to_do() {
         let mut app = opened(ProjectState::Active, &[]);
         assert!(sized(&app, 90, 24).contains("\u{25b8} 1 Press m and tell"));

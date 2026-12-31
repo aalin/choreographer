@@ -1,6 +1,6 @@
 //! The graph as a picture. This only collects what is visible and shows what the terminal has.
 
-use super::graph::Shown;
+use super::graph::{Shown, milestone};
 use crate::app::{App, Selection};
 use crate::graphics;
 use crate::mouse::Target;
@@ -126,6 +126,7 @@ fn picture(app: &App, layout: &Arc<Layout>, part: &Part, area: Rect) -> Picture 
                 false => format!("{id}  {}", shown.words),
             },
             title: task.title.clone(),
+            milestone: milestone(graph, task).map(str::to_owned),
             color: theme::rgb(shown.color),
             is_selected: app.selected_id() == Some(node.task),
         })
@@ -159,6 +160,7 @@ fn picture(app: &App, layout: &Arc<Layout>, part: &Part, area: Rect) -> Picture 
                 card: theme::rgb(theme::CARD),
                 selected: theme::rgb(theme::SELECTED),
                 text: theme::rgb(theme::TEXT),
+                quiet: theme::rgb(theme::SECONDARY),
                 line: theme::rgb(theme::LINE),
                 related: theme::rgb(theme::ACCENT),
             },

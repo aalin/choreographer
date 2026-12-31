@@ -22,6 +22,7 @@ const ARROW: (f32, f32) = (1.1, 0.55);
 /// as the text of a terminal usually is, and never larger.
 const HEADING: f32 = 0.64;
 const TITLE: f32 = 0.72;
+const MILESTONE: f32 = 0.6;
 /// Their lines, in parts of the height of a cell: from the upper edge to the first one and from
 /// the state to the title, between two lines of the same text, and below the last one.
 const FIRST: f32 = 0.98;
@@ -39,7 +40,7 @@ const SMALL_BESIDE: f32 = 0.45;
 /// Nobody can read a title that is smaller than this, in parts of the height of a cell of the
 /// terminal and in pixels. Such boxes have only the number.
 const LEAST: (f32, f32) = (0.25, 7.5);
-/// The least room for the beginning of a title, in parts of its size: about five letters.
+/// The least room for the beginning of a title or a milestone, in parts of its size: about five letters.
 const LEAST_ROOM: f32 = 2.5;
 /// The height of the digits, in parts of the size of the text.
 const DIGIT: f32 = 0.7;
@@ -61,6 +62,8 @@ pub struct Card {
     /// The number and the state.
     pub heading: String,
     pub title: String,
+    /// The name of its milestone. Only large boxes have it.
+    pub milestone: Option<String>,
     /// The color of the state.
     pub color: Rgb,
     pub is_selected: bool,
@@ -80,6 +83,8 @@ pub struct Colors {
     pub card: Rgb,
     pub selected: Rgb,
     pub text: Rgb,
+    /// For what matters less than the state and the title.
+    pub quiet: Rgb,
     pub line: Rgb,
     pub related: Rgb,
 }
@@ -176,15 +181,19 @@ impl Scene {
         self.draw_box(canvas, card);
         let [left, top, ..] = card.place;
         let (beside, row) = (BESIDE * self.text_unit().0, self.text_unit().1);
-        let (heading, title) = self.large_texts(&canvas.fonts, card);
+        let texts = self.large_texts(&canvas.fonts, card);
+        if let Some((text, (x, y))) = texts.milestone {
+            let place = (left + x, top + y);
+            canvas.write(&text, false, MILESTONE * row, place, self.colors.quiet);
+        }
         let mut line = top + FIRST * row;
-        for text in heading {
+        for text in texts.heading {
             let place = (left + beside, line);
             canvas.write(&text, true, HEADING * row, place, card.color);
             line += NEXT * row;
         }
         line += (FIRST - NEXT) * row;
-        for text in title {
+        for text in texts.title {
             let place = (left + beside, line);
             canvas.write(
                 &text,
@@ -202,15 +211,17 @@ impl Scene {
         (self.unit.0.min(self.cell.0), self.unit.1.min(self.cell.1))
     }
 
-    /// The lines of the state and of the title in a large box. The state has more than one only if
-    /// the title is complete.
-    fn large_texts(&self, fonts: &Fonts, card: &Card) -> (Vec<String>, Vec<String>) {
+    /// The texts of a large box. The state has more than one line only if the title is complete.
+    /// The milestone has the last line, or the end of the first one if there are only two.
+    fn large_texts(&self, fonts: &Fonts, card: &Card) -> LargeTexts {
         let [.., width, height] = card.place;
         let (column, row) = self.text_unit();
         let room = width - 2.0 * BESIDE * column;
         // Beside the first line of each text.
         let more = (height / row - 2.0 * FIRST - BELOW) / NEXT;
         let more = more.max(0.0) as usize;
+        let has_own_line = card.milestone.is_some() && more > 0;
+        let more = more - usize::from(has_own_line);
         let title = fonts
             .of(card.is_selected)
             .wrap(&card.title, TITLE * row, room, 1 + more);
@@ -218,7 +229,27 @@ impl Scene {
         let heading = fonts
             .strong
             .wrap(&card.heading, HEADING * row, room, 1 + left);
-        (heading, title)
+        let milestone = card.milestone.as_ref().and_then(|name| {
+            let (font, size) = (&fonts.regular, MILESTONE * row);
+            if has_own_line {
+                let text = font.wrap(name, size, room, 1).pop()?;
+                return Some((text, (BESIDE * column, height - BELOW * row)));
+            }
+            let state = heading.first().map_or(0.0, |state| {
+                fonts.strong.width(state, HEADING * row) + BESIDE * column
+            });
+            if room - state < LEAST_ROOM * size {
+                return None;
+            }
+            let text = font.wrap(name, size, room - state, 1).pop()?;
+            let start = width - BESIDE * column - font.width(&text, size);
+            Some((text, (start, FIRST * row)))
+        });
+        LargeTexts {
+            heading,
+            title,
+            milestone,
+        }
     }
 
     fn draw_small(&self, canvas: &mut Canvas, card: &Card) {
@@ -277,6 +308,14 @@ impl Scene {
             title,
         })
     }
+}
+
+/// The lines of the state and of the title in a large box.
+struct LargeTexts {
+    heading: Vec<String>,
+    title: Vec<String>,
+    /// With its place, from the left and upper edge of the box.
+    milestone: Option<(String, (f32, f32))>,
 }
 
 /// The number and the title in a small box.
@@ -451,6 +490,7 @@ mod tests {
             number: "27".into(),
             heading: format!("27  on hold: {}", "Starts after #190. ".repeat(20)),
             title: TEXT.into(),
+            milestone: None,
             color: [0; 3],
             is_selected: false,
         };
@@ -466,6 +506,7 @@ mod tests {
                 card: [0; 3],
                 selected: [0; 3],
                 text: [0; 3],
+                quiet: [0; 3],
                 line: [0; 3],
                 related: [0; 3],
             },
@@ -476,16 +517,54 @@ mod tests {
     fn larger_boxes_have_more_text_of_the_same_size() {
         let (fonts, normal, closest) = (Fonts::new(), scene(1.0, true), scene(2.0, true));
         assert_eq!(normal.text_unit(), closest.text_unit());
-        let (heading, title) = normal.large_texts(&fonts, &normal.cards[0]);
+        let texts = |scene: &Scene| {
+            let texts = scene.large_texts(&fonts, &scene.cards[0]);
+            (texts.heading, texts.title)
+        };
+        let (heading, title) = texts(&normal);
         assert_eq!((heading.len(), title.len()), (1, 1));
         assert!(title[0].ends_with('\u{2026}'));
-        let (heading, title) = closest.large_texts(&fonts, &closest.cards[0]);
+        let (heading, title) = texts(&closest);
         assert_eq!(title.join(" "), TEXT);
         assert!(heading.len() > 1 && heading.last().unwrap().ends_with('\u{2026}'));
         // The title comes before the reason of the state.
         let between = scene(1.5, true);
-        let (heading, title) = between.large_texts(&fonts, &between.cards[0]);
+        let (heading, title) = texts(&between);
         assert_eq!((heading.len(), title.join(" ").as_str()), (1, TEXT));
+    }
+
+    #[test]
+    fn a_milestone_is_beside_the_state_or_has_the_last_line() {
+        let fonts = Fonts::new();
+        let texts = |scale, heading: &str| {
+            let mut scene = scene(scale, true);
+            scene.cards[0].heading = heading.into();
+            scene.cards[0].milestone = Some("Milestones in the graph of the terminal".into());
+            let texts = scene.large_texts(&fonts, &scene.cards[0]);
+            (scene, texts)
+        };
+        let (scene, beside) = texts(1.0, "27  working");
+        let (column, row) = scene.text_unit();
+        let (name, (start, line)) = beside.milestone.unwrap();
+        assert_eq!(
+            (beside.heading[0].as_str(), line),
+            ("27  working", FIRST * row)
+        );
+        assert!(name.starts_with("Mile") && name.ends_with('\u{2026}'));
+        let state = fonts.strong.width(&beside.heading[0], HEADING * row);
+        assert!(start >= (2.0 * BESIDE * column + state) - 0.1);
+
+        let long = "Starts after #190. ".repeat(20);
+        let (_, full) = texts(1.0, &long);
+        assert!(full.milestone.is_none() && full.heading[0].ends_with('\u{2026}'));
+
+        let (scene, below) = texts(2.0, &long);
+        let (name, (start, line)) = below.milestone.unwrap();
+        assert_eq!(name, "Milestones in the graph of the terminal");
+        assert_eq!(start, BESIDE * column);
+        let lines = (below.heading.len() + below.title.len() - 2) as f32;
+        let before = (2.0 * FIRST + lines * NEXT) * row;
+        assert!(line >= before + NEXT * row - 0.1 && line < scene.cards[0].place[3]);
     }
 
     #[test]

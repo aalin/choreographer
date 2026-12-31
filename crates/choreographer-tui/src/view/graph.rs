@@ -8,7 +8,7 @@ use crate::app::scrollbars::Scrolled;
 use crate::app::{App, Selection};
 use crate::mouse::{Area, Target};
 use crate::theme::{self, Color};
-use choreographer_core::graph::{Task, TaskId};
+use choreographer_core::graph::{Graph, Task, TaskId};
 use choreographer_core::layout::{BOX_HEIGHT, BOX_WIDTH, Layout, Node};
 use choreographer_core::queue::Queue;
 use ratatui::Frame;
@@ -152,7 +152,8 @@ pub fn draw_graph(frame: &mut Frame<'_>, app: &App, inner: Rect) -> Option<&'sta
         } else {
             theme::CARD
         };
-        let text = Paragraph::new(node_lines(app, &queue, node, task)).scroll(hidden);
+        let text = Paragraph::new(node_lines(app, &queue, node, task, milestone(graph, task)))
+            .scroll(hidden);
         let text = text.style(Style::new().fg(theme::TEXT).bg(background));
         frame.render_widget(text, visible);
         app.hits
@@ -221,8 +222,21 @@ fn symbol(sides: u8) -> char {
     }
 }
 
-/// A box with the state in its border and the title inside.
-fn node_lines(app: &App, queue: &Queue, node: &Node, task: &Task) -> Vec<Line<'static>> {
+/// The name of the milestone that a task has in this graph.
+pub fn milestone<'a>(graph: &'a Graph, task: &Task) -> Option<&'a str> {
+    let mut milestones = graph.milestones.iter();
+    let milestone = milestones.find(|one| Some(one.id) == task.milestone)?;
+    Some(&milestone.title)
+}
+
+/// A box with the state in its upper border, the title inside and the milestone in its lower border.
+fn node_lines(
+    app: &App,
+    queue: &Queue,
+    node: &Node,
+    task: &Task,
+    milestone: Option<&str>,
+) -> Vec<Line<'static>> {
     let Shown {
         symbol,
         words,
@@ -253,11 +267,21 @@ fn node_lines(app: &App, queue: &Queue, node: &Node, task: &Task) -> Vec<Line<'s
             Span::styled(format!("{line}\u{256e}"), border),
         ]),
         Line::from(vec![side(), " ".into(), title, " ".into(), side()]),
-        Line::styled(
-            format!("\u{2570}{}\u{256f}", "\u{2500}".repeat(inside)),
-            border,
-        ),
+        lower_border(milestone, inside, border),
     ]
+}
+
+/// The lower border of a box, which is so wide between its corners.
+fn lower_border(milestone: Option<&str>, inside: usize, border: Style) -> Line<'static> {
+    // A piece of the border and a space stay on both sides of the name.
+    let name = milestone.map(|name| format!(" {} ", cut(name, inside - 4)));
+    let name = Span::styled(name.unwrap_or_default(), Style::new().fg(theme::SECONDARY));
+    let rest = "\u{2500}".repeat((inside - 1).saturating_sub(name.width()));
+    Line::from(vec![
+        Span::styled("\u{2570}\u{2500}", border),
+        name,
+        Span::styled(format!("{rest}\u{256f}"), border),
+    ])
 }
 
 /// The state of a task, or what a proposal does to it.
@@ -311,5 +335,23 @@ mod tests {
         assert_eq!(fit("abcdef", 4), "abc\u{2026}");
         // Each of these is two columns wide.
         assert_eq!(fit("\u{65e5}\u{672c}\u{8a9e}", 4), "\u{65e5}\u{2026} ");
+    }
+
+    #[test]
+    fn the_lower_border_keeps_its_width_with_any_milestone() {
+        let border = |name| lower_border(name, 12, Style::new()).to_string();
+        let plain = format!("\u{2570}{}\u{256f}", "\u{2500}".repeat(12));
+        assert_eq!(border(None), plain);
+        assert_eq!(
+            border(Some("Web")),
+            "\u{2570}\u{2500} Web \u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{2500}\u{256f}"
+        );
+        // Four wide characters would leave no room for the ellipsis.
+        let wide = border(Some(&"\u{65e5}".repeat(9)));
+        assert_eq!(
+            wide,
+            "\u{2570}\u{2500} \u{65e5}\u{65e5}\u{65e5}\u{2026} \u{2500}\u{2500}\u{256f}"
+        );
+        assert_eq!(Span::raw(wide).width(), 14);
     }
 }
