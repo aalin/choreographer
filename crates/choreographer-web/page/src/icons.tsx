@@ -34,6 +34,8 @@ export const BoardIcon = draw("M4.5 5v14M12 5v7M19.5 5v10");
 // The corners of a frame.
 export const AllIcon = draw("M4.5 9V4.5H9M15 4.5h4.5V9M19.5 15v4.5H15M9 19.5H4.5V15");
 export const CrossIcon = draw("M6.5 6.5l11 11M17.5 6.5l-11 11");
+// Two sheets, one behind the other.
+export const CopyIcon = draw("M5.5 8.5h10v10h-10zM8.5 8.5V5.5h10v10h-3");
 
 export const MinusIcon = draw("M6 12h12");
 export const PlusIcon = draw("M12 5.5v13M5.5 12h13");
