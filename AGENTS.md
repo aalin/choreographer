@@ -12,7 +12,7 @@ A planner keeps a graph of tasks, coding agents do them in parallel in separate 
 
 All are in `crates/`.
 
-- `choreographer-core`: domain types, graph rules, scheduling and the protocol. Clients share `known.rs` (data for them), `needs.rs` (what needs the user), `state.rs` (state names), `queue.rs` (what starts next), `board.rs` (columns), `layout.rs` (places in the graph), `spent.rs` (usage view) and `diff.rs`.
+- `choreographer-core`: domain types, graph rules, scheduling and the protocol. Clients share `known.rs` (data for them), `needs.rs` (what needs the user), `state.rs` (names), `queue.rs` (what starts next), `board.rs` (columns), `layout.rs` (graph), `spent.rs` (usage) and `diff.rs`.
 - `choreographer-daemon`: storage, processes, git, worktrees, settings, and the adapters for Claude Code and Codex.
 - `choreographer-client`: connects to and starts the daemon, file places (`paths.rs`), starts programs (`start.rs`), color themes (`themes.rs`).
 - `choreographer-syntax`: finds keywords, strings, functions in code. `marks.rs`: diffs.
@@ -37,8 +37,8 @@ All are in `crates/`.
 
 ### Web page (`crates/choreographer-web`)
 
-- **Page:** `page/src/app.tsx`, connection: `live.ts`, updates: `latest.ts`. Touch: `finger.ts`, `motion.ts`. Tests: `page/tests`. Styles: `<component>.module.css`, `base.css`. Theme: `theme.rs`, `theme.ts`. Fields: `text-field.tsx`. Icons: `icons.tsx`. After changes (also Rust types): `bin/build-web`. Never edit `page/dist`, `types.ts`. Offline: `page/worker/`, `unreached.tsx`. App icons: `bin/build-icons`.
-- **Project:** `overview.rs`, `review.rs`, `waiting.ts`. **Task:** `details.rs`, `.tsx`. **Graph:** `graph.rs`, `.tsx`, `view.ts`, `camera.ts`, `pinch.ts`. **Board:** `board.rs`, `.tsx`, `gliding.tsx`. **Both:** `above.tsx`, `views.tsx`, `shown.ts`. **Limits:** `limits.tsx`. **Conversation:** `chat.rs`, `planner.tsx`, `outbox.ts`. **Images:** `images.rs`, `attach.tsx`, `unsent.ts`, `shrink.ts`, `pictures.ts`, `viewer.tsx`. **Requests:** `FromPage` in `messages.rs`, `server.rs`. **Protection:** `guard.rs`, `devices.rs`. **Notifications:** `news.rs`, `push.rs`, `tap.ts`, `tidy.ts`. **`--tailscale`:** `tailscale.rs`.
+- **Page:** `page/src/app.tsx`, connection: `live.ts`, updates: `latest.ts`. Touch: `finger.ts`, `motion.ts`. Tests: `page/tests`. Styles: `.module.css`, `base.css`. Theme: `theme.rs`, `theme.ts`. Fields: `text-field.tsx`. Icons: `icons.tsx`. After changes (also Rust types): `bin/build-web`. Never edit `page/dist`, `types.ts`. Offline: `page/worker/`, `unreached.tsx`. App icons: `bin/build-icons`.
+- **Project:** `overview.rs`, `review.rs`, `waiting.ts`. **Task:** `details.rs`, `.tsx`. **Graph:** `graph.rs`, `.tsx`, `view.ts`, `camera.ts`, `pinch.ts`. **Board:** `board.rs`, `.tsx`, `gliding.tsx`. **Both:** `above.tsx`, `views.tsx`, `shown.ts`. **Usage:** `usage.rs`, `.tsx`, `chart.ts`, `limits.tsx`. **Conversation:** `chat.rs`, `planner.tsx`, `outbox.ts`. **Images:** `images.rs`, `attach.tsx`, `unsent.ts`, `shrink.ts`, `pictures.ts`, `viewer.tsx`. **Requests:** `FromPage` in `messages.rs`, `server.rs`. **Protection:** `guard.rs`, `devices.rs`. **Notifications:** `news.rs`, `push.rs`, `tap.ts`, `tidy.ts`. **`--tailscale`:** `tailscale.rs`.
 
 ### Between client and daemon
 

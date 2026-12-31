@@ -10,12 +10,14 @@ use crate::open::{Now, OpenProject, OpenProjects};
 use crate::push::Push;
 use crate::review;
 use crate::theme::{OwnThemes, Settings};
+use crate::usage;
 use choreographer_client::images::Draft;
 use choreographer_client::{Client, Paths};
 use choreographer_core::assignment::{AssignmentId, Since};
 use choreographer_core::graph::ProposalId;
 use choreographer_core::project::ProjectId;
 use choreographer_core::protocol::{Command, Reply};
+use jiff::Timestamp;
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 use sha2::{Digest, Sha256};
@@ -458,6 +460,23 @@ impl Site {
                     message: "This project is not open any more.".into(),
                 })?;
                 Ok(ToPage::Graph { graph })
+            }
+            FromPage::ReadUsage { project, ref zone } => {
+                let now = usage::now_in(zone, Timestamp::now())
+                    .map_err(|message| ToPage::Failed { message })?;
+                let path = daemon::project(&mut client, project)?.path;
+                let Reply::Usage(spending) =
+                    daemon::request(&mut client, Command::ReadUsage { path })?
+                else {
+                    return Err(daemon::unexpected());
+                };
+                let open = self.open.get(project);
+                let spent = open.and_then(|open| open.spent(*spending, &now));
+                let spent = spent.ok_or_else(|| ToPage::Failed {
+                    message: "This project is not open any more.".into(),
+                })?;
+                let spent = Box::new(spent);
+                Ok(ToPage::Usage { spent })
             }
             FromPage::ReadOutput {
                 project,

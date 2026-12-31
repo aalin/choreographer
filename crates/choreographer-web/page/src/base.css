@@ -61,6 +61,14 @@
   /* The numbers of tasks. */
   --label: light-dark(#ccd5ee, #363d69);
   --label-text: light-dark(#3a4374, #c3cbf0);
+  /* The parts of the graphs about usage, on the sheet. They mean the same as in the TUI. */
+  --new-context: #3987e5;
+  --output: #c98500;
+  --cost: #199e70;
+  --kind-work: #1fa3a8;
+  --kind-planning: #d55181;
+  --kind-review: #8f9a1c;
+  --kind-other: #7c86b3;
   /* Changed lines of code. */
   --added: light-dark(#dcf3de, #1f4040);
   --removed: light-dark(#fde0e3, #4c2845);

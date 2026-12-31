@@ -86,6 +86,12 @@ pub enum FromPage {
         project: ProjectId,
         finished: bool,
     },
+    /// Read what the agents used, for the graphs.
+    ReadUsage {
+        project: ProjectId,
+        /// The name of the time zone of the device, such as "Europe/Berlin". Days begin there.
+        zone: String,
+    },
     /// Read the newest output of the work on a task.
     ReadOutput {
         project: ProjectId,
@@ -331,6 +337,10 @@ pub enum ToPage {
     /// The answer to [`FromPage::ReadGraph`]. The page has the titles and states already.
     Graph {
         graph: Arrangement,
+    },
+    /// The answer to [`FromPage::ReadUsage`].
+    Usage {
+        spent: Box<Spent>,
     },
     /// The answer to [`FromPage::ReadOutput`], the newest entry last.
     Output {
@@ -1027,6 +1037,94 @@ pub struct BoardCard {
     pub place: Option<String>,
     /// The other tasks of its group.
     pub with: Vec<TaskId>,
+}
+
+/// What the agents of a project used, for each switch of the graphs. All texts are finished, and
+/// sizes are only for the lengths of bars.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+pub struct Spent {
+    /// No agent has run yet.
+    pub is_empty: bool,
+    pub today: SpentIn,
+    pub week: SpentIn,
+    pub all: SpentIn,
+    /// What the dollars are.
+    pub prices: String,
+}
+
+/// What was used in one period.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+pub struct SpentIn {
+    /// Such as "12 runs". Nothing if there was none.
+    pub runs: Option<String>,
+    pub tokens: Measured,
+    pub dollars: Measured,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+pub struct Measured {
+    /// The parts of the columns in their order, and then what is not in them.
+    pub amounts: Vec<Amount>,
+    /// What the numbers leave out.
+    pub notes: Vec<String>,
+    /// The size at the top of the axis.
+    pub top: u64,
+    /// The numbers at the top, in the middle and at the bottom.
+    pub marks: [String; 3],
+    pub columns: Vec<SpentColumn>,
+    pub kinds: Vec<SpentKind>,
+    /// The largest first, and the last one can stand for all others.
+    pub tasks: Vec<SpentRow>,
+    pub milestones: Vec<SpentRow>,
+}
+
+/// Such as "326k" and "new context".
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+pub struct Amount {
+    pub amount: String,
+    pub name: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+pub struct SpentColumn {
+    /// For below it, such as "24 Dec".
+    pub label: String,
+    /// Such as "Thu 24 Dec".
+    pub name: String,
+    /// All digits, and the runs.
+    pub numbers: String,
+    /// The sizes, from the bottom.
+    pub parts: Vec<u64>,
+    /// Something was used, but nobody knows how much.
+    pub is_unknown: bool,
+}
+
+/// A kind of work, such as "Planning".
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+pub struct SpentKind {
+    pub name: String,
+    /// Such as "40%".
+    pub share: String,
+    pub size: u64,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+pub struct SpentRow {
+    /// Empty for everything that is no task. Several if one worker did them together.
+    pub tasks: Vec<TaskId>,
+    pub title: String,
+    /// How many tasks a milestone has. Can be empty.
+    pub count: String,
+    pub amount: String,
+    /// The sizes, like those of a column. Nothing for the row that stands for all others.
+    pub parts: Option<Vec<u64>>,
 }
 
 /// Where the graph has everything, in cells as those of a terminal.

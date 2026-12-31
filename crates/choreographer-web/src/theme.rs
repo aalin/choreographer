@@ -19,6 +19,8 @@ const STEP: f32 = 0.02;
 /// How much of what is behind `--clear-ground` and `--clear-sheet` shines through.
 const CLEAR: f32 = 0.14;
 
+/// The contrast of the parts of a graph with the sheet. The guidelines want 3.
+const VISIBLE: f64 = 3.1;
 /// How much of the accent is in the background of code in a text, see `base.css`.
 const CODE: f32 = 0.16;
 
@@ -248,6 +250,7 @@ fn colors_with(palette: &Palette, orange: u32) -> Colors {
     let on = |color, backgrounds: &[u32]| {
         move_until(color, strong, |text| is_readable(text, backgrounds, AIM))
     };
+    let part = |color| move_until(color, strong, |part| contrast(part, sheet) >= VISIBLE);
     let text = on(palette.text, &[&for_texts[..], &lines].concat());
     let planner_light = match palette.is_light {
         true => palette.pink,
@@ -301,6 +304,13 @@ fn colors_with(palette: &Palette, orange: u32) -> Colors {
         ),
         ("label", label),
         ("label-text", on(palette.secondary, &[label])),
+        ("new-context", part(blue)),
+        ("output", part(palette.yellow)),
+        ("cost", part(palette.green)),
+        ("kind-work", part(palette.teal)),
+        ("kind-planning", part(palette.pink)),
+        ("kind-review", part(palette.yellow)),
+        ("kind-other", part(palette.quiet)),
         ("added", added),
         ("removed", removed),
         ("added-word", added_word),
@@ -430,6 +440,8 @@ mod tests {
         }
         readable("on-dark", &[color("dark")]);
 
+        check_graphs(id, &|name| color(name));
+
         // What says something with its color differs, in areas and in texts.
         for states in [
             ["you", "working", "good", "bad", "rest"],
@@ -441,6 +453,35 @@ mod tests {
                     assert!(distance >= 40.0, "{id}: {one} and {other}: {distance:.0}");
                 }
             }
+        }
+    }
+
+    /// The parts of the graphs about usage can be seen, and differ from those beside them.
+    fn check_graphs(id: &str, color: &dyn Fn(&str) -> u32) {
+        let sheet = color("sheet");
+        let kinds = ["kind-work", "kind-planning", "kind-review", "kind-other"];
+        for part in ["new-context", "output", "cost"].iter().chain(&kinds) {
+            let contrast = contrast(color(part), sheet);
+            assert!(contrast >= 3.0, "{id}: {part} has only {contrast:.2}");
+        }
+        // Any kind can be missing between two others.
+        let kinds = (0..4).flat_map(|one| (0..one).map(move |other| (kinds[one], kinds[other])));
+        for (one, other) in kinds.chain([("new-context", "output")]) {
+            let distance = distance(color(one), color(other));
+            assert!(distance >= 40.0, "{id}: {one} and {other}: {distance:.0}");
+        }
+    }
+
+    #[test]
+    fn the_graphs_are_visible_in_the_default_theme() {
+        for scheme in 0..2 {
+            check_graphs("default", &|name| {
+                let (_, rest) = STYLES.split_once(&format!("\n  --{name}: ")).unwrap();
+                let (value, _) = rest.split_once(';').unwrap();
+                let colors: Vec<_> = value.split('#').skip(1).collect();
+                let color = colors.get(scheme).unwrap_or(&colors[0]);
+                u32::from_str_radix(&color[..6], 16).unwrap()
+            });
         }
     }
 

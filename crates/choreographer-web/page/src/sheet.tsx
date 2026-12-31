@@ -43,6 +43,12 @@ export function useSheet(route: Route, above: Route, status: Status): [Route | u
   return [isOpen ? route : last, { isOpen, onLeave, onGone, status }];
 }
 
+/**
+ * An open sheet was just taken away, because something in it leads to another one. That is there at
+ * once, or the page would be visible between both.
+ */
+let isReplaced = false;
+
 /** Pixels in one millisecond. A quicker finger closes the sheet, however short its way is. */
 const FLICK = 0.5;
 /** But not one that only trembles. */
@@ -82,12 +88,14 @@ type Props = {
   top?: ComponentChildren;
   /** The content fills the sheet and scrolls inside, such as `Tabs`. */
   isFilled?: boolean;
+  /** Coming back from what is below it in the history leads to the same lines. Opening it again does not. */
+  isPlaceKept?: boolean;
   /** Gets the element around the content. */
   content?: RefObject<HTMLDivElement | null>;
   children: ComponentChildren;
 };
 
-export function Sheet({ frame, icon, name, actions, top, isFilled, content: given, children }: Props) {
+export function Sheet({ frame, icon, name, actions, top, isFilled, isPlaceKept, content: given, children }: Props) {
   const { isOpen, onLeave, onGone, status } = frame;
   const dialog = useRef<HTMLDialogElement>(null);
   const shade = useRef<HTMLDivElement>(null);
@@ -96,7 +104,7 @@ export function Sheet({ frame, icon, name, actions, top, isFilled, content: give
   const own = useRef<HTMLDivElement>(null);
   const content = given ?? own;
   // Its address says what is in it.
-  useKeptScroll(content, `sheet ${location.hash}`);
+  useKeptScroll(content, `sheet ${location.hash}`, () => !isPlaceKept || isOpen, isPlaceKept);
   /** From 0, open, to 1, below the page. */
   const movement = useRef<Movement | undefined>(undefined);
   useKeyboard(sheet);
@@ -109,7 +117,7 @@ export function Sheet({ frame, icon, name, actions, top, isFilled, content: give
       movement.current ??= new Movement([
         [sheet.current!, (at) => ({ transform: at === 0 ? "none" : `translateY(${at * 100}%)` })],
         [shade.current!, (at) => ({ opacity: `${1 - at}` })],
-      ], mayMove() ? 1 : 0);
+      ], mayMove() && !isReplaced ? 1 : 0);
       void movement.current.to(0);
       return;
     }
@@ -118,6 +126,13 @@ export function Sheet({ frame, icon, name, actions, top, isFilled, content: give
     if (!mayMove()) return onGone();
     void movement.current!.to(GONE).then((hasArrived) => hasArrived && onGone());
   }, [isOpen]);
+
+  const wasOpen = useRef(isOpen);
+  wasOpen.current = isOpen;
+  useLayoutEffect(() => () => {
+    isReplaced = wasOpen.current;
+    queueMicrotask(() => (isReplaced = false));
+  }, []);
 
   // The finger calls the newest.
   const leave = useRef(onLeave);

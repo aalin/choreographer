@@ -23,7 +23,8 @@
 }
 
 /* It lies on the others. */
-.link[aria-current] {
+.link[aria-current],
+.link[aria-pressed="true"] {
   border-color: var(--accent);
   color: var(--accent);
   background: var(--sheet);

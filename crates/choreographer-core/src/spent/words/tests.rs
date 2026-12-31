@@ -67,3 +67,27 @@ fn notes_say_what_the_numbers_leave_out() {
         ["\u{2265} at least: 1 run goes on"]
     );
 }
+
+#[test]
+fn what_is_not_known_has_no_share_and_no_number() {
+    let some = |new| Sum {
+        new,
+        ..Sum::default()
+    };
+    let unknown = Sum {
+        unclear_tokens: 1,
+        ..Sum::default()
+    };
+    let sums = [some(1_000_000), some(1), some(0), unknown];
+    let expected = ["100%", "<1%", "0%", "unknown"];
+    assert_eq!(shares(sums, Measure::Tokens), expected);
+    let sum = Sum {
+        output: 1234,
+        ..unknown
+    };
+    assert_eq!(
+        exact_amounts(sum, Measure::Tokens),
+        "unknown new context, \u{2265} 1,234 output, unknown cached"
+    );
+    assert_eq!(exact_amounts(sum, Measure::Dollars), "$0.00 at list prices");
+}
