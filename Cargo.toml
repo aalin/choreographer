@@ -80,11 +80,9 @@ unsafe_code = "deny"
 [workspace.lints.clippy]
 all = "warn"
 
-# Smaller debug info keeps `target` small and links faster.
+# No debug info keeps `target` small and builds faster. A failing test's backtrace then has
+# no lines. For one run with lines: `CARGO_PROFILE_DEV_DEBUG=line-tables-only cargo test ...`
 [profile.dev]
-debug = "line-tables-only"
-
-[profile.dev.package."*"]
 debug = false
 
 # The TUI tests draw thousands of screens, which takes most of their time without optimization.

@@ -73,16 +73,18 @@ Tested on 2026-12-30. One worktree had reached 6.3 GB in a day, with 12 variants
 
 Other agents were building, so times vary widely. Both commands for the TUI test compile exactly one unit, the test program, so the difference is not caused by the change. Tests and Clippy still have separate builds.
 
-**Debug info of our own crates**, for `cargo test --workspace --no-run`, single runs. The profile was not changed:
+**Debug info of our own crates**, for `cargo test --workspace --no-run`, single runs. Measured before the change below:
 
 | Setting | Size | `.rcgu.o` | Clean build | After a changed line in the core | Backtrace of a failing test |
 |---|---|---|---|---|---|
-| `line-tables-only` (today) | 1,199 MB | 241 MB | 128 s, CPU 489 s | 220 s, CPU 196 s | functions and lines |
+| `line-tables-only` (before) | 1,199 MB | 241 MB | 128 s, CPU 489 s | 220 s, CPU 196 s | functions and lines |
 | `debug = false` | 815 MB | 0 | 87 s, CPU 397 s | 33 s, CPU 127 s | functions |
 | `split-debuginfo = "packed"` | 1,164 MB | 0, but 261 MB of dSYM | 143 s, CPU 412 s | 51 s, CPU 191 s | functions and lines |
 | `split-debuginfo = "off"` | 892 MB | 0 | 108 s, CPU 478 s | 65 s, CPU 174 s | functions, no lines for our crates |
 
 Compare the CPU times, because the load changed between runs. The message of a panic names its file and line with every setting.
+
+**Decision (2026-12-30): `debug = false` for the dev profile.** It saves 384 MB of build output and about a third of the CPU time of a change in the core. The disadvantage is accepted: the backtrace of a failing test names the functions but not their lines. The panic message still has file and line. For one run with lines, use `CARGO_PROFILE_DEV_DEBUG=line-tables-only cargo test ...`.
 
 ## Baseline for this repository
 
