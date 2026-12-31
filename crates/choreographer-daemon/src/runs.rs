@@ -5,7 +5,6 @@ use crate::agent::Role;
 use crate::approach;
 use crate::commits::{self, Messages};
 use crate::config::Generated;
-use crate::conflicts;
 use crate::generated::{self, Rebuilt};
 use crate::process;
 use crate::promote;
@@ -74,8 +73,8 @@ pub struct Job {
     pub images: Option<String>,
     /// What was decided about the ideas that the tasks come from.
     pub decisions: Option<String>,
-    /// It starts a new session only because the old one is not cached any more.
-    pub is_fresh: bool,
+    /// Why it leaves the old session behind and starts a new one, if it does.
+    pub why_new: Option<&'static str>,
     pub max_build_output: OutputLimit,
     pub slot: PathBuf,
 }
@@ -851,8 +850,8 @@ impl Server {
         let introduction = self.introduction(job)?;
         let session = job.assignment.session.as_deref();
         let is_new = session.is_none() || introduction.is_some();
-        if job.is_fresh {
-            let text = conflicts::FRESH.into();
+        if let Some(why) = job.why_new {
+            let text = why.into();
             self.note(&job.context, What::Note { text });
         }
         // The last step before the agent starts. What is sent from now on interrupts it.

@@ -6,6 +6,7 @@
 use crate::adapted;
 use crate::agent::{AgentEvent, Reader, Role};
 use crate::config::{GlobalConfig, LastValid, ProjectConfig, ProjectConfigs, Provider};
+use crate::conflicts::Choice;
 use crate::decisions;
 use crate::idea;
 use crate::images::{self, Attached};
@@ -1667,20 +1668,33 @@ impl State {
             ));
         }
         let owner = Owner::Assignment(id);
+        let choice = match kind {
+            RunKind::Work => self.choose_resolver(&assignment)?,
+            _ => Choice::default(),
+        };
         let chosen = match kind {
-            RunKind::Work => {
+            RunKind::Work if choice.resolver.is_none() => {
                 let tasks: Vec<_> = assignment.tasks.iter().map(|task| task.id).collect();
                 self.chosen_model(project.id, &tasks)?
             }
             _ => None,
         };
-        let mut agent = self.global.config.agent(role, chosen.as_ref());
+        let mut agent = match &choice.resolver {
+            Some(resolver) => resolver.agent(&self.global.config),
+            None => self.global.config.agent(role, chosen.as_ref()),
+        };
         agent.read_only = kind == RunKind::Work && assignment.shown.is_before_approval();
         // Other runs leave the session of the worker alone.
-        if kind == RunKind::Work && self.store.forget_other_session(owner, agent.provider)? {
+        if kind == RunKind::Work
+            && !choice.is_new
+            && self.store.forget_other_session(owner, agent.provider)?
+        {
             assignment.session = None;
         }
-        let is_fresh = kind == RunKind::Work && self.prepare_misfit(&mut assignment)?;
+        let why_new = match kind {
+            RunKind::Work => self.prepare_misfit(&mut assignment, choice)?,
+            _ => None,
+        };
         if kind == RunKind::Work
             && let Some(earlier) = assignment.learned_from
             && assignment.session.is_some()
@@ -1753,7 +1767,7 @@ impl State {
             images: told,
             decisions: decided,
             assignment,
-            is_fresh,
+            why_new,
             max_build_output: OutputLimit::new(
                 self.global.config.max_build_output_gb * 1_000_000_000,
             ),

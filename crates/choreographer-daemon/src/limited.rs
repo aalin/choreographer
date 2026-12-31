@@ -62,6 +62,9 @@ impl State {
         if work.shown.state == AssignmentState::Reviewing {
             return Ok(self.global.config.agent(Role::Reviewer, None));
         }
+        if let Some(resolver) = self.choose_resolver(work)?.resolver {
+            return Ok(resolver.agent(&self.global.config));
+        }
         let tasks: Vec<_> = work.tasks.iter().map(|task| task.id).collect();
         self.worker_for(work.project, &tasks)
     }

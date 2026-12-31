@@ -230,7 +230,7 @@ fn what_was_read_stays_in_the_list_which_comes_in_portions() {
 #[test]
 fn nothing_is_claimed_about_answers_from_before() {
     let mut db = Connection::open_in_memory().unwrap();
-    migrate(&mut db, &MIGRATIONS[..MIGRATIONS.len() - 1]).unwrap();
+    migrate(&mut db, &MIGRATIONS[..30]).unwrap();
     db.execute_batch(
         r#"INSERT INTO projects (id, path, created_at) VALUES (1, '/a', 0);
          INSERT INTO assignments (id, project_id, state, prompt, created_at, approach_first)

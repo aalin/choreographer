@@ -466,6 +466,9 @@ model = "claude-opus-5-6"
 provider = "codex"              # otherwise the general one
 effort = "high"
 
+[roles.conflicts]               # resolves conflicts of finished work, without it the agent of the task does
+model = "claude-sonnet-5-6"
+
 [[models]]                      # can be chosen for single tasks, as many as you like
 name = "small"
 provider = "claude"             # otherwise the general one
@@ -492,7 +495,10 @@ Changes in both files apply within a few seconds, without a restart. A deleted f
 - **The planner can choose one of `[[models]]` for a task**, and gives a reason. It is told to choose one if the task is what the model is good for, as `good_for` says, and one that is only cheaper just for small, clear tasks with little risk. All other tasks use the setting for workers. What you choose yourself with `M` stays, also if the planner writes new instructions. Reviewers always use their own setting.
 - **An entry replaces both settings for workers.** Without an `effort` in it, none is passed.
 - **All tasks of a group need the same model**, because one worker does them. If they differ, the group uses the default, and the log says so.
-- **A task keeps the choice in all its runs**, also after comments and conflicts. The name is looked up for each run, so a change of its entry applies to the next one. If the name is gone, the task uses the default, and the log says so.
+- **A task keeps the choice in all its runs**, also after comments and conflicts, unless `[roles.conflicts]` chooses another agent for those. The name is looked up for each run, so a change of its entry applies to the next one. If the name is gone, the task uses the default, and the log says so.
+- **`[roles.conflicts]` chooses who resolves the conflicts of finished work with merged work**, for example a cheaper model. It also counts for tasks with a model of their own. Without the section, the agent of the task does it. The section needs at least one of `provider`, `model` and `effort`, and what is missing is found as for the other roles.
+  - The agent starts a new session, which is told about the finished work. It keeps the conflict until it is resolved, also after a question, a pause or a limit, and if you change the section meanwhile. Only if its run failed, a changed section counts at once.
+  - Everything else goes back to the agent of the task, in a new session that knows the finished work: changes that a review requests, also if there are conflicts as well, and checks that fail.
 - **If a model or a program does not exist**, the work fails with a message that names the provider, and does not start again by itself. Correct the setting and press `r`. If it was a review, the decision is yours.
 - **Work that runs goes on with the settings that it started with**, such as its provider, model, checks and limits. New runs use the new ones. With fewer workers, nothing is stopped, but nothing starts until there is room.
 - **If the provider of a task or role changed**, running agents finish with the old one. After that, open work continues in a new session that is told everything about the task.

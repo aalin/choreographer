@@ -4,6 +4,7 @@ mod all_asked;
 mod approach;
 mod approval;
 mod asking;
+mod conflicts;
 mod fit;
 mod history;
 mod idea;
@@ -34,6 +35,7 @@ pub use planner::{PlannerEnd, StoredPlanner};
 pub use settled::By;
 
 use self::settled::{Settling, Source};
+use crate::conflicts::Resolver;
 use crate::process::Process;
 use crate::{Error, Result};
 use choreographer_core::assignment::{
@@ -423,6 +425,11 @@ const MIGRATIONS: &[&str] = &[
 ",
     include_str!("store/settled.sql"),
     include_str!("store/permissions.sql"),
+    "
+    -- The agent from `[roles.conflicts]` whose session the work has, as JSON. Empty if it is that of
+    -- the agent of the task.
+    ALTER TABLE assignments ADD COLUMN resolver TEXT;
+",
 ];
 
 const ALREADY_ANSWERED: &str = "this question was already answered";
@@ -502,6 +509,8 @@ pub struct StoredAssignment {
     pub learned_from: Option<AssignmentId>,
     /// That session may not know yet that it has a new task.
     pub is_new_to_session: bool,
+    /// Whose session it is, if that is not the agent of the task.
+    pub resolver: Option<Resolver>,
 }
 
 impl StoredAssignment {
@@ -1043,14 +1052,10 @@ impl Store {
         Ok(self.db.query_row(sql, [session], |row| row.get(0))?)
     }
 
-    /// Replaces what the worker is told next. With `is_fresh`, it reads that in a new session. The
-    /// runs of the old one keep its name.
-    pub fn set_message(&mut self, id: AssignmentId, prompt: &str, is_fresh: bool) -> Result<()> {
-        let sql = "UPDATE assignments SET prompt = ?2,
-                       session = CASE WHEN ?3 THEN NULL ELSE session END,
-                       is_new_to_session = is_new_to_session AND NOT ?3
-                   WHERE id = ?1";
-        self.db.execute(sql, params![id.0, prompt, is_fresh])?;
+    /// Replaces what the worker is told next.
+    pub fn set_message(&mut self, id: AssignmentId, prompt: &str) -> Result<()> {
+        let sql = "UPDATE assignments SET prompt = ?2 WHERE id = ?1";
+        self.db.execute(sql, params![id.0, prompt])?;
         Ok(())
     }
 
@@ -1225,6 +1230,7 @@ fn read_assignment(row: &Row<'_>) -> rusqlite::Result<StoredAssignment> {
     let members: String = row.get("members")?;
     let compared = Compared::parse(row.get("compared")?);
     let approval = Approval::parse(row.get("approval")?);
+    let resolver: Option<String> = row.get("resolver")?;
     let mut problem: Option<String> = row.get("problem")?;
     if let Some(approval) = &approval
         && state == AssignmentState::InReview.as_str()
@@ -1282,6 +1288,7 @@ fn read_assignment(row: &Row<'_>) -> rusqlite::Result<StoredAssignment> {
         approach_base: None,
         learned_from: row.get::<_, Option<i64>>("learned_from")?.map(AssignmentId),
         is_new_to_session: row.get("is_new_to_session")?,
+        resolver: resolver.and_then(|text| serde_json::from_str(&text).ok()),
     })
 }
 

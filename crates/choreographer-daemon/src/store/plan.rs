@@ -492,14 +492,15 @@ impl Store {
     }
 }
 
-/// All work of a project that still has its session, with the last run of that.
+/// All work of a project that still has its session, with the last run of that. A session that only
+/// resolved conflicts is left out, because it does not know the task like the one that did it.
 fn earlier(transaction: &Transaction<'_>, project: ProjectId) -> Result<Vec<Earlier>> {
     let mut query = transaction.prepare(
         "SELECT a.id, a.state, a.for_task, a.members, a.session, r.ended_at, r.largest_context,
              r.settings
          FROM assignments a
          JOIN runs r ON r.id = (SELECT max(id) FROM runs WHERE session = a.session)
-         WHERE a.project_id = ?1",
+         WHERE a.project_id = ?1 AND a.resolver IS NULL",
     )?;
     let mut rows = query.query([project.0])?;
     let mut earlier = Vec::new();

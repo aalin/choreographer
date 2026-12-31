@@ -143,6 +143,8 @@ pub struct Roles {
     pub worker: ForRole,
     /// Also for the agent that compares adapted work with what the user approved.
     pub reviewer: ForRole,
+    /// Resolves the conflicts of finished work. The agent of the task does it if this is not set.
+    pub conflicts: Option<ForRole>,
 }
 
 /// The settings for one role. Without a value, that of the provider counts.
@@ -389,24 +391,46 @@ impl GlobalConfig {
             Role::Worker => &self.roles.worker,
             Role::Reviewer | Role::Comparer => &self.roles.reviewer,
         };
-        let (provider, model, effort) = match chosen {
-            Some(chosen) => (chosen.provider, Some(&chosen.model), chosen.effort),
-            None => (
-                settings.provider.unwrap_or(self.provider),
-                settings.model.as_ref(),
-                settings.effort,
-            ),
-        };
-        let (program, general) = match provider {
-            Provider::Claude => (&self.claude.program, &self.claude.model),
-            Provider::Codex => (&self.codex.program, &self.codex.model),
+        match chosen {
+            Some(chosen) => self.agent_with(chosen.provider, Some(&chosen.model), chosen.effort),
+            None => self.agent_for_role(settings),
+        }
+    }
+
+    /// The agent that resolves conflicts, if the user chose one for that.
+    pub fn conflicts_agent(&self) -> Option<Agent> {
+        let settings = self.roles.conflicts.as_ref()?;
+        Some(self.agent_for_role(settings))
+    }
+
+    fn agent_for_role(&self, settings: &ForRole) -> Agent {
+        let provider = settings.provider.unwrap_or(self.provider);
+        self.agent_with(provider, settings.model.as_ref(), settings.effort)
+    }
+
+    fn agent_with(
+        &self,
+        provider: Provider,
+        model: Option<&String>,
+        effort: Option<Effort>,
+    ) -> Agent {
+        let general = match provider {
+            Provider::Claude => &self.claude.model,
+            Provider::Codex => &self.codex.model,
         };
         Agent {
             provider,
-            program: program.clone(),
+            program: self.program(provider).to_owned(),
             model: model.or(general.as_ref()).cloned(),
             effort,
             read_only: false,
+        }
+    }
+
+    pub fn program(&self, provider: Provider) -> &str {
+        match provider {
+            Provider::Claude => &self.claude.program,
+            Provider::Codex => &self.codex.program,
         }
     }
 
@@ -462,11 +486,21 @@ impl GlobalConfig {
 
     /// Finds mistakes that the types do not exclude.
     fn check_roles(&self) -> std::result::Result<(), String> {
-        for (role, settings) in [
+        let conflicts = self.roles.conflicts.as_ref();
+        if conflicts.is_some_and(|settings| *settings == ForRole::default()) {
+            return Err(
+                "[roles.conflicts] is empty. Give it a provider, a model or an effort, or remove it \
+                 so that the agent of the task resolves conflicts"
+                    .into(),
+            );
+        }
+        let roles = [
             ("planner", &self.roles.planner),
             ("worker", &self.roles.worker),
             ("reviewer", &self.roles.reviewer),
-        ] {
+        ];
+        let conflicts = conflicts.map(|settings| ("conflicts", settings));
+        for (role, settings) in roles.into_iter().chain(conflicts) {
             if settings.model.as_ref().is_some_and(|m| m.trim().is_empty()) {
                 return Err(format!("the model in [roles.{role}] is empty"));
             }
@@ -825,6 +859,8 @@ mod tests {
             ("[roles.worker]\neffort = 'huge'".to_owned(), "`xhigh`"),
             ("[roles.worker]\nmodel = ''".into(), "[roles.worker]"),
             ("[roles.tester]\nmodel = 'x'".into(), "tester"),
+            ("[roles.conflicts]".into(), "[roles.conflicts] is empty"),
+            ("[roles.conflicts]\nmodel = ' '".into(), "[roles.conflicts]"),
             (format!("{small}{small}"), "twice"),
             (small.replace("small", "default"), "cannot be a name"),
             (small.replace("texts", " "), "good_for"),
