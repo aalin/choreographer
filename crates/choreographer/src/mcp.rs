@@ -585,7 +585,7 @@ fn user_tools() -> Value {
         },
         {
             "name": "cancel_work",
-            "description": "Give up a worker's assignment. This interrupts the worker if it is running. The task is open again afterwards, without a specification, and so are all tasks of a group. Finished or cancelled work cannot be cancelled.",
+            "description": "Give up a worker's assignment. This needs the permission retry_and_cancel_work of the user. If you do not know whether you have it, try: without it, nothing is done and you are told so. Then leave the decision to the user. This interrupts the worker if it is running. The task is open again afterwards, without a specification, and so are all tasks of a group. Finished or cancelled work cannot be cancelled.",
             "inputSchema": {
                 "type": "object",
                 "properties": { "assignment": assignment },
@@ -594,7 +594,7 @@ fn user_tools() -> Value {
         },
         {
             "name": "retry_work",
-            "description": "Continue a worker's assignment that failed, in the same session. Only failed work can be retried.",
+            "description": "Continue a worker's assignment that failed, in the same session. This needs the permission retry_and_cancel_work of the user. If you do not know whether you have it, try: without it, nothing is done and you are told so. Then leave the decision to the user. Only failed work can be retried.",
             "inputSchema": {
                 "type": "object",
                 "properties": { "assignment": assignment },

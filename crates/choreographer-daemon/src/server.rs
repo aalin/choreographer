@@ -36,6 +36,7 @@ use choreographer_core::assignment::{
 use choreographer_core::graph::{Author, TaskId, listed};
 use choreographer_core::limits::Limits;
 use choreographer_core::model::Offered;
+use choreographer_core::permission::Permission;
 use choreographer_core::progress::ProgressReport;
 use choreographer_core::project::{
     Intent, MergedWork, Project, ProjectId, ProjectState, ReadyForMain,
@@ -1010,6 +1011,7 @@ impl State {
                 )
             }
             ControlCall::CancelWork { assignment } => {
+                self.require_permission(project, Permission::RetryAndCancelWork)?;
                 self.assignment_of(project, assignment)?;
                 let is_running = self.runs.contains_key(&Owner::Assignment(assignment));
                 self.cancel(assignment)?;
@@ -1029,6 +1031,7 @@ impl State {
                 })
             }
             ControlCall::RetryWork { assignment } => {
+                self.require_permission(project, Permission::RetryAndCancelWork)?;
                 self.assignment_of(project, assignment)?;
                 self.retry(assignment, "Trying again for a connected agent")?;
                 let state = self.view(&self.store.project(project)?)?.state;

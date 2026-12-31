@@ -23,6 +23,7 @@ pub struct Mcp {
     pub approve_approaches: bool,
     pub message_workers: bool,
     pub message_ideas: bool,
+    pub retry_and_cancel_work: bool,
 }
 
 impl Mcp {
@@ -34,6 +35,7 @@ impl Mcp {
             Permission::ApproveApproaches => self.approve_approaches,
             Permission::MessageWorkers => self.message_workers,
             Permission::MessageIdeas => self.message_ideas,
+            Permission::RetryAndCancelWork => self.retry_and_cancel_work,
         }
     }
 
@@ -88,6 +90,9 @@ impl State {
         let name = permission.key();
         let instead = match permission {
             Permission::MessageWorkers | Permission::MessageIdeas => "",
+            Permission::RetryAndCancelWork => {
+                ". Leave it to the user whether this work is retried or cancelled"
+            }
             _ => ". Until then, use recommend to tell the user what you would decide",
         };
         Err(Error(format!(

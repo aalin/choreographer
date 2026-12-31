@@ -14,17 +14,19 @@ pub enum Permission {
     ApproveApproaches,
     MessageWorkers,
     MessageIdeas,
+    RetryAndCancelWork,
 }
 
 impl Permission {
     /// In the order in which the user sees them.
-    pub const ALL: [Self; 6] = [
+    pub const ALL: [Self; 7] = [
         Self::AnswerWorkerQuestions,
         Self::AnswerPlannerQuestions,
         Self::AnswerIdeaQuestions,
         Self::ApproveApproaches,
         Self::MessageWorkers,
         Self::MessageIdeas,
+        Self::RetryAndCancelWork,
     ];
 
     /// Its name under `[mcp]` in `choreographer.toml`, and in the database.
@@ -36,6 +38,7 @@ impl Permission {
             Self::ApproveApproaches => "approve_approaches",
             Self::MessageWorkers => "message_workers",
             Self::MessageIdeas => "message_ideas",
+            Self::RetryAndCancelWork => "retry_and_cancel_work",
         }
     }
 
@@ -52,6 +55,7 @@ impl Permission {
             Self::ApproveApproaches => "Decide about approaches",
             Self::MessageWorkers => "Write to workers",
             Self::MessageIdeas => "Give feedback on ideas",
+            Self::RetryAndCancelWork => "Retry and cancel work",
         }
     }
 }

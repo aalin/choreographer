@@ -43,25 +43,27 @@ Keep the project open in the TUI or the web app. A waiting agent does not do tha
 | Answer a question | `answer_question` | `answer_worker_questions`, `answer_planner_questions` or `answer_idea_questions` |
 | Decide about an approach | `decide_approach` | `approve_approaches` |
 | Give a worker advice | `message_worker` | `message_workers` |
+| Continue failed work, or give work up | `retry_work`, `cancel_work` | `retry_and_cancel_work` |
 | Wait again, with the cursor of the last answer. What has happened since then is returned at once | `wait_for_events` | none |
 
-You review finished work and accept plan changes yourself. An agent can also continue failed work with `retry_work`, or give work up with `cancel_work`, without a permission. In our try, both agents retried failed work without being asked. If you do not want that, write it.
+You review finished work and accept plan changes yourself. In our try, both agents retried failed work without being asked, which costs tokens. So `retry_work` and `cancel_work` need a permission. If you give it, write when the agent should use them.
 
 ### Permissions
 
-Ask for what the agent may do in `choreographer.toml`, for example only for the questions of workers:
+Ask for what the agent may do in `choreographer.toml`, for example to answer and advise workers, and to retry or cancel their work:
 
 ```toml
 [mcp]
 answer_worker_questions = true
 message_workers = true
+retry_and_cancel_work = true
 ```
 
 Then press `E` in the TUI and confirm each one. Without this, the agent can still read, wait and recommend. `E` also shows what connected agents decided for you.
 
 ### Settings that let it wait
 
-An agent that asks you before every call cannot work alone. Allow its tools, but note that this includes `stop_project` and `cancel_work`.
+An agent that asks you before every call cannot work alone. Allow its tools, but note that this includes `stop_project`, which needs no permission.
 
 Claude Code, in `~/.claude/settings.json`. Its time limit is long enough:
 
@@ -118,8 +120,8 @@ All tools use the project in the current directory, unless the agent passes anot
 | `pause_project` | Starts nothing new. Current runs finish |
 | `resume_project` | Allows new work after a pause or a stop |
 | `stop_project` | Ends the running processes and keeps their work. The project starts again when you open it or it is resumed |
-| `cancel_work` | Gives up an assignment, and stops its worker if it is running. The task is open again, without a specification, and so are all tasks of a group, which is dissolved |
-| `retry_work` | Continues an assignment that failed |
+| `cancel_work` | Gives up an assignment, and stops its worker if it is running. The task is open again, without a specification, and so are all tasks of a group, which is dissolved. Needs the permission `retry_and_cancel_work`, see below |
+| `retry_work` | Continues an assignment that failed. Needs the permission `retry_and_cancel_work`, see below |
 
 `read_work`, `read_changes`, `read_checks`, `read_files`, `cancel_work` and `retry_work` take the number of an assignment, not of a task. `read_overview` shows it, and `read_task` as the `id` in `work`.
 
@@ -287,6 +289,12 @@ With the permission `message_ideas`, a connected agent can advise the agent of a
 - If the agent of the idea has failed, it reads the message only after you have written or answered there. The connected agent is told so, and also if nothing can start because the project is not open, or is paused or stopped.
 - You see each message in the conversation of the idea in the TUI, with the name of the agent, such as “Codex, a connected agent”, and the revision. The web app does not show the conversations of ideas.
 
+### Retrying and cancelling work
+
+`retry_work` and `cancel_work` need the permission `retry_and_cancel_work`: put `retry_and_cancel_work = true` under `[mcp]` in `choreographer.toml` and confirm it with `E` in the TUI. Without it, the work stays as it is, and the agent is told to leave the decision to you. Retrying costs tokens, and cancelling removes the specification of the task.
+
+`pause_project`, `resume_project` and `stop_project` need no permission.
+
 ### Changes, checks and files
 
 `read_changes`, `read_checks` and `read_files` say which version they are about: a commit, or unfinished work with the commit that it is based on. `read_changes` and `read_checks` also say whether the results of the checks belong to the changes as they are now. Reading never changes a worktree, so it does not disturb a worker.
@@ -306,7 +314,7 @@ These answers, and those of `read_questions`, `read_decisions`, `list_ideas`, `r
 - The history shows that a change came from a connected agent. The project's log does the same when an agent pauses, resumes or stops the project, or cancels or retries work.
 - An agent can only cancel or retry work of the project that it names. Work that is done or cancelled cannot be cancelled, and only failed work can be retried.
 - A connected agent does not count as a client. Work only starts while the project is open in the TUI, also after `resume_project` and `retry_work`.
-- `[mcp]` in `choreographer.toml` can ask for six permissions for connected agents, and you confirm or revoke each with `E` in the TUI. `answer_question`, `decide_approach`, `message_worker`, `suggest_idea_changes` and `tell_idea` need them. There is no tool and no command to confirm them. See [Settings](../README.md#settings).
+- `[mcp]` in `choreographer.toml` can ask for seven permissions for connected agents, and you confirm or revoke each with `E` in the TUI. `answer_question`, `decide_approach`, `message_worker`, `suggest_idea_changes`, `tell_idea`, `retry_work` and `cancel_work` need them. There is no tool and no command to confirm them. See [Settings](../README.md#settings).
 - The shell of a connected agent is no way around this. The daemon refuses commands for what you decide, such as `choreographer trust`, `choreographer add` or `choreographer import`, tells the agent which tool to use instead, if there is one, and notes it in the project's log. Commands that read, pause or stop still work, such as `choreographer status`.
   - This also applies to what you type inside the agent, such as `! choreographer trust` in Claude Code. Use a terminal that no agent has started.
   - It only works for Claude Code and Codex, and not for a Codex whose app server was started by an app or an editor.

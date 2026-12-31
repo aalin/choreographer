@@ -521,7 +521,7 @@ needs: Array<Need>,
 agents: Array<Agent>, };
 export type Pair = { code: string, };
 export type Paired = { secret: string, };
-export type Permission = "answer_worker_questions" | "answer_planner_questions" | "answer_idea_questions" | "approve_approaches" | "message_workers" | "message_ideas";
+export type Permission = "answer_worker_questions" | "answer_planner_questions" | "answer_idea_questions" | "approve_approaches" | "message_workers" | "message_ideas" | "retry_and_cancel_work";
 export type Permissions = {
 /**
  * What the file asks for. Empty if it has a mistake.

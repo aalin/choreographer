@@ -107,6 +107,10 @@ fn explanation(permission: Permission) -> &'static str {
             "Write to the agent of an idea, also about its draft. This is advice and decides \
              nothing."
         }
+        Permission::RetryAndCancelWork => {
+            "Let failed work go on, which costs tokens, and give up work, which also removes the \
+             specification of its task."
+        }
     }
 }
 

@@ -1403,6 +1403,7 @@ fn a_connected_agent_can_cancel_running_work() {
     let mut client = workers.setup.open();
     add(&mut client, &workers, "Long", &long_task(&pid));
     let process = read_pid(&pid);
+    permit(&mut client, &workers, Permission::RetryAndCancelWork);
     let answer = connected(&workers, "cancel_work", r#"{"assignment":1}"#);
     assert!(answer.contains("open again"), "{answer}");
     wait(&mut client, &workers, AssignmentState::Cancelled);
@@ -1428,8 +1429,24 @@ fn a_connected_agent_can_retry_failed_work_of_the_same_project() {
     add(&mut client, &workers, "Forgets to report", script);
     wait(&mut client, &workers, AssignmentState::Failed);
 
+    for tool in ["cancel_work", "retry_work"] {
+        let refused = connected(&workers, tool, r#"{"assignment":1}"#);
+        assert!(
+            refused.contains("retry_and_cancel_work = true"),
+            "{refused}"
+        );
+        assert!(refused.contains("Leave it to the user"), "{refused}");
+        assert!(!refused.contains("use recommend"), "{refused}");
+        assert!(refused.contains(r#""isError":true"#), "{refused}");
+    }
+    let state = assignments(&mut client, &workers)[0].state;
+    assert_eq!(state, AssignmentState::Failed);
+
+    let permission = Permission::RetryAndCancelWork;
+    permit(&mut client, &workers, permission);
     let other = workers.setup.repository("other");
     open(&mut workers.setup.start(), &other);
+    permit_in(&mut client, other.clone(), permission);
     let foreign = format!(r#"{{"assignment":1,"project":{other:?}}}"#);
     for tool in ["cancel_work", "retry_work"] {
         let answer = connected(&workers, tool, &foreign);
@@ -1770,7 +1787,10 @@ fn the_planner_gets_a_question_again_after_the_daemon_was_killed() {
 
 /// Lets connected agents do this, like the user in the TUI.
 fn permit(client: &mut Client, workers: &Workers, permission: Permission) {
-    let path = workers.setup.project();
+    permit_in(client, workers.setup.project(), permission);
+}
+
+fn permit_in(client: &mut Client, path: PathBuf, permission: Permission) {
     let settings = format!("[mcp]\n{} = true", permission.key());
     fs::write(path.join("choreographer.toml"), settings).unwrap();
     done(client, Command::ConfirmPermission { path, permission });

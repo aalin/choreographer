@@ -33,7 +33,7 @@ use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
 
 /// Increase this whenever a message changes in a way that older programs cannot read.
-pub const PROTOCOL: u32 = 53;
+pub const PROTOCOL: u32 = 54;
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Hello {
@@ -510,8 +510,14 @@ pub enum ControlCall {
     PauseProject,
     ResumeProject,
     StopProject,
-    CancelWork { assignment: AssignmentId },
-    RetryWork { assignment: AssignmentId },
+    /// Needs [`Permission::RetryAndCancelWork`].
+    CancelWork {
+        assignment: AssignmentId,
+    },
+    /// Needs [`Permission::RetryAndCancelWork`].
+    RetryWork {
+        assignment: AssignmentId,
+    },
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
