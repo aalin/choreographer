@@ -11,6 +11,7 @@ use choreographer_core::idea::IdeaId;
 use choreographer_core::project::ProjectId;
 use choreographer_core::protocol::Speaker;
 use choreographer_core::question::{Part, Pointer, QuestionId};
+use choreographer_core::recommended::Recommendation;
 use choreographer_core::settled::{SettledBy, Work};
 use rusqlite::{Row, params};
 
@@ -37,6 +38,8 @@ pub struct Asked {
     /// What the planner would answer, if it passed the question on, and the options it means.
     pub recommendation: Option<String>,
     pub recommended: Vec<Pointer>,
+    /// What connected agents recommend.
+    pub from_connected: Vec<Recommendation>,
     /// The answers in words. Empty if there are none.
     pub answer: String,
     /// What has to be different in an approach.
@@ -86,6 +89,9 @@ impl Store {
                 |task| matches!(&asked.about, About::Work(work) if work.tasks.contains(&task));
             wanted.state.has(asked.state) && wanted.task.is_none_or(is_about)
         });
+        for asked in &mut found {
+            asked.from_connected = self.recommendations(asked.id)?;
+        }
         found.sort_by_key(|asked| std::cmp::Reverse((asked.at, asked.id)));
         Ok(found)
     }
@@ -219,6 +225,7 @@ fn read(row: &Row<'_>, id: AskedId, state: AskedState, parts: Vec<Part>) -> Resu
         waits_for: Respondent::User,
         recommendation: None,
         recommended: Vec::new(),
+        from_connected: Vec::new(),
         answer: String::new(),
         comment: String::new(),
         settled_at: row.get("settled_at")?,

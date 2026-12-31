@@ -1,7 +1,7 @@
 //! A question: at the end of the output of the worker that asks, for itself if the planner asks, and as the list in which the user answers.
 
 use super::choice::{Setting, arrange, draw, has_box_below, option_lines, recommendation};
-use super::{decision, draw_form, form_height, style, with_bar, wrap_lines};
+use super::{advice, decision, draw_form, form_height, style, with_bar, wrap_lines};
 use crate::app::App;
 use crate::app::choosing::{Asked, Kept, topics};
 use crate::form::{Form, Purpose};
@@ -56,6 +56,9 @@ pub fn text_lines(
         }
         if let Some(note) = &topic.note {
             lines.extend(recommendation(&app.markdown, note, width));
+        }
+        for one in &topic.advice {
+            lines.extend(advice::lines(&app.markdown, one, width));
         }
     }
     lines

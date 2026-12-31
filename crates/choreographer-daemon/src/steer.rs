@@ -65,6 +65,9 @@ impl State {
                 }
                 Ok(told)
             }
+            SignedCall::Recommend { asked, advice } => {
+                self.recommend(project, &name, asked, advice)
+            }
         }
     }
 
@@ -230,11 +233,12 @@ pub fn line(message: &WorkMessage) -> String {
 /// can do instead. The user and the planner read other words, because they can decide.
 fn instead_for_connected(work: &Assignment, report: Option<&WorkerCall>) -> Option<&'static str> {
     const APPROACH: &str = "nothing was sent, because the worker waits for a decision about its \
-                            approach, which belongs to the user. Tell the user what you would \
-                            change. read_questions shows the approach";
+                            approach, which belongs to the user. Use recommend to say what \
+                            should be different. read_questions shows the approach";
     const ANSWER: &str = "nothing was sent, because the worker waits for an answer, and a message \
                           does not replace it. The user decides, unless the planner answers it. \
-                          Tell the user what you would answer. read_questions shows the question";
+                          Use recommend to say what you would answer. read_questions shows the \
+                          question";
     const REVIEW: &str = "nothing was sent, because the worker has handed in this work. The review \
                           decides whether it goes back to the worker. Tell the user what you would \
                           change. read_changes shows the work";

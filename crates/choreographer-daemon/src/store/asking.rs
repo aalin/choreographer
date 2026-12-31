@@ -4,7 +4,7 @@
 use super::settled::{Settling, Source};
 use super::{By, Store, planner};
 use crate::{Error, Result};
-use choreographer_core::asked::AskedState;
+use choreographer_core::asked::{AskedId, AskedState};
 use choreographer_core::assignment::Question;
 use choreographer_core::project::ProjectId;
 use choreographer_core::protocol::{ChatMessage, Speaker};
@@ -29,7 +29,9 @@ impl Store {
             let asks: String = row.get(1)?;
             Ok(Question::new(QuestionId(row.get(0)?), parse(&asks)))
         })?;
-        Ok(rows.collect::<rusqlite::Result<_>>()?)
+        let mut questions = rows.collect::<rusqlite::Result<Vec<_>>>()?;
+        self.read_recommended(&mut questions, AskedId::Planner)?;
+        Ok(questions)
     }
 
     /// Asks the user something, unless too much waits for them already.

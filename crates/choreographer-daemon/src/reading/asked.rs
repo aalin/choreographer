@@ -9,7 +9,8 @@ use crate::{Result, text};
 use choreographer_core::asked::{AskedState, Origin, StateFilter};
 use choreographer_core::assignment::Respondent;
 use choreographer_core::graph::listed;
-use choreographer_core::question::describe;
+use choreographer_core::question::{describe, write_some};
+use choreographer_core::recommended::{Decision, Recommendation};
 use choreographer_core::settled::{Settled, SettledBy, SettledId, Subject, Work};
 
 impl State {
@@ -76,7 +77,7 @@ impl State {
 }
 
 /// The state in words, with who has it if it is open.
-pub(super) fn state_of(asked: &Asked) -> &'static str {
+pub(crate) fn state_of(asked: &Asked) -> &'static str {
     match asked.state {
         AskedState::Open => match asked.waits_for {
             Respondent::Planner => {
@@ -93,7 +94,7 @@ pub(super) fn state_of(asked: &Asked) -> &'static str {
     }
 }
 
-pub(super) fn entry(asked: &Asked) -> String {
+pub(crate) fn entry(asked: &Asked) -> String {
     let (what, who) = match asked.id.origin() {
         Origin::Worker => ("a question of a worker", "The worker"),
         Origin::Planner => ("a question of the planner", "The planner"),
@@ -121,6 +122,8 @@ pub(super) fn entry(asked: &Asked) -> String {
     }
     parts.push(describe(&asked.parts, who));
     parts.extend(recommendation(asked));
+    let from_connected = asked.from_connected.iter();
+    parts.extend(from_connected.map(|one| from_agent(asked, one)));
     parts.extend(outcome(asked));
     parts.retain(|part| !part.is_empty());
     text::clean(&parts.join("\n\n"))
@@ -140,6 +143,24 @@ fn recommendation(asked: &Asked) -> Option<String> {
     let said = said.collect::<Vec<_>>().join(". ");
     let start = "The planner passed it on to the user and recommends";
     (!said.is_empty()).then(|| format!("{start}: {said}"))
+}
+
+/// What a connected agent recommends, apart from what the planner said.
+fn from_agent(asked: &Asked, one: &Recommendation) -> String {
+    let by = SettledBy::Connected {
+        name: one.agent.clone(),
+    };
+    let at = date(one.at);
+    let mut lines = vec![format!("Recommended by {by} at {at}. This is no decision:")];
+    lines.extend(one.advice.decision.map(|decision| match decision {
+        Decision::Approve => "Approve it".into(),
+        Decision::RequestChanges => "Request changes".into(),
+    }));
+    let answers = write_some(&asked.parts, &one.advice.answers).unwrap_or_default();
+    lines.extend(labelled("What should be different", &one.advice.changes));
+    lines.extend(labelled("Answer", &answers));
+    lines.extend(labelled("Reason", &one.advice.reason));
+    lines.join("\n")
 }
 
 /// What was decided, with who did it and why.

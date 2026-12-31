@@ -130,6 +130,10 @@ const ANSWERS: (&str, &[(&str, &str)]) = (
             "\u{2605}",
             "what the worker or the planner recommends, and why",
         ),
+        (
+            "\u{2606}",
+            "what a connected agent recommends, and why. It is no answer: you decide",
+        ),
         ("esc", "leave the list. What you have chosen stays"),
     ],
 );

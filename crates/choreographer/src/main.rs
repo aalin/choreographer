@@ -1,5 +1,6 @@
 mod mcp;
 mod reading_tools;
+mod recommend_tool;
 mod waits;
 
 use choreographer_client::{Client, ConnectError, Paths, terminate_daemon};

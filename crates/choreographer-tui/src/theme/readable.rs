@@ -87,7 +87,7 @@ pub fn pairs() -> Vec<(Color, Color)> {
     add(&[RAISED, CURSOR, CURSOR_WORD, SELECTED], &code);
     add(&[RAISED, SELECTED], &[HEADING, LINK, CODE, DONE, KEY]);
     // Who recommends an option.
-    add(&[RAISED, SELECTED], &[PLANNER, WORKING]);
+    add(&[RAISED, SELECTED], &[PLANNER, WORKING, AGENT]);
     add(&[ADDED_LINE, REMOVED_LINE], &code);
     add(&[ADDED_WORD, REMOVED_WORD], &code);
     add(&[BUTTON, TAB], &[TEXT, KEY]);

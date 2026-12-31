@@ -39,6 +39,7 @@ All tools use the project in the current directory, unless the agent passes anot
 | `list_ideas`, `read_idea` | List the ideas of the project, and read one with its draft, decisions, questions and tasks |
 | `read_events` | Shows what has happened since a cursor, the oldest first |
 | `wait_for_events` | Waits until something happens that needs a look, or until a time limit is over |
+| `recommend` | Recommends an answer to an open question, or a decision about an approach. You decide |
 | `message_worker` | Gives the worker of a task advice. Needs the permission `message_workers`, see below |
 | `pause_project` | Starts nothing new. Current runs finish |
 | `resume_project` | Allows new work after a pause or a stop |
@@ -64,6 +65,7 @@ If a worker had to show its approach first, `work` in `read_task` has the newest
 - Its task and assignment, or its idea, if it has one.
 - The full text with the options, their numbers and explanations, what the one who asked recommends, and whether several can be chosen.
 - What the planner recommends, if it passed the question on.
+- What connected agents recommend, each with its name, the time and the reason.
 - Its state, and who has it now: the planner or you.
 - If it is settled, the answer, with who gave it and why. Nobody recorded this for decisions of earlier versions of Choreographer, so the answer then says that it is not known.
 
@@ -76,6 +78,19 @@ Without parameters, it returns only what is open. The parameters can be combined
 The answer also says when nothing new starts after a decision, because the project is not open in the TUI or the web app, or is paused or stopped.
 
 `read_decisions` returns what connected agents have decided, with agent, time, task, question, answer and reason. If there are older ones, it says with which number to go on as `before`. It marks nothing as read. The name of the agent is only what its program calls itself.
+
+### Recommendations
+
+`recommend` tells you what a connected agent would answer or decide. It needs no permission, because it settles nothing: the question stays open, nobody is woken and no work starts. It also works while the planner still has a worker's question. It takes:
+
+- `asked`: the identifier from `read_questions`, such as `worker-12` or `approach-5-2`.
+- `reason`: why. It is required.
+- `answers`: for one or several of the questions, the numbers of `options`, or `own` words. A question of a worker, the planner or an idea needs at least one. For an approach, they are optional.
+- `decision`: only for an approach, and required there: `approve`, or `request_changes` with what should be different in `changes`.
+
+You see it in the TUI next to the question or above the approach, marked with `☆` and the name of the agent, such as “Codex, a connected agent, recommends”. `★` marks what the worker or the planner recommends. A recommendation that arrives while you answer changes nothing that you have chosen or written.
+
+A newer recommendation of an agent with the same name for the same question replaces its earlier one. Different agents can recommend different things. A new version of an approach starts without any. A question that is settled, or a version of an approach that is not the newest, is refused with the reason.
 
 ### Ideas
 
@@ -135,7 +150,7 @@ The same agent can use other tools during a wait. The wait ends when the agent c
 
 - A running worker stops what it is doing, reads the message and goes on. Work that is paused or has failed keeps the message until it goes on. The answer says which of these applies, and whether work cannot start now.
 - The worker is told the name of the agent, and that this is advice and not from you: it grants no permission, replaces no decision and changes no scope.
-- While the worker waits for an answer, for a decision about its approach or for a review, the message is refused. The agent is asked to tell you what it would answer or change.
+- While the worker waits for an answer, for a decision about its approach or for a review, the message is refused. The agent is told to use `recommend` for a question or an approach, and to tell you what it would change in finished work.
 - You see the message with the name of the agent in the output of the task, in the review and in the log, such as “Codex, a connected agent”. The name is only what its program calls itself.
 
 ### Changes, checks and files

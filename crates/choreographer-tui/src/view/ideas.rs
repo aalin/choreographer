@@ -4,7 +4,7 @@
 //! list or the conversation.
 
 use super::{
-    Hint, SELECTED, UNSENT, chat, cut, draft, draw_background, draw_keys, draw_message,
+    Hint, SELECTED, UNSENT, advice, chat, cut, draft, draw_background, draw_keys, draw_message,
     draw_scrollbar, draw_text, find::age, form_height, message_form, paused, question, style, who,
     with_lead,
 };
@@ -215,6 +215,7 @@ fn question_lines(app: &App, idea: &Idea, question: &Question, width: usize) -> 
             lines.extend(with_lead(text.to_vec(), lead));
         }
     }
+    lines.extend(advice::in_short(question, width));
     let asked = Asked::Idea(idea.summary.id, question.id);
     let mut drafts = app.drafts.iter();
     let has_text = drafts.any(

@@ -6,6 +6,7 @@ use crate::theme::tests::contrast;
 use crate::view::tests::{at, cells, click_text, sized, texts};
 use choreographer_core::protocol::{ChatMessage, Event, Speaker};
 use choreographer_core::question::{Choice as Option_, Part, Pointer};
+use choreographer_core::recommended::{Advice, Recommendation};
 use ratatui::buffer::Cell;
 use ratatui::crossterm::event::{MouseButton, MouseEventKind};
 use std::time::Duration;
@@ -909,4 +910,52 @@ fn the_conversation_has_the_question_and_later_the_answer() {
         click_text(app, WIDE, "1 Postgres");
         assert!(app.choosing().is_none(), "it is over");
     }
+}
+
+fn recommends(agent: &str, answers: Vec<Answer>) -> Recommendation {
+    Recommendation {
+        agent: agent.into(),
+        at: 0,
+        advice: Advice {
+            answers,
+            reason: "It is *small*.".into(),
+            ..Advice::default()
+        },
+    }
+}
+
+#[test]
+fn what_a_connected_agent_recommends_appears_and_keeps_what_the_user_chose_or_writes() {
+    let mut app = asking(simple());
+    key(&mut app, KeyCode::Char('1'));
+    key(&mut app, KeyCode::Char('c'));
+    paste(&mut app, "My comment");
+    let mut asked = simple();
+    asked.from_connected = vec![
+        recommends("*Codex*", vec![Answer::option(2)]),
+        recommends("", vec![Answer::own("both")]),
+    ];
+    change(&mut app, AssignmentState::NeedsInput, Some(asked));
+
+    let label = "\u{2606} *Codex*, a connected agent, recommends:";
+    let (_, option) = find(&app, LARGE, "right");
+    let (column, row) = find(&app, LARGE, label);
+    assert_eq!(row, option + 1, "it is about this option");
+    let rows = cells(&app, LARGE.0, LARGE.1);
+    assert_eq!(rows[row][column].fg, theme::AGENT);
+    let shown = sized(&app, LARGE.0, LARGE.1);
+    for text in [
+        "A connected agent recommends: both",
+        "Why: It is small.",
+        "My comment",
+    ] {
+        assert!(shown.contains(text), "{text} is missing in\n{shown}");
+    }
+    assert!(
+        !shown.contains('\u{2605}'),
+        "it is not from the worker or the planner"
+    );
+    let choice = &app.choosing().unwrap().choice;
+    assert_eq!((choice.cursor(), choice.is_chosen(0)), (0, true));
+    assert_eq!(app.form.as_ref().unwrap().editor.text(), "My comment");
 }

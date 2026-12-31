@@ -6,7 +6,7 @@
 
 use crate::activity::Entry;
 use crate::approach::ApproachSetting;
-use crate::asked::{Origin, StateFilter};
+use crate::asked::{AskedId, Origin, StateFilter};
 use crate::assignment::{
     Assignment, AssignmentId, Member, Outcome, Question, Review, Since, Versions,
 };
@@ -22,6 +22,7 @@ use crate::permission::Permission;
 use crate::progress::ProgressReport;
 use crate::project::{Project, ProjectId};
 use crate::question::{Answer, Part, Pointer, QuestionId};
+use crate::recommended::Advice;
 use crate::search::{Around, Hit, Kind, Whole};
 use crate::seen::{SeenImage, SeenIn};
 use crate::settled::{SettledBy, SettledId, SettledPage, SettledRead};
@@ -32,7 +33,7 @@ use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
 
 /// Increase this whenever a message changes in a way that older programs cannot read.
-pub const PROTOCOL: u32 = 49;
+pub const PROTOCOL: u32 = 50;
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Hello {
@@ -456,6 +457,12 @@ pub enum ConnectedCall {
 pub enum SignedCall {
     /// Advice for the worker of a task. Needs [`Permission::MessageWorkers`].
     MessageWorker { task: TaskId, text: String },
+    /// Something for the user to consider. It settles nothing, so it needs no permission.
+    Recommend {
+        asked: AskedId,
+        #[serde(flatten)]
+        advice: Advice,
+    },
 }
 
 /// Controlling a project and its work, like the user does with the commands of the same names.

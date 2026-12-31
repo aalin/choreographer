@@ -4,6 +4,7 @@ use crate::approach::{Approach, ApproachState};
 use crate::graph::{Author, TaskId, listed};
 use crate::progress::WorkProgress;
 use crate::question::{Part, Pointer, QuestionId};
+use crate::recommended::Recommendation;
 use crate::settled::Answered;
 use crate::usage::{Cost, RunKind, RunUsage, Usage};
 use serde::{Deserialize, Serialize};
@@ -473,6 +474,9 @@ pub struct Question {
     /// The options that this recommendation names.
     #[serde(default)]
     pub recommended: Vec<Pointer>,
+    /// What connected agents recommend, which is for the user.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub from_connected: Vec<Recommendation>,
 }
 
 impl Question {
@@ -484,6 +488,7 @@ impl Question {
             waits_for: Respondent::User,
             recommendation: None,
             recommended: Vec::new(),
+            from_connected: Vec::new(),
         }
     }
 }

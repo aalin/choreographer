@@ -4,6 +4,7 @@
 use crate::assignment::Question;
 use crate::graph::Author;
 use crate::question::{self, Part, QuestionId};
+use crate::recommended::Recommendation;
 use crate::settled::SettledBy;
 use serde::{Deserialize, Serialize};
 use std::fmt;
@@ -106,12 +107,18 @@ pub struct Approach {
     /// Who decided about it. Nothing while it waits, or if that is not known.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub settled_by: Option<SettledBy>,
+    /// What connected agents recommend for this version.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub from_connected: Vec<Recommendation>,
 }
 
 impl Approach {
     /// Its questions, which are answered like all others.
     pub fn question(&self) -> Question {
-        Question::new(QuestionId(self.version.into()), self.parts.clone())
+        Question {
+            from_connected: self.from_connected.clone(),
+            ..Question::new(QuestionId(self.version.into()), self.parts.clone())
+        }
     }
 
     /// The text with the questions, and the answers, for an agent that has not seen them.

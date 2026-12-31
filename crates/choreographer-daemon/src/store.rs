@@ -20,6 +20,7 @@ mod planner;
 mod progress;
 mod question;
 mod reason;
+mod recommended;
 mod search;
 pub(crate) mod seen;
 mod settled;
@@ -446,6 +447,7 @@ const MIGRATIONS: &[&str] = &[
 ",
     include_str!("store/steer_agents.sql"),
     include_str!("store/drafts.sql"),
+    include_str!("store/recommended.sql"),
 ];
 
 const ALREADY_ANSWERED: &str = "this question was already answered";
@@ -685,6 +687,7 @@ impl Store {
         self.read_approach(&mut found)?;
         self.read_messages(&mut found)?;
         self.read_answered(&mut found)?;
+        self.read_recommended_for(&mut found)?;
         Ok(found)
     }
 
@@ -703,6 +706,7 @@ impl Store {
             self.read_approach(assignment)?;
             self.read_messages(assignment)?;
             self.read_answered(assignment)?;
+            self.read_recommended_for(assignment)?;
         }
         Ok(assignments)
     }

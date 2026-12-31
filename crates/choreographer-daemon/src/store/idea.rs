@@ -6,6 +6,7 @@
 use super::settled::{Settling, Source};
 use super::{By, RunId, Store, asking, drafts, now, plan, planner};
 use crate::{Error, Result, text};
+use choreographer_core::asked::AskedId;
 use choreographer_core::assignment::{Question, RunEnd};
 use choreographer_core::graph::{Author, Edit};
 use choreographer_core::idea::{
@@ -263,7 +264,9 @@ impl Store {
             let asks: String = row.get(1)?;
             Ok(Question::new(QuestionId(row.get(0)?), asking::parse(&asks)))
         })?;
-        Ok(rows.collect::<rusqlite::Result<_>>()?)
+        let mut questions = rows.collect::<rusqlite::Result<Vec<_>>>()?;
+        self.read_recommended(&mut questions, AskedId::Idea)?;
+        Ok(questions)
     }
 
     /// Asks the user something, unless too much of this idea waits for them already.

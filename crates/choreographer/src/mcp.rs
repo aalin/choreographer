@@ -2,6 +2,7 @@
 //! connected can read and change plans, and control projects and their work.
 
 use crate::reading_tools;
+use crate::recommend_tool;
 use crate::waits::Waits;
 use choreographer_client::{Client, Paths, RUN_VARIABLE, TOKEN_VARIABLE};
 use choreographer_core::approach::MAX_TEXT;
@@ -241,10 +242,12 @@ fn read_call(params: &Value, role: Role, agent: &str) -> Result<Call, String> {
                     from_value(call).map(ConnectedCall::Talk)
                 }
                 reading_tools::WAIT => from_value(call).map(ConnectedCall::Wait),
-                "message_worker" => from_value(call).map(|call| ConnectedCall::Signed {
-                    agent: agent.to_owned(),
-                    call,
-                }),
+                "message_worker" | recommend_tool::NAME => {
+                    from_value(call).map(|call| ConnectedCall::Signed {
+                        agent: agent.to_owned(),
+                        call,
+                    })
+                }
                 name if reading_tools::has(name) => from_value(call).map(ConnectedCall::Read),
                 // The planner's tool of the same name takes a task instead.
                 "pause_project" | "resume_project" | "stop_project" | "cancel_work"
@@ -520,6 +523,7 @@ fn user_tools() -> Value {
     ]);
     list.extend(more.as_array().into_iter().flatten().cloned());
     list.extend(reading_tools::tools());
+    list.push(recommend_tool::tool());
     for tool in list.iter_mut() {
         tool["inputSchema"]["properties"]["project"] = json!({
             "type": "string",
@@ -1359,7 +1363,7 @@ mod tests {
             let name = tool["name"].as_str().unwrap();
             let arguments = json!({
                 "text": "x", "assignment": 1, "task": 1, "idea": 1, "revision": 1, "reason": "x",
-                "edits": []
+                "edits": [], "asked": "worker-1"
             });
             let (result, call) = call(Role::User, name, arguments);
             assert!(call.is_some(), "{name}: {result}");
@@ -1450,6 +1454,41 @@ mod tests {
         assert_eq!(named(one).as_deref(), Some("claude-code"));
         assert_eq!(named(Value::Null), None);
         assert_eq!(name_of(&json!({ "method": "ping" })), None);
+    }
+
+    #[test]
+    fn only_connected_agents_recommend_and_a_wrong_identifier_is_refused() {
+        let arguments = json!({
+            "asked": "worker-12", "reason": "x", "answers": [{ "question": 1, "options": [2] }]
+        });
+        let (_, received) = call(Role::User, "recommend", arguments.clone());
+        let Some(Call::Connected {
+            call:
+                ConnectedCall::Signed {
+                    agent,
+                    call: SignedCall::Recommend { asked, advice },
+                },
+            ..
+        }) = received
+        else {
+            panic!("{received:?}");
+        };
+        assert_eq!((&*agent, &*asked.to_string()), ("Codex", "worker-12"));
+        assert_eq!(advice.answers[0].options, [2]);
+        let wrong = json!({ "asked": "12", "reason": "x" });
+        let (result, received) = call(Role::User, "recommend", wrong);
+        assert_eq!(received, None);
+        assert!(result.to_string().contains("read_questions"), "{result}");
+        for role in [
+            Role::Worker,
+            Role::Planner,
+            Role::Idea,
+            Role::Reviewer,
+            Role::Comparer,
+        ] {
+            let (_, received) = call(role, "recommend", arguments.clone());
+            assert_eq!(received, None, "{role:?}");
+        }
     }
 
     #[test]

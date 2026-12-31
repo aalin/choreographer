@@ -180,6 +180,7 @@ fn newest(db: &Connection, id: AssignmentId) -> Result<Option<(Approach, Option<
             comment: row.get("comment")?,
             at: row.get("created_at")?,
             settled_by: read_by(row)?,
+            from_connected: Vec::new(),
         };
         Ok((approach, row.get("base")?))
     });

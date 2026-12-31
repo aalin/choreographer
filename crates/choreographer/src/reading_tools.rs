@@ -97,7 +97,7 @@ pub fn tools() -> Vec<Value> {
         }),
         json!({
             "name": "read_questions",
-            "description": "Read the questions of workers, of the planner and of ideas, and the approaches of workers, the newest first. Without a state, it returns only the open ones, which wait for a decision. Each has an identifier such as worker-12, planner-34, idea-7 or approach-5-2 (assignment and version), its full text and options, what the planner recommends, and who has it now. Settled ones have the answer, who gave it and why, as far as that is known. Questions with the same identifier are answered together.",
+            "description": "Read the questions of workers, of the planner and of ideas, and the approaches of workers, the newest first. Without a state, it returns only the open ones, which wait for a decision. Each has an identifier such as worker-12, planner-34, idea-7 or approach-5-2 (assignment and version), its full text and options, what the planner and connected agents recommend, and who has it now. Settled ones have the answer, who gave it and why, as far as that is known. Questions with the same identifier are answered together.",
             "inputSchema": {
                 "type": "object",
                 "properties": {

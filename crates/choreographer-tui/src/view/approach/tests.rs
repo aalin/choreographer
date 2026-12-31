@@ -3,6 +3,8 @@ use crate::app::{Confirm, Message, View};
 use crate::view::tests::{button, click_at, click_text, sized};
 use choreographer_core::approach::ApproachState;
 use choreographer_core::assignment::{AssignmentId, AssignmentState};
+use choreographer_core::question::Answer;
+use choreographer_core::recommended::{Advice, Decision, Recommendation};
 use choreographer_core::settled::SettledBy;
 use ratatui::crossterm::event::KeyCode;
 
@@ -57,4 +59,35 @@ fn the_view_shows_the_approach_its_questions_and_the_decision() {
     click_text(&mut app, SIZE, "a Approve");
     let asked = Confirm::ApproveApproach(AssignmentId(11), 1);
     assert_eq!(app.confirming, Some(asked));
+}
+
+#[test]
+fn a_recommendation_of_a_connected_agent_is_above_the_approach_until_the_decision() {
+    let recommended = Recommendation {
+        agent: "Codex".into(),
+        at: 0,
+        advice: Advice {
+            decision: Some(Decision::RequestChanges),
+            changes: "Add an index.".into(),
+            answers: vec![Answer::option(2)],
+            reason: "It is slow.".into(),
+        },
+    };
+    let mut waiting = approach(1, &questions()[..1]);
+    waiting.from_connected = vec![recommended];
+    let mut app = showing(&[]);
+    change(&mut app, AssignmentState::NeedsInput, waiting.clone());
+    let shown = sized(&app, 120, 40);
+    for text in [
+        "\u{2606} Codex, a connected agent, recommends to",
+        "request changes: Add an index.",
+        "Why: It is slow.",
+        "You decide.",
+        "\u{2606} Codex, a connected agent, recommends this",
+    ] {
+        assert!(shown.contains(text), "{text} is missing in\n{shown}");
+    }
+    waiting.state = ApproachState::Approved;
+    change(&mut app, AssignmentState::Queued, waiting);
+    assert!(!sized(&app, 120, 40).contains("You decide."));
 }

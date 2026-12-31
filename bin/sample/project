@@ -833,6 +833,24 @@ VALUES (1, 9001, 'connected', 'Codex', 'Customers can buy without an account.',
 COMMIT;
 END
 
+# What connected agents recommend about a question of a worker and about an approach.
+cat >"$temp/recommended.sql" <<'END'
+BEGIN;
+INSERT INTO recommendations (asked, agent, changes, answers, reason, recommended_at)
+SELECT 'worker-' || q.id, 'Codex', '', '[{"question":1,"options":[2]}]',
+	'The shop has 200 customers and nobody who updates dependencies. `bcrypt` is **safe enough** for them.',
+	unixepoch() * 1000 - 60000
+FROM questions q JOIN tasks t ON t.assignment_id = q.assignment_id
+WHERE q.answer IS NULL AND t.title = 'Log in with a password';
+INSERT INTO recommendations (asked, agent, decision, changes, answers, reason, recommended_at)
+SELECT 'approach-' || p.assignment_id || '-' || p.version, 'Claude Code', 'request_changes',
+	'Send a reminder after the last day.', '[{"question":1,"options":[1]},{"question":2,"own":"Only companies in the same country"}]',
+	'Without a reminder, somebody has to look for unpaid invoices by hand.', unixepoch() * 1000 - 60000
+FROM approaches p JOIN tasks t ON t.assignment_id = p.assignment_id
+WHERE p.state = 'waiting' AND t.title = 'Pay with an invoice';
+COMMIT;
+END
+
 echo "Preparing the sample project..."
 "$target/debug/examples/sample" "$program" "$temp/shop"
 removed=$(shasum -a 256 "$temp/work/monochrome-512.png")
@@ -844,6 +862,7 @@ if command -v sqlite3 >/dev/null; then
 		WHERE id < (SELECT min(id) FROM messages WHERE text LIKE '%also want coupons%')"
 	# No tool lets connected agents decide yet, so some answers become theirs.
 	sqlite3 "$CHOREOGRAPHER_HOME/choreographer.db" ".timeout 5000" "$(cat "$temp/settled.sql")"
+	sqlite3 "$CHOREOGRAPHER_HOME/choreographer.db" ".timeout 5000" "$(cat "$temp/recommended.sql")"
 	# The scripted agents report no tokens, so that the view of the usage needs some, with costs.
 	sqlite3 "$CHOREOGRAPHER_HOME/choreographer.db" ".timeout 5000" "$(cat "$temp/usage.sql")"
 fi

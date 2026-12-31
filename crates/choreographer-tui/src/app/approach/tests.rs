@@ -21,6 +21,7 @@ pub fn approach(version: u32, parts: &[Part]) -> Approach {
         comment: String::new(),
         at: 0,
         settled_by: None,
+        from_connected: Vec::new(),
     }
 }
 

@@ -1,7 +1,7 @@
 //! The approach of a worker, and whether the worker of a task shows one.
 
 use super::question::text_lines;
-use super::{draw_selectable, from_top, style, who, with_bar, wrap_lines};
+use super::{advice, draw_selectable, from_top, style, who, with_bar, wrap_lines};
 use crate::app::App;
 use crate::app::choosing::Asked;
 use crate::selection::Region;
@@ -68,6 +68,11 @@ pub fn draw_approach(
     // The comment is short, and says how to read the rest.
     add(&mut lines, comment, &approach.comment);
     if !lines.is_empty() {
+        lines.push(Line::default());
+    }
+    if waits && !approach.from_connected.is_empty() {
+        let all = &approach.from_connected;
+        lines.extend(advice::about_approach(&app.markdown, all, width));
         lines.push(Line::default());
     }
     lines.extend(app.markdown.format(&approach.text, width).to_vec());

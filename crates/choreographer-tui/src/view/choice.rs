@@ -2,7 +2,7 @@
 //! about who asks.
 
 use super::style::{self, CURRENT, Look};
-use super::{UNSENT, cut, draw_rows, draw_scrollbar, wrap};
+use super::{UNSENT, advice, cut, draw_rows, draw_scrollbar, wrap};
 use crate::app::scrollbars::Scrolled;
 use crate::choice::{Choice, Spot, Writing};
 use crate::markdown::Markdown;
@@ -152,8 +152,10 @@ pub fn arrange(setting: &Setting<'_>, choice: &Choice, width: u16) -> Arranged {
     };
     let (is_apart, column) = match choice.topic() {
         Some(topic) => {
-            let says_more =
-                |option: &Item| option.explanation.is_some() || !option.marks.is_empty();
+            let says_more = |option: &Item| {
+                let is_recommended = !option.marks.is_empty() || !option.advice.is_empty();
+                option.explanation.is_some() || is_recommended
+            };
             let column = match topic.options.is_empty() {
                 true => 0,
                 false => usize::from(style::width(&lead(choice, topic, 0))),
@@ -241,6 +243,9 @@ fn question(setting: &Setting<'_>, topic: &Topic, width: usize) -> Vec<Line<'sta
     }
     if let Some(note) = &topic.note {
         lines.extend(recommendation(setting.markdown, note, width));
+    }
+    for one in &topic.advice {
+        lines.extend(advice::lines(setting.markdown, one, width));
     }
     lines
 }
@@ -337,13 +342,34 @@ fn color(by: Adviser) -> Color {
 /// Who recommends something, in a color of their own, and why.
 pub fn recommendation(markdown: &Markdown, mark: &Mark, width: usize) -> Vec<Line<'static>> {
     let who = mark.by.recommends();
-    let (label, reason) = match &mark.reason {
+    let reason = mark.reason.as_deref();
+    match reason {
+        Some(_) => labelled(markdown, who, color(mark.by), reason, width),
+        None => labelled(
+            markdown,
+            &format!("{who} this"),
+            color(mark.by),
+            None,
+            width,
+        ),
+    }
+}
+
+/// A text with a label in a color of its own. The label has no Markdown.
+pub fn labelled(
+    markdown: &Markdown,
+    label: &str,
+    color: Color,
+    text: Option<&str>,
+    width: usize,
+) -> Vec<Line<'static>> {
+    let (label, text) = match text {
         // Something like a list has to start on a line of its own.
-        Some(reason) if reason.contains('\n') => (format!("{who}:"), format!("\n\n{reason}")),
-        Some(reason) => (format!("{who}:"), format!(" {reason}")),
-        None => (format!("{who} this"), String::new()),
+        Some(text) if text.contains('\n') => (format!("{label}:"), format!("\n\n{text}")),
+        Some(text) => (format!("{label}:"), format!(" {text}")),
+        None => (label.to_owned(), String::new()),
     };
-    let text = format!("**{label}**{reason}");
+    let text = format!("**{}**{text}", escaped(&label));
     let mut lines = markdown.format(&text, width).to_vec();
     // The label can be wrapped, which only changes its spaces.
     let mut left = label.chars().filter(|c| !c.is_whitespace()).count();
@@ -360,8 +386,7 @@ pub fn recommendation(markdown: &Markdown, mark: &Mark, width: usize) -> Vec<Lin
             let rest = span.content[end..].to_owned();
             if end > 0 {
                 let part = span.content[..end].to_owned();
-                line.spans
-                    .push(Span::styled(part, span.style.fg(color(mark.by))));
+                line.spans.push(Span::styled(part, span.style.fg(color)));
             }
             if !rest.is_empty() {
                 span.content = rest.into();
@@ -370,6 +395,18 @@ pub fn recommendation(markdown: &Markdown, mark: &Mark, width: usize) -> Vec<Lin
         }
     }
     lines
+}
+
+/// A text that Markdown shows as it is, such as a name.
+fn escaped(text: &str) -> String {
+    let mut result = String::with_capacity(text.len());
+    for c in text.chars() {
+        if c.is_ascii_punctuation() {
+            result.push('\\');
+        }
+        result.push(c);
+    }
+    result
 }
 
 /// An option with what follows from it and who recommends it. `lead` comes before its title.
@@ -405,6 +442,9 @@ pub fn option_lines(
                 .insert(0, decoration(star.fg(color(mark.by)).bold()));
             lines.push(line);
         }
+    }
+    for one in &option.advice {
+        lines.extend(advice::lines(markdown, one, room));
     }
     for line in &mut lines {
         let before = std::mem::replace(&mut lead, vec![" ".repeat(indent).into()]);

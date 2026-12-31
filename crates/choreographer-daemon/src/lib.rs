@@ -26,6 +26,7 @@ mod planner;
 pub mod process;
 pub mod promote;
 mod reading;
+mod recommended;
 pub mod repository;
 mod reuse;
 mod runs;

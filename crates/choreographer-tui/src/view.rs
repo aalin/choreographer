@@ -1,5 +1,6 @@
 //! Drawing the TUI.
 
+mod advice;
 mod approach;
 mod attached;
 mod board;
