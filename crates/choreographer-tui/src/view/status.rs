@@ -855,7 +855,12 @@ mod tests {
 
     /// Limits that were reported some minutes ago and reset in some hours.
     fn known(minutes: i64, five_hour: i64, seven_day: i64) -> Limits {
-        let now = monday().timestamp().as_second();
+        known_at(&monday(), minutes, five_hour, seven_day)
+    }
+
+    /// Like `known`, counted from `at` instead of Monday.
+    fn known_at(at: &Zoned, minutes: i64, five_hour: i64, seven_day: i64) -> Limits {
+        let now = at.timestamp().as_second();
         let window = |used, hours| Window {
             used_percent: Some(used),
             resets_at: Some(now + hours * 3600),
@@ -923,7 +928,7 @@ mod tests {
                 event(
                     &mut app,
                     Event::LimitsChanged {
-                        limits: known(1, 2, 72),
+                        limits: known_at(&Zoned::now(), 1, 2, 72),
                     },
                 );
                 for height in [height, 120] {

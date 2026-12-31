@@ -177,6 +177,7 @@ mod tests {
             choreographer_core::limits::FIVE_HOUR.into(),
             choreographer_core::limits::Window {
                 used_percent: Some(1),
+                reported_at: jiff::Timestamp::now().as_millisecond(),
                 ..Default::default()
             },
         );
