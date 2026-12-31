@@ -180,17 +180,13 @@ fn waiting_is_shown_and_does_not_count_as_silence() {
     let (setup, mut client) = with_one_turn("echo ran >>\"$(dirname \"$0\")/../ran\"", limit);
     let path = setup.project();
     let file = |name: &str| -> PathBuf { setup.temp.path().join(name) };
-    let (quiet, is_quiet) = (file("quiet"), file("is-quiet"));
-    // However slow the worker is, it is not silent: from its first moment, something writes lines
-    // that mean nothing. It only stops while `quiet` exists, and confirms that with `is-quiet`.
-    let agent = file("fake-claude");
-    let script = fs::read_to_string(&agent).unwrap();
-    let noise = format!(
-        "#!/bin/sh\nwhile :; do\n\
-         if [ -e {quiet:?} ]; then touch {is_quiet:?}; else rm -f {is_quiet:?}; echo '{{}}'; fi\n\
-         sleep 0.5\ndone &\nnoise=$!\n"
-    );
-    fs::write(&agent, noise + &script).unwrap();
+    let errors = file("errors");
+    // The worker never writes anything. While it starts and ends, this test waits in its place, so
+    // it does not matter how long that takes. The lock is on a file of the first run.
+    let run = setup.paths.runs().join("1");
+    fs::create_dir_all(&run).unwrap();
+    let in_its_place = File::create(run.join("waiting")).unwrap();
+    in_its_place.lock_shared().unwrap();
 
     let turn = slot(&setup);
     turn.lock().unwrap();
@@ -199,25 +195,26 @@ fn waiting_is_shown_and_does_not_count_as_silence() {
         title: "Task".into(),
         description: format!(
             "export PATH={:?}:\"$PATH\"\n. \"$CLAUDE_ENV_FILE\"\n\
-             heavy && submit no_change done\nkill $noise",
+             heavy 2>{errors:?} && submit no_change done",
             file("bin"),
         ),
     };
     assert_eq!(client.request(task).unwrap(), Reply::Done);
-    work_happens(&mut client, &path, "the worker waits", |client, work| {
+    work_happens(&mut client, &path, "the wait is shown", |client, work| {
         shows(client, work, "Waits for its turn to run a heavy command")
     });
-    fs::write(&quiet, "").unwrap();
-    work_happens(&mut client, &path, "the worker is silent", |_, _| {
-        is_quiet.exists()
+    eventually("the worker waits itself", || {
+        let errors = fs::read_to_string(&errors).unwrap_or_default();
+        errors.contains("waits for its turn to run heavy")
     });
+    in_its_place.unlock().unwrap();
     // Longer than it may be silent, and the daemon only looks once per second.
     std::thread::sleep(Duration::from_secs(8));
-    fs::remove_file(&quiet).unwrap();
-    work_happens(&mut client, &path, "the worker writes again", |_, _| {
-        !is_quiet.exists()
+    work_happens(&mut client, &path, "the worker still waits", |_, work| {
+        work.state == AssignmentState::Running
     });
     assert!(!file("ran").exists());
+    in_its_place.lock_shared().unwrap();
     turn.unlock().unwrap();
     work_happens(&mut client, &path, "the worker is done", |_, work| {
         file("ran").exists() && work.state != AssignmentState::Running

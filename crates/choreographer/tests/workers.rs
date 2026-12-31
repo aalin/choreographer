@@ -839,6 +839,10 @@ fn work_is_handed_in_after_another_version_was_installed() {
     let workers = Workers::new();
     let installed = workers.file("installed");
     fs::copy(env!("CARGO_BIN_EXE_choreographer"), &installed).unwrap();
+    // macOS checks a new program when it starts for the first time, and a client does not wait long
+    // for the daemon.
+    let version = start::output(Process::new(&installed).arg("--version")).unwrap();
+    assert!(version.status.success(), "{version:?}");
     drop(Client::connect_or_start_with(&workers.setup.paths, &installed).unwrap());
     // The new version cannot talk to the daemon.
     let other = workers.file("other");
@@ -3880,15 +3884,34 @@ fn an_interrupted_answer_stays_and_is_marked() {
     });
 }
 
+/// Adds the events of the work to what a client knows, until the work is done.
+fn follow(client: &mut Client, mut log: Log) -> Vec<Entry> {
+    loop {
+        match client.next_event().unwrap() {
+            Event::Activity { entry, .. } => log.add(*entry),
+            Event::AssignmentChanged { assignment }
+                if assignment.state == AssignmentState::Done =>
+            {
+                return log.into_entries();
+            }
+            _ => {}
+        }
+    }
+}
+
 /// The entries of a client that saw all events, of one that connected while the agent worked, of
 /// one that asks after the end, and of one that asks after a restart.
 fn seen_by_everybody(workers: &Workers, script: &str) -> [Vec<Entry>; 4] {
-    let (middle, go) = (workers.file("middle"), workers.file("go"));
+    let go = workers.file("go");
     let mut client = workers.setup.open();
     trust(&mut client, workers);
     let mut first = workers.setup.open();
+    // Both clients that follow the work read all the time, because the daemon disconnects a client
+    // that does not.
+    let live = std::thread::spawn(move || follow(&mut first, Log::default()));
     add(&mut client, workers, "Look", script);
-    read_pid(&middle);
+    wait_for_file(&mut client, workers, "middle");
+    drop(client);
     // The second client asks while events arrive that it already gets as well.
     let mut second = workers.setup.open();
     let assignment = assignments(&mut second, workers)[0].id;
@@ -3898,26 +3921,12 @@ fn seen_by_everybody(workers: &Workers, script: &str) -> [Vec<Entry>; 4] {
         late = entries(&mut second, assignment).into_iter().collect();
         late.running().is_some()
     });
+    let late = std::thread::spawn(move || follow(&mut second, late));
     fs::write(go, "").unwrap();
+    let mut client = workers.setup.open();
     wait(&mut client, workers, AssignmentState::Done);
     let after = entries(&mut client, assignment);
-
-    let follow = |client: &mut Client, mut log: Log| {
-        while log.entries() != after {
-            match client.next_event().unwrap() {
-                Event::Activity { entry, .. } => log.add(*entry),
-                Event::AssignmentChanged { assignment }
-                    if assignment.state == AssignmentState::Done =>
-                {
-                    break;
-                }
-                _ => {}
-            }
-        }
-        log.into_entries()
-    };
-    let live = follow(&mut first, Log::default());
-    let late = follow(&mut second, late);
+    let (live, late) = (live.join().unwrap(), late.join().unwrap());
     assert!(workers.setup.run(&["daemon", "stop"]).status.success());
     let mut client = workers.setup.open();
     let restarted = entries(&mut client, assignment);

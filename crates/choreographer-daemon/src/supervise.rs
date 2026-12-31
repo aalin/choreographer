@@ -574,6 +574,9 @@ impl Server {
                 Err(RecvTimeoutError::Timeout) if running.has_ended()? => break,
                 Err(RecvTimeoutError::Timeout) => {}
             }
+            // What follows can take long, and lines that arrive meanwhile are only read after it. So
+            // silence is measured until here.
+            let listened = Instant::now();
             if let Some(process) = &process
                 && looked.is_none_or(|looked| looked.elapsed() > FAMILY_INTERVAL)
             {
@@ -595,15 +598,19 @@ impl Server {
                 }
                 last_tick = Instant::now();
             }
-            let over =
-                |minutes: f64, since: Instant| since.elapsed().as_secs_f64() > minutes * 60.0;
-            if over(limits.idle_minutes, last_output) {
+            let over = |minutes: f64, time: Duration| time.as_secs_f64() > minutes * 60.0;
+            // Zero if waiting has moved `last_output` past that moment.
+            if over(
+                limits.idle_minutes,
+                listened.saturating_duration_since(last_output),
+            ) {
                 let minutes = limits.idle_minutes;
                 self.stop(
                     context.owner,
                     Stop::Limit(format!("No output for {minutes} minutes")),
                 );
-            } else if let Some(minutes) = limits.run_minutes.filter(|m| over(*m, started)) {
+            } else if let Some(minutes) = limits.run_minutes.filter(|m| over(*m, started.elapsed()))
+            {
                 self.stop(
                     context.owner,
                     Stop::Limit(format!("Longer than {minutes} minutes")),
