@@ -21,6 +21,7 @@ mod limited;
 mod own;
 mod pause;
 mod peer;
+mod permissions;
 mod planner;
 pub mod process;
 pub mod promote;

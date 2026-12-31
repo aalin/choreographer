@@ -1,10 +1,12 @@
 //! Settings from `choreographer.toml` in a project and from the user's global file.
 
 use crate::agent::{Agent, Role};
+use crate::permissions::{Mcp, Withdrawn};
 use crate::{Error, Result};
 use choreographer_core::approach::ApproachSetting;
 pub use choreographer_core::model::Provider;
 use choreographer_core::model::{Effort, Offered};
+use choreographer_core::permission::Permission;
 use choreographer_core::theme::ThemeSetting;
 use serde::Deserialize;
 use serde::de::DeserializeOwned;
@@ -220,6 +222,8 @@ pub struct ProjectConfig {
     pub review: Review,
     pub commits: Commits,
     pub limits: Limits,
+    /// What connected agents ask for. It says nothing about what they may do.
+    pub mcp: Mcp,
 }
 
 /// What the messages of the commits that Choreographer makes look like.
@@ -306,6 +310,7 @@ impl Default for ProjectConfig {
             review: Review::default(),
             commits: Commits::default(),
             limits: Limits::default(),
+            mcp: Mcp::default(),
         }
     }
 }
@@ -616,9 +621,7 @@ impl<T: Default + PartialEq> LastValid<T> {
 
     /// Takes over what was just read from the file.
     pub fn update(&mut self, loaded: Result<T>, file: &Path) {
-        // An empty or missing file means defaults.
-        let may_be_incomplete = !matches!(&loaded, Ok(config) if *config != T::default());
-        if may_be_incomplete && has_just_changed(file) {
+        if may_be_incomplete(&loaded, file) {
             return;
         }
         match loaded {
@@ -629,6 +632,12 @@ impl<T: Default + PartialEq> LastValid<T> {
             }
         }
     }
+}
+
+/// Whether somebody seems to be saving the file. An empty or missing one means defaults.
+fn may_be_incomplete<T: Default + PartialEq>(loaded: &Result<T>, file: &Path) -> bool {
+    let is_complete = matches!(loaded, Ok(config) if *config != T::default());
+    !is_complete && has_just_changed(file)
 }
 
 /// Whether the file was written or removed a moment ago.
@@ -642,7 +651,10 @@ fn has_just_changed(file: &Path) -> bool {
 /// The settings of all projects. Everything in the daemon that needs them asks here, so that all
 /// use the same ones while a file has a mistake.
 #[derive(Default)]
-pub struct ProjectConfigs(RefCell<HashMap<PathBuf, LastValid<ProjectConfig>>>);
+pub struct ProjectConfigs {
+    known: RefCell<HashMap<PathBuf, LastValid<ProjectConfig>>>,
+    pub(crate) withdrawn: Withdrawn,
+}
 
 impl ProjectConfigs {
     /// Reads the file of a project again. Fails if it has a mistake and was never valid before.
@@ -650,8 +662,8 @@ impl ProjectConfigs {
     /// The settings can contain commands that nobody has trusted, also if they are not the newest.
     /// So check [`ProjectConfig::untrusted`] of the result before anything runs them.
     pub fn load(&self, project: &Path) -> Result<LastValid<ProjectConfig>> {
-        let loaded = ProjectConfig::load(project);
-        let mut known = self.0.borrow_mut();
+        let loaded = self.read(project);
+        let mut known = self.known.borrow_mut();
         if let Some(last) = known.get_mut(project) {
             last.update(loaded, &project.join(PROJECT_FILE));
             return Ok(last.clone());
@@ -659,6 +671,27 @@ impl ProjectConfigs {
         let first = LastValid::new(loaded?);
         known.insert(project.to_owned(), first.clone());
         Ok(first)
+    }
+
+    /// What the file asks for at this moment. Fails if it has a mistake, and never uses the last
+    /// valid settings instead.
+    pub(crate) fn requested(&self, project: &Path) -> Result<Vec<Permission>> {
+        if !project.is_dir() {
+            return Err(Error(format!("{} no longer exists", project.display())));
+        }
+        Ok(self.read(project)?.mcp.requested())
+    }
+
+    fn read(&self, project: &Path) -> Result<ProjectConfig> {
+        let loaded = ProjectConfig::load(project);
+        // The file of a missing directory was not removed by anybody.
+        if let Ok(config) = &loaded
+            && project.is_dir()
+            && !may_be_incomplete(&loaded, &project.join(PROJECT_FILE))
+        {
+            self.withdrawn.note(project, &config.mcp);
+        }
+        loaded
     }
 }
 

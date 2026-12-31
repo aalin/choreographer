@@ -442,6 +442,24 @@ needs: Array<Need>,
 agents: Array<Agent>, };
 export type Pair = { code: string, };
 export type Paired = { secret: string, };
+export type Permission = "answer_worker_questions" | "answer_planner_questions" | "answer_idea_questions" | "approve_approaches" | "message_workers";
+export type Permissions = {
+/**
+ * What the file asks for. Empty if it has a mistake.
+ */
+requested: Array<Permission>,
+/**
+ * What the user has confirmed. It only counts together with the request.
+ */
+confirmed: Array<Permission>,
+/**
+ * What the user has seen without confirming it, or has revoked.
+ */
+seen: Array<Permission>,
+/**
+ * The file cannot be read, so nothing counts now.
+ */
+has_mistake: boolean, };
 export type Picture = { id: ImageId, name: string, };
 export type PlacedComment = { file: number,
 /**
@@ -500,6 +518,10 @@ ready_for_main: ReadyForMain | null,
  * The merged files have no instructions for agents, and the user has not answered the hint.
  */
 lacks_instructions: boolean,
+/**
+ * What connected agents may do.
+ */
+permissions: Permissions,
 /**
  * The color theme from `choreographer.toml`. It counts before the one of [`ClientSettings`].
  *

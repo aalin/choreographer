@@ -192,7 +192,7 @@ impl App {
             }
             // The commands of the project can be allowed as soon as the panes are back.
             KeyCode::Char('t') if !self.notice_text().is_empty() => self.spent.close(),
-            KeyCode::Char('?' | 'q' | 'S' | 'P' | 'o' | 'm' | 'n' | 'p' | 'b' | 'i') => {
+            KeyCode::Char('?' | 'q' | 'S' | 'P' | 'E' | 'o' | 'm' | 'n' | 'p' | 'b' | 'i') => {
                 return false;
             }
             _ => {}

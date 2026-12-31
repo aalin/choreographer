@@ -200,6 +200,8 @@ fn everywhere(app: &App) -> Vec<Hint> {
         let writes = app.connection == Connection::Connected && !app.ideas.is_open();
         keys.add_if(writes, "m", "write to the planner");
         keys.add("/", "find a task or a text");
+        let asks = app.new_permissions() > 0;
+        keys.add_if(asks, "E", "see what connected agents ask for");
     }
     keys.add("q", "leave. Running work goes on in the background");
     keys.0

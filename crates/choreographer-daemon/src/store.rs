@@ -9,6 +9,7 @@ mod idea;
 mod images;
 mod limits;
 mod pause;
+mod permissions;
 mod plan;
 mod planned;
 mod planner;
@@ -419,6 +420,7 @@ const MIGRATIONS: &[&str] = &[
     ) STRICT;
 ",
     include_str!("store/settled.sql"),
+    include_str!("store/permissions.sql"),
 ];
 
 const ALREADY_ANSWERED: &str = "this question was already answered";

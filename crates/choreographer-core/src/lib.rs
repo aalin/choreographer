@@ -17,6 +17,7 @@ pub mod layout;
 pub mod limits;
 pub mod model;
 pub mod needs;
+pub mod permission;
 pub mod progress;
 pub mod project;
 pub mod protocol;

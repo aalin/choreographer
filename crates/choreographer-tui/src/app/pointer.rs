@@ -124,6 +124,7 @@ impl App {
                 | Target::Fold(_)
                 | Target::Found(_)
                 | Target::File(_)
+                | Target::Permission(_)
                 | Target::Theme(_) => Shape::Default,
                 _ => Shape::Hand,
             },

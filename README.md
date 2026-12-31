@@ -104,6 +104,7 @@ If the directory cannot be opened, the screen says why and shows the commands th
   - Codex only says in the text of an error that its limit is reached, so this work still fails, and `r` tries it again.
 - Next to each agent that runs, NOW shows its model, such as `Task 3, Opus 5.6`, if there is room. The output of a task shows the model of its current or last run, and which others earlier runs used. The title of the conversation shows that of the planner. It is the model that the agent reports, which can differ from your settings. Codex does not report one, and runs from before this was recorded have none.
 - Without known limits you see the usage instead, such as `$1.20`. It is what the agents report for their runs, and with a subscription not what you pay. `$1.20+` means at least this much, because some runs ended without a report. Codex never reports a cost, so its usage is `unknown`. `choreographer status` always shows the usage of each project, and which reached limit its work waits for.
+- `E` shows what [connected agents](docs/mcp.md), your own Claude Code or Codex sessions, may do in this project. `choreographer.toml` can only ask for a permission, see [Settings](#settings). It counts after you confirm it here: `enter` or the button **Confirm**, then `y`. `enter` or **Revoke** takes it back at once, and it stays revoked until you confirm it again. A permission counts for every connected agent of the project, because their names cannot be verified. When the file asks for something new, a quiet line at the top says so until you have opened this window. It holds up no work.
 - `T`, or the button **T themes** in the complete help, opens the list of color themes: Choreographer (the default), Catppuccin Latte, Frappé, Macchiato and Mocha, Gruvbox dark and light, Tokyo Night, Nord, Dracula, Rosé Pine, and Solarized dark and light. The whole screen shows each theme while you move through the list. `enter` or a click uses one, and `esc` or a click beside the list goes back to the one before. This is only for trying out: it is written nowhere and lasts until you leave the TUI or change the theme in the settings. Colors that would be hard to read are a little stronger than in the original palette.
 - To keep a theme, add it to your [settings](#settings). The list shows the line for it, and `y`, or the button **y copy**, copies it. Put it into `config.toml` for all projects or into `choreographer.toml` for one, above the first `[table]`, because TOML would otherwise read it as a part of that table. If the file has a `theme` already, replace it.
 - `a` in this list, or the button **a Follow light and dark**, uses one light and one dark theme. The list marks them with `light` and `dark`. A light theme that you choose replaces the light one, and a dark theme the dark one. Choreographer asks the terminal for its background at the start and when the window gets the focus. If the terminal does not tell it, such as in tmux, the dark theme is used, and the list says so. The switch is off by default.
@@ -373,6 +374,13 @@ idle_minutes = 60
 run_minutes = 120
 finish_seconds = 10             # for an agent that is done but does not end
 cost_usd = 5.0                  # per run, has no effect with Codex
+
+[mcp]                           # what connected agents ask for, see below. Without a line, it is false
+answer_worker_questions = true
+answer_planner_questions = true
+answer_idea_questions = true
+approve_approaches = true
+message_workers = true
 ```
 
 `[generated]` saves agents when finished work and merged work conflict only in generated files. Choreographer then combines everything else, runs the command in the worktree and takes the generated files from the result. The checks run afterwards as always. Work that you approved stays approved, and work that waits for your review keeps waiting. The output of the work says that the files were built again. If another file has a conflict too, the worker resolves all of them. It also gets the work, with the reason, if the command fails, if it changes files outside of `paths`, or if it does not write a file with a conflict. While the command runs, these files have a line of text instead of their contents, so it must not need them. Both settings are required, and like all commands, this one only runs after you have allowed it.
@@ -491,6 +499,7 @@ Changes in both files apply within a few seconds, without a restart. A deleted f
 - **With fewer turns for heavy commands**, those that run keep theirs. New ones start when there is room. A command that already waits gets its turn under the new number.
 - **A change of `heavy_commands` also applies to agents that run, with one exception:** a script with a path, such as `bin/build`, is only noticed by workers that start later, because their shell gets the names of such scripts at the start.
 - **If a file has a mistake**, the TUI says which one and what is wrong, and the last valid settings stay in use. Without valid settings since the start of the daemon, a mistake in `choreographer.toml` keeps new work from starting, and one in `config.toml` keeps the daemon from starting. Only `choreographer promote` in a shell stops at a mistake in `choreographer.toml`, because it works without the daemon. `P` in the TUI goes on.
+- **A permission in `[mcp]` counts only after you have confirmed it** with `E` in the TUI. If you remove its line, its confirmation is deleted, and restoring the line needs a new one. Other changes of the file keep it. While the file has a mistake, no permission counts, and the confirmations are kept. No tool uses these permissions yet.
 - **New commands still need your consent**, also if there is a mistake in the file after you added them.
 
 ### Your own themes

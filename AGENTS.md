@@ -32,8 +32,8 @@ All are in `crates/`.
 - **View in the middle pane:** `View` with `View::name`, `App::views` and `App::show_view` in `app.rs`, then `draw_details` in `view/details.rs`. `View::SoFar` shows all places.
 - **Other parts:** `view/status.rs`, `view/plan.rs` (with `app/finished.rs`), `view/chat.rs` (conversations, state in `app/conversation.rs`), `view/ideas.rs`, `view/board.rs`, `view/usage.rs` (tokens), `view/graph.rs` (picture: `view/picture.rs`, `picture/`), `view/review.rs`, `view/opening.rs`, `view/output.rs`, `view/find.rs` (search). Their state is in similar modules, or in `app/`.
 - **Colors of states:** `view/state.rs`. **Text boxes:** `Purpose` in `form.rs`, `App::submit`, `own_editor.rs`.
-- **Colors:** `theme.rs`, `theme/`. Themes: client's `themes/`, `app/themes.rs`, `view/themes.rs`. **Help:** `view/help/`, `app/help.rs`. **Movement:** `animation.rs`, with `slide.rs` (panes), `glide.rs` (cards of the board), `appearing.rs` (messages), `bars.rs`, `signs.rs` (running agents) and `pulse.rs`. **Markdown:** `markdown.rs`. **Image previews:** `previews.rs`, `graphics.rs`. Agents: `seen.rs`. **Wheel:** `wheel.rs`.
-- **From the daemon:** `App::event` for events, `App::response` for replies.
+- **Colors:** `theme.rs`, `theme/`. Themes: client's `themes/`, `app/themes.rs`, `view/themes.rs`. **Help:** `view/help/`, `app/help.rs`. **Movement:** `animation.rs`, with `slide.rs` (panes), `glide.rs` (cards of the board), `appearing.rs` (messages), `bars.rs`, `signs.rs` (running agents) and `pulse.rs`. **Markdown:** `markdown.rs`. **Image previews:** `previews.rs`, `graphics.rs`. Agents: `seen.rs`. **Wheel:** `wheel.rs`. Permissions: `permissions.rs`.
+- **From the daemon:** `App::event`, `App::response` (replies).
 
 ### Web page (`crates/choreographer-web`)
 
@@ -64,7 +64,7 @@ A new kind of change to the plan is an `Edit` in the core's `graph.rs`, which al
 - **Ideas:** `idea.rs` in the core and the daemon, `store/idea.rs`. **Who decided:** `settled.rs`, `store/settled.rs`.
 - **Git:** `worktree.rs` (worktrees, diffs, merging), `commits.rs` (messages), `promote.rs` (integration branch to main), `files.rs` (reads its files; types: core).
 - **Database:** `store.rs` and `store/`. For schema changes, add an entry at the end of `MIGRATIONS`, never change one.
-- **Settings:** `GlobalConfig` and `ProjectConfig` in `config.rs`. What the TUI needs of them goes through `ClientSettings` in `protocol.rs`. README, "Settings", lists all of them.
+- **Settings:** `GlobalConfig` and `ProjectConfig` in `config.rs`. What the TUI needs of them goes through `ClientSettings` in `protocol.rs`. All: README. Permissions of connected agents: `permissions.rs`.
 - **Tokens and steps of runs:** `tokens.rs`, `store/usage.rs` (each run), `context.rs` (what fills the context).
 - **Reached limits:** `limited.rs`, core's `reached.rs`.
 - **Turns for heavy commands:** `turns.rs`.

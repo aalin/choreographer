@@ -338,6 +338,13 @@ const KEYS: [(&str, &[(&str, &str)]); 14] = [
                  themes are in themes.toml, next to config.toml",
             ),
             (
+                "E",
+                "see what connected agents, your own Claude Code or Codex sessions, may do in this \
+                 project. choreographer.toml can only ask for a permission. It counts after you \
+                 confirm it with enter and y, and until you revoke it with enter. It counts for \
+                 every connected agent of the project",
+            ),
+            (
                 "p",
                 "pause or resume: running work goes on, nothing new starts",
             ),

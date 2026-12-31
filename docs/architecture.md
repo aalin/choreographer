@@ -287,6 +287,18 @@ An agent that has left its sandbox can connect to the socket of the daemon like 
 
 This stops an agent that takes the direct way, not one that hides. Agents run as the same user as you. So one can still detach and clear its environment, let another program connect for it, or change `web.json` and the database. macOS also hides the environment of its own programs, so the mark does not find those that have detached. Only real separation, such as containers, prevents all this.
 
+## Permissions of connected agents
+
+`[mcp]` in `choreographer.toml` asks for what connected agents may do, and the user confirms each permission in the TUI (`permissions.rs` in the daemon).
+
+- **The file alone is not enough**, because every agent that can write in the project can change it, and it comes with the repository, also from other people. So the confirmations are in the database.
+- **There is no command and no MCP tool to confirm**, because an agent can also answer the prompt of a terminal.
+- **They hold up no work**, unlike commands that are not trusted. An unconfirmed permission only means that connected agents may do less.
+- **`State::is_permitted` is the only place that decides.** It reads the file at that moment and never uses the last valid settings, because a request that was removed must not live on in them.
+- **A removed request deletes the confirmation.** Every read of the file by any part of the daemon notes what a valid file does not ask for, and the daemon reads the files of all projects with confirmations every five seconds, also without a client. A line that is removed and restored between two reads, or while the daemon does not run, is not noticed.
+- **An empty or missing file deletes nothing for a second**, because an editor may be saving it. Until then, no permission counts. The file of a directory that is missing as a whole deletes nothing either.
+- **A permission counts for all connected agents of the project**, because the name of an agent is only what its program says.
+
 ## The web page
 
 `choreographer web` is one more client of the daemon. `crates/choreographer-web` has the server and, in `page/`, the page in TypeScript with Preact.

@@ -135,6 +135,7 @@ pub fn run(paths: &Paths) -> Result<()> {
         loop {
             thread::sleep(TICK);
             ticking.state().reload(&ticking.paths);
+            ticking.state().compare_all_permissions();
             ticking.state().announce_changes();
             ticking.state().remove_images();
             ticking.follow_main();
@@ -483,6 +484,18 @@ impl State {
                 self.store.trust(project.id, &commands)?;
                 self.log(project.id, "Trusted the commands in choreographer.toml")?;
                 self.announce(project.id)?;
+                Ok(Reply::Done)
+            }
+            Command::ConfirmPermission { path, permission } => {
+                self.confirm_permission(&path, permission)?;
+                Ok(Reply::Done)
+            }
+            Command::RevokePermission { path, permission } => {
+                self.revoke_permission(&path, permission)?;
+                Ok(Reply::Done)
+            }
+            Command::SeePermissions { path, permissions } => {
+                self.see_permissions(&path, &permissions)?;
                 Ok(Reply::Done)
             }
             Command::Move { from, to } => {
@@ -1117,6 +1130,7 @@ impl State {
                 .get(&project.id)
                 .and_then(|(_, ready)| ready.clone().map(Box::new)),
             lacks_instructions: self.lacks_instructions(project),
+            permissions: self.permissions(project)?,
             theme: config.theme,
         };
         view.held_by_limits = self.held_by_limits(&view)?;
@@ -2177,7 +2191,7 @@ pub(crate) mod tests {
     }
 
     /// Writes a file as if that was a while ago, so that nobody seems to be saving it.
-    fn write_earlier(file: &Path, text: &str) {
+    pub(crate) fn write_earlier(file: &Path, text: &str) {
         fs::write(file, text).unwrap();
         let file = OpenOptions::new().append(true).open(file).unwrap();
         file.set_modified(SystemTime::now() - Duration::from_secs(60))

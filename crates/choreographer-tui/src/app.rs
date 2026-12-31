@@ -20,6 +20,7 @@ mod linked;
 pub mod models;
 pub mod opening;
 mod pause;
+pub mod permissions;
 pub mod place;
 pub mod pointer;
 pub mod ready;
@@ -46,6 +47,7 @@ use self::help::Help;
 use self::ideas::Ideas;
 use self::linked::Linked;
 use self::opening::Opening;
+use self::permissions::PermissionList;
 use self::place::Place;
 use self::pointer::Pointer;
 use self::ready::Ready;
@@ -434,6 +436,8 @@ pub struct App {
     /// The color themes with the choice of the user, and the list to choose another one.
     pub themes: Themes,
     pub theme_list: Option<ThemeList>,
+    /// What connected agents may do. It gets all keys, too.
+    pub permission_list: Option<PermissionList>,
     /// The list of the changed files. It covers a part of the diff.
     pub files: Option<FileList>,
     /// What the user looked at in this session, the newest first.
@@ -552,6 +556,7 @@ impl App {
             ready: None,
             themes: Themes::default(),
             theme_list: None,
+            permission_list: None,
             files: None,
             recent: Vec::new(),
             hits: RefCell::default(),
@@ -609,6 +614,7 @@ impl App {
         self.check_drag();
         self.check_files();
         self.check_help();
+        self.check_permissions();
         self.check_wide();
         let shown = self.showing();
         if shown != self.shown {
@@ -657,6 +663,7 @@ impl App {
             return Vec::new();
         }
         commands.extend(self.check_ideas());
+        commands.extend(self.tell_seen_permissions());
         commands.extend(self.ask_for_files());
         commands.into_iter().map(Action::Send).collect()
     }
@@ -773,6 +780,7 @@ impl App {
         let is_covered = self.confirming.is_some()
             || self.find.is_some()
             || self.theme_list.is_some()
+            || self.permission_list.is_some()
             || self.ready.is_some();
         let form = self.form.as_ref().filter(|_| !is_covered)?;
         (!form.purpose.is_one_line()).then(|| form.text())
@@ -786,6 +794,9 @@ impl App {
         }
         if self.theme_list.is_some() {
             return self.theme_key(key);
+        }
+        if self.permission_list.is_some() {
+            return self.permission_key(key);
         }
         if self.opening.failed.is_some() {
             return self.opening_key(key);
@@ -957,6 +968,7 @@ impl App {
             KeyCode::Char('F') => return self.toggle_approach(),
             KeyCode::Char('U') => return self.ungroup(),
             KeyCode::Char('T') => self.open_themes(),
+            permissions::OPEN => self.open_permissions(),
             KeyCode::Char('C') => return self.copy_newest_code(),
             KeyCode::Char('G') => self.talk().show_newest(),
             KeyCode::Char('m') => self.open_form(Purpose::Message),
@@ -1033,7 +1045,8 @@ impl App {
                 return false;
             }
             KeyCode::Char(
-                '?' | 'q' | 'S' | 'P' | 'o' | 'm' | 'n' | 'p' | 'g' | 'H' | 'U' | 'u' | 'i' | 'w',
+                '?' | 'q' | 'S' | 'P' | 'E' | 'o' | 'm' | 'n' | 'p' | 'g' | 'H' | 'U' | 'u' | 'i'
+                | 'w',
             ) => {
                 return false;
             }
@@ -1640,6 +1653,9 @@ impl App {
         if self.theme_list.is_some() {
             return self.theme_mouse(mouse);
         }
+        if self.permission_list.is_some() {
+            return self.permission_mouse(mouse);
+        }
         if self.files.is_some() {
             return self.files_mouse(mouse);
         }
@@ -1928,6 +1944,7 @@ impl App {
                 | Area::FindText
                 | Area::Ready
                 | Area::Themes
+                | Area::Permissions
                 | Area::Usage
                 | Area::Idea
                 | Area::Ideas
@@ -1965,6 +1982,8 @@ impl App {
             | Target::Choice(_)
             | Target::Model(_)
             | Target::Theme(_)
+            | Target::Permission(_)
+            | Target::ChangePermission(_)
             | Target::File(_)
             | Target::Image(_)
             | Target::Preview(_)
@@ -2049,8 +2068,12 @@ impl App {
                 self.select_in_list(selection);
                 self.panes.show(Pane::Details);
             }
-            // The search and the lists of themes and files handle the mouse themselves.
-            Target::Found(_) | Target::Theme(_) | Target::File(_) => {}
+            // The search, and the lists of themes, permissions and files handle the mouse themselves.
+            Target::Found(_)
+            | Target::Theme(_)
+            | Target::Permission(_)
+            | Target::ChangePermission(_)
+            | Target::File(_) => {}
             Target::Related(row) => self.follow_related(row),
             Target::Fold(entry) => {
                 self.details_follow.hold();
@@ -2129,6 +2152,7 @@ impl App {
                 | Area::FindText
                 | Area::Ready
                 | Area::Themes
+                | Area::Permissions
                 | Area::Files,
             )
             | None => {}
@@ -3084,6 +3108,7 @@ pub mod tests {
     use choreographer_core::assignment::Misfit;
     use choreographer_core::assignment::Question;
     use choreographer_core::graph::{Author, Graph};
+    use choreographer_core::permission::Permissions;
     use choreographer_core::project::ProjectId;
     use choreographer_core::protocol::{ClientSettings, Opened, Speaker, TaskState};
     use choreographer_core::question::{Answer, Part, QuestionId};
@@ -3118,6 +3143,7 @@ pub mod tests {
             untrusted: Vec::new(),
             ready_for_main: None,
             lacks_instructions: false,
+            permissions: Permissions::default(),
             theme: None,
         }
     }

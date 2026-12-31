@@ -74,6 +74,7 @@ pub mod tests {
     use super::*;
     use crate::assignment::AssignmentState;
     use crate::graph::{Progress, Readiness, Task};
+    use crate::permission::Permissions;
     use crate::project::{ProjectId, ProjectState};
     use crate::protocol::TaskState;
     use crate::usage::{ProjectUsage, Usage};
@@ -114,6 +115,7 @@ pub mod tests {
             untrusted: Vec::new(),
             ready_for_main: None,
             lacks_instructions: false,
+            permissions: Permissions::default(),
             theme: None,
         }
     }

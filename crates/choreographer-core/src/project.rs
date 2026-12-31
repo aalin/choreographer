@@ -3,6 +3,7 @@
 use crate::assignment::AssignmentId;
 use crate::fresh::PlannerSession;
 use crate::graph::TaskId;
+use crate::permission::Permissions;
 use crate::reached::Held;
 use crate::theme::ThemeSetting;
 use crate::usage::ProjectUsage;
@@ -131,6 +132,9 @@ pub struct Project {
     /// The merged files have no instructions for agents, and the user has not answered the hint.
     #[serde(default)]
     pub lacks_instructions: bool,
+    /// What connected agents may do.
+    #[serde(default)]
+    pub permissions: Permissions,
     /// The color theme from `choreographer.toml`. It counts before the one of [`ClientSettings`].
     ///
     /// [`ClientSettings`]: crate::protocol::ClientSettings

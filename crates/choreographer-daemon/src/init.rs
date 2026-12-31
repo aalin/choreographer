@@ -257,6 +257,8 @@ mod tests {
             main_branch: _,
             // Not in the file, because the TUI gives the user the line for it.
             theme: _,
+            // The same, in the window for permissions.
+            mcp: _,
             workspace:
                 Workspace {
                     copy: _,

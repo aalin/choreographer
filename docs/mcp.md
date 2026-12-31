@@ -69,4 +69,5 @@ These answers have at most about 20,000 characters. A longer one ends with the n
 - The history shows that a change came from a connected agent. The project's log does the same when an agent pauses, resumes or stops the project, or cancels or retries work.
 - An agent can only cancel or retry work of the project that it names. Work that is done or cancelled cannot be cancelled, and only failed work can be retried.
 - A connected agent does not count as a client. Work only starts while the project is open in the TUI, also after `resume_project` and `retry_work`.
+- `[mcp]` in `choreographer.toml` can ask for five permissions for connected agents, and you confirm or revoke each with `E` in the TUI. No tool uses them yet. There is no tool and no command to confirm them. See [Settings](../README.md#settings).
 - Agents that Choreographer runs cannot use these tools, even if they are in your global settings.

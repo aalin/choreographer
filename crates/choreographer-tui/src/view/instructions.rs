@@ -1,6 +1,6 @@
 //! The line at the top that says that a project has no instructions for agents.
 
-use super::style;
+use super::{permissions, style};
 use crate::app::App;
 use crate::app::instructions::{ASK, DISMISS};
 use crate::mouse::Target;
@@ -30,7 +30,13 @@ fn buttons() -> [(Vec<Span<'static>>, Target); 2] {
 
 /// The longest text that fits next to the buttons, if the hint has a place on this screen.
 fn text(app: &App, screen: Rect) -> Option<&'static str> {
-    if !app.lacks_instructions() || screen.height < ROOMY || !app.notice_text().is_empty() {
+    // Both hints use the same line, and the other one ends as soon as the user has looked.
+    let is_taken = permissions::has_hint(app, screen);
+    if !app.lacks_instructions()
+        || is_taken
+        || screen.height < ROOMY
+        || !app.notice_text().is_empty()
+    {
         return None;
     }
     // A free column separates the buttons.

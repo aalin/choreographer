@@ -22,6 +22,7 @@ mod model;
 mod models;
 mod opening;
 pub mod output;
+mod permissions;
 mod picture;
 mod plan;
 mod pointed;
@@ -172,7 +173,10 @@ fn draw_screen(frame: &mut Frame<'_>, app: &App) {
         Constraint::Length(status.needs.height),
         Constraint::Length(status.notice_height),
         Constraint::Length(status.now.height),
-        Constraint::Length(instructions::height(app, frame.area())),
+        Constraint::Length(match permissions::has_hint(app, frame.area()) {
+            true => 1,
+            false => instructions::height(app, frame.area()),
+        }),
         Constraint::Fill(1),
         Constraint::Length(notes.len() as u16),
         Constraint::Length(message_height),
@@ -183,6 +187,7 @@ fn draw_screen(frame: &mut Frame<'_>, app: &App) {
     status::draw_header(frame, app, header);
     status::draw_status(frame, app, &status, [needs, notices, now]);
     instructions::draw(frame, app, hint);
+    permissions::draw_hint(frame, app, hint);
     if app.board.is_open() {
         board::draw_board(frame, app, panes);
     } else if app.spent.is_open() {
@@ -202,6 +207,7 @@ fn draw_screen(frame: &mut Frame<'_>, app: &App) {
     ready::draw_ready(frame, app);
     find::draw_find(frame, app);
     themes::draw_themes(frame, app);
+    permissions::draw_list(frame, app);
     files::draw_files(frame, app);
     decision::draw_box(frame, app);
     app.hits.borrow_mut().add_links(frame.buffer_mut());
@@ -1058,6 +1064,7 @@ fn is_covered(app: &App) -> bool {
     let is_list = app.find.is_some()
         || app.ready.is_some()
         || app.theme_list.is_some()
+        || app.permission_list.is_some()
         || app.files.is_some()
         || app.help == Help::Short;
     app.confirming.is_some() || is_list
@@ -1127,6 +1134,16 @@ fn footer_message(app: &App, screen: Rect) -> (Vec<Line<'static>>, Vec<Hint>) {
         }
         None if app.theme_list.is_some() => {
             return quiet(" All keys go to the list. Closing it brings back your colors.");
+        }
+        None if app
+            .permission_list
+            .as_ref()
+            .is_some_and(|list| list.asks.is_some()) =>
+        {
+            return quiet(" Please answer the question first. Any other key or click means no.");
+        }
+        None if app.permission_list.is_some() => {
+            return quiet(" All keys go to the list. Closing it changes nothing.");
         }
         None if app.files.is_some() => {
             return quiet(" All keys go to the list. Closing it changes nothing.");
@@ -1244,6 +1261,9 @@ fn hints(app: &App) -> Vec<Hint> {
             hints.push(TRY_NOW);
         }
         hints.push(("S", "stop"));
+        if app.new_permissions() > 0 {
+            hints.push(("E", "permissions"));
+        }
     }
     if has_panes {
         hints.push(("tab", "next pane"));

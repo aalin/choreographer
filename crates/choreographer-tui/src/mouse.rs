@@ -77,6 +77,10 @@ pub enum Target {
     Model(usize),
     /// Keeps the color theme in this row of the list.
     Theme(usize),
+    /// Goes to this row of what connected agents may do.
+    Permission(usize),
+    /// Confirms or revokes what is in this row.
+    ChangePermission(usize),
     /// Goes to the file or function in this row of the list.
     File(usize),
     /// Removes this image from the message that the user writes.
@@ -121,6 +125,8 @@ pub enum Area {
     Ready,
     /// The list of the color themes.
     Themes,
+    /// What connected agents may do.
+    Permissions,
     /// The list of the changed files.
     Files,
 }

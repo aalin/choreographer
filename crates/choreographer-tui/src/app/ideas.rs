@@ -690,7 +690,9 @@ impl App {
                 self.close_ideas();
                 return None;
             }
-            KeyCode::Char('?' | 'q' | 'S' | 'P' | 'o' | 'p' | 'b' | 'u' | 'C' | 'G' | 'T') => {
+            KeyCode::Char(
+                '?' | 'q' | 'S' | 'P' | 'E' | 'o' | 'p' | 'b' | 'u' | 'C' | 'G' | 'T',
+            ) => {
                 return None;
             }
             _ => {}

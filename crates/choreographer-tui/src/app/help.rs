@@ -1,6 +1,6 @@
 //! The help: first the keys of the current place in a box, then everything.
 
-use super::{Action, App, Pressed, PressedOn, WHEEL, page, scroll};
+use super::{Action, App, Pressed, PressedOn, WHEEL, page, permissions, scroll};
 use crate::mouse::{Area, Target};
 use ratatui::crossterm::event::{KeyCode, MouseButton, MouseEvent, MouseEventKind};
 use ratatui::layout::Position;
@@ -54,6 +54,7 @@ impl App {
             KeyCode::Char('u') if has_project => self.open_usage(),
             KeyCode::Char('i') if has_project => self.open_ideas(),
             KeyCode::Char('P') if has_project => self.open_ready(),
+            permissions::OPEN if has_project => self.open_permissions(),
             _ => {}
         }
     }

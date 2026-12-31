@@ -15,6 +15,7 @@ use crate::idea::{Decider, Decision, DecisionId, Draft, Idea, IdeaId, IdeaSummar
 use crate::image::{Image, ImageId, NewImage};
 use crate::limits::Limits;
 use crate::model::Offered;
+use crate::permission::Permission;
 use crate::progress::ProgressReport;
 use crate::project::{Project, ProjectId};
 use crate::question::{Answer, Part, Pointer, QuestionId};
@@ -28,7 +29,7 @@ use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
 
 /// Increase this whenever a message changes in a way that older programs cannot read.
-pub const PROTOCOL: u32 = 38;
+pub const PROTOCOL: u32 = 39;
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Hello {
@@ -76,6 +77,22 @@ pub enum Command {
     Trust {
         path: PathBuf,
         commands: Vec<String>,
+    },
+    /// Let connected agents do this. It fails if `choreographer.toml` does not ask for it at this
+    /// moment. Only for the user, so agents have no call for it, and there is no command for it.
+    ConfirmPermission {
+        path: PathBuf,
+        permission: Permission,
+    },
+    /// Connected agents may not do this until the user confirms it again.
+    RevokePermission {
+        path: PathBuf,
+        permission: Permission,
+    },
+    /// The user has seen that connected agents ask for these, so the hint about them ends.
+    SeePermissions {
+        path: PathBuf,
+        permissions: Vec<Permission>,
     },
     /// Use the data of a project that was moved from `from` to `to`.
     Move {

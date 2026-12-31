@@ -183,6 +183,7 @@ fn name(command: &Command) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use choreographer_core::permission::Permission;
     use choreographer_core::protocol::{AgentCall, PlanCall};
 
     fn process(pid: i32) -> Process {
@@ -254,6 +255,12 @@ mod tests {
 
         assert!(allowed(Origin::Other, &call("token 8")));
         assert!(allowed(Origin::Other, &status));
+
+        let confirm = Command::ConfirmPermission {
+            path: "/work/demo".into(),
+            permission: Permission::MessageWorkers,
+        };
+        assert!(!allowed(Origin::Run(RunId(7)), &confirm));
 
         assert!(allowed(Origin::Unknown, &call("token 7")));
         assert!(!allowed(Origin::Unknown, &status));
