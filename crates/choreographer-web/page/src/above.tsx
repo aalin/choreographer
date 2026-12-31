@@ -1,27 +1,13 @@
-// What fills the page above the plan: the board and the graph. It fades in and out.
+// What fills the whole page above everything else: an image. It fades in and out.
 
 import type { ComponentChildren } from "preact";
-import { useLayoutEffect, useRef, useState } from "preact/hooks";
+import { useLayoutEffect, useRef } from "preact/hooks";
 import * as styles from "./above.module.css";
 import { Movement } from "./motion";
 import { mayMove } from "./route";
 
-/** Whether it is there: it stays until it has faded out, which `Above` says with `onGone`. */
-export function useStaying(isOpen: boolean): [boolean, () => void] {
-  const [isThere, setThere] = useState(isOpen);
-  useLayoutEffect(() => {
-    if (isOpen) setThere(true);
-  }, [isOpen]);
-  return [isOpen || isThere, () => setThere(false)];
-}
-
-/** Longer than fading takes. */
-const COVERED = 400;
-
 type Props = {
   isOpen: boolean;
-  /** Another one opens in its place. */
-  isReplaced: boolean;
   name: string;
   /** Changes nothing if it is closed already. */
   onLeave: () => void;
@@ -30,7 +16,7 @@ type Props = {
   children: ComponentChildren;
 };
 
-export function Above({ isOpen, isReplaced, name, onLeave, onGone, onKey, children }: Props) {
+export function Above({ isOpen, name, onLeave, onGone, onKey, children }: Props) {
   const dialog = useRef<HTMLDialogElement>(null);
   const page = useRef<HTMLDivElement>(null);
   const movement = useRef<Movement | undefined>(undefined);
@@ -44,13 +30,8 @@ export function Above({ isOpen, isReplaced, name, onLeave, onGone, onKey, childr
       isOpen && mayMove() ? 1 : 0,
     );
     if (!isOpen && !mayMove()) return onGone();
-    if (isReplaced) {
-      // It stays until the other one covers it, or the plan would shine through both.
-      const timer = setTimeout(onGone, COVERED);
-      return () => clearTimeout(timer);
-    }
     void movement.current.to(isOpen ? 0 : 1).then((hasArrived) => hasArrived && !isOpen && onGone());
-  }, [isOpen, isReplaced]);
+  }, [isOpen]);
   return (
     <dialog
       ref={dialog}

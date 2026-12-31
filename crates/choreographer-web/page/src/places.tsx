@@ -19,7 +19,14 @@ export type Count = {
   isCurrent: boolean;
 };
 
-export type Stop = { name: string; route: Route; count?: Count; isWorking?: boolean };
+export type Stop = {
+  name: string;
+  route: Route;
+  /** Where a tap leads if the user is there already. */
+  again?: Route;
+  count?: Count;
+  isWorking?: boolean;
+};
 
 /** Pixels in one millisecond. A quicker finger changes the place, however short its way is. */
 const FLICK = 0.4;
@@ -139,12 +146,12 @@ export function Places({ stops, current, card, onArrive, children }: Props) {
     goal.current = place;
     void moving.current!.movement.to(place, speed).then((hasArrived) => hasArrived && newest.current.arrive(place));
   };
-  const goTo = (place: number, speed?: number) => {
+  const goTo = (place: number, speed?: number, isAgain = false) => {
     const stop = stops[place];
     // The project can be gone while a finger pulls.
     if (!stop) return moveTo(goal.current);
     moveTo(place, speed);
-    goBeside(stop.route);
+    goBeside((isAgain && stop.again) || stop.route);
   };
   // The finger and the end of a movement call the newest.
   const newest = useRef({ arrive, goTo, stops });
@@ -201,7 +208,7 @@ export function Places({ stops, current, card, onArrive, children }: Props) {
           <ul class={styles.stops}>
             {stops.map((stop, index) => (
               <li key={stop.name} class={styles.stop}>
-                <StopLink stop={stop} isCurrent={index === current} onOpen={() => goTo(index)} />
+                <StopLink stop={stop} isCurrent={index === current} onOpen={() => goTo(index, undefined, index === current)} />
                 {index === 0 && <span ref={marker} class={styles.marker} aria-hidden="true" />}
               </li>
             ))}
@@ -214,7 +221,7 @@ export function Places({ stops, current, card, onArrive, children }: Props) {
 
 type StopProps = { stop: Stop; isCurrent: boolean; onOpen: () => void };
 
-function StopLink({ stop: { name, route, count, isWorking }, isCurrent, onOpen }: StopProps) {
+function StopLink({ stop: { name, route, again, count, isWorking }, isCurrent, onOpen }: StopProps) {
   const open = (event: Event) => {
     event.preventDefault();
     onOpen();
@@ -225,7 +232,7 @@ function StopLink({ stop: { name, route, count, isWorking }, isCurrent, onOpen }
   return (
     <a
       class={`${styles.link} ${isWorking ? `${shimmer.working} ${styles.working}` : ""}`}
-      href={addressOf(route)}
+      href={addressOf((isCurrent && again) || route)}
       aria-current={isCurrent ? "page" : undefined}
       aria-label={label === name ? undefined : label}
       onClick={open}

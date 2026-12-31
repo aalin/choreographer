@@ -1,34 +1,21 @@
-/* On a phone, one column fills the page, and goes on behind the bar. */
+/* On a phone, one column fills the page, and goes on behind the title and the bar. */
 .page {
   --above: var(--covered-above);
   display: grid;
   grid-template-rows: auto minmax(0, 1fr);
   grid-template-columns: minmax(0, 1fr);
   height: 100%;
-  outline: 0;
 }
 
+/* Behind the title, which it continues with the row of columns. */
 .top {
   z-index: 1;
   grid-area: 1 / 1;
   min-width: 0;
-  padding: calc(var(--safe-top) + 0.6rem) 0 0;
+  padding-top: var(--frame);
   background: var(--clear-ground);
   box-shadow: var(--shadow-middle);
   backdrop-filter: var(--blur);
-}
-
-.ways {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0.6rem;
-  justify-content: space-between;
-  padding: 0 0.75rem 0.5rem;
-}
-
-.notice {
-  max-width: var(--column);
-  padding: 0 0.75rem;
 }
 
 .row ul {
@@ -240,6 +227,13 @@
 @media (min-width: 640px) {
   .page {
     --above: 0px;
+  }
+
+  /* Nothing scrolls behind the title. */
+  .top {
+    background: none;
+    box-shadow: none;
+    backdrop-filter: none;
   }
 
   .row {

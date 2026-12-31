@@ -25,7 +25,7 @@ import { showStop, showTask } from "./stops";
 import { Tray } from "./tray";
 import type { Project, ProjectId, TaskId } from "./types";
 import { ImageViewer } from "./viewer";
-import { ViewLinks } from "./views";
+import { ViewSwitch } from "./views";
 
 type Props = {
   id: ProjectId;
@@ -65,43 +65,58 @@ export function ProjectPage({ id, isOpen, isShown, route, onCount, onPlanning, o
   useEffect(() => onPlanning(isPlanning), [isPlanning]);
   const { isPlanner, view } = route;
   const [sheet, frame] = useSheet(route, { project: id, isPlanner, view }, now);
-  const viewOf = (name: ViewName) => {
-    const isOpen = view === name;
-    return { isOpen, isReplaced: !!view && !isOpen, project: project!, heard, isCurrent, status: now };
-  };
+  const isPlan = isOpen && !isPlanner;
+  const hasTasks = heard.sections?.some(({ open, finished }) => [...open, ...finished].some(({ task }) => task !== null));
+  // Nobody gets stuck in another view, and nothing jumps while it is not known.
+  const hasSwitch = !!view || (isRunning && hasTasks !== false);
+  const viewOf = (name: ViewName) => ({
+    isOpen: view === name,
+    isReplaced: !!view && view !== name,
+    hasKeys: isPlan && view === name && !frame.isOpen,
+    isActive: isPlan && view === name,
+    project: id,
+    isStopped: !isRunning,
+    heard,
+    isCurrent,
+  });
   return (
     <>
-      <Place isCurrent={isOpen && !isPlanner}>
+      <Place isCurrent={isPlan}>
         <main ref={page} class={styles.page}>
-          <header ref={title} class={styles.title}>
+          <header ref={title} class={`${styles.title} ${styles.withViews}`}>
             <h1>{project ? nameOf(project) : "Project"}</h1>
             {project && now[0] !== "quiet"
               ? <p class={`${styles.state} ${COLORS[STATES[project.state][0]]}`}>{stateOf(project)}</p>
               : <p class={`${styles.state} ${COLORS.quiet}`}>{now[1]}</p>}
             {project && <RunButton project={project} isCurrent={isCurrent} />}
+            {hasSwitch && <div class={styles.views}><ViewSwitch project={id} view={view} /></div>}
             <div class={styles.notice}><Notice status={now} /></div>
           </header>
-          <div ref={map} class={`${styles.tasks} ${isCurrent ? "" : states.old}`}>
-            {project && (
-              <Content
-                project={project}
-                heard={heard}
+          <div class={styles.list} inert={!!view} data-view>
+            <div class={styles.behind} />
+            <div ref={map} class={`${styles.tasks} ${isCurrent ? "" : states.old}`}>
+              {project && (
+                <Content
+                  project={project}
+                  heard={heard}
+                  isCurrent={isCurrent}
+                  onShow={(task) => map.current && showTask(map.current, task)}
+                />
+              )}
+              {isRunning && isEmpty(heard) && <TasksShape />}
+            </div>
+            <div ref={low} class={styles.low}>
+              <Tray
+                project={id}
+                cards={isRunning && overview ? cards : undefined}
+                isEmpty={isRunning && isEmpty(heard)}
                 isCurrent={isCurrent}
-                onShow={(task) => map.current && showTask(map.current, task)}
+                onSwipe={({ about }) => about && map.current && showStop(map.current, about)}
               />
-            )}
-            {isRunning && isEmpty(heard) && <TasksShape />}
+            </div>
           </div>
-          {isRunning && <ViewLinks project={id} sections={heard.sections} />}
-          <div ref={low} class={styles.low}>
-            <Tray
-              project={id}
-              cards={isRunning && overview ? cards : undefined}
-              isEmpty={isRunning && isEmpty(heard)}
-              isCurrent={isCurrent}
-              onSwipe={({ about }) => about && map.current && showStop(map.current, about)}
-            />
-          </div>
+          <GraphPage {...viewOf("graph")} />
+          <BoardPage {...viewOf("board")} />
         </main>
       </Place>
       <Place isCurrent={isOpen && !!isPlanner}>
@@ -110,8 +125,6 @@ export function ProjectPage({ id, isOpen, isShown, route, onCount, onPlanning, o
       {project && sheet?.image !== undefined && (
         <ImageViewer key={sheet.image} {...{ frame, isCurrent, conversation }} project={id} image={sheet.image} />
       )}
-      {project && <GraphPage {...viewOf("graph")} />}
-      {project && <BoardPage {...viewOf("board")} />}
       {project && sheet?.question && (
         <QuestionSheet
           key={addressOf(sheet)}

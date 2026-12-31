@@ -110,7 +110,6 @@ export function ImageViewer({ frame: { isOpen, onLeave, onGone }, project, image
   return (
     <Above
       {...{ isOpen, onLeave, onGone, onKey }}
-      isReplaced={false}
       name={found ? `Image: ${found.name}` : "Image"}
     >
       <div class={styles.page}>

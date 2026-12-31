@@ -4,13 +4,13 @@
   --bar: 3.25rem;
   display: grid;
   grid-template-rows: minmax(0, 1fr);
+  grid-template-columns: minmax(0, 1fr);
   position: fixed;
   inset: 0;
-  max-width: var(--column);
-  margin: 0 auto;
 }
 
-/* No layer of its own, because sheets in it are above the bar. */
+/* As wide as the window, for the board and the graph. The other pages are a column in it.
+   No layer of its own, because sheets in it are above the bar. */
 .places {
   grid-area: 1 / 1;
   position: relative;
@@ -35,6 +35,9 @@
   z-index: 1;
   grid-area: 1 / 1;
   align-self: end;
+  justify-self: center;
+  width: 100%;
+  max-width: var(--column);
   padding: 0 0.75rem var(--safe-bottom);
   background: var(--clear-sheet);
   box-shadow: 0 -1px 0 var(--raised), var(--shadow-middle);

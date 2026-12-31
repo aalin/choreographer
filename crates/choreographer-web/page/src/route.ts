@@ -3,6 +3,7 @@
 // leaves it. A new kind of sheet needs a field in `Route` here, and its place in `project.tsx`.
 
 import { useEffect, useState } from "preact/hooks";
+import { addressOf, entriesOf, wayTo } from "./history";
 import { hold } from "./latest";
 import type { AssignmentId, ImageId, ProjectId, ProposalId, QuestionId, TaskId } from "./types";
 
@@ -12,14 +13,14 @@ export type QuestionPlace = { work: AssignmentId | null; id: QuestionId };
 /** One version of what the worker on `work` wants to do. */
 export type ApproachPlace = { work: AssignmentId; version: number };
 
-/** Other views of the plan, which fill the page. */
+/** Other views of the plan, in the place of the list. */
 export type ViewName = "board" | "graph";
 
 export type Route = {
   project?: ProjectId;
   /** The place is the conversation with the planner, and not the plan. */
   isPlanner?: true;
-  /** What is open above the plan. Sheets can be above it. */
+  /** How the plan is shown, if not as a list. For the planner, it is what the plan goes on with. */
   view?: ViewName;
   question?: QuestionPlace;
   proposal?: ProposalId;
@@ -32,6 +33,8 @@ export type Route = {
   image?: ImageId;
 };
 
+export { addressOf };
+
 const CHANGED = "route-changed";
 
 function current(): Route {
@@ -43,7 +46,7 @@ function current(): Route {
   const project = number("project");
   if (project === undefined) return {};
   const view = parts.has("board") ? "board" : parts.has("graph") ? "graph" : undefined;
-  const place: Route = parts.has("planner") ? { project, isPlanner: true } : { project, view };
+  const place: Route = parts.has("planner") ? { project, isPlanner: true, view } : { project, view };
   const image = number("image");
   if (image !== undefined) return { ...place, image };
   const work = number("work");
@@ -81,16 +84,10 @@ export function mayMove(): boolean {
  */
 function addAbove() {
   const route = current();
-  const { project, isPlanner, view } = route;
-  const place: Route = { project, isPlanner };
-  if (project === undefined || history.state) return;
-  history.replaceState(null, "", addressOf({}));
-  history.pushState({ isFromAbove: true }, "", addressOf(place));
-  const above: Route = { project, view };
-  if (view) history.pushState({ isFromAbove: true }, "", addressOf(above));
-  if (addressOf(route) !== addressOf(view ? above : place)) {
-    history.pushState({ isFromAbove: true }, "", addressOf(route));
-  }
+  if (route.project === undefined || history.state) return;
+  const [first, ...others] = entriesOf(route);
+  history.replaceState(null, "", first);
+  for (const address of others) history.pushState({ isFromAbove: true }, "", address);
 }
 
 addAbove();
@@ -117,23 +114,11 @@ export function useRoute(): Route {
   return route;
 }
 
-export function addressOf(route: Route): string {
-  const { project, isPlanner, view, question, proposal, approach, review, task, image } = route;
-  if (project === undefined) return location.pathname;
-  const address = `#project=${project}${isPlanner ? "&planner" : view ? `&${view}` : ""}`;
-  if (image !== undefined) return `${address}&image=${image}`;
-  if (proposal !== undefined) return `${address}&proposal=${proposal}`;
-  if (review !== undefined) return `${address}&review=${review}`;
-  if (task !== undefined) return `${address}&task=${task}`;
-  if (approach) return `${address}&work=${approach.work}&approach=${approach.version}`;
-  if (!question) return address;
-  const work = question.work === null ? "" : `&work=${question.work}`;
-  return `${address}${work}&question=${question.id}`;
-}
-
 /** Goes to something below what is shown now. */
 export function goTo(route: Route) {
-  history.pushState({ isFromAbove: true }, "", addressOf(route));
+  // What is above the planner does not know how the plan is shown.
+  const place = route.isPlanner ? { ...route, view: current().view } : route;
+  history.pushState({ isFromAbove: true }, "", addressOf(place));
   dispatchEvent(new Event(CHANGED));
 }
 
@@ -158,8 +143,8 @@ export function goUpTo(route: Route) {
 }
 
 /**
- * Changes to another place, see `places.tsx`. The list is above all places of a project, and these
- * replace each other, so the history does not grow.
+ * Changes to another place, see `places.tsx`, or to another view of the plan. What is above both
+ * stays in the history, and nothing else, so it does not grow. See `entriesOf`.
  */
 export function goBeside(route: Route) {
   if (isGoingBack) {
@@ -168,7 +153,19 @@ export function goBeside(route: Route) {
   }
   const from = current();
   if (addressOf(route) === addressOf(from)) return;
-  if (route.project === undefined) return goUpTo(route);
-  if (from.project === undefined) return goTo(route);
-  goOver(route);
+  const { back, over, below } = wayTo(
+    history.state?.isFromAbove ? entriesOf(from) : [addressOf(from)],
+    entriesOf(route),
+  );
+  if (back > 0) {
+    isGoingBack = true;
+    hasGoneBack = hold();
+    // What is left to do follows when the browser is there.
+    next = route;
+    history.go(-back);
+    return;
+  }
+  if (over !== undefined) history.replaceState(history.state, "", over);
+  for (const address of below) history.pushState({ isFromAbove: true }, "", address);
+  dispatchEvent(new Event(CHANGED));
 }

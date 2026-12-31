@@ -30,6 +30,8 @@ export const SendIcon = draw("M12 19V5.5M6 11.5l6-6 6 6");
 export const ImageIcon = draw("M3.5 4.5h17v15h-17zM4.5 17l5-5 6.5 6.5M15.5 9.5h.01");
 export const CameraIcon = draw("M4 8h3.5L9 5.5h6L16.5 8H20v11H4zM12 10.5a2.7 2.7 0 1 0 0 5.4a2.7 2.7 0 1 0 0-5.4");
 export const TickIcon = draw("M5 12.5l4.5 4.5L19 7.5");
+// Three lines, each with its stop.
+export const ListIcon = draw("M4.5 6h.01M10 6h10M4.5 12h.01M10 12h10M4.5 18h.01M10 18h10");
 // Three stops with lines between them.
 export const GraphIcon = draw("M4 9.5h5v5H4zM15 4h5v5h-5zM15 15h5v5h-5zM9 12h2.5M15 6.5h-1.5q-2 0-2 2v7q0 2 2 2H15");
 // Three columns with cards.

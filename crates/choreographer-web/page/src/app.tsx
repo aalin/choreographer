@@ -1,5 +1,5 @@
 import { render } from "preact";
-import { useEffect, useLayoutEffect, useState } from "preact/hooks";
+import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 // First, so that it comes before the modules in the result.
 import "./base.css";
 import { isPaired } from "./api";
@@ -9,7 +9,7 @@ import { Pairing } from "./pairing";
 import { type Count, Place, Places } from "./places";
 import { ProjectPage } from "./project";
 import { cardOf, Projects } from "./projects";
-import { type Route, useRoute } from "./route";
+import { type Route, useRoute, type ViewName } from "./route";
 import { colors } from "./theme";
 import { reactToTouches } from "./touched";
 import { Unreached } from "./unreached";
@@ -17,10 +17,10 @@ import type { Project, ProjectId } from "./types";
 import { isCopy, startWorker } from "./worker";
 
 /** All places in their order. Each has a stop in the bar, and a `Place` in the page. */
-const PLACES: { name: string; routeIn: (project: ProjectId) => Route }[] = [
+const PLACES: { name: string; routeIn: (project: ProjectId, view: ViewName | undefined) => Route }[] = [
   { name: "Projects", routeIn: () => ({}) },
-  { name: "Plan", routeIn: (project) => ({ project }) },
-  { name: "Planner", routeIn: (project) => ({ project, isPlanner: true }) },
+  { name: "Plan", routeIn: (project, view) => ({ project, view }) },
+  { name: "Planner", routeIn: (project, view) => ({ project, isPlanner: true, view }) },
 ];
 const placeOf = ({ project, isPlanner }: Route) => (project === undefined ? 0 : isPlanner ? 2 : 1);
 
@@ -45,6 +45,7 @@ function App() {
   useLayoutEffect(() => colors.arrive(shown ?? null), [shown]);
   const [count, setCount] = useState<Count>();
   const [isPlanning, setPlanning] = useState(false);
+  const lastView = useRef(route.view);
   if (!paired) return <Pairing onPaired={() => setPaired(true)} />;
 
   const onNotPaired = () => setPaired(false);
@@ -52,11 +53,16 @@ function App() {
   const onList = (projects: Project[]) => {
     if (!isOpen && !projects.some(({ id }) => id === last)) setLast(undefined);
   };
+  // On the way to the list of projects, the board or the graph stays there.
+  if (isOpen) lastView.current = route.view;
+  const view = isOpen || arrived.place > 0 ? lastView.current : undefined;
   const stops = project === undefined
     ? []
     : PLACES.map(({ name, routeIn }, place) => ({
         name,
-        route: routeIn(project),
+        route: routeIn(project, isOpen ? route.view : undefined),
+        // A tap on "Plan" while the board or the graph is shown leads to the list.
+        again: place === 1 ? routeIn(project, undefined) : undefined,
         count: place === 1 ? count : undefined,
         isWorking: place === 2 && isPlanning,
       }));
@@ -77,7 +83,7 @@ function App() {
           isOpen={isOpen}
           isShown={arrived.place > 0 && arrived.project === project}
           // A sheet closes with its project.
-          route={isOpen ? route : { project }}
+          route={isOpen ? route : { project, view }}
           onCount={setCount}
           onPlanning={setPlanning}
           onNotPaired={onNotPaired}

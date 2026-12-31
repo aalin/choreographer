@@ -2,7 +2,6 @@
 // the texts are those of the plan. It only shows them.
 
 import { useLayoutEffect, useMemo, useRef } from "preact/hooks";
-import { Above, useStaying } from "./above";
 import * as styles from "./board.module.css";
 import { useCovered } from "./covered";
 import { Disc } from "./disc";
@@ -12,38 +11,38 @@ import * as keys from "./keys.module.css";
 import { PageLink } from "./links";
 import type { Heard } from "./live";
 import { isCalm } from "./motion";
-import { Notice } from "./notice";
 import { TaskNumbers } from "./number";
-import { goUpTo } from "./route";
 import { keyOf, type Shown, shownOf } from "./shown";
 import * as states from "./states.module.css";
-import { COLORS, colorOf, type Status } from "./status";
-import type { BoardCard, BoardColumn, Column, Project, ProjectId } from "./types";
-import { ViewBar } from "./views";
+import { COLORS, colorOf } from "./status";
+import type { BoardCard, BoardColumn, Column, ProjectId } from "./types";
+import { type ViewState, ViewPart } from "./views";
 
-type Props = {
-  isOpen: boolean;
-  isReplaced: boolean;
-  project: Project;
+type BoardProps = {
+  project: ProjectId;
+  isStopped: boolean;
   heard: Heard;
   isCurrent: boolean;
-  status: Status;
 };
 
-export function BoardPage(props: Props) {
-  const [isThere, onGone] = useStaying(props.isOpen);
-  return isThere ? <Board {...props} onGone={onGone} /> : null;
+type Props = BoardProps & ViewState & { isReplaced: boolean };
+
+export function BoardPage({ isOpen, hasKeys, isReplaced, project, isStopped, heard, isCurrent }: Props) {
+  return (
+    <ViewPart {...{ isOpen, hasKeys, isReplaced, project }} name="Board">
+      <Board {...{ project, isStopped, heard, isCurrent }} />
+    </ViewPart>
+  );
 }
 
-function Board({ isOpen, isReplaced, project, heard, isCurrent, status, onGone }: Props & { onGone: () => void }) {
+function Board({ project, isStopped, heard, isCurrent }: BoardProps) {
   const page = useRef<HTMLDivElement>(null);
-  const top = useRef<HTMLElement>(null);
-  const isStopped = project.state === "stopped";
+  const top = useRef<HTMLDivElement>(null);
   const board = isStopped ? undefined : heard.board;
   const hasCards = !!board?.columns.some(({ cards }) => cards.length > 0);
   const shown = useMemo(() => shownOf(heard), [heard.sections, heard.overview]);
-  const { list, inView, show, onScroll, release } = useColumns(project.id, hasCards ? board?.first : undefined);
-  // The page itself never scrolls: only the height of the bar is needed.
+  const { list, inView, show, onScroll, release } = useColumns(project, hasCards ? board?.first : undefined);
+  // The page itself never scrolls: only the height of the title with the row is needed.
   useCovered({ page, list: page, title: top });
   const text = isStopped
     ? "The project is stopped. Start it to see its tasks."
@@ -51,44 +50,38 @@ function Board({ isOpen, isReplaced, project, heard, isCurrent, status, onGone }
       ? !hasCards && "There are no tasks yet."
       : isCurrent ? "Reading the board..." : "The board is here as soon as the page is connected.";
   return (
-    <Above {...{ isOpen, isReplaced, onGone }} name="Board" onLeave={() => isOpen && goUpTo({ project: project.id })}>
-      <div ref={page} class={styles.page} tabIndex={-1} autofocus onKeyDown={release}>
-        <header ref={top} class={styles.top}>
-          <div class={styles.ways}>
-            <ViewBar project={project.id} other="graph" onLeave={() => isOpen && goUpTo({ project: project.id })} />
-          </div>
-          <div class={styles.notice}><Notice status={status} /></div>
-          {board && hasCards && <Row columns={board.columns} inView={inView} onShow={show} />}
-        </header>
-        <div class={`${styles.content} ${isCurrent ? "" : states.old}`}>
-          {board && hasCards && (
-            <Gliding changes={[board, heard.sections]}>
-              <div
-                ref={list}
-                class={styles.columns}
-                onScroll={onScroll}
-                onScrollEnd={release}
-                onTouchStart={release}
-                onWheel={release}
-                onPointerDown={release}
-              >
-                {board.columns.map((column) => (
-                  <ColumnOf key={column.column} project={project.id} column={column} shown={shown} />
-                ))}
-              </div>
-            </Gliding>
-          )}
-        </div>
-        {text && <p class={`${styles.empty} ${COLORS.quiet}`} role="status">{text}</p>}
+    <div ref={page} class={styles.page} onKeyDown={release}>
+      <div ref={top} class={styles.top}>
+        {board && hasCards && <Row columns={board.columns} inView={inView} onShow={show} />}
       </div>
-    </Above>
+      <div class={`${styles.content} ${isCurrent ? "" : states.old}`}>
+        {board && hasCards && (
+          <Gliding changes={[board, heard.sections]}>
+            <div
+              ref={list}
+              class={styles.columns}
+              onScroll={onScroll}
+              onScrollEnd={release}
+              onTouchStart={release}
+              onWheel={release}
+              onPointerDown={release}
+            >
+              {board.columns.map((column) => (
+                <ColumnOf key={column.column} project={project} column={column} shown={shown} />
+              ))}
+            </div>
+          </Gliding>
+        )}
+      </div>
+      {text && <p class={`${styles.empty} ${COLORS.quiet}`} role="status">{text}</p>}
+    </div>
   );
 }
 
 /** Which column is in view. It begins with `first`, and then only the user changes it. */
 function useColumns(project: ProjectId, first: Column | undefined) {
   const list = useRef<HTMLDivElement>(null);
-  const [inView, setInView] = useKeptState<Column | undefined>(`board ${project}`, () => undefined);
+  const [inView, setInView] = useKeptState<Column | undefined>(`board ${project}`, () => undefined, true);
   /** What it scrolls to by itself. What it passes on the way does not count. */
   const goal = useRef<Column | undefined>(undefined);
   const current = useRef(inView);
@@ -182,9 +175,9 @@ const NEWEST = 20;
 type ColumnProps = { project: ProjectId; column: BoardColumn; shown: Map<string, Shown> };
 
 function ColumnOf({ project, column: { column, name, nothing, cards }, shown }: ColumnProps) {
-  const [isAll, setAll] = useKeptState(`board ${project} ${column} all`, () => false);
+  const [isAll, setAll] = useKeptState(`board ${project} ${column} all`, () => false, true);
   const list = useRef<HTMLDivElement>(null);
-  useKeptScroll(list, `board ${project} ${column}`);
+  useKeptScroll(list, `board ${project} ${column}`, () => true, true);
   const isCut = column === "done" && !isAll && cards.length > NEWEST;
   return (
     <section class={styles.column} data-column={column} aria-label={name}>

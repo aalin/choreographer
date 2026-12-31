@@ -48,9 +48,12 @@ function partsOf(item: HTMLElement, [place, window, page, face]: Elements): Part
   item.scrollIntoView({ block: "nearest" });
   const from = item.getBoundingClientRect();
   const to = place.getBoundingClientRect();
-  const x = from.left - to.left;
+  // In a wide window, the page is a column in the middle of its place, and the card becomes that.
+  const width = Math.min(to.width, parseFloat(getComputedStyle(place).getPropertyValue("--column")));
+  const side = (to.width - width) / 2;
+  const size = from.width / width;
+  const x = from.left - to.left - side * size;
   const y = from.top - to.top;
-  const size = from.width / to.width;
   /** How much of the page is cut off at first. */
   const hidden = to.height - from.height / size;
 
@@ -60,6 +63,7 @@ function partsOf(item: HTMLElement, [place, window, page, face]: Elements): Part
   copy.style.minHeight = "100%";
   face.replaceChildren(copy);
   Object.assign(face.style, {
+    left: `${side}px`,
     width: `${from.width}px`,
     height: `${from.height}px`,
     transform: `scale(${1 / size})`,

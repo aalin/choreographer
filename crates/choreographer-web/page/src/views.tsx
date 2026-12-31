@@ -1,38 +1,113 @@
-// The ways between the plan and its other views, the board and the graph.
+// The plan has three views: the list, the board and the graph. This is the switch between them, and
+// the part of the page in which the board and the graph are. The title above it and the bar below it
+// stay, and only this part fades.
 
-import type { JSX } from "preact";
-import { BoardIcon, GraphIcon } from "./icons";
+import type { ComponentChildren, JSX } from "preact";
+import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
+import { BoardIcon, GraphIcon, ListIcon } from "./icons";
 import { PageLink } from "./links";
-import type { ViewName } from "./route";
-import type { ProjectId, Section } from "./types";
+import { Movement } from "./motion";
+import { goBeside, mayMove, type ViewName } from "./route";
+import type { ProjectId } from "./types";
 import * as styles from "./views.module.css";
 
-const VIEWS: Record<ViewName, [string, () => JSX.Element]> = {
-  board: ["Board", BoardIcon],
-  graph: ["Graph", GraphIcon],
-};
+const VIEWS: [ViewName | undefined, string, () => JSX.Element][] = [
+  [undefined, "List", ListIcon],
+  ["board", "Board", BoardIcon],
+  ["graph", "Graph", GraphIcon],
+];
 
-/** For the plan. Without tasks, there is nothing to show. */
-export function ViewLinks({ project, sections }: { project: ProjectId; sections: Section[] | undefined }) {
-  const hasTasks = sections?.some(({ open, finished }) => [...open, ...finished].some(({ task }) => task !== null));
-  if (!hasTasks) return null;
+export function ViewSwitch({ project, view }: { project: ProjectId; view: ViewName | undefined }) {
+  const nav = useRef<HTMLElement>(null);
+  // The focus was in the view that the user has left with a key.
+  useLayoutEffect(() => {
+    if (!document.activeElement?.closest("[data-view][inert]")) return;
+    nav.current!.querySelector<HTMLElement>("[aria-current]")!.focus({ preventScroll: true });
+  }, [view]);
   return (
-    <nav class={styles.links} aria-label="Views">
-      {(["board", "graph"] as const).map((view) => {
-        const [name, ViewIcon] = VIEWS[view];
-        return <PageLink key={view} class={styles.link} to={{ project, view }}><ViewIcon />{name}</PageLink>;
-      })}
+    <nav ref={nav} class={styles.switch} aria-label="Views">
+      {VIEWS.map(([one, name, ViewIcon]) => (
+        <PageLink key={name} class={styles.link} to={{ project, view: one }} isBeside isCurrent={one === view}>
+          <ViewIcon />{name}
+        </PageLink>
+      ))}
     </nav>
   );
 }
 
-/** For a view: back to the plan, and to the other one. */
-export function ViewBar({ project, other, onLeave }: { project: ProjectId; other: ViewName; onLeave: () => void }) {
-  const [name, ViewIcon] = VIEWS[other];
+/** What the board and the graph get from the page. */
+export type ViewState = {
+  /** It is the view of the plan, also while the user is at another place. */
+  isOpen: boolean;
+  /** Nothing is above it, so the keys are for it. */
+  hasKeys: boolean;
+};
+
+/** Longer than fading takes. */
+const COVERED = 400;
+
+type Props = ViewState & {
+  project: ProjectId;
+  name: string;
+  /** Another view opens in its place, and not the list. */
+  isReplaced: boolean;
+  /** Prevents the default if it does something with the key. */
+  onKey?: (event: KeyboardEvent) => void;
+  children: ComponentChildren;
+};
+
+/** Around the board or the graph. Its children are there until it has faded out. */
+export function ViewPart({ isOpen, ...props }: Props) {
+  const [isThere, setThere] = useState(isOpen);
+  useLayoutEffect(() => {
+    if (isOpen) setThere(true);
+  }, [isOpen]);
+  return isOpen || isThere ? <Fading {...props} isOpen={isOpen} onGone={() => setThere(false)} /> : null;
+}
+
+function Fading({ isOpen, hasKeys, project, name, isReplaced, onKey, children, onGone }: Props & { onGone: () => void }) {
+  const part = useRef<HTMLElement>(null);
+  const movement = useRef<Movement | undefined>(undefined);
+  useLayoutEffect(() => {
+    movement.current ??= new Movement(
+      [[part.current!, (at) => ({ opacity: `${1 - at}` })]],
+      isOpen && mayMove() ? 1 : 0,
+    );
+    if (!isOpen && !mayMove()) return onGone();
+    if (isReplaced) {
+      // It stays until the other one covers it, or the list would shine through both.
+      const timer = setTimeout(onGone, COVERED);
+      return () => clearTimeout(timer);
+    }
+    void movement.current.to(isOpen ? 0 : 1).then((hasArrived) => hasArrived && !isOpen && onGone());
+  }, [isOpen, isReplaced]);
+
+  const newest = useRef(onKey);
+  newest.current = onKey;
+  // Everywhere, because the focus can also be on the switch or on nothing.
+  useEffect(() => {
+    if (!hasKeys) return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.defaultPrevented || event.ctrlKey || event.metaKey || event.altKey) return;
+      newest.current?.(event);
+      if (event.defaultPrevented || event.key !== "Escape") return;
+      event.preventDefault();
+      goBeside({ project });
+    };
+    addEventListener("keydown", onKeyDown);
+    return () => removeEventListener("keydown", onKeyDown);
+  }, [hasKeys, project]);
   return (
-    <>
-      <button class={styles.pill} type="button" onClick={onLeave}><span aria-hidden="true">‹</span> Plan</button>
-      <PageLink class={styles.pill} to={{ project, view: other }} isBeside><ViewIcon />{name}</PageLink>
-    </>
+    // A finger that moves sideways here never changes the place.
+    <section
+      ref={part}
+      class={`${styles.part} ${isOpen ? styles.open : ""}`}
+      aria-label={name}
+      inert={!isOpen}
+      data-view
+      data-sideways
+    >
+      {children}
+    </section>
   );
 }

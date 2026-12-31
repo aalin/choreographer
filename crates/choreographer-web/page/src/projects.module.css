@@ -1,7 +1,9 @@
 .page {
   display: flex;
   flex-direction: column;
+  max-width: var(--column);
   height: 100%;
+  margin: 0 auto;
   scroll-padding: var(--covered-above) 0 calc(var(--safe-bottom) + 0.75rem);
   overflow-y: auto;
   overscroll-behavior: contain;

@@ -6,7 +6,6 @@
 
 import type { ComponentChildren } from "preact";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
-import { Above, useStaying } from "./above";
 import { ask } from "./api";
 import { Camera } from "./camera";
 import { Disc } from "./disc";
@@ -16,15 +15,13 @@ import { useKeptState } from "./kept";
 import * as keys from "./keys.module.css";
 import { PageLink } from "./links";
 import type { Heard } from "./live";
-import { Notice } from "./notice";
 import { TaskNumber, TaskNumbers } from "./number";
 import { followAll } from "./pinch";
-import { goUpTo } from "./route";
 import { keyOf, type Shown, shownOf } from "./shown";
 import * as states from "./states.module.css";
-import { COLORS, colorOf, problemIn, type Status } from "./status";
+import { COLORS, colorOf, problemIn } from "./status";
 import { colors } from "./theme";
-import type { Arrangement, Project, ProjectId, TaskBox, TaskId } from "./types";
+import type { Arrangement, ProjectId, TaskBox, TaskId } from "./types";
 import {
   CELL,
   largest,
@@ -40,21 +37,27 @@ import {
   whole,
   zoom,
 } from "./view";
-import { ViewBar } from "./views";
-import * as pills from "./views.module.css";
+import { type ViewState, ViewPart } from "./views";
 
-type Props = {
-  isOpen: boolean;
+type Props = ViewState & {
   isReplaced: boolean;
-  project: Project;
+  /** The user sees it. Otherwise it reads, renders and draws nothing. */
+  isActive: boolean;
+  project: ProjectId;
+  isStopped: boolean;
   heard: Heard;
   isCurrent: boolean;
-  status: Status;
 };
 
-export function GraphPage(props: Props) {
-  const [isThere, onGone] = useStaying(props.isOpen);
-  return isThere ? <Graph {...props} onGone={onGone} /> : null;
+type GraphProps = Pick<Props, "isActive" | "project" | "isStopped" | "heard" | "isCurrent">;
+
+export function GraphPage({ isOpen, hasKeys, isReplaced, project, ...props }: Props) {
+  const onKey = useRef<(event: KeyboardEvent) => void>(undefined);
+  return (
+    <ViewPart {...{ isOpen, hasKeys, isReplaced, project }} name="Graph" onKey={(event) => onKey.current?.(event)}>
+      <Graph {...props} project={project} onKey={onKey} />
+    </ViewPart>
+  );
 }
 
 /** What the first view shows: what needs the user, otherwise what works, otherwise what is next. */
@@ -117,20 +120,26 @@ const ARROWS: Record<string, Point> = {
   ArrowDown: { x: 0, y: -WAY },
 };
 
-function Graph({ isOpen, isReplaced, project, heard, isCurrent, status, onGone }: Props & { onGone: () => void }) {
+type OnKey = { current: ((event: KeyboardEvent) => void) | undefined };
+
+function Graph({ isActive, project, isStopped, heard: newestHeard, isCurrent, onKey }: GraphProps & { onKey: OnKey }) {
+  const lastHeard = useRef(newestHeard);
+  if (isActive) lastHeard.current = newestHeard;
+  const heard = lastHeard.current;
   const surface = useRef<HTMLDivElement>(null);
   const canvas = useRef<HTMLCanvasElement>(null);
   const world = useRef<HTMLDivElement>(null);
-  const top = useRef<HTMLElement>(null);
+  const behind = useRef<HTMLDivElement>(null);
+  const top = useRef<HTMLDivElement>(null);
   const buttons = useRef<HTMLDivElement>(null);
+  const low = useRef<HTMLDivElement>(null);
   const bottom = useRef<HTMLDivElement>(null);
 
-  const isStopped = project.state === "stopped";
-  const [finished, setFinished] = useKeptState(`finished ${project.id}`, () => false);
-  const [read, readAgain] = useArrangement(project.id, heard.mark, finished, isOpen && isCurrent && !isStopped);
+  const [finished, setFinished] = useKeptState(`finished ${project}`, () => false, true);
+  const [read, readAgain] = useArrangement(project, heard.mark, finished, isActive && isCurrent && !isStopped);
   const graph = isStopped ? undefined : read.graph;
   const shown = useMemo(() => shownOf(heard), [heard.sections, heard.overview]);
-  const [chosen, setChosen] = useKeptState<TaskId | undefined>(`chosen ${project.id}`, () => undefined);
+  const [chosen, setChosen] = useKeptState<TaskId | undefined>(`chosen ${project}`, () => undefined, true);
   // A task that is finished meanwhile can be gone.
   const selected = graph?.boxes.some(({ task }) => task === chosen) ? chosen : undefined;
   const related = useMemo(() => (graph ? relatedTo(selected, graph) : new Set<TaskId>()), [graph, selected]);
@@ -146,9 +155,9 @@ function Graph({ isOpen, isReplaced, project, heard, isCurrent, status, onGone }
   const placed = useRef<Placed>({ boxes: [], scale: 0, cut: new Set() });
   const settling = useRef<number | undefined>(undefined);
   /** The user wants to see everything, also if it changes. */
-  const [seen] = useKeptState<{ view?: View; isWhole?: boolean }>(`graph ${project.id}`, () => ({}));
+  const [seen] = useKeptState<{ view?: View; isWhole?: boolean }>(`graph ${project}`, () => ({}), true);
   const isWhole = useRef(!!seen.isWhole);
-  /** Where the user was before the page loaded itself again, until the graph is there. */
+  /** Where the user was before, until the graph is there. */
   const back = useRef({ view: seen.view, chosen });
   const moveWorld = () => {
     const { x, y, scale } = camera.now();
@@ -190,10 +199,13 @@ function Graph({ isOpen, isReplaced, project, heard, isCurrent, status, onGone }
 
   const measure = () => {
     const { offsetWidth: width, offsetHeight: height } = surface.current!;
-    const card = bottom.current?.offsetHeight ?? 0;
-    room.current = { left: 0, top: top.current!.offsetHeight, right: width, bottom: height - card };
+    const { left: x, top: y } = surface.current!.getBoundingClientRect();
+    // The card of the selected task, or else the bar.
+    const card = bottom.current!.firstElementChild?.getBoundingClientRect().top;
+    const end = card ?? low.current!.getBoundingClientRect().bottom;
+    room.current = { left: 0, top: top.current!.offsetTop + top.current!.offsetHeight, right: width, bottom: end - y };
     const place = buttons.current?.getBoundingClientRect();
-    corner.current = place && { x: place.left, y: place.top };
+    corner.current = place && { x: place.left - x, y: place.top - y };
     const { color, borderTopColor } = getComputedStyle(canvas.current!);
     const rem = parseFloat(getComputedStyle(document.documentElement).fontSize);
     if (rem !== screen.current.rem) placed.current.scale = 0;
@@ -238,10 +250,9 @@ function Graph({ isOpen, isReplaced, project, heard, isCurrent, status, onGone }
   const newest = useRef({ draw, measure, kept, zoomed });
   newest.current = { draw, measure, kept, zoomed };
 
-  const leave = () => isOpen && goUpTo({ project: project.id });
-
   // The boxes that were rendered now are not in their places yet.
   useLayoutEffect(() => {
+    if (!isActive) return;
     const boxes = new Map(graph?.boxes.map((box) => [`${box.task}`, box]));
     const elements = [...world.current!.querySelectorAll<HTMLElement>("[data-task]")];
     placed.current = { boxes: elements.map((element) => [element, boxes.get(element.dataset.task!)!]), scale: 0, cut: new Set() };
@@ -278,6 +289,7 @@ function Graph({ isOpen, isReplaced, project, heard, isCurrent, status, onGone }
   }, [selected]);
 
   useLayoutEffect(() => {
+    if (!isActive) return;
     const update = () => {
       newest.current.measure();
       const { graph } = now.current;
@@ -287,9 +299,18 @@ function Graph({ isOpen, isReplaced, project, heard, isCurrent, status, onGone }
       }
     };
     const observer = new ResizeObserver(update);
-    observer.observe(surface.current!);
+    // The height of the title, which can get a notice, and of what is below it.
+    for (const element of [surface, behind, top]) observer.observe(element.current!);
     // The canvas does not follow the styles by itself.
     const forget = colors.listen(update);
+    return () => {
+      observer.disconnect();
+      forget();
+      camera.end();
+    };
+  }, [isActive]);
+
+  useLayoutEffect(() => {
     const stop = followAll(surface.current!, {
       onBegin: () => {
         camera.end();
@@ -309,16 +330,13 @@ function Graph({ isOpen, isReplaced, project, heard, isCurrent, status, onGone }
       },
     });
     return () => {
-      observer.disconnect();
-      forget();
       stop();
       camera.end();
       clearTimeout(settling.current);
     };
   }, []);
 
-  const onKey = (event: KeyboardEvent) => {
-    if (event.ctrlKey || event.metaKey || event.altKey) return;
+  onKey.current = (event) => {
     const arrow = ARROWS[event.key];
     if (event.key === "Escape" && selected !== undefined) setChosen(undefined);
     else if (!graph) return;
@@ -348,12 +366,10 @@ function Graph({ isOpen, isReplaced, project, heard, isCurrent, status, onGone }
         : !read.problem && "Reading the graph...";
   const chosenOne = selected === undefined ? undefined : shown.get(keyOf(selected, null));
   return (
-    <Above {...{ isOpen, isReplaced, onGone }} name="Graph" onLeave={leave} onKey={onKey}>
+    <>
       <div
         ref={surface}
         class={`${styles.surface} ${isCurrent ? "" : states.old}`}
-        tabIndex={-1}
-        autofocus
         onClick={({ target }) => setChosen(boxOf(target)?.task)}
         onFocusIn={({ target }) => {
           const box = target instanceof Element && target.matches(":focus-visible") && boxOf(target);
@@ -370,11 +386,11 @@ function Graph({ isOpen, isReplaced, project, heard, isCurrent, status, onGone }
           })}
         </div>
       </div>
-      <header ref={top} class={styles.top}>
-        <ViewBar project={project.id} other="board" onLeave={leave} />
+      <div ref={behind} class={styles.behind} />
+      <div ref={top} class={styles.top}>
         {!!count && graph && (
           <button
-            class={`${pills.pill} ${styles.finished}`}
+            class={`${styles.pill} ${styles.finished}`}
             type="button"
             disabled={!isCurrent || isReading}
             onClick={() => setFinished(!finished)}
@@ -382,16 +398,15 @@ function Graph({ isOpen, isReplaced, project, heard, isCurrent, status, onGone }
             {read.hasFinished ? "Hide" : "Show"} {count} finished
           </button>
         )}
-        <div class={styles.notice}><Notice status={status} /></div>
         {read.problem && isCurrent && !isStopped && (
           <div class={styles.problem}>
             <p class={COLORS.bad} role="alert">The graph could not be read. {read.problem}</p>
             <button class={keys.key} type="button" onClick={readAgain}>Try again</button>
           </div>
         )}
-      </header>
+      </div>
       {text && <p class={`${styles.empty} ${COLORS.quiet}`} role="status">{text}</p>}
-      <div class={styles.low}>
+      <div ref={low} class={styles.low}>
         {graph && graph.boxes.length > 0 && (
           <div ref={buttons} class={styles.zoom}>
             <Round name="Zoom in" onClick={() => zoomBy(STEP)}><PlusIcon /></Round>
@@ -400,10 +415,10 @@ function Graph({ isOpen, isReplaced, project, heard, isCurrent, status, onGone }
           </div>
         )}
         <div ref={bottom} class={styles.bottom} aria-live="polite">
-          {chosenOne && <Chosen project={project.id} task={selected!} {...chosenOne} />}
+          {chosenOne && <Chosen project={project} task={selected!} {...chosenOne} />}
         </div>
       </div>
-    </Above>
+    </>
   );
 }
 

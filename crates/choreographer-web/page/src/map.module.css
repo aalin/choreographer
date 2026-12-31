@@ -36,7 +36,7 @@
 
 /* Stays below the title while the tasks of its section scroll, and covers them, also beside the
    plate and at its round corners. Then the end of its section pushes it behind the title, which is
-   `.tasks::before` in `project.module.css`. It begins 1px behind the title, so that rounding never
+   `.behind` in `project.module.css`. It begins 1px behind the title, so that rounding never
    leaves a gap between them. */
 .heading {
   position: sticky;

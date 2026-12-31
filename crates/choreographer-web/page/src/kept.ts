@@ -9,6 +9,8 @@ const KEPT = "kept";
 
 /** From before. Each is only used once. */
 const before = take();
+/** From parts of the page that are gone, for when the user comes back to them. */
+const left = new Map<string, unknown>();
 /** What says how it is now, by name. */
 const keepers = new Map<string, () => unknown>();
 
@@ -23,7 +25,7 @@ function take(): Map<string, unknown> {
 /** Returns whether there was room for it. */
 export function keepAll(): boolean {
   try {
-    const now = Object.fromEntries([...keepers].map(([name, keeper]) => [name, keeper()]));
+    const now = Object.fromEntries([...left, ...[...keepers].map(([name, keeper]) => [name, keeper()] as const)]);
     sessionStorage.setItem(KEPT, JSON.stringify(now));
     return true;
   } catch {
@@ -32,25 +34,32 @@ export function keepAll(): boolean {
 }
 
 function takeOne<Value>(name: string): Value | undefined {
-  const value = before.get(name) as Value | undefined;
+  const value = (left.get(name) ?? before.get(name)) as Value | undefined;
+  left.delete(name);
   before.delete(name);
   return value;
 }
 
-function useKeeper(name: string, now: () => unknown) {
+function useKeeper(name: string, now: () => unknown, isLasting: boolean) {
   const newest = useRef(now);
   newest.current = now;
   useLayoutEffect(() => {
     const keeper = () => newest.current();
     keepers.set(name, keeper);
-    return () => void (keepers.get(name) === keeper && keepers.delete(name));
+    return () => {
+      if (isLasting) left.set(name, keeper());
+      if (keepers.get(name) === keeper) keepers.delete(name);
+    };
   }, [name]);
 }
 
-/** Like `useState`, for something that fits into JSON. The name has to be the only one like it. */
-export function useKeptState<Value>(name: string, first: () => Value) {
+/**
+ * Like `useState`, for something that fits into JSON. The name has to be the only one like it. If it
+ * is lasting, it is also kept while the component is gone.
+ */
+export function useKeptState<Value>(name: string, first: () => Value, isLasting = false) {
   const state = useState(() => takeOne<Value>(name) ?? first());
-  useKeeper(name, () => state[0]);
+  useKeeper(name, () => state[0], isLasting);
   return state;
 }
 
@@ -65,14 +74,22 @@ function nameOf(fold: Element): string {
   return line?.dataset.stop ?? line?.textContent ?? "";
 }
 
-/** Keeps how far this element is scrolled, and which folds in it are open, while `isWanted`. */
-export function useKeptScroll(ref: RefObject<HTMLElement | null>, name: string, isWanted = () => true) {
+/**
+ * Keeps how far this element is scrolled, and which folds in it are open, while `isWanted`. If it is
+ * lasting, also while the component is gone.
+ */
+export function useKeptScroll(
+  ref: RefObject<HTMLElement | null>,
+  name: string,
+  isWanted = () => true,
+  isLasting = false,
+) {
   useKeeper(name, (): Scrolled | undefined => {
     const element = ref.current;
     if (!element || !isWanted()) return undefined;
     const open = foldsIn(element).filter((fold) => fold.open).map(nameOf);
     return { top: element.scrollTop, open };
-  });
+  }, isLasting);
   useLayoutEffect(() => {
     const scrolled = takeOne<Scrolled>(name);
     if (scrolled && ref.current) return restore(ref.current, scrolled);
