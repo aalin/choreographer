@@ -296,26 +296,26 @@ fn comparable(answers: &[Answer]) -> Vec<(usize, Vec<usize>, String, String)> {
 }
 
 /// How the log begins, for the user. An unverified name never stands alone.
-fn start(name: &str) -> String {
+pub(crate) fn start(name: &str) -> String {
     match name {
         "" => "A connected agent".into(),
         name => format!("{name}, a connected agent,"),
     }
 }
 
-fn with_hint(told: String, hint: Option<&str>) -> String {
+pub(crate) fn with_hint(told: String, hint: Option<&str>) -> String {
     match hint {
         Some(hint) => format!("{told} {hint}"),
         None => told,
     }
 }
 
-fn refused(why: &str) -> Error {
+pub(crate) fn refused(why: &str) -> Error {
     Error(format!("nothing was saved: {why}"))
 }
 
 /// The store writes for the user, too, and some of its errors end like this.
-fn not_saved(error: Error) -> Error {
+pub(crate) fn not_saved(error: Error) -> Error {
     refused(error.0.trim_end_matches(". Nothing was sent"))
 }
 

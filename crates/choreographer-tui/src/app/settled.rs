@@ -354,7 +354,9 @@ impl App {
             return Vec::new();
         };
         match &entry.subject {
-            Subject::WorkerQuestion { work, .. } => self.go_to_work(work, false),
+            Subject::WorkerQuestion { work, .. } | Subject::FinishedWork { work, .. } => {
+                self.go_to_work(work, false);
+            }
             Subject::Approach { work, .. } => self.go_to_work(work, true),
             Subject::IdeaQuestion { idea, .. } => {
                 if self.ideas.find(*idea).is_none() {

@@ -182,12 +182,10 @@ fn outcome(asked: &Asked) -> Option<String> {
 }
 
 fn decision(settled: &Settled) -> String {
+    let about = settled.subject.asked();
+    let about = about.map_or("finished work".into(), |asked| asked.to_string());
     let mut lines = vec![
-        format!(
-            "## Decision {}, about {}",
-            settled.id.0,
-            settled.subject.asked()
-        ),
+        format!("## Decision {}, about {about}", settled.id.0),
         format!("{} by {}", date(settled.at), settled.by),
     ];
     match &settled.subject {
@@ -208,6 +206,19 @@ fn decision(settled: &Settled) -> String {
         Subject::PlannerQuestion { .. } => {}
         Subject::IdeaQuestion { idea, title, .. } => {
             lines.push(format!("Idea {}: {}", idea.0, short(title, TITLE)));
+        }
+        Subject::FinishedWork {
+            work,
+            commit,
+            is_approved,
+            changes,
+        } => {
+            lines.push(name_of(work));
+            lines.push(match is_approved {
+                true => format!("It approved commit {commit}."),
+                false => format!("It requested changes of commit {commit}."),
+            });
+            lines.extend(labelled("Changes", changes));
         }
     }
     lines.extend(labelled("Question", &settled.question()));

@@ -82,7 +82,7 @@ fn what_happens_is_recorded_once_and_stays_after_the_store_is_opened_again() {
     let ready = RunEnd::ForReview { by_agent: false };
     run(&mut store, id, &ready, Some(&done));
     store.set_work(id, "base", "work", &[], None).unwrap();
-    store.review(id, "work", None).unwrap();
+    store.review(id, "work", None, By::User).unwrap();
     let merge = store.start_run(id, RunKind::Merge).unwrap();
     store.end_run(merge, &RunEnd::Merged, None, None).unwrap();
     let (texts, last) = after(&store, project, last);

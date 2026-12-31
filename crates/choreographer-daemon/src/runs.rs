@@ -414,15 +414,20 @@ impl Server {
 
     fn agent_review(&self, job: &Job, cost: &mut Option<f64>) -> Result<RunEnd> {
         let (id, context) = (job.id(), &job.context);
-        let (review, requests) = {
+        let (review, requests, connected) = {
             let state = self.state();
-            (state.review(id)?, state.store.agent_requests(id)?)
+            let connected = state.store.connected_requests(id)?;
+            (
+                state.review(id)?,
+                state.store.agent_requests(id)?,
+                connected,
+            )
         };
         let workspace = &context.config.workspace;
         job.slot()
             .show(&review.commit, workspace, &job.max_build_output)?;
         self.report_own_output(job)?;
-        let prompt = review_prompt(job, &review, &requests);
+        let prompt = review_prompt(job, &review, &requests, &connected);
         let end = self.converse(context, None, &job.slot, &prompt, cost)?;
         let verdict = self.state().runs[&context.owner].verdict.clone();
         let Some(verdict) = verdict else {
@@ -1263,7 +1268,7 @@ fn failure(check: &Check, alone: bool) -> Misfit {
     }
 }
 
-fn review_prompt(job: &Job, review: &Review, requests: &[String]) -> String {
+fn review_prompt(job: &Job, review: &Review, requests: &[String], connected: &[String]) -> String {
     let assignment = &job.assignment;
     let shown = &assignment.shown;
     let mut parts = vec![format!("The task: {}", shown.title)];
@@ -1284,6 +1289,11 @@ fn review_prompt(job: &Job, review: &Review, requests: &[String]) -> String {
     parts.push(format!("The worker reports:\n\n{summary}"));
     for request in requests {
         parts.push(format!("An earlier review requested:\n\n{request}"));
+    }
+    for request in connected {
+        parts.push(format!(
+            "A connected agent (not the user) requested:\n\n{request}"
+        ));
     }
     for check in &review.checks {
         let (command, output) = (&check.command, &check.output);
@@ -1485,12 +1495,13 @@ mod tests {
             diff: "+new".into(),
             was_reviewed: false,
         };
-        let told = review_prompt(&job, &review, &[]);
+        let told = review_prompt(&job, &review, &[], &["Shorter".into()]);
         for text in [
             "the user agreed to this approach",
             "Plan B",
             "right",
             "+new",
+            "(not the user) requested:\n\nShorter",
         ] {
             assert!(told.contains(text), "{text}: {told}");
         }

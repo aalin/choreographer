@@ -124,7 +124,7 @@ mod tests {
         work.run(RunKind::Check, &outdated(conflict()));
         work.run(RunKind::Work, &TO_REVIEW);
         assert_eq!(work.last(), Some(Conflicts));
-        work.store.review(work.id, "work", None).unwrap();
+        work.store.review(work.id, "work", None, By::User).unwrap();
         work.run(RunKind::Merge, &outdated(check(false)));
         work.run(RunKind::Work, &TO_REVIEW);
         assert_eq!(work.last(), Some(FailedChecks));
@@ -140,7 +140,9 @@ mod tests {
             };
             let kept = work.store.set_compared(work.id, "work", &compared);
             assert!(kept.unwrap());
-            work.store.review(work.id, "work", Some("Shorter")).unwrap();
+            work.store
+                .review(work.id, "work", Some("Shorter"), By::User)
+                .unwrap();
             work.run(RunKind::Work, &TO_REVIEW);
             assert_eq!(work.last(), Some(expected));
         }

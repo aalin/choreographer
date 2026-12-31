@@ -1,4 +1,4 @@
-//! What connected agents recommend about a question or an approach. It settles nothing, and is
+//! What connected agents recommend about a question, an approach or finished work. It settles nothing, and is
 //! never mixed with what the worker or the planner recommends.
 
 use crate::question::{self, Answer, Part};
@@ -7,7 +7,7 @@ use serde::{Deserialize, Serialize};
 /// Characters of each text of a recommendation. The user reads it next to the question.
 pub const MAX_TEXT: usize = 2000;
 
-/// What the user should do with an approach.
+/// What the user should do with an approach or finished work.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Decision {
@@ -18,10 +18,10 @@ pub enum Decision {
 /// The call of a connected agent.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Advice {
-    /// Only for an approach.
+    /// Only for an approach or finished work.
     #[serde(default)]
     pub decision: Option<Decision>,
-    /// What has to be different in an approach.
+    /// What has to be different in it.
     #[serde(default)]
     pub changes: String,
     /// Some of the questions can be left out.
@@ -43,14 +43,27 @@ pub struct Recommendation {
     pub advice: Advice,
 }
 
+/// What a connected agent recommends about a version of finished work.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct WorkAdvice {
+    /// The version that was reviewed.
+    pub commit: String,
+    /// The work still waits for a review of this version. Otherwise the advice is outdated.
+    pub is_current: bool,
+    #[serde(flatten)]
+    pub recommendation: Recommendation,
+}
+
 impl Advice {
     /// Refuses what the user could not understand. The agent reads the error, so it says what to
-    /// do instead.
-    pub fn check(&self, is_approach: bool, parts: &[Part]) -> Result<(), String> {
+    /// do instead. `has_decision` is true for an approach and for finished work.
+    pub fn check(&self, has_decision: bool, parts: &[Part]) -> Result<(), String> {
         let has_changes = !self.changes.trim().is_empty();
-        match (is_approach, self.decision) {
+        match (has_decision, self.decision) {
             (false, None) if has_changes => {
-                return Err("`changes` is only for approaches. Use `answers`".into());
+                return Err(
+                    "`changes` is only for approaches and finished work. Use `answers`".into(),
+                );
             }
             (false, None) if self.answers.is_empty() => {
                 return Err(
@@ -61,12 +74,13 @@ impl Advice {
             }
             (false, None) => {}
             (false, Some(_)) => {
-                return Err("`decision` is only for approaches. Use `answers`".into());
+                return Err(
+                    "`decision` is only for approaches and finished work. Use `answers`".into(),
+                );
             }
             (true, None) => {
                 return Err(
-                    "say in `decision` what you recommend for this approach: \"approve\" \
-                            or \"request_changes\""
+                    "say in `decision` what you recommend: \"approve\" or \"request_changes\""
                         .into(),
                 );
             }

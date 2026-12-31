@@ -1,4 +1,4 @@
-//! Who settled each question and each approach, when and why. The functions that settle something
+//! Who settled each question, each approach and each review of finished work, when and why. The functions that settle something
 //! write this in their own transaction. The user reads the decisions of connected agents in a list.
 
 use super::{Store, StoredAssignment, asking, idea, now, question};
@@ -38,6 +38,7 @@ pub(super) enum Source {
     Approach(i64),
     Planner(i64),
     Idea(i64),
+    Review(i64),
 }
 
 impl Source {
@@ -47,6 +48,7 @@ impl Source {
             Self::Approach(id) => ("approach", id),
             Self::Planner(id) => ("planner_question", id),
             Self::Idea(id) => ("idea_question", id),
+            Self::Review(id) => ("review", id),
         }
     }
 }
@@ -341,6 +343,21 @@ impl Store {
                     Ok((subject, asking::parse(&row.get::<_, String>(2)?)))
                 })?
             }
+            Source::Review(id) => {
+                let sql = "SELECT assignment_id, work_commit, approved, comment FROM reviews
+                           WHERE id = ?1";
+                let (work, commit, is_approved, changes) = self.db.query_row(sql, [id], |row| {
+                    let work = AssignmentId(row.get(0)?);
+                    Ok((work, row.get(1)?, row.get(2)?, row.get(3)?))
+                })?;
+                let subject = Subject::FinishedWork {
+                    work: self.settled_work(work)?,
+                    commit,
+                    is_approved,
+                    changes,
+                };
+                (subject, Vec::new())
+            }
         })
     }
 
@@ -370,11 +387,12 @@ impl Store {
 }
 
 fn read_source(row: &Row<'_>) -> rusqlite::Result<Source> {
-    let kinds: [fn(i64) -> Source; 4] = [
+    let kinds: [fn(i64) -> Source; 5] = [
         Source::Worker,
         Source::Approach,
         Source::Planner,
         Source::Idea,
+        Source::Review,
     ];
     for kind in kinds {
         if let Some(id) = row.get(kind(0).column().0)? {

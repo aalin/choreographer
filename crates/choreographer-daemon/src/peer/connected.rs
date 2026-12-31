@@ -222,9 +222,13 @@ fn decision(command: &Command) -> Option<Decision<'_>> {
             let what = "cancel work without a permission";
             (what, Some("cancel_work"), Work(*assignment))
         }
-        Command::Approve { assignment, .. } => ("approve finished work", None, Work(*assignment)),
+        Command::Approve { assignment, .. } => {
+            let what = "approve finished work without a permission";
+            (what, Some("decide_work"), Work(*assignment))
+        }
         Command::RequestChanges { assignment, .. } => {
-            ("send finished work back", None, Work(*assignment))
+            let what = "send finished work back without a permission";
+            (what, Some("decide_work"), Work(*assignment))
         }
         Command::RejectWork { assignment, .. } => ("reject finished work", None, Work(*assignment)),
         Command::MessageWorker { assignment, .. } => {

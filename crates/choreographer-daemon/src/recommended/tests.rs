@@ -61,7 +61,12 @@ fn a_recommendation_leaves_the_question_open_and_a_newer_one_replaces_it() {
     let mut call = |agent: &str, advice| {
         let call = ConnectedCall::Signed {
             agent: agent.into(),
-            call: SignedCall::Recommend { asked: id, advice },
+            call: SignedCall::Recommend {
+                asked: Some(id),
+                assignment: None,
+                commit: None,
+                advice,
+            },
         };
         let path = temp.path().to_owned();
         state.execute(1, Command::Connected { path, call })

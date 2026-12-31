@@ -33,7 +33,7 @@ use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
 
 /// Increase this whenever a message changes in a way that older programs cannot read.
-pub const PROTOCOL: u32 = 54;
+pub const PROTOCOL: u32 = 55;
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Hello {
@@ -467,9 +467,17 @@ pub enum SignedCall {
     },
     /// Anything else for the agent of an idea. Needs [`Permission::MessageIdeas`].
     TellIdea { idea: IdeaId, text: String },
-    /// Something for the user to consider. It settles nothing, so it needs no permission.
+    /// Something for the user to consider. It settles nothing. Only advice about finished work
+    /// needs a permission, [`Permission::RecommendWorkDecisions`].
     Recommend {
-        asked: AskedId,
+        /// A question or an approach. Otherwise the next two name finished work.
+        #[serde(default)]
+        asked: Option<AskedId>,
+        #[serde(default)]
+        assignment: Option<AssignmentId>,
+        /// The version that was reviewed.
+        #[serde(default)]
+        commit: Option<String>,
         #[serde(flatten)]
         advice: Advice,
     },
@@ -494,8 +502,22 @@ pub enum SignedCall {
         #[serde(default)]
         answers: Vec<Answer>,
     },
+    /// Settles finished work. Needs [`Permission::ApproveWork`] or
+    /// [`Permission::RequestWorkChanges`].
+    DecideWork {
+        assignment: AssignmentId,
+        /// The version that was reviewed. Refused if there is a newer one.
+        commit: String,
+        decision: ApproachDecision,
+        /// For the user. The worker does not read it.
+        reason: String,
+        /// What the worker has to do differently. Only if changes are requested, and then required.
+        #[serde(default)]
+        changes: String,
+    },
 }
 
+/// Also for finished work.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum ApproachDecision {

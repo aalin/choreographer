@@ -1931,6 +1931,64 @@ fn a_connected_agent_requests_changes_of_an_approach_and_then_approves_it() {
 }
 
 #[test]
+fn a_connected_agent_requests_changes_of_finished_work_and_then_approves_it() {
+    let workers = Workers::with_settings("[checks]\ncommands = [\"test -e new\"]");
+    let mut client = workers.setup.open();
+    trust(&mut client, &workers);
+    let script = "echo \"$turn\" > new; submit changed Done";
+    add(&mut client, &workers, "Task", script);
+    let path = workers.setup.project();
+    let settings = path.join("choreographer.toml");
+    let text = fs::read_to_string(&settings).unwrap();
+    let asks = "[mcp]\nrequest_work_changes = true\napprove_work = true";
+    fs::write(&settings, format!("{text}\n{asks}")).unwrap();
+    for permission in [Permission::RequestWorkChanges, Permission::ApproveWork] {
+        let path = path.clone();
+        done(&mut client, Command::ConfirmPermission { path, permission });
+    }
+
+    let first = review(&mut client, &workers, 0);
+    let events = connected(&workers, "read_events", r#"{"kinds":["finished"]}"#);
+    let expected = format!("Commit: {}. Checks: 1 of 1 passed", first.commit);
+    assert!(events.contains(&expected), "{events}");
+    let decide = |commit: &str, rest: &str| {
+        let arguments = format!(r#"{{"assignment":1,"commit":"{commit}","reason":"x",{rest}}}"#);
+        connected(&workers, "decide_work", &arguments)
+    };
+    let approve = r#""decision":"approve""#;
+    let told = decide(
+        &first.commit,
+        r#""decision":"request_changes","changes":"Simpler""#,
+    );
+    assert!(told.contains(r#""isError":false"#), "{told}");
+    let mut second = None;
+    eventually("the new version waits for a review", || {
+        let assignment = first.assignment;
+        let Reply::Review(now) = client.request(Command::ReadReview { assignment }).unwrap() else {
+            return false;
+        };
+        second = Some(*now).filter(|now| now.commit != first.commit);
+        second.is_some()
+    });
+    wait(&mut client, &workers, AssignmentState::InReview);
+    let second = second.unwrap();
+    let told = decide(&first.commit, approve);
+    assert!(told.contains(r#""isError":true"#), "{told}");
+    let told = decide(&second.commit, approve);
+    assert!(told.contains(r#""isError":false"#), "{told}");
+    let done = wait(&mut client, &workers, AssignmentState::Done);
+    let decided: Vec<_> = done
+        .work_decisions
+        .iter()
+        .map(|one| one.is_approved)
+        .collect();
+    assert_eq!(decided, [false, true]);
+    let told = workers.messages().pop().unwrap();
+    assert!(told.contains("(not the user) reviewed your work"), "{told}");
+    assert!(told.contains("Simpler"), "{told}");
+}
+
+#[test]
 fn approved_work_is_merged_and_starts_what_depends_on_it() {
     let workers = Workers::with_settings("[checks]\ncommands = [\"cat new\", \"test -e other\"]");
     let mut client = workers.setup.open();

@@ -171,7 +171,7 @@ pub fn may_go_back(misfits: u32) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use super::super::{MIGRATIONS, migrate};
+    use super::super::{By, MIGRATIONS, migrate};
     use super::*;
     use choreographer_core::usage::RunKind;
     use rusqlite::Connection;
@@ -247,7 +247,7 @@ mod tests {
         assert!(store.assignment(id).unwrap().shown.problem.is_some());
 
         // The worker hears about the conflict together with the user's comment.
-        store.review(id, "work", Some("Shorter")).unwrap();
+        store.review(id, "work", Some("Shorter"), By::User).unwrap();
         let work = store.assignment(id).unwrap();
         assert!(work.outdated && work.prompt.contains("Shorter"));
         assert!(work.prompt.contains("conflict markers now: file"));
@@ -280,7 +280,7 @@ mod tests {
         let (_temp, mut store, id) = waiting();
         assert!(!store.misfit(id, "other", &conflict()).unwrap());
         assert!(!store.already_merged(id, "other").unwrap());
-        store.review(id, "work", None).unwrap();
+        store.review(id, "work", None, By::User).unwrap();
         assert!(!store.misfit(id, "work", &conflict()).unwrap());
         assert!(!store.already_merged(id, "work").unwrap());
         assert_eq!(state(&store, id), AssignmentState::Approved);
@@ -295,7 +295,7 @@ mod tests {
             let (_temp, mut store, id) = waiting();
             let run = store.start_run(id, RunKind::Check).unwrap();
             assert_eq!(state(&store, id), AssignmentState::InReview);
-            store.review(id, "work", decision).unwrap();
+            store.review(id, "work", decision, By::User).unwrap();
             store.end_run(run, &RunEnd::StillFits, None, None).unwrap();
             assert_eq!(state(&store, id), expected);
         }

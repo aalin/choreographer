@@ -1,4 +1,4 @@
-//! Who settled a question or an approach. This is about single answers. The decisions of an idea,
+//! Who settled a question, an approach or finished work. This is about single answers. The decisions of an idea,
 //! which can follow from them, are in `idea.rs`.
 
 use crate::asked::AskedId;
@@ -63,7 +63,7 @@ pub struct Settled {
     pub subject: Subject,
     /// What was asked. Empty for an approach without questions.
     pub parts: Vec<Part>,
-    /// Some can be missing if changes of an approach were requested.
+    /// Some can be missing if changes of an approach were requested. Finished work has none.
     pub answers: Vec<Answer>,
     /// Why it was decided like this. Only connected agents have to say it.
     pub reason: String,
@@ -107,12 +107,22 @@ pub enum Subject {
         title: String,
         question: QuestionId,
     },
+    FinishedWork {
+        work: Work,
+        /// The version that was reviewed.
+        commit: String,
+        /// Otherwise changes were requested.
+        is_approved: bool,
+        /// What the worker has to change. Empty if it was approved.
+        changes: String,
+    },
 }
 
 impl Subject {
-    /// How connected agents name it.
-    pub fn asked(&self) -> AskedId {
-        match self {
+    /// How connected agents name it. Nothing for finished work, which they name with its
+    /// assignment and commit.
+    pub fn asked(&self) -> Option<AskedId> {
+        Some(match self {
             Self::WorkerQuestion { question, .. } => AskedId::Worker(*question),
             Self::PlannerQuestion { question } => AskedId::Planner(*question),
             Self::IdeaQuestion { question, .. } => AskedId::Idea(*question),
@@ -120,7 +130,8 @@ impl Subject {
                 assignment: work.assignment,
                 version: *version,
             },
-        }
+            Self::FinishedWork { .. } => return None,
+        })
     }
 }
 
@@ -143,6 +154,21 @@ pub struct Answered {
     /// Without the options. Markdown, like the next one.
     pub question: String,
     pub answer: String,
+    pub reason: String,
+}
+
+/// What a connected agent decided about finished work, as the work shows it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct WorkDecision {
+    pub by: SettledBy,
+    /// Milliseconds since the Unix epoch.
+    pub at: i64,
+    /// The version that was reviewed. The work can have a newer one now.
+    pub commit: String,
+    /// Otherwise changes were requested.
+    pub is_approved: bool,
+    /// What the worker has to change. Markdown, like the next one. Empty if it was approved.
+    pub changes: String,
     pub reason: String,
 }
 

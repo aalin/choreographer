@@ -30,6 +30,7 @@ mod reading;
 mod recommended;
 pub mod repository;
 mod reuse;
+mod reviewing;
 mod runs;
 mod seen;
 pub mod server;

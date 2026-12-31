@@ -71,8 +71,35 @@ impl State {
             SignedCall::TellIdea { idea, text } => {
                 self.advise_idea(project, &name, idea, None, &text)
             }
-            SignedCall::Recommend { asked, advice } => {
-                self.recommend(project, &name, asked, advice)
+            SignedCall::Recommend {
+                asked: Some(asked),
+                assignment: None,
+                commit: None,
+                advice,
+            } => self.recommend(project, &name, asked, advice),
+            SignedCall::Recommend {
+                asked: None,
+                assignment: Some(id),
+                commit: Some(commit),
+                advice,
+            } => self.recommend_for_work(project, &name, id, &commit, advice),
+            SignedCall::Recommend { .. } => Err(Error(
+                "nothing was recommended: name either a question or an approach in `asked`, or \
+                 finished work with both `assignment` and `commit`"
+                    .into(),
+            )),
+            SignedCall::DecideWork {
+                assignment,
+                commit,
+                decision,
+                reason,
+                changes,
+            } => {
+                let by = Signature {
+                    name: &name,
+                    reason: &reason,
+                };
+                self.decide_work_as_connected(project, by, assignment, &commit, decision, &changes)
             }
             SignedCall::AnswerQuestion {
                 question,
@@ -272,8 +299,9 @@ fn instead_for_connected(work: &Assignment, report: Option<&WorkerCall>) -> Opti
                           use recommend to say what you would answer. read_questions shows the \
                           question and who has it";
     const REVIEW: &str = "nothing was sent, because the worker has handed in this work. The review \
-                          decides whether it goes back to the worker. Tell the user what you would \
-                          change. read_changes shows the work";
+                          decides whether it goes back to the worker. With the permission of the \
+                          user, decide_work requests changes. Otherwise use recommend, or tell the \
+                          user what you would change. read_changes shows the work";
     match work.state {
         AssignmentState::NeedsInput if work.waiting_approach().is_some() => Some(APPROACH),
         AssignmentState::NeedsInput => Some(ANSWER),

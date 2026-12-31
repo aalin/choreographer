@@ -3324,6 +3324,8 @@ pub mod tests {
             approach: None,
             pause: None,
             answered: Vec::new(),
+            work_advice: Vec::new(),
+            work_decisions: Vec::new(),
             messages: Vec::new(),
         }
     }

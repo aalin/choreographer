@@ -21,7 +21,7 @@ const WIDTH: u16 = 76;
 /// The column for the longest state.
 const STATE: usize = 19;
 /// The lines below the list, so that the window keeps its size while the user moves.
-const BELOW: usize = 4;
+const BELOW: usize = 5;
 
 const ABOUT: &str = "What your own Claude Code or Codex sessions may do in this project. A \
     permission counts for every connected agent, because their names cannot be verified.";
@@ -110,6 +110,18 @@ fn explanation(permission: Permission) -> &'static str {
         Permission::RetryAndCancelWork => {
             "Let failed work go on, which costs tokens, and give up work, which also removes the \
              specification of its task."
+        }
+        Permission::RecommendWorkDecisions => {
+            "Tell you whether it would approve finished work or ask for changes. You decide."
+        }
+        Permission::RequestWorkChanges => {
+            "Ask the worker for changes of finished work, which costs tokens. After a few times in a \
+             row, only you can send it back."
+        }
+        Permission::ApproveWork => {
+            "Approve work in your place, which is then merged. All checks must have passed, and \
+             work that [review] reserves for you stays with you. If you loosen those rules or \
+             change checks, you confirm this again."
         }
     }
 }

@@ -2,7 +2,7 @@ use super::*;
 use crate::config::PROJECT_FILE;
 use crate::repository::tests::run_git;
 use crate::server::tests::{connect, state};
-use crate::store::{Compared, Owner, StoredAssignment};
+use crate::store::{By, Compared, Owner, StoredAssignment};
 use choreographer_client::Paths;
 use choreographer_core::assignment::{
     AssignmentId, AssignmentState, Found, Misfit, Outcome, RunEnd,
@@ -99,7 +99,10 @@ impl Project {
     fn approve(&self) {
         let commit = self.work().commit.unwrap();
         let mut state = self.server.state();
-        state.store.review(self.id, &commit, None).unwrap();
+        state
+            .store
+            .review(self.id, &commit, None, By::User)
+            .unwrap();
     }
 
     fn job(&self, slot: Option<usize>) -> Job {
@@ -231,7 +234,7 @@ fn work_that_is_handed_in_is_combined_without_its_worker() {
         // As if the worker had just done it.
         state
             .store
-            .review(project.id, &commit, Some("More"))
+            .review(project.id, &commit, Some("More"), By::User)
             .unwrap();
         drop(state);
         let branch = worktree::work_branch(project.id);

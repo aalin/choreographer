@@ -139,6 +139,8 @@ pub mod tests {
             pause: None,
             messages: Vec::new(),
             answered: Vec::new(),
+            work_advice: Vec::new(),
+            work_decisions: Vec::new(),
         }
     }
 

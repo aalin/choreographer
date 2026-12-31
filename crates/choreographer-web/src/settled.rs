@@ -193,9 +193,9 @@ pub fn list(page: &SettledPage) -> ToPage {
 
 fn entry(one: &Settled) -> Decision {
     let (tasks, about) = match &one.subject {
-        Subject::WorkerQuestion { work, .. } | Subject::Approach { work, .. } => {
-            (work.tasks.clone(), work.title.clone())
-        }
+        Subject::WorkerQuestion { work, .. }
+        | Subject::Approach { work, .. }
+        | Subject::FinishedWork { work, .. } => (work.tasks.clone(), work.title.clone()),
         Subject::PlannerQuestion { .. } => (Vec::new(), "Question of the planner".into()),
         Subject::IdeaQuestion { title, .. } => (Vec::new(), format!("Idea: {title}")),
     };
@@ -215,6 +215,17 @@ fn entry(one: &Settled) -> Decision {
                 false => "Asked for changes of the approach",
             };
             (Some(format!("{what}, version {version}")), &**comment)
+        }
+        Subject::FinishedWork {
+            is_approved,
+            changes,
+            ..
+        } => {
+            let what = match is_approved {
+                true => "Approved the finished work",
+                false => "Asked for changes of the finished work",
+            };
+            (Some(what.into()), &**changes)
         }
         _ => (None, ""),
     };

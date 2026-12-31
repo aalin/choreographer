@@ -6,10 +6,12 @@ use super::overview::cannot_start;
 use super::{TITLE, short};
 use crate::planner::date;
 use crate::server::{Server, State};
-use crate::store::{Asked, AskedFilter, DraftChange, EventFilter, Happened, StoredProject};
+use crate::store::{
+    Asked, AskedFilter, DraftChange, EventFilter, Happened, StoredAssignment, StoredProject,
+};
 use crate::{Error, Result, text};
 use choreographer_core::asked::{AskedId, Origin, StateFilter};
-use choreographer_core::assignment::{Assignment, AssignmentId};
+use choreographer_core::assignment::{Assignment, AssignmentId, AssignmentState};
 use choreographer_core::events::{Cursor, EventKind, MAX_WAIT, WAIT};
 use choreographer_core::known::Known;
 use choreographer_core::protocol::{Reply, ServerMessage, WaitCall};
@@ -166,14 +168,19 @@ impl State {
         let plan = self.plan(project.id)?;
         if events.iter().any(|event| event.assignment.is_some()) {
             let all = self.store.assignments(project.id)?;
-            assignments.extend(all.into_iter().map(|work| work.shown));
+            assignments.extend(all);
         }
+        let reviews: HashMap<_, _> = (assignments.iter())
+            .filter_map(|work| Some((work.shown.id, for_review(work)?)))
+            .collect();
+        let assignments: Vec<_> = assignments.into_iter().map(|work| work.shown).collect();
         let known = Known {
             project: Some(&view),
             plan: &plan,
             assignments: &assignments,
         };
         let mut lines = Vec::new();
+        let mut has_review = false;
         for event in events {
             if let Some(draft) = event.draft {
                 lines.push(self.draft_line(project, event, draft)?);
@@ -183,13 +190,29 @@ impl State {
             let name = work.map(|id| self.store.settled_work(id)).transpose()?;
             let name = name.map(|work| name_of(&work));
             let asked = event.asked.and_then(|id| asked.get(&id));
-            lines.push(line(event, name, asked, known));
+            let mut line = line(event, name, asked, known);
+            if event.kind == EventKind::Finished
+                && let Some(review) = work.and_then(|id| reviews.get(&id))
+            {
+                line += review;
+                has_review = true;
+            }
+            lines.push(line);
         }
         if !lines.is_empty() {
             parts.push(lines.join("\n"));
         }
         if events.iter().any(|event| event.draft.is_some()) {
             parts.push("To go on with a draft, read it with read_idea.".into());
+        }
+        if has_review {
+            parts.push(
+                "To review finished work, read its task with read_task, and then use read_changes, \
+                 read_files and read_checks. With the permission of the user, decide_work approves \
+                 this commit or requests changes, and recommend tells the user what you would \
+                 decide."
+                    .into(),
+            );
         }
         let next = cursor(project, last);
         parts.push(match has_more {
@@ -270,6 +293,24 @@ fn line(event: &Happened, name: Option<String>, asked: Option<&Asked>, known: Kn
         text += &format!(". Now: {now}");
     }
     text
+}
+
+/// The version of work that waits for a review, with its checks.
+fn for_review(work: &StoredAssignment) -> Option<String> {
+    let commit = work.commit.as_ref();
+    let commit = commit.filter(|_| work.shown.state == AssignmentState::InReview)?;
+    let passed = work.checks.iter().filter(|check| check.passed).count();
+    let checks = match work.checks.len() {
+        0 => "No checks ran".into(),
+        all => format!("Checks: {passed} of {all} passed"),
+    };
+    let compared = work.compared.as_ref();
+    let misfit = compared.and_then(|compared| compared.misfit());
+    let misfit = misfit.map(|misfit| format!(" It does not fit the merged work: {misfit}."));
+    Some(format!(
+        ". Commit: {commit}. {checks}.{}",
+        misfit.unwrap_or_default()
+    ))
 }
 
 fn origin(id: AskedId) -> &'static str {

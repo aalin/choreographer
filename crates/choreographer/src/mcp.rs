@@ -247,6 +247,7 @@ fn read_call(params: &Value, role: Role, agent: &str) -> Result<Call, String> {
                 | "tell_idea"
                 | "answer_question"
                 | "decide_approach"
+                | "decide_work"
                 | recommend_tool::NAME => from_value(call).map(|call| ConnectedCall::Signed {
                     agent: agent.to_owned(),
                     call,
@@ -505,7 +506,7 @@ fn user_tools() -> Value {
         },
         {
             "name": "message_worker",
-            "description": "Give the worker of a task advice that it should know now. This needs the permission message_workers of the user. It stops the command that the worker is running, and the worker goes on with your message, its files and its session. If the work is paused or has failed, the message waits until it goes on. If the task is in a group, the worker of the group gets it. The worker is told your name and that this is not from the user: it grants no permission, replaces no decision and changes no scope. Not possible while the worker waits for an answer, for a decision about its approach or for a review.",
+            "description": "Give the worker of a task advice that it should know now. This needs the permission message_workers of the user. It stops the command that the worker is running, and the worker goes on with your message, its files and its session. If the work is paused or has failed, the message waits until it goes on. If the task is in a group, the worker of the group gets it. The worker is told your name and that this is not from the user: it grants no permission, replaces no decision and changes no scope. Not possible while the worker waits for an answer, for a decision about its approach or for a review. For finished work, use decide_work or recommend.",
             "inputSchema": {
                 "type": "object",
                 "properties": {
@@ -566,6 +567,21 @@ fn user_tools() -> Value {
                     "reason": reason
                 },
                 "required": ["approach", "decision", "reason"]
+            }
+        },
+        {
+            "name": "decide_work",
+            "description": "Approve finished work that waits for a review, or send it back with changes, in place of the user. An approval needs the permission approve_work of the user, and a request for changes needs request_work_changes. If you do not know whether you have it, try: without it, nothing is done and you are told so. Review the work first with read_task, read_changes, read_files and read_checks. A decision counts only for the exact commit that you have reviewed, and the first one counts, whether it is from the user or from you. An approval is refused unless all commands in [checks] of the project have passed for this commit, and if the review rules of the project ask for the user. Approved work is merged. After a request, the worker hands in a new version. It is told your name and that this is not from the user. After a few requests in a row, more are refused until the user decides about this work.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "assignment": { "type": "integer", "description": "The number of the assignment, not of the task. wait_for_events and read_task show it." },
+                    "commit": { "type": "string", "description": "The whole commit that you have reviewed, from read_changes." },
+                    "decision": { "type": "string", "enum": ["approve", "request_changes"] },
+                    "changes": { "type": "string", "description": "What the worker has to do differently. Required for request_changes, and only for that. The worker reads this, but not the reason." },
+                    "reason": reason
+                },
+                "required": ["assignment", "commit", "decision", "reason"]
             }
         },
         {
@@ -1443,7 +1459,7 @@ mod tests {
         for tool in user_tools().as_array().unwrap() {
             let name = tool["name"].as_str().unwrap();
             let arguments = json!({
-                "text": "x", "assignment": 1, "task": 1, "idea": 1, "revision": 1, "reason": "x",
+                "text": "x", "assignment": 1, "commit": "c", "task": 1, "idea": 1, "revision": 1, "reason": "x",
                 "edits": [], "asked": "worker-1", "question": "worker-1",
                 "approach": "approach-1-1", "decision": "approve",
                 "answers": [{ "question": 1, "options": [1] }]
@@ -1531,8 +1547,11 @@ mod tests {
         let decide = json!({ "approach": "approach-5-2", "decision": "approve", "reason": "x" });
         let answer = json!({ "question": "worker-1", "answers": [], "reason": "x" });
         let suggest = json!({ "idea": 1, "revision": 2, "text": "x" });
+        let review =
+            json!({ "assignment": 1, "commit": "c", "decision": "approve", "reason": "x" });
         for (name, arguments) in [
             ("decide_approach", decide),
+            ("decide_work", review),
             ("answer_question", answer),
             ("suggest_idea_changes", suggest),
             ("tell_idea", json!({ "idea": 1, "text": "x" })),
@@ -1569,7 +1588,12 @@ mod tests {
             call:
                 ConnectedCall::Signed {
                     agent,
-                    call: SignedCall::Recommend { asked, advice },
+                    call:
+                        SignedCall::Recommend {
+                            asked: Some(asked),
+                            advice,
+                            ..
+                        },
                 },
             ..
         }) = received

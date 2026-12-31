@@ -280,3 +280,35 @@ fn nothing_is_claimed_about_answers_from_before() {
     let page = store.settled_by_connected(project, None).unwrap();
     assert_eq!(page, SettledPage::default());
 }
+
+#[test]
+fn a_migration_keeps_reviews_and_decisions() {
+    let last = MIGRATIONS.len() - 1;
+    let mut db = Connection::open_in_memory().unwrap();
+    migrate(&mut db, &MIGRATIONS[..last]).unwrap();
+    db.execute_batch(
+        r#"INSERT INTO projects (id, path, created_at) VALUES (1, '/a', 0);
+         INSERT INTO assignments (id, project_id, state, prompt, created_at)
+             VALUES (1, 1, 'in_review', '', 0);
+         INSERT INTO tasks (id, project_id, title, description, assignment_id, created_at)
+             VALUES (1, 1, 'Task', '', 1, 0);
+         INSERT INTO questions (id, assignment_id, question, options, answer, asked_at)
+             VALUES (1, 1, 'Before?', '[]', 'yes', 0);
+         INSERT INTO reviews (assignment_id, work_commit, reviewer, approved, comment, created_at)
+             VALUES (1, 'one', 'user', 0, 'Shorter', 0), (1, 'two', 'agent', 0, 'Longer', 0);
+         INSERT INTO settled (id, project_id, worker_question, decided_by, agent, reason, chosen,
+             settled_at, is_read) VALUES (7, 1, 1, 'connected', 'Codex', 'Faster', '[]', 5, 1);"#,
+    )
+    .unwrap();
+    migrate(&mut db, MIGRATIONS).unwrap();
+    let store = Store::with(db);
+    let id = AssignmentId(1);
+    assert_eq!(store.last_reviewed(id).unwrap().as_deref(), Some("one"));
+    assert_eq!(store.agent_requests(id).unwrap(), ["Longer"]);
+    let page = store.settled_by_connected(ProjectId(1), None).unwrap();
+    let [kept] = &page.entries[..] else {
+        panic!("{page:?}");
+    };
+    assert_eq!((kept.id, kept.at, kept.is_read), (SettledId(7), 5, true));
+    assert_eq!(kept.reason, "Faster");
+}

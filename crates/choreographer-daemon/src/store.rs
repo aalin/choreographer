@@ -21,6 +21,7 @@ mod progress;
 mod question;
 mod reason;
 mod recommended;
+mod reviewed;
 mod search;
 pub(crate) mod seen;
 mod settled;
@@ -449,6 +450,7 @@ const MIGRATIONS: &[&str] = &[
     include_str!("store/drafts.sql"),
     include_str!("store/recommended.sql"),
     include_str!("store/idea_feedback.sql"),
+    include_str!("store/reviewed.sql"),
 ];
 
 const ALREADY_ANSWERED: &str = "this question was already answered";
@@ -520,7 +522,8 @@ pub struct StoredAssignment {
     pub outdated: bool,
     /// What is known about the work together with the integration branch, if that has moved.
     pub compared: Option<Compared>,
-    /// How often the work did not fit since the user's last decision about it.
+    /// How often the work did not fit since the user's last decision about it. Those of connected
+    /// agents do not start it again.
     pub misfits: u32,
     /// What the user approved, if the work had to be adapted since.
     pub approval: Option<Approval>,
@@ -689,6 +692,7 @@ impl Store {
         self.read_messages(&mut found)?;
         self.read_answered(&mut found)?;
         self.read_recommended_for(&mut found)?;
+        self.read_reviewed(&mut found)?;
         Ok(found)
     }
 
@@ -708,6 +712,7 @@ impl Store {
             self.read_messages(assignment)?;
             self.read_answered(assignment)?;
             self.read_recommended_for(assignment)?;
+            self.read_reviewed(assignment)?;
         }
         Ok(assignments)
     }
@@ -824,20 +829,34 @@ impl Store {
         Ok(())
     }
 
-    /// Records the user's decision about finished work. It only counts for the commit that the
-    /// user saw. With `changes`, the work goes back to the worker.
-    pub fn review(&mut self, id: AssignmentId, commit: &str, changes: Option<&str>) -> Result<()> {
-        let compared = self.assignment(id)?.compared;
+    /// Records a decision of the user or of a connected agent about finished work. It only counts
+    /// for the commit that they saw. With `changes`, the work goes back to the worker.
+    pub fn review(
+        &mut self,
+        id: AssignmentId,
+        commit: &str,
+        changes: Option<&str>,
+        by: By<'_>,
+    ) -> Result<()> {
+        let settling = Settling::new(by, &[])?;
+        let changes = changes.map(|changes| settling.clean(changes));
+        let changes = changes.as_deref();
+        let (reviewer, agent) = match &settling.by {
+            SettledBy::Connected { .. } => ("connected", Some(&settling.by)),
+            SettledBy::User | SettledBy::Planner => ("user", None),
+        };
+        let work = self.assignment(id)?;
+        let (project, compared) = (work.project, work.compared);
         let misfit = compared.as_ref().and_then(Compared::misfit);
         let transaction = self.db.transaction()?;
         let (state, prompt) = match (changes, misfit) {
             (None, _) => ("approved", None),
-            (Some(comment), None) => ("queued", Some(changes_prompt(comment))),
+            (Some(comment), None) => ("queued", Some(changes_prompt(comment, agent))),
             // The worker gets the work on top of what it does not fit.
             (Some(comment), Some(misfit)) => {
                 let misfit = misfit.prompt(Found::BeforeApproval);
                 let note = compared.as_ref().and_then(|known| known.note.as_deref());
-                let mut prompt = format!("{}\n\n{misfit}", changes_prompt(comment));
+                let mut prompt = format!("{}\n\n{misfit}", changes_prompt(comment, agent));
                 if let Some(note) = note {
                     prompt += &format!("\n\n{note}");
                 }
@@ -847,7 +866,8 @@ impl Store {
         let goes_back = changes.is_some();
         let changed = transaction.execute(
             "UPDATE assignments SET state = ?3, prompt = coalesce(?4, prompt), problem = NULL,
-                 reminded = 0, crashes = 0, misfits = 0, outdated = outdated OR ?5,
+                 reminded = 0, crashes = 0, misfits = CASE WHEN ?7 THEN misfits ELSE 0 END,
+                 outdated = outdated OR ?5,
                  compared = CASE WHEN ?6 THEN NULL ELSE compared END, approval = NULL
              WHERE id = ?1 AND state = 'in_review' AND work_commit = ?2",
             params![
@@ -856,7 +876,8 @@ impl Store {
                 state,
                 prompt,
                 goes_back && misfit.is_some(),
-                goes_back
+                goes_back,
+                agent.is_some()
             ],
         )?;
         if changed == 0 {
@@ -868,15 +889,18 @@ impl Store {
         }
         transaction.execute(
             "INSERT INTO reviews (assignment_id, work_commit, reviewer, approved, comment,
-                 created_at) VALUES (?1, ?2, 'user', ?3, ?4, ?5)",
+                 created_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
             params![
                 id.0,
                 commit,
+                reviewer,
                 changes.is_none(),
                 changes.unwrap_or(""),
                 now()
             ],
         )?;
+        let source = Source::Review(transaction.last_insert_rowid());
+        settling.record(&transaction, project, source)?;
         transaction.commit()?;
         Ok(())
     }
@@ -1320,6 +1344,8 @@ fn read_assignment(row: &Row<'_>) -> rusqlite::Result<StoredAssignment> {
             // They come from other tables.
             messages: Vec::new(),
             answered: Vec::new(),
+            work_advice: Vec::new(),
+            work_decisions: Vec::new(),
         },
         tasks: vec![task],
         compared,

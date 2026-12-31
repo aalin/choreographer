@@ -207,7 +207,12 @@ fn for_other_changes(work: &StoredAssignment, requests: &[String]) -> Option<Str
     parts.extend(summary(work));
     let earlier = requests.iter();
     // The newest one can be what has to be done now.
-    let earlier = earlier.filter(|request| !work.prompt.contains(&changes(request)));
+    let decided = work.shown.work_decisions.last().map(|one| &one.by);
+    let is_new = |request: &str| {
+        let mut told = [None, decided].into_iter();
+        told.any(|by| work.prompt.contains(&changes(request, by)))
+    };
+    let earlier = earlier.filter(|request| !is_new(request));
     parts.extend(earlier.map(|request| earlier_request(request)));
     parts.push(commands(commit, work.outdated));
     parts.push(
@@ -286,7 +291,9 @@ mod tests {
             };
             store.end_run(run, end, Some(&call), None).unwrap();
             if commit == "one" {
-                store.review(id, "one", Some("Use fewer words")).unwrap();
+                store
+                    .review(id, "one", Some("Use fewer words"), By::User)
+                    .unwrap();
             }
         };
         hand_in("one", &RunEnd::ForReview { by_agent: false }, None);
@@ -433,7 +440,10 @@ mod tests {
 
         // The agent of the task makes requested changes.
         resolved(&mut state, &job, None);
-        state.store.review(id, "three", Some("Use tabs")).unwrap();
+        state
+            .store
+            .review(id, "three", Some("Use tabs"), By::User)
+            .unwrap();
         let job = start(&mut state, id);
         assert_eq!(used(&job), ("opus", None, Some(BACK)));
         let stored = state.store.assignment(id).unwrap();

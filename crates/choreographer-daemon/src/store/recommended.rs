@@ -1,4 +1,4 @@
-//! What connected agents recommend about questions and approaches. See `recommended.rs` in the core.
+//! What connected agents recommend. See `recommended.rs` in the core.
 
 use super::{Store, StoredAssignment, now};
 use crate::Result;
@@ -6,7 +6,7 @@ use choreographer_core::asked::AskedId;
 use choreographer_core::assignment::Question;
 use choreographer_core::question::QuestionId;
 use choreographer_core::recommended::{Advice, Decision, Recommendation};
-use rusqlite::params;
+use rusqlite::{Row, params};
 
 const APPROVE: &str = "approve";
 const REQUEST_CHANGES: &str = "request_changes";
@@ -15,6 +15,15 @@ impl Store {
     /// Keeps a recommendation, which must be clean and checked. It replaces the earlier one of an
     /// agent with the same name.
     pub fn recommend(&mut self, asked: AskedId, agent: &str, advice: &Advice) -> Result<()> {
+        self.keep_recommendation(&asked.to_string(), agent, advice)
+    }
+
+    pub(super) fn keep_recommendation(
+        &mut self,
+        about: &str,
+        agent: &str,
+        advice: &Advice,
+    ) -> Result<()> {
         let decision = advice.decision.map(|decision| match decision {
             Decision::Approve => APPROVE,
             Decision::RequestChanges => REQUEST_CHANGES,
@@ -25,7 +34,7 @@ impl Store {
                  (asked, agent, decision, changes, answers, reason, recommended_at)
              VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
             params![
-                asked.to_string(),
+                about,
                 agent,
                 decision,
                 advice.changes,
@@ -41,23 +50,7 @@ impl Store {
     pub(super) fn recommendations(&self, asked: AskedId) -> Result<Vec<Recommendation>> {
         let sql = "SELECT * FROM recommendations WHERE asked = ?1 ORDER BY id";
         let mut query = self.db.prepare_cached(sql)?;
-        let rows = query.query_map([asked.to_string()], |row| {
-            let decision: Option<String> = row.get("decision")?;
-            let answers: String = row.get("answers")?;
-            Ok(Recommendation {
-                agent: row.get("agent")?,
-                at: row.get("recommended_at")?,
-                advice: Advice {
-                    decision: decision.map(|decision| match &*decision {
-                        APPROVE => Decision::Approve,
-                        _ => Decision::RequestChanges,
-                    }),
-                    changes: row.get("changes")?,
-                    answers: serde_json::from_str(&answers).unwrap_or_default(),
-                    reason: row.get("reason")?,
-                },
-            })
-        })?;
+        let rows = query.query_map([asked.to_string()], read_recommendation)?;
         Ok(rows.collect::<rusqlite::Result<_>>()?)
     }
 
@@ -86,4 +79,22 @@ impl Store {
         }
         Ok(())
     }
+}
+
+pub(super) fn read_recommendation(row: &Row<'_>) -> rusqlite::Result<Recommendation> {
+    let decision: Option<String> = row.get("decision")?;
+    let answers: String = row.get("answers")?;
+    Ok(Recommendation {
+        agent: row.get("agent")?,
+        at: row.get("recommended_at")?,
+        advice: Advice {
+            decision: decision.map(|decision| match &*decision {
+                APPROVE => Decision::Approve,
+                _ => Decision::RequestChanges,
+            }),
+            changes: row.get("changes")?,
+            answers: serde_json::from_str(&answers).unwrap_or_default(),
+            reason: row.get("reason")?,
+        },
+    })
 }

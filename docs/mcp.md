@@ -26,7 +26,7 @@ An agent can follow a project while you do something else. It waits for a questi
 
 Start Claude Code or Codex in the project, and write for example:
 
-> Supervise this project with the tools of choreographer until all work that runs now is finished. Begin with everything that waits already, and then wait for events and look at each new one. Read a question, its task and the code before you decide. Answer questions with `answer_question` and decide about approaches with `decide_approach`. If you are told that a permission is missing, use `recommend` instead. Leave plan changes and finished work to me. At the end, say what you decided and what waits for me.
+> Supervise this project with the tools of choreographer until all work that runs now is finished. Begin with everything that waits already, and then wait for events and look at each new one. Read a question, its task and the code before you decide. Answer questions with `answer_question` and decide about approaches with `decide_approach`. Review finished work with `read_task`, `read_changes`, `read_files` and `read_checks`, and then use `decide_work`. If you are told that a permission is missing, use `recommend` instead. Leave plan changes to me. At the end, say what you decided and what waits for me.
 
 Say when it should stop, and what you want to decide yourself. An agent cannot see which permissions it has. So do not write “if you have my permission”: Codex then only recommended in our try, although it had one.
 
@@ -42,11 +42,13 @@ Keep the project open in the TUI or the web app. A waiting agent does not do tha
 | Recommend an answer, and you decide | `recommend` | none |
 | Answer a question | `answer_question` | `answer_worker_questions`, `answer_planner_questions` or `answer_idea_questions` |
 | Decide about an approach | `decide_approach` | `approve_approaches` |
+| Recommend a decision about finished work | `recommend` | `recommend_work_decisions` |
+| Send finished work back, or approve it | `decide_work` | `request_work_changes`, `approve_work` |
 | Give a worker advice | `message_worker` | `message_workers` |
 | Continue failed work, or give work up | `retry_work`, `cancel_work` | `retry_and_cancel_work` |
 | Wait again, with the cursor of the last answer. What has happened since then is returned at once | `wait_for_events` | none |
 
-You review finished work and accept plan changes yourself. In our try, both agents retried failed work without being asked, which costs tokens. So `retry_work` and `cancel_work` need a permission. If you give it, write when the agent should use them.
+You accept plan changes yourself, and you review finished work unless you permit the agent to do it. In our try, both agents retried failed work without being asked, which costs tokens. So `retry_work` and `cancel_work` need a permission. If you give it, write when the agent should use them.
 
 ### Permissions
 
@@ -117,6 +119,7 @@ All tools use the project in the current directory, unless the agent passes anot
 | `suggest_idea_changes`, `tell_idea` | Give the agent of an idea feedback on its draft, or write to it. Need the permission `message_ideas`, see below |
 | `answer_question` | Answers a question of a worker, the planner or an idea in your place. Needs a permission for each of the three, see below |
 | `decide_approach` | Approves the approach of a worker, or requests changes. Needs the permission `approve_approaches`, see below |
+| `decide_work` | Approves finished work, or sends it back with changes. Needs the permission `approve_work` or `request_work_changes`, see [Reviewing finished work](#reviewing-finished-work) |
 | `pause_project` | Starts nothing new. Current runs finish |
 | `resume_project` | Allows new work after a pause or a stop |
 | `stop_project` | Ends the running processes and keeps their work. The project starts again when you open it or it is resumed |
@@ -157,12 +160,13 @@ The answer also says when nothing new starts after a decision, because the proje
 
 ### Recommendations
 
-`recommend` tells you what a connected agent would answer or decide. It needs no permission, because it settles nothing: the question stays open, nobody is woken and no work starts. It also works while the planner still has a worker's question. It takes:
+`recommend` tells you what a connected agent would answer or decide. For questions and approaches it needs no permission, because it settles nothing: the question stays open, nobody is woken and no work starts. It also works while the planner still has a worker's question. It takes:
 
 - `asked`: the identifier from `read_questions`, such as `worker-12` or `approach-5-2`.
+- `assignment` and `commit`: instead of `asked` for finished work, see [Reviewing finished work](#reviewing-finished-work).
 - `reason`: why. It is required.
 - `answers`: for one or several of the questions, the numbers of `options`, or `own` words. A question of a worker, the planner or an idea needs at least one. For an approach, they are optional.
-- `decision`: only for an approach, and required there: `approve`, or `request_changes` with what should be different in `changes`.
+- `decision`: only for an approach or finished work, and required there: `approve`, or `request_changes` with what should be different in `changes`.
 
 You see it in the TUI next to the question or above the approach, marked with `☆` and the name of the agent, such as “Codex, a connected agent, recommends”. `★` marks what the worker or the planner recommends. A recommendation that arrives while you answer changes nothing that you have chosen or written.
 
@@ -207,7 +211,7 @@ An event has a time, a kind, its task and assignment if it has any, and how that
 | `approach` | A version of an approach waits for a decision |
 | `passed_on` | The planner left a worker's question to you |
 | `settled` | A question or an approach does not wait any more: it was decided, dismissed or withdrawn, or its work or idea ended |
-| `finished` | Work is complete. This comes again if the work changes afterwards, or could not be merged and waits for you |
+| `finished` | Work is complete. This comes again if the work changes afterwards, or could not be merged and waits for you. While it waits for a review, the event has the commit and how many checks passed |
 | `merged` | The work is in the integration branch |
 | `failed` | The work has failed |
 | `draft` | An idea has a new draft, or its draft was removed. The event has the idea, its title and the revision. Putting a draft into the plan is no such event |
@@ -262,13 +266,49 @@ For both tools:
 - **Those who asked are told** that the decision is from this agent and not from you. They do not read the `reason`, which is for your list of decisions. So `changes` or a `comment` must have all that they need.
 - **The work goes on as after your decision.** The answer says if nothing can start now, because the project is not open, or is paused or stopped.
 
+### Reviewing finished work
+
+A connected agent can review finished work instead of you, as far as you permit it. The three permissions are independent, and you confirm each with `E` in the TUI:
+
+| Permission | Allows |
+|---|---|
+| `recommend_work_decisions` | `recommend` for finished work. You decide |
+| `request_work_changes` | `decide_work` with `request_changes`: the work goes back to its worker |
+| `approve_work` | `decide_work` with `approve`: the work is merged as after your approval |
+
+`decide_work` takes:
+
+- `assignment`: the number of the assignment.
+- `commit`: the whole commit that the agent has reviewed. `read_changes` and the event `finished` show it. If the work has a newer version, the decision is refused.
+- `decision`: `approve` or `request_changes`.
+- `changes`: what the worker has to do differently. Required for `request_changes`, and only for that.
+- `reason`: why, for your list of decisions. The worker does not read it.
+
+An agent may approve all work that waits for you, also if its task was not marked for a review by an agent. An approval is refused with the reason unless all of this is true:
+
+- The commit is the version that waits for the review now.
+- The project has commands in `[checks]`, and all of them passed for this version. A command that you added later did not run for it, so you decide then.
+- No conflict and no failed check is known together with the work that was merged since.
+- `always_human` and `human_paths` in `[review]` do not ask for you.
+
+More about these decisions:
+
+- **The first decision counts**, whether it is yours or an agent's, as for approaches.
+- **The worker is told** that the changes are from this agent and not from you.
+- **After 3 requests in a row for the same work**, connected agents cannot send it back again until you decide about it. All agents count together. `max_change_requests` in your `config.toml` changes the number. An approval is still possible.
+- **If you loosen `[review]`, or remove or change a command in `[checks]`**, you have to confirm `approve_work` again. Stricter rules and more checks keep it. Choreographer only compares the commands, not the scripts that they start. If a check is a script of the project, such as `bin/check`, put its path in `human_paths`, so that you see its changes.
+- **If approved work has to be adapted** to other merged work, it is reviewed again, because you have not approved it yourself.
+- **Recommendations belong to a version.** A newer version makes them outdated. They wake nobody and start nothing.
+
+The agents that Choreographer runs never get these tools. Bringing the work into your main branch stays with you.
+
 ### Messages to workers
 
 `message_worker` takes the number of a task and the text. It needs the permission `message_workers`: put `message_workers = true` under `[mcp]` in `choreographer.toml` and confirm it with `E` in the TUI. Without it, nothing is sent, and the agent is told how you can give it.
 
 - A running worker stops what it is doing, reads the message and goes on. Work that is paused or has failed keeps the message until it goes on. The answer says which of these applies, and whether work cannot start now.
 - The worker is told the name of the agent, and that this is advice and not from you: it grants no permission, replaces no decision and changes no scope.
-- While the worker waits for an answer, for a decision about its approach or for a review, the message is refused. The agent is told to use `answer_question` or `decide_approach` if you permit it, and otherwise `recommend` for a question or an approach. For finished work, it is told to tell you what it would change.
+- While the worker waits for an answer, for a decision about its approach or for a review, the message is refused. The agent is told to use `answer_question` or `decide_approach` if you permit it, and otherwise `recommend` for a question or an approach. For finished work, it is told to use `decide_work` if you permit it, and otherwise `recommend`, or to tell you what it would change.
 - You see the message with the name of the agent in the output of the task, in the review and in the log, such as “Codex, a connected agent”. The name is only what its program calls itself.
 
 ### Feedback on ideas

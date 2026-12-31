@@ -4,8 +4,8 @@ use crate::approach::{Approach, ApproachState};
 use crate::graph::{Author, TaskId, listed};
 use crate::progress::WorkProgress;
 use crate::question::{Part, Pointer, QuestionId};
-use crate::recommended::Recommendation;
-use crate::settled::Answered;
+use crate::recommended::{Recommendation, WorkAdvice};
+use crate::settled::{Answered, SettledBy, WorkDecision};
 use crate::usage::{Cost, RunKind, RunUsage, Usage};
 use serde::{Deserialize, Serialize};
 use std::fmt;
@@ -138,6 +138,13 @@ pub struct Assignment {
     /// The questions that connected agents answered, oldest first.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub answered: Vec<Answered>,
+    /// What connected agents recommend about this finished work, oldest first, also about earlier
+    /// versions.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub work_advice: Vec<WorkAdvice>,
+    /// What connected agents decided about this finished work, oldest first.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub work_decisions: Vec<WorkDecision>,
 }
 
 /// Something that the worker has to know before its work is finished.
@@ -738,7 +745,7 @@ pub fn after_run(end: RunEnd, past: Past) -> Next {
         RunEnd::Outdated(found, misfit) if misfit.is_alone() => queued(&misfit.prompt(found)),
         RunEnd::Outdated(found, misfit) => after_misfit(found, &misfit, past.misfits),
         RunEnd::StillFits => state(AssignmentState::InReview),
-        RunEnd::ChangesRequested(comment) => queued(&changes(&comment)),
+        RunEnd::ChangesRequested(comment) => queued(&changes(&comment, None)),
         RunEnd::Asked | RunEnd::ApproachSubmitted => state(AssignmentState::NeedsInput),
         RunEnd::Cancelled => state(AssignmentState::Cancelled),
         RunEnd::Interrupted | RunEnd::LimitReached => queued(CONTINUE),
@@ -841,10 +848,19 @@ pub fn after_check(end: RunEnd, state: AssignmentState, past: Past) -> Option<Ne
     }
 }
 
-/// What a worker is told after a review.
-pub fn changes(comment: &str) -> String {
+/// What a worker is told after a review. `by` is the connected agent that requested the changes.
+pub fn changes(comment: &str, by: Option<&SettledBy>) -> String {
+    let reviewed = by.map_or_else(
+        || "Your work was reviewed and needs changes".into(),
+        |by| {
+            format!(
+                "{} reviewed your work and requests changes",
+                by.capitalized()
+            )
+        },
+    );
     format!(
-        "Your work was reviewed and needs changes:\n\n{comment}\n\nMake these changes. Then call \
+        "{reviewed}:\n\n{comment}\n\nMake these changes. Then call \
          submit_work again, with a summary of the whole task."
     )
 }

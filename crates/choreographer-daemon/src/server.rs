@@ -611,7 +611,7 @@ impl State {
                 Ok(Reply::Done)
             }
             Command::Approve { assignment, commit } => {
-                self.store.review(assignment, &commit, None)?;
+                self.store.review(assignment, &commit, None, By::User)?;
                 self.assignment_changed(assignment, "Approved")?;
                 Ok(Reply::Done)
             }
@@ -624,12 +624,11 @@ impl State {
                 if comment.is_empty() {
                     return Err(Error("say what has to change".into()));
                 }
-                self.store.review(assignment, &commit, Some(comment))?;
+                self.store
+                    .review(assignment, &commit, Some(comment), By::User)?;
                 self.keep_reviewed(assignment, &commit)?;
                 // Whether the old state still fits does not matter any more.
-                if let Some(active) = self.runs.get_mut(&Owner::Assignment(assignment)) {
-                    active.stop.get_or_insert(Stop::Interrupt);
-                }
+                self.stop_check(assignment);
                 self.assignment_changed(assignment, "Needs changes")?;
                 Ok(Reply::Done)
             }

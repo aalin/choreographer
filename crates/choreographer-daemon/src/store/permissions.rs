@@ -4,7 +4,7 @@ use super::Store;
 use crate::Result;
 use choreographer_core::permission::Permission;
 use choreographer_core::project::ProjectId;
-use rusqlite::params;
+use rusqlite::{OptionalExtension, params};
 
 impl Store {
     /// Each permission that the user has seen, and whether it is confirmed.
@@ -39,6 +39,30 @@ impl Store {
             ON CONFLICT DO UPDATE SET is_confirmed = excluded.is_confirmed";
         let values = params![project.0, permission.key(), is_confirmed];
         self.db.execute(sql, values)?;
+        Ok(())
+    }
+
+    /// The rules that a confirmation depends on, as JSON. Nothing if none were kept.
+    pub fn permission_rules(
+        &self,
+        project: ProjectId,
+        permission: Permission,
+    ) -> Result<Option<String>> {
+        let sql = "SELECT rules FROM permissions WHERE project_id = ?1 AND permission = ?2";
+        let values = params![project.0, permission.key()];
+        let found = self.db.query_row(sql, values, |row| row.get(0));
+        Ok(found.optional()?.flatten())
+    }
+
+    pub fn set_permission_rules(
+        &mut self,
+        project: ProjectId,
+        permission: Permission,
+        rules: &str,
+    ) -> Result<()> {
+        let sql = "UPDATE permissions SET rules = ?3 WHERE project_id = ?1 AND permission = ?2";
+        self.db
+            .execute(sql, params![project.0, permission.key(), rules])?;
         Ok(())
     }
 

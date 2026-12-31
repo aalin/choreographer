@@ -169,7 +169,7 @@ mod tests {
     /// Work that the user approved as the commit `one`, and that did not fit.
     fn outdated() -> (tempfile::TempDir, Store, AssignmentId) {
         let (temp, mut store, id) = waiting();
-        store.review(id, "one", None).unwrap();
+        store.review(id, "one", None, By::User).unwrap();
         merge_fails(&mut store, id);
         (temp, store, id)
     }
@@ -206,7 +206,7 @@ mod tests {
         assert!(problem.contains("3 times"), "{problem}");
 
         // A new decision starts again.
-        store.review(id, "three", None).unwrap();
+        store.review(id, "three", None, By::User).unwrap();
         assert_eq!(store.approval(id), None);
         merge_fails(&mut store, id);
         assert_eq!(store.approval(id).unwrap().commit, "three");
@@ -217,7 +217,7 @@ mod tests {
     fn only_the_users_approval_of_this_commit_counts() {
         // An agent approved it.
         let (_temp, mut store, id) = waiting();
-        store.review(id, "one", Some("Shorter")).unwrap();
+        store.review(id, "one", Some("Shorter"), By::User).unwrap();
         hand_in(&mut store, id, "two", &RunEnd::ForReview { by_agent: true });
         let verdict = Verdict {
             approved: true,
@@ -230,10 +230,21 @@ mod tests {
 
         // The user approved another commit.
         let (_temp, mut store, id) = waiting();
-        store.review(id, "one", None).unwrap();
+        store.review(id, "one", None, By::User).unwrap();
         store.set_work(id, "base", "other", &[], None).unwrap();
         merge_fails(&mut store, id);
         assert_eq!(store.approval(id), None);
+
+        // A connected agent approved it.
+        let (_temp, mut store, id) = waiting();
+        let by = By::Connected {
+            name: "Codex",
+            reason: "Good",
+        };
+        store.review(id, "one", None, by).unwrap();
+        merge_fails(&mut store, id);
+        assert_eq!(store.approval(id), None);
+        assert_eq!(store.last_reviewed(id).unwrap(), None);
 
         // Nobody approved it.
         let (_temp, mut store, id) = waiting();
@@ -276,7 +287,7 @@ mod tests {
         run(&mut store, id, RunKind::Review, &RunEnd::Crashed);
         assert_eq!(state(&store, id), AssignmentState::InReview);
         assert!(store.approval(id).unwrap().needs_user.is_some());
-        store.review(id, "two", Some("Shorter")).unwrap();
+        store.review(id, "two", Some("Shorter"), By::User).unwrap();
         assert_eq!(store.approval(id), None);
     }
 

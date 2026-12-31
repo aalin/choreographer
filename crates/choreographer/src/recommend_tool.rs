@@ -9,11 +9,13 @@ pub const NAME: &str = "recommend";
 pub fn tool() -> Value {
     json!({
         "name": NAME,
-        "description": "Recommend to the user how to answer an open question, or how to decide about an approach. The user sees it next to the question with your name and your reason, and decides. It settles nothing, wakes no agent and starts no work, so it needs no permission. It is also possible while the planner still has a worker's question. For a question, give answers. For an approach, give a decision, and answers to its questions if you want to. A new recommendation for the same question replaces your earlier one. If the question is settled, or the approach has a newer version, it is refused.",
+        "description": "Recommend to the user how to answer an open question, or how to decide about an approach or finished work. The user sees it with your name and your reason, and decides. It settles nothing, wakes no agent and starts no work. For questions and approaches it needs no permission. For finished work it needs the permission recommend_work_decisions of the user. If you do not know whether you have it, try: without it, nothing is done and you are told so. It is also possible while the planner still has a worker's question. For a question, give answers. For an approach, give a decision, and answers to its questions if you want to. For finished work that waits for a review, give assignment and commit instead of asked, and a decision. A new recommendation for the same question or version replaces your earlier one. If the question is settled, or there is a newer version, it is refused.",
         "inputSchema": {
             "type": "object",
             "properties": {
-                "asked": { "type": "string", "description": "The identifier from read_questions, such as worker-12, planner-34, idea-7 or approach-5-2." },
+                "asked": { "type": "string", "description": "The identifier from read_questions, such as worker-12, planner-34, idea-7 or approach-5-2. Leave it out for finished work." },
+                "assignment": { "type": "integer", "description": "Only for finished work: the number of the assignment, not of the task. wait_for_events and read_task show it." },
+                "commit": { "type": "string", "description": "Only for finished work: the whole commit that you have reviewed, from read_changes." },
                 "reason": { "type": "string", "maxLength": MAX_TEXT, "description": "Why you recommend this, for somebody who has not seen your work. Markdown is formatted." },
                 "answers": {
                     "type": "array",
@@ -30,10 +32,10 @@ pub fn tool() -> Value {
                         "additionalProperties": false
                     }
                 },
-                "decision": { "type": "string", "enum": ["approve", "request_changes"], "description": "Only for an approach, and required there." },
-                "changes": { "type": "string", "maxLength": MAX_TEXT, "description": "What should be different in the approach. Required for request_changes." }
+                "decision": { "type": "string", "enum": ["approve", "request_changes"], "description": "Only for an approach or finished work, and required there." },
+                "changes": { "type": "string", "maxLength": MAX_TEXT, "description": "What should be different. Required for request_changes." }
             },
-            "required": ["asked", "reason"]
+            "required": ["reason"]
         }
     })
 }

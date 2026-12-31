@@ -257,13 +257,15 @@ fn subject(entry: &Settled) -> String {
         tasks => format!("Tasks {}", listed(tasks)),
     };
     match &entry.subject {
-        Subject::WorkerQuestion { work, .. } | Subject::Approach { work, .. } => of_work(work),
+        Subject::WorkerQuestion { work, .. }
+        | Subject::Approach { work, .. }
+        | Subject::FinishedWork { work, .. } => of_work(work),
         Subject::PlannerQuestion { .. } => "Question of the planner".into(),
         Subject::IdeaQuestion { title, .. } => format!("Idea  {title}"),
     }
 }
 
-/// The question in one line, or what was decided about an approach.
+/// The question in one line, or what was decided about an approach or finished work.
 fn asked_for(entry: &Settled) -> String {
     match &entry.subject {
         Subject::Approach {
@@ -271,6 +273,7 @@ fn asked_for(entry: &Settled) -> String {
             is_approved,
             ..
         } => decided(*is_approved, *version),
+        Subject::FinishedWork { is_approved, .. } => decided_work(*is_approved).into(),
         _ => title(&entry.parts),
     }
 }
@@ -279,6 +282,13 @@ fn decided(is_approved: bool, version: u32) -> String {
     match is_approved {
         true => format!("Approved the approach, version {version}"),
         false => format!("Asked for changes of the approach, version {version}"),
+    }
+}
+
+fn decided_work(is_approved: bool) -> &'static str {
+    match is_approved {
+        true => "Approved the finished work",
+        false => "Asked for changes of the finished work",
     }
 }
 
@@ -331,7 +341,9 @@ fn draw_entry(frame: &mut Frame<'_>, app: &App, decisions: &Decisions, area: Rec
         [first, visible, count],
     );
     let place = match &entry.subject {
-        Subject::WorkerQuestion { .. } | Subject::Approach { .. } => "Go to task",
+        Subject::WorkerQuestion { .. }
+        | Subject::Approach { .. }
+        | Subject::FinishedWork { .. } => "Go to task",
         Subject::IdeaQuestion { .. } => "Go to idea",
         Subject::PlannerQuestion { .. } => "Go to question",
     };
@@ -371,6 +383,15 @@ fn entry_lines(app: &App, entry: &Settled, width: usize) -> Vec<Line<'static>> {
     {
         add("Decision", &decided(*is_approved, *version));
         add("Comment", comment);
+    }
+    if let Subject::FinishedWork {
+        is_approved,
+        changes,
+        ..
+    } = &entry.subject
+    {
+        add("Decision", decided_work(*is_approved));
+        add("Changes", changes);
     }
     let [question, answer] = match entry.parts.len() {
         0 | 1 => ["Question", "Answer"],

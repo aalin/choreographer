@@ -1,12 +1,11 @@
 //! Settings from `choreographer.toml` in a project and from the user's global file.
 
 use crate::agent::{Agent, Role};
-use crate::permissions::{Mcp, Withdrawn};
+use crate::permissions::{Mcp, Noted, Rules};
 use crate::{Error, Result};
 use choreographer_core::approach::ApproachSetting;
 pub use choreographer_core::model::Provider;
 use choreographer_core::model::{Effort, Offered};
-use choreographer_core::permission::Permission;
 use choreographer_core::theme::ThemeSetting;
 use serde::Deserialize;
 use serde::de::DeserializeOwned;
@@ -34,6 +33,9 @@ pub struct GlobalConfig {
     /// How often connected agents may write in an idea until the user writes or answers there. A
     /// project cannot change it, because an agent could then raise it.
     pub max_idea_messages: usize,
+    /// How often connected agents may send the same finished work back until the user decides about
+    /// it. A project cannot change it either.
+    pub max_change_requests: usize,
     /// The terminal tells the user when something needs them. The daemon passes it on to the TUI.
     pub notifications: bool,
     /// Panes slide in and out, and NEEDS YOU pulses. The daemon passes it on to the TUI.
@@ -201,6 +203,7 @@ impl Default for GlobalConfig {
             max_heavy_commands: 2,
             heavy_commands: HEAVY.map(str::to_owned).into(),
             max_idea_messages: 3,
+            max_change_requests: 3,
             notifications: true,
             animations: true,
             approach_first: ApproachSetting::default(),
@@ -489,6 +492,10 @@ impl GlobalConfig {
             let message = "max_idea_messages must be at least 1";
             return Err(Error(format!("{}: {message}", file.display())));
         }
+        if config.max_change_requests == 0 {
+            let message = "max_change_requests must be at least 1";
+            return Err(Error(format!("{}: {message}", file.display())));
+        }
         Ok(config)
     }
 
@@ -695,7 +702,7 @@ fn has_just_changed(file: &Path) -> bool {
 #[derive(Default)]
 pub struct ProjectConfigs {
     known: RefCell<HashMap<PathBuf, LastValid<ProjectConfig>>>,
-    pub(crate) withdrawn: Withdrawn,
+    pub(crate) noted: Noted,
 }
 
 impl ProjectConfigs {
@@ -715,13 +722,13 @@ impl ProjectConfigs {
         Ok(first)
     }
 
-    /// What the file asks for at this moment. Fails if it has a mistake, and never uses the last
-    /// valid settings instead.
-    pub(crate) fn requested(&self, project: &Path) -> Result<Vec<Permission>> {
+    /// The settings at this moment. Fails if the file has a mistake, and never uses the last valid
+    /// ones instead.
+    pub(crate) fn now(&self, project: &Path) -> Result<ProjectConfig> {
         if !project.is_dir() {
             return Err(Error(format!("{} no longer exists", project.display())));
         }
-        Ok(self.read(project)?.mcp.requested())
+        self.read(project)
     }
 
     fn read(&self, project: &Path) -> Result<ProjectConfig> {
@@ -731,7 +738,7 @@ impl ProjectConfigs {
             && project.is_dir()
             && !may_be_incomplete(&loaded, &project.join(PROJECT_FILE))
         {
-            self.withdrawn.note(project, &config.mcp);
+            self.noted.note(project, &config.mcp, Rules::of(config));
         }
         loaded
     }
@@ -866,6 +873,7 @@ mod tests {
         for (text, expected) in [
             ("[roles.worker]\neffort = 'huge'".to_owned(), "`xhigh`"),
             ("max_idea_messages = 0".into(), "at least 1"),
+            ("max_change_requests = 0".into(), "at least 1"),
             ("[roles.worker]\nmodel = ''".into(), "[roles.worker]"),
             ("[roles.tester]\nmodel = 'x'".into(), "tester"),
             ("[roles.conflicts]".into(), "[roles.conflicts] is empty"),
