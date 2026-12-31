@@ -160,7 +160,7 @@ mod tests {
     fn the_lines_read_back_as_the_modules_of_the_code() {
         let address = "https://mac.tail1234.ts.net:8443";
         let text = render(address, Style::with_colors(), large()).unwrap();
-        assert!(text.starts_with("\x1b[38;5;16m\x1b[48;5;231m"));
+        assert!(text.starts_with("\x1b[38;5;231m\x1b[48;5;16m"));
         assert_eq!(text.matches("\x1b[0m").count(), text.lines().count());
         assert_eq!(read_back(&text), expected(address));
     }
