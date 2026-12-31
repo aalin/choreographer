@@ -8,6 +8,7 @@ import { useFollowing } from "./following";
 import { useKeyboard } from "./keyboard";
 import { useKeptState } from "./kept";
 import { Growing, OnItsWay, Said } from "./message";
+import { EASE, isCalm } from "./motion";
 import { Notice } from "./notice";
 import { notIn, outboxOf } from "./outbox";
 import * as styles from "./planner.module.css";
@@ -78,6 +79,20 @@ export function PlannerPage({ id, project, conversation, questions, status }: Pr
   const isNew = ({ id, from }: Message) => id > seen.current && (from.type === "planner" || from.type === "agent");
   const hasNew = !isAtEnd && (writing.length > 0 || !!messages?.some(isNew));
 
+  const talk = useRef<HTMLDivElement>(null);
+  const isSending = useRef(false);
+  // A message that was just sent comes out from behind the field, and moves all others up.
+  useLayoutEffect(() => {
+    if (!isSending.current) return;
+    isSending.current = false;
+    const way = (talk.current?.lastElementChild as HTMLElement | null)?.offsetHeight ?? 0;
+    if (isCalm()) return;
+    talk.current?.animate([{ transform: `translateY(${way}px)` }, { transform: "none" }], {
+      duration: 200,
+      easing: EASE,
+    });
+  }, [told]);
+
   const isStopped = project?.state === "stopped";
   // They stay the same while the planner writes, so its text costs the same after 200 messages.
   const said = useMemo(
@@ -108,18 +123,22 @@ export function PlannerPage({ id, project, conversation, questions, status }: Pr
                 Tell the planner what you want to build or change, and it plans the tasks for it.
               </p>
             )}
-            {!isStopped && said}
-            {!isStopped && told.map((one, index) => (
-              <OnItsWay
-                key={`told ${one.key}`}
-                told={one}
-                isFirst={index === 0 && isFirst(last, "user", one.at)}
-                onTakeBack={() => {
-                  outbox.takeBack(one.key);
-                  field.current?.focus();
-                }}
-              />
-            ))}
+            {!isStopped && (
+              <div ref={talk} class={styles.talk}>
+                {said}
+                {told.map((one, index) => (
+                  <OnItsWay
+                    key={`told ${one.key}`}
+                    told={one}
+                    isFirst={index === 0 && isFirst(last, "user", one.at)}
+                    onTakeBack={() => {
+                      outbox.takeBack(one.key);
+                      field.current?.focus();
+                    }}
+                  />
+                ))}
+              </div>
+            )}
             {!isStopped && writing.length > 0 && (
               <Growing blocks={writing} isFirst={told.length > 0 || isFirst(last, "planner", Date.now())} />
             )}
@@ -138,6 +157,7 @@ export function PlannerPage({ id, project, conversation, questions, status }: Pr
           isCurrent={isCurrent && !!messages}
           onSend={() => {
             outbox.tell(last?.id ?? 0);
+            isSending.current = true;
             toEnd();
           }}
         />

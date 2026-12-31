@@ -10,6 +10,12 @@ const LONGEST = 1_500;
 /** Nobody sees a smaller part of the way. */
 const SMALLEST = 0.0005;
 
+/** Like `--ease` in `base.css`, for movements that a script begins. */
+export const EASE = "cubic-bezier(0.22, 0.9, 0.24, 1)";
+
+/** The user has turned movement off. The styles know it themselves. */
+export const isCalm = () => matchMedia("(prefers-reduced-motion: reduce)").matches;
+
 export type Look = { transform?: string; opacity?: string };
 
 /** An element, and how it looks at each place on the way. */
@@ -55,7 +61,7 @@ export class Movement {
     const from = this.now().at;
     const end = this.limit(goal);
     this.put(end);
-    if (from === end || matchMedia("(prefers-reduced-motion: reduce)").matches) {
+    if (from === end || isCalm()) {
       return Promise.resolve(true);
     }
     const path = spring(from, speed, goal);

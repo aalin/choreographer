@@ -1,0 +1,104 @@
+/* While it grows, its upper edge moves, and the last lines stay in view. */
+.frame {
+  --color: var(--accent);
+  position: relative;
+  display: grid;
+  align-content: end;
+  min-width: 0;
+  overflow: clip;
+  border: 2px solid var(--rail);
+  border-radius: 27px;
+  background: var(--sheet);
+  font-size: 1rem;
+  font-weight: 400;
+  transition: border-color 0.12s, background-color 0.12s;
+}
+
+.frame:has(.text:focus) {
+  border-color: var(--color);
+}
+
+.planner {
+  --color: var(--planner-text);
+}
+
+/* Both layers are in it, so that they always scroll together. */
+.scroll {
+  max-height: var(--highest, 40dvh);
+  overflow: hidden auto;
+  scroll-padding-block: 0.86rem;
+}
+
+.paper {
+  position: relative;
+}
+
+/* All that decides where a letter is, for both. At least 1rem, or iOS zooms in with the focus. */
+.copy,
+.text {
+  width: 100%;
+  padding: 0.86rem 1.1rem;
+  border: 0;
+  font: inherit;
+  font-size: 1rem;
+  line-height: 1.42;
+  letter-spacing: normal;
+  text-align: start;
+  white-space: pre-wrap;
+  overflow-wrap: break-word;
+  word-break: normal;
+  tab-size: 4;
+}
+
+/* Also while there is no button, or the first letter would break the lines anew. */
+.withButton :is(.copy, .text) {
+  padding-right: 54px;
+}
+
+.copy {
+  min-height: calc(var(--rows) * 1.42rem + 1.72rem);
+  color: transparent;
+  pointer-events: none;
+  -webkit-user-select: none;
+  user-select: none;
+}
+
+/* Nothing here may have a width of its own. */
+.code {
+  border-radius: 5px;
+  background: color-mix(in srgb, var(--accent) 16%, transparent);
+  -webkit-box-decoration-break: clone;
+  box-decoration-break: clone;
+}
+
+.copy[data-differs] .code {
+  background: none;
+}
+
+.text {
+  position: absolute;
+  inset: 0;
+  display: block;
+  height: 100%;
+  overflow: hidden;
+  border-radius: 0;
+  color: inherit;
+  background: none;
+  resize: none;
+}
+
+.text:focus {
+  outline: 0;
+}
+
+.text::placeholder {
+  color: var(--quiet);
+  opacity: 1;
+}
+
+/* Its text can still be read and copied. */
+.frame.fixed,
+.frame.fixed:has(.text:focus) {
+  border-color: transparent;
+  background: var(--raised);
+}

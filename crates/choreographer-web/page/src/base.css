@@ -183,9 +183,8 @@ button:disabled {
   cursor: default;
 }
 
-/* At least 1rem, or iOS zooms in when the field gets the focus. */
-input:where(:not([type="radio"], [type="checkbox"])),
-textarea {
+/* Longer texts have `TextField`. At least 1rem, or iOS zooms in when the field gets the focus. */
+input:where(:not([type="radio"], [type="checkbox"])) {
   display: block;
   width: 100%;
   min-height: 52px;
@@ -198,28 +197,9 @@ textarea {
   font-size: 1rem;
 }
 
-input:where(:not([type="radio"], [type="checkbox"])):focus,
-textarea:focus {
+input:where(:not([type="radio"], [type="checkbox"])):focus {
   outline: 0;
   border-color: var(--accent);
-}
-
-/* Grows with its text, but the buttons below stay in reach. */
-textarea {
-  max-height: 40dvh;
-  resize: none;
-  field-sizing: content;
-}
-
-@supports not (field-sizing: content) {
-  textarea {
-    min-height: 5.5rem;
-  }
-}
-
-textarea::placeholder {
-  color: var(--quiet);
-  opacity: 1;
 }
 
 code {

@@ -37,7 +37,7 @@ All are in `crates/`.
 
 ### Web page (`crates/choreographer-web`)
 
-- **Page:** `page/src/app.tsx`, connection: `live.ts`, updates: `latest.ts`. Touch: `finger.ts`, `motion.ts`. Tests: `page/tests`. Styles: `<component>.module.css`, `base.css`. Icons: `Icon`, `icons.tsx`. After changes (also of Rust types): `bin/build-web`. Never edit `page/dist`, `types.ts`. Offline: `page/worker/`, `unreached.tsx`. App icons: `bin/build-icons`.
+- **Page:** `page/src/app.tsx`, connection: `live.ts`, updates: `latest.ts`. Touch: `finger.ts`, `motion.ts`. Tests: `page/tests`. Styles: `<component>.module.css`, `base.css`. Fields: `text-field.tsx`. Icons: `icons.tsx`. After changes (also Rust types): `bin/build-web`. Never edit `page/dist`, `types.ts`. Offline: `page/worker/`, `unreached.tsx`. App icons: `bin/build-icons`.
 - **Project:** `src/overview.rs`, `review.rs`. **Task:** `src/details.rs`, `details.tsx`. **Graph:** `src/graph.rs`, `graph.tsx`, `view.ts`, `camera.ts`, `pinch.ts`. **Conversation:** `src/chat.rs`, `planner.tsx`. **Requests:** `FromPage` in `messages.rs`, then `server.rs`. **Protection:** `guard.rs`, `devices.rs`. **`--tailscale`:** `tailscale.rs`.
 
 ### Between client and daemon

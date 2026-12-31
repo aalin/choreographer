@@ -68,11 +68,6 @@
   font-weight: 700;
 }
 
-/* As it was written, until the server has read it. */
-.source {
-  white-space: pre-wrap;
-}
-
 .about {
   margin-bottom: 0.35rem;
   color: var(--quiet);

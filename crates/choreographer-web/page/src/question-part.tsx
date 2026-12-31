@@ -4,6 +4,7 @@ import { Markdown } from "./markdown";
 import * as styles from "./question-part.module.css";
 import { Recommendation } from "./recommendation";
 import { COLORS } from "./status";
+import { TextField } from "./text-field";
 import type { QuestionOption, QuestionPart } from "./types";
 
 type Props = {
@@ -37,14 +38,14 @@ export function Part({ part, title, draft, isFixed, onChange }: Props) {
 
   const ownField = useRef<HTMLTextAreaElement>(null);
   const ownText = (
-    <textarea
-      ref={ownField}
-      aria-label="My own answer"
+    <TextField
+      field={ownField}
+      label="My own answer"
       rows={options.length === 0 ? 4 : 1}
       placeholder="Write my own answer"
       value={draft.own}
-      readOnly={isFixed}
-      onInput={(event) => write(event.currentTarget.value)}
+      isFixed={isFixed}
+      onChange={write}
     />
   );
   return (
@@ -95,11 +96,11 @@ export function Part({ part, title, draft, isFixed, onChange }: Props) {
       {hasComment && (
         <label class={styles.comment}>
           Comment (optional)
-          <textarea
+          <TextField
             rows={2}
             value={draft.comment}
-            readOnly={isFixed}
-            onInput={(event) => onChange({ ...draft, comment: event.currentTarget.value })}
+            isFixed={isFixed}
+            onChange={(comment) => onChange({ ...draft, comment })}
           />
         </label>
       )}

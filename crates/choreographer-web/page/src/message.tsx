@@ -1,6 +1,8 @@
 // One message in the conversation with the planner.
 
 import type { ComponentChildren } from "preact";
+import { useMemo } from "preact/hooks";
+import { blocksOf } from "./code";
 import { SIGNS } from "./icons";
 import { PageLink } from "./links";
 import { Markdown } from "./markdown";
@@ -103,6 +105,8 @@ export function OnItsWay({ told, isFirst, onTakeBack }: {
   onTakeBack: () => void;
 }) {
   const { phase, text, at, problem } = told;
+  // Like the server, or it would jump when it arrives.
+  const blocks = useMemo(() => blocksOf(text), [text]);
   const again = <button class={styles.again} type="button" onClick={onTakeBack}>Write again</button>;
   const foot = {
     sending: "○ Sending",
@@ -119,7 +123,7 @@ export function OnItsWay({ told, isFirst, onTakeBack }: {
   };
   return (
     <Bubble from="user" at={at} isFirst={isFirst} foot={foot[phase]}>
-      <p class={`can-select ${styles.source}`}>{text}</p>
+      <Markdown blocks={blocks} />
     </Bubble>
   );
 }

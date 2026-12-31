@@ -39,6 +39,14 @@
   justify-content: flex-end;
   min-height: 100%;
   padding: calc(var(--covered-above) + 14px) 0 0.75rem;
+  /* What moves in it does not make it longer. */
+  overflow-y: clip;
+}
+
+/* All messages, which move together. */
+.talk {
+  display: flex;
+  flex-direction: column;
 }
 
 .hint {

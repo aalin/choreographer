@@ -1,13 +1,13 @@
 .write {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: flex-end;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 0.5rem;
   padding: 0.5rem 0.75rem calc(var(--safe-bottom) + 0.5rem);
+  /* A third of the screen. */
+  --highest: 33dvh;
 }
 
 .write > p {
-  flex: 1 0 100%;
   padding: 0 0.25rem;
   font-size: 0.9375rem;
 }
@@ -16,19 +16,34 @@
   display: none;
 }
 
-/* Grows up to a third of the screen. */
-.write > .field {
-  flex: 1;
-  width: 0;
-  min-height: 54px;
-  max-height: 33dvh;
-  padding: 0.8rem 1.1rem;
-  border-color: var(--planner-text);
-  border-radius: 27px;
+/* Inside of the field. Its corner fits into that of the field. */
+.send {
+  position: absolute;
+  right: 3px;
+  bottom: 3px;
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  border-radius: 50%;
+  color: var(--sheet);
+  background: var(--planner-text);
+  transition: transform 0.12s, opacity 0.12s, scale 0.12s, visibility 0.12s, background-color 0.12s;
 }
 
-.send {
-  flex: none;
-  min-height: 54px;
-  border-radius: 27px;
+.send:disabled:not(.gone) {
+  color: var(--quiet);
+  background: var(--raised);
+}
+
+.send svg {
+  width: 22px;
+  height: 22px;
+}
+
+/* It appears with the first letter. */
+.send.gone {
+  visibility: hidden;
+  opacity: 0;
+  scale: 0.8;
 }

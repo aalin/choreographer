@@ -4,12 +4,8 @@
   gap: 0.35rem;
   padding: 0 0.25rem;
   font-weight: 600;
-}
-
-/* What it is about stays in view, also above the keyboard. */
-.box textarea {
-  max-height: 24dvh;
-  font-weight: 400;
+  /* What it is about stays in view, also above the keyboard. */
+  --highest: 24dvh;
 }
 
 .unsent {

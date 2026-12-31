@@ -131,7 +131,3 @@ label.option:first-of-type::before {
   margin-top: 0.9rem;
   font-weight: 600;
 }
-
-.comment textarea {
-  font-weight: 400;
-}

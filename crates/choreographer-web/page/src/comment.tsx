@@ -1,6 +1,7 @@
 import { useLayoutEffect, useRef } from "preact/hooks";
 import * as styles from "./comment.module.css";
 import { keyOf, nameOf, type Place, type Placed, sorted } from "./placed";
+import { TextField } from "./text-field";
 
 /** A comment that the user writes above the buttons of a sheet. */
 export function CommentBox({ label, value, isFixed, onChange }: {
@@ -14,13 +15,7 @@ export function CommentBox({ label, value, isFixed, onChange }: {
   return (
     <label class={styles.box}>
       {label}
-      <textarea
-        ref={field}
-        rows={2}
-        value={value}
-        readOnly={isFixed}
-        onInput={(event) => onChange(event.currentTarget.value)}
-      />
+      <TextField {...{ field, value, isFixed, onChange }} rows={2} />
     </label>
   );
 }

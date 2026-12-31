@@ -437,10 +437,10 @@ var KEPT = "kept";
 var before = take();
 var keepers = /* @__PURE__ */ new Map();
 function take() {
-  const text7 = isCopy ? null : sessionStorage.getItem(KEPT);
-  if (text7 === null) return /* @__PURE__ */ new Map();
+  const text8 = isCopy ? null : sessionStorage.getItem(KEPT);
+  if (text8 === null) return /* @__PURE__ */ new Map();
   sessionStorage.removeItem(KEPT);
-  return new Map(Object.entries(JSON.parse(text7)));
+  return new Map(Object.entries(JSON.parse(text8)));
 }
 function keepAll() {
   try {
@@ -557,8 +557,8 @@ function hold() {
   };
 }
 function isWriting() {
-  const field2 = document.activeElement;
-  return !!field2?.matches(TEXT_FIELDS) && field2 !== left && field2.value !== "";
+  const field = document.activeElement;
+  return !!field?.matches(TEXT_FIELDS) && field !== left && field.value !== "";
 }
 function loadSoon() {
   if (!wanted) return;
@@ -630,8 +630,8 @@ var NotPaired = class extends Error {
 function isPaired() {
   return localStorage.getItem(SECRET) !== null;
 }
-async function pair(code3) {
-  const body2 = { code: code3 };
+async function pair(code4) {
+  const body2 = { code: code4 };
   const release4 = hold();
   try {
     const response = await fetch("/api/pair", { method: "POST", body: JSON.stringify(body2) });
@@ -661,12 +661,12 @@ async function send(message2, waiting2 = {}) {
     const init = { body: JSON.stringify(message2), signal: ending.signal };
     const response = await request("/api/send", init);
     const reader = response.body.pipeThrough(new TextDecoderStream()).getReader();
-    let text7 = "";
+    let text8 = "";
     for (; ; ) {
       wait();
       const { done: done2, value } = await reader.read();
-      if (done2) return JSON.parse(text7);
-      text7 += value;
+      if (done2) return JSON.parse(text8);
+      text8 += value;
     }
   } finally {
     clearTimeout(timer3);
@@ -723,6 +723,7 @@ var draw = (path2, isFilled = false) => () => /* @__PURE__ */ a3(
 var PauseIcon = draw("M8.5 5.5v13M15.5 5.5v13");
 var CommentIcon = draw("M4.5 5h15v10.5H12l-4.5 4v-4h-3z");
 var GoOnIcon = draw("M8 5.5l10 6.5-10 6.5z", true);
+var SendIcon = draw("M12 19V5.5M6 11.5l6-6 6 6");
 var TickIcon = draw("M5 12.5l4.5 4.5L19 7.5");
 var GraphIcon = draw("M4 9.5h5v5H4zM15 4h5v5h-5zM15 15h5v5h-5zM9 12h2.5M15 6.5h-1.5q-2 0-2 2v7q0 2 2 2H15");
 var AllIcon = draw("M4.5 9V4.5H9M15 4.5h4.5V9M19.5 15v4.5H15M9 19.5H4.5V15");
@@ -942,13 +943,13 @@ var problem = "pairing_problem";
 
 // src/pairing.tsx
 function Pairing({ onPaired }) {
-  const [code3, setCode] = s2("");
+  const [code4, setCode] = s2("");
   const [problem6, setProblem] = s2("");
   const submit = async (event) => {
     event.preventDefault();
     setProblem("");
     try {
-      if (await pair(code3)) return onPaired();
+      if (await pair(code4)) return onPaired();
       setProblem("This code is wrong or not valid any more. Press enter in the terminal for a new one.");
     } catch {
       setProblem("The server cannot be reached.");
@@ -967,7 +968,7 @@ function Pairing({ onPaired }) {
         {
           class: code,
           id: "code",
-          value: code3,
+          value: code4,
           onInput: (event) => setCode(event.currentTarget.value),
           autocomplete: "off",
           autocapitalize: "characters",
@@ -1100,11 +1101,11 @@ function partsOf(item3, [place5, window3, page9, face2]) {
   const y3 = from.top - to.top;
   const size2 = from.width / to.width;
   const hidden = to.height - from.height / size2;
-  const copy = item3.firstElementChild.cloneNode(true);
-  copy.removeAttribute("data-touched");
-  copy.inert = true;
-  copy.style.minHeight = "100%";
-  face2.replaceChildren(copy);
+  const copy2 = item3.firstElementChild.cloneNode(true);
+  copy2.removeAttribute("data-touched");
+  copy2.inert = true;
+  copy2.style.minHeight = "100%";
+  face2.replaceChildren(copy2);
   Object.assign(face2.style, {
     width: `${from.width}px`,
     height: `${from.height}px`,
@@ -1197,6 +1198,8 @@ var PULL = 0.02;
 var FRAME = 1e3 / 60;
 var LONGEST = 1500;
 var SMALLEST2 = 5e-4;
+var EASE = "cubic-bezier(0.22, 0.9, 0.24, 1)";
+var isCalm = () => matchMedia("(prefers-reduced-motion: reduce)").matches;
 var Movement = class {
   constructor(parts, at4, end2 = 1, give2 = 0) {
     this.parts = parts;
@@ -1232,7 +1235,7 @@ var Movement = class {
     const from = this.now().at;
     const end2 = this.limit(goal);
     this.put(end2);
-    if (from === end2 || matchMedia("(prefers-reduced-motion: reduce)").matches) {
+    if (from === end2 || isCalm()) {
       return Promise.resolve(true);
     }
     const path2 = spring(from, speed, goal);
@@ -1298,8 +1301,8 @@ var CHANGED = "route-changed";
 function current() {
   const parts = new URLSearchParams(location.hash.slice(1));
   const number3 = (name4) => {
-    const text7 = parts.get(name4) ?? "";
-    return /^\d{1,15}$/.test(text7) ? Number(text7) : void 0;
+    const text8 = parts.get(name4) ?? "";
+    return /^\d{1,15}$/.test(text8) ? Number(text8) : void 0;
   };
   const project2 = number3("project");
   if (project2 === void 0) return {};
@@ -1433,8 +1436,8 @@ function goalOf(at4, way, speed, last) {
 var FIELDS = "input, textarea";
 function isFree(from, all3) {
   if (from.closest("dialog, [data-sideways]")) return false;
-  const field2 = from.closest(FIELDS);
-  if (field2 && field2 === document.activeElement) return false;
+  const field = from.closest(FIELDS);
+  if (field && field === document.activeElement) return false;
   if (getSelection()?.isCollapsed === false) return false;
   for (let one = from; one && one !== all3; one = one.parentElement) {
     if (one.scrollWidth > one.clientWidth && /auto|scroll/.test(getComputedStyle(one).overflowX)) return false;
@@ -1578,9 +1581,9 @@ var keyOf2 = (place5) => `${prefixOf(place5)}${place5.line}`;
 var nameOf3 = ({ name: name4, number: number3 }) => number3 === null ? name4 : `${name4}:${number3}`;
 var find = (all3, place5) => all3.find((one) => keyOf2(one) === keyOf2(place5));
 function put(all3, comment3) {
-  const text7 = comment3.text.trim();
+  const text8 = comment3.text.trim();
   const others = all3.filter((one) => keyOf2(one) !== keyOf2(comment3));
-  return text7 ? [...others, { ...comment3, text: text7 }] : others;
+  return text8 ? [...others, { ...comment3, text: text8 }] : others;
 }
 function sorted(all3) {
   return [...all3].sort((a4, b) => Number(!!a4.isNew) - Number(!!b.isNew) || a4.file - b.file || (a4.line ?? -1) - (b.line ?? -1));
@@ -1597,10 +1600,10 @@ function placeIn(view, other2, place5) {
     line5 = lines2.findIndex(({ kind: kind3, number: number3 }) => kind3 !== "removed" && number3 === place5.number);
   } else {
     const others = other2?.files[place5.file]?.lines;
-    const text7 = others?.[place5.line]?.text;
-    if (!others || text7 === void 0) return void 0;
+    const text8 = others?.[place5.line]?.text;
+    if (!others || text8 === void 0) return void 0;
     const gap = gapOf(others, place5.line);
-    line5 = lines2.findIndex((one, index) => one.kind === "removed" && one.text === text7 && gapOf(lines2, index) === gap);
+    line5 = lines2.findIndex((one, index) => one.kind === "removed" && one.text === text8 && gapOf(lines2, index) === gap);
   }
   return line5 < 0 ? void 0 : { ...there, line: line5 };
 }
@@ -1640,44 +1643,376 @@ function requested(all3, commit) {
   const now2 = all3.filter((one) => one.commit === commit);
   const earlier2 = sorted(all3.filter((one) => one.commit !== commit));
   return {
-    placed: now2.map(({ file: file2, line: line5, text: text7, isNew = false }) => ({ file: file2, line: line5, text: text7, is_new: isNew })),
-    earlier: earlier2.map(({ name: name4, number: number3, isRemoved, text: text7 }) => ({
+    placed: now2.map(({ file: file2, line: line5, text: text8, isNew = false }) => ({ file: file2, line: line5, text: text8, is_new: isNew })),
+    earlier: earlier2.map(({ name: name4, number: number3, isRemoved, text: text8 }) => ({
       file: name4,
       number: number3,
       is_removed: isRemoved,
-      text: text7
+      text: text8
     }))
   };
 }
 var LONGEST2 = 64 * 1024;
 var tooLongBy = (request2) => Math.max(0, new TextEncoder().encode(JSON.stringify(request2)).length - LONGEST2);
 
-// src/comment.tsx
-function CommentBox({ label, value, isFixed, onChange }) {
-  const field2 = _2(null);
-  d2(() => field2.current.focus(), []);
-  return /* @__PURE__ */ a3("label", { class: box, children: [
-    label,
-    /* @__PURE__ */ a3(
-      "textarea",
-      {
-        ref: field2,
-        rows: 2,
-        value,
-        readOnly: isFixed,
-        onInput: (event) => onChange(event.currentTarget.value)
+// src/code.ts
+var QUOTE = /^ {0,3}> ?/;
+var FENCE = /^( {0,3})(`{3,}(?=[^`]*$)|~{3,})/;
+var HEADING = /^ {0,3}#{1,6}( |$)/;
+var UNDERLINE = /^ {0,3}(=+|-+) *$/;
+var RULE = /^ {0,3}([-_*])( *\1){2,} *$/;
+var ITEM2 = /^( {0,3}(?:[-+*]|(\d{1,9})[.)]))( +|$)/;
+var INDENTED = /^ {4}/;
+var isBlank = (text8) => /^ *$/.test(text8);
+function partsOf2(source) {
+  const parts = [];
+  const containers = [];
+  let open3;
+  let fence;
+  let isApart = false;
+  let next2 = 0;
+  for (const whole3 of source.split("\n")) {
+    let start = next2;
+    let text8 = whole3;
+    const end2 = start + whole3.length;
+    next2 = end2 + 1;
+    const skip = (count4) => {
+      start += count4;
+      text8 = text8.slice(count4);
+    };
+    const begin = (type2, lines2) => {
+      open3 = { type: type2, range: [start, end2], lines: lines2, isInside: containers.length > 0, isApart };
+      parts.push(open3);
+      isApart = false;
+    };
+    let depth = 0;
+    for (const container of containers) {
+      const { width, isQuote, isEmpty: isEmpty2 } = container;
+      const quote2 = isQuote ? QUOTE.exec(text8) : null;
+      if (quote2) skip(quote2[0].length);
+      else if (!isQuote && !isEmpty2 && isBlank(text8)) skip(Math.min(width, text8.length));
+      else if (!isQuote && !isBlank(text8) && /^ */.exec(text8)[0].length >= width) skip(width);
+      else break;
+      container.isEmpty = false;
+      depth += 1;
+    }
+    let goesOn = depth === containers.length;
+    if (open3 && open3.type !== "text" && goesOn) {
+      if (fence) {
+        const { sign: sign3, indent } = fence;
+        open3.range[1] = end2;
+        if (/^ {0,3}(`+|~+) *$/.exec(text8)?.[1]?.startsWith(sign3)) {
+          open3 = fence = void 0;
+        } else {
+          skip(Math.min(indent, /^ */.exec(text8)[0].length));
+          open3.lines.push({ start, text: text8 });
+        }
+        continue;
       }
-    )
+      if (INDENTED.test(text8) || isBlank(text8)) {
+        if (!isBlank(text8)) open3.range[1] = end2;
+        skip(Math.min(4, text8.length));
+        open3.lines.push({ start, text: text8 });
+        continue;
+      }
+    }
+    if (open3 && open3.type !== "text") open3 = fence = void 0;
+    let isDone = false;
+    while (!isDone && !INDENTED.test(text8)) {
+      const isText2 = open3?.type === "text" && goesOn;
+      const quote2 = QUOTE.exec(text8);
+      const fenced = FENCE.exec(text8);
+      const item3 = ITEM2.exec(text8);
+      const isEmpty2 = !!item3 && isBlank(text8.slice(item3[0].length));
+      if (quote2) {
+        containers.length = depth;
+        containers.push({ width: 0, isQuote: true, isEmpty: false });
+        skip(quote2[0].length);
+      } else if (fenced) {
+        containers.length = depth;
+        begin("code", []);
+        fence = { sign: fenced[2], indent: fenced[1].length };
+        isDone = true;
+        break;
+      } else if (HEADING.test(text8) || RULE.test(text8) || isText2 && UNDERLINE.test(text8)) {
+        containers.length = depth;
+        begin("text", [{ start, text: text8 }]);
+        isDone = true;
+      } else if (item3 && !(isText2 && (isEmpty2 || (item3[2] ?? "1") !== "1"))) {
+        const [, sign3 = "", , space = ""] = item3;
+        const width = sign3.length + (isEmpty2 || space.length > 4 ? 1 : space.length);
+        containers.length = depth;
+        containers.push({ width, isQuote: false, isEmpty: isEmpty2 });
+        skip(Math.min(width, text8.length));
+      } else {
+        break;
+      }
+      open3 = void 0;
+      depth += 1;
+      goesOn = true;
+    }
+    if (isDone) continue;
+    if (isBlank(text8)) {
+      containers.length = depth;
+      open3 = void 0;
+      isApart = true;
+    } else if (open3) {
+      open3.lines.push({ start, text: text8 });
+      open3.range[1] = end2;
+    } else {
+      containers.length = depth;
+      const isIndented = INDENTED.test(text8);
+      if (isIndented) skip(4);
+      begin(isIndented ? "indented" : "text", [{ start, text: text8 }]);
+    }
+  }
+  return parts;
+}
+function spansOf(lines2) {
+  const text8 = lines2.map((line6) => line6.text).join("\n");
+  const runs = /* @__PURE__ */ new Map();
+  for (const { 0: { length }, index } of [...text8.matchAll(/`+/g)].reverse()) {
+    const places2 = runs.get(length);
+    if (places2) places2.push(index);
+    else runs.set(length, [index]);
+  }
+  let line5 = 0;
+  let lineStart = 0;
+  const placeOf3 = (at4) => {
+    while (at4 > lineStart + lines2[line5].text.length) {
+      lineStart += lines2[line5].text.length + 1;
+      line5 += 1;
+    }
+    return lines2[line5].start + at4 - lineStart;
+  };
+  const spans = [];
+  const signs = /\\.|`+/gs;
+  for (let sign3 = signs.exec(text8); sign3; sign3 = signs.exec(text8)) {
+    if (sign3[0].startsWith("\\")) continue;
+    const { length } = sign3[0];
+    const start = sign3.index + length;
+    const places2 = runs.get(length) ?? [];
+    while (places2.length > 0 && places2.at(-1) < start) places2.pop();
+    const end2 = places2.at(-1);
+    if (end2 === void 0) continue;
+    signs.lastIndex = end2 + length;
+    const code4 = text8.slice(start, end2).replaceAll("\n", " ");
+    const isPadded = code4.startsWith(" ") && code4.endsWith(" ") && !isBlank(code4);
+    spans.push({
+      range: [placeOf3(sign3.index), placeOf3(end2 + length)],
+      text: isPadded ? code4.slice(1, -1) : code4
+    });
+  }
+  return spans;
+}
+var UNSAFE = /[^\P{Cc}\n]|[\u202a-\u202e\u2066-\u2069]/gu;
+var cleaned = (text8) => text8.replaceAll("	", "    ").replace(UNSAFE, "");
+function codeIn(text8) {
+  if (!/[`~\t]| {4}/.test(text8)) return [];
+  const lead = text8.length - text8.trimStart().length;
+  const source = cleaned(text8.trim());
+  const ranges = partsOf2(source).flatMap(({ type: type2, range, lines: lines2 }) => type2 === "text" ? spansOf(lines2).map((span) => span.range) : [range]);
+  let at4 = lead;
+  let clean = 0;
+  const placeOf3 = (goal) => {
+    while (clean < goal) {
+      clean += cleaned(text8[at4]).length;
+      at4 += 1;
+    }
+    return at4;
+  };
+  return ranges.map(([start, end2]) => [placeOf3(start), placeOf3(end2)]);
+}
+var ESCAPED = /\\([!-/:-@[-`{-~\n])/g;
+function blocksOf(text8) {
+  const source = cleaned(text8.trim());
+  const blocks = [];
+  let content3 = [];
+  const add2 = (text9) => {
+    const before2 = content3.at(-1);
+    if (before2?.type === "text") before2.text += text9;
+    else if (text9) content3.push({ type: "text", text: text9 });
+  };
+  const finish = () => {
+    const end2 = content3.at(-1);
+    if (end2?.type === "text") {
+      end2.text = end2.text.trimEnd();
+      if (!end2.text) content3.pop();
+    }
+    if (content3.length > 0) blocks.push({ type: "paragraph", content: content3 });
+    content3 = [];
+  };
+  for (const { type: type2, range, lines: lines2, isInside, isApart } of partsOf2(source)) {
+    if (type2 !== "text") {
+      finish();
+      const text9 = lines2.map((line5) => line5.text).join("\n");
+      blocks.push({ type: "code", text: type2 === "indented" ? text9.replace(/\n[ \n]*$/, "") : text9 });
+      continue;
+    }
+    if (isApart) finish();
+    if (content3.length > 0) add2("\n");
+    let at4 = range[0] === 0 ? 0 : source.lastIndexOf("\n", range[0] - 1) + 1;
+    const plain = (end2) => {
+      const text9 = source.slice(at4, end2).replace(ESCAPED, "$1");
+      if (isInside) return add2(text9);
+      const isStart = at4 === 0 || source[at4 - 1] === "\n";
+      const lines3 = text9.split("\n").map((line5, index, { length }) => {
+        const rest5 = index > 0 || isStart ? line5.trimStart() : line5;
+        return index < length - 1 ? rest5.trimEnd() : rest5;
+      });
+      add2(lines3.join("\n"));
+    };
+    for (const span of spansOf(lines2)) {
+      plain(span.range[0]);
+      content3.push({ type: "code", text: span.text });
+      at4 = span.range[1];
+    }
+    plain(range[1]);
+  }
+  finish();
+  return blocks;
+}
+
+// src/text-field.module.css
+var frame = "text_field_frame";
+var text2 = "text_field_text";
+var planner = "text_field_planner";
+var scroll = "text_field_scroll";
+var paper = "text_field_paper";
+var copy = "text_field_copy";
+var withButton = "text_field_withButton";
+var code2 = "text_field_code";
+var fixed = "text_field_fixed";
+
+// src/text-field.tsx
+var GROWS = 120;
+function TextField({
+  value,
+  onChange,
+  field,
+  label,
+  placeholder,
+  rows = 1,
+  isFixed = false,
+  look = "",
+  button: button4,
+  onKeyDown
+}) {
+  const own3 = _2(null);
+  const text8 = field ?? own3;
+  const frame2 = _2(null);
+  const copy2 = _2(null);
+  const height = _2(0);
+  const growing = _2(void 0);
+  d2(() => {
+    fit(text8.current, copy2.current);
+    showCursor(text8.current, copy2.current);
+    const element = frame2.current;
+    const before2 = growing.current?.playState === "running" ? element.offsetHeight : height.current;
+    growing.current?.cancel();
+    height.current = element.offsetHeight;
+    if (!before2 || before2 === height.current || isCalm()) return;
+    const heights = [before2, height.current].map((height2) => ({ height: `${height2}px` }));
+    growing.current = element.animate(heights, { duration: GROWS, easing: EASE });
+  }, [value]);
+  y2(() => {
+    const watcher = new ResizeObserver(() => {
+      fit(text8.current, copy2.current);
+      if (growing.current?.playState !== "running") height.current = frame2.current.offsetHeight;
+    });
+    watcher.observe(frame2.current);
+    return () => watcher.disconnect();
+  }, []);
+  const kind3 = `${isFixed ? fixed : ""} ${button4 ? withButton : ""}`;
+  return /* @__PURE__ */ a3("div", { ref: frame2, class: `${frame} ${kind3} ${look}`, children: [
+    /* @__PURE__ */ a3("div", { class: scroll, children: /* @__PURE__ */ a3("div", { class: paper, children: [
+      /* @__PURE__ */ a3("div", { ref: copy2, class: copy, style: { "--rows": rows }, "aria-hidden": "true", children: /* @__PURE__ */ a3(Copy, { text: value }) }),
+      /* @__PURE__ */ a3(
+        "textarea",
+        {
+          ref: text8,
+          class: text2,
+          rows: 1,
+          value,
+          placeholder,
+          "aria-label": label,
+          readOnly: isFixed,
+          onInput: (event) => onChange(event.currentTarget.value),
+          onKeyDown
+        }
+      )
+    ] }) }),
+    button4
   ] });
 }
-function UnsentComment({ text: text7, count: count4 = 1 }) {
-  if (!text7.trim()) return null;
+function fit(field, copy2) {
+  copy2.style.minHeight = "";
+  copy2.removeAttribute("data-differs");
+  field.style.height = "0";
+  const needed = field.scrollHeight;
+  field.style.height = "";
+  const lines2 = copy2.firstElementChild;
+  const { paddingTop, paddingBottom } = getComputedStyle(copy2);
+  const given = lines2.offsetHeight + parseFloat(paddingTop) + parseFloat(paddingBottom);
+  if (Math.abs(needed - given) <= 2) return;
+  copy2.style.minHeight = `${needed}px`;
+  copy2.setAttribute("data-differs", "");
+}
+function showCursor(field, copy2) {
+  const scroll2 = copy2.parentElement.parentElement;
+  if (document.activeElement !== field || scroll2.scrollHeight <= scroll2.clientHeight) return;
+  let left2 = field.selectionEnd;
+  if (left2 === field.value.length) {
+    scroll2.scrollTop = scroll2.scrollHeight;
+    return;
+  }
+  const texts = document.createTreeWalker(copy2, NodeFilter.SHOW_TEXT);
+  let node = texts.nextNode();
+  for (; node && left2 >= node.length; node = texts.nextNode()) left2 -= node.length;
+  if (!node) return;
+  const range = document.createRange();
+  range.setStart(node, left2);
+  range.setEnd(node, left2 + 1);
+  const letter = range.getBoundingClientRect();
+  const room = scroll2.getBoundingClientRect();
+  if (letter.height === 0) return;
+  const more3 = letter.height / 2;
+  if (letter.bottom + more3 > room.bottom) scroll2.scrollTop += letter.bottom + more3 - room.bottom;
+  else if (letter.top - more3 < room.top) scroll2.scrollTop += letter.top - more3 - room.top;
+}
+function Copy({ text: text8 }) {
+  const parts = A2(() => {
+    const parts2 = [];
+    let last = 0;
+    for (const [start, end2] of codeIn(text8)) {
+      parts2.push(text8.slice(last, start), /* @__PURE__ */ a3("span", { class: code2, children: text8.slice(start, end2) }));
+      last = end2;
+    }
+    return [...parts2, text8.slice(last)];
+  }, [text8]);
+  return /* @__PURE__ */ a3("div", { children: [
+    parts,
+    (!text8 || text8.endsWith("\n")) && "​"
+  ] });
+}
+
+// src/comment.tsx
+function CommentBox({ label, value, isFixed, onChange }) {
+  const field = _2(null);
+  d2(() => field.current.focus(), []);
+  return /* @__PURE__ */ a3("label", { class: box, children: [
+    label,
+    /* @__PURE__ */ a3(TextField, { ...{ field, value, isFixed, onChange }, rows: 2 })
+  ] });
+}
+function UnsentComment({ text: text8, count: count4 = 1 }) {
+  if (!text8.trim()) return null;
   return /* @__PURE__ */ a3("section", { class: unsent, children: [
     /* @__PURE__ */ a3("h2", { children: [
       count4 === 1 ? "Your comment was" : `Your ${count4} comments were`,
       " not sent"
     ] }),
-    /* @__PURE__ */ a3("p", { class: "can-select", children: text7 })
+    /* @__PURE__ */ a3("p", { class: "can-select", children: text8 })
   ] });
 }
 function OtherComments({ title: title10, about: about4, where = "", comments, marked, onOpen }) {
@@ -1725,7 +2060,7 @@ async function carryOut(request2, noAnswer) {
 // src/decision.ts
 var NO_ANSWER = "The server did not answer. What you wrote is still here. Try again.";
 function useDecision(props, isWaiting, words) {
-  const { frame, project: project2, isCurrent, decide: decide2 } = props;
+  const { frame: frame2, project: project2, isCurrent, decide: decide2 } = props;
   const [isSending, setSending] = s2(false);
   const [problem6, setProblem] = s2("");
   const isShown = _2(true);
@@ -1740,7 +2075,7 @@ function useDecision(props, isWaiting, words) {
     const failed4 = await decide2(about4, result3, () => carryOut(request2, NO_ANSWER));
     if (failed4 === void 0) {
       onSent();
-      if (isShown.current) frame.onLeave();
+      if (isShown.current) frame2.onLeave();
       return;
     }
     setProblem(failed4);
@@ -1754,8 +2089,8 @@ function useDecision(props, isWaiting, words) {
 var EMPTY = { options: [], hasOwn: false, own: "", comment: "" };
 var keyOf3 = (place5) => `draft ${addressOf(place5)}`;
 function readDraft(place5) {
-  const text7 = sessionStorage.getItem(keyOf3(place5));
-  return text7 === null ? void 0 : JSON.parse(text7);
+  const text8 = sessionStorage.getItem(keyOf3(place5));
+  return text8 === null ? void 0 : JSON.parse(text8);
 }
 var unstored = /* @__PURE__ */ new Map();
 function release(key2) {
@@ -1785,7 +2120,7 @@ function answerOf(draft, part6, number3) {
 
 // src/markdown.module.css
 var markdown = "markdown_markdown";
-var text2 = "markdown_text";
+var text3 = "markdown_text";
 var heading = "markdown_heading";
 var list = "markdown_list";
 var quote = "markdown_quote";
@@ -1801,7 +2136,7 @@ function Markdown({ blocks }) {
 function drawBlock(block, key2) {
   switch (block.type) {
     case "paragraph":
-      return /* @__PURE__ */ a3("p", { class: text2, children: block.content.map(drawInline) }, key2);
+      return /* @__PURE__ */ a3("p", { class: text3, children: block.content.map(drawInline) }, key2);
     case "heading": {
       const Heading = block.level <= 2 ? "h3" : "h4";
       return /* @__PURE__ */ a3(Heading, { class: heading, children: block.content.map(drawInline) }, key2);
@@ -1916,15 +2251,15 @@ function Part({ part: part6, title: title10, draft, isFixed, onChange }) {
   const write3 = (own3) => useOwn(own3.trim() !== "", own3);
   const ownField = _2(null);
   const ownText = /* @__PURE__ */ a3(
-    "textarea",
+    TextField,
     {
-      ref: ownField,
-      "aria-label": "My own answer",
+      field: ownField,
+      label: "My own answer",
       rows: options2.length === 0 ? 4 : 1,
       placeholder: "Write my own answer",
       value: draft.own,
-      readOnly: isFixed,
-      onInput: (event) => write3(event.currentTarget.value)
+      isFixed,
+      onChange: write3
     }
   );
   return /* @__PURE__ */ a3("section", { class: part, children: [
@@ -1976,12 +2311,12 @@ function Part({ part: part6, title: title10, draft, isFixed, onChange }) {
     hasComment && /* @__PURE__ */ a3("label", { class: comment, children: [
       "Comment (optional)",
       /* @__PURE__ */ a3(
-        "textarea",
+        TextField,
         {
           rows: 2,
           value: draft.comment,
-          readOnly: isFixed,
-          onInput: (event) => onChange({ ...draft, comment: event.currentTarget.value })
+          isFixed,
+          onChange: (comment3) => onChange({ ...draft, comment: comment3 })
         }
       )
     ] })
@@ -2049,13 +2384,13 @@ var notice = "notice_notice";
 var bad4 = "notice_bad";
 
 // src/notice.tsx
-function Notice({ status: [kind3, text7] }) {
+function Notice({ status: [kind3, text8] }) {
   const isShown = kind3 === "bad" || kind3 === "warning";
   return (
     // Always there, so that screen readers notice a change.
     /* @__PURE__ */ a3("div", { role: "status", children: isShown && /* @__PURE__ */ a3("p", { class: `${notice} ${kind3 === "bad" ? bad4 : ""}`, children: [
       /* @__PURE__ */ a3(Disc, { icon: kind3 === "bad" ? "failed" : "warning" }),
-      /* @__PURE__ */ a3("span", { class: "can-select", children: text7 })
+      /* @__PURE__ */ a3("span", { class: "can-select", children: text8 })
     ] }) })
   );
 }
@@ -2109,8 +2444,8 @@ function isFree2(from, sheet2) {
   }
   return true;
 }
-function Sheet({ frame, icon: icon2, name: name4, actions: actions2, top: top3, isFilled, content: given, children }) {
-  const { isOpen, onLeave, onGone, status: status2 } = frame;
+function Sheet({ frame: frame2, icon: icon2, name: name4, actions: actions2, top: top3, isFilled, content: given, children }) {
+  const { isOpen, onLeave, onGone, status: status2 } = frame2;
   const dialog = _2(null);
   const shade2 = _2(null);
   const sheet2 = _2(null);
@@ -2285,7 +2620,7 @@ function ApproachSheet(props) {
         label: "What has to be different? The worker then hands in a new version.",
         value: comment3,
         isFixed: isSending,
-        onChange: (text7) => change2(parts, text7)
+        onChange: (text8) => change2(parts, text8)
       },
       "comment"
     ),
@@ -2819,7 +3154,7 @@ function Panel({ name: name4, given, id, tab: tab2, isCurrent, children }) {
 // src/details.tsx
 var PAUSE2 = 3e3;
 var NO_ANSWER2 = "The server did not answer.";
-function TaskSheet({ frame, project: project2, isGraph, isCurrent, task: task2, sections, overview, cards: cards2 }) {
+function TaskSheet({ frame: frame2, project: project2, isGraph, isCurrent, task: task2, sections, overview, cards: cards2 }) {
   const isStopped = project2.state === "stopped";
   const items2 = new Map(sections?.flatMap(({ open: open3, finished }) => [...open3, ...finished]).map((item4) => [item4.task, item4]));
   const now2 = items2.get(task2);
@@ -2852,7 +3187,7 @@ function TaskSheet({ frame, project: project2, isGraph, isCurrent, task: task2, 
     !isGone && need && /* @__PURE__ */ a3(Decide, { project: project2.id, isGraph, need })
   ] });
   if (!item3) {
-    return /* @__PURE__ */ a3(Sheet, { frame, icon: "needs_instructions", name: "Task", actions: actions2, content: content3, children: [
+    return /* @__PURE__ */ a3(Sheet, { frame: frame2, icon: "needs_instructions", name: "Task", actions: actions2, content: content3, children: [
       /* @__PURE__ */ a3("h1", { children: /* @__PURE__ */ a3(TaskNumber, { task: task2 }) }),
       !notice5 && /* @__PURE__ */ a3("p", { class: COLORS.quiet, children: "The task is not here yet." })
     ] });
@@ -2914,7 +3249,7 @@ function TaskSheet({ frame, project: project2, isGraph, isCurrent, task: task2, 
     }
     return tabs;
   };
-  return /* @__PURE__ */ a3(Sheet, { frame, icon: item3.icon, name: "Task", actions: actions2, top: top3, isFilled: !!details, content: content3, children: [
+  return /* @__PURE__ */ a3(Sheet, { frame: frame2, icon: item3.icon, name: "Task", actions: actions2, top: top3, isFilled: !!details, content: content3, children: [
     !details && !problem6 && canRead && /* @__PURE__ */ a3("p", { class: COLORS.quiet, children: "Reading the details..." }),
     details && // Another task begins with its own tab, at the top, and its output at the end.
     /* @__PURE__ */ a3(
@@ -3025,7 +3360,7 @@ function More({ details: { images, model, group }, children }) {
     group?.text && /* @__PURE__ */ a3("p", { class: `can-select ${COLORS.quiet}`, children: group.text })
   ] });
 }
-function useIsCut(text7) {
+function useIsCut(text8) {
   const title10 = _2(null);
   const [isCut, setCut] = s2(false);
   d2(() => {
@@ -3036,7 +3371,7 @@ function useIsCut(text7) {
     const observer = new ResizeObserver(measure);
     observer.observe(element);
     return () => observer.disconnect();
-  }, [text7]);
+  }, [text8]);
   return [title10, isCut];
 }
 var textsOf = ({ description, specification }) => JSON.stringify([description, specification]);
@@ -3173,7 +3508,7 @@ function between(from, to, part6) {
 var DURATION = 260;
 var FRICTION = 4e-3;
 var SLOWEST = 0.02;
-var isCalm = () => matchMedia("(prefers-reduced-motion: reduce)").matches;
+var isCalm2 = () => matchMedia("(prefers-reduced-motion: reduce)").matches;
 var Camera = class {
   at = { scale: 1, x: 0, y: 0 };
   frame = 0;
@@ -3195,7 +3530,7 @@ var Camera = class {
   }
   /** Goes there on its own. */
   glide(to) {
-    if (isCalm()) return this.put(to);
+    if (isCalm2()) return this.put(to);
     const from = this.at;
     let start;
     this.step = (time) => {
@@ -3208,7 +3543,7 @@ var Camera = class {
   }
   /** Goes on with the speed of the finger. `limit` keeps it where it can be. */
   push(speed, limit2) {
-    if (isCalm()) return;
+    if (isCalm2()) return;
     let { x: x3, y: y3 } = speed;
     let last;
     this.step = (time) => {
@@ -3256,7 +3591,7 @@ var you3 = "graph_you";
 var hold3 = "graph_hold";
 var strip = "graph_strip";
 var rest3 = "graph_rest";
-var text3 = "graph_text";
+var text4 = "graph_text";
 var title4 = "graph_title";
 var state2 = "graph_state";
 var icon = "graph_icon";
@@ -3665,7 +4000,7 @@ function Graph({ isOpen, project: project2, heard, isCurrent, status: status2, o
   };
   const count4 = heard.sections?.reduce((sum, one) => sum + one.finished.filter(({ task: task2 }) => task2 !== null).length, 0);
   const isReading = finished !== read3.hasFinished;
-  const text7 = isStopped ? "The project is stopped. Start it to see its tasks." : graph ? graph.boxes.length === 0 && (read3.hasFinished || !count4 ? "There are no tasks yet." : "All tasks are finished.") : !isCurrent ? "The graph is here as soon as the page is connected." : !read3.problem && "Reading the graph...";
+  const text8 = isStopped ? "The project is stopped. Start it to see its tasks." : graph ? graph.boxes.length === 0 && (read3.hasFinished || !count4 ? "There are no tasks yet." : "All tasks are finished.") : !isCurrent ? "The graph is here as soon as the page is connected." : !read3.problem && "Reading the graph...";
   const chosenOne = selected2 === void 0 ? void 0 : shown.get(selected2);
   return /* @__PURE__ */ a3(
     "dialog",
@@ -3731,7 +4066,7 @@ function Graph({ isOpen, project: project2, heard, isCurrent, status: status2, o
             /* @__PURE__ */ a3("button", { class: key, type: "button", onClick: readAgain, children: "Try again" })
           ] })
         ] }),
-        text7 && /* @__PURE__ */ a3("p", { class: `${empty} ${COLORS.quiet}`, role: "status", children: text7 }),
+        text8 && /* @__PURE__ */ a3("p", { class: `${empty} ${COLORS.quiet}`, role: "status", children: text8 }),
         /* @__PURE__ */ a3("div", { class: low, children: [
           graph && graph.boxes.length > 0 && /* @__PURE__ */ a3("div", { ref: buttons, class: zoom2, children: [
             /* @__PURE__ */ a3(Round, { name: "Zoom in", onClick: () => zoomBy(STEP), children: /* @__PURE__ */ a3(PlusIcon, {}) }),
@@ -3770,7 +4105,7 @@ function Box({ item: { icon: sign3, title: title10 }, icon: icon2, state: state6
       children: [
         /* @__PURE__ */ a3("span", { class: strip }),
         /* @__PURE__ */ a3("span", { class: only2, children: task2 }),
-        /* @__PURE__ */ a3("span", { class: text3, children: [
+        /* @__PURE__ */ a3("span", { class: text4, children: [
           /* @__PURE__ */ a3("span", { class: title4, "data-title": true, children: [
             /* @__PURE__ */ a3("span", { class: icon, children: /* @__PURE__ */ a3(Disc, { icon: sign3 }) }),
             /* @__PURE__ */ a3("span", { class: number2, children: /* @__PURE__ */ a3(TaskNumber, { task: task2 }) }),
@@ -4139,9 +4474,9 @@ var small2 = "map_small";
 var sketch = "map_sketch";
 
 // src/stops.ts
-var EASE = "cubic-bezier(0.22, 0.9, 0.24, 1)";
+var EASE2 = "cubic-bezier(0.22, 0.9, 0.24, 1)";
 var marks = [];
-var isCalm2 = () => matchMedia("(prefers-reduced-motion: reduce)").matches;
+var isCalm3 = () => matchMedia("(prefers-reduced-motion: reduce)").matches;
 function find2(about4) {
   switch (about4.type) {
     case "proposal":
@@ -4214,11 +4549,11 @@ function show(map, shown) {
   const covered = isHeading ? 0 : heading3.offsetHeight + BELOW_HEADING;
   map.scrollTo({
     top: map.scrollTop + top3 - map.getBoundingClientRect().top - above - Math.max(covered, (free2 - height) / 3),
-    behavior: isCalm2() ? "auto" : "smooth"
+    behavior: isCalm3() ? "auto" : "smooth"
   });
-  const look = isCalm2() ? [{ opacity: 1 }, { opacity: 1 }] : [
+  const look = isCalm3() ? [{ opacity: 1 }, { opacity: 1 }] : [
     { opacity: 0, transform: "scale(0.7)" },
-    { opacity: 1, transform: "none", offset: 0.15, easing: EASE },
+    { opacity: 1, transform: "none", offset: 0.15, easing: EASE2 },
     { opacity: 1, transform: "none", offset: 0.75 },
     { opacity: 0, transform: "none" }
   ];
@@ -4242,12 +4577,12 @@ function holdPlace(list5) {
   const map = list5.parentElement;
   const others = map.scrollHeight - list5.offsetHeight;
   let held = Infinity;
-  const fit = () => {
+  const fit2 = () => {
     held = Math.min(held, map.scrollTop + map.clientHeight - others);
     list5.style.minHeight = `${held}px`;
   };
   const onScroll = () => {
-    fit();
+    fit2();
     const content3 = list5.lastElementChild.getBoundingClientRect().bottom - list5.getBoundingClientRect().top;
     if (content3 >= held) release2();
   };
@@ -4255,7 +4590,7 @@ function holdPlace(list5) {
     map.removeEventListener("scroll", onScroll);
     list5.style.minHeight = "";
   };
-  fit();
+  fit2();
   map.addEventListener("scroll", onScroll, { passive: true });
 }
 var keyOfTask = (task2) => `task ${task2}`;
@@ -4280,14 +4615,14 @@ function useChanges(map, sections, isCurrent) {
     const { looks: before2 } = seen.current;
     const looks = looksOf(sections);
     seen.current = { sections, looks };
-    if (!before2 || isCalm2()) return;
+    if (!before2 || isCalm3()) return;
     for (const stop4 of map.current.querySelectorAll("[data-stop]")) {
       const key2 = stop4.dataset.stop;
       const [old3, now2] = [before2.get(key2), looks.get(key2)];
       if (old3 === void 0 || old3 === now2 || typeof old3 === "number" && old3 > Number(now2)) continue;
       stop4.querySelector("[data-disc]")?.animate([{ transform: "scale(2.1)" }, { transform: "none" }], {
         duration: 600,
-        easing: EASE
+        easing: EASE2
       });
     }
   }, [sections, isCurrent]);
@@ -4487,7 +4822,7 @@ var stopped = "project_stopped";
 var fold = "fold_fold";
 var title7 = "fold_title";
 var about2 = "fold_about";
-var text4 = "fold_text";
+var text5 = "fold_text";
 
 // src/fold.tsx
 function Fold({ title: title10, blocks }) {
@@ -4498,7 +4833,7 @@ function Fold({ title: title10, blocks }) {
         /* @__PURE__ */ a3("span", { class: title7, children: title10 }),
         /* @__PURE__ */ a3("span", { class: about2, children: contentOf(blocks) })
       ] }),
-      /* @__PURE__ */ a3("div", { class: text4, children: /* @__PURE__ */ a3(Markdown, { blocks }) })
+      /* @__PURE__ */ a3("div", { class: text5, children: /* @__PURE__ */ a3(Markdown, { blocks }) })
     ] })
   );
 }
@@ -4508,8 +4843,8 @@ function contentOf(blocks) {
 }
 function beginningOf(blocks) {
   for (const block of blocks) {
-    const text7 = firstText(block).trim();
-    if (text7) return text7;
+    const text8 = firstText(block).trim();
+    if (text8) return text8;
   }
   return "";
 }
@@ -4544,7 +4879,7 @@ var removed = "plan_removed";
 var sign = "plan_sign";
 var kind2 = "plan_kind";
 var line = "plan_line";
-var text5 = "plan_text";
+var text6 = "plan_text";
 
 // src/plan.tsx
 var WORDS = {
@@ -4575,9 +4910,9 @@ function PlanSheet(props) {
       !notice5 && /* @__PURE__ */ a3("p", { class: COLORS.quiet, children: "The plan is not here yet." })
     ] });
   }
-  const write3 = (text7) => {
-    setComment(text7);
-    if (text7) keepDraft(place5, text7);
+  const write3 = (text8) => {
+    setComment(text8);
+    if (text8) keepDraft(place5, text8);
     else removeDraft(place5);
   };
   const forget2 = () => removeDraft(place5);
@@ -4697,11 +5032,11 @@ function ChangeCard({ change: { kind: kind3, task: task2, title: title10, detail
 }
 function Detail({ kind: kind3, detail }) {
   if (detail.type === "line") return /* @__PURE__ */ a3("p", { class: `can-select ${line}`, children: detail.text });
-  const { name: name4, text: text7, old: old3 } = detail;
+  const { name: name4, text: text8, old: old3 } = detail;
   const isNew = kind3 === "changed" && old3.length === 0;
   const title10 = name4 ?? "Description";
-  return /* @__PURE__ */ a3("div", { class: text5, children: [
-    name4 === null ? /* @__PURE__ */ a3(Markdown, { blocks: text7 }) : /* @__PURE__ */ a3(Fold, { title: old3.length > 0 ? `${title10}, changed` : isNew ? `${title10}, new` : title10, blocks: text7 }),
+  return /* @__PURE__ */ a3("div", { class: text6, children: [
+    name4 === null ? /* @__PURE__ */ a3(Markdown, { blocks: text8 }) : /* @__PURE__ */ a3(Fold, { title: old3.length > 0 ? `${title10}, changed` : isNew ? `${title10}, new` : title10, blocks: text8 }),
     old3.length > 0 && /* @__PURE__ */ a3(Fold, { title: `${title10} until now`, blocks: old3 })
   ] });
 }
@@ -4727,7 +5062,6 @@ var name2 = "message_name";
 var foot = "message_foot";
 var failed2 = "message_failed";
 var again = "message_again";
-var source = "message_source";
 var about3 = "message_about";
 var unfinished2 = "message_unfinished";
 var part3 = "message_part";
@@ -4758,11 +5092,11 @@ function ReportIcon({ icon: icon2 }) {
   return /* @__PURE__ */ a3("span", { class: colorOf(icon2), children: /* @__PURE__ */ a3(Drawing, {}) });
 }
 function Said({ project: project2, message: message2, isFirst: isFirst2, isOpen, state: state6 }) {
-  const { from, at: at4, text: text7, asks, answers, images } = message2;
+  const { from, at: at4, text: text8, asks, answers, images } = message2;
   if (from.type === "report") {
     return /* @__PURE__ */ a3("div", { class: report, children: [
       /* @__PURE__ */ a3(ReportIcon, { icon: from.icon }),
-      /* @__PURE__ */ a3(Markdown, { blocks: text7 }),
+      /* @__PURE__ */ a3(Markdown, { blocks: text8 }),
       /* @__PURE__ */ a3("time", { children: timeOf(at4) })
     ] });
   }
@@ -4771,7 +5105,7 @@ function Said({ project: project2, message: message2, isFirst: isFirst2, isOpen,
       "To: ",
       answers
     ] }),
-    text7.length > 0 && /* @__PURE__ */ a3(Markdown, { blocks: text7 }),
+    text8.length > 0 && /* @__PURE__ */ a3(Markdown, { blocks: text8 }),
     asks.map((part6, index) => /* @__PURE__ */ a3("div", { class: part3, children: [
       asks.length > 1 && /* @__PURE__ */ a3("h2", { children: [
         "Question ",
@@ -4801,7 +5135,8 @@ function Said({ project: project2, message: message2, isFirst: isFirst2, isOpen,
   ] });
 }
 function OnItsWay({ told, isFirst: isFirst2, onTakeBack }) {
-  const { phase, text: text7, at: at4, problem: problem6 } = told;
+  const { phase, text: text8, at: at4, problem: problem6 } = told;
+  const blocks = A2(() => blocksOf(text8), [text8]);
   const again2 = /* @__PURE__ */ a3("button", { class: again, type: "button", onClick: onTakeBack, children: "Write again" });
   const foot2 = {
     sending: "○ Sending",
@@ -4818,16 +5153,16 @@ function OnItsWay({ told, isFirst: isFirst2, onTakeBack }) {
       again2
     ] })
   };
-  return /* @__PURE__ */ a3(Bubble, { from: "user", at: at4, isFirst: isFirst2, foot: foot2[phase], children: /* @__PURE__ */ a3("p", { class: `can-select ${source}`, children: text7 }) });
+  return /* @__PURE__ */ a3(Bubble, { from: "user", at: at4, isFirst: isFirst2, foot: foot2[phase], children: /* @__PURE__ */ a3(Markdown, { blocks }) });
 }
 function Growing2({ blocks, isFirst: isFirst2 }) {
   return /* @__PURE__ */ a3(Bubble, { from: "planner", isFirst: isFirst2, children: /* @__PURE__ */ a3(Markdown, { blocks }) });
 }
 
 // src/outbox.ts
-var requestOf = (project2, text7) => ({ type: "tell_planner", project: project2, text: text7 });
-function isTooLong(project2, text7) {
-  return tooLongBy(requestOf(project2, text7.trim())) > 0;
+var requestOf = (project2, text8) => ({ type: "tell_planner", project: project2, text: text8 });
+function isTooLong(project2, text8) {
+  return tooLongBy(requestOf(project2, text8.trim())) > 0;
 }
 var Outbox = class extends Store {
   constructor(project2) {
@@ -4845,20 +5180,20 @@ var Outbox = class extends Store {
   place;
   /** One after the other, so that they arrive in their order. */
   queue = Promise.resolve();
-  write(text7) {
-    this.text = text7;
+  write(text8) {
+    this.text = text8;
     this.keep();
   }
   /** Sends the text. `newest` is the newest message of the conversation. */
   tell(newest3) {
-    const text7 = this.text.trim();
+    const text8 = this.text.trim();
     const key2 = Math.max(0, ...this.told.map((one) => one.key)) + 1;
-    this.told = [...this.told, { key: key2, text: text7, at: Date.now(), after: newest3, phase: "sending" }];
+    this.told = [...this.told, { key: key2, text: text8, at: Date.now(), after: newest3, phase: "sending" }];
     this.text = "";
     this.keep();
     const release4 = hold();
     this.queue = this.queue.then(async () => {
-      const result3 = await post(requestOf(this.project, text7));
+      const result3 = await post(requestOf(this.project, text8));
       this.told = this.told.map((one) => one.key === key2 ? { ...one, ...result3 } : one);
       this.keep();
       release4();
@@ -4869,7 +5204,7 @@ var Outbox = class extends Store {
     const one = this.told.find((one2) => one2.key === key2);
     if (!one) return;
     this.told = this.told.filter((other2) => other2 !== one);
-    this.text = [one.text, this.text].filter((text7) => text7.trim()).join("\n\n");
+    this.text = [one.text, this.text].filter((text8) => text8.trim()).join("\n\n");
     this.keep();
   }
   /** Forgets those that have arrived. */
@@ -4891,12 +5226,12 @@ var Outbox = class extends Store {
 function notIn(messages, told) {
   let rest5 = told;
   const order = [...told].sort((a4, b) => Number(a4.phase === "unknown") - Number(b.phase === "unknown"));
-  for (const { key: key2, text: text7 } of order) {
+  for (const { key: key2, text: text8 } of order) {
     const one = rest5.find((one2) => one2.key === key2);
     if (!one || one.phase === "failed") continue;
-    const found = messages.find(({ id, source: source2 }) => id > one.after && source2 === text7);
+    const found = messages.find(({ id, source }) => id > one.after && source === text8);
     if (!found) continue;
-    rest5 = rest5.filter((other2) => other2 !== one).map((other2) => other2.text === text7 ? { ...other2, after: Math.max(other2.after, found.id) } : other2);
+    rest5 = rest5.filter((other2) => other2 !== one).map((other2) => other2.text === text8 ? { ...other2, after: Math.max(other2.after, found.id) } : other2);
   }
   return rest5;
 }
@@ -4922,6 +5257,7 @@ var title8 = "planner_title";
 var middle = "planner_middle";
 var list3 = "planner_list";
 var content2 = "planner_content";
+var talk = "planner_talk";
 var hint2 = "planner_hint";
 var day = "planner_day";
 var does = "planner_does";
@@ -5008,7 +5344,7 @@ var items = "shapes_items";
 var item2 = "shapes_item";
 var disc3 = "shapes_disc";
 var needs = "shapes_needs";
-var talk = "shapes_talk";
+var talk2 = "shapes_talk";
 var bubble2 = "shapes_bubble";
 
 // src/shapes.tsx
@@ -5038,7 +5374,7 @@ function NeedsShape() {
   return /* @__PURE__ */ a3("div", { class: `${line2} ${needs}`, "aria-hidden": "true" });
 }
 function TalkShape() {
-  return /* @__PURE__ */ a3("div", { class: talk, "aria-hidden": "true", children: [1, 2, 3].map((key2) => /* @__PURE__ */ a3("div", { class: bubble2, children: [
+  return /* @__PURE__ */ a3("div", { class: talk2, "aria-hidden": "true", children: [1, 2, 3].map((key2) => /* @__PURE__ */ a3("div", { class: bubble2, children: [
     /* @__PURE__ */ a3("div", { class: line2 }),
     /* @__PURE__ */ a3("div", { class: line2 })
   ] }, key2)) });
@@ -5046,14 +5382,14 @@ function TalkShape() {
 
 // src/write.module.css
 var write2 = "write_write";
-var field = "write_field";
 var send2 = "write_send";
+var gone = "write_gone";
 
 // src/write.tsx
-function Write({ project: project2, outbox, field: field2, isCurrent, onSend }) {
-  const { text: text7 } = outbox;
-  const isEmpty2 = !text7.trim();
-  const isLong = isTooLong(project2.id, text7);
+function Write({ project: project2, outbox, field, isCurrent, onSend }) {
+  const { text: text8 } = outbox;
+  const isEmpty2 = !text8.trim();
+  const isLong = isTooLong(project2.id, text8);
   const problem6 = isLong ? "This is too long to send at once. Send it in parts." : "";
   const why2 = isEmpty2 || isCurrent ? waitingFor(project2) : "You can send it when the page is connected.";
   return /* @__PURE__ */ a3(
@@ -5068,24 +5404,31 @@ function Write({ project: project2, outbox, field: field2, isCurrent, onSend }) 
         /* @__PURE__ */ a3("p", { class: COLORS.bad, role: "alert", children: problem6 }),
         /* @__PURE__ */ a3("p", { class: COLORS.quiet, role: "status", children: why2 }),
         /* @__PURE__ */ a3(
-          "textarea",
+          TextField,
           {
-            ref: field2,
-            class: field,
-            rows: 1,
-            value: text7,
+            field,
+            look: planner,
+            value: text8,
             placeholder: "Write to the planner",
-            "aria-label": "Write to the planner",
-            onInput: (event) => outbox.write(event.currentTarget.value)
-          }
-        ),
-        /* @__PURE__ */ a3(
-          "button",
-          {
-            class: `${go} ${send2}`,
-            disabled: !isCurrent || isEmpty2 || isLong,
-            onMouseDown: (event) => event.preventDefault(),
-            children: "Send"
+            label: "Write to the planner",
+            onChange: (text9) => outbox.write(text9),
+            onKeyDown: (event) => {
+              if (event.key !== "Enter" || !(event.ctrlKey || event.metaKey) || event.isComposing) return;
+              event.preventDefault();
+              event.currentTarget.form?.requestSubmit();
+            },
+            button: /* @__PURE__ */ a3(
+              "button",
+              {
+                class: `${send2} ${isEmpty2 ? gone : ""}`,
+                "aria-label": "Send",
+                title: "Send (Ctrl+Enter)",
+                "aria-keyshortcuts": "Control+Enter Meta+Enter",
+                disabled: !isCurrent || isEmpty2 || isLong,
+                onMouseDown: (event) => event.preventDefault(),
+                children: /* @__PURE__ */ a3(SendIcon, {})
+              }
+            )
           }
         )
       ]
@@ -5128,7 +5471,7 @@ function PlannerPage({ id, project: project2, conversation, questions: questions
   const title10 = _2(null);
   const list5 = _2(null);
   const content3 = _2(null);
-  const field2 = _2(null);
+  const field = _2(null);
   useKeyboard(page9);
   useCovered({ page: page9, list: list5, title: title10 });
   const [isAtEnd, toEnd] = useFollowing(list5, content3, `talk ${id}`);
@@ -5139,6 +5482,18 @@ function PlannerPage({ id, project: project2, conversation, questions: questions
   }, [isAtEnd, last]);
   const isNew = ({ id: id2, from }) => id2 > seen.current && (from.type === "planner" || from.type === "agent");
   const hasNew = !isAtEnd && (writing.length > 0 || !!messages?.some(isNew));
+  const talk3 = _2(null);
+  const isSending = _2(false);
+  d2(() => {
+    if (!isSending.current) return;
+    isSending.current = false;
+    const way = talk3.current?.lastElementChild?.offsetHeight ?? 0;
+    if (isCalm()) return;
+    talk3.current?.animate([{ transform: `translateY(${way}px)` }, { transform: "none" }], {
+      duration: 200,
+      easing: EASE
+    });
+  }, [told]);
   const isStopped = project2?.state === "stopped";
   const said2 = A2(
     () => messages && /* @__PURE__ */ a3(Messages, { ...{ project: id, messages, questions: questions2, read: read3 }, hasLater: told.length > 0 }),
@@ -5157,19 +5512,21 @@ function PlannerPage({ id, project: project2, conversation, questions: questions
         isStopped && /* @__PURE__ */ a3("p", { class: hint2, children: "This project is stopped. Start it to talk to the planner." }),
         !isStopped && !messages && (isCurrent || status2[0] === "quiet") && /* @__PURE__ */ a3(TalkShape, {}),
         !isStopped && isEmpty2 && !does2 && /* @__PURE__ */ a3("p", { class: hint2, children: "Tell the planner what you want to build or change, and it plans the tasks for it." }),
-        !isStopped && said2,
-        !isStopped && told.map((one, index) => /* @__PURE__ */ a3(
-          OnItsWay,
-          {
-            told: one,
-            isFirst: index === 0 && isFirst(last, "user", one.at),
-            onTakeBack: () => {
-              outbox.takeBack(one.key);
-              field2.current?.focus();
-            }
-          },
-          `told ${one.key}`
-        )),
+        !isStopped && /* @__PURE__ */ a3("div", { ref: talk3, class: talk, children: [
+          said2,
+          told.map((one, index) => /* @__PURE__ */ a3(
+            OnItsWay,
+            {
+              told: one,
+              isFirst: index === 0 && isFirst(last, "user", one.at),
+              onTakeBack: () => {
+                outbox.takeBack(one.key);
+                field.current?.focus();
+              }
+            },
+            `told ${one.key}`
+          ))
+        ] }),
         !isStopped && writing.length > 0 && /* @__PURE__ */ a3(Growing2, { blocks: writing, isFirst: told.length > 0 || isFirst(last, "planner", Date.now()) }),
         !isStopped && isCurrent && does2 && /* @__PURE__ */ a3("p", { class: `${does} ${working3}`, role: "status", children: [
           /* @__PURE__ */ a3(Dots, {}),
@@ -5181,10 +5538,11 @@ function PlannerPage({ id, project: project2, conversation, questions: questions
     project2 && !isStopped && /* @__PURE__ */ a3(
       Write,
       {
-        ...{ project: project2, outbox, field: field2 },
+        ...{ project: project2, outbox, field },
         isCurrent: isCurrent && !!messages,
         onSend: () => {
           outbox.tell(last?.id ?? 0);
+          isSending.current = true;
           toEnd();
         }
       }
@@ -5224,7 +5582,7 @@ var WORDS2 = {
   over: "This question does not wait for an answer any more."
 };
 function QuestionSheet(props) {
-  const { frame, project: project2, place: place5, questions: questions2, isCurrent } = props;
+  const { frame: frame2, project: project2, place: place5, questions: questions2, isCurrent } = props;
   const route = { project: project2.id, question: place5 };
   const [kept] = s2(() => readDraft(route));
   const [drafts, setDrafts] = s2(kept?.parts);
@@ -5237,7 +5595,7 @@ function QuestionSheet(props) {
   const { isSending, isOver, canSend, notice: notice5, problem: problem6, send: send4 } = decision;
   const icon2 = place5.work === null ? "planner" : "answer";
   if (!question) {
-    return /* @__PURE__ */ a3(Sheet, { frame, icon: icon2, name: "Question", actions: /* @__PURE__ */ a3("p", { role: "status", children: notice5 }), children: !notice5 && /* @__PURE__ */ a3("p", { class: COLORS.quiet, children: "The question is not here yet." }) });
+    return /* @__PURE__ */ a3(Sheet, { frame: frame2, icon: icon2, name: "Question", actions: /* @__PURE__ */ a3("p", { role: "status", children: notice5 }), children: !notice5 && /* @__PURE__ */ a3("p", { class: COLORS.quiet, children: "The question is not here yet." }) });
   }
   const parts = drafts ?? question.parts.map(() => EMPTY);
   const change2 = (index, draft) => {
@@ -5297,7 +5655,7 @@ function QuestionSheet(props) {
     /* @__PURE__ */ a3("p", { class: `can-select ${COLORS.bad}`, role: "alert", children: problem6 }, "problem"),
     isOver ? /* @__PURE__ */ a3("p", { role: "status", children: notice5 }, "over") : buttons
   ] });
-  return /* @__PURE__ */ a3(Sheet, { frame, icon: icon2, name: "Question", actions: actions2, children: [
+  return /* @__PURE__ */ a3(Sheet, { frame: frame2, icon: icon2, name: "Question", actions: actions2, children: [
     /* @__PURE__ */ a3("h1", { children: /* @__PURE__ */ a3(WorkTitle, { title: question.from, tasks: question.tasks }) }),
     question.parts.map((part6, index) => /* @__PURE__ */ a3(
       Part,
@@ -5334,7 +5692,7 @@ var card4 = "changes_card";
 var whose = "changes_whose";
 var at3 = "changes_at";
 var sign2 = "changes_sign";
-var code2 = "changes_code";
+var code3 = "changes_code";
 var added2 = "changes_added";
 var removed2 = "changes_removed";
 var keyword = "changes_keyword";
@@ -5548,23 +5906,23 @@ var DEEPEST = 12;
 var GROUPS = [void 0, keyword, literal, remark, type, called];
 var CHANGED2 = 10;
 var classOf = (look) => look < CHANGED2 ? GROUPS[look] : [changed2, GROUPS[look - CHANGED2]].filter(Boolean).join(" ");
-function drawCode(text7, looks) {
+function drawCode(text8, looks) {
   const pieces = [];
   let start = 0;
   for (let index = 0; index < looks.length; index += 2) {
     const end2 = start + looks[index];
-    const piece = text7.slice(start, end2);
+    const piece = text8.slice(start, end2);
     const look = classOf(looks[index + 1]);
     pieces.push(look ? /* @__PURE__ */ a3("span", { class: look, children: piece }) : piece);
     start = end2;
   }
-  pieces.push(text7.slice(start));
+  pieces.push(text8.slice(start));
   return pieces;
 }
-function drawLine({ kind: kind3, number: number3, text: text7, looks }, key2, isFirst2, isMarked) {
-  if (kind3 === "note") return /* @__PURE__ */ a3("p", { class: `can-select ${note3}`, children: text7 }, key2);
+function drawLine({ kind: kind3, number: number3, text: text8, looks }, key2, isFirst2, isMarked) {
+  if (kind3 === "note") return /* @__PURE__ */ a3("p", { class: `can-select ${note3}`, children: text8 }, key2);
   if (kind3 === "hunk") {
-    const [, from, around = ""] = /^@@ -(\d+)\S* \S+ @@ ?(.*)$/.exec(text7) ?? [];
+    const [, from, around = ""] = /^@@ -(\d+)\S* \S+ @@ ?(.*)$/.exec(text8) ?? [];
     if (Number(from) <= 1 && !around) return null;
     return /* @__PURE__ */ a3("p", { class: hunk, children: [
       "⋯ ",
@@ -5572,7 +5930,7 @@ function drawLine({ kind: kind3, number: number3, text: text7, looks }, key2, is
     ] }, key2);
   }
   const [sign3, look] = LOOKS2[kind3];
-  const space = /^[ \t]*/.exec(text7)[0];
+  const space = /^[ \t]*/.exec(text8)[0];
   const indent = Math.min(DEEPEST, space.length + space.split("	").length - 1);
   return /* @__PURE__ */ a3(
     "div",
@@ -5585,7 +5943,7 @@ function drawLine({ kind: kind3, number: number3, text: text7, looks }, key2, is
       children: [
         /* @__PURE__ */ a3("span", { class: at3, children: number3 }),
         /* @__PURE__ */ a3("span", { class: sign2, children: sign3 }),
-        /* @__PURE__ */ a3("span", { class: `can-select ${code2}`, style: indent > 0 ? { "--indent": indent } : void 0, children: looks ? drawCode(text7, looks) : text7 })
+        /* @__PURE__ */ a3("span", { class: `can-select ${code3}`, style: indent > 0 ? { "--indent": indent } : void 0, children: looks ? drawCode(text8, looks) : text8 })
       ]
     },
     key2
@@ -5652,7 +6010,7 @@ var send3 = "review_send";
 var choice = "since_choice";
 var button3 = "since_button";
 var size = "since_size";
-var text6 = "since_text";
+var text7 = "since_text";
 var failed3 = "since_failed";
 
 // src/since.tsx
@@ -5695,13 +6053,13 @@ function NewPart({ since, onRetry, children }) {
       /* @__PURE__ */ a3("button", { class: key, type: "button", onClick: onRetry, children: "Try again" })
     ] });
   }
-  if (!changes) return /* @__PURE__ */ a3("p", { class: `${text6} ${COLORS.quiet}`, role: "status", children: "Reading the new changes..." });
+  if (!changes) return /* @__PURE__ */ a3("p", { class: `${text7} ${COLORS.quiet}`, role: "status", children: "Reading the new changes..." });
   if (changes.files.length === 0) {
-    return /* @__PURE__ */ a3("p", { class: text6, role: "status", children: "Nothing has changed since your review." });
+    return /* @__PURE__ */ a3("p", { class: text7, role: "status", children: "Nothing has changed since your review." });
   }
   const { conflicts } = changes;
   return /* @__PURE__ */ a3($, { children: [
-    conflicts.length > 0 && /* @__PURE__ */ a3("p", { class: `can-select ${text6} ${COLORS.warning}`, children: [
+    conflicts.length > 0 && /* @__PURE__ */ a3("p", { class: `can-select ${text7} ${COLORS.warning}`, children: [
       listed(conflicts),
       " ",
       conflicts.length === 1 ? "also shows" : "also show",
@@ -5871,8 +6229,8 @@ ${one.text}`),
     if (isOver || isSending || marked === keyOf2(place5)) return;
     if (writing) write3({ placed: comments2 });
     const { commit, isNew: isNew2, file: file2, line: line5, name: name4, number: number3, isRemoved } = place5;
-    const text7 = left2[keyOf2(place5)] ?? find(comments2, place5)?.text ?? "";
-    setWriting({ commit, isNew: isNew2, file: file2, line: line5, name: name4, number: number3, isRemoved, text: text7 });
+    const text8 = left2[keyOf2(place5)] ?? find(comments2, place5)?.text ?? "";
+    setWriting({ commit, isNew: isNew2, file: file2, line: line5, name: name4, number: number3, isRemoved, text: text8 });
   };
   const what2 = { type: "review", id: work };
   const forget2 = () => removeDraft(route);
@@ -5967,7 +6325,7 @@ ${one.text}`),
               label: `Your comment on ${place5}${isEarlier ? " in the version before" : ""}`,
               value: written.text,
               isFixed: false,
-              onChange: (text7) => writePlaced({ ...written, text: text7 })
+              onChange: (text8) => writePlaced({ ...written, text: text8 })
             },
             `place ${marked}`
           ),
@@ -6125,7 +6483,7 @@ function Summary({ about: { why: why2, summary: summary2, results, told } }) {
     ] }),
     told.length > 0 && /* @__PURE__ */ a3("section", { class: part5, children: [
       /* @__PURE__ */ a3("h2", { children: "Messages that the worker has read" }),
-      told.map(({ who, text: text7 }, index) => /* @__PURE__ */ a3(Fold, { title: who, blocks: text7 }, index))
+      told.map(({ who, text: text8 }, index) => /* @__PURE__ */ a3(Fold, { title: who, blocks: text8 }, index))
     ] })
   ] });
 }
@@ -6147,7 +6505,7 @@ function Checks({ checks: checks2 }) {
       }
       return /* @__PURE__ */ a3("details", { class: fold, children: [
         /* @__PURE__ */ a3("summary", { children: /* @__PURE__ */ a3("span", { class: `${title7} ${color}`, children: name4 }) }),
-        /* @__PURE__ */ a3("div", { class: text4, children: /* @__PURE__ */ a3("div", { class: output2, children: output3 }) })
+        /* @__PURE__ */ a3("div", { class: text5, children: /* @__PURE__ */ a3("div", { class: output2, children: output3 }) })
       ] }, index);
     })
   ] });
@@ -6182,7 +6540,7 @@ function ProjectPage({ id, isOpen, isShown, route, onCount, onPlanning, onNotPai
   const isPlanning = isCurrent && !!project2?.planning;
   y2(() => onPlanning(isPlanning), [isPlanning]);
   const { isPlanner, isGraph } = route;
-  const [sheet2, frame] = useSheet(route, { project: id, isPlanner, isGraph }, now2);
+  const [sheet2, frame2] = useSheet(route, { project: id, isPlanner, isGraph }, now2);
   return /* @__PURE__ */ a3($, { children: [
     /* @__PURE__ */ a3(Place, { isCurrent: isOpen && !isPlanner, children: /* @__PURE__ */ a3("main", { ref: page9, class: page5, children: [
       /* @__PURE__ */ a3("header", { ref: title10, class: title6, children: [
@@ -6220,7 +6578,7 @@ function ProjectPage({ id, isOpen, isShown, route, onCount, onPlanning, onNotPai
     project2 && sheet2?.question && /* @__PURE__ */ a3(
       QuestionSheet,
       {
-        ...{ frame, project: project2, isCurrent, decide: decide2 },
+        ...{ frame: frame2, project: project2, isCurrent, decide: decide2 },
         place: sheet2.question,
         questions: heard.questions
       },
@@ -6229,7 +6587,7 @@ function ProjectPage({ id, isOpen, isShown, route, onCount, onPlanning, onNotPai
     project2 && sheet2?.proposal !== void 0 && /* @__PURE__ */ a3(
       PlanSheet,
       {
-        ...{ frame, project: project2, isCurrent, decide: decide2 },
+        ...{ frame: frame2, project: project2, isCurrent, decide: decide2 },
         id: sheet2.proposal,
         proposals: heard.proposals
       },
@@ -6238,7 +6596,7 @@ function ProjectPage({ id, isOpen, isShown, route, onCount, onPlanning, onNotPai
     project2 && sheet2?.approach && /* @__PURE__ */ a3(
       ApproachSheet,
       {
-        ...{ frame, project: project2, isCurrent, decide: decide2 },
+        ...{ frame: frame2, project: project2, isCurrent, decide: decide2 },
         place: sheet2.approach,
         approaches: heard.approaches
       },
@@ -6248,7 +6606,7 @@ function ProjectPage({ id, isOpen, isShown, route, onCount, onPlanning, onNotPai
     /* @__PURE__ */ a3(
       TaskSheet,
       {
-        ...{ frame, project: project2, isGraph, isCurrent, cards: cards2 },
+        ...{ frame: frame2, project: project2, isGraph, isCurrent, cards: cards2 },
         task: sheet2.task,
         sections: heard.sections,
         overview
@@ -6258,7 +6616,7 @@ function ProjectPage({ id, isOpen, isShown, route, onCount, onPlanning, onNotPai
     project2 && sheet2?.review !== void 0 && /* @__PURE__ */ a3(
       ReviewSheet,
       {
-        ...{ frame, project: project2, isCurrent, decide: decide2 },
+        ...{ frame: frame2, project: project2, isCurrent, decide: decide2 },
         work: sheet2.review,
         reviews: heard.reviews,
         sections: heard.sections
@@ -6303,12 +6661,12 @@ function Projects({ isShown, onList, onNotPaired }) {
   useCovered({ page: page9, list: page9, title: title10 });
   useKeptScroll(page9, "projects");
   const now2 = status(connection, heard);
-  const [kind3, text7] = now2;
+  const [kind3, text8] = now2;
   return /* @__PURE__ */ a3("main", { ref: page9, class: page7, children: [
     /* @__PURE__ */ a3("header", { ref: title10, class: title9, children: [
       /* @__PURE__ */ a3("div", { class: line4, children: [
         /* @__PURE__ */ a3("h1", { children: "Projects" }),
-        kind3 === "quiet" && /* @__PURE__ */ a3("p", { class: COLORS.quiet, children: text7 })
+        kind3 === "quiet" && /* @__PURE__ */ a3("p", { class: COLORS.quiet, children: text8 })
       ] }),
       /* @__PURE__ */ a3(Notice, { status: now2 })
     ] }),

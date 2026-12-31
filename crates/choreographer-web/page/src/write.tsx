@@ -1,7 +1,9 @@
 import type { RefObject } from "preact";
-import * as keys from "./keys.module.css";
+import { SendIcon } from "./icons";
 import { isTooLong, type Outbox } from "./outbox";
 import { COLORS } from "./status";
+import { TextField } from "./text-field";
+import * as looks from "./text-field.module.css";
 import type { Project } from "./types";
 import * as styles from "./write.module.css";
 
@@ -14,7 +16,7 @@ type Props = {
   onSend: () => void;
 };
 
-/** The field for a message to the planner. Enter makes a new line, because phones have no other key for it. */
+/** The field for a message to the planner. Enter makes a new line, because phones have no other key for it. Ctrl+Enter sends. */
 export function Write({ project, outbox, field, isCurrent, onSend }: Props) {
   const { text } = outbox;
   const isEmpty = !text.trim();
@@ -31,23 +33,32 @@ export function Write({ project, outbox, field, isCurrent, onSend }: Props) {
     >
       <p class={COLORS.bad} role="alert">{problem}</p>
       <p class={COLORS.quiet} role="status">{why}</p>
-      <textarea
-        ref={field}
-        class={styles.field}
-        rows={1}
+      <TextField
+        field={field}
+        look={looks.planner}
         value={text}
         placeholder="Write to the planner"
-        aria-label="Write to the planner"
-        onInput={(event) => outbox.write(event.currentTarget.value)}
+        label="Write to the planner"
+        onChange={(text) => outbox.write(text)}
+        onKeyDown={(event) => {
+          if (event.key !== "Enter" || !(event.ctrlKey || event.metaKey) || event.isComposing) return;
+          event.preventDefault();
+          event.currentTarget.form?.requestSubmit();
+        }}
+        button={
+          <button
+            class={`${styles.send} ${isEmpty ? styles.gone : ""}`}
+            aria-label="Send"
+            title="Send (Ctrl+Enter)"
+            aria-keyshortcuts="Control+Enter Meta+Enter"
+            disabled={!isCurrent || isEmpty || isLong}
+            // The field keeps the focus, and so the keyboard stays.
+            onMouseDown={(event) => event.preventDefault()}
+          >
+            <SendIcon />
+          </button>
+        }
       />
-      <button
-        class={`${keys.go} ${styles.send}`}
-        disabled={!isCurrent || isEmpty || isLong}
-        // The field keeps the focus, and so the keyboard stays.
-        onMouseDown={(event) => event.preventDefault()}
-      >
-        Send
-      </button>
     </form>
   );
 }

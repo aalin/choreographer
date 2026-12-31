@@ -148,8 +148,7 @@ button {
 button:disabled {
   cursor: default;
 }
-input:where(:not([type=radio], [type=checkbox])),
-textarea {
+input:where(:not([type=radio], [type=checkbox])) {
   display: block;
   width: 100%;
   min-height: 52px;
@@ -161,24 +160,9 @@ textarea {
   font: inherit;
   font-size: 1rem;
 }
-input:where(:not([type=radio], [type=checkbox])):focus,
-textarea:focus {
+input:where(:not([type=radio], [type=checkbox])):focus {
   outline: 0;
   border-color: var(--accent);
-}
-textarea {
-  max-height: 40dvh;
-  resize: none;
-  field-sizing: content;
-}
-@supports not (field-sizing: content) {
-  textarea {
-    min-height: 5.5rem;
-  }
-}
-textarea::placeholder {
-  color: var(--quiet);
-  opacity: 1;
 }
 code {
   padding: 0.1em 0.32em;
@@ -484,10 +468,7 @@ code {
   gap: 0.35rem;
   padding: 0 0.25rem;
   font-weight: 600;
-}
-.comment_box textarea {
-  max-height: 24dvh;
-  font-weight: 400;
+  --highest: 24dvh;
 }
 .comment_unsent {
   flex: 1 0 100%;
@@ -535,6 +516,93 @@ code {
 }
 .comment_earlier p {
   color: var(--quiet);
+}
+
+/* src/text-field.module.css */
+.text_field_frame {
+  --color: var(--accent);
+  position: relative;
+  display: grid;
+  align-content: end;
+  min-width: 0;
+  overflow: clip;
+  border: 2px solid var(--rail);
+  border-radius: 27px;
+  background: var(--sheet);
+  font-size: 1rem;
+  font-weight: 400;
+  transition: border-color 0.12s, background-color 0.12s;
+}
+.text_field_frame:has(.text_field_text:focus) {
+  border-color: var(--color);
+}
+.text_field_planner {
+  --color: var(--planner-text);
+}
+.text_field_scroll {
+  max-height: var(--highest, 40dvh);
+  overflow: hidden auto;
+  scroll-padding-block: 0.86rem;
+}
+.text_field_paper {
+  position: relative;
+}
+.text_field_copy,
+.text_field_text {
+  width: 100%;
+  padding: 0.86rem 1.1rem;
+  border: 0;
+  font: inherit;
+  font-size: 1rem;
+  line-height: 1.42;
+  letter-spacing: normal;
+  text-align: start;
+  white-space: pre-wrap;
+  overflow-wrap: break-word;
+  word-break: normal;
+  tab-size: 4;
+}
+.text_field_withButton :is(.text_field_copy, .text_field_text) {
+  padding-right: 54px;
+}
+.text_field_copy {
+  min-height: calc(var(--rows) * 1.42rem + 1.72rem);
+  color: transparent;
+  pointer-events: none;
+  -webkit-user-select: none;
+  user-select: none;
+}
+.text_field_code {
+  border-radius: 5px;
+  background: color-mix(in srgb, var(--accent) 16%, transparent);
+  -webkit-box-decoration-break: clone;
+  box-decoration-break: clone;
+}
+.text_field_copy[data-differs] .text_field_code {
+  background: none;
+}
+.text_field_text {
+  position: absolute;
+  inset: 0;
+  display: block;
+  height: 100%;
+  overflow: hidden;
+  border-radius: 0;
+  color: inherit;
+  background: none;
+  resize: none;
+}
+.text_field_text:focus {
+  outline: 0;
+}
+.text_field_text::placeholder {
+  color: var(--quiet);
+  opacity: 1;
+}
+.text_field_frame.text_field_fixed,
+.text_field_frame.text_field_fixed:has(.text_field_text:focus) {
+  border-color: transparent;
+  background: var(--raised);
 }
 
 /* src/markdown.module.css */
@@ -766,9 +834,6 @@ label.question_part_option:first-of-type::before {
   gap: 0.35rem;
   margin-top: 0.9rem;
   font-weight: 600;
-}
-.question_part_comment textarea {
-  font-weight: 400;
 }
 
 /* src/recommendation.module.css */
@@ -2222,9 +2287,6 @@ details[open] > .map_summary::after {
   color: var(--accent);
   font-weight: 700;
 }
-.message_source {
-  white-space: pre-wrap;
-}
 .message_about {
   margin-bottom: 0.35rem;
   color: var(--quiet);
@@ -2318,6 +2380,11 @@ details[open] > .map_summary::after {
   justify-content: flex-end;
   min-height: 100%;
   padding: calc(var(--covered-above) + 14px) 0 0.75rem;
+  overflow-y: clip;
+}
+.planner_talk {
+  display: flex;
+  flex-direction: column;
 }
 .planner_hint {
   margin: auto 0;
@@ -2468,33 +2535,49 @@ details[open] > .map_summary::after {
 
 /* src/write.module.css */
 .write_write {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: flex-end;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 0.5rem;
   padding: 0.5rem 0.75rem calc(var(--safe-bottom) + 0.5rem);
+  --highest: 33dvh;
 }
 .write_write > p {
-  flex: 1 0 100%;
   padding: 0 0.25rem;
   font-size: 0.9375rem;
 }
 .write_write > p:empty {
   display: none;
 }
-.write_write > .write_field {
-  flex: 1;
-  width: 0;
-  min-height: 54px;
-  max-height: 33dvh;
-  padding: 0.8rem 1.1rem;
-  border-color: var(--planner-text);
-  border-radius: 27px;
-}
 .write_send {
-  flex: none;
-  min-height: 54px;
-  border-radius: 27px;
+  position: absolute;
+  right: 3px;
+  bottom: 3px;
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  border-radius: 50%;
+  color: var(--sheet);
+  background: var(--planner-text);
+  transition:
+    transform 0.12s,
+    opacity 0.12s,
+    scale 0.12s,
+    visibility 0.12s,
+    background-color 0.12s;
+}
+.write_send:disabled:not(.write_gone) {
+  color: var(--quiet);
+  background: var(--raised);
+}
+.write_send svg {
+  width: 22px;
+  height: 22px;
+}
+.write_send.write_gone {
+  visibility: hidden;
+  opacity: 0;
+  scale: 0.8;
 }
 
 /* src/changes.module.css */
