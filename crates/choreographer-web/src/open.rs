@@ -11,6 +11,7 @@ use crate::theme::Settings;
 use choreographer_client::{Client, Paths};
 use choreographer_core::assignment::AssignmentId;
 use choreographer_core::graph::{ProposalId, TaskId};
+use choreographer_core::image::ImageId;
 use choreographer_core::project::{Project, ProjectId, ProjectState};
 use choreographer_core::protocol::{Command, Event, Reply, ServerMessage};
 use std::borrow::Cow;
@@ -155,6 +156,13 @@ impl OpenProject {
     pub fn graph(&self, finished: bool) -> Option<Arrangement> {
         let kept = self.kept.lock().unwrap();
         Some(graph::arrange(kept.as_ref()?.known().plan, finished))
+    }
+
+    /// The file of an image in the conversation. Nothing if it is not there, or the project is not
+    /// open.
+    pub fn image(&self, image: ImageId) -> Option<String> {
+        let now = self.now.lock().unwrap();
+        Some(now.chat.as_ref()?.image(image)?.to_owned())
     }
 
     fn show(&self, now: Now) {

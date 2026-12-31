@@ -5,6 +5,7 @@ use choreographer_core::assignment::{AssignmentId, Check, Weight};
 use choreographer_core::board::Column;
 use choreographer_core::graph::{ProposalId, TaskId};
 use choreographer_core::idea::IdeaId;
+use choreographer_core::image::ImageId;
 use choreographer_core::needs::Kind;
 use choreographer_core::project::{Project, ProjectId};
 use choreographer_core::question::{Answer, QuestionId};
@@ -119,11 +120,23 @@ pub enum FromPage {
         work: AssignmentId,
         reason: String,
     },
-    /// Write to the planner.
+    /// Write to the planner. The text may be empty if there are images.
     TellPlanner {
         project: ProjectId,
         text: String,
+        /// The tokens of [`ToPage::Uploaded`].
+        #[serde(default)]
+        images: Vec<String>,
     },
+}
+
+/// Which image of the conversation with the planner to read. The answer is its content.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+#[serde(deny_unknown_fields)]
+pub struct ReadImage {
+    pub project: ProjectId,
+    pub image: ImageId,
 }
 
 /// A comment on a [`ChangedFile`] or one of its lines, named by their positions from 0.
@@ -258,6 +271,12 @@ pub enum ToPage {
     Theme {
         theme: Theme,
     },
+    /// The server keeps an image for a while, for a message that names this token.
+    Uploaded {
+        token: String,
+        /// How the conversation will call it.
+        name: String,
+    },
     /// The daemon did what was asked. What follows from it comes through the live connection.
     Done {},
     NoDaemon {
@@ -313,12 +332,19 @@ pub struct Message {
     pub asks: Vec<Asked>,
     /// The question that this message answers, if that is not the message before it.
     pub answers: Option<String>,
-    /// The names of its images.
-    pub images: Vec<String>,
+    pub images: Vec<Picture>,
     /// The planner was interrupted while it wrote this.
     pub is_unfinished: bool,
     /// What the user wrote, so that the page recognises what it has sent.
     pub source: Option<String>,
+}
+
+/// An image of a message. [`ReadImage`] gets its content.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+pub struct Picture {
+    pub id: ImageId,
+    pub name: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -1010,6 +1036,7 @@ mod tests {
         let mut found = Declarations(config, BTreeMap::new());
         found.visit::<FromPage>();
         found.visit::<Live>();
+        found.visit::<ReadImage>();
         found.visit::<ToPage>();
         found.visit::<Pair>();
         found.visit::<Paired>();

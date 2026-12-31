@@ -11,6 +11,7 @@ pub const MAX_IMAGES: usize = 10;
 const MAX_NAME: usize = 100;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
+#[cfg_attr(feature = "typescript", derive(ts_rs::TS))]
 #[serde(transparent)]
 pub struct ImageId(pub i64);
 

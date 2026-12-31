@@ -41,7 +41,7 @@
   height: 22px;
 }
 
-/* It appears with the first letter. */
+/* It appears with the first letter or image. */
 .send.gone {
   visibility: hidden;
   opacity: 0;

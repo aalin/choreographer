@@ -1,9 +1,11 @@
 //! The conversation with the planner, as the page shows it. A page gets all messages once, and then
 //! only what is new. The text that the planner writes grows many times each second.
 
+use crate::images::shown_name;
 use crate::markdown::{self, is_unsafe};
-use crate::messages::{Asked, AskedOption, Author, Icon, Message, ToPage, Writing};
+use crate::messages::{Asked, AskedOption, Author, Icon, Message, Picture, ToPage, Writing};
 use choreographer_core::doing::doing;
+use choreographer_core::image::ImageId;
 use choreographer_core::project::{Project, ProjectState};
 use choreographer_core::protocol::{ChatMessage, Event, Opened, PlannerNow, Speaker};
 use choreographer_core::question::{Part, title};
@@ -26,6 +28,7 @@ pub struct Kept {
     /// The titles of the questions by the ID of their messages, because an answer says what it is
     /// about.
     titles: BTreeMap<i64, String>,
+    images: Arc<BTreeMap<ImageId, String>>,
     read: i64,
     now: Option<PlannerNow>,
     /// What the planner has written of a message that is not complete.
@@ -37,6 +40,9 @@ pub struct Kept {
 pub struct Chat {
     /// Oldest first.
     messages: Vec<Arc<Message>>,
+    /// The files of the images, for the server only. Also those of messages that were here before,
+    /// because a page can have more of them.
+    images: Arc<BTreeMap<ImageId, String>>,
     read: i64,
     does: Option<String>,
     writing: String,
@@ -51,6 +57,7 @@ impl Kept {
             is_planning: false,
             messages: Vec::new(),
             titles: BTreeMap::new(),
+            images: Arc::default(),
             read: opened.planner_read.unwrap_or(0),
             now: opened.planner_now.take(),
             writing: std::mem::take(&mut opened.planner_text),
@@ -98,6 +105,7 @@ impl Kept {
         let now = self.now.as_ref().filter(|_| self.is_planning && !writes);
         Some(Chat {
             messages: self.messages.clone(),
+            images: self.images.clone(),
             read: self.read,
             does: now.map(|now| match &now.running {
                 Some(line) => cut(&doing(line, &self.path), MAX_DOING),
@@ -126,6 +134,11 @@ impl Kept {
     fn add(&mut self, message: &ChatMessage) {
         if !message.asks.is_empty() {
             self.titles.insert(message.id, title(&message.asks));
+        }
+        if !message.images.is_empty() {
+            let files = message.images.iter();
+            let files = files.map(|image| (image.id, image.file.clone()));
+            Arc::make_mut(&mut self.images).extend(files);
         }
         let place = self.messages.partition_point(|one| one.id < message.id);
         let shown = Arc::new(self.shown_message(message, place));
@@ -178,7 +191,10 @@ impl Kept {
             images: message
                 .images
                 .iter()
-                .map(|one| cut(&one.name, 100))
+                .map(|one| Picture {
+                    id: one.id,
+                    name: shown_name(&one.name),
+                })
                 .collect(),
             is_unfinished: message.is_unfinished,
             source: is_own.then(|| message.text.clone()),
@@ -198,6 +214,11 @@ impl Kept {
 }
 
 impl Chat {
+    /// The file of an image in the conversation.
+    pub fn image(&self, id: ImageId) -> Option<&str> {
+        self.images.get(&id).map(String::as_str)
+    }
+
     /// What a page does not have yet, if this is the last that it got.
     pub fn new_since(&self, last: Option<&Self>) -> ToPage {
         let blocks = markdown::parse(&self.writing);

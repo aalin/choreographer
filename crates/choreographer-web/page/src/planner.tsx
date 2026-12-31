@@ -1,6 +1,7 @@
 // The conversation with the planner, a place of its own beside the plan.
 
-import { useEffect, useLayoutEffect, useMemo, useRef } from "preact/hooks";
+import { useLayoutEffect, useMemo, useRef } from "preact/hooks";
+import { notIn } from "./arrived";
 import type { Conversation } from "./conversation";
 import { useCovered } from "./covered";
 import { Dots } from "./dots";
@@ -10,7 +11,7 @@ import { useKeptState } from "./kept";
 import { Growing, OnItsWay, Said } from "./message";
 import { EASE, isCalm } from "./motion";
 import { Notice } from "./notice";
-import { notIn, outboxOf } from "./outbox";
+import { outboxOf } from "./outbox";
 import * as styles from "./planner.module.css";
 import * as titles from "./project.module.css";
 import { RunButton } from "./run-button";
@@ -60,7 +61,8 @@ export function PlannerPage({ id, project, conversation, questions, status }: Pr
   const isCurrent = status[0] === "good";
   // What has just arrived is never there twice, not even for a moment.
   const told = useMemo(() => notIn(messages ?? [], outbox.told), [messages, outbox.told]);
-  useEffect(() => outbox.settle(messages ?? []), [messages, outbox.told]);
+  // Before the browser draws, so that an image that was just sent stays in view.
+  useLayoutEffect(() => outbox.settle(messages ?? []), [messages, outbox.told]);
 
   const page = useRef<HTMLElement>(null);
   const title = useRef<HTMLElement>(null);
@@ -153,7 +155,7 @@ export function PlannerPage({ id, project, conversation, questions, status }: Pr
       </div>
       {project && !isStopped && (
         <Write
-          {...{ project, outbox, field }}
+          {...{ project, outbox, field, page }}
           isCurrent={isCurrent && !!messages}
           onSend={() => {
             outbox.tell(last?.id ?? 0);

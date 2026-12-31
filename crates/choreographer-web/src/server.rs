@@ -4,10 +4,12 @@ use crate::daemon;
 use crate::details;
 use crate::devices::{Attempt, Memory, Pairing, hex};
 use crate::guard::{Guard, Origin};
-use crate::messages::{FromPage, Live, Pair, Paired, Theme, ToPage};
+use crate::images::{self, Uploads};
+use crate::messages::{FromPage, Live, Pair, Paired, ReadImage, Theme, ToPage};
 use crate::open::{Now, OpenProject, OpenProjects};
 use crate::review;
 use crate::theme::{OwnThemes, Settings};
+use choreographer_client::images::Draft;
 use choreographer_client::{Client, Paths};
 use choreographer_core::assignment::{AssignmentId, Since};
 use choreographer_core::graph::ProposalId;
@@ -30,19 +32,20 @@ const REFRESH: Duration = Duration::from_secs(2);
 const SIGN_OF_LIFE: Duration = Duration::from_secs(10);
 /// The time between two updates of the text that the planner writes. The daemon sends it more often.
 const TEXT_PAUSE: Duration = Duration::from_millis(250);
-/// The page says so before it sends more, see `page/src/placed.ts`.
+/// The page says so before it sends more, see `page/src/placed.ts`. Only an image can be larger.
 const MAX_BODY: u64 = 64 * 1024;
 /// Live connections and requests at the same time.
 const MAX_REQUESTS: usize = 32;
 
 /// Applies to everything that we send. Nothing comes from other servers, no script can be part of
 /// the page itself, and texts cannot become HTML. The one policy for trusted types only accepts the
-/// address of the worker, see `page/src/worker.ts`.
+/// address of the worker, see `page/src/worker.ts`. An image can also be a `blob:`, which only our
+/// script makes, from bytes that it has: an address cannot carry the secret of the device.
 const HEADERS: &[(&str, &str)] = &[
     (
         "Content-Security-Policy",
         "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; \
-         img-src 'self'; manifest-src 'self'; \
+         img-src 'self' blob:; manifest-src 'self'; \
          base-uri 'none'; form-action 'none'; frame-ancestors 'none'; \
          require-trusted-types-for 'script'; trusted-types worker",
     ),
@@ -137,6 +140,7 @@ pub struct Site {
     pub open: OpenProjects,
     /// The color themes that the user has defined.
     pub themes: Mutex<OwnThemes>,
+    pub uploads: Uploads,
     /// Tells the user in the terminal what happens because of the page.
     pub tell: fn(&str),
 }
@@ -211,7 +215,23 @@ impl Site {
         let Some(secret) = secret.filter(|secret| self.is_allowed(secret)) else {
             return refuse(request, 401);
         };
+        self.uploads.forget_old(Instant::now());
         match path.as_str() {
+            "/api/images/add" => {
+                let project = origin.only("image-project").and_then(|id| id.parse().ok());
+                let name = origin.only("image-name").map(images::decode_name);
+                let (Some(project), Some(name)) = (project, name) else {
+                    return refuse(request, 400);
+                };
+                self.add_image(request, ProjectId(project), &name)
+            }
+            "/api/images/read" => match read::<ReadImage>(&mut request) {
+                Some(wanted) => match self.image(&wanted) {
+                    Some((kind, content)) => respond(request, 200, kind, content),
+                    None => refuse(request, 404),
+                },
+                None => refuse(request, 400),
+            },
             "/api/send" => match read::<FromPage>(&mut request) {
                 Some(message) => respond_json(request, &self.carry_out(&message)),
                 None => refuse(request, 400),
@@ -226,6 +246,25 @@ impl Site {
             },
             _ => refuse(request, 404),
         }
+    }
+
+    fn add_image(&self, mut request: Request, project: ProjectId, name: &str) -> io::Result<()> {
+        // Without a length, the body could go on without end.
+        let Some(length) = request.body_length() else {
+            return refuse(request, 411);
+        };
+        if images::is_too_large(length) {
+            return refuse(request, 413);
+        }
+        let bytes = images::read_body(request.as_reader(), length)?;
+        let answer = self.uploads.add(project, name, bytes, Instant::now());
+        respond_json(request, &answer)
+    }
+
+    /// The type and the content of an image in the conversation of an open project.
+    fn image(&self, wanted: &ReadImage) -> Option<(&'static str, Vec<u8>)> {
+        let file = self.open.get(wanted.project)?.image(wanted.image)?;
+        images::stored(&self.paths, wanted.project, &file).ok()
     }
 
     fn is_allowed(&self, secret: &str) -> bool {
@@ -460,11 +499,22 @@ impl Site {
                 daemon::request(&mut client, Command::RejectWork { assignment, reason })?;
                 Ok(ToPage::Done {})
             }
-            FromPage::TellPlanner { project, ref text } => {
+            FromPage::TellPlanner {
+                project,
+                ref text,
+                images: ref tokens,
+            } => {
                 let path = daemon::project(&mut client, project)?.path;
-                let (text, images) = (text.clone(), Vec::new());
-                daemon::request(&mut client, Command::Tell { path, text, images })?;
-                Ok(ToPage::Done {})
+                let drafts = self.uploads.find(project, tokens)?;
+                let images = drafts.iter().map(Draft::to_send).collect();
+                let text = text.clone();
+                let told = daemon::request(&mut client, Command::Tell { path, text, images });
+                // Without an answer, the daemon may still need the files, so they wait until their
+                // time is over.
+                if !matches!(told, Err(ToPage::NoDaemon { .. })) {
+                    self.uploads.remove(tokens);
+                }
+                told.map(|_| ToPage::Done {})
             }
         }
     }

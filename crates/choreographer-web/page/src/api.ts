@@ -2,7 +2,7 @@
 // a cookie would also reach every other program with a port on the same host.
 
 import { compareVersion, hold } from "./latest";
-import type { FromPage, Pair, Paired, ToPage } from "./types";
+import type { FromPage, ImageId, Pair, Paired, ProjectId, ReadImage, ToPage } from "./types";
 
 const SECRET = "secret";
 
@@ -68,10 +68,32 @@ export async function send(message: FromPage, waiting: Waiting = {}): Promise<To
   }
 }
 
+/** For an image: this, and longer for a large one, at least so many bytes in one millisecond. */
+const IMAGE_PATIENCE = 30_000;
+const SLOWEST = 25;
+
+/** Sends an image for a message that follows. */
+export async function sendImage(project: ProjectId, name: string, image: Blob): Promise<ToPage> {
+  const signal = AbortSignal.timeout(IMAGE_PATIENCE + image.size / SLOWEST);
+  // A header has only ASCII letters. The server shows no longer names.
+  const encoded = encodeURIComponent([...name].slice(0, 100).join(""));
+  const headers = { "Image-Project": `${project}`, "Image-Name": encoded };
+  const response = await request("/api/images/add", { body: image, headers, signal });
+  return response.json();
+}
+
+/** Reads an image of the conversation. */
+export async function readImage(project: ProjectId, image: ImageId): Promise<Blob> {
+  const wanted: ReadImage = { project, image };
+  const signal = AbortSignal.timeout(2 * IMAGE_PATIENCE);
+  const response = await request("/api/images/read", { body: JSON.stringify(wanted), signal });
+  return response.blob();
+}
+
 export async function request(path: string, init: RequestInit): Promise<Response> {
   const secret = localStorage.getItem(SECRET);
   if (secret === null) throw new NotPaired();
-  const headers = { Authorization: `Bearer ${secret}` };
+  const headers = { ...(init.headers as Record<string, string>), Authorization: `Bearer ${secret}` };
   const response = await fetch(path, { ...init, method: "POST", headers });
   compareVersion(response);
   if (response.status === 401) {

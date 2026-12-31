@@ -55,6 +55,10 @@
   padding-right: 54px;
 }
 
+.withStart :is(.copy, .text) {
+  padding-left: 52px;
+}
+
 .copy {
   min-height: calc(var(--rows) * 1.42rem + 1.72rem);
   color: transparent;

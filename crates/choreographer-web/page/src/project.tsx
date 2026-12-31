@@ -24,6 +24,7 @@ import { COLORS, isEmpty, nameOf, STATES, stateOf, status } from "./status";
 import { showStop, showTask } from "./stops";
 import { Tray } from "./tray";
 import type { Project, ProjectId, TaskId } from "./types";
+import { ImageViewer } from "./viewer";
 import { ViewLinks } from "./views";
 
 type Props = {
@@ -106,6 +107,9 @@ export function ProjectPage({ id, isOpen, isShown, route, onCount, onPlanning, o
       <Place isCurrent={isOpen && !!isPlanner}>
         <PlannerPage {...{ id, project, conversation }} questions={heard.questions} status={now} />
       </Place>
+      {project && sheet?.image !== undefined && (
+        <ImageViewer key={sheet.image} {...{ frame, isCurrent, conversation }} project={id} image={sheet.image} />
+      )}
       {project && <GraphPage {...viewOf("graph")} />}
       {project && <BoardPage {...viewOf("board")} />}
       {project && sheet?.question && (

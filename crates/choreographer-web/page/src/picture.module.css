@@ -1,0 +1,82 @@
+.images {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+  margin-bottom: 0.4rem;
+}
+
+.images:last-child {
+  margin-bottom: 0.15rem;
+}
+
+.place {
+  width: 6rem;
+  height: 6rem;
+  overflow: clip;
+  border-radius: 12px;
+  background: var(--raised);
+}
+
+/* Narrower only if a large text leaves no room for it. */
+.single,
+.single .place {
+  width: 15rem;
+  max-width: 100%;
+}
+
+.single > li {
+  width: 100%;
+}
+
+.single .place {
+  height: 11rem;
+}
+
+.open {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+/* The outline of the focus would be cut off. */
+.open:focus-visible,
+.failed:focus-visible {
+  outline-offset: -3px;
+}
+
+.image {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.failed {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  width: 100%;
+  height: 100%;
+  padding: 0.4rem;
+  font-size: 0.8125rem;
+  font-weight: 700;
+  text-align: center;
+}
+
+.name {
+  display: -webkit-box;
+  overflow: hidden;
+  color: var(--quiet);
+  font-weight: 400;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+}
+
+/* Only for screen readers. */
+.hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}

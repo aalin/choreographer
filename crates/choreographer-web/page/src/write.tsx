@@ -1,4 +1,5 @@
 import type { RefObject } from "preact";
+import { AttachButton, Previews, useGiven } from "./attach";
 import { SendIcon } from "./icons";
 import { isTooLong, type Outbox } from "./outbox";
 import { COLORS } from "./status";
@@ -11,24 +12,31 @@ type Props = {
   project: Project;
   outbox: Outbox;
   field: RefObject<HTMLTextAreaElement | null>;
+  /** Images can be dropped anywhere on it. */
+  page: RefObject<HTMLElement | null>;
   /** Whether the page is connected and has the conversation. */
   isCurrent: boolean;
   onSend: () => void;
 };
 
 /** The field for a message to the planner. Enter makes a new line, because phones have no other key for it. Ctrl+Enter sends. */
-export function Write({ project, outbox, field, isCurrent, onSend }: Props) {
-  const { text } = outbox;
-  const isEmpty = !text.trim();
+export function Write({ project, outbox, field, page, isCurrent, onSend }: Props) {
+  const { text, images, isReady } = outbox;
+  const isEmpty = !text.trim() && images.length === 0;
   const isLong = isTooLong(project.id, text);
-  const problem = isLong ? "This is too long to send at once. Send it in parts." : "";
-  const why = isEmpty || isCurrent ? waitingFor(project) : "You can send it when the page is connected.";
+  const problem = isLong ? "This is too long to send at once. Send it in parts." : outbox.problem;
+  const canSend = isCurrent && !isEmpty && !isLong && isReady;
+  const add = (files: File[]) => outbox.add(files);
+  useGiven(page, add);
+  const why = !isReady
+    ? "Preparing the images."
+    : isEmpty || isCurrent ? waitingFor(project) : "You can send it when the page is connected.";
   return (
     <form
       class={styles.write}
       onSubmit={(event) => {
         event.preventDefault();
-        if (isCurrent && !isEmpty && !isLong) onSend();
+        if (canSend) onSend();
       }}
     >
       <p class={COLORS.bad} role="alert">{problem}</p>
@@ -45,13 +53,15 @@ export function Write({ project, outbox, field, isCurrent, onSend }: Props) {
           event.preventDefault();
           event.currentTarget.form?.requestSubmit();
         }}
+        above={<Previews images={images} onRemove={(key) => outbox.remove(key)} />}
+        start={<AttachButton onAdd={add} />}
         button={
           <button
             class={`${styles.send} ${isEmpty ? styles.gone : ""}`}
             aria-label="Send"
             title="Send (Ctrl+Enter)"
             aria-keyshortcuts="Control+Enter Meta+Enter"
-            disabled={!isCurrent || isEmpty || isLong}
+            disabled={!canSend}
             // The field keeps the focus, and so the keyboard stays.
             onMouseDown={(event) => event.preventDefault()}
           >

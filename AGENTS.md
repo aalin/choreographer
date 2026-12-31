@@ -26,11 +26,11 @@ All are in `crates/`.
 
 `App` in `app.rs` has the state and reacts. `view.rs` draws it. `lib.rs` connects both to the terminal and the daemon, and carries out each `Action`.
 
-- **Key:** `App::key` in `app.rs`, or what it calls: `decide` (answers for agents), `review_key`, `board_key`, `usage_key`. Keys of text boxes are in `form.rs` and `editor.rs`. The hints at the bottom come from `hints`, `pane_hints`, `details_hints`, `work_hints` and `form_hints` in `view.rs`.
+- **Key:** `App::key` in `app.rs`, or what it calls: `decide` (answers for agents), `review_key`, `board_key`, `usage_key`. Keys of text boxes are in `form.rs` and `editor.rs`. Hints: `hints`, `pane_hints`, `details_hints`, `work_hints` and `form_hints` in `view.rs`.
 - **Button:** draw it with the styles in `view/style.rs` and record its place with `app.hits.borrow_mut().add(area, Target::...)`. `Target` is in `mouse.rs`, and `App::activate` does what a click means. `Target::Key` does the same as a key.
 - **Question before an action:** `Confirm` and `App::confirmed` in `app.rs`, drawn by `view/decision.rs`.
 - **View in the middle pane:** `View` with `View::name`, `App::views` and `App::show_view` in `app.rs`, then `draw_details` in `view/details.rs`. `View::SoFar` shows all places.
-- **Other parts:** `view/status.rs` (top), `view/plan.rs` (tasks, with `app/finished.rs`), `view/chat.rs` (conversations, state in `app/conversation.rs`), `view/ideas.rs`, `view/board.rs`, `view/usage.rs` (tokens), `view/graph.rs` (picture: `view/picture.rs`, `picture/`), `view/review.rs`, `view/opening.rs`, `view/output.rs`, `view/find.rs` (search). Their state is in similar modules, or in `app/`.
+- **Other parts:** `view/status.rs`, `view/plan.rs` (with `app/finished.rs`), `view/chat.rs` (conversations, state in `app/conversation.rs`), `view/ideas.rs`, `view/board.rs`, `view/usage.rs` (tokens), `view/graph.rs` (picture: `view/picture.rs`, `picture/`), `view/review.rs`, `view/opening.rs`, `view/output.rs`, `view/find.rs` (search). Their state is in similar modules, or in `app/`.
 - **Colors of states:** `view/state.rs`. **Text boxes:** `Purpose` in `form.rs`, `App::submit`, `own_editor.rs`.
 - **Colors:** `theme.rs`, `theme/`. Themes: client's `themes/`, `app/themes.rs`, `view/themes.rs`. **Help:** `view/help/`, `app/help.rs`. **Movement:** `animation.rs`, with `slide.rs` (panes), `glide.rs` (cards of the board), `appearing.rs` (messages), `bars.rs`, `signs.rs` (running agents) and `pulse.rs`. **Markdown:** `markdown.rs`. **Image previews:** `previews.rs` and `graphics.rs`. **Wheel:** `wheel.rs`.
 - **From the daemon:** `App::event` for events, `App::response` for replies.
@@ -38,7 +38,7 @@ All are in `crates/`.
 ### Web page (`crates/choreographer-web`)
 
 - **Page:** `page/src/app.tsx`, connection: `live.ts`, updates: `latest.ts`. Touch: `finger.ts`, `motion.ts`. Tests: `page/tests`. Styles: `<component>.module.css`, `base.css`. Theme: `theme.rs`, `theme.ts`. Fields: `text-field.tsx`. Icons: `icons.tsx`. After changes (also Rust types): `bin/build-web`. Never edit `page/dist`, `types.ts`. Offline: `page/worker/`, `unreached.tsx`. App icons: `bin/build-icons`.
-- **Project:** `overview.rs`, `review.rs`. **Task:** `details.rs`, `.tsx`. **Graph:** `graph.rs`, `.tsx`, `view.ts`, `camera.ts`, `pinch.ts`. **Board:** `board.rs`, `.tsx`, `gliding.tsx`. **Both:** `above.tsx`, `views.tsx`, `shown.ts`. **Conversation:** `chat.rs`, `planner.tsx`. **Requests:** `FromPage` in `messages.rs`, then `server.rs`. **Protection:** `guard.rs`, `devices.rs`. **`--tailscale`:** `tailscale.rs`.
+- **Project:** `overview.rs`, `review.rs`. **Task:** `details.rs`, `.tsx`. **Graph:** `graph.rs`, `.tsx`, `view.ts`, `camera.ts`, `pinch.ts`. **Board:** `board.rs`, `.tsx`, `gliding.tsx`. **Both:** `above.tsx`, `views.tsx`, `shown.ts`. **Conversation:** `chat.rs`, `planner.tsx`, `outbox.ts`. **Images:** `images.rs`, `attach.tsx`, `unsent.ts`, `shrink.ts`, `pictures.ts`, `viewer.tsx`. **Requests:** `FromPage` in `messages.rs`, then `server.rs`. **Protection:** `guard.rs`, `devices.rs`. **`--tailscale`:** `tailscale.rs`.
 
 ### Between client and daemon
 
@@ -114,4 +114,4 @@ cargo fmt --all
 
 ## Keep this file up to date
 
-If something named here moves or changes, change its line. Leave out tasks and history. Keep it below 120 lines and 1,500 words.
+If something named here moves or changes, change its line. No tasks, no history. Keep it below 120 lines and 1,500 words.

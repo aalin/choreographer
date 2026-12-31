@@ -2,12 +2,13 @@
 
 import type { ComponentChildren } from "preact";
 import { useMemo } from "preact/hooks";
+import type { Told } from "./arrived";
 import { blocksOf } from "./code";
 import { SIGNS } from "./icons";
 import { PageLink } from "./links";
 import { Markdown } from "./markdown";
 import * as styles from "./message.module.css";
-import type { Told } from "./outbox";
+import { Pictures, UnsentPictures } from "./picture";
 import { colorOf } from "./status";
 import type { Block, Icon, Message, ProjectId } from "./types";
 
@@ -69,6 +70,7 @@ export function Said({ project, message, isFirst, isOpen, state }: SaidProps) {
   return (
     <Bubble from={from.type} at={at} isFirst={isFirst} foot={state}>
       {answers && <p class={styles.about}>To: {answers}</p>}
+      <Pictures project={project} images={images} />
       {text.length > 0 && <Markdown blocks={text} />}
       {asks.map((part, index) => (
         <div key={index} class={styles.part}>
@@ -84,7 +86,6 @@ export function Said({ project, message, isFirst, isOpen, state }: SaidProps) {
           </ol>
         </div>
       ))}
-      {images.map((name, index) => <p key={index} class={styles.about}>Image: {name}</p>)}
       {message.is_unfinished && <p class={styles.unfinished}>○ Not finished</p>}
       {isOpen && (
         <PageLink
@@ -104,11 +105,12 @@ export function OnItsWay({ told, isFirst, onTakeBack }: {
   isFirst: boolean;
   onTakeBack: () => void;
 }) {
-  const { phase, text, at, problem } = told;
+  const { phase, text, images, at, problem } = told;
   // Like the server, or it would jump when it arrives.
   const blocks = useMemo(() => blocksOf(text), [text]);
   const again = <button class={styles.again} type="button" onClick={onTakeBack}>Write again</button>;
   const foot = {
+    waiting: "○ Sending",
     sending: "○ Sending",
     sent: "✓ Sent",
     failed: <><p class={styles.failed} role="alert">✗ Not sent: {problem}</p>{again}</>,
@@ -123,7 +125,8 @@ export function OnItsWay({ told, isFirst, onTakeBack }: {
   };
   return (
     <Bubble from="user" at={at} isFirst={isFirst} foot={foot[phase]}>
-      <Markdown blocks={blocks} />
+      <UnsentPictures images={images} />
+      {blocks.length > 0 && <Markdown blocks={blocks} />}
     </Bubble>
   );
 }

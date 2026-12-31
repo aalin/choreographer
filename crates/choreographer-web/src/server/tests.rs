@@ -27,7 +27,7 @@ fn start() -> Server {
     // Not the usual directory, because the path of a socket has to be short.
     let home = tempfile::tempdir().unwrap();
     let paths = Paths::in_directory(home.path().to_owned()).unwrap();
-    let memory = Memory::new(&paths);
+    let (memory, uploads) = (Memory::new(&paths), Uploads::new(&paths));
     let secret = memory.add_device().unwrap();
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     let port = listener.local_addr().unwrap().port();
@@ -43,6 +43,7 @@ fn start() -> Server {
         pairing: Mutex::default(),
         open: OpenProjects::default(),
         themes: Mutex::new(themes),
+        uploads,
         tell: |_| {},
     });
     let server = tiny_http::Server::from_listener(listener, None).unwrap();
@@ -835,4 +836,78 @@ fn a_text_for_the_planner_reaches_only_its_project() {
     assert_eq!(tell(3, " "), refused);
     // The page names no path, and the daemon finds the project by it.
     assert_eq!(daemon.end(), ["tell /code/shop"; 2]);
+}
+
+/// The body of an answer.
+fn body_of(mut response: BufReader<TcpStream>) -> String {
+    let mut text = String::new();
+    response.read_to_string(&mut text).unwrap();
+    text.split_once("\r\n\r\n").unwrap().1.to_owned()
+}
+
+#[test]
+fn images_go_only_to_and_from_the_conversation_of_their_project() {
+    const GIF: &str = "GIF89a...";
+    let server = start();
+    let daemon = Daemon::start(&server, ProjectState::Active);
+    let named = [
+        server.through_tailscale(),
+        vec!["Image-Project: 3".into(), "Image-Name: a%20b.gif".into()],
+    ];
+    let user = named.concat();
+    let add = |headers: &[String], body: &str| server.send("POST /api/images/add", headers, body);
+    let unknown = with(&user, "Authorization", None);
+    assert_eq!(add(&unknown, GIF).0, 401);
+    assert_eq!(add(&with(&user, "Origin", None), GIF).0, 403);
+    // The answer comes before anything of it has been sent.
+    let large = 10 * 1024 * 1024 + 1;
+    let mut stream = TcpStream::connect(("127.0.0.1", server.port)).unwrap();
+    let head = format!("{}\r\nContent-Length: {}", user.join("\r\n"), large);
+    write!(stream, "POST /api/images/add HTTP/1.1\r\n{head}\r\n\r\n").unwrap();
+    let mut line = String::new();
+    BufReader::new(stream).read_line(&mut line).unwrap();
+    assert!(line.contains("413"), "{line}");
+    let (status, response) = add(&user, "a text");
+    assert_eq!(status, 200);
+    assert!(body_of(response).contains("a b.gif is no PNG"));
+
+    let uploaded: Value = serde_json::from_str(&body_of(add(&user, GIF).1)).unwrap();
+    assert_eq!(uploaded["name"], "a b.gif");
+    let tell = |project: i64| {
+        let images = [&uploaded["token"]];
+        server.ask_with(
+            &json!({ "type": "tell_planner", "project": project, "text": "a", "images": images }),
+        )
+    };
+    assert!(matches!(tell(4), ToPage::Failed { .. }));
+    assert_eq!(tell(3), ToPage::Done {});
+    // It is used up now.
+    assert!(matches!(tell(3), ToPage::Failed { .. }));
+
+    let paths = &server.site.paths;
+    let file = choreographer_client::images::directory(paths, ProjectId(3)).join("abc.gif");
+    choreographer_client::images::write(&file, GIF.as_bytes()).unwrap();
+    let read = |headers: &[String], project: i64, image: i64| {
+        let body = json!({ "project": project, "image": image }).to_string();
+        server.send("POST /api/images/read", headers, &body)
+    };
+    assert_eq!(read(&user, 3, 7).0, 404);
+    server.ask("open_project", 3);
+    let mut page = server.watch();
+    page.wait_for(|message| matches!(message, ToPage::Conversation { .. }));
+    let message = json!({
+        "id": 1, "speaker": "user", "text": "", "at": 1,
+        "images": [{ "id": 7, "name": "a b.gif", "file": "abc.gif" }],
+    });
+    let message = serde_json::from_value(message).unwrap();
+    daemon.shared.publish(Event::Chat { message }).unwrap();
+    page.wait_for(
+        |message| matches!(message, ToPage::Conversation { messages, .. } if !messages.is_empty()),
+    );
+    let (status, response) = read(&user, 3, 7);
+    assert_eq!((status, body_of(response).as_str()), (200, GIF));
+    assert_eq!(read(&user, 3, 8).0, 404);
+    assert_eq!(read(&user, 4, 7).0, 404);
+    assert_eq!(read(&unknown, 3, 7).0, 401);
+    assert_eq!(daemon.end(), ["tell /code/shop", "open /code/shop"]);
 }

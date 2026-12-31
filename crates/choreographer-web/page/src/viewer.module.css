@@ -1,0 +1,62 @@
+/* Dark in both themes, and so is everything on it. */
+.page {
+  --quiet: var(--on-dark);
+  position: absolute;
+  inset: 0;
+  color: var(--on-dark);
+  background: var(--dark);
+}
+
+.surface {
+  position: absolute;
+  inset: 0;
+  overflow: clip;
+}
+
+/* All fingers are for the image. */
+.surface,
+.surface * {
+  touch-action: none;
+}
+
+/* The script sets its size and its place. */
+.image {
+  position: absolute;
+  top: 0;
+  left: 0;
+  max-width: none;
+  transform-origin: 0 0;
+}
+
+.text {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  gap: 1rem;
+  place-content: center;
+  justify-items: center;
+  padding: 2rem;
+  text-align: center;
+  pointer-events: none;
+}
+
+.text > button {
+  pointer-events: auto;
+}
+
+.close {
+  position: absolute;
+  top: calc(var(--safe-top) + 10px);
+  right: 12px;
+  display: grid;
+  place-items: center;
+  width: 48px;
+  height: 48px;
+  border-radius: 50%;
+  background: color-mix(in srgb, var(--dark) 72%, transparent);
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--on-dark) 25%, transparent);
+}
+
+.close:focus-visible {
+  outline-color: var(--on-dark);
+}

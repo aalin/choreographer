@@ -4,7 +4,7 @@
 
 import { useEffect, useState } from "preact/hooks";
 import { hold } from "./latest";
-import type { AssignmentId, ProjectId, ProposalId, QuestionId, TaskId } from "./types";
+import type { AssignmentId, ImageId, ProjectId, ProposalId, QuestionId, TaskId } from "./types";
 
 /** A question of the planner, or of the worker on `work`. */
 export type QuestionPlace = { work: AssignmentId | null; id: QuestionId };
@@ -28,6 +28,8 @@ export type Route = {
   review?: AssignmentId;
   /** The details of a task. */
   task?: TaskId;
+  /** An image of the conversation, over the whole screen. */
+  image?: ImageId;
 };
 
 const CHANGED = "route-changed";
@@ -42,6 +44,8 @@ function current(): Route {
   if (project === undefined) return {};
   const view = parts.has("board") ? "board" : parts.has("graph") ? "graph" : undefined;
   const place: Route = parts.has("planner") ? { project, isPlanner: true } : { project, view };
+  const image = number("image");
+  if (image !== undefined) return { ...place, image };
   const work = number("work");
   const proposal = number("proposal");
   if (proposal !== undefined) return { ...place, proposal };
@@ -114,9 +118,10 @@ export function useRoute(): Route {
 }
 
 export function addressOf(route: Route): string {
-  const { project, isPlanner, view, question, proposal, approach, review, task } = route;
+  const { project, isPlanner, view, question, proposal, approach, review, task, image } = route;
   if (project === undefined) return location.pathname;
   const address = `#project=${project}${isPlanner ? "&planner" : view ? `&${view}` : ""}`;
+  if (image !== undefined) return `${address}&image=${image}`;
   if (proposal !== undefined) return `${address}&proposal=${proposal}`;
   if (review !== undefined) return `${address}&review=${review}`;
   if (task !== undefined) return `${address}&task=${task}`;

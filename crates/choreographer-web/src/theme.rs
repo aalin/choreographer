@@ -202,6 +202,8 @@ fn colors_with(palette: &Palette, orange: u32) -> Colors {
         let code = mix(plate, plate_accent, CODE);
         is_readable(on_plate, &[plate, code], AIM) && is_readable(plate_accent, &[plate, code], AIM)
     });
+    // Around an image over the whole screen. It has a little of the theme.
+    let dark = mix(plate, BLACK, 0.8);
     let (go, on_go) = match palette.is_light {
         true => (
             move_until(palette.green, BLACK, |go| contrast(sheet, go) >= AIM),
@@ -254,6 +256,8 @@ fn colors_with(palette: &Palette, orange: u32) -> Colors {
         ("on-plate", on_plate),
         ("plate-accent", plate_accent),
         ("plate-quiet", plate_accent),
+        ("dark", dark),
+        ("on-dark", on_plate),
         ("edge", if palette.is_light { text } else { ground }),
         ("rail", palette.line),
         ("accent", accent),
@@ -414,6 +418,7 @@ mod tests {
         for name in ["on-plate", "plate-quiet", "plate-accent"] {
             readable(name, &plates);
         }
+        readable("on-dark", &[color("dark")]);
 
         // What says something with its color differs, in areas and in texts.
         for states in [

@@ -23,6 +23,10 @@ type Props = {
   look?: string;
   /** A round button in the lower right corner. The text leaves its place free. */
   button?: ComponentChildren;
+  /** The same in the lower left corner. */
+  start?: ComponentChildren;
+  /** What is above the text, inside of the frame. */
+  above?: ComponentChildren;
   onKeyDown?: (event: TargetedKeyboardEvent<HTMLTextAreaElement>) => void;
 };
 
@@ -30,7 +34,7 @@ type Props = {
 const GROWS = 120;
 
 export function TextField({
-  value, onChange, field, label, placeholder, rows = 1, isFixed = false, look = "", button, onKeyDown,
+  value, onChange, field, label, placeholder, rows = 1, isFixed = false, look = "", button, start, above, onKeyDown,
 }: Props) {
   const own = useRef<HTMLTextAreaElement>(null);
   const text = field ?? own;
@@ -62,9 +66,10 @@ export function TextField({
     return () => watcher.disconnect();
   }, []);
 
-  const kind = `${isFixed ? styles.fixed : ""} ${button ? styles.withButton : ""}`;
+  const kind = `${isFixed ? styles.fixed : ""} ${button ? styles.withButton : ""} ${start ? styles.withStart : ""}`;
   return (
     <div ref={frame} class={`${styles.frame} ${kind} ${look}`}>
+      {above}
       <div class={styles.scroll}>
         <div class={styles.paper}>
           <div ref={copy} class={styles.copy} style={{ "--rows": rows }} aria-hidden="true">
@@ -83,6 +88,7 @@ export function TextField({
           />
         </div>
       </div>
+      {start}
       {button}
     </div>
   );

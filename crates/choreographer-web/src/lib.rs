@@ -7,6 +7,7 @@ mod details;
 mod devices;
 mod graph;
 mod guard;
+mod images;
 mod map;
 mod markdown;
 mod messages;
@@ -22,6 +23,7 @@ mod theme;
 use choreographer_client::{Paths, RUN_VARIABLE};
 use devices::{Memory, Pairing, Remembered};
 use guard::{Guard, Tailscale};
+use images::Uploads;
 use open::OpenProjects;
 use server::Site;
 use std::error::Error;
@@ -121,6 +123,7 @@ pub fn run(paths: &Paths, options: Options) -> Result<()> {
         pairing: Mutex::new(Pairing::default()),
         open: OpenProjects::default(),
         themes: Mutex::new(OwnThemes::new(paths.themes())),
+        uploads: Uploads::new(paths),
         tell: |text| println!("{text}"),
     });
     if remembered.count() == 0 {

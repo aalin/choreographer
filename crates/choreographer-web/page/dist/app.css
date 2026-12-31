@@ -51,6 +51,8 @@
   --code-comment: light-dark(#4a5374, #b5bde2);
   --code-type: light-dark(#00566f, #8adcf0);
   --code-name: light-dark(#2440ad, #aac4ff);
+  --dark: #0d0e18;
+  --on-dark: #e8ecff;
   --din:
     "DIN Alternate",
     "Avenir Next",
@@ -571,6 +573,9 @@ code {
 }
 .text_field_withButton :is(.text_field_copy, .text_field_text) {
   padding-right: 54px;
+}
+.text_field_withStart :is(.text_field_copy, .text_field_text) {
+  padding-left: 52px;
 }
 .text_field_copy {
   min-height: calc(var(--rows) * 1.42rem + 1.72rem);
@@ -2678,6 +2683,76 @@ details[open] > .map_summary::after {
   min-width: 0;
 }
 
+/* src/picture.module.css */
+.picture_images {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+  margin-bottom: 0.4rem;
+}
+.picture_images:last-child {
+  margin-bottom: 0.15rem;
+}
+.picture_place {
+  width: 6rem;
+  height: 6rem;
+  overflow: clip;
+  border-radius: 12px;
+  background: var(--raised);
+}
+.picture_single,
+.picture_single .picture_place {
+  width: 15rem;
+  max-width: 100%;
+}
+.picture_single > li {
+  width: 100%;
+}
+.picture_single .picture_place {
+  height: 11rem;
+}
+.picture_open {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+.picture_open:focus-visible,
+.picture_failed:focus-visible {
+  outline-offset: -3px;
+}
+.picture_image {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.picture_failed {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  width: 100%;
+  height: 100%;
+  padding: 0.4rem;
+  font-size: 0.8125rem;
+  font-weight: 700;
+  text-align: center;
+}
+.picture_name {
+  display: -webkit-box;
+  overflow: hidden;
+  color: var(--quiet);
+  font-weight: 400;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+}
+.picture_hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+
 /* src/planner.module.css */
 .planner_page {
   position: relative;
@@ -2687,6 +2762,15 @@ details[open] > .map_summary::after {
   height: 100%;
   overflow: hidden;
   background: var(--ground);
+}
+.planner_page[data-dropping]::after {
+  position: absolute;
+  z-index: 1;
+  inset: 6px 6px calc(var(--safe-bottom) + 6px);
+  border: 3px dashed var(--planner-text);
+  border-radius: 20px;
+  pointer-events: none;
+  content: "";
 }
 .planner_title {
   background: var(--clear-ground);
@@ -2863,6 +2947,103 @@ details[open] > .map_summary::after {
 .shapes_bubble:nth-child(2) {
   width: 60%;
   margin-left: auto;
+}
+
+/* src/attach.module.css */
+.attach_add {
+  position: absolute;
+  bottom: 3px;
+  left: 3px;
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  border-radius: 50%;
+  color: var(--planner-text);
+}
+.attach_add svg {
+  width: 24px;
+  height: 24px;
+}
+.attach_input {
+  display: none;
+}
+.attach_menu {
+  position: fixed;
+  inset: auto;
+  margin: 0;
+  padding: 0.35rem;
+  border: 0;
+  border-radius: 18px;
+  color: var(--text);
+  background: var(--sheet);
+  box-shadow: 0 0 0 1px var(--raised), var(--shadow-high);
+}
+.attach_menu > button {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  width: 100%;
+  min-width: 10rem;
+  min-height: 48px;
+  padding: 0 1rem;
+  border-radius: 14px;
+  font: 700 1.0625rem/1.1 var(--din);
+}
+.attach_menu svg {
+  width: 22px;
+  height: 22px;
+  color: var(--planner-text);
+}
+.attach_row {
+  display: flex;
+  gap: 0.5rem;
+  padding: 10px 12px 0;
+  overflow: auto hidden;
+  overscroll-behavior-x: contain;
+  scrollbar-width: none;
+}
+.attach_preview {
+  position: relative;
+  flex: none;
+}
+.attach_image {
+  display: block;
+  width: 84px;
+  height: 84px;
+  padding: 0.3rem;
+  overflow: hidden;
+  border-radius: 15px;
+  color: var(--quiet);
+  background: var(--raised);
+  font-size: 0.75rem;
+  object-fit: cover;
+}
+img.attach_image {
+  padding: 0;
+}
+.attach_remove {
+  position: absolute;
+  top: 0;
+  right: 0;
+  display: grid;
+  place-items: start end;
+  width: 46px;
+  height: 46px;
+  padding: 5px;
+}
+.attach_remove > span {
+  display: grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+  color: var(--on-dark);
+  background: var(--dark);
+}
+.attach_remove svg {
+  width: 16px;
+  height: 16px;
 }
 
 /* src/write.module.css */
@@ -3207,6 +3388,60 @@ details[open] > .map_summary::after {
   background: var(--clear-sheet);
   box-shadow: var(--shadow-middle);
   backdrop-filter: var(--blur);
+}
+
+/* src/viewer.module.css */
+.viewer_page {
+  --quiet: var(--on-dark);
+  position: absolute;
+  inset: 0;
+  color: var(--on-dark);
+  background: var(--dark);
+}
+.viewer_surface {
+  position: absolute;
+  inset: 0;
+  overflow: clip;
+}
+.viewer_surface,
+.viewer_surface * {
+  touch-action: none;
+}
+.viewer_image {
+  position: absolute;
+  top: 0;
+  left: 0;
+  max-width: none;
+  transform-origin: 0 0;
+}
+.viewer_text {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  gap: 1rem;
+  place-content: center;
+  justify-items: center;
+  padding: 2rem;
+  text-align: center;
+  pointer-events: none;
+}
+.viewer_text > button {
+  pointer-events: auto;
+}
+.viewer_close {
+  position: absolute;
+  top: calc(var(--safe-top) + 10px);
+  right: 12px;
+  display: grid;
+  place-items: center;
+  width: 48px;
+  height: 48px;
+  border-radius: 50%;
+  background: color-mix(in srgb, var(--dark) 72%, transparent);
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--on-dark) 25%, transparent);
+}
+.viewer_close:focus-visible {
+  outline-color: var(--on-dark);
 }
 
 /* src/projects.module.css */

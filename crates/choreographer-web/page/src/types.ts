@@ -120,9 +120,14 @@ placed: Array<PlacedComment>,
 /**
  * On earlier versions of the work.
  */
-earlier: Array<EarlierComment>, } | { "type": "reject_work", project: ProjectId, work: AssignmentId, reason: string, } | { "type": "tell_planner", project: ProjectId, text: string, };
+earlier: Array<EarlierComment>, } | { "type": "reject_work", project: ProjectId, work: AssignmentId, reason: string, } | { "type": "tell_planner", project: ProjectId, text: string,
+/**
+ * The tokens of [`ToPage::Uploaded`].
+ */
+images: Array<string>, };
 export type Icon = "working" | "agent_reviews" | "merging" | "on_hold" | "comes_after" | "waits_for_turn" | "needs_instructions" | "done" | "cancelled" | "answer" | "approach" | "review" | "failed" | "plan" | "planner" | "idea" | "draft" | "warning";
 export type IdeaId = number;
+export type ImageId = number;
 export type Inline = { "type": "text", text: string, } | { "type": "code", text: string, } | { "type": "emphasis", content: Array<Inline>, } | { "type": "strong", content: Array<Inline>, } | { "type": "strikethrough", content: Array<Inline>, } | { "type": "link", address: string, content: Array<Inline>, };
 export type Item = {
 /**
@@ -189,11 +194,7 @@ asks: Array<Asked>,
 /**
  * The question that this message answers, if that is not the message before it.
  */
-answers: string | null,
-/**
- * The names of its images.
- */
-images: Array<string>,
+answers: string | null, images: Array<Picture>,
 /**
  * The planner was interrupted while it wrote this.
  */
@@ -292,6 +293,7 @@ needs: Array<Need>,
 agents: Array<Agent>, };
 export type Pair = { code: string, };
 export type Paired = { secret: string, };
+export type Picture = { id: ImageId, name: string, };
 export type PlacedComment = { file: number,
 /**
  * Nothing for the whole file.
@@ -364,6 +366,7 @@ options: Array<QuestionOption>,
  * Several options can be chosen together.
  */
 multiple: boolean, };
+export type ReadImage = { project: ProjectId, image: ImageId, };
 export type ReadyForMain = {
 /**
  * Unknown if the branch has an unusual name that is not in `choreographer.toml`.
@@ -538,7 +541,11 @@ read: number,
 /**
  * What the planner does, if it works and writes nothing.
  */
-does: string | null, writing: Writing, } | { "type": "theme", theme: Theme, } | { "type": "done", } | { "type": "no_daemon", reason: NoDaemon, } | { "type": "failed", message: string, };
+does: string | null, writing: Writing, } | { "type": "theme", theme: Theme, } | { "type": "uploaded", token: string,
+/**
+ * How the conversation will call it.
+ */
+name: string, } | { "type": "done", } | { "type": "no_daemon", reason: NoDaemon, } | { "type": "failed", message: string, };
 export type Together = { tasks: Array<TaskId>,
 /**
  * What they have in common. Can be empty.
