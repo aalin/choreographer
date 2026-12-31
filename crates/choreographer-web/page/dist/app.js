@@ -1813,10 +1813,10 @@ function partsOf2(source) {
   let fence;
   let isApart = false;
   let next2 = 0;
-  for (const whole3 of source.split("\n")) {
+  for (const whole4 of source.split("\n")) {
     let start = next2;
-    let text11 = whole3;
-    const end2 = start + whole3.length;
+    let text11 = whole4;
+    const end2 = start + whole4.length;
     next2 = end2 + 1;
     const skip = (count5) => {
       start += count5;
@@ -3064,6 +3064,7 @@ function PageLink({ to, class: name6, isBeside, isCurrent, label, children }) {
 }
 
 // src/shown.ts
+var milestoneOf = ({ key: key2, title: title11 }) => key2.startsWith("milestone ") ? title11 : void 0;
 var keyOf4 = (task2, work) => task2 === null ? `work ${work}` : `task ${task2}`;
 function shownOf({ sections, overview }) {
   const shown = /* @__PURE__ */ new Map();
@@ -3310,10 +3311,10 @@ function Card({ project: project2, column: column2, card: card6, item: item3, se
   if (task2 === null) return /* @__PURE__ */ a3("div", { class: card, children: content4 });
   return /* @__PURE__ */ a3(PageLink, { class: `${card} ${link4}`, to: { project: project2, view: "board", task: task2 }, children: content4 });
 }
-function aboutOf({ task: task2, with: others }, { key: key2, title: title11 }) {
+function aboutOf({ task: task2, with: others }, section2) {
   if (task2 === null) return "Not in the plan";
   const group = others.length > 0 && `with ${others.join(", ")}`;
-  return [group, key2.startsWith("milestone ") && title11].filter(Boolean).join(", ");
+  return [group, milestoneOf(section2)].filter(Boolean).join(", ");
 }
 
 // src/decided.ts
@@ -4103,6 +4104,8 @@ var rest3 = "graph_rest";
 var text5 = "graph_text";
 var title4 = "graph_title";
 var state3 = "graph_state";
+var named = "graph_named";
+var milestone2 = "graph_milestone";
 var icon = "graph_icon";
 var number3 = "graph_number";
 var only2 = "graph_only";
@@ -4121,6 +4124,7 @@ var empty2 = "graph_empty";
 var low = "graph_low";
 var card2 = "graph_card";
 var about2 = "graph_about";
+var whole2 = "graph_whole";
 var more2 = "graph_more";
 
 // src/pinch.ts
@@ -4605,17 +4609,19 @@ var LOOKS2 = {
   rest: rest3,
   hold: hold3
 };
-function Box({ item: { icon: sign3, title: title11 }, icon: icon2, state: state7, task: task2, isSelected, isRelated }) {
+function Box({ item: { icon: sign3, title: title11 }, section: section2, icon: icon2, state: state7, task: task2, isSelected, isRelated }) {
   const [look] = SIGNS[sign3];
+  const milestone4 = milestoneOf(section2);
   const relation = isSelected ? selected : isRelated ? related : "";
   return /* @__PURE__ */ a3(
     "button",
     {
-      class: `${box3} ${LOOKS2[look]} ${relation}`,
+      class: `${box3} ${LOOKS2[look]} ${milestone4 ? named : ""} ${relation}`,
       type: "button",
       "data-task": task2,
       "data-look": look,
-      "aria-label": `${task2} ${title11}, ${state7}`,
+      "data-named": !!milestone4,
+      "aria-label": `${task2} ${title11}, ${state7}${milestone4 ? `, ${milestone4}` : ""}`,
       "aria-pressed": isSelected,
       children: [
         /* @__PURE__ */ a3("span", { class: strip }),
@@ -4628,12 +4634,14 @@ function Box({ item: { icon: sign3, title: title11 }, icon: icon2, state: state7
             title11
           ] }),
           /* @__PURE__ */ a3("span", { class: `${state3} ${colorOf(icon2)}`, children: state7 })
-        ] })
+        ] }),
+        milestone4 && /* @__PURE__ */ a3("span", { class: milestone2, children: milestone4 })
       ]
     }
   );
 }
-function Chosen({ project: project2, task: task2, item: item3, icon: icon2, state: state7 }) {
+function Chosen({ project: project2, task: task2, item: item3, section: section2, icon: icon2, state: state7 }) {
+  const milestone4 = milestoneOf(section2);
   return /* @__PURE__ */ a3(PageLink, { class: card2, to: { project: project2, view: "graph", task: task2 }, children: [
     /* @__PURE__ */ a3(Disc, { icon: item3.icon }),
     /* @__PURE__ */ a3("span", { class: about2, children: [
@@ -4641,6 +4649,7 @@ function Chosen({ project: project2, task: task2, item: item3, icon: icon2, stat
         /* @__PURE__ */ a3(TaskNumbers, { tasks: [task2] }),
         item3.title
       ] }),
+      milestone4 && /* @__PURE__ */ a3("span", { class: `${whole2} ${COLORS.quiet}`, children: milestone4 }),
       /* @__PURE__ */ a3("span", { class: colorOf(icon2), children: state7 }),
       /* @__PURE__ */ a3("span", { class: more2, children: "Details ›" })
     ] })
@@ -4675,6 +4684,8 @@ var TITLE = 1.0625;
 var LINE2 = 1.32;
 var READABLE = 0.62;
 var LEAST = 8;
+var NAME = 0.7;
+var NAME_LINE = 1.15;
 function placeBoxes(world2, boxes, graph, scale, rem) {
   const width = graph.box_width * CELL.x * scale;
   const height = graph.box_height * CELL.y * scale;
@@ -4688,13 +4699,21 @@ function placeBoxes(world2, boxes, graph, scale, rem) {
     size2 = font < LEAST ? "none" : "least";
   }
   const free2 = height - (isLarge ? 9 * Math.min(1, scale) : 4);
+  const linesIn = (room) => Math.max(1, Math.floor(room / line6));
+  const name6 = Math.max(LEAST, font * NAME);
+  const fewer = linesIn(free2 - name6 * NAME_LINE);
+  const hasNames = size2 === "large" && fewer > 1;
   const { style } = world2;
   world2.dataset.size = size2;
+  world2.toggleAttribute("data-names", hasNames);
   style.setProperty("--width", `${width}px`);
   style.setProperty("--height", `${height}px`);
   style.setProperty("--font", `${font}px`);
   style.setProperty("--line", `${line6}px`);
-  style.setProperty("--lines", `${Math.max(1, Math.floor(free2 / line6))}`);
+  style.setProperty("--lines", `${linesIn(free2)}`);
+  style.setProperty("--lines-named", `${hasNames ? fewer : linesIn(free2)}`);
+  style.setProperty("--name", `${name6}px`);
+  style.setProperty("--name-line", `${name6 * NAME_LINE}px`);
   for (const [element, { x: x3, y: y3 }] of boxes) {
     element.style.transform = `translate(${x3 * CELL.x * scale}px, ${y3 * CELL.y * scale}px)`;
   }
@@ -4703,13 +4722,14 @@ var STRETCH = 1.3;
 var REST = 100;
 function cutStates(world2, { boxes, cut }, isShown) {
   if (world2.dataset.size !== "large") return;
-  const lines2 = Number(world2.style.getPropertyValue("--lines"));
+  const [lines2, named2] = ["--lines", "--lines-named"].map((key2) => Number(world2.style.getPropertyValue(key2)));
   const line6 = parseFloat(world2.style.getPropertyValue("--line"));
   const elements = boxes.filter(([element, box5]) => !cut.has(element) && isShown(box5)).map(([element]) => element);
   const titles = elements.map((element) => element.querySelector("[data-title]").offsetHeight);
   elements.forEach((element, index) => {
     cut.add(element);
-    element.style.setProperty("--below", `${Math.max(1, lines2 - Math.round(titles[index] / line6))}`);
+    const all4 = element.dataset.named === "true" ? named2 : lines2;
+    element.style.setProperty("--below", `${Math.max(1, all4 - Math.round(titles[index] / line6))}`);
   });
 }
 var ARROW = { length: 9, half: 5 };
@@ -5217,7 +5237,7 @@ var none = "map_none";
 var section = "map_section";
 var heading3 = "map_heading";
 var plate = "map_plate";
-var milestone2 = "map_milestone";
+var milestone3 = "map_milestone";
 var note2 = "map_note";
 var sketchedPlate = "map_sketchedPlate";
 var stop4 = "map_stop";
@@ -5231,7 +5251,7 @@ var moving = "map_moving";
 var body = "map_body";
 var disc2 = "map_disc";
 var title5 = "map_title";
-var whole2 = "map_whole";
+var whole3 = "map_whole";
 var state4 = "map_state";
 var hold4 = "map_hold";
 var now = "map_now";
@@ -5394,7 +5414,7 @@ function PlanMap({ project: project2, agents: known2, sections, isCurrent, onSho
       const sketched = (place7) => sketches.filter(({ after }) => after === place7).map((sketch2) => /* @__PURE__ */ a3(SketchStop, { sketch: sketch2, to: link6(sketch2.proposal) }, `${sketch2.proposal} ${sketch2.task}`));
       return /* @__PURE__ */ a3("section", { class: section, children: [
         proposal === null ? /* @__PURE__ */ a3("div", { class: heading3, "data-heading": true, children: /* @__PURE__ */ a3("div", { class: plate, children: [
-          /* @__PURE__ */ a3("h2", { class: milestone2, children: title11 }),
+          /* @__PURE__ */ a3("h2", { class: milestone3, children: title11 }),
           (count5 > 0 || sketches.length === 0) && /* @__PURE__ */ a3("span", { class: note2, children: [
             finished3.length,
             " of ",
@@ -5402,7 +5422,7 @@ function PlanMap({ project: project2, agents: known2, sections, isCurrent, onSho
             " done"
           ] })
         ] }) }) : /* @__PURE__ */ a3("h2", { class: heading3, "data-heading": true, "data-proposal": proposal, children: /* @__PURE__ */ a3(PageLink, { class: `${plate} ${sketchedPlate}`, to: link6(proposal), children: [
-          /* @__PURE__ */ a3("span", { class: milestone2, children: title11 }),
+          /* @__PURE__ */ a3("span", { class: milestone3, children: title11 }),
           " ",
           /* @__PURE__ */ a3("span", { class: note2, children: NEW })
         ] }) }),
@@ -5448,7 +5468,7 @@ function Title({ task: task2, title: title11, project: project2 }) {
     task2 !== null && /* @__PURE__ */ a3(TaskNumbers, { tasks: [task2] }),
     title11
   ] });
-  return /* @__PURE__ */ a3("p", { class: title5, children: project2 !== void 0 && task2 !== null ? /* @__PURE__ */ a3(PageLink, { class: whole2, to: { project: project2, task: task2 }, children: content4 }) : content4 });
+  return /* @__PURE__ */ a3("p", { class: title5, children: project2 !== void 0 && task2 !== null ? /* @__PURE__ */ a3(PageLink, { class: whole3, to: { project: project2, task: task2 }, children: content4 }) : content4 });
 }
 function Stop({ project: project2, item: item3, agent: agent3, isCurrent, canShow, onShow }) {
   const { icon: icon2, work, task: task2, title: title11, words } = item3;
@@ -6331,7 +6351,7 @@ var Outbox = class extends Store {
   /** Uploads the images and then sends the message. Until that, it was certainly not sent. */
   async deliver(key2, text11, images2) {
     const tokens = [];
-    const named = [];
+    const named2 = [];
     for (const image4 of images2) {
       const failed5 = (problem7) => ({ phase: "failed", problem: problem7 });
       const blob = blobOf(image4.key);
@@ -6340,12 +6360,12 @@ var Outbox = class extends Store {
         const answer2 = await sendImage(this.project, image4.name, blob);
         if (answer2.type !== "uploaded") return failed5(problemIn(answer2)?.[1] ?? "The server gave an unexpected answer.");
         tokens.push(answer2.token);
-        named.push({ ...image4, name: answer2.name });
+        named2.push({ ...image4, name: answer2.name });
       } catch {
         return failed5(`${image4.name} could not be uploaded.`);
       }
     }
-    this.change(key2, { phase: "sending", images: named });
+    this.change(key2, { phase: "sending", images: named2 });
     return post(requestOf(this.project, text11, tokens));
   }
   keep() {
@@ -7567,8 +7587,8 @@ ${one.text}`),
     if (hasComment) {
       return ["warning", comments === 1 ? "You have an unsent comment. Send it, or remove it to approve." : `You have ${comments} unsent comments. Send them, or remove them to approve.`];
     }
-    const whole3 = isNew ? "Approve means all changes, also those that are not shown here." : "";
-    return failed5 > 0 ? ["bad", `${failure} ${whole3}`.trim()] : ["quiet", whole3];
+    const whole4 = isNew ? "Approve means all changes, also those that are not shown here." : "";
+    return failed5 > 0 ? ["bad", `${failure} ${whole4}`.trim()] : ["quiet", whole4];
   })();
   const back = /* @__PURE__ */ a3("button", { class: key, type: "button", disabled: isSending, onClick: () => setStep("look"), children: "Back" }, "back");
   const buttons = () => {

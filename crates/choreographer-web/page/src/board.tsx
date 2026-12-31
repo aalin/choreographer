@@ -12,7 +12,7 @@ import { PageLink } from "./links";
 import type { Heard } from "./live";
 import { isCalm } from "./motion";
 import { TaskNumbers } from "./number";
-import { keyOf, type Shown, shownOf } from "./shown";
+import { keyOf, milestoneOf, type Shown, shownOf } from "./shown";
 import * as states from "./states.module.css";
 import { COLORS, colorOf } from "./status";
 import type { BoardCard, BoardColumn, Column, ProjectId } from "./types";
@@ -233,8 +233,8 @@ function Card({ project, column, card, item, section, icon, state }: CardProps) 
 }
 
 /** The group of a task, and its milestone. */
-function aboutOf({ task, with: others }: BoardCard, { key, title }: Shown["section"]): string {
+function aboutOf({ task, with: others }: BoardCard, section: Shown["section"]): string {
   if (task === null) return "Not in the plan";
   const group = others.length > 0 && `with ${others.join(", ")}`;
-  return [group, key.startsWith("milestone ") && title].filter(Boolean).join(", ");
+  return [group, milestoneOf(section)].filter(Boolean).join(", ");
 }

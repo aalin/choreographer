@@ -17,7 +17,7 @@ import { PageLink } from "./links";
 import type { Heard } from "./live";
 import { TaskNumber, TaskNumbers } from "./number";
 import { followAll } from "./pinch";
-import { keyOf, type Shown, shownOf } from "./shown";
+import { keyOf, milestoneOf, type Shown, shownOf } from "./shown";
 import * as states from "./states.module.css";
 import { COLORS, colorOf, problemIn } from "./status";
 import { colors } from "./theme";
@@ -438,16 +438,18 @@ const LOOKS: Record<Look, string> = {
 type BoxProps = Shown & { task: TaskId; isSelected: boolean; isRelated: boolean };
 
 /** Has all its texts. The styles show those for which there is room, see `placeBoxes`. */
-function Box({ item: { icon: sign, title }, icon, state, task, isSelected, isRelated }: BoxProps) {
+function Box({ item: { icon: sign, title }, section, icon, state, task, isSelected, isRelated }: BoxProps) {
   const [look] = SIGNS[sign];
+  const milestone = milestoneOf(section);
   const relation = isSelected ? styles.selected : isRelated ? styles.related : "";
   return (
     <button
-      class={`${styles.box} ${LOOKS[look]} ${relation}`}
+      class={`${styles.box} ${LOOKS[look]} ${milestone ? styles.named : ""} ${relation}`}
       type="button"
       data-task={task}
       data-look={look}
-      aria-label={`${task} ${title}, ${state}`}
+      data-named={!!milestone}
+      aria-label={`${task} ${title}, ${state}${milestone ? `, ${milestone}` : ""}`}
       aria-pressed={isSelected}
     >
       <span class={styles.strip} />
@@ -459,17 +461,20 @@ function Box({ item: { icon: sign, title }, icon, state, task, isSelected, isRel
         </span>
         <span class={`${styles.state} ${colorOf(icon)}`}>{state}</span>
       </span>
+      {milestone && <span class={styles.milestone}>{milestone}</span>}
     </button>
   );
 }
 
 /** The selected task, with the way to its details. */
-function Chosen({ project, task, item, icon, state }: Shown & { project: ProjectId; task: TaskId }) {
+function Chosen({ project, task, item, section, icon, state }: Shown & { project: ProjectId; task: TaskId }) {
+  const milestone = milestoneOf(section);
   return (
     <PageLink class={styles.card} to={{ project, view: "graph", task }}>
       <Disc icon={item.icon} />
       <span class={styles.about}>
         <b><TaskNumbers tasks={[task]} />{item.title}</b>
+        {milestone && <span class={`${styles.whole} ${COLORS.quiet}`}>{milestone}</span>}
         <span class={colorOf(icon)}>{state}</span>
         <span class={styles.more}>Details ›</span>
       </span>
@@ -519,6 +524,9 @@ const LINE = 1.32;
 const READABLE = 0.62;
 /** Nobody can read less, in pixels. */
 const LEAST = 8;
+/** The size of the name of the milestone, as a part of the title's, and of its line. */
+const NAME = 0.7;
+const NAME_LINE = 1.15;
 
 /** Puts the boxes into their places, and chooses what they show. Texts only grow up to `TITLE`. */
 function placeBoxes(world: HTMLElement, boxes: [HTMLElement, TaskBox][], graph: Arrangement, scale: number, rem: number) {
@@ -535,13 +543,22 @@ function placeBoxes(world: HTMLElement, boxes: [HTMLElement, TaskBox][], graph: 
     size = font < LEAST ? "none" : "least";
   }
   const free = height - (isLarge ? 9 * Math.min(1, scale) : 4);
+  const linesIn = (room: number) => Math.max(1, Math.floor(room / line));
+  const name = Math.max(LEAST, font * NAME);
+  // The name must not leave a single line for the title and the state.
+  const fewer = linesIn(free - name * NAME_LINE);
+  const hasNames = size === "large" && fewer > 1;
   const { style } = world;
   world.dataset.size = size;
+  world.toggleAttribute("data-names", hasNames);
   style.setProperty("--width", `${width}px`);
   style.setProperty("--height", `${height}px`);
   style.setProperty("--font", `${font}px`);
   style.setProperty("--line", `${line}px`);
-  style.setProperty("--lines", `${Math.max(1, Math.floor(free / line))}`);
+  style.setProperty("--lines", `${linesIn(free)}`);
+  style.setProperty("--lines-named", `${hasNames ? fewer : linesIn(free)}`);
+  style.setProperty("--name", `${name}px`);
+  style.setProperty("--name-line", `${name * NAME_LINE}px`);
   for (const [element, { x, y }] of boxes) {
     element.style.transform = `translate(${x * CELL.x * scale}px, ${y * CELL.y * scale}px)`;
   }
@@ -565,13 +582,14 @@ const REST = 100;
  */
 function cutStates(world: HTMLElement, { boxes, cut }: Placed, isShown: (box: TaskBox) => boolean) {
   if (world.dataset.size !== "large") return;
-  const lines = Number(world.style.getPropertyValue("--lines"));
+  const [lines, named] = ["--lines", "--lines-named"].map((key) => Number(world.style.getPropertyValue(key)));
   const line = parseFloat(world.style.getPropertyValue("--line"));
   const elements = boxes.filter(([element, box]) => !cut.has(element) && isShown(box)).map(([element]) => element);
   const titles = elements.map((element) => element.querySelector<HTMLElement>("[data-title]")!.offsetHeight);
   elements.forEach((element, index) => {
     cut.add(element);
-    element.style.setProperty("--below", `${Math.max(1, lines - Math.round(titles[index]! / line))}`);
+    const all = element.dataset.named === "true" ? named! : lines!;
+    element.style.setProperty("--below", `${Math.max(1, all - Math.round(titles[index]! / line))}`);
   });
 }
 

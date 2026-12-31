@@ -176,7 +176,7 @@ The plan is a line that runs from top to bottom. Each milestone is a plate, and 
 - **With the keyboard**, the arrow keys move it, `+` and `-` zoom, and `0` shows everything. The tab key goes from task to task, `enter` selects one, and `esc` ends the selection and then leads back to the list.
 - The three round buttons zoom in, zoom out and show everything.
 
-Zooming in shows more of the title and then the state, not larger letters. Small boxes have the number and the beginning of the title, and the smallest only the color of their state, with the number if there is room. Tap a task to highlight it with the tasks that it directly waits for and those that wait for it. Its whole title and its state are then at the bottom: tap them for its details. A tap beside the boxes ends that. The graph follows the plan while you look at it, and the selected task stays in its place.
+Zooming in shows more of the title and then the state, not larger letters. Small boxes have the number and the beginning of the title, and the smallest only the color of their state, with the number if there is room. Large boxes also have the name of the task's milestone, in small letters at the bottom. Tap a task to highlight it with the tasks that it directly waits for and those that wait for it. Its whole title, its milestone and its state are then at the bottom: tap them for its details. A tap beside the boxes ends that. The graph follows the plan while you look at it, and the selected task stays in its place.
 
 Tasks that a proposal would add are already in the plan, dashed and with a plus: tap one to decide about the proposal.
 

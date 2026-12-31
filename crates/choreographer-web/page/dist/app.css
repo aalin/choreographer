@@ -1767,6 +1767,30 @@ label.question_part_option:first-of-type::before {
   -webkit-box-orient: vertical;
   -webkit-line-clamp: var(--below, none);
 }
+.graph_named {
+  --lines: var(--lines-named);
+}
+.graph_world[data-names] .graph_named {
+  flex-direction: column;
+  align-items: stretch;
+  justify-content: center;
+}
+.graph_world[data-names] .graph_named .graph_text {
+  flex: none;
+}
+.graph_milestone {
+  display: none;
+  overflow: hidden;
+  color: var(--quiet);
+  font-size: var(--name);
+  line-height: var(--name-line);
+  text-align: left;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.graph_world[data-names] .graph_milestone {
+  display: block;
+}
 .graph_icon {
   display: inline-block;
   height: 1em;
@@ -1933,6 +1957,10 @@ label.question_part_option:first-of-type::before {
   font-size: 1.0625rem;
   font-weight: 600;
   line-height: 1.32;
+}
+.graph_whole {
+  font-weight: 400;
+  overflow-wrap: anywhere;
 }
 .graph_more {
   color: var(--accent);
