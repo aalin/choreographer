@@ -618,6 +618,8 @@ impl From<&State> for Icon {
             State::WaitsForWorker
             | State::Paused
             | State::CannotStart
+            | State::LimitReached(_)
+            | State::ReviewLimitReached(_)
             | State::WaitsForReviewer
             | State::WaitsForMerge => Self::WaitsForTurn,
             State::Working

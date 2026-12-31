@@ -8362,12 +8362,15 @@ function Write({ project: project2, outbox, field: field2, page: page12, isCurre
     }
   );
 }
-function waitingFor({ state: state7, planning: planning2, problem: problem9 }) {
+function waitingFor({ state: state7, planning: planning2, problem: problem9, held_by_limits }) {
   if (state7 === "paused") {
     const until = "The project is paused.";
     return planning2 ? `${until} The planner still ends its turn, and answers new messages when the project goes on.` : `${until} You can write, and the planner answers when the project goes on.`;
   }
-  return problem9 && !planning2 ? `The planner cannot answer because of a problem: ${problem9}` : "";
+  if (planning2) return "";
+  if (problem9) return `The planner cannot answer because of a problem: ${problem9}`;
+  const limit3 = held_by_limits?.find(({ planner: planner2 }) => planner2);
+  return limit3 ? `${limit3.text}.` : "";
 }
 
 // src/planner.tsx

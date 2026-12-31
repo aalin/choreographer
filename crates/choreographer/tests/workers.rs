@@ -4076,6 +4076,39 @@ fn limits_reach_the_clients_of_all_projects_and_survive_a_restart() {
 }
 
 #[test]
+fn work_that_reaches_a_limit_waits_and_goes_on_in_its_session() {
+    let workers = Workers::new();
+    let tried = workers.file("tried").display().to_string();
+    let mut client = workers.setup.open();
+    let script = format!(
+        r#"if [ -e {tried} ]; then submit no_change Done; else touch {tried}
+        echo '{{"type":"rate_limit_event","rate_limit_info":{{"status":"rejected"}}}}'
+        echo '{{"type":"result","subtype":"success","is_error":true,"result":"Limit","api_error_type":"rate_limit_error"}}'
+        exit 1; fi"#
+    );
+    add(&mut client, &workers, "Reaches the limit", &script);
+    // It is also queued before its first run.
+    happens_after(
+        &mut client,
+        "the work waits again",
+        is_assignment,
+        |client| {
+            let work = &assignments(client, &workers)[0];
+            work.state == AssignmentState::Queued && work.runs.len() == 1
+        },
+    );
+    let status = workers.setup.run(&["status"]);
+    let status = String::from_utf8(status.stdout).unwrap();
+    let expected = "Claude limit reached, tries again at ";
+    assert!(status.contains(expected), "{status}");
+
+    let path = workers.setup.project();
+    done(&mut client, Command::TryNow { path });
+    let work = wait(&mut client, &workers, AssignmentState::Done);
+    assert_eq!(work.runs.len(), 2);
+}
+
+#[test]
 fn two_projects_take_turns_under_the_global_limit() {
     let workers = Workers::new();
     workers.limit_all_projects(1);

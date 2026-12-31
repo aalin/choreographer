@@ -15,7 +15,8 @@ pub mod help;
 pub mod ideas;
 pub mod images;
 pub mod instructions;
-pub mod linked;
+pub mod limited;
+mod linked;
 pub mod models;
 pub mod opening;
 mod pause;
@@ -961,6 +962,7 @@ impl App {
             KeyCode::Char('m') => self.open_form(Purpose::Message),
             KeyCode::Char('n') => self.open_form(Purpose::Title),
             KeyCode::Char('N') => self.ask_fresh_start(),
+            KeyCode::Char('R') => return self.try_now(),
             KeyCode::Enter | KeyCode::Char(' ') if self.focused_line().is_some() => {
                 self.toggle_line();
             }
@@ -3108,6 +3110,7 @@ pub mod tests {
             planner_session: None,
             usage: ProjectUsage::default(),
             problem: None,
+            held_by_limits: Vec::new(),
             mistakes: Vec::new(),
             untrusted: Vec::new(),
             ready_for_main: None,

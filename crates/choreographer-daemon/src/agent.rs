@@ -458,16 +458,31 @@ pub enum AgentEvent {
     Background(EntryId),
     /// How much of the subscription is used. When it was reported is not part of it.
     Limits(Limits),
+    /// The provider lets the agent use nothing more. Only Claude reports it: Codex says it in the
+    /// text of an error.
+    LimitReached(Reached),
     /// A turn began. Only Claude reports it, because only Claude can begin another turn after
     /// the first one ended.
     Started,
     /// The turn ended.
     Finished {
         error: Option<String>,
+        /// The provider refused the last request because there were too many, or because a limit is
+        /// reached. [`AgentEvent::LimitReached`] tells these apart.
+        is_refused: bool,
         cost_usd: Option<f64>,
         /// Actions that were not allowed.
         denied: Vec<String>,
     },
+}
+
+/// A usage limit that is reached.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Reached {
+    /// Seconds since the Unix epoch, as the provider reported it.
+    pub resets_at: Option<i64>,
+    /// It counts only for the model that was used.
+    pub is_for_model: bool,
 }
 
 /// The images in the result of a call, as the agent got them.

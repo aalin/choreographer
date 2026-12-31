@@ -1240,6 +1240,9 @@ fn hints(app: &App) -> Vec<Hint> {
             true => ("p", "pause"),
             false => ("p", "resume"),
         });
+        if app.waits_for_limit() {
+            hints.push(TRY_NOW);
+        }
         hints.push(("S", "stop"));
     }
     if has_panes {
@@ -1295,6 +1298,9 @@ fn pane_hints(app: &App, pane: Pane, has_more: bool) -> Vec<Hint> {
     }
     hints
 }
+
+/// Works while something waits for the limit of a provider.
+const TRY_NOW: Hint = ("R", "try now");
 
 /// Works in the pane with the focus.
 const OPEN_IMAGE: Hint = ("I", "open image");

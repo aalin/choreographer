@@ -165,6 +165,27 @@ earlier: Array<EarlierComment>, } | { "type": "reject_work", project: ProjectId,
  * The tokens of [`ToPage::Uploaded`].
  */
 images: Array<string>, };
+export type Held = {
+/**
+ * Such as "Claude limit reached, continues at 00:20", in local time.
+ */
+text: string,
+/**
+ * Work that is queued or waits for an agent's review.
+ */
+work: Array<AssignmentId>,
+/**
+ * Tasks that could start. A group is there with its first task.
+ */
+tasks: Array<TaskId>,
+/**
+ * The planner has something to do.
+ */
+planner: boolean,
+/**
+ * Ideas whose agent has something to answer.
+ */
+ideas: Array<IdeaId>, };
 export type Icon = "working" | "agent_reviews" | "merging" | "on_hold" | "comes_after" | "waits_for_turn" | "needs_instructions" | "done" | "cancelled" | "answer" | "approach" | "review" | "failed" | "plan" | "planner" | "idea" | "draft" | "warning";
 export type IdeaId = number;
 export type ImageId = number;
@@ -458,6 +479,11 @@ planner_session: PlannerSession | null, usage: ProjectUsage,
  * Why new work cannot start, such as too little disk space.
  */
 problem: string | null,
+/**
+ * What does not start until the limit of a provider resets. It goes on by itself, so it is no
+ * problem.
+ */
+held_by_limits: Array<Held>,
 /**
  * What is wrong in the settings files. Work goes on with the last valid settings.
  */

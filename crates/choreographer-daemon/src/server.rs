@@ -10,6 +10,7 @@ use crate::decisions;
 use crate::idea;
 use crate::images::{self, Attached};
 use crate::instructions::Looked;
+use crate::limited::{self, Clock};
 use crate::pause::one_line;
 use crate::peer::Peer;
 use crate::planner::HANDS_OVER;
@@ -102,6 +103,7 @@ pub fn run(paths: &Paths) -> Result<()> {
         writers: Vec::new(),
         next_connection: 0,
         has_old_images: true,
+        clock: limited::clock(),
     };
     let (stop, stopped) = channel();
     let server = Server {
@@ -254,6 +256,8 @@ pub(crate) struct State {
     next_connection: u64,
     /// There may be images that nothing needs any more.
     pub(crate) has_old_images: bool,
+    /// For limits that reset.
+    pub(crate) clock: Clock,
 }
 
 /// The name of the main branch, its newest commit and the newest integrated one.
@@ -610,6 +614,11 @@ impl State {
             }
             Command::StartFresh { path } => {
                 self.ask_fresh_start(&path)?;
+                Ok(Reply::Done)
+            }
+            Command::TryNow { path } => {
+                let project = self.locate(&path)?.id;
+                self.try_now(project)?;
                 Ok(Reply::Done)
             }
             Command::AskForInstructions { path } => {
@@ -1062,7 +1071,7 @@ impl State {
         let mistakes = self.global.mistake.iter().cloned().chain(mistake).collect();
         let problem = problem.or_else(|| self.disk_problem());
         let untrusted = config.untrusted(&project.trusted_commands);
-        Ok(Project {
+        let mut view = Project {
             id: project.id,
             path: project.path.clone(),
             state: ProjectState::new(project.intent, clients, busy),
@@ -1075,6 +1084,7 @@ impl State {
             max_workers: config.max_workers.min(self.global.config.max_workers),
             all_busy: self.used_slots() >= self.global.config.max_workers,
             problem,
+            held_by_limits: Vec::new(),
             mistakes,
             untrusted,
             ready_for_main: self
@@ -1083,7 +1093,9 @@ impl State {
                 .and_then(|(_, ready)| ready.clone().map(Box::new)),
             lacks_instructions: self.lacks_instructions(project),
             theme: config.theme,
-        })
+        };
+        view.held_by_limits = self.held_by_limits(&view)?;
+        Ok(view)
     }
 
     pub(crate) fn log(&mut self, project: ProjectId, message: &str) -> Result<()> {
@@ -1148,7 +1160,7 @@ impl State {
     }
 
     /// Tells clients about changes that nobody asked for, such as an edited settings file.
-    fn announce_changes(&mut self) {
+    pub(crate) fn announce_changes(&mut self) {
         for id in self.open_projects() {
             let project = self.store.project(id);
             let Ok(project) = project.and_then(|project| self.view(&project)) else {
@@ -1334,7 +1346,8 @@ impl State {
             end
         };
         // It can be cancelled while an interrupted run is cleaned up, and must not start again.
-        let is_cancelled = *end == RunEnd::Interrupted && active.stop == Some(Stop::Cancel);
+        let is_cancelled = matches!(end, RunEnd::Interrupted | RunEnd::LimitReached)
+            && active.stop == Some(Stop::Cancel);
         let end = if is_cancelled {
             &RunEnd::Cancelled
         } else {
@@ -1362,7 +1375,10 @@ impl State {
         }
         let message = match end {
             // It took the place of a second approval, so the history says how it ended.
-            end if active.role == Role::Comparer => comparison_message(end, &active),
+            end if active.role == Role::Comparer && *end != RunEnd::LimitReached => {
+                comparison_message(end, &active)
+            }
+            RunEnd::LimitReached => self.limit_message(active.project, id)?,
             RunEnd::Submitted => "Finished".into(),
             RunEnd::Adapted(adapted) => adapted_message(adapted),
             RunEnd::ForReview { by_agent: true } => "Finished, and an agent reviews it".into(),
@@ -1532,12 +1548,14 @@ impl State {
                 waiting.map(|a| a.id)
             };
             // An assignment stays in this state while an agent reviews it.
-            candidate.review = in_state(AssignmentState::Reviewing)
-                .find(|id| !self.runs.contains_key(&Owner::Assignment(*id)));
+            let can_start = |id: &AssignmentId| {
+                !self.runs.contains_key(&Owner::Assignment(*id))
+                    && view.limit_of_work(*id).is_none()
+            };
+            candidate.review = in_state(AssignmentState::Reviewing).find(can_start);
             // If the user requested changes while it was checked, that has to end first.
-            candidate.queued = in_state(AssignmentState::Queued)
-                .find(|id| !self.runs.contains_key(&Owner::Assignment(*id)));
-            candidate.ready = self.ready_task(id)?;
+            candidate.queued = in_state(AssignmentState::Queued).find(can_start);
+            candidate.ready = self.ready_task(&view)?;
         }
         Ok(candidate)
     }
@@ -1713,7 +1731,7 @@ impl State {
     }
 
     /// The same without an entry in the history. If the chosen model cannot be used, says why.
-    fn find_model(
+    pub(crate) fn find_model(
         &self,
         project: ProjectId,
         tasks: &[TaskId],
@@ -2113,6 +2131,7 @@ pub(crate) mod tests {
             writers: Vec::new(),
             next_connection: 0,
             has_old_images: true,
+            clock: limited::clock(),
         };
         (paths, state)
     }

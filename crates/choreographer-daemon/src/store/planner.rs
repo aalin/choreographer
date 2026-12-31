@@ -178,6 +178,11 @@ impl Store {
             let sql = "UPDATE messages SET delivered = 1 WHERE project_id = ?1 AND id <= ?2";
             transaction.execute(sql, params![project.0, last])?;
         }
+        if *end == RunEnd::LimitReached {
+            // Without a message, nothing else would wake the planner for these tasks again.
+            let sql = "UPDATE tasks SET specification_requested = 0 WHERE project_id = ?1";
+            transaction.execute(sql, [project.0])?;
+        }
         // The questions up to this message are not the planner's any more.
         let given_up = match end {
             _ if stuck => Some(i64::MAX),
@@ -352,7 +357,7 @@ pub(super) fn after_turn(crashes: u32, end: &RunEnd) -> (u32, bool) {
     match end {
         RunEnd::Failed(_) => (0, true),
         RunEnd::Crashed => (crashes + 1, crashes + 1 >= MAX_CRASHES),
-        RunEnd::Interrupted => (crashes, false),
+        RunEnd::Interrupted | RunEnd::LimitReached => (crashes, false),
         _ => (0, false),
     }
 }

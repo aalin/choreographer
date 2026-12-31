@@ -749,6 +749,10 @@ fn agent_status(app: &App, width: usize, writes: bool) -> Vec<Line<'static>> {
         true => Vec::new(),
         false => doing_now(app, width),
     };
+    if let Some(limit) = app.limit_of_talk() {
+        let text = format!("{}\u{25cb} {limit}", " ".repeat(MARGIN));
+        lines.push(decoration(cut(&text, width).fg(theme::WAITING)).into());
+    }
     if app.fresh_start_waits() && !app.ideas.is_open() {
         let text = format!("{}\u{25cb} {WAITS}", " ".repeat(MARGIN));
         lines.push(decoration(cut(&text, width).fg(theme::SECONDARY)).into());

@@ -121,7 +121,7 @@ pub(super) fn end_check(
     }
     let crashes = match end {
         RunEnd::Crashed => past.crashes + 1,
-        RunEnd::Interrupted => past.crashes,
+        RunEnd::Interrupted | RunEnd::LimitReached => past.crashes,
         _ => 0,
     };
     let sql = "UPDATE assignments SET crashes = ?2 WHERE id = ?1";

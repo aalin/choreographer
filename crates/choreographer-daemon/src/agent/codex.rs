@@ -273,6 +273,7 @@ fn steps(item: &Value) -> Vec<Step> {
 fn finished(error: Option<String>, denied: &mut Vec<String>) -> AgentEvent {
     AgentEvent::Finished {
         error,
+        is_refused: false,
         // Codex reports only tokens.
         cost_usd: None,
         denied: std::mem::take(denied),
