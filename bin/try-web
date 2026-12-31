@@ -1,0 +1,91 @@
+#!/bin/bash
+# Look at the built web page with the sample of bin/try-tui: in your own browser, or with a file of
+# steps in headless Chrome. bin/try-web --help explains both. It touches neither your projects nor
+# your real installation: everything is in a temporary directory, which is removed at the end. Only
+# the results of the steps stay.
+set -euo pipefail
+
+root=$(cd "$(dirname "$0")/.." && pwd)
+name="try-web"
+try=$root/crates/choreographer-web/page/try
+command -v node >/dev/null || {
+	echo "try-web: this needs Node.js. Install it, see https://nodejs.org" >&2
+	exit 1
+}
+# Before the build, so that a mistake in the steps is found at once.
+plan=''
+limit=''
+case " $* " in
+"  ") ;;
+*" --help "* | *" -h "*) exec node "$try/read.mjs" --help ;;
+*)
+	plan=$(node "$try/read.mjs" "$@")
+	limit=${plan%%$'\n'*}
+	plan=${plan#*$'\n'}
+	;;
+esac
+
+SECONDS=0
+# The program contains the built page.
+"$root/bin/build-web" --check >&2
+# shellcheck source=bin/sample/start
+. "$root/bin/sample/start"
+built=$SECONDS
+
+# Ends the script when its time is over, and cleans up if it was killed. For that it has to be no
+# child of the script, and in no group with it. It must not keep the output open.
+guard() {
+	local tick=0
+	trap '' HUP INT TERM
+	while kill -0 $$ 2>/dev/null; do
+		[ -d "$temp" ] || return 0
+		if [ -n "$limit" ] && [ "$tick" -eq "$limit" ]; then
+			touch "$temp/late"
+			kill $$
+			leftovers TERM
+		elif [ -n "$limit" ] && [ "$tick" -gt $((limit + 20)) ]; then
+			kill -KILL $$
+		fi
+		sleep 1
+		tick=$((tick + 1))
+	done
+	[ -d "$temp" ] || return 0
+	"$program" daemon stop
+	leftovers TERM
+	sleep 2
+	leftovers KILL
+	rm -rf "$temp"
+}
+
+# Sends a signal to all programs that have the directory in their arguments or environment.
+leftovers() {
+	local pid command
+	# Without the variable, or it would find itself.
+	env -u CHOREOGRAPHER_HOME ps -axEww -o pid=,command= | while read -r pid command; do
+		case $command in *"$temp"*) kill -s "$1" "$pid" ;; esac
+	done
+}
+trap '[ ! -e "$temp/late" ] || echo "try-web: ended because $limit seconds were over, see --limit" >&2; exit 143' TERM
+(
+	set -m
+	guard >/dev/null 2>&1 </dev/null &
+)
+
+# shellcheck source=bin/sample/project
+. "$root/bin/sample/project" >&2
+prepared=$SECONDS
+# In the background, because the shell only reacts to a signal while it waits.
+if [ -z "$plan" ]; then
+	echo "Open this in your browser. ctrl+c ends it and removes the sample."
+	"$program" web --port 0 <&0 &
+	running=$!
+	wait "$running"
+	exit
+fi
+code=0
+node "$try/run.mjs" "$program" "$temp" "$plan" &
+running=$!
+wait "$running" || code=$?
+running=
+echo "Seconds: $built for the build, $((prepared - built)) for the sample, $((SECONDS - prepared)) for the steps"
+exit "$code"

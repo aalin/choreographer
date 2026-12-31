@@ -130,6 +130,18 @@ Tried on 2026-12-28 with the real Claude Code 2.1.358 and codex-cli 0.180.0 on m
 - **`ctrl+c` in an editor also reaches us** if the editor or its shell does not use raw mode. A signal that is ignored stays ignored in the editor, but one with a handler does not. So there is a handler that does nothing while the editor is open.
 - **`Terminal::clear` of ratatui 0.30 asks for the position of the cursor**, which takes keys away from the reader. A new `Terminal` draws everything as well.
 
+## Headless Chrome
+
+What `bin/try-web` found with Chrome 159 on macOS:
+
+- **It leaves a directory in the temporary directory after each run**, and ignores `TMPDIR`. `MAC_CHROMIUM_TMPDIR` moves it. The path has to be short, because it contains a socket.
+- **Its offline mode does not end an answer that has begun**, such as the live connection of the page. `bin/try-web` cuts the connection itself.
+- **`--remote-debugging-pipe` needs no port**, and Chrome ends when the program at the other end is gone, also after `kill -9`.
+- **`--host-resolver-rules` can lead `localhost:1234` to another port**, and the page keeps its address, which our server checks.
+- **`Page.navigate` loads nothing if only the part behind `#` changes.** So `bin/try-web` opens an empty page in between, to get what a link from elsewhere shows.
+- **Our worker never runs on `localhost`**, see `worker.ts`, so the copy for a computer that cannot be reached is not there.
+- **A command in `sandbox.excludedCommands` of Claude Code stays in the sandbox if it has a heredoc, a redirection to a file, `cd`, or a pipe to a command that is not listed.** So give `bin/try-web` a file with steps, and nothing around it.
+
 ## Tests
 
 - **`write` in the script of a fake planner streams a message** word by word, and `begin_text` and `piece` send single pieces.

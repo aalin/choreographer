@@ -1,0 +1,684 @@
+# shellcheck shell=sh disable=SC2154 # `root`, `temp`, `target` and `program` come from `start`.
+# Fills the directory of `start` with a sample project and scripted agents, and brings it into many
+# different states. Ends with an error if that fails.
+
+mkdir "$CHOREOGRAPHER_HOME" "$temp/shop"
+support=$root/crates/choreographer/tests/support
+cp "$support/fake-claude" "$support/fake-agent" "$temp"
+cat >"$CHOREOGRAPHER_HOME/config.toml" <<END
+max_workers = 6
+min_free_disk_gb = 0
+provider = "claude"
+[claude]
+program = "$temp/fake-claude"
+END
+
+# The models that the agents report. Some workers switch to another one.
+echo claude-opus-5-6 >"$temp/model-worker"
+echo claude-fable-5-2 >"$temp/model-planner"
+
+cd "$temp/shop" || exit
+git init --quiet
+git config user.name "Sample"
+git config user.email "sample@example.invalid"
+mkdir src web scripts
+cat >src/orders.rs <<'END'
+pub struct Order {
+    pub id: u64,
+    pub total: u64,
+}
+
+pub fn save(order: &Order) {
+    todo!()
+}
+END
+# Changed later, so that a review has several languages.
+cat >web/orders.js <<'END'
+// Shows the orders of a customer.
+export async function show(customer) {
+  const response = await fetch("/orders?customer=" + customer.id);
+  const orders = await response.json();
+  return orders.map((order) => `<li>${order.id}</li>`);
+}
+END
+cat >shop.toml <<'END'
+# The settings of the shop.
+name = "Shop"
+storage = "memory"
+max_orders = 100
+END
+cat >scripts/backup <<'END'
+#!/bin/sh
+# Copies all orders.
+set -e
+cp orders.txt "backup/orders.txt"
+END
+cat >check <<'END'
+#!/bin/sh
+echo "3 tests passed"
+END
+chmod +x check
+cat >choreographer.toml <<'END'
+max_workers = 6
+[checks]
+commands = ["./check"]
+END
+git add .
+git -c commit.gpgsign=false commit --quiet --no-verify --message "Start"
+
+# What the workers do. Each task names one of these files.
+mkdir "$temp/work"
+cat >"$temp/work/database" <<'END'
+# What Codex reports looks different, but it is read in the same way.
+item() {
+	printf '{"type":"item.%s","item":%s}\n' "$1" "$2"
+}
+item completed '{"id":"c1","type":"agent_message","text":"I add the database. This run looks like one of **Codex**."}'
+item completed '{"id":"c2","type":"command_execution","command":"/bin/zsh -lc '"'rg -n order'"'","aggregated_output":"src/orders.rs:1:pub struct Order {\nsrc/orders.rs:6:pub fn save(order: &Order) {","exit_code":0,"status":"completed"}'
+# Real agents think between two calls. Without a pause, these would be compared together.
+pause 1
+item started '{"id":"c3","type":"file_change","changes":[{"path":"schema.sql","kind":"add"},{"path":"src/orders.rs","kind":"update"}],"status":"in_progress"}'
+echo "create table orders (id integer primary key, total integer);" > schema.sql
+sed 's/total: u64/total: i64/' src/orders.rs > orders.new
+mv orders.new src/orders.rs
+item completed '{"id":"c3","type":"file_change","changes":[{"path":"schema.sql","kind":"add"},{"path":"src/orders.rs","kind":"update"}],"status":"completed"}'
+item completed '{"id":"c4","type":"command_execution","command":"/bin/zsh -lc '"'sqlite3 shop.db < schema.sql'"'","aggregated_output":"zsh: command not found: sqlite3","exit_code":127,"status":"failed"}'
+item completed '{"id":"c5","type":"mcp_tool_call","server":"docs","tool":"search_docs","arguments":{"query":"sqlite integer primary key"},"result":{"content":[{"type":"text","text":"A column with this type is the ID of the row."}]},"status":"completed"}'
+item completed '{"id":"c6","type":"todo_list","items":[{"text":"Create the table","completed":true},{"text":"Try it","completed":false}]}'
+submit changed "The database has a table for orders."
+END
+cat >"$temp/work/orders" <<'END'
+. "$sessions/../work/tools"
+steps='"Read how orders are used","Write save and load","Run the tests"'
+if [ "$turn" = 1 ]; then
+	. "$sessions/../work/orders.start"
+	report "$steps" 0 "Orders only exist in memory so far. I look at who uses them." >/dev/null
+	report "$steps" 1 "Only the checkout uses \`orders.rs\`, so the change stays small. Next I write save and load." >/dev/null
+	pause 1
+	# It changes files without saying which, like most scripts.
+	begin s1 Bash '{"command":"./scripts/use-database --limit 20"}'
+	cat > web/orders.js <<'CODE'
+// Shows the last orders of a customer.
+export async function show(customer, limit = 20) {
+  const response = await fetch(`/orders?customer=${customer.id}&limit=${limit}`);
+  if (!response.ok) {
+    throw new Error("The orders could not be loaded");
+  }
+  const orders = await response.json();
+  return orders.map((order) => `<li>${order.id}: ${order.total}</li>`);
+}
+CODE
+	cat > shop.toml <<'CODE'
+# The settings of the shop.
+name = "Shop"
+storage = "sqlite"
+max_orders = 5000
+
+[database]
+path = "data/shop.db"
+read_only = false
+CODE
+	cat > scripts/backup <<'CODE'
+#!/bin/sh
+# Copies the database with all orders.
+set -eu
+target="backup/$(date +%F).db"
+sqlite3 data/shop.db ".backup '$target'" || exit 1
+echo "Saved $target"
+CODE
+	cat > src/totals.py <<'CODE'
+def total(orders, tax=0.19):
+    """Returns the sum of all orders, with tax."""
+    return round(sum(order["total"] for order in orders) * (1 + tax), 2)
+CODE
+	result s1 '""' '{"stdout":"Changed the page and the settings\nChanged the backup\nAdded the totals","stderr":""}'
+	pause 1
+else
+	report "$steps,\"Make the changes from your review\"" 3 "I read your comments and start with the first one." >/dev/null
+	echo "// Changed after your review, turn $turn" >> src/orders.rs
+fi
+read_context 78600
+say "The orders are saved now. I run the tests."
+begin t1 Bash '{"command":"cargo test"}'
+result t1 '""' "$(tests_passed)"
+[ "$turn" != 1 ] || report "$steps" 2 "Orders survive a restart now. An order that does not exist is no error. Last, I run the tests." >/dev/null
+submit changed "$(cat "$sessions/../work/orders.summary")"
+END
+# What both of the next two have.
+cat >"$temp/work/tools" <<'END'
+tests_passed() {
+	awk 'BEGIN {
+		printf "{\"stdout\":\"running 38 tests"
+		for (test = 1; test <= 38; test++) printf "\\ntest orders::tests::order_%d_is_kept ... ok", test
+		printf "\\n\\ntest result: ok. 38 passed; 0 failed\",\"stderr\":\"\"}"
+	}'
+}
+END
+# One of each kind, before the work begins.
+cat >"$temp/work/orders.start" <<'END'
+# As JSON: a number of lines of code.
+code() {
+	awk -v count="$1" 'BEGIN { printf "\""; for (line = 1; line <= count; line++) printf "%d\\tlet order_%d = load(&database, %d);\\n", line, line, line; printf "\"" }'
+}
+read_context 21400
+say "I read \`src/orders.rs\` first, and **another agent** looks for the tests.\u000a\u000a- \`save\` is not finished\u000a- \`load\` is missing"
+begin o1 Read "{\"file_path\":\"$PWD/src/orders.rs\"}"
+result o1 "$(code 900)" '{"type":"text","file":{"numLines":8}}'
+begin o10 Read "{\"file_path\":\"$PWD/src/orders.rs\"}"
+result o10 "$(code 900)" '{"type":"text","file":{"numLines":8}}'
+begin o11 Bash '{"command":"cat web/orders.js web/customers.js web/checkout.js"}'
+result o11 "$(code 500)" '{"stdout":"","stderr":""}'
+begin o2 Grep '{"pattern":"orders::"}'
+result o2 '"src/checkout.rs:12:orders::save(&order)\nsrc/checkout.rs:40:orders::save(&order)"' '{"mode":"content","numLines":2}'
+begin o3 Agent '{"description":"Find the tests for orders","prompt":"Look for tests."}'
+begin o4 Glob '{"pattern":"**/*test*"}' o3
+result o4 '"No files found"' '{"numFiles":0}'
+begin o5 Bash '{"command":"cargo test -- --list"}' o3
+result o5 '"0 tests"' '{"stdout":"0 tests, 0 benchmarks","stderr":""}'
+result o3 '[{"type":"text","text":"There are no tests for orders yet."}]'
+begin o6 TodoWrite '{"todos":[{"content":"Write save and load","status":"in_progress"},{"content":"Add a test","status":"pending"}]}'
+result o6 '"Updated"'
+begin p1 mcp__choreographer__report_progress '{"steps":["Read how orders are used","Write save and load","Run the tests"],"done":1,"note":"Only the checkout uses `orders.rs`, so the change stays small. Next I write save and load."}'
+result p1 '"Noted. Go on with your work."'
+begin o7 Edit "{\"file_path\":\"$PWD/src/orders.rs\"}"
+cat > src/orders.rs <<'CODE'
+use crate::database::Database;
+
+pub struct Order {
+    pub id: u64,
+    pub total: u64,
+}
+
+pub fn save(database: &Database, order: &Order) {
+    database.insert("orders", order.id, order.total);
+}
+
+pub fn load(database: &Database, id: u64) -> Option<Order> {
+    let total = database.find("orders", id)?;
+    Some(Order { id, total })
+}
+CODE
+result o7 '"Done"' "{\"filePath\":\"$PWD/src/orders.rs\",\"structuredPatch\":[{\"oldStart\":1,\"oldLines\":8,\"newStart\":1,\"newLines\":12,\"lines\":[\"+use crate::database::Database;\",\"+\",\" pub struct Order {\",\"     pub id: u64,\",\"     pub total: u64,\",\" }\",\" \",\"-pub fn save(order: &Order) {\",\"-    todo!()\",\"+pub fn save(database: &Database, order: &Order) {\",\"+    database.insert(\\\"orders\\\", order.id, order.total);\",\" }\"]}]}"
+content='#[test]\nfn an_order_is_kept() {\n    let database = Database::in_memory();\n    save(&database, &Order { id: 42, total: 7 });\n    assert_eq!(load(&database, 42).unwrap().total, 7);\n}\n'
+begin o8 Write "{\"file_path\":\"$PWD/tests/orders.rs\",\"content\":\"$content\"}"
+mkdir -p tests
+printf "$content" > tests/orders.rs
+result o8 '"Created"' "{\"type\":\"create\",\"filePath\":\"$PWD/tests/orders.rs\",\"content\":\"$content\"}"
+begin o9 Bash '{"command":"cargo test"}'
+failure o9 "\"$(cat "$sessions/../work/receipt.error")\""
+END
+cat >"$temp/work/receipt.edit" <<'END'
+{"filePath":"src/receipt.rs","structuredPatch":[{"oldStart":98,"oldLines":4,"newStart":98,"newLines":5,"lines":[" pub fn receipt(order: &Order) -> Mail {","-    Mail::new(\"Your order\")","+    let title = format!(\"Your order {}\", order.id);","+    Mail::new(&title)","         .body(order.items())"," }"]}]}
+END
+cat >"$temp/work/receipt.error" <<'END'
+Exit code 101\n\u001b[1mCompiling\u001b[0m shop v0.1.0\nrunning 3 tests\ntest mail::tests::has_all_items ... ok\ntest mail::tests::has_the_total ... FAILED\ntest mail::tests::has_the_number ... ok\n\nfailures:\n\nassertion failed: left == right\n  left: 41\n right: 42\n\ntest result: FAILED. 2 passed; 1 failed
+END
+cat >"$temp/work/receipt" <<'END'
+. "$sessions/../work/tools"
+say "$(cat "$sessions/../work/receipt.message")"
+steps='"Find out how to send mail","Choose what the mail contains","Write the template","Send it after the payment","Test it with a local mail server","Describe the settings"'
+report "$steps" 0 "I look at what the shop already has for mail." >/dev/null
+report "$steps" 1 "There is nothing for mail yet, so I add a small module. It needs only the address of a mail server." >/dev/null
+report "$steps" 2 "The mail has all items, the total and the number of the order. Next I write the template, first as plain text and then as HTML." >/dev/null
+number=1
+while [ "$number" -le 600 ]; do
+	limits $((39 + number / 30)) 37
+	say "Try $number: I look at the next template."
+	# It goes on after a minute, so that you see the progress change.
+	[ "$number" != 7 ] || report "$steps" 3 "The template works in the three mail programs that I tried. Next I send it after the payment." >/dev/null
+	pause 3
+	id=r$number
+	begin $id-1 Edit "{\"file_path\":\"$PWD/src/receipt.rs\"}"
+	# The file grows at both ends, so that "Changes so far" has something new all the time.
+	{
+		echo "// Template $number"
+		[ ! -e src/receipt.rs ] || cat src/receipt.rs
+		printf 'pub fn try_%s() -> Mail {\n    Mail::new("Try %s")\n}\n' "$number" "$number"
+	} >receipt.new
+	mv receipt.new src/receipt.rs
+	pause 1
+	result $id-1 '"Done"' "$(cat "$sessions/../work/receipt.edit")"
+	begin $id-2 Bash '{"command":"cargo test receipt"}'
+	pause 5
+	if [ $((number % 3)) = 1 ]; then
+		failure $id-2 "\"$(cat "$sessions/../work/receipt.error")\""
+	else
+		result $id-2 '""' "$(tests_passed)"
+	fi
+	number=$((number + 1))
+done
+submit changed "The receipt is sent."
+END
+cat >"$temp/work/search" <<'END'
+use_model claude-sonnet-5-6-20261015
+say "I add a search for products."
+report '"Find products by a part of the name","Sort the best result first"' 0 "A small task. I start with the names." >/dev/null
+number=1
+while [ "$number" -le 450 ]; do
+	begin s$number-1 Grep '{"pattern":"fn search"}'
+	pause 4
+	result s$number-1 '"src/search.rs\nsrc/shop.rs"' '{"mode":"files_with_matches","numFiles":2}'
+	begin s$number-2 Bash '{"command":"cargo clippy --all-targets -- -D warnings"}'
+	pause 8
+	result s$number-2 '"Finished"'
+	number=$((number + 1))
+done
+submit no_change "Nothing to do."
+END
+# The sample pauses it.
+cat >"$temp/work/stock" <<'END'
+say "I look at where the shop keeps its products."
+report '"Count what is in stock","Show it next to the price"' 0 "I start with the numbers." >/dev/null
+number=1
+while [ "$number" -le 600 ]; do
+	begin k$number Grep '{"pattern":"stock"}'
+	pause 5
+	result k$number '"src/shop.rs"' '{"mode":"files_with_matches","numFiles":1}'
+	number=$((number + 1))
+done
+submit no_change "Nothing to do."
+END
+cat >"$temp/work/login" <<'END'
+if [ "$turn" = 1 ]; then
+	say "I compared two ways to store passwords."
+	steps='"Compare ways to store passwords","Store them","Check the log for passwords"'
+	report "$steps" 0 "I compare two ways to store passwords safely." >/dev/null
+	report "$steps" 1 "Both ways are safe enough. The better one needs a new dependency, so I ask you first." >/dev/null
+	question=$(cat "$sessions/../work/login.question")
+	options=$(cat "$sessions/../work/login.options")
+	call ask_question "{\"questions\":[{\"question\":\"$question\",\"options\":$options}]}" >/dev/null
+else
+	echo "argon2" > passwords.txt
+	submit changed "Passwords are hashed."
+fi
+END
+cat >"$temp/work/login.options" <<'END'
+[{"title":"Take `argon2`","explanation":"The safest way today. It adds **one dependency**, which has to be updated from time to time.","recommendation":"It resists attacks with graphics cards, which `bcrypt` does not."},{"title":"Stay with `bcrypt`","explanation":"Nothing new to maintain. It is still safe enough for passwords with 12 characters or more."},{"title":"Let another service log customers in","explanation":"The shop stores no passwords at all, but customers need an account at Google or Apple."}]
+END
+# Several questions at once. One of them allows several choices, and one has no options.
+cat >"$temp/work/map" <<'END'
+if [ "$turn" = 1 ]; then
+	say "The map needs three decisions before I can start."
+	call ask_question "$(cat "$sessions/../work/map.questions")" >/dev/null
+else
+	say "$message"
+	echo "map" > map.txt
+	submit changed "The map shows the nearest shop."
+fi
+END
+# Shows its approach first. After a comment, it hands in the same one again.
+cat >"$temp/work/invoice" <<'END'
+case $message in
+*"The user approved your approach"*)
+	echo "invoice" > invoice.txt
+	submit changed "Companies can pay with an invoice." ;;
+*)
+	say "I read how orders are paid, and change nothing yet."
+	call submit_approach "{\"text\":\"$(cat "$sessions/../work/invoice.approach")\",$(cat "$sessions/../work/invoice.questions")}" >/dev/null ;;
+esac
+END
+cat >"$temp/work/invoice.questions" <<'END'
+"questions":[{"question":"How many **days** does a company have to pay?","options":[{"title":"14 days","explanation":"Usual for small shops.","recommendation":"The shop gets its money sooner."},{"title":"30 days","explanation":"Large companies often ask for this."}]},{"question":"Who can pay with an invoice?","options":[{"title":"Every company","explanation":"Simple, but some may never pay."},{"title":"Only companies that ordered before","explanation":"Less risk. New customers pay at once."}]}]
+END
+# What the planner asks the user.
+cat >"$temp/work/currency.questions" <<'END'
+{"questions":[{"question":"Which **currencies** does the shop accept?\u000a\u000aThe table for orders has a single total now, so this is easier to decide before there are real orders.","options":[{"title":"Only euros","explanation":"Nothing changes. Customers from other countries pay the fees of their bank.","recommendation":"You sell in one country at first, and a second currency can come later."},{"title":"Euros and dollars","explanation":"Every order stores its currency, and somebody has to keep two prices up to date."},{"title":"The currency of the customer","explanation":"It needs a service for exchange rates."}]}]}
+END
+cat >"$temp/work/map.questions" <<'END'
+{"questions":[{"question":"Where does the **map** come from?","options":[{"title":"OpenStreetMap","explanation":"Free, but we have to show where it comes from.","recommendation":"It costs nothing, and nobody else learns the addresses of our customers."},{"title":"Google Maps","explanation":"Customers know it. It costs money from about 10,000 views a month."}]},{"question":"What does the map show for each shop?","multiple":true,"options":[{"title":"Opening hours","explanation":"Somebody has to keep them up to date."},{"title":"Phone number"},{"title":"The way from the customer","explanation":"The browser asks the customer for their location."}]},{"question":"Which address is the center if the customer has none?"}]}
+END
+cat >"$temp/work/profile" <<'END'
+[ "$turn" = 1 ] || use_model claude-sonnet-5-6-20261015
+if [ "$turn" -lt 3 ]; then
+	say "I am not sure how to continue."
+else
+	echo "profile" > profile.txt
+	submit changed "Customers can edit their profile."
+fi
+END
+
+# What the user reads as the instructions.
+echo "Add SQLite, and a table for orders with an id and a total." >"$temp/work/database.txt"
+echo "Implement save and load in src/orders.rs with the table from task 1. An order that does not exist is no error." >"$temp/work/orders.txt"
+echo "Store passwords safely, and never write them to a log. Ask before you add a dependency." >"$temp/work/login.txt"
+echo "Customers can change their name and address." >"$temp/work/profile.txt"
+echo "Find products by a part of their name. The best result comes first." >"$temp/work/search.txt"
+echo "Show next to the price how many are left." >"$temp/work/stock.txt"
+echo "Limit the search to a range of prices, with two fields above the results." >"$temp/work/filter.txt"
+echo 'submit no_change "Nothing to do."' >"$temp/work/filter"
+echo "Companies can pay with an invoice, by bank transfer. Orders show whether they are paid." >"$temp/work/invoice.txt"
+echo "Show the shop that is nearest to the address of the customer. Ask what the map should look like." >"$temp/work/map.txt"
+
+# Longer texts with Markdown, as a part of JSON. See below for \u000a and \u0022.
+as_json() {
+	awk '{ gsub(/"/, "\\u0022"); printf "%s\\u000a", $0 }'
+}
+as_json >"$temp/work/receipt.txt" <<'END'
+Send a mail after the payment.
+
+## What it contains
+
+- all items, **with their prices**
+- the total:
+  - with tax
+  - without tax
+
+```rust
+pub fn receipt(order: &Order) -> Mail {
+    Mail::new("Your order").body(order.items())
+}
+```
+
+Try it with a [local mail server](https://example.com/mail/local). The format is described in https://example.com/mail/format.
+END
+as_json >"$temp/work/receipt.message" <<'END'
+I look for a way to send mail. There are **two candidates**:
+
+1. `lettre`, see https://example.com/lettre
+2. the program `sendmail`
+END
+as_json >"$temp/work/orders.summary" <<'END'
+Orders are stored in **SQLite** and survive a restart.
+
+- `save` writes an order
+- `load` returns nothing if it does not exist
+
+```rust
+let order = load(&database, 42);
+```
+
+See [the documentation of SQLite](https://example.com/sqlite).
+END
+as_json >"$temp/work/invoice.approach" <<'END'
+I add invoices as a **second way to pay**, next to the payment at once.
+
+## What changes
+
+- `src/orders.rs`: an order knows how it is paid and until when
+- `src/invoice.rs`, new: the text of the invoice with its number
+- `web/orders.js`: the list shows which orders are still open
+
+## Decisions
+
+1. The number of an invoice is the number of its order. A separate number would need a table of its own.
+2. Nobody is reminded automatically. That is a task for later.
+
+## Risks
+
+An order counts as paid only after somebody says so, because the shop does not know its bank account.
+
+## Tests
+
+Two: an open invoice, and one that is too late.
+END
+as_json >"$temp/work/login.question" <<'END'
+Passwords can be hashed in **two ways**:
+
+- `argon2` needs a new dependency, see https://example.com/argon2
+- `bcrypt` is already there
+
+May I add `argon2`?
+END
+# An answer with everything that can be formatted.
+as_json >"$temp/work/answer" <<'END'
+# Coupons
+
+I propose **one more task**, and a *small* change to ~~all orders~~ the refund in `src/orders.rs`. See [how shops usually handle coupons](https://example.com/shops/coupons) or https://example.com/a/long/address/that/needs/more/than/one/line?id=42.
+
+## Rules 🎉
+
+1. A coupon lowers the total:
+   - once per order, also if the customer goes back and pays again
+   - [x] never below zero
+   - [ ] several coupons
+2. A refund ignores it
+
+> Its value is not paid out.
+> You said so before.
+
+```rust
+fn total(order: &Order, coupon: Coupon) -> u64 {
+    order.total.saturating_sub(coupon.value)
+}
+```
+
+A coupon looks like this, and `./shop coupons` lists all of them:
+
+```json
+{ "code": "SUMMER", "value": 5, "valid": true }
+```
+
+```sh
+# Only those that nobody used yet
+./shop coupons --unused | sort | head -n 5
+```
+
+```
+SUMMER  5
+```
+
+| Order | Coupon | What the customer pays |
+|:--|--:|---|
+| 20 | 5 | **15** |
+| 10 | 15 | 0, and the coupon is used up |
+
+---
+Shall I plan it like this?
+END
+
+# A longer one, which the planner writes slowly.
+as_json >"$temp/work/mail" <<'END'
+## Sending mail
+
+A **local mail server** is enough for now. The task for the receipt says so already, so nothing in the plan has to change. I looked at `src/orders.rs`, and nothing there sends anything yet. These are the ways that I compared:
+
+| Way | Cost | What it needs |
+|:--|--:|---|
+| A local server | 0 | `sendmail` on the same computer |
+| A service for mail | about 10 a month | an account, and a **key** that nobody may see |
+| The mailbox of the shop | 0 | its password, and it stops after 500 mails a day |
+
+What the receipt has to do:
+
+1. Wait until the order is stored
+   - a mail about a lost order is worse than none
+   - a second try must not send it *twice*
+2. Send the mail in the background, so that the customer does not wait
+3. Write to the log what went wrong
+
+```rust
+pub fn send(order: &Order, server: &Server) -> Result<(), Error> {
+    let mail = receipt(order);
+    // The customer sees the order even if this fails.
+    for attempt in 1..=3 {
+        if server.send(&mail).is_ok() {
+            return Ok(());
+        }
+        wait(attempt);
+    }
+    Err(Error::NotSent(order.id))
+}
+```
+
+If there are more customers later, a service is easy to add, see [how receipts reach the customer](https://example.com/mail/receipts). Only `Server` changes then:
+
+```toml
+[mail]
+server = "localhost"
+from = "shop@example.com"
+```
+
+> A mail can still end up in the spam folder. No program can prevent that completely.
+
+Tell me if you want to begin with a service instead.
+END
+
+# The planner proposes the plan, writes the specifications that are asked for, and proposes one
+# more change at the end.
+cat >"$temp/planner" <<END
+work=$temp/work
+END
+cat >>"$temp/planner" <<'END'
+asked=$(printf '%s\n' "$message" | sed -n 's/.*need a specification: \([0-9, ]*\).*/\1/p' | tail -n 1 | tr ',' ' ')
+revision() {
+	call read_plan '{}' | sed 's/.*\\"revision\\":\([0-9]*\).*/\1/'
+}
+for task in $asked; do
+	case $task in
+	1) name=database ;;
+	2) name=orders ;;
+	3) name=receipt ;;
+	5) name=login ;;
+	6) name=profile ;;
+	8) name=search ;;
+	12) name=filter ;;
+	14) name=map ;;
+	16) name=invoice ;;
+	17) name=stock ;;
+	# It never gets to the others.
+	*) continue ;;
+	esac
+	# These change the same code, so they run one after the other.
+	paths=
+	case $name in
+	search | filter) paths='"paths":["src/search.rs"],' ;;
+	invoice) paths='"approach_first":true,' ;;
+	esac
+	# The first line plays the script. \u000a is a line break and \u0022 a quote, which reach the
+	# daemon unchanged.
+	text=". \u0022\$sessions/../work/$name\u0022; return\u000a\u000a$(cat "$work/$name.txt")"
+	plan "$(revision)" "Task $task can start" "{\"edit\":\"set_specification\",\"task\":$task,$paths\"specification\":\"$text\"}" >/dev/null
+done
+case $message in
+*"Build a small shop"*)
+	plan 0 "Two milestones: checkout first, then accounts" '
+		{"edit":"add_milestone","key":"checkout","title":"Checkout","goal":"Customers can buy something."},
+		{"edit":"add_milestone","key":"accounts","title":"Accounts","goal":"Customers have an account."},
+		{"edit":"add_task","key":"database","milestone":"checkout","title":"Set up the database","description":"Add SQLite and a table for orders."},
+		{"edit":"add_task","key":"orders","milestone":"checkout","title":"Store orders in the database","description":"Orders have to survive a restart.","depends_on":["database"]},
+		{"edit":"add_task","key":"receipt","milestone":"checkout","title":"Send a receipt by mail after the payment","description":"The customer gets a mail with all items.","depends_on":["database"]},
+		{"edit":"add_task","key":"refund","milestone":"checkout","title":"Refund an order","description":"A refund needs the stored order.","depends_on":["orders","receipt"]},
+		{"edit":"add_task","key":"login","milestone":"accounts","title":"Log in with a password","description":"Passwords must be stored safely.","depends_on":["database"]},
+		{"edit":"add_task","key":"profile","milestone":"accounts","title":"Edit the profile","description":"Name and address can be changed.","depends_on":["database"]},
+		{"edit":"add_task","key":"history","milestone":"accounts","title":"Show earlier orders","description":"A list of all orders of the customer.","depends_on":["orders","login"]},
+		{"edit":"add_task","key":"search","milestone":"checkout","title":"Search for products","description":"Customers find a product by its name.","depends_on":["database"]},
+		{"edit":"add_task","key":"gifts","milestone":"checkout","title":"Sell gift cards","description":"A gift card pays for an order."},
+		{"edit":"hold_task","task":"gifts","reason":"until you have chosen a payment provider"},
+		{"edit":"add_task","key":"print","milestone":"checkout","title":"Print gift cards","description":"A gift card as a PDF.","depends_on":["gifts"]},
+		{"edit":"add_task","key":"newsletter","milestone":"accounts","title":"Send a newsletter","description":"Customers can subscribe to it."},
+		{"edit":"hold_task","task":"newsletter"},
+		{"edit":"add_task","key":"filter","milestone":"checkout","title":"Filter the search by price","description":"Two fields limit the price.","depends_on":["database"]},
+		{"edit":"add_task","key":"sort","milestone":"checkout","title":"Sort the results of the search","description":"By price or by name.","depends_on":["filter"]},
+		{"edit":"add_task","key":"map","milestone":"accounts","title":"Show the nearest shop on a map","description":"The address of the customer is the center.","depends_on":["database"]},
+		{"edit":"add_task","key":"launch","milestone":"accounts","title":"Open the shop","description":"Everything that customers need on the first day is ready.","depends_on":["database","orders","receipt","refund","login","profile","search","filter"]},
+		{"edit":"add_task","key":"invoice","milestone":"checkout","title":"Pay with an invoice","description":"Companies pay later, by bank transfer.","depends_on":["database"]},
+		{"edit":"add_task","key":"stock","milestone":"checkout","title":"Show how many are in stock","description":"Customers see what they can get at once.","depends_on":["database"]}' >/dev/null
+	say "I propose two milestones: checkout first, then accounts." ;;
+*"also want coupons"*)
+	plan "$(revision)" "Coupons need a task of their own\u000a\u000aThe task for refunds has to consider them, but **only its description** changes." '
+		{"edit":"add_task","key":"coupons","milestone":1,"title":"Accept coupons","description":"A coupon lowers the total of an order:\u000a\u000a- **once** per order\u000a- never below zero\u000a\u000a```rust\u000aorder.total.saturating_sub(coupon.value)\u000a```\u000a\u000aSee [how shops handle coupons](https://example.com/shops/coupons).","depends_on":[2]},
+		{"edit":"update_task","task":4,"title":"Refund an order without its coupon","description":"A refund needs the stored order. The value of a coupon is not paid out."}' >/dev/null
+	say "$(cat "$work/answer")" ;;
+*"send mail"*)
+	call ask_user "$(cat "$work/currency.questions")" >/dev/null
+	# It takes a while, so that you see what the planner does.
+	round=1
+	while [ "$round" -le 2 ]; do
+		use_tool Read file_path "$PWD/src/orders.rs"
+		pause 4
+		use_tool Grep pattern "smtp"
+		pause 4
+		use_tool Glob pattern "templates/*.html"
+		pause 4
+		round=$((round + 1))
+	done
+	write "$(cat "$work/mail")" 0.08 ;;
+# Several messages in a row, which are a group in the conversation.
+*"How long does a refund take"*)
+	say "A refund is **task 4**. It needs the stored orders of task 2 and the receipt of task 3."
+	say "After that, it is a small task." ;;
+*"a question about refunds"*) say "Go ahead." ;;
+*"task 5 "*"asks:"* | *"task 14 "*"asks:"*)
+	# Both can arrive in the same turn.
+	case $message in *"task 5 "*"asks:"*)
+		call pass_on_question '{"task":5,"recommendation":"You wanted **few dependencies**, and `bcrypt` is safe enough for a small shop.","options":[{"option":2}]}' >/dev/null ;;
+	esac
+	case $message in *"task 14 "*"asks:"*)
+		call pass_on_question '{"task":14,"recommendation":"Start small: opening hours are what customers look for.","options":[{"question":1,"option":1},{"question":2,"option":1}]}' >/dev/null ;;
+	esac ;;
+*"specification"*) say "The next tasks have instructions." ;;
+# Write anything to see how an answer grows.
+*"The user writes"*)
+	use_tool Read file_path "$PWD/src/orders.rs"
+	pause 3
+	use_tool Grep pattern "total"
+	pause 3
+	write "$(cat "$work/mail")" 0.08 ;;
+*) say "Noted." ;;
+esac
+END
+
+# What the agents of ideas do.
+cat >"$temp/work/loyal.questions" <<'Q'
+{"questions":[{"question":"Who is a **regular customer**?","options":[{"title":"Five orders or more","explanation":"The orders are stored already, so nothing else is needed.","recommendation":"It is easy to explain to a customer."},{"title":"An account that is older than a year","explanation":"Somebody who never bought anything gets the discount, too."}]}]}
+Q
+cat >"$temp/work/loyal.draft" <<'D'
+{"edits":[{"edit":"add_task","key":"regular","milestone":2,"title":"Find out who is a regular customer","description":"Count the **paid** orders of a customer. A refunded order does not count."},{"edit":"add_task","key":"discount","milestone":1,"title":"Take the discount off the total","description":"Regular customers pay less:\u000a\u000a- 5 percent of the total\u000a- never together with a coupon","depends_on":["regular",2]},{"edit":"add_task","key":"show","milestone":1,"title":"Show the discount before the payment","description":"The customer sees what they save, in a line of its own.","depends_on":["discount"]}]}
+D
+{
+	echo "work='$temp/work'"
+	cat <<'S'
+case $message in
+*"Regular customers"*)
+	say "I looked at \`src/orders.rs\`. A discount can lower the total, like a coupon."
+	call record_decision '{"text":"Regular customers get a **discount**, not a gift.","by":"user"}' >/dev/null
+	call record_decision '{"text":"A discount and a coupon do not add up.","by":"agent"}' >/dev/null
+	call set_draft "$(cat "$work/loyal.draft")" >/dev/null
+	call ask_user "$(cat "$work/loyal.questions")" >/dev/null ;;
+*"Export all orders"*) say "A file for a spreadsheet is the smallest step:\u000a\u000a- one line for each order\u000a- the total **with** the tax\u000a\u000aShall it have the names of the customers, too?" ;;
+*"other languages"*) say "Then we leave it for later." ;;
+# Write anything to see how the agent works and an answer grows.
+*)
+	use_tool Read file_path "$PWD/src/orders.rs"
+	pause 3
+	use_tool Grep pattern "total"
+	pause 3
+	write "$(cat "$work/mail")" 0.08 ;;
+esac
+S
+} >"$temp/idea"
+
+# Earlier runs of the last weeks: every fourth one of the planner, the others of the first tasks.
+cat >"$temp/usage.sql" <<'END'
+WITH RECURSIVE n (i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 120)
+INSERT INTO runs (id, assignment_id, planner_of, kind, session, model, started_at, ended_at, ending,
+	largest_context, steps, has_counted, has_steps, cost_usd)
+SELECT i - 1000,
+	CASE WHEN i % 4 THEN (SELECT a.id FROM assignments a
+		WHERE (SELECT count(*) FROM assignments b WHERE b.id < a.id) = i * i % 7) END,
+	CASE WHEN i % 4 = 0 THEN 1 END,
+	CASE WHEN i % 4 = 0 THEN NULL WHEN i % 5 = 0 THEN 'review' ELSE 'work' END,
+	'sample-' || i,
+	CASE WHEN i % 4 THEN 'claude-opus-5-6' ELSE 'claude-fable-5-2' END,
+	unixepoch() * 1000 - (121 - i) * 15000000,
+	unixepoch() * 1000 - (121 - i) * 15000000 + 60000 * (3 + i * 7 % 40),
+	'Interrupted', 40000 + i * 7919 % 150000, 5 + i * 13 % 60, 1, 1,
+	CASE WHEN i % 29 THEN 0.2 + i * 7919 % 400 / 100.0 END
+FROM n;
+INSERT INTO tokens (run_id, part, model, input, cache_write, cache_read, output)
+SELECT id, CASE WHEN id % 29 THEN 'session' ELSE 'after' END, model, 500,
+	20000 + (id + 1000) * 7919 % 90000, steps * largest_context / 2,
+	3000 + (id + 1000) * 3571 % 20000
+FROM runs WHERE id < 0;
+END
+
+echo "Preparing the sample project..."
+"$target/debug/examples/sample" "$program" "$temp/shop"
+# The first messages are from yesterday, so that the conversation has two days.
+if command -v sqlite3 >/dev/null; then
+	sqlite3 "$CHOREOGRAPHER_HOME/choreographer.db" ".timeout 5000" \
+		"UPDATE messages SET created_at = created_at - 86400000
+		WHERE id < (SELECT min(id) FROM messages WHERE text LIKE '%also want coupons%')"
+	# The scripted agents report no tokens, so that the view of the usage needs some, with costs.
+	sqlite3 "$CHOREOGRAPHER_HOME/choreographer.db" ".timeout 5000" "$(cat "$temp/usage.sql")"
+fi

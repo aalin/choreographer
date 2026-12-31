@@ -6,7 +6,7 @@ A planner keeps a graph of tasks, coding agents do them in parallel in separate 
 
 - Use the map below, then search the symbol. `rg '^//!' crates/<crate>/src` shows what each module is for.
 - Never read whole: `workers.rs` (integration tests), `app.rs` and `view.rs` in the TUI, `server.rs`, `store.rs`, `runs.rs` and `worktree.rs` in the daemon, `graph.rs` in the core, `mcp.rs`.
-- Unit tests are in `mod tests` at the end of a file, or in `tests.rs` in the directory of the module.
+- Unit tests are in `mod tests` at the end of a file, or in `tests.rs` of the module.
 
 ## Crates
 
@@ -96,9 +96,10 @@ cargo fmt --all
 ```
 
 - The binary `choreographer` has no library: use `--bins` instead of `--lib` for `mcp.rs`.
-- Integration tests are in `crates/choreographer/tests`: `daemon.rs`, `workers.rs` (from a task to a commit) and `turns.rs`. The scripted agents are in `support/`. In the sandbox of Claude Code they and the server tests of `choreographer-web` fail, because it allows no sockets: not your mistake.
+- Integration tests are in `crates/choreographer/tests`: `daemon.rs`, `workers.rs` (from a task to a commit) and `turns.rs`. The scripted agents are in `support/`. In Claude Code's sandbox, these and the server tests of `choreographer-web` fail: it allows no sockets.
 - For tests of the TUI, `app::tests` creates states (`opened`, `working`, `press`), and `view::tests` draws and clicks (`sized`, `click`).
-- `bin/try-tui` shows the TUI with sample data in a temporary home. Only if the result is visible.
+- `bin/try-tui` shows the TUI with sample data. Only if the result is visible.
+- `bin/try-web FILE` follows steps on the web page in Chrome, with pictures. See `--help`. Use no pipe or heredoc.
 - Never touch the user's daemon or data: run `choreographer` only with a `CHOREOGRAPHER_HOME` of your own.
 - Create no other build directories.
 - Put temporary files into your own `mktemp -d`: sessions share the directory.
@@ -106,7 +107,7 @@ cargo fmt --all
 ## Documents (search them)
 
 - `docs/architecture.md`: terms, and why things are as they are.
-- `docs/quirks.md`: surprises with agents, processes, git, terminals and tests. Before you work on one of these.
+- `docs/quirks.md`: surprises with agents, processes, git, terminals, Chrome and tests. Read it before such work.
 - `docs/mcp.md`: setup, tools and limits of connected agents.
 - `docs/lessons-risks-questions.md`: known risks and open questions, for decisions about the product.
 - `docs/decisions/`: experiments with Claude Code (0001), Codex (0002), stopping agents (0003), worktrees with build output (0004), and weave and sem (0005).
@@ -114,4 +115,4 @@ cargo fmt --all
 
 ## Keep this file up to date
 
-If something named here moves or changes, change its line. No tasks, no history. Keep it below 120 lines and 1,500 words.
+If something named here changes, change its line. No tasks, no history. Keep it below 120 lines and 1,500 words.

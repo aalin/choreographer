@@ -458,3 +458,26 @@ With Codex, workers have no network access, so they cannot download dependencies
 `bin/build-web` builds the web page after a change of `crates/choreographer-web/page` or of the types that it uses. Commit the result, and after a conflict in it run this again. Run it once in your own checkout as well: worktrees of workers then clone its `node_modules`.
 
 `bin/try-tui` starts the TUI with the same agent and a sample project in many different states. It uses a temporary directory, which it removes when you leave, and never your own installation.
+
+`bin/try-web` shows the built web page with the same sample. Without anything else, it prints an address and a code for your own browser, until you press `ctrl+c`. With a file of steps, it follows them in headless Chrome, on a screen like the one of a phone, and says where the pictures are. This opens a task, changes the tab and writes to the planner, in light and dark:
+
+```sh
+cat > steps.txt <<'END'
+open #project=1
+picture plan
+tap "Search for products"
+tap tab "Instructions"
+picture task
+measure button "Close" width
+open #project=1&planner
+tap textbox
+size 412 520
+type "How do refunds work?"
+tap "Send"
+wait "How do refunds work?"
+picture sent
+END
+bin/try-web --scheme both steps.txt
+```
+
+`bin/try-web --help` lists all steps. They are only data, so none of them can run code or open another address. It needs Node.js and Chrome, and leaves nothing behind except the pictures, also if you interrupt it.

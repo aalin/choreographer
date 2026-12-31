@@ -1,0 +1,48 @@
+# shellcheck shell=sh disable=SC2154 # `root` and `name` come from the script that reads this.
+# Builds the program and makes a temporary directory with an installation of its own. `bin/try-tui`
+# and `bin/try-web` read this file, after they have set `root` and `name`. It sets `program`, `target`
+# and `temp`. When the script ends, it stops `running`, if that is set, and removes everything.
+
+# In a terminal, the build shows its progress. Elsewhere it is quiet, because the output costs agents tokens.
+if [ -t 2 ]; then
+	echo "Building..." >&2
+	quiet=
+else
+	quiet=--quiet
+fi
+# shellcheck disable=SC2086 # $quiet is empty or --quiet, and must be left unquoted so that it vanishes.
+cargo build $quiet --locked --manifest-path "$root/Cargo.toml" \
+	--package choreographer --bin choreographer --package choreographer-client --example sample
+target=$(cargo metadata --format-version 1 --no-deps --offline --manifest-path "$root/Cargo.toml" |
+	sed 's/.*"target_directory":"\([^"]*\)".*/\1/')
+program=$target/debug/choreographer
+
+# The path must be short, because it contains sockets.
+temp=$(mktemp -d "${TMPDIR:-/tmp}/${name#try-}.XXXXXX")
+export CHOREOGRAPHER_HOME="$temp/home"
+# This may be run by an agent of Choreographer.
+unset CHOREOGRAPHER_RUN CHOREOGRAPHER_RUN_TOKEN
+
+# A program that has to end before the daemon.
+running=
+# shellcheck disable=SC2329 # The trap calls it.
+cleanup() {
+	status=$?
+	trap - EXIT
+	trap '' HUP INT TERM
+	if [ -n "$running" ]; then
+		kill "$running" 2>/dev/null || true
+		wait "$running" || true
+	fi
+	if ! "$program" daemon stop >"$temp/stop" 2>&1; then
+		cat "$temp/stop" >&2
+		echo "$name: the daemon may still run, so $temp was kept" >&2
+		exit 1
+	fi
+	rm -rf "$temp"
+	exit "$status"
+}
+trap cleanup EXIT
+trap 'exit 129' HUP
+trap 'exit 130' INT
+trap 'exit 143' TERM
