@@ -2,6 +2,7 @@ import type { RefObject } from "preact";
 import { AttachButton, Previews, useGiven } from "./attach";
 import { SendIcon } from "./icons";
 import { isTooLong, type Outbox } from "./outbox";
+import { goTo } from "./route";
 import { COLORS } from "./status";
 import { TextField } from "./text-field";
 import * as looks from "./text-field.module.css";
@@ -53,7 +54,13 @@ export function Write({ project, outbox, field, page, isCurrent, onSend }: Props
           event.preventDefault();
           event.currentTarget.form?.requestSubmit();
         }}
-        above={<Previews images={images} onRemove={(key) => outbox.remove(key)} />}
+        above={
+          <Previews
+            images={images}
+            onOpen={(key) => goTo({ project: project.id, isPlanner: true, unsent: key })}
+            onRemove={(key) => outbox.remove(key)}
+          />
+        }
         start={<AttachButton onAdd={add} />}
         button={
           <button

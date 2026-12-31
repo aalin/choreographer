@@ -25,7 +25,7 @@ import { COLORS, isEmpty, nameOf, STATES, stateOf, status } from "./status";
 import { showStop, showTask } from "./stops";
 import { Tray } from "./tray";
 import type { Project, ProjectId, TaskId } from "./types";
-import { ImageViewer } from "./viewer";
+import { ImageViewer, UnsentViewer } from "./viewer";
 import { ViewSwitch } from "./views";
 
 type Props = {
@@ -125,6 +125,10 @@ export function ProjectPage({ id, isOpen, isShown, route, onCount, onPlanning, o
       </Place>
       {project && sheet?.image !== undefined && (
         <ImageViewer key={sheet.image} {...{ frame, isCurrent, conversation }} project={id} image={sheet.image} />
+      )}
+      {/* It is on this device, so nothing has to be known about the project. */}
+      {sheet?.unsent !== undefined && (
+        <UnsentViewer key={sheet.unsent} frame={frame} project={id} image={sheet.unsent} />
       )}
       {project && sheet?.question && (
         <QuestionSheet

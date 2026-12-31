@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 
 globalThis.location = { pathname: "/" };
-const { entriesOf, wayTo } = await import("../src/history.ts");
+const { addressOf, entriesOf, keyIn, wayTo } = await import("../src/history.ts");
 
 /** The entries after going from one route to another, as the browser has them. */
 function go(entries, route) {
@@ -33,4 +33,14 @@ test("the places and the views leave no entry behind that does nothing", () => {
   assert.deepEqual(go(planner, BOARD), board);
   // A page that was opened with an address that the browser alone has added.
   assert.deepEqual(go(["#project=1&board"], {}), ["/"]);
+});
+
+test("an image that is not sent yet is closed alone, and only a whole key opens one", () => {
+  const key = "0b9f3c1e-5a77-4d21-9c3e-1f2a3b4c5d6e";
+  const image = { ...PLANNER, unsent: key };
+  assert.deepEqual(entriesOf(image), [...entriesOf(PLANNER), addressOf(image)]);
+  assert.equal(keyIn(new URLSearchParams(addressOf(image).slice(1)).get("unsent")), key);
+  for (const text of [null, "", "7", key.slice(1), `${key}0`, `${key}\n`, key.toUpperCase()]) {
+    assert.equal(keyIn(text), undefined);
+  }
 });

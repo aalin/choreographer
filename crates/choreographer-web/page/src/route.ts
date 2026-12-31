@@ -3,7 +3,7 @@
 // leaves it. A new kind of sheet needs a field in `Route` here, and its place in `project.tsx`.
 
 import { useEffect, useState } from "preact/hooks";
-import { addressOf, entriesOf, wayTo } from "./history";
+import { addressOf, entriesOf, keyIn, wayTo } from "./history";
 import { hold } from "./latest";
 import type { AssignmentId, ImageId, ProjectId, ProposalId, QuestionId, TaskId } from "./types";
 
@@ -33,6 +33,8 @@ export type Route = {
   task?: TaskId;
   /** An image of the conversation, over the whole screen. */
   image?: ImageId;
+  /** The same for an image of the message that is not sent yet, by its key. */
+  unsent?: string;
 };
 
 export { addressOf };
@@ -51,6 +53,8 @@ function current(): Route {
   const place: Route = parts.has("planner") ? { project, isPlanner: true, view } : { project, view };
   const image = number("image");
   if (image !== undefined) return { ...place, image };
+  const unsent = keyIn(parts.get("unsent"));
+  if (unsent !== undefined) return { ...place, unsent };
   const work = number("work");
   const proposal = number("proposal");
   if (proposal !== undefined) return { ...place, proposal };

@@ -65,6 +65,16 @@
   flex: none;
 }
 
+.open {
+  display: block;
+  border-radius: 15px;
+}
+
+/* The row would cut off the outline of the focus. */
+.open:focus-visible {
+  outline-offset: -3px;
+}
+
 .image {
   display: block;
   width: 84px;

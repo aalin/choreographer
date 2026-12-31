@@ -1,5 +1,5 @@
-// An image of the conversation over the whole screen. Its address says which one, so the back
-// gesture closes it like a sheet.
+// An image over the whole screen: one of the conversation, or of the message that is not sent yet. Its
+// address says which one, so the back gesture closes it like a sheet.
 
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { Above } from "./above";
@@ -7,15 +7,17 @@ import { Camera } from "./camera";
 import type { Conversation } from "./conversation";
 import { CrossIcon } from "./icons";
 import * as keys from "./keys.module.css";
+import { outboxOf } from "./outbox";
 import { usePicture } from "./pictures";
 import { followAll } from "./pinch";
 import type { Frame } from "./sheet";
 import { useStore } from "./store";
 import type { ImageId, ProjectId } from "./types";
+import { urlOf } from "./unsent";
 import { type Point, type View, zoom } from "./view";
 import * as styles from "./viewer.module.css";
 
-type Props = {
+type ImageProps = {
   frame: Frame;
   project: ProjectId;
   image: ImageId;
@@ -23,13 +25,8 @@ type Props = {
   isCurrent: boolean;
 };
 
-/** At the scale 1, all of the image is visible. */
-const LARGEST = 6;
-const DOUBLE_TAP = 2.5;
-/** With a key. */
-const STEP = 1.35;
-
-export function ImageViewer({ frame: { isOpen, onLeave, onGone }, project, image, conversation, isCurrent }: Props) {
+/** One of the conversation. */
+export function ImageViewer({ frame, project, image, conversation, isCurrent }: ImageProps) {
   useStore(conversation);
   const { messages } = conversation;
   const found = messages?.flatMap(({ images }) => images).find(({ id }) => id === image);
@@ -39,7 +36,58 @@ export function ImageViewer({ frame: { isOpen, onLeave, onGone }, project, image
     if (isCurrent && found) setThere(true);
   }, [isCurrent, !!found]);
   const { url, hasFailed, onRetry, onBroken } = usePicture(project, image, wasThere);
+  const missing = messages && !found && isCurrent ? "This image is not in the conversation any more." : undefined;
+  return <Viewer {...{ frame, url, hasFailed, missing, onRetry, onBroken }} name={found?.name} />;
+}
 
+type UnsentProps = {
+  frame: Frame;
+  project: ProjectId;
+  /** Its key. */
+  image: string;
+};
+
+/** One of the message that is not sent yet. It is on this device, so it needs no connection. */
+export function UnsentViewer({ frame, project, image }: UnsentProps) {
+  const outbox = outboxOf(project);
+  useStore(outbox);
+  const [hasFailed, setFailed] = useState(false);
+  // After the page was loaded again, it is in the message before its address is there.
+  const found = outbox.images.find(({ key }) => key === image);
+  return (
+    <Viewer
+      {...{ frame, hasFailed }}
+      name={found?.name}
+      url={found && !hasFailed ? urlOf(image) : undefined}
+      missing={found ? undefined : "This image is not in your message any more."}
+      onRetry={() => setFailed(false)}
+      onBroken={() => setFailed(true)}
+    />
+  );
+}
+
+type Props = {
+  frame: Frame;
+  /** Nothing as long as nobody knows it. */
+  name: string | undefined;
+  /** It belongs to whoever gives it, and is never revoked here. */
+  url: string | undefined;
+  hasFailed: boolean;
+  /** Says that there is no such image any more. */
+  missing: string | undefined;
+  onRetry: () => void;
+  /** The browser cannot show it. */
+  onBroken: () => void;
+};
+
+/** At the scale 1, all of the image is visible. */
+const LARGEST = 6;
+const DOUBLE_TAP = 2.5;
+/** With a key. */
+const STEP = 1.35;
+
+function Viewer({ frame, name, url, hasFailed, missing, onRetry, onBroken }: Props) {
+  const { isOpen, onLeave, onGone } = frame;
   const surface = useRef<HTMLDivElement>(null);
   const element = useRef<HTMLImageElement>(null);
   /** Of the image at the scale 1. */
@@ -101,21 +149,19 @@ export function ImageViewer({ frame: { isOpen, onLeave, onGone }, project, image
     camera.glide(kept(zoomed({ x: offsetWidth / 2, y: offsetHeight / 2 }, factor)));
   };
   const text = hasFailed
-    ? `${found?.name ?? "The image"} could not be loaded.`
+    ? `${name ?? "The image"} could not be loaded.`
     : url
       ? ""
-      : messages && !found && isCurrent
-        ? "This image is not in the conversation any more."
-        : "Loading the image";
+      : missing ?? "Loading the image";
   return (
     <Above
       {...{ isOpen, onLeave, onGone, onKey }}
-      name={found ? `Image: ${found.name}` : "Image"}
+      name={name ? `Image: ${name}` : "Image"}
     >
       <div class={styles.page}>
         <div ref={surface} class={styles.surface}>
           {url && (
-            <img ref={element} class={styles.image} src={url} alt={found?.name ?? ""} onLoad={fit} onError={onBroken} />
+            <img ref={element} class={styles.image} src={url} alt={name ?? ""} onLoad={fit} onError={onBroken} />
           )}
         </div>
         {text && (

@@ -78,10 +78,10 @@ export function AttachButton({ onAdd }: ButtonProps) {
   );
 }
 
-type PreviewsProps = { images: Unsent[]; onRemove: (key: string) => void };
+type PreviewsProps = { images: Unsent[]; onOpen: (key: string) => void; onRemove: (key: string) => void };
 
 /** The images of the draft, in one row. Pulling it sideways never leads to another place. */
-export function Previews({ images, onRemove }: PreviewsProps) {
+export function Previews({ images, onOpen, onRemove }: PreviewsProps) {
   const row = useRef<HTMLUListElement>(null);
   const count = useRef(images.length);
   useEffect(() => {
@@ -96,7 +96,16 @@ export function Previews({ images, onRemove }: PreviewsProps) {
         const url = urlOf(key);
         return (
           <li key={key} class={styles.preview}>
-            {url ? <img class={styles.image} src={url} alt={name} /> : <span class={styles.image}>{name}</span>}
+            <button
+              class={styles.open}
+              type="button"
+              aria-label={`Open ${name}`}
+              // The field gets the focus back when the image is closed again.
+              onMouseDown={keepFocus}
+              onClick={() => onOpen(key)}
+            >
+              {url ? <img class={styles.image} src={url} alt="" /> : <span class={styles.image}>{name}</span>}
+            </button>
             <button
               class={styles.remove}
               type="button"

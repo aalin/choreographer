@@ -3052,6 +3052,13 @@ details[open] > .map_summary::after {
   position: relative;
   flex: none;
 }
+.attach_open {
+  display: block;
+  border-radius: 15px;
+}
+.attach_open:focus-visible {
+  outline-offset: -3px;
+}
 .attach_image {
   display: block;
   width: 84px;

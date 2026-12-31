@@ -3,11 +3,18 @@
 
 import type { Route } from "./route";
 
+/** The key of an image that is not sent yet, if this text from an address is one. */
+export function keyIn(text: string | null): string | undefined {
+  // As `crypto.randomUUID` makes them.
+  return text && /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.test(text) ? text : undefined;
+}
+
 export function addressOf(route: Route): string {
-  const { project, isPlanner, view, question, proposal, approach, review, failure, task, image } = route;
+  const { project, isPlanner, view, question, proposal, approach, review, failure, task, image, unsent } = route;
   if (project === undefined) return location.pathname;
   const address = `#project=${project}${isPlanner ? "&planner" : ""}${view ? `&${view}` : ""}`;
   if (image !== undefined) return `${address}&image=${image}`;
+  if (unsent !== undefined) return `${address}&unsent=${unsent}`;
   if (proposal !== undefined) return `${address}&proposal=${proposal}`;
   if (review !== undefined) return `${address}&review=${review}`;
   if (failure !== undefined) return `${address}&failure=${failure}`;

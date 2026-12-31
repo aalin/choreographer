@@ -147,7 +147,7 @@ Write to the planner in the field at the bottom. Enter makes a new line. The rou
 You can send images with a message, or without a text:
 
 - The button with the picture in the field adds them. On a phone, it offers **Photos**, where you can choose several, and **Camera**. On a computer, it opens the file dialog, and you can also paste an image or drop it onto the conversation.
-- They appear above the text until you send the message, up to 10, each with a cross to remove it. They stay with the text when the browser loads the page again.
+- They appear above the text until you send the message, up to 10, each with a cross to remove it. Tap one to see it on the whole screen, also without a connection. Closing it leads back to your text. They stay with the text when the browser loads the page again.
 - The page makes large images smaller before it uploads them: to 2576 pixels on the longest side. JPEG and formats such as HEIC, if your browser can open them, are always converted, which also removes the place where a photo was taken. A PNG or WebP that is small enough and below 2 MB, and every GIF, stays as it is, with everything that is stored in it.
 - If an image cannot be uploaded, the message was not sent. "Write again" brings back the text and the images.
 
