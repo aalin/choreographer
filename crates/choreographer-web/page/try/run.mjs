@@ -1,8 +1,9 @@
 // Follows the steps of `bin/try-web`, which has made the sample and cleans up after us:
 //
-//   node run.mjs PROGRAM DIRECTORY PLAN
+//   node run.mjs PROGRAM DIRECTORY PLAN [PICTURES]
 //
-// DIRECTORY is temporary. PLAN comes from `read.mjs`.
+// DIRECTORY is temporary. PLAN comes from `read.mjs`. With PICTURES, a directory, each picture goes
+// there in the full resolution of the phone, and they are not joined. `bin/screenshots` uses that.
 
 import { spawn } from "node:child_process";
 import { once } from "node:events";
@@ -32,10 +33,10 @@ const CODES = {
 };
 const MODIFIERS = { Alt: 1, Control: 2, Meta: 4, Shift: 8 };
 
-const [program, temp, plan] = process.argv.slice(2);
+const [program, temp, plan, kept] = process.argv.slice(2);
 const { schemes, steps } = JSON.parse(plan);
 
-let results;
+let results = kept;
 const pictures = [];
 
 function save(name, data) {
@@ -291,7 +292,7 @@ class Page {
   async picture(name, element) {
     const clip = element ? await this.place(element) : { x: 0, y: 0, ...this.size };
     const { x, y, width, height } = clip;
-    const ratio = Math.min(RATIO, LONGEST / Math.max(width, height));
+    const ratio = kept ? RATIO : Math.min(RATIO, LONGEST / Math.max(width, height));
     const { data } = await this.send("Page.captureScreenshot", { clip: { x, y, width, height, scale: ratio / RATIO } });
     const number = pictures.filter((one) => one.group === this.start).length + 1;
     const label = `${this.start}-${number}${name ? `-${name}` : ""}`;
@@ -498,7 +499,7 @@ async function run(started) {
     if (!isDone) break;
     await page.close();
   }
-  if (pictures.length > 1) await joinPictures(chrome);
+  if (!kept && pictures.length > 1) await joinPictures(chrome);
   return isRight;
 }
 
@@ -522,5 +523,5 @@ try {
   console.error(`try-web: ${error.message}`);
 }
 await Promise.all(started.map((end) => end()));
-if (results) console.log(`Results: ${results}`);
+if (!kept && results) console.log(`Results: ${results}`);
 process.exit(isRight ? 0 : 1);

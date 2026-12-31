@@ -1,6 +1,6 @@
 #!/bin/bash
-# Makes the pictures of the TUI in the README again. bin/screenshots --help explains it. They show
-# the sample of bin/try-tui, so it touches neither your projects nor your real installation:
+# Makes the pictures in the README again. bin/screenshots --help explains it. They show the sample of
+# bin/try-tui and bin/try-web, so it touches neither your projects nor your real installation:
 # everything is in a temporary directory, which is removed at the end.
 set -euo pipefail
 
@@ -11,24 +11,35 @@ chrome="/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"
 
 usage() {
 	cat <<END
-Makes the pictures of the TUI in the README again: board, question, approach and review in docs/.
+Makes the pictures in the README again, from the sample of bin/try-tui and bin/try-web.
 
-  bin/screenshots
+  bin/screenshots      all of them
+  bin/screenshots tui  only those of the TUI in docs/: board, question, approach, review, usage,
+                       ideas and graph, in the font $font
+  bin/screenshots web  only those of the web page on a phone in docs/phone/: project, question and
+                       review, each in light and dark
 
-It draws them without a window, from the sample of bin/try-tui, in the font $font.
-If a picture fails, it says which one, keeps the old file and ends with an error.
+It draws them without a window. If a picture fails, it says which one, keeps the old file, goes on
+with the others and ends with an error.
 
-It needs VHS 2 with ttyd and ffmpeg, Google Chrome, and the font. If something is missing, it says how
-to install it before it builds anything. It opens local ports, which a sandbox may forbid.
+The TUI needs VHS 2 with ttyd and ffmpeg, Google Chrome, and the font. The web page needs Node.js and
+Google Chrome. If something is missing, it says how to install it before it builds anything. It opens
+local ports, which a sandbox may forbid.
 
-To add a picture, add a call of "picture" at the end of the script: the name of the file, and the
-steps in the language of VHS (vhs --help). Before them, the TUI is open the planner has answered, and nothing moves.
+To add a picture, add a call at the end of the script, with the name of the file and the steps:
+  picture  for the TUI, in the language of VHS (vhs --help). Before them, the TUI is open, the planner
+           has answered, and nothing moves.
+  phone    for the web page, in the language of bin/try-web (bin/try-web --help).
 END
 }
 
-case ${1-} in
-"") ;;
--h | --help) usage && exit ;;
+tui=yes
+web=yes
+case $#:${1-} in
+0:) ;;
+1:tui) web= ;;
+1:web) tui= ;;
+1:-h | 1:--help) usage && exit ;;
 *)
 	usage >&2
 	exit 2
@@ -40,19 +51,26 @@ need() {
 	echo "screenshots: $1 is missing. Install it: $2" >&2
 	missing=yes
 }
-for tool in vhs ttyd ffmpeg; do
-	command -v "$tool" >/dev/null || need "$tool" "brew install $tool"
-done
 # Otherwise VHS would download a browser.
 [ -x "$chrome" ] || need "Google Chrome" "brew install --cask google-chrome"
-if ! command -v fc-list >/dev/null; then
-	need "fc-list, which finds fonts," "brew install fontconfig"
-# Without it, Chrome would silently take another font. 100 is the normal width, not "Extended".
-elif [ -z "$(fc-list "$font:width=100:style=Regular" file)" ] || [ -z "$(fc-list "$font:width=100:style=Bold" file)" ]; then
-	need "the font $font" "download PkgTTF-IosevkaTermCurlySlab from https://github.com/be5invis/Iosevka/releases and put its files into ~/Library/Fonts"
+if [ -n "$web" ]; then
+	command -v node >/dev/null || need "Node.js" "see https://nodejs.org"
+fi
+if [ -n "$tui" ]; then
+	for tool in vhs ttyd ffmpeg; do
+		command -v "$tool" >/dev/null || need "$tool" "brew install $tool"
+	done
+	if ! command -v fc-list >/dev/null; then
+		need "fc-list, which finds fonts," "brew install fontconfig"
+	# Without it, Chrome would silently take another font. 100 is the normal width, not "Extended".
+	elif [ -z "$(fc-list "$font:width=100:style=Regular" file)" ] || [ -z "$(fc-list "$font:width=100:style=Bold" file)" ]; then
+		need "the font $font" "download PkgTTF-IosevkaTermCurlySlab from https://github.com/be5invis/Iosevka/releases and put its files into ~/Library/Fonts"
+	fi
 fi
 [ -z "$missing" ] || exit 1
 
+# The program contains the built page.
+[ -z "$web" ] || "$root/bin/build-web" --check >&2
 # shellcheck source=bin/sample/start
 . "$root/bin/sample/start"
 # A picture must not show the middle of a movement or of an answer.
@@ -62,8 +80,22 @@ still=yes
 . "$root/bin/sample/project"
 
 failed=
-# Makes docs/$1.png with the steps from standard input.
+# Keeps the picture $2 as docs/$1.png if $3 is 0, and says otherwise what the log $4 has.
+keep() {
+	if [ "$3" -eq 0 ] && [ -s "$2" ]; then
+		mv "$2" "$root/docs/$1.png"
+	else
+		# VHS ends with the last screen, padded with spaces.
+		sed 's/ *$//' "$4" >&2
+		echo "screenshots: docs/$1.png failed, so the old file was kept" >&2
+		failed="$failed $1"
+	fi
+}
+
+# Makes docs/$1.png of the TUI with the steps from standard input.
 picture() {
+	[ -n "$tui" ] || return 0
+	local code=0
 	local new=$temp/$1.png tape=$temp/$1.tape
 	echo "Making docs/$1.png..."
 	{
@@ -101,15 +133,35 @@ END
 	# In the background, because the shell only reacts to a signal while it waits.
 	TMPDIR=$temp MAC_CHROMIUM_TMPDIR=$temp vhs "$tape" >"$temp/$1.log" 2>&1 </dev/null &
 	running=$!
-	if wait "$running" && [ -s "$new" ]; then
-		mv "$new" "$root/docs/$1.png"
-	else
-		# It ends with the last screen, padded with spaces.
-		sed 's/ *$//' "$temp/$1.log" >&2
-		echo "screenshots: docs/$1.png failed, so the old file was kept" >&2
-		failed="$failed $1"
-	fi
+	wait "$running" || code=$?
 	running=
+	keep "$1" "$new" "$code" "$temp/$1.log"
+}
+
+# Makes docs/phone/$1-light.png and docs/phone/$1-dark.png of the web page with the steps from
+# standard input. Before them, the project is open and the planner has answered.
+phone() {
+	[ -n "$web" ] || return 0
+	local steps scheme plan code
+	local try=$root/crates/choreographer-web/page/try new=$temp/phone
+	steps=$(cat)
+	mkdir -p "$new" "$root/docs/phone"
+	for scheme in light dark; do
+		echo "Making docs/phone/$1-$scheme.png..."
+		# Without the first line of the result, which is a time limit.
+		plan=$(printf '%s\n' 'motion reduced' 'open #project=1' 'wait "4/6 Send it" within 60' \
+			'wait gone "Planner working" within 60' "$steps" "picture $1" |
+			node "$try/read.mjs" --scheme "$scheme" - | tail -n +2)
+		code=0
+		# The server only shows a code for a new device while it knows none.
+		"$program" web --forget-devices >/dev/null
+		# In the background, because the shell only reacts to a signal while it waits.
+		node "$try/run.mjs" "$program" "$temp" "$plan" "$new" >"$new/log" 2>&1 </dev/null &
+		running=$!
+		wait "$running" || code=$?
+		running=
+		keep "phone/$1-$scheme" "$new/$scheme-1-$1.png" "$code" "$new/log"
+	done
 }
 
 picture board <<'END'
@@ -142,6 +194,45 @@ Type "/"
 Type "Store orders"
 Enter
 Wait+Screen /Request changes/
+END
+
+picture usage <<'END'
+Type "u"
+Wait+Screen /By kind/
+Wait+Screen /Store orders in the database .* runs/
+END
+
+picture ideas <<'END'
+Type "i"
+Wait+Screen /DRAFT 3 tasks/
+Wait+Screen /Five orders or more/
+END
+
+picture graph <<'END'
+Type "/"
+Type "Store orders"
+Enter
+Wait+Screen /Request changes/
+Type "g"
+Wait+Screen /Fill window/
+Type "f"
+Wait+Screen /Show panes/
+Type "d"
+Wait+Screen /Hide finished/
+END
+
+phone project <<'END'
+END
+
+phone question <<'END'
+tap "Log in with a password" nth 2
+wait "Take argon2"
+END
+
+phone review <<'END'
+tap "Store orders in the database" nth 2
+wait gone "Reading the changes"
+wait image "opened" nth 4
 END
 
 if [ -n "$failed" ]; then
