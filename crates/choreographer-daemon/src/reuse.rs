@@ -7,10 +7,11 @@ use choreographer_core::assignment::{AssignmentId, AssignmentState};
 use choreographer_core::graph::{Graph, TaskId};
 use serde_json::json;
 
-/// How long after its last run a session can be taken over, in milliseconds. The provider keeps
+/// How long after its last run a session is worth going on with, in milliseconds. Conflicts that a
+/// worker has to resolve later than that start a new one, see `conflicts.rs`. The provider keeps
 /// its cache for about an hour. After that, reading the context again costs more than a new worker.
 /// The rest of the hour is for preparing the worktree, and for the checks after the last answer.
-const CACHED_FOR: i64 = 50 * 60 * 1000;
+pub const CACHED_FOR: i64 = 50 * 60 * 1000;
 
 /// A session with more tokens is not taken over. Every step reads the whole context again, so a
 /// large one soon costs more than a new worker needs to read the code. It also needs room for

@@ -777,7 +777,11 @@ impl Store {
             // The worker gets the work on top of what it does not fit.
             (Some(comment), Some(misfit)) => {
                 let misfit = misfit.prompt(Found::BeforeApproval);
-                let prompt = format!("{}\n\n{misfit}", changes_prompt(comment));
+                let note = compared.as_ref().and_then(|known| known.note.as_deref());
+                let mut prompt = format!("{}\n\n{misfit}", changes_prompt(comment));
+                if let Some(note) = note {
+                    prompt += &format!("\n\n{note}");
+                }
                 ("queued", Some(prompt))
             }
         };
@@ -1000,6 +1004,36 @@ impl Store {
         let mut query = self.db.prepare(sql)?;
         let rows = query.query_map([id.0], |row| row.get(0))?;
         Ok(rows.collect::<rusqlite::Result<_>>()?)
+    }
+
+    /// All changes that reviews have requested from the worker, oldest first. An agent's no does not
+    /// count if the user decided about the same version afterwards.
+    pub fn requested_changes(&self, id: AssignmentId) -> Result<Vec<String>> {
+        let sql = "SELECT comment FROM reviews r WHERE assignment_id = ?1 AND NOT approved
+                   AND (reviewer = 'user' OR NOT EXISTS (SELECT 1 FROM reviews later
+                       WHERE later.assignment_id = ?1 AND later.reviewer = 'user'
+                           AND later.work_commit = r.work_commit AND later.id > r.id))
+                   ORDER BY id";
+        let mut query = self.db.prepare(sql)?;
+        let rows = query.query_map([id.0], |row| row.get(0))?;
+        Ok(rows.collect::<rusqlite::Result<_>>()?)
+    }
+
+    /// When the last run of a session ended, in milliseconds since the Unix epoch.
+    pub fn session_ended_at(&self, session: &str) -> Result<Option<i64>> {
+        let sql = "SELECT max(ended_at) FROM runs WHERE session = ?1";
+        Ok(self.db.query_row(sql, [session], |row| row.get(0))?)
+    }
+
+    /// Replaces what the worker is told next. With `is_fresh`, it reads that in a new session. The
+    /// runs of the old one keep its name.
+    pub fn set_message(&mut self, id: AssignmentId, prompt: &str, is_fresh: bool) -> Result<()> {
+        let sql = "UPDATE assignments SET prompt = ?2,
+                       session = CASE WHEN ?3 THEN NULL ELSE session END,
+                       is_new_to_session = is_new_to_session AND NOT ?3
+                   WHERE id = ?1";
+        self.db.execute(sql, params![id.0, prompt, is_fresh])?;
+        Ok(())
     }
 
     /// Runs that were active when the daemon ended without cleaning up.

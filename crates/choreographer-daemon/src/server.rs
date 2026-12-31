@@ -1643,6 +1643,7 @@ impl State {
         if kind == RunKind::Work && self.store.forget_other_session(owner, agent.provider)? {
             assignment.session = None;
         }
+        let is_fresh = kind == RunKind::Work && self.prepare_misfit(&mut assignment)?;
         if kind == RunKind::Work
             && let Some(earlier) = assignment.learned_from
             && assignment.session.is_some()
@@ -1715,6 +1716,7 @@ impl State {
             images: told,
             decisions: decided,
             assignment,
+            is_fresh,
             max_build_output: OutputLimit::new(
                 self.global.config.max_build_output_gb * 1_000_000_000,
             ),

@@ -450,7 +450,7 @@ impl Server {
     }
 
     /// Where the files of a run are.
-    fn run_directory(&self, run: RunId) -> Result<PathBuf> {
+    pub(crate) fn run_directory(&self, run: RunId) -> Result<PathBuf> {
         let directory = self.paths.runs().join(run.0.to_string());
         fs::DirBuilder::new()
             .recursive(true)

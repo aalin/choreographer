@@ -722,7 +722,7 @@ fn run_alone(directory: &Path, args: &[&str]) -> Result<String> {
 }
 
 /// Runs git and turns a failure into an error with git's explanation.
-fn run(directory: &Path, args: &[&str]) -> Result<String> {
+pub(crate) fn run(directory: &Path, args: &[&str]) -> Result<String> {
     let output = start::output(Command::new("git").arg("-C").arg(directory).args(args))?;
     if !output.status.success() {
         let reason = String::from_utf8_lossy(&output.stderr);

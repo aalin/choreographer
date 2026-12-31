@@ -34,6 +34,12 @@ max_workers = 3                 # agents that work at the same time
 
 {checks}
 
+# Files in the repository that a command builds from others, for example. Conflicts in
+# them are solved by running it again. All three lines are needed.
+#[generated]
+#paths = ["dist"]
+#command = "npm run build"
+
 [review]                        # when you review work, even if an agent could
 #always_human = false           # true: you review all work
 #human_paths = ["migrations/"]  # example: changes to these files are reviewed by you
@@ -259,6 +265,7 @@ mod tests {
                     setup: _,
                 },
             checks: Checks { commands: _ },
+            generated: _,
             review:
                 Review {
                     always_human: _,
@@ -285,6 +292,8 @@ mod tests {
             "env",
             "setup",
             "commands",
+            "paths",
+            "command",
             "always_human",
             "human_paths",
             "message",
@@ -304,7 +313,9 @@ mod tests {
                     "{key} is missing"
                 );
             }
-            std::fs::write(temp.path().join(PROJECT_FILE), uncomment(&text)).unwrap();
+            // The only section that is commented out, because its settings belong together.
+            let text = uncomment(&text).replace("#[generated]", "[generated]");
+            std::fs::write(temp.path().join(PROJECT_FILE), text).unwrap();
             ProjectConfig::load(temp.path()).unwrap();
         }
     }

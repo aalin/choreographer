@@ -4,6 +4,9 @@ use crate::adapted::{self, Judged};
 use crate::agent::Role;
 use crate::approach;
 use crate::commits::{self, Messages};
+use crate::config::Generated;
+use crate::conflicts;
+use crate::generated::{self, Rebuilt};
 use crate::process;
 use crate::promote;
 use crate::repository;
@@ -64,6 +67,8 @@ pub struct Job {
     pub images: Option<String>,
     /// What was decided about the ideas that the tasks come from.
     pub decisions: Option<String>,
+    /// It starts a new session only because the old one is not cached any more.
+    pub is_fresh: bool,
     pub max_build_output: OutputLimit,
     pub slot: PathBuf,
 }
@@ -73,7 +78,7 @@ impl Job {
         self.assignment.shown.id
     }
 
-    fn slot(&self) -> Slot<'_> {
+    pub(crate) fn slot(&self) -> Slot<'_> {
         Slot {
             project: &self.context.path,
             directory: self.slot.clone(),
@@ -167,7 +172,7 @@ impl Server {
     /// Turns the work into the commit that is reviewed, and returns how the run ended. If other work
     /// was merged since the work started, both are combined before anybody sees it. All its commits
     /// get the same message.
-    fn freeze(&self, job: &Job, outcome: &mut Outcome, message: &str) -> Result<RunEnd> {
+    pub(crate) fn freeze(&self, job: &Job, outcome: &mut Outcome, message: &str) -> Result<RunEnd> {
         let slot = job.slot();
         let stored = self.state().store.assignment(job.id())?;
         let (base, approval) = (stored.base.clone(), stored.approval.clone());
@@ -209,15 +214,32 @@ impl Server {
         for round in 0.. {
             let integrated = worktree::integration(path)?;
             if integrated != base {
-                let tree = match worktree::combine(&job.slot, &integrated, &commit)? {
-                    Combined::Tree(tree) => tree,
+                let combined = match worktree::combine(&job.slot, &integrated, &commit)? {
+                    Combined::Tree(tree) => Ok(tree),
                     Combined::Conflict(files) => {
+                        match self.build_generated(job, &integrated, &commit) {
+                            Ok(Some(Rebuilt::Tree(tree))) => Ok(tree),
+                            Ok(Some(Rebuilt::Failed(note))) => Err((files, Some(note))),
+                            Ok(None) => Err((files, None)),
+                            Ok(Some(Rebuilt::Stopped)) => {
+                                let stopped = self.stopped(&job.context);
+                                return Ok(stopped.unwrap_or(RunEnd::Interrupted));
+                            }
+                            // The branch still has the work as it was handed in.
+                            Err(error) => return Ok(RunEnd::Failed(error.0)),
+                        }
+                    }
+                };
+                let tree = match combined {
+                    Ok(tree) => tree,
+                    Err((files, note)) => {
                         let checks = checks.unwrap_or_default();
                         let compared = Compared {
                             integrated,
                             tree: None,
                             fit: Fit::Misfit(Misfit::Conflicts(files)),
                             checks: None,
+                            note,
                         };
                         return self.goes_back(job, &old_base, [&base, &commit], &checks, compared);
                     }
@@ -273,6 +295,7 @@ impl Server {
                         tree: Some(worktree::tree(path, &commit)?),
                         fit: Fit::Misfit(failure(failed, !is_combined)),
                         checks: Some(checked.clone()),
+                        note: None,
                     };
                     return self.goes_back(job, &old_base, [&base, &commit], &checked, compared);
                 }
@@ -454,30 +477,39 @@ impl Server {
     fn check(&self, job: &Job) -> Result<Option<Vec<Check>>> {
         let mut checks = Vec::new();
         for text in &job.context.config.checks.commands {
-            let _turn = self.turn(&job.context, text);
-            let mut shown = Shown::begin(self, job, text);
-            let command = heavy(&format!("exec 2>&1\n{text}"), &job.slot);
-            let mut output = VecDeque::new();
-            let keep = |line: &str| {
-                shown.output.push(line);
-                output.push_back(text::clean(line));
-                if output.len() > CHECK_LINES {
-                    output.pop_front();
-                }
-                false
-            };
-            let status = self.supervise(&job.context, command, "", "checks.log", keep)?;
-            let Some(status) = status.filter(|_| self.stopped(&job.context).is_none()) else {
+            let Some(check) = self.run_command(job, text, "checks.log")? else {
                 return Ok(None);
             };
-            shown.end(status.success());
-            checks.push(Check {
-                command: text.clone(),
-                passed: status.success(),
-                output: Vec::from(output).join("\n"),
-            });
+            checks.push(check);
         }
         Ok(Some(checks))
+    }
+
+    /// Runs a command of the project in the slot, and keeps the end of its output. `log` is the file
+    /// for all of it. Returns nothing if the run was stopped.
+    pub(crate) fn run_command(&self, job: &Job, text: &str, log: &str) -> Result<Option<Check>> {
+        let _turn = self.turn(&job.context, text);
+        let mut shown = Shown::begin(self, job, text);
+        let command = heavy(&format!("exec 2>&1\n{text}"), &job.slot);
+        let mut output = VecDeque::new();
+        let keep = |line: &str| {
+            shown.output.push(line);
+            output.push_back(text::clean(line));
+            if output.len() > CHECK_LINES {
+                output.pop_front();
+            }
+            false
+        };
+        let status = self.supervise(&job.context, command, "", log, keep)?;
+        let Some(status) = status.filter(|_| self.stopped(&job.context).is_none()) else {
+            return Ok(None);
+        };
+        shown.end(status.success());
+        Ok(Some(Check {
+            command: text.to_owned(),
+            passed: status.success(),
+            output: Vec::from(output).join("\n"),
+        }))
     }
 
     pub(crate) fn run_merge(&self, job: &Job) {
@@ -545,6 +577,7 @@ impl Server {
             tree: None,
             fit: Fit::Fits,
             checks: None,
+            note: None,
         };
         let record = |compared: &Compared| {
             let mut state = self.state();
@@ -555,14 +588,33 @@ impl Server {
             return Ok(Tried::Merged);
         }
         let message = job.messages("", None, &work.shown.group).merge;
+        // For the worker, if a check fails after its generated files were built again.
+        let mut rebuilt = None;
         let merged = match slot.merge(commit, &message)? {
             Merge::Commit(merged) => merged,
-            Merge::Conflict(files) => {
-                let misfit = Misfit::Conflicts(files);
-                compared.fit = Fit::Misfit(misfit.clone());
-                record(&compared)?;
-                return Ok(Tried::Misfit(misfit));
-            }
+            Merge::Conflict(files) => match self.build_generated(job, &integrated, commit)? {
+                Some(Rebuilt::Tree(tree)) => {
+                    let command = context.config.generated.as_ref().map(|made| &*made.command);
+                    rebuilt = Some(generated::conflicts_again(
+                        &files,
+                        command.unwrap_or_default(),
+                    ));
+                    let parents = [&*integrated, commit];
+                    let merged = worktree::commit_tree(&job.slot, &tree, &parents, &message)?;
+                    slot.detach(&merged)?;
+                    merged
+                }
+                Some(Rebuilt::Stopped) => return Ok(Tried::Stopped),
+                failed => {
+                    if let Some(Rebuilt::Failed(note)) = failed {
+                        compared.note = Some(note);
+                    }
+                    let misfit = Misfit::Conflicts(files);
+                    compared.fit = Fit::Misfit(misfit.clone());
+                    record(&compared)?;
+                    return Ok(Tried::Misfit(misfit));
+                }
+            },
         };
         // Without other work in between, this is what was checked before the review.
         if merged != commit && !context.config.checks.commands.is_empty() {
@@ -584,6 +636,7 @@ impl Server {
             let failed = new_failure(work, &checks).map(|check| failure(check, false));
             compared.checks = Some(checks);
             if let Some(misfit) = failed {
+                compared.note = rebuilt;
                 compared.fit = Fit::Misfit(misfit.clone());
                 record(&compared)?;
                 return Ok(Tried::Misfit(misfit));
@@ -686,7 +739,15 @@ impl Server {
             Some(known) => known.clone(),
             None => {
                 let config = self.state().projects.load(path)?.config;
-                compare(path, integrated, commit, work, &config.checks.commands)?
+                let generated = config.generated.as_ref();
+                compare(
+                    path,
+                    integrated,
+                    commit,
+                    work,
+                    &config.checks.commands,
+                    generated,
+                )?
             }
         };
         let is_merged = work.merges.is_none()
@@ -775,6 +836,10 @@ impl Server {
         let introduction = self.introduction(job)?;
         let session = job.assignment.session.as_deref();
         let is_new = session.is_none() || introduction.is_some();
+        if job.is_fresh {
+            let text = conflicts::FRESH.into();
+            self.note(&job.context, What::Note { text });
+        }
         // The last step before the agent starts. What is sent from now on interrupts it.
         let messages = self.state().take_messages(id)?;
         for message in messages.iter().filter(|m| m.delivered_at.is_none()) {
@@ -826,7 +891,7 @@ impl Server {
         Ok(Some(reuse::introduction(&files)))
     }
 
-    fn setup(&self, job: &Job) -> Result<()> {
+    pub(crate) fn setup(&self, job: &Job) -> Result<()> {
         for text in &job.context.config.workspace.setup {
             let _turn = self.turn(&job.context, text);
             let mut shown = Shown::begin(self, job, text);
@@ -1101,15 +1166,21 @@ fn compare(
     commit: &str,
     work: &StoredAssignment,
     checks: &[String],
+    generated: Option<&Generated>,
 ) -> Result<Compared> {
     let mut compared = Compared {
         integrated: integrated.to_owned(),
         tree: None,
         fit: Fit::Unknown,
         checks: None,
+        note: None,
     };
     let tree = match worktree::combine(path, integrated, commit) {
         Ok(Combined::Tree(tree)) => tree,
+        // The run that checks the work builds them again.
+        Ok(Combined::Conflict(files)) if generated.is_some_and(|made| made.has_all(&files)) => {
+            return Ok(compared);
+        }
         Ok(Combined::Conflict(files)) => {
             compared.fit = Fit::Misfit(Misfit::Conflicts(files));
             return Ok(compared);

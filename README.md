@@ -47,7 +47,7 @@ If the directory cannot be opened, the screen says why and shows the commands th
 - Click the number of a task in a text, such as #85, task 85 or tasks 84 and 56, to open the task. What you are writing stays.
 - `L` goes to the next link that is visible in the pane with the focus: an address, the number of a task, an image, or a button that copies code. `enter` opens it, or copies the code, and `esc` leaves the links.
 - Workers list the steps of their task and leave short notes: what they did, what they found out and what comes next. While a worker runs, the current step and the newest note are above its output. The view **Progress** has all steps and notes, also after the work has ended. The bar counts finished steps and says nothing about the time that is left. A worker that reports nothing has no such view.
-- What you review already fits everything that was merged before. If other work was merged while a worker was busy, both are combined and checked first, and the worker solves conflicts before you see anything. If something is merged while finished work waits for you, it is compared again. You only notice this if it does not fit any more: then it goes back to its worker, the last line and the history say why, and your comments move to its next version. Until this is known, the review says "Other work was merged since". You can still approve it, because the merge checks it again. If the work does not fit three times in a row, you decide. You approve work once: if it has to be adapted after that only because other work was merged, an agent compares it with what you approved. You are asked again if something else changed, a check fails, `[review]` wants you to see the files that differ, or the agent is not sure, and the review then says why.
+- What you review already fits everything that was merged before. If other work was merged while a worker was busy, both are combined and checked first, and the worker solves conflicts before you see anything, except in [generated files](#settings), which are built again without an agent. If something is merged while finished work waits for you, it is compared again. You only notice this if it does not fit any more: then it goes back to its worker, the last line and the history say why, and your comments move to its next version. Until this is known, the review says "Other work was merged since". You can still approve it, because the merge checks it again. If the work does not fit three times in a row, you decide. You approve work once: if it has to be adapted after that only because other work was merged, an agent compares it with what you approved. You are asked again if something else changed, a check fails, `[review]` wants you to see the files that differ, or the agent is not sure, and the review then says why.
 - A review that you open gets the whole width: the tasks and the conversation slide away, and come back as they were when you leave it. `z`, or the button **z show panes**, brings them back during the review, and **z whole width** hides them again. `<`, `>`, `1`, `3` and `tab` bring back one side only, and so does `m` with the conversation. While you only move through the list with the arrows, a review appears beside it. In a terminal with less than 60 columns, nothing changes.
 - `f`, or the button **f files** above the changes of a review, lists the changed files with the number of added and removed lines, and of your comments. Below each file are the functions, methods and types with changed lines: `+` was added, `~` changed and `-` removed. The arrows, the wheel and `page up/down` move, `enter` or a click jumps to the first changed line, and `esc` goes back to where you were. The languages are Rust, Ruby, Python, JavaScript and TypeScript, also with JSX. Something that was moved or renamed is listed as removed and added, because nothing is guessed. Changes outside of functions and types, such as imports, only count for the file. The line above the changes names the file and the function of the cursor. **Changes so far** has the same list, with files only.
 
@@ -354,6 +354,10 @@ setup = ["npm install"]
                                 # goes back to the worker once, before you see it
 commands = ["npm test"]
 
+[generated]                     # files in the repository that a command builds from others
+paths = ["dist"]                # files or directories
+command = "npm run build"       # see below
+
 [review]                        # when an agent must not review instead of you
 always_human = false
 human_paths = ["migrations/"]
@@ -368,6 +372,8 @@ run_minutes = 120
 finish_seconds = 10             # for an agent that is done but does not end
 cost_usd = 5.0                  # per run, has no effect with Codex
 ```
+
+`[generated]` saves agents when finished work and merged work conflict only in generated files. Choreographer then combines everything else, runs the command in the worktree and takes the generated files from the result. The checks run afterwards as always. Work that you approved stays approved, and work that waits for your review keeps waiting. The output of the work says that the files were built again. If another file has a conflict too, the worker resolves all of them. It also gets the work, with the reason, if the command fails, if it changes files outside of `paths`, or if it does not write a file with a conflict. While the command runs, these files have a line of text instead of their contents, so it must not need them. Both settings are required, and like all commands, this one only runs after you have allowed it.
 
 `message` under `[commits]` decides how long the messages of finished work are:
 

@@ -216,6 +216,7 @@ pub struct ProjectConfig {
     pub theme: Option<ThemeSetting>,
     pub workspace: Workspace,
     pub checks: Checks,
+    pub generated: Option<Generated>,
     pub review: Review,
     pub commits: Commits,
     pub limits: Limits,
@@ -301,6 +302,7 @@ impl Default for ProjectConfig {
             theme: None,
             workspace: Workspace::default(),
             checks: Checks::default(),
+            generated: None,
             review: Review::default(),
             commits: Commits::default(),
             limits: Limits::default(),
@@ -324,6 +326,53 @@ pub struct Workspace {
 #[serde(default, deny_unknown_fields)]
 pub struct Checks {
     pub commands: Vec<String>,
+}
+
+/// Files in the repository that a command makes from others. Conflicts in them need no agent.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Generated {
+    /// Files and directories.
+    pub paths: Vec<String>,
+    /// Builds all of them again.
+    pub command: String,
+}
+
+impl Generated {
+    pub fn has(&self, file: &str) -> bool {
+        let mut paths = self.normal_paths().into_iter();
+        paths.any(|path| Path::new(file).starts_with(path))
+    }
+
+    /// Whether there are files, and all of them are generated.
+    pub fn has_all(&self, files: &[String]) -> bool {
+        !files.is_empty() && files.iter().all(|file| self.has(file))
+    }
+
+    /// The paths as git writes them, such as `dist` for `./dist/`.
+    pub fn normal_paths(&self) -> Vec<String> {
+        let normal = |path: &String| {
+            let parts = Path::new(path).components();
+            let parts = parts.filter(|part| matches!(part, Component::Normal(_)));
+            parts.collect::<PathBuf>().to_string_lossy().into_owned()
+        };
+        self.paths.iter().map(normal).collect()
+    }
+
+    /// Finds mistakes that the types do not exclude.
+    fn check(&self) -> std::result::Result<(), String> {
+        if self.command.trim().is_empty() {
+            return Err("the command in [generated] is empty".into());
+        }
+        if self.paths.is_empty() {
+            return Err("[generated] needs at least one path".into());
+        }
+        // Everything would count as generated.
+        match self.normal_paths().iter().any(String::is_empty) {
+            true => Err("a path in [generated] must not be the whole project".into()),
+            false => Ok(()),
+        }
+    }
 }
 
 impl GlobalConfig {
@@ -504,7 +553,9 @@ impl ProjectConfig {
         let file = project.join(PROJECT_FILE);
         let config: Self = read(&file)?;
         require_workers(&file, config.max_workers)?;
-        for path in config.workspace.copy.iter().chain(&config.workspace.clone) {
+        let generated = config.generated.iter().flat_map(|made| &made.paths);
+        let workspace = config.workspace.copy.iter().chain(&config.workspace.clone);
+        for path in workspace.chain(generated) {
             let inside = Path::new(path)
                 .components()
                 .all(|part| matches!(part, Component::Normal(_) | Component::CurDir));
@@ -514,6 +565,10 @@ impl ProjectConfig {
                     file.display()
                 )));
             }
+        }
+        if let Some(generated) = &config.generated {
+            let mistake = |message| Error(format!("{}: {message}", file.display()));
+            generated.check().map_err(mistake)?;
         }
         Ok(config)
     }
@@ -526,6 +581,7 @@ impl ProjectConfig {
         env.map(|(name, value)| format!("env: {name}={value}"))
             .chain(self.workspace.setup.iter().map(|c| format!("setup: {c}")))
             .chain(self.checks.commands.iter().map(|c| format!("check: {c}")))
+            .chain((self.generated.iter()).map(|made| format!("generated: {}", made.command)))
             .collect()
     }
 
@@ -796,6 +852,9 @@ mod tests {
             setup = ["npm install"]
             [checks]
             commands = ["npm test"]
+            [generated]
+            paths = ["./dist/"]
+            command = "npm run build"
             "#,
         )
         .unwrap();
@@ -805,9 +864,21 @@ mod tests {
             [
                 "env: CARGO_INCREMENTAL=0",
                 "setup: npm install",
-                "check: npm test"
+                "check: npm test",
+                "generated: npm run build"
             ]
         );
+        let generated = config.generated.unwrap();
+        assert!(generated.has("dist/app.js") && !generated.has("dist2/app.js"));
+        for wrong in [
+            "paths = ['dist']",
+            "paths = []\ncommand = 'x'",
+            "paths = ['.']\ncommand = 'x'",
+            "paths = ['../dist']\ncommand = 'x'",
+            "paths = ['dist']\ncommand = ' '",
+        ] {
+            assert!(load(&format!("[generated]\n{wrong}")).is_err(), "{wrong}");
+        }
     }
 
     #[test]

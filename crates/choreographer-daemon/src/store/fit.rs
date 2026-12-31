@@ -19,6 +19,9 @@ pub struct Compared {
     pub fit: Fit,
     /// The results on `tree`, once the checks ran.
     pub checks: Option<Vec<Check>>,
+    /// What a worker has to know to make it fit, besides the reason.
+    #[serde(default)]
+    pub note: Option<String>,
 }
 
 impl Compared {
@@ -174,6 +177,7 @@ mod tests {
             tree: None,
             fit,
             checks: None,
+            note: None,
         }
     }
 

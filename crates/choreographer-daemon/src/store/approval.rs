@@ -242,6 +242,7 @@ mod tests {
             tree: None,
             fit: choreographer_core::assignment::Fit::Misfit(conflict()),
             checks: None,
+            note: None,
         };
         assert!(store.misfit(id, "one", &compared).unwrap());
         assert_eq!(store.approval(id), None);
