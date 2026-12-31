@@ -39,12 +39,16 @@ pub fn tools() -> Vec<Value> {
         json!({
             "type": "array",
             "items": { "type": "string", "enum": kinds },
-            "description": format!("Only these kinds. question and approach: it waits for a decision. passed_on: the planner left a worker's question to the user. settled: a question or an approach does not wait any more. finished: work is complete. merged, failed: what happened to work. {default}")
+            "description": format!("Only these kinds. question and approach: it waits for a decision. passed_on: the planner left a worker's question to the user. settled: a question or an approach does not wait any more. finished: work is complete. merged, failed: what happened to work. draft: an idea has a new draft, or its draft was removed. {default}")
         })
     };
     let of_task = json!({
         "type": "integer",
         "description": "Only events of work on this task. Questions of the planner and of ideas belong to no task."
+    });
+    let of_idea = json!({
+        "type": "integer",
+        "description": "Only events of this idea: its drafts and its questions."
     });
     vec![
         json!({
@@ -178,25 +182,27 @@ pub fn tools() -> Vec<Value> {
         }),
         json!({
             "name": "read_events",
-            "description": "Read what has happened since a cursor, the oldest first: questions and approaches that wait or are settled, and work that is finished, merged or has failed. Each event names its question, approach or assignment, and how that stands now. Every answer ends with the cursor to go on from. Without a cursor, it returns the newest events.",
+            "description": "Read what has happened since a cursor, the oldest first: questions and approaches that wait or are settled, work that is finished, merged or has failed, and new drafts of ideas. Each event names its question, approach, assignment or draft, and how that stands now. Every answer ends with the cursor to go on from. Without a cursor, it returns the newest events.",
             "inputSchema": {
                 "type": "object",
                 "properties": {
                     "cursor": { "type": "string", "description": "From the last answer of read_events or wait_for_events for this project." },
                     "kinds": kinds("All if left out."),
-                    "task": of_task
+                    "task": of_task,
+                    "idea": of_idea
                 }
             }
         }),
         json!({
             "name": WAIT,
-            "description": "Wait until something happens that needs a look, or until the time is over. It returns at once if that has happened since the cursor. Every answer ends with a cursor: pass it to the next call, so that you miss nothing in between, also after the time was over. Without a cursor, only what happens after the call counts, so read_questions first shows what waits already. Waiting does not keep the project open, and the answer says if new work cannot start.",
+            "description": "Wait until something happens that needs a look, or until the time is over. It returns at once if that has happened since the cursor. Every answer ends with a cursor: pass it to the next call, so that you miss nothing in between, also after the time was over. Without a cursor, only what happens after the call counts, so read_questions first shows what waits already. To wait for the next draft of an idea, name the kind draft and the idea. Waiting does not keep the project open, and the answer says if new work cannot start.",
             "inputSchema": {
                 "type": "object",
                 "properties": {
                     "cursor": { "type": "string", "description": "From the last answer of wait_for_events or read_events for this project." },
-                    "kinds": kinds("If left out, all but settled and merged end the wait."),
+                    "kinds": kinds("If left out, all but settled, merged and draft end the wait."),
                     "task": of_task,
+                    "idea": of_idea,
                     "seconds": {
                         "type": "integer",
                         "minimum": 0,

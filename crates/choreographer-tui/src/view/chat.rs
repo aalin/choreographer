@@ -302,9 +302,9 @@ fn entries<'a>(
     let room = room(width);
     let mut entries: Vec<Entry<'a>> = Vec::new();
     let mut last_day = None;
-    // An answer of a connected agent has a title of its own.
-    let is_answer = |body: Body<'_>| match body {
-        Body::Message(index) => answered_by_agent(&app.talk().messages[index]).is_some(),
+    // What a connected agent answers, or writes in an idea, has a title of its own.
+    let is_titled = |body: Body<'_>| match body {
+        Body::Message(index) => title_of_agent(&app.talk().messages[index]).is_some(),
         _ => false,
     };
     let mut add = |id, speaker, at, body, text, seen| {
@@ -313,7 +313,7 @@ fn entries<'a>(
         let last = entries.last();
         let goes_on = last.is_some_and(|last| {
             let is_near = last.speaker == speaker && at - last.at < GROUP;
-            is_near && !is_answer(last.body) && !is_answer(body)
+            is_near && !is_titled(last.body) && !is_titled(body)
         });
         entries.push(Entry {
             id,
@@ -557,8 +557,14 @@ fn day_line(app: &App, at: i64, width: usize) -> Line<'static> {
     ])
 }
 
-/// Says which connected agent answered a question, if one did.
-fn answered_by_agent(message: &ChatMessage) -> Option<String> {
+/// Says which connected agent answered a question or wrote in an idea, if one did.
+fn title_of_agent(message: &ChatMessage) -> Option<String> {
+    if let Some(who) = who::connected_first(message.adviser().as_ref()) {
+        return Some(match message.revision {
+            Some(revision) => format!("{who}, on draft revision {revision}"),
+            None => who,
+        });
+    }
     let is_answer = message.speaker == Speaker::Mcp && message.closes.is_some();
     let who = || who::answered(message.settled_by.as_ref());
     is_answer.then(|| who().unwrap_or("Answered by a connected agent".into()))
@@ -571,7 +577,7 @@ fn name_line(app: &App, entry: &Entry<'_>, width: usize) -> Line<'static> {
         name = "Agent".into();
     }
     if let Body::Message(index) = entry.body
-        && let Some(text) = answered_by_agent(&app.talk().messages[index])
+        && let Some(text) = title_of_agent(&app.talk().messages[index])
     {
         name = text;
     }

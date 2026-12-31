@@ -386,7 +386,10 @@ fn message(message: &ChatMessage) -> String {
         (Speaker::User, None) => "The user".into(),
         (Speaker::Planner, None) => "The agent of the idea".into(),
         (Speaker::Event, None) => "Event".into(),
-        (Speaker::Mcp, None) => "A connected agent (not the user)".into(),
+        (Speaker::Mcp, None) => message.adviser().map_or_else(
+            || "A connected agent (not the user)".into(),
+            |by| by.capitalized(),
+        ),
     };
     let mut head = format!("## {}, {who}", date(message.at));
     if !message.asks.is_empty() {
@@ -394,6 +397,9 @@ fn message(message: &ChatMessage) -> String {
     }
     if let Some(question) = message.closes {
         head += &format!(", about {}", AskedId::Idea(question));
+    }
+    if let Some(revision) = message.revision {
+        head += &format!(", about revision {revision} of the draft");
     }
     if message.is_unfinished {
         head += " (interrupted before the end)";

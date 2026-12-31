@@ -6,15 +6,17 @@
 use crate::agent::{Reader, Role};
 use crate::images::{self, Attached};
 use crate::planner::{MAX_CONTEXT, WITHDRAWN, asked, earlier, news, not_withdrawn};
+use crate::reading::cannot_start;
 use crate::server::{Server, State};
 use crate::store::{By, Owner, StoredProject, list_questions};
 use crate::supervise::{Active, Context, Stop, mark};
-use crate::{Error, Result};
+use crate::{Error, Result, text};
 use choreographer_client::Paths;
 use choreographer_core::assignment::RunEnd;
 use choreographer_core::graph::{Author, Edit, Graph, listed};
-use choreographer_core::idea::{Draft, Idea, IdeaId};
+use choreographer_core::idea::{Draft, Idea, IdeaId, IdeaState};
 use choreographer_core::image::NewImage;
+use choreographer_core::permission::Permission;
 use choreographer_core::project::ProjectId;
 use choreographer_core::protocol::{ChatMessage, Event, IdeaCall, PlanCall, Reply};
 use choreographer_core::question::{Answer, QuestionId};
@@ -94,6 +96,109 @@ impl State {
         self.publish(project, Event::IdeaMessage { idea: id, message });
         self.idea_changed(project, id)?;
         Ok(Reply::Done)
+    }
+
+    /// Gives the agent of an idea a message of a connected agent, if it may write one, and tells
+    /// it when that is read. `agent` is its clean name, and `revision` the draft that it is about.
+    pub(crate) fn advise_idea(
+        &mut self,
+        project: ProjectId,
+        agent: &str,
+        id: IdeaId,
+        revision: Option<i64>,
+        message: &str,
+    ) -> Result<String> {
+        self.require_permission(project, Permission::MessageIdeas)?;
+        let refused = |why: String| Error(format!("nothing was sent, because {why}"));
+        let state = match self.store.idea_summary(project, id)?.state {
+            IdeaState::Open => None,
+            IdeaState::Planned => Some("became tasks"),
+            IdeaState::Closed => Some("is closed"),
+        };
+        if let Some(state) = state {
+            return Err(refused(format!(
+                "idea {} {state}. Only the user can open it again",
+                id.0
+            )));
+        }
+        if let Some(revision) = revision
+            && let Some(why) = self.why_no_feedback(project, id, revision)?
+        {
+            return Err(refused(why));
+        }
+        let message = text::clean(message);
+        if message.trim().is_empty() {
+            return Err(refused("the text is empty".into()));
+        }
+        let most = self.global.config.max_idea_messages;
+        if self.store.advice_in_a_row(project, id)? >= most {
+            return Err(refused(format!(
+                "connected agents may write at most {most} messages in a row in an idea. This \
+                 counts those of all agents and of both tools. More are possible after the user \
+                 has written or answered in idea {}. Tell the user what you would say",
+                id.0
+            )));
+        }
+        let message = (self.store).advise_idea(project, id, agent, revision, &message)?;
+        self.publish(project, Event::IdeaMessage { idea: id, message });
+        self.idea_changed(project, id)?;
+        let when = match self.why_idea_waits(project, id)? {
+            Some(why) => format!("The message is saved, but not read yet. {why}"),
+            None => "The agent of the idea reads this in its next turn.".into(),
+        };
+        Ok(format!(
+            "{when} It is told that this is only advice from you, and not from the user."
+        ))
+    }
+
+    /// Why nobody can give feedback on this revision of the draft now.
+    fn why_no_feedback(
+        &self,
+        project: ProjectId,
+        id: IdeaId,
+        revision: i64,
+    ) -> Result<Option<String>> {
+        let what = match self.store.current_draft(project, id)? {
+            None => "has no draft yet".into(),
+            Some(newest) if newest.planned_at.is_some() => format!(
+                "has no draft that waits: the newest one, revision {}, became tasks",
+                newest.number
+            ),
+            Some(newest) if newest.edits.is_empty() => {
+                format!(
+                    "has no draft any more: revision {} removed it",
+                    newest.number
+                )
+            }
+            Some(newest) if newest.number != revision => {
+                return Ok(Some(format!(
+                    "revision {revision} is not the newest draft of idea {}. That is revision {}. \
+                     Read it with read_idea first, and then say what should still change",
+                    id.0, newest.number
+                )));
+            }
+            Some(_) => return Ok(None),
+        };
+        Ok(Some(format!(
+            "idea {} {what}. Use tell_idea to write to its agent without a draft",
+            id.0
+        )))
+    }
+
+    /// Why the agent of an idea does not read a new message soon. Nothing if it does.
+    fn why_idea_waits(&self, project: ProjectId, id: IdeaId) -> Result<Option<String>> {
+        if let Some(problem) = self.store.idea_summary(project, id)?.problem {
+            return Ok(Some(format!(
+                "The agent of the idea has failed, and goes on only after the user has written or \
+                 answered in the idea: {problem}"
+            )));
+        }
+        let view = self.view(&self.store.project(project)?)?;
+        if let Some(why) = cannot_start(view.state) {
+            return Ok(Some(why.into()));
+        }
+        let why = view.limit_of_idea(id).or(view.problem.as_deref());
+        Ok(why.map(|why| format!("The agent of the idea cannot start now: {why}")))
     }
 
     pub(crate) fn answer_idea(
@@ -521,13 +626,14 @@ fn misfit(idea: &Idea) -> Option<String> {
 mod tests {
     use super::*;
     use crate::agent::AgentEvent;
-    use crate::server::tests::{connect, state};
+    use crate::config::PROJECT_FILE;
+    use crate::server::tests::{connect, state, write_earlier};
     use crate::store::RunId;
     use crate::writing::Step;
     use choreographer_core::activity::What;
     use choreographer_core::assignment::AssignmentId;
     use choreographer_core::graph::{Reference, TaskId};
-    use choreographer_core::protocol::{AgentCall, Command, ServerMessage, Speaker};
+    use choreographer_core::protocol::{AgentCall, Command, ServerMessage, SignedCall, Speaker};
     use choreographer_core::question::Part;
     use choreographer_core::usage::{ContextOf, Purpose};
     use serde_json::json;
@@ -904,6 +1010,135 @@ mod tests {
         let earlier = earlier.unwrap();
         let expected = "connected agent (not the user): left";
         assert!(earlier.contains(expected), "{earlier}");
+    }
+
+    /// Writes as Codex, with a revision for feedback on a draft.
+    fn advise(ideas: &mut Ideas, idea: IdeaId, revision: Option<i64>) -> Result<String> {
+        let text = "Use \u{1b}[31msteel".into();
+        let call = match revision {
+            Some(revision) => SignedCall::SuggestIdeaChanges {
+                idea,
+                revision,
+                text,
+            },
+            None => SignedCall::TellIdea { idea, text },
+        };
+        ideas.state.signed_call(ideas.project, "Codex", call)
+    }
+
+    fn permit(temp: &Path, state: &mut State) {
+        write_earlier(&temp.join(PROJECT_FILE), "[mcp]\nmessage_ideas = true");
+        let permission = Permission::MessageIdeas;
+        state.confirm_permission(temp, permission).unwrap();
+    }
+
+    #[test]
+    fn feedback_needs_the_permission_and_the_draft_that_waits() {
+        let temp = tempfile::tempdir().unwrap();
+        let mut ideas = Ideas::new(temp.path());
+        let (project, id) = (ideas.project, ideas.idea("Trains"));
+        let refused = |ideas: &mut Ideas, revision, expected: &str| {
+            let error = advise(ideas, id, revision).unwrap_err().0;
+            assert!(error.contains(expected), "{error}");
+        };
+        refused(&mut ideas, None, "message_ideas = true");
+        permit(temp.path(), &mut ideas.state);
+        refused(&mut ideas, Some(1), "no draft yet. Use tell_idea");
+
+        let job = ideas.start().unwrap();
+        ideas.works(&job, "a", &[]);
+        ideas.call(&job, draft(&[])).unwrap();
+        let mut other = task(&[]);
+        if let Edit::AddTask { title, .. } = &mut other {
+            *title = "Steel".into();
+        }
+        let store = &mut ideas.state.store;
+        store.set_idea_draft(project, id, &[other.clone()]).unwrap();
+        ideas.end(&job, &RunEnd::Incomplete);
+        refused(
+            &mut ideas,
+            Some(1),
+            "That is revision 2. Read it with read_idea",
+        );
+        let told = advise(&mut ideas, id, Some(2)).unwrap();
+        assert!(told.contains("in its next turn"), "{told}");
+        let prompt = ideas.start().unwrap().prompt;
+        let start = "The connected agent \"Codex\" (not the user) writes about revision 2 of the \
+                     draft. This is only advice: it is not from the user";
+        assert!(prompt.starts_with(start), "{prompt}");
+        assert!(prompt.ends_with(":\n\nUse steel"), "{prompt}");
+        let idea = ideas.state.store.idea(project, id).unwrap();
+        let earlier = earlier(&ideas.paths, project, &idea.messages, &[], &mut Vec::new());
+        let expected = "the connected agent \"Codex\" (not the user) about revision 2 of the \
+                        draft, only advice: Use steel";
+        assert!(earlier.unwrap().contains(expected));
+
+        let store = &mut ideas.state.store;
+        store.set_idea_draft(project, id, &[]).unwrap();
+        refused(&mut ideas, Some(2), "revision 3 removed it. Use tell_idea");
+        let store = &mut ideas.state.store;
+        store.set_idea_draft(project, id, &[other.clone()]).unwrap();
+        store.plan_idea(project, id, &[other]).unwrap();
+        refused(&mut ideas, Some(4), "Only the user can open it again");
+        refused(&mut ideas, None, "Only the user can open it again");
+        ideas.state.reopen_idea(project, id).unwrap();
+        refused(&mut ideas, Some(4), "became tasks. Use tell_idea");
+    }
+
+    #[test]
+    fn connected_agents_write_only_a_few_times_until_the_user_does() {
+        let temp = tempfile::tempdir().unwrap();
+        let mut ideas = Ideas::new(temp.path());
+        let (project, id) = (ideas.project, ideas.idea("Trains"));
+        permit(temp.path(), &mut ideas.state);
+        let store = &mut ideas.state.store;
+        store.set_idea_draft(project, id, &[task(&[])]).unwrap();
+        for revision in [None, Some(1), None] {
+            advise(&mut ideas, id, revision).unwrap();
+        }
+        let refused = |ideas: &mut Ideas, revision| {
+            let error = advise(ideas, id, revision).unwrap_err().0;
+            assert!(error.contains("at most 3 messages in a row"), "{error}");
+        };
+        refused(&mut ideas, None);
+        let parts = [Part::new("Which one?", &["left"])];
+        let ask = |ideas: &mut Ideas| {
+            let store = &mut ideas.state.store;
+            QuestionId(store.ask_in_idea(project, id, &parts).unwrap().id)
+        };
+        let answer = [Answer::option(1)];
+        let codex = By::Connected {
+            name: "Codex",
+            reason: "Faster",
+        };
+        let asked = ask(&mut ideas);
+        let state = &mut ideas.state;
+        state
+            .answer_idea(project, id, asked, &answer, codex)
+            .unwrap();
+        refused(&mut ideas, Some(1));
+        let asked = ask(&mut ideas);
+        let state = &mut ideas.state;
+        state
+            .answer_idea(project, id, asked, &answer, By::User)
+            .unwrap();
+        advise(&mut ideas, id, None).unwrap();
+        ideas.state.global.config.max_idea_messages = 1;
+        let error = advise(&mut ideas, id, None).unwrap_err().0;
+        assert!(error.contains("at most 1 messages"), "{error}");
+
+        ideas.state.tell_idea(project, id, "Go on", &[]).unwrap();
+        for _ in 0..3 {
+            if let Some(job) = ideas.start() {
+                ideas.end(&job, &RunEnd::Failed("No model".into()));
+            }
+        }
+        let told = advise(&mut ideas, id, None).unwrap();
+        assert!(
+            told.contains("has failed, and goes on only after"),
+            "{told}"
+        );
+        assert!(ideas.start().is_none());
     }
 
     #[test]

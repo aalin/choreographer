@@ -26,10 +26,12 @@ pub enum EventKind {
     Finished,
     Merged,
     Failed,
+    /// An idea has a new draft, or its draft was removed.
+    Draft,
 }
 
 impl EventKind {
-    pub const ALL: [Self; 7] = [
+    pub const ALL: [Self; 8] = [
         Self::Question,
         Self::Approach,
         Self::PassedOn,
@@ -37,6 +39,7 @@ impl EventKind {
         Self::Finished,
         Self::Merged,
         Self::Failed,
+        Self::Draft,
     ];
     /// What ends a wait if the agent names no kinds.
     pub const RELEVANT: [Self; 5] = [
@@ -56,6 +59,7 @@ impl EventKind {
             Self::Finished => "finished",
             Self::Merged => "merged",
             Self::Failed => "failed",
+            Self::Draft => "draft",
         }
     }
 

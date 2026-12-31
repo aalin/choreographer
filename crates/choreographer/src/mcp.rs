@@ -242,12 +242,15 @@ fn read_call(params: &Value, role: Role, agent: &str) -> Result<Call, String> {
                     from_value(call).map(ConnectedCall::Talk)
                 }
                 reading_tools::WAIT => from_value(call).map(ConnectedCall::Wait),
-                "message_worker" | "answer_question" | "decide_approach" | recommend_tool::NAME => {
-                    from_value(call).map(|call| ConnectedCall::Signed {
-                        agent: agent.to_owned(),
-                        call,
-                    })
-                }
+                "message_worker"
+                | "suggest_idea_changes"
+                | "tell_idea"
+                | "answer_question"
+                | "decide_approach"
+                | recommend_tool::NAME => from_value(call).map(|call| ConnectedCall::Signed {
+                    agent: agent.to_owned(),
+                    call,
+                }),
                 name if reading_tools::has(name) => from_value(call).map(ConnectedCall::Read),
                 // The planner's tool of the same name takes a task instead.
                 "pause_project" | "resume_project" | "stop_project" | "cancel_work"
@@ -472,6 +475,10 @@ fn user_tools() -> Value {
         "type": "string",
         "description": "Why you decide like this. The user reads it in the list of your decisions. The one who asked does not read it."
     });
+    let idea = json!({
+        "type": "integer",
+        "description": "The number of the idea, from list_ideas. The number in an identifier such as idea-7 is that of a question."
+    });
     let more = json!([
         {
             "name": "tell_planner",
@@ -506,6 +513,31 @@ fn user_tools() -> Value {
                     "text": { "type": "string", "description": "What the worker should know. It sees nothing of your conversation. The user can read it." }
                 },
                 "required": ["task", "text"]
+            }
+        },
+        {
+            "name": "suggest_idea_changes",
+            "description": "Give the agent of an idea feedback on the draft that waits there. This needs the permission message_ideas of the user. Read the draft with read_idea first, and name its revision: feedback on an older one is refused. The agent is told your name and that this is advice and not from the user. It decides what to take over, and can make a new draft. To wait for that, use wait_for_events with the kind draft and the idea. This never accepts a draft and never changes the plan. After a few messages of connected agents in a row, more are refused until the user writes or answers in the idea. Only for open ideas.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "idea": idea,
+                    "revision": { "type": "integer", "description": "The revision of the draft that you have read." },
+                    "text": { "type": "string", "description": "What should be different, and why. The agent sees nothing of your conversation. The user can read it." }
+                },
+                "required": ["idea", "revision", "text"]
+            }
+        },
+        {
+            "name": "tell_idea",
+            "description": "Write to the agent of an idea, also if it has no draft. For feedback on a draft, use suggest_idea_changes. This needs the permission message_ideas of the user. The agent is told your name and that this is advice and not from the user. Its answer is in the conversation of read_idea. It does not answer questions, which have answer_question. After a few messages of connected agents in a row, more are refused until the user writes or answers in the idea. Only for open ideas.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "idea": idea,
+                    "text": { "type": "string", "description": "What the agent should know. It sees nothing of your conversation. The user can read it." }
+                },
+                "required": ["idea", "text"]
             }
         },
         {
@@ -1498,7 +1530,13 @@ mod tests {
         assert_eq!(received, Some(expected));
         let decide = json!({ "approach": "approach-5-2", "decision": "approve", "reason": "x" });
         let answer = json!({ "question": "worker-1", "answers": [], "reason": "x" });
-        for (name, arguments) in [("decide_approach", decide), ("answer_question", answer)] {
+        let suggest = json!({ "idea": 1, "revision": 2, "text": "x" });
+        for (name, arguments) in [
+            ("decide_approach", decide),
+            ("answer_question", answer),
+            ("suggest_idea_changes", suggest),
+            ("tell_idea", json!({ "idea": 1, "text": "x" })),
+        ] {
             let (_, received) = call(Role::User, name, arguments.clone());
             let Some(Call::Connected { call: signed, .. }) = received else {
                 panic!("{name}: {received:?}");
@@ -1598,6 +1636,7 @@ mod tests {
             cursor: Some("1-7".parse().unwrap()),
             kinds: vec![EventKind::PassedOn],
             task: None,
+            idea: None,
             seconds: Some(0),
         };
         assert_eq!(call, ConnectedCall::Wait(expected));

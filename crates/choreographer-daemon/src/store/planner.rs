@@ -432,6 +432,8 @@ fn add_message(
         asks: Vec::new(),
         closes: None,
         settled_by: None,
+        agent: None,
+        revision: None,
         images: Vec::new(),
         is_unfinished: false,
     })
@@ -487,6 +489,8 @@ pub(super) fn read_message(row: &Row<'_>) -> rusqlite::Result<ChatMessage> {
         asks: asks.map_or_else(Vec::new, |asks| asking::parse(&asks)),
         closes: closes.map(QuestionId),
         settled_by: None,
+        agent: None,
+        revision: None,
         images: serde_json::from_str(&images).unwrap_or_default(),
         is_unfinished: row.get("unfinished")?,
     })

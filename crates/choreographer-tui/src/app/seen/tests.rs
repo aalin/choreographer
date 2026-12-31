@@ -119,6 +119,8 @@ fn the_images_of_the_planner_are_between_the_messages() {
         asks: Vec::new(),
         closes: None,
         settled_by: None,
+        agent: None,
+        revision: None,
         images: Vec::new(),
     };
     app.chat.messages = vec![

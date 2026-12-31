@@ -3950,6 +3950,8 @@ pub mod tests {
             asks: Vec::new(),
             closes: None,
             settled_by: None,
+            agent: None,
+            revision: None,
             images: Vec::new(),
             is_unfinished: false,
         };

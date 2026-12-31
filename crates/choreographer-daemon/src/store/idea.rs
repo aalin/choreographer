@@ -37,6 +37,9 @@ pub(super) struct New<'a> {
     pub(super) closes: Option<QuestionId>,
     pub(super) images: &'a [Image],
     pub(super) is_unfinished: bool,
+    /// The connected agent that writes by itself.
+    pub(super) agent: Option<&'a str>,
+    pub(super) revision: Option<i64>,
 }
 
 impl<'a> New<'a> {
@@ -49,6 +52,8 @@ impl<'a> New<'a> {
             closes: None,
             images: &[],
             is_unfinished: false,
+            agent: None,
+            revision: None,
         }
     }
 }
@@ -142,6 +147,36 @@ impl Store {
         self.add_to_idea(project, id, &message)
     }
 
+    /// Adds what a connected agent writes by itself. `revision` is the draft that it is about. A
+    /// failed agent stays asleep until the user writes.
+    pub fn advise_idea(
+        &mut self,
+        project: ProjectId,
+        id: IdeaId,
+        agent: &str,
+        revision: Option<i64>,
+        text: &str,
+    ) -> Result<ChatMessage> {
+        let message = New {
+            agent: Some(agent),
+            revision,
+            ..New::by(Speaker::Mcp, text)
+        };
+        self.add_to_idea(project, id, &message)
+    }
+
+    /// How often connected agents wrote in the idea since the user last wrote or answered there.
+    /// Their answers do not count.
+    pub fn advice_in_a_row(&self, project: ProjectId, id: IdeaId) -> Result<usize> {
+        self.idea_summary(project, id)?;
+        let sql = "SELECT count(*) FROM idea_messages
+                   WHERE idea_id = ?1 AND speaker = 'mcp' AND closes IS NULL
+                       AND id > (SELECT coalesce(max(id), 0) FROM idea_messages
+                           WHERE idea_id = ?1 AND speaker = 'user')";
+        let count: i64 = self.db.query_row(sql, [id.0], |row| row.get(0))?;
+        Ok(count as usize)
+    }
+
     /// Adds a message of the agent. `is_unfinished` says that it was interrupted.
     pub fn say_in_idea(
         &mut self,
@@ -163,7 +198,7 @@ impl Store {
         let sql = "UPDATE idea_messages SET unfinished = 1 WHERE idea_id = ?1 AND id = ?2
                    RETURNING *";
         let values = [id.0, message];
-        Ok(self.db.query_row(sql, values, planner::read_message)?)
+        Ok(self.db.query_row(sql, values, read_message)?)
     }
 
     /// The open ideas whose agent has something to read and did not fail, oldest first.
@@ -495,7 +530,7 @@ impl Store {
         let sql = "SELECT * FROM idea_messages
                    WHERE idea_id = ?1 AND NOT (?2 AND delivered) ORDER BY id";
         let mut query = self.db.prepare(sql)?;
-        let rows = query.query_map(params![id.0, only_unread], planner::read_message)?;
+        let rows = query.query_map(params![id.0, only_unread], read_message)?;
         let mut messages: Vec<_> = rows.collect::<rusqlite::Result<_>>()?;
         self.name_answers(&mut messages, Source::Idea)?;
         Ok(messages)
@@ -526,8 +561,9 @@ pub(super) fn add(db: &Connection, id: IdeaId, message: &New<'_>) -> Result<Chat
         .then(|| serde_json::to_string(message.asks).expect("questions are valid JSON"));
     let images = serde_json::to_string(message.images).expect("images are valid JSON");
     let sql = "INSERT INTO idea_messages
-                   (idea_id, speaker, text, delivered, asks, closes, images, unfinished, created_at)
-               VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9) RETURNING *";
+                   (idea_id, speaker, text, delivered, asks, closes, images, unfinished, created_at,
+                       agent, revision)
+               VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11) RETURNING *";
     let values = params![
         id.0,
         message.speaker.as_str(),
@@ -537,13 +573,24 @@ pub(super) fn add(db: &Connection, id: IdeaId, message: &New<'_>) -> Result<Chat
         message.closes.map(|question| question.0),
         images,
         message.is_unfinished,
-        now()
+        now(),
+        message.agent,
+        message.revision
     ];
     if message.speaker == Speaker::User {
         let sql = "UPDATE ideas SET problem = NULL, crashes = 0 WHERE id = ?1";
         db.execute(sql, [id.0])?;
     }
-    Ok(db.query_row(sql, values, planner::read_message)?)
+    Ok(db.query_row(sql, values, read_message)?)
+}
+
+/// Only messages in ideas have these columns.
+fn read_message(row: &Row<'_>) -> rusqlite::Result<ChatMessage> {
+    Ok(ChatMessage {
+        agent: row.get("agent")?,
+        revision: row.get("revision")?,
+        ..planner::read_message(row)?
+    })
 }
 
 fn touch(db: &Connection, id: IdeaId) -> Result<()> {

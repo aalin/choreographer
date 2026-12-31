@@ -63,6 +63,14 @@ impl State {
                 }
                 Ok(told)
             }
+            SignedCall::SuggestIdeaChanges {
+                idea,
+                revision,
+                text,
+            } => self.advise_idea(project, &name, idea, Some(revision), &text),
+            SignedCall::TellIdea { idea, text } => {
+                self.advise_idea(project, &name, idea, None, &text)
+            }
             SignedCall::Recommend { asked, advice } => {
                 self.recommend(project, &name, asked, advice)
             }

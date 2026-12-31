@@ -746,6 +746,8 @@ fn planner_asks() -> App {
         asks: vec![part.clone()],
         closes: None,
         settled_by: None,
+        agent: None,
+        revision: None,
         images: Vec::new(),
         is_unfinished: false,
     };
@@ -764,6 +766,8 @@ fn closed(app: &mut App, id: i64, speaker: Speaker, text: &str) {
         asks: Vec::new(),
         closes: Some(QuestionId(5)),
         settled_by: None,
+        agent: None,
+        revision: None,
         images: Vec::new(),
         is_unfinished: false,
     };

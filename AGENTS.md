@@ -4,7 +4,7 @@ A planner keeps a graph of tasks, coding agents do them in parallel in separate 
 
 ## How to find your way
 
-- Use the map below, then search the symbol. `rg '^//!' crates/<crate>/src` shows what each module is for.
+- With the map below, search the symbol. `rg '^//!' crates/<crate>/src` shows each module's purpose.
 - Never read whole: `workers.rs` (integration tests), `app.rs` and `view.rs` in the TUI, `server.rs`, `store.rs`, `runs.rs` and `worktree.rs` in the daemon, `graph.rs` in the core, `mcp.rs`.
 - Unit tests are in `mod tests` at the end of a file, or in `tests.rs` of the module.
 
@@ -49,7 +49,7 @@ All are in `crates/`.
 
 1. The schema: `worker_tools`, `planning_tools` (planner and connected agents), `idea_tools` or `user_tools` (connected agents) in `crates/choreographer/src/mcp.rs`, or `reading_tools.rs`. `tools` chooses by role and has those only for the planner, and `read_call` turns a call into a message.
 2. The message in `protocol.rs`: `WorkerCall`, `PlanCall`, `IdeaCall`, `TalkCall`, `ControlCall`, `ReadCall`, `WaitCall`, `SignedCall` (with the agent's name).
-3. What it does in the daemon: `State::report`, `State::control_call` in `server.rs`, `State::plan_call`, `State::talk_call` in `planner.rs`, `State::idea_call` in `idea.rs`, `State::signed_call` in `steer.rs`, `reading.rs` (`ReadCall`), `reading/`, `waits.rs`, `store/happened.sql`.
+3. What it does in the daemon: `State::report`, `State::control_call` in `server.rs`, `State::plan_call`, `State::talk_call` in `planner.rs`, `State::idea_call` in `idea.rs`, `State::signed_call` in `steer.rs`, `reading.rs` (`ReadCall`), `reading/`, `waits.rs`, `store/happened.sql`, `store/idea_feedback.sql`.
 4. `Role::tools` in the daemon's `agent.rs` allows it. Tools for connected agents: `docs/mcp.md`.
 
 A new kind of change to the plan is an `Edit` in the core's `graph.rs`, which also decides if it needs approval.

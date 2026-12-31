@@ -103,6 +103,10 @@ fn explanation(permission: Permission) -> &'static str {
         Permission::MessageWorkers => {
             "Write to a worker. Its messages are advice and decide nothing."
         }
+        Permission::MessageIdeas => {
+            "Write to the agent of an idea, also about its draft. This is advice and decides \
+             nothing."
+        }
     }
 }
 

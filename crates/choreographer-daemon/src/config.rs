@@ -31,6 +31,9 @@ pub struct GlobalConfig {
     /// Which commands of workers count as heavy: a program, and arguments that must follow it.
     /// Checks and setup commands always count.
     pub heavy_commands: Vec<String>,
+    /// How often connected agents may write in an idea until the user writes or answers there. A
+    /// project cannot change it, because an agent could then raise it.
+    pub max_idea_messages: usize,
     /// The terminal tells the user when something needs them. The daemon passes it on to the TUI.
     pub notifications: bool,
     /// Panes slide in and out, and NEEDS YOU pulses. The daemon passes it on to the TUI.
@@ -197,6 +200,7 @@ impl Default for GlobalConfig {
             // others, and most have times when they only link or wait.
             max_heavy_commands: 2,
             heavy_commands: HEAVY.map(str::to_owned).into(),
+            max_idea_messages: 3,
             notifications: true,
             animations: true,
             approach_first: ApproachSetting::default(),
@@ -479,6 +483,10 @@ impl GlobalConfig {
         config.check_models().map_err(mistake)?;
         if config.max_heavy_commands == 0 {
             let message = "max_heavy_commands must be at least 1";
+            return Err(Error(format!("{}: {message}", file.display())));
+        }
+        if config.max_idea_messages == 0 {
+            let message = "max_idea_messages must be at least 1";
             return Err(Error(format!("{}: {message}", file.display())));
         }
         Ok(config)
@@ -857,6 +865,7 @@ mod tests {
         assert_eq!(config.offered_models()[0].effort, Some(Effort::Low));
         for (text, expected) in [
             ("[roles.worker]\neffort = 'huge'".to_owned(), "`xhigh`"),
+            ("max_idea_messages = 0".into(), "at least 1"),
             ("[roles.worker]\nmodel = ''".into(), "[roles.worker]"),
             ("[roles.tester]\nmodel = 'x'".into(), "tester"),
             ("[roles.conflicts]".into(), "[roles.conflicts] is empty"),

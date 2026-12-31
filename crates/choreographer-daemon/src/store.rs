@@ -32,7 +32,7 @@ pub use approval::Approval;
 pub use asking::list as list_questions;
 pub use drafts::DraftRevision;
 pub use fit::{Compared, may_go_back};
-pub use happened::{EventFilter, Happened};
+pub use happened::{DraftChange, EventFilter, Happened};
 pub use history::Wanted;
 pub(crate) use plan::numbered;
 pub use plan::{Change, Decision};
@@ -448,6 +448,7 @@ const MIGRATIONS: &[&str] = &[
     include_str!("store/steer_agents.sql"),
     include_str!("store/drafts.sql"),
     include_str!("store/recommended.sql"),
+    include_str!("store/idea_feedback.sql"),
 ];
 
 const ALREADY_ANSWERED: &str = "this question was already answered";

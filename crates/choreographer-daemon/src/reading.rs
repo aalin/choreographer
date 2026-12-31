@@ -21,7 +21,7 @@ pub(crate) use overview::cannot_start;
 use crate::server::{Server, State};
 use crate::snapshot::{Snapshot, Snapshots};
 use crate::so_far::{Found, PATIENCE, Place, Source};
-use crate::store::{AskedFilter, Owner, StoredAssignment, StoredProject};
+use crate::store::{AskedFilter, EventFilter, Owner, StoredAssignment, StoredProject};
 use crate::supervise::Changes;
 use crate::worktree::work_branch;
 use crate::{Error, Result, repository, text};
@@ -214,8 +214,10 @@ impl Server {
                 cursor,
                 kinds,
                 task,
+                idea,
             } => {
-                let text = self.state().read_events(&project, cursor, kinds, task)?;
+                let wanted = EventFilter { kinds, task, idea };
+                let text = self.state().read_events(&project, cursor, wanted)?;
                 return Ok(Reply::Text { text });
             }
             ReadCall::ReadOverview => {

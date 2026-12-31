@@ -42,6 +42,7 @@ All tools use the project in the current directory, unless the agent passes anot
 | `wait_for_events` | Waits until something happens that needs a look, or until a time limit is over |
 | `recommend` | Recommends an answer to an open question, or a decision about an approach. You decide |
 | `message_worker` | Gives the worker of a task advice. Needs the permission `message_workers`, see below |
+| `suggest_idea_changes`, `tell_idea` | Give the agent of an idea feedback on its draft, or write to it. Need the permission `message_ideas`, see below |
 | `answer_question` | Answers a question of a worker, the planner or an idea in your place. Needs a permission for each of the three, see below |
 | `decide_approach` | Approves the approach of a worker, or requests changes. Needs the permission `approve_approaches`, see below |
 | `pause_project` | Starts nothing new. Current runs finish |
@@ -120,14 +121,14 @@ Each idea counts its drafts from 1. Every change gives a new revision, also when
 
 The agent of the idea chooses the keys of new tasks and can rename them. Tasks with the same key count as the same one, and after that those with the same title. So a task that got a new key and a new title at once is shown as removed and added. If a key was given to a different task, that is shown as one task that changed. Milestones are compared in the same way.
 
-These tools need no permission and change nothing.
+These tools need no permission and change nothing. To give feedback on a draft, see [Feedback on ideas](#feedback-on-ideas).
 
 ### Events, and waiting for them
 
 An agent that follows a project repeats three steps:
 
 1. **Wait:** it calls `wait_for_events`, the first time without a cursor. Before that, `read_questions` shows what waits already.
-2. **Look:** the answer names the question, approach or assignment. The agent reads more with `read_questions`, `read_task`, `read_changes` or `read_files`, and does what you asked for.
+2. **Look:** the answer names the question, approach, assignment or draft. The agent reads more with `read_questions`, `read_task`, `read_changes` or `read_files`, and does what you asked for.
 3. **Wait again:** it calls `wait_for_events` with the cursor of the last answer. What has happened during step 2 is returned at once.
 
 An event has a time, a kind, its task and assignment if it has any, and how that stands now. The kinds are:
@@ -141,12 +142,14 @@ An event has a time, a kind, its task and assignment if it has any, and how that
 | `finished` | Work is complete. This comes again if the work changes afterwards, or could not be merged and waits for you |
 | `merged` | The work is in the integration branch |
 | `failed` | The work has failed |
+| `draft` | An idea has a new draft, or its draft was removed. The event has the idea, its title and the revision. Putting a draft into the plan is no such event |
 
 Both tools take these parameters, which can be combined:
 
 - `cursor`: from the last answer of one of the two tools. It stays valid after a restart of the daemon. A cursor of another project, or one that never existed, is refused.
-- `kinds`: only these kinds. Without them, `read_events` returns all, and `wait_for_events` ends for all but `settled` and `merged`. It says how many others it left out.
+- `kinds`: only these kinds. Without them, `read_events` returns all, and `wait_for_events` ends for all but `settled`, `merged` and `draft`. It says how many others it left out.
 - `task`: only events of work on this task. Questions of the planner and of ideas belong to none.
+- `idea`: only events of this idea, which are its drafts and its questions.
 
 Every answer ends with a cursor, also when the time is over or nothing fits. Without a cursor, `read_events` begins with the newest 20 events and names the cursor for reading all from the first one, and `wait_for_events` only counts what happens after the call. One answer has at most 50 events and says if more follow. Events from before this version of Choreographer were not recorded.
 
@@ -200,6 +203,24 @@ For both tools:
 - While the worker waits for an answer, for a decision about its approach or for a review, the message is refused. The agent is told to use `answer_question` or `decide_approach` if you permit it, and otherwise `recommend` for a question or an approach. For finished work, it is told to tell you what it would change.
 - You see the message with the name of the agent in the output of the task, in the review and in the log, such as “Codex, a connected agent”. The name is only what its program calls itself.
 
+### Feedback on ideas
+
+With the permission `message_ideas`, a connected agent can advise the agent of an idea. Put `message_ideas = true` under `[mcp]` in `choreographer.toml` and confirm it with `E` in the TUI. The agent then repeats these steps:
+
+1. **Read the draft** with `read_idea`, and note its revision and the cursor of a call of `read_events`.
+2. **Give feedback** with `suggest_idea_changes`: the `idea`, the `revision` and the `text`. If the draft has changed since, this is refused, and the answer names the newest revision.
+3. **Wait for the next revision** with `wait_for_events`, the `kinds` `["draft"]`, the `idea` and the cursor. This also ends if the draft is removed. The agent of the idea can also answer without a new draft, for example if it takes nothing over. So if the time is over, `read_idea` with `conversation` shows what it said.
+4. **Compare:** `compare_idea_revisions` with the revision that it had read as `from` shows what changed up to the newest, and `read_idea` returns the new draft in full. The agent goes on with step 2 if something is still missing.
+
+`tell_idea` takes the `idea` and the `text`, for everything that is not about a draft. It also works while there is none.
+
+- The agent of the idea is told the name of the connected agent, the revision, and that this is advice and not from you. It decides what to take over and says so in the conversation. It asks you before it departs from a decision of yours.
+- Neither tool accepts a draft or changes the plan. That stays with you.
+- After 3 messages of connected agents in a row, more are refused until you write or answer in the idea. Both tools and all agents count together. An answer of a connected agent to a question neither counts nor starts the count again. `max_idea_messages` in your [`config.toml`](../README.md#settings) changes the number.
+- Closed ideas and those that became tasks take no messages. Only you can open them again.
+- If the agent of the idea has failed, it reads the message only after you have written or answered there. The connected agent is told so, and also if nothing can start because the project is not open, or is paused or stopped.
+- You see each message in the conversation of the idea in the TUI, with the name of the agent, such as “Codex, a connected agent”, and the revision. The web app does not show the conversations of ideas.
+
 ### Changes, checks and files
 
 `read_changes`, `read_checks` and `read_files` say which version they are about: a commit, or unfinished work with the commit that it is based on. `read_changes` and `read_checks` also say whether the results of the checks belong to the changes as they are now. Reading never changes a worktree, so it does not disturb a worker.
@@ -219,7 +240,7 @@ These answers, and those of `read_questions`, `read_decisions`, `list_ideas`, `r
 - The history shows that a change came from a connected agent. The project's log does the same when an agent pauses, resumes or stops the project, or cancels or retries work.
 - An agent can only cancel or retry work of the project that it names. Work that is done or cancelled cannot be cancelled, and only failed work can be retried.
 - A connected agent does not count as a client. Work only starts while the project is open in the TUI, also after `resume_project` and `retry_work`.
-- `[mcp]` in `choreographer.toml` can ask for five permissions for connected agents, and you confirm or revoke each with `E` in the TUI. `answer_question`, `decide_approach` and `message_worker` need them. There is no tool and no command to confirm them. See [Settings](../README.md#settings).
+- `[mcp]` in `choreographer.toml` can ask for six permissions for connected agents, and you confirm or revoke each with `E` in the TUI. `answer_question`, `decide_approach`, `message_worker`, `suggest_idea_changes` and `tell_idea` need them. There is no tool and no command to confirm them. See [Settings](../README.md#settings).
 - The shell of a connected agent is no way around this. The daemon refuses commands for what you decide, such as `choreographer trust`, `choreographer add` or `choreographer import`, tells the agent which tool to use instead, if there is one, and notes it in the project's log. Commands that read, pause or stop still work, such as `choreographer status`.
   - This also applies to what you type inside the agent, such as `! choreographer trust` in Claude Code. Use a terminal that no agent has started.
   - It only works for Claude Code and Codex, and not for a Codex whose app server was started by an app or an editor.

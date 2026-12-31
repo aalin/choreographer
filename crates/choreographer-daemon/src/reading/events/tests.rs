@@ -3,7 +3,7 @@ use crate::server::tests::{connect, state};
 use crate::store::StoredProject;
 use choreographer_core::approach::ApproachSetting;
 use choreographer_core::assignment::RunEnd;
-use choreographer_core::graph::TaskId;
+use choreographer_core::graph::{Edit, TaskId};
 use choreographer_core::project::Intent;
 use choreographer_core::protocol::ReadCall;
 use choreographer_core::usage::RunKind;
@@ -74,6 +74,7 @@ impl Setup {
             cursor,
             kinds: kinds.to_vec(),
             task: None,
+            idea: None,
         };
         match self.server.read_call(&self.project.path, call)? {
             Reply::Text { text } => Ok(text),
@@ -95,6 +96,7 @@ fn after(cursor: Option<Cursor>, seconds: u64) -> WaitCall {
         cursor,
         kinds: Vec::new(),
         task: None,
+        idea: None,
         seconds: Some(seconds),
     }
 }
@@ -169,6 +171,50 @@ fn only_relevant_events_end_a_wait_unless_others_are_named() {
     let text = setup.read(Some(start), &[EventKind::Merged]).unwrap();
     assert!(text.contains("Nothing that fits"), "{text}");
     assert_eq!(cursor_in(&text).event, 2);
+}
+
+#[test]
+fn a_new_draft_ends_only_a_wait_that_asks_for_it() {
+    let setup = Setup::new();
+    let start = Cursor {
+        project: setup.project.id,
+        event: 0,
+    };
+    let (trains, ships) = {
+        let mut state = setup.server.state();
+        let (store, project) = (&mut state.store, setup.project.id);
+        let trains = store.start_idea(project, "Trains", &[]).unwrap();
+        let ships = store.start_idea(project, "Ships", &[]).unwrap();
+        let draft = [Edit::AddMilestone {
+            key: "a".into(),
+            title: "Rails".into(),
+            goal: String::new(),
+        }];
+        store.set_idea_draft(project, trains, &draft).unwrap();
+        store.set_idea_draft(project, trains, &[]).unwrap();
+        (trains, ships)
+    };
+    let text = setup.wait(after(Some(start), 0)).unwrap();
+    assert!(
+        text.contains("Nothing that you") && text.contains("2 other"),
+        "{text}"
+    );
+    let drafts = |idea, seconds| WaitCall {
+        kinds: vec![EventKind::Draft],
+        idea: Some(idea),
+        ..after(Some(start), seconds)
+    };
+    let text = setup.wait(drafts(ships, 0)).unwrap();
+    assert!(text.contains("Nothing that you"), "{text}");
+    let text = setup.wait(drafts(trains, MAX_WAIT)).unwrap();
+    for expected in [
+        "[draft] there is a new draft, revision 1. Idea 1: Trains. Now: revision 2 is the newest",
+        "[draft] the draft was removed, which is revision 2. Idea 1: Trains\n",
+        "read it with read_idea",
+    ] {
+        assert!(text.contains(expected), "{expected:?} is missing:\n{text}");
+    }
+    assert!(setup.read(None, &[]).unwrap().contains("[draft]"));
 }
 
 #[test]

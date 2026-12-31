@@ -425,6 +425,7 @@ answer_planner_questions = true
 answer_idea_questions = true
 approve_approaches = true
 message_workers = true
+message_ideas = true
 ```
 
 `[generated]` saves agents when finished work and merged work conflict only in generated files. Choreographer then combines everything else, runs the command in the worktree and takes the generated files from the result. The checks run afterwards as always. Work that you approved stays approved, and work that waits for your review keeps waiting. The output of the work says that the files were built again. If another file has a conflict too, the worker resolves all of them. It also gets the work, with the reason, if the command fails, if it changes files outside of `paths`, or if it does not write a file with a conflict. While the command runs, these files have a line of text instead of their contents, so it must not need them. Both settings are required, and like all commands, this one only runs after you have allowed it.
@@ -486,6 +487,7 @@ min_free_disk_gb = 5
 max_build_output_gb = 10        # above it, a worktree gets a new copy of your own build output, if that saves space
 max_heavy_commands = 2          # builds and tests that run at the same time
 heavy_commands = ["cargo test", "make", "bin/build"]   # replaces the list for workers
+max_idea_messages = 3           # what connected agents may write in an idea in a row, until you write or answer there
 notifications = true            # the terminal tells you when something needs you
 animations = true               # panes slide, cards of the board glide, new messages appear softly, bars grow, the signs of running agents move, NEEDS YOU pulses
 approach_first = "marked"       # which workers show their approach before they change anything: "marked", "always" or "never"
@@ -549,7 +551,7 @@ Changes in both files apply within a few seconds, without a restart. A deleted f
 - **With fewer turns for heavy commands**, those that run keep theirs. New ones start when there is room. A command that already waits gets its turn under the new number.
 - **A change of `heavy_commands` also applies to agents that run, with one exception:** a script with a path, such as `bin/build`, is only noticed by workers that start later, because their shell gets the names of such scripts at the start.
 - **If a file has a mistake**, the TUI says which one and what is wrong, and the last valid settings stay in use. Without valid settings since the start of the daemon, a mistake in `choreographer.toml` keeps new work from starting, and one in `config.toml` keeps the daemon from starting. Only `choreographer promote` in a shell stops at a mistake in `choreographer.toml`, because it works without the daemon. `P` in the TUI goes on.
-- **A permission in `[mcp]` counts only after you have confirmed it** with `E` in the TUI. If you remove its line, its confirmation is deleted, and restoring the line needs a new one. Other changes of the file keep it. While the file has a mistake, no permission counts, and the confirmations are kept. With them, connected agents can [answer questions and decide about approaches](docs/mcp.md#answering-questions-and-deciding-about-approaches) in your place, and [write to workers](docs/mcp.md#messages-to-workers).
+- **A permission in `[mcp]` counts only after you have confirmed it** with `E` in the TUI. If you remove its line, its confirmation is deleted, and restoring the line needs a new one. Other changes of the file keep it. While the file has a mistake, no permission counts, and the confirmations are kept. With them, connected agents can [answer questions and decide about approaches](docs/mcp.md#answering-questions-and-deciding-about-approaches) in your place, [write to workers](docs/mcp.md#messages-to-workers) and [give feedback on ideas](docs/mcp.md#feedback-on-ideas).
 - **New commands still need your consent**, also if there is a mistake in the file after you added them.
 
 ### Your own themes

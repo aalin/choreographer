@@ -246,8 +246,11 @@ fn decision(command: &Command) -> Option<Decision<'_>> {
             let what = "write to the planner in their own name";
             (what, Some("tell_planner"), Project(path))
         }
+        Command::TellIdea { path, .. } => {
+            let what = "write in ideas without a permission";
+            (what, Some("tell_idea"), Project(path))
+        }
         Command::StartIdea { path, .. }
-        | Command::TellIdea { path, .. }
         | Command::CloseIdea { path, .. }
         | Command::PlanIdea { path, .. }
         | Command::ReopenIdea { path, .. } => ("discuss and plan ideas", None, Project(path)),

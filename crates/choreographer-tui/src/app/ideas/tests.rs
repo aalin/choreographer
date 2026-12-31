@@ -37,6 +37,8 @@ fn message(id: i64, speaker: Speaker, text: &str) -> ChatMessage {
         asks: Vec::new(),
         closes: None,
         settled_by: None,
+        agent: None,
+        revision: None,
         images: Vec::new(),
     }
 }
@@ -115,6 +117,28 @@ fn idea_says(app: &mut App, idea: i64, id: i64, text: &str) {
     let message = message(id, Speaker::Planner, text);
     let idea = IdeaId(idea);
     event(app, Event::IdeaMessage { idea, message });
+}
+
+#[test]
+fn a_message_of_a_connected_agent_names_it_and_the_draft() {
+    let mut app = ideas();
+    act(&mut app, KeyCode::Char('i'));
+    for (id, name, revision) in [(2, "Codex", Some(2)), (3, "", None)] {
+        let message = ChatMessage {
+            agent: Some(name.into()),
+            revision,
+            ..message(id, Speaker::Mcp, "Use steel")
+        };
+        let idea = IdeaId(2);
+        event(&mut app, Event::IdeaMessage { idea, message });
+    }
+    let screen = shown(&app);
+    for title in [
+        "Codex, a connected agent, on draft revision 2",
+        "A connected agent  ",
+    ] {
+        assert!(screen.contains(title), "{title:?} is missing:\n{screen}");
+    }
 }
 
 #[test]

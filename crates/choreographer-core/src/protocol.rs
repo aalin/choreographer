@@ -33,7 +33,7 @@ use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
 
 /// Increase this whenever a message changes in a way that older programs cannot read.
-pub const PROTOCOL: u32 = 52;
+pub const PROTOCOL: u32 = 53;
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Hello {
@@ -457,6 +457,16 @@ pub enum ConnectedCall {
 pub enum SignedCall {
     /// Advice for the worker of a task. Needs [`Permission::MessageWorkers`].
     MessageWorker { task: TaskId, text: String },
+    /// Feedback on the draft of an idea, for the agent of the idea. Needs
+    /// [`Permission::MessageIdeas`].
+    SuggestIdeaChanges {
+        idea: IdeaId,
+        /// The draft that it is about. Refused if there is a newer one.
+        revision: i64,
+        text: String,
+    },
+    /// Anything else for the agent of an idea. Needs [`Permission::MessageIdeas`].
+    TellIdea { idea: IdeaId, text: String },
     /// Something for the user to consider. It settles nothing, so it needs no permission.
     Recommend {
         asked: AskedId,
@@ -598,6 +608,8 @@ pub enum ReadCall {
         #[serde(default)]
         kinds: Vec<EventKind>,
         task: Option<TaskId>,
+        /// Only those of this idea: its drafts and its questions.
+        idea: Option<IdeaId>,
     },
     /// What connected agents decided, newest first.
     ReadDecisions {
@@ -617,6 +629,8 @@ pub struct WaitCall {
     #[serde(default)]
     pub kinds: Vec<EventKind>,
     pub task: Option<TaskId>,
+    /// Only events of this idea: its drafts and its questions.
+    pub idea: Option<IdeaId>,
     /// [`crate::events::WAIT`] if left out.
     pub seconds: Option<u64>,
 }
@@ -1068,11 +1082,26 @@ pub struct ChatMessage {
     /// known.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub settled_by: Option<SettledBy>,
+    /// What the program of the connected agent calls itself that wrote this in an idea. It can be
+    /// empty. An answer has it in `settled_by` instead.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub agent: Option<String>,
+    /// The revision of the draft that the connected agent gives feedback on.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub revision: Option<i64>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub images: Vec<Image>,
     /// The planner was interrupted while it wrote this.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub is_unfinished: bool,
+}
+
+impl ChatMessage {
+    /// The connected agent that wrote this in an idea by itself, and not as an answer.
+    pub fn adviser(&self) -> Option<SettledBy> {
+        let name = self.agent.clone()?;
+        Some(SettledBy::Connected { name })
+    }
 }
 
 /// A line in a project's history.

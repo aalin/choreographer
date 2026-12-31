@@ -59,6 +59,8 @@ fn message(id: i64, text: &str, images: Vec<Image>) -> ChatMessage {
         asks: Vec::new(),
         closes: None,
         settled_by: None,
+        agent: None,
+        revision: None,
         images,
     }
 }

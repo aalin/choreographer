@@ -22,6 +22,7 @@ pub struct Mcp {
     pub answer_idea_questions: bool,
     pub approve_approaches: bool,
     pub message_workers: bool,
+    pub message_ideas: bool,
 }
 
 impl Mcp {
@@ -32,6 +33,7 @@ impl Mcp {
             Permission::AnswerIdeaQuestions => self.answer_idea_questions,
             Permission::ApproveApproaches => self.approve_approaches,
             Permission::MessageWorkers => self.message_workers,
+            Permission::MessageIdeas => self.message_ideas,
         }
     }
 

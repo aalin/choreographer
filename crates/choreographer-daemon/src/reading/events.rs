@@ -6,12 +6,11 @@ use super::overview::cannot_start;
 use super::{TITLE, short};
 use crate::planner::date;
 use crate::server::{Server, State};
-use crate::store::{Asked, AskedFilter, EventFilter, Happened, StoredProject};
-use crate::{Error, Result};
+use crate::store::{Asked, AskedFilter, DraftChange, EventFilter, Happened, StoredProject};
+use crate::{Error, Result, text};
 use choreographer_core::asked::{AskedId, Origin, StateFilter};
 use choreographer_core::assignment::{Assignment, AssignmentId};
 use choreographer_core::events::{Cursor, EventKind, MAX_WAIT, WAIT};
-use choreographer_core::graph::TaskId;
 use choreographer_core::known::Known;
 use choreographer_core::protocol::{Reply, ServerMessage, WaitCall};
 use choreographer_core::state;
@@ -60,6 +59,7 @@ impl Server {
                 false => call.kinds,
             },
             task: call.task,
+            idea: call.idea,
         };
         let mut state = self.state();
         let arrived = state.store.arrived();
@@ -101,14 +101,11 @@ impl State {
         &mut self,
         project: &StoredProject,
         from: Option<Cursor>,
-        kinds: Vec<EventKind>,
-        task: Option<TaskId>,
+        mut wanted: EventFilter,
     ) -> Result<String> {
-        let kinds = match kinds.is_empty() {
-            true => EventKind::ALL.to_vec(),
-            false => kinds,
-        };
-        let wanted = EventFilter { kinds, task };
+        if wanted.kinds.is_empty() {
+            wanted.kinds = EventKind::ALL.to_vec();
+        }
         let begin = match from {
             Some(cursor) => self.position(project, cursor)?,
             None => self.store.before_newest(project.id, &wanted)?,
@@ -167,7 +164,7 @@ impl State {
         }
         let mut assignments = Vec::new();
         let plan = self.plan(project.id)?;
-        if events.iter().any(|event| event.asked.is_none()) {
+        if events.iter().any(|event| event.assignment.is_some()) {
             let all = self.store.assignments(project.id)?;
             assignments.extend(all.into_iter().map(|work| work.shown));
         }
@@ -178,6 +175,10 @@ impl State {
         };
         let mut lines = Vec::new();
         for event in events {
+            if let Some(draft) = event.draft {
+                lines.push(self.draft_line(project, event, draft)?);
+                continue;
+            }
             let work = event.assignment;
             let name = work.map(|id| self.store.settled_work(id)).transpose()?;
             let name = name.map(|work| name_of(&work));
@@ -187,12 +188,46 @@ impl State {
         if !lines.is_empty() {
             parts.push(lines.join("\n"));
         }
+        if events.iter().any(|event| event.draft.is_some()) {
+            parts.push("To go on with a draft, read it with read_idea.".into());
+        }
         let next = cursor(project, last);
         parts.push(match has_more {
             true => format!("[Cut: more has happened. To read on, use cursor: {next}]"),
             false => format!("To go on from here, use cursor: {next}"),
         });
         Ok(parts.join("\n\n"))
+    }
+
+    /// A new revision of a draft, with what became of it.
+    fn draft_line(
+        &self,
+        project: &StoredProject,
+        event: &Happened,
+        draft: DraftChange,
+    ) -> Result<String> {
+        let DraftChange { idea, revision } = draft;
+        let title = self.store.idea_summary(project.id, idea)?.title;
+        let made = self.store.draft_revision(project.id, idea, revision)?;
+        let newest = self.store.current_draft(project.id, idea)?;
+        let what = match made.edits.is_empty() {
+            true => format!("the draft was removed, which is revision {revision}"),
+            false => format!("there is a new draft, revision {revision}"),
+        };
+        let now = match newest {
+            Some(newest) if newest.number != revision => {
+                format!(". Now: revision {} is the newest", newest.number)
+            }
+            _ if made.planned_at.is_some() => ". Now: it became tasks".into(),
+            _ => String::new(),
+        };
+        Ok(format!(
+            "- {} [{}] {what}. Idea {}: {}{now}",
+            date(event.at),
+            event.kind.as_str(),
+            idea.0,
+            text::clean(&short(&title, TITLE)),
+        ))
     }
 }
 
@@ -213,6 +248,7 @@ fn line(event: &Happened, name: Option<String>, asked: Option<&Asked>, known: Kn
         EventKind::Finished => "the work is finished",
         EventKind::Merged => "the work was merged",
         EventKind::Failed => "the work has failed",
+        EventKind::Draft => unreachable!("it has a line of its own"),
     };
     let what = match event.asked {
         Some(id) => format!("{} {id} {what}", origin(id)),

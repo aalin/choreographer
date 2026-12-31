@@ -7,6 +7,7 @@ use choreographer_core::asked::AskedId;
 use choreographer_core::assignment::AssignmentId;
 use choreographer_core::events::EventKind;
 use choreographer_core::graph::TaskId;
+use choreographer_core::idea::IdeaId;
 use choreographer_core::project::ProjectId;
 use rusqlite::{Connection, params};
 use std::sync::{Arc, Condvar};
@@ -17,11 +18,13 @@ const PORTION: usize = 50;
 const NEWEST: usize = 20;
 
 /// Which events are wanted.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Default)]
 pub struct EventFilter {
     pub kinds: Vec<EventKind>,
     /// Only those of work on it.
     pub task: Option<TaskId>,
+    /// Only its drafts and questions.
+    pub idea: Option<IdeaId>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -32,6 +35,14 @@ pub struct Happened {
     pub kind: EventKind,
     pub asked: Option<AskedId>,
     pub assignment: Option<AssignmentId>,
+    pub draft: Option<DraftChange>,
+}
+
+/// A new revision of the draft of an idea.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct DraftChange {
+    pub idea: IdeaId,
+    pub revision: i64,
 }
 
 /// Events in their order.
@@ -96,14 +107,18 @@ impl Store {
         most: usize,
     ) -> Result<EventPage> {
         // The tasks come from the work itself, because `tasks` only knows the newest attempt.
-        let sql = "SELECT h.*, ?3 IS NULL OR coalesce(a.for_task = ?3, 0) OR EXISTS (
+        let sql = "SELECT h.*, (?3 IS NULL OR coalesce(a.for_task = ?3, 0) OR EXISTS (
                        SELECT 1 FROM json_each(a.members) m WHERE m.value ->> 'task' = ?3
-                   ) AS is_about
+                   )) AND (?4 IS NULL OR coalesce(h.idea_id = ?4, 0) OR EXISTS (
+                       SELECT 1 FROM idea_messages q
+                       WHERE q.idea_id = ?4 AND h.asked = 'idea-' || q.id
+                   )) AS is_about
                    FROM happened h LEFT JOIN assignments a ON a.id = h.assignment_id
                    WHERE h.project_id = ?1 AND h.id > ?2 ORDER BY h.id";
         let mut query = self.db.prepare_cached(sql)?;
         let task = wanted.task.map(|task| task.0);
-        let mut rows = query.query(params![project.0, after, task])?;
+        let idea = wanted.idea.map(|idea| idea.0);
+        let mut rows = query.query(params![project.0, after, task, idea])?;
         let mut page = EventPage {
             events: Vec::new(),
             last: after,
@@ -132,6 +147,13 @@ impl Store {
                 assignment: row
                     .get::<_, Option<i64>>("assignment_id")?
                     .map(AssignmentId),
+                draft: match row.get::<_, Option<i64>>("idea_id")? {
+                    None => None,
+                    Some(idea) => Some(DraftChange {
+                        idea: IdeaId(idea),
+                        revision: row.get("revision")?,
+                    }),
+                },
             });
             page.last = id;
         }
