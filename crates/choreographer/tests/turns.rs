@@ -3,8 +3,7 @@
 mod support;
 
 use choreographer_client::{Client, start};
-use choreographer_core::activity::Entry;
-use choreographer_core::assignment::AssignmentState;
+use choreographer_core::assignment::{Assignment, AssignmentState};
 use choreographer_core::protocol::{Command, Reply};
 use rustix::process::Signal;
 use std::fs::{self, File, Permissions};
@@ -13,7 +12,8 @@ use std::os::unix::fs::PermissionsExt;
 use std::os::unix::process::ExitStatusExt;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command as Process, Stdio};
-use support::{Setup, eventually, kill, open};
+use std::time::Duration;
+use support::{Setup, eventually, happens_after, kill, open};
 
 /// A daemon with a single turn, where `heavy` is the only heavy command.
 fn with_one_turn(heavy: &str, project: &str) -> (Setup, Client) {
@@ -107,70 +107,119 @@ fn a_turn_covers_nested_commands_and_ends_with_a_crash() {
     assert_eq!(log(), "nested\nsecond\n");
 }
 
+/// Waits like `happens`, but fails at once with the state and the reason if the work has failed.
+fn work_happens(
+    client: &mut Client,
+    path: &Path,
+    what: &str,
+    mut check: impl FnMut(&mut Client, &Assignment) -> bool,
+) {
+    // What the agent does is news here, too.
+    happens_after(
+        client,
+        what,
+        |_| true,
+        |client| {
+            let command = Command::Open { path: path.into() };
+            let Reply::Opened(opened) = client.request(command).unwrap() else {
+                panic!("not opened");
+            };
+            let Some(assignment) = opened.assignments.first() else {
+                return false;
+            };
+            let state = assignment.state;
+            assert_ne!(state, AssignmentState::Failed, "{what}: {assignment:?}");
+            check(client, assignment)
+        },
+    );
+}
+
+fn shows(client: &mut Client, assignment: &Assignment, note: &str) -> bool {
+    let assignment = assignment.id;
+    match client.request(Command::Activity { assignment }).unwrap() {
+        Reply::Activity { entries, .. } => entries.iter().any(|entry| entry.line() == note),
+        other => panic!("{other:?}"),
+    }
+}
+
 #[test]
-fn waiting_is_shown_and_does_not_count_as_silence() {
-    let project = "[workspace]\nsetup = [\"true\"]\n[limits]\nidle_minutes = 0.05";
-    let (setup, mut client) = with_one_turn("echo ran >>\"$(dirname \"$0\")/../ran\"", project);
+fn waiting_is_shown_during_the_setup() {
+    let (setup, mut client) = with_one_turn("", "[workspace]\nsetup = [\"true\"]");
     let path = setup.project();
     let (project, _) = open(&mut client, &path);
-    let commands = project.untrusted;
     let trust = Command::Trust {
         path: path.clone(),
-        commands,
+        commands: project.untrusted,
     };
+    assert_eq!(client.request(trust).unwrap(), Reply::Done);
     let turn = slot(&setup);
     turn.lock().unwrap();
-    assert_eq!(client.request(trust).unwrap(), Reply::Done);
+    let begun = setup.temp.path().join("begun");
+    let task = Command::AddTask {
+        path: path.clone(),
+        title: "Task".into(),
+        description: format!("touch {begun:?}\nhang"),
+    };
+    assert_eq!(client.request(task).unwrap(), Reply::Done);
+    work_happens(&mut client, &path, "the setup waits", |client, work| {
+        shows(client, work, "Waits for its turn to run true")
+    });
+    assert!(!begun.exists());
+    turn.unlock().unwrap();
+    work_happens(&mut client, &path, "the worker begins", |_, _| {
+        begun.exists()
+    });
+    // The setup has given its turn back before.
+    turn.try_lock().unwrap();
+}
+
+#[test]
+fn waiting_is_shown_and_does_not_count_as_silence() {
+    // Six seconds.
+    let limit = "[limits]\nidle_minutes = 0.1";
+    let (setup, mut client) = with_one_turn("echo ran >>\"$(dirname \"$0\")/../ran\"", limit);
+    let path = setup.project();
     let file = |name: &str| -> PathBuf { setup.temp.path().join(name) };
-    let bin = file("bin");
+    let (quiet, is_quiet) = (file("quiet"), file("is-quiet"));
+    // However slow the worker is, it is not silent: from its first moment, something writes lines
+    // that mean nothing. It only stops while `quiet` exists, and confirms that with `is-quiet`.
+    let agent = file("fake-claude");
+    let script = fs::read_to_string(&agent).unwrap();
+    let noise = format!(
+        "#!/bin/sh\nwhile :; do\n\
+         if [ -e {quiet:?} ]; then touch {is_quiet:?}; else rm -f {is_quiet:?}; echo '{{}}'; fi\n\
+         sleep 0.5\ndone &\nnoise=$!\n"
+    );
+    fs::write(&agent, noise + &script).unwrap();
+
+    let turn = slot(&setup);
+    turn.lock().unwrap();
     let task = Command::AddTask {
         path: path.clone(),
         title: "Task".into(),
         description: format!(
-            "touch {:?}\nuntil [ -e {:?} ]; do sleep 0.1; done\n\
-             export PATH={bin:?}:\"$PATH\"\n. \"$CLAUDE_ENV_FILE\"\nheavy && submit no_change done",
-            file("begun"),
-            file("go"),
+            "export PATH={:?}:\"$PATH\"\n. \"$CLAUDE_ENV_FILE\"\n\
+             heavy && submit no_change done\nkill $noise",
+            file("bin"),
         ),
     };
     assert_eq!(client.request(task).unwrap(), Reply::Done);
-
-    let assignment = |client: &mut Client| {
-        let path = path.clone();
-        let Reply::Opened(opened) = client.request(Command::Open { path }).unwrap() else {
-            panic!("not opened");
-        };
-        opened.assignments.into_iter().next()
-    };
-    let shown = |client: &mut Client, assignment| -> Vec<String> {
-        match client.request(Command::Activity { assignment }).unwrap() {
-            Reply::Activity { entries, .. } => entries.iter().map(Entry::line).collect(),
-            other => panic!("{other:?}"),
-        }
-    };
-    let mut id = None;
-    eventually("the setup waits", || {
-        id = assignment(&mut client).map(|assignment| assignment.id);
-        let note = "Waits for its turn to run true".to_owned();
-        id.is_some_and(|id| shown(&mut client, id).contains(&note))
+    work_happens(&mut client, &path, "the worker waits", |client, work| {
+        shows(client, work, "Waits for its turn to run a heavy command")
     });
-    let id = id.unwrap();
-    turn.unlock().unwrap();
-    eventually("the worker begins", || file("begun").exists());
-    // The setup has given its turn back before.
-    turn.try_lock().unwrap();
-    fs::write(file("go"), "").unwrap();
-    eventually("the worker waits", || {
-        let note = "Waits for its turn to run a heavy command".to_owned();
-        shown(&mut client, id).contains(&note)
+    fs::write(&quiet, "").unwrap();
+    work_happens(&mut client, &path, "the worker is silent", |_, _| {
+        is_quiet.exists()
     });
-    // Longer than the three seconds that it may be silent.
-    std::thread::sleep(std::time::Duration::from_secs(5));
+    // Longer than it may be silent, and the daemon only looks once per second.
+    std::thread::sleep(Duration::from_secs(8));
+    fs::remove_file(&quiet).unwrap();
+    work_happens(&mut client, &path, "the worker writes again", |_, _| {
+        !is_quiet.exists()
+    });
     assert!(!file("ran").exists());
     turn.unlock().unwrap();
-    eventually("the worker is done", || {
-        let assignment = assignment(&mut client).unwrap();
-        assert_ne!(assignment.state, AssignmentState::Failed, "{assignment:?}");
-        file("ran").exists() && assignment.state != AssignmentState::Running
+    work_happens(&mut client, &path, "the worker is done", |_, work| {
+        file("ran").exists() && work.state != AssignmentState::Running
     });
 }
