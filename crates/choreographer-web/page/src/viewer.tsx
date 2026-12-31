@@ -6,13 +6,14 @@ import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { Above } from "./above";
 import { Camera } from "./camera";
 import type { Conversation } from "./conversation";
-import { CrossIcon } from "./icons";
+import { CrossIcon, DownloadIcon } from "./icons";
 import * as keys from "./keys.module.css";
 import { outboxOf } from "./outbox";
 import { nameIn } from "./file-picture";
 import { GONE } from "./picture";
 import { fileImage, seenImage, sentImage, usePicture } from "./pictures";
 import { followAll } from "./pinch";
+import { savedName } from "./saved-name";
 import type { Frame } from "./sheet";
 import { useStore } from "./store";
 import type { ImageId, ProjectId } from "./types";
@@ -38,9 +39,9 @@ export function ImageViewer({ frame, project, image, conversation, isCurrent }: 
   useEffect(() => {
     if (isCurrent && found) setThere(true);
   }, [isCurrent, !!found]);
-  const { url, hasFailed, onRetry, onBroken } = usePicture(sentImage(project, image), wasThere);
+  const { url, type, hasFailed, onRetry, onBroken } = usePicture(sentImage(project, image), wasThere);
   const missing = messages && !found && isCurrent ? "This image is not in the conversation any more." : undefined;
-  return <Viewer {...{ frame, url, hasFailed, missing, onRetry, onBroken }} name={found?.name} />;
+  return <Viewer {...{ frame, url, type, hasFailed, missing, onRetry, onBroken }} name={found?.name} />;
 }
 
 type FileProps = { frame: Frame; project: ProjectId; path: string; isCurrent: boolean };
@@ -73,8 +74,8 @@ export function SeenViewer({ frame, project, file, conversation, isCurrent }: Se
   useEffect(() => {
     if (canRead) setCouldRead(true);
   }, [canRead]);
-  const { url, hasFailed, isGone, onRetry, onBroken } = usePicture(seenImage(project, file), couldRead);
-  return <Viewer {...{ frame, url, hasFailed, onRetry, onBroken }} name={undefined} missing={isGone ? GONE : undefined} />;
+  const { url, type, hasFailed, isGone, onRetry, onBroken } = usePicture(seenImage(project, file), couldRead);
+  return <Viewer {...{ frame, url, type, hasFailed, onRetry, onBroken }} name={undefined} missing={isGone ? GONE : undefined} />;
 }
 
 type UnsentProps = {
@@ -109,6 +110,8 @@ type Props = {
   name: string | undefined;
   /** It belongs to whoever gives it, and is never revoked here. */
   url: string | undefined;
+  /** Of the content behind `url`. Without it, the image cannot be saved. */
+  type?: string;
   hasFailed: boolean;
   /** Says that there is no such image any more. */
   missing: string | undefined;
@@ -123,12 +126,14 @@ const DOUBLE_TAP = 2.5;
 /** With a key. */
 const STEP = 1.35;
 
-function Viewer({ frame, name, url, hasFailed, missing, onRetry, onBroken }: Props) {
+function Viewer({ frame, name, url, type, hasFailed, missing, onRetry, onBroken }: Props) {
   const { isOpen, onLeave, onGone } = frame;
   const surface = useRef<HTMLDivElement>(null);
   const element = useRef<HTMLImageElement>(null);
   /** Of the image at the scale 1. */
   const size = useRef({ width: 1, height: 1 });
+  /** The address of the image that is visible. */
+  const [visible, setVisible] = useState<string>();
   const [camera] = useState(() => new Camera(() => {
     const { x, y, scale } = camera.now();
     if (element.current) element.current.style.transform = `translate(${x}px, ${y}px) scale(${scale})`;
@@ -198,7 +203,17 @@ function Viewer({ frame, name, url, hasFailed, missing, onRetry, onBroken }: Pro
       <div class={styles.page}>
         <div ref={surface} class={styles.surface}>
           {url && (
-            <img ref={element} class={styles.image} src={url} alt={name ?? ""} onLoad={fit} onError={onBroken} />
+            <img
+              ref={element}
+              class={styles.image}
+              src={url}
+              alt={name ?? ""}
+              onLoad={() => {
+                fit();
+                setVisible(url);
+              }}
+              onError={onBroken}
+            />
           )}
         </div>
         {text && (
@@ -207,7 +222,18 @@ function Viewer({ frame, name, url, hasFailed, missing, onRetry, onBroken }: Pro
             {hasFailed && <button class={keys.key} type="button" onClick={onRetry}>Try again</button>}
           </div>
         )}
-        <button class={styles.close} type="button" aria-label="Close" title="Close" onClick={onLeave}>
+        {url && url === visible && type !== undefined && (
+          <a
+            class={`${styles.button} ${styles.download}`}
+            href={url}
+            download={savedName(name, type)}
+            aria-label="Download"
+            title="Download"
+          >
+            <DownloadIcon />
+          </a>
+        )}
+        <button class={`${styles.button} ${styles.close}`} type="button" aria-label="Close" title="Close" onClick={onLeave}>
           <CrossIcon />
         </button>
       </div>

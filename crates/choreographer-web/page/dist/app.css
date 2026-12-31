@@ -4607,10 +4607,9 @@ button.review_reject {
 .viewer_text > button {
   pointer-events: auto;
 }
-.viewer_close {
+.viewer_button {
   position: absolute;
   top: calc(var(--safe-top) + 10px);
-  right: 12px;
   display: grid;
   place-items: center;
   width: 48px;
@@ -4619,7 +4618,13 @@ button.review_reject {
   background: color-mix(in srgb, var(--dark) 72%, transparent);
   box-shadow: 0 0 0 1px color-mix(in srgb, var(--on-dark) 25%, transparent);
 }
-.viewer_close:focus-visible {
+.viewer_close {
+  right: 12px;
+}
+.viewer_download {
+  right: calc(12px + 48px + 12px);
+}
+.viewer_button:focus-visible {
   outline-color: var(--on-dark);
 }
 

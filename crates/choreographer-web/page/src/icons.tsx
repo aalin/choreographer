@@ -26,6 +26,8 @@ export const CommentIcon = draw("M4.5 5h15v10.5H12l-4.5 4v-4h-3z");
 export const GoOnIcon = draw("M8 5.5l10 6.5-10 6.5z", true);
 // An arrow up.
 export const SendIcon = draw("M12 19V5.5M6 11.5l6-6 6 6");
+// An arrow down onto a line.
+export const DownloadIcon = draw("M12 4.5v10.5M6.5 9.5L12 15l5.5-5.5M5.5 19.5h13");
 // A picture with a hill and the sun.
 export const ImageIcon = draw("M3.5 4.5h17v15h-17zM4.5 17l5-5 6.5 6.5M15.5 9.5h.01");
 export const CameraIcon = draw("M4 8h3.5L9 5.5h6L16.5 8H20v11H4zM12 10.5a2.7 2.7 0 1 0 0 5.4a2.7 2.7 0 1 0 0-5.4");

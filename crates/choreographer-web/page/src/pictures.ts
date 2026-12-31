@@ -36,6 +36,8 @@ type Picture = {
   /** There is a newer version. This one is shown until that is there. */
   isOld?: boolean;
   url?: string;
+  /** Of the content behind `url`, such as `image/png`. */
+  type?: string;
   isLoading?: boolean;
   hasFailed?: boolean;
   isGone?: boolean;
@@ -74,7 +76,7 @@ async function load(picture: Picture) {
   const isNewer = picture.isOld;
   picture.isOld = false;
   const read = await picture.source.read().then(
-    (blob) => ({ url: URL.createObjectURL(blob) }),
+    (blob) => ({ url: URL.createObjectURL(blob), type: blob.type }),
     (error: unknown) => (error instanceof Gone ? { isGone: true } : { hasFailed: true }),
   );
   loading -= 1;
@@ -103,12 +105,14 @@ function tidy() {
 /** An image that this page has sent itself. */
 export function give(project: ProjectId, image: ImageId, blob: Blob) {
   const picture = pictureOf(sentImage(project, image));
-  if (!picture.url) change(picture, { url: URL.createObjectURL(blob), hasFailed: false });
+  if (!picture.url) change(picture, { url: URL.createObjectURL(blob), type: blob.type, hasFailed: false });
   tidy();
 }
 
 type Shown = {
   url?: string;
+  /** Of its content, such as `image/png`. */
+  type?: string;
   hasFailed: boolean;
   /** It is not kept any more. */
   isGone: boolean;
@@ -143,6 +147,7 @@ export function usePicture(source: Source, isWanted: boolean): Shown {
   const picture = isWanted ? all.get(key) : undefined;
   return {
     url: picture?.url,
+    type: picture?.type,
     hasFailed: !!picture?.hasFailed,
     isGone: !!picture?.isGone,
     onRetry: () => {

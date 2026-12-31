@@ -781,6 +781,7 @@ var PauseIcon = draw("M8.5 5.5v13M15.5 5.5v13");
 var CommentIcon = draw("M4.5 5h15v10.5H12l-4.5 4v-4h-3z");
 var GoOnIcon = draw("M8 5.5l10 6.5-10 6.5z", true);
 var SendIcon = draw("M12 19V5.5M6 11.5l6-6 6 6");
+var DownloadIcon = draw("M12 4.5v10.5M6.5 9.5L12 15l5.5-5.5M5.5 19.5h13");
 var ImageIcon = draw("M3.5 4.5h17v15h-17zM4.5 17l5-5 6.5 6.5M15.5 9.5h.01");
 var CameraIcon = draw("M4 8h3.5L9 5.5h6L16.5 8H20v11H4zM12 10.5a2.7 2.7 0 1 0 0 5.4a2.7 2.7 0 1 0 0-5.4");
 var TickIcon = draw("M5 12.5l4.5 4.5L19 7.5");
@@ -2290,7 +2291,7 @@ function TextField({
   rows: rows3 = 1,
   isFixed = false,
   look = "",
-  button: button7,
+  button: button8,
   start: start2,
   above: above2,
   onKeyDown
@@ -2321,7 +2322,7 @@ function TextField({
     watcher.observe(frame2.current);
     return () => watcher.disconnect();
   }, []);
-  const kind3 = `${isFixed ? fixed : ""} ${button7 ? withButton : ""} ${start2 ? withStart : ""}`;
+  const kind3 = `${isFixed ? fixed : ""} ${button8 ? withButton : ""} ${start2 ? withStart : ""}`;
   return /* @__PURE__ */ a3("div", { ref: frame2, class: `${frame} ${kind3} ${look}`, children: [
     above2,
     /* @__PURE__ */ a3("div", { class: scroll, children: /* @__PURE__ */ a3("div", { class: paper, children: [
@@ -2342,7 +2343,7 @@ function TextField({
       )
     ] }) }),
     start2,
-    button7
+    button8
   ] });
 }
 function fit(field2, copy3) {
@@ -2623,7 +2624,7 @@ async function load2(picture2) {
   const isNewer = picture2.isOld;
   picture2.isOld = false;
   const read3 = await picture2.source.read().then(
-    (blob) => ({ url: URL.createObjectURL(blob) }),
+    (blob) => ({ url: URL.createObjectURL(blob), type: blob.type }),
     (error) => error instanceof Gone ? { isGone: true } : { hasFailed: true }
   );
   loading -= 1;
@@ -2647,7 +2648,7 @@ function tidy() {
 }
 function give2(project2, image5, blob) {
   const picture2 = pictureOf(sentImage(project2, image5));
-  if (!picture2.url) change(picture2, { url: URL.createObjectURL(blob), hasFailed: false });
+  if (!picture2.url) change(picture2, { url: URL.createObjectURL(blob), type: blob.type, hasFailed: false });
   tidy();
 }
 function usePicture(source, isWanted) {
@@ -2674,6 +2675,7 @@ function usePicture(source, isWanted) {
   const picture2 = isWanted ? all.get(key2) : void 0;
   return {
     url: picture2?.url,
+    type: picture2?.type,
     hasFailed: !!picture2?.hasFailed,
     isGone: !!picture2?.isGone,
     onRetry: () => {
@@ -4447,16 +4449,16 @@ function File({ file: file3, index, isOpenAtFirst, comments, prefix, marked }) {
   const { name: name7, added: added3, removed: removed3, lines: lines3 } = file3;
   const [isOpen, setOpen] = useKeptState(`file ${prefix}`, () => isOpenAtFirst);
   const place8 = _2(null);
-  const button7 = _2(null);
+  const button8 = _2(null);
   d2(() => {
-    if (isOpen || !place8.current || !button7.current) return;
+    if (isOpen || !place8.current || !button8.current) return;
     const isAbove = place8.current.dataset.wasAbove === "true";
     delete place8.current.dataset.wasAbove;
     if (isAbove) place8.current.scrollIntoView({ block: "start" });
   }, [isOpen]);
   const toggle2 = () => {
     const element = place8.current;
-    const isAbove = element.getBoundingClientRect().top < button7.current.getBoundingClientRect().top - 1;
+    const isAbove = element.getBoundingClientRect().top < button8.current.getBoundingClientRect().top - 1;
     element.dataset.wasAbove = `${isAbove}`;
     setOpen(!isOpen);
   };
@@ -4470,7 +4472,7 @@ function File({ file: file3, index, isOpenAtFirst, comments, prefix, marked }) {
   const at4 = marked?.startsWith(prefix) ? marked.slice(prefix.length) : void 0;
   return /* @__PURE__ */ a3("section", { ref: place8, class: file, "data-file": index, children: [
     /* @__PURE__ */ a3("div", { class: head2, "data-marked": isOpen && at4 === "null" ? "" : void 0, children: [
-      /* @__PURE__ */ a3("h3", { children: /* @__PURE__ */ a3("button", { ref: button7, class: button3, type: "button", "aria-expanded": isOpen, onClick: toggle2, children: [
+      /* @__PURE__ */ a3("h3", { children: /* @__PURE__ */ a3("button", { ref: button8, class: button3, type: "button", "aria-expanded": isOpen, onClick: toggle2, children: [
         /* @__PURE__ */ a3("span", { class: name4, children: [
           /* @__PURE__ */ a3("span", { class: directory, children: name7.slice(0, start2) }),
           name7.slice(start2),
@@ -4600,7 +4602,7 @@ function indentOf(text12) {
   const indent = Math.min(DEEPEST, space.length + space.split("	").length - 1);
   return indent > 0 ? { "--indent": indent } : void 0;
 }
-function drawLine({ kind: kind3, number: number4, text: text12, looks }, key2, button7) {
+function drawLine({ kind: kind3, number: number4, text: text12, looks }, key2, button8) {
   if (kind3 === "note") return /* @__PURE__ */ a3("p", { class: `can-select ${note2}`, children: text12 }, key2);
   if (kind3 === "hunk") {
     const [, from, around = ""] = /^@@ -(\d+)\S* \S+ @@ ?(.*)$/.exec(text12) ?? [];
@@ -4616,8 +4618,8 @@ function drawLine({ kind: kind3, number: number4, text: text12, looks }, key2, b
     /* @__PURE__ */ a3("span", { class: sign, children: sign4 }),
     /* @__PURE__ */ a3("span", { class: `can-select ${code4}`, style: indentOf(text12), children: looks ? drawCode(text12, looks) : text12 })
   ] });
-  if (!button7) return /* @__PURE__ */ a3("div", { class: `${look} ${toRead}`, children: content5 }, key2);
-  const { isFirst: isFirst2, isMarked } = button7;
+  if (!button8) return /* @__PURE__ */ a3("div", { class: `${look} ${toRead}`, children: content5 }, key2);
+  const { isFirst: isFirst2, isMarked } = button8;
   return /* @__PURE__ */ a3(
     "div",
     {
@@ -4848,10 +4850,10 @@ function Entries({ above: above2, list: list7, reading, nothing, isReadAhead = f
     const isAbove = entry2.getBoundingClientRect().top < scroller2.getBoundingClientRect().top;
     if (isAbove) entry2.scrollIntoView({ block: "start" });
   }, [open9]);
-  const onToggle = (button7, id) => {
+  const onToggle = (button8, id) => {
     const isOpening2 = !open9.includes(id);
     onFold?.(isOpening2);
-    if (!isOpening2) closed.current = button7.closest("[data-entry]") ?? void 0;
+    if (!isOpening2) closed.current = button8.closest("[data-entry]") ?? void 0;
     setOpen(isOpening2 ? [...open9, id] : open9.filter((one) => one !== id));
   };
   const dropped = log && canRead ? droppedFrom(log) : 0;
@@ -5903,7 +5905,7 @@ function FileContent({ project: project2, path: path3, view, line: line6, lastLi
     if (!drawn) return source;
     const isMarkdown = drawn.type === "markdown";
     const isSource = chosen2 ?? (line6 !== void 0 || !isMarkdown);
-    const button7 = (name7, isForSource) => /* @__PURE__ */ a3(
+    const button8 = (name7, isForSource) => /* @__PURE__ */ a3(
       "button",
       {
         class: link5,
@@ -5915,8 +5917,8 @@ function FileContent({ project: project2, path: path3, view, line: line6, lastLi
     );
     return /* @__PURE__ */ a3($, { children: [
       /* @__PURE__ */ a3("div", { class: `${switch2} ${choice}`, role: "group", "aria-label": "How to show this file", children: [
-        isMarkdown ? button7("Formatted", false) : button7("Picture", false),
-        button7("Source", true)
+        isMarkdown ? button8("Formatted", false) : button8("Picture", false),
+        button8("Source", true)
       ] }),
       isSource ? source : drawn.type === "markdown" ? /* @__PURE__ */ a3("div", { class: document2, children: /* @__PURE__ */ a3(Markdown, { blocks: drawn.blocks, file: here2 }) }) : /* @__PURE__ */ a3(WholePicture, { here: here2, size: size2 })
     ] });
@@ -8896,7 +8898,7 @@ var remove = "attach_remove";
 var isTouch = () => matchMedia("(pointer: coarse)").matches;
 var keepFocus = (event) => event.preventDefault();
 function AttachButton({ onAdd }) {
-  const button7 = _2(null);
+  const button8 = _2(null);
   const menu2 = _2(null);
   const photos = _2(null);
   const camera = _2(null);
@@ -8917,7 +8919,7 @@ function AttachButton({ onAdd }) {
   const open9 = () => {
     const element = menu2.current;
     if (!isTouch() || !element.togglePopover) return choose(photos.current);
-    const { left: left4, top: top4 } = button7.current.getBoundingClientRect();
+    const { left: left4, top: top4 } = button8.current.getBoundingClientRect();
     element.style.left = `${left4}px`;
     element.style.bottom = `${innerHeight - top4 + 8}px`;
     element.togglePopover();
@@ -8932,7 +8934,7 @@ function AttachButton({ onAdd }) {
     /* @__PURE__ */ a3(
       "button",
       {
-        ref: button7,
+        ref: button8,
         class: add2,
         type: "button",
         "aria-label": name7,
@@ -9449,7 +9451,7 @@ function sizeOf3({ state: state6, changes: changes2 }) {
   return changes2.files.length === 0 ? "nothing" : countOf(changes2.files.length);
 }
 function Choice({ isNew, files: files4, since, onChoose }) {
-  const button7 = (name7, size2, isButtonNew) => /* @__PURE__ */ a3(
+  const button8 = (name7, size2, isButtonNew) => /* @__PURE__ */ a3(
     "button",
     {
       class: button5,
@@ -9464,8 +9466,8 @@ function Choice({ isNew, files: files4, since, onChoose }) {
     }
   );
   return /* @__PURE__ */ a3("div", { class: choice2, role: "group", "aria-label": "Which changes to show", children: [
-    button7(ALL, countOf(files4), false),
-    button7(NEW2, sizeOf3(since), true)
+    button8(ALL, countOf(files4), false),
+    button8(NEW2, sizeOf3(since), true)
   ] });
 }
 function NewPart({ since, onRetry, children }) {
@@ -10543,12 +10545,29 @@ function Above({ isOpen, name: name7, onLeave, onGone, onKey, children }) {
   );
 }
 
+// src/saved-name.ts
+var ENDINGS = /* @__PURE__ */ new Map([
+  ["image/png", ["png"]],
+  ["image/jpeg", ["jpg", "jpeg"]],
+  ["image/gif", ["gif"]],
+  ["image/webp", ["webp"]],
+  ["image/svg+xml", ["svg"]]
+]);
+function savedName(name7 = "image", type2) {
+  const endings = ENDINGS.get(type2);
+  const lower3 = name7.toLowerCase();
+  if (!endings || endings.some((ending) => lower3.endsWith(`.${ending}`))) return name7;
+  return `${name7}.${endings[0]}`;
+}
+
 // src/viewer.module.css
 var page9 = "viewer_page";
 var surface2 = "viewer_surface";
 var image4 = "viewer_image";
 var text10 = "viewer_text";
+var button6 = "viewer_button";
 var close2 = "viewer_close";
+var download = "viewer_download";
 
 // src/viewer.tsx
 function ImageViewer({ frame: frame2, project: project2, image: image5, conversation, isCurrent }) {
@@ -10559,9 +10578,9 @@ function ImageViewer({ frame: frame2, project: project2, image: image5, conversa
   y2(() => {
     if (isCurrent && found2) setThere(true);
   }, [isCurrent, !!found2]);
-  const { url, hasFailed, onRetry, onBroken } = usePicture(sentImage(project2, image5), wasThere);
+  const { url, type: type2, hasFailed, onRetry, onBroken } = usePicture(sentImage(project2, image5), wasThere);
   const missing = messages && !found2 && isCurrent ? "This image is not in the conversation any more." : void 0;
-  return /* @__PURE__ */ a3(Viewer, { ...{ frame: frame2, url, hasFailed, missing, onRetry, onBroken }, name: found2?.name });
+  return /* @__PURE__ */ a3(Viewer, { ...{ frame: frame2, url, type: type2, hasFailed, missing, onRetry, onBroken }, name: found2?.name });
 }
 function FileViewer({ frame: frame2, project: project2, path: path3, isCurrent }) {
   const [wasThere, setThere] = s2(false);
@@ -10578,8 +10597,8 @@ function SeenViewer({ frame: frame2, project: project2, file: file3, conversatio
   y2(() => {
     if (canRead) setCouldRead(true);
   }, [canRead]);
-  const { url, hasFailed, isGone, onRetry, onBroken } = usePicture(seenImage(project2, file3), couldRead);
-  return /* @__PURE__ */ a3(Viewer, { ...{ frame: frame2, url, hasFailed, onRetry, onBroken }, name: void 0, missing: isGone ? GONE2 : void 0 });
+  const { url, type: type2, hasFailed, isGone, onRetry, onBroken } = usePicture(seenImage(project2, file3), couldRead);
+  return /* @__PURE__ */ a3(Viewer, { ...{ frame: frame2, url, type: type2, hasFailed, onRetry, onBroken }, name: void 0, missing: isGone ? GONE2 : void 0 });
 }
 function UnsentViewer({ frame: frame2, project: project2, image: image5 }) {
   const outbox = outboxOf(project2);
@@ -10601,11 +10620,12 @@ function UnsentViewer({ frame: frame2, project: project2, image: image5 }) {
 var LARGEST3 = 6;
 var DOUBLE_TAP2 = 2.5;
 var STEP3 = 1.35;
-function Viewer({ frame: frame2, name: name7, url, hasFailed, missing, onRetry, onBroken }) {
+function Viewer({ frame: frame2, name: name7, url, type: type2, hasFailed, missing, onRetry, onBroken }) {
   const { isOpen, onLeave, onGone } = frame2;
   const surface3 = _2(null);
   const element = _2(null);
   const size2 = _2({ width: 1, height: 1 });
+  const [visible, setVisible] = s2();
   const [camera] = s2(() => new Camera(() => {
     const { x: x3, y: y3, scale } = camera.now();
     if (element.current) element.current.style.transform = `translate(${x3}px, ${y3}px) scale(${scale})`;
@@ -10664,12 +10684,36 @@ function Viewer({ frame: frame2, name: name7, url, hasFailed, missing, onRetry, 
       ...{ isOpen, onLeave, onGone, onKey },
       name: name7 ? `Image: ${name7}` : "Image",
       children: /* @__PURE__ */ a3("div", { class: page9, children: [
-        /* @__PURE__ */ a3("div", { ref: surface3, class: surface2, children: url && /* @__PURE__ */ a3("img", { ref: element, class: image4, src: url, alt: name7 ?? "", onLoad: fit2, onError: onBroken }) }),
+        /* @__PURE__ */ a3("div", { ref: surface3, class: surface2, children: url && /* @__PURE__ */ a3(
+          "img",
+          {
+            ref: element,
+            class: image4,
+            src: url,
+            alt: name7 ?? "",
+            onLoad: () => {
+              fit2();
+              setVisible(url);
+            },
+            onError: onBroken
+          }
+        ) }),
         text12 && /* @__PURE__ */ a3("div", { class: text10, role: "status", children: [
           /* @__PURE__ */ a3("p", { children: text12 }),
           hasFailed && /* @__PURE__ */ a3("button", { class: key, type: "button", onClick: onRetry, children: "Try again" })
         ] }),
-        /* @__PURE__ */ a3("button", { class: close2, type: "button", "aria-label": "Close", title: "Close", onClick: onLeave, children: /* @__PURE__ */ a3(CrossIcon, {}) })
+        url && url === visible && type2 !== void 0 && /* @__PURE__ */ a3(
+          "a",
+          {
+            class: `${button6} ${download}`,
+            href: url,
+            download: savedName(name7, type2),
+            "aria-label": "Download",
+            title: "Download",
+            children: /* @__PURE__ */ a3(DownloadIcon, {})
+          }
+        ),
+        /* @__PURE__ */ a3("button", { class: `${button6} ${close2}`, type: "button", "aria-label": "Close", title: "Close", onClick: onLeave, children: /* @__PURE__ */ a3(CrossIcon, {}) })
       ] })
     }
   );
@@ -10885,7 +10929,7 @@ var track2 = "notifications_track";
 var knob = "notifications_knob";
 var text11 = "notifications_text";
 var test = "notifications_test";
-var button6 = "notifications_button";
+var button7 = "notifications_button";
 
 // src/push.ts
 var WANTED = "notifications";
@@ -11097,7 +11141,7 @@ function NotificationSwitch({ isConnected }) {
       /* @__PURE__ */ a3(
         "button",
         {
-          class: `${key} ${button6}`,
+          class: `${key} ${button7}`,
           type: "button",
           disabled: !!doing || isWaiting || !isConnected,
           onClick: () => push.testLater(),
