@@ -3,6 +3,7 @@
 
 use choreographer_core::approach::ApproachState;
 use choreographer_core::assignment::Assignment;
+use choreographer_core::settled::SettledBy;
 
 /// How many changed files a worker is told by name.
 const MAX_FILES: usize = 50;
@@ -28,25 +29,49 @@ pub fn rule(work: &Assignment, is_new_session: bool) -> Option<&'static str> {
 pub fn known(work: &Assignment) -> Option<String> {
     let approach = work.approach.as_ref()?;
     let text = approach.with_answers();
+    let by = approach.settled_by.as_ref();
     Some(match approach.state {
-        ApproachState::Approved => format!(
-            "The user approved this approach for the work, which you handed in earlier:\n\n{text}"
-        ),
-        ApproachState::Commented => format!(
-            "The last version of your approach, which the user did not approve:\n\n{text}\n\n\
-             The user's comment on it:\n\n{}",
-            approach.comment
-        ),
+        ApproachState::Approved => {
+            let approved = match by {
+                Some(by) => format!("{} approved this approach", by.capitalized()),
+                None => "This approach was approved".into(),
+            };
+            format!("{approved} for the work, which you handed in earlier:\n\n{text}")
+        }
+        ApproachState::Commented => {
+            let (refused, comment) = match by {
+                Some(SettledBy::User) => (
+                    "which the user did not approve".into(),
+                    "The user's comment on it".into(),
+                ),
+                Some(by) => (
+                    format!("which {by} did not approve"),
+                    format!("The comment on it from {by}"),
+                ),
+                None => (
+                    "which was not approved".into(),
+                    "The comment on it".to_owned(),
+                ),
+            };
+            format!(
+                "The last version of your approach, {refused}:\n\n{text}\n\n{comment}:\n\n{}",
+                approach.comment
+            )
+        }
         ApproachState::Waiting => format!("The last version of your approach:\n\n{text}"),
     })
 }
 
-/// What a reviewing agent has to know of an approach that the user approved.
+/// What a reviewing agent has to know of an approved approach.
 pub fn agreed(work: &Assignment) -> Option<String> {
     let approach = work.approach.as_ref();
     let approach = approach.filter(|approach| approach.state == ApproachState::Approved)?;
+    let agreed = match &approach.settled_by {
+        Some(by) => format!("{by} agreed to this approach"),
+        None => "this approach was approved".into(),
+    };
     Some(format!(
-        "Before the work began, the user agreed to this approach:\n\n{}\n\nEnd of the approach. \
+        "Before the work began, {agreed}:\n\n{}\n\nEnd of the approach. \
          Compare the work with it. A reasonable difference that the report explains is no mistake.",
         approach.with_answers()
     ))

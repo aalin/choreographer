@@ -30,6 +30,7 @@ mod reuse;
 mod runs;
 mod seen;
 pub mod server;
+mod settled;
 mod since;
 mod snapshot;
 mod so_far;

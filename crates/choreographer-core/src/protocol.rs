@@ -20,6 +20,7 @@ use crate::project::{Project, ProjectId};
 use crate::question::{Answer, Part, Pointer, QuestionId};
 use crate::search::{Around, Hit, Kind, Whole};
 use crate::seen::{SeenImage, SeenIn};
+use crate::settled::{SettledId, SettledPage, SettledRead};
 use crate::so_far::SoFar;
 use crate::theme::ThemeSetting;
 use crate::usage::{ContextOf, SessionContext, Spending};
@@ -359,6 +360,20 @@ pub enum Command {
         path: PathBuf,
         of: SeenIn,
     },
+    /// Read what connected agents have decided about questions and approaches, newest first. The
+    /// reply has a portion of it.
+    ListSettled {
+        path: PathBuf,
+        /// Only older ones than this, to go on from the last entry of a portion.
+        #[serde(default)]
+        before: Option<SettledId>,
+    },
+    /// Note which of these decisions the user has read, for all clients. They stay in the list. Only
+    /// for the user, so agents have no call for it.
+    MarkSettledRead {
+        path: PathBuf,
+        read: SettledRead,
+    },
     /// Find what was written in a project.
     Search {
         path: PathBuf,
@@ -641,6 +656,7 @@ pub enum Reply {
     Seen {
         images: Vec<SeenImage>,
     },
+    Settled(Box<SettledPage>),
     /// Nothing if no agent has worked on it.
     Context {
         session: Option<Box<SessionContext>>,
@@ -769,6 +785,12 @@ pub enum Event {
         idea: IdeaId,
         draft: Draft,
     },
+    /// A connected agent has decided something, or the user has read such decisions. A client that
+    /// shows the list has to read it again.
+    SettledChanged {
+        /// How many the user has not read.
+        unread: usize,
+    },
     /// The daemon ends because a user asked for it, so clients must not start it again.
     ShuttingDown,
 }
@@ -788,6 +810,9 @@ pub struct Opened {
     /// All ideas, oldest first.
     #[serde(default)]
     pub ideas: Vec<IdeaSummary>,
+    /// How many decisions of connected agents the user has not read.
+    #[serde(default)]
+    pub unread_settled: usize,
     /// What the planner did last in its current turn.
     pub planner_activity: Option<String>,
     pub planner_now: Option<PlannerNow>,
@@ -884,8 +909,8 @@ pub struct ChatMessage {
     /// What the planner asks with this message. The question has the ID of the message.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub asks: Vec<Part>,
-    /// The question that this message has closed: with an answer if it is from the user, or else
-    /// because it was dismissed or withdrawn.
+    /// The question that this message has closed: with an answer if it is from the user or a
+    /// connected agent, or else because it was dismissed or withdrawn.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub closes: Option<QuestionId>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]

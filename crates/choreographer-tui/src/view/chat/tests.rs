@@ -178,6 +178,7 @@ fn a_client_that_connects_in_the_middle_goes_on_with_the_rest() {
         planner_read: None,
         questions: Vec::new(),
         ideas: Vec::new(),
+        unread_settled: 0,
         planner_activity: None,
         planner_now: None,
         planner_text: "So far".into(),

@@ -4,6 +4,7 @@
 use crate::assignment::Question;
 use crate::graph::Author;
 use crate::question::{self, Part, QuestionId};
+use crate::settled::SettledBy;
 use serde::{Deserialize, Serialize};
 use std::fmt;
 
@@ -98,10 +99,13 @@ pub struct Approach {
     pub state: ApproachState,
     /// The answers in the words that the worker reads. Empty if there are none.
     pub answers: String,
-    /// What the user wants to be different. Empty if there is no comment.
+    /// What has to be different. Empty if there is no comment.
     pub comment: String,
     /// When it was handed in, in milliseconds since the Unix epoch.
     pub at: i64,
+    /// Who decided about it. Nothing while it waits, or if that is not known.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub settled_by: Option<SettledBy>,
 }
 
 impl Approach {
@@ -110,14 +114,18 @@ impl Approach {
         Question::new(QuestionId(self.version.into()), self.parts.clone())
     }
 
-    /// The text with the questions, and the answers of the user, for an agent that has not seen
-    /// them.
+    /// The text with the questions, and the answers, for an agent that has not seen them.
     pub fn with_answers(&self) -> String {
         let mut parts = vec![self.text.clone()];
         if !self.answers.is_empty() {
             let questions = question::short(&self.parts);
             parts.push(format!("Its questions:\n\n{questions}"));
-            parts.push(format!("The user's answers:\n\n{}", self.answers));
+            let whose = match &self.settled_by {
+                None => "The answers".into(),
+                Some(SettledBy::User) => "The user's answers".into(),
+                Some(by) => format!("The answers from {by}"),
+            };
+            parts.push(format!("{whose}:\n\n{}", self.answers));
         }
         parts.join("\n\n")
     }
@@ -141,24 +149,25 @@ pub fn check(text: &str, parts: &[Part]) -> Result<(), String> {
     }
 }
 
-/// What the worker is told when the user has approved its approach. `answers` comes from
+/// What the worker is told when its approach was approved. `answers` comes from
 /// [`question::write`].
-pub fn approved(parts: &[Part], answers: &str) -> String {
-    let mut texts = vec!["The user approved your approach.".to_owned()];
+pub fn approved(parts: &[Part], answers: &str, by: &SettledBy) -> String {
+    let mut texts = vec![format!("{} approved your approach.", by.capitalized())];
     if !answers.is_empty() {
-        texts.push(question::reply(parts, answers));
+        texts.push(question::reply(parts, answers, None));
     }
     texts.push("Do the work now, and call submit_work when it is complete.".into());
     texts.join("\n\n")
 }
 
 /// The same for a comment. `answers` comes from [`question::write_some`].
-pub fn commented(parts: &[Part], answers: &str, comment: &str) -> String {
+pub fn commented(parts: &[Part], answers: &str, comment: &str, by: &SettledBy) -> String {
     let mut texts = vec![format!(
-        "The user read your approach and wants something to be different:\n\n{comment}"
+        "{} read your approach and wants something to be different:\n\n{comment}",
+        by.capitalized()
     )];
     if !answers.is_empty() {
-        texts.push(question::reply(parts, answers));
+        texts.push(question::reply(parts, answers, None));
     }
     texts.push(
         "Hand in a new version with submit_approach. It replaces the last one, so it has to be \

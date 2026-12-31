@@ -9,6 +9,19 @@ pub(super) fn read(row: &Row<'_>) -> rusqlite::Result<Option<Question>> {
     let Some(id) = row.get("question_id")? else {
         return Ok(None);
     };
+    let waits_for: String = row.get("waits_for")?;
+    let recommended: String = row.get("recommended")?;
+    Ok(Some(Question {
+        id: QuestionId(id),
+        parts: parts(row)?,
+        waits_for: Respondent::parse(&waits_for).expect("the schema only allows known respondents"),
+        recommendation: row.get("recommendation")?,
+        recommended: serde_json::from_str(&recommended).unwrap_or_default(),
+    }))
+}
+
+/// What was asked, in a row with the columns of `questions`.
+pub(super) fn parts(row: &Row<'_>) -> rusqlite::Result<Vec<Part>> {
     let parts: Option<String> = row.get("parts")?;
     let mut parts: Vec<Part> = parts
         .and_then(|parts| serde_json::from_str(&parts).ok())
@@ -22,22 +35,15 @@ pub(super) fn read(row: &Row<'_>) -> rusqlite::Result<Option<Question>> {
             multiple: false,
         });
     }
-    let waits_for: String = row.get("waits_for")?;
-    let recommended: String = row.get("recommended")?;
-    Ok(Some(Question {
-        id: QuestionId(id),
-        parts,
-        waits_for: Respondent::parse(&waits_for).expect("the schema only allows known respondents"),
-        recommendation: row.get("recommendation")?,
-        recommended: serde_json::from_str(&recommended).unwrap_or_default(),
-    }))
+    Ok(parts)
 }
 
 #[cfg(test)]
 mod tests {
-    use super::super::{MIGRATIONS, Store, migrate};
+    use super::super::{Answered, By, MIGRATIONS, Store, migrate};
     use choreographer_core::assignment::{AssignmentId, AssignmentState, Respondent};
     use choreographer_core::question::{Answer, Part, QuestionId};
+    use choreographer_core::settled::SettledBy;
     use rusqlite::Connection;
 
     /// A database from before questions had several parts, with an open question.
@@ -73,25 +79,42 @@ mod tests {
         assert_eq!(question.recommendation.as_deref(), Some("Take left"));
         assert_eq!(question.recommended, []);
 
-        store.answer(id, question.id, &[Answer::option(2)]).unwrap();
+        store
+            .answer(id, question.id, &[Answer::option(2)], By::User)
+            .unwrap();
         let work = store.assignment(id).unwrap();
         assert_eq!(work.shown.state, AssignmentState::Queued);
         assert_eq!(work.shown.question, None);
-        assert_eq!(work.prompt, "The answer to your question: right");
+        assert_eq!(
+            work.prompt,
+            "The answer to your question, from the user: right"
+        );
         let answers = store.answers(id).unwrap();
-        let expected = [("Before?", "yes"), ("Which one?", "right")];
-        assert_eq!(answers, expected.map(|(q, a)| (q.into(), a.into())));
+        let expected = [
+            ("Before?", "yes", None),
+            ("Which one?", "right", Some(SettledBy::User)),
+        ];
+        let expected = expected.map(|(question, answer, by)| Answered {
+            question: question.into(),
+            answer: answer.into(),
+            by,
+        });
+        assert_eq!(answers, expected);
     }
 
     #[test]
     fn an_answer_to_an_older_question_is_refused() {
         let (mut store, id) = (old_store(), AssignmentId(1));
         let answers = [Answer::option(1)];
-        let error = store.answer(id, QuestionId(3), &answers).unwrap_err();
+        let error = store
+            .answer(id, QuestionId(3), &answers, By::User)
+            .unwrap_err();
         assert!(error.0.contains("asks something else"), "{error}");
         assert!(store.assignment(id).unwrap().shown.question.is_some());
-        store.answer(id, QuestionId(4), &answers).unwrap();
-        let error = store.answer(id, QuestionId(4), &answers).unwrap_err();
+        store.answer(id, QuestionId(4), &answers, By::User).unwrap();
+        let error = store
+            .answer(id, QuestionId(4), &answers, By::User)
+            .unwrap_err();
         assert_eq!(error.0, "this question was already answered");
     }
 }

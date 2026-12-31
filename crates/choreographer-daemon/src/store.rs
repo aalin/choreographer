@@ -16,6 +16,7 @@ mod progress;
 mod question;
 mod search;
 pub(crate) mod seen;
+mod settled;
 mod steer;
 mod usage;
 
@@ -27,7 +28,9 @@ pub(crate) use plan::numbered;
 pub use plan::{Change, Decision};
 pub use planned::Planned;
 pub use planner::{PlannerEnd, StoredPlanner};
+pub use settled::By;
 
+use self::settled::{Settling, Source};
 use crate::process::Process;
 use crate::{Error, Result};
 use choreographer_core::assignment::{
@@ -41,6 +44,7 @@ use choreographer_core::progress::{Note, WorkProgress};
 use choreographer_core::project::{Intent, ProjectId};
 use choreographer_core::protocol::{ChatMessage, LogEntry, Verdict, WorkerCall};
 use choreographer_core::question::{self as asked, Answer, QuestionId};
+use choreographer_core::settled::SettledBy;
 use choreographer_core::usage::{RunKind, RunUsage, Usage};
 use rusqlite::{Connection, OptionalExtension, Row, Transaction, params};
 use std::path::{Path, PathBuf};
@@ -414,6 +418,7 @@ const MIGRATIONS: &[&str] = &[
         waits TEXT NOT NULL
     ) STRICT;
 ",
+    include_str!("store/settled.sql"),
 ];
 
 const ALREADY_ANSWERED: &str = "this question was already answered";
@@ -444,6 +449,15 @@ pub enum Owner {
     Assignment(AssignmentId),
     Planner(ProjectId),
     Idea(IdeaId),
+}
+
+/// An answered question of a worker.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Answered {
+    pub question: String,
+    pub answer: String,
+    /// Nothing if that is not known.
+    pub by: Option<SettledBy>,
 }
 
 /// A task as its worker gets it.
@@ -1068,11 +1082,18 @@ impl Store {
     }
 
     /// The answered questions of an assignment, oldest first.
-    pub fn answers(&self, id: AssignmentId) -> Result<Vec<(String, String)>> {
-        let sql = "SELECT question, answer FROM questions
-                   WHERE assignment_id = ?1 AND answer IS NOT NULL ORDER BY id";
+    pub fn answers(&self, id: AssignmentId) -> Result<Vec<Answered>> {
+        let sql = "SELECT q.question, q.answer, s.decided_by, s.agent FROM questions q
+                   LEFT JOIN settled s ON s.worker_question = q.id
+                   WHERE q.assignment_id = ?1 AND q.answer IS NOT NULL ORDER BY q.id";
         let mut query = self.db.prepare(sql)?;
-        let rows = query.query_map([id.0], |row| Ok((row.get(0)?, row.get(1)?)))?;
+        let rows = query.query_map([id.0], |row| {
+            Ok(Answered {
+                question: row.get(0)?,
+                answer: row.get(1)?,
+                by: settled::read_by(row)?,
+            })
+        })?;
         Ok(rows.collect::<rusqlite::Result<_>>()?)
     }
 
@@ -1083,13 +1104,18 @@ impl Store {
         id: AssignmentId,
         question: QuestionId,
         answers: &[Answer],
+        by: By<'_>,
     ) -> Result<String> {
-        let open = self.assignment(id)?.shown.question;
-        let open = open.ok_or_else(|| Error(ALREADY_ANSWERED.into()))?;
+        let work = self.assignment(id)?;
+        let open = work
+            .shown
+            .question
+            .ok_or_else(|| Error(ALREADY_ANSWERED.into()))?;
         if open.id != question {
             return Err(Error(ASKS_SOMETHING_ELSE.into()));
         }
-        let answer = asked::write(&open.parts, answers).map_err(Error)?;
+        let settling = Settling::new(by, answers)?;
+        let answer = asked::write(&open.parts, &settling.answers).map_err(Error)?;
         let transaction = self.db.transaction()?;
         let answered = transaction.execute(
             "UPDATE questions SET answer = ?2 WHERE id = ?1 AND answer IS NULL",
@@ -1098,9 +1124,10 @@ impl Store {
         if answered == 0 {
             return Err(Error(ALREADY_ANSWERED.into()));
         }
+        settling.record(&transaction, work.project, Source::Worker(question.0))?;
         transaction.execute(
             "UPDATE assignments SET state = 'queued', prompt = ?2 WHERE id = ?1",
-            params![id.0, asked::reply(&open.parts, &answer)],
+            params![id.0, asked::reply(&open.parts, &answer, Some(&settling.by))],
         )?;
         let reason = "its worker got an answer to a question meanwhile";
         approval::needs_user(&transaction, id, reason)?;

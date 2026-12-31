@@ -111,7 +111,7 @@ pub(super) fn waits(transaction: &Transaction<'_>, id: AssignmentId) -> Result<(
 
 #[cfg(test)]
 mod tests {
-    use super::super::Store;
+    use super::super::{By, Store};
     use super::*;
     use choreographer_core::assignment::{Adapted, AssignmentState, Found, MAX_MISFITS, RunEnd};
     use choreographer_core::protocol::{Verdict, WorkerCall};
@@ -266,7 +266,7 @@ mod tests {
         assert_eq!(store.approval(id).unwrap().needs_user, None);
         let question = store.assignment(id).unwrap().shown.question.unwrap();
         store
-            .answer(id, question.id, &[Answer::own("The other one")])
+            .answer(id, question.id, &[Answer::own("The other one")], By::User)
             .unwrap();
         assert!(store.approval(id).unwrap().needs_user.is_some());
 

@@ -1,28 +1,45 @@
-//! What a worker wants to do before it changes anything, and the user's decision about it.
+//! What a worker wants to do before it changes anything, and the decision about it.
 //!
 //! Whether the work is still before the approval follows from the newest version alone, so a crash
 //! can neither lose an approval nor skip it.
 
-use super::{Store, StoredAssignment, now};
+use super::settled::{Settling, Source, read_by};
+use super::{By, Store, StoredAssignment, now};
 use crate::{Error, Result};
 use choreographer_core::approach::{self, Approach, ApproachState};
 use choreographer_core::assignment::{AssignmentId, AssignmentState};
 use choreographer_core::question::{self, Answer, Part};
 use rusqlite::{Connection, OptionalExtension, Transaction, params};
 
+/// What becomes of a version, in the words that are stored.
+struct Decided {
+    state: ApproachState,
+    answers: String,
+    comment: String,
+    /// What the worker is told.
+    prompt: String,
+}
+
 impl Store {
-    /// Approves the version that the user saw, with the answers to all of its questions. Nothing
+    /// Approves the version that was read, with the answers to all of its questions. Nothing
     /// was changed yet, so the work starts again from the newest integrated commit.
     pub fn approve_approach(
         &mut self,
         id: AssignmentId,
         version: u32,
         answers: &[Answer],
+        by: By<'_>,
     ) -> Result<()> {
         let parts = self.waiting_version(id, version)?.parts;
-        let answers = question::write(&parts, answers).map_err(Error)?;
-        let prompt = approach::approved(&parts, &answers);
-        self.decide(id, version, ApproachState::Approved, &answers, "", &prompt)
+        let settling = Settling::new(by, answers)?;
+        let answers = question::write(&parts, &settling.answers).map_err(Error)?;
+        let decided = Decided {
+            state: ApproachState::Approved,
+            comment: String::new(),
+            prompt: approach::approved(&parts, &answers, &settling.by),
+            answers,
+        };
+        self.decide(id, version, &decided, &settling)
     }
 
     /// Asks for another version. Some answers or all of them can be missing.
@@ -32,16 +49,22 @@ impl Store {
         version: u32,
         comment: &str,
         answers: &[Answer],
+        by: By<'_>,
     ) -> Result<()> {
-        let comment = comment.trim();
+        let settling = Settling::new(by, answers)?;
+        let comment = settling.clean(comment);
         if comment.is_empty() {
             return Err(Error("say what has to be different".into()));
         }
         let parts = self.waiting_version(id, version)?.parts;
-        let answers = question::write_some(&parts, answers).map_err(Error)?;
-        let prompt = approach::commented(&parts, &answers, comment);
-        let state = ApproachState::Commented;
-        self.decide(id, version, state, &answers, comment, &prompt)
+        let answers = question::write_some(&parts, &settling.answers).map_err(Error)?;
+        let decided = Decided {
+            state: ApproachState::Commented,
+            prompt: approach::commented(&parts, &answers, &comment, &settling.by),
+            comment,
+            answers,
+        };
+        self.decide(id, version, &decided, &settling)
     }
 
     /// Begins approved work at `base`, and keeps what the worker is told about it.
@@ -51,7 +74,7 @@ impl Store {
         Ok(())
     }
 
-    /// The version that the user decides about, if it is still the newest and waits.
+    /// The version that is decided about, if it is still the newest and waits.
     fn waiting_version(&self, id: AssignmentId, version: u32) -> Result<Approach> {
         let work = self.assignment(id)?.shown;
         let refused = |why: &str| Err(Error(format!("{why}. Nothing was sent")));
@@ -74,22 +97,29 @@ impl Store {
         &mut self,
         id: AssignmentId,
         version: u32,
-        state: ApproachState,
-        answers: &str,
-        comment: &str,
-        prompt: &str,
+        decided: &Decided,
+        settling: &Settling,
     ) -> Result<()> {
+        let project = self.assignment(id)?.project;
+        let Decided {
+            state,
+            answers,
+            comment,
+            prompt,
+        } = decided;
         let transaction = self.db.transaction()?;
-        transaction.execute(
+        let approach = transaction.query_row(
             "UPDATE approaches SET state = ?3, answers = ?4, comment = ?5, decided_at = ?6
-             WHERE assignment_id = ?1 AND version = ?2",
+             WHERE assignment_id = ?1 AND version = ?2 RETURNING id",
             params![id.0, version, state.as_str(), answers, comment, now()],
+            |row| row.get(0),
         )?;
+        settling.record(&transaction, project, Source::Approach(approach))?;
         // Without a base, the next run starts from the integration branch.
         transaction.execute(
             "UPDATE assignments SET state = 'queued', prompt = ?2,
                  base = CASE WHEN ?3 THEN NULL ELSE base END WHERE id = ?1",
-            params![id.0, prompt, state == ApproachState::Approved],
+            params![id.0, prompt, *state == ApproachState::Approved],
         )?;
         transaction.commit()?;
         Ok(())
@@ -135,8 +165,9 @@ pub(super) fn add(
 
 /// The newest version, with the commit that the worker read for it.
 fn newest(db: &Connection, id: AssignmentId) -> Result<Option<(Approach, Option<String>)>> {
-    let sql = "SELECT version, text, parts, state, answers, comment, created_at, base
-               FROM approaches WHERE assignment_id = ?1 ORDER BY version DESC LIMIT 1";
+    let sql = "SELECT a.*, s.decided_by, s.agent FROM approaches a
+               LEFT JOIN settled s ON s.approach = a.id
+               WHERE a.assignment_id = ?1 ORDER BY a.version DESC LIMIT 1";
     let mut query = db.prepare_cached(sql)?;
     let found = query.query_row([id.0], |row| {
         let state: String = row.get("state")?;
@@ -148,6 +179,7 @@ fn newest(db: &Connection, id: AssignmentId) -> Result<Option<(Approach, Option<
             answers: row.get("answers")?,
             comment: row.get("comment")?,
             at: row.get("created_at")?,
+            settled_by: read_by(row)?,
         };
         Ok((approach, row.get("base")?))
     });
@@ -189,30 +221,36 @@ mod tests {
     #[test]
     fn a_comment_leads_to_a_second_version_and_old_ones_cannot_be_decided() {
         let (_temp, mut store, id) = setup();
-        assert!(store.approve_approach(id, 1, &[]).is_err());
+        assert!(store.approve_approach(id, 1, &[], By::User).is_err());
         hand_in(&mut store, id, "First");
         let work = store.assignment(id).unwrap().shown;
         assert_eq!(work.waiting_approach().unwrap().version, 1);
         assert_eq!(work.question, None);
 
-        let error = store.approve_approach(id, 1, &[]).unwrap_err();
+        let error = store.approve_approach(id, 1, &[], By::User).unwrap_err();
         assert!(error.0.contains("is missing"), "{error}");
-        assert!(store.comment_approach(id, 1, " ", &[]).is_err());
-        store.comment_approach(id, 1, "Simpler", &[]).unwrap();
+        assert!(store.comment_approach(id, 1, " ", &[], By::User).is_err());
+        store
+            .comment_approach(id, 1, "Simpler", &[], By::User)
+            .unwrap();
         let work = store.assignment(id).unwrap();
         assert_eq!(work.shown.state, AssignmentState::Queued);
         assert!(work.shown.is_before_approval());
         assert!(work.prompt.contains("Simpler"), "{}", work.prompt);
         // It did not see what was merged since, so it reads the same files again.
         assert_eq!(work.base.as_deref(), Some("old"));
-        let error = store.comment_approach(id, 1, "Again", &[]).unwrap_err();
+        let error = store
+            .comment_approach(id, 1, "Again", &[], By::User)
+            .unwrap_err();
         assert!(error.0.contains("already decided"), "{error}");
 
         hand_in(&mut store, id, "Second");
         let answers = [Answer::option(2)];
-        let error = store.approve_approach(id, 1, &answers).unwrap_err();
+        let error = store
+            .approve_approach(id, 1, &answers, By::User)
+            .unwrap_err();
         assert!(error.0.contains("another version"), "{error}");
-        store.approve_approach(id, 2, &answers).unwrap();
+        store.approve_approach(id, 2, &answers, By::User).unwrap();
         let work = store.assignment(id).unwrap();
         assert!(!work.shown.is_before_approval());
         assert!(work.prompt.contains("The answer to your question: right"));
@@ -231,7 +269,9 @@ mod tests {
         end(&mut store, id, &RunEnd::Crashed, None);
         assert!(store.assignment(id).unwrap().shown.is_before_approval());
         hand_in(&mut store, id, "Plan");
-        store.approve_approach(id, 1, &[Answer::option(1)]).unwrap();
+        store
+            .approve_approach(id, 1, &[Answer::option(1)], By::User)
+            .unwrap();
         // Before the work has a new base, and after it.
         end(&mut store, id, &RunEnd::Crashed, None);
         drop(store);
@@ -255,7 +295,9 @@ mod tests {
         hand_in(&mut store, id, "Plan");
         store.cancel(id).unwrap();
         let answers = [Answer::option(1)];
-        let error = store.approve_approach(id, 1, &answers).unwrap_err();
+        let error = store
+            .approve_approach(id, 1, &answers, By::User)
+            .unwrap_err();
         assert!(error.0.contains("does not wait"), "{error}");
         assert_eq!(store.assignment(id).unwrap().shown.waiting_approach(), None);
     }

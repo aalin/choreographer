@@ -477,6 +477,7 @@ pub(super) fn read_message(row: &Row<'_>) -> rusqlite::Result<ChatMessage> {
 
 #[cfg(test)]
 mod tests {
+    use super::super::By;
     use super::*;
     use choreographer_core::assignment::{Found, Misfit, Respondent};
     use choreographer_core::protocol::WorkerCall;
@@ -639,7 +640,9 @@ mod tests {
         assert_eq!(store.question_of(project, task, read).unwrap(), id);
 
         let question = store.assignment(id).unwrap().shown.question.unwrap();
-        store.answer(id, question.id, &[Answer::option(1)]).unwrap();
+        store
+            .answer(id, question.id, &[Answer::option(1)], By::User)
+            .unwrap();
         let error = store.question_of(project, task, read).unwrap_err();
         assert_eq!(error.0, ALREADY_ANSWERED);
 

@@ -3,7 +3,8 @@
 //!
 //! The texts of the agent are cleaned here, so that no way to a client can leave it out.
 
-use super::{RunId, Store, asking, now, plan, planner};
+use super::settled::{Settling, Source};
+use super::{By, RunId, Store, asking, now, plan, planner};
 use crate::{Error, Result, text};
 use choreographer_core::assignment::{Question, RunEnd};
 use choreographer_core::graph::{Author, Edit};
@@ -283,21 +284,29 @@ impl Store {
         self.add_to_idea(project, id, &message)
     }
 
-    /// Answers all parts of an open question.
+    /// Answers all parts of an open question. Only an answer of the user wakes an agent that failed.
     pub fn answer_idea(
         &mut self,
         project: ProjectId,
         id: IdeaId,
         question: QuestionId,
         answers: &[Answer],
+        by: By<'_>,
     ) -> Result<ChatMessage> {
         let parts = self.open_idea_question(project, id, question)?.parts;
-        let text = question::write(&parts, answers).map_err(Error)?;
+        let settling = Settling::new(by, answers)?;
+        let text = question::write(&parts, &settling.answers).map_err(Error)?;
+        self.check_open(project, id)?;
+        let transaction = self.db.transaction()?;
         let message = New {
             closes: Some(question),
-            ..New::by(Speaker::User, &text)
+            ..New::by(settling.speaker(), &text)
         };
-        self.add_to_idea(project, id, &message)
+        let message = add(&transaction, id, &message)?;
+        settling.record(&transaction, project, Source::Idea(question.0))?;
+        touch(&transaction, id)?;
+        transaction.commit()?;
+        Ok(message)
     }
 
     /// Closes an open question for the user without an answer. The agent reads about it.
@@ -561,7 +570,7 @@ fn read_summary(row: &Row<'_>) -> rusqlite::Result<IdeaSummary> {
 }
 
 /// The same with all texts cleaned, also those that are deep inside.
-fn cleaned<T: serde::Serialize + serde::de::DeserializeOwned>(values: &[T]) -> Vec<T> {
+pub(super) fn cleaned<T: serde::Serialize + serde::de::DeserializeOwned>(values: &[T]) -> Vec<T> {
     fn clean(value: &mut Value) {
         match value {
             Value::String(text) => *text = text::clean(text),
@@ -632,8 +641,14 @@ mod tests {
         let first = QuestionId(store.ask_in_idea(project, id, &which).unwrap().id);
         let second = QuestionId(store.ask_in_idea(project, id, &which).unwrap().id);
         let answer = [Answer::option(2)];
-        store.answer_idea(project, id, first, &answer).unwrap();
-        assert!(store.answer_idea(project, id, first, &answer).is_err());
+        store
+            .answer_idea(project, id, first, &answer, By::User)
+            .unwrap();
+        assert!(
+            store
+                .answer_idea(project, id, first, &answer, By::User)
+                .is_err()
+        );
         store
             .add_decision(project, id, "Right", Author::User, Some(first))
             .unwrap();
@@ -758,7 +773,9 @@ mod tests {
             store.unread_of_idea(other, id).map(drop),
             store.set_idea_delivered(other, id, 9),
             store.ask_in_idea(other, id, &parts).map(drop),
-            store.answer_idea(other, id, question, &answer).map(drop),
+            store
+                .answer_idea(other, id, question, &answer, By::User)
+                .map(drop),
             store.dismiss_in_idea(other, id, question).map(drop),
             store.withdraw_in_idea(other, id, question).map(drop),
             store

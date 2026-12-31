@@ -20,7 +20,7 @@ use crate::repository;
 use crate::reuse;
 use crate::runs::Job;
 use crate::so_far::Look;
-use crate::store::{Owner, RunId, Store, StoredAssignment, StoredProject, numbered};
+use crate::store::{By, Owner, RunId, Store, StoredAssignment, StoredProject, numbered};
 use crate::supervise::{Active, Changes, Context, OUTPUT, Stop, mark};
 use crate::turns::Turns;
 use crate::worktree::{self, OutputLimit, Slot};
@@ -521,7 +521,8 @@ impl State {
                 question,
                 answers,
             } => {
-                self.store.answer(assignment, question, &answers)?;
+                let store = &mut self.store;
+                store.answer(assignment, question, &answers, By::User)?;
                 self.assignment_changed(assignment, "Answered")?;
                 Ok(Reply::Done)
             }
@@ -530,7 +531,8 @@ impl State {
                 version,
                 answers,
             } => {
-                self.store.approve_approach(assignment, version, &answers)?;
+                let store = &mut self.store;
+                store.approve_approach(assignment, version, &answers, By::User)?;
                 self.assignment_changed(assignment, "You approved the approach")?;
                 Ok(Reply::Done)
             }
@@ -541,7 +543,7 @@ impl State {
                 answers,
             } => {
                 let store = &mut self.store;
-                store.comment_approach(assignment, version, &comment, &answers)?;
+                store.comment_approach(assignment, version, &comment, &answers, By::User)?;
                 self.assignment_changed(assignment, "You commented on the approach")?;
                 Ok(Reply::Done)
             }
@@ -648,7 +650,8 @@ impl State {
                 answers,
             } => {
                 let project = self.locate(&path)?.id;
-                let message = self.store.answer_planner(project, question, &answers)?;
+                let store = &mut self.store;
+                let message = store.answer_planner(project, question, &answers, By::User)?;
                 self.questions_changed(project, message)?;
                 Ok(Reply::Done)
             }
@@ -678,7 +681,7 @@ impl State {
                 answers,
             } => {
                 let project = self.locate(&path)?.id;
-                self.answer_idea(project, idea, question, &answers)
+                self.answer_idea(project, idea, question, &answers, By::User)
             }
             Command::DismissIdeaQuestion {
                 path,
@@ -810,6 +813,13 @@ impl State {
                 let project = self.locate(&path)?.id;
                 let images = self.store.seen_images(project, of)?;
                 Ok(Reply::Seen { images })
+            }
+            Command::ListSettled { path, before } => {
+                self.list_settled(self.locate(&path)?.id, before)
+            }
+            Command::MarkSettledRead { path, read } => {
+                let project = self.locate(&path)?.id;
+                self.mark_settled_read(project, read)
             }
             Command::Search { path, text } => {
                 let hits = self.store.search(self.locate(&path)?.id, &text)?;
@@ -1032,6 +1042,7 @@ impl State {
             planner_read: self.store.planner_read(project.id)?,
             questions: self.store.open_questions(project.id)?,
             ideas: self.store.ideas(project.id)?,
+            unread_settled: self.store.unread_settled(project.id)?,
             planner_activity: self.planner_activity(project.id),
             planner_now,
             planner_text,

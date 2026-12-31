@@ -7,7 +7,7 @@ use crate::agent::{Reader, Role};
 use crate::images::{self, Attached};
 use crate::planner::{MAX_CONTEXT, WITHDRAWN, asked, earlier, news, not_withdrawn};
 use crate::server::{Server, State};
-use crate::store::{Owner, StoredProject, list_questions};
+use crate::store::{By, Owner, StoredProject, list_questions};
 use crate::supervise::{Active, Context, Stop, mark};
 use crate::{Error, Result};
 use choreographer_client::Paths;
@@ -101,8 +101,10 @@ impl State {
         id: IdeaId,
         question: QuestionId,
         answers: &[Answer],
+        by: By<'_>,
     ) -> Result<Reply> {
-        let message = self.store.answer_idea(project, id, question, answers)?;
+        let store = &mut self.store;
+        let message = store.answer_idea(project, id, question, answers, by)?;
         self.idea_questions_changed(project, id, message)
     }
 
@@ -354,7 +356,16 @@ impl State {
             let mut messages = idea.messages.iter();
             let asked = messages.find(|one| message.closes == Some(QuestionId(one.id)));
             let asked = asked.map_or(&[][..], |one| &one.asks);
-            parts.push(news(paths, project.id, message, asked, &mut shown));
+            let by = message.closes.map(|one| self.store.who_answered_idea(one));
+            let by = by.transpose()?.flatten();
+            parts.push(news(
+                paths,
+                project.id,
+                message,
+                asked,
+                by.as_ref(),
+                &mut shown,
+            ));
         }
         if session.is_some() {
             parts.extend(misfit(&idea));
@@ -802,7 +813,9 @@ mod tests {
 
         let answer = [Answer::option(1)];
         let store = &mut ideas.state.store;
-        store.answer_idea(project, id, asked, &answer).unwrap();
+        store
+            .answer_idea(project, id, asked, &answer, By::User)
+            .unwrap();
         let job = ideas.start().unwrap();
         assert_eq!(job.session.as_deref(), Some("a"), "it is not too large");
         assert!(!job.prompt.contains("Wish"), "{}", job.prompt);
@@ -834,6 +847,42 @@ mod tests {
         ideas.works(&job, "b", &[]);
         ideas.end(&job, &RunEnd::Interrupted);
         assert_eq!(ideas.start().unwrap().session.as_deref(), Some("b"));
+    }
+
+    #[test]
+    fn an_answer_of_a_connected_agent_is_not_taken_for_the_users() {
+        let temp = tempfile::tempdir().unwrap();
+        let mut ideas = Ideas::new(temp.path());
+        let (project, id) = (ideas.project, ideas.idea("Trains"));
+        let job = ideas.start().unwrap();
+        let store = &mut ideas.state.store;
+        let parts = [Part::new("Which one?", &["left"])];
+        let asked = QuestionId(store.ask_in_idea(project, id, &parts).unwrap().id);
+        ideas.works(&job, "a", &[]);
+        ideas.end(&job, &RunEnd::Incomplete);
+        let codex = By::Connected {
+            name: "Codex",
+            reason: "Faster",
+        };
+        let answer = [Answer::option(1)];
+        ideas
+            .state
+            .answer_idea(project, id, asked, &answer, codex)
+            .unwrap();
+        let job = ideas.start().unwrap();
+        let expected = format!(
+            "The connected agent \"Codex\" (not the user) answers your question {}, Which one?:\
+             \n\nleft",
+            asked.0
+        );
+        assert_eq!(job.prompt, expected);
+        ideas.end(&job, &RunEnd::Incomplete);
+
+        let idea = ideas.state.store.idea(project, id).unwrap();
+        let earlier = earlier(&ideas.paths, project, &idea.messages, &[], &mut Vec::new());
+        let earlier = earlier.unwrap();
+        let expected = "connected agent (not the user): left";
+        assert!(earlier.contains(expected), "{earlier}");
     }
 
     #[test]

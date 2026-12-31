@@ -351,7 +351,10 @@ fn an_answer_continues_the_same_session() {
     let assignment = wait(&mut client, &workers, AssignmentState::InReview);
     assert_eq!(assignment.question, None);
     let content = workers.git(&["show", "choreographer/work/1:new"]);
-    assert_eq!(content, "half\nThe answer to your question: yes");
+    assert_eq!(
+        content,
+        "half\nThe answer to your question, from the user: yes"
+    );
     assert_eq!(workers.messages().len(), 1);
 }
 
@@ -805,7 +808,10 @@ fn a_session_that_the_agent_does_not_know_is_replaced() {
         messages.starts_with("Forgotten"),
         "it got the whole task: {messages}"
     );
-    assert!(messages.contains("Continue?\nAnswer: yes"), "{messages}");
+    assert!(
+        messages.contains("Continue?\nAnswer from the user: yes"),
+        "{messages}"
+    );
 }
 
 #[test]
@@ -1458,13 +1464,16 @@ fn wait_for_question(client: &mut Client, workers: &Workers) -> Question {
 fn answer_as_user(client: &mut Client, workers: &Workers) {
     let asking = assignments(client, workers).remove(0);
     done(client, answer(&asking, "no"));
-    assert_told(client, workers, "no");
+    assert_told(client, workers, "the user", "no");
 }
 
-fn assert_told(client: &mut Client, workers: &Workers, answer: &str) {
+fn assert_told(client: &mut Client, workers: &Workers, by: &str, answer: &str) {
     wait(client, workers, AssignmentState::InReview);
     let told = workers.git(&["show", "choreographer/work/1:new"]);
-    assert_eq!(told, format!("The answer to your question: {answer}"));
+    assert_eq!(
+        told,
+        format!("The answer to your question, from {by}: {answer}")
+    );
 }
 
 #[test]
@@ -1479,7 +1488,7 @@ fn the_planner_answers_a_question() {
         answer_question("yes", &log)
     );
     ask_planner(&mut client, &workers, &script);
-    assert_told(&mut client, &workers, "yes");
+    assert_told(&mut client, &workers, "the planner", "yes");
     let answers = fs::read_to_string(log).unwrap();
     assert!(answers.contains("the answer is empty"), "{answers}");
     assert!(answers.contains("there is no task 9"), "{answers}");
@@ -1597,7 +1606,7 @@ fn several_questions_with_options_are_answered_together() {
         let content = workers.git(&["show", "choreographer/work/1:new"]);
         assert!(
             content.starts_with(
-                "The answers to your questions:\n\nQuestion 1: Where?\nAnswer: Postgres\n\
+                "The answers to your questions, from the user:\n\nQuestion 1: Where?\nAnswer: Postgres\n\
                  Comment: But soon\n\nQuestion 2: What else?\nAnswer:\n- Logs\n- Bills\n"
             ),
             "{content}"
@@ -1687,7 +1696,7 @@ fn the_planner_gets_a_question_again_after_the_daemon_was_killed() {
     while client.next_event().is_ok() {}
     let mut client = workers.setup.open();
     wait_until_gone(process);
-    assert_told(&mut client, &workers, "yes");
+    assert_told(&mut client, &workers, "the planner", "yes");
 }
 
 #[test]
@@ -4282,7 +4291,7 @@ fn codex_continues_its_session_with_an_answer() {
     answer_first(&mut client, &workers);
     wait(&mut client, &workers, AssignmentState::InReview);
     let content = workers.git(&["show", "choreographer/work/1:new"]);
-    assert_eq!(content, "The answer to your question: yes");
+    assert_eq!(content, "The answer to your question, from the user: yes");
     assert_eq!(workers.messages().len(), 1);
 }
 
@@ -4364,7 +4373,10 @@ fn ask_once(client: &mut Client, workers: &Workers) -> AssignmentId {
 
 fn assert_knows_everything(message: &str) {
     assert!(message.starts_with("Forgotten"), "{message}");
-    assert!(message.contains("Continue?\nAnswer: yes"), "{message}");
+    assert!(
+        message.contains("Continue?\nAnswer from the user: yes"),
+        "{message}"
+    );
     let progress = "- [x] Look\n- [ ] Write\nThe last note: I looked.";
     assert!(message.contains(progress), "{message}");
 }
@@ -4386,7 +4398,7 @@ fn another_provider_starts_a_new_session_and_old_activity_stays_readable() {
         wait(&mut client, &workers, AssignmentState::Done);
         let messages = workers.messages();
         assert_eq!(messages.len(), 2, "each provider has its own session");
-        let complete = |m: &&String| m.contains("Answer: yes");
+        let complete = |m: &&String| m.contains("Answer from the user: yes");
         assert_knows_everything(messages.iter().find(complete).unwrap());
     }
 }

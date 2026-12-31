@@ -1,13 +1,14 @@
 //! What the planner asks the user. A question is a message in the conversation, and the message
 //! that closes it is one, too.
 
-use super::{Store, planner};
+use super::settled::{Settling, Source};
+use super::{By, Store, planner};
 use crate::{Error, Result};
 use choreographer_core::assignment::Question;
 use choreographer_core::project::ProjectId;
 use choreographer_core::protocol::{ChatMessage, Speaker};
 use choreographer_core::question::{self, Answer, Part, QuestionId};
-use rusqlite::params;
+use rusqlite::{Connection, params};
 
 /// How many questions can wait for the user at the same time.
 const MAX_OPEN: usize = 3;
@@ -42,28 +43,36 @@ impl Store {
         Ok(message)
     }
 
-    /// Answers an open question. Like every message of the user, it wakes a stuck planner.
+    /// Answers an open question. Like every message of the user, an answer of the user wakes a stuck
+    /// planner.
     pub fn answer_planner(
         &mut self,
         project: ProjectId,
         id: QuestionId,
         answers: &[Answer],
+        by: By<'_>,
     ) -> Result<ChatMessage> {
         let question = self.open_question(project, id)?;
-        let answer = question::write(&question.parts, answers).map_err(Error)?;
-        self.close(project, id, Speaker::User, &answer, false)
+        let settling = Settling::new(by, answers)?;
+        let answer = question::write(&question.parts, &settling.answers).map_err(Error)?;
+        let transaction = self.db.transaction()?;
+        let speaker = settling.speaker();
+        let message = close(&transaction, project, id, speaker, &answer, false)?;
+        settling.record(&transaction, project, Source::Planner(id.0))?;
+        transaction.commit()?;
+        Ok(message)
     }
 
     /// Closes an open question without an answer. The planner reads about it in its next turn.
     pub fn dismiss(&mut self, project: ProjectId, id: QuestionId) -> Result<ChatMessage> {
         let text = dismissed(&self.open_question(project, id)?);
-        self.close(project, id, Speaker::Event, &text, false)
+        self.close(project, id, &text, false)
     }
 
     /// Takes an open question back. The planner knows it, so this does not wake it.
     pub fn withdraw(&mut self, project: ProjectId, id: QuestionId) -> Result<ChatMessage> {
         let text = withdrawn(&self.open_question(project, id)?);
-        self.close(project, id, Speaker::Event, &text, true)
+        self.close(project, id, &text, true)
     }
 
     /// What the planner asked with a message, open or not.
@@ -79,24 +88,36 @@ impl Store {
         question.ok_or_else(|| not_open(id))
     }
 
-    /// Adds the message that closes a question. `is_known` says that the planner needs no turn
-    /// to read it.
+    /// Closes a question that nobody has answered.
     fn close(
         &mut self,
         project: ProjectId,
         id: QuestionId,
-        speaker: Speaker,
         text: &str,
         is_known: bool,
     ) -> Result<ChatMessage> {
         let transaction = self.db.transaction()?;
-        let mut message = planner::add(&transaction, project, speaker, text)?;
-        let sql = "UPDATE messages SET closes = ?2, delivered = ?3 WHERE id = ?1";
-        transaction.execute(sql, params![message.id, id.0, is_known])?;
+        let message = close(&transaction, project, id, Speaker::Event, text, is_known)?;
         transaction.commit()?;
-        message.closes = Some(id);
         Ok(message)
     }
+}
+
+/// Adds the message that closes a question. `is_known` says that the planner needs no turn to read
+/// it.
+fn close(
+    transaction: &Connection,
+    project: ProjectId,
+    id: QuestionId,
+    speaker: Speaker,
+    text: &str,
+    is_known: bool,
+) -> Result<ChatMessage> {
+    let mut message = planner::add(transaction, project, speaker, text)?;
+    let sql = "UPDATE messages SET closes = ?2, delivered = ?3 WHERE id = ?1";
+    transaction.execute(sql, params![message.id, id.0, is_known])?;
+    message.closes = Some(id);
+    Ok(message)
 }
 
 /// Refuses another question if these already wait for the user.
@@ -189,16 +210,18 @@ mod tests {
             ..Answer::option(2)
         };
         let error = store
-            .answer_planner(project, id, &[Answer::option(3)])
+            .answer_planner(project, id, &[Answer::option(3)], By::User)
             .unwrap_err();
         assert!(error.0.contains("no option 3"), "{error}");
-        let message = store.answer_planner(project, id, &[answer]).unwrap();
+        let message = store
+            .answer_planner(project, id, &[answer], By::User)
+            .unwrap();
         assert_eq!((message.speaker, message.closes), (Speaker::User, Some(id)));
         assert_eq!(unread(&store, project), ["Hello", "right\nComment: Now"]);
         assert!(!store.planner(project).unwrap().unwrap().stuck);
 
         for error in [
-            store.answer_planner(project, id, &[Answer::option(1)]),
+            store.answer_planner(project, id, &[Answer::option(1)], By::User),
             store.dismiss(project, id),
             store.withdraw(project, id),
         ] {

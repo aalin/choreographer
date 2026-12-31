@@ -20,6 +20,7 @@ pub fn approach(version: u32, parts: &[Part]) -> Approach {
         answers: String::new(),
         comment: String::new(),
         at: 0,
+        settled_by: None,
     }
 }
 

@@ -13,7 +13,7 @@ use crate::repository;
 use crate::reuse;
 use crate::server::{Branches, Server, misfit_message};
 use crate::steer;
-use crate::store::{Compared, Owner, StoredAssignment, StoredProject, may_go_back};
+use crate::store::{Answered, Compared, Owner, StoredAssignment, StoredProject, may_go_back};
 use crate::supervise::{Changes, Context, ERRORS, GRACE, Stop, tail};
 use crate::text::Collected;
 use crate::turns;
@@ -1305,7 +1305,7 @@ fn prompt(
     introduction: Option<String>,
     message: &str,
     checks: &[String],
-    answers: &[(String, String)],
+    answers: &[Answered],
 ) -> String {
     let assignment = &job.assignment;
     if assignment.session.is_some() && introduction.is_none() {
@@ -1336,8 +1336,13 @@ fn prompt(
             checks.join("\n")
         ));
     }
-    for (question, answer) in answers {
-        parts.push(format!("Earlier question: {question}\nAnswer: {answer}"));
+    for one in answers {
+        let from = one.by.as_ref();
+        let from = from.map_or_else(String::new, |by| format!(" from {by}"));
+        let (question, answer) = (&one.question, &one.answer);
+        parts.push(format!(
+            "Earlier question: {question}\nAnswer{from}: {answer}"
+        ));
     }
     parts.extend(approach::known(&assignment.shown));
     let progress = &assignment.shown.progress;
@@ -1363,7 +1368,7 @@ mod tests {
     use super::*;
     use crate::server::State;
     use crate::server::tests::state;
-    use crate::store::Change;
+    use crate::store::{By, Change};
     use choreographer_client::Paths;
     use choreographer_core::approach::ApproachSetting;
     use choreographer_core::graph::{Author, Edit, Part as GraphPart, Reference};
@@ -1442,7 +1447,9 @@ mod tests {
 
         worker.hand_in("Plan A");
         let store = &mut worker.state.store;
-        store.comment_approach(id, 1, "Simpler", &[]).unwrap();
+        store
+            .comment_approach(id, 1, "Simpler", &[], By::User)
+            .unwrap();
         let [same, new] = worker.prompts();
         for told in [&same, &new] {
             assert!(told.contains("Simpler"), "{told}");
@@ -1452,7 +1459,9 @@ mod tests {
 
         worker.hand_in("Plan B");
         let store = &mut worker.state.store;
-        store.approve_approach(id, 2, &[Answer::option(2)]).unwrap();
+        store
+            .approve_approach(id, 2, &[Answer::option(2)], By::User)
+            .unwrap();
         let [same, new] = worker.prompts();
         for told in [&same, &new] {
             assert!(told.contains("approved your approach"), "{told}");

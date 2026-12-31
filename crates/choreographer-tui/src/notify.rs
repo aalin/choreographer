@@ -499,6 +499,7 @@ mod tests {
             planner_read: None,
             questions: Vec::new(),
             ideas: Vec::new(),
+            unread_settled: 0,
             planner_activity: None,
             planner_now: None,
             planner_text: String::new(),

@@ -8,7 +8,7 @@ use crate::history;
 use crate::images::{self, Attached};
 use crate::server::{Server, State};
 use crate::store::{
-    Change, Decision, Owner, StoredAssignment, StoredProject, Wanted, list_questions,
+    By, Change, Decision, Owner, StoredAssignment, StoredProject, Wanted, list_questions,
 };
 use crate::supervise::{Active, Context, mark, now};
 use crate::worktree::{OutputLimit, Slot};
@@ -26,6 +26,7 @@ use choreographer_core::protocol::{
 use choreographer_core::question::{self, Part};
 use choreographer_core::scheduler;
 use choreographer_core::search::Hit;
+use choreographer_core::settled::SettledBy;
 use jiff::{Timestamp, tz::TimeZone};
 use serde_json::{Value, json};
 use std::collections::HashMap;
@@ -243,7 +244,11 @@ impl State {
         for message in &unread {
             let asked = message.closes.map(|question| self.store.asked(question));
             let asked = asked.transpose()?.unwrap_or_default();
-            parts.push(news(paths, id, message, &asked, &mut shown));
+            let by = message
+                .closes
+                .map(|one| self.store.who_answered_planner(one));
+            let by = by.transpose()?.flatten();
+            parts.push(news(paths, id, message, &asked, by.as_ref(), &mut shown));
         }
         if !shown.is_empty() {
             parts.push(images::DATA.into());
@@ -772,7 +777,7 @@ impl State {
                 let question = question.ok_or_else(|| Error("nobody asks anything".into()))?;
                 let answers = question::from_planner(&question.parts, &answer, answers);
                 let answers = answers.map_err(Error)?;
-                let answer = self.store.answer(id, question.id, &answers)?;
+                let answer = self.store.answer(id, question.id, &answers, By::Planner)?;
                 self.assignment_changed(id, &format!("The planner answered: {answer}"))?;
                 Ok(match self.store.assignment(id)?.shown.pause {
                     Some(_) => {
@@ -920,7 +925,11 @@ pub(crate) fn earlier(
                 false => "",
             };
             let text = whole(paths, project, message, shown);
-            format!("{}{end}: {text}", message.speaker.as_str())
+            let who = match (message.speaker, message.closes) {
+                (Speaker::Mcp, Some(_)) => "connected agent (not the user)",
+                (speaker, _) => speaker.as_str(),
+            };
+            format!("{who}{end}: {text}")
         })
         .collect();
     (!earlier.is_empty()).then(|| {
@@ -929,21 +938,29 @@ pub(crate) fn earlier(
     })
 }
 
-/// An unread message as the agent gets it. `asked` is the question that it closes.
+/// An unread message as the agent gets it. `asked` is the question that it closes, and
+/// `by` says who answered it, if that is known.
 pub(crate) fn news(
     paths: &Paths,
     project: ProjectId,
     message: &ChatMessage,
     asked: &[Part],
+    by: Option<&SettledBy>,
     shown: &mut Vec<Image>,
 ) -> String {
     let from = match (message.speaker, message.closes) {
-        (Speaker::User, Some(question)) => {
+        (Speaker::User | Speaker::Mcp, Some(question)) => {
             let title = question::title(asked);
-            format!("The user answers your question {}, {title}", question.0)
+            match by {
+                Some(by) => {
+                    let by = by.capitalized();
+                    format!("{by} answers your question {}, {title}", question.0)
+                }
+                None => format!("The answer to your question {}, {title}", question.0),
+            }
         }
         (Speaker::User, None) => "The user writes".into(),
-        (Speaker::Mcp, _) => "An agent that the user connected writes".into(),
+        (Speaker::Mcp, None) => "An agent that the user connected writes".into(),
         (Speaker::Event | Speaker::Planner, _) => "Event".into(),
     };
     format!("{from}:\n\n{}", whole(paths, project, message, shown))
@@ -1036,6 +1053,7 @@ mod tests {
     use choreographer_core::assignment::Outcome;
     use choreographer_core::fresh::{FAILED, FreshStart, NOTHING_TO_DO, STARTED};
     use choreographer_core::protocol::WorkerCall;
+    use choreographer_core::question::{Answer, QuestionId};
     use choreographer_core::usage::RunKind;
     use std::path::Path;
 
@@ -1096,6 +1114,34 @@ mod tests {
             let active = self.state.runs.get_mut(&job.context.owner).unwrap();
             active.handover = Some(text.into());
             self.state.end_handover(job, end, None).unwrap();
+        }
+    }
+
+    #[test]
+    fn the_planner_is_told_who_answered_its_question() {
+        let temp = tempfile::tempdir().unwrap();
+        let mut planner = Planner::new(temp.path());
+        planner.say(Speaker::User, "Hello");
+        let (project, store) = (planner.project, &mut planner.state.store);
+        let codex = By::Connected {
+            name: "Codex",
+            reason: "Faster",
+        };
+        let mut numbers = Vec::new();
+        for by in [By::User, codex] {
+            let parts = [Part::new("Which one?", &["left"])];
+            let id = QuestionId(store.ask_user(project, &parts).unwrap().id);
+            let answer = [Answer::option(1)];
+            store.answer_planner(project, id, &answer, by).unwrap();
+            numbers.push(id.0);
+        }
+        let told = planner.start().prompt;
+        for (who, number) in [
+            ("The user", numbers[0]),
+            ("The connected agent \"Codex\" (not the user)", numbers[1]),
+        ] {
+            let expected = format!("{who} answers your question {number}, Which one?:\n\nleft");
+            assert!(told.contains(&expected), "{told}");
         }
     }
 

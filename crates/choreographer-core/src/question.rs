@@ -1,5 +1,6 @@
 //! What an agent can ask, how it is answered, and how both are written for those who read them.
 
+use crate::settled::SettledBy;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
@@ -431,12 +432,14 @@ pub fn write_some(parts: &[Part], answers: &[Answer]) -> Result<String, String> 
     Ok(texts.join("\n\n"))
 }
 
-/// What the worker is told. `answer` comes from [`write`].
-pub fn reply(parts: &[Part], answer: &str) -> String {
+/// What the worker is told. `answer` comes from [`write`]. Leave out who answered only if the text
+/// around it says so.
+pub fn reply(parts: &[Part], answer: &str, by: Option<&SettledBy>) -> String {
+    let from = by.map_or_else(String::new, |by| format!(", from {by}"));
     match parts.len() {
-        1 if answer.starts_with("- ") => format!("The answer to your question:\n{answer}"),
-        1 => format!("The answer to your question: {answer}"),
-        _ => format!("The answers to your questions:\n\n{answer}"),
+        1 if answer.starts_with("- ") => format!("The answer to your question{from}:\n{answer}"),
+        1 => format!("The answer to your question{from}: {answer}"),
+        _ => format!("The answers to your questions{from}:\n\n{answer}"),
     }
 }
 

@@ -2854,6 +2854,8 @@ impl App {
                 self.ideas.draft_changed(idea, draft.edits);
                 self.ideas.fit(&self.plan);
             }
+            // Nothing shows the decisions of connected agents yet.
+            Event::SettledChanged { .. } => {}
             Event::ShuttingDown => self.connection = Connection::DaemonStopped,
         }
     }
@@ -3023,6 +3025,7 @@ impl App {
             | Reply::Since(_)
             | Reply::Files(_)
             | Reply::File(_)
+            | Reply::Settled(_)
             | Reply::Text { .. } => {}
         }
         Vec::new()
@@ -3158,6 +3161,7 @@ pub mod tests {
             planner_read: None,
             questions: Vec::new(),
             ideas: Vec::new(),
+            unread_settled: 0,
             planner_activity: None,
             planner_now: None,
             planner_text: String::new(),
@@ -3719,6 +3723,7 @@ pub mod tests {
             planner_read: None,
             questions: Vec::new(),
             ideas: Vec::new(),
+            unread_settled: 0,
             planner_activity: Some("> read_plan".into()),
             planner_now: None,
             planner_text: String::new(),
