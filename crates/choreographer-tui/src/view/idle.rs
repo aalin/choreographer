@@ -17,6 +17,8 @@ enum Why {
     NeedsUserFirst,
     /// Something can start, and the daemon will do it.
     Starts,
+    /// Everything that could start waits for the limit of a provider.
+    Limit,
     /// Something can start, but all projects together have no worker left.
     OtherProjects,
     /// These tasks need a decision of the user about those.
@@ -49,6 +51,7 @@ fn why(app: &App, project: &Project, queue: &Queue) -> Option<Why> {
             && !is_running(work)
     };
     let has_paused = app.assignments.iter().any(|work| work.pause.is_some());
+    let limit = |work: &Assignment| project.limit_of_work(work.id).is_some();
     let can_start = !queue.startable.is_empty() || app.assignments.iter().any(waits);
     let is_open = |now: &&TaskState| now.progress == Progress::Open;
     let mut open = app.plan.states.iter().filter(is_open);
@@ -60,6 +63,14 @@ fn why(app: &App, project: &Project, queue: &Queue) -> Option<Why> {
     }
     if project.problem.is_some() || !project.untrusted.is_empty() {
         return Some(Why::NeedsUserFirst);
+    }
+    let is_limited = queue
+        .startable
+        .iter()
+        .all(|task| project.limit_of_task(*task).is_some())
+        && app.assignments.iter().filter(|work| waits(work)).all(limit);
+    if can_start && is_limited {
+        return Some(Why::Limit);
     }
     if can_start {
         return Some(match project.all_busy {
@@ -182,6 +193,7 @@ pub fn nothing_runs(app: &App) -> String {
             "Nothing runs: everything waits for you."
         }
         Some(Why::OtherProjects) => "Nothing runs: other projects use all workers.",
+        Some(Why::Limit) => "Nothing runs: a usage limit is reached. Press R to try now.",
         Some(Why::Starts) => "Nothing runs yet. The next work waits for a free worker.",
         _ if app.assignments.iter().any(waits_for_merge) => {
             "Nothing runs yet. Approved work is merged next."
@@ -228,8 +240,8 @@ pub fn free_workers(app: &App) -> Option<(String, String)> {
         return None;
     }
     let reason = match why(app, project, &Queue::new(app.known()))? {
-        // It takes a moment, and is not worth a line.
-        Why::Starts => return None,
+        // It takes a moment, and is not worth a line. A limit has a place of its own.
+        Why::Starts | Why::Limit => return None,
         Why::Paused => "the project is paused. Press p to resume it".into(),
         Why::NeedsUserFirst => "new work waits for you, see NEEDS YOU".into(),
         Why::OtherProjects => "other projects use all other workers".into(),

@@ -22,6 +22,7 @@ pub mod project;
 pub mod protocol;
 pub mod question;
 pub mod queue;
+pub mod reached;
 pub mod report;
 pub mod scheduler;
 pub mod search;

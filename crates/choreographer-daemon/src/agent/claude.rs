@@ -5,7 +5,7 @@ mod results;
 pub use results::call;
 
 use super::calls::{Calls, Origin};
-use super::{Agent, AgentEvent, Launch, Role, describe};
+use super::{Agent, AgentEvent, Launch, Reached, Role, describe};
 use crate::tokens::PerModel;
 use crate::writing::Step;
 use crate::{Result, text};
@@ -23,6 +23,9 @@ const SERVER: &str = "choreographer";
 
 /// The type of events with a part of a message.
 pub const PIECE: &str = "stream_event";
+
+/// The limits that count for one model only. Others with an unknown name stop everything.
+const MODEL_LIMITS: [&str; 2] = ["seven_day_opus", "seven_day_sonnet"];
 
 pub const LOST_SESSION: &str = "No conversation found";
 
@@ -168,7 +171,10 @@ pub fn events(event: &Value, calls: &mut Calls) -> Vec<AgentEvent> {
             let tokens = session_tokens(&event["modelUsage"]);
             tokens.into_iter().chain([finished(event)]).collect()
         }
-        Some("rate_limit_event") => limits(&event["rate_limit_info"]).into_iter().collect(),
+        Some("rate_limit_event") => {
+            let info = &event["rate_limit_info"];
+            limits(info).into_iter().chain(reached(info)).collect()
+        }
         _ => Vec::new(),
     }
 }
@@ -297,6 +303,19 @@ fn limits(info: &Value) -> Option<AgentEvent> {
     (!limits.0.is_empty()).then_some(AgentEvent::Limits(limits))
 }
 
+/// Whether nothing more can be used. The windows that the event also names do not matter: it is
+/// about the one that decides.
+fn reached(info: &Value) -> Option<AgentEvent> {
+    if info["status"] != "rejected" || info["isUsingOverage"] == true {
+        return None;
+    }
+    let name = info["rateLimitType"].as_str();
+    Some(AgentEvent::LimitReached(Reached {
+        resets_at: info["resetsAt"].as_i64(),
+        is_for_model: name.is_some_and(|name| MODEL_LIMITS.contains(&name)),
+    }))
+}
+
 fn window(window: &Value) -> Window {
     let used = window["utilization"].as_f64();
     Window {
@@ -319,7 +338,13 @@ fn finished(event: &Value) -> AgentEvent {
     });
     let error = error.map(|error: String| text::target(&error));
     let denials = event["permission_denials"].as_array();
+    // Without a type, there is at least the status of the answer.
+    let is_refused = match event["api_error_type"].as_str() {
+        Some(kind) => kind == "rate_limit_error",
+        None => event["api_error_status"] == 429,
+    };
     AgentEvent::Finished {
+        is_refused: failed && is_refused,
         error,
         cost_usd: event["total_cost_usd"].as_f64(),
         denied: denials
@@ -478,6 +503,7 @@ mod tests {
         let events = read(&line).into_iter();
         let limits = events.flat_map(|event| match event {
             AgentEvent::Limits(limits) => limits.0,
+            AgentEvent::LimitReached(_) => Default::default(),
             other => panic!("{other:?}"),
         });
         limits
@@ -543,6 +569,7 @@ mod tests {
         let (error, cost_usd) = (None, Some(0.5));
         let finished = AgentEvent::Finished {
             error,
+            is_refused: false,
             cost_usd,
             denied,
         };
@@ -551,6 +578,50 @@ mod tests {
 
         let line = r#"{"type":"result","subtype":"error_max_budget_usd","is_error":true}"#;
         assert_eq!(shown(line), ["Turn failed: error_max_budget_usd"]);
+    }
+
+    #[test]
+    fn only_a_limit_that_stops_the_agent_is_reached() {
+        let reached = |info: Value| {
+            let line = json!({ "type": "rate_limit_event", "rate_limit_info": info });
+            read(&line.to_string())
+                .into_iter()
+                .find_map(|event| match event {
+                    AgentEvent::LimitReached(reached) => Some(reached),
+                    _ => None,
+                })
+        };
+        let mut info = json!({
+            "status": "rejected", "resetsAt": 1_798_694_400, "rateLimitType": "five_hour",
+            "overageStatus": "rejected", "isUsingOverage": false,
+        });
+        let limit = |resets_at, is_for_model| Reached {
+            resets_at,
+            is_for_model,
+        };
+        let reset = Some(1_798_694_400);
+        assert_eq!(reached(info.clone()), Some(limit(reset, false)));
+        info["rateLimitType"] = json!("seven_day_opus");
+        assert_eq!(reached(info.clone()), Some(limit(reset, true)));
+        info["isUsingOverage"] = json!(true);
+        assert_eq!(reached(info), None);
+        assert_eq!(reached(json!({ "status": "allowed_warning" })), None);
+        let unknown = reached(json!({ "status": "rejected" }));
+        assert_eq!(unknown, Some(limit(None, false)));
+
+        let is_refused = |kind: &str| {
+            let line = json!({ "type": "result", "is_error": true, "api_error_type": kind });
+            let events = read(&line.to_string());
+            matches!(
+                events[0],
+                AgentEvent::Finished {
+                    is_refused: true,
+                    ..
+                }
+            )
+        };
+        assert!(is_refused("rate_limit_error"));
+        assert!(!is_refused("overloaded_error"));
     }
 
     #[test]
@@ -643,6 +714,7 @@ mod tests {
         let events = read(output);
         let finished = AgentEvent::Finished {
             error: None,
+            is_refused: false,
             cost_usd: Some(0.5),
             denied: Vec::new(),
         };

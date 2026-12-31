@@ -66,6 +66,7 @@ A new kind of change to the plan is an `Edit` in the core's `graph.rs`, which al
 - **Database:** `store.rs` and `store/`. For a change of the schema, add an entry at the end of `MIGRATIONS`. Never change an existing one.
 - **Settings:** `GlobalConfig` and `ProjectConfig` in `config.rs`. What the TUI needs of them goes through `ClientSettings` in `protocol.rs`. README, "Settings", lists all of them.
 - **Tokens and steps of runs:** `tokens.rs`, `store/usage.rs` (each run), `context.rs` (what fills the context).
+- **Reached limits:** `limited.rs`, core's `reached.rs`.
 - **Turns for heavy commands:** `turns.rs`.
 
 ## Rules
@@ -102,7 +103,7 @@ cargo fmt --all
 - `bin/try-web FILE` follows steps in Chrome, with pictures. See `--help`. No pipe or heredoc.
 - Never touch the user's daemon or data: run `choreographer` only with a `CHOREOGRAPHER_HOME` of your own.
 - Create no other build directories.
-- Put temporary files into your own `mktemp -d`: sessions share `$TMPDIR`. Delete only there, by the full path that it printed, never through `$TMPDIR`: outside the sandbox, that is the user's directory.
+- Put temporary files into your own `mktemp -d`: sessions share `$TMPDIR`. Delete only there, by printed path, never through `$TMPDIR`: unsandboxed, that is the user's.
 
 ## Documents (search them)
 

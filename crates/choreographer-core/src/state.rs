@@ -3,7 +3,7 @@
 use crate::assignment::{self, Assignment, AssignmentState, Fit, Misfit, Pause, is_with_planner};
 use crate::graph::{Author, Progress, Readiness, Task, TaskId, on_hold};
 use crate::known::Known;
-use crate::project::ProjectState;
+use crate::project::{Project, ProjectState};
 use crate::protocol::TaskState;
 use crate::queue::Queue;
 use crate::usage::{Cost, RunKind};
@@ -31,6 +31,8 @@ pub enum State {
     Paused,
     /// The project has a problem, or commands that the user has not allowed.
     CannotStart,
+    /// The provider reported that a limit is reached. The text says until when.
+    LimitReached(String),
     Working,
     /// It only reads until the user has approved its approach.
     PreparesApproach,
@@ -41,6 +43,8 @@ pub enum State {
     /// A check fails on its finished work itself.
     FixesCheck,
     WaitsForReviewer,
+    /// The same as [`Self::LimitReached`] for finished work.
+    ReviewLimitReached(String),
     AgentReviews,
     AsksPlanner,
     NeedsAnswer,
@@ -85,6 +89,8 @@ impl State {
             | Self::WaitsForWorker
             | Self::Paused
             | Self::CannotStart
+            | Self::LimitReached(_)
+            | Self::ReviewLimitReached(_)
             | Self::WaitsForReviewer
             | Self::WaitsForMerge => "\u{25cb}",
             Self::Done => "\u{2713}",
@@ -107,6 +113,9 @@ impl State {
         let name = match self {
             Self::OnHold(reason) => return vec![Words::Text(on_hold(reason))],
             Self::WorkPaused(pause) => return vec![Words::Text(paused(pause))],
+            Self::LimitReached(limit) | Self::ReviewLimitReached(limit) => {
+                return vec![Words::Text(limit.clone())];
+            }
             Self::WorkPausing => "pausing",
             Self::BehindHold(tasks) => {
                 let are = if tasks.len() == 1 { "is" } else { "are" };
@@ -186,7 +195,7 @@ pub fn of_task(known: Known<'_>, queue: &Queue, task: &Task, state: &TaskState) 
         // right after a worker was chosen have we not heard of it, and then it is in the queue.
         (Progress::Assigned, _) => known
             .work_on(state.task)
-            .map_or_else(|| waiting(known), |work| of_work(known, work)),
+            .map_or_else(|| waiting(known, None), |work| of_work(known, work)),
         // This work was announced at the latest when it started, so it is always known. If it were
         // not, then this much would be true.
         (Progress::Finished, _) => known
@@ -216,16 +225,29 @@ pub fn of_task(known: Known<'_>, queue: &Queue, task: &Task, state: &TaskState) 
         (Progress::Open, Readiness::NeedsSpecification) => {
             let is_planning = known.project.is_some_and(|p| p.planning);
             let mut together = known.plan.graph.together(task.id).into_iter();
-            if is_planning && together.any(|task| queue.wanted.contains(&task.id)) {
-                State::PlannerPrepares
-            } else {
-                State::NeedsInstructions
+            if !together.any(|task| queue.wanted.contains(&task.id)) {
+                return State::NeedsInstructions;
+            }
+            let limit = known.project.and_then(Project::limit_of_planner);
+            match limit.filter(|_| !is_planning && !is_paused(known)) {
+                _ if is_planning => State::PlannerPrepares,
+                Some(limit) => State::LimitReached(limit.into()),
+                None => State::NeedsInstructions,
             }
         }
         (Progress::Open, Readiness::Ready | Readiness::Taken) => state
             .held_back_by
             .or_else(|| queue.comes_after(known, task))
-            .map_or_else(|| waiting(known), State::HeldBack),
+            .map_or_else(
+                || {
+                    let mut tasks = known.plan.graph.together(task.id).into_iter();
+                    let limit = |project: &'_ Project| {
+                        tasks.find_map(|task| project.limit_of_task(task.id).map(str::to_owned))
+                    };
+                    waiting(known, known.project.and_then(limit))
+                },
+                State::HeldBack,
+            ),
     }
 }
 
@@ -236,8 +258,11 @@ pub fn of_work(known: Known<'_>, work: &Assignment) -> State {
             false => State::WorkPaused(pause.clone()),
         };
     }
+    let limit = known
+        .project
+        .and_then(|project| project.limit_of_work(work.id));
     match work.state {
-        AssignmentState::Queued => waiting(known),
+        AssignmentState::Queued => waiting(known, limit.map(str::to_owned)),
         AssignmentState::Running if work.is_before_approval() => State::PreparesApproach,
         AssignmentState::Running => match &*work.fit {
             Fit::Misfit(Misfit::Conflicts(_)) => State::ResolvesConflicts,
@@ -249,7 +274,10 @@ pub fn of_work(known: Known<'_>, work: &Assignment) -> State {
         AssignmentState::NeedsInput if work.waiting_approach().is_some() => State::NeedsApproval,
         AssignmentState::NeedsInput => State::NeedsAnswer,
         AssignmentState::Reviewing if is_running(work, RunKind::Review) => State::AgentReviews,
-        AssignmentState::Reviewing => State::WaitsForReviewer,
+        AssignmentState::Reviewing => match limit.filter(|_| !is_paused(known)) {
+            Some(limit) => State::ReviewLimitReached(limit.into()),
+            None => State::WaitsForReviewer,
+        },
         AssignmentState::InReview => State::NeedsReview,
         AssignmentState::Approved if is_running(work, RunKind::Merge) => State::Merging,
         AssignmentState::Approved => State::WaitsForMerge,
@@ -259,13 +287,21 @@ pub fn of_work(known: Known<'_>, work: &Assignment) -> State {
     }
 }
 
-/// Why work that could start has not started.
-fn waiting(known: Known<'_>) -> State {
+/// Whether the whole project is paused.
+fn is_paused(known: Known<'_>) -> bool {
     let project = known.project;
-    if project.is_some_and(|p| matches!(p.state, ProjectState::Paused | ProjectState::Stopped)) {
+    project.is_some_and(|p| matches!(p.state, ProjectState::Paused | ProjectState::Stopped))
+}
+
+/// Why work that could start has not started. `limit` is what it waits for if a limit is reached.
+fn waiting(known: Known<'_>, limit: Option<String>) -> State {
+    let project = known.project;
+    if is_paused(known) {
         State::Paused
     } else if project.is_some_and(|p| p.problem.is_some() || !p.untrusted.is_empty()) {
         State::CannotStart
+    } else if let Some(limit) = limit {
+        State::LimitReached(limit)
     } else {
         State::WaitsForWorker
     }

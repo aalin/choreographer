@@ -176,6 +176,16 @@ fn now(app: &App, width: usize, lines: usize, note: usize) -> Labelled {
                 works: true,
             });
         }
+        let limits = app.project.iter().filter(|_| app.waits_for_limit());
+        let limits = limits.flat_map(|project| &project.held_by_limits);
+        items.extend(limits.map(|held| Item {
+            text: held.text.clone(),
+            model: None,
+            color: theme::WAITING,
+            target: Some(Target::Key(KeyCode::Char('R').into())),
+            is_open: false,
+            works: false,
+        }));
     }
     let reason = if is_connected {
         idle::nothing_runs(app)
@@ -306,6 +316,13 @@ fn draw_row(frame: &mut Frame<'_>, app: &App, row: &Labelled, label: Style, area
     for place in &row.packed.items {
         let item = &row.items[place.index];
         let button = match (kind, item.target) {
+            (Row::Now, Some(Target::Key(_))) => {
+                let mut line = style::action("R", "try now");
+                let room = place.width.saturating_sub(style::width(&line).into());
+                let text = cut(&format!("\u{25cb} {} ", item.text), room);
+                line.insert(0, text.fg(item.color));
+                line
+            }
             (Row::Now, _) => {
                 let text = cut(&item.text, place.width);
                 let (symbol, rest) = text.split_at(text.chars().next().map_or(0, char::len_utf8));

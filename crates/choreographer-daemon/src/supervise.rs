@@ -1,6 +1,6 @@
 //! Running an agent for one turn, whoever it works for.
 
-use crate::agent::{Agent, AgentEvent, Launch, Reader, Role, is_piece, own_line};
+use crate::agent::{Agent, AgentEvent, Launch, Reached, Reader, Role, is_piece, own_line};
 use crate::changed::Watch;
 use crate::config::{ProjectConfig, Provider};
 use crate::images::Attached;
@@ -154,6 +154,8 @@ pub struct Context {
 struct Turn {
     finished: bool,
     error: Option<String>,
+    /// It failed because a usage limit is reached.
+    at_limit: bool,
 }
 
 impl Server {
@@ -268,6 +270,7 @@ impl Server {
             command.env(turns::command::ENV_FILE, &access.script);
         }
         let mut counted = Counted::default();
+        let mut reached = None;
         let status = self.supervise(context, command, prompt, OUTPUT, |line| {
             if !has_agent {
                 has_agent = true;
@@ -297,12 +300,24 @@ impl Server {
                             turn = Turn::default();
                         }
                     }
+                    AgentEvent::LimitReached(limit) => {
+                        reached = Some(limit);
+                        // The limit of one model can be that of a subagent, while this agent goes
+                        // on with another one.
+                        if !limit.is_for_model {
+                            self.keep_limit(agent, limit);
+                        }
+                    }
                     AgentEvent::Finished {
-                        error, cost_usd, ..
+                        error,
+                        is_refused,
+                        cost_usd,
+                        ..
                     } => {
                         turn = Turn {
                             finished: true,
                             error,
+                            at_limit: is_refused && self.is_at_limit(agent, reached),
                         };
                         // A total that only grows. A smaller one means that the agent does not
                         // know it.
@@ -343,6 +358,7 @@ impl Server {
             return Ok(RunEnd::Crashed);
         }
         Ok(match &turn.error {
+            Some(_) if turn.at_limit => RunEnd::LimitReached,
             Some(error) => RunEnd::Failed(agent.explain(error.clone())),
             None if turn.finished => RunEnd::Incomplete,
             // Shells and agents report a signal as 128 plus its number.
@@ -351,6 +367,22 @@ impl Server {
                 errors.unwrap_or_else(|| format!("The agent ended without a result ({status})")),
             ),
         })
+    }
+
+    fn keep_limit(&self, agent: &Agent, limit: Reached) {
+        if let Err(error) = self.state().limit_reached(agent, limit) {
+            warn!(%error, "could not store that a limit is reached");
+        }
+    }
+
+    /// Whether the provider refused a request because a limit is reached, and not only because
+    /// there were too many at once. `reached` is what it reported in this run.
+    fn is_at_limit(&self, agent: &Agent, reached: Option<Reached>) -> bool {
+        if let Some(limit) = reached {
+            self.keep_limit(agent, limit);
+            return true;
+        }
+        matches!(self.state().limit_on(agent), Ok(Some(_)))
     }
 
     /// `PATH` with the programs in front that wait for a turn.

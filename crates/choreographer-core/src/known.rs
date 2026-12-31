@@ -109,6 +109,7 @@ pub mod tests {
             planner_session: None,
             usage: ProjectUsage::default(),
             problem: None,
+            held_by_limits: Vec::new(),
             mistakes: Vec::new(),
             untrusted: Vec::new(),
             ready_for_main: None,

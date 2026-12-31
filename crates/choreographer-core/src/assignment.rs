@@ -594,6 +594,8 @@ pub enum RunEnd {
     Incomplete,
     /// We stopped the run, for example because the project was stopped.
     Interrupted,
+    /// The provider reported that a usage limit is reached. The work goes on after the reset.
+    LimitReached,
     /// The agent or the daemon died.
     Crashed,
     Failed(String),
@@ -709,7 +711,7 @@ pub fn after_run(end: RunEnd, past: Past) -> Next {
         RunEnd::ChangesRequested(comment) => queued(&changes(&comment)),
         RunEnd::Asked | RunEnd::ApproachSubmitted => state(AssignmentState::NeedsInput),
         RunEnd::Cancelled => state(AssignmentState::Cancelled),
-        RunEnd::Interrupted => queued(CONTINUE),
+        RunEnd::Interrupted | RunEnd::LimitReached => queued(CONTINUE),
         RunEnd::Incomplete if !reminded => queued(match is_before_approval {
             true => APPROACH_REMINDER,
             false => REMINDER,
@@ -731,7 +733,7 @@ pub fn after_merge(end: RunEnd, past: Past) -> Next {
         problem,
     };
     match end {
-        RunEnd::Interrupted => state(AssignmentState::Approved, None),
+        RunEnd::Interrupted | RunEnd::LimitReached => state(AssignmentState::Approved, None),
         RunEnd::Crashed if crashes + 1 < MAX_CRASHES => state(AssignmentState::Approved, None),
         RunEnd::Crashed => {
             let problem = format!("Merging was cut off {MAX_CRASHES} times");
@@ -756,7 +758,7 @@ pub fn after_review(end: RunEnd, past: Past) -> Next {
     };
     match end {
         RunEnd::Crashed if crashes + 1 >= MAX_CRASHES => undecided("the review crashed too often"),
-        RunEnd::Interrupted | RunEnd::Crashed => Next {
+        RunEnd::Interrupted | RunEnd::LimitReached | RunEnd::Crashed => Next {
             state: AssignmentState::Reviewing,
             prompt: None,
             problem: None,
@@ -769,7 +771,7 @@ pub fn after_review(end: RunEnd, past: Past) -> Next {
 
 /// The same for a run in which an agent compares adapted work with what the user approved. It
 /// replaces a decision of the user, so everything but a clear yes leads to the user. Only a run
-/// that we stopped ourselves starts again.
+/// that we stopped ourselves, or that reached a limit, starts again.
 pub fn after_comparison(end: RunEnd, past: Past) -> Next {
     let undecided = |problem: String| Next {
         state: AssignmentState::InReview,
@@ -777,7 +779,7 @@ pub fn after_comparison(end: RunEnd, past: Past) -> Next {
         problem: Some(problem),
     };
     match end {
-        RunEnd::Interrupted => after_review(end, past),
+        RunEnd::Interrupted | RunEnd::LimitReached => after_review(end, past),
         RunEnd::Accepted | RunEnd::Adapted(_) | RunEnd::Cancelled => after_run(end, past),
         RunEnd::ChangesRequested(comment) => undecided(format!(
             "An agent compared both versions and leaves the decision to you: {comment}"

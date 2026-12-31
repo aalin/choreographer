@@ -27,7 +27,7 @@ use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
 
 /// Increase this whenever a message changes in a way that older programs cannot read.
-pub const PROTOCOL: u32 = 36;
+pub const PROTOCOL: u32 = 37;
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Hello {
@@ -189,6 +189,11 @@ pub enum Command {
     /// Let the planner write notes and go on with them in a new session, after its current turn if it
     /// has one. This fails if there is nothing to do, or if the planner cannot work now.
     StartFresh {
+        path: PathBuf,
+    },
+    /// Start what waits for the limit of a provider now, in all projects, because the limit can be
+    /// lifted earlier. If it is still reached, the work waits again.
+    TryNow {
         path: PathBuf,
     },
     /// Ask the planner to propose a task that writes instructions for agents. This ends the hint

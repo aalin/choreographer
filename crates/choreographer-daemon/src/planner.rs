@@ -19,7 +19,7 @@ use choreographer_core::assignment::{AssignmentId, RunEnd};
 use choreographer_core::graph::{Author, Edit, Graph, Progress, TaskId};
 use choreographer_core::image::Image;
 use choreographer_core::model::Offered;
-use choreographer_core::project::{Intent, ProjectId};
+use choreographer_core::project::{Intent, Project, ProjectId};
 use choreographer_core::protocol::{
     ChatMessage, Event, Plan, PlanCall, Speaker, TalkCall, TaskState,
 };
@@ -172,6 +172,7 @@ impl State {
                 || self.runs.contains_key(&owner)
                 || !view.state.may_start_runs()
                 || view.problem.is_some()
+                || view.limit_of_planner().is_some()
             {
                 continue;
             }
@@ -180,12 +181,7 @@ impl State {
             }
             let unread = self.store.unread(id)?;
             let wanted = self.wanted_specifications(id, view.max_workers)?;
-            let mut asked = Vec::new();
-            for task in &wanted {
-                if !self.store.specification_requested(*task)? {
-                    asked.push(*task);
-                }
-            }
+            let asked = self.not_asked(&wanted)?;
             if unread.is_empty() && asked.is_empty() {
                 continue;
             }
@@ -195,6 +191,30 @@ impl State {
             return self.prepare_turn(paths, project, session, &wanted, &asked);
         }
         Ok(None)
+    }
+
+    /// Those that the planner was not asked to specify yet.
+    fn not_asked(&self, wanted: &[TaskId]) -> Result<Vec<TaskId>> {
+        let mut asked = Vec::new();
+        for task in wanted {
+            if !self.store.specification_requested(*task)? {
+                asked.push(*task);
+            }
+        }
+        Ok(asked)
+    }
+
+    /// Whether there is a reason for a turn of the planner, if nothing keeps it from starting.
+    pub(crate) fn planner_has_work(&self, id: ProjectId, workers: usize) -> Result<bool> {
+        let planner = self.store.planner(id)?;
+        if planner.is_none_or(|planner| planner.stuck) {
+            return Ok(false);
+        }
+        if self.fresh_starts.contains(&id) || !self.store.unread(id)?.is_empty() {
+            return Ok(true);
+        }
+        let wanted = self.wanted_specifications(id, workers)?;
+        Ok(!self.not_asked(&wanted)?.is_empty())
     }
 
     pub(crate) fn prepare_turn(
@@ -317,7 +337,11 @@ impl State {
     fn start_handover(&mut self, job: &PlannerJob, end: &RunEnd) -> Result<Option<PlannerJob>> {
         let id = job.context.project;
         let project = self.store.project(id)?;
-        if *end != RunEnd::Incomplete || self.closing || project.intent == Intent::Stop {
+        if *end != RunEnd::Incomplete
+            || self.closing
+            || project.intent == Intent::Stop
+            || self.limit_on(&job.context.agent)?.is_some()
+        {
             return Ok(None);
         }
         let Some(planner) = self.store.planner(id)? else {
@@ -411,7 +435,10 @@ impl State {
         }
         self.store
             .end_handover(run, project, end, handover.as_deref(), cost)?;
-        self.fresh_start_ended(project, handover.is_some())?;
+        // At a limit, the user's wish stays, and the handover follows after the reset.
+        if *end != RunEnd::LimitReached {
+            self.fresh_start_ended(project, handover.is_some())?;
+        }
         self.announce(project)
     }
 
@@ -421,11 +448,12 @@ impl State {
         Ok(scheduler::wanted(&graph, &work, workers))
     }
 
-    /// The first task that a worker can take.
-    pub(crate) fn ready_task(&self, project: ProjectId) -> Result<Option<TaskId>> {
-        let (_, graph) = self.store.graph(project)?;
-        let work = self.store.work_states(project)?;
-        Ok(scheduler::startable(&graph, &work).first().copied())
+    /// The first task that a worker can take and that does not wait for a limit.
+    pub(crate) fn ready_task(&self, view: &Project) -> Result<Option<TaskId>> {
+        let (_, graph) = self.store.graph(view.id)?;
+        let work = self.store.work_states(view.id)?;
+        let mut tasks = scheduler::startable(&graph, &work).into_iter();
+        Ok(tasks.find(|task| view.limit_of_task(*task).is_none()))
     }
 
     /// Records the end of a turn. Returns the handover if it has to follow.
@@ -465,8 +493,11 @@ impl State {
             warn!(%error, project = project.0, "could not start the handover of the planner");
             None
         });
-        // After a crash, the planner is tried again, and a fresh start follows before that.
-        if handover.is_none() && (*end != RunEnd::Crashed || ended.stuck) {
+        // After a crash or a limit, the planner is tried again, and a fresh start follows before
+        // that.
+        let is_tried_again =
+            *end == RunEnd::Crashed || self.limit_on(&job.context.agent)?.is_some();
+        if handover.is_none() && (!is_tried_again || ended.stuck) {
             self.fresh_start_ended(project, false)?;
         }
         self.announce(project)?;

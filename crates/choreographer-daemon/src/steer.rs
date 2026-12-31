@@ -170,6 +170,8 @@ impl State {
             if work.shown.state == AssignmentState::Queued
                 && work.shown.pause.is_none()
                 && project.intent != Intent::Stop
+                // Otherwise it goes on after the reset, like all other work.
+                && !self.waits_for_limit(&work)?
             {
                 return self.job(paths, project, work, Some(slot)).map(Some);
             }

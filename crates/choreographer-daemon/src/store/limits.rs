@@ -4,6 +4,7 @@ use super::{Store, now};
 use crate::Result;
 use crate::config::Provider;
 use choreographer_core::limits::Limits;
+use choreographer_core::reached::Waits;
 use rusqlite::{OptionalExtension, params};
 
 impl Store {
@@ -27,6 +28,23 @@ impl Store {
         let sql = "INSERT OR REPLACE INTO limits (provider, report) VALUES (?1, ?2)";
         self.db.execute(sql, params![provider.as_str(), json])?;
         Ok(Some(limits))
+    }
+
+    /// The reached limits of a provider, also those that have reset since.
+    pub fn limit_waits(&self, provider: Provider) -> Result<Waits> {
+        let sql = "SELECT waits FROM limit_waits WHERE provider = ?1";
+        let row = (self.db).query_row(sql, [provider.as_str()], |row| row.get::<_, String>(0));
+        let waits = row.optional()?;
+        Ok(waits
+            .and_then(|waits| serde_json::from_str(&waits).ok())
+            .unwrap_or_default())
+    }
+
+    pub fn set_limit_waits(&mut self, provider: Provider, waits: &Waits) -> Result<()> {
+        let json = serde_json::to_string(waits).expect("waits are valid JSON");
+        let sql = "INSERT OR REPLACE INTO limit_waits (provider, waits) VALUES (?1, ?2)";
+        self.db.execute(sql, params![provider.as_str(), json])?;
+        Ok(())
     }
 }
 

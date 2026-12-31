@@ -245,6 +245,10 @@ fn states() -> Vec<(State, &'static str)> {
             State::CannotStart,
             "a problem or commands of the project need you first",
         ),
+        (
+            State::LimitReached("Claude limit reached, continues at 00:20".into()),
+            "it goes on by itself then. R tries it now",
+        ),
         (State::Done, "merged, or finished without changes"),
         (State::Cancelled, "you or the planner stopped it"),
     ]
@@ -340,6 +344,11 @@ const KEYS: [(&str, &[(&str, &str)]); 14] = [
             (
                 "q",
                 "leave: running work finishes in the background. It asks first if text is unsent",
+            ),
+            (
+                "R",
+                "while a usage limit is reached and work waits for it: try now, because the limit can \
+                 be lifted earlier. If it is still reached, the work waits again",
             ),
             ("S", "stop all work and leave"),
             (

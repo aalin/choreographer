@@ -407,6 +407,13 @@ const MIGRATIONS: &[&str] = &[
 ",
     include_str!("store/steer.sql"),
     include_str!("store/seen.sql"),
+    "
+    -- Until when nothing starts with a provider, because a usage limit is reached, as JSON.
+    CREATE TABLE limit_waits (
+        provider TEXT PRIMARY KEY,
+        waits TEXT NOT NULL
+    ) STRICT;
+",
 ];
 
 const ALREADY_ANSWERED: &str = "this question was already answered";
@@ -880,7 +887,7 @@ impl Store {
                 // An interruption says nothing about whether the worker is stable.
                 match end {
                     RunEnd::Crashed => crashes + 1,
-                    RunEnd::Interrupted => crashes,
+                    RunEnd::Interrupted | RunEnd::LimitReached => crashes,
                     _ => 0,
                 },
                 by_worker,
@@ -890,7 +897,10 @@ impl Store {
                 // Only a turn that ended normally has certainly reached the session.
                 matches!(
                     end,
-                    RunEnd::Crashed | RunEnd::Interrupted | RunEnd::Failed(_)
+                    RunEnd::Crashed
+                        | RunEnd::Interrupted
+                        | RunEnd::LimitReached
+                        | RunEnd::Failed(_)
                 ),
             ],
         )?;

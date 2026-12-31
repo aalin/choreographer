@@ -317,6 +317,10 @@ impl State {
             };
             let project = self.store.project(id)?;
             let view = self.view(&project)?;
+            // All ideas have the same agent.
+            if view.limit_of_idea(idea).is_some() {
+                continue;
+            }
             if view.state.may_start_runs() && view.problem.is_none() {
                 return self.prepare_idea_turn(paths, project, idea).map(Some);
             }

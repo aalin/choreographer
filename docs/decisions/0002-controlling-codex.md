@@ -80,6 +80,7 @@ Turns:
 - **Changed files have no diff.** `file_change` has only paths and whether a file was added, changed or deleted. The daemon compares the files itself and shows a diff. Commands have their output and exit code, but not when they began, so the times are ours.
 - **The size of the context is not reported.** Only `turn.completed` has `usage`, and none of its fields is the size after the last step. A planner that uses Codex therefore keeps its session.
 - **`usage` covers the whole session**, also after `resume`. This and the next sentences come from the source code of 0.180.0 and the main branch in December 2026, not from an experiment. `input_tokens` includes `cached_input_tokens` and `cache_write_input_tokens`, and `output_tokens` includes `reasoning_output_tokens`. `turn.failed` has no `usage`, so its tokens are in the sum of the next turn. If Codex shortens the context, it can start to count from zero during a turn. Then the turn reports the sum before that and what followed, so the next run can get some tokens twice.
+- **A reached usage limit has no structured form that we know of.** `turn.failed` only has a `message`, so such a run fails like any other. We have not seen a real one.
 - **There is no cost**, only tokens. `cost_usd` in `[limits]` has no effect, and the usage of these runs is shown as unknown.
 
 ## Not tested

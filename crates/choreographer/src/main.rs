@@ -330,6 +330,9 @@ fn print_project(project: &Project) {
     if let Some(problem) = &project.problem {
         println!("  {problem}");
     }
+    for held in &project.held_by_limits {
+        println!("  {}", held.text);
+    }
     for mistake in &project.mistakes {
         println!("  {mistake}");
     }

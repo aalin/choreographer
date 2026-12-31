@@ -81,12 +81,16 @@ export function Write({ project, outbox, field, page, isCurrent, onSend }: Props
 }
 
 /** Why the planner does not answer now. The daemon keeps the messages for it. */
-function waitingFor({ state, planning, problem }: Project): string {
+function waitingFor({ state, planning, problem, held_by_limits }: Project): string {
   if (state === "paused") {
     const until = "The project is paused.";
     return planning
       ? `${until} The planner still ends its turn, and answers new messages when the project goes on.`
       : `${until} You can write, and the planner answers when the project goes on.`;
   }
-  return problem && !planning ? `The planner cannot answer because of a problem: ${problem}` : "";
+  if (planning) return "";
+  if (problem) return `The planner cannot answer because of a problem: ${problem}`;
+  // A project that the page has kept from an older version does not have it.
+  const limit = held_by_limits?.find(({ planner }) => planner);
+  return limit ? `${limit.text}.` : "";
 }

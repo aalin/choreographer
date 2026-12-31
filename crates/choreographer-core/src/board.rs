@@ -84,7 +84,8 @@ impl Column {
             | State::PlannerPrepares
             | State::WaitsForWorker
             | State::Paused
-            | State::CannotStart => Self::Next,
+            | State::CannotStart
+            | State::LimitReached(_) => Self::Next,
             State::Working
             | State::PreparesApproach
             | State::ResolvesConflicts
@@ -92,6 +93,7 @@ impl Column {
             | State::FixesCheck
             | State::AgentReviews
             | State::WaitsForReviewer
+            | State::ReviewLimitReached(_)
             | State::AsksPlanner
             | State::WaitsForMerge
             | State::Merging => Self::Working,
@@ -323,6 +325,8 @@ mod tests {
             (State::WaitsForWorker, Some(Next)),
             (State::Paused, Some(Next)),
             (State::CannotStart, Some(Next)),
+            (State::LimitReached(String::new()), Some(Next)),
+            (State::ReviewLimitReached(String::new()), Some(Working)),
             (State::Working, Some(Working)),
             (State::ResolvesConflicts, Some(Working)),
             (State::FixesChecksAfterMerge, Some(Working)),

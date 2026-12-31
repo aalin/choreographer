@@ -3,6 +3,7 @@
 use crate::assignment::AssignmentId;
 use crate::fresh::PlannerSession;
 use crate::graph::TaskId;
+use crate::reached::Held;
 use crate::theme::ThemeSetting;
 use crate::usage::ProjectUsage;
 use serde::{Deserialize, Serialize};
@@ -116,6 +117,10 @@ pub struct Project {
     pub usage: ProjectUsage,
     /// Why new work cannot start, such as too little disk space.
     pub problem: Option<String>,
+    /// What does not start until the limit of a provider resets. It goes on by itself, so it is no
+    /// problem.
+    #[serde(default)]
+    pub held_by_limits: Vec<Held>,
     /// What is wrong in the settings files. Work goes on with the last valid settings.
     pub mistakes: Vec<String>,
     /// Commands from `choreographer.toml` that the user has not agreed to run.
