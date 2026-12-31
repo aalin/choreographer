@@ -51,7 +51,7 @@ If the directory cannot be opened, the screen says why and shows the commands th
 - A review that you open gets the whole width: the tasks and the conversation slide away, and come back as they were when you leave it. `z`, or the button **z show panes**, brings them back during the review, and **z whole width** hides them again. `<`, `>`, `1`, `3` and `tab` bring back one side only, and so does `m` with the conversation. While you only move through the list with the arrows, a review appears beside it. In a terminal with less than 60 columns, nothing changes.
 - `f`, or the button **f files** above the changes of a review, lists the changed files with the number of added and removed lines, and of your comments. Below each file are the functions, methods and types with changed lines: `+` was added, `~` changed and `-` removed. The arrows, the wheel and `page up/down` move, `enter` or a click jumps to the first changed line, and `esc` goes back to where you were. The languages are Rust, Ruby, Python, JavaScript and TypeScript, also with JSX. Something that was moved or renamed is listed as removed and added, because nothing is guessed. Changes outside of functions and types, such as imports, only count for the file. The line above the changes names the file and the function of the cursor. **Changes so far** has the same list, with files only.
 
-  ![Finished work with the title Review, its changed file and the buttons Approve and Request changes](docs/review.png)
+  ![Finished work with the title Review, its summary, its changed files and the buttons Approve, Request changes and Reject](docs/review.png)
 
   *Press `a` to approve the finished work, `r` to request changes, or `x` to reject it.*
 - `x`, or the button **x Reject**, rejects finished work, from the review and from the other views of the task. A box asks why, and you can leave it empty. Your comments are not sent, and the branch of the work is kept. The task is then on hold with your reason, so that nothing starts until you release it with `H`. If one worker did several tasks together, all of them are on hold.
@@ -571,3 +571,5 @@ bin/try-web --scheme both steps.txt
 ```
 
 `bin/try-web --help` lists all steps. They are only data, so none of them can run code or open another address. It needs Node.js and Chrome, and leaves nothing behind except the pictures, also if you interrupt it.
+
+`bin/screenshots` makes the pictures of the TUI in this file again: `docs/board.png`, `question.png`, `approach.png` and `review.png`. It draws the sample of `bin/try-tui` without a window, in the default theme and the font **Iosevka Term Curly Slab**, and your own settings do not matter. It needs [VHS](https://github.com/charmbracelet/vhs) 2 with `ttyd` and `ffmpeg`, Google Chrome and this font, and says how to install what is missing. If a picture fails, the old one stays. Look at the new pictures before you commit them. `bin/check` and CI never run it.

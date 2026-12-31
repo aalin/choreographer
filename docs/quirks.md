@@ -144,6 +144,15 @@ What `bin/try-web` found with Chrome 159 on macOS:
 - **Our worker never runs on `localhost`**, see `worker.ts`, so the copy for a computer that cannot be reached is not there.
 - **A command in `sandbox.excludedCommands` of Claude Code stays in the sandbox if it has a heredoc, a redirection to a file, `cd`, or a pipe to a command that is not listed.** So give `bin/try-web` a file with steps, and nothing around it.
 
+## VHS
+
+What `bin/screenshots` found with VHS 2.0.1:
+
+- **It shows a missing font as another one**, without an error, so the script looks for the font first.
+- **It leaves a narrow border around the cells**, also with `Set Padding 0`. The script gives it the background of the theme.
+- **It adds a dashed line below links**, because the TUI sends them as hyperlinks of the terminal.
+- **`Set LineHeight 1` is already the full height of the font.** A larger value adds to it.
+
 ## Tests
 
 - **`write` in the script of a fake planner streams a message** word by word, and `begin_text` and `piece` send single pieces.

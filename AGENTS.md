@@ -74,7 +74,7 @@ A new kind of change to the plan is an `Edit` in the core's `graph.rs`, which al
 - **Raise `PROTOCOL` in `protocol.rs` by one** if older programs cannot read a changed message, and say in the summary that the daemon must be restarted. Git sees no conflict if two changes raise it, so compare it when adapting.
 - **Colors are constants in `theme.rs`**, named by what they mean. Only `theme/` mentions others. Add new ones to `theme/palette.rs`, and their backgrounds to `theme/readable.rs`.
 - **What looks like a button must react, and every action has a key.** The hints, `view/help.rs` and the README change with it.
-- **Texts for the user are plain and short**, with the same words everywhere. Take the names of states from the core's `state.rs`.
+- **Texts for the user are plain and short**, with the same words. Take the names of states from the core's `state.rs`.
 - **Start programs only with `choreographer_client::start`**, also in tests. Clippy rejects other ways, and `start.rs` says why.
 - **The core does no I/O**, and only the daemon opens the database.
 - **Texts of agents and commands can contain anything.** Clean them with `text.rs` in the daemon before they reach a client.
@@ -82,9 +82,9 @@ A new kind of change to the plan is an `Edit` in the core's `graph.rs`, which al
 
 ## Tests
 
-Write few, focused tests, and run only yours, once. Choreographer runs `bin/check` when you hand in.
+Write few, focused tests, and run only yours, once. `bin/check` runs when you hand in.
 
-`-q` and `tail` keep the output short. Always add `-p choreographer`, so that Cargo reuses builds:
+`-q` and `tail` keep the output short. Always add `-p choreographer`, so Cargo reuses builds:
 
 ```sh
 # one unit test, by a part of its name
@@ -97,13 +97,13 @@ cargo fmt --all
 ```
 
 - The binary `choreographer` has no library: use `--bins` instead of `--lib` for `mcp.rs`.
-- Integration tests are in `crates/choreographer/tests`: `daemon.rs`, `workers.rs` (from a task to a commit) and `turns.rs`. Scripted agents: `support/`. Claude Code's sandbox allows no sockets, so these and the server tests of `choreographer-web` fail.
+- Integration tests: `daemon.rs`, `workers.rs` (from a task to a commit) and `turns.rs` in `crates/choreographer/tests`. Scripted agents: `support/`. They and the server tests of `choreographer-web` need sockets, which Claude Code's sandbox forbids.
 - For tests of the TUI, `app::tests` creates states (`opened`, `working`, `press`), and `view::tests` draws and clicks (`sized`, `click`).
-- `bin/try-tui` shows the TUI with sample data. Only if the result is visible.
-- `bin/try-web FILE` follows steps in Chrome, with pictures. See `--help`. No pipe or heredoc.
+- `bin/try-tui` shows the TUI with sample data. Only if the result is visible. `bin/screenshots` makes the README's pictures. Only if your task asks.
+- `bin/try-web FILE` follows steps in Chrome. See `--help`. No pipe or heredoc.
 - Never touch the user's daemon or data: run `choreographer` only with a `CHOREOGRAPHER_HOME` of your own.
 - No other build directories.
-- Put temporary files into your own `mktemp -d`: sessions share `$TMPDIR`. Delete only there, by printed path, never through `$TMPDIR`: unsandboxed, that is the user's.
+- Put temporary files into your own `mktemp -d`. Delete only there, by printed path, never through `$TMPDIR`: unsandboxed, that is the user's.
 
 ## Documents (search them)
 

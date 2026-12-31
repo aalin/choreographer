@@ -1,0 +1,150 @@
+#!/bin/bash
+# Makes the pictures of the TUI in the README again. bin/screenshots --help explains it. They show
+# the sample of bin/try-tui, so it touches neither your projects nor your real installation:
+# everything is in a temporary directory, which is removed at the end.
+set -euo pipefail
+
+root=$(cd "$(dirname "$0")/.." && pwd)
+name="screenshots"
+font="Iosevka Term Curly Slab"
+chrome="/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"
+
+usage() {
+	cat <<END
+Makes the pictures of the TUI in the README again: board, question, approach and review in docs/.
+
+  bin/screenshots
+
+It draws them without a window, from the sample of bin/try-tui, in the font $font.
+If a picture fails, it says which one, keeps the old file and ends with an error.
+
+It needs VHS 2 with ttyd and ffmpeg, Google Chrome, and the font. If something is missing, it says how
+to install it before it builds anything. It opens local ports, which a sandbox may forbid.
+
+To add a picture, add a call of "picture" at the end of the script: the name of the file, and the
+steps in the language of VHS (vhs --help). Before them, the TUI is open the planner has answered, and nothing moves.
+END
+}
+
+case ${1-} in
+"") ;;
+-h | --help) usage && exit ;;
+*)
+	usage >&2
+	exit 2
+	;;
+esac
+
+missing=
+need() {
+	echo "screenshots: $1 is missing. Install it: $2" >&2
+	missing=yes
+}
+for tool in vhs ttyd ffmpeg; do
+	command -v "$tool" >/dev/null || need "$tool" "brew install $tool"
+done
+# Otherwise VHS would download a browser.
+[ -x "$chrome" ] || need "Google Chrome" "brew install --cask google-chrome"
+if ! command -v fc-list >/dev/null; then
+	need "fc-list, which finds fonts," "brew install fontconfig"
+# Without it, Chrome would silently take another font. 100 is the normal width, not "Extended".
+elif [ -z "$(fc-list "$font:width=100:style=Regular" file)" ] || [ -z "$(fc-list "$font:width=100:style=Bold" file)" ]; then
+	need "the font $font" "download PkgTTF-IosevkaTermCurlySlab from https://github.com/be5invis/Iosevka/releases and put its files into ~/Library/Fonts"
+fi
+[ -z "$missing" ] || exit 1
+
+# shellcheck source=bin/sample/start
+. "$root/bin/sample/start"
+# A picture must not show the middle of a movement or of an answer.
+# shellcheck disable=SC2034 # The next file reads it.
+still=yes
+# shellcheck source=bin/sample/project
+. "$root/bin/sample/project"
+
+failed=
+# Makes docs/$1.png with the steps from standard input.
+picture() {
+	local new=$temp/$1.png tape=$temp/$1.tape
+	echo "Making docs/$1.png..."
+	{
+		# 150 x 41 cells of 16 x 40 pixels: the letters of this font are half as wide as high.
+		# The background is the one of the theme, for the narrow border that VHS leaves around the cells.
+		cat <<END
+Output "$temp/$1.gif"
+Set Shell "bash"
+Set FontFamily "$font"
+Set FontSize 32
+Set LineHeight 1
+Set LetterSpacing 0
+Set Columns 150
+Set Rows 41
+Set Padding 0
+Set Theme { "name": "Choreographer", "background": "#101118", "foreground": "#c8d3f5" }
+Set WaitTimeout 60s
+Env COLORTERM "truecolor"
+Env NO_COLOR ""
+Hide
+Type "exec '$program'"
+Enter
+Wait+Screen /NEEDS YOU/
+Wait+Screen /if you want to begin/
+Wait+Screen /4.6 Send it/
+END
+		cat
+		cat <<END
+Show
+Sleep 500ms
+Screenshot "$new"
+Sleep 500ms
+END
+	} >"$tape"
+	# In the background, because the shell only reacts to a signal while it waits.
+	TMPDIR=$temp MAC_CHROMIUM_TMPDIR=$temp vhs "$tape" >"$temp/$1.log" 2>&1 </dev/null &
+	running=$!
+	if wait "$running" && [ -s "$new" ]; then
+		mv "$new" "$root/docs/$1.png"
+	else
+		# It ends with the last screen, padded with spaces.
+		sed 's/ *$//' "$temp/$1.log" >&2
+		echo "screenshots: docs/$1.png failed, so the old file was kept" >&2
+		failed="$failed $1"
+	fi
+	running=
+}
+
+picture board <<'END'
+Type "b"
+Wait+Screen /Working \d/
+Right
+Wait+Screen /enter open/
+END
+
+picture question <<'END'
+Type "/"
+Type "Log in with"
+Enter
+Wait+Screen /Cancel this work/
+Type "a"
+Wait+Screen /Write my own answer/
+END
+
+picture approach <<'END'
+Type "/"
+Type "Pay with an"
+Enter
+Wait+Screen /Cancel this work/
+Type "2"
+Wait+Screen /What changes/
+END
+
+picture review <<'END'
+Type "/"
+Type "Store orders"
+Enter
+Wait+Screen /Request changes/
+END
+
+if [ -n "$failed" ]; then
+	echo "screenshots: failed:$failed" >&2
+	exit 1
+fi
