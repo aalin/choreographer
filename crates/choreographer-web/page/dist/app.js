@@ -5625,8 +5625,8 @@ function TaskSheet({ frame: frame2, project: project2, place: place8, view, isCu
           /* @__PURE__ */ a3("p", { class: "can-select", children: item3.title })
         ] }),
         /* @__PURE__ */ a3(Text, { name: "Description", blocks: details2.description }),
-        list9("Waits for", details2.waits_for),
-        list9("Wait for this task", details2.needed_by),
+        list9("Needs", details2.waits_for),
+        list9("Needed by", details2.needed_by),
         /* @__PURE__ */ a3(More, { details: details2, children: details2.group && list9("One worker does these together", details2.group.tasks) })
       ] })
     }];

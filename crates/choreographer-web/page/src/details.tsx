@@ -135,8 +135,8 @@ export function TaskSheet({ frame, project, place, view, isCurrent, task, sectio
             </section>
           )}
           <Text name="Description" blocks={details.description} />
-          {list("Waits for", details.waits_for)}
-          {list("Wait for this task", details.needed_by)}
+          {list("Needs", details.waits_for)}
+          {list("Needed by", details.needed_by)}
           <More details={details}>
             {details.group && list("One worker does these together", details.group.tasks)}
           </More>
