@@ -1,6 +1,7 @@
 #!/bin/bash
 # Run the checks that the changes since choreographer/integration can affect. If only the web page
-# changed, these are few. Otherwise, with --all and in CI, these are all checks.
+# changed, these are few. If only the TUI, documents or the page changed, the integration tests are
+# left out, which take by far the longest. Otherwise, with --all and in CI, these are all checks.
 #
 # Parts that do not wait for each other run at the same time. Each writes to its own file. A line
 # says when a part ends, and the files are shown after all of them.
@@ -28,25 +29,38 @@ pids=()
 failed=()
 left_out=
 
-# Succeeds if files changed since the integration branch, and all are in the directory of the page.
-# Fails if git cannot tell, so that everything runs. Uncommitted and untracked files count too.
-only_page_changed() {
-	local base file found=1 files=$temp/changed-files
-	base=$(git merge-base HEAD refs/heads/choreographer/integration 2>/dev/null) || return 1
+# Prints what changed since the integration branch: "page" if all files are in the directory of the
+# page, "untested" if the integration tests use none of them, and otherwise "other". That is also
+# the answer if nothing changed or git cannot tell, so that everything runs. Uncommitted and
+# untracked files count too.
+what_changed() {
+	local base file found=other files=$temp/changed-files
+	base=$(git merge-base HEAD refs/heads/choreographer/integration 2>/dev/null) || {
+		echo other
+		return
+	}
 	# The index is compared too, because the file itself can be back at its old content. Without
 	# renames, a moved file counts with both paths. With -z, git does not quote unusual names.
 	{
 		git diff --name-only --no-renames -z "$base" -- &&
 			git diff --cached --name-only --no-renames -z "$base" -- &&
 			git ls-files --others --exclude-standard -z
-	} >"$files" 2>/dev/null || return 1
+	} >"$files" 2>/dev/null || {
+		echo other
+		return
+	}
 	while IFS= read -r -d '' file; do
 		case $file in
-		crates/choreographer-web/page/*) found=0 ;;
-		*) return 1 ;;
+		crates/choreographer-web/page/*) [ "$found" = untested ] || found=page ;;
+		# The integration tests never open the TUI, and read no documents.
+		crates/choreographer-tui/src/* | docs/*) found=untested ;;
+		# The pattern below would also match Markdown files in other directories.
+		*/*) found=other && break ;;
+		*.md) found=untested ;;
+		*) found=other && break ;;
 		esac
 	done <"$files"
-	return $found
+	echo "$found"
 }
 
 # Prints the IDs of the processes that have the path in their arguments or environment.
@@ -148,9 +162,12 @@ finish() {
 	exit 1
 }
 
+changed=other
+[ -n "$all" ] || changed=$(what_changed)
+
 # Only choreographer-web reads the files of the page. With `-p choreographer`, its tests have the
 # same features as in the other builds, so nothing is compiled a second time.
-if [ -z "$all" ] && only_page_changed; then
+if [ "$changed" = page ]; then
 	left_out="Left out: clippy, doc-tests, integration-tests, and the unit-tests of the other crates."
 	left_out+=" Only the web page changed. bin/check --all runs everything."
 	echo "$left_out"
@@ -165,6 +182,12 @@ if [ -z "$all" ] && only_page_changed; then
 	exit
 fi
 
+if [ "$changed" = untested ]; then
+	left_out="Left out: integration-tests. Only the TUI, documents or the web page changed."
+	left_out+=" bin/check --all runs everything."
+	echo "$left_out"
+fi
+
 # Cargo compiles for one command at a time, so the tests are compiled before anything uses them.
 echo "-- step 1 of 2 starts: format, build, web, page-tests"
 start format cargo fmt --all --check
@@ -176,10 +199,15 @@ finish
 # Together these run what `cargo test --workspace` runs. Only one part may use `--test`: each such
 # command replaces target/debug/choreographer, also when it is up to date, and the integration
 # tests run that program.
-echo "-- step 2 of 2 starts: integration-tests, unit-tests, doc-tests, clippy"
-start integration-tests cargo test --workspace --locked --test '*'
+if [ -n "$left_out" ]; then
+	echo "-- step 2 of 2 starts: unit-tests, doc-tests, clippy"
+else
+	echo "-- step 2 of 2 starts: integration-tests, unit-tests, doc-tests, clippy"
+	start integration-tests cargo test --workspace --locked --test '*'
+fi
 start unit-tests cargo test --workspace --locked --lib --bins
 start doc-tests cargo test --workspace --locked --doc
 start clippy cargo clippy --workspace --all-targets --locked -- -D warnings
 finish
+[ -z "$left_out" ] || echo "$left_out"
 echo "bin/check passed"
