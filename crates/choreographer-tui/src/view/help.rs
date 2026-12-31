@@ -48,7 +48,7 @@ const SCREEN: (&str, &[(&str, &str)]) = (
             "why no other work starts, although tasks are left",
         ),
         (
-            "5 tasks ready",
+            "Promote 5 tasks",
             "merged work that your main branch does not have yet. Click it, or press P",
         ),
         (

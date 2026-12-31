@@ -449,31 +449,47 @@ pub fn draw_header(frame: &mut Frame<'_>, app: &App, area: Rect) {
     let name_width = Span::raw(&name).width() + 2;
     let mut free = width.saturating_sub(columns(&state) + name_width);
 
+    // Without a project, there is nothing to find.
+    let can_find = app.opening.failed.is_none();
+    // The key of find comes before the button for promoting, and is kept for the case that the
+    // long text does not fit.
+    let key = vec![style::key("/").bg(theme::BUTTON)];
+    let key_width = match can_find && columns(&key) <= free {
+        true => columns(&key),
+        false => 0,
+    };
+    free -= key_width;
+
     // The longest text that fits.
     let limits = limits(&app.limits, &Zoned::now());
-    // The button is only its key if the limits need the space.
-    let long = style::action("/", "find");
-    let short = vec![style::key("/").bg(theme::BUTTON)];
-    let mut buttons = [long, short].into_iter().filter(|button| {
-        let left = free.saturating_sub(columns(button));
-        // Without a project, there is nothing to find.
-        app.opening.failed.is_none()
-            && columns(button) <= free
-            && (limits.is_empty() || limits.iter().any(|l| l.width() < left))
-    });
-    let find = buttons.next().unwrap_or_default();
-    let find_width = columns(&find);
-    free -= find_width;
     // It gives way to everything but the directory, the workers and long texts about the limits.
+    // The shortest name is kept even if the limits are left out.
     let shortest = limits.last().map_or(0, |line| line.width() + 1);
     let ready = app
         .ready_for_main()
         .filter(|_| app.connection == Connection::Connected);
-    let buttons = ready.map(ready::buttons).into_iter().flatten();
-    let mut buttons = buttons.filter(|button| columns(button) + 1 + shortest <= free);
-    let ready = buttons.next().unwrap_or_default();
+    let [longer, middle, promote] = ready.map(ready::buttons).unwrap_or_default();
+    let ready = [longer, middle]
+        .into_iter()
+        .find(|button| columns(button) + 1 + shortest <= free)
+        .or(Some(promote).filter(|button| columns(button) <= free))
+        .unwrap_or_default();
     let ready_width = columns(&ready);
-    free -= ready_width + usize::from(ready_width > 0);
+    free = free.saturating_sub(ready_width + usize::from(ready_width > 0));
+
+    // The long text of find takes the place of its key if the limits still have room.
+    let long = style::action("/", "find");
+    let room = free + key_width;
+    let fits_long = can_find
+        && columns(&long) <= room
+        && (limits.is_empty() || limits.iter().any(|l| l.width() < room - columns(&long)));
+    let find = match (fits_long, key_width > 0) {
+        (true, _) => long,
+        (false, true) => key,
+        (false, false) => Vec::new(),
+    };
+    let find_width = columns(&find);
+    free = room.saturating_sub(find_width);
     // The user looks at this when they want to, so it gives way, too.
     let is_connected = app.connection == Connection::Connected;
     let buttons = settled::buttons(app).into_iter().filter(|_| is_connected);
@@ -968,5 +984,31 @@ mod tests {
             shown.contains("\u{25cf} Bring in new commits fr"),
             "{shown}"
         );
+    }
+
+    #[test]
+    fn promote_stays_when_the_limits_give_way_and_a_click_opens_the_list() {
+        use choreographer_core::project::ReadyForMain;
+        let mut app = opened(ProjectState::Active, &[]);
+        let ready = ReadyForMain {
+            main: Some("main".into()),
+            commit: "abc".into(),
+            commits: 3,
+            work: Vec::new(),
+        };
+        app.project.as_mut().unwrap().ready_for_main = Some(Box::new(ready));
+        app.limits = known_at(&Zoned::now(), 1, 2, 72);
+        let size = (40, 40);
+        let shown = sized(&app, size.0, size.1);
+        let first = shown.lines().next().unwrap();
+        assert!(first.contains(" P Promote "), "{first}");
+        assert!(!first.contains("5h"), "{first}");
+        let row = &cells(&app, size.0, size.1)[0];
+        let symbols: Vec<_> = row.iter().map(|cell| cell.symbol()).collect();
+        let word: Vec<_> = "Promote".chars().map(|c| c.to_string()).collect();
+        let start = symbols.windows(word.len()).position(|w| w == word);
+        let column = start.expect("Promote is in the first line") - 2;
+        click_at(&mut app, column as u16, 0);
+        assert!(app.ready.is_some());
     }
 }

@@ -25,16 +25,23 @@ pub fn commits(number: usize) -> String {
     count(number, "commit")
 }
 
-/// The buttons that open the list, the longest first.
-pub fn buttons(ready: &ReadyForMain) -> [Vec<Span<'static>>; 2] {
+/// The buttons that open the list, the longest first. The last one only says what it does.
+pub fn buttons(ready: &ReadyForMain) -> [Vec<Span<'static>>; 3] {
     let what = match ready.work.len() {
         0 => commits(ready.commits),
         tasks => count(tasks, "task"),
     };
     let main = ready.main.as_deref().unwrap_or("main branch");
+    let likely = style::Look::Likely;
     [
-        style::action("P", &format!("{what} ready for {}", cut(main, 20))),
-        style::action("P", &format!("{what} ready")),
+        style::answer(
+            "P",
+            &format!("Promote {what} to {}", cut(main, 20)),
+            likely,
+            0,
+        ),
+        style::answer("P", &format!("Promote {what}"), likely, 0),
+        style::answer("P", "Promote", likely, 0),
     ]
 }
 
