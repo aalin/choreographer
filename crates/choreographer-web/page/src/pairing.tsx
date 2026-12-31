@@ -19,6 +19,7 @@ export function Pairing({ onPaired }: { onPaired: () => void }) {
   };
   return (
     <main class={styles.page}>
+      <img class={styles.logo} src="/icon-192.png" alt="" width="96" height="96" />
       <h1>Choreographer</h1>
       <form class={styles.form} onSubmit={submit}>
         <label for="code">

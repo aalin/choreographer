@@ -1,16 +1,17 @@
-<!-- icon.svg for themed icons: Android only takes its shape, and chooses the color. The stops
-     that are done are rings, and the one that needs you is full. -->
+<!-- One agent of icon.svg, for notifications and themed icons: Android only takes its shape, and
+     chooses the color. The glasses are lower than in the logo, so that the gap below the hat can
+     still be seen at 24 pixels. Everything is within 204 of the middle. -->
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
-  <mask id="gaps">
-    <rect width="512" height="512" fill="#fff"/>
-    <circle cx="172" cy="120" r="24"/>
-    <circle cx="172" cy="252" r="24"/>
-    <circle cx="318" cy="354" r="92"/>
-  </mask>
-  <g mask="url(#gaps)">
-    <path d="M172 120V252L318 354" fill="none" stroke="#000" stroke-width="40"/>
-    <circle cx="172" cy="120" r="46"/>
-    <circle cx="172" cy="252" r="46"/>
+  <g transform="translate(256 260) scale(1.15)">
+    <path d="M-104-31
+      C-82-136 -74-148 -31-131 C-4-119 4-119 31-131
+      C74-148 82-136 104-31
+      C146-24 173-13 173 0 C173 21 95 39 0 39
+      S-173 21 -173 0 C-173-13 -146-24 -104-31Z"/>
+    <path transform="translate(0 16)" d="M-107 75 V65 Q-107 58 -99 58 H-34
+      C-18 58 -17 59 -11 66 H11 C17 59 18 58 34 58 H99
+      Q107 58 107 65 V75 C89 81 106 119 72 119 H39
+      C10 119 21 79 0 79 S-10 119 -39 119 H-72
+      C-106 119 -89 81 -107 75Z"/>
   </g>
-  <circle cx="318" cy="354" r="74"/>
 </svg>

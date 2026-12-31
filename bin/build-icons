@@ -10,9 +10,10 @@ resvg --width 512 "$icons/icon.svg" "$icons/maskable-512.png"
 resvg --width 180 "$icons/icon.svg" "$icons/apple-touch-icon.png"
 resvg --width 512 "$icons/monochrome.svg" "$icons/monochrome-512.png"
 
-# For everywhere else, a closer view with round corners.
+# For everywhere else, a closer view with round corners. Its middle is lower, because the logo
+# reaches further down than up.
 for size in 192 512; do
-	sed -e 's/viewBox="0 0 512 512"/viewBox="46 46 420 420"/' \
-		-e 's/<rect width="512" height="512"/<rect x="46" y="46" width="420" height="420" rx="92"/' \
+	sed -e 's/viewBox="0 0 512 512"/viewBox="36 50 440 440"/' \
+		-e 's/<rect width="512" height="512"/<rect x="36" y="50" width="440" height="440" rx="96"/' \
 		"$icons/icon.svg" | resvg --resources-dir "$icons" --width "$size" - "$icons/icon-$size.png"
 done

@@ -263,6 +263,10 @@ code {
   padding: calc(var(--safe-top) + 0.4rem) 1.25rem calc(var(--safe-bottom) + 1rem);
   overflow-y: auto;
 }
+.pairing_logo {
+  display: block;
+  margin: 0.75rem 0;
+}
 .pairing_page h1 {
   font-size: 1.875rem;
 }

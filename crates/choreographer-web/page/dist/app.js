@@ -994,6 +994,7 @@ var bad2 = "keys_bad";
 
 // src/pairing.module.css
 var page = "pairing_page";
+var logo = "pairing_logo";
 var form = "pairing_form";
 var code = "pairing_code";
 var problem = "pairing_problem";
@@ -1013,6 +1014,7 @@ function Pairing({ onPaired }) {
     }
   };
   return /* @__PURE__ */ a3("main", { class: page, children: [
+    /* @__PURE__ */ a3("img", { class: logo, src: "/icon-192.png", alt: "", width: "96", height: "96" }),
     /* @__PURE__ */ a3("h1", { children: "Choreographer" }),
     /* @__PURE__ */ a3("form", { class: form, onSubmit: submit, children: [
       /* @__PURE__ */ a3("label", { for: "code", children: [

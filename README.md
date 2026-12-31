@@ -1,3 +1,5 @@
+<img src="crates/choreographer-web/page/icons/icon-512.png" alt="" width="128">
+
 # Choreographer
 
 Choreographer runs coding agents in parallel on one project. You describe what you want to a planner, which maintains a graph of tasks. Workers (Claude Code or Codex) do the tasks in separate git worktrees. You review the results, and approved work is merged into the branch `choreographer/integration`.

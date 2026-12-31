@@ -1,12 +1,48 @@
-<!-- A line with three stops, and the last one needs you. The colors are from src/base.css.
-     Everything is within 204 of the middle, because Android can cut off what is outside.
+<!-- The logo of docs/logo-agents.svg on a light background: three agents whose lines meet.
+     Everything is within 204 of the middle, because Android can cut off what is outside. The
+     outer edges of the side hats and the point at the bottom decide the size.
      bin/build-icons makes the PNG files from this. -->
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
-  <rect width="512" height="512" fill="#28398f"/>
-  <path d="M172 120V252L318 354" fill="none" stroke="#c3cae6" stroke-width="48"/>
-  <g stroke="#16182a" stroke-width="16">
-    <circle cx="172" cy="120" r="36" fill="#86d08a"/>
-    <circle cx="172" cy="252" r="36" fill="#86d08a"/>
-    <circle cx="318" cy="354" r="74" fill="#ff9e64"/>
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" viewBox="0 0 512 512">
+  <rect width="512" height="512" fill="#f8f9fd"/>
+  <defs>
+    <path id="hat" d="M-104-31
+      C-82-136 -74-148 -31-131 C-4-119 4-119 31-131
+      C74-148 82-136 104-31
+      C146-24 173-13 173 0 C173 21 95 39 0 39
+      S-173 21 -173 0 C-173-13 -146-24 -104-31Z"/>
+    <path id="glasses" d="M-107 75 V65 Q-107 58 -99 58 H-34
+      C-18 58 -17 59 -11 66 H11 C17 59 18 58 34 58 H99
+      Q107 58 107 65 V75 C89 81 106 119 72 119 H39
+      C10 119 21 79 0 79 S-10 119 -39 119 H-72
+      C-106 119 -89 81 -107 75Z"/>
+    <path id="center" d="M784 729 Q853 700 931 689
+      C865 1015 1164 1001 1185 1200
+      C1205 1386 1024 1368 1024 1588"/>
+    <path id="side" d="M784 729
+      C865 881 810 984 683 1050 S552 1200 623 1312
+      M396 761 C476 854 536 842 624 792
+      C693 923 614 1041 802 1149
+      C918 1216 1024 1252 1024 1424 V1643"/>
+  </defs>
+  <g transform="translate(256 256) scale(0.279) translate(-1024 -973)">
+    <g transform="translate(1024 487)">
+      <use xlink:href="#hat" fill="#2860e9"/>
+      <use xlink:href="#glasses" fill="#172e5a"/>
+    </g>
+    <g transform="translate(628 564) rotate(-21.5)">
+      <use xlink:href="#hat" fill="#ff5636"/>
+      <use xlink:href="#glasses" fill="#372744"/>
+    </g>
+    <g transform="translate(1420 564) rotate(21.5)">
+      <use xlink:href="#hat" fill="#00b697"/>
+      <use xlink:href="#glasses" fill="#009e89"/>
+    </g>
+    <g fill="none" stroke-width="66" stroke-linecap="round" stroke-linejoin="round">
+      <use xlink:href="#center" stroke="#2860e9"/>
+      <use xlink:href="#center" stroke="#2860e9" transform="translate(2048 0) scale(-1 1)"/>
+      <use xlink:href="#side" stroke="#ff5636"/>
+      <use xlink:href="#side" stroke="#00b697" transform="translate(2048 0) scale(-1 1)"/>
+    </g>
+    <circle cx="1024" cy="1643" r="56.5" fill="#00b697"/>
   </g>
 </svg>
