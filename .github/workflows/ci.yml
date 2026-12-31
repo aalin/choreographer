@@ -24,4 +24,4 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 26.8.2
-      - run: bin/check
+      - run: bin/check --all

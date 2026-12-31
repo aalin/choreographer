@@ -444,7 +444,7 @@ With Codex, workers have no network access, so they cannot download dependencies
 
 ## Development
 
-`bin/check` runs all checks. The tests use a scripted agent and cost nothing. It needs Node.js for the web page, which `cargo install` does not.
+`bin/check` runs the checks that your changes since `choreographer/integration` can affect: a few if only the web page changed, otherwise all. `bin/check --all` always runs all, as CI does. The tests use a scripted agent and cost nothing. It needs Node.js for the web page, which `cargo install` does not.
 
 `bin/build-web` builds the web page after a change of `crates/choreographer-web/page` or of the types that it uses. Commit the result, and after a conflict in it run this again. Run it once in your own checkout as well: worktrees of workers then clone its `node_modules`.
 

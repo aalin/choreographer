@@ -1,7 +1,21 @@
 #!/bin/bash
-# Run every check that CI runs. Parts that do not wait for each other run at the same time. Each
-# writes to its own file. A line says when a part ends, and the files are shown after all of them.
+# Run the checks that the changes since choreographer/integration can affect. If only the web page
+# changed, these are few. Otherwise, with --all and in CI, these are all checks.
+#
+# Parts that do not wait for each other run at the same time. Each writes to its own file. A line
+# says when a part ends, and the files are shown after all of them.
 set -euo pipefail
+
+all=${CI:+1}
+for argument in "$@"; do
+	case $argument in
+	--all) all=1 ;;
+	*)
+		echo "bin/check does not know $argument. Usage: bin/check [--all]" >&2
+		exit 2
+		;;
+	esac
+done
 
 cd "$(dirname "$0")/.."
 
@@ -12,6 +26,28 @@ export TMPDIR=$temp
 names=()
 pids=()
 failed=()
+left_out=
+
+# Succeeds if files changed since the integration branch, and all are in the directory of the page.
+# Fails if git cannot tell, so that everything runs. Uncommitted and untracked files count too.
+only_page_changed() {
+	local base file found=1 files=$temp/changed-files
+	base=$(git merge-base HEAD refs/heads/choreographer/integration 2>/dev/null) || return 1
+	# The index is compared too, because the file itself can be back at its old content. Without
+	# renames, a moved file counts with both paths. With -z, git does not quote unusual names.
+	{
+		git diff --name-only --no-renames -z "$base" -- &&
+			git diff --cached --name-only --no-renames -z "$base" -- &&
+			git ls-files --others --exclude-standard -z
+	} >"$files" 2>/dev/null || return 1
+	while IFS= read -r -d '' file; do
+		case $file in
+		crates/choreographer-web/page/*) found=0 ;;
+		*) return 1 ;;
+		esac
+	done <"$files"
+	return $found
+}
 
 # Prints the IDs of the processes that have the path in their arguments or environment.
 leftovers() {
@@ -106,10 +142,28 @@ finish() {
 			tail -n $((50 / ${#failed[@]})) "$temp/$name"
 		done
 	fi
+	[ -z "$left_out" ] || echo "$left_out"
 	local IFS=,
 	echo "bin/check FAILED: ${failed[*]}"
 	exit 1
 }
+
+# Only choreographer-web reads the files of the page. With `-p choreographer`, its tests have the
+# same features as in the other builds, so nothing is compiled a second time.
+if [ -z "$all" ] && only_page_changed; then
+	left_out="Left out: clippy, doc-tests, integration-tests, and the unit-tests of the other crates."
+	left_out+=" Only the web page changed. bin/check --all runs everything."
+	echo "$left_out"
+	echo "-- the only step starts: format, web, page-tests, unit-tests"
+	start format cargo fmt --all --check
+	start web bin/build-web --check
+	start page-tests node --test crates/choreographer-web/page/tests/*.mjs
+	start unit-tests cargo test -p choreographer -p choreographer-web --locked --lib
+	finish
+	echo "$left_out"
+	echo "bin/check passed"
+	exit
+fi
 
 # Cargo compiles for one command at a time, so the tests are compiled before anything uses them.
 echo "-- step 1 of 2 starts: format, build, web, page-tests"
