@@ -8,6 +8,7 @@ mod commits;
 pub mod config;
 mod context;
 mod decisions;
+mod files;
 mod history;
 mod idea;
 mod images;

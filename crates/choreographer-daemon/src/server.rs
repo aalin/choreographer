@@ -326,10 +326,13 @@ impl Server {
 
     fn handle(&self, connection: u64, request: Request) {
         let shutdown = request.command == Command::Shutdown;
-        // They change nothing, and a search comes with every key that the user types.
+        // They change nothing, and some come often: a search with every key that the user types.
         let only_reads = matches!(
             request.command,
-            Command::Search { .. } | Command::ReadContext { .. }
+            Command::Search { .. }
+                | Command::ReadContext { .. }
+                | Command::ListFiles { .. }
+                | Command::ReadFile { .. }
         );
         let looks = matches!(
             request.command,
@@ -356,6 +359,14 @@ impl Server {
             }
             Command::ReadContext { path, of, session } => {
                 let result = self.read_context(&path, &of, session);
+                (self.state(), result)
+            }
+            Command::ListFiles { path, known } => {
+                let result = self.list_files(&path, known.as_deref());
+                (self.state(), result)
+            }
+            Command::ReadFile { path, file } => {
+                let result = self.read_file(&path, file);
                 (self.state(), result)
             }
             command => {
@@ -790,7 +801,9 @@ impl State {
             Command::Promote { .. }
             | Command::ReadVersions { .. }
             | Command::ReadSince { .. }
-            | Command::ReadContext { .. } => {
+            | Command::ReadContext { .. }
+            | Command::ListFiles { .. }
+            | Command::ReadFile { .. } => {
                 unreachable!("it runs without the lock")
             }
             Command::Shutdown => {
@@ -2027,7 +2040,7 @@ fn short(text: &str) -> String {
     }
 }
 
-fn unknown(path: &Path) -> Error {
+pub(crate) fn unknown(path: &Path) -> Error {
     Error(format!(
         "{} was never opened in Choreographer. Run `choreographer` there first.",
         path.display()

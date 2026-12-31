@@ -10,6 +10,7 @@ publish.workspace = true
 workspace = true
 
 [dependencies]
+base64.workspace = true
 choreographer-client.workspace = true
 choreographer-core.workspace = true
 jiff.workspace = true

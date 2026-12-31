@@ -12,7 +12,7 @@ A planner keeps a graph of tasks, coding agents do them in parallel in separate 
 
 All are in `crates/`.
 
-- `choreographer-core`: domain types, graph rules, scheduling and the protocol. Clients share `known.rs` (data for them), `needs.rs` (what needs the user), `state.rs` (state names), `queue.rs` (what starts next), `board.rs` (columns), `layout.rs` (places in the graph), `spent.rs` (usage view) and `diff.rs`. No I/O.
+- `choreographer-core`: domain types, graph rules, scheduling and the protocol. Clients share `known.rs` (data for them), `needs.rs` (what needs the user), `state.rs` (state names), `queue.rs` (what starts next), `board.rs` (columns), `layout.rs` (places in the graph), `spent.rs` (usage view) and `diff.rs`.
 - `choreographer-daemon`: storage, processes, git, worktrees, settings, and the adapters for Claude Code and Codex.
 - `choreographer-client`: connects to and starts the daemon, file places (`paths.rs`), starts programs (`start.rs`), color themes (`themes.rs`).
 - `choreographer-syntax`: finds keywords, strings, functions in code. `marks.rs`: diffs.
@@ -62,7 +62,7 @@ A new kind of change to the plan is an `Edit` in the core's `graph.rs`, which al
 - **Groups of tasks** (one worker, one assignment): `Group` and `Graph::together` in the core's `graph.rs`. `assign`, `set_results` and `reopen_undone` in `store/plan.rs`.
 - **Messages to workers:** `steer.rs`.
 - **Ideas** discussed before any task exists: `idea.rs` in the core and the daemon, `store/idea.rs`.
-- **Git:** `worktree.rs` (worktrees, diffs, merging), `commits.rs` (messages), `promote.rs` (integration branch to main).
+- **Git:** `worktree.rs` (worktrees, diffs, merging), `commits.rs` (messages), `promote.rs` (integration branch to main), `files.rs` (reads its files; types: core).
 - **Database:** `store.rs` and `store/`. For a change of the schema, add an entry at the end of `MIGRATIONS`. Never change an existing one.
 - **Settings:** `GlobalConfig` and `ProjectConfig` in `config.rs`. What the TUI needs of them goes through `ClientSettings` in `protocol.rs`. README, "Settings", lists all of them.
 - **Tokens and steps of runs:** `tokens.rs`, `store/usage.rs` (each run), `context.rs` (what fills the context).
@@ -96,7 +96,7 @@ cargo fmt --all
 ```
 
 - The binary `choreographer` has no library: use `--bins` instead of `--lib` for `mcp.rs`.
-- Integration tests are in `crates/choreographer/tests`: `daemon.rs`, `workers.rs` (from a task to a commit) and `turns.rs`. The scripted agents are in `support/`. In Claude Code's sandbox, these and the server tests of `choreographer-web` fail: it allows no sockets.
+- Integration tests are in `crates/choreographer/tests`: `daemon.rs`, `workers.rs` (from a task to a commit) and `turns.rs`. Scripted agents: `support/`. Claude Code's sandbox allows no sockets, so these and the server tests of `choreographer-web` fail.
 - For tests of the TUI, `app::tests` creates states (`opened`, `working`, `press`), and `view::tests` draws and clicks (`sized`, `click`).
 - `bin/try-tui` shows the TUI with sample data. Only if the result is visible.
 - `bin/try-web FILE` follows steps on the web page in Chrome, with pictures. See `--help`. Use no pipe or heredoc.

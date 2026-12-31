@@ -123,7 +123,7 @@ fn read(
 }
 
 /// Asks git about contents, and calls `handle` with the name and size of each that exists.
-fn batch(
+pub(crate) fn batch(
     project: &Path,
     kind: &str,
     names: Vec<String>,

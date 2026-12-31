@@ -9,6 +9,7 @@ use crate::approach::ApproachSetting;
 use crate::assignment::{
     Assignment, AssignmentId, Member, Outcome, Question, Review, Since, Versions,
 };
+use crate::files::{FileList, FileRead};
 use crate::graph::{Edit, Graph, Progress, Proposal, ProposalId, Readiness, TaskId};
 use crate::idea::{Decider, Decision, DecisionId, Draft, Idea, IdeaId, IdeaSummary};
 use crate::image::{Image, ImageId, NewImage};
@@ -25,7 +26,7 @@ use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
 
 /// Increase this whenever a message changes in a way that older programs cannot read.
-pub const PROTOCOL: u32 = 34;
+pub const PROTOCOL: u32 = 35;
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Hello {
@@ -328,6 +329,19 @@ pub enum Command {
         /// The oldest session is 0. Without a choice, it is the newest one that matters most.
         session: Option<usize>,
     },
+    /// List the files on the integration branch.
+    ListFiles {
+        path: PathBuf,
+        /// The commit of the list that the client has. If it is still the newest, no list follows.
+        #[serde(default)]
+        known: Option<String>,
+    },
+    /// Read one file from the newest commit of the integration branch.
+    ReadFile {
+        path: PathBuf,
+        /// From the root of the repository.
+        file: String,
+    },
     /// Find what was written in a project.
     Search {
         path: PathBuf,
@@ -571,6 +585,8 @@ pub enum Reply {
     Idea(Box<Idea>),
     Versions(Box<Versions>),
     Since(Box<Since>),
+    Files(Box<FileList>),
+    File(Box<FileRead>),
     /// Nothing if no agent has worked on it.
     Context {
         session: Option<Box<SessionContext>>,

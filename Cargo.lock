@@ -278,6 +278,7 @@ dependencies = [
 name = "choreographer-daemon"
 version = "0.1.0"
 dependencies = [
+ "base64 0.22.1",
  "choreographer-client",
  "choreographer-core",
  "jiff",
