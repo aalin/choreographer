@@ -44,7 +44,7 @@ export function showTask(map: HTMLElement, task: TaskId) {
   show(map, [...map.querySelectorAll<HTMLElement>(`[data-stop="${keyOfTask(task)}"]`)]);
 }
 
-/** The blurred area ends so far below a heading that is stuck, in pixels. */
+/** What is shown below a heading that is stuck keeps this distance from it, in pixels. */
 const BELOW_HEADING = 8;
 
 /** The parts of the map behind the title and the tray, from `project.module.css`. */
@@ -56,37 +56,6 @@ function coveredOf(map: HTMLElement): { above: number; below: number } {
 /** Where a heading would be if it did not stick. */
 const topOf = (section: HTMLElement) =>
   section.getBoundingClientRect().top + parseFloat(getComputedStyle(section).paddingTop);
-
-/** Tells the styles which heading is stuck, and whether the end of its section pushes it away. */
-export function useStuck(map: RefObject<HTMLElement | null>, sections: Section[] | undefined) {
-  const update = useRef(() => {});
-  useLayoutEffect(() => {
-    const element = map.current!;
-    let shown: HTMLElement | undefined;
-    let height = 0;
-    update.current = () => {
-      const edge = element.getBoundingClientRect().top + coveredOf(element).above;
-      const all = [...element.querySelectorAll<HTMLElement>("section")];
-      const section = all.filter((one) => topOf(one) < edge).at(-1);
-      const heading = section?.querySelector<HTMLElement>("[data-heading]") ?? undefined;
-      const now = heading ? heading.offsetHeight + BELOW_HEADING : 0;
-      const isLeaving = !!heading && section!.getBoundingClientRect().bottom < edge + heading.offsetHeight - 1;
-      if (now !== height) element.style.setProperty("--stuck", `${now}px`);
-      if (heading !== shown) shown?.removeAttribute("data-leaving");
-      heading?.toggleAttribute("data-leaving", isLeaving);
-      [shown, height] = [heading, now];
-    };
-    const onChange = () => update.current();
-    element.addEventListener("scroll", onChange, { passive: true });
-    const observer = new ResizeObserver(onChange);
-    observer.observe(element);
-    return () => {
-      element.removeEventListener("scroll", onChange);
-      observer.disconnect();
-    };
-  }, []);
-  useLayoutEffect(() => update.current(), [sections]);
-}
 
 /** Scrolls to the first of these stops, and marks all of them for a moment. */
 function show(map: HTMLElement, shown: HTMLElement[]) {

@@ -4838,36 +4838,6 @@ function coveredOf(map) {
   return { above: parseFloat(scrollPaddingTop) || 0, below: parseFloat(scrollPaddingBottom) || 0 };
 }
 var topOf = (section2) => section2.getBoundingClientRect().top + parseFloat(getComputedStyle(section2).paddingTop);
-function useStuck(map, sections) {
-  const update = _2(() => {
-  });
-  d2(() => {
-    const element = map.current;
-    let shown;
-    let height = 0;
-    update.current = () => {
-      const edge = element.getBoundingClientRect().top + coveredOf(element).above;
-      const all3 = [...element.querySelectorAll("section")];
-      const section2 = all3.filter((one) => topOf(one) < edge).at(-1);
-      const heading4 = section2?.querySelector("[data-heading]") ?? void 0;
-      const now2 = heading4 ? heading4.offsetHeight + BELOW_HEADING : 0;
-      const isLeaving = !!heading4 && section2.getBoundingClientRect().bottom < edge + heading4.offsetHeight - 1;
-      if (now2 !== height) element.style.setProperty("--stuck", `${now2}px`);
-      if (heading4 !== shown) shown?.removeAttribute("data-leaving");
-      heading4?.toggleAttribute("data-leaving", isLeaving);
-      [shown, height] = [heading4, now2];
-    };
-    const onChange = () => update.current();
-    element.addEventListener("scroll", onChange, { passive: true });
-    const observer = new ResizeObserver(onChange);
-    observer.observe(element);
-    return () => {
-      element.removeEventListener("scroll", onChange);
-      observer.disconnect();
-    };
-  }, []);
-  d2(() => update.current(), [sections]);
-}
 function show(map, shown) {
   for (const mark2 of marks) mark2.cancel();
   marks = [];
@@ -6869,7 +6839,6 @@ function ProjectPage({ id, isOpen, isShown, route, onCount, onPlanning, onNotPai
   const map = _2(null);
   const low3 = _2(null);
   useCovered({ page: page10, list: map, title: title11, low: low3 });
-  useStuck(map, heard.sections);
   useKeptScroll(map, `plan ${id}`);
   const isPlanning = isCurrent && !!project2?.planning;
   y2(() => onPlanning(isPlanning), [isPlanning]);

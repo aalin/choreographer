@@ -46,24 +46,14 @@
   overscroll-behavior: contain;
 }
 
-/* Set on the list by `useStuck`. Not inherited, or each change would cost the styles of all tasks. */
-@property --stuck {
-  syntax: "<length>";
-  inherits: false;
-  initial-value: 0px;
-}
-
-/* Behind the title, and also behind a heading that is stuck: one area, so that there is no edge
-   between them. In the list it only takes the room of the title, however high it is. */
+/* Behind the title. The tasks and the headings of `map.module.css` pass behind it. */
 .tasks::before {
-  --stuck: inherit;
-  --height: calc(var(--covered-above) + var(--stuck));
   position: sticky;
-  z-index: 1;
+  z-index: 2;
   top: 0;
   display: block;
-  height: var(--height);
-  margin-bottom: calc(var(--covered-above) + 14px - var(--height));
+  height: var(--covered-above);
+  margin-bottom: 14px;
   background: var(--clear-ground);
   backdrop-filter: var(--blur);
   pointer-events: none;

@@ -34,19 +34,17 @@
   content: "";
 }
 
-/* Stays below the title while the tasks of its section scroll. What passes behind it is behind
-   `.tasks::before` in `project.module.css`, also beside the plate and at the round corners. */
+/* Stays below the title while the tasks of its section scroll, and covers them, also beside the
+   plate and at its round corners. Then the end of its section pushes it behind the title, which is
+   `.tasks::before` in `project.module.css`. It begins 1px behind the title, so that rounding never
+   leaves a gap between them. */
 .heading {
   position: sticky;
-  z-index: 2;
-  top: var(--covered-above);
-  padding: 0 0.75rem;
-  transition: opacity 0.15s;
-}
-
-/* The end of its section pushes it behind the title, whose text has to stay readable. */
-.heading[data-leaving]:not(:focus-within) {
-  opacity: 0;
+  z-index: 1;
+  top: calc(var(--covered-above) - 1px);
+  margin-top: -1px;
+  padding: 1px 0.75rem 0;
+  background: var(--ground);
 }
 
 .plate {
@@ -81,6 +79,11 @@
   border: 3px dashed var(--you-text);
   color: var(--you-text);
   background: var(--ground);
+}
+
+/* Inside, because the title covers what is above the plate. */
+.sketchedPlate:focus-visible {
+  outline-offset: -3px;
 }
 
 .stop {
@@ -161,7 +164,7 @@
 }
 
 .heading::after {
-  inset: 0 0.75rem;
+  inset: 1px 0.75rem 0;
   border-radius: 10px;
 }
 

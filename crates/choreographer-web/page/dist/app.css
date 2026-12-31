@@ -2062,13 +2062,11 @@ label.question_part_option:first-of-type::before {
 }
 .map_heading {
   position: sticky;
-  z-index: 2;
-  top: var(--covered-above);
-  padding: 0 0.75rem;
-  transition: opacity 0.15s;
-}
-.map_heading[data-leaving]:not(:focus-within) {
-  opacity: 0;
+  z-index: 1;
+  top: calc(var(--covered-above) - 1px);
+  margin-top: -1px;
+  padding: 1px 0.75rem 0;
+  background: var(--ground);
 }
 .map_plate {
   display: flex;
@@ -2098,6 +2096,9 @@ label.question_part_option:first-of-type::before {
   border: 3px dashed var(--you-text);
   color: var(--you-text);
   background: var(--ground);
+}
+.map_sketchedPlate:focus-visible {
+  outline-offset: -3px;
 }
 .map_stop {
   position: relative;
@@ -2161,7 +2162,7 @@ label.question_part_option:first-of-type::before {
   content: "";
 }
 .map_heading::after {
-  inset: 0 0.75rem;
+  inset: 1px 0.75rem 0;
   border-radius: 10px;
 }
 .map_title {
@@ -2343,16 +2344,13 @@ details[open] > .map_summary::after {
   overflow-y: auto;
   overscroll-behavior: contain;
 }
-@property --stuck { syntax: "<length>"; inherits: false; initial-value: 0px; }
 .project_tasks::before {
-  --stuck: inherit;
-  --height: calc(var(--covered-above) + var(--stuck));
   position: sticky;
-  z-index: 1;
+  z-index: 2;
   top: 0;
   display: block;
-  height: var(--height);
-  margin-bottom: calc(var(--covered-above) + 14px - var(--height));
+  height: var(--covered-above);
+  margin-bottom: 14px;
   background: var(--clear-ground);
   backdrop-filter: var(--blur);
   pointer-events: none;
