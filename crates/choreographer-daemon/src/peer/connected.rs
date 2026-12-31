@@ -187,7 +187,9 @@ fn agent(program: &Program) -> Option<Agent> {
 }
 
 /// What the user decides with this command. Nothing if every sender may use it: it only reads,
-/// pauses, stops or continues work, takes rights away, or comes from the tools of an agent.
+/// pauses, stops or resumes work, takes rights away, or comes from the tools of an agent. Retrying
+/// and cancelling work are decisions, although the tools `retry_work` and `cancel_work` may use
+/// them with a permission.
 fn decision(command: &Command) -> Option<Decision<'_>> {
     use About::{Project, Proposal, Work};
     let (what, tool, about) = match command {
@@ -211,6 +213,14 @@ fn decision(command: &Command) -> Option<Decision<'_>> {
         | Command::CommentApproach { assignment, .. } => {
             let what = "decide about approaches without a permission";
             (what, Some("decide_approach"), Work(*assignment))
+        }
+        Command::Retry { assignment } => {
+            let what = "retry work without a permission";
+            (what, Some("retry_work"), Work(*assignment))
+        }
+        Command::Cancel { assignment } => {
+            let what = "cancel work without a permission";
+            (what, Some("cancel_work"), Work(*assignment))
         }
         Command::Approve { assignment, .. } => ("approve finished work", None, Work(*assignment)),
         Command::RequestChanges { assignment, .. } => {
@@ -265,10 +275,8 @@ fn decision(command: &Command) -> Option<Decision<'_>> {
         | Command::Stop { .. }
         | Command::RevokePermission { .. }
         | Command::Move { .. }
-        | Command::Cancel { .. }
         | Command::PauseWork { .. }
         | Command::ResumeWork { .. }
-        | Command::Retry { .. }
         | Command::ReadReview { .. }
         | Command::ReadSince { .. }
         | Command::ReadVersions { .. }
@@ -402,5 +410,17 @@ mod tests {
 
         let reading = Command::Status { path: Some(path) };
         assert!(decision(&reading).is_none());
+
+        // Retrying and cancelling need a permission of the user, but resuming paused work does not.
+        let assignment = AssignmentId(5);
+        let retry = Command::Retry { assignment };
+        let retry_decision = decision(&retry).unwrap();
+        assert_eq!(retry_decision.what, "retry work without a permission");
+        assert_eq!(retry_decision.tool, Some("retry_work"));
+        let cancel = Command::Cancel { assignment };
+        let cancel_decision = decision(&cancel).unwrap();
+        assert_eq!(cancel_decision.what, "cancel work without a permission");
+        assert_eq!(cancel_decision.tool, Some("cancel_work"));
+        assert!(decision(&Command::ResumeWork { assignment }).is_none());
     }
 }
