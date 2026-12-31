@@ -31,7 +31,7 @@ type Props = {
 };
 
 /** How long it takes to grow by a line. */
-const GROWS = 120;
+const GROWS = 80;
 
 export function TextField({
   value, onChange, field, label, placeholder, rows = 1, isFixed = false, look = "", button, start, above, onKeyDown,

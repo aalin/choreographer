@@ -90,7 +90,7 @@ export function PlannerPage({ id, project, conversation, questions, status }: Pr
     const way = (talk.current?.lastElementChild as HTMLElement | null)?.offsetHeight ?? 0;
     if (isCalm()) return;
     talk.current?.animate([{ transform: `translateY(${way}px)` }, { transform: "none" }], {
-      duration: 200,
+      duration: 130,
       easing: EASE,
     });
   }, [told]);

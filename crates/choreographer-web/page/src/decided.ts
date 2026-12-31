@@ -7,7 +7,7 @@ import type { About, Need } from "./types";
 /** How long it says what was decided. Its sheet slides away in the first part of this. */
 const SHOWN = 1_700;
 /** As long as the animation in `needs.module.css`. */
-const LEAVING = 260;
+const LEAVING = 160;
 /** How long the server may take to leave it out. */
 const LONGEST = 3_000;
 

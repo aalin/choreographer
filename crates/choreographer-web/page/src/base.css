@@ -173,7 +173,7 @@ a,
 button,
 summary,
 label {
-  transition: transform 0.12s;
+  transition: transform 0.08s;
 }
 
 /* From `touched.ts`, as soon as a finger is on it. */

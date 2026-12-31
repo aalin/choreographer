@@ -11,7 +11,7 @@
   background: var(--sheet);
   font-size: 1rem;
   font-weight: 400;
-  transition: border-color 0.12s, background-color 0.12s;
+  transition: border-color 0.08s, background-color 0.08s;
 }
 
 .frame:has(.text:focus) {

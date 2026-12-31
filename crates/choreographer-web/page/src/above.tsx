@@ -16,7 +16,7 @@ export function useStaying(isOpen: boolean): [boolean, () => void] {
 }
 
 /** Longer than fading takes. */
-const COVERED = 700;
+const COVERED = 400;
 
 type Props = {
   isOpen: boolean;

@@ -3,7 +3,7 @@
 import { between, type Point, type View } from "./view";
 
 /** How long a movement on its own takes, in milliseconds. */
-const DURATION = 260;
+const DURATION = 170;
 /** How quickly the graph slows down after a finger has pushed it, in one millisecond. */
 const FRICTION = 0.004;
 /** Pixels in one millisecond. Slower ones are over. */

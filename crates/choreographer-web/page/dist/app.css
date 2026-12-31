@@ -138,7 +138,7 @@ a,
 button,
 summary,
 label {
-  transition: transform 0.12s;
+  transition: transform 0.08s;
 }
 [data-touched] {
   transform: scale(0.96);
@@ -540,7 +540,7 @@ code {
   background: var(--sheet);
   font-size: 1rem;
   font-weight: 400;
-  transition: border-color 0.12s, background-color 0.12s;
+  transition: border-color 0.08s, background-color 0.08s;
 }
 .text_field_frame:has(.text_field_text:focus) {
   border-color: var(--color);
@@ -1191,7 +1191,7 @@ label.question_part_option:first-of-type::before {
   border-radius: 3px 3px 0 0;
   background: var(--accent);
   opacity: 0;
-  transition: opacity 0.15s;
+  transition: opacity 0.1s;
   content: "";
 }
 .board_stop[aria-current]::after {
@@ -1656,9 +1656,9 @@ label.question_part_option:first-of-type::before {
   background: color-mix(in srgb, var(--you) 20%, var(--sheet));
   box-shadow: var(--shadow-low);
   transition:
-    color 0.3s,
-    background 0.3s,
-    transform 0.12s;
+    color 0.18s,
+    background 0.18s,
+    transform 0.08s;
 }
 .needs_flat {
   overflow-y: auto;
@@ -1711,7 +1711,7 @@ label.question_part_option:first-of-type::before {
 }
 .needs_leaving {
   overflow: hidden;
-  animation: needs_leave 0.26s ease-in forwards;
+  animation: needs_leave 0.16s ease-in forwards;
 }
 @keyframes needs_leave {
   to {
@@ -1843,7 +1843,7 @@ label.question_part_option:first-of-type::before {
   box-shadow: 0 0 0 1px var(--rail);
   font-size: var(--font);
   line-height: var(--line);
-  transition: opacity 0.15s;
+  transition: opacity 0.1s;
 }
 .graph_box:focus-visible {
   outline-offset: 3px;
@@ -2239,7 +2239,7 @@ label.question_part_option:first-of-type::before {
   outline-offset: -3px;
 }
 .map_body:has(.map_whole) {
-  transition: transform 0.12s;
+  transition: transform 0.08s;
 }
 .map_body:has(.map_whole[data-touched]) {
   background:
@@ -2330,7 +2330,7 @@ label.question_part_option:first-of-type::before {
 .map_summary::after {
   font-size: 1.375rem;
   line-height: 1;
-  transition: transform 0.2s;
+  transition: transform 0.12s;
   content: "›";
 }
 details[open] > .map_summary::after {
@@ -2451,7 +2451,7 @@ details[open] > .map_summary::after {
   color: var(--accent);
   font-size: 1.375rem;
   line-height: 1;
-  transition: transform 0.2s;
+  transition: transform 0.12s;
   content: "›";
 }
 .fold_fold[open] > summary::after {
@@ -3073,11 +3073,11 @@ img.attach_image {
   color: var(--sheet);
   background: var(--planner-text);
   transition:
-    transform 0.12s,
-    opacity 0.12s,
-    scale 0.12s,
-    visibility 0.12s,
-    background-color 0.12s;
+    transform 0.08s,
+    opacity 0.08s,
+    scale 0.08s,
+    visibility 0.08s,
+    background-color 0.08s;
 }
 .write_send:disabled:not(.write_gone) {
   color: var(--quiet);
@@ -3152,7 +3152,7 @@ img.attach_image {
   color: var(--accent);
   font-size: 1.375rem;
   line-height: 1;
-  transition: transform 0.2s;
+  transition: transform 0.12s;
   content: "›";
 }
 .changes_button[aria-expanded=true]::before {

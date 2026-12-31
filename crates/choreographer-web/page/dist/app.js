@@ -1242,7 +1242,7 @@ function useKeyboard(ref) {
 }
 
 // src/motion.ts
-var PULL = 0.02;
+var PULL = 0.035;
 var FRAME = 1e3 / 60;
 var LONGEST = 1500;
 var SMALLEST2 = 5e-4;
@@ -1938,7 +1938,7 @@ var code2 = "text_field_code";
 var fixed = "text_field_fixed";
 
 // src/text-field.tsx
-var GROWS = 120;
+var GROWS = 80;
 function TextField({
   value,
   onChange,
@@ -2829,7 +2829,7 @@ function useStaying(isOpen) {
   }, [isOpen]);
   return [isOpen || isThere, () => setThere(false)];
 }
-var COVERED = 700;
+var COVERED = 400;
 function Above({ isOpen, isReplaced, name: name6, onLeave, onGone, onKey, children }) {
   const dialog = _2(null);
   const page11 = _2(null);
@@ -2924,8 +2924,8 @@ var stage = "gliding_stage";
 var copies = "gliding_copies";
 
 // src/gliding.tsx
-var TIME = { duration: 320, easing: EASE };
-var LEAVING = { duration: 160, easing: "ease-out" };
+var TIME = { duration: 200, easing: EASE };
+var LEAVING = { duration: 100, easing: "ease-out" };
 var meets = (one, other2) => one.left < other2.right && one.right > other2.left && one.top < other2.bottom && one.bottom > other2.top;
 var Gliding = class extends x {
   stage = M();
@@ -3240,7 +3240,7 @@ function aboutOf({ task: task2, with: others }, { key: key2, title: title11 }) {
 
 // src/decided.ts
 var SHOWN = 1700;
-var LEAVING2 = 260;
+var LEAVING2 = 160;
 var LONGEST3 = 3e3;
 var SENT = 25;
 var FAILED = [40, 70, 40];
@@ -4001,7 +4001,7 @@ function between(from, to, part6) {
 }
 
 // src/camera.ts
-var DURATION = 260;
+var DURATION = 170;
 var FRICTION = 4e-3;
 var SLOWEST2 = 0.02;
 var isCalm2 = () => matchMedia("(prefers-reduced-motion: reduce)").matches;
@@ -6461,7 +6461,7 @@ function PlannerPage({ id, project: project2, conversation, questions: questions
     const way = talk3.current?.lastElementChild?.offsetHeight ?? 0;
     if (isCalm()) return;
     talk3.current?.animate([{ transform: `translateY(${way}px)` }, { transform: "none" }], {
-      duration: 200,
+      duration: 130,
       easing: EASE
     });
   }, [told]);

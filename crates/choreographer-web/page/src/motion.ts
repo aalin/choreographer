@@ -4,7 +4,7 @@
 import { hold } from "./latest";
 
 /** How fast it gets there, in one millisecond. It never swings beyond its goal. */
-const PULL = 0.02;
+const PULL = 0.035;
 const FRAME = 1000 / 60;
 const LONGEST = 1_500;
 /** Nobody sees a smaller part of the way. */

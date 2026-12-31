@@ -87,7 +87,7 @@
   border-radius: 3px 3px 0 0;
   background: var(--accent);
   opacity: 0;
-  transition: opacity 0.15s;
+  transition: opacity 0.1s;
   content: "";
 }
 

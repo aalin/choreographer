@@ -28,7 +28,7 @@
   border-radius: 50%;
   color: var(--sheet);
   background: var(--planner-text);
-  transition: transform 0.12s, opacity 0.12s, scale 0.12s, visibility 0.12s, background-color 0.12s;
+  transition: transform 0.08s, opacity 0.08s, scale 0.08s, visibility 0.08s, background-color 0.08s;
 }
 
 .send:disabled:not(.gone) {

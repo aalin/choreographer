@@ -4,9 +4,9 @@ import { Component, type ComponentChildren, createRef } from "preact";
 import * as styles from "./gliding.module.css";
 import { EASE, isCalm } from "./motion";
 
-const TIME = { duration: 320, easing: EASE };
+const TIME = { duration: 200, easing: EASE };
 /** The others move into its place meanwhile. */
-const LEAVING = { duration: 160, easing: "ease-out" };
+const LEAVING = { duration: 100, easing: "ease-out" };
 
 type Props = {
   /** The cards only move when one of these is another one. */
