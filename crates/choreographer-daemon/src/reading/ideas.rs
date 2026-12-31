@@ -1,19 +1,21 @@
 //! The ideas of a project, for connected agents.
 
 use super::asked::entry;
+use super::drafts::{Names, compare, sizes};
 use super::{Answer, TITLE, short};
 use crate::planner::date;
 use crate::server::State;
 use crate::store::{About, AskedFilter, DraftRevision, StoredProject};
 use crate::{Result, images, text};
 use choreographer_core::asked::{AskedId, Origin, StateFilter};
-use choreographer_core::graph::{Author, Edit, Graph, Reference};
+use choreographer_core::graph::{Author, Graph};
 use choreographer_core::idea::{Decision, Idea, IdeaId, IdeaState, IdeaSummary};
 use choreographer_core::image::Image;
 use choreographer_core::known::Known;
 use choreographer_core::protocol::{ChatMessage, Speaker};
 use choreographer_core::question::QuestionId;
 use choreographer_core::queue::Queue;
+use choreographer_core::spent::words::counted;
 use choreographer_core::state;
 
 impl State {
@@ -95,11 +97,7 @@ impl State {
             None => parts.push("There is no draft.".into()),
             Some(newest) => {
                 let number = newest.number;
-                let made = newest.at.map_or(
-                    "at a time that is not known, because it is from before revisions were kept"
-                        .into(),
-                    date,
-                );
+                let made = made(&newest);
                 parts.push(match (newest.planned_at, newest.edits.is_empty()) {
                     (Some(_), _) => format!(
                         "There is no draft that waits. The newest one was revision {number}, made \
@@ -130,17 +128,119 @@ impl State {
                 planned.join(", ")
             ));
         }
-        if self.store.may_lack_drafts(project.id, id)? {
-            parts.push(match idea.summary.was_planned && planned.is_empty() {
-                true => "The draft that became tasks was not kept, because this was before \
-                         Choreographer kept all revisions. It cannot be restored."
-                    .into(),
-                false => "The idea is from before Choreographer kept all revisions. Drafts that \
-                          were replaced, removed or accepted then are lost, and have no number."
-                    .into(),
+        parts.extend(self.lost_drafts(project, &idea.summary)?.map(String::from));
+        Ok(parts.join("\n\n"))
+    }
+
+    /// Says that earlier drafts can be lost, if they can.
+    fn lost_drafts(
+        &self,
+        project: &StoredProject,
+        idea: &IdeaSummary,
+    ) -> Result<Option<&'static str>> {
+        if !self.store.may_lack_drafts(project.id, idea.id)? {
+            return Ok(None);
+        }
+        let has_planned = !self.store.planned_drafts(project.id, idea.id)?.is_empty();
+        Ok(Some(match idea.was_planned && !has_planned {
+            true => {
+                "The draft that became tasks was not kept, because this was before Choreographer \
+                 kept all revisions. It cannot be restored."
+            }
+            false => {
+                "The idea is from before Choreographer kept all revisions. Drafts that were \
+                 replaced, removed or accepted then are lost, and have no number."
+            }
+        }))
+    }
+
+    /// The name of an idea, and whether earlier drafts can be lost.
+    fn head_of_drafts(&self, project: &StoredProject, idea: &IdeaSummary) -> Result<String> {
+        let mut head = format!("Idea {}: {}", idea.id.0, short(&idea.title, TITLE));
+        if let Some(lost) = self.lost_drafts(project, idea)? {
+            head += &format!("\n{lost}");
+        }
+        Ok(head)
+    }
+
+    /// All revisions of a draft in short form, or one of them in full.
+    pub(super) fn idea_history(
+        &self,
+        project: &StoredProject,
+        id: IdeaId,
+        wanted: Option<i64>,
+    ) -> Result<Answer> {
+        let idea = self.store.idea_summary(project.id, id)?;
+        let mut head = self.head_of_drafts(project, &idea)?;
+        let body = match wanted {
+            Some(number) => {
+                let found = self.store.draft_revision(project.id, id, number)?;
+                head += &format!("\n{}", revision(&found));
+                let (_, graph) = self.store.graph(project.id)?;
+                edits(&found, &graph).join("\n\n")
+            }
+            None => {
+                let all = self.store.draft_revisions(project.id, id)?;
+                head += &match all.len() {
+                    0 => "\nIt has no revisions of a draft.".into(),
+                    count => format!(
+                        "\nIts draft has {}, the newest first.",
+                        counted(count, "revision")
+                    ),
+                };
+                let lines: Vec<_> = all
+                    .iter()
+                    .map(|one| format!("- {}", revision(one)))
+                    .collect();
+                lines.join("\n")
+            }
+        };
+        Ok(Answer {
+            head: text::clean(&head),
+            body: text::clean(&body),
+        })
+    }
+
+    /// What changed between two revisions of a draft. Without numbers, these are the newest and the
+    /// one before.
+    pub(super) fn compared_revisions(
+        &self,
+        project: &StoredProject,
+        id: IdeaId,
+        from: Option<i64>,
+        to: Option<i64>,
+    ) -> Result<Answer> {
+        let idea = self.store.idea_summary(project.id, id)?;
+        let head = self.head_of_drafts(project, &idea)?;
+        let newest = self.store.current_draft(project.id, id)?;
+        let newest = newest.map_or(0, |newest| newest.number);
+        let to = to.unwrap_or(newest);
+        let from = from.unwrap_or(to - 1);
+        let nothing = match newest {
+            0 => Some("The idea has no revisions of a draft, so there is nothing to compare."),
+            1 => Some("The draft has only one revision, so there is nothing to compare it with."),
+            _ if (from, to) == (0, 1) => Some("Revision 1 is the first, so none is before it."),
+            _ => None,
+        };
+        if let Some(nothing) = nothing {
+            return Ok(Answer {
+                head: text::clean(&head),
+                body: nothing.into(),
             });
         }
-        Ok(parts.join("\n\n"))
+        let from = self.store.draft_revision(project.id, id, from)?;
+        let to = self.store.draft_revision(project.id, id, to)?;
+        let (_, graph) = self.store.graph(project.id)?;
+        let changes = compare(&from.edits, &to.edits, &graph);
+        let body = match changes.is_empty() {
+            true => "Both revisions are equal: nothing changed.".into(),
+            false => changes.join("\n\n"),
+        };
+        let head = format!("{head}\nFrom: {}\nTo: {}", revision(&from), revision(&to));
+        Ok(Answer {
+            head: text::clean(&head),
+            body: text::clean(&body),
+        })
     }
 
     fn decisions_of(&self, idea: &Idea) -> Result<String> {
@@ -244,54 +344,40 @@ fn summary(idea: &IdeaSummary) -> String {
     )
 }
 
-/// The milestones and tasks of a draft, with the names of existing ones that they refer to.
-fn edits(draft: &DraftRevision, graph: &Graph) -> Vec<String> {
-    let milestone = |one: &Reference| match one {
-        Reference::Key(key) => format!("{key} (new)"),
-        Reference::Id(id) => {
-            let mut all = graph.milestones.iter();
-            let title = all.find(|one| one.id.0 == *id).map(|one| &one.title);
-            existing(*id, title)
-        }
-    };
-    let task = |one: &Reference| match one {
-        Reference::Key(key) => format!("{key} (new)"),
-        Reference::Id(id) => {
-            let mut all = graph.tasks.iter();
-            let title = all.find(|one| one.id.0 == *id).map(|one| &one.title);
-            existing(*id, title)
-        }
-    };
-    let texts = draft.edits.iter().map(|edit| match edit {
-        Edit::AddMilestone { key, title, goal } => {
-            format!("## New milestone {key}: {title}\n\n{goal}")
-        }
-        Edit::AddTask {
-            key,
-            milestone: of,
-            title,
-            description,
-            depends_on,
-        } => {
-            let mut lines = vec![format!("## New task {key}: {title}")];
-            lines.extend(of.iter().map(|of| format!("Milestone: {}", milestone(of))));
-            if !depends_on.is_empty() {
-                let depends_on: Vec<_> = depends_on.iter().map(task).collect();
-                lines.push(format!("Depends on: {}", depends_on.join(", ")));
-            }
-            format!("{}\n\n{description}", lines.join("\n"))
-        }
-        // No draft can have others.
-        other => serde_json::to_string(other).expect("edits are valid JSON"),
-    });
-    texts.map(|text| text.trim_end().to_owned()).collect()
+/// When a revision was made, after "made".
+fn made(revision: &DraftRevision) -> String {
+    revision.at.map_or(
+        "at a time that is not known, because it is from before revisions were kept".into(),
+        date,
+    )
 }
 
-fn existing(id: i64, title: Option<&String>) -> String {
-    match title {
-        Some(title) => format!("{id} \"{}\"", short(title, TITLE)),
-        None => format!("{id} (not in the plan any more)"),
-    }
+/// The milestones and tasks of a draft, with the names of existing ones that they refer to.
+fn edits(draft: &DraftRevision, graph: &Graph) -> Vec<String> {
+    let names = Names(graph);
+    let edits = draft.edits.iter();
+    edits.map(|edit| names.whole("New", edit)).collect()
+}
+
+/// A revision in one line.
+fn revision(one: &DraftRevision) -> String {
+    let what = match sizes(&one.edits) {
+        _ if one.edits.is_empty() => "It removed the draft".into(),
+        (milestones, tasks) => format!(
+            "It has {} and {}",
+            counted(milestones, "milestone"),
+            counted(tasks, "task")
+        ),
+    };
+    let planned = one
+        .planned_at
+        .map(|at| format!(", and became tasks at {}", date(at)));
+    format!(
+        "Revision {}, made {}. {what}{}.",
+        one.number,
+        made(one),
+        planned.unwrap_or_default()
+    )
 }
 
 fn message(message: &ChatMessage) -> String {
@@ -329,6 +415,7 @@ mod tests {
     use super::*;
     use crate::server::tests::state;
     use crate::store::By;
+    use choreographer_core::graph::Edit;
     use choreographer_core::question::{Answer as Chosen, Part};
 
     #[test]
@@ -421,5 +508,55 @@ mod tests {
         assert!(list(&state, &other, None).contains("There are no ideas"));
         let error = state.whole_idea(&other, id, false).err().unwrap().0;
         assert!(error.contains("no idea 1 in this project"), "{error}");
+    }
+
+    #[test]
+    fn the_history_of_a_draft_is_read_and_compared() {
+        let temp = tempfile::tempdir().unwrap();
+        let (_, mut state) = state(temp.path());
+        let project = state.store.project_at(temp.path()).unwrap();
+        let id = state.store.start_idea(project.id, "Trains", &[]).unwrap();
+        let compared = |state: &State, from, to| {
+            let answer = state.compared_revisions(&project, id, from, to)?;
+            answer.part(0)
+        };
+        let draft = [Edit::AddTask {
+            key: "rails".into(),
+            milestone: None,
+            title: "Lay rails".into(),
+            description: "Of steel".into(),
+            depends_on: Vec::new(),
+        }];
+        let text = compared(&state, None, None).unwrap();
+        assert!(text.contains("no revisions"), "{text}");
+        state.store.set_idea_draft(project.id, id, &draft).unwrap();
+        let text = compared(&state, None, None).unwrap();
+        assert!(text.contains("only one revision"), "{text}");
+        state.store.set_idea_draft(project.id, id, &[]).unwrap();
+
+        let history = |state: &State, wanted| {
+            let answer = state.idea_history(&project, id, wanted)?;
+            answer.part(0)
+        };
+        let text = history(&state, None).unwrap();
+        let (removed, first) = text.split_once("- Revision 1, made 2").unwrap();
+        assert!(removed.contains("- Revision 2, made 2"), "{text}");
+        assert!(removed.contains("It removed the draft."), "{text}");
+        assert!(first.contains("It has 0 milestones and 1 task."), "{text}");
+        let text = history(&state, Some(1)).unwrap();
+        assert!(text.ends_with("## New task rails: Lay rails\n\nOf steel"));
+
+        let text = compared(&state, None, None).unwrap();
+        assert!(text.contains("## Removed task rails: Lay rails"), "{text}");
+        let text = compared(&state, Some(2), Some(2)).unwrap();
+        assert!(text.contains("are equal"), "{text}");
+        for error in [history(&state, Some(3)), compared(&state, None, Some(3))] {
+            assert!(error.unwrap_err().0.contains("no revision 3"));
+        }
+
+        let other = tempfile::tempdir().unwrap();
+        let other = state.store.project_at(other.path()).unwrap();
+        assert!(state.idea_history(&other, id, None).is_err());
+        assert!(state.compared_revisions(&other, id, None, None).is_err());
     }
 }

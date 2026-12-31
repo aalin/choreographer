@@ -52,6 +52,14 @@ impl Store {
         }
     }
 
+    /// All revisions of the draft, newest first.
+    pub fn draft_revisions(&self, project: ProjectId, id: IdeaId) -> Result<Vec<DraftRevision>> {
+        self.idea_summary(project, id)?;
+        let sql = "SELECT * FROM idea_drafts WHERE idea_id = ?1 ORDER BY revision DESC";
+        let mut query = self.db.prepare_cached(sql)?;
+        query.query_and_then([id.0], read)?.collect()
+    }
+
     /// The numbers of the revisions that became tasks, and when, oldest first.
     pub fn planned_drafts(&self, project: ProjectId, id: IdeaId) -> Result<Vec<(i64, i64)>> {
         self.idea_summary(project, id)?;

@@ -33,7 +33,7 @@ use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
 
 /// Increase this whenever a message changes in a way that older programs cannot read.
-pub const PROTOCOL: u32 = 51;
+pub const PROTOCOL: u32 = 52;
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Hello {
@@ -570,6 +570,23 @@ pub enum ReadCall {
         /// Also all messages.
         #[serde(default)]
         conversation: bool,
+        #[serde(default)]
+        start: usize,
+    },
+    /// The revisions of an idea's draft in short form, newest first, or one of them in full.
+    ReadIdeaHistory {
+        idea: IdeaId,
+        revision: Option<i64>,
+        #[serde(default)]
+        start: usize,
+    },
+    /// What changed between two revisions of an idea's draft.
+    CompareIdeaRevisions {
+        idea: IdeaId,
+        /// The one before `to` if left out.
+        from: Option<i64>,
+        /// The newest if left out.
+        to: Option<i64>,
         #[serde(default)]
         start: usize,
     },

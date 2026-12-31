@@ -37,6 +37,7 @@ All tools use the project in the current directory, unless the agent passes anot
 | `read_questions` | Shows the questions and approaches that wait for a decision, and on request those that are settled |
 | `read_decisions` | Shows what connected agents have decided, the newest first |
 | `list_ideas`, `read_idea` | List the ideas of the project, and read one with its draft, decisions, questions and tasks |
+| `read_idea_history`, `compare_idea_revisions` | List the revisions of an idea's draft or read one of them, and show what changed between two |
 | `read_events` | Shows what has happened since a cursor, the oldest first |
 | `wait_for_events` | Waits until something happens that needs a look, or until a time limit is over |
 | `recommend` | Recommends an answer to an open question, or a decision about an approach. You decide |
@@ -109,7 +110,17 @@ A newer recommendation of an agent with the same name for the same question repl
 
 Each idea counts its drafts from 1. Every change gives a new revision, also when the draft is removed, and all of them are kept. Drafts from before Choreographer kept revisions cannot be restored if they were replaced, removed or accepted. `read_idea` says so for ideas that are old enough. A draft that existed at the update is revision 1, and its time is not known.
 
-Both tools need no permission and change nothing.
+`read_idea_history` lists the revisions of an `idea`, the newest first: number, time, how many milestones and tasks it has, and whether it removed the draft or became tasks. With a `revision`, it returns that one in full, as `read_idea` does with the newest.
+
+`compare_idea_revisions` shows what changed in an `idea` from the revision `from` to the revision `to`. Without them, it compares the newest with the one before it. It returns:
+
+- Milestones and tasks that were added or removed, in full.
+- Those that changed, with the old and new title, text and milestone, and the dependencies that were added or removed. What stayed the same is left out.
+- Whether their order changed.
+
+The agent of the idea chooses the keys of new tasks and can rename them. Tasks with the same key count as the same one, and after that those with the same title. So a task that got a new key and a new title at once is shown as removed and added. If a key was given to a different task, that is shown as one task that changed. Milestones are compared in the same way.
+
+These tools need no permission and change nothing.
 
 ### Events, and waiting for them
 
@@ -193,7 +204,7 @@ For both tools:
 
 `read_changes`, `read_checks` and `read_files` say which version they are about: a commit, or unfinished work with the commit that it is based on. `read_changes` and `read_checks` also say whether the results of the checks belong to the changes as they are now. Reading never changes a worktree, so it does not disturb a worker.
 
-These answers, and those of `read_questions`, `read_decisions`, `list_ideas` and `read_idea`, have at most about 20,000 characters. A longer one ends with the number to go on from: the agent calls the same tool with the same parameters and this number as `start`. `read_overview` always stays below 6,000 characters and says how much it leaves out.
+These answers, and those of `read_questions`, `read_decisions`, `list_ideas`, `read_idea`, `read_idea_history` and `compare_idea_revisions`, have at most about 20,000 characters. A longer one ends with the number to go on from: the agent calls the same tool with the same parameters and this number as `start`. `read_overview` always stays below 6,000 characters and says how much it leaves out.
 
 `read_files` reads the worktree while a worker uses it. While work waits, for example for an answer, it reads what the work has saved. Work that is over has no files of its own any more, and then the integration branch has what was merged. It never reads:
 

@@ -4,6 +4,7 @@
 mod asked;
 mod changes;
 mod checks;
+mod drafts;
 mod events;
 mod files;
 mod ideas;
@@ -193,6 +194,20 @@ impl Server {
                 start,
             } => {
                 let answer = self.state().whole_idea(&project, idea, conversation)?;
+                (answer, start)
+            }
+            ReadCall::ReadIdeaHistory {
+                idea,
+                revision,
+                start,
+            } => (self.state().idea_history(&project, idea, revision)?, start),
+            ReadCall::CompareIdeaRevisions {
+                idea,
+                from,
+                to,
+                start,
+            } => {
+                let answer = self.state().compared_revisions(&project, idea, from, to)?;
                 (answer, start)
             }
             ReadCall::ReadEvents {

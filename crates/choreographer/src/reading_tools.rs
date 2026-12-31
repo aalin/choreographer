@@ -6,7 +6,8 @@ use serde_json::{Value, json};
 /// The tool whose answer takes a while.
 pub const WAIT: &str = "wait_for_events";
 
-const NAMES: [&str; 9] = [
+const NAMES: [&str; 11] = [
+    "compare_idea_revisions",
     "list_ideas",
     "read_changes",
     "read_checks",
@@ -14,6 +15,7 @@ const NAMES: [&str; 9] = [
     "read_events",
     "read_files",
     "read_idea",
+    "read_idea_history",
     "read_overview",
     "read_questions",
 ];
@@ -142,6 +144,33 @@ pub fn tools() -> Vec<Value> {
                 "properties": {
                     "idea": { "type": "integer", "description": "The number of the idea, from list_ideas. The number in an identifier such as idea-7 is that of a question." },
                     "conversation": { "type": "boolean", "description": "Also return all messages between the user and the agent of the idea. The default is false." },
+                    "start": start
+                },
+                "required": ["idea"]
+            }
+        }),
+        json!({
+            "name": "read_idea_history",
+            "description": "Read how the draft of an idea developed: all its revisions, the newest first, each with its number, its time, how many milestones and tasks it has, and whether it removed the draft or became tasks. With a revision, it returns that one in full. compare_idea_revisions shows what changed.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "idea": { "type": "integer", "description": "The number of the idea, from list_ideas." },
+                    "revision": { "type": "integer", "minimum": 1, "description": "Only this revision, in full." },
+                    "start": start
+                },
+                "required": ["idea"]
+            }
+        }),
+        json!({
+            "name": "compare_idea_revisions",
+            "description": "Read what changed from one revision of an idea's draft to another: milestones and tasks that were added, removed or changed, with old and new titles and texts, milestones and dependencies. What did not change is left out. Without numbers, it compares the newest revision with the one before it. Tasks belong together if they have the same key, or otherwise the same title. One that got both a new key and a new title is shown as removed and added.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "idea": { "type": "integer", "description": "The number of the idea, from list_ideas." },
+                    "from": { "type": "integer", "minimum": 1, "description": "The older revision. The one before `to` if left out." },
+                    "to": { "type": "integer", "minimum": 1, "description": "The newer revision. The newest if left out." },
                     "start": start
                 },
                 "required": ["idea"]

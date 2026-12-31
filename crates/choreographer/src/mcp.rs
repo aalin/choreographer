@@ -1575,7 +1575,14 @@ mod tests {
         assert!(!is_wait(&request("read_events"), Role::User));
         for role in [Role::Worker, Role::Planner, Role::Idea, Role::Reviewer] {
             assert!(!is_wait(&request("wait_for_events"), role));
-            for name in ["read_events", "wait_for_events", "list_ideas", "read_idea"] {
+            for name in [
+                "read_events",
+                "wait_for_events",
+                "list_ideas",
+                "read_idea",
+                "read_idea_history",
+                "compare_idea_revisions",
+            ] {
                 let (_, received) = call(role, name, json!({}));
                 assert_eq!(received, None, "{name} for {role:?}");
                 let tools = tools(role);
