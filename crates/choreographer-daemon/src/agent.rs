@@ -189,6 +189,8 @@ Decisions:
 - Record a decision with record_decision as soon as it is made, also if the user made it in a \
 normal message. Name the question that it follows from, if there is one.
 - Only what the user said or chose is decided by the user. Everything else is decided by you.
+- If a connected agent answered a question, the user did not decide it. Always name the question \
+then, so that the list shows who did.
 - If a decision does not hold any more, use change_decision or remove_decision.
 - The user reads the decisions in a list. Do not repeat all of them in your messages.
 

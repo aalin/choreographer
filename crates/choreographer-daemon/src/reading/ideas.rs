@@ -145,17 +145,18 @@ impl State {
 
     fn decisions_of(&self, idea: &Idea) -> Result<String> {
         let mut lines = Vec::new();
-        for Decision {
-            id,
-            text,
-            by,
-            question,
-        } in &idea.decisions
-        {
-            let by = match by {
-                Author::User => "the user",
-                Author::Planner | Author::Mcp => {
-                    "the agent of the idea, because the user left it to the agent"
+        for decision in &idea.decisions {
+            let Decision {
+                id,
+                text,
+                by,
+                question,
+            } = decision;
+            let by = match (self.store.connected_decider(decision)?, by) {
+                (Some(by), _) => by.to_string(),
+                (None, Author::User) => "the user".into(),
+                (None, Author::Planner | Author::Mcp) => {
+                    "the agent of the idea, because the user left it to the agent".into()
                 }
             };
             let mut line = format!("- Decision {}, by {by}", id.0);
@@ -382,8 +383,7 @@ mod tests {
             "It fits the plan".into(),
             "## New task rails: Lay rails\n\nOf steel".into(),
             format!(
-                "by the agent of the idea, because the user left it to the agent. It follows from \
-                 idea-{}, answered by the connected agent \"Codex\" (not the user):\n  Go left",
+                "by the connected agent \"Codex\" (not the user). It follows from idea-{}, answered by the connected agent \"Codex\" (not the user):\n  Go left",
                 first.0
             ),
             format!(

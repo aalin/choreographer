@@ -7,13 +7,15 @@ use crate::store::Store;
 use choreographer_core::graph::{Author, Task};
 use choreographer_core::idea::{Decision, IdeaId};
 use choreographer_core::project::ProjectId;
+use choreographer_core::settled::SettledBy;
 use serde_json::{Value, json};
 
 /// What is known about one idea.
 pub(crate) struct Decided {
     idea: IdeaId,
     title: String,
-    decisions: Vec<Decision>,
+    /// With the connected agent that decided, if it was one.
+    decisions: Vec<(Decision, Option<SettledBy>)>,
 }
 
 /// The ideas of these tasks, each of them once.
@@ -21,10 +23,15 @@ pub(crate) fn of(store: &Store, project: ProjectId, tasks: &[&Task]) -> Result<V
     let mut found: Vec<Decided> = Vec::new();
     for idea in tasks.iter().filter_map(|task| task.idea) {
         if found.iter().all(|known| known.idea != idea) {
+            let decisions = store.idea_decisions(project, idea)?.into_iter();
+            let decisions = decisions.map(|decision| {
+                let connected = store.connected_decider(&decision)?;
+                Ok((decision, connected))
+            });
             found.push(Decided {
                 idea,
                 title: store.idea_summary(project, idea)?.title,
-                decisions: store.idea_decisions(project, idea)?,
+                decisions: decisions.collect::<Result<_>>()?,
             });
         }
     }
@@ -33,10 +40,11 @@ pub(crate) fn of(store: &Store, project: ProjectId, tasks: &[&Task]) -> Result<V
 
 impl Decided {
     pub(crate) fn to_json(&self) -> Value {
-        let decisions = self.decisions.iter().map(|decision| {
-            let by = match is_of_user(decision) {
-                true => "user",
-                false => "agent",
+        let decisions = self.decisions.iter().map(|(decision, connected)| {
+            let by = match (connected, Who::of(decision, connected.as_ref())) {
+                (Some(by), _) => by.to_string(),
+                (None, Who::User) => "user".into(),
+                (None, _) => "agent".into(),
             };
             json!({ "text": decision.text, "decided_by": by })
         });
@@ -56,14 +64,18 @@ impl Decided {
 
 /// What a worker or a reviewing agent reads. Nothing if nothing was decided.
 pub(crate) fn told(ideas: &[Decided], role: Role) -> Option<String> {
-    let (of_user, of_agent) = match role {
+    let (of_user, of_connected, of_agent) = match role {
         Role::Reviewer => (
             "The user decided this. Request changes if the work goes against it:",
+            "Agents that the user connected decided this, and not the user. Work that differs \
+             needs a good reason in the report:",
             "An agent decided this, because the user left it to the agent. Work that differs \
              needs a good reason in the report:",
         ),
         _ => (
             "The user decided this. Do not change it. If you cannot follow it, ask:",
+            "Agents that the user connected decided this, and not the user. Follow it, too. If \
+             you have a good reason to differ, say so in your report:",
             "An agent decided this, because the user left it to the agent. Follow it, too. If you \
              have a good reason to differ, say so in your report:",
         ),
@@ -76,11 +88,15 @@ pub(crate) fn told(ideas: &[Decided], role: Role) -> Option<String> {
              whole idea, and not only this task."
                 .into(),
         ];
-        for (heading, by_user) in [(of_user, true), (of_agent, false)] {
+        for (heading, wanted) in [
+            (of_user, Who::User),
+            (of_connected, Who::Connected),
+            (of_agent, Who::Agent),
+        ] {
             let decisions = idea.decisions.iter();
-            let decisions = decisions.filter(|decision| is_of_user(decision) == by_user);
+            let decisions = decisions.filter(|(one, by)| Who::of(one, by.as_ref()) == wanted);
             // All lines have to stay in their item of the list.
-            let lines = decisions.map(|one| format!("- {}", one.text.replace('\n', "\n  ")));
+            let lines = decisions.map(|(one, _)| format!("- {}", one.text.replace('\n', "\n  ")));
             let lines: Vec<_> = lines.collect();
             if !lines.is_empty() {
                 parts.push(format!("{heading}\n\n{}", lines.join("\n")));
@@ -92,8 +108,21 @@ pub(crate) fn told(ideas: &[Decided], role: Role) -> Option<String> {
     (!texts.is_empty()).then(|| texts.join("\n\n"))
 }
 
-fn is_of_user(decision: &Decision) -> bool {
-    decision.by == Author::User
+#[derive(PartialEq)]
+enum Who {
+    User,
+    Connected,
+    Agent,
+}
+
+impl Who {
+    fn of(decision: &Decision, connected: Option<&SettledBy>) -> Self {
+        match (connected, decision.by) {
+            (Some(_), _) => Self::Connected,
+            (None, Author::User) => Self::User,
+            (None, Author::Planner | Author::Mcp) => Self::Agent,
+        }
+    }
 }
 
 #[cfg(test)]
@@ -107,11 +136,14 @@ mod tests {
             idea: IdeaId(idea),
             title: format!("Idea {idea}"),
             decisions: by
-                .map(|by| Decision {
-                    id: DecisionId(1),
-                    text: "First\nsecond".into(),
-                    by,
-                    question: None,
+                .map(|by| {
+                    let decision = Decision {
+                        id: DecisionId(1),
+                        text: "First\nsecond".into(),
+                        by,
+                        question: None,
+                    };
+                    (decision, None)
                 })
                 .into_iter()
                 .collect(),

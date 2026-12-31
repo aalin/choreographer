@@ -3,9 +3,10 @@
 
 use super::{Store, StoredAssignment, asking, idea, now, question};
 use crate::{Error, Result, text};
+use choreographer_core::asked::AskedId;
 use choreographer_core::assignment::{AssignmentId, Member, group_title};
 use choreographer_core::graph::TaskId;
-use choreographer_core::idea::IdeaId;
+use choreographer_core::idea::{Decision, IdeaId};
 use choreographer_core::project::ProjectId;
 use choreographer_core::protocol::{ChatMessage, Speaker};
 use choreographer_core::question::{self as asked, Answer, Part, QuestionId};
@@ -148,6 +149,45 @@ impl Store {
 
     pub fn who_answered_idea(&self, question: QuestionId) -> Result<Option<SettledBy>> {
         self.who_settled(Source::Idea(question.0))
+    }
+
+    /// Who settled this, and with which answers. Nothing if nobody did, or if that is not known.
+    pub fn settled_with(&self, asked: AskedId) -> Result<Option<(SettledBy, Vec<Answer>)>> {
+        let source = match asked {
+            AskedId::Worker(id) => Source::Worker(id.0),
+            AskedId::Planner(id) => Source::Planner(id.0),
+            AskedId::Idea(id) => Source::Idea(id.0),
+            AskedId::Approach {
+                assignment,
+                version,
+            } => {
+                let sql = "SELECT id FROM approaches WHERE assignment_id = ?1 AND version = ?2";
+                let values = params![assignment.0, version];
+                let id = self.db.query_row(sql, values, |row| row.get(0));
+                match id.optional()? {
+                    Some(id) => Source::Approach(id),
+                    None => return Ok(None),
+                }
+            }
+        };
+        let (column, id) = source.column();
+        let sql = format!("SELECT decided_by, agent, chosen FROM settled WHERE {column} = ?1");
+        let found = self.db.query_row(&sql, [id], |row| {
+            let chosen: String = row.get("chosen")?;
+            let answers = serde_json::from_str(&chosen).unwrap_or_default();
+            Ok(read_by(row)?.map(|by| (by, answers)))
+        });
+        Ok(found.optional()?.flatten())
+    }
+
+    /// The connected agent whose answer a decision of an idea follows from. Then neither the user
+    /// nor the agent of the idea has decided.
+    pub fn connected_decider(&self, decision: &Decision) -> Result<Option<SettledBy>> {
+        let Some(question) = decision.question else {
+            return Ok(None);
+        };
+        let by = self.who_answered_idea(question)?;
+        Ok(by.filter(|by| matches!(by, SettledBy::Connected { .. })))
     }
 
     fn who_settled(&self, source: Source) -> Result<Option<SettledBy>> {

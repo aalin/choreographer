@@ -18,6 +18,7 @@ use choreographer_core::image::NewImage;
 use choreographer_core::project::ProjectId;
 use choreographer_core::protocol::{ChatMessage, Event, IdeaCall, PlanCall, Reply};
 use choreographer_core::question::{Answer, QuestionId};
+use choreographer_core::settled::SettledBy;
 use std::sync::Mutex;
 use tracing::{info, warn};
 
@@ -235,11 +236,23 @@ impl State {
             IdeaCall::RecordDecision { text, by, question } => {
                 let store = &mut self.store;
                 let decision = store.add_decision(project, id, &text, by.into(), question)?;
+                let connected = match question {
+                    Some(question) => store.who_answered_idea(question)?,
+                    None => None,
+                };
                 self.idea_decisions_changed(project, id)?;
-                Ok(format!(
+                let mut told = format!(
                     "This is decision {}. The user sees it in the list of decisions.",
                     decision.0
-                ))
+                );
+                if let Some(by @ SettledBy::Connected { .. }) = connected {
+                    told += &format!(
+                        " It counts as decided by {by}, who answered the question. If the user \
+                         decides about it later, remove it, and record it again without the \
+                         question."
+                    );
+                }
+                Ok(told)
             }
             IdeaCall::ChangeDecision { decision, text, by } => {
                 let store = &mut self.store;
@@ -447,9 +460,17 @@ fn settled(idea: &Idea) -> Option<String> {
     let mut parts = Vec::new();
     if !idea.decisions.is_empty() {
         let decisions = idea.decisions.iter().map(|decision| {
-            let by = match decision.by {
-                Author::User => "the user",
-                Author::Planner | Author::Mcp => "you",
+            let mut messages = idea.messages.iter();
+            let answer = decision
+                .question
+                .and_then(|asked| messages.find(|message| message.closes == Some(asked)));
+            let by = match (
+                answer.and_then(|answer| answer.settled_by.as_ref()),
+                decision.by,
+            ) {
+                (Some(by @ SettledBy::Connected { .. }), _) => by.to_string(),
+                (_, Author::User) => "the user".into(),
+                (_, Author::Planner | Author::Mcp) => "you".into(),
             };
             let from = decision.question;
             let from = from.map(|question| format!(", from question {}", question.0));

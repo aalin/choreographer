@@ -12,6 +12,7 @@ use choreographer_core::assignment::{
 use choreographer_core::graph::{Author, Progress, Readiness, TaskId};
 use choreographer_core::image::ImageId;
 use choreographer_core::limits::{FIVE_HOUR, Limits, SEVEN_DAY};
+use choreographer_core::permission::Permission;
 use choreographer_core::project::ProjectState;
 use choreographer_core::protocol::{Command, Event, Opened, Reply, Speaker};
 use choreographer_core::question::{Answer, Part, Pointer, QuestionId};
@@ -1761,21 +1762,82 @@ fn the_planner_gets_a_question_again_after_the_daemon_was_killed() {
     assert_told(&mut client, &workers, "the planner", "yes");
 }
 
+/// Lets connected agents do this, like the user in the TUI.
+fn permit(client: &mut Client, workers: &Workers, permission: Permission) {
+    let path = workers.setup.project();
+    let settings = format!("[mcp]\n{} = true", permission.key());
+    fs::write(path.join("choreographer.toml"), settings).unwrap();
+    done(client, Command::ConfirmPermission { path, permission });
+}
+
 #[test]
-fn a_connected_agent_cannot_deal_with_questions() {
+fn the_user_and_a_connected_agent_answer_and_only_the_first_counts() {
     let workers = Workers::new();
     let mut client = workers.setup.open();
     add(&mut client, &workers, "Needs a decision", ASKING);
-    let before = wait(&mut client, &workers, AssignmentState::NeedsInput);
-    for (tool, text) in [
-        ("answer_question", "answer"),
-        ("pass_on_question", "recommendation"),
-    ] {
-        let arguments = format!(r#"{{"task":1,"{text}":"yes"}}"#);
-        let answer = connected(&workers, tool, &arguments);
-        assert!(answer.contains("only the planner"), "{answer}");
-    }
-    assert_eq!(assignments(&mut client, &workers), [before]);
+    let asking = wait(&mut client, &workers, AssignmentState::NeedsInput);
+    let passed_on = r#"{"task":1,"recommendation":"yes"}"#;
+    let refused = connected(&workers, "pass_on_question", passed_on);
+    assert!(refused.contains("only the planner"), "{refused}");
+    let arguments =
+        r#"{"question":"worker-1","answers":[{"question":1,"own":"yes"}],"reason":"x"}"#;
+    let refused = connected(&workers, "answer_question", arguments);
+    assert!(
+        refused.contains("answer_worker_questions = true"),
+        "{refused}"
+    );
+
+    permit(&mut client, &workers, Permission::AnswerWorkerQuestions);
+    let told = connected(&workers, "answer_question", arguments);
+    assert!(told.contains("worker-1 is answered"), "{told}");
+    let late = client.request(answer(&asking, "no")).unwrap();
+    assert!(matches!(late, Reply::Error { .. }), "{late:?}");
+    let by = "a connected agent (not the user)";
+    assert_told(&mut client, &workers, by, "yes");
+}
+
+#[test]
+fn a_connected_agent_requests_changes_of_an_approach_and_then_approves_it() {
+    let workers = Workers::new();
+    let config = fs::read_to_string(workers.setup.paths.config()).unwrap();
+    let config = format!("approach_first = \"always\"\n{config}");
+    fs::write(workers.setup.paths.config(), config).unwrap();
+    let mut client = workers.setup.open();
+    let script = "case $turn in
+        1) approach First ;;
+        2) approach Second ;;
+        *) echo x > new; submit changed Done ;;
+        esac";
+    add(&mut client, &workers, "Task", script);
+    wait_for_approach(&mut client, &workers, 0, 1);
+    permit(&mut client, &workers, Permission::ApproveApproaches);
+    let change = r#"{"approach":"approach-1-1","decision":"request_changes","changes":"Simpler","reason":"Costs"}"#;
+    let told = connected(&workers, "decide_approach", change);
+    assert!(told.contains(r#""isError":false"#), "{told}");
+    let text = wait_for_approach(&mut client, &workers, 0, 2);
+    assert_eq!(text, "Second");
+
+    let approve = r#"{"approach":"approach-1-2","decision":"approve","reason":"Short","answers":[{"question":1,"options":[2]}]}"#;
+    let told = connected(&workers, "decide_approach", approve);
+    assert!(told.contains(r#""isError":false"#), "{told}");
+    let late = Command::CommentApproach {
+        assignment: AssignmentId(1),
+        version: 2,
+        comment: "No".into(),
+        answers: Vec::new(),
+    };
+    let late = client.request(late).unwrap();
+    assert!(matches!(late, Reply::Error { .. }), "{late:?}");
+    wait(&mut client, &workers, AssignmentState::InReview);
+    let told = workers.messages().remove(0);
+    assert!(
+        told.contains("Simpler") && !told.contains("Costs"),
+        "{told}"
+    );
+    assert!(
+        told.contains("(not the user) approved your approach"),
+        "{told}"
+    );
 }
 
 #[test]

@@ -196,18 +196,21 @@ fn decision(command: &Command) -> Option<Decision<'_>> {
         Command::SeePermissions { path, .. } => {
             ("dismiss the hint about permissions", None, Project(path))
         }
-        Command::Answer { assignment, .. } => ("answer questions", None, Work(*assignment)),
+        Command::Answer { assignment, .. } => {
+            let what = "answer questions without a permission";
+            (what, Some("answer_question"), Work(*assignment))
+        }
         Command::AnswerPlanner { path, .. } | Command::AnswerIdea { path, .. } => {
-            ("answer questions", None, Project(path))
+            let what = "answer questions without a permission";
+            (what, Some("answer_question"), Project(path))
         }
         Command::DismissQuestion { path, .. } | Command::DismissIdeaQuestion { path, .. } => {
             ("dismiss questions", None, Project(path))
         }
-        Command::ApproveApproach { assignment, .. } => {
-            ("approve approaches", None, Work(*assignment))
-        }
-        Command::CommentApproach { assignment, .. } => {
-            ("comment on approaches", None, Work(*assignment))
+        Command::ApproveApproach { assignment, .. }
+        | Command::CommentApproach { assignment, .. } => {
+            let what = "decide about approaches without a permission";
+            (what, Some("decide_approach"), Work(*assignment))
         }
         Command::Approve { assignment, .. } => ("approve finished work", None, Work(*assignment)),
         Command::RequestChanges { assignment, .. } => {

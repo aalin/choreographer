@@ -41,6 +41,8 @@ All tools use the project in the current directory, unless the agent passes anot
 | `wait_for_events` | Waits until something happens that needs a look, or until a time limit is over |
 | `recommend` | Recommends an answer to an open question, or a decision about an approach. You decide |
 | `message_worker` | Gives the worker of a task advice. Needs the permission `message_workers`, see below |
+| `answer_question` | Answers a question of a worker, the planner or an idea in your place. Needs a permission for each of the three, see below |
+| `decide_approach` | Approves the approach of a worker, or requests changes. Needs the permission `approve_approaches`, see below |
 | `pause_project` | Starts nothing new. Current runs finish |
 | `resume_project` | Allows new work after a pause or a stop |
 | `stop_project` | Ends the running processes and keeps their work. The project starts again when you open it or it is resumed |
@@ -49,7 +51,7 @@ All tools use the project in the current directory, unless the agent passes anot
 
 `read_work`, `read_changes`, `read_checks`, `read_files`, `cancel_work` and `retry_work` take the number of an assignment, not of a task. `read_overview` shows it, and `read_task` as the `id` in `work`.
 
-If a worker had to show its approach first, `work` in `read_task` has the newest version as `approach`, with its questions, your answers, your comment and its state: `waiting`, `approved` or `commented`. Only you can approve it or comment on it.
+If a worker had to show its approach first, `work` in `read_task` has the newest version as `approach`, with its questions, the answers, the comment and its state: `waiting`, `approved` or `commented`. You decide about it, or a connected agent with `decide_approach`.
 
 `read_history` returns the newest 20 revisions, the newest first, and at most about 20,000 characters. If older ones are left out, `more` in the answer says with which number to go on. Long texts such as specifications are replaced by their length, and `read_task` has them. The parameters can be combined:
 
@@ -100,7 +102,7 @@ A newer recommendation of an agent with the same name for the same question repl
 
 - What you proposed at first, and the images of the whole conversation with name and path.
 - The whole draft with its revision and time, and whether it still fits the plan. If it became tasks, it says so.
-- The decisions with who made them. If a connected agent answered the question that a decision follows from, it says that, too.
+- The decisions with who made them. A decision that follows from the answer of a connected agent names this agent, and not you. `decided_by` in `read_task` does the same.
 - All questions, open and settled, with the same identifiers and texts as in `read_questions`. The number in `idea-7` is that of the question, not of the idea.
 - The tasks in the plan that came from the idea, with their state.
 - The conversation, only if `conversation` is true.
@@ -144,13 +146,47 @@ Every answer ends with a cursor, also when the time is over or nothing fits. Wit
 
 The same agent can use other tools during a wait. The wait ends when the agent cancels it or goes away, or the daemon stops. Then the agent goes on from its last cursor. Waiting does not keep the project open. Both answers say when new work cannot start, as `read_questions` does.
 
+### Answering questions and deciding about approaches
+
+A connected agent can decide in your place if you permit it. Each permission is a line under `[mcp]` in `choreographer.toml`, which you confirm with `E` in the TUI:
+
+| Permission | Allows |
+|---|---|
+| `answer_worker_questions` | `answer_question` for questions of workers |
+| `answer_planner_questions` | `answer_question` for questions of the planner |
+| `answer_idea_questions` | `answer_question` for questions in ideas |
+| `approve_approaches` | `decide_approach`: approving an approach, requesting changes, and answering the questions of the approach |
+
+`answer_question` takes:
+
+- `question`: the identifier from `read_questions`, such as `worker-12`.
+- `answers`: one entry for each question that was asked together. Each has the number of the `question`, and `options` with the numbers of the chosen ones or an answer in `own` words. If several can be chosen, both are possible. A `comment` is optional.
+- `reason`: why the agent decides like this.
+
+A worker's question can only be answered after the planner has passed it on to you. An agent that waits hears of that with `passed_on`.
+
+`decide_approach` takes:
+
+- `approach`: the identifier with the version that the agent has read, such as `approach-5-2`. An older version is refused, and the answer names the newest.
+- `decision`: `approve` or `request_changes`.
+- `changes`: what the worker has to do differently. Required for `request_changes`, and only for that.
+- `answers`: as above, to the questions of the approach. An approval needs all of them.
+- `reason`: as above.
+
+For both tools:
+
+- **All of it is saved, or nothing.** If an answer is missing or wrong, the agent is told what to correct.
+- **The first decision counts**, whether it is yours or an agent's. A later one is refused, and the agent is told who decided. If an agent repeats exactly its own decision, it is told that it was already recorded, and nothing happens again.
+- **Those who asked are told** that the decision is from this agent and not from you. They do not read the `reason`, which is for your list of decisions. So `changes` or a `comment` must have all that they need.
+- **The work goes on as after your decision.** The answer says if nothing can start now, because the project is not open, or is paused or stopped.
+
 ### Messages to workers
 
 `message_worker` takes the number of a task and the text. It needs the permission `message_workers`: put `message_workers = true` under `[mcp]` in `choreographer.toml` and confirm it with `E` in the TUI. Without it, nothing is sent, and the agent is told how you can give it.
 
 - A running worker stops what it is doing, reads the message and goes on. Work that is paused or has failed keeps the message until it goes on. The answer says which of these applies, and whether work cannot start now.
 - The worker is told the name of the agent, and that this is advice and not from you: it grants no permission, replaces no decision and changes no scope.
-- While the worker waits for an answer, for a decision about its approach or for a review, the message is refused. The agent is told to use `recommend` for a question or an approach, and to tell you what it would change in finished work.
+- While the worker waits for an answer, for a decision about its approach or for a review, the message is refused. The agent is told to use `answer_question` or `decide_approach` if you permit it, and otherwise `recommend` for a question or an approach. For finished work, it is told to tell you what it would change.
 - You see the message with the name of the agent in the output of the task, in the review and in the log, such as “Codex, a connected agent”. The name is only what its program calls itself.
 
 ### Changes, checks and files
@@ -172,7 +208,7 @@ These answers, and those of `read_questions`, `read_decisions`, `list_ideas` and
 - The history shows that a change came from a connected agent. The project's log does the same when an agent pauses, resumes or stops the project, or cancels or retries work.
 - An agent can only cancel or retry work of the project that it names. Work that is done or cancelled cannot be cancelled, and only failed work can be retried.
 - A connected agent does not count as a client. Work only starts while the project is open in the TUI, also after `resume_project` and `retry_work`.
-- `[mcp]` in `choreographer.toml` can ask for five permissions for connected agents, and you confirm or revoke each with `E` in the TUI. Only `message_workers` is used so far, by `message_worker`. There is no tool and no command to confirm them. See [Settings](../README.md#settings).
+- `[mcp]` in `choreographer.toml` can ask for five permissions for connected agents, and you confirm or revoke each with `E` in the TUI. `answer_question`, `decide_approach` and `message_worker` need them. There is no tool and no command to confirm them. See [Settings](../README.md#settings).
 - The shell of a connected agent is no way around this. The daemon refuses commands for what you decide, such as `choreographer trust`, `choreographer add` or `choreographer import`, tells the agent which tool to use instead, if there is one, and notes it in the project's log. Commands that read, pause or stop still work, such as `choreographer status`.
   - This also applies to what you type inside the agent, such as `! choreographer trust` in Claude Code. Use a terminal that no agent has started.
   - It only works for Claude Code and Codex, and not for a Codex whose app server was started by an app or an editor.

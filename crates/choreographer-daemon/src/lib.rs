@@ -8,6 +8,7 @@ mod commits;
 pub mod config;
 mod conflicts;
 mod context;
+mod deciding;
 mod decisions;
 mod files;
 mod fresh;

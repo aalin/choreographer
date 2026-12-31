@@ -3,7 +3,7 @@
 
 use crate::agent::AgentEvent;
 use crate::config::Provider;
-use crate::reading::cannot_start;
+use crate::deciding::Signature;
 use crate::runs::Job;
 use crate::server::State;
 use crate::store::Owner;
@@ -56,17 +56,39 @@ impl State {
                 let name = Some(&*name).filter(|name| !name.is_empty());
                 let when = self.message_worker(id, Author::Mcp, name, &text)?;
                 let mut told = format!("{when} It is told that this is only advice.");
-                let work = self.store.assignment(id)?.shown;
-                if work.state == AssignmentState::Queued
-                    && work.pause.is_none()
-                    && let Some(why) = cannot_start(self.view(&self.store.project(project)?)?.state)
-                {
+                let is_paused = self.store.assignment(id)?.shown.pause.is_some();
+                // `when` already says that it is paused.
+                if !is_paused && let Some(why) = self.why_work_waits(project, id)? {
                     told = format!("{told} {why}");
                 }
                 Ok(told)
             }
             SignedCall::Recommend { asked, advice } => {
                 self.recommend(project, &name, asked, advice)
+            }
+            SignedCall::AnswerQuestion {
+                question,
+                answers,
+                reason,
+            } => {
+                let by = Signature {
+                    name: &name,
+                    reason: &reason,
+                };
+                self.answer_as_connected(project, by, question, &answers)
+            }
+            SignedCall::DecideApproach {
+                approach,
+                decision,
+                reason,
+                changes,
+                answers,
+            } => {
+                let by = Signature {
+                    name: &name,
+                    reason: &reason,
+                };
+                self.decide_as_connected(project, by, approach, decision, &changes, &answers)
             }
         }
     }
@@ -230,15 +252,17 @@ pub fn line(message: &WorkMessage) -> String {
 }
 
 /// Why a worker that waits for a decision gets no message of a connected agent, and what the agent
-/// can do instead. The user and the planner read other words, because they can decide.
+/// can do instead. The user and the planner read other words, because they decide in other ways.
 fn instead_for_connected(work: &Assignment, report: Option<&WorkerCall>) -> Option<&'static str> {
     const APPROACH: &str = "nothing was sent, because the worker waits for a decision about its \
-                            approach, which belongs to the user. Use recommend to say what \
-                            should be different. read_questions shows the approach";
+                            approach. With the permission of the user, decide_approach approves \
+                            it or requests changes. Otherwise use recommend to say what should be \
+                            different. read_questions shows the approach";
     const ANSWER: &str = "nothing was sent, because the worker waits for an answer, and a message \
-                          does not replace it. The user decides, unless the planner answers it. \
-                          Use recommend to say what you would answer. read_questions shows the \
-                          question";
+                          does not replace it. With the permission of the user, answer_question \
+                          answers it after the planner has passed it on to the user. Otherwise \
+                          use recommend to say what you would answer. read_questions shows the \
+                          question and who has it";
     const REVIEW: &str = "nothing was sent, because the worker has handed in this work. The review \
                           decides whether it goes back to the worker. Tell the user what you would \
                           change. read_changes shows the work";

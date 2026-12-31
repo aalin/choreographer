@@ -60,8 +60,8 @@ A new kind of change to the plan is an `Edit` in the core's `graph.rs`, which al
 - **Starting agents and reading output:** `agent/claude.rs` and `agent/codex.rs`, shared parts in `agent.rs`. `supervise.rs` watches and stops a run. `process.rs` finds and ends its processes, and `peer.rs`, `peer/` refuse commands of agents.
 - **Runs:** `runs.rs` works, checks, reviews and merges. `start_next` and `start_merge` in `server.rs` start them. The core's `assignment.rs` decides what follows (`after_run`, `after_review`, `after_merge`), and its `scheduler.rs` what starts next. `reuse.rs` picks earlier sessions. `since.rs`: what is new since a review.
 - **Groups of tasks** (one worker, one assignment): `Group` and `Graph::together` in the core's `graph.rs`. `assign`, `set_results` and `reopen_undone` in `store/plan.rs`.
-- **Messages to workers:** `steer.rs`. **Fresh planner session:** `fresh.rs`.
-- **Ideas:** `idea.rs` in the core and the daemon, `store/idea.rs`, `store/drafts.rs`. **Who decided:** `settled.rs`, `store/settled.rs`, `asked.rs`. **Advice:** `recommended.rs`.
+- **Messages to workers:** `steer.rs`. **Connected decisions:** `deciding.rs`. **Fresh planner session:** `fresh.rs`.
+- **Ideas:** `idea.rs` in core and daemon, `store/idea.rs`, `store/drafts.rs`. **Who decided:** `settled.rs`, `store/settled.rs`, `asked.rs`. **Advice:** `recommended.rs`.
 - **Git:** `worktree.rs` (worktrees, diffs, merging), `commits.rs` (messages), `promote.rs` (integration branch to main), `files.rs` (reads its files; types: core).
 - **Database:** `store.rs` and `store/`. Schema changes: a new entry at the end of `MIGRATIONS`.
 - **Settings:** `GlobalConfig` and `ProjectConfig` in `config.rs`. What the TUI needs of them goes through `ClientSettings` in `protocol.rs`. All: README. Permissions of connected agents: `require_permission` in `permissions.rs`.

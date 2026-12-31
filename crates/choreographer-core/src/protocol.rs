@@ -33,7 +33,7 @@ use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
 
 /// Increase this whenever a message changes in a way that older programs cannot read.
-pub const PROTOCOL: u32 = 50;
+pub const PROTOCOL: u32 = 51;
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Hello {
@@ -463,6 +463,34 @@ pub enum SignedCall {
         #[serde(flatten)]
         advice: Advice,
     },
+    /// Settles a question. Needs the permission for its origin.
+    AnswerQuestion {
+        question: AskedId,
+        /// One for each part.
+        answers: Vec<Answer>,
+        /// For the user. Those who asked do not read it.
+        reason: String,
+    },
+    /// Settles a version of an approach. Needs [`Permission::ApproveApproaches`].
+    DecideApproach {
+        approach: AskedId,
+        decision: ApproachDecision,
+        /// For the user. The worker does not read it.
+        reason: String,
+        /// What the worker has to do differently. Only if changes are requested, and then required.
+        #[serde(default)]
+        changes: String,
+        /// To the questions of the approach. An approval needs all of them.
+        #[serde(default)]
+        answers: Vec<Answer>,
+    },
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ApproachDecision {
+    Approve,
+    RequestChanges,
 }
 
 /// Controlling a project and its work, like the user does with the commands of the same names.
