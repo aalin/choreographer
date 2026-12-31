@@ -1,7 +1,7 @@
 //! The approach of a worker, and whether the worker of a task shows one.
 
 use super::question::text_lines;
-use super::{draw_selectable, from_top, style, with_bar, wrap_lines};
+use super::{draw_selectable, from_top, style, who, with_bar, wrap_lines};
 use crate::app::App;
 use crate::app::choosing::Asked;
 use crate::selection::Region;
@@ -9,6 +9,7 @@ use crate::theme;
 use choreographer_core::approach::{ApproachMark, ApproachSetting, ApproachState};
 use choreographer_core::assignment::Assignment;
 use choreographer_core::graph::{Author, Progress, Task, listed};
+use choreographer_core::settled::SettledBy;
 use ratatui::Frame;
 use ratatui::layout::Rect;
 use ratatui::style::Style;
@@ -30,16 +31,32 @@ pub fn draw_approach(
     if approach.version > 1 {
         lines.push(heading(format!("Version {}", approach.version)));
     }
-    let state = match approach.state {
-        ApproachState::Waiting => None,
-        ApproachState::Approved => Some(("You approved this approach.", theme::DONE)),
-        ApproachState::Commented => Some((
-            "You commented on this version. The worker writes a new one.",
-            theme::SECONDARY,
-        )),
+    let agent = who::connected_first(approach.settled_by.as_ref());
+    let is_user = approach.settled_by == Some(SettledBy::User);
+    let (who, comment, answers) = match &agent {
+        Some(agent) => (Some(format!("{agent},")), "Its comment", "Its answers"),
+        None if is_user => (Some("You".into()), "Your comment", "Your answers"),
+        None => (None, "Comment", "Answers"),
+    };
+    let state = match (approach.state, who) {
+        (ApproachState::Waiting, _) => None,
+        (ApproachState::Approved, Some(who)) => {
+            Some((format!("{who} approved this approach."), theme::DONE))
+        }
+        (ApproachState::Approved, None) => {
+            Some(("This approach was approved.".into(), theme::DONE))
+        }
+        (ApproachState::Commented, who) => {
+            let what = match who {
+                Some(who) => format!("{who} commented on this version."),
+                None => "This version got a comment.".into(),
+            };
+            let text = format!("{what} The worker writes a new one.");
+            Some((text, theme::SECONDARY))
+        }
     };
     if let Some((text, color)) = state {
-        lines.extend(wrap_lines(text, width, Style::new().fg(color)));
+        lines.extend(wrap_lines(&text, width, Style::new().fg(color)));
     }
     let add = |lines: &mut Vec<Line<'static>>, title: &str, text: &str| {
         if !text.is_empty() {
@@ -48,8 +65,8 @@ pub fn draw_approach(
             lines.extend(app.markdown.format(text, width).to_vec());
         }
     };
-    // What the user wrote is short, and says how to read the rest.
-    add(&mut lines, "Your comment", &approach.comment);
+    // The comment is short, and says how to read the rest.
+    add(&mut lines, comment, &approach.comment);
     if !lines.is_empty() {
         lines.push(Line::default());
     }
@@ -70,7 +87,7 @@ pub fn draw_approach(
         };
         lines.extend(with_bar(text, color));
     }
-    add(&mut lines, "Your answers", &approach.answers);
+    add(&mut lines, answers, &approach.answers);
     let first = from_top(lines.len(), &app.details_scroll, area);
     draw_selectable(frame, app, Region::Details, &lines, first, area)
 }

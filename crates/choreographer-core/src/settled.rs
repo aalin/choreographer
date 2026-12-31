@@ -134,6 +134,18 @@ pub struct Work {
     pub title: String,
 }
 
+/// A question of a worker that a connected agent answered, as the work shows it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Answered {
+    pub by: SettledBy,
+    /// Milliseconds since the Unix epoch.
+    pub at: i64,
+    /// Without the options. Markdown, like the next one.
+    pub question: String,
+    pub answer: String,
+    pub reason: String,
+}
+
 /// A portion of the decisions of connected agents, newest first.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SettledPage {

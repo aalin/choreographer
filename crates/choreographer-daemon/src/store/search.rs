@@ -3,6 +3,7 @@
 
 use super::Store;
 use super::planner::read_message;
+use super::settled::Source;
 use crate::{Error, Result};
 use choreographer_core::assignment::AssignmentId;
 use choreographer_core::graph::TaskId;
@@ -163,6 +164,7 @@ impl Store {
         let next = after.get(AFTER).map(|message| message.id);
         after.truncate(AFTER);
         messages.extend(after);
+        self.name_answers(&mut messages, Source::Planner)?;
         Ok(Around { id, messages, next })
     }
 }

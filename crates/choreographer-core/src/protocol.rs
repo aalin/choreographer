@@ -22,7 +22,7 @@ use crate::project::{Project, ProjectId};
 use crate::question::{Answer, Part, Pointer, QuestionId};
 use crate::search::{Around, Hit, Kind, Whole};
 use crate::seen::{SeenImage, SeenIn};
-use crate::settled::{SettledId, SettledPage, SettledRead};
+use crate::settled::{SettledBy, SettledId, SettledPage, SettledRead};
 use crate::so_far::SoFar;
 use crate::theme::ThemeSetting;
 use crate::usage::{ContextOf, SessionContext, Spending};
@@ -947,6 +947,10 @@ pub struct ChatMessage {
     /// connected agent, or else because it was dismissed or withdrawn.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub closes: Option<QuestionId>,
+    /// Who answered that question. Nothing if it was closed without an answer, or if that is not
+    /// known.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub settled_by: Option<SettledBy>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub images: Vec<Image>,
     /// The planner was interrupted while it wrote this.

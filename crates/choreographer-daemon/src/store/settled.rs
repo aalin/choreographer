@@ -1,16 +1,16 @@
 //! Who settled each question and each approach, when and why. The functions that settle something
 //! write this in their own transaction. The user reads the decisions of connected agents in a list.
 
-use super::{Store, asking, idea, now, question};
+use super::{Store, StoredAssignment, asking, idea, now, question};
 use crate::{Error, Result, text};
 use choreographer_core::assignment::{AssignmentId, Member, group_title};
 use choreographer_core::graph::TaskId;
 use choreographer_core::idea::IdeaId;
 use choreographer_core::project::ProjectId;
-use choreographer_core::protocol::Speaker;
-use choreographer_core::question::{Answer, Part, QuestionId};
+use choreographer_core::protocol::{ChatMessage, Speaker};
+use choreographer_core::question::{self as asked, Answer, Part, QuestionId};
 use choreographer_core::settled::{
-    Settled, SettledBy, SettledId, SettledPage, SettledRead, Subject, Work,
+    Answered, Settled, SettledBy, SettledId, SettledPage, SettledRead, Subject, Work,
 };
 use rusqlite::{Connection, OptionalExtension, Row, params};
 
@@ -168,6 +168,41 @@ impl Store {
         let sql = format!("SELECT decided_by, agent FROM settled WHERE {column} = ?1");
         let found = self.db.query_row(&sql, [id], read_by).optional()?;
         Ok(found.flatten())
+    }
+
+    /// Adds who answered to the messages that close a question. `source` says whose these are.
+    pub(super) fn name_answers(
+        &self,
+        messages: &mut [ChatMessage],
+        source: impl Fn(i64) -> Source,
+    ) -> Result<()> {
+        for message in messages {
+            // An event closes a question without an answer.
+            if let Some(asked) = message.closes.filter(|_| message.speaker != Speaker::Event) {
+                message.settled_by = self.who_settled(source(asked.0))?;
+            }
+        }
+        Ok(())
+    }
+
+    /// Adds the questions that connected agents answered.
+    pub(super) fn read_answered(&self, work: &mut StoredAssignment) -> Result<()> {
+        let sql = "SELECT q.parts, q.question, q.options, q.answer,
+                       s.decided_by, s.agent, s.reason, s.settled_at
+                   FROM questions q JOIN settled s ON s.worker_question = q.id
+                   WHERE q.assignment_id = ?1 AND s.decided_by = 'connected' ORDER BY s.id";
+        let mut query = self.db.prepare_cached(sql)?;
+        let rows = query.query_map([work.shown.id.0], |row| {
+            Ok(Answered {
+                by: read_by(row)?.expect("every row says who decided"),
+                at: row.get("settled_at")?,
+                question: asked::short(&question::parts(row)?),
+                answer: row.get("answer")?,
+                reason: row.get("reason")?,
+            })
+        })?;
+        work.shown.answered = rows.collect::<rusqlite::Result<_>>()?;
+        Ok(())
     }
 
     /// The newest decisions of connected agents, or those before `before`.

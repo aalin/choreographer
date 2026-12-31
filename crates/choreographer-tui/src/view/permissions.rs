@@ -2,9 +2,10 @@
 //! window where the user decides about it.
 
 use super::style::{self, CURRENT, Look};
-use super::{cut, draw_keys, find, wrap};
+use super::{cut, draw_keys, find, settled, wrap};
 use crate::app::App;
 use crate::app::permissions::{OPEN, PermissionList};
+use crate::app::settled::Tab;
 use crate::mouse::{Area, Target};
 use crate::theme::{self, Color};
 use choreographer_core::permission::{Permission, PermissionState};
@@ -144,6 +145,9 @@ pub fn draw_list(frame: &mut Frame<'_>, app: &App) {
     let Some(list) = &app.permission_list else {
         return;
     };
+    if list.tab == Tab::Decisions {
+        return settled::draw_list(frame, app, list);
+    }
     let screen = frame.area();
     let width = screen.width.saturating_sub(2).min(WIDTH);
     let room = usize::from(width).saturating_sub(4);
@@ -170,6 +174,7 @@ pub fn draw_list(frame: &mut Frame<'_>, app: &App) {
     let y = screen.y + (screen.height.saturating_sub(height)) / 3;
     let area = Rect::new(x, y, width, height).intersection(screen);
     let inner = find::draw_box(frame, app, "Connected agents", area, Area::Permissions);
+    settled::draw_tabs(frame, app, list, area);
     let inner = Rect {
         x: inner.x + 1,
         width: inner.width.saturating_sub(2),
@@ -196,7 +201,11 @@ pub fn draw_list(frame: &mut Frame<'_>, app: &App) {
             frame.render_widget(line, place);
         }
     }
-    let mut hints = vec![("esc", "back"), ("\u{2191}\u{2193}", "move")];
+    let mut hints = vec![
+        ("esc", "back"),
+        ("\u{2191}\u{2193}", "move"),
+        ("tab", "decisions"),
+    ];
     match change(state_of(app, list.current())) {
         _ if list.asks.is_some() => hints.clear(),
         Some("Confirm") => hints.insert(0, ("enter", "confirm")),

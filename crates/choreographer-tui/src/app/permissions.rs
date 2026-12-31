@@ -1,5 +1,7 @@
-//! The window with what connected agents may do, where the user confirms and revokes it.
+//! The window about connected agents. Here is what they may do, which the user confirms and revokes.
+//! What they decided is in `settled.rs`.
 
+use super::settled::{Decisions, Tab};
 use super::{Action, App, Connection, Pressed, PressedOn};
 use crate::mouse::{Area, Target};
 use choreographer_core::permission::{Permission, PermissionState, Permissions};
@@ -15,6 +17,8 @@ pub const OPEN: KeyCode = KeyCode::Char('E');
 /// The window while it is open.
 #[derive(Debug)]
 pub struct PermissionList {
+    pub tab: Tab,
+    pub decisions: Decisions,
     pub row: usize,
     /// The user has to say yes before this one is confirmed.
     pub asks: Option<Permission>,
@@ -26,6 +30,11 @@ pub struct PermissionList {
 impl PermissionList {
     pub fn current(&self) -> Permission {
         Permission::ALL[self.row]
+    }
+
+    /// Something else is below the pointer now, so the second click of a double click does nothing.
+    pub(super) fn has_new_place(&mut self) {
+        self.since = Instant::now();
     }
 }
 
@@ -42,6 +51,7 @@ impl App {
         permissions.map_or(0, |permissions| permissions.new_requests().len())
     }
 
+    /// Opens the window where something is new. A request for a permission comes first.
     pub(super) fn open_permissions(&mut self) {
         if self.project.is_none() {
             return;
@@ -49,7 +59,14 @@ impl App {
         let new = self.permissions().map(Permissions::new_requests);
         let first = new.and_then(|new| new.first().copied());
         let row = Permission::ALL.iter().position(|one| Some(*one) == first);
+        let has_news = row.is_none() && self.new_decisions() > 0;
         self.permission_list = Some(PermissionList {
+            tab: if has_news {
+                Tab::Decisions
+            } else {
+                Tab::Permissions
+            },
+            decisions: Decisions::new(),
             row: row.unwrap_or(0),
             asks: None,
             told: Vec::new(),
@@ -60,7 +77,8 @@ impl App {
     /// Ends the hint about what the open window shows. New requests can arrive meanwhile.
     pub(super) fn tell_seen_permissions(&mut self) -> Option<Command> {
         let new = self.permissions()?.new_requests();
-        let list = self.permission_list.as_mut()?;
+        let list = self.permission_list.as_mut();
+        let list = list.filter(|list| list.tab == Tab::Permissions)?;
         if new.is_empty() || new == list.told {
             return None;
         }
@@ -99,11 +117,27 @@ impl App {
                 _ => Vec::new(),
             };
         }
+        match (key.code, list.tab) {
+            (KeyCode::Tab | KeyCode::BackTab, Tab::Decisions) => {
+                list.show(Tab::Permissions);
+                return Vec::new();
+            }
+            (KeyCode::Tab | KeyCode::BackTab, Tab::Permissions) => {
+                list.show(Tab::Decisions);
+                return Vec::new();
+            }
+            (OPEN, _) => {
+                self.permission_list = None;
+                return Vec::new();
+            }
+            (code, Tab::Decisions) => return self.decision_key(code),
+            _ => {}
+        }
         match key.code {
             KeyCode::Down | KeyCode::Char('j') => self.move_permission(1),
             KeyCode::Up | KeyCode::Char('k') => self.move_permission(-1),
             KeyCode::Enter => return self.change_permission(),
-            KeyCode::Esc | OPEN => self.permission_list = None,
+            KeyCode::Esc => self.permission_list = None,
             _ => {}
         }
         Vec::new()
@@ -165,11 +199,19 @@ impl App {
                     (_, target) => self.click_permission(target, pressed.area),
                 };
             }
-            MouseEventKind::ScrollDown => self.move_permission(1),
-            MouseEventKind::ScrollUp => self.move_permission(-1),
+            MouseEventKind::ScrollDown => self.wheel_permissions(area, 1),
+            MouseEventKind::ScrollUp => self.wheel_permissions(area, -1),
             _ => {}
         }
         Vec::new()
+    }
+
+    fn wheel_permissions(&mut self, area: Option<Area>, step: isize) {
+        let list = self.permission_list.as_ref();
+        match list.map(|list| list.tab) {
+            Some(Tab::Decisions) => self.wheel_decisions(area, step),
+            _ => self.move_permission(step),
+        }
     }
 
     fn click_permission(&mut self, target: Option<Target>, area: Option<Area>) -> Vec<Action> {
@@ -190,7 +232,10 @@ impl App {
                 list.since = Instant::now();
                 return self.change_permission();
             }
-            _ if area != Some(Area::Permissions) => self.permission_list = None,
+            Some(Target::Decision(_)) => self.click_decision(target),
+            _ if !matches!(area, Some(Area::Permissions | Area::Decision)) => {
+                self.permission_list = None;
+            }
             _ => {}
         }
         Vec::new()

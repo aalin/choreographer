@@ -36,6 +36,7 @@ fn message(id: i64, speaker: Speaker, text: &str) -> ChatMessage {
         is_unfinished: false,
         asks: Vec::new(),
         closes: None,
+        settled_by: None,
         images: Vec::new(),
     }
 }

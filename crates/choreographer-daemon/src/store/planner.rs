@@ -1,5 +1,6 @@
 //! The planner of a project: its session, and the messages from and to it.
 
+use super::settled::Source;
 use super::{ALREADY_ANSWERED, Owner, RunId, Store, asking, end_hint, now, plan};
 use crate::config::Provider;
 use crate::{Error, Result};
@@ -106,6 +107,7 @@ impl Store {
         let rows = query.query_map(params![project.0, limit as i64], read_message)?;
         let mut messages: Vec<_> = rows.collect::<rusqlite::Result<_>>()?;
         messages.reverse();
+        self.name_answers(&mut messages, Source::Planner)?;
         Ok(messages)
     }
 
@@ -114,7 +116,9 @@ impl Store {
         let sql = "SELECT * FROM messages WHERE project_id = ?1 AND delivered = 0 ORDER BY id";
         let mut query = self.db.prepare(sql)?;
         let rows = query.query_map([project.0], read_message)?;
-        Ok(rows.collect::<rusqlite::Result<_>>()?)
+        let mut messages: Vec<_> = rows.collect::<rusqlite::Result<_>>()?;
+        self.name_answers(&mut messages, Source::Planner)?;
+        Ok(messages)
     }
 
     /// The newest message that a turn of the planner has started with.
@@ -417,6 +421,7 @@ fn add_message(
         at,
         asks: Vec::new(),
         closes: None,
+        settled_by: None,
         images: Vec::new(),
         is_unfinished: false,
     })
@@ -458,6 +463,7 @@ pub(super) fn send_question(
     add_message(transaction, project, Speaker::Event, &text).map(Some)
 }
 
+/// Who answered comes from another table, see [`Store::name_answers`].
 pub(super) fn read_message(row: &Row<'_>) -> rusqlite::Result<ChatMessage> {
     let speaker: String = row.get("speaker")?;
     let asks: Option<String> = row.get("asks")?;
@@ -470,6 +476,7 @@ pub(super) fn read_message(row: &Row<'_>) -> rusqlite::Result<ChatMessage> {
         at: row.get("created_at")?,
         asks: asks.map_or_else(Vec::new, |asks| asking::parse(&asks)),
         closes: closes.map(QuestionId),
+        settled_by: None,
         images: serde_json::from_str(&images).unwrap_or_default(),
         is_unfinished: row.get("unfinished")?,
     })

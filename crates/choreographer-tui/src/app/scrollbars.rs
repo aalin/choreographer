@@ -34,6 +34,9 @@ pub enum Scrolled {
     Options,
     Find,
     Ready,
+    /// The list of what connected agents decided, and the chosen one.
+    Decisions,
+    Decision,
     /// The list of ideas.
     Ideas,
     /// The questions, decisions and draft of an idea.
@@ -303,6 +306,12 @@ impl App {
                 }
             }
             Scrolled::Ready => self.show_ready_line(line),
+            Scrolled::Decisions => self.show_decision_row(line),
+            Scrolled::Decision => {
+                if let Some(list) = &self.permission_list {
+                    list.decisions.scroll.set(line);
+                }
+            }
             Scrolled::Ideas => self.ideas.top.set(line),
             Scrolled::Settled => {
                 if let Some(idea) = self.ideas.chosen() {

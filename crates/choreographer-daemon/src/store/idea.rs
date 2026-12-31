@@ -302,7 +302,8 @@ impl Store {
             closes: Some(question),
             ..New::by(settling.speaker(), &text)
         };
-        let message = add(&transaction, id, &message)?;
+        let mut message = add(&transaction, id, &message)?;
+        message.settled_by = Some(settling.by.clone());
         settling.record(&transaction, project, Source::Idea(question.0))?;
         touch(&transaction, id)?;
         transaction.commit()?;
@@ -488,7 +489,9 @@ impl Store {
                    WHERE idea_id = ?1 AND NOT (?2 AND delivered) ORDER BY id";
         let mut query = self.db.prepare(sql)?;
         let rows = query.query_map(params![id.0, only_unread], planner::read_message)?;
-        Ok(rows.collect::<rusqlite::Result<_>>()?)
+        let mut messages: Vec<_> = rows.collect::<rusqlite::Result<_>>()?;
+        self.name_answers(&mut messages, Source::Idea)?;
+        Ok(messages)
     }
 
     fn add_to_idea(

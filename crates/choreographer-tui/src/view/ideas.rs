@@ -5,7 +5,8 @@
 
 use super::{
     Hint, SELECTED, UNSENT, chat, cut, draft, draw_background, draw_keys, draw_message,
-    draw_scrollbar, draw_text, find::age, form_height, message_form, question, style, with_lead,
+    draw_scrollbar, draw_text, find::age, form_height, message_form, question, style, who,
+    with_lead,
 };
 use crate::app::App;
 use crate::app::choosing::{Asked, Kept};
@@ -20,6 +21,7 @@ use choreographer_core::assignment::Question;
 use choreographer_core::doing::short;
 use choreographer_core::graph::Author;
 use choreographer_core::idea::{Decision, IdeaId, IdeaState};
+use choreographer_core::protocol::Speaker;
 use ratatui::Frame;
 use ratatui::crossterm::event::KeyCode;
 use ratatui::layout::{Constraint, Layout, Rect};
@@ -190,7 +192,7 @@ fn settled(app: &App, idea: &Idea, width: u16, is_titled: bool) -> Settled {
         all.heading(&format!("DECISIONS {}", idea.decisions.len()));
         for decision in &idea.decisions {
             all.lines
-                .extend(decision_lines(app, decision, width.into()));
+                .extend(decision_lines(app, idea, decision, width.into()));
         }
     }
     draft::add_draft(app, idea, width, &mut all);
@@ -225,10 +227,20 @@ fn question_lines(app: &App, idea: &Idea, question: &Question, width: usize) -> 
     lines
 }
 
-fn decision_lines(app: &App, decision: &Decision, width: usize) -> Vec<Line<'static>> {
-    let who = match decision.by {
-        Author::User => "(you)",
-        Author::Planner | Author::Mcp => "(agent)",
+fn decision_lines(app: &App, idea: &Idea, decision: &Decision, width: usize) -> Vec<Line<'static>> {
+    // What follows from the answer of a connected agent was not decided by the user.
+    let mut messages = idea.talk.messages.iter();
+    let answer = decision
+        .question
+        .and_then(|asked| messages.find(|message| message.closes == Some(asked)));
+    let answer = answer.filter(|answer| answer.speaker == Speaker::Mcp);
+    let who = match (answer, decision.by) {
+        (Some(answer), _) => {
+            let who = who::connected(answer.settled_by.as_ref());
+            format!("({})", who.unwrap_or("a connected agent".into()))
+        }
+        (None, Author::User) => "(you)".into(),
+        (None, Author::Planner | Author::Mcp) => "(agent)".into(),
     };
     let room = width.saturating_sub(2);
     let lines = app.markdown.format(&decision.text, room).to_vec();

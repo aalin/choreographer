@@ -768,6 +768,61 @@ SELECT id, CASE WHEN id % 29 THEN 'session' ELSE 'after' END, model, 500,
 FROM runs WHERE id < 0;
 END
 
+# What connected agents decided, as if the tools for it existed: about a worker, an approach, the planner
+# and an idea. The question and the answer of the worker are long.
+cat >"$temp/settled.sql" <<'END'
+BEGIN;
+CREATE TEMP TABLE work AS SELECT assignment_id AS id, title, project_id AS project FROM tasks;
+INSERT INTO approaches (id, assignment_id, version, text, parts, state, answers, created_at, decided_at)
+SELECT 9001, id, 1, 'I add one table for orders and change nothing else.', '[]', 'approved', '',
+	unixepoch() * 1000 - 90000000, unixepoch() * 1000 - 89000000 FROM work WHERE title = 'Set up the database';
+INSERT INTO settled (project_id, approach, decided_by, agent, reason, chosen, settled_at, is_read)
+SELECT project, 9001, 'connected', 'Claude Code', 'It is small, and later tasks can add columns.', '[]',
+	unixepoch() * 1000 - 89000000, 1 FROM work WHERE title = 'Set up the database';
+INSERT INTO questions (id, assignment_id, question, options, parts, answer, asked_at)
+SELECT 9001, id, '', '[]', json_array(json_object('question',
+	'Which **database** should the orders use?
+
+The shop runs on one server today, but the plan mentions a second one in spring. Moving the data later costs about two days, and needs a night without orders. A database of its own needs somebody who updates it, makes backups and looks at it when it fails.
+
+These places read or write orders today:
+
+- `src/orders.rs` saves and loads them
+- `web/orders.js` shows them to the customer
+- `scripts/backup` copies them every night',
+	'options', json_array(json_object('title', 'SQLite'), json_object('title', 'PostgreSQL')))),
+	'SQLite', unixepoch() * 1000 - 7200000 FROM work WHERE title = 'Store orders in the database';
+INSERT INTO settled (project_id, worker_question, decided_by, agent, reason, chosen, settled_at, is_read)
+SELECT project, 9001, 'connected', 'Codex',
+	'One server is enough for the next year: the shop has about 40 orders a day, and SQLite handles far more on the smallest server. A second server only shows pages and need not write orders.',
+	json_array(json_object('question', 1, 'options', json_array(1), 'comment',
+	'Keep everything that reads or writes orders in `src/orders.rs`, so that another database only changes this file. Turn on the write-ahead log, because the backup reads while customers buy, and test that an order survives a restart in the middle of a payment.')),
+	unixepoch() * 1000 - 7000000, 0 FROM work WHERE title = 'Store orders in the database';
+INSERT INTO idea_messages (id, idea_id, speaker, text, delivered, asks, created_at)
+SELECT 9001, id, 'planner', 'Which columns does the file need?', 1,
+	'[{"question":"Which columns does the file need?","options":[]}]', unixepoch() * 1000 - 600000
+FROM ideas WHERE title LIKE 'Export%';
+INSERT INTO idea_messages (id, idea_id, speaker, text, delivered, closes, created_at)
+SELECT 9002, id, 'mcp', 'Date, number and total', 1, 9001, unixepoch() * 1000 - 500000
+FROM ideas WHERE title LIKE 'Export%';
+INSERT INTO idea_decisions (idea_id, text, author, question_id)
+SELECT id, 'The file has the **date**, the number and the total.', 'user', 9001
+FROM ideas WHERE title LIKE 'Export%';
+INSERT INTO settled (project_id, idea_question, decided_by, agent, reason, chosen, settled_at)
+VALUES (1, 9001, 'connected', 'Codex', 'The accountant asked for these three in the last mail.',
+	'[{"question":1,"own":"Date, number and total"}]', unixepoch() * 1000 - 500000);
+INSERT INTO messages (id, project_id, speaker, text, delivered, asks, created_at)
+VALUES (9001, 1, 'planner', 'Should the checkout come before the accounts?', 1,
+	'[{"question":"Should the **checkout** come before the accounts?","options":[{"title":"Yes"},{"title":"No"}]}]',
+	unixepoch() * 1000 - 3000);
+INSERT INTO messages (id, project_id, speaker, text, delivered, closes, created_at)
+VALUES (9002, 1, 'mcp', 'Yes', 1, 9001, unixepoch() * 1000 - 2000);
+INSERT INTO settled (project_id, planner_question, decided_by, agent, reason, chosen, settled_at)
+VALUES (1, 9001, 'connected', 'Codex', 'Customers can buy without an account.',
+	'[{"question":1,"options":[1]}]', unixepoch() * 1000 - 2000);
+COMMIT;
+END
+
 echo "Preparing the sample project..."
 "$target/debug/examples/sample" "$program" "$temp/shop"
 removed=$(shasum -a 256 "$temp/work/monochrome-512.png")
@@ -777,6 +832,8 @@ if command -v sqlite3 >/dev/null; then
 	sqlite3 "$CHOREOGRAPHER_HOME/choreographer.db" ".timeout 5000" \
 		"UPDATE messages SET created_at = created_at - 86400000
 		WHERE id < (SELECT min(id) FROM messages WHERE text LIKE '%also want coupons%')"
+	# No tool lets connected agents decide yet, so some answers become theirs.
+	sqlite3 "$CHOREOGRAPHER_HOME/choreographer.db" ".timeout 5000" "$(cat "$temp/settled.sql")"
 	# The scripted agents report no tokens, so that the view of the usage needs some, with costs.
 	sqlite3 "$CHOREOGRAPHER_HOME/choreographer.db" ".timeout 5000" "$(cat "$temp/usage.sql")"
 fi

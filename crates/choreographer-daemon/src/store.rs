@@ -660,6 +660,7 @@ impl Store {
         self.read_group(&mut found)?;
         self.read_approach(&mut found)?;
         self.read_messages(&mut found)?;
+        self.read_answered(&mut found)?;
         Ok(found)
     }
 
@@ -677,6 +678,7 @@ impl Store {
             self.read_group(assignment)?;
             self.read_approach(assignment)?;
             self.read_messages(assignment)?;
+            self.read_answered(assignment)?;
         }
         Ok(assignments)
     }
@@ -1279,8 +1281,9 @@ fn read_assignment(row: &Row<'_>) -> rusqlite::Result<StoredAssignment> {
             // It comes from another table.
             approach: None,
             pause: pause::read(row)?.map(Box::new),
-            // They come from another table.
+            // They come from other tables.
             messages: Vec::new(),
+            answered: Vec::new(),
         },
         tasks: vec![task],
         compared,

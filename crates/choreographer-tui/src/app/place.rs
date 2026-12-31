@@ -234,6 +234,7 @@ impl App {
                 at,
                 asks: Vec::new(),
                 closes: None,
+                settled_by: None,
                 images: Vec::new(),
                 is_unfinished: false,
             });

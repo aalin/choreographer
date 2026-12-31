@@ -1,7 +1,8 @@
 //! The top of the screen: the project with its limits, what needs the user, and what happens now.
 
 use super::{
-    cut, decision, draw_scrollbar, idle, model, progress, ready, sentence, state, style, wrap,
+    cut, decision, draw_scrollbar, idle, model, progress, ready, sentence, settled, state, style,
+    wrap,
 };
 use crate::app::scrollbars::Scrolled;
 use crate::app::{App, Connection, is_running, numbers_of};
@@ -473,6 +474,13 @@ pub fn draw_header(frame: &mut Frame<'_>, app: &App, area: Rect) {
     let ready = buttons.next().unwrap_or_default();
     let ready_width = columns(&ready);
     free -= ready_width + usize::from(ready_width > 0);
+    // The user looks at this when they want to, so it gives way, too.
+    let is_connected = app.connection == Connection::Connected;
+    let buttons = settled::buttons(app).into_iter().filter(|_| is_connected);
+    let mut buttons = buttons.filter(|button| columns(button) + 2 + shortest <= free);
+    let decisions = buttons.next().unwrap_or_default();
+    let decisions_width = columns(&decisions);
+    free -= decisions_width + 2 * usize::from(decisions_width > 0);
     let mut limits = limits.into_iter().filter(|line| line.width() < free);
     let limits = limits.next().unwrap_or_default();
     free = free.saturating_sub(limits.width());
@@ -499,6 +507,13 @@ pub fn draw_header(frame: &mut Frame<'_>, app: &App, area: Rect) {
         let key = KeyCode::Char('P').into();
         app.hits.borrow_mut().add(place, Target::Key(key));
         spans.extend(ready);
+    }
+    if decisions_width > 0 {
+        spans.push(" ".into());
+        let start = area.x + columns(&spans) as u16;
+        let place = Rect::new(start, area.y, decisions_width as u16, area.height);
+        app.hits.borrow_mut().add(place, Target::Decisions);
+        spans.extend(decisions);
     }
     frame.render_widget(Line::from(spans), area);
     let end = area.right() - find_width as u16;

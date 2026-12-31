@@ -61,7 +61,8 @@ impl Store {
         let answer = question::write(&question.parts, &settling.answers).map_err(Error)?;
         let transaction = self.db.transaction()?;
         let speaker = settling.speaker();
-        let message = close(&transaction, project, id, speaker, &answer, false)?;
+        let mut message = close(&transaction, project, id, speaker, &answer, false)?;
+        message.settled_by = Some(settling.by.clone());
         settling.record(&transaction, project, Source::Planner(id.0))?;
         transaction.commit()?;
         Ok(message)

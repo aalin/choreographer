@@ -75,6 +75,13 @@ fn each_kind_of_decision_of_a_connected_agent_is_listed_and_never_looks_like_the
     let told = store.assignment(id).unwrap().prompt;
     let expected = format!("The answer to your question, from {CALLED}: right\nComment: Go");
     assert_eq!(told, expected);
+    let answered = &store.assignment(id).unwrap().shown.answered;
+    let texts = [
+        &answered[0].question,
+        &answered[0].answer,
+        &answered[0].reason,
+    ];
+    assert_eq!(texts, ["Which side?", "right\nComment: Go", "It is faster"]);
     let late = store.answer(id, question, &right(), By::User);
     assert_eq!(late.unwrap_err().0, "this question was already answered");
 
@@ -124,6 +131,11 @@ fn each_kind_of_decision_of_a_connected_agent_is_listed_and_never_looks_like_the
     let codex = SettledBy::Connected {
         name: "Codex '1'".into(),
     };
+    let chat = store.chat(project, 9).unwrap();
+    let in_idea_too = store.idea(project, idea).unwrap().messages;
+    for messages in [chat, in_idea_too] {
+        assert_eq!(messages.last().unwrap().settled_by.as_ref(), Some(&codex));
+    }
     let who = store.who_answered_planner(asked).unwrap();
     assert_eq!(who.as_ref(), Some(&codex));
     assert_eq!(store.who_answered_idea(in_idea).unwrap(), who);
@@ -172,6 +184,7 @@ fn decisions_of_the_user_and_the_planner_are_recorded_but_not_listed() {
     store.answer(id, question, &right(), By::Planner).unwrap();
     let answers = store.answers(id).unwrap();
     assert_eq!(answers[0].by, Some(SettledBy::Planner));
+    assert_eq!(store.assignment(id).unwrap().shown.answered, []);
     let shown = showing(&mut store, project);
     store
         .approve_approach(shown, 1, &right(), By::User)

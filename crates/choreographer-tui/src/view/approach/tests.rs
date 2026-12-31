@@ -3,6 +3,7 @@ use crate::app::{Confirm, Message, View};
 use crate::view::tests::{button, click_at, click_text, sized};
 use choreographer_core::approach::ApproachState;
 use choreographer_core::assignment::{AssignmentId, AssignmentState};
+use choreographer_core::settled::SettledBy;
 use ratatui::crossterm::event::KeyCode;
 
 const SIZE: (u16, u16) = (120, 40);
@@ -41,6 +42,7 @@ fn the_view_shows_the_approach_its_questions_and_the_decision() {
     let mut decided = approach(2, &[]);
     decided.state = ApproachState::Approved;
     decided.answers = "right".into();
+    decided.settled_by = Some(SettledBy::User);
     change(&mut app, AssignmentState::InReview, decided);
     app.update(Message::Key(KeyCode::Esc.into()));
     click_text(&mut app, SIZE, " Output ");

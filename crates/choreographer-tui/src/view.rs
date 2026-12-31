@@ -34,6 +34,7 @@ mod related;
 pub mod review;
 mod seen;
 mod sentence;
+mod settled;
 mod slide;
 mod so_far;
 pub mod state;
@@ -42,6 +43,7 @@ mod steer;
 mod style;
 mod themes;
 mod usage;
+mod who;
 
 use self::question::question_lines;
 use crate::app::choosing::Asked;
@@ -1263,6 +1265,9 @@ fn hints(app: &App) -> Vec<Hint> {
         hints.push(("S", "stop"));
         if app.new_permissions() > 0 {
             hints.push(("E", "permissions"));
+        } else if app.new_decisions() > 0 && !app.hits.borrow().shows(Target::Decisions) {
+            // The first line has no room for the button.
+            hints.push(("E", "new decisions"));
         }
     }
     if has_panes {

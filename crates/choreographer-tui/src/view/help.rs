@@ -342,7 +342,8 @@ const KEYS: [(&str, &[(&str, &str)]); 14] = [
                 "see what connected agents, your own Claude Code or Codex sessions, may do in this \
                  project. choreographer.toml can only ask for a permission. It counts after you \
                  confirm it with enter and y, and until you revoke it with enter. It counts for \
-                 every connected agent of the project",
+                 every connected agent of the project. tab switches to what these agents have \
+                 decided and why, where r marks one as read and a all of them",
             ),
             (
                 "p",

@@ -4,8 +4,8 @@ use super::state::{self, Colored, State};
 use super::{
     approach, cut, decision, draw_form, draw_growing, draw_notes, draw_rows, draw_selectable,
     find::age, form_height, from_edge, from_top, graph, help, mark, mark_place, model, notes,
-    output, plan, progress, question, question_lines, review, sentence, so_far, steer, style,
-    usage, with_bar, wrap, wrap_lines,
+    output, plan, progress, question, question_lines, review, sentence, settled, so_far, steer,
+    style, usage, with_bar, wrap, wrap_lines,
 };
 use crate::app::choosing::Asked;
 use crate::app::{App, Selection, View};
@@ -369,6 +369,7 @@ fn draw_output(
             width,
         ));
     }
+    result.extend(settled::answered_lines(app, assignment, width));
     let found = app.place.as_ref();
     if let Some((place, (at, text))) = found.and_then(|one| Some((one, one.text.as_ref()?))) {
         let what = match place.kind {

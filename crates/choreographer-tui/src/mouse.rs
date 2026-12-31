@@ -16,6 +16,7 @@ use choreographer_core::assignment::AssignmentId;
 use choreographer_core::graph::ProposalId;
 use choreographer_core::idea::IdeaId;
 use choreographer_core::question::QuestionId;
+use choreographer_core::settled::SettledId;
 use ratatui::buffer::Buffer;
 use ratatui::crossterm::event::KeyEvent;
 use ratatui::layout::{Position, Rect};
@@ -81,6 +82,10 @@ pub enum Target {
     Permission(usize),
     /// Confirms or revokes what is in this row.
     ChangePermission(usize),
+    /// Opens the list of what connected agents decided.
+    Decisions,
+    /// Chooses this one in the list.
+    Decision(SettledId),
     /// Goes to the file or function in this row of the list.
     File(usize),
     /// Removes this image from the message that the user writes.
@@ -125,8 +130,9 @@ pub enum Area {
     Ready,
     /// The list of the color themes.
     Themes,
-    /// What connected agents may do.
+    /// The window about connected agents, and the chosen one of their decisions in it.
     Permissions,
+    Decision,
     /// The list of the changed files.
     Files,
 }

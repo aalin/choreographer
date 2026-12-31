@@ -9,7 +9,7 @@ use super::output::status_line;
 use super::seen::Strip;
 use super::{
     cut, draw_message, draw_rows, draw_text, form_height, from_edge, mark, message_form, preview,
-    sentence, style, wrap,
+    sentence, style, who, wrap,
 };
 use crate::app::place::Place;
 use crate::app::scrollbars::Scrolled;
@@ -301,11 +301,19 @@ fn entries<'a>(
     let room = room(width);
     let mut entries: Vec<Entry<'a>> = Vec::new();
     let mut last_day = None;
+    // An answer of a connected agent has a title of its own.
+    let is_answer = |body: Body<'_>| match body {
+        Body::Message(index) => answered_by_agent(&app.talk().messages[index]).is_some(),
+        _ => false,
+    };
     let mut add = |id, speaker, at, body, text, seen| {
         let day = zoned(app, at).date();
         let starts_day = last_day.replace(day) != Some(day);
         let last = entries.last();
-        let goes_on = last.is_some_and(|last| last.speaker == speaker && at - last.at < GROUP);
+        let goes_on = last.is_some_and(|last| {
+            let is_near = last.speaker == speaker && at - last.at < GROUP;
+            is_near && !is_answer(last.body) && !is_answer(body)
+        });
         entries.push(Entry {
             id,
             speaker,
@@ -548,13 +556,26 @@ fn day_line(app: &App, at: i64, width: usize) -> Line<'static> {
     ])
 }
 
+/// Says which connected agent answered a question, if one did.
+fn answered_by_agent(message: &ChatMessage) -> Option<String> {
+    let is_answer = message.speaker == Speaker::Mcp && message.closes.is_some();
+    let who = || who::answered(message.settled_by.as_ref());
+    is_answer.then(|| who().unwrap_or("Answered by a connected agent".into()))
+}
+
 fn name_line(app: &App, entry: &Entry<'_>, width: usize) -> Line<'static> {
-    let (mut name, color, _) = look(entry.speaker);
+    let (name, color, _) = look(entry.speaker);
+    let mut name = name.to_owned();
     if entry.speaker == Speaker::Planner && app.ideas.is_open() {
-        name = "Agent";
+        name = "Agent".into();
+    }
+    if let Body::Message(index) = entry.body
+        && let Some(text) = answered_by_agent(&app.talk().messages[index])
+    {
+        name = text;
     }
     let time = format!("  {}", time(app, entry.at));
-    let name = cut(name, width.saturating_sub(time.len()));
+    let name = cut(&name, width.saturating_sub(time.len()));
     let spans = vec![name.fg(color).bold(), time.fg(theme::QUIET)];
     let mut line = match entry.speaker {
         Speaker::User => at_right(spans, width),

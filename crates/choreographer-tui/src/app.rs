@@ -29,6 +29,7 @@ pub mod related;
 pub mod scrollbars;
 pub mod seen;
 pub mod sent;
+pub mod settled;
 mod so_far;
 mod steer;
 pub mod themes;
@@ -438,6 +439,8 @@ pub struct App {
     pub theme_list: Option<ThemeList>,
     /// What connected agents may do. It gets all keys, too.
     pub permission_list: Option<PermissionList>,
+    /// How many decisions of connected agents the user has not read.
+    unread_settled: usize,
     /// The list of the changed files. It covers a part of the diff.
     pub files: Option<FileList>,
     /// What the user looked at in this session, the newest first.
@@ -557,6 +560,7 @@ impl App {
             themes: Themes::default(),
             theme_list: None,
             permission_list: None,
+            unread_settled: 0,
             files: None,
             recent: Vec::new(),
             hits: RefCell::default(),
@@ -664,6 +668,7 @@ impl App {
         }
         commands.extend(self.check_ideas());
         commands.extend(self.tell_seen_permissions());
+        commands.extend(self.ask_decisions());
         commands.extend(self.ask_for_files());
         commands.into_iter().map(Action::Send).collect()
     }
@@ -743,6 +748,9 @@ impl App {
                 self.lose_messages();
                 self.spent.disconnected();
                 self.seen.disconnected();
+                if let Some(list) = &mut self.permission_list {
+                    list.decisions.disconnected();
+                }
                 if let Some(list) = &mut self.ready {
                     list.is_promoting = false;
                 }
@@ -1945,6 +1953,7 @@ impl App {
                 | Area::Ready
                 | Area::Themes
                 | Area::Permissions
+                | Area::Decision
                 | Area::Usage
                 | Area::Idea
                 | Area::Ideas
@@ -1984,6 +1993,8 @@ impl App {
             | Target::Theme(_)
             | Target::Permission(_)
             | Target::ChangePermission(_)
+            | Target::Decisions
+            | Target::Decision(_)
             | Target::File(_)
             | Target::Image(_)
             | Target::Preview(_)
@@ -2073,7 +2084,9 @@ impl App {
             | Target::Theme(_)
             | Target::Permission(_)
             | Target::ChangePermission(_)
+            | Target::Decision(_)
             | Target::File(_) => {}
+            Target::Decisions => self.open_decisions(),
             Target::Related(row) => self.follow_related(row),
             Target::Fold(entry) => {
                 self.details_follow.hold();
@@ -2153,6 +2166,7 @@ impl App {
                 | Area::Ready
                 | Area::Themes
                 | Area::Permissions
+                | Area::Decision
                 | Area::Files,
             )
             | None => {}
@@ -2878,8 +2892,7 @@ impl App {
                 self.ideas.draft_changed(idea, draft.edits);
                 self.ideas.fit(&self.plan);
             }
-            // Nothing shows the decisions of connected agents yet.
-            Event::SettledChanged { .. } => {}
+            Event::SettledChanged { unread } => self.settled_changed(unread),
             Event::ShuttingDown => self.connection = Connection::DaemonStopped,
         }
     }
@@ -2934,6 +2947,11 @@ impl App {
         if self.context_failed(id, problem) {
             return Vec::new();
         }
+        let list = self.permission_list.as_mut();
+        if list.is_some_and(|list| list.decisions.failed(id, problem)) {
+            // The list says it.
+            return Vec::new();
+        }
         match result {
             Reply::Error { message } if was_message => {
                 // The conversation can be hidden.
@@ -2973,6 +2991,7 @@ impl App {
                 }
                 self.chat.questions = opened.questions;
                 self.ideas.arrived(opened.ideas);
+                self.settled_changed(opened.unread_settled);
                 self.set_plan(opened.plan);
                 self.followed = None;
                 self.so_far.forget_request();
@@ -3041,6 +3060,7 @@ impl App {
             Reply::Found(whole) => self.text_read(whole),
             Reply::Messages(around) => self.messages_read(around),
             Reply::Seen { images } => self.seen.arrived(seen_in, images),
+            Reply::Settled(page) => self.decisions_arrived(id, *page),
             Reply::Idea(whole) => self.idea_read(*whole, begins_idea),
             // Only the web page asks for files and for what is new since the last review.
             Reply::Done
@@ -3049,7 +3069,6 @@ impl App {
             | Reply::Since(_)
             | Reply::Files(_)
             | Reply::File(_)
-            | Reply::Settled(_)
             | Reply::Text { .. } => {}
         }
         Vec::new()
@@ -3300,6 +3319,7 @@ pub mod tests {
             approach_first: false,
             approach: None,
             pause: None,
+            answered: Vec::new(),
             messages: Vec::new(),
         }
     }
@@ -3925,6 +3945,7 @@ pub mod tests {
             at: NOW,
             asks: Vec::new(),
             closes: None,
+            settled_by: None,
             images: Vec::new(),
             is_unfinished: false,
         };

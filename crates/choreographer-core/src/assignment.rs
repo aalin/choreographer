@@ -4,6 +4,7 @@ use crate::approach::{Approach, ApproachState};
 use crate::graph::{Author, TaskId, listed};
 use crate::progress::WorkProgress;
 use crate::question::{Part, Pointer, QuestionId};
+use crate::settled::Answered;
 use crate::usage::{Cost, RunKind, RunUsage, Usage};
 use serde::{Deserialize, Serialize};
 use std::fmt;
@@ -133,6 +134,9 @@ pub struct Assignment {
     /// What the user and the planner wrote to the worker, oldest first.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub messages: Vec<WorkMessage>,
+    /// The questions that connected agents answered, oldest first.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub answered: Vec<Answered>,
 }
 
 /// Something that the worker has to know before its work is finished.

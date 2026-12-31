@@ -475,6 +475,7 @@ fn run_in(paths: &Paths, client: Client, mut app: App, notifier: &mut Notifier) 
                     let steers = matches!(command, Command::MessageWorker { .. });
                     let reads_usage = matches!(command, Command::ReadUsage { .. });
                     let reads_context = matches!(command, Command::ReadContext { .. });
+                    let lists_settled = matches!(command, Command::ListSettled { .. });
                     let lists_seen = match &command {
                         Command::ListSeen { of, .. } => Some(*of),
                         _ => None,
@@ -501,6 +502,9 @@ fn run_in(paths: &Paths, client: Client, mut app: App, notifier: &mut Notifier) 
                     }
                     if let Some(of) = lists_seen {
                         app.seen.requested(sent, of);
+                    }
+                    if lists_settled {
+                        app.decisions_requested(sent);
                     }
                     if reads_usage {
                         app.spent.requested(sent);

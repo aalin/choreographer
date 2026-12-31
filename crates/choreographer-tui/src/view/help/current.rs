@@ -202,6 +202,8 @@ fn everywhere(app: &App) -> Vec<Hint> {
         keys.add("/", "find a task or a text");
         let asks = app.new_permissions() > 0;
         keys.add_if(asks, "E", "see what connected agents ask for");
+        let decided = !asks && app.new_decisions() > 0;
+        keys.add_if(decided, "E", "see what connected agents decided");
     }
     keys.add("q", "leave. Running work goes on in the background");
     keys.0
