@@ -18,6 +18,76 @@ codex mcp add choreographer -- choreographer mcp
 
 `choreographer` must be on your `PATH`. Otherwise use its full path.
 
+## Let an agent supervise a project
+
+An agent can follow a project while you do something else. It waits for a question, looks at the task and the code, answers or recommends, and waits again until the work is finished.
+
+### What you write to it
+
+Start Claude Code or Codex in the project, and write for example:
+
+> Supervise this project with the tools of choreographer until all work that runs now is finished. Begin with everything that waits already, and then wait for events and look at each new one. Read a question, its task and the code before you decide. Answer questions with `answer_question` and decide about approaches with `decide_approach`. If you are told that a permission is missing, use `recommend` instead. Leave plan changes and finished work to me. At the end, say what you decided and what waits for me.
+
+Say when it should stop, and what you want to decide yourself. An agent cannot see which permissions it has. So do not write “if you have my permission”: Codex then only recommended in our try, although it had one.
+
+Keep the project open in the TUI or the web app. A waiting agent does not do that, and without it no new work starts.
+
+### What it does
+
+| Step | Tool | Permission |
+|---|---|---|
+| See where the project stands, and what waits already | `read_overview`, `read_questions` | none |
+| Wait, the first time without a cursor | `wait_for_events` | none |
+| Look at the question, approach or work that the answer names | `read_questions`, `read_task`, `read_changes`, `read_files`, `read_checks` | none |
+| Recommend an answer, and you decide | `recommend` | none |
+| Answer a question | `answer_question` | `answer_worker_questions`, `answer_planner_questions` or `answer_idea_questions` |
+| Decide about an approach | `decide_approach` | `approve_approaches` |
+| Give a worker advice | `message_worker` | `message_workers` |
+| Wait again, with the cursor of the last answer. What has happened since then is returned at once | `wait_for_events` | none |
+
+You review finished work and accept plan changes yourself. An agent can also continue failed work with `retry_work`, or give work up with `cancel_work`, without a permission. In our try, both agents retried failed work without being asked. If you do not want that, write it.
+
+### Permissions
+
+Ask for what the agent may do in `choreographer.toml`, for example only for the questions of workers:
+
+```toml
+[mcp]
+answer_worker_questions = true
+message_workers = true
+```
+
+Then press `E` in the TUI and confirm each one. Without this, the agent can still read, wait and recommend. `E` also shows what connected agents decided for you.
+
+### Settings that let it wait
+
+An agent that asks you before every call cannot work alone. Allow its tools, but note that this includes `stop_project` and `cancel_work`.
+
+Claude Code, in `~/.claude/settings.json`. Its time limit is long enough:
+
+```json
+{ "permissions": { "allow": ["mcp__choreographer"] } }
+```
+
+Codex, in `~/.codex/config.toml`. The time limit is only necessary for waits that are longer than the default of 50 seconds:
+
+```toml
+[mcp_servers.choreographer]
+command = "choreographer"
+args = ["mcp"]
+default_tools_approval_mode = "approve"
+tool_timeout_sec = 660
+```
+
+[Events, and waiting for them](#events-and-waiting-for-them) has the time limits and the kinds of events.
+
+### Tasks and dependencies
+
+There are no separate tools for these:
+
+- **Propose tasks:** `change_plan` with `add_task`. The agent reads the plan with `read_plan` first and passes its `revision`. New tasks wait until you accept them in the TUI.
+- **Show dependencies:** `read_plan` gives `depends_on` for each task, without those that are finished. With `all`, it gives everything. `change_plan` with `set_dependencies` changes them at once, without your approval.
+
 ## Tools
 
 All tools use the project in the current directory, unless the agent passes another `project`.
@@ -125,11 +195,7 @@ These tools need no permission and change nothing. To give feedback on a draft, 
 
 ### Events, and waiting for them
 
-An agent that follows a project repeats three steps:
-
-1. **Wait:** it calls `wait_for_events`, the first time without a cursor. Before that, `read_questions` shows what waits already.
-2. **Look:** the answer names the question, approach, assignment or draft. The agent reads more with `read_questions`, `read_task`, `read_changes` or `read_files`, and does what you asked for.
-3. **Wait again:** it calls `wait_for_events` with the cursor of the last answer. What has happened during step 2 is returned at once.
+[Let an agent supervise a project](#let-an-agent-supervise-a-project) shows how an agent uses them.
 
 An event has a time, a kind, its task and assignment if it has any, and how that stands now. The kinds are:
 
