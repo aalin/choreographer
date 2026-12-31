@@ -292,7 +292,10 @@ mod tests {
         let (_, graph) = state.store.graph(projects[0]).unwrap();
         let task = &graph.tasks[0];
         assert_eq!(task.images, std::slice::from_ref(&image));
-        let call = PlanCall::ReadTask { task: task.id };
+        let call = PlanCall::ReadTask {
+            task: task.id,
+            decisions: false,
+        };
         let read = state.plan_call(projects[0], Author::Planner, None, call);
         let path = directory(&paths, projects[0]).join(&image.file);
         assert!(read.unwrap().contains(path.to_str().unwrap()));

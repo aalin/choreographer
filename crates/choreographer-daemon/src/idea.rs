@@ -1038,13 +1038,18 @@ mod tests {
         // The user never wrote to the planner, but it hears about the tasks.
         let planner = ideas.state.start_planner(&ideas.paths).unwrap().unwrap();
         assert!(planner.prompt.contains("the idea \"Trains\""));
-        let read = PlanCall::ReadTask { task: TaskId(1) };
-        let read = ideas.state.plan_call(project, Author::Planner, None, read);
-        let read = read.unwrap();
-        assert!(
-            read.contains(r#""decided_by":"user","text":"Fast ones""#),
-            "{read}"
-        );
+        let mut read = |decisions| {
+            let task = TaskId(1);
+            let call = PlanCall::ReadTask { task, decisions };
+            let read = ideas.state.plan_call(project, Author::Planner, None, call);
+            read.unwrap()
+        };
+        let decision = r#""decided_by":"user","text":"Fast ones""#;
+        assert!(read(true).contains(decision), "{}", read(true));
+        let short = read(false);
+        assert!(!short.contains("Fast ones"), "{short}");
+        assert!(short.contains(r#""decisions":"1, which read_task returns"#));
+        assert!(short.contains(r#""title":"Trains""#));
 
         // The turn has not ended yet, but it is too late for another draft.
         ideas.state.reopen_idea(project, id).unwrap();
@@ -1056,6 +1061,11 @@ mod tests {
             "{}",
             job.prompt
         );
+        // Only the planner has to ask for the decisions.
+        let read = json!({ "tool": "read_task", "task": 1 });
+        let read = AgentCall::Plan(serde_json::from_value(read).unwrap());
+        let read = ideas.state.agent_call(&job.context.token, read);
+        assert!(format!("{read:?}").contains("Fast ones"), "{read:?}");
     }
 
     #[test]

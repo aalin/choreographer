@@ -92,7 +92,8 @@ impl Store {
         let added = match numbers.is_empty() {
             true => "It added only milestones.".into(),
             false => format!(
-                "Its new tasks: {}. read_task has the decisions about the idea.",
+                "Its new tasks: {}. read_task with decisions: true has the \
+                 decisions about the idea.",
                 numbers.join(", ")
             ),
         };

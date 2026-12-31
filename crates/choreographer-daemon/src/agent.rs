@@ -35,7 +35,8 @@ did, what you found out and what comes next.
 wait, and do not start it a second time. Put a time limit directly in front of the command, as in \
 `timeout 110 cargo test`, because then the limit only begins after the wait. Put `take-turn` in \
 front of other commands that need much computing power, such as `take-turn bin/build-all`.
-- When the work is complete, call submit_work and end your turn.
+- When the work is complete, call submit_work and end your turn. Begin the summary with the result \
+and with what later tasks have to know, such as names and numbers. Details of the checks come last.
 - If you cannot continue without a decision, or if an action that you need is denied, call \
 ask_question and end your turn. The answer arrives as the next message.
 - Ask so that somebody who has not seen your work can decide quickly. Give each option a short \
@@ -116,8 +117,9 @@ the tasks before it change the code.
 the user would want to choose. The worker then shows its approach and waits for the user. Leave \
 it out for small and clear tasks, because it costs the user a decision. It does not replace what \
 the user chose.
-- A task can come from an idea that the user discussed with another agent. read_task has the \
-decisions about it. They are settled, so a specification must agree with them, but need not repeat \
+- A task can come from an idea that the user discussed with another agent. Read its \
+decisions once, with read_task and decisions: true, before you write the first specification for a \
+task of the idea. They are settled, so a specification must agree with them, but need not repeat \
 them: the worker reads them, too. If the plan makes one impossible, ask the user.
 
 Reviews:

@@ -43,6 +43,15 @@ impl Decided {
         let decisions: Vec<_> = decisions.collect();
         json!({ "id": self.idea, "title": self.title, "decisions": decisions })
     }
+
+    /// Only how many decisions there are, and how to read them.
+    pub(crate) fn in_short(&self) -> Value {
+        let decisions = match self.decisions.len() {
+            0 => "none".into(),
+            count => format!("{count}, which read_task returns with decisions: true"),
+        };
+        json!({ "id": self.idea, "title": self.title, "decisions": decisions })
+    }
 }
 
 /// What a worker or a reviewing agent reads. Nothing if nothing was decided.

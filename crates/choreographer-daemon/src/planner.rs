@@ -15,8 +15,8 @@ use crate::worktree::{OutputLimit, Slot};
 use crate::{Error, Result};
 use choreographer_client::Paths;
 use choreographer_core::activity::{CallState, Log};
-use choreographer_core::assignment::{AssignmentId, RunEnd};
-use choreographer_core::graph::{Author, Edit, Graph, Progress, TaskId};
+use choreographer_core::assignment::{AssignmentId, Pause, RunEnd};
+use choreographer_core::graph::{Author, Edit, Graph, Progress, Readiness, TaskId};
 use choreographer_core::image::Image;
 use choreographer_core::model::Offered;
 use choreographer_core::project::{Intent, Project, ProjectId};
@@ -29,12 +29,18 @@ use choreographer_core::search::Hit;
 use choreographer_core::settled::SettledBy;
 use jiff::{Timestamp, tz::TimeZone};
 use serde_json::{Value, json};
-use std::collections::HashMap;
+use std::collections::{BTreeSet, HashMap};
 use std::sync::{Mutex, PoisonError};
 use tracing::{info, warn};
 
 /// How much of the conversation a new session is told.
 const REMEMBERED: usize = 30;
+
+/// The same if a handover covers what was said before.
+const REMEMBERED_WITH_HANDOVER: usize = 6;
+
+/// How many characters of the report of finished work the planner is told.
+const REPORT: usize = 2_000;
 
 /// How much an agent reads of what a worker did: the newest lines, and characters of each.
 const ACTIVITY_LINES: usize = 500;
@@ -232,13 +238,25 @@ impl State {
         let mut shown = Vec::new();
         if session.is_none() {
             let handover = self.store.planner(id)?.and_then(|planner| planner.handover);
+            let has_handover = handover.is_some();
             if let Some(handover) = handover {
                 parts.push(format!(
                     "The handover that you wrote in your last session:\n\n{handover}\n\n\
                      End of the handover."
                 ));
             }
-            let chat = self.store.chat(id, REMEMBERED + unread.len())?;
+            let mut chat = self.store.chat(id, REMEMBERED + unread.len())?;
+            if has_handover {
+                // A session that was lost later knew more than its handover.
+                let since = self.store.handed_over_at(id)?;
+                chat.retain(|message| is_earlier(message, &unread));
+                let covered = chat.len().saturating_sub(REMEMBERED_WITH_HANDOVER);
+                let mut index = 0;
+                chat.retain(|message| {
+                    index += 1;
+                    index > covered || since.is_none_or(|since| message.at > since)
+                });
+            }
             parts.extend(earlier(paths, id, &chat, &unread, &mut shown));
         }
         for message in &unread {
@@ -637,53 +655,27 @@ impl State {
         run: Option<crate::store::RunId>,
         call: PlanCall,
     ) -> Result<String> {
+        // The agents of ideas also read as the planner, but get the whole answers.
+        let is_of_idea = |(owner, active): (&Owner, &Active)| {
+            matches!(owner, Owner::Idea(_)) && Some(active.run) == run
+        };
+        let is_planner = author == Author::Planner && !self.runs.iter().any(is_of_idea);
         match call {
+            PlanCall::ReadPlan {
+                revision: None,
+                all: false,
+            } if is_planner => {
+                let plan = self.plan(project)?;
+                let pauses = self.store.pauses(project)?;
+                Ok(compact(&plan, &pauses).to_string())
+            }
             PlanCall::ReadPlan {
                 revision: None,
                 all,
             } => {
                 let plan = self.plan(project)?;
                 let pauses = self.store.pauses(project)?;
-                let is_left_out = |state: &TaskState| !all && state.progress == Progress::Satisfied;
-                let tasks: Vec<_> = plan
-                    .graph
-                    .tasks
-                    .iter()
-                    .zip(&plan.states)
-                    .filter(|(_, state)| !is_left_out(state))
-                    .map(|(task, state)| {
-                        without_empty(json!({
-                            "id": task.id,
-                            "title": task.title,
-                            "milestone": task.milestone,
-                            "depends_on": task.depends_on,
-                            "has_specification": task.specification.is_some(),
-                            "paths": task.paths,
-                            "progress": state.progress,
-                            "readiness": state.readiness,
-                            "held_back_by": state.held_back_by,
-                            "on_hold": task.on_hold,
-                            "idea": task.idea,
-                            "paused": state.assignment.and_then(|id| pauses.get(&id)),
-                            "group": plan.graph.group_of(task.id).map(|group| &group.tasks),
-                        }))
-                    })
-                    .collect();
-                let open: Vec<_> = plan
-                    .proposals
-                    .iter()
-                    .map(|p| json!({ "id": p.id, "reason": p.reason, "edits": p.edits }))
-                    .collect();
-                let finished = plan.states.iter().filter(|state| is_left_out(state));
-                let finished: Vec<_> = finished.map(|state| state.task).collect();
-                Ok(without_empty(json!({
-                    "revision": plan.revision,
-                    "milestones": plan.graph.milestones,
-                    "tasks": tasks,
-                    "finished_tasks": finished,
-                    "proposals_waiting_for_the_user": open,
-                }))
-                .to_string())
+                Ok(readable_plan(&plan, &pauses, all).to_string())
             }
             PlanCall::ReadPlan {
                 revision: Some(revision),
@@ -692,7 +684,10 @@ impl State {
                 let graph = self.store.graph_at(project, revision)?;
                 Ok(json!({ "revision": revision, "graph": graph }).to_string())
             }
-            PlanCall::ReadTask { task } => {
+            PlanCall::ReadTask {
+                task,
+                decisions: is_wanted,
+            } => {
                 let (_, graph) = self.store.graph(project)?;
                 let found = graph.task(task);
                 let found = found.ok_or_else(|| Error(format!("there is no task {}", task.0)))?;
@@ -707,7 +702,10 @@ impl State {
                 });
                 answer["task"]["images"] = images.collect();
                 if let Some(idea) = decisions::of(&self.store, project, &[found])?.first() {
-                    answer["idea"] = idea.to_json();
+                    answer["idea"] = match is_wanted || !is_planner {
+                        true => idea.to_json(),
+                        false => idea.in_short(),
+                    };
                 }
                 if let Some(group) = group {
                     answer["group"] = json!(group);
@@ -902,6 +900,14 @@ fn whole(
     parts.collect::<Vec<_>>().join("\n\n")
 }
 
+/// Whether a new session is told this message as a part of the earlier conversation.
+fn is_earlier(message: &ChatMessage, unread: &[ChatMessage]) -> bool {
+    // How a question ended belongs to it.
+    let is_said = message.speaker != Speaker::Event || message.closes.is_some();
+    // An answer of the agent can be newer than something that it has not read.
+    is_said && unread.iter().all(|other| other.id != message.id)
+}
+
 /// What a new session is told of a conversation, without what is unread.
 pub(crate) fn earlier(
     paths: &Paths,
@@ -910,15 +916,9 @@ pub(crate) fn earlier(
     unread: &[ChatMessage],
     shown: &mut Vec<Image>,
 ) -> Option<String> {
-    // An answer of the agent can be newer than something that it has not read.
-    let is_unread = |id| unread.iter().any(|message| message.id == id);
     let earlier: Vec<_> = chat
         .iter()
-        .filter(|message| {
-            // How a question ended belongs to it.
-            let is_said = message.speaker != Speaker::Event || message.closes.is_some();
-            !is_unread(message.id) && is_said
-        })
+        .filter(|message| is_earlier(message, unread))
         .map(|message| {
             let end = match message.is_unfinished {
                 true => " (interrupted before the end)",
@@ -1004,6 +1004,114 @@ fn readable(log: &Log) -> Vec<String> {
         }
     });
     lines.collect()
+}
+
+/// The plan with its finished tasks, or only with their numbers.
+fn readable_plan(plan: &Plan, pauses: &HashMap<AssignmentId, Pause>, all: bool) -> Value {
+    let is_left_out = |state: &TaskState| !all && state.progress == Progress::Satisfied;
+    let tasks = plan.graph.tasks.iter().zip(&plan.states);
+    let tasks = tasks.filter(|(_, state)| !is_left_out(state));
+    let tasks: Vec<_> = tasks
+        .map(|(task, state)| {
+            without_empty(json!({
+                "id": task.id,
+                "title": task.title,
+                "milestone": task.milestone,
+                "depends_on": task.depends_on,
+                "has_specification": task.specification.is_some(),
+                "paths": task.paths,
+                "progress": state.progress,
+                "readiness": state.readiness,
+                "held_back_by": state.held_back_by,
+                "on_hold": task.on_hold,
+                "idea": task.idea,
+                "paused": state.assignment.and_then(|id| pauses.get(&id)),
+                "group": plan.graph.group_of(task.id).map(|group| &group.tasks),
+            }))
+        })
+        .collect();
+    let open = plan.proposals.iter();
+    let open: Vec<_> = open
+        .map(|p| json!({ "id": p.id, "reason": p.reason, "edits": p.edits }))
+        .collect();
+    let finished = plan.states.iter().filter(|state| is_left_out(state));
+    let finished: Vec<_> = finished.map(|state| state.task).collect();
+    without_empty(json!({
+        "revision": plan.revision,
+        "milestones": plan.graph.milestones,
+        "tasks": tasks,
+        "finished_tasks": finished,
+        "proposals_waiting_for_the_user": open,
+    }))
+}
+
+/// The plan for the planner, which reads it often: without what is finished, and without what
+/// follows from other fields. The description of `read_plan` says what a missing field means.
+fn compact(plan: &Plan, pauses: &HashMap<AssignmentId, Pause>) -> Value {
+    let mut answer = readable_plan(plan, pauses, false);
+    let states = plan.states.iter();
+    let finished = states.filter(|state| state.progress == Progress::Satisfied);
+    let finished: BTreeSet<_> = finished.map(|state| state.task).collect();
+    let tasks = plan.graph.tasks.iter().zip(&plan.states);
+    let tasks = tasks.filter(|(task, _)| !finished.contains(&task.id));
+    let open: Vec<_> = tasks.collect();
+
+    let shown = answer["tasks"].as_array_mut().into_iter().flatten();
+    for (value, (task, state)) in shown.zip(&open) {
+        value["depends_on"] = json!(&task.depends_on - &finished);
+        if task.specification.is_none() {
+            value["has_specification"] = Value::Null;
+        }
+        // One of them always says it all.
+        match state.readiness {
+            Readiness::Taken => value["readiness"] = Value::Null,
+            _ => value["progress"] = Value::Null,
+        }
+        *value = without_empty(value.take());
+    }
+    let milestones = answer["milestones"].as_array_mut().into_iter().flatten();
+    for (value, milestone) in milestones.zip(&plan.graph.milestones) {
+        if open
+            .iter()
+            .all(|(task, _)| task.milestone != Some(milestone.id))
+        {
+            value["goal"] = Value::Null;
+            *value = without_empty(value.take());
+        }
+    }
+    if !finished.is_empty() {
+        answer["finished_tasks"] = ranges(&finished).into();
+    }
+    answer
+}
+
+/// Such as `2-10, 16, 18`.
+fn ranges(tasks: &BTreeSet<TaskId>) -> String {
+    let mut ranges: Vec<(i64, i64)> = Vec::new();
+    for task in tasks {
+        match ranges.last_mut() {
+            Some((_, last)) if *last + 1 == task.0 => *last = task.0,
+            _ => ranges.push((task.0, task.0)),
+        }
+    }
+    let ranges = ranges.into_iter().map(|(first, last)| match first == last {
+        true => first.to_string(),
+        false => format!("{first}-{last}"),
+    });
+    ranges.collect::<Vec<_>>().join(", ")
+}
+
+/// The report of finished work as the planner is told it. A long one ends after a paragraph or a
+/// line, unless that would leave out most of it.
+pub(crate) fn report(summary: &str) -> String {
+    let Some((limit, _)) = summary.char_indices().nth(REPORT) else {
+        return summary.into();
+    };
+    let start = &summary[..limit];
+    let ends = ["\n\n", "\n", " "].map(|end| start.rfind(end));
+    let end = ends.into_iter().flatten().find(|end| *end >= limit / 2);
+    let start = start[..end.unwrap_or(limit)].trim_end();
+    format!("{start}\n\n[The report goes on. read_task has the rest.]")
 }
 
 /// Leaves out fields that are null or an empty list. An empty text stays, because it is the reason
@@ -1170,6 +1278,77 @@ mod tests {
         .map(|text| next.prompt.find(text).expect(text));
         assert!(places.is_sorted(), "{}", next.prompt);
         assert_eq!(next.prompt.matches("And bread").count(), 1);
+    }
+
+    #[test]
+    fn a_new_session_gets_fewer_messages_if_a_handover_covers_the_others() {
+        let temp = tempfile::tempdir().unwrap();
+        let mut planner = Planner::new(temp.path());
+        let told = |job: &PlannerJob| job.prompt.matches("planner: Said").count();
+        planner.say(Speaker::User, "Hello");
+        for _ in 0..40 {
+            planner.say(Speaker::Planner, "Said");
+        }
+        let job = planner.start();
+        // One of the 31 newest is unread, but it is not among them here.
+        assert_eq!(told(&job), REMEMBERED + 1);
+        planner.state.runs.clear();
+
+        let job = planner.turn(Some(MAX_CONTEXT + 1)).unwrap();
+        planner.hand_over(&job, &RunEnd::Incomplete, "Notes");
+        planner.say(Speaker::User, "Go on");
+        // What only happened takes no place of what was said.
+        for _ in 0..8 {
+            planner.say(Speaker::Event, "Something happened");
+        }
+        assert_eq!(told(&planner.start()), REMEMBERED_WITH_HANDOVER);
+        planner.state.runs.clear();
+
+        // The session goes on for a while and is lost, so the handover does not cover the newest.
+        let handed_over = planner.state.store.handed_over_at(planner.project);
+        let handed_over = handed_over.unwrap().unwrap();
+        while now() <= handed_over {}
+        for _ in 0..10 {
+            planner.say(Speaker::Planner, "Said");
+        }
+        assert_eq!(told(&planner.start()), 10);
+    }
+
+    #[test]
+    fn only_a_long_report_of_finished_work_is_cut() {
+        let temp = tempfile::tempdir().unwrap();
+        let mut planner = Planner::new(temp.path());
+        planner.say(Speaker::User, "Hello");
+        let project = planner.project;
+        let state = &mut planner.state;
+        let long = format!("{}\n\n{}", "é".repeat(1_500), "x".repeat(1_500));
+        let mut told = |end: &RunEnd| {
+            let work = state.store.add_task(project, "A", "x", Default::default());
+            let work = work.unwrap();
+            let run = state.store.start_run(work, RunKind::Work).unwrap();
+            let report = WorkerCall::SubmitWork {
+                outcome: Outcome::NoChange,
+                summary: long.clone(),
+                commit_text: None,
+                tasks: Vec::new(),
+            };
+            let report = (*end == RunEnd::Submitted).then_some(&report);
+            state.store.end_run(run, end, report, None).unwrap();
+            state.work_ended(work, end).unwrap();
+            let task = state.store.assignment(work).unwrap().tasks[0].id;
+            let read = PlanCall::ReadTask {
+                task,
+                decisions: false,
+            };
+            let read = state.plan_call(project, Author::Planner, None, read);
+            let read: Value = serde_json::from_str(&read.unwrap()).unwrap();
+            assert_eq!(read["work"]["summary"], long);
+            state.store.chat(project, 1).unwrap().remove(0).text
+        };
+        let text = told(&RunEnd::Submitted);
+        let end = "é\n\n[The report goes on. read_task has the rest.]";
+        assert!(text.ends_with(end) && !text.contains("xx"), "{text}");
+        assert!(told(&RunEnd::Failed(long.clone())).ends_with(&long));
     }
 
     #[test]
@@ -1362,14 +1541,15 @@ mod tests {
         };
         state.plan_call(project, Author::User, None, call).unwrap();
 
-        let mut read = |all| {
+        let mut read_as = |author, all| {
             let call = PlanCall::ReadPlan {
                 revision: None,
                 all,
             };
-            let text = state.plan_call(project, Author::Planner, None, call);
+            let text = state.plan_call(project, author, None, call);
             serde_json::from_str::<Value>(&text.unwrap()).unwrap()
         };
+        let mut read = |all| read_as(Author::Mcp, all);
         let plan = read(false);
         assert_eq!(plan["finished_tasks"], json!([1]));
         assert_eq!(plan["tasks"].as_array().unwrap().len(), 1);
@@ -1388,6 +1568,8 @@ mod tests {
         assert_eq!(plan["tasks"].as_array().unwrap().len(), 2);
         assert_eq!(plan.get("finished_tasks"), None);
 
+        assert_eq!(read_as(Author::Planner, true), plan);
+
         // On hold without a reason is not the same as not on hold.
         let held = state.store.hold_task(project, TaskId(2), "");
         held.unwrap();
@@ -1397,5 +1579,68 @@ mod tests {
         };
         let text = state.plan_call(project, Author::Planner, None, call);
         assert!(text.unwrap().contains(r#""on_hold":"""#));
+    }
+
+    #[test]
+    fn the_plan_for_the_planner_leaves_out_what_is_finished_and_what_is_said_twice() {
+        let task = |id: i64, milestone: i64, depends_on: &[i64]| {
+            json!({
+                "id": id, "title": "T", "description": "", "milestone": milestone,
+                "depends_on": depends_on, "specification": (id == 7).then_some("x"),
+            })
+        };
+        let graph = json!({
+            "milestones": [
+                { "id": 1, "title": "Old", "goal": "Past" },
+                { "id": 2, "title": "New", "goal": "Next" },
+            ],
+            "tasks": [
+                task(5, 1, &[]), task(1, 1, &[]), task(2, 1, &[]), task(3, 1, &[]),
+                task(7, 2, &[3]), task(8, 2, &[3, 7]),
+            ],
+        });
+        let graph: Graph = serde_json::from_value(graph).unwrap();
+        let of = |id: TaskId| match id.0 {
+            7 => Progress::Assigned,
+            8 => Progress::Open,
+            _ => Progress::Satisfied,
+        };
+        let states = graph.tasks.iter().map(|task| TaskState {
+            task: task.id,
+            progress: of(task.id),
+            readiness: graph.readiness(task, &of),
+            held_back_by: None,
+            assignment: None,
+        });
+        let plan = Plan {
+            revision: 4,
+            states: states.collect(),
+            graph: graph.clone(),
+            proposals: Vec::new(),
+        };
+        let expected = json!({
+            "revision": 4,
+            "milestones": [
+                { "id": 1, "title": "Old" },
+                { "id": 2, "title": "New", "goal": "Next" },
+            ],
+            "tasks": [
+                {
+                    "id": 7, "title": "T", "milestone": 2, "has_specification": true,
+                    "progress": "assigned",
+                },
+                {
+                    "id": 8, "title": "T", "milestone": 2, "depends_on": [7],
+                    "readiness": "blocked",
+                },
+            ],
+            "finished_tasks": "1-3, 5",
+        });
+        assert_eq!(compact(&plan, &HashMap::new()), expected);
+        let whole = readable_plan(&plan, &HashMap::new(), false);
+        assert_eq!(whole["finished_tasks"], json!([5, 1, 2, 3]));
+        assert_eq!(whole["tasks"][1]["depends_on"], json!([3, 7]));
+        assert_eq!(whole["tasks"][1]["has_specification"], false);
+        assert_eq!(whole["milestones"][0]["goal"], "Past");
     }
 }

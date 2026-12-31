@@ -260,6 +260,16 @@ impl Store {
         Ok(())
     }
 
+    /// When the planner began to write its last handover, which knows nothing newer.
+    pub fn handed_over_at(&self, project: ProjectId) -> Result<Option<i64>> {
+        let sql = "SELECT max(started_at) FROM runs
+                   WHERE planner_of = ?1 AND is_handover AND ending = ?2";
+        let ending = format!("Handover: {:?}", RunEnd::Incomplete);
+        Ok(self
+            .db
+            .query_row(sql, params![project.0, ending], |row| row.get(0))?)
+    }
+
     /// The work whose open question the planner means. `read` is the newest message that its
     /// turn began with, because an answer must not reach a question that it has not seen.
     pub fn question_of(
