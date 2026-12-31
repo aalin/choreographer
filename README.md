@@ -25,6 +25,9 @@ If the directory cannot be opened, the screen says why and shows the commands th
 `choreographer init` in the project writes a first `choreographer.toml`, with the settings that fit its files. It is optional.
 
 - `m` writes to the planner. It proposes a plan. `o` shows the proposal, and `a` accepts it.
+
+  ![A new plan: the user describes a small shop in the conversation on the right, and in the middle are the milestones and tasks that the planner proposes, below the buttons Accept and Reject](docs/plan.png)
+
 - The top of the screen says what goes on. **NEEDS YOU** has a button for every decision that waits for you. It pulses softly while something waits, flashes when something new arrives, and stays still while you have one of the decisions open or write a text. It only does so with 24-bit colors. **NOW** says what each running agent does, or why nothing runs. For a worker that reports its progress this is its current step, such as `Task 3: 3/6 Write the tests`. If a worker is free although there are tasks to start, it also says why. Click an item to go there. If not all fit, `+2 more` shows the others.
 - The symbol of a task says whether it needs you: `?` a question, `◆` an approach or a review and `✗` a failure do. `●` goes on by itself, `○` waits, `■` is on hold or paused and `✓` is done. The words next to it say what for. While an agent works, its sign turns: `◐`. It stands still as `●` while the agent waits, for example for its turn to run a heavy command, and while another window has the focus.
 - If a project wants to run commands, they are listed below NEEDS YOU. `t` allows them, but only after you have seen all of them. The button **t allow these commands** does the same, but asks once more, because a click can be an accident.
@@ -122,6 +125,15 @@ If the directory cannot be opened, the screen says why and shows the commands th
   - In a terminal with less than 90 columns, `enter` first shows the entry in place of the list, and `esc` goes back.
   - Tasks, conversations and ideas also say when a connected agent has decided, such as “Answered by Codex, a connected agent”. The name is what its program calls itself and is not verified.
 - `T`, or the button **T themes** in the complete help, opens the list of color themes: Choreographer (the default), Catppuccin Latte, Frappé, Macchiato and Mocha, Gruvbox dark and light, Tokyo Night, Nord, Dracula, Rosé Pine, and Solarized dark and light. The whole screen shows each theme while you move through the list. `enter` or a click uses one, and `esc` or a click beside the list goes back to the one before. This is only for trying out: it is written nowhere and lasts until you leave the TUI or change the theme in the settings. Colors that would be hard to read are a little stronger than in the original palette.
+
+  <table align="center">
+    <tr>
+      <td align="center" width="33%"><img src="docs/themes/catppuccin-mocha.png" width="270" alt="The review of finished work in the theme Catppuccin Mocha, with its buttons and changed lines"><br>Catppuccin Mocha</td>
+      <td align="center" width="33%"><img src="docs/themes/gruvbox-dark.png" width="270" alt="The review of finished work in the theme Gruvbox dark, with its buttons and changed lines"><br>Gruvbox dark</td>
+      <td align="center" width="33%"><img src="docs/themes/solarized-light.png" width="270" alt="The review of finished work in the theme Solarized light, with its buttons and changed lines"><br>Solarized light</td>
+    </tr>
+  </table>
+
 - To keep a theme, add it to your [settings](#settings). The list shows the line for it, and `y`, or the button **y copy**, copies it. Put it into `config.toml` for all projects or into `choreographer.toml` for one, above the first `[table]`, because TOML would otherwise read it as a part of that table. If the file has a `theme` already, replace it.
 - `a` in this list, or the button **a Follow light and dark**, uses one light and one dark theme. The list marks them with `light` and `dark`. A light theme that you choose replaces the light one, and a dark theme the dark one. Choreographer asks the terminal for its background at the start and when the window gets the focus. If the terminal does not tell it, such as in tmux, the dark theme is used, and the list says so. The switch is off by default.
 - You can define themes of your own, see [Your own themes](#your-own-themes).
@@ -136,11 +148,32 @@ If the directory cannot be opened, the screen says why and shows the commands th
 `choreographer graph` prints the open tasks of the plan as the text of a graph, with their states and an arrow from each task to those that wait for it. Each milestone is a box around its tasks. The text is for [D2](https://d2lang.com), or for [Graphviz](https://graphviz.org) with `--format dot`. `--flat` leaves out the boxes, and `--all` adds the finished tasks. It only reads, so no work starts. To make a picture, install one of the two programs:
 
 ```sh
-choreographer graph | d2 - plan.svg
+choreographer graph | d2 --pad 20 - plan.svg
 choreographer graph --format dot | dot -Tsvg -o plan.svg
 ```
 
-If arrows cross tasks in the picture of D2, `d2 --layout elk - plan.svg` draws them around the tasks, but the picture gets wider.
+This is an excerpt of the text for D2. `# ...` stands for lines that are left out here, such as the colors of the states:
+
+```
+direction: right
+# ...
+m1: "Checkout" {
+  class: milestone
+  t4: "4 Store orders in the database\nneeds your review" {class: needs-you}
+  t6: "6 Send a receipt by mail\nworking" {class: working}
+  t7: "7 Refund an order\nafter 4, 6" {class: waits}
+  # ...
+}
+# ...
+m1.t4 -> m1.t7
+m1.t6 -> m1.t7
+```
+
+And this is the picture that D2 makes of the whole text:
+
+![The open tasks of a small shop, drawn by D2: the milestones Accounts and Checkout as large boxes, in them the tasks with their numbers, titles and states, in blue what is worked on, in yellow what needs a review and in violet what is on hold, and arrows to the tasks that wait for them](docs/plan-graph.svg)
+
+If arrows cross tasks in the picture of D2, `d2 --pad 20 --layout elk - plan.svg` draws them around the tasks, but the picture gets wider.
 
 `choreographer --help` lists the other commands. To plan from another Claude Code or Codex session, see [docs/mcp.md](docs/mcp.md).
 
@@ -150,20 +183,28 @@ If arrows cross tasks in the picture of D2, `d2 --layout elk - plan.svg` draws t
 
 `choreographer web` serves a page for your phone, through [Tailscale](https://tailscale.com). It shows your projects and their states. Tap one to open it. The button below its name pauses, resumes or starts it.
 
-<p align="center">
-  <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="docs/phone/project-dark.png">
-    <img src="docs/phone/project-light.png" width="240" alt="An open project: its tasks below their milestone, two of them with their current step, and NEEDS YOU with a new plan at the bottom">
-  </picture>
-  <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="docs/phone/question-dark.png">
-    <img src="docs/phone/question-light.png" width="240" alt="A question of a worker about passwords, with its answers to choose from and the recommendations">
-  </picture>
-  <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="docs/phone/review-dark.png">
-    <img src="docs/phone/review-light.png" width="240" alt="Finished work to review, with its summary, its checks, images, the first changed file and the buttons Reject, Request changes and Approve">
-  </picture>
-</p>
+<table align="center">
+  <tr>
+    <td>
+      <picture>
+        <source media="(prefers-color-scheme: dark)" srcset="docs/phone/project-dark.png">
+        <img src="docs/phone/project-light.png" width="240" alt="An open project: its tasks below their milestone, with the current step of those that run, and one card with finished work below NEEDS YOU">
+      </picture>
+    </td>
+    <td>
+      <picture>
+        <source media="(prefers-color-scheme: dark)" srcset="docs/phone/question-dark.png">
+        <img src="docs/phone/question-light.png" width="240" alt="A question of a worker about passwords, with its answers to choose from and the recommendations">
+      </picture>
+    </td>
+    <td>
+      <picture>
+        <source media="(prefers-color-scheme: dark)" srcset="docs/phone/review-dark.png">
+        <img src="docs/phone/review-light.png" width="240" alt="Finished work to review, with its summary, its checks, two images, the first changed file and the buttons Reject, Request changes and Approve">
+      </picture>
+    </td>
+  </tr>
+</table>
 
 The page of an open project shows, in the same words as the TUI:
 
@@ -200,6 +241,23 @@ Tap a line of the changes to comment on it, or the sign beside the name of an op
 If there is a new version of the work while you read, the page says so, and you decide when to go to it. Your comments on lines do not move to the new version, because the lines can be different there. They are listed above the changes with their old places, and are sent with the others unless you remove them. Comments on lines that only the other button shows are listed there, too.
 
 For failed work, you see why it failed and the last output of its worker, whose lines open in the same way. "Show earlier entries" leads back to the beginning. **Try again** lets the worker go on, without another question. **Cancel the work** asks once more, and keeps the branch of the work.
+
+<table align="center">
+  <tr>
+    <td>
+      <picture>
+        <source media="(prefers-color-scheme: dark)" srcset="docs/phone/planner-dark.png">
+        <img src="docs/phone/planner-light.png" width="240" alt="The conversation with the planner: a message of the user about receipts, the answer with a small table, and the field to write in">
+      </picture>
+    </td>
+    <td>
+      <picture>
+        <source media="(prefers-color-scheme: dark)" srcset="docs/phone/graph-dark.png">
+        <img src="docs/phone/graph-light.png" width="240" alt="The graph: tasks as boxes in the colors of their states, with arrows to the tasks that wait for them">
+      </picture>
+    </td>
+  </tr>
+</table>
 
 **Planner**, the third stop on the line at the bottom, is the conversation with the planner. You see its newest 200 messages, what the planner does now, and its text while it writes. A soft light moves through the name and the ring of the stop while it works, also while you are elsewhere. Reports about tasks are one line each, and "Answer" below a question opens it.
 
@@ -612,4 +670,4 @@ bin/try-web --scheme both steps.txt
 
 `bin/try-web --help` lists all steps. They are only data, so none of them can run code or open another address. It needs Node.js and Chrome, and leaves nothing behind except the pictures, also if you interrupt it.
 
-`bin/screenshots` makes the pictures in this file again: `bin/screenshots tui` those of the TUI, `docs/*.png`, and `bin/screenshots web` those of the web page on a phone in light and dark, `docs/phone/*.png`. It draws the sample of `bin/try-tui` and `bin/try-web` without a window, with the default colors, and your own settings do not matter. The TUI needs [VHS](https://github.com/charmbracelet/vhs) 2 with `ttyd` and `ffmpeg`, Google Chrome and the font **Iosevka Term Curly Slab**, and the web page needs Node.js and Google Chrome. The script says how to install what is missing. If a picture fails, the old one stays, and the others are still made. Look at the new pictures before you commit them. `bin/check` and CI never run it.
+`bin/screenshots` makes the pictures in this file again: `bin/screenshots tui` those of the TUI, `docs/*.png` and `docs/themes/*.png`, and the picture of `choreographer graph`, `docs/plan-graph.svg`, and `bin/screenshots web` those of the web page on a phone in light and dark, `docs/phone/*.png`. It draws them without a window from a small project of its own (`bin/sample/calm`), in which only the decision waits that a picture is about, and your own settings do not matter. The TUI needs [VHS](https://github.com/charmbracelet/vhs) 2 with `ttyd` and `ffmpeg`, [D2](https://d2lang.com), Google Chrome and the font **Iosevka Term Curly Slab**, and the web page needs Node.js and Google Chrome. The script says how to install what is missing. If a picture fails, the old one stays, and the others are still made. Look at the new pictures before you commit them. `bin/check` and CI never run it.

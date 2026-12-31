@@ -1,5 +1,6 @@
-//! Brings the sample project of `bin/try-tui` into as many different states as possible. It
-//! makes the decisions that only a user can make, so do not run it on a real project.
+//! Brings the sample project of `bin/try-tui` into as many different states as possible, or with a
+//! scene the one of `bin/screenshots` (`bin/sample/calm`) into the state in which one decision waits.
+//! It makes the decisions that only a user can make, so do not run it on a real project.
 
 use choreographer_client::{Client, Paths, start};
 use choreographer_core::assignment::{Assignment, AssignmentState, Respondent};
@@ -24,7 +25,7 @@ struct Sample {
 fn main() -> Result<()> {
     let mut arguments = std::env::args_os().skip(1);
     let (Some(program), Some(path)) = (arguments.next(), arguments.next()) else {
-        return Err("usage: sample PROGRAM PROJECT".into());
+        return Err("usage: sample PROGRAM PROJECT [SCENE]".into());
     };
     if std::env::var_os("CHOREOGRAPHER_HOME").is_none_or(|home| home.is_empty()) {
         return Err("CHOREOGRAPHER_HOME must be set, to protect your real installation".into());
@@ -41,13 +42,12 @@ fn main() -> Result<()> {
         commands,
     })?;
 
+    if let Some(scene) = arguments.next() {
+        return calm(&mut sample, &scene.to_string_lossy());
+    }
+
     sample.tell("Build a small shop with accounts.")?;
-    let opened = sample.wait("a plan", |opened| !opened.plan.proposals.is_empty())?;
-    let proposal = &opened.plan.proposals[0];
-    sample.send(Command::Accept {
-        proposal: proposal.id,
-        revision: proposal.revision,
-    })?;
+    sample.accept_plan()?;
 
     // Everything else depends on the first task.
     let database = "Set up the database";
@@ -124,18 +124,7 @@ fn main() -> Result<()> {
         let mut chat = opened.chat.iter();
         !opened.project.planning && chat.any(|message| message.text.contains("a small task."))
     })?;
-    sample.discuss("Should the shop speak other languages?")?;
-    sample.discuss("Export all orders for the accountant.")?;
-    sample.discuss("Regular customers should get a discount.\n\nHow could this work?")?;
-    let opened = sample.wait("the ideas", |opened| {
-        opened
-            .ideas
-            .iter()
-            .all(|idea| !idea.is_working && idea.changed_at > idea.created_at)
-            && opened.ideas.iter().any(|idea| idea.open_questions > 0)
-    })?;
-    let idea = opened.ideas[0].id;
-    sample.send(Command::CloseIdea { path, idea })?;
+    sample.discuss_ideas()?;
     // The planner takes a while for this, so all kinds of activity are visible at first.
     sample.tell("How do we send mail?")?;
     sample.wait("the planner and its question", |opened| {
@@ -147,7 +136,119 @@ fn main() -> Result<()> {
     Ok(())
 }
 
+/// Everything is decided except for what the scene is about.
+fn calm(sample: &mut Sample, scene: &str) -> Result<()> {
+    sample.tell(
+        "Build a small shop with accounts.\n\nCustomers search for a product, pay for it and get a \
+        receipt by mail. Keep it simple: one server and few dependencies.",
+    )?;
+    if scene == "start" {
+        sample.wait("the proposal", |opened| {
+            !opened.plan.proposals.is_empty() && !opened.project.planning
+        })?;
+        return Ok(());
+    }
+    sample.accept_plan()?;
+    let orders = "Store orders in the database";
+    let invoice = "Pay with an invoice";
+    let login = "Log in with a password";
+    let waiting = match scene {
+        "question" => login,
+        "approach" => invoice,
+        "review" => orders,
+        "idea" => "",
+        _ => return Err(format!("there is no scene {scene}").into()),
+    };
+    let database = "Set up the database";
+    for title in [
+        database,
+        "Show the products",
+        "Search for products",
+        orders,
+        invoice,
+        login,
+    ] {
+        if title != waiting {
+            sample.approve(title)?;
+        }
+    }
+    sample.wait("the running tasks and the decision", |opened| {
+        let has_step = |title, done| {
+            is(opened, title, AssignmentState::Running)
+                && work(opened, title).is_some_and(|work| work.progress.done == done)
+        };
+        let question = work(opened, login).and_then(|work| work.question.as_ref());
+        let is_waiting = match scene {
+            "question" => question.is_some_and(|question| question.waits_for == Respondent::User),
+            "approach" => work(opened, invoice).is_some_and(|w| w.waiting_approach().is_some()),
+            "review" => is(opened, orders, AssignmentState::InReview),
+            _ => true,
+        };
+        is_waiting
+            && has_step("Send a receipt by mail", 3)
+            && has_step("Filter the search by price", 1)
+            && (scene == "question" || has_step("Edit the profile", 1))
+    })?;
+    sample.tell("How do we send the receipts? I have no account at a mail service.")?;
+    sample.wait("the answer", |opened| {
+        let mut chat = opened.chat.iter();
+        !opened.project.planning && chat.any(|message| message.text.contains("local mail server"))
+    })?;
+    if scene == "idea" {
+        sample.discuss_ideas()?;
+    }
+    Ok(())
+}
+
 impl Sample {
+    fn accept_plan(&mut self) -> Result<()> {
+        let opened = self.wait("a plan", |opened| !opened.plan.proposals.is_empty())?;
+        let proposal = &opened.plan.proposals[0];
+        self.send(Command::Accept {
+            proposal: proposal.id,
+            revision: proposal.revision,
+        })
+    }
+
+    /// Approves finished work, and waits until it is merged.
+    fn approve(&mut self, title: &str) -> Result<()> {
+        loop {
+            let opened = self.wait(title, |opened| {
+                is(opened, title, AssignmentState::InReview)
+                    || is(opened, title, AssignmentState::Done)
+            })?;
+            if is(&opened, title, AssignmentState::Done) {
+                return Ok(());
+            }
+            let assignment = work(&opened, title).expect("it was found before").id;
+            if let Reply::Review(review) =
+                self.client.request(Command::ReadReview { assignment })?
+            {
+                // This fails if other work was merged since, because the commit is a new one then.
+                let commit = review.commit;
+                self.client
+                    .request(Command::Approve { assignment, commit })?;
+            }
+            sleep(Duration::from_millis(100));
+        }
+    }
+
+    /// Starts three ideas and closes the first. The last one asks a question.
+    fn discuss_ideas(&mut self) -> Result<()> {
+        self.discuss("Should the shop speak other languages?")?;
+        self.discuss("Export all orders for the accountant.")?;
+        self.discuss("Regular customers should get a discount.\n\nHow could this work?")?;
+        let opened = self.wait("the ideas", |opened| {
+            opened
+                .ideas
+                .iter()
+                .all(|idea| !idea.is_working && idea.changed_at > idea.created_at)
+                && opened.ideas.iter().any(|idea| idea.open_questions > 0)
+        })?;
+        let (path, idea) = (self.path.clone(), opened.ideas[0].id);
+        self.send(Command::CloseIdea { path, idea })
+    }
+
     fn send(&mut self, command: Command) -> Result<()> {
         match self.client.request(command)? {
             Reply::Error { message } => Err(message.into()),

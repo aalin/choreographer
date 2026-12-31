@@ -1,7 +1,7 @@
 #!/bin/bash
-# Makes the pictures in the README again. bin/screenshots --help explains it. They show the sample of
-# bin/try-tui and bin/try-web, so it touches neither your projects nor your real installation:
-# everything is in a temporary directory, which is removed at the end.
+# Makes the pictures in the README again. bin/screenshots --help explains it. They show a small project
+# with scripted agents, so it touches neither your projects nor your real installation: everything is in
+# a temporary directory, which is removed at the end.
 set -euo pipefail
 
 root=$(cd "$(dirname "$0")/.." && pwd)
@@ -11,22 +11,25 @@ chrome="/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"
 
 usage() {
 	cat <<END
-Makes the pictures in the README again, from the sample of bin/try-tui and bin/try-web.
+Makes the pictures in the README again, from a small sample project (bin/sample/calm).
 
   bin/screenshots      all of them
-  bin/screenshots tui  only those of the TUI in docs/: board, question, approach, review, usage,
-                       ideas and graph, in the font $font
-  bin/screenshots web  only those of the web page on a phone in docs/phone/: project, question and
-                       review, each in light and dark
+  bin/screenshots tui  only those of the TUI in docs/: plan, board, question, approach, review, usage,
+                       ideas and graph, in the font $font, a review in three color
+                       themes in docs/themes/, and plan-graph.svg, which D2 draws from the output of
+                       choreographer graph
+  bin/screenshots web  only those of the web page on a phone in docs/phone/: project, question,
+                       review, planner and graph, each in light and dark
 
 It draws them without a window. If a picture fails, it says which one, keeps the old file, goes on
 with the others and ends with an error.
 
-The TUI needs VHS 2 with ttyd and ffmpeg, Google Chrome, and the font. The web page needs Node.js and
-Google Chrome. If something is missing, it says how to install it before it builds anything. It opens
-local ports, which a sandbox may forbid.
+The TUI needs VHS 2 with ttyd and ffmpeg, D2, Google Chrome, and the font. The web page needs Node.js
+and Google Chrome. If something is missing, it says how to install it before it builds anything. It
+opens local ports, which a sandbox may forbid.
 
-To add a picture, add a call at the end of the script, with the name of the file and the steps:
+To add a picture, add a call at the end of the script, with the name of the file, the scene and the
+steps. bin/sample/calm lists the scenes: each is the same project, in which another decision waits.
   picture  for the TUI, in the language of VHS (vhs --help). Before them, the TUI is open, the planner
            has answered, and nothing moves.
   phone    for the web page, in the language of bin/try-web (bin/try-web --help).
@@ -57,7 +60,7 @@ if [ -n "$web" ]; then
 	command -v node >/dev/null || need "Node.js" "see https://nodejs.org"
 fi
 if [ -n "$tui" ]; then
-	for tool in vhs ttyd ffmpeg; do
+	for tool in vhs ttyd ffmpeg d2; do
 		command -v "$tool" >/dev/null || need "$tool" "brew install $tool"
 	done
 	if ! command -v fc-list >/dev/null; then
@@ -73,45 +76,61 @@ fi
 [ -z "$web" ] || "$root/bin/build-web" --check >&2
 # shellcheck source=bin/sample/start
 . "$root/bin/sample/start"
-# A picture must not show the middle of a movement or of an answer.
-# shellcheck disable=SC2034 # The next file reads it.
-still=yes
-# shellcheck source=bin/sample/project
-. "$root/bin/sample/project"
+# shellcheck source=bin/sample/calm
+. "$root/bin/sample/calm"
+
+scene=
+# Brings the project into the scene $1 with the color theme $2, and goes into its directory.
+enter() {
+	[ "$1 ${2-}" != "$scene" ] || return 0
+	cd "$temp"
+	calm "$1" ${2:+"$2"}
+	cd "$temp/shop"
+	scene="$1 ${2-}"
+}
 
 failed=
-# Keeps the picture $2 as docs/$1.png if $3 is 0, and says otherwise what the log $4 has.
+# Keeps the picture $2 as docs/$1 if $3 is 0, and says otherwise what the log $4 has.
 keep() {
 	if [ "$3" -eq 0 ] && [ -s "$2" ]; then
-		mv "$2" "$root/docs/$1.png"
+		mkdir -p "$(dirname "$root/docs/$1")"
+		mv "$2" "$root/docs/$1"
 	else
 		# VHS ends with the last screen, padded with spaces.
 		sed 's/ *$//' "$4" >&2
-		echo "screenshots: docs/$1.png failed, so the old file was kept" >&2
+		echo "screenshots: docs/$1 failed, so the old file was kept" >&2
 		failed="$failed $1"
 	fi
 }
 
-# Makes docs/$1.png of the TUI with the steps from standard input.
+# The size of the terminal in cells of 16 x 40 pixels.
+columns=150
+rows=41
+
+# Makes docs/$1.png of the TUI in the scene $2 with the steps from standard input. $3 is the color theme
+# and $4 its background, both for another one than the default.
 picture() {
 	[ -n "$tui" ] || return 0
-	local code=0
-	local new=$temp/$1.png tape=$temp/$1.tape
+	enter "$2" "${3-}"
+	local code=0 working='Wait+Screen /4.6 Send it/'
+	# Nobody works before there is a plan.
+	[ "$2" != start ] || working=
+	local new=$temp/new.png tape=$temp/new.tape log=$temp/vhs.log
 	echo "Making docs/$1.png..."
 	{
-		# 150 x 41 cells of 16 x 40 pixels: the letters of this font are half as wide as high.
+		# The letters of this font are half as wide as high.
 		# The background is the one of the theme, for the narrow border that VHS leaves around the cells.
 		cat <<END
-Output "$temp/$1.gif"
+Output "$temp/new.gif"
 Set Shell "bash"
 Set FontFamily "$font"
 Set FontSize 32
 Set LineHeight 1
 Set LetterSpacing 0
-Set Columns 150
-Set Rows 41
+Set Columns $columns
+Set Rows $rows
 Set Padding 0
-Set Theme { "name": "Choreographer", "background": "#101118", "foreground": "#c8d3f5" }
+Set Theme { "name": "Choreographer", "background": "${4-#101118}", "foreground": "#c8d3f5" }
 Set WaitTimeout 60s
 Env COLORTERM "truecolor"
 Env NO_COLOR ""
@@ -119,8 +138,7 @@ Hide
 Type "exec '$program'"
 Enter
 Wait+Screen /NEEDS YOU/
-Wait+Screen /if you want to begin/
-Wait+Screen /4.6 Send it/
+$working
 END
 		cat
 		cat <<END
@@ -131,17 +149,28 @@ Sleep 500ms
 END
 	} >"$tape"
 	# In the background, because the shell only reacts to a signal while it waits.
-	TMPDIR=$temp MAC_CHROMIUM_TMPDIR=$temp vhs "$tape" >"$temp/$1.log" 2>&1 </dev/null &
+	TMPDIR=$temp MAC_CHROMIUM_TMPDIR=$temp vhs "$tape" >"$log" 2>&1 </dev/null &
 	running=$!
 	wait "$running" || code=$?
 	running=
-	keep "$1" "$new" "$code" "$temp/$1.log"
+	keep "$1.png" "$new" "$code" "$log"
 }
 
-# Makes docs/phone/$1-light.png and docs/phone/$1-dark.png of the web page with the steps from
-# standard input. Before them, the project is open and the planner has answered.
+# Makes docs/$1.svg of the plan in the scene $2, with D2.
+drawing() {
+	[ -n "$tui" ] || return 0
+	enter "$2"
+	local code=0
+	echo "Making docs/$1.svg..."
+	{ "$program" graph | d2 --pad 20 - "$temp/new.svg"; } >"$temp/d2.log" 2>&1 || code=$?
+	keep "$1.svg" "$temp/new.svg" "$code" "$temp/d2.log"
+}
+
+# Makes docs/phone/$1-light.png and docs/phone/$1-dark.png of the web page in the scene $2
+# with the steps from standard input. Before them, the project is open and the planner has answered.
 phone() {
 	[ -n "$web" ] || return 0
+	enter "$2"
 	local steps scheme plan code
 	local try=$root/crates/choreographer-web/page/try new=$temp/phone
 	steps=$(cat)
@@ -160,18 +189,16 @@ phone() {
 		running=$!
 		wait "$running" || code=$?
 		running=
-		keep "phone/$1-$scheme" "$new/$scheme-1-$1.png" "$code" "$new/log"
+		keep "phone/$1-$scheme.png" "$new/$scheme-1-$1.png" "$code" "$new/log"
 	done
 }
 
-picture board <<'END'
-Type "b"
-Wait+Screen /Working \d/
-Right
-Wait+Screen /enter open/
+picture plan start <<'END'
+Type "o"
+Wait+Screen /Reject/
 END
 
-picture question <<'END'
+picture question question <<'END'
 Type "/"
 Type "Log in with"
 Enter
@@ -180,7 +207,12 @@ Type "a"
 Wait+Screen /Write my own answer/
 END
 
-picture approach <<'END'
+phone question question <<'END'
+tap "Log in with a password" nth 2
+wait "Take argon2"
+END
+
+picture approach approach <<'END'
 Type "/"
 Type "Pay with an"
 Enter
@@ -189,26 +221,27 @@ Type "2"
 Wait+Screen /What changes/
 END
 
-picture review <<'END'
+picture board review <<'END'
+Type "b"
+Wait+Screen /Working \d/
+Right
+Wait+Screen /enter open/
+END
+
+picture review review <<'END'
 Type "/"
 Type "Store orders"
 Enter
 Wait+Screen /Request changes/
 END
 
-picture usage <<'END'
+picture usage review <<'END'
 Type "u"
 Wait+Screen /By kind/
 Wait+Screen /Store orders in the database .* runs/
 END
 
-picture ideas <<'END'
-Type "i"
-Wait+Screen /DRAFT 3 tasks/
-Wait+Screen /Five orders or more/
-END
-
-picture graph <<'END'
+picture graph review <<'END'
 Type "/"
 Type "Store orders"
 Enter
@@ -221,18 +254,47 @@ Type "d"
 Wait+Screen /Hide finished/
 END
 
-phone project <<'END'
+drawing plan-graph review
+
+phone project review <<'END'
 END
 
-phone question <<'END'
-tap "Log in with a password" nth 2
-wait "Take argon2"
-END
-
-phone review <<'END'
+phone review review <<'END'
 tap "Store orders in the database" nth 2
 wait gone "Reading the changes"
-wait image "opened" nth 4
+wait image "opened" nth 2
+END
+
+phone planner review <<'END'
+open "#project=1&planner"
+wait "local mail server"
+END
+
+phone graph review <<'END'
+tap link "Graph"
+wait "Refund an order"
+END
+
+# The README shows them small and side by side, so the terminal is small, too.
+columns=80
+rows=30
+for theme in "catppuccin-mocha #11111b" "gruvbox-dark #1d2021" "solarized-light #eee8d5"; do
+	picture "themes/${theme% *}" review "${theme% *}" "${theme#* }" <<'END'
+Type "/"
+Type "Store orders"
+Enter
+Wait+Screen /Request changes/
+Type "]"
+Wait+Screen /Saved/
+END
+done
+columns=150
+rows=41
+
+picture ideas idea <<'END'
+Type "i"
+Wait+Screen /DRAFT 3 tasks/
+Wait+Screen /Five orders or more/
 END
 
 if [ -n "$failed" ]; then

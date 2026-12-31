@@ -1,0 +1,355 @@
+# shellcheck shell=bash disable=SC2154 # `root`, `temp`, `target`, `program` and `chrome` come from the script that reads this.
+# A small project as it usually looks, for the pictures of `bin/screenshots`. `bin/sample/project` has
+# one of everything instead. `calm SCENE [THEME]` makes it anew, so that only one decision waits:
+#
+#   start     the plan that the planner proposed for the first message
+#   question  a question of the worker of "Log in with a password"
+#   approach  the approach for "Pay with an invoice"
+#   review    the finished work of "Store orders in the database"
+#   idea      a question of the agent of an idea
+#
+# Except in `start`, all other work up to there is merged, and two or three tasks run. Nothing moves.
+
+calm() {
+	"$program" daemon stop >/dev/null
+	rm -rf "${temp:?}/home" "${temp:?}/shop" "${temp:?}/work" "${temp:?}/sessions"
+	mkdir "$temp/home" "$temp/shop" "$temp/work"
+	echo "$1" >"$temp/work/scene"
+	calm_project "${2:-choreographer}"
+	calm_workers
+	calm_planner
+	calm_idea
+	echo "Preparing the project for the scene $1..."
+	"$target/debug/examples/sample" "$program" "$temp/shop" "$1"
+	# The scripted agents report no tokens. Their runs were short, so they get few.
+	[ "$1" = start ] || sqlite3 "$temp/home/choreographer.db" ".timeout 5000" "$(cat "$root/bin/sample/usage.sql")" \
+		"UPDATE runs SET has_counted = 1, has_steps = 1, steps = 5 + id * 7 % 20, largest_context = 40000
+			WHERE id > 0 AND ended_at IS NOT NULL;
+		INSERT INTO tokens (run_id, part, model, input, cache_write, cache_read, output)
+			SELECT id, 'session', coalesce(model, 'claude-opus-5-6'), 500, 9000 + id * 7919 % 30000, 400000, 2000 + id * 3571 % 6000
+			FROM runs WHERE id > 0 AND ended_at IS NOT NULL
+			AND NOT EXISTS (SELECT 1 FROM tokens WHERE run_id = runs.id);"
+}
+
+# With the color theme $1.
+calm_project() {
+	local support=$root/crates/choreographer/tests/support
+	cp "$support/fake-claude" "$support/fake-agent" "$temp"
+	echo claude-opus-5-6 >"$temp/model-worker"
+	echo claude-fable-5-2 >"$temp/model-planner"
+	echo claude-fable-5-2 >"$temp/model-idea"
+	cat >"$temp/home/config.toml" <<END
+max_workers = 4
+min_free_disk_gb = 0
+animations = false
+theme = "$1"
+provider = "claude"
+[claude]
+program = "$temp/fake-claude"
+END
+	mkdir "$temp/shop/src" "$temp/shop/web" "$temp/shop/scripts"
+	cat >"$temp/shop/src/orders.rs" <<'END'
+pub struct Order {
+    pub id: u64,
+    pub total: u64,
+}
+
+pub fn save(order: &Order) {
+    todo!()
+}
+END
+	cat >"$temp/shop/web/orders.js" <<'END'
+// Shows the orders of a customer.
+export async function show(customer) {
+  const response = await fetch("/orders?customer=" + customer.id);
+  const orders = await response.json();
+  return orders.map((order) => `<li>${order.id}</li>`);
+}
+END
+	cat >"$temp/shop/scripts/backup" <<'END'
+#!/bin/sh
+# Copies all orders.
+set -e
+cp orders.txt "backup/orders.txt"
+END
+	printf '#!/bin/sh\necho "38 tests passed"\n' >"$temp/shop/check"
+	chmod +x "$temp/shop/check"
+	echo "# Shop" >"$temp/shop/AGENTS.md"
+	printf 'max_workers = 4\n[checks]\ncommands = ["./check"]\n' >"$temp/shop/choreographer.toml"
+	git init --quiet "$temp/shop"
+	git -C "$temp/shop" config user.name "Sample"
+	git -C "$temp/shop" config user.email "sample@example.invalid"
+	git -C "$temp/shop" add .
+	git -C "$temp/shop" -c commit.gpgsign=false commit --quiet --no-verify --message "Start"
+}
+
+# Texts with Markdown, as a part of JSON.
+as_json() {
+	awk '{ gsub(/"/, "\\u0022"); printf "%s\\u000a", $0 }'
+}
+
+# Work that is finished at once: the number of the task, its file, and the summary.
+calm_finished() {
+	cat >"$temp/work/$1" <<END
+say "I read the code first."
+mkdir -p "$(dirname "$2")"
+echo "// $3" >"$2"
+submit changed "$3"
+END
+}
+
+# Work that goes on: the number of the task, the steps as a part of JSON, how many are done, and the note.
+calm_running() {
+	cat >"$temp/work/$1" <<END
+limits 39 37
+report '$2' $3 "$4" >/dev/null
+say "$4"
+begin e1 Bash '{"command":"./check"}'
+pause 3000
+END
+}
+
+# What the workers do, and what the user reads as their instructions. The files have the numbers of
+# the tasks in the plan below.
+calm_workers() {
+	calm_finished 1 schema.sql "The database has tables for products and orders."
+	calm_finished 2 web/products.js "The first page shows all products with their prices."
+	calm_finished 3 src/search.rs "Customers find a product by a part of its name."
+	calm_finished 5 src/invoice.rs "Companies can pay with an invoice."
+	calm_finished 11 src/passwords.rs "Customers log in with a password, which is stored safely."
+	calm_running 6 '"Find out how to send mail","Choose what the mail contains","Write the template","Send it after the payment","Test it with a local mail server","Describe the settings"' 3 \
+		"The template works in the three mail programs that I tried. Next I send it after the payment."
+	calm_running 8 '"Add the two fields","Limit the results"' 1 "The two fields are there. Next they limit the results."
+	calm_running 12 '"Show the name and address","Save the changes","Check the address"' 1 "The page shows the name and the address. Next I save the changes."
+	echo "Add SQLite, with a table for products and one for orders." >"$temp/work/1.txt"
+	echo "Show all products with their prices on the first page." >"$temp/work/2.txt"
+	echo "Find products by a part of their name. The best result comes first." >"$temp/work/3.txt"
+	echo "Implement save and load in src/orders.rs with the table from task 1. An order that does not exist is no error." >"$temp/work/4.txt"
+	echo "Companies can pay with an invoice, by bank transfer. Orders show whether they are paid." >"$temp/work/5.txt"
+	echo "Send a mail after the payment. It has all items with their prices, the total and the number of the order." >"$temp/work/6.txt"
+	echo "Limit the search to a range of prices, with two fields above the results." >"$temp/work/8.txt"
+	echo "Store passwords safely, and never write them to a log. Ask before you add a dependency." >"$temp/work/11.txt"
+	echo "Customers can change their name and address." >"$temp/work/12.txt"
+
+	cat >"$temp/work/4" <<'END'
+work=$sessions/../work
+steps='"Read how orders are used","Write save and load","Look at the page","Run the tests"'
+report "$steps" 1 "Only the checkout uses \`orders.rs\`, so the change stays small." >/dev/null
+cat >src/orders.rs <<'CODE'
+use crate::database::Database;
+
+pub struct Order {
+    pub id: u64,
+    pub total: u64,
+}
+
+pub fn save(database: &Database, order: &Order) {
+    database.insert("orders", order.id, order.total);
+}
+
+pub fn load(database: &Database, id: u64) -> Option<Order> {
+    let total = database.find("orders", id)?;
+    Some(Order { id, total })
+}
+CODE
+cat >web/orders.js <<'CODE'
+// Shows the last orders of a customer.
+export async function show(customer, limit = 20) {
+  const response = await fetch(`/orders?customer=${customer.id}&limit=${limit}`);
+  if (!response.ok) {
+    throw new Error("The orders could not be loaded");
+  }
+  const orders = await response.json();
+  return orders.map((order) => `<li>${order.id}: ${order.total}</li>`);
+}
+CODE
+cat >scripts/backup <<'CODE'
+#!/bin/sh
+# Copies the database with all orders.
+set -eu
+target="backup/$(date +%F).db"
+sqlite3 data/shop.db ".backup '$target'" || exit 1
+echo "Saved $target"
+CODE
+mkdir -p tests
+cat >tests/orders.rs <<'CODE'
+#[test]
+fn an_order_is_kept() {
+    let database = Database::in_memory();
+    save(&database, &Order { id: 42, total: 7 });
+    assert_eq!(load(&database, 42).unwrap().total, 7);
+}
+CODE
+report "$steps" 2 "Orders survive a restart now. I look at the page." >/dev/null
+for picture in orders order; do
+	begin "$picture" Read "{\"file_path\":\"/tmp/$picture.png\"}"
+	result "$picture" "[{\"type\":\"image\",\"source\":{\"type\":\"base64\",\"media_type\":\"image/png\",\"data\":\"$(base64 <"$sessions/../images/$picture.png" | tr -d '\n')\"}}]" '{"type":"image"}'
+done
+report "$steps" 3 "The page shows the orders. Last, I run the tests." >/dev/null
+submit changed "$(cat "$work/orders.summary")"
+END
+	as_json >"$temp/work/orders.summary" <<'END'
+Orders are stored in **SQLite** and survive a restart.
+
+- `save` writes an order
+- `load` returns nothing if it does not exist
+
+```rust
+let order = load(&database, 42);
+```
+
+The page shows the last 20 orders with their totals, and the backup copies the database.
+END
+	calm_images
+
+	[ "$(cat "$temp/work/scene")" != question ] || cat >"$temp/work/11" <<'END'
+work=$sessions/../work
+report '"Compare ways to store passwords","Store them","Check the log for passwords"' 1 "Both ways are safe enough. The better one needs a new dependency, so I ask you first." >/dev/null
+call ask_question "{\"questions\":[{\"question\":\"$(cat "$work/login.question")\",\"options\":$(cat "$work/login.options")}]}" >/dev/null
+END
+	as_json >"$temp/work/login.question" <<'END'
+Passwords can be hashed in **two ways**:
+
+- `argon2` needs a new dependency
+- `bcrypt` is already there
+
+May I add `argon2`?
+END
+	cat >"$temp/work/login.options" <<'END'
+[{"title":"Take `argon2`","explanation":"The safest way today. It adds **one dependency**, which has to be updated from time to time.","recommendation":"It resists attacks with graphics cards, which `bcrypt` does not."},{"title":"Stay with `bcrypt`","explanation":"Nothing new to maintain. It is still safe enough for passwords with 12 characters or more."},{"title":"Let another service log customers in","explanation":"The shop stores no passwords at all, but customers need an account at Google or Apple."}]
+END
+
+	[ "$(cat "$temp/work/scene")" != approach ] || cat >"$temp/work/5" <<'END'
+say "I read how orders are paid, and change nothing yet."
+call submit_approach "{\"text\":\"$(cat "$sessions/../work/invoice.approach")\"}" >/dev/null
+END
+	as_json >"$temp/work/invoice.approach" <<'END'
+I add invoices as a **second way to pay**, next to the payment at once.
+
+## What changes
+
+- `src/orders.rs`: an order knows how it is paid and until when
+- `src/invoice.rs`, new: the text of the invoice with its number
+- `web/orders.js`: the list shows which orders are still open
+
+## Decisions
+
+1. The number of an invoice is the number of its order. A separate number would need a table of its own.
+2. A company has 14 days to pay. Nobody is reminded automatically, which is a task for later.
+
+## Risks
+
+An order counts as paid only after somebody says so, because the shop does not know its bank account.
+
+## Tests
+
+Two: an open invoice, and one that is too late.
+END
+}
+
+# What the worker of the orders looks at: two pages of the shop. The scenes share them.
+calm_images() {
+	[ ! -d "$temp/images" ] || return 0
+	mkdir "$temp/images"
+	local style='<meta charset="utf-8"><style>body{font:22px system-ui;margin:0;background:#f6f4ef;color:#23303b}h1{background:#1f6f78;color:#fff;margin:0;padding:22px 32px;font-size:30px}p{display:flex;justify-content:space-between;background:#fff;margin:18px 32px;padding:20px 24px;border-radius:12px}b{color:#1f6f78}</style>'
+	echo "$style<h1>Your orders</h1><p><b>Order 42</b>Tea and a cup<span>18.50 €</span></p><p><b>Order 41</b>Two books<span>31.00 €</span></p><p><b>Order 38</b>A lamp<span>49.90 €</span></p><p><b>Order 35</b>Paper<span>6.20 €</span></p>" >"$temp/images/orders.html"
+	echo "$style<h1>Order 42</h1><p>Green tea<span>8.50 €</span></p><p>A cup<span>10.00 €</span></p><p><b>Total</b><b>18.50 €</b></p><p>Paid today<span>✓</span></p>" >"$temp/images/order.html"
+	local page
+	for page in orders order; do
+		"$chrome" --headless --user-data-dir="$temp/images/chrome" --hide-scrollbars --window-size=600,600 \
+			--screenshot="$temp/images/$page.png" "file://$temp/images/$page.html" >"$temp/images/log" 2>&1 || {
+			cat "$temp/images/log" >&2
+			return 1
+		}
+	done
+}
+
+# The planner proposes the plan, writes the specifications that are asked for, and answers.
+calm_planner() {
+	echo "work=$temp/work" >"$temp/planner"
+	cat >>"$temp/planner" <<'END'
+limits 39 37
+case $message in
+*"Build a small shop"*)
+	plan 0 "A small shop in two milestones" '
+		{"edit":"add_milestone","key":"checkout","title":"Checkout","goal":"Customers find a product and buy it."},
+		{"edit":"add_milestone","key":"accounts","title":"Accounts","goal":"Customers have an account with their orders."},
+		{"edit":"add_task","key":"database","milestone":"checkout","title":"Set up the database","description":"SQLite, with tables for products and orders."},
+		{"edit":"add_task","key":"products","milestone":"checkout","title":"Show the products","description":"The first page, with prices."},
+		{"edit":"add_task","key":"search","milestone":"checkout","title":"Search for products","description":"Customers find a product by its name.","depends_on":["products"]},
+		{"edit":"add_task","key":"orders","milestone":"checkout","title":"Store orders in the database","description":"Orders have to survive a restart.","depends_on":["database"]},
+		{"edit":"add_task","key":"invoice","milestone":"checkout","title":"Pay with an invoice","description":"Companies pay later, by bank transfer.","depends_on":["database"]},
+		{"edit":"add_task","key":"receipt","milestone":"checkout","title":"Send a receipt by mail","description":"The customer gets a mail with all items after the payment.","depends_on":["database"]},
+		{"edit":"add_task","key":"refund","milestone":"checkout","title":"Refund an order","description":"The customer gets the money back, and a mail.","depends_on":["orders","receipt"]},
+		{"edit":"add_task","key":"filter","milestone":"checkout","title":"Filter the search by price","description":"Two fields limit the price.","depends_on":["search"]},
+		{"edit":"add_task","key":"sort","milestone":"checkout","title":"Sort the results","description":"By price or by name.","depends_on":["filter"]},
+		{"edit":"add_task","key":"gifts","milestone":"checkout","title":"Sell gift cards","description":"A gift card pays for an order."},
+		{"edit":"hold_task","task":"gifts","reason":"until you have chosen a payment provider"},
+		{"edit":"add_task","key":"login","milestone":"accounts","title":"Log in with a password","description":"Passwords are stored safely.","depends_on":["database"]},
+		{"edit":"add_task","key":"profile","milestone":"accounts","title":"Edit the profile","description":"Customers change their name and address.","depends_on":["login"]},
+		{"edit":"add_task","key":"history","milestone":"accounts","title":"Show earlier orders","description":"A list of all orders of the customer.","depends_on":["orders","profile"]},
+		{"edit":"add_task","key":"launch","milestone":"accounts","title":"Open the shop","description":"Everything that customers need on the first day is ready.","depends_on":["refund","sort","history"]}' >/dev/null
+	say "$(cat "$work/plan.answer")" ;;
+*"send the receipts"*) say "$(cat "$work/mail.answer")" ;;
+*"task 11 "*"asks:"*)
+	call pass_on_question '{"task":11,"recommendation":"You wanted **few dependencies**, and `bcrypt` is safe enough for a small shop.","options":[{"option":2}]}' >/dev/null ;;
+esac
+asked=$(printf '%s\n' "$message" | sed -n 's/.*need a specification: \([0-9, ]*\).*/\1/p' | tail -n 1 | tr ',' ' ')
+for task in $asked; do
+	[ -e "$work/$task" ] || continue
+	more=
+	[ "$task $(cat "$work/scene")" != "5 approach" ] || more='"approach_first":true,'
+	# The first line plays the script. \u000a is a line break and \u0022 a quote.
+	text=". \u0022\$sessions/../work/$task\u0022; return\u000a\u000a$(cat "$work/$task.txt")"
+	revision=$(call read_plan '{}' | sed 's/.*\\"revision\\":\([0-9]*\).*/\1/')
+	plan "$revision" "Task $task can start" "{\"edit\":\"set_specification\",\"task\":$task,$more\"specification\":\"$text\"}" >/dev/null
+done
+END
+	as_json >"$temp/work/plan.answer" <<'END'
+I propose **two milestones**:
+
+1. **Checkout**: customers find a product, pay for it and get a receipt.
+2. **Accounts**: they log in and see their earlier orders.
+
+The database and the first page come first, because everything else needs them. After that, up to four tasks can run at the same time.
+
+Gift cards are on hold until you have chosen a payment provider.
+END
+	as_json >"$temp/work/mail.answer" <<'END'
+A **local mail server** is enough for now, so nothing in the plan has to change.
+
+| Way | Cost |
+|:--|--:|
+| A local server | 0 |
+| A service for mail | about 10 a month |
+
+The receipt goes out in the background, after the order is stored:
+
+- the customer does not wait for it
+- a second try never sends it twice
+
+If there are more customers later, a service is easy to add. Only `src/mail.rs` changes then.
+END
+}
+
+calm_idea() {
+	echo "work=$temp/work" >"$temp/idea"
+	cat >>"$temp/idea" <<'END'
+case $message in
+*"Regular customers"*)
+	say "I looked at \`src/orders.rs\`. A discount can lower the total of an order, and the customer sees it before the payment."
+	call record_decision '{"text":"Regular customers get a **discount**, not a gift.","by":"user"}' >/dev/null
+	call record_decision '{"text":"A refund pays back what the customer really paid.","by":"agent"}' >/dev/null
+	call set_draft "$(cat "$work/loyal.draft")" >/dev/null
+	call ask_user "$(cat "$work/loyal.questions")" >/dev/null ;;
+*"Export all orders"*) say "A file for a spreadsheet is the smallest step, with one line for each order." ;;
+*) say "Then we leave it for later." ;;
+esac
+END
+	cat >"$temp/work/loyal.questions" <<'END'
+{"questions":[{"question":"Who is a **regular customer**?","options":[{"title":"Five orders or more","explanation":"The orders are stored already, so nothing else is needed.","recommendation":"It is easy to explain to a customer."},{"title":"An account that is older than a year","explanation":"Somebody who never bought anything gets the discount, too."}]}]}
+END
+	cat >"$temp/work/loyal.draft" <<'END'
+{"edits":[{"edit":"add_task","key":"regular","milestone":2,"title":"Find out who is a regular customer","description":"Count the **paid** orders of a customer. A refunded order does not count."},{"edit":"add_task","key":"discount","milestone":1,"title":"Take the discount off the total","description":"Regular customers pay 5 percent less.","depends_on":["regular",4]},{"edit":"add_task","key":"show","milestone":1,"title":"Show the discount before the payment","description":"The customer sees what they save, in a line of its own.","depends_on":["discount"]}]}
+END
+}

@@ -1,7 +1,6 @@
 # shellcheck shell=sh disable=SC2154 # `root`, `temp`, `target` and `program` come from `start`.
 # Fills the directory of `start` with a sample project and scripted agents, and brings it into many
-# different states. Ends with an error if that fails. If `still` is set,
-# nothing moves in the TUI, and the agents soon reach the state in which they stay.
+# different states. Ends with an error if that fails.
 
 mkdir "$CHOREOGRAPHER_HOME" "$temp/shop"
 support=$root/crates/choreographer/tests/support
@@ -9,7 +8,6 @@ cp "$support/fake-claude" "$support/fake-agent" "$temp"
 cat >"$CHOREOGRAPHER_HOME/config.toml" <<END
 max_workers = 6
 min_free_disk_gb = 0
-animations = $([ -n "${still:-}" ] && echo false || echo true)
 provider = "claude"
 [claude]
 program = "$temp/fake-claude"
@@ -299,10 +297,7 @@ END
 cat >"$temp/work/receipt.error" <<'END'
 Exit code 101\n\u001b[1mCompiling\u001b[0m shop v0.1.0\nrunning 3 tests\ntest mail::tests::has_all_items ... ok\ntest mail::tests::has_the_total ... FAILED\ntest mail::tests::has_the_number ... ok\n\nfailures:\n\nassertion failed: left == right\n  left: 41\n right: 42\n\ntest result: FAILED. 2 passed; 1 failed
 END
-cat >"$temp/work/receipt" <<END
-${still:+template_done_at=1}
-END
-cat >>"$temp/work/receipt" <<'END'
+cat >"$temp/work/receipt" <<'END'
 . "$sessions/../work/tools"
 . "$sessions/../work/look"
 say "$(cat "$sessions/../work/receipt.message")"
@@ -314,8 +309,8 @@ number=1
 while [ "$number" -le 600 ]; do
 	limits $((39 + number / 30)) 37
 	say "Try $number: I look at the next template."
-	# It goes on after a minute, or at once if `still` is set, so that you see the progress change.
-	[ "$number" != "${template_done_at:-7}" ] || report "$steps" 3 "The template works in the three mail programs that I tried. Next I send it after the payment." >/dev/null
+	# It goes on after a minute, so that you see the progress change.
+	[ "$number" != 7 ] || report "$steps" 3 "The template works in the three mail programs that I tried. Next I send it after the payment." >/dev/null
 	pause 3
 	id=r$number
 	begin $id-1 Edit "{\"file_path\":\"$PWD/src/receipt.rs\"}"
@@ -610,7 +605,6 @@ END
 # more change at the end.
 cat >"$temp/planner" <<END
 work=$temp/work
-${still:+pace=0.01}
 END
 cat >>"$temp/planner" <<'END'
 asked=$(printf '%s\n' "$message" | sed -n 's/.*need a specification: \([0-9, ]*\).*/\1/p' | tail -n 1 | tr ',' ' ')
@@ -679,14 +673,14 @@ case $message in
 	round=1
 	while [ "$round" -le 2 ]; do
 		use_tool Read file_path "$PWD/src/orders.rs"
-		${pace:+:} pause 4
+		pause 4
 		use_tool Grep pattern "smtp"
-		${pace:+:} pause 4
+		pause 4
 		use_tool Glob pattern "templates/*.html"
-		${pace:+:} pause 4
+		pause 4
 		round=$((round + 1))
 	done
-	write "$(cat "$work/mail")" "${pace:-0.08}" ;;
+	write "$(cat "$work/mail")" 0.08 ;;
 # Several messages in a row, which are a group in the conversation.
 *"How long does a refund take"*)
 	say "A refund is **task 4**. It needs the stored orders of task 2 and the receipt of task 3. The prices are in \`src/catalog.rs:700-702\`, and README.md:28 has the settings. There is no \`src/refund.rs\` yet."
@@ -749,34 +743,6 @@ case $message in
 esac
 S
 } >"$temp/idea"
-
-# Earlier runs of the last weeks: every fourth one of the planner, the others of the first tasks. They
-# have all kinds, also a merge with an agent.
-cat >"$temp/usage.sql" <<'END'
-WITH RECURSIVE n (i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 120)
-INSERT INTO runs (id, assignment_id, planner_of, kind, reason, session, model, started_at, ended_at, ending,
-	largest_context, steps, has_counted, has_steps, cost_usd)
-SELECT i - 1000,
-	CASE WHEN i % 4 THEN (SELECT a.id FROM assignments a
-		WHERE (SELECT count(*) FROM assignments b WHERE b.id < a.id) = i * i % 7) END,
-	CASE WHEN i % 4 = 0 THEN 1 END,
-	CASE WHEN i % 4 = 0 THEN NULL WHEN i % 25 = 0 THEN 'merge' WHEN i % 5 = 0 THEN 'review'
-		ELSE 'work' END,
-	CASE WHEN i % 4 AND i % 5 THEN CASE i % 7 WHEN 1 THEN 'conflicts' WHEN 2 THEN 'failed_checks'
-		WHEN 3 THEN 'requested_changes' WHEN 4 THEN NULL ELSE 'first' END END,
-	'sample-' || i,
-	CASE WHEN i % 4 THEN 'claude-opus-5-6' ELSE 'claude-fable-5-2' END,
-	unixepoch() * 1000 - (121 - i) * 15000000,
-	unixepoch() * 1000 - (121 - i) * 15000000 + 60000 * (3 + i * 7 % 40),
-	'Interrupted', 40000 + i * 7919 % 150000, 5 + i * 13 % 60, 1, 1,
-	CASE WHEN i % 29 THEN 0.2 + i * 7919 % 400 / 100.0 END
-FROM n;
-INSERT INTO tokens (run_id, part, model, input, cache_write, cache_read, output)
-SELECT id, CASE WHEN id % 29 THEN 'session' ELSE 'after' END, model, 500,
-	20000 + (id + 1000) * 7919 % 90000, steps * largest_context / 2,
-	3000 + (id + 1000) * 3571 % 20000
-FROM runs WHERE id < 0;
-END
 
 # What connected agents decided, as if the tools for it existed: about a worker, an approach, the planner
 # and an idea. The question and the answer of the worker are long.
@@ -864,5 +830,5 @@ if command -v sqlite3 >/dev/null; then
 	sqlite3 "$CHOREOGRAPHER_HOME/choreographer.db" ".timeout 5000" "$(cat "$temp/settled.sql")"
 	sqlite3 "$CHOREOGRAPHER_HOME/choreographer.db" ".timeout 5000" "$(cat "$temp/recommended.sql")"
 	# The scripted agents report no tokens, so that the view of the usage needs some, with costs.
-	sqlite3 "$CHOREOGRAPHER_HOME/choreographer.db" ".timeout 5000" "$(cat "$temp/usage.sql")"
+	sqlite3 "$CHOREOGRAPHER_HOME/choreographer.db" ".timeout 5000" "$(cat "$root/bin/sample/usage.sql")"
 fi
