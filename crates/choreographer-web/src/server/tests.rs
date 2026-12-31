@@ -386,7 +386,7 @@ struct Daemon {
 
 struct Shared {
     state: Mutex<ProjectState>,
-    /// All commands except `status` and `list_seen`, as name and path, or the work instead.
+    /// All commands except `status` and those that only read a list, as name and path, or the work instead.
     commands: Mutex<Vec<String>>,
     connections: Mutex<Vec<UnixStream>>,
     /// The connections that have the project open.
@@ -455,7 +455,7 @@ impl Shared {
         for line in lines {
             let request: Value = serde_json::from_str(&line?)?;
             let name = request["command"].as_str().unwrap();
-            if !matches!(name, "status" | "list_seen") {
+            if !matches!(name, "status" | "list_seen" | "list_settled") {
                 let about = match (&request["path"], &request["proposal"]) {
                     (Value::String(path), _) => path.clone(),
                     (_, Value::Null) => format!("work {}", request["assignment"]),
@@ -486,6 +486,29 @@ impl Shared {
                     }
                 }
                 "list_seen" => Reply::Seen { images: Vec::new() },
+                "list_settled" => {
+                    let decision = |id: i64| {
+                        json!({
+                            "id": id, "by": { "who": "connected", "name": "" }, "at": 5,
+                            "subject": { "kind": "planner_question", "question": 5 },
+                            "parts": [{ "question": "Go on?" }], "reason": "Why not",
+                            "answers": [{ "question": 1, "own": "Yes" }], "is_read": false,
+                        })
+                    };
+                    let page = match request["before"].as_i64() {
+                        None => json!({ "entries": [decision(9), decision(8)], "unread": 3,
+                            "has_more": true }),
+                        Some(8) => json!({ "entries": [decision(7)], "unread": 3,
+                            "has_more": false }),
+                        other => panic!("{other:?}"),
+                    };
+                    Reply::Settled(serde_json::from_value(page).unwrap())
+                }
+                "mark_settled_read" => {
+                    // The entry 9 came after the one that the user saw last.
+                    assert_eq!(request["read"], json!({ "up_to": 8 }));
+                    Reply::Done
+                }
                 "pause" => {
                     self.change(ProjectState::Paused)?;
                     Reply::Done
@@ -735,6 +758,48 @@ fn a_page_gets_all_parts_and_what_changes() {
     daemon.shared.publish(changed).unwrap();
     page.wait_for(has_theme(true));
     daemon.end();
+}
+
+#[test]
+fn what_a_connected_agent_decided_is_read_and_marked_in_the_open_project_only() {
+    let server = start();
+    let daemon = Daemon::start(&server, ProjectState::Active);
+    server.ask("open_project", 3);
+    let mut page = server.watch();
+    let has = |count: usize| move |message: &ToPage| matches!(message, ToPage::Decisions { unread, has_any: true, .. } if *unread == count);
+    page.wait_for(has(0));
+    let changed = Event::SettledChanged { unread: 3 };
+    daemon.shared.publish(changed).unwrap();
+    page.wait_for(has(3));
+
+    let read = |project: i64, before: Option<i64>| {
+        let message = json!({ "type": "read_settled", "project": project, "before": before });
+        server.ask_with(&message)
+    };
+    let ids = |answer: ToPage| match answer {
+        ToPage::Settled { entries, has_more } => {
+            assert!(entries.iter().all(|one| one.who == "A connected agent"));
+            let ids: Vec<_> = entries.iter().map(|one| one.id).collect();
+            (ids, has_more)
+        }
+        other => panic!("{other:?}"),
+    };
+    assert_eq!(ids(read(3, None)), (vec![9, 8], true));
+    assert_eq!(ids(read(3, Some(8))), (vec![7], false));
+    assert!(matches!(read(4, None), ToPage::Failed { .. }));
+    let mark = |project: i64| {
+        server.ask_with(
+            &json!({ "type": "mark_settled_read", "project": project, "decision": 8,
+            "and_older": true }),
+        )
+    };
+    assert!(matches!(mark(4), ToPage::Failed { .. }));
+    assert_eq!(mark(3), ToPage::Done {});
+    let commands = daemon.end();
+    assert_eq!(
+        commands,
+        ["open /code/shop", "mark_settled_read /code/shop"]
+    );
 }
 
 #[test]

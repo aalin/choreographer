@@ -12,14 +12,14 @@ import * as styles from "./message.module.css";
 import { Pictures, UnsentPictures } from "./picture";
 import { colorOf } from "./status";
 import type { Block, Icon, Message, ProjectId } from "./types";
+import { timeOf } from "./when";
 
 const NAMES = { user: "You", planner: "Planner", agent: "Connected agent" };
 
-const timeOf = (at: number) =>
-  new Date(at).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" });
-
 type BubbleProps = {
   from: keyof typeof NAMES;
+  /** In the place of the name. */
+  name?: string | null;
   at?: number;
   /** The first of several that follow each other has the name and the time. */
   isFirst: boolean;
@@ -28,11 +28,11 @@ type BubbleProps = {
   children: ComponentChildren;
 };
 
-function Bubble({ from, at, isFirst, foot, children }: BubbleProps) {
+function Bubble({ from, name, at, isFirst, foot, children }: BubbleProps) {
   return (
     <div class={`${styles.message} ${from === "user" ? styles.you : ""} ${isFirst ? styles.first : ""}`}>
       <div class={styles.bubble}>
-        {isFirst && <p class={styles.name}>{NAMES[from]} {at !== undefined && <time>{timeOf(at)}</time>}</p>}
+        {isFirst && <p class={styles.name}>{name ?? NAMES[from]} {at !== undefined && <time>{timeOf(at)}</time>}</p>}
         {children}
       </div>
       {foot && <div class={styles.foot}>{foot}</div>}
@@ -69,7 +69,7 @@ export function Said({ project, message, isFirst, isOpen, state }: SaidProps) {
     );
   }
   return (
-    <Bubble from={from.type} at={at} isFirst={isFirst} foot={state}>
+    <Bubble from={from.type} name={message.answered_by} at={at} isFirst={isFirst} foot={state}>
       {answers && <p class={styles.about}>To: {answers}</p>}
       <Pictures project={project} images={images} />
       {text.length > 0 && <Markdown blocks={text} />}

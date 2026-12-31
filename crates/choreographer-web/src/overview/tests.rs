@@ -1,5 +1,5 @@
 use super::*;
-use crate::messages::{LimitLevel, Words};
+use crate::messages::{Advice, LimitLevel, Words};
 use choreographer_core::board::Column;
 use choreographer_core::graph::{Author, Graph, Readiness};
 use serde_json::{Value, json};
@@ -61,6 +61,7 @@ fn kept() -> Kept {
         questions: Vec::new(),
         ideas: Vec::new(),
         limits: Limits::default(),
+        decisions: Decisions::new(0),
     }
 }
 
@@ -211,7 +212,7 @@ fn the_board_has_all_tasks_and_other_work_in_its_columns() {
 fn a_page_gets_only_the_parts_that_changed() {
     let mut kept = kept();
     let before = kept.shown();
-    assert_eq!(before.new_since(None).count(), 10);
+    assert_eq!(before.new_since(None).count(), 11);
     assert_eq!(before.new_since(Some(&before)).count(), 0);
     let entry =
         json!({ "id": { "run": 1, "number": 0 }, "what": { "type": "message", "text": "Hello" } });
@@ -480,6 +481,43 @@ fn an_approach_is_sent_with_its_questions_while_it_waits() {
 
     change(&mut kept, showing("commented"));
     assert_eq!(approaches(&kept), []);
+}
+
+#[test]
+fn what_a_connected_agent_recommends_is_at_its_option_and_at_the_approach() {
+    let mut kept = kept();
+    let mut asking = asking();
+    asking["question"]["from_connected"] = json!([
+        { "agent": "Codex", "at": 1, "reason": "It is *simple*",
+            "answers": [{ "question": 1, "options": [2] }] },
+        { "agent": "", "at": 2, "reason": "Later", "answers": [{ "question": 1, "own": "Both" }] },
+    ]);
+    change(&mut kept, asking);
+    let mut approach = work(12, "needs_input", 1, &[]);
+    approach["approach"] = json!({
+        "text": "I do this", "version": 1, "state": "waiting", "answers": "", "comment": "",
+        "at": 0, "parts": [], "from_connected": [{ "agent": "Codex", "at": 1, "reason": "Too much",
+            "decision": "request_changes", "changes": "Do less" }],
+    });
+    change(&mut kept, approach);
+
+    let advice = |who: &str, what: &str, reason: &str| Advice {
+        who: who.into(),
+        what: markdown::parse(what),
+        reason: markdown::parse(reason),
+    };
+    let part = &questions(&kept)[0].parts[0];
+    let codex = "Codex, a connected agent, recommends";
+    assert_eq!(part.options[0].advice, []);
+    let expected = [advice(codex, "", "It is *simple*")];
+    assert_eq!(part.options[1].advice, expected);
+    let expected = [advice("A connected agent recommends", "Both", "Later")];
+    assert_eq!(part.advice, expected);
+    let Some(ToPage::Approaches { approaches }) = kept.shown().approaches else {
+        panic!("no approaches");
+    };
+    let who = format!("{codex} to request changes");
+    assert_eq!(approaches[0].advice, [advice(&who, "Do less", "Too much")]);
 }
 
 #[test]

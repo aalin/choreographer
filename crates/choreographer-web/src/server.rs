@@ -12,6 +12,7 @@ use crate::open::{Now, OpenProject, OpenProjects, may_open};
 use crate::output;
 use crate::push::Push;
 use crate::review;
+use crate::settled;
 use crate::theme::{OwnThemes, Settings};
 use crate::usage;
 use choreographer_client::images::{Draft, Problem};
@@ -23,6 +24,7 @@ use choreographer_core::graph::ProposalId;
 use choreographer_core::project::ProjectId;
 use choreographer_core::protocol::{Command, Reply};
 use choreographer_core::seen::{SeenImage, SeenIn};
+use choreographer_core::settled::{SettledId, SettledRead};
 use jiff::Timestamp;
 use serde::Serialize;
 use serde::de::DeserializeOwned;
@@ -522,6 +524,25 @@ impl Site {
                 let spent = Box::new(spent);
                 Ok(ToPage::Usage { spent })
             }
+            FromPage::ReadSettled { project, before } => {
+                let path = self.open_path(&mut client, project)?;
+                let page = settled::read(&mut client, path, before.map(SettledId))?;
+                Ok(settled::list(&page))
+            }
+            FromPage::MarkSettledRead {
+                project,
+                decision,
+                and_older,
+            } => {
+                // The daemon only looks for it in the project with this path.
+                let path = self.open_path(&mut client, project)?;
+                let read = match and_older {
+                    true => SettledRead::UpTo(SettledId(decision)),
+                    false => SettledRead::One(SettledId(decision)),
+                };
+                daemon::request(&mut client, Command::MarkSettledRead { path, read })?;
+                Ok(ToPage::Done {})
+            }
             FromPage::ListFiles { project, ref known } => {
                 let path = with_files(&mut client, project)?;
                 let known = known.clone();
@@ -665,6 +686,17 @@ impl Site {
                 told.map(|_| ToPage::Done {})
             }
         }
+    }
+
+    /// Where an open project is.
+    fn open_path(&self, client: &mut Client, project: ProjectId) -> Result<PathBuf, ToPage> {
+        let open = self.open.get(project);
+        if !open.is_some_and(|open| open.is_open()) {
+            return Err(ToPage::Failed {
+                message: "This project is not open any more.".into(),
+            });
+        }
+        Ok(daemon::project(client, project)?.path)
     }
 
     /// Everything that the daemon has of the output, and where the project is.

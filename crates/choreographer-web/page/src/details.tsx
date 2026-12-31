@@ -15,6 +15,7 @@ import { Output } from "./output";
 import { useOutput } from "./reading-output";
 import { TaskLinks, TaskNumber, TaskNumbers } from "./number";
 import { goOver, type ViewName } from "./route";
+import { DecidedByAgents } from "./settled";
 import { type Frame, Sheet } from "./sheet";
 import { Steps } from "./steps";
 import { COLORS, colorOf, problemIn } from "./status";
@@ -125,6 +126,7 @@ export function TaskSheet({ frame, project, view, isCurrent, task, sections, ove
             blocks={details.summary}
             note={details.result}
           />
+          <DecidedByAgents approach={details.approach} answered={details.answered} />
           {isCut && (
             <section class={headings.part}>
               <h2 class={headings.section}>Title</h2>

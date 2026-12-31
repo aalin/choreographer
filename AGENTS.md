@@ -1,6 +1,6 @@
 # Choreographer
 
-A planner keeps a graph of tasks, coding agents do them in parallel in separate git worktrees, and reviewed work is merged into the branch `choreographer/integration`. A background daemon owns the agents and all data. The TUI, the commands, the MCP server and the web page are its clients.
+A planner keeps a graph of tasks, coding agents do them in parallel in separate git worktrees, and reviewed work is merged into the branch `choreographer/integration`. A background daemon owns the agents and all data. The TUI, commands, MCP server and web page are its clients.
 
 ## How to find your way
 
@@ -12,8 +12,8 @@ A planner keeps a graph of tasks, coding agents do them in parallel in separate 
 
 All are in `crates/`.
 
-- `choreographer-core`: domain types, graph rules, scheduling and the protocol. Clients share `known.rs` (data for them), `needs.rs` (what needs the user), `state.rs` (names), `queue.rs` (what starts next), `board.rs` (columns), `layout.rs` (graph), `spent.rs` (usage) and `diff.rs`.
-- `choreographer-daemon`: storage, processes, git, worktrees, settings, and the adapters for Claude Code and Codex.
+- `choreographer-core`: domain types, graph rules, scheduling, protocol. Clients share `known.rs` (data for them), `needs.rs` (what needs the user), `state.rs` (names), `queue.rs` (what starts next), `board.rs` (columns), `layout.rs` (graph), `spent.rs` (usage) and `diff.rs`.
+- `choreographer-daemon`: storage, processes, git, worktrees, settings, adapters for Claude Code and Codex.
 - `choreographer-client`: connects to and starts the daemon, file places (`paths.rs`), starts programs (`start.rs`), color themes (`themes.rs`).
 - `choreographer-syntax`: finds keywords, strings, functions in code. `marks.rs`: diffs.
 - `choreographer-tui`: the terminal client.
@@ -38,7 +38,7 @@ All are in `crates/`.
 ### Web page (`crates/choreographer-web`)
 
 - **Page:** `page/src/app.tsx`, top bar: `bar.tsx`, headings: `headings.module.css`, connection: `live.ts`, updates: `latest.ts`. Touch: `finger.ts`, `motion.ts`. Tests: `page/tests`. Styles: `.module.css`, `base.css`. Theme: `theme.rs`, `theme.ts`. Fields: `text-field.tsx`. Icons: `icons.tsx`. After changes (also Rust): `bin/build-web`. Never edit `page/dist`, `types.ts`. Offline: `page/worker/`, `unreached.tsx`. App icons: `bin/build-icons`.
-- **Project:** `overview.rs`, `review.rs`, `waiting.ts`. **Task:** `details.rs`, `.tsx`. **Output:** `output.rs`, `.tsx`, `log.ts`. **Graph:** `graph.rs`, `.tsx`, `view.ts`, `camera.ts`, `pinch.ts`. **Board:** `board.rs`, `.tsx`, `gliding.tsx`. **Both:** `above.tsx`, `views.tsx`, `shown.ts`. **Files:** `files.rs`, `.tsx`, `file-{content,picture,tree}.tsx`, `columns.tsx`, `reading-files.ts`, `{tree,search,paths}.ts`, `path-link.tsx`. **Usage:** `usage.rs`, `.tsx`, `chart.ts`, `limits.tsx`. **Conversation:** `chat.rs`, `planner.tsx`, `outbox.ts`. **Images:** `images.rs`, `{attach,viewer}.tsx`, `{unsent,shrink,pictures,saved-name}.ts`. **Requests:** `FromPage` in `messages.rs`, `server.rs`. **Protection:** `guard.rs`, `devices.rs`. **Notifications:** `news.rs`, `push.rs`, `tap.ts`, `tidy.ts`. **`--tailscale`:** `tailscale.rs`.
+- **Project:** `overview.rs`, `review.rs`, `waiting.ts`. **Task:** `details.rs`, `.tsx`. **Output:** `output.rs`, `.tsx`, `log.ts`. **Graph:** `graph.rs`, `.tsx`, `view.ts`, `camera.ts`, `pinch.ts`. **Board:** `board.rs`, `.tsx`, `gliding.tsx`. **Both:** `above.tsx`, `views.tsx`, `shown.ts`. **Files:** `files.rs`, `.tsx`, `file-{content,picture,tree}.tsx`, `columns.tsx`, `reading-files.ts`, `{tree,search,paths}.ts`, `path-link.tsx`. **Usage:** `usage.rs`, `.tsx`, `chart.ts`, `limits.tsx`. **Connected agents:** `settled.rs`, `.tsx`, `decisions.ts`, `advice.tsx`. **Conversation:** `chat.rs`, `planner.tsx`, `outbox.ts`. **Images:** `images.rs`, `{attach,viewer}.tsx`, `{unsent,shrink,pictures,saved-name}.ts`. **Requests:** `FromPage` in `messages.rs`, `server.rs`. **Protection:** `guard.rs`, `devices.rs`. **Notifications:** `news.rs`, `push.rs`, `tap.ts`, `tidy.ts`. **`--tailscale`:** `tailscale.rs`.
 
 ### Between client and daemon
 

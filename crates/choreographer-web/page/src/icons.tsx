@@ -23,6 +23,8 @@ const draw = (path: string, isFilled = false) => () => (
 export const PauseIcon = draw("M8.5 5.5v13M15.5 5.5v13");
 // A speech bubble.
 export const CommentIcon = draw("M4.5 5h15v10.5H12l-4.5 4v-4h-3z");
+// A plug, for what is connected.
+export const AgentIcon = draw("M9 4v5M15 4v5M6.5 9h11v2.5a5.5 5.5 0 0 1-11 0zM12 17v3.5");
 export const GoOnIcon = draw("M8 5.5l10 6.5-10 6.5z", true);
 // An arrow up.
 export const SendIcon = draw("M12 19V5.5M6 11.5l6-6 6 6");
@@ -69,7 +71,7 @@ const PencilIcon = draw("M5 19l1-4.5L15.5 5l3.5 3.5L9.5 18z");
 export type Look = "good" | "bad" | "working" | "you" | "rest" | "hold";
 
 /** What a disc can show: also what a proposal does with a task, and what only the page has. */
-export type Sign = Icon | ChangeKind | "usage" | "fresh";
+export type Sign = Icon | ChangeKind | "usage" | "fresh" | "decisions";
 
 export const SIGNS: Record<Sign, [Look, () => JSX.Element]> = {
   // A wrench.
@@ -104,6 +106,7 @@ export const SIGNS: Record<Sign, [Look, () => JSX.Element]> = {
   changed: ["working", PencilIcon],
   removed: ["bad", MinusIcon],
   fresh: ["you", FreshIcon],
+  decisions: ["rest", AgentIcon],
   // A gauge with its needle.
   usage: ["rest", draw("M5.6 18a8.5 8.5 0 1 1 12.8 0M12 13l3.5-4")],
 };

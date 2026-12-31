@@ -38,13 +38,15 @@ export function addressOf(route: Route): string {
 
 /** The address without the image that is above everything else. */
 function addressBelow(route: Route): string {
-  const { project, view, question, proposal, approach, review, failure, task, usage, fresh, image, picture, unsent } = route;
+  const { project, view, question, proposal, approach, review, failure, task, usage, decisions, fresh, image, picture, unsent } =
+    route;
   if (project === undefined) return location.pathname;
   const address = `#project=${project}${placeIn(route)}${view ? `&${view}` : ""}`;
   if (image !== undefined) return `${address}&image=${image}`;
   if (picture !== undefined) return `${address}&picture=${encode(picture)}`;
   if (unsent !== undefined) return `${address}&unsent=${unsent}`;
   if (usage) return `${address}&usage`;
+  if (decisions) return `${address}&decisions`;
   if (fresh) return `${address}&fresh`;
   if (proposal !== undefined) return `${address}&proposal=${proposal}`;
   if (review !== undefined) return `${address}&review=${review}`;
@@ -103,6 +105,7 @@ function routeBelow(parts: URLSearchParams): Route {
   const unsent = keyIn(parts.get("unsent"));
   if (unsent !== undefined) return { ...place, unsent };
   if (parts.has("usage")) return { ...place, usage: true };
+  if (parts.has("decisions")) return { ...place, decisions: true };
   if (parts.has("fresh") && place.isPlanner) return { ...place, fresh: true };
   const work = number("work");
   const proposal = number("proposal");

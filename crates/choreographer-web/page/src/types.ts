@@ -1,6 +1,19 @@
 // Made from the Rust types by `bin/build-web`.
 
 export type About = { "type": "proposal", id: ProposalId, } | { "type": "question", work: AssignmentId | null, id: QuestionId, } | { "type": "idea", id: IdeaId, } | { "type": "approach", id: AssignmentId, version: number, } | { "type": "review", id: AssignmentId, } | { "type": "work", id: AssignmentId, };
+export type Advice = {
+/**
+ * Such as "Codex, a connected agent, recommends".
+ */
+who: string,
+/**
+ * An answer in own words, or what has to be different. Often empty.
+ */
+what: Array<Block>,
+/**
+ * Can be empty.
+ */
+reason: Array<Block>, };
 export type Agent = { icon: Icon,
 /**
  * What it works on, all tasks of a group.
@@ -36,6 +49,15 @@ question: number, options: Array<number>,
  * An answer in own words. It replaces the options, or adds to them if several can be chosen.
  */
 own: string, comment: string, };
+export type AnsweredBy = {
+/**
+ * Such as "Answered by Codex, a connected agent".
+ */
+words: string,
+/**
+ * Milliseconds since the Unix epoch.
+ */
+at: number, question: Array<Block>, answer: Array<Block>, reason: Array<Block>, };
 export type Arrangement = { width: number, height: number,
 /**
  * The size of every box.
@@ -105,6 +127,44 @@ export type CodeLine = { text: string,
  */
 looks?: Array<number>, };
 export type Column = "on_hold" | "next" | "working" | "needs_you" | "done";
+export type DecidedApproach = { work: AssignmentId, version: number,
+/**
+ * Such as "Codex, a connected agent, approved this approach."
+ */
+words: string, };
+export type Decision = {
+/**
+ * Higher numbers are newer.
+ */
+id: number,
+/**
+ * Such as "Codex, a connected agent".
+ */
+who: string,
+/**
+ * Milliseconds since the Unix epoch.
+ */
+at: number,
+/**
+ * More than one only for a group. None if it is about no work.
+ */
+tasks: Array<TaskId>,
+/**
+ * The title of the work, or what else it is about.
+ */
+about: string,
+/**
+ * Only for an approach, such as "Approved the approach, version 2".
+ */
+decided: string | null,
+/**
+ * What has to be different in the approach.
+ */
+comment: Array<Block>, question: Array<Block>, answer: Array<Block>,
+/**
+ * There is more than one question.
+ */
+has_several: boolean, reason: Array<Block>, is_read: boolean, };
 export type Drawn = { "type": "markdown", blocks: Array<Block>, } | { "type": "svg", };
 export type EarlierComment = {
 /**
@@ -145,7 +205,7 @@ export type FromPage = { "type": "list_projects", } | { "type": "open_project", 
 /**
  * The name of the time zone of the device, such as "Europe/Berlin". Days begin there.
  */
-zone: string, } | { "type": "list_files", project: ProjectId,
+zone: string, } | { "type": "read_settled", project: ProjectId, before: number | null, } | { "type": "mark_settled_read", project: ProjectId, decision: number, and_older: boolean, } | { "type": "list_files", project: ProjectId,
 /**
  * The commit of the list that the page has.
  */
@@ -312,6 +372,10 @@ export type MergedWork = { assignment: AssignmentId,
 task: TaskId | null, title: string, };
 export type Message = { id: number, from: Author,
 /**
+ * Says that a connected agent answered a question with it, and which one.
+ */
+answered_by: string | null,
+/**
  * Milliseconds since the Unix epoch.
  */
 at: number,
@@ -373,6 +437,10 @@ export type OpenApproach = { work: AssignmentId, version: number,
  * The title of the work.
  */
 from: string, tasks: Array<TaskId>, text: Array<Block>,
+/**
+ * What connected agents recommend for all of it.
+ */
+advice: Array<Advice>,
 /**
  * Often none.
  */
@@ -548,12 +616,16 @@ export type ProjectUsage = {
 total: Usage, planner: Usage, };
 export type ProposalId = number;
 export type QuestionId = number;
-export type QuestionOption = { title: Array<Block>, explanation: Array<Block>, recommendations: Array<Recommendation>, };
+export type QuestionOption = { title: Array<Block>, explanation: Array<Block>, recommendations: Array<Recommendation>, advice: Array<Advice>, };
 export type QuestionPart = { text: Array<Block>,
 /**
  * A recommendation that is about no single option.
  */
 note: Recommendation | null,
+/**
+ * What connected agents recommend, as far as it is about no single option.
+ */
+advice: Array<Advice>,
 /**
  * Without any, the answer is a text.
  */
@@ -635,6 +707,15 @@ id: string, file: string,
  */
 after: number, };
 export type SessionState = { "type": "goes_on", question: string, } | { "type": "waits", words: string, } | { "type": "starts_fresh", };
+export type SettledApproach = { version: number, words: string, text: Array<Block>,
+/**
+ * Empty if it was approved.
+ */
+comment: Array<Block>,
+/**
+ * Often empty.
+ */
+answers: Array<Block>, };
 export type Sketch = { proposal: ProposalId,
 /**
  * The number that it would get. Tasks of several proposals can have the same.
@@ -745,7 +826,15 @@ result: string | null,
 /**
  * Of finished work, or why it has failed.
  */
-summary: Array<Block>, description: Array<Block>,
+summary: Array<Block>,
+/**
+ * The newest version of the approach, if a connected agent decided about it.
+ */
+approach: SettledApproach | null,
+/**
+ * The questions of the worker that connected agents answered, the oldest first.
+ */
+answered: Array<AnsweredBy>, description: Array<Block>,
 /**
  * Empty until the planner has written it.
  */
@@ -799,7 +888,23 @@ columns: Array<BoardColumn>,
 /**
  * The one to look at first.
  */
-first: Column, } | { "type": "graph_mark", mark: number, } | { "type": "limits", windows: Array<LimitWindow>, } | { "type": "questions", questions: Array<OpenQuestion>, } | { "type": "proposals", proposals: Array<OpenProposal>, } | { "type": "approaches", approaches: Array<OpenApproach>, } | { "type": "reviews", reviews: Array<OpenReview>, } | { "type": "failures", failures: Array<OpenFailure>, } | { "type": "review",
+first: Column, } | { "type": "graph_mark", mark: number, } | { "type": "limits", windows: Array<LimitWindow>, } | { "type": "decisions",
+/**
+ * How many the user has not read.
+ */
+unread: number,
+/**
+ * There are some, also if all are read.
+ */
+has_any: boolean,
+/**
+ * Another number says that [`FromPage::ReadSettled`] has another answer now.
+ */
+mark: number,
+/**
+ * The approaches whose newest version a connected agent decided about.
+ */
+approaches: Array<DecidedApproach>, } | { "type": "questions", questions: Array<OpenQuestion>, } | { "type": "proposals", proposals: Array<OpenProposal>, } | { "type": "approaches", approaches: Array<OpenApproach>, } | { "type": "reviews", reviews: Array<OpenReview>, } | { "type": "failures", failures: Array<OpenFailure>, } | { "type": "review",
 /**
  * Any later change of the work gives it another one.
  */
@@ -825,7 +930,15 @@ images: Array<string>, } | { "type": "since", commit: string,
 /**
  * Nothing if there is nothing to compare.
  */
-changes: NewChanges | null, } | { "type": "task", details: TaskDetails, } | { "type": "graph", graph: Arrangement, } | { "type": "usage", spent: Spent, } | { "type": "output",
+changes: NewChanges | null, } | { "type": "task", details: TaskDetails, } | { "type": "settled",
+/**
+ * The newest first.
+ */
+entries: Array<Decision>,
+/**
+ * There are older ones.
+ */
+has_more: boolean, } | { "type": "graph", graph: Arrangement, } | { "type": "usage", spent: Spent, } | { "type": "output",
 /**
  * Without a gap, the newest one last.
  */

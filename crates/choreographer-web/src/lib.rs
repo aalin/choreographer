@@ -20,6 +20,7 @@ mod push;
 mod qr;
 mod review;
 mod server;
+mod settled;
 pub mod style;
 mod tailscale;
 mod theme;

@@ -1,4 +1,5 @@
 import { useRef, useState } from "preact/hooks";
+import { AboutApproach } from "./advice";
 import * as styles from "./approach.module.css";
 import { CommentBox, UnsentComment } from "./comment";
 import { type SheetProps, useDecision } from "./decision";
@@ -11,7 +12,7 @@ import { missingIn, Part } from "./question-part";
 import { type ApproachPlace, goOver, type Route } from "./route";
 import { Sheet } from "./sheet";
 import { COLORS } from "./status";
-import type { About, OpenApproach } from "./types";
+import type { About, DecidedApproach, OpenApproach } from "./types";
 
 /** With the approach, so that it can still be read when it is over. */
 type Draft = { approach: OpenApproach; parts: PartDraft[]; comment: string };
@@ -20,11 +21,13 @@ type Props = SheetProps & {
   place: ApproachPlace;
   /** All that wait now. Nothing until the server has said it. */
   approaches: OpenApproach[] | undefined;
+  /** Those that a connected agent decided about. */
+  decided: DecidedApproach[] | undefined;
 };
 
 /** One version of what a worker wants to do, which the user approves or comments on. */
 export function ApproachSheet(props: Props) {
-  const { project, place, approaches, isCurrent } = props;
+  const { project, place, approaches, decided, isCurrent } = props;
   const { work, version } = place;
   const route: Route = { project: project.id, approach: place };
   const [kept] = useState(() => readDraft<Draft>(route));
@@ -38,11 +41,12 @@ export function ApproachSheet(props: Props) {
   const last = useRef(kept?.approach);
   if (open) last.current = open;
   const approach = last.current;
+  const byAgent = decided?.find((one) => one.work === work && one.version === version);
   const decision = useDecision(props, !!open, {
     stopped: "The project is stopped. Start it to decide about this approach.",
     over: newer
       ? "There is a newer version of this approach."
-      : "This approach does not wait for a decision any more.",
+      : byAgent?.words ?? "This approach does not wait for a decision any more.",
   });
   const { isSending, isOver, canSend, notice, problem, send } = decision;
 
@@ -177,6 +181,7 @@ export function ApproachSheet(props: Props) {
       <p class={`${styles.version} ${COLORS.quiet}`}>
         Version {version}{isOver ? "" : ". Nothing has changed yet."}
       </p>
+      <AboutApproach all={approach.advice} isOver={isOver} />
       <Markdown blocks={approach.text} />
       {approach.parts.length > 0 && (
         <div class={styles.questions}>

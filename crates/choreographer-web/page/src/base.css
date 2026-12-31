@@ -23,6 +23,8 @@
   --planner-text: light-dark(#6a35c2, #c9b0ff);
   /* Moves through it while the planner works, so it has to be as easy to read. */
   --planner-light: light-dark(#ad2a9c, #ffe3fa);
+  /* What connected agents recommend and decide. */
+  --agent-text: light-dark(#a01c66, #ffa3d6);
   --shade: light-dark(rgb(27 34 80 / 0.28), rgb(0 0 0 / 0.6));
   /* What content scrolls behind: nearly solid, so that `--quiet` and the texts about states stay
      readable even in front of a plate. */

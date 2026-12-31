@@ -1,4 +1,5 @@
 import { useId, useRef } from "preact/hooks";
+import { Advices } from "./advice";
 import type { PartDraft } from "./drafts";
 import * as headings from "./headings.module.css";
 import { Markdown } from "./markdown";
@@ -54,6 +55,7 @@ export function Part({ part, title, draft, isFixed, onChange }: Props) {
       {title && <h2 class={headings.label}>{title}</h2>}
       <div id={`${id}-text`}><Markdown blocks={part.text} /></div>
       {part.note && <Recommendation {...part.note} />}
+      <Advices all={part.advice} />
       {options.length === 0 ? (
         <div class={styles.only}>{ownText}</div>
       ) : (
@@ -133,6 +135,7 @@ function Option({ option, group, multiple, isChosen, isFixed, onChoose }: {
       <div id={`${id}-title`} class={styles.title}><Markdown blocks={option.title} /></div>
       <div id={`${id}-more`} class={styles.more}>
         {option.recommendations.map((one) => <Recommendation key={one.who} {...one} />)}
+        <Advices all={option.advice} />
         <Markdown blocks={option.explanation} />
       </div>
     </label>

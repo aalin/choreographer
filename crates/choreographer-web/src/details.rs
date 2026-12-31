@@ -3,6 +3,7 @@
 
 use crate::markdown;
 use crate::messages::{Block, TaskDetails, Together};
+use crate::settled;
 use choreographer_core::assignment::{Assignment, AssignmentState, is_running};
 use choreographer_core::graph::{Progress, TaskId};
 use choreographer_core::known::Known;
@@ -60,6 +61,8 @@ pub fn task(known: Known<'_>, id: TaskId) -> Option<TaskDetails> {
         has_failed: work.is_some_and(|work| work.state == AssignmentState::Failed),
         result: result.filter(|_| summary.is_some()),
         summary: parse(summary.and_then(|work| work.summary.as_deref())),
+        approach: work.and_then(settled::approach),
+        answered: work.map(settled::answers).unwrap_or_default(),
         description: markdown::parse(&task.description),
         specification: parse(task.specification.as_deref()),
         images: task.images.iter().map(|image| image.name.clone()).collect(),

@@ -27,6 +27,12 @@ test("the limits are a sheet above the view or the planner", () => {
   assert.deepEqual(entriesOf({ project: 1, isPlanner: true, usage: true }), ["/", "#project=1&planner", "#project=1&planner&usage"]);
 });
 
+test("the decisions of connected agents are a sheet above each view", () => {
+  const decisions = { ...BOARD, decisions: true };
+  assert.deepEqual(entriesOf(decisions), ["/", "#project=1", "#project=1&board", "#project=1&board&decisions"]);
+  assert.deepEqual(routeOf("project=1&board&decisions"), decisions);
+});
+
 test("the question about a fresh start is a sheet above the planner only", () => {
   const fresh = { ...PLANNER, fresh: true };
   assert.deepEqual(go(go(["/"], PLANNER), fresh), ["/", "#project=1&planner&board", "#project=1&planner&board&fresh"]);

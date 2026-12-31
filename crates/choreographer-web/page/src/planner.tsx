@@ -25,6 +25,7 @@ import { nameOf, type Status } from "./status";
 import { useStore } from "./store";
 import { focusEnd } from "./text-field";
 import type { LimitWindow, Message, OpenQuestion, Project, ProjectId, SeenPicture } from "./types";
+import { dayName, dayOf } from "./when";
 import { Write } from "./write";
 
 type Props = {
@@ -41,23 +42,9 @@ type Props = {
 /** Messages of one side belong together if there is less time between them. */
 const GROUP = 5 * 60 * 1000;
 
-const dayOf = (at: number) => new Date(at).toDateString();
-
-/** Such as "Today" or "Mon 28 December". */
-function dayName(at: number): string {
-  const [day, now] = [new Date(at), new Date()];
-  if (dayOf(at) === now.toDateString()) return "Today";
-  if (dayOf(at) === new Date(now.getFullYear(), now.getMonth(), now.getDate() - 1).toDateString()) {
-    return "Yesterday";
-  }
-  const year = day.getFullYear() === now.getFullYear() ? undefined : "numeric";
-  const name = day.toLocaleDateString("en-GB", { weekday: "short", day: "numeric", month: "long", year });
-  return name.replace(",", "");
-}
-
 /** Whether this message begins a group, after the last one. */
-function isFirst(last: Message | undefined, from: string, at: number): boolean {
-  return last?.from.type !== from || at - last.at >= GROUP || dayOf(last.at) !== dayOf(at);
+function isFirst(last: Message | undefined, from: string, at: number, answeredBy: string | null = null): boolean {
+  return last?.from.type !== from || last.answered_by !== answeredBy || at - last.at >= GROUP || dayOf(last.at) !== dayOf(at);
 }
 
 export function PlannerPage({ id, project, isActive, conversation, questions, limits, status }: Props) {
@@ -235,7 +222,7 @@ function Messages({ project, messages, images, questions, read, hasLater }: Mess
             key={message.id}
             project={project}
             message={message}
-            isFirst={isFirst(last, message.from.type, message.at)}
+            isFirst={isFirst(last, message.from.type, message.at, message.answered_by)}
             isOpen={message.asks.length > 0 && open.has(message.id)}
             state={stateOf(message)}
           />

@@ -31,6 +31,8 @@ const LONGEST_WAIT = 5_000;
 
 export type Board = Extract<ToPage, { type: "board" }>;
 
+export type Decisions = Extract<ToPage, { type: "decisions" }>;
+
 /** The newest of each part, because several messages can arrive before the page is drawn again. */
 export type Heard = {
   /**
@@ -51,6 +53,8 @@ export type Heard = {
   /** Which task is where on the board. For a moment, it can have others than the sections. */
   board?: Board;
   limits?: LimitWindow[];
+  /** What connected agents decided, in short. */
+  decisions?: Decisions;
   /** Another one says that the graph has to be read again. */
   mark?: number;
 };
@@ -72,6 +76,8 @@ function add(heard: Heard, message: ToPage | "nothing"): Heard {
       return { ...heard, sections: message.sections };
     case "board":
       return { ...heard, board: message };
+    case "decisions":
+      return { ...heard, decisions: message };
     case "limits":
       return { ...heard, limits: message.windows };
     case "graph_mark":

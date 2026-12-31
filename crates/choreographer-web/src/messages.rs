@@ -98,6 +98,17 @@ pub enum FromPage {
         /// The name of the time zone of the device, such as "Europe/Berlin". Days begin there.
         zone: String,
     },
+    /// Read the newest decisions of connected agents, or those before this one.
+    ReadSettled {
+        project: ProjectId,
+        before: Option<i64>,
+    },
+    /// Mark a decision as read, or also all that are older.
+    MarkSettledRead {
+        project: ProjectId,
+        decision: i64,
+        and_older: bool,
+    },
     /// List the files on the integration branch.
     ListFiles {
         project: ProjectId,
@@ -336,6 +347,17 @@ pub enum ToPage {
     Limits {
         windows: Vec<LimitWindow>,
     },
+    /// What connected agents decided in an open project, in short. It never waits for the user.
+    Decisions {
+        /// How many the user has not read.
+        unread: usize,
+        /// There are some, also if all are read.
+        has_any: bool,
+        /// Another number says that [`FromPage::ReadSettled`] has another answer now.
+        mark: u32,
+        /// The approaches whose newest version a connected agent decided about.
+        approaches: Vec<DecidedApproach>,
+    },
     /// All questions of an open project that can be answered on the page. They come before the
     /// project that names them.
     Questions {
@@ -383,6 +405,13 @@ pub enum ToPage {
     /// The answer to [`FromPage::ReadTask`].
     Task {
         details: Box<TaskDetails>,
+    },
+    /// The answer to [`FromPage::ReadSettled`].
+    Settled {
+        /// The newest first.
+        entries: Vec<Decision>,
+        /// There are older ones.
+        has_more: bool,
     },
     /// The answer to [`FromPage::ReadGraph`]. The page has the titles and states already.
     Graph {
@@ -495,6 +524,8 @@ pub struct Writing {
 pub struct Message {
     pub id: i64,
     pub from: Author,
+    /// Says that a connected agent answered a question with it, and which one.
+    pub answered_by: Option<String>,
     /// Milliseconds since the Unix epoch.
     pub at: i64,
     /// Empty if the message asks something.
@@ -842,6 +873,8 @@ pub struct OpenApproach {
     pub from: String,
     pub tasks: Vec<TaskId>,
     pub text: Vec<Block>,
+    /// What connected agents recommend for all of it.
+    pub advice: Vec<Advice>,
     /// Often none.
     pub parts: Vec<QuestionPart>,
 }
@@ -1068,6 +1101,8 @@ pub struct QuestionPart {
     pub text: Vec<Block>,
     /// A recommendation that is about no single option.
     pub note: Option<Recommendation>,
+    /// What connected agents recommend, as far as it is about no single option.
+    pub advice: Vec<Advice>,
     /// Without any, the answer is a text.
     pub options: Vec<QuestionOption>,
     /// Several options can be chosen together.
@@ -1080,6 +1115,7 @@ pub struct QuestionOption {
     pub title: Vec<Block>,
     pub explanation: Vec<Block>,
     pub recommendations: Vec<Recommendation>,
+    pub advice: Vec<Advice>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -1089,6 +1125,81 @@ pub struct Recommendation {
     pub who: String,
     /// Can be empty.
     pub reason: Vec<Block>,
+}
+
+/// What a connected agent recommends. It is no [`Recommendation`], so that nobody takes it for the
+/// opinion of the worker or the planner.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+pub struct Advice {
+    /// Such as "Codex, a connected agent, recommends".
+    pub who: String,
+    /// An answer in own words, or what has to be different. Often empty.
+    pub what: Vec<Block>,
+    /// Can be empty.
+    pub reason: Vec<Block>,
+}
+
+/// An approach that does not wait any more, because a connected agent decided about it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+pub struct DecidedApproach {
+    pub work: AssignmentId,
+    pub version: u32,
+    /// Such as "Codex, a connected agent, approved this approach."
+    pub words: String,
+}
+
+/// The same with everything about it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+pub struct SettledApproach {
+    pub version: u32,
+    pub words: String,
+    pub text: Vec<Block>,
+    /// Empty if it was approved.
+    pub comment: Vec<Block>,
+    /// Often empty.
+    pub answers: Vec<Block>,
+}
+
+/// A question of a worker that a connected agent answered.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+pub struct AnsweredBy {
+    /// Such as "Answered by Codex, a connected agent".
+    pub words: String,
+    /// Milliseconds since the Unix epoch.
+    pub at: i64,
+    pub question: Vec<Block>,
+    pub answer: Vec<Block>,
+    pub reason: Vec<Block>,
+}
+
+/// What a connected agent decided. Texts that it does not have are empty.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+pub struct Decision {
+    /// Higher numbers are newer.
+    pub id: i64,
+    /// Such as "Codex, a connected agent".
+    pub who: String,
+    /// Milliseconds since the Unix epoch.
+    pub at: i64,
+    /// More than one only for a group. None if it is about no work.
+    pub tasks: Vec<TaskId>,
+    /// The title of the work, or what else it is about.
+    pub about: String,
+    /// Only for an approach, such as "Approved the approach, version 2".
+    pub decided: Option<String>,
+    /// What has to be different in the approach.
+    pub comment: Vec<Block>,
+    pub question: Vec<Block>,
+    pub answer: Vec<Block>,
+    /// There is more than one question.
+    pub has_several: bool,
+    pub reason: Vec<Block>,
+    pub is_read: bool,
 }
 
 /// A part of a text in Markdown, see `markdown.rs`.
@@ -1413,6 +1524,10 @@ pub struct TaskDetails {
     pub result: Option<String>,
     /// Of finished work, or why it has failed.
     pub summary: Vec<Block>,
+    /// The newest version of the approach, if a connected agent decided about it.
+    pub approach: Option<SettledApproach>,
+    /// The questions of the worker that connected agents answered, the oldest first.
+    pub answered: Vec<AnsweredBy>,
     pub description: Vec<Block>,
     /// Empty until the planner has written it.
     pub specification: Vec<Block>,

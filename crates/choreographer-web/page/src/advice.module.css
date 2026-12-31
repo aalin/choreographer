@@ -1,0 +1,18 @@
+/* The line at its side tells it from what the worker or the planner recommends, too. */
+.advice {
+  margin-top: 0.5rem;
+  padding-left: 0.65rem;
+  border-left: 2px solid currentColor;
+  color: var(--agent-text);
+  font-size: 0.9375rem;
+  font-weight: 600;
+}
+
+.all {
+  margin: 0.75rem 0 1rem;
+}
+
+.all > p {
+  margin-top: 0.5rem;
+  font-size: 0.9375rem;
+}

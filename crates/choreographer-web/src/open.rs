@@ -8,6 +8,7 @@ use crate::graph;
 use crate::messages::{Arrangement, Need, Spent, TaskDetails, ToPage, Waiting};
 use crate::news::Heard;
 use crate::overview::{Kept, Shown};
+use crate::settled;
 use crate::theme::Settings;
 use crate::usage;
 use choreographer_client::{Client, Paths};
@@ -295,7 +296,11 @@ impl OpenProject {
             project: opened.project.theme.clone(),
             global: opened.settings.theme.take(),
         };
-        let kept = Kept::new(opened);
+        let mut kept = Kept::new(opened);
+        if !kept.has_decisions() {
+            let path = kept.project().path.clone();
+            kept = kept.with_decisions(settled::has_any(paths, path)?);
+        }
         on_open(kept.project());
         let shown = Arc::new(kept.shown());
         *self.kept.lock().unwrap() = Some(kept);

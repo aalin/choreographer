@@ -6,6 +6,7 @@ use crate::markdown::{self, is_unsafe};
 use crate::messages::{
     Asked, AskedOption, Author, Icon, Message, Picture, SeenPicture, SessionState, ToPage, Writing,
 };
+use crate::settled;
 use choreographer_core::doing::doing;
 use choreographer_core::fresh::{self, FreshStart};
 use choreographer_core::image::ImageId;
@@ -221,11 +222,17 @@ impl Kept {
             _ if message.asks.is_empty() => markdown::parse(&message.text),
             _ => Vec::new(),
         };
+        let by_agent = message.speaker == Speaker::Mcp && message.closes.is_some();
+        let answered_by = by_agent.then(|| {
+            let words = settled::answered(message.settled_by.as_ref());
+            words.unwrap_or("Answered by a connected agent".into())
+        });
         let is_user = message.speaker == Speaker::User;
         let is_own = is_user && message.closes.is_none();
         Message {
             id: message.id,
             from,
+            answered_by,
             at: message.at,
             text,
             asks: message.asks.iter().map(asked).collect(),

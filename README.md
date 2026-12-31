@@ -226,7 +226,11 @@ For a question, choose an option and add a comment if you like, or write your ow
 
 For a new plan, you see who proposes it and why, and then each task and milestone that is added, changed or removed. Specifications are closed at first: tap one to read it. For a changed text, you can also open the one until now. "Accept" needs one tap. "Reject" asks for a comment for the planner, which may stay empty. If the plan changes while you read, the page shows the new state, and you can accept it after "Read it again".
 
+Agents that you have connected can recommend an answer. At a question and above an approach, `☆` marks this, with the name of the agent and its reason. What the worker or the planner recommends has a `★`. A recommendation decides nothing and changes nothing that you have chosen or written.
+
 For an approach, answer its questions, if it has any, and tap "Approve". Or tap "Comment" and say what has to be different: the answers that you have chosen are sent, too. You cannot approve while you have an unsent comment. If the worker hands in a newer version while you read, the page says so, and you decide when to go to it.
+
+Connected agents that you have allowed to decide do so without you. The conversation with the planner and the details of a task then say who it was, such as "Answered by Codex, a connected agent". While there are decisions that you have not read, **Plan** has a button such as "3 new decisions". It opens the list of all decisions, the newest first, each with its question, answer and reason. Tap a task to open it. "Mark as read" is for one decision, and "All as read" for all that you have seen: one that has just arrived stays new, and waits behind "Show 1 newer". What you have read is the same in the TUI. If nothing is new, "Decisions of connected agents" at the end of the list of tasks opens it. You can only confirm the permissions of these agents in the TUI.
 
 For finished work, you see its summary, the checks and then the changes, file by file. Tap the name of a file to open or close it, and a failed check to read its output. Long files are closed at first. Code has colors, as in the TUI. The background says which lines were added or removed, and is stronger behind the words that changed.
 

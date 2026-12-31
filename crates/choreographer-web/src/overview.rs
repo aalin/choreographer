@@ -11,6 +11,7 @@ use crate::messages::{
     Recommendation, Section, ToPage,
 };
 use crate::review;
+use crate::settled::{self, Decisions};
 use choreographer_core::approach::Approach;
 use choreographer_core::assignment::{
     Assignment, AssignmentId, AssignmentState, Question, is_running, role_of, short_step_of,
@@ -37,6 +38,7 @@ pub struct Kept {
     questions: Vec<Question>,
     ideas: Vec<IdeaSummary>,
     limits: Limits,
+    decisions: Decisions,
 }
 
 /// What a page shows now. The parts are sent on their own, because the tasks are many and rarely
@@ -47,6 +49,7 @@ pub struct Shown {
     first: ToPage,
     /// Nothing if the project is not open. The same for the others.
     limits: Option<ToPage>,
+    decisions: Option<ToPage>,
     questions: Option<ToPage>,
     proposals: Option<ToPage>,
     approaches: Option<ToPage>,
@@ -67,6 +70,7 @@ impl From<ToPage> for Shown {
         Self {
             first,
             limits: None,
+            decisions: None,
             questions: None,
             proposals: None,
             approaches: None,
@@ -90,6 +94,7 @@ impl Shown {
             part(self).filter(|part| had != Some(*part))
         };
         let limits = changed(|shown| shown.limits.as_ref());
+        let settled = changed(|shown| shown.decisions.as_ref());
         // The page looks for these as soon as the project says that they are there or over.
         let questions = changed(|shown| shown.questions.as_ref());
         let proposals = changed(|shown| shown.proposals.as_ref());
@@ -102,7 +107,10 @@ impl Shown {
         let decisions = [questions, proposals, approaches, reviews, failures]
             .into_iter()
             .flatten();
-        decisions
+        // It says why an approach is over.
+        settled
+            .into_iter()
+            .chain(decisions)
             .chain(limits)
             .chain(first)
             .chain(tasks)
@@ -144,7 +152,18 @@ impl Kept {
             questions: opened.questions,
             ideas: opened.ideas,
             limits: opened.limits,
+            decisions: Decisions::new(opened.unread_settled),
         }
+    }
+
+    /// Whether connected agents decided something, if that is known.
+    pub fn has_decisions(&self) -> bool {
+        self.decisions.has_any
+    }
+
+    pub fn with_decisions(mut self, has_any: bool) -> Self {
+        self.decisions.has_any |= has_any;
+        self
     }
 
     pub fn project(&self) -> &Project {
@@ -165,6 +184,7 @@ impl Kept {
             Event::QuestionsChanged { questions } => self.questions = questions,
             Event::IdeaChanged { idea } => replace(&mut self.ideas, idea, |idea| idea.id),
             Event::LimitsChanged { limits } => self.limits = limits,
+            Event::SettledChanged { unread } => self.decisions.change(unread),
             _ => return false,
         }
         true
@@ -192,6 +212,7 @@ impl Kept {
             limits: Some(ToPage::Limits {
                 windows: self.limits.known().map(limit_window).collect(),
             }),
+            decisions: Some(self.settled()),
             questions: Some(ToPage::Questions { questions }),
             proposals: Some(ToPage::Proposals { proposals }),
             approaches: Some(ToPage::Approaches { approaches }),
@@ -204,6 +225,21 @@ impl Kept {
             }),
             works: self.assignments.iter().map(|work| work.id).collect(),
             proposal_ids: waiting.iter().map(|one| one.id).collect(),
+        }
+    }
+
+    fn settled(&self) -> ToPage {
+        let Decisions {
+            unread,
+            has_any,
+            mark,
+        } = self.decisions;
+        let approaches = self.assignments.iter().filter_map(settled::decided);
+        ToPage::Decisions {
+            unread,
+            has_any,
+            mark,
+            approaches: approaches.collect(),
         }
     }
 
@@ -297,6 +333,11 @@ impl Kept {
                 from: work.title.clone(),
                 tasks: self.tasks_of(work),
                 text: markdown::parse(&approach.text),
+                advice: approach
+                    .from_connected
+                    .iter()
+                    .map(settled::about_approach)
+                    .collect(),
                 parts: question_parts(Adviser::Worker, &approach.question()),
             })
         });
@@ -559,11 +600,13 @@ fn question_parts(asks: Adviser, question: &Question) -> Vec<QuestionPart> {
         title: markdown::parse(&option.title),
         explanation: format(option.explanation),
         recommendations: option.marks.into_iter().map(recommendation).collect(),
+        advice: option.advice.iter().map(settled::advice).collect(),
     };
     let topics = topic::topics(asks, question).into_iter();
     let parts = topics.map(|topic| QuestionPart {
         text: markdown::parse(&topic.question),
         note: topic.note.map(recommendation),
+        advice: topic.advice.iter().map(settled::advice).collect(),
         options: topic.options.into_iter().map(option).collect(),
         multiple: topic.multiple,
     });

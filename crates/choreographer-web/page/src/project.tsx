@@ -23,6 +23,7 @@ import { QuestionSheet } from "./question";
 import { useFileList } from "./reading-files";
 import { ReviewSheet } from "./review";
 import { addressOf, type FilesPlace, filesPlaceOf, reviewAbove, type Route, type ViewName } from "./route";
+import { AllDecisions, DecisionsSheet, NewDecisions } from "./settled";
 import { TasksShape } from "./shapes";
 import { type Frame, useSheet } from "./sheet";
 import * as states from "./states.module.css";
@@ -102,6 +103,8 @@ export function ProjectPage({ id, isOpen, isShown, route, files, onCount, onPlan
   const hasTasks = heard.sections?.some(({ open, finished }) => [...open, ...finished].some(({ task }) => task !== null));
   // Nobody gets stuck in another view, and nothing jumps while it is not known.
   const hasSwitch = !!view || (isRunning && hasTasks !== false);
+  const decisions = isRunning ? heard.decisions : undefined;
+  const hasNew = !!decisions && decisions.unread > 0;
   const viewOf = (name: ViewName) => ({
     isOpen: view === name,
     isReplaced: !!view && view !== name,
@@ -126,7 +129,12 @@ export function ProjectPage({ id, isOpen, isShown, route, files, onCount, onPlan
             limits={<LimitsButton windows={limits} place={{ project: id, view }} isCurrent={isCurrent} />}
             behind="own"
           >
-            {hasSwitch && <ViewSwitch project={id} view={view} />}
+            {(hasSwitch || hasNew) && (
+              <>
+                {hasSwitch && <ViewSwitch project={id} view={view} />}
+                {hasNew && <NewDecisions place={{ project: id, view }} unread={decisions.unread} />}
+              </>
+            )}
           </Bar>
           <div class={styles.list} inert={!!view} data-view>
             <div class={`${bars.ground} ${bars.rising} ${styles.behind}`} />
@@ -140,6 +148,7 @@ export function ProjectPage({ id, isOpen, isShown, route, files, onCount, onPlan
                 />
               )}
               {isRunning && isEmpty(heard) && <TasksShape />}
+              {decisions?.has_any && !hasNew && <AllDecisions place={{ project: id }} />}
             </div>
             <div ref={low} class={styles.low}>
               <Tray
@@ -189,6 +198,15 @@ export function ProjectPage({ id, isOpen, isShown, route, files, onCount, onPlan
           <Graphs {...{ project, isCurrent, place }} sections={heard.sections} />
         </UsageSheet>
       )}
+      {project && sheet?.decisions && (
+        <DecisionsSheet
+          key="decisions"
+          {...{ frame, place, isCurrent, decisions }}
+          project={id}
+          isStopped={!isRunning}
+          sections={heard.sections}
+        />
+      )}
       {project && sheet?.fresh && <FreshSheet key="fresh" {...{ frame, project, isCurrent, decide, conversation }} />}
       {project && sheet?.question && (
         <QuestionSheet
@@ -212,6 +230,7 @@ export function ProjectPage({ id, isOpen, isShown, route, files, onCount, onPlan
           {...{ frame, project, isCurrent, decide }}
           place={sheet.approach}
           approaches={heard.approaches}
+          decided={heard.decisions?.approaches}
         />
       )}
       {project && sheet?.task !== undefined && (

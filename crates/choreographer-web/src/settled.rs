@@ -1,0 +1,224 @@
+//! What connected agents recommended and decided, as the page shows it. The words are those of the
+//! TUI: a name that nobody has verified never stands alone, and where nobody is recorded, nothing
+//! is said.
+
+use crate::daemon;
+use crate::markdown;
+use crate::messages::{
+    Advice, AnsweredBy, Block, DecidedApproach, Decision, SettledApproach, ToPage,
+};
+use choreographer_client::{Client, Paths};
+use choreographer_core::approach::{Approach, ApproachState};
+use choreographer_core::assignment::Assignment;
+use choreographer_core::protocol::{Command, Reply};
+use choreographer_core::recommended::{self, Recommendation};
+use choreographer_core::settled::{Settled, SettledBy, SettledId, SettledPage, Subject};
+use choreographer_core::topic;
+use std::path::PathBuf;
+
+/// What a live connection says about the decisions of a project. The list itself is only read on
+/// request.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Decisions {
+    pub unread: usize,
+    /// There are some, also if the user has read all of them.
+    pub has_any: bool,
+    /// Changes with every event, because the number can stay the same.
+    pub mark: u32,
+}
+
+impl Decisions {
+    pub fn new(unread: usize) -> Self {
+        Self {
+            unread,
+            has_any: unread > 0,
+            mark: 0,
+        }
+    }
+
+    pub fn change(&mut self, unread: usize) {
+        self.unread = unread;
+        self.has_any = true;
+        self.mark = self.mark.wrapping_add(1);
+    }
+}
+
+/// Such as "Codex, a connected agent". Nothing if somebody else decided, or if that is not known.
+fn connected(by: Option<&SettledBy>) -> Option<String> {
+    match by {
+        Some(SettledBy::Connected { name }) if name.is_empty() => Some("a connected agent".into()),
+        Some(SettledBy::Connected { name }) => Some(format!("{name}, a connected agent")),
+        Some(SettledBy::User | SettledBy::Planner) | None => None,
+    }
+}
+
+/// The same for the start of a sentence that goes on, such as "Codex, a connected agent,".
+fn subject(name: &str) -> String {
+    match name {
+        "" => "A connected agent".into(),
+        name => format!("{name}, a connected agent,"),
+    }
+}
+
+/// Such as "Answered by Codex, a connected agent".
+pub fn answered(by: Option<&SettledBy>) -> Option<String> {
+    connected(by).map(|who| format!("Answered by {who}"))
+}
+
+/// What an agent recommends for an option, or for a question as a whole.
+pub fn advice(advice: &topic::Advice) -> Advice {
+    let what = match (&advice.own, &advice.reason) {
+        (None, _) if advice.is_about_marked => " what is marked",
+        (None, None) => " this",
+        _ => "",
+    };
+    Advice {
+        who: format!("{} recommends{what}", subject(&advice.agent)),
+        what: parse(advice.own.as_deref()),
+        reason: parse(advice.reason.as_deref()),
+    }
+}
+
+/// What an agent recommends for a whole approach.
+pub fn about_approach(one: &Recommendation) -> Advice {
+    let who = subject(&one.agent);
+    let (what, changes) = match one.advice.decision {
+        Some(recommended::Decision::RequestChanges) => {
+            ("to request changes", Some(&*one.advice.changes))
+        }
+        Some(recommended::Decision::Approve) | None => ("to approve this", None),
+    };
+    Advice {
+        who: format!("{who} recommends {what}"),
+        what: parse(changes),
+        reason: markdown::parse(&one.advice.reason),
+    }
+}
+
+/// What a connected agent decided about an approach, such as "Codex, a connected agent, approved
+/// this approach."
+fn words(approach: &Approach) -> Option<String> {
+    let Some(SettledBy::Connected { name }) = &approach.settled_by else {
+        return None;
+    };
+    let who = subject(name);
+    match approach.state {
+        ApproachState::Waiting => None,
+        ApproachState::Approved => Some(format!("{who} approved this approach.")),
+        ApproachState::Commented => Some(format!(
+            "{who} commented on this version. The worker writes a new one."
+        )),
+    }
+}
+
+/// For a page that shows this approach at that moment.
+pub fn decided(work: &Assignment) -> Option<DecidedApproach> {
+    let approach = work.approach.as_ref()?;
+    Some(DecidedApproach {
+        work: work.id,
+        version: approach.version,
+        words: words(approach)?,
+    })
+}
+
+/// The approach of this work, if a connected agent decided about its newest version.
+pub fn approach(work: &Assignment) -> Option<SettledApproach> {
+    let approach = work.approach.as_ref()?;
+    Some(SettledApproach {
+        version: approach.version,
+        words: words(approach)?,
+        text: markdown::parse(&approach.text),
+        comment: markdown::parse(&approach.comment),
+        answers: markdown::parse(&approach.answers),
+    })
+}
+
+/// The questions of the worker that connected agents answered, oldest first.
+pub fn answers(work: &Assignment) -> Vec<AnsweredBy> {
+    let all = work.answered.iter().filter_map(|one| {
+        Some(AnsweredBy {
+            words: answered(Some(&one.by))?,
+            at: one.at,
+            question: markdown::parse(&one.question),
+            answer: markdown::parse(&one.answer),
+            reason: markdown::parse(&one.reason),
+        })
+    });
+    all.collect()
+}
+
+/// Whether there are decisions, which nobody says if the user has read all of them. This has a
+/// connection of its own, because the events on the other one must wait meanwhile.
+pub fn has_any(paths: &Paths, path: PathBuf) -> Result<bool, ToPage> {
+    let page = read(&mut daemon::connect(paths)?, path, None)?;
+    Ok(!page.entries.is_empty())
+}
+
+/// The newest decisions, or those before this one.
+pub fn read(
+    client: &mut Client,
+    path: PathBuf,
+    before: Option<SettledId>,
+) -> Result<SettledPage, ToPage> {
+    match daemon::request(client, Command::ListSettled { path, before })? {
+        Reply::Settled(page) => Ok(*page),
+        _ => Err(daemon::unexpected()),
+    }
+}
+
+pub fn list(page: &SettledPage) -> ToPage {
+    ToPage::Settled {
+        entries: page.entries.iter().map(entry).collect(),
+        has_more: page.has_more,
+    }
+}
+
+fn entry(one: &Settled) -> Decision {
+    let (tasks, about) = match &one.subject {
+        Subject::WorkerQuestion { work, .. } | Subject::Approach { work, .. } => {
+            (work.tasks.clone(), work.title.clone())
+        }
+        Subject::PlannerQuestion { .. } => (Vec::new(), "Question of the planner".into()),
+        Subject::IdeaQuestion { title, .. } => (Vec::new(), format!("Idea: {title}")),
+    };
+    let (decided, comment) = match &one.subject {
+        Subject::Approach {
+            version,
+            is_approved,
+            comment,
+            ..
+        } => {
+            let what = match is_approved {
+                true => "Approved the approach",
+                false => "Asked for changes of the approach",
+            };
+            (Some(format!("{what}, version {version}")), &**comment)
+        }
+        _ => (None, ""),
+    };
+    let who = match &one.by {
+        SettledBy::Connected { name } if name.is_empty() => "A connected agent".into(),
+        by => connected(Some(by)).unwrap_or_default(),
+    };
+    Decision {
+        id: one.id.0,
+        who,
+        at: one.at,
+        tasks,
+        about,
+        decided,
+        comment: markdown::parse(comment),
+        question: markdown::parse(&one.question()),
+        answer: markdown::parse(&one.answer()),
+        has_several: one.parts.len() > 1,
+        reason: markdown::parse(&one.reason),
+        is_read: one.is_read,
+    }
+}
+
+fn parse(text: Option<&str>) -> Vec<Block> {
+    markdown::parse(text.unwrap_or_default())
+}
+
+#[cfg(test)]
+mod tests;

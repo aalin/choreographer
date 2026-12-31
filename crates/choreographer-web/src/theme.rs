@@ -273,6 +273,7 @@ fn colors_with(palette: &Palette, orange: u32) -> Colors {
         ("accent", accent),
         ("planner-text", on(palette.purple, &everywhere)),
         ("planner-light", on(planner_light, &everywhere)),
+        ("agent-text", on(palette.pink, &everywhere)),
         ("shade", if palette.is_light { text } else { BLACK }),
         ("you", you),
         ("on-you", sign),
@@ -404,7 +405,13 @@ mod tests {
                 );
             }
         };
-        for name in ["text", "quiet", "planner-text", "planner-light"] {
+        for name in [
+            "text",
+            "quiet",
+            "planner-text",
+            "planner-light",
+            "agent-text",
+        ] {
             readable(name, &everywhere);
         }
         for name in ["you-text", "working-text", "good-text", "bad-text"] {
