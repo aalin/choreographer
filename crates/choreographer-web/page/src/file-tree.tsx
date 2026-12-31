@@ -6,16 +6,17 @@ import { useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import * as styles from "./file-tree.module.css";
 import { FileIcon, FolderIcon, LinkIcon, SubmoduleIcon } from "./icons";
 import { useKeptState } from "./kept";
+import { piecesOf, type Range } from "./search.ts";
 import { type Folder, parentOf, type Row, rowsOf, toggle, unfold } from "./tree.ts";
 import type { ProjectId } from "./types";
 
-const ICONS: Record<Row["kind"], () => JSX.Element> = {
+export const ICONS: Record<Row["kind"], () => JSX.Element> = {
   folder: FolderIcon,
   file: FileIcon,
   link: LinkIcon,
   submodule: SubmoduleIcon,
 };
-const WORDS: Partial<Record<Row["kind"], string>> = { link: ", symbolic link", submodule: ", submodule" };
+export const WORDS: Partial<Record<Row["kind"], string>> = { link: ", symbolic link", submodule: ", submodule" };
 
 /** The height of a row, in pixels and for larger texts. */
 const LOWEST = 44;
@@ -44,19 +45,22 @@ type Props = {
 };
 
 /** What of these rows has elements while `scroller` shows only some. `all` is around the rows. */
-export function useNearRows(
+export function useNearRows<One>(
   scroller: RefObject<HTMLElement | null>,
   all: RefObject<HTMLElement | null>,
-  rows: Row[],
+  rows: One[],
   /** This one has an element in any case. */
   stopAt: number,
-): { height: number; near: { row: Row; at: number }[] } {
-  const [drawn, setDrawn] = useState({ height: LOWEST, first: 0, last: 2 * AHEAD });
+  /** The height of a row, in pixels and for larger texts. */
+  lowest = LOWEST,
+  rems = REMS,
+): { height: number; near: { row: One; at: number }[] } {
+  const [drawn, setDrawn] = useState({ height: lowest, first: 0, last: 2 * AHEAD });
   useLayoutEffect(() => {
     const element = scroller.current!;
     const look = () => {
       const rem = parseFloat(getComputedStyle(document.documentElement).fontSize);
-      const height = Math.max(LOWEST, Math.round(REMS * rem));
+      const height = Math.max(lowest, Math.round(rems * rem));
       const top = element.scrollTop - all.current!.offsetTop;
       const first = Math.floor(top / height / STEP) * STEP - AHEAD;
       const last = Math.ceil((top + element.clientHeight) / height / STEP) * STEP + AHEAD;
@@ -232,14 +236,28 @@ export function FileRow({ row, at, height, isStop, isSelected, onPress }: RowPro
   );
 }
 
+type NameProps = {
+  name: string;
+  /** What to mark in it. The ranges count from so many letters before the name. */
+  marks?: Range[];
+  from?: number;
+};
+
 /** In one line. If it is too long, its middle is missing. */
-export function ShortName({ name }: { name: string }) {
+export function ShortName({ name, marks = [], from = 0 }: NameProps) {
   const letters = [...name];
   const start = letters.length > 2 * END ? letters.slice(0, -END).join("") : name;
   return (
     <span class={styles.name}>
-      <span class={styles.start}>{start}</span>
-      {start !== name && <span class={styles.end}>{name.slice(start.length)}</span>}
+      <span class={styles.start}>{draw(start, from, marks)}</span>
+      {start !== name && (
+        <span class={styles.end}>{draw(name.slice(start.length), from + start.length, marks)}</span>
+      )}
     </span>
   );
 }
+
+const draw = (text: string, from: number, marks: Range[]) =>
+  marks.length === 0
+    ? text
+    : piecesOf(text, from, marks).map(({ text, isMarked }) => (isMarked ? <mark class={styles.mark}>{text}</mark> : text));

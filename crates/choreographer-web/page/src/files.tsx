@@ -10,8 +10,10 @@ import { Columns } from "./columns";
 import { useCovered } from "./covered";
 import { FileTree, ShortName } from "./file-tree";
 import * as styles from "./files.module.css";
+import { FoundFiles, SearchField } from "./found-files";
 import { BackIcon, ColumnsIcon, TreeIcon } from "./icons";
-import { useKeptScroll } from "./kept";
+import { useKeptScroll, useKeptState } from "./kept";
+import { useKeyboard } from "./keyboard";
 import * as keys from "./keys.module.css";
 import { type FilesView, keepFilesView, knownFilesView } from "./known";
 import { LimitsButton } from "./limits";
@@ -21,6 +23,7 @@ import * as titles from "./project.module.css";
 import { useFile, useFileList } from "./reading-files";
 import { goBeside, goOver, goTo, goUpTo, mayMove, type Route, type ViewName } from "./route";
 import { RunButton } from "./run-button";
+import { wordsIn } from "./search.ts";
 import { FilesShape } from "./shapes";
 import * as states from "./states.module.css";
 import { COLORS, nameOf, type Status } from "./status";
@@ -62,6 +65,8 @@ export function FilesPage({ id, project, place, isActive, view, limits, status, 
   const title = useRef<HTMLElement>(null);
   const tree = useRef<HTMLDivElement>(null);
   const content = useRef<HTMLDivElement>(null);
+  const results = useRef<HTMLDivElement>(null);
+  const field = useRef<HTMLInputElement>(null);
   const hasFile = path !== undefined && !isStopped;
 
   const [chosen, setChosen] = useState(knownFilesView);
@@ -83,13 +88,27 @@ export function FilesPage({ id, project, place, isActive, view, limits, status, 
   /** The columns are side by side, and the file is beside them. */
   const isBeside = !!columns && isWide;
   const newest = useRef<HTMLDivElement>(null);
+  const [text, setText] = useKeptState(`search ${id}`, () => "", true);
+  const canSearch = !isStopped && !hasNoBranch;
+  const isSearching = canSearch && wordsIn(text).length > 0;
+  /** Also before the files are there, so that the results keep their element and their place. */
+  const inColumns = !!columns || (isSearching && filesView === "columns");
+  useKeyboard(page);
+  /** The file is above all else. */
+  const isAbove = hasFile && !isBeside;
   useCovered({
     page,
     title,
-    list: hasFile && !isBeside ? content : columns ? newest : tree,
-    scrolls: hasFile && !isBeside ? path : columns ? `columns /${columns.at(-1)!.folder.path}` : "",
+    list: isAbove ? content : isSearching ? results : columns ? newest : tree,
+    scrolls: isAbove
+      ? path
+      : isSearching
+        // No path begins like this.
+        ? `//${inColumns ? "columns" : "tree"}`
+        : columns ? `columns /${columns.at(-1)!.folder.path}` : "",
   });
   useKeptScroll(tree, `files ${id}`, undefined, true);
+  useKeptScroll(results, `found ${id}`, undefined, true);
 
   const here = { project: id, isFiles: true, view } as const;
   const toTree = () => goUpTo({ ...here, folder: parentOf(path ?? "") });
@@ -116,6 +135,26 @@ export function FilesPage({ id, project, place, isActive, view, limits, status, 
           : !read.problem && !list.problem && <FilesShape />}
     </FilePart>
   );
+  /** The result that the tab key stops at. */
+  const result = () => results.current?.querySelector<HTMLElement>('[tabindex="0"]');
+  const resultsPart = isSearching && (
+    <div ref={results} class={`${styles.list} ${styles.results} ${inColumns ? "" : old}`} inert={isAbove}>
+      {listProblem}
+      {files && (
+        <FoundFiles
+          {...{ text, field, isActive }}
+          files={files.all}
+          leftOut={files.leftOut}
+          scroller={results}
+          file={path}
+          // The same as in the folders that it replaces.
+          onFile={(file) => (inColumns ? goBeside : goTo)({ ...here, file })}
+          onClear={() => setText("")}
+        />
+      )}
+      {!files && !list.problem && <FilesShape />}
+    </div>
+  );
   return (
     <main ref={page} class={`${styles.page} ${isBeside ? styles.wide : ""}`}>
       <header ref={title} class={`${titles.title} ${styles.title}`}>
@@ -131,33 +170,46 @@ export function FilesPage({ id, project, place, isActive, view, limits, status, 
         )}
         <div class={titles.notice}><Notice status={status} /></div>
         {!isStopped && <div class={titles.views}><FilesSwitch view={filesView} onChoose={choose} /></div>}
+        {canSearch && !isAbove && (
+          <SearchField
+            {...{ field, text }}
+            onChange={setText}
+            onDown={() => result()?.focus()}
+            onEnter={() => result()?.click()}
+          />
+        )}
         {!isBeside && fileTitle}
       </header>
       <div class={styles.middle}>
-        {columns ? (
+        {inColumns ? (
           <div class={`${isBeside ? styles.beside : ""} ${old}`}>
-            <Columns
-              {...{ columns, isActive, newest }}
-              project={id}
-              file={path}
-              isWide={isBeside}
-              isCovered={hasFile && !isBeside}
-              onFolder={(folder) => goBeside({ ...here, folder })}
-              onFile={(file) => goBeside({ ...here, file })}
-              before={listProblem}
-              after={leftOut}
-            />
+            {columns && (
+              <Columns
+                {...{ columns, newest }}
+                isActive={isActive && !isSearching}
+                project={id}
+                file={path}
+                isWide={isBeside}
+                isCovered={isAbove || isSearching}
+                onFolder={(folder) => goBeside({ ...here, folder })}
+                onFile={(file) => goBeside({ ...here, file })}
+                before={listProblem}
+                after={leftOut}
+              />
+            )}
+            {resultsPart}
             {isBeside && hasFile && <div class={styles.pane}>{fileTitle}{filePart}</div>}
           </div>
         ) : (
-          <div ref={tree} class={`${styles.list} ${old}`} inert={hasFile}>
+          <div ref={tree} class={`${styles.list} ${old}`} inert={hasFile || isSearching}>
             {isStopped && <p class={styles.hint}>This project is stopped. Start it to see its files.</p>}
             {!isStopped && listProblem}
             {!isStopped && hasNoBranch && <p class={styles.hint}>The files appear here after the first merged work.</p>}
             {!isStopped && files && (
               <>
                 <FileTree
-                  {...{ folder, isActive }}
+                  folder={folder}
+                  isActive={isActive && !isSearching}
                   project={id}
                   root={files.root}
                   scroller={tree}
@@ -172,6 +224,7 @@ export function FilesPage({ id, project, place, isActive, view, limits, status, 
             {!isStopped && !files && !hasNoBranch && !list.problem && <FilesShape />}
           </div>
         )}
+        {!inColumns && resultsPart}
         {!isBeside && filePart}
       </div>
     </main>

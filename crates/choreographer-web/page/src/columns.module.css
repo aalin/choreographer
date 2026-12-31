@@ -98,3 +98,8 @@
   width: 16rem;
   border-right: 1px solid var(--rail);
 }
+
+/* Below the results of a search, which take their room. */
+.wide[inert] {
+  position: absolute;
+}

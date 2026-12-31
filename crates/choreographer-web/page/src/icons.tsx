@@ -46,6 +46,9 @@ export const CopyIcon = draw("M5.5 8.5h10v10h-10zM8.5 8.5V5.5h10v10h-3");
 export const TreeIcon = draw("M4.5 6H20M9 12h11M9 18h11M4.5 6v12M4.5 12h1M4.5 18h1");
 // Three columns side by side.
 export const ColumnsIcon = draw("M3.5 5h17v14h-17zM9.2 5v14M14.8 5v14");
+// A magnifying glass.
+export const SearchIcon = draw("M10.5 4.5a6 6 0 1 0 0 12a6 6 0 1 0 0-12M15 15l4.5 4.5");
+
 export const FolderIcon = draw("M3.5 5.5h6l2 3h9v10.5h-17z");
 export const FileIcon = draw("M6.5 4.5H13l4.5 4.5v10.5h-11z");
 // An arrow to somewhere else.

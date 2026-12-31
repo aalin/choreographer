@@ -1930,6 +1930,9 @@ label.question_part_option:first-of-type::before {
   width: 16rem;
   border-right: 1px solid var(--rail);
 }
+.columns_wide[inert] {
+  position: absolute;
+}
 
 /* src/file-tree.module.css */
 .file_tree_tree {
@@ -2016,9 +2019,15 @@ label.question_part_option:first-of-type::before {
 .file_tree_end {
   flex: none;
 }
+.file_tree_mark {
+  border-radius: 3px;
+  color: inherit;
+  background: color-mix(in srgb, var(--accent) 28%, transparent);
+}
 
 /* src/files.module.css */
 .files_page {
+  position: relative;
   display: grid;
   grid-template-rows: auto minmax(0, 1fr);
   grid-template-columns: minmax(0, 1fr);
@@ -2102,6 +2111,12 @@ label.question_part_option:first-of-type::before {
 .files_pane > .files_list {
   position: relative;
 }
+.files_beside > .files_results {
+  position: relative;
+  flex: 0 1 26rem;
+  min-width: 0;
+  border-right: 1px solid var(--rail);
+}
 .files_list {
   position: absolute;
   inset: 0;
@@ -2145,6 +2160,79 @@ label.question_part_option:first-of-type::before {
   grid-template-columns: calc(var(--digits) * 1ch + 1rem) minmax(0, 1fr);
   column-gap: 0.6rem;
   padding-right: 0.75rem;
+}
+
+/* src/found-files.module.css */
+.found_files_field {
+  position: relative;
+  grid-row: 6;
+  grid-column: 1 / -1;
+  margin: 0.4rem 0 0.25rem;
+}
+.found_files_field > svg {
+  position: absolute;
+  top: 50%;
+  left: 0.9rem;
+  color: var(--quiet);
+  transform: translateY(-50%);
+  pointer-events: none;
+}
+.found_files_field > .found_files_input {
+  min-height: 48px;
+  padding: 0.6rem 48px 0.6rem 2.6rem;
+  border-radius: 24px;
+}
+.found_files_input::placeholder {
+  color: var(--quiet);
+  opacity: 1;
+}
+.found_files_clear {
+  display: grid;
+  position: absolute;
+  top: calc(50% - 22px);
+  right: 2px;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  color: var(--quiet);
+}
+.found_files_found {
+  position: relative;
+}
+.found_files_row {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  position: absolute;
+  right: 0;
+  left: 0;
+  width: 100%;
+  padding: 0 1.25rem;
+}
+.found_files_row[data-touched],
+.found_files_row[aria-current] {
+  background: var(--raised);
+  transform: none;
+}
+.found_files_row:focus-visible {
+  outline-offset: -3px;
+}
+.found_files_row svg {
+  color: var(--quiet);
+}
+.found_files_names {
+  display: grid;
+  min-width: 0;
+  line-height: 1.3;
+}
+.found_files_folder {
+  min-width: 0;
+  color: var(--quiet);
+  font-size: 0.875rem;
+}
+.found_files_hint {
+  padding: 0.5rem 1.25rem;
+  color: var(--quiet);
 }
 
 /* src/limits.module.css */

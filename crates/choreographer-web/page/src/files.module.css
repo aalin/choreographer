@@ -1,4 +1,6 @@
+/* `useKeyboard` moves it. */
 .page {
+  position: relative;
   display: grid;
   grid-template-rows: auto minmax(0, 1fr);
   grid-template-columns: minmax(0, 1fr);
@@ -102,6 +104,14 @@
 
 .pane > .list {
   position: relative;
+}
+
+/* In the place of the columns. */
+.beside > .results {
+  position: relative;
+  flex: 0 1 26rem;
+  min-width: 0;
+  border-right: 1px solid var(--rail);
 }
 
 /* Never sideways, so that a swipe leads to another place. */

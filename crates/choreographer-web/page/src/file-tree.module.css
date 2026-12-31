@@ -101,3 +101,10 @@
 .end {
   flex: none;
 }
+
+/* What a search has found. */
+.mark {
+  border-radius: 3px;
+  color: inherit;
+  background: color-mix(in srgb, var(--accent) 28%, transparent);
+}
