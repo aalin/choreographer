@@ -216,7 +216,15 @@ If the app cannot reach your computer, it says what to check, and tries again by
 
 ### Notifications
 
-The page can send notifications to your phone, also while it is locked and the page is closed. For now, there is only a test. Turn on **Notifications** below the list of projects, and choose "Allow" when your browser asks. A first test follows at once. "Send a test in 10 seconds" leaves you time to lock the phone. Each device has its own switch.
+The page can notify you on your phone when something needs you, also while the phone is locked and the page is closed. A tap opens exactly that, such as the question or the review. Ideas and problems of a project open the project. You are not notified about progress or replies of the planner.
+
+- **Only projects that you opened on the page** since `choreographer web` was started send notifications. After you start it again, open them once.
+- What arrives in a project within 2 seconds becomes one notification.
+- There is none while you look at the page on that device. On Apple devices there is, because Safari requires it.
+- The switch of each device decides, and not `notifications` in the settings, which is for the terminal. You are also notified while you use the TUI.
+- When you open the page, notifications about what is decided already go away.
+
+Turn on **Notifications** below the list of projects, and choose "Allow" when your browser asks. A first test follows at once. "Send a test in 10 seconds" leaves you time to lock the phone. Each device has its own switch.
 
 Your computer has to be awake, and `choreographer web --tailscale` has to run. The push service of your browser passes the notifications on, which is Google's for Chrome and Brave on Android. It cannot read them. It sees the internet address of your computer, when a notification is sent and about how long it is. Your browser probably also tells it the address of the page, with the name of your computer and your tailnet.
 

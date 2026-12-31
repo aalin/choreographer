@@ -1,7 +1,8 @@
-// The entries of the browser's history that belong to a route, and how to get from one to another.
-// This only calculates, so that Node can test it. `route.ts` carries it out.
+// The addresses of routes, the entries of the browser's history that belong to them, and how to get
+// from one to another. This only calculates, so that Node can test it. `route.ts` carries it out.
 
 import type { Route } from "./route";
+import type { Need, ProjectId } from "./types";
 
 /** The key of an image that is not sent yet, if this text from an address is one. */
 export function keyIn(text: string | null): string | undefined {
@@ -24,6 +25,58 @@ export function addressOf(route: Route): string {
   if (!question) return address;
   const work = question.work === null ? "" : `&work=${question.work}`;
   return `${address}${work}&question=${question.id}`;
+}
+
+/** What the part of an address after its `#` names. Everything that it does not know is left out. */
+export function routeOf(hash: string): Route {
+  const parts = new URLSearchParams(hash);
+  const number = (name: string) => {
+    const text = parts.get(name) ?? "";
+    return /^\d{1,15}$/.test(text) ? Number(text) : undefined;
+  };
+  const project = number("project");
+  if (project === undefined) return {};
+  const view = parts.has("board") ? "board" : parts.has("graph") ? "graph" : undefined;
+  const place: Route = parts.has("planner") ? { project, isPlanner: true, view } : { project, view };
+  const image = number("image");
+  if (image !== undefined) return { ...place, image };
+  const unsent = keyIn(parts.get("unsent"));
+  if (unsent !== undefined) return { ...place, unsent };
+  if (parts.has("usage")) return { ...place, usage: true };
+  const work = number("work");
+  const proposal = number("proposal");
+  if (proposal !== undefined) return { ...place, proposal };
+  const review = number("review");
+  if (review !== undefined) return { ...place, review };
+  const failure = number("failure");
+  if (failure !== undefined) return { ...place, failure };
+  const task = number("task");
+  if (task !== undefined) return { ...place, task };
+  const version = number("approach");
+  if (version !== undefined && work !== undefined) return { ...place, approach: { work, version } };
+  const id = number("question");
+  if (id === undefined) return place;
+  // Otherwise a damaged address could lead to a question of somebody else.
+  if (parts.has("work") && work === undefined) return place;
+  return { ...place, question: { work: work ?? null, id } };
+}
+
+/** Where the user decides about this. Nothing if the page cannot do that yet. `news.rs` has the same. */
+export function sheetOf(project: ProjectId, { about }: Need): Route | undefined {
+  switch (about?.type) {
+    case "question":
+      return { project, question: { work: about.work, id: about.id } };
+    case "proposal":
+      return { project, proposal: about.id };
+    case "approach":
+      return { project, approach: { work: about.id, version: about.version } };
+    case "review":
+      return { project, review: about.id };
+    case "work":
+      return { project, failure: about.id };
+    default:
+      return undefined;
+  }
 }
 
 /**

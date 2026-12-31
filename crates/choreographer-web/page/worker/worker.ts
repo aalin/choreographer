@@ -19,6 +19,11 @@ const FILES = ["/app.js", "/app.css"];
 const PATIENCE = 6_000;
 /** Tailscale answers with these if our server does not run. We never send them ourselves. */
 const NOT_REACHED = [502, 504];
+/** How long an open page may take to say that it has heard of a tap, and how often it is told. */
+const ANSWER = 1_000;
+const TRIES = 10;
+/** Every browser there has the engine of Safari, which may end a subscription without a notification. */
+const isApple = /AppleWebKit/.test(navigator.userAgent) && !/Chrome\//.test(navigator.userAgent);
 
 self.addEventListener("install", (event) => event.waitUntil(copyFiles()));
 
@@ -27,7 +32,7 @@ self.addEventListener("fetch", (event) => {
   const { origin, pathname, search } = new URL(url);
   if (method !== "GET" || origin !== self.location.origin) return;
   if (mode === "navigate" && pathname === "/" && search === "") {
-    event.respondWith(open(event.request));
+    event.respondWith(load(event.request));
   } else if (search === COPY && FILES.includes(pathname)) {
     event.respondWith(copyOf(pathname + COPY).then((copy) => copy ?? Response.error()));
   }
@@ -38,10 +43,13 @@ self.addEventListener("push", (event) => event.waitUntil(notify(event.data)));
 
 self.addEventListener("notificationclick", (event) => {
   event.notification.close();
-  event.waitUntil(show(event.notification.data));
+  event.waitUntil(open(placeIn(Object(event.notification.data).target)));
 });
 
-/** Always shows something. Otherwise the browser shows a text of its own, and may end the subscription. */
+/**
+ * Shows something for every message, or the browser shows a text of its own, and may end the
+ * subscription. Only a decision is left out while the user looks at the page, which shows it itself.
+ */
 async function notify(data: PushMessageData | null) {
   let content: Record<string, unknown> = {};
   try {
@@ -49,28 +57,73 @@ async function notify(data: PushMessageData | null) {
   } catch {
     // The text below says enough.
   }
-  const { title, text, target } = content;
+  const { title, text, target, is_decision: isDecision } = content;
+  if (isDecision === true && !isApple && (await isSeen())) return;
+  const place = placeIn(target);
+  // TypeScript does not know `renotify` yet.
+  const options: NotificationOptions & { renotify: boolean } = {
+    body: typeof text === "string" ? text : "",
+    icon: "/icon-192.png",
+    badge: "/monochrome-512.png",
+    // The same thing is not listed twice, but the phone still makes itself heard.
+    tag: place,
+    renotify: true,
+    // `tidy.ts` in the page reads it.
+    data: { target: place, at: Date.now() },
+  };
   await self.registration.showNotification(
     typeof title === "string" && title ? title : "Choreographer needs a look",
-    {
-      body: typeof text === "string" ? text : "",
-      icon: "/icon-192.png",
-      badge: "/monochrome-512.png",
-      data: target,
-    },
+    options,
   );
 }
 
-/** Brings the open page to the front, or opens one at the place that the notification names. */
-async function show(target: unknown) {
-  const pages = await self.clients.matchAll({ type: "window", includeUncontrolled: true });
-  const page = pages.find((page) => page.visibilityState === "visible") ?? pages[0];
+const findPages = () => self.clients.matchAll({ type: "window", includeUncontrolled: true });
+
+async function isSeen(): Promise<boolean> {
+  return (await findPages()).some((page) => page.visibilityState === "visible");
+}
+
+/** The page with this ID if it is still there, or the one that the user has used last. */
+async function findPage(id?: string): Promise<WindowClient | undefined> {
+  const pages = await findPages();
+  return pages.find((page) => page.id === id)
+    ?? pages.find((page) => page.focused)
+    ?? pages.find((page) => page.visibilityState === "visible")
+    ?? pages[0];
+}
+
+/** Leads the open page to this place, or opens one there. */
+async function open(place: string) {
+  const page = await findPage();
   try {
-    if (page) return void (await page.focus());
+    if (page) {
+      await page.focus();
+      return await lead(page.id, place);
+    }
   } catch {
     // Some browsers do not allow it. Then another one is better than nothing.
   }
-  await self.clients.openWindow(placeIn(target));
+  await self.clients.openWindow(place);
+}
+
+/**
+ * Tells the page until it has heard it, because it can just be loading itself again. It is then
+ * another one for the browser. A page that sleeps hears it when it wakes up.
+ */
+async function lead(page: string, target: string) {
+  const tap = { type: "tap", id: crypto.randomUUID(), target };
+  for (let count = 0; count < TRIES; count += 1) {
+    if (await hears(await findPage(page), tap)) return;
+  }
+}
+
+function hears(page: WindowClient | undefined, message: unknown): Promise<boolean> {
+  return new Promise((resolve) => {
+    const { port1, port2 } = new MessageChannel();
+    port1.onmessage = () => resolve(true);
+    setTimeout(() => resolve(false), ANSWER);
+    page?.postMessage(message, [port2]);
+  });
 }
 
 /** Only a place in our page, and never another address. */
@@ -104,7 +157,7 @@ async function copyOf(path: string): Promise<Response | undefined> {
   return (await caches.open(NAME)).match(path);
 }
 
-async function open(request: Request): Promise<Response> {
+async function load(request: Request): Promise<Response> {
   const answer = await ask(request);
   if (answer && !NOT_REACHED.includes(answer.status)) return answer;
   return (await copyOf("/")) ?? answer ?? Response.error();

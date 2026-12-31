@@ -3,7 +3,7 @@
 // leaves it. A new kind of sheet needs a field in `Route` here, and its place in `project.tsx`.
 
 import { useEffect, useState } from "preact/hooks";
-import { addressOf, entriesOf, keyIn, wayTo } from "./history";
+import { addressOf, entriesOf, routeOf, wayTo } from "./history";
 import { hold } from "./latest";
 import type { AssignmentId, ImageId, ProjectId, ProposalId, QuestionId, TaskId } from "./types";
 
@@ -43,38 +43,7 @@ export { addressOf };
 
 const CHANGED = "route-changed";
 
-function current(): Route {
-  const parts = new URLSearchParams(location.hash.slice(1));
-  const number = (name: string) => {
-    const text = parts.get(name) ?? "";
-    return /^\d{1,15}$/.test(text) ? Number(text) : undefined;
-  };
-  const project = number("project");
-  if (project === undefined) return {};
-  const view = parts.has("board") ? "board" : parts.has("graph") ? "graph" : undefined;
-  const place: Route = parts.has("planner") ? { project, isPlanner: true, view } : { project, view };
-  const image = number("image");
-  if (image !== undefined) return { ...place, image };
-  const unsent = keyIn(parts.get("unsent"));
-  if (unsent !== undefined) return { ...place, unsent };
-  if (parts.has("usage")) return { ...place, usage: true };
-  const work = number("work");
-  const proposal = number("proposal");
-  if (proposal !== undefined) return { ...place, proposal };
-  const review = number("review");
-  if (review !== undefined) return { ...place, review };
-  const failure = number("failure");
-  if (failure !== undefined) return { ...place, failure };
-  const task = number("task");
-  if (task !== undefined) return { ...place, task };
-  const version = number("approach");
-  if (version !== undefined && work !== undefined) return { ...place, approach: { work, version } };
-  const id = number("question");
-  if (id === undefined) return place;
-  // Otherwise a damaged address could lead to a question of somebody else.
-  if (parts.has("work") && work === undefined) return place;
-  return { ...place, question: { work: work ?? null, id } };
-}
+const current = () => routeOf(location.hash.slice(1));
 
 /** Whether the page was just loaded, or the browser has moved it with the back gesture. */
 let isInPlace = true;
@@ -83,6 +52,8 @@ let isGoingBack = false;
 let hasGoneBack = () => {};
 /** The place to go to after that, if the user has changed it again meanwhile. */
 let next: Route | undefined;
+/** Whether the page hears where the browser goes. Before that, it goes nowhere. */
+let isListening = false;
 
 /** Whether the last change of the route is shown with a movement. */
 export function mayMove(): boolean {
@@ -111,18 +82,25 @@ export function useRoute(): Route {
       isGoingBack = false;
       hasGoneBack();
       setRoute(current());
-      const after = next;
-      next = undefined;
-      if (after) goBeside(after);
+      goToNext();
     };
     addEventListener("popstate", update);
     addEventListener(CHANGED, update);
+    isListening = true;
+    goToNext();
     return () => {
+      isListening = false;
       removeEventListener("popstate", update);
       removeEventListener(CHANGED, update);
     };
   }, []);
   return route;
+}
+
+function goToNext() {
+  const after = next;
+  next = undefined;
+  if (after) goBeside(after);
 }
 
 /** Goes to something below what is shown now. */
@@ -158,7 +136,7 @@ export function goUpTo(route: Route) {
  * stays in the history, and nothing else, so it does not grow. See `entriesOf`.
  */
 export function goBeside(route: Route) {
-  if (isGoingBack) {
+  if (isGoingBack || !isListening) {
     next = route;
     return;
   }

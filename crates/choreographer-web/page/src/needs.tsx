@@ -1,5 +1,6 @@
 import { useEffect, useRef } from "preact/hooks";
 import type { Card } from "./decided";
+import { sheetOf } from "./history";
 import { SIGNS, TickIcon } from "./icons";
 import { PageLink } from "./links";
 import * as styles from "./needs.module.css";
@@ -60,22 +61,4 @@ function NeedCard({ card, to }: { card: Card; to: Route | undefined }) {
         : <div class={name} role={isDecided ? "status" : undefined}>{content}</div>}
     </li>
   );
-}
-
-/** Where the user decides about this. Nothing if the page cannot do that yet. */
-export function sheetOf(project: ProjectId, { about }: Need): Route | undefined {
-  switch (about?.type) {
-    case "question":
-      return { project, question: { work: about.work, id: about.id } };
-    case "proposal":
-      return { project, proposal: about.id };
-    case "approach":
-      return { project, approach: { work: about.id, version: about.version } };
-    case "review":
-      return { project, review: about.id };
-    case "work":
-      return { project, failure: about.id };
-    default:
-      return undefined;
-  }
 }

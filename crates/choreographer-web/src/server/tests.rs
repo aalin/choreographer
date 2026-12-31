@@ -42,7 +42,7 @@ fn start() -> Server {
         guard: Guard::new(port, Some(tailscale)),
         memory,
         pairing: Mutex::default(),
-        open: OpenProjects::default(),
+        open: OpenProjects::new(crate::news::follow(push.clone())),
         themes: Mutex::new(themes),
         uploads,
         push,

@@ -62,6 +62,11 @@ class Waiting extends Store {
     this.lose();
   }
 
+  /** Nothing if it may be old. A project that is not open is missing. */
+  get known(): Counts | undefined {
+    return this.isCurrent ? this.counts : undefined;
+  }
+
   in(project: ProjectId): number {
     return this.counts.get(project) ?? 0;
   }

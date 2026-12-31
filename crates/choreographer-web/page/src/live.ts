@@ -6,6 +6,7 @@ import { NotPaired, request, send } from "./api";
 import { Conversation } from "./conversation";
 import { keep, known } from "./known";
 import { colors } from "./theme";
+import { tidy } from "./tidy";
 import { waiting } from "./waiting";
 import type {
   LimitWindow,
@@ -150,7 +151,10 @@ function connect(
           if (isOver) return;
           onConnection("connected");
           wait = 1_000;
-          await read(response, (message) => !isOver && onMessage(message), () => (heard = Date.now()));
+          await read(response, (message) => !isOver && onMessage(message), () => {
+            heard = Date.now();
+            tidy.hear();
+          });
           if (!isOver) onConnection("lost");
         }
       } catch (error) {

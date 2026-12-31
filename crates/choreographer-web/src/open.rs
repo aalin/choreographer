@@ -5,7 +5,8 @@ use crate::chat::{self, Chat};
 use crate::daemon;
 use crate::details;
 use crate::graph;
-use crate::messages::{Arrangement, TaskDetails, ToPage, Waiting};
+use crate::messages::{Arrangement, Need, TaskDetails, ToPage, Waiting};
+use crate::news::Heard;
 use crate::overview::{Kept, Shown};
 use crate::theme::Settings;
 use choreographer_client::{Client, Paths};
@@ -17,6 +18,7 @@ use choreographer_core::protocol::{Command, Event, Reply, ServerMessage};
 use std::borrow::Cow;
 use std::collections::BTreeMap;
 use std::convert::Infallible;
+use std::sync::mpsc::Sender;
 use std::sync::{Arc, Condvar, Mutex};
 use std::thread;
 use std::time::{Duration, Instant};
@@ -25,9 +27,14 @@ use std::time::{Duration, Instant};
 /// Neither sends an event.
 const LOOK_AGAIN: Duration = Duration::from_secs(1);
 
+type OnNeeds = dyn Fn(&[Need]) + Send + Sync;
+
 /// One entry, and so one connection to the daemon, for each project, until the program ends.
-#[derive(Default)]
-pub struct OpenProjects(Mutex<BTreeMap<ProjectId, Arc<OpenProject>>>);
+pub struct OpenProjects {
+    all: Mutex<BTreeMap<ProjectId, Arc<OpenProject>>>,
+    /// Hears what waits in each of them, for the notifications.
+    news: Sender<Heard>,
+}
 
 /// What the pages of a project show now.
 pub struct OpenProject {
@@ -36,6 +43,8 @@ pub struct OpenProject {
     /// What `now` was made from, for what a page reads on request. Nothing if the project is not
     /// open.
     kept: Mutex<Option<Kept>>,
+    /// Gets what NEEDS YOU has when that changes, but nothing while the project is not open.
+    on_needs: Box<OnNeeds>,
 }
 
 /// The conversation is on its own, because it changes much more often than the rest. A copy costs
@@ -94,15 +103,30 @@ impl Now {
 }
 
 impl OpenProjects {
+    pub fn new(news: Sender<Heard>) -> Self {
+        let all = Mutex::default();
+        Self { all, news }
+    }
+
     /// Opens a project and keeps it open. While it is stopped, this only waits until somebody
     /// starts it.
     pub fn keep(&self, project: Project, paths: &Paths, tell: fn(&str)) {
         let id = project.id;
-        self.0.lock().unwrap().entry(id).or_insert_with(|| {
+        self.all.lock().unwrap().entry(id).or_insert_with(|| {
+            let (news, name) = (self.news.clone(), name_of(&project));
+            let on_needs = move |needs: &[Need]| {
+                // It only fails when the program ends.
+                let _ = news.send(Heard {
+                    project: id,
+                    name: name.clone(),
+                    needs: needs.to_vec(),
+                });
+            };
             let open = Arc::new(OpenProject {
                 now: Mutex::new(not_open(project)),
                 changed: Condvar::new(),
                 kept: Mutex::default(),
+                on_needs: Box::new(on_needs),
             });
             let (kept, paths) = (open.clone(), paths.clone());
             thread::spawn(move || kept.keep(id, &paths, tell));
@@ -111,13 +135,13 @@ impl OpenProjects {
     }
 
     pub fn get(&self, id: ProjectId) -> Option<Arc<OpenProject>> {
-        self.0.lock().unwrap().get(&id).cloned()
+        self.all.lock().unwrap().get(&id).cloned()
     }
 
     /// How many decisions wait in each project, as [`ToPage::Waiting`].
     pub fn waiting(&self) -> ToPage {
         // A copy, so that only one lock is held at a time.
-        let all = self.0.lock().unwrap().clone();
+        let all = self.all.lock().unwrap().clone();
         let known = all
             .into_iter()
             .filter_map(|(project, open)| Some((project, open.waiting()?)));
@@ -192,7 +216,14 @@ impl OpenProject {
     }
 
     fn show(&self, now: Now) {
-        *self.now.lock().unwrap() = now;
+        {
+            let mut before = self.now.lock().unwrap();
+            let needs = now.shown.needs();
+            if let Some(needs) = needs.filter(|needs| before.shown.needs() != Some(*needs)) {
+                (self.on_needs)(needs);
+            }
+            *before = now;
+        }
         self.changed.notify_all();
     }
 
@@ -313,6 +344,13 @@ fn may_open(state: ProjectState) -> bool {
     state != ProjectState::Stopped
 }
 
+/// What the page calls it, see `nameOf` in `status.ts`.
+fn name_of(project: &Project) -> String {
+    let path = &project.path;
+    let name = path.file_name().unwrap_or(path.as_os_str());
+    name.to_string_lossy().into_owned()
+}
+
 /// What the page shows of a project that is not open.
 fn not_open(project: Project) -> Now {
     let project = Box::new(project);
@@ -363,7 +401,7 @@ mod tests {
             let project = Box::new(project);
             Now::from(ToPage::Project { project, overview })
         };
-        let all = OpenProjects::default();
+        let all = OpenProjects::new(std::sync::mpsc::channel().0);
         for (id, now) in [
             (1, shown(project(1, "active"), 2)),
             (2, shown(project(2, "idle"), 0)),
@@ -375,8 +413,12 @@ mod tests {
                 now: Mutex::new(now),
                 changed: Condvar::new(),
                 kept: Mutex::default(),
+                on_needs: Box::new(|_| {}),
             };
-            all.0.lock().unwrap().insert(ProjectId(id), Arc::new(open));
+            all.all
+                .lock()
+                .unwrap()
+                .insert(ProjectId(id), Arc::new(open));
         }
         let (project, count) = (ProjectId(1), 2);
         let expected = ToPage::Waiting {
@@ -415,6 +457,7 @@ mod tests {
             now: Mutex::new(before.clone()),
             changed: Condvar::new(),
             kept: Mutex::default(),
+            on_needs: Box::new(|_| {}),
         };
         let text = " two".into();
         assert!(chat.apply(&Event::PlannerText { from: 3, text }));

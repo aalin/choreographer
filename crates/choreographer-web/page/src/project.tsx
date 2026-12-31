@@ -24,6 +24,7 @@ import { useSheet } from "./sheet";
 import * as states from "./states.module.css";
 import { COLORS, isEmpty, nameOf, STATES, stateOf, status } from "./status";
 import { showStop, showTask } from "./stops";
+import { tidy } from "./tidy";
 import { Tray } from "./tray";
 import type { Project, ProjectId, TaskId } from "./types";
 import { ImageViewer, UnsentViewer } from "./viewer";
@@ -57,6 +58,11 @@ export function ProjectPage({ id, isOpen, isShown, route, onCount, onPlanning, o
   const [cards, decide] = useDecided(overview?.needs ?? []);
   const count = isRunning && overview ? cards.filter(({ result }) => !result).length : undefined;
   useEffect(() => onCount(count === undefined ? undefined : { number: count, isCurrent }), [count, isCurrent]);
+  const newest = isCurrent && isRunning ? overview?.needs : undefined;
+  useEffect(() => {
+    tidy.show(id, newest);
+    return () => tidy.show(id, undefined);
+  }, [newest]);
   const page = useRef<HTMLElement>(null);
   const title = useRef<HTMLElement>(null);
   const map = useRef<HTMLDivElement>(null);

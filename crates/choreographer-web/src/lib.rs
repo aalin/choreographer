@@ -11,6 +11,7 @@ mod images;
 mod map;
 mod markdown;
 mod messages;
+mod news;
 mod open;
 mod overview;
 mod push;
@@ -119,15 +120,16 @@ pub fn run(paths: &Paths, options: Options) -> Result<()> {
     let errors = Style::for_stderr();
     introduce(style, port, tailscale.as_ref(), serve.is_some());
 
+    let push = Arc::new(Push::new(paths));
     let site = Arc::new(Site {
         paths: paths.clone(),
         guard: Guard::new(port, tailscale),
         memory,
         pairing: Mutex::new(Pairing::default()),
-        open: OpenProjects::default(),
+        open: OpenProjects::new(news::follow(push.clone())),
         themes: Mutex::new(OwnThemes::new(paths.themes())),
         uploads: Uploads::new(paths),
-        push: Arc::new(Push::new(paths)),
+        push,
         tell: |text| println!("{text}"),
     });
     if remembered.count() == 0 {

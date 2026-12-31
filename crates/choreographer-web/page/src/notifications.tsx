@@ -66,7 +66,12 @@ export function NotificationSwitch({ isConnected }: { isConnected: boolean }) {
           "The push service accepted the test. If nothing arrives, look at the notification settings of your phone and browser.",
         ];
       default:
-        return [COLORS.quiet, isOn ? "On for this device." : "Get a notification on this device. For now, only tests."];
+        return [
+          COLORS.quiet,
+          isOn
+            ? "On for this device. Only projects that you opened since `choreographer web` was started send any."
+            : "Get a notification on this device when something needs you. Only projects that you opened since `choreographer web` was started send any.",
+        ];
     }
   }
 }

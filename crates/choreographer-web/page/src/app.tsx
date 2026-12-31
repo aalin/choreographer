@@ -12,7 +12,9 @@ import { cardOf, Projects } from "./projects";
 import { push, watchPermission } from "./push";
 import { type Route, useRoute, type ViewName } from "./route";
 import { useStore } from "./store";
+import { followTaps } from "./tap";
 import { colors } from "./theme";
+import { tidy } from "./tidy";
 import { reactToTouches } from "./touched";
 import { Unreached } from "./unreached";
 import type { Project, ProjectId } from "./types";
@@ -106,7 +108,9 @@ reactToTouches();
 // Before anything is drawn. The copy only knows the global theme.
 colors.arrive(null);
 render(isCopy ? <Unreached /> : <App />, document.body);
+followTaps();
 if (!isCopy) {
+  tidy.watch();
   watchUser();
   startWorker();
   watchPermission();

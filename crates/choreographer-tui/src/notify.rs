@@ -6,12 +6,13 @@
 use crate::app::{App, Kind};
 use crate::mouse::Target;
 use choreographer_core::needs::{self, Note};
+use choreographer_core::text::printable;
 use std::path::Path;
 use std::time::{Duration, Instant};
 
 /// What starts to wait within this time becomes one notification.
 const TOGETHER: Duration = Duration::from_secs(2);
-/// How many characters of a title are shown.
+/// How many characters of a title are shown. They come from agents, and must not fill the screen.
 const LENGTH: usize = 80;
 
 /// How a terminal is told. No other program is needed, so this also works over SSH.
@@ -92,7 +93,7 @@ fn waiting(app: &App) -> Vec<Waiting> {
         };
         Waiting {
             subject: Subject::Decision(decision.kind, decision.target),
-            text: format!("{kind}: {}", printable(&decision.title)),
+            text: format!("{kind}: {}", printable(&decision.title, LENGTH)),
         }
     });
     let mut all: Vec<_> = decisions.collect();
@@ -100,11 +101,11 @@ fn waiting(app: &App) -> Vec<Waiting> {
     all.extend(notes.map(|note| match note {
         Note::Problem(problem) => Waiting {
             subject: Subject::Problem,
-            text: format!("Problem: {}", printable(problem)),
+            text: format!("Problem: {}", printable(problem, LENGTH)),
         },
         Note::Mistake(mistake) => Waiting {
             subject: Subject::Mistake,
-            text: format!("Settings: {}", printable(mistake)),
+            text: format!("Settings: {}", printable(mistake, LENGTH)),
         },
         Note::Commands => Waiting {
             subject: Subject::Commands,
@@ -112,20 +113,6 @@ fn waiting(app: &App) -> Vec<Waiting> {
         },
     }));
     all
-}
-
-/// Titles come from agents. They must neither control the terminal nor fill the screen.
-fn printable(text: &str) -> String {
-    // These change the direction of the text around them.
-    let turns = |c: char| matches!(c, '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}');
-    let is_removed = |c: char| c.is_control() || turns(c);
-    let text = text.replace(is_removed, " ");
-    let words: Vec<_> = text.split_whitespace().collect();
-    let text = words.join(" ");
-    match text.char_indices().nth(LENGTH) {
-        None => text,
-        Some(_) => text.chars().take(LENGTH - 1).chain(['\u{2026}']).collect(),
-    }
 }
 
 /// One text for everything in the list, which must not be empty.
@@ -157,7 +144,7 @@ impl Notifier {
         Self {
             terminal: Terminal::detect(variable),
             enabled,
-            project: printable(&name.to_string_lossy()),
+            project: printable(&name.to_string_lossy(), LENGTH),
             is_focused: None,
             known: Vec::new(),
             unsaid: Vec::new(),
@@ -556,12 +543,6 @@ mod tests {
     #[test]
     fn titles_cannot_control_the_terminal() {
         let evil = "a\x1b]0;x\x07b\x1b\\c\u{9c}d\u{9d}e\r\nf\tg\u{202e}h\x7f";
-        assert_eq!(printable(evil), "a ]0;x b \\c d e f g h");
-        let long = printable(&"\u{e4}".repeat(500));
-        assert_eq!(long.chars().count(), LENGTH);
-        assert!(long.ends_with('\u{2026}'));
-        assert_eq!(printable(&"x".repeat(LENGTH)), "x".repeat(LENGTH));
-
         let mut tui = quiet();
         let mut work = assignment(1, InReview);
         work.title = evil.into();

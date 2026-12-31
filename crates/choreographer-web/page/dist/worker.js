@@ -6,13 +6,16 @@
   var FILES = ["/app.js", "/app.css"];
   var PATIENCE = 6e3;
   var NOT_REACHED = [502, 504];
+  var ANSWER = 1e3;
+  var TRIES = 10;
+  var isApple = /AppleWebKit/.test(navigator.userAgent) && !/Chrome\//.test(navigator.userAgent);
   self.addEventListener("install", (event) => event.waitUntil(copyFiles()));
   self.addEventListener("fetch", (event) => {
     const { method, mode, url } = event.request;
     const { origin, pathname, search } = new URL(url);
     if (method !== "GET" || origin !== self.location.origin) return;
     if (mode === "navigate" && pathname === "/" && search === "") {
-      event.respondWith(open(event.request));
+      event.respondWith(load(event.request));
     } else if (search === COPY && FILES.includes(pathname)) {
       event.respondWith(copyOf(pathname + COPY).then((copy) => copy ?? Response.error()));
     }
@@ -20,7 +23,7 @@
   self.addEventListener("push", (event) => event.waitUntil(notify(event.data)));
   self.addEventListener("notificationclick", (event) => {
     event.notification.close();
-    event.waitUntil(show(event.notification.data));
+    event.waitUntil(open(placeIn(Object(event.notification.data).target)));
   });
   async function notify(data) {
     let content = {};
@@ -28,25 +31,56 @@
       content = Object(data?.json());
     } catch {
     }
-    const { title, text, target } = content;
+    const { title, text, target, is_decision: isDecision } = content;
+    if (isDecision === true && !isApple && await isSeen()) return;
+    const place = placeIn(target);
+    const options = {
+      body: typeof text === "string" ? text : "",
+      icon: "/icon-192.png",
+      badge: "/monochrome-512.png",
+      // The same thing is not listed twice, but the phone still makes itself heard.
+      tag: place,
+      renotify: true,
+      // `tidy.ts` in the page reads it.
+      data: { target: place, at: Date.now() }
+    };
     await self.registration.showNotification(
       typeof title === "string" && title ? title : "Choreographer needs a look",
-      {
-        body: typeof text === "string" ? text : "",
-        icon: "/icon-192.png",
-        badge: "/monochrome-512.png",
-        data: target
-      }
+      options
     );
   }
-  async function show(target) {
-    const pages = await self.clients.matchAll({ type: "window", includeUncontrolled: true });
-    const page = pages.find((page2) => page2.visibilityState === "visible") ?? pages[0];
+  var findPages = () => self.clients.matchAll({ type: "window", includeUncontrolled: true });
+  async function isSeen() {
+    return (await findPages()).some((page) => page.visibilityState === "visible");
+  }
+  async function findPage(id) {
+    const pages = await findPages();
+    return pages.find((page) => page.id === id) ?? pages.find((page) => page.focused) ?? pages.find((page) => page.visibilityState === "visible") ?? pages[0];
+  }
+  async function open(place) {
+    const page = await findPage();
     try {
-      if (page) return void await page.focus();
+      if (page) {
+        await page.focus();
+        return await lead(page.id, place);
+      }
     } catch {
     }
-    await self.clients.openWindow(placeIn(target));
+    await self.clients.openWindow(place);
+  }
+  async function lead(page, target) {
+    const tap = { type: "tap", id: crypto.randomUUID(), target };
+    for (let count = 0; count < TRIES; count += 1) {
+      if (await hears(await findPage(page), tap)) return;
+    }
+  }
+  function hears(page, message) {
+    return new Promise((resolve) => {
+      const { port1, port2 } = new MessageChannel();
+      port1.onmessage = () => resolve(true);
+      setTimeout(() => resolve(false), ANSWER);
+      page?.postMessage(message, [port2]);
+    });
   }
   function placeIn(target) {
     const { origin } = self.location;
@@ -74,7 +108,7 @@
   async function copyOf(path) {
     return (await caches.open(NAME)).match(path);
   }
-  async function open(request) {
+  async function load(request) {
     const answer = await ask(request);
     if (answer && !NOT_REACHED.includes(answer.status)) return answer;
     return await copyOf("/") ?? answer ?? Response.error();

@@ -50,6 +50,8 @@ pub struct Notification {
     pub text: String,
     /// What a tap opens: an address on our page, such as `/#project=3`.
     pub target: String,
+    /// Otherwise it is a test. A device that shows our page to the user leaves decisions out.
+    pub is_decision: bool,
     /// How long the push service keeps it for a device that it cannot reach.
     #[serde(skip)]
     pub lifetime: Duration,
@@ -128,8 +130,6 @@ impl Push {
     }
 
     /// Sends this to all devices that want it, and returns at once.
-    // Only tests are sent until something of the plan is.
-    #[allow(dead_code)]
     pub fn notify(self: &Arc<Self>, notification: &Notification) -> io::Result<()> {
         for subscriber in self.read()?.subscriptions {
             let (push, notification) = (self.clone(), notification.clone());
@@ -190,6 +190,7 @@ impl Push {
                 title: "Notifications work".into(),
                 text: "This is a test from Choreographer.".into(),
                 target: "/".into(),
+                is_decision: false,
                 lifetime: TEST_LIFETIME,
             },
         );
