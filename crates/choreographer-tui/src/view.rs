@@ -31,6 +31,7 @@ mod question;
 mod ready;
 mod related;
 pub mod review;
+mod seen;
 mod sentence;
 mod slide;
 mod so_far;
@@ -1280,8 +1281,12 @@ fn pane_hints(app: &App, pane: Pane, has_more: bool) -> Vec<Hint> {
             }
             hints
         }
-        Pane::Planner if app.can_start_fresh() => vec![("N", "start fresh")],
-        Pane::Tasks | Pane::Planner => Vec::new(),
+        Pane::Planner => {
+            let fresh = app.can_start_fresh().then_some(("N", "start fresh"));
+            let image = app.has_seen(pane).then_some(OPEN_IMAGE);
+            fresh.into_iter().chain(image).collect()
+        }
+        Pane::Tasks => Vec::new(),
     });
     if has_more && pane == Pane::Tasks {
         hints.push(("\u{2191}\u{2193}", "more"));
@@ -1290,6 +1295,9 @@ fn pane_hints(app: &App, pane: Pane, has_more: bool) -> Vec<Hint> {
     }
     hints
 }
+
+/// Works in the pane with the focus.
+const OPEN_IMAGE: Hint = ("I", "open image");
 
 fn details_hints(app: &App) -> Vec<Hint> {
     if app.model_list.is_some() {
@@ -1352,6 +1360,13 @@ fn details_hints(app: &App) -> Vec<Hint> {
             false => ("e", "open all"),
         });
     }
+    if app.view() == View::Review && app.seen.can_fold.get() {
+        hints.push(match app.seen.shows_all {
+            true => ("e", "fewer images"),
+            false => ("e", "all images"),
+        });
+    }
+    hints.extend(app.has_seen(Pane::Details).then_some(OPEN_IMAGE));
     if app.has_related() {
         hints.push(("[ or ]", "to linked task"));
     }

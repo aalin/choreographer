@@ -424,6 +424,8 @@ fn run_in(paths: &Paths, client: Client, mut app: App, notifier: &mut Notifier) 
                 notifier.enable(app.notifications);
                 if let Some(project) = app.project.as_ref().filter(|_| has_opened) {
                     app.previews.open(images::directory(paths, project.id));
+                    let seen = images::seen_directory(paths, project.id);
+                    app.previews.open_seen(seen);
                 }
                 if has_opened {
                     notifier.opened(&app);
@@ -473,6 +475,10 @@ fn run_in(paths: &Paths, client: Client, mut app: App, notifier: &mut Notifier) 
                     let steers = matches!(command, Command::MessageWorker { .. });
                     let reads_usage = matches!(command, Command::ReadUsage { .. });
                     let reads_context = matches!(command, Command::ReadContext { .. });
+                    let lists_seen = match &command {
+                        Command::ListSeen { of, .. } => Some(*of),
+                        _ => None,
+                    };
                     // A failure here also ends the listening thread, which reports it.
                     let sent = sender.as_mut().and_then(|sender| sender.send(command).ok());
                     if opens {
@@ -492,6 +498,9 @@ fn run_in(paths: &Paths, client: Client, mut app: App, notifier: &mut Notifier) 
                     }
                     if steers {
                         app.message_requested(sent);
+                    }
+                    if let Some(of) = lists_seen {
+                        app.seen.requested(sent, of);
                     }
                     if reads_usage {
                         app.spent.requested(sent);

@@ -291,6 +291,12 @@ const KEYS: [(&str, &[(&str, &str)]); 14] = [
                  task such as #85, an image, or a button that copies code. enter opens it, and esc \
                  leaves",
             ),
+            (
+                "I",
+                "open the next image that is visible in the pane with the focus, in your default \
+                 program. Agents open some while they work: the output, the conversation and the \
+                 review show them, and a click opens one, too",
+            ),
             ("m", "write to the planner"),
             ("n", "add a task yourself, without the planner"),
             (
@@ -763,6 +769,11 @@ const KEYS: [(&str, &[(&str, &str)]); 14] = [
                 "list the changed files, with the functions and types that were added (+), \
                  changed (~) or removed (-) in Rust, Ruby, Python, JavaScript and TypeScript. \
                  enter or a click jumps there, and esc goes back",
+            ),
+            (
+                "Images",
+                "what the workers and reviewers of this work opened, such as screenshots, the \
+                 newest first. e shows all of them, or only the first row again, and I opens one",
             ),
             ("c", "comment on the line"),
             (

@@ -32,7 +32,7 @@ All are in `crates/`.
 - **View in the middle pane:** `View` with `View::name`, `App::views` and `App::show_view` in `app.rs`, then `draw_details` in `view/details.rs`. `View::SoFar` shows all places.
 - **Other parts:** `view/status.rs`, `view/plan.rs` (with `app/finished.rs`), `view/chat.rs` (conversations, state in `app/conversation.rs`), `view/ideas.rs`, `view/board.rs`, `view/usage.rs` (tokens), `view/graph.rs` (picture: `view/picture.rs`, `picture/`), `view/review.rs`, `view/opening.rs`, `view/output.rs`, `view/find.rs` (search). Their state is in similar modules, or in `app/`.
 - **Colors of states:** `view/state.rs`. **Text boxes:** `Purpose` in `form.rs`, `App::submit`, `own_editor.rs`.
-- **Colors:** `theme.rs`, `theme/`. Themes: client's `themes/`, `app/themes.rs`, `view/themes.rs`. **Help:** `view/help/`, `app/help.rs`. **Movement:** `animation.rs`, with `slide.rs` (panes), `glide.rs` (cards of the board), `appearing.rs` (messages), `bars.rs`, `signs.rs` (running agents) and `pulse.rs`. **Markdown:** `markdown.rs`. **Image previews:** `previews.rs` and `graphics.rs`. **Wheel:** `wheel.rs`.
+- **Colors:** `theme.rs`, `theme/`. Themes: client's `themes/`, `app/themes.rs`, `view/themes.rs`. **Help:** `view/help/`, `app/help.rs`. **Movement:** `animation.rs`, with `slide.rs` (panes), `glide.rs` (cards of the board), `appearing.rs` (messages), `bars.rs`, `signs.rs` (running agents) and `pulse.rs`. **Markdown:** `markdown.rs`. **Image previews:** `previews.rs`, `graphics.rs`. Agents: `seen.rs`. **Wheel:** `wheel.rs`.
 - **From the daemon:** `App::event` for events, `App::response` for replies.
 
 ### Web page (`crates/choreographer-web`)

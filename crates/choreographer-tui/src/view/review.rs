@@ -1,6 +1,7 @@
 //! Finished work, and the user's comments on it.
 
 use super::code::mark;
+use super::seen::Section;
 use super::{
     UNSENT, cut, draw_recorded, draw_scrollbar, from_edge, steer, style, wrap, wrap_lines,
 };
@@ -94,7 +95,8 @@ fn hidden_lines(
     let comments = comments.into_iter().flatten().map(String::len);
     let length = reviewing.rows[index].text.len() + comments.sum::<usize>();
     let is_formatted = matches!(reviewing.rows[index].kind, Kind::Summary | Kind::Told);
-    if height == 0 || length + 4 < height && !is_formatted {
+    let has_images = reviewing.below_images == Some(index);
+    if height == 0 || length + 4 < height && !is_formatted && !has_images {
         return None;
     }
     let lines = row_with_comment(app, reviewing, drafts, index, width);
@@ -156,6 +158,9 @@ pub fn draw_changes(
     inner: Rect,
 ) {
     let (width, height) = (inner.width as usize, inner.height as usize);
+    // The images need to know it.
+    reviewing.width.set(width);
+    reviewing.height.set(height);
     // Only what can be visible is wrapped, because a diff can be very long.
     let cursor = reviewing.cursor;
     let row_with_comment = |index| row_with_comment(app, reviewing, drafts, index, width);
@@ -168,8 +173,6 @@ pub fn draw_changes(
     let inside = high.get(&cursor).copied().unwrap_or(0);
     let inside = inside.min(reviewing.inside.get());
     reviewing.inside.set(inside);
-    reviewing.width.set(width);
-    reviewing.height.set(height);
     if reviewing.holds.take() {
         let mut above = 0;
         let fits = |index: &usize| {
@@ -250,6 +253,13 @@ pub fn draw_changes(
     });
     let lines: Vec<_> = lines.collect();
     draw_recorded(frame, app, Region::Details, &lines, first, wide);
+    app.seen.can_fold.set(false);
+    let is_start = |(key, _): &(_, _)| Some(*key) == reviewing.below_images.map(|i| (i as i64, 0));
+    if let Some(start) = lines.iter().position(is_start)
+        && let Some(images) = Section::new(app, reviewing, width)
+    {
+        images.place(app, start, &(first..first + height), inner);
+    }
     // A line that goes on beyond an edge says so there.
     let goes_on = |line: usize| {
         let pair = lines.get(line.wrapping_sub(1)).zip(lines.get(line));
@@ -334,6 +344,11 @@ fn row_with_comment(
     if let Some(draft) = drafts.get(&index) {
         let draft = format!("{UNSENT} Not finished: {draft}");
         add(&draft, Style::new().fg(theme::NEEDS_YOU).bg(theme::RAISED));
+    }
+    if reviewing.below_images == Some(index)
+        && let Some(images) = Section::new(app, reviewing, width)
+    {
+        lines.splice(0..0, images.lines(app));
     }
     lines
 }

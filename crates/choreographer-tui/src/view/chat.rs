@@ -6,6 +6,7 @@
 
 use super::choice::option_lines;
 use super::output::status_line;
+use super::seen::Strip;
 use super::{
     cut, draw_message, draw_rows, draw_text, form_height, from_edge, mark, message_form, preview,
     sentence, style, wrap,
@@ -16,6 +17,7 @@ use crate::app::sent::Sent;
 use crate::app::{App, WRITING};
 use crate::mouse::Target;
 use crate::panes::Columns;
+use crate::previews::LARGEST_SEEN;
 use crate::selection::{Region, decoration, left_out};
 use crate::theme::{self, Color};
 use choreographer_core::doing::doing;
@@ -58,6 +60,8 @@ struct Entry<'a> {
     starts_group: bool,
     /// The lines of its text.
     text: usize,
+    /// What the planner opened after it.
+    seen: Option<Strip>,
 }
 
 #[derive(Clone, Copy)]
@@ -92,7 +96,16 @@ impl Entry<'_> {
     }
 
     fn height(&self) -> usize {
-        self.head() + self.text + self.foot()
+        self.head() + self.text + self.below()
+    }
+
+    fn images(&self) -> usize {
+        self.seen.as_ref().map_or(0, Strip::height)
+    }
+
+    /// Everything below its text.
+    fn below(&self) -> usize {
+        self.foot() + self.images()
     }
 }
 
@@ -212,6 +225,9 @@ pub fn draw_talk(frame: &mut Frame<'_>, app: &App, area: Rect) -> Option<&'stati
         let lines = start..start + entry.height();
         start = lines.end;
         place_images(app, entry, &lines, room(width), &visible);
+        if let Some(seen) = &entry.seen {
+            seen.place(app, lines.end - seen.height(), &visible);
+        }
         if lines.start >= visible.end {
             continue;
         }
@@ -285,7 +301,7 @@ fn entries<'a>(
     let room = room(width);
     let mut entries: Vec<Entry<'a>> = Vec::new();
     let mut last_day = None;
-    let mut add = |id, speaker, at, body, text| {
+    let mut add = |id, speaker, at, body, text, seen| {
         let day = zoned(app, at).date();
         let starts_day = last_day.replace(day) != Some(day);
         let last = entries.last();
@@ -298,6 +314,7 @@ fn entries<'a>(
             starts_day,
             starts_group: speaker != Speaker::Event && (starts_day || !goes_on),
             text,
+            seen,
         });
     };
     for (index, message) in app.talk().messages.iter().enumerate() {
@@ -310,15 +327,17 @@ fn entries<'a>(
         };
         let text = text + usize::from(message.is_unfinished);
         let body = Body::Message(index);
-        add(message.id, message.speaker, message.at, body, text);
+        let seen = opened_after(app, index, width);
+        add(message.id, message.speaker, message.at, body, text, seen);
     }
     for sent in &app.talk().sent {
         let text = said(app, &sent.text, sent_lines(sent, room), room).len();
-        add(sent.id, Speaker::User, sent.at, Body::Sent(sent), text);
+        let body = Body::Sent(sent);
+        add(sent.id, Speaker::User, sent.at, body, text, None);
     }
     if !writing.is_empty() {
         let (body, now) = (Body::Writing(writing), (app.clock)());
-        add(WRITING, Speaker::Planner, now, body, writing.len());
+        add(WRITING, Speaker::Planner, now, body, writing.len(), None);
     }
     if !status.is_empty() {
         entries.push(Entry {
@@ -329,9 +348,26 @@ fn entries<'a>(
             starts_day: false,
             starts_group: false,
             text: status.len(),
+            seen: None,
         });
     }
     entries
+}
+
+/// The images that the planner opened after this message and before the next one.
+fn opened_after(app: &App, index: usize, width: usize) -> Option<Strip> {
+    let messages = &app.talk().messages;
+    let id = messages[index].id;
+    // Nobody knows where they belong if the messages around them are left out.
+    if app.ideas.is_open() || app.talk().gap == Some(id) {
+        return None;
+    }
+    let next = messages.get(index + 1).map(|next| next.id);
+    let files = app.seen.after(id, index == 0, next);
+    // They begin below the text of the planner.
+    let indent = MARGIN + FRAME - 1;
+    let strip = Strip::new(app, files, Some(LARGEST_SEEN), widest(width), indent);
+    (!strip.is_empty()).then_some(strip)
 }
 
 /// The text of an entry, as wide as its place allows.
@@ -392,7 +428,7 @@ fn place_images(
         return;
     }
     // They are the last lines of the text.
-    let mut end = lines.end - entry.foot() - usize::from(message.is_unfinished);
+    let mut end = lines.end - entry.below() - usize::from(message.is_unfinished);
     for image in message.images.iter().rev() {
         let start = end - preview::height(app, image, room);
         preview::place(app, image, room, &(start..end), visible);
@@ -599,9 +635,10 @@ fn entry_lines(
         }
         bubble
     });
-    let foot = bubble
+    let mut foot = bubble
         .as_ref()
         .map_or(Vec::new(), |bubble| foot_lines(app, entry, bubble, width));
+    foot.extend(entry.seen.iter().flat_map(|seen| seen.lines(app)));
     // Only these lines of the text are visible.
     let line = |line: usize| line.saturating_sub(head.len()).min(text.len());
     let shown = &text[line(visible.start)..line(visible.end)];
@@ -640,7 +677,7 @@ fn add_target(
     let (lines, left, columns, target) = match entry.body {
         Body::Message(index) if is_open(app, &app.talk().messages[index]) => {
             let bubble = Bubble::new(entry.speaker, &text_of(app, entry, width), width);
-            let lines = lines.start + entry.head()..lines.end - entry.foot();
+            let lines = lines.start + entry.head()..lines.end - entry.below();
             let question = QuestionId(entry.id);
             let idea = app.ideas.chosen_id().filter(|_| app.ideas.is_open());
             let target = idea.map_or(Target::Question(question), |idea| {

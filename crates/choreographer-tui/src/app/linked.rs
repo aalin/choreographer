@@ -50,6 +50,9 @@ impl App {
             self.next_link();
             return Some(Vec::new());
         }
+        if key.code == KeyCode::Char('I') {
+            return Some(self.open_next_image());
+        }
         let linked = self.linked.take()?;
         match key.code {
             KeyCode::Enter => {
@@ -68,6 +71,28 @@ impl App {
             KeyCode::Esc => Some(Vec::new()),
             _ => None,
         }
+    }
+
+    /// Opens the next image of the pane with the focus, and after the last one the first. It is
+    /// selected then, so that the user sees which one it is.
+    fn open_next_image(&mut self) -> Vec<Action> {
+        let links = self.markdown.links();
+        let image = |(_, mark)| Some((mark, links.image(mark)?));
+        let images: Vec<_> = self.links().into_iter().filter_map(image).collect();
+        let current = self.linked.take();
+        let current =
+            current.and_then(|linked| images.iter().position(|(mark, _)| *mark == linked.mark));
+        let next = current.map_or(0, |index| (index + 1) % images.len());
+        let Some((mark, image)) = images.into_iter().nth(next) else {
+            self.notice = Some("No image is visible in this pane".into());
+            return Vec::new();
+        };
+        let actions = self.open_image(&image);
+        self.linked = Some(Linked {
+            mark,
+            on: PressedOn::Image(image),
+        });
+        actions
     }
 
     /// Selects the next link of the pane with the focus, and after the last one the first.

@@ -240,5 +240,6 @@ impl App {
             self.chat.gap = Some(next);
         }
         self.chat.messages.splice(..0, messages);
+        self.seen.ask_planner();
     }
 }

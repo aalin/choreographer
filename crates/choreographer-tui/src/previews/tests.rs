@@ -26,7 +26,7 @@ use std::rc::Rc;
 use std::time::Instant;
 use tempfile::TempDir;
 
-const SIZE: (u16, u16) = (120, 40);
+pub const SIZE: (u16, u16) = (120, 40);
 
 fn attached(id: i64, file: &str) -> Image {
     Image {
@@ -37,7 +37,7 @@ fn attached(id: i64, file: &str) -> Image {
 }
 
 /// Writes an image of 320 to 160 pixels, which needs 30 to 8 cells.
-fn write(directory: &Path, file: &str) {
+pub fn write(directory: &Path, file: &str) {
     let format = ImageFormat::from_path(file).unwrap();
     let picture = DynamicImage::from(RgbaImage::from_pixel(320, 160, Rgba([200, 9, 9, 255])));
     let picture = match format {
@@ -74,7 +74,7 @@ fn chat(messages: Vec<ChatMessage>) -> (TempDir, App) {
 }
 
 /// Draws until every image that is near is in the terminal. Returns what was written for them.
-fn settle(app: &App) -> String {
+pub fn settle(app: &App) -> String {
     let mut written = String::new();
     loop {
         written.push_str(&app.previews.send());
@@ -92,7 +92,7 @@ fn settle(app: &App) -> String {
 }
 
 /// The first cell of every row of a preview.
-fn rows(app: &App) -> Vec<(u16, u16)> {
+pub fn rows(app: &App) -> Vec<(u16, u16)> {
     let mut found = Vec::new();
     for (y, row) in (0..).zip(cells(app, SIZE.0, SIZE.1)) {
         let mut row = row.iter();
@@ -115,7 +115,7 @@ fn others(app: &App) -> Vec<String> {
     rows.collect()
 }
 
-fn find(app: &App, text: &str) -> (u16, u16) {
+pub fn find(app: &App, text: &str) -> (u16, u16) {
     let shown = others(app);
     let place = (0..).zip(&shown).find_map(|(y, row)| {
         let start = row.find(text)?;

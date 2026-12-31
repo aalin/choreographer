@@ -61,13 +61,21 @@ pub fn name(app: &App, image: &Image, room: usize) -> Span<'static> {
     Span::styled(cut(&label(image), room), link)
 }
 
+/// Whether these lines of a text are visible, or could soon be.
+pub fn is_near(lines: &Range<usize>, visible: &Range<usize>) -> bool {
+    let around = NEAR * visible.len();
+    lines.start < visible.end + around && lines.end + around > visible.start
+}
+
 /// Says that an image is in these lines of a text, so that it is loaded if they are near to what is
 /// visible.
 pub fn place(app: &App, image: &Image, room: usize, lines: &Range<usize>, visible: &Range<usize>) {
-    let around = NEAR * visible.len();
-    let is_near = lines.start < visible.end + around && lines.end + around > visible.start;
     let source = image.into();
-    if let Some(fit) = app.previews.fit(&source, room).filter(|_| is_near) {
+    if let Some(fit) = app
+        .previews
+        .fit(&source, room)
+        .filter(|_| is_near(lines, visible))
+    {
         app.previews.is_near(&source, fit);
     }
 }

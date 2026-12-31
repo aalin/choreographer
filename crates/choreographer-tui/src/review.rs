@@ -74,6 +74,9 @@ pub struct Reviewing {
     pub new: BTreeSet<usize>,
     /// The functions and types of the changed files, when they are known.
     outline: Option<Outline>,
+    /// The row below the images that agents opened. They are no rows of their own, because they can
+    /// arrive later, when comments belong to rows already.
+    pub below_images: Option<usize>,
     /// The daemon was asked for the complete files.
     pub has_asked: bool,
 }
@@ -154,12 +157,14 @@ impl Reviewing {
             rows.extend(output.map(|line| row(Kind::Text, &format!("    {line}"))));
         }
         let diff = diff::parse(&review.diff);
+        let below_images = Some(rows.len());
         rows.push(row(Kind::Text, &diff::total(&diff)));
         rows.extend(diff.into_iter().map(Row::from));
         Self {
             summary: summary.into(),
             summary_lines,
             told,
+            below_images,
             ..Self::with_rows(review, rows)
         }
     }
@@ -190,6 +195,7 @@ impl Reviewing {
             comments: BTreeMap::new(),
             new: BTreeSet::new(),
             outline: None,
+            below_images: None,
             has_asked: false,
         }
     }

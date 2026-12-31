@@ -161,7 +161,11 @@ else
 	echo "// Changed after your review, turn $turn" >> src/orders.rs
 fi
 read_context 78600
-say "The orders are saved now. I run the tests."
+say "The orders are saved now. I look at the page and run the tests."
+. "$sessions/../work/look"
+for picture in board question icon-192 approach review; do
+	look "look-$picture" "$picture.png"
+done
 begin t1 Bash '{"command":"cargo test"}'
 result t1 '""' "$(tests_passed)"
 [ "$turn" != 1 ] || report "$steps" 2 "Orders survive a restart now. An order that does not exist is no error. Last, I run the tests." >/dev/null
@@ -175,6 +179,14 @@ tests_passed() {
 		for (test = 1; test <= 38; test++) printf "\\ntest orders::tests::order_%d_is_kept ... ok", test
 		printf "\\n\\ntest result: ok. 38 passed; 0 failed\",\"stderr\":\"\"}"
 	}'
+}
+END
+# Opens an image: the ID of the call, and the name of the file.
+cp "$root"/docs/*.png "$root/crates/choreographer-web/page/icons/icon-192.png" "$temp/work"
+cat >"$temp/work/look" <<'END'
+look() {
+	begin "$1" Read "{\"file_path\":\"/tmp/$2\"}"
+	result "$1" "[{\"type\":\"image\",\"source\":{\"type\":\"base64\",\"media_type\":\"image/png\",\"data\":\"$(base64 <"$sessions/../work/$2" | tr -d '\n')\"}}]" '{"type":"image"}'
 }
 END
 # One of each kind, before the work begins.
@@ -619,6 +631,8 @@ case $message in
 # Several messages in a row, which are a group in the conversation.
 *"How long does a refund take"*)
 	say "A refund is **task 4**. It needs the stored orders of task 2 and the receipt of task 3."
+	. "$work/look"
+	look refund board.png
 	say "After that, it is a small task." ;;
 *"a question about refunds"*) say "Go ahead." ;;
 *"task 5 "*"asks:"* | *"task 14 "*"asks:"*)

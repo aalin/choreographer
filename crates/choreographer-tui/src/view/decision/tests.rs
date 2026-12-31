@@ -13,6 +13,7 @@ use choreographer_core::assignment::{Assignment, AssignmentId, Member, Misfit, T
 use choreographer_core::graph::{Progress, TaskId};
 use choreographer_core::project::ProjectState;
 use choreographer_core::protocol::{Command, Event, Reply};
+use choreographer_core::seen::SeenIn;
 use ratatui::crossterm::event::{KeyCode, KeyModifiers, MouseEvent, MouseEventKind};
 use std::time::Duration;
 
@@ -381,12 +382,15 @@ fn changes_that_are_not_read_yet_cannot_be_approved() {
     );
     assert!(!shown.contains("a Approve"), "{shown}");
     assert!(shown.contains("x Reject"), "{shown}");
-    let read = Command::ReadReview {
-        assignment: AssignmentId(11),
+    let assignment = AssignmentId(11);
+    let list = Command::ListSeen {
+        path: "/work/demo".into(),
+        of: SeenIn::Work { assignment },
     };
+    let read = Command::ReadReview { assignment };
     assert_eq!(
         click_text(&mut app, LARGE, "enter Read them again"),
-        [Action::Send(read)]
+        [Action::Send(list), Action::Send(read)]
     );
 }
 

@@ -21,9 +21,11 @@ use std::thread;
 use std::time::Duration;
 
 /// The largest preview, in columns and rows.
-const LARGEST: (u16, u16) = (30, 8);
+pub const LARGEST: (u16, u16) = (30, 8);
 /// The largest one in the message box, where the text needs the space.
 pub const LARGEST_DRAFT: (u16, u16) = (16, 4);
+/// The largest one of an image that an agent opened, where other things matter more.
+pub const LARGEST_SEEN: (u16, u16) = (20, 5);
 /// In a pane that is narrower, there are only names.
 const NARROWEST: usize = 4;
 /// Larger images show only their name. Photos of phones have up to 48 million pixels.
@@ -40,19 +42,22 @@ const CELL: (u16, u16) = (8, 16);
 /// The name of the threads that read images. If one of them panics, the TUI goes on.
 pub const LOADER: &str = "previews";
 
-/// Whose file a preview shows. The two never share anything, also if the files have the same name.
+/// Whose file a preview shows. They never share anything, also if the files have the same name.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub enum Source {
     /// The name of a file in the directory for the images of the project. It comes from the daemon.
     Project(String),
     /// The path of an image that is not sent yet. This client has made it.
     Draft(PathBuf),
+    /// The name of a file in the directory for the images that agents opened. It also comes from
+    /// the daemon, which removes the file after some time.
+    Seen(String),
 }
 
 impl Source {
     fn largest(&self) -> (u16, u16) {
         match self {
-            Self::Project(_) => LARGEST,
+            Self::Project(_) | Self::Seen(_) => LARGEST,
             Self::Draft(_) => LARGEST_DRAFT,
         }
     }
@@ -147,6 +152,10 @@ pub struct Previews {
     is_supported: Cell<bool>,
     /// Where the images of the project are.
     directory: RefCell<Option<PathBuf>>,
+    /// Where the images that agents opened in it are.
+    seen_directory: RefCell<Option<PathBuf>>,
+    /// Whether the file of such an image was missing when it was first needed.
+    gone: RefCell<HashMap<String, bool>>,
     cell: Cell<Option<(u16, u16)>>,
     /// The sizes of the images in pixels. Nothing for those that only show their name. A file
     /// never gets another content, so this never changes.
@@ -173,6 +182,33 @@ impl Previews {
         }
     }
 
+    pub fn open_seen(&self, directory: PathBuf) {
+        let is_same = self.seen_directory.borrow().as_ref() == Some(&directory);
+        if !is_same {
+            self.seen_directory.replace(Some(directory));
+            self.sizes.borrow_mut().clear();
+            self.gone.borrow_mut().clear();
+        }
+    }
+
+    /// Whether an image that an agent opened is not kept any more.
+    pub fn is_gone(&self, file: &str) -> bool {
+        if let Some(is_gone) = self.gone.borrow().get(file) {
+            return *is_gone;
+        }
+        let is_gone = path_in(&self.seen_directory, file).is_none();
+        self.gone.borrow_mut().insert(file.into(), is_gone);
+        is_gone
+    }
+
+    /// The file of an image is not there any more.
+    pub fn is_missing(&self, source: &Source) {
+        self.sizes.borrow_mut().insert(source.clone(), None);
+        if let Source::Seen(file) = source {
+            self.gone.borrow_mut().insert(file.clone(), true);
+        }
+    }
+
     /// For the end, also after a crash.
     pub fn used(&self) -> Used {
         self.used.clone()
@@ -192,21 +228,15 @@ impl Previews {
         self.cell.get().unwrap_or(CELL)
     }
 
-    /// The path of an image. Nothing if it is not a file in the directory for images, whatever its
-    /// name says.
+    /// The path of an image of the project.
     pub fn path(&self, file: &str) -> Option<PathBuf> {
-        let mut parts = Path::new(file).components();
-        let (Some(Component::Normal(name)), None) = (parts.next(), parts.next()) else {
-            return None;
-        };
-        let directory = fs::canonicalize(self.directory.borrow().as_ref()?).ok()?;
-        let path = fs::canonicalize(directory.join(name)).ok()?;
-        (path.parent() == Some(&directory) && path.is_file()).then_some(path)
+        path_in(&self.directory, file)
     }
 
-    fn path_of(&self, source: &Source) -> Option<PathBuf> {
+    pub fn path_of(&self, source: &Source) -> Option<PathBuf> {
         match source {
             Source::Project(file) => self.path(file),
+            Source::Seen(file) => path_in(&self.seen_directory, file),
             Source::Draft(path) => path.is_file().then(|| path.clone()),
         }
     }
@@ -215,6 +245,11 @@ impl Previews {
     /// name. This is known before the image is loaded, so that the text does not move. Only the
     /// start of the file is read for it, and only once.
     pub fn fit(&self, source: &Source, room: usize) -> Option<Fit> {
+        self.fit_in(source, source.largest(), room)
+    }
+
+    /// The same for a preview that is at most so large.
+    pub fn fit_in(&self, source: &Source, largest: (u16, u16), room: usize) -> Option<Fit> {
         if !self.is_supported.get() {
             return None;
         }
@@ -229,7 +264,7 @@ impl Previews {
             self.sizes.borrow_mut().insert(source.clone(), size);
             size
         });
-        Fit::new(size?, self.cell(), source.largest(), room)
+        Fit::new(size?, self.cell(), largest, room)
     }
 
     pub fn start_frame(&self) {
@@ -261,7 +296,7 @@ impl Previews {
             }
             let Some(path) = self.path_of(&key.0) else {
                 // It was there when its size was read.
-                self.sizes.borrow_mut().insert(key.0, None);
+                self.is_missing(&key.0);
                 continue;
             };
             let needed = Arc::new(());
@@ -347,6 +382,18 @@ impl Previews {
     pub fn idle(&self) -> Option<Duration> {
         self.waiting().map(|_| Duration::ZERO)
     }
+}
+
+/// The path of an image. Nothing if it is not a file in the directory for images, whatever its name
+/// says.
+fn path_in(directory: &RefCell<Option<PathBuf>>, file: &str) -> Option<PathBuf> {
+    let mut parts = Path::new(file).components();
+    let (Some(Component::Normal(name)), None) = (parts.next(), parts.next()) else {
+        return None;
+    };
+    let directory = fs::canonicalize(directory.borrow().as_ref()?).ok()?;
+    let path = fs::canonicalize(directory.join(name)).ok()?;
+    (path.parent() == Some(&directory) && path.is_file()).then_some(path)
 }
 
 /// Starts the thread that decodes one image after the other. It ends with the sender.

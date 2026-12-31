@@ -2,11 +2,13 @@
 //! and lists of steps.
 
 use super::code::mark;
+use super::seen::Strip;
 use super::{cut, draw_recorded, draw_scrollbar, steer, style, wrap_lines, wrap_marked};
 use crate::app::scrollbars::Scrolled;
 use crate::app::{App, is_running};
 use crate::mouse::Target;
 use crate::output::{Block, Changes};
+use crate::previews::LARGEST;
 use crate::review::Kind;
 use crate::selection::{Key, Region, decoration, left_out, line_break};
 use crate::theme::{self, Color};
@@ -75,8 +77,12 @@ pub fn draw(
     let mut placed = Vec::with_capacity(entries.len());
     let mut before: Option<(&Entry, bool)> = None;
     for entry in entries {
+        let mut seen = None;
         let block = match messages.noted.get(&entry.id) {
-            None => block(app, entry, width),
+            None => {
+                seen = images(app, entry, width);
+                block(app, entry, width)
+            }
             // The note before it was about the same message.
             Some(None) => continue,
             Some(Some(message)) => {
@@ -93,15 +99,18 @@ pub fn draw(
             }
         };
         let label = label(app, before.map(|(entry, _)| entry), entry);
-        let is_near = |(other, is_short): (&Entry, bool)| {
-            is_short && block.is_short && other.subagent == entry.subagent
+        // An image is separated from what is above and below.
+        let is_short = block.is_short && seen.is_none();
+        let is_near = |(other, was_short): (&Entry, bool)| {
+            was_short && is_short && other.subagent == entry.subagent
         };
         let is_first = before.is_none() && dropped == 0;
         let has_gap = area.height >= COMFORTABLE && !is_first && !before.is_some_and(is_near);
         let above = usize::from(has_gap) + usize::from(label.is_some());
-        sizes.push((key(entry.id), above + block.count));
-        before = Some((entry, block.is_short));
-        placed.push((entry, block, label, has_gap));
+        let below = seen.as_ref().map_or(0, Strip::height);
+        sizes.push((key(entry.id), above + block.count + below));
+        before = Some((entry, is_short));
+        placed.push((entry, block, label, has_gap, seen));
     }
     sizes.push((i64::MAX, rest.len()));
     let count: usize = sizes.iter().map(|(_, lines)| lines).sum();
@@ -135,10 +144,12 @@ pub fn draw(
             vec![vec![left_out(), decoration(text)].into()]
         });
     }
-    for (entry, block, label, has_gap) in &placed {
+    for (entry, block, label, has_gap, seen) in &placed {
         let above = usize::from(*has_gap) + usize::from(label.is_some());
-        let begin = show(key(entry.id), above + block.count, &|visible| {
-            let mut all = Vec::with_capacity(above + block.count);
+        let below = seen.as_ref().map_or(0, Strip::height);
+        let count = above + block.count + below;
+        let begin = show(key(entry.id), count, &|visible| {
+            let mut all = Vec::with_capacity(count);
             all.extend(has_gap.then(Line::default));
             all.extend(label.iter().map(|text| {
                 let text = cut(text, width.saturating_sub(2));
@@ -156,10 +167,18 @@ pub fn draw(
                 }
                 None => all.extend(message(app, entry, width)),
             }
+            if let Some(seen) = seen {
+                let mut lines = seen.lines(app);
+                mark_subagent(entry, &mut lines);
+                all.extend(lines);
+            }
             #[cfg(test)]
             app.output.count_work(0, all.len());
             all
         });
+        if let Some(seen) = seen {
+            seen.place(app, begin + above + block.count, &(first..first + height));
+        }
         for switch in block.switches.iter().map(|switch| begin + above + switch) {
             if (first..first + height).contains(&switch) {
                 let y = area.y + (switch - first) as u16;
@@ -327,6 +346,17 @@ fn block(app: &App, entry: &Entry, width: usize) -> std::rc::Rc<Block> {
             code: parts.code,
         }
     })
+}
+
+/// The images that a call opened, which are below it. What marks a subagent comes before them.
+fn images(app: &App, entry: &Entry, width: usize) -> Option<Strip> {
+    let What::Call(call) = &entry.what else {
+        return None;
+    };
+    let width = width.saturating_sub(indent(entry));
+    let files = call.images.iter().map(String::as_str);
+    let strip = Strip::new(app, files, Some(LARGEST), width, indent_of(width));
+    (!strip.is_empty()).then_some(strip)
 }
 
 fn indent(entry: &Entry) -> usize {

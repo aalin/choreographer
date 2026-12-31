@@ -25,6 +25,7 @@ pub mod ready;
 mod reject;
 pub mod related;
 pub mod scrollbars;
+pub mod seen;
 pub mod sent;
 mod so_far;
 mod steer;
@@ -49,6 +50,7 @@ use self::pointer::Pointer;
 use self::ready::Ready;
 use self::related::Trail;
 use self::scrollbars::Scrolled;
+use self::seen::Seen;
 use self::themes::{ThemeList, Themes};
 use self::wide::Wide;
 use crate::animation::Animations;
@@ -58,7 +60,7 @@ use crate::board::{Board, Cards, Step};
 use crate::clipboard;
 use crate::form::{Form, Outcome, Purpose};
 use crate::glide::Glides;
-use crate::links::Address;
+use crate::links::{Address, LinkedImage};
 use crate::markdown::{self, Markdown};
 use crate::mouse::{Area, Hits, Target};
 use crate::output::Output;
@@ -86,7 +88,7 @@ use choreographer_core::graph::{
     Edit, Graph, Progress, Proposal, ProposalId, Readiness, Task, TaskId,
 };
 use choreographer_core::idea::IdeaId;
-use choreographer_core::image::{Image, ImageId};
+use choreographer_core::image::ImageId;
 use choreographer_core::known::{Known, forget_replaced};
 use choreographer_core::layout::Direction;
 use choreographer_core::limits::Limits;
@@ -309,7 +311,7 @@ enum PressedOn {
     /// The number of a task in a text.
     Task(TaskId),
     /// The preview or the name of an image.
-    Image(Rc<Image>),
+    Image(Rc<LinkedImage>),
     /// The button that copies this code.
     Code(Rc<str>),
     Target(Option<Target>),
@@ -440,6 +442,8 @@ pub struct App {
     pub pointer: Pointer,
     /// The link that the keys have selected.
     pub linked: Option<Linked>,
+    /// Which images agents opened.
+    pub seen: Seen,
     /// The images that the terminal shows.
     pub previews: Previews,
     pub picture: GraphPicture,
@@ -552,6 +556,7 @@ impl App {
             hits: RefCell::default(),
             pointer: Pointer::default(),
             linked: None,
+            seen: Seen::default(),
             picture: GraphPicture::new(previews.used()),
             previews,
             dragged: Position::ORIGIN,
@@ -633,6 +638,8 @@ impl App {
             self.output.clear();
             commands.extend(work.map(|assignment| Command::Activity { assignment }));
         }
+        // Before the review, so that its rows do not move when they arrive.
+        commands.extend(self.ask_for_seen());
         if self.view() != View::Review {
             self.requested = None;
         } else if self.reviewing().is_none() && work != self.requested {
@@ -727,6 +734,7 @@ impl App {
                 self.lose_moves();
                 self.lose_messages();
                 self.spent.disconnected();
+                self.seen.disconnected();
                 if let Some(list) = &mut self.ready {
                     list.is_promoting = false;
                 }
@@ -1241,6 +1249,7 @@ impl App {
             KeyCode::Char(']') => reviewing.move_to_file(true),
             KeyCode::Char('[') => reviewing.move_to_file(false),
             KeyCode::Char('f') => self.open_files(),
+            KeyCode::Char('e') if self.seen.can_fold.get() => self.seen.toggle(),
             KeyCode::Right | KeyCode::Char('l') if has_focus => reviewing.move_to_file(true),
             KeyCode::Left | KeyCode::Char('h') if has_focus => reviewing.move_to_file(false),
             KeyCode::Char('c') => {
@@ -2827,8 +2836,7 @@ impl App {
             Event::PlannerRead { message } => {
                 self.chat.read = self.chat.read.max(message);
             }
-            // The TUI does not show these images yet.
-            Event::PlannerSaw { .. } => {}
+            Event::PlannerSaw { image } => self.planner_saw(image),
             Event::QuestionsChanged { questions } => self.chat.questions = questions,
             Event::IdeaChanged { idea } => self.ideas.changed(idea),
             Event::IdeaMessage { idea, message } => self.idea_message(idea, message),
@@ -2889,6 +2897,7 @@ impl App {
             return Vec::new();
         }
         let begins_idea = self.ideas.begins(id);
+        let seen_in = self.seen.answered(id);
         let was_message = self.answered(id, problem);
         if self.spent.answered(id, problem) && problem.is_some() {
             // The view says it.
@@ -2929,6 +2938,7 @@ impl App {
                 self.check_reviews();
                 self.log = opened.history;
                 self.chat.read_again(opened.chat);
+                self.seen.ask_again();
                 self.chat.read = opened.planner_read.unwrap_or(0);
                 if let Some(find) = &mut self.find {
                     find.ask_again();
@@ -3002,16 +3012,15 @@ impl App {
             Reply::Hits { text, hits } => self.texts_found(text, hits),
             Reply::Found(whole) => self.text_read(whole),
             Reply::Messages(around) => self.messages_read(around),
+            Reply::Seen { images } => self.seen.arrived(seen_in, images),
             Reply::Idea(whole) => self.idea_read(*whole, begins_idea),
-            // Only the web page asks for files and for what is new since the last review. Nobody asks
-            // for the images that agents opened yet.
+            // Only the web page asks for files and for what is new since the last review.
             Reply::Done
             | Reply::Projects { .. }
             | Reply::Plan(_)
             | Reply::Since(_)
             | Reply::Files(_)
             | Reply::File(_)
-            | Reply::Seen { .. }
             | Reply::Text { .. } => {}
         }
         Vec::new()
@@ -3073,6 +3082,7 @@ pub mod tests {
     use choreographer_core::project::ProjectId;
     use choreographer_core::protocol::{ClientSettings, Opened, Speaker, TaskState};
     use choreographer_core::question::{Answer, Part, QuestionId};
+    use choreographer_core::seen::SeenIn;
     use choreographer_core::usage::{ProjectUsage, Usage};
 
     /// Tests that need animations turn them on.
@@ -3718,10 +3728,12 @@ pub mod tests {
             .iter()
             .map(|request| match request {
                 Action::Send(Command::Activity { assignment }) => assignment.0,
+                // The images of the planner.
+                Action::Send(Command::ListSeen { .. }) => 0,
                 other => panic!("{other:?}"),
             })
             .collect();
-        assert_eq!(requests, [4, 1, 2]);
+        assert_eq!(requests, [4, 1, 2, 0]);
         assert_eq!(app.planner_activity.as_deref(), Some("> read_plan"));
         assert!(app.latest.is_empty());
 
@@ -3998,6 +4010,10 @@ pub mod tests {
         let id = AssignmentId(1);
         let requests = [
             Action::Send(Command::Activity { assignment: id }),
+            Action::Send(Command::ListSeen {
+                path: "/work/demo".into(),
+                of: SeenIn::Work { assignment: id },
+            }),
             Action::Send(Command::ReadReview { assignment: id }),
         ];
         assert_eq!(press(&mut app, 'j'), requests);

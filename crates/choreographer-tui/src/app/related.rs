@@ -240,7 +240,7 @@ impl App {
                 .into_iter()
                 .flat_map(|task| &task.images);
             let image = images.find(|image| image.id == id).cloned();
-            return image.map_or(Vec::new(), |image| self.open_image(&image));
+            return image.map_or(Vec::new(), |image| self.open_image(&(&image).into()));
         }
         self.follow_related(row);
         Vec::new()

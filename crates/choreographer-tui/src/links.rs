@@ -8,9 +8,10 @@
 //! its preview need a color of their own, which they also get here, see [`graphics::color`].
 
 use crate::graphics;
+use crate::previews::Source;
 use crate::theme::{self, Color};
 use choreographer_core::graph::TaskId;
-use choreographer_core::image::{Image, ImageId};
+use choreographer_core::image::Image;
 use choreographer_core::text::is_unsafe;
 use ratatui::backend::{Backend, ClearType, CrosstermBackend, WindowSize};
 use ratatui::buffer::Cell;
@@ -58,6 +59,23 @@ impl Address {
     }
 }
 
+/// An image that a link opens.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub struct LinkedImage {
+    pub source: Source,
+    /// What the user calls it.
+    pub name: String,
+}
+
+impl From<&Image> for LinkedImage {
+    fn from(image: &Image) -> Self {
+        Self {
+            source: image.into(),
+            name: image.name.clone(),
+        }
+    }
+}
+
 /// The addresses of all links that can be on the screen, by the numbers in their marks.
 #[derive(Debug, Clone, Default)]
 pub struct Links(Rc<RefCell<Numbered>>);
@@ -70,8 +88,8 @@ struct Numbered {
     /// The tasks that links open, also with numbers of the same kind.
     tasks: HashMap<u32, TaskId>,
     /// The images that links open, also with numbers of the same kind. An image keeps its number.
-    images: HashMap<u32, Rc<Image>>,
-    image_numbers: HashMap<ImageId, u32>,
+    images: HashMap<u32, Rc<LinkedImage>>,
+    image_numbers: HashMap<Rc<LinkedImage>, u32>,
     last: u32,
     /// All tasks that exist, and how often this has changed.
     known: BTreeSet<TaskId>,
@@ -124,19 +142,20 @@ impl Links {
     }
 
     /// Like [`Links::add`], for a link that opens an image. It is the same one each time.
-    pub fn add_image(&self, image: &Image) -> Style {
+    pub fn add_image(&self, image: impl Into<LinkedImage>) -> Style {
+        let image = Rc::new(image.into());
         let mut links = self.0.borrow_mut();
-        if let Some(number) = links.image_numbers.get(&image.id) {
+        if let Some(number) = links.image_numbers.get(&image) {
             return theme::link(*number);
         }
         let number = links.next();
-        links.images.insert(number, Rc::new(image.clone()));
-        links.image_numbers.insert(image.id, number);
+        links.images.insert(number, image.clone());
+        links.image_numbers.insert(image, number);
         theme::link(number)
     }
 
     /// The image that a text with this color of the underline opens.
-    pub fn image(&self, underline: Color) -> Option<Rc<Image>> {
+    pub fn image(&self, underline: Color) -> Option<Rc<LinkedImage>> {
         let number = theme::link_number(underline)?;
         self.0.borrow().images.get(&number).cloned()
     }

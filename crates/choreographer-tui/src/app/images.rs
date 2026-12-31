@@ -3,11 +3,13 @@
 use super::{Action, App, View};
 use crate::arrival::{Arrived, NOTHING, may_be_paths, too_many};
 use crate::form::{Form, Purpose};
+use crate::links::LinkedImage;
 use crate::panes::Pane;
-use choreographer_client::images::Draft;
+use crate::previews::Source;
+use choreographer_client::images::{Draft, Problem};
 use choreographer_core::graph::{Progress, TaskId};
 use choreographer_core::idea::IdeaId;
-use choreographer_core::image::{Image, ImageId, MAX_IMAGES};
+use choreographer_core::image::{ImageId, MAX_IMAGES};
 use choreographer_core::protocol::Command;
 use std::path::PathBuf;
 
@@ -167,8 +169,13 @@ impl App {
     }
 
     /// Opens an image in the program of the system.
-    pub(super) fn open_image(&mut self, image: &Image) -> Vec<Action> {
-        let path = self.previews.path(&image.file);
+    pub(super) fn open_image(&mut self, image: &LinkedImage) -> Vec<Action> {
+        let path = self.previews.path_of(&image.source);
+        if path.is_none() && matches!(image.source, Source::Seen(_)) {
+            self.previews.is_missing(&image.source);
+            self.notice = Some(Problem::Gone.explain(&image.name));
+            return Vec::new();
+        }
         self.open_file(path, image.name.clone())
     }
 
@@ -210,6 +217,7 @@ mod tests {
     use crate::view::tests::{click, sized};
     use choreographer_client::images::Drafts;
     use choreographer_core::assignment::AssignmentState;
+    use choreographer_core::image::Image;
     use choreographer_core::project::ProjectState;
     use choreographer_core::protocol::Reply;
     use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
