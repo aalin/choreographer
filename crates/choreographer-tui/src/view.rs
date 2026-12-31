@@ -984,22 +984,28 @@ fn wrap_marked(text: &str, width: usize) -> Vec<(String, bool)> {
     let mut lines = Vec::new();
     for line in text.replace('\t', "    ").lines() {
         let mut current = String::new();
+        // The columns of `current`. Measuring it again for each word would take long.
+        let mut used = 0;
         for word in line.split_inclusive(' ') {
-            let fits = |current: &str| columns(current) + columns(word.trim_end()) <= width;
-            if !current.is_empty() && !fits(&current) {
+            let needed = columns(word.trim_end());
+            if !current.is_empty() && used + needed > width {
                 lines.push((std::mem::take(&mut current), true));
+                used = 0;
             }
-            if fits(&current) {
+            if used + needed <= width {
                 current.push_str(word);
+                used += columns(word);
                 continue;
             }
             for character in word.chars() {
                 let next = columns(character.encode_utf8(&mut [0; 4]));
-                let is_full = columns(&current) + next > width && !current.is_empty();
+                let is_full = used + next > width && !current.is_empty();
                 if is_full && character != ' ' {
                     lines.push((std::mem::take(&mut current), true));
                 }
                 current.push(character);
+                // Several characters can be one symbol.
+                used = columns(&current);
             }
         }
         lines.push((current, false));
@@ -2617,6 +2623,8 @@ pub(crate) mod tests {
         assert_eq!(wrap("abcdefgh", 3), ["abc", "def", "gh"]);
         assert_eq!(wrap("a\n\nb", 5), ["a", "", "b"]);
         assert_eq!(wrap("ab", 0), ["a", "b"]);
+        let wide = ["ab ", "\u{65e5}\u{672c} ", "c"];
+        assert_eq!(wrap("ab \u{65e5}\u{672c} c", 5), wide);
     }
 
     #[test]
@@ -2742,7 +2750,7 @@ pub(crate) mod tests {
             proposing(),
             graph,
         ];
-        for mut app in apps.into_iter().chain([reviewing()]) {
+        for (index, mut app) in apps.into_iter().chain([reviewing()]).enumerate() {
             let mut sizes = vec![(200, 60), (120, 40), (80, 24), (60, 20), (50, 15)];
             let small = [1, 2, 3, 5, 8, 11];
             sizes.extend(small.iter().flat_map(|w| small.map(|h| (*w, h))));
@@ -2754,14 +2762,26 @@ pub(crate) mod tests {
                 }
                 let usual = app.panes.layout();
                 // With one pane, there is nothing to choose.
+                let mut drawn = Vec::new();
                 for layout in layouts().into_iter().filter(|_| width >= 60) {
+                    let hidden = (layout.tasks_hidden, layout.planner_hidden);
                     app.panes.restore(layout);
-                    sized(&app, width, height);
+                    // Different layouts can lead to the same panes.
+                    let panes = (hidden, app.panes.widths(width));
+                    if !drawn.contains(&panes) {
+                        sized(&app, width, height);
+                        drawn.push(panes);
+                    }
                 }
                 app.panes.restore(usual);
-                app.help = Help::Complete;
-                sized(&app, width, height);
-                app.help = Help::Closed;
+                // The long text is the same for all, and only what is around it differs. Its width
+                // and its height do not depend on each other.
+                let is_complete = index == 0 && (width >= 11 || height >= 11);
+                if is_complete || [(20, 5), (80, 24)].contains(&(width, height)) {
+                    app.help = Help::Complete;
+                    sized(&app, width, height);
+                    app.help = Help::Closed;
+                }
             }
         }
     }

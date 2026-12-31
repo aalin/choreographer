@@ -363,6 +363,9 @@ fn a_long_line_and_a_long_comment_can_be_read_to_their_ends() {
         for _ in 0..400 {
             let shown = screen(&app);
             left.retain(|text| !shown.contains(text.as_str()));
+            if left.is_empty() {
+                break;
+            }
             go(&mut app);
         }
         assert!(left.is_empty(), "forward {is_forward}: {left:?}");
@@ -376,7 +379,17 @@ fn a_long_line_and_a_long_comment_can_be_read_to_their_ends() {
         shown.contains("\u{2193}   ") && !shown.contains("word400."),
         "{shown}"
     );
-    for _ in 0..200 {
+    let turn = |app: &mut App, kind, end: &str| {
+        for _ in 0..200 {
+            app.update(at(inside, kind));
+            if screen(app).contains(end) {
+                break;
+            }
+        }
+    };
+    turn(&mut app, MouseEventKind::ScrollRight, "word400.");
+    // Nothing moves any more at the end of the line.
+    for _ in 0..10 {
         app.update(at(inside, MouseEventKind::ScrollRight));
         screen(&app);
     }
@@ -386,9 +399,6 @@ fn a_long_line_and_a_long_comment_can_be_read_to_their_ends() {
         "{shown}"
     );
     assert!(shown.contains("\u{2191}   "), "{shown}");
-    for _ in 0..200 {
-        app.update(at(inside, MouseEventKind::ScrollLeft));
-        screen(&app);
-    }
+    turn(&mut app, MouseEventKind::ScrollLeft, "word1.");
     assert!(screen(&app).contains("word1."));
 }

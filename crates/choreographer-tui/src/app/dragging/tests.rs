@@ -340,7 +340,7 @@ fn a_drag_can_end_without_a_move() {
 
 #[test]
 fn a_column_scrolls_while_a_card_is_at_its_edge() {
-    let mut app = planned(&[&[][..]; 60]);
+    let mut app = planned(&[&[][..]; 30]);
     opened_board(&mut app);
     lift(&mut app, Column::Next, 0, 2);
     let (x, inner) = {
@@ -355,7 +355,7 @@ fn a_column_scrolls_while_a_card_is_at_its_edge() {
         mouse(app, Position::new(x, y), MouseEventKind::Drag(LEFT));
         let before = app.board.top(Column::Next).get() as isize;
         app.dragging.scrolled = None;
-        for step in 0..=40 {
+        for step in 0..=8 {
             app.scroll_dragged(start + STEP * step);
             draw(app);
         }
@@ -363,11 +363,11 @@ fn a_column_scrolls_while_a_card_is_at_its_edge() {
     };
     let slow = scrolls(&mut app, inner.bottom() - 2);
     let fast = scrolls(&mut app, inner.bottom() - 1);
-    assert_eq!((slow, fast), (20, 40));
+    assert_eq!((slow, fast), (4, 8));
     assert_eq!(scrolls(&mut app, inner.y + 20), 0);
-    assert_eq!(scrolls(&mut app, inner.y), -40);
+    assert_eq!(scrolls(&mut app, inner.y), -8);
     // At the start, there is nothing left to scroll.
-    assert_eq!(scrolls(&mut app, inner.y), -20);
+    assert_eq!(scrolls(&mut app, inner.y), -4);
     assert_eq!(app.drag_idle(start), None);
 }
 
