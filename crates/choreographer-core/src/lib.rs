@@ -25,5 +25,6 @@ pub mod search;
 pub mod so_far;
 pub mod state;
 pub mod text;
+pub mod theme;
 pub mod topic;
 pub mod usage;

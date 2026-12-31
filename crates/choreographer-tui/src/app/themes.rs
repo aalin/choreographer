@@ -2,13 +2,15 @@
 
 use super::{Action, App, Pressed, PressedOn};
 use crate::mouse::{Area, Target};
-use crate::theme::kept::Choice;
 use crate::theme::{self, Theme};
-use choreographer_client::themes;
+use choreographer_client::themes::{self, Missing, Palette};
+use choreographer_core::text;
+use choreographer_core::theme::ThemeSetting;
 use ratatui::crossterm::event::{
     KeyCode, KeyEvent, KeyModifiers, MouseButton, MouseEvent, MouseEventKind,
 };
 use ratatui::layout::Position;
+use serde::Deserialize;
 use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -21,6 +23,86 @@ pub struct ThemeList {
     since: Instant,
 }
 
+/// Which theme is used, or which two. They are named by their IDs.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+pub struct Choice {
+    /// The only one if the theme does not follow the terminal.
+    pub theme: String,
+    /// The background of the terminal decides between the next two.
+    #[serde(default)]
+    pub follows: bool,
+    /// Without following, these are what the user had before.
+    #[serde(default)]
+    pub light: Option<String>,
+    #[serde(default)]
+    pub dark: Option<String>,
+}
+
+impl Default for Choice {
+    fn default() -> Self {
+        ThemeSetting::One(theme::built_in()[0].id.clone()).into()
+    }
+}
+
+impl From<ThemeSetting> for Choice {
+    fn from(setting: ThemeSetting) -> Self {
+        match setting {
+            ThemeSetting::One(theme) => Self {
+                theme,
+                follows: false,
+                light: None,
+                dark: None,
+            },
+            ThemeSetting::Both { light, dark } => Self {
+                theme: dark.clone(),
+                follows: true,
+                light: Some(light),
+                dark: Some(dark),
+            },
+        }
+    }
+}
+
+impl Choice {
+    /// What a settings file needs for it.
+    pub fn setting(&self) -> ThemeSetting {
+        let id = |id: &Option<String>| id.as_ref().unwrap_or(&self.theme).clone();
+        match self.follows {
+            true => ThemeSetting::Both {
+                light: id(&self.light),
+                dark: id(&self.dark),
+            },
+            false => ThemeSetting::One(self.theme.clone()),
+        }
+    }
+
+    /// The ID of the theme for this background, which can be unknown.
+    fn on(&self, is_light: Option<bool>) -> &str {
+        let fitting = match is_light {
+            Some(true) => &self.light,
+            _ => &self.dark,
+        };
+        let fitting = fitting.as_ref().filter(|_| self.follows);
+        fitting.unwrap_or(&self.theme)
+    }
+
+    /// Chooses a theme. Returns whether it is used at once.
+    fn keep(&mut self, theme: &Theme, is_light: Option<bool>) -> bool {
+        if self.follows {
+            let place = match theme.is_light {
+                true => &mut self.light,
+                false => &mut self.dark,
+            };
+            *place = Some(theme.id.clone());
+            if theme.is_light != is_light.unwrap_or(false) {
+                return false;
+            }
+        }
+        self.theme = theme.id.clone();
+        true
+    }
+}
+
 /// All themes that there are, and which one is used.
 #[derive(Debug, Default)]
 pub struct Themes {
@@ -29,7 +111,16 @@ pub struct Themes {
     pub file: PathBuf,
     /// What is wrong in the file, as a text for the user.
     pub mistake: Option<String>,
-    pub choice: Choice,
+    /// The settings of the project and of all projects.
+    project: Option<ThemeSetting>,
+    global: Option<ThemeSetting>,
+    /// What the settings decide.
+    settled: Choice,
+    /// What the user tries out instead. It is kept nowhere.
+    tried: Option<Choice>,
+    /// The names in the settings that do not exist, and what the user was told about them.
+    missing: Vec<Missing>,
+    told: Option<String>,
     /// Whether the background of the terminal is light, if the terminal has said it.
     pub is_light: Option<bool>,
 }
@@ -44,52 +135,42 @@ impl Themes {
         !self.own.is_empty()
     }
 
+    fn own_palettes(&self) -> Vec<Palette> {
+        self.own.iter().map(|own| (***own).clone()).collect()
+    }
+
     /// The row of a theme in the list.
     fn row(&self, id: &str) -> Option<usize> {
         self.list().position(|theme| theme.id == id)
     }
 
-    /// The ID of the theme that the user wants now. It may be gone.
-    fn chosen(&self) -> &str {
-        let choice = &self.choice;
-        let fitting = match self.is_light {
-            Some(true) => &choice.light,
-            _ => &choice.dark,
-        };
-        let fitting = fitting.as_ref().filter(|_| choice.follows);
-        fitting.unwrap_or(&choice.theme)
+    pub fn choice(&self) -> &Choice {
+        self.tried.as_ref().unwrap_or(&self.settled)
     }
 
-    /// The chosen theme, or the default if it is gone.
+    /// The theme for the background of the terminal. What the user tries out can be gone, and then
+    /// the settings count.
     pub fn used(&self) -> &Arc<Theme> {
-        let mut themes = self.list();
-        let found = themes.find(|theme| theme.id == self.chosen());
+        let find = |choice: &Choice| {
+            let id = choice.on(self.is_light);
+            self.list().find(|theme| theme.id == id)
+        };
+        let found = find(self.choice()).or_else(|| find(&self.settled));
         found.unwrap_or(&theme::built_in()[0])
     }
 
-    /// Chooses a theme. Returns whether it is used at once.
+    /// Uses a theme until the TUI ends or the settings change. Returns whether it is used at once.
     pub fn keep(&mut self, theme: &Theme) -> bool {
-        let choice = &mut self.choice;
-        if choice.follows {
-            let place = match theme.is_light {
-                true => &mut choice.light,
-                false => &mut choice.dark,
-            };
-            *place = Some(theme.id.clone());
-            if theme.is_light != self.is_light.unwrap_or(false) {
-                return false;
-            }
-        }
-        choice.theme = theme.id.clone();
-        true
+        let choice = self.tried.get_or_insert_with(|| self.settled.clone());
+        choice.keep(theme, self.is_light)
     }
 
     /// Starts or stops to follow the terminal. What is used at the end stays, or becomes the one
     /// for its kind.
     pub fn switch(&mut self) {
         let used = self.used().clone();
-        self.choice.theme = self.chosen().to_owned();
-        let choice = &mut self.choice;
+        let mut choice = self.choice().clone();
+        choice.theme = choice.on(self.is_light).to_owned();
         choice.follows = !choice.follows;
         if choice.follows {
             let (same, other) = match used.is_light {
@@ -98,6 +179,53 @@ impl Themes {
             };
             *same = Some(choice.theme.clone());
             other.get_or_insert_with(|| used.counterpart().id.clone());
+        }
+        self.tried = Some(choice);
+    }
+
+    pub fn project(&self) -> Option<&ThemeSetting> {
+        self.project.as_ref()
+    }
+
+    pub fn global(&self) -> Option<&ThemeSetting> {
+        self.global.as_ref()
+    }
+
+    /// The line that a settings file needs for this theme, if the settings decide otherwise.
+    pub fn line(&self, theme: &Theme) -> Option<String> {
+        let mut choice = self.choice().clone();
+        choice.keep(theme, self.is_light);
+        let setting = choice.setting();
+        (setting != self.settled.setting()).then(|| setting.line())
+    }
+
+    /// Where the line belongs. A second one in the same file would be a mistake.
+    pub fn place(&self) -> &'static str {
+        match (&self.project, &self.global) {
+            (Some(_), _) => {
+                "replace the theme in choreographer.toml, which counts before config.toml:"
+            }
+            (None, Some(_)) => {
+                "replace the theme in config.toml for all projects, or add a line to \
+                 choreographer.toml for this one, above the first [table]:"
+            }
+            (None, None) => {
+                "add a line to config.toml for all projects, or to choreographer.toml for this \
+                 one, above the first [table]:"
+            }
+        }
+    }
+
+    /// The same after the line was copied. It fits into a narrow window.
+    fn place_of_copied(&self) -> &'static str {
+        match (&self.project, &self.global) {
+            (Some(_), _) => "Copied. Replace the theme in choreographer.toml with it",
+            (None, Some(_)) => {
+                "Copied. Replace the one in config.toml, or put it on top of choreographer.toml"
+            }
+            (None, None) => {
+                "Copied. Add it to config.toml or choreographer.toml, above the first [table]"
+            }
         }
     }
 }
@@ -110,13 +238,55 @@ impl App {
         current.unwrap_or_else(|| self.themes.used())
     }
 
+    /// Takes the settings of the project and of all projects. A change ends what the user tries out.
+    pub fn set_themes(&mut self, project: Option<ThemeSetting>, global: Option<ThemeSetting>) {
+        let themes = &mut self.themes;
+        if (&themes.project, &themes.global) != (&project, &global) {
+            (themes.project, themes.global) = (project, global);
+            themes.tried = None;
+            self.settle_theme();
+        }
+    }
+
+    /// Finds out what the settings decide, and names what does not exist once.
+    fn settle_theme(&mut self) {
+        let themes = &mut self.themes;
+        let (project, global) = (themes.project.as_ref(), themes.global.as_ref());
+        let (setting, missing) = themes::choose(project, global, &themes.own_palettes());
+        themes.settled = setting.into();
+        if missing == themes.missing {
+            return;
+        }
+        let before = std::mem::replace(&mut themes.missing, missing);
+        let new = themes.missing.iter().filter(|one| !before.contains(one));
+        let new = new.map(|one| {
+            let name = text::clean(&one.name).replace(['\n', '\t'], " ");
+            format!("{}: there is no theme \"{name}\"", one.file)
+        });
+        let new = new.collect::<Vec<_>>().join(". ");
+        let told = themes.told.replace(new.clone());
+        if self.notice.is_some() && self.notice == told {
+            self.notice = None;
+        }
+        if !new.is_empty() {
+            self.also_tell(new);
+        }
+    }
+
+    /// Says something at a time when the user may not have read the last notice.
+    pub fn also_tell(&mut self, text: String) {
+        self.notice = Some(match self.notice.take() {
+            Some(before) => format!("{before}. {text}"),
+            None => text,
+        });
+    }
+
     /// Takes the file with the themes of the user, which is new or has changed.
     pub fn own_themes(&mut self, file: io::Result<String>) {
         let shown = self.shown_theme().id.clone();
         let mistakes = match file {
             Ok(text) => {
-                let before: Vec<_> = self.themes.own.iter().map(|own| (***own).clone()).collect();
-                themes::read(&text, &before).map(|(palettes, mistakes)| {
+                themes::read(&text, &self.themes.own_palettes()).map(|(palettes, mistakes)| {
                     let own = palettes.into_iter().map(|own| Arc::new(Theme::new(own)));
                     self.themes.own = own.collect();
                     mistakes
@@ -138,6 +308,7 @@ impl App {
         if mistake.is_some() || (before.is_some() && self.notice == before) {
             self.notice = mistake;
         }
+        self.settle_theme();
         if let Some(list) = &mut self.theme_list {
             let row = self.themes.row(&shown);
             list.row = row.unwrap_or_else(|| self.themes.row(&self.themes.used().id).unwrap_or(0));
@@ -153,7 +324,7 @@ impl App {
         });
     }
 
-    /// Chooses the theme of the current row.
+    /// Uses the theme of the current row.
     fn keep_theme(&mut self) {
         let theme = self.shown_theme().clone();
         if !self.themes.keep(&theme) {
@@ -166,16 +337,23 @@ impl App {
         self.close_themes();
     }
 
-    fn switch_themes(&mut self) -> Vec<Action> {
+    fn switch_themes(&mut self) {
         self.themes.switch();
         // The screen shows what the switch does.
         let row = self.themes.row(&self.themes.used().id);
         if let Some(list) = &mut self.theme_list {
             list.row = row.unwrap_or(0);
         }
-        // It can have changed since the start.
-        let asks = self.themes.choice.follows;
-        asks.then_some(Action::AskBackground).into_iter().collect()
+    }
+
+    /// Copies the line that keeps the current row, also if the screen shows only a part of it.
+    fn copy_theme(&mut self) -> Vec<Action> {
+        let Some(line) = self.themes.line(self.shown_theme()) else {
+            return Vec::new();
+        };
+        let actions = self.copy(&line);
+        self.copied = Some(self.themes.place_of_copied().into());
+        actions
     }
 
     /// The terminal has said whether its background is light.
@@ -202,7 +380,8 @@ impl App {
             }
             KeyCode::Esc | KeyCode::Char('T') => self.close_themes(),
             KeyCode::Enter => self.keep_theme(),
-            KeyCode::Char('a') => return self.switch_themes(),
+            KeyCode::Char('a') => self.switch_themes(),
+            KeyCode::Char('y') => return self.copy_theme(),
             KeyCode::Down | KeyCode::Char('j') => self.move_theme(1),
             KeyCode::Up | KeyCode::Char('k') => self.move_theme(-1),
             KeyCode::Home | KeyCode::PageUp => self.move_theme(isize::MIN),
@@ -270,6 +449,10 @@ pub fn short(path: &Path) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::app::Message;
+    use crate::app::tests::{STILL, event, opened, project as project_of};
+    use choreographer_core::project::{Project, ProjectState};
+    use choreographer_core::protocol::{ClientSettings, Event, ServerMessage};
 
     fn theme(id: &str) -> &'static Theme {
         let mut themes = theme::built_in().iter();
@@ -304,5 +487,63 @@ mod tests {
         assert_eq!(themes.used().id, "solarized-light");
         themes.switch();
         assert_eq!(themes.used().id, "nord");
+    }
+
+    #[test]
+    fn what_is_tried_out_ends_with_a_changed_setting() {
+        let mut app = opened(ProjectState::Active, &[]);
+        let one = |id: &str| Some(ThemeSetting::One(id.into()));
+        let set = |app: &mut App, project: Option<ThemeSetting>, global| {
+            let settings = ClientSettings {
+                theme: global,
+                ..STILL
+            };
+            let project = Project {
+                theme: project,
+                ..project_of(ProjectState::Active)
+            };
+            event(app, Event::ProjectChanged { project });
+            event(app, Event::SettingsChanged { settings });
+            app.themes.used().id.clone()
+        };
+        assert_eq!(set(&mut app, None, one("nord")), "nord");
+        assert_eq!(app.themes.line(theme("nord")), None);
+        app.themes.keep(theme("dracula"));
+        assert_eq!(set(&mut app, None, one("nord")), "dracula", "no change");
+        assert_eq!(set(&mut app, one("rose-pine"), one("nord")), "rose-pine");
+        app.themes.keep(theme("dracula"));
+        assert_eq!(set(&mut app, None, one("nord")), "nord");
+
+        // A name that does not exist is said once, and used as soon as it exists.
+        assert_eq!(set(&mut app, one("mi\u{1b}ne"), one("nord")), "nord");
+        assert_eq!(set(&mut app, one("mine"), one("nord")), "nord");
+        let notice = app.notice.take().unwrap();
+        assert_eq!(notice, "choreographer.toml: there is no theme \"mine\"");
+        set(&mut app, one("mine"), one("dracula"));
+        assert_eq!(app.notice, None);
+        app.own_themes(Ok("[mine]\nbased_on = \"nord\"".into()));
+        assert_eq!((&*app.themes.used().id, &app.notice), ("mine", &None));
+        app.own_themes(Ok("[mine".into()));
+        assert_eq!(app.themes.used().id, "mine", "it stays as it was");
+        app.own_themes(Ok(String::new()));
+        assert_eq!(app.themes.used().id, "dracula");
+        assert!(app.notice.is_some(), "it has existed since the last time");
+    }
+
+    #[test]
+    fn the_terminal_is_asked_when_a_setting_follows_it() {
+        let mut app = opened(ProjectState::Active, &[]);
+        let theme = Some(ThemeSetting::Both {
+            light: "gruvbox-light".into(),
+            dark: "nord".into(),
+        });
+        let settings = ClientSettings { theme, ..STILL };
+        let event = Box::new(Event::SettingsChanged { settings });
+        let actions = app.update(Message::Server(ServerMessage::Event(event)));
+        assert_eq!(actions, [Action::AskBackground]);
+        for (is_light, used) in [(true, "gruvbox-light"), (false, "nord")] {
+            app.background(is_light);
+            assert_eq!(app.themes.used().id, used);
+        }
     }
 }

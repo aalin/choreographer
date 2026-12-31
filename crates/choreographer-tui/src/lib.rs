@@ -87,6 +87,10 @@ const REDRAW: Duration = Duration::from_secs(30);
 const REDRAW_RUNNING: Duration = Duration::from_secs(1);
 /// How often the file with the themes of the user is looked at.
 const LOOK: Duration = Duration::from_secs(1);
+/// How long the first frame waits for the settings, and for the background of the terminal if they
+/// need it. Otherwise the default theme would flash at each start.
+const SETTINGS: Duration = Duration::from_secs(1);
+const BACKGROUND: Duration = Duration::from_millis(200);
 
 /// Shows the project at `path` until the user leaves.
 pub fn run(paths: &Paths, client: Client, path: PathBuf) -> io::Result<()> {
@@ -212,6 +216,18 @@ fn asks() -> bool {
     mode() != theme::Mode::None && std::env::var_os("TMUX").is_none()
 }
 
+/// How much longer nothing is drawn after the start, because the theme is not known yet.
+fn waits_for_theme(app: &App, asks: bool, passed: Duration) -> Option<Duration> {
+    let limit = if app.is_opening() {
+        SETTINGS
+    } else if asks && app.themes.choice().follows && app.themes.is_light.is_none() {
+        BACKGROUND
+    } else {
+        return None;
+    };
+    limit.checked_sub(passed).filter(|rest| !rest.is_zero())
+}
+
 fn run_in(paths: &Paths, client: Client, mut app: App, notifier: &mut Notifier) -> io::Result<()> {
     let (outbox, receiver) = channel();
     let mut inputs = Inputs::new(receiver);
@@ -232,7 +248,7 @@ fn run_in(paths: &Paths, client: Client, mut app: App, notifier: &mut Notifier) 
     let mode = mode();
     app.pulse.has_shades = mode == theme::Mode::Full;
     let mut layout = Keeper::new(paths);
-    let mut theme = theme::kept::Keeper::new(paths, &mut app);
+    let mut old_theme = theme::old::Old::new(paths);
     app.themes.file = paths.themes();
     let mut watcher = choreographer_client::themes::Watcher::new(paths.themes());
     if let Some(file) = watcher.look() {
@@ -264,8 +280,10 @@ fn run_in(paths: &Paths, client: Client, mut app: App, notifier: &mut Notifier) 
     });
     let _ = outbox.send(Input::Connected(listen(client, &outbox)));
 
+    let started = Instant::now();
     loop {
-        if !is_away {
+        let waits = waits_for_theme(&app, asks(), started.elapsed());
+        if !is_away && waits.is_none() {
             if let Ok(window) = terminal.backend_mut().window_size() {
                 app.previews.set_window(window);
             }
@@ -296,6 +314,7 @@ fn run_in(paths: &Paths, client: Client, mut app: App, notifier: &mut Notifier) 
                 Print(notifier.update(&app, Instant::now())),
                 Print(shape.update(app.pointer.shape()))
             )?;
+            old_theme.drawn();
         }
         let now = Instant::now();
         let redraw = match app.shows_running() {
@@ -303,6 +322,7 @@ fn run_in(paths: &Paths, client: Client, mut app: App, notifier: &mut Notifier) 
             false => REDRAW,
         };
         let waits = [
+            waits,
             notifier.idle(now),
             app.idle(now),
             app.animations.idle(now),
@@ -357,7 +377,7 @@ fn run_in(paths: &Paths, client: Client, mut app: App, notifier: &mut Notifier) 
                 if !is_focused {
                     app.pointer.leave();
                 }
-                match is_focused && app.themes.choice.follows {
+                match is_focused && app.themes.choice().follows {
                     true => vec![Action::AskBackground],
                     false => Vec::new(),
                 }
@@ -367,8 +387,12 @@ fn run_in(paths: &Paths, client: Client, mut app: App, notifier: &mut Notifier) 
                 Vec::new()
             }
             Input::Themes(file) => {
+                let followed = app.themes.choice().follows;
                 app.own_themes(file);
-                Vec::new()
+                match !followed && app.themes.choice().follows {
+                    true => vec![Action::AskBackground],
+                    false => Vec::new(),
+                }
             }
             Input::Previews => {
                 app.previews.support();
@@ -413,7 +437,7 @@ fn run_in(paths: &Paths, client: Client, mut app: App, notifier: &mut Notifier) 
             app.panes.release();
         }
         layout.update(&mut app);
-        theme.update(&mut app);
+        old_theme.tell(&mut app);
         app.scroll_selection(Instant::now());
         let mut actions = VecDeque::from(actions);
         while let Some(action) = actions.pop_front() {
@@ -668,6 +692,29 @@ fn reconnect(paths: Paths, start: bool, outbox: Outbox<Input>) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use choreographer_core::project::ProjectState;
+    use choreographer_core::theme::ThemeSetting;
+
+    #[test]
+    fn the_first_frame_waits_for_the_theme_but_not_for_long() {
+        let app = App::new("/work/demo".into());
+        assert_eq!(waits_for_theme(&app, true, Duration::ZERO), Some(SETTINGS));
+        assert_eq!(waits_for_theme(&app, true, SETTINGS), None);
+        let mut app = app::tests::opened(ProjectState::Active, &[]);
+        assert_eq!(waits_for_theme(&app, true, Duration::ZERO), None);
+        let both = ThemeSetting::Both {
+            light: "gruvbox-light".into(),
+            dark: "nord".into(),
+        };
+        app.set_themes(None, Some(both));
+        assert_eq!(
+            waits_for_theme(&app, true, Duration::ZERO),
+            Some(BACKGROUND)
+        );
+        assert_eq!(waits_for_theme(&app, false, Duration::ZERO), None);
+        app.background(true);
+        assert_eq!(waits_for_theme(&app, true, Duration::ZERO), None);
+    }
 
     #[test]
     fn keys_mean_the_same_in_terminals_that_report_more() {

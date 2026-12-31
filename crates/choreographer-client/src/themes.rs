@@ -6,6 +6,8 @@ mod own;
 
 pub use own::{Watcher, read};
 
+use choreographer_core::theme::ThemeSetting;
+
 /// The colors that a palette is known for, as they are published. A client mixes all others
 /// from them.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -114,6 +116,39 @@ impl Palette {
     }
 }
 
+/// A name in a settings file that no theme has.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Missing {
+    /// The name of the settings file.
+    pub file: &'static str,
+    pub name: String,
+}
+
+/// Decides which theme is used. The setting of the project counts before that for all projects,
+/// and one with a name that does not exist does not count. The result names only themes that exist.
+pub fn choose(
+    project: Option<&ThemeSetting>,
+    global: Option<&ThemeSetting>,
+    own: &[Palette],
+) -> (ThemeSetting, Vec<Missing>) {
+    let exists = |name: &str| built_in().iter().chain(own).any(|one| one.id == name);
+    let (mut used, mut missing) = (None, Vec::new());
+    for (file, setting) in [("choreographer.toml", project), ("config.toml", global)] {
+        let Some(setting) = setting else { continue };
+        let names = setting.names().into_iter().filter(|name| !exists(name));
+        let before = missing.len();
+        missing.extend(names.map(|name| Missing {
+            file,
+            name: name.into(),
+        }));
+        if missing.len() == before {
+            used.get_or_insert(setting);
+        }
+    }
+    let default = || ThemeSetting::One(built_in()[0].id.clone());
+    (used.cloned().unwrap_or_else(default), missing)
+}
+
 /// Whether a color is closer to white than to black. Each part is between 0 and 1.
 pub fn is_bright([red, green, blue]: [f32; 3]) -> bool {
     0.299 * red + 0.587 * green + 0.114 * blue > 0.5
@@ -162,6 +197,42 @@ mod tests {
         ] {
             let palette = built_in().iter().find(|one| one.id == id).unwrap();
             assert_eq!(palette.counterpart().id, other);
+        }
+    }
+
+    #[test]
+    fn the_first_place_that_names_only_themes_that_exist_counts() {
+        let (own, _) = read("[mine]\nbased_on = \"nord\"", &[]).unwrap();
+        let one = |id: &str| Some(ThemeSetting::One(id.into()));
+        let both = |light: &str, dark: &str| {
+            Some(ThemeSetting::Both {
+                light: light.into(),
+                dark: dark.into(),
+            })
+        };
+        let (project, global) = ("choreographer.toml", "config.toml");
+        for (first, second, used, missing) in [
+            (None, None, one("choreographer"), vec![]),
+            (None, one("nord"), one("nord"), vec![]),
+            (one("mine"), one("nord"), one("mine"), vec![]),
+            (one("a"), one("mine"), one("mine"), vec![(project, "a")]),
+            (
+                both("solarized-light", "a"),
+                both("gruvbox-light", "mine"),
+                both("gruvbox-light", "mine"),
+                vec![(project, "a")],
+            ),
+            (
+                one("a"),
+                both("b", "b"),
+                one("choreographer"),
+                vec![(project, "a"), (global, "b")],
+            ),
+            (one("nord"), one("b"), one("nord"), vec![(global, "b")]),
+        ] {
+            let (found, gone) = choose(first.as_ref(), second.as_ref(), &own);
+            let gone: Vec<_> = gone.iter().map(|one| (one.file, &*one.name)).collect();
+            assert_eq!((Some(found), gone), (used, missing));
         }
     }
 }

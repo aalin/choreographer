@@ -102,7 +102,7 @@ impl Paths {
         self.home.join("layouts")
     }
 
-    /// Which color theme the user has chosen for the TUI.
+    /// Where older versions kept the color theme. It is a setting now.
     pub fn theme(&self) -> PathBuf {
         self.home.join("theme.json")
     }

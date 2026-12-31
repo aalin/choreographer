@@ -19,6 +19,7 @@ use crate::project::{Project, ProjectId};
 use crate::question::{Answer, Part, Pointer, QuestionId};
 use crate::search::{Around, Hit, Kind, Whole};
 use crate::so_far::SoFar;
+use crate::theme::ThemeSetting;
 use crate::usage::{ContextOf, SessionContext, Spending};
 use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
@@ -732,6 +733,9 @@ pub struct ClientSettings {
     pub models: Vec<Offered>,
     /// Which workers show their approach first, unless the user decided it for a task.
     pub approach_first: ApproachSetting,
+    /// The color theme of all projects that name none.
+    #[serde(default)]
+    pub theme: Option<ThemeSetting>,
 }
 
 /// What the planner, or the agent of an idea, does while it writes nothing.

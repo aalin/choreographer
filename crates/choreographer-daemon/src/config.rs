@@ -5,6 +5,7 @@ use crate::{Error, Result};
 use choreographer_core::approach::ApproachSetting;
 pub use choreographer_core::model::Provider;
 use choreographer_core::model::{Effort, Offered};
+use choreographer_core::theme::ThemeSetting;
 use serde::Deserialize;
 use serde::de::DeserializeOwned;
 use std::cell::RefCell;
@@ -35,6 +36,8 @@ pub struct GlobalConfig {
     /// Which workers show their approach before they change anything: those of tasks that are
     /// marked for it, of all tasks or of none. The user's choice for a single task is stronger.
     pub approach_first: ApproachSetting,
+    /// The colors of the clients. Only they know which themes there are.
+    pub theme: Option<ThemeSetting>,
     /// Runs every role and offered model that names no other.
     pub provider: Provider,
     pub claude: Claude,
@@ -193,6 +196,7 @@ impl Default for GlobalConfig {
             notifications: true,
             animations: true,
             approach_first: ApproachSetting::default(),
+            theme: None,
             provider: Provider::default(),
             claude: Claude::default(),
             codex: Codex::default(),
@@ -208,6 +212,8 @@ pub struct ProjectConfig {
     pub max_workers: usize,
     /// Found out from git if this is not set.
     pub main_branch: Option<String>,
+    /// Counts before the one for all projects.
+    pub theme: Option<ThemeSetting>,
     pub workspace: Workspace,
     pub checks: Checks,
     pub review: Review,
@@ -292,6 +298,7 @@ impl Default for ProjectConfig {
         Self {
             max_workers: 3,
             main_branch: None,
+            theme: None,
             workspace: Workspace::default(),
             checks: Checks::default(),
             review: Review::default(),
@@ -827,6 +834,35 @@ mod tests {
             long.contains(PROJECT_FILE) && long.contains("`short`"),
             "{long}"
         );
+    }
+
+    #[test]
+    fn both_files_take_a_theme_or_one_for_each_background() {
+        let temp = tempfile::tempdir().unwrap();
+        let file = temp.path().join("config.toml");
+        let one = ThemeSetting::One("nord".into());
+        let both = ThemeSetting::Both {
+            light: "my \"light\"".into(),
+            dark: "nord".into(),
+        };
+        for theme in [one, both] {
+            // This is also what the TUI tells the user to add.
+            let text = theme.line();
+            assert_eq!(load(&text).unwrap().theme, Some(theme.clone()));
+            std::fs::write(&file, text).unwrap();
+            assert_eq!(GlobalConfig::load(&file).unwrap().theme, Some(theme));
+        }
+        for wrong in [
+            "7",
+            "['nord']",
+            "{ light = 'nord' }",
+            "{ light = 'nord', dark = 7 }",
+            "{ light = 'a', dark = 'b', night = 'c' }",
+        ] {
+            let error = load(&format!("theme = {wrong}")).unwrap_err().to_string();
+            let forms = "expected theme = \"nord\" or theme = { light = \"gruvbox-light\", dark = ";
+            assert!(error.contains(forms), "{error}");
+        }
     }
 
     /// Writes a file as if that was a while ago.

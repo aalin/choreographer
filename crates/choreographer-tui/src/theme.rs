@@ -6,7 +6,7 @@
 //! earlier, so [`between`] looks them up in the theme that [`draw_with`] has set. The number of a
 //! link, which is the color of an underline, and that of a picture are never looked up.
 
-pub mod kept;
+pub mod old;
 mod palette;
 mod readable;
 

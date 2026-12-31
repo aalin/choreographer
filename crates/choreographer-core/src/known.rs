@@ -99,6 +99,7 @@ pub mod tests {
             untrusted: Vec::new(),
             ready_for_main: None,
             lacks_instructions: false,
+            theme: None,
         }
     }
 

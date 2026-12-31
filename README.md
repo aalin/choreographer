@@ -96,8 +96,9 @@ If the directory cannot be opened, the screen says why and shows the commands th
 - With a Claude subscription, the first line shows what is left of its limits for five hours and seven days, and when they reset. This is the last report from Claude, which comes while agents work. Your other programs use the same limits, so less can be left by now. An old report shows its age.
 - Next to each agent that runs, NOW shows its model, such as `Task 3, Opus 5.6`, if there is room. The output of a task shows the model of its current or last run, and which others earlier runs used. The title of the conversation shows that of the planner. It is the model that the agent reports, which can differ from your settings. Codex does not report one, and runs from before this was recorded have none.
 - Without known limits you see the usage instead, such as `$1.20`. It is what the agents report for their runs, and with a subscription not what you pay. `$1.20+` means at least this much, because some runs ended without a report. Codex never reports a cost, so its usage is `unknown`. `choreographer status` always shows the usage of each project.
-- `T`, or the button **T themes** in the complete help, opens the list of color themes: Choreographer (the default), Catppuccin Latte, Frappé, Macchiato and Mocha, Gruvbox dark and light, Tokyo Night, Nord, Dracula, Rosé Pine, and Solarized dark and light. The whole screen shows each theme while you move through the list. `enter` or a click keeps one, and `esc` or a click beside the list goes back to the one before. The choice is kept for all projects in `~/.local/share/choreographer/theme.json`. Without the file, you get the default. Colors that would be hard to read are a little stronger than in the original palette.
-- `a` in this list, or the button **a Follow light and dark**, uses one light and one dark theme. The list marks them with `light` and `dark`. A light theme that you keep replaces the light one, and a dark theme the dark one. Choreographer asks the terminal for its background at the start and when the window gets the focus. If the terminal does not tell it, such as in tmux, the dark theme is used, and the list says so. The switch is off by default.
+- `T`, or the button **T themes** in the complete help, opens the list of color themes: Choreographer (the default), Catppuccin Latte, Frappé, Macchiato and Mocha, Gruvbox dark and light, Tokyo Night, Nord, Dracula, Rosé Pine, and Solarized dark and light. The whole screen shows each theme while you move through the list. `enter` or a click uses one, and `esc` or a click beside the list goes back to the one before. This is only for trying out: it is written nowhere and lasts until you leave the TUI or change the theme in the settings. Colors that would be hard to read are a little stronger than in the original palette.
+- To keep a theme, add it to your [settings](#settings). The list shows the line for it, and `y`, or the button **y copy**, copies it. Put it into `config.toml` for all projects or into `choreographer.toml` for one, above the first `[table]`, because TOML would otherwise read it as a part of that table. If the file has a `theme` already, replace it.
+- `a` in this list, or the button **a Follow light and dark**, uses one light and one dark theme. The list marks them with `light` and `dark`. A light theme that you choose replaces the light one, and a dark theme the dark one. Choreographer asks the terminal for its background at the start and when the window gets the focus. If the terminal does not tell it, such as in tmux, the dark theme is used, and the list says so. The switch is off by default.
 - You can define themes of your own, see [Your own themes](#your-own-themes).
 - The colors and the themes need a terminal with 24-bit colors, such as kitty or Ghostty (`COLORTERM=truecolor`). Others get the 16 terminal colors on their own background, without colors for code, and `NO_COLOR=1` turns all colors off.
 - `q` leaves. Work that has started finishes in the background, but nothing new starts until you come back.
@@ -260,6 +261,7 @@ Turn notifications off with `notifications = false` in `~/.config/choreographer/
 ```toml
 max_workers = 3
 main_branch = "main"            # otherwise found out from git
+theme = "nord"                  # only for this project, see below
 
 [workspace]
 copy = [".env"]                 # ignored files that workers need
@@ -346,6 +348,7 @@ heavy_commands = ["cargo test", "make", "bin/build"]   # replaces the list for w
 notifications = true            # the terminal tells you when something needs you
 animations = true               # panes slide, cards of the board glide, new messages appear softly, bars grow, the signs of running agents move, NEEDS YOU pulses
 approach_first = "marked"       # which workers show their approach before they change anything: "marked", "always" or "never"
+theme = { light = "gruvbox-light", dark = "gruvbox-dark" }   # or one name, as in theme = "nord"
 provider = "claude"             # or "codex", for everything that names no other
 
 [claude]
@@ -382,6 +385,7 @@ good_for = "3D modelling and animation with Blender"
 
 Changes in both files apply within a few seconds, without a restart. A deleted file means the defaults.
 
+- **The color theme** is the one in `choreographer.toml`, otherwise the one in `config.toml`, otherwise `choreographer`. With `light` and `dark`, the background of the terminal decides, and both are needed. The names are the IDs of the [built-in themes and your own](#your-own-themes). If a file names a theme that does not exist, the TUI says so once and the next place counts. `T` in the TUI tries themes out and gives you the line. Earlier versions kept the choice in `~/.local/share/choreographer/theme.json`. If you had chosen one, the TUI shows once which line keeps it.
 - **Each run gets its provider from the model of its task, otherwise from its role, otherwise from the general `provider`.** The agent that compares adapted work with what you approved uses the setting for reviewers.
 - **A role without a model uses the one in the section of its provider**, `[claude]` or `[codex]`. Without one there, and without an effort, the agent gets no option for it and uses its own default.
 - **The effort is `low`, `medium`, `high`, `xhigh` or `max`.** Codex also knows `ultra` and `persistent`, but not each of its models supports all of them. If one does not, the work fails with Codex's message.
@@ -416,7 +420,8 @@ pane = "#1d2021"
 - **The built-in themes** are `choreographer`, `catppuccin-latte`, `catppuccin-frappe`, `catppuccin-macchiato`, `catppuccin-mocha`, `gruvbox-dark`, `gruvbox-light`, `tokyo-night`, `nord`, `dracula`, `rose-pine`, `solarized-dark` and `solarized-light`. `based_on` can be left out if all 17 colors are there.
 - **`is_light = true` or `false`** says for which background the theme is. Without it, it is as in the theme that yours is based on. Set it if you turn a dark theme into a light one.
 - **Your themes are at the end of the list** that `T` opens, marked with `yours`. A saved change shows within about two seconds, without a restart.
-- **If the file has a mistake**, the TUI names it once. The theme stays as it was, and all others still work. If the theme that you use is gone, you get the default until it is back.
+- **If the file has a mistake**, the TUI names it once. The theme stays as it was, and all others still work. If the theme that your settings name is gone, the TUI says so, and the next place in the settings or the default counts until it is back.
+- **To use one**, name its ID in the settings, as in `theme = "my-gruvbox"`.
 
 Builds and tests take turns, in all projects together, so that they do not use up your computer. They also run with a lower priority. The default is two at a time: one build can use every processor, but with a single turn, a long one would hold up all others.
 

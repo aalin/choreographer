@@ -43,6 +43,11 @@ impl App {
         vec![Action::Send(Command::Open { path })]
     }
 
+    /// The daemon has not answered yet, so there is nothing to show.
+    pub fn is_opening(&self) -> bool {
+        self.project.is_none() && self.opening.failed.is_none()
+    }
+
     /// The command that opens the project got this number.
     pub fn open_requested(&mut self, request: Option<u64>) {
         self.opening.request = request;
