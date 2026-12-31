@@ -12,6 +12,7 @@ import * as styles from "./planner.module.css";
 import * as titles from "./project.module.css";
 import { RunButton } from "./run-button";
 import { TalkShape } from "./shapes";
+import * as shimmer from "./shimmer.module.css";
 import * as states from "./states.module.css";
 import { COLORS, nameOf, type Status } from "./status";
 import { useStore } from "./store";
@@ -119,7 +120,9 @@ export function PlannerPage({ id, project, conversation, questions, status }: Pr
               <Growing blocks={writing} isFirst={told.length > 0 || isFirst(last, "planner", Date.now())} />
             )}
             {!isStopped && isCurrent && does && (
-              <p class={styles.does} role="status"><Dots /><span>{does}</span></p>
+              <p class={`${styles.does} ${shimmer.working}`} role="status">
+                <Dots /><span class={shimmer.text}>{does}</span>
+              </p>
             )}
           </div>
         </div>

@@ -1,0 +1,33 @@
+/* A soft light that moves through what belongs to the planner while it works. `.working` moves it,
+   and everything inside shows a part of it with `background: var(--shimmer)`. */
+
+@property --shift {
+  syntax: "<length>";
+  inherits: true;
+  initial-value: 0px;
+}
+
+/* It begins and ends with the same color, so nobody sees where it repeats. */
+.working {
+  --shimmer: linear-gradient(90deg, var(--planner-text), var(--planner-light), var(--planner-text))
+    var(--shift) 0 / 12rem 100%;
+  animation: pass 3s linear infinite;
+}
+
+@keyframes pass {
+  to {
+    --shift: 12rem;
+  }
+}
+
+/* Everywhere else, the text keeps its normal color. */
+@supports (background-clip: text) or (-webkit-background-clip: text) {
+  @media (forced-colors: none) {
+    :where(.working) .text {
+      color: transparent;
+      background: var(--shimmer);
+      -webkit-background-clip: text;
+      background-clip: text;
+    }
+  }
+}

@@ -12,6 +12,7 @@
   --rail: light-dark(#a9b4d9, #485081);
   --accent: light-dark(#2b46b8, #9db4ff);
   --planner-text: light-dark(#6a35c2, #c9b0ff);
+  --planner-light: light-dark(#ad2a9c, #ffe3fa);
   --shade: light-dark(rgb(27 34 80 / 0.28), rgb(0 0 0 / 0.6));
   --you: #ff9e64;
   --on-you: #35170a;
@@ -266,34 +267,6 @@ code {
   display: none;
 }
 
-/* src/dots.module.css */
-.dots_dots {
-  display: inline-flex;
-  flex: none;
-  gap: 0.25em;
-}
-.dots_dots i {
-  width: 0.4em;
-  height: 0.4em;
-  border-radius: 50%;
-  background: currentColor;
-  animation: dots_works 1.4s infinite;
-}
-.dots_dots i:nth-child(2) {
-  animation-delay: 0.2s;
-}
-.dots_dots i:nth-child(3) {
-  animation-delay: 0.4s;
-}
-@keyframes dots_works {
-  0%, 60%, 100% {
-    opacity: 0.35;
-  }
-  30% {
-    opacity: 1;
-  }
-}
-
 /* src/growing.module.css */
 .growing_window,
 .growing_page {
@@ -397,6 +370,12 @@ code {
   background: var(--sheet);
   content: "";
 }
+@media (forced-colors: none) {
+  .places_working::before {
+    border-color: transparent;
+    background: linear-gradient(var(--sheet) 0 0) padding-box, var(--shimmer) border-box;
+  }
+}
 .places_marker {
   position: absolute;
   z-index: 1;
@@ -427,14 +406,37 @@ code {
   font-size: 0.8125rem;
   text-align: center;
 }
-.places_works {
-  margin-left: 0.3rem;
-  color: var(--planner-text);
-}
 .places_old {
   border: 1px dashed var(--quiet);
   color: var(--quiet);
   background: none;
+}
+
+/* src/shimmer.module.css */
+@property --shift { syntax: "<length>"; inherits: true; initial-value: 0px; }
+.shimmer_working {
+  --shimmer:
+    linear-gradient(
+      90deg,
+      var(--planner-text),
+      var(--planner-light),
+      var(--planner-text)) var(--shift) 0 / 12rem 100%;
+  animation: shimmer_pass 3s linear infinite;
+}
+@keyframes shimmer_pass {
+  to {
+    --shift: 12rem;
+  }
+}
+@supports (background-clip: text) or (-webkit-background-clip: text) {
+  @media (forced-colors: none) {
+    :where(.shimmer_working) .shimmer_text {
+      color: transparent;
+      background: var(--shimmer);
+      -webkit-background-clip: text;
+      background-clip: text;
+    }
+  }
 }
 
 /* src/approach.module.css */
@@ -1986,6 +1988,41 @@ details[open] > .map_summary::after {
   margin-top: 0.5rem;
 }
 
+/* src/dots.module.css */
+.dots_dots {
+  display: inline-flex;
+  flex: none;
+  gap: 0.25em;
+}
+.dots_dots i {
+  width: 0.4em;
+  height: 0.4em;
+  border-radius: 50%;
+  background: var(--shimmer);
+  animation: dots_works 1.4s infinite;
+}
+.dots_dots i:nth-child(2) {
+  background-position-x: calc(var(--shift) - 0.65em);
+  animation-delay: 0.2s;
+}
+.dots_dots i:nth-child(3) {
+  background-position-x: calc(var(--shift) - 1.3em);
+  animation-delay: 0.4s;
+}
+@media (forced-colors: active) {
+  .dots_dots i {
+    background: CanvasText;
+  }
+}
+@keyframes dots_works {
+  0%, 60%, 100% {
+    opacity: 0.35;
+  }
+  30% {
+    opacity: 1;
+  }
+}
+
 /* src/message.module.css */
 .message_message {
   display: flex;
@@ -2170,6 +2207,7 @@ details[open] > .map_summary::after {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+  background-position-x: calc(var(--shift) - 1.7em - 0.6rem);
 }
 .planner_newest {
   position: absolute;

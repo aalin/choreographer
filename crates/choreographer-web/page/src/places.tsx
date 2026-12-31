@@ -4,13 +4,13 @@
 
 import type { ComponentChildren } from "preact";
 import { useLayoutEffect, useRef } from "preact/hooks";
-import { Dots } from "./dots";
 import { follow } from "./finger";
 import { Growing, growOutOf } from "./growing";
 import { useIsKeyboardOpen } from "./keyboard";
 import { Movement, type Part } from "./motion";
 import * as styles from "./places.module.css";
 import { addressOf, goBeside, mayMove, type Route } from "./route";
+import * as shimmer from "./shimmer.module.css";
 
 /** How many decisions wait there. */
 export type Count = {
@@ -224,14 +224,13 @@ function StopLink({ stop: { name, route, count, isWorking }, isCurrent, onOpen }
   const label = `${name}${waits || ""}${isWorking ? ", works now" : ""}`;
   return (
     <a
-      class={styles.link}
+      class={`${styles.link} ${isWorking ? `${shimmer.working} ${styles.working}` : ""}`}
       href={addressOf(route)}
       aria-current={isCurrent ? "page" : undefined}
       aria-label={label === name ? undefined : label}
       onClick={open}
     >
-      {name}
-      {isWorking && <span class={styles.works}><Dots /></span>}
+      <span class={shimmer.text}>{name}</span>
       {shown && <span class={`${styles.count} ${shown.isCurrent ? "" : styles.old}`}>{shown.number}</span>}
     </a>
   );

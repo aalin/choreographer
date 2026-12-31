@@ -4,20 +4,29 @@
   gap: 0.25em;
 }
 
+/* Each shows its own part of the light, as if it was one with the text after them. */
 .dots i {
   width: 0.4em;
   height: 0.4em;
   border-radius: 50%;
-  background: currentColor;
+  background: var(--shimmer);
   animation: works 1.4s infinite;
 }
 
 .dots i:nth-child(2) {
+  background-position-x: calc(var(--shift) - 0.65em);
   animation-delay: 0.2s;
 }
 
 .dots i:nth-child(3) {
+  background-position-x: calc(var(--shift) - 1.3em);
   animation-delay: 0.4s;
+}
+
+@media (forced-colors: active) {
+  .dots i {
+    background: CanvasText;
+  }
 }
 
 @keyframes works {

@@ -15,6 +15,8 @@
   --rail: light-dark(#a9b4d9, #485081);
   --accent: light-dark(#2b46b8, #9db4ff);
   --planner-text: light-dark(#6a35c2, #c9b0ff);
+  /* Moves through it while the planner works, so it has to be as easy to read. */
+  --planner-light: light-dark(#ad2a9c, #ffe3fa);
   --shade: light-dark(rgb(27 34 80 / 0.28), rgb(0 0 0 / 0.6));
   /* Areas have the same colors in light and dark, with dark signs and texts on them. */
   --you: #ff9e64;

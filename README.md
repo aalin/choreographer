@@ -138,7 +138,7 @@ Tap a line of the changes to comment on it, or the sign beside the name of an op
 
 If there is a new version of the work while you read, the page says so, and you decide when to go to it. Your comments on lines do not move to the new version, because the lines can be different there. They are listed above the changes with their old places, and are sent with the others unless you remove them. Comments on lines that only the other button shows are listed there, too.
 
-**Planner**, the third stop on the line at the bottom, is the conversation with the planner. You see its newest 200 messages, what the planner does now, and its text while it writes. Three dots at the stop say that it works, also while you are elsewhere. Reports about tasks are one line each, and "Answer" below a question opens it.
+**Planner**, the third stop on the line at the bottom, is the conversation with the planner. You see its newest 200 messages, what the planner does now, and its text while it writes. A soft light moves through the name and the ring of the stop while it works, also while you are elsewhere. Reports about tasks are one line each, and "Answer" below a question opens it.
 
 Write to the planner in the field at the bottom. Enter makes a new line, and "Send" sends. Below your message you see how far it has come: "Sending", "Sent", and "Read" when the planner has started a turn with it. If it was not sent, or nobody knows whether it has arrived, the page says so and sends nothing again by itself: "Write again" puts the text back into the field. What you have not sent stays when the browser loads the page again. In a paused project, the planner answers when the project goes on. Images are only named, and you can only attach them in the TUI.
 

@@ -72,6 +72,8 @@
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+  /* The light goes on after the dots and the gap. */
+  background-position-x: calc(var(--shift) - 1.7em - 0.6rem);
 }
 
 .newest {

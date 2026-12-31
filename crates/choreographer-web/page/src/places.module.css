@@ -90,6 +90,13 @@
   content: "";
 }
 
+@media (forced-colors: none) {
+  .working::before {
+    border-color: transparent;
+    background: linear-gradient(var(--sheet) 0 0) padding-box, var(--shimmer) border-box;
+  }
+}
+
 /* As wide as the way to the next stop. */
 .marker {
   position: absolute;
@@ -122,11 +129,6 @@
   background: var(--you);
   font-size: 0.8125rem;
   text-align: center;
-}
-
-.works {
-  margin-left: 0.3rem;
-  color: var(--planner-text);
 }
 
 /* Only what was known last. */
