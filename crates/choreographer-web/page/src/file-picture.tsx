@@ -5,7 +5,7 @@ import { useEffect, useRef, useState } from "preact/hooks";
 import * as styles from "./file-picture.module.css";
 import { PageLink } from "./links";
 import { fileImage, usePicture } from "./pictures";
-import type { ViewName } from "./route";
+import type { Route, ViewName } from "./route";
 import type { ProjectId } from "./types";
 
 /** The open file. */
@@ -14,9 +14,15 @@ export type FilePlace = {
   path: string;
   /** How the plan is shown. */
   view: ViewName | undefined;
+  /** As in its address. */
+  line?: number;
+  lastLine?: number;
+  isFromReview?: true;
   /** In which it was read. */
   commit: string | null;
 };
+
+export const routeOfPlace = ({ path, commit: _, ...place }: FilePlace): Route => ({ ...place, isFiles: true, file: path });
 
 /** How far from the visible part it is loaded, in parts of its height. */
 const NEAR = "100% 0px";
@@ -64,7 +70,7 @@ export function FilePicture({ here, path, name, isInLink }: Props) {
           : (
             <PageLink
               class={styles.open}
-              to={{ project: here.project, isFiles: true, file: here.path, view: here.view, picture: path }}
+              to={{ ...routeOfPlace(here), picture: path }}
             >
               {content}
             </PageLink>

@@ -2,7 +2,9 @@
 
 use crate::images;
 use crate::markdown;
-use crate::messages::{CodeLine, Drawn, FileContent, FileList, ListedFile, OpenFile, ToPage};
+use crate::messages::{
+    CodeLine, Drawn, FileContent, FileList, ListedFile, OpenFile, Roots, ToPage,
+};
 use crate::review::{looks, visible};
 use base64::Engine;
 use base64::prelude::BASE64_STANDARD;
@@ -12,7 +14,25 @@ use choreographer_syntax::{Language, highlight};
 use std::collections::HashSet;
 use std::path::Path;
 
-pub fn list(list: files::FileList) -> ToPage {
+/// Where the files of this project are, and its worktrees.
+pub fn roots(project: &Path, worktrees: &Path) -> Roots {
+    let names = |path: &Path| {
+        let real = path.canonicalize().ok();
+        let mut names: Vec<_> = [Some(path), real.as_deref()]
+            .into_iter()
+            .flatten()
+            .map(|path| format!("{}/", path.display()))
+            .collect();
+        names.dedup();
+        names
+    };
+    Roots {
+        projects: names(project),
+        worktrees: names(worktrees),
+    }
+}
+
+pub fn list(list: files::FileList, roots: Roots) -> ToPage {
     let list = match list {
         files::FileList::NoBranch => FileList::NoBranch {},
         files::FileList::Unchanged => FileList::Unchanged {},
@@ -24,6 +44,7 @@ pub fn list(list: files::FileList) -> ToPage {
             commit,
             files: files.into_iter().map(listed).collect(),
             left_out,
+            roots,
         },
     };
     ToPage::Files { list }

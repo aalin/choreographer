@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 
 globalThis.location = { pathname: "/" };
-const { addressOf, entriesBelow, entriesOf, keyIn, routeOf, sheetOf, wayTo } = await import("../src/history.ts");
+const { addressOf, entriesOf, keyIn, routeOf, sheetOf, wayTo } = await import("../src/history.ts");
 
 /** The entries after going from one route to another, as the browser has them. */
 function go(entries, route) {
@@ -81,12 +81,29 @@ test("back from a file leads to its folder, and then to the projects", () => {
 test("back from the planner leads to the file that the user asks about", () => {
   const FILE = { project: 1, isFiles: true, file: "src/a.rs", view: "board" };
   const file = entriesOf(FILE);
-  const planner = entriesBelow(file, PLANNER);
-  assert.deepEqual(planner, [...file, addressOf(PLANNER)]);
-  assert.deepEqual(entriesBelow(file, { ...PLANNER, usage: true }), [...planner, `${addressOf(PLANNER)}&usage`]);
+  // As `goAside` leaves them.
+  const planner = [...file, addressOf(PLANNER)];
   // The stops leave nothing behind.
   assert.deepEqual(go(planner, FILE), file);
   assert.deepEqual(go(planner, BOARD), entriesOf(BOARD));
+});
+
+test("the address of a file holds its lines, and what has led to it", () => {
+  const FILE = { project: 1, isFiles: true, file: "src/a.rs", view: undefined };
+  for (const [route, end] of [
+    [{ ...FILE, line: 12 }, "&line=12"],
+    [{ ...FILE, line: 12, lastLine: 20 }, "&line=12-20"],
+    [{ ...FILE, line: 3, isFromReview: true }, "&line=3&from=review"],
+  ]) {
+    const address = `#project=1&file=src/a.rs${end}`;
+    assert.equal(addressOf(route), address);
+    assert.deepEqual(routeOf(address.slice(1)), route);
+    // A sheet above it leads back to the same lines.
+    assert.deepEqual(entriesOf({ ...route, usage: true }), ["/", "#project=1&files=src", address, `${address}&usage`]);
+  }
+  for (const damaged of ["line=0", "line=x", "line=-3", "from=me"]) {
+    assert.deepEqual(routeOf(`project=1&file=src/a.rs&${damaged}`), FILE);
+  }
 });
 
 test("folders and files in columns take the place of each other", () => {

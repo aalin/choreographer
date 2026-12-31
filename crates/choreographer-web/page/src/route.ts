@@ -3,7 +3,7 @@
 // leaves it. A new kind of sheet needs a field in `Route` here, and its place in `project.tsx`.
 
 import { useEffect, useState } from "preact/hooks";
-import { addressOf, entriesBelow, entriesOf, routeOf, wayTo } from "./history";
+import { addressOf, entriesOf, filesPlaceOf, routeOf, wayTo } from "./history";
 import { hold } from "./latest";
 import type { AssignmentId, ImageId, ProjectId, ProposalId, QuestionId, TaskId } from "./types";
 
@@ -24,6 +24,11 @@ export type Route = {
   isFiles?: true;
   folder?: string;
   file?: string;
+  /** The line of the file that is marked, or the first and the last of several. */
+  line?: number;
+  lastLine?: number;
+  /** A review has led to the file, which is shown without the changes in it. */
+  isFromReview?: true;
   /** How the plan is shown, if not as a list. For the other places, it is what the plan goes on with. */
   view?: ViewName;
   question?: QuestionPlace;
@@ -47,7 +52,10 @@ export type Route = {
   seen?: string;
 };
 
-export { addressOf };
+/** What is open in the files. */
+export type FilesPlace = Pick<Route, "folder" | "file" | "line" | "lastLine" | "isFromReview">;
+
+export { addressOf, filesPlaceOf };
 
 const CHANGED = "route-changed";
 
@@ -115,25 +123,44 @@ function goToNext() {
 type Entry = {
   /** The page has made it, below another one. */
   isFromAbove: true;
-  /** The entries before its place, if that was opened from another one, see `goAside`. */
+  /** All entries before it. Nothing if they are those of its address, see `entriesOf`. */
   above?: string[];
 };
 
 const entry = () => history.state as Entry | null;
 
-/** The entries that lead to what is shown now. */
+/**
+ * The addresses of all entries down to this one. `goTo` and `goAside` keep those above, because a file
+ * can be below a message or a review, and the planner below a file: no address tells that.
+ */
 function entriesNow(): string[] {
-  const from = current();
-  if (!entry()?.isFromAbove) return [addressOf(from)];
+  const own = addressOf(current());
+  if (!entry()?.isFromAbove) return [own];
   const above = entry()?.above;
-  return above ? entriesBelow(above, from) : entriesOf(from);
+  return above ? [...above, own] : entriesOf(current());
 }
+
+const routesAbove = () => (entry()?.above ?? []).map((address) => routeOf(address.split("#")[1] ?? ""));
+
+/** What has led to the open file, if that was no folder. */
+export function cameFrom(): "planner" | "review" | undefined {
+  const above = routesAbove().at(-1);
+  return above?.review !== undefined ? "review" : above?.isPlanner && "planner";
+}
+
+/** The review that going back leads to, also if something else comes first. */
+export const reviewAbove = (): AssignmentId | undefined =>
+  routesAbove().find(({ review }) => review !== undefined)?.review;
+
+/** How often a link outside of the files has opened one: each time, it is shown from its line on. */
+export let openings = 0;
 
 /** Goes to something below what is shown now. */
 export function goTo(route: Route) {
   // What is above the planner or the files does not know how the plan is shown.
   const place = route.isPlanner || route.isFiles ? { ...route, view: current().view } : route;
-  history.pushState({ isFromAbove: true, above: entry()?.above } satisfies Entry, "", addressOf(place));
+  if (route.file !== undefined && !current().isFiles) openings += 1;
+  history.pushState({ isFromAbove: true, above: entriesNow() } satisfies Entry, "", addressOf(place));
   dispatchEvent(new Event(CHANGED));
 }
 

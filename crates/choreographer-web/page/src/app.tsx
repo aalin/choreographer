@@ -3,7 +3,6 @@ import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 // First, so that it comes before the modules in the result.
 import "./base.css";
 import { isPaired } from "./api";
-import type { FilesPlace } from "./files";
 import { useKeptState } from "./kept";
 import { forgetAll, keepLastOpened, lastOpened } from "./known";
 import { watchUser } from "./latest";
@@ -12,7 +11,7 @@ import { type Count, Place, Places } from "./places";
 import { ProjectPage } from "./project";
 import { cardOf, Projects } from "./projects";
 import { push, watchPermission } from "./push";
-import { type Route, useRoute, type ViewName } from "./route";
+import { type FilesPlace, filesPlaceOf, type Route, useRoute, type ViewName } from "./route";
 import { useStore } from "./store";
 import { followTaps } from "./tap";
 import { colors } from "./theme";
@@ -74,7 +73,7 @@ function App() {
   if (isOpen) lastView.current = route.view;
   const view = isOpen || arrived.place > 0 ? lastView.current : undefined;
   if (route.project !== undefined && route.isFiles) {
-    allFiles[route.project] = { folder: route.folder, file: route.file };
+    allFiles[route.project] = filesPlaceOf(route);
   }
   const files = (project !== undefined && allFiles[project]) || {};
   /** Where a tap on the stop of the current place leads. */

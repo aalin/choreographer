@@ -103,17 +103,24 @@ export function Sheet({ frame, icon, name, actions, top, isFilled, isPlaceKept, 
   const head = useRef<HTMLElement>(null);
   const own = useRef<HTMLDivElement>(null);
   const content = given ?? own;
-  // Its address says what is in it.
-  useKeptScroll(content, `sheet ${location.hash}`, () => !isPlaceKept || isOpen, isPlaceKept);
+  // Its address says what is in it. When it is closed, the address is that of something else.
+  const address = useRef(location.hash);
+  if (isOpen) address.current = location.hash;
+  useKeptScroll(content, `sheet ${address.current}`, () => !isPlaceKept || isOpen, isPlaceKept);
   /** From 0, open, to 1, below the page. */
   const movement = useRef<Movement | undefined>(undefined);
   useKeyboard(sheet);
+  /** How far it was scrolled when it was closed. It can be opened again, see `project.tsx`. */
+  const scrolled = useRef<number>(undefined);
 
   useLayoutEffect(() => {
     const element = dialog.current!;
     if (isOpen) {
       // The browser keeps the focus in it, and nobody can use what is behind.
-      if (!element.open) element.showModal();
+      if (!element.open) {
+        element.showModal();
+        if (scrolled.current !== undefined) content.current!.scrollTop = scrolled.current;
+      }
       movement.current ??= new Movement([
         [sheet.current!, (at) => ({ transform: at === 0 ? "none" : `translateY(${at * 100}%)` })],
         [shade.current!, (at) => ({ opacity: `${1 - at}` })],
@@ -121,6 +128,7 @@ export function Sheet({ frame, icon, name, actions, top, isFilled, isPlaceKept, 
       void movement.current.to(0);
       return;
     }
+    scrolled.current = content.current!.scrollTop;
     // This gives the focus back to what has opened it, and the next touch is for the page.
     element.close();
     if (!mayMove()) return onGone();

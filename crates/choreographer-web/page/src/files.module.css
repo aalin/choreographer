@@ -183,6 +183,13 @@
   outline-offset: -3px;
 }
 
+/* A link has led to it. */
+.line[data-marked] {
+  background: var(--raised);
+  box-shadow: inset 4px 0 0 var(--accent);
+}
+
+/* The user has chosen it. */
 .line[aria-pressed="true"] {
   box-shadow: inset 0 0 0 2px var(--accent);
 }

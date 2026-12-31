@@ -515,8 +515,10 @@ impl Site {
             FromPage::ListFiles { project, ref known } => {
                 let path = with_files(&mut client, project)?;
                 let known = known.clone();
+                let worktrees = self.paths.worktrees().join(project.0.to_string());
+                let roots = files::roots(&path, &worktrees);
                 match daemon::request(&mut client, Command::ListFiles { path, known })? {
-                    Reply::Files(list) => Ok(files::list(*list)),
+                    Reply::Files(list) => Ok(files::list(*list, roots)),
                     _ => Err(daemon::unexpected()),
                 }
             }

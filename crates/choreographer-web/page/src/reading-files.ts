@@ -3,6 +3,7 @@
 
 import { useEffect, useRef, useState } from "preact/hooks";
 import { ask } from "./api";
+import { type KnownFiles, knownFilesOf } from "./paths.ts";
 import { problemIn } from "./status";
 import { type Folder, treeOf } from "./tree.ts";
 import type { ListedFile, OpenFile, ProjectId, Section, ToPage } from "./types";
@@ -11,7 +12,7 @@ const whyNot = (answer: ToPage | undefined) => (answer && problemIn(answer)?.[1]
 
 export type ListRead = {
   /** Nothing until it was read. */
-  files?: { commit: string; all: ListedFile[]; root: Folder; leftOut: number };
+  files?: { commit: string; all: ListedFile[]; root: Folder; leftOut: number; known: KnownFiles };
   /** No work was merged yet. */
   hasNoBranch?: boolean;
   /** Why it could not be read the last time. */
@@ -43,7 +44,8 @@ export function useFileList(
         const { list } = answer;
         if (list.type === "unchanged") return { files: last.files };
         if (list.type === "no_branch") return { hasNoBranch: true };
-        return { files: { commit: list.commit, all: list.files, root: treeOf(list.files), leftOut: list.left_out } };
+        const { commit, files: all, left_out: leftOut, roots } = list;
+        return { files: { commit, all, root: treeOf(all), leftOut, known: knownFilesOf(all, leftOut, roots) } };
       });
       if (newest.current.sections !== now.sections) readAgain();
     });

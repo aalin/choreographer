@@ -1,8 +1,10 @@
 import type { ComponentChildren } from "preact";
 import { CodeBlock } from "./code-block";
-import { type FilePlace, FilePicture } from "./file-picture";
+import { type FilePlace, FilePicture, routeOfPlace } from "./file-picture";
 import * as styles from "./markdown.module.css";
-import { addressOf, goBeside } from "./route";
+import { PathCode, PathText } from "./path-link";
+import { canHavePath } from "./paths.ts";
+import { addressOf, cameFrom, goBeside, goOver } from "./route";
 import type { Block, Inline } from "./types";
 
 type Props = {
@@ -82,9 +84,10 @@ function drawInlines(inlines: Inline[], file?: FilePlace, isInLink = false): Com
 function drawInline(inline: Inline, key: number, file?: FilePlace, isInLink = false): ComponentChildren {
   switch (inline.type) {
     case "text":
-      return inline.text;
+      // In a file, only what its author has made a link is one.
+      return file || isInLink || !canHavePath(inline.text) ? inline.text : <PathText key={key} text={inline.text} />;
     case "code":
-      return <code key={key}>{inline.text}</code>;
+      return file || isInLink ? <code key={key}>{inline.text}</code> : <PathCode key={key} text={inline.text} />;
     case "emphasis":
       return <em key={key}>{drawInlines(inline.content, file, isInLink)}</em>;
     case "strong":
@@ -107,7 +110,7 @@ function drawInline(inline: Inline, key: number, file?: FilePlace, isInLink = fa
         <a
           key={key}
           class={styles.link}
-          href={addressOf({ project: file.project, isFiles: true, file: file.path, view: file.view })}
+          href={addressOf(routeOfPlace(file))}
           onClick={(event) => {
             event.preventDefault();
             const all = event.currentTarget.closest("[data-markdown]")!;
@@ -125,12 +128,12 @@ function drawInline(inline: Inline, key: number, file?: FilePlace, isInLink = fa
   }
 }
 
-/** To another file. It takes the place of this one, so that going back leads to its folder. */
+/** To another file. It takes the place of this one, so that going back leads to its folder, or to the text that has led here. */
 function FileLink({ here, path, children }: { here: FilePlace; path: string; children: ComponentChildren }) {
-  const to = { project: here.project, isFiles: true, file: path, view: here.view } as const;
+  const to = { ...routeOfPlace(here), file: path, line: undefined, lastLine: undefined };
   const open = (event: Event) => {
     event.preventDefault();
-    goBeside(to);
+    (cameFrom() ? goOver : goBeside)(to);
   };
   return <a class={styles.link} href={addressOf(to)} onClick={open}>{children}</a>;
 }

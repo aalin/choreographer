@@ -7,27 +7,29 @@ import { useCovered } from "./covered";
 import { useDecided } from "./decided";
 import { TaskSheet } from "./details";
 import { FailedSheet } from "./failed";
-import { FilesPage, type FilesPlace } from "./files";
+import { FilesPage } from "./files";
 import { GraphPage } from "./graph";
 import { useKeptScroll } from "./kept";
 import { LimitsButton, UsageSheet } from "./limits";
 import { type Heard, useLive } from "./live";
 import { PlanMap } from "./map";
 import { type Count, Place } from "./places";
+import { Paths } from "./path-link";
 import * as styles from "./project.module.css";
 import { PlanSheet } from "./plan";
 import { PlannerPage } from "./planner";
 import { QuestionSheet } from "./question";
+import { useFileList } from "./reading-files";
 import { ReviewSheet } from "./review";
-import { addressOf, type Route, type ViewName } from "./route";
+import { addressOf, type FilesPlace, filesPlaceOf, reviewAbove, type Route, type ViewName } from "./route";
 import { TasksShape } from "./shapes";
-import { useSheet } from "./sheet";
+import { type Frame, useSheet } from "./sheet";
 import * as states from "./states.module.css";
 import { COLORS, isEmpty, nameOf, STATES, stateOf, status } from "./status";
 import { showStop, showTask } from "./stops";
 import { tidy } from "./tidy";
 import { Tray } from "./tray";
-import type { Project, ProjectId, TaskId } from "./types";
+import type { AssignmentId, Project, ProjectId, TaskId } from "./types";
 import { Graphs } from "./usage";
 import { FileViewer, ImageViewer, SeenViewer, UnsentViewer } from "./viewer";
 import { ViewSwitch } from "./views";
@@ -75,13 +77,25 @@ export function ProjectPage({ id, isOpen, isShown, route, files, onCount, onPlan
   useKeptScroll(map, `plan ${id}`);
   const isPlanning = isCurrent && !!project?.planning;
   useEffect(() => onPlanning(isPlanning), [isPlanning]);
-  const { isPlanner, isFiles, folder, file, view } = route;
+  const { isPlanner, isFiles, view } = route;
   /** What is below a sheet. */
-  const place: Route = { project: id, isPlanner, isFiles, folder, file, view };
+  const place: Route = { project: id, isPlanner, isFiles, ...filesPlaceOf(route), view };
   /** Without the image of an agent, which can be above a sheet. */
   const below = useMemo((): Route => ({ ...route, seen: undefined }), [route]);
   const [sheet, frame] = useSheet(below, place, now);
   const [above, imageFrame] = useSheet(route, below, now);
+  // While the user reads a file that a review has led to, the review stays as it is, but closed.
+  const review = useRef<AssignmentId>(undefined);
+  if (sheet?.review !== undefined) review.current = sheet.review;
+  else if (reviewAbove() !== review.current) review.current = undefined;
+  const reviewFrame: Frame = sheet?.review !== undefined
+    ? frame
+    : { isOpen: false, onLeave: () => {}, onGone: () => {}, status: now };
+  const readsPaths = isPlanner || isFiles || review.current !== undefined;
+  const [list, listAgain] = useFileList(id, heard.sections, isOpen && isCurrent && isRunning && !!readsPaths);
+  const known = list.files?.known;
+  const inMessages = useMemo(() => ({ project: id, known }), [id, known]);
+  const inReview = useMemo(() => ({ project: id, known, isFromReview: true as const }), [id, known]);
   const isPlan = isOpen && !isPlanner && !isFiles;
   const limits = isRunning ? heard.limits : undefined;
   const hasTasks = heard.sections?.some(({ open, finished }) => [...open, ...finished].some(({ task }) => task !== null));
@@ -141,20 +155,22 @@ export function ProjectPage({ id, isOpen, isShown, route, files, onCount, onPlan
         </main>
       </Place>
       <Place isCurrent={isOpen && !!isPlanner}>
-        <PlannerPage
-          {...{ id, project, conversation, limits }}
-          isActive={isOpen && !!isPlanner}
-          questions={heard.questions}
-          status={now}
-        />
+        <Paths.Provider value={inMessages}>
+          <PlannerPage
+            {...{ id, project, conversation, limits }}
+            isActive={isOpen && !!isPlanner}
+            questions={heard.questions}
+            status={now}
+          />
+        </Paths.Provider>
       </Place>
       <Place isCurrent={isOpen && !!isFiles}>
         <FilesPage
-          {...{ id, project, limits, view }}
+          {...{ id, project, limits, view, list }}
           place={files}
           isActive={isOpen && !!isFiles}
           status={now}
-          sections={heard.sections}
+          onListAgain={listAgain}
         />
       </Place>
       {project && sheet?.image !== undefined && (
@@ -206,14 +222,16 @@ export function ProjectPage({ id, isOpen, isShown, route, files, onCount, onPlan
           overview={overview}
         />
       )}
-      {project && sheet?.review !== undefined && (
-        <ReviewSheet
-          key={addressOf(sheet)}
-          {...{ frame, project, isCurrent, decide }}
-          work={sheet.review}
-          reviews={heard.reviews}
-          sections={heard.sections}
-        />
+      {project && review.current !== undefined && (
+        <Paths.Provider key={`review ${review.current}`} value={inReview}>
+          <ReviewSheet
+            {...{ project, isCurrent, decide }}
+            frame={reviewFrame}
+            work={review.current}
+            reviews={heard.reviews}
+            sections={heard.sections}
+          />
+        </Paths.Provider>
       )}
       {project && sheet?.failure !== undefined && (
         <FailedSheet

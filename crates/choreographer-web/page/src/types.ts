@@ -134,7 +134,7 @@ files: Array<ListedFile>,
 /**
  * How many more there are.
  */
-left_out: number, };
+left_out: number, roots: Roots, };
 export type FreshStart = "waits" | "runs";
 export type FromPage = { "type": "list_projects", } | { "type": "open_project", project: ProjectId, } | { "type": "pause_project", project: ProjectId, } | { "type": "resume_project", project: ProjectId, } | { "type": "answer_question", project: ProjectId, work: AssignmentId | null, question: QuestionId, answers: Array<Answer>, } | { "type": "dismiss_question", project: ProjectId, question: QuestionId, } | { "type": "accept_proposal", project: ProjectId, proposal: ProposalId, revision: number, } | { "type": "reject_proposal", project: ProjectId, proposal: ProposalId, comment: string, } | { "type": "approve_approach", project: ProjectId, work: AssignmentId, version: number, answers: Array<Answer>, } | { "type": "comment_approach", project: ProjectId, work: AssignmentId, version: number, comment: string, answers: Array<Answer>, } | { "type": "read_review", project: ProjectId, work: AssignmentId, } | { "type": "read_task", project: ProjectId, task: TaskId, } | { "type": "read_graph", project: ProjectId, finished: boolean, } | { "type": "read_usage", project: ProjectId,
 /**
@@ -557,6 +557,11 @@ who: string,
  * Can be empty.
  */
 reason: Array<Block>, };
+export type Roots = { projects: Array<string>,
+/**
+ * What contains the worktrees of the project, each in a directory of its own.
+ */
+worktrees: Array<string>, };
 export type Said = { "type": "text", text: Array<Block>, } | { "type": "line",
 /**
  * Such as "runs cargo test".

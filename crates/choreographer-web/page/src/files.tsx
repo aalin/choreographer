@@ -20,23 +20,31 @@ import { type FilesView, keepFilesView, knownFilesView } from "./known";
 import { LimitsButton } from "./limits";
 import { useMedia } from "./media";
 import { outboxOf } from "./outbox";
-import { useFile, useFileList } from "./reading-files";
-import { goAside, goBeside, goOver, goTo, goUpTo, mayMove, type Route, type ViewName } from "./route";
+import { type ListRead, useFile } from "./reading-files";
+import {
+  cameFrom,
+  type FilesPlace,
+  goAside,
+  goBeside,
+  goOver,
+  goTo,
+  goUpTo,
+  mayMove,
+  openings,
+  type ViewName,
+} from "./route";
 import { wordsIn } from "./search.ts";
 import { FilesShape } from "./shapes";
 import * as states from "./states.module.css";
 import { COLORS, nameOf, type Status } from "./status";
 import { columnsOf, parentOf } from "./tree.ts";
-import type { LimitWindow, Project, ProjectId, Section } from "./types";
+import type { LimitWindow, Project, ProjectId } from "./types";
 import * as views from "./views.module.css";
 
 /** There is room for columns side by side. */
 const WIDE = "(min-width: 640px)";
 /** Not a phone that is turned. */
 const LARGE = `${WIDE} and (min-height: 501px)`;
-
-/** An open folder in the tree, or an open file. */
-export type FilesPlace = Pick<Route, "folder" | "file">;
 
 type Props = {
   id: ProjectId;
@@ -48,15 +56,15 @@ type Props = {
   view: ViewName | undefined;
   limits: LimitWindow[] | undefined;
   status: Status;
-  sections: Section[] | undefined;
+  list: ListRead;
+  onListAgain: () => void;
 };
 
-export function FilesPage({ id, project, place, isActive, view, limits, status, sections }: Props) {
-  const { folder, file: path } = place;
+export function FilesPage({ id, project, place, isActive, view, limits, status, list, onListAgain }: Props) {
+  const { folder, file: path, line, lastLine, isFromReview } = place;
   const isCurrent = status[0] === "good";
   const isStopped = project?.state === "stopped";
   const canRead = isActive && isCurrent && !isStopped;
-  const [list, listAgain] = useFileList(id, sections, canRead);
   const { files, hasNoBranch } = list;
   const [read, readAgain] = useFile(id, path, files?.commit, canRead);
 
@@ -93,6 +101,8 @@ export function FilesPage({ id, project, place, isActive, view, limits, status, 
   /** Also before the files are there, so that the results keep their element and their place. */
   const inColumns = !!columns || (isSearching && filesView === "columns");
   useKeyboard(page);
+  /** Each link to a file or to a line of it shows it anew. */
+  const opened = `${path}:${line ?? ""}-${lastLine ?? ""} ${openings}`;
   /** The file is above all else. */
   const isAbove = hasFile && !isBeside;
   useCovered({
@@ -100,7 +110,7 @@ export function FilesPage({ id, project, place, isActive, view, limits, status, 
     title,
     list: isAbove ? content : isSearching ? results : columns ? newest : tree,
     scrolls: isAbove
-      ? path
+      ? opened
       : isSearching
         // No path begins like this.
         ? `//${inColumns ? "columns" : "tree"}`
@@ -110,7 +120,8 @@ export function FilesPage({ id, project, place, isActive, view, limits, status, 
   useKeptScroll(results, `found ${id}`, undefined, true);
 
   const here = { project: id, isFiles: true, view } as const;
-  const toTree = () => goUpTo({ ...here, folder: parentOf(path ?? "") });
+  const itsFolder = { ...here, folder: parentOf(path ?? "") };
+  const from = cameFrom();
   /** Puts the open file, or a line of it, into the message to the planner. */
   const askAbout = (line?: number) => {
     outboxOf(id).mention(line === undefined ? path! : `${path}:${line}`);
@@ -118,7 +129,7 @@ export function FilesPage({ id, project, place, isActive, view, limits, status, 
   };
   const old = isCurrent ? "" : states.old;
   const listProblem = list.problem && isCurrent && (
-    <Problem text={`The files could not be read. ${list.problem}`} onAgain={listAgain} />
+    <Problem text={`The files could not be read. ${list.problem}`} onAgain={onListAgain} />
   );
   const leftOut = !!files && files.leftOut > 0 && (
     <p class={styles.hint}>
@@ -128,11 +139,12 @@ export function FilesPage({ id, project, place, isActive, view, limits, status, 
   /** Until the server has said how the name is shown, without what is hidden. */
   const fileName = path === undefined ? "" : read.file?.name ?? path.replace(/\p{C}/gu, "\ufffd");
   const [name, above] = [nameIn(fileName), parentOf(fileName)];
-  const back = { label: "Back to all files", onBack: toTree };
+  const back = { label: from ? `Back to the ${from}` : "Back to all files", onBack: () => goUpTo(itsFolder) };
   /** Nothing if there is no such file. */
   const onAsk = hasNoBranch || read.file?.content.type === "missing" ? undefined : () => askAbout();
+  const note = isFromReview && <p class={COLORS.quiet}>Only merged work, without the changes under review.</p>;
   const filePart = hasFile && (
-    <FilePart key={path} name={`file ${id} ${path}`} {...{ content, isActive, isBeside }} old={isBeside ? "" : old}>
+    <FilePart key={opened} name={`file ${id} ${path}`} line={line} {...{ content, isActive, isBeside }} old={isBeside ? "" : old}>
       {!isBeside && listProblem}
       {!list.problem && read.problem && isCurrent && (
         <Problem text={`This file could not be read. ${read.problem}`} onAgain={readAgain} />
@@ -140,7 +152,15 @@ export function FilesPage({ id, project, place, isActive, view, limits, status, 
       {hasNoBranch
         ? <p class={styles.hint}>The files appear here after the first merged work.</p>
         : read.file
-          ? <FileContent {...{ path, view }} project={id} file={read.file} onBack={toTree} onAsk={askAbout} />
+          ? (
+            <FileContent
+              {...{ path, line, lastLine, isFromReview, view }}
+              project={id}
+              file={read.file}
+              onBack={() => (from ? goBeside : goUpTo)(itsFolder)}
+              onAsk={askAbout}
+            />
+          )
           : !read.problem && !list.problem && <FilesShape />}
     </FilePart>
   );
@@ -178,7 +198,7 @@ export function FilesPage({ id, project, place, isActive, view, limits, status, 
         limits={<LimitsButton windows={limits} place={{ ...here, ...place }} isCurrent={isCurrent} />}
         behind={isBeside ? "always" : "scrolls"}
       >
-        {!isStopped && !isAbove && (
+        {isAbove ? note : !isStopped && (
           <div class={`${styles.tools} ${canSearch ? styles.withField : ""}`}>
             <FilesSwitch view={filesView} onChoose={choose} />
             {canSearch && (
@@ -210,7 +230,12 @@ export function FilesPage({ id, project, place, isActive, view, limits, status, 
               />
             )}
             {resultsPart}
-            {isBeside && hasFile && <div class={styles.pane}><FileTitle {...{ name, above, onAsk, ...back }} />{filePart}</div>}
+            {isBeside && hasFile && (
+              <div class={styles.pane}>
+                <FileTitle {...{ name, above, onAsk, ...back }}>{note}</FileTitle>
+                {filePart}
+              </div>
+            )}
           </div>
         ) : (
           <div ref={tree} class={`${styles.list} ${old}`} inert={hasFile || isSearching}>
@@ -261,19 +286,22 @@ function FilesSwitch({ view, onChoose }: { view: FilesView; onChoose: (view: Fil
 type TitleProps = {
   name: string;
   above: string | undefined;
+  /** Where the arrow leads. */
   label: string;
   onBack: () => void;
   onAsk: (() => void) | undefined;
+  children: ComponentChildren;
 };
 
 /** Of the file beside the columns. Everywhere else, it is in the bar. */
-function FileTitle({ name, above, label, onBack, onAsk }: TitleProps) {
+function FileTitle({ name, above, label, onBack, onAsk, children }: TitleProps) {
   return (
     <div class={styles.file}>
       <button class={bars.back} type="button" aria-label={label} onClick={onBack}><BackIcon /></button>
       <div class={`can-select ${styles.names}`}>
         <h2>{name}</h2>
         {above && <p class={COLORS.quiet}><ShortName name={above} /></p>}
+        {children}
       </div>
       {onAsk && <button class={styles.ask} type="button" onClick={onAsk}>Ask the planner</button>}
     </div>
@@ -292,6 +320,8 @@ function Problem({ text, onAgain }: { text: string; onAgain: () => void }) {
 type PartProps = {
   /** Under which its place is kept. */
   name: string;
+  /** It begins there, and not where the user has left the file. */
+  line: number | undefined;
   content: RefObject<HTMLDivElement | null>;
   isActive: boolean;
   /** It is beside the columns, which keep the keyboard. */
@@ -301,10 +331,10 @@ type PartProps = {
 };
 
 /** What scrolls while a file is open. */
-function FilePart({ name, content, isActive, isBeside, old, children }: PartProps) {
+function FilePart({ name, line, content, isActive, isBeside, old, children }: PartProps) {
   const [comes] = useState(() => isActive && mayMove());
   // Also while a link in it has led to another file.
-  useKeptScroll(content, name, undefined, true);
+  useKeptScroll(content, line === undefined ? name : `${name}:${line}`, undefined, line === undefined);
   // The keyboard scrolls it at once, and screen readers go on here.
   useLayoutEffect(() => {
     if (isActive && !isBeside && !document.activeElement?.closest("nav, dialog")) content.current!.focus({ preventScroll: true });

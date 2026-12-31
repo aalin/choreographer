@@ -4,6 +4,7 @@ import * as styles from "./changes.module.css";
 import * as comments from "./comment.module.css";
 import { CommentIcon } from "./icons";
 import { useKeptState } from "./kept";
+import { OpenFileButton } from "./path-link";
 import { count as countOf, isSame, type Place, type Placed, prefixOf } from "./placed";
 import type { ChangedFile, Line, LineKind } from "./types";
 
@@ -183,6 +184,7 @@ function File({ file, index, isOpenAtFirst, comments, prefix, marked }: FileProp
             {removed > 0 && <span class={styles.minus}>−{removed}</span>}
           </span>
         </button></h3>
+        <OpenFileButton path={name} />
         {isOpen && (
           <button class={styles.comment} type="button" data-at="file" aria-label={`Comment on ${name}`}>
             <CommentIcon />
@@ -204,10 +206,10 @@ const Card = ({ comment }: { comment: Placed }) => (
 
 /**
  * Of so many lines, how many parts to draw: the next one when the user comes near it. As long as
- * some are missing, the element for `end` has to be below the last part.
+ * some are missing, the element for `end` has to be below the last part. At first, there are `least`.
  */
-export function useParts(total: number) {
-  const [count, setCount] = useState(1);
+export function useParts(total: number, least = 1) {
+  const [count, setCount] = useState(least);
   const end = useRef<HTMLDivElement>(null);
   const isComplete = count * PART >= total;
   useEffect(() => {

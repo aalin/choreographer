@@ -1,7 +1,7 @@
 // The addresses of routes, the entries of the browser's history that belong to them, and how to get
 // from one to another. This only calculates, so that Node can test it. `route.ts` carries it out.
 
-import type { Route } from "./route";
+import type { FilesPlace, Route } from "./route";
 import { parentOf } from "./tree.ts";
 import type { Need, ProjectId } from "./types";
 
@@ -20,10 +20,13 @@ function seenIn(text: string | null): string | undefined {
 const encode = (path: string) => encodeURIComponent(path).replaceAll("%2F", "/");
 
 /** The part of the address that names the place, if it is not the plan. */
-function placeIn({ isPlanner, isFiles, folder, file }: Route): string {
+function placeIn({ isPlanner, isFiles, folder, file, line, lastLine, isFromReview }: Route): string {
   if (isPlanner) return "&planner";
   if (!isFiles) return "";
-  if (file) return `&file=${encode(file)}`;
+  if (file) {
+    const lines = line === undefined ? "" : `&line=${line}${lastLine === undefined ? "" : `-${lastLine}`}`;
+    return `&file=${encode(file)}${lines}${isFromReview ? "&from=review" : ""}`;
+  }
   return folder ? `&files=${encode(folder)}` : "&files";
 }
 
@@ -55,10 +58,24 @@ function addressBelow(route: Route): string {
 function placeOf(parts: URLSearchParams): Route {
   if (parts.has("planner")) return { isPlanner: true };
   const file = parts.get("file");
-  if (file) return { isFiles: true, file };
+  if (file) {
+    const [, line, lastLine] = /^([1-9]\d{0,6})(?:-(\d{1,7}))?$/.exec(parts.get("line") ?? "") ?? [];
+    return {
+      isFiles: true,
+      file,
+      ...(line && { line: Number(line) }),
+      ...(Number(lastLine) > Number(line) && { lastLine: Number(lastLine) }),
+      ...(parts.get("from") === "review" && { isFromReview: true }),
+    };
+  }
   if (!parts.has("files") && file === null) return {};
   const folder = parts.get("files");
   return folder ? { isFiles: true, folder } : { isFiles: true };
+}
+
+/** What is open in the files, without anything above it. */
+export function filesPlaceOf({ folder, file, line, lastLine, isFromReview }: Route): FilesPlace {
+  return { folder, file, line, lastLine, isFromReview };
 }
 
 /** What the part of an address after its `#` names. Everything that it does not know is left out. */
@@ -134,7 +151,7 @@ export function entriesOf(route: Route): string[] {
   if (isPlanner) entries.push(addressOf({ project, isPlanner, view }));
   else if (isFiles) {
     entries.push(addressOf({ project, isFiles, folder: file ? parentOf(file) : folder, view }));
-    if (file) entries.push(addressOf({ project, isFiles, file, view }));
+    if (file) entries.push(addressOf({ project, isFiles, ...filesPlaceOf(route), view }));
   } else {
     entries.push(addressOf({ project }));
     if (view) entries.push(addressOf({ project, view }));
@@ -144,12 +161,6 @@ export function entriesOf(route: Route): string[] {
   }
   return entries;
 }
-
-/**
- * The same for a route that was opened from another place, so that going back leads there. `above` are
- * the entries down to that place.
- */
-export const entriesBelow = (above: string[], route: Route) => [...above, ...entriesOf(route).slice(1)];
 
 export type Way = {
   /** So many entries are left first. */

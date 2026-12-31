@@ -1,0 +1,26 @@
+/* Like the links in `markdown.module.css`, but not bold: the text must not get wider when it becomes
+   a link. The padding makes it large enough for a finger, and moves nothing. */
+.path {
+  padding: 0.7rem 0;
+  color: var(--accent);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.open {
+  display: grid;
+  flex: none;
+  width: 48px;
+}
+
+.button {
+  display: grid;
+  place-items: center;
+  color: var(--accent);
+}
+
+.button svg {
+  width: 22px;
+  height: 22px;
+  stroke-width: 2;
+}

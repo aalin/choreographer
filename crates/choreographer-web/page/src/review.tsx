@@ -468,7 +468,13 @@ function useInView(inside: RefObject<HTMLElement | null>, marked: string | undef
     const content = inside.current?.parentElement;
     const element = content?.querySelector<HTMLElement>("[data-marked]");
     if (!marked || !content || !element) return;
-    const watcher = new ResizeObserver(() => element.scrollIntoView({ block: "nearest" }));
+    // When the whole sheet comes back, it is where the user has left it.
+    let wasShown = true;
+    const watcher = new ResizeObserver(() => {
+      const isShown = content.offsetHeight > 0;
+      if (isShown && wasShown) element.scrollIntoView({ block: "nearest" });
+      wasShown = isShown;
+    });
     watcher.observe(content);
     return () => {
       watcher.disconnect();

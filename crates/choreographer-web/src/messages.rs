@@ -877,7 +877,18 @@ pub enum FileList {
         files: Vec<ListedFile>,
         /// How many more there are.
         left_out: usize,
+        roots: Roots,
     },
+}
+
+/// Where the files are on the computer, because agents often write whole paths. All end with `/`.
+/// Symbolic links can give each of them two names.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+pub struct Roots {
+    pub projects: Vec<String>,
+    /// What contains the worktrees of the project, each in a directory of its own.
+    pub worktrees: Vec<String>,
 }
 
 /// There can be many thousand, so what is usual is left out.
