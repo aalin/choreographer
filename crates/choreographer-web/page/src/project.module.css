@@ -38,6 +38,13 @@
   margin-top: 0.4rem;
 }
 
+/* At the same place in both titles, beside the first line of the name. */
+.limits {
+  grid-row: 1;
+  grid-column: 2;
+  justify-self: end;
+}
+
 .state {
   grid-column: 1;
   font-size: 0.9375rem;
@@ -115,7 +122,7 @@
 /* A phone that is turned: one row, so that more of the plan is visible. */
 @media (min-width: 640px) and (max-height: 500px) {
   .withViews {
-    grid-template-columns: minmax(0, auto) minmax(0, 1fr) 21rem auto;
+    grid-template-columns: minmax(0, auto) minmax(0, 1fr) minmax(0, 21rem) auto auto;
     align-items: center;
     max-width: 64rem;
     padding-block: calc(var(--safe-top) + 0.3rem) 0.3rem;
@@ -147,5 +154,21 @@
     grid-row: 1;
     grid-column: 4;
     align-self: center;
+    margin-top: 0;
+  }
+
+  /* One window above the other. */
+  .withViews .limits {
+    grid-column: 5;
+    --limits-direction: column;
+    --limits-dot: none;
+  }
+}
+
+/* A small one. Otherwise the state has no room. */
+@media (min-width: 640px) and (max-width: 779px) and (max-height: 500px) {
+  .withViews {
+    grid-template-columns: minmax(0, auto) minmax(0, 1fr) minmax(0, 17rem) auto auto;
+    column-gap: 0.5rem;
   }
 }

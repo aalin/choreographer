@@ -103,6 +103,11 @@
   overscroll-behavior: contain;
 }
 
+/* Nothing is below it. */
+.content:last-child {
+  padding-bottom: calc(var(--safe-bottom) + 1.25rem);
+}
+
 /* A large text size leaves room for the content. */
 .top {
   flex: none;

@@ -31,6 +31,8 @@ export type Route = {
   failure?: AssignmentId;
   /** The details of a task. */
   task?: TaskId;
+  /** What is left of the limits. */
+  usage?: true;
   /** An image of the conversation, over the whole screen. */
   image?: ImageId;
   /** The same for an image of the message that is not sent yet, by its key. */
@@ -55,6 +57,7 @@ function current(): Route {
   if (image !== undefined) return { ...place, image };
   const unsent = keyIn(parts.get("unsent"));
   if (unsent !== undefined) return { ...place, unsent };
+  if (parts.has("usage")) return { ...place, usage: true };
   const work = number("work");
   const proposal = number("proposal");
   if (proposal !== undefined) return { ...place, proposal };

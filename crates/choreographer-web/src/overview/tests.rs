@@ -1,5 +1,5 @@
 use super::*;
-use crate::messages::Words;
+use crate::messages::{LimitLevel, Words};
 use choreographer_core::board::Column;
 use choreographer_core::graph::{Author, Graph, Readiness};
 use serde_json::{Value, json};
@@ -60,6 +60,7 @@ fn kept() -> Kept {
         assignments: serde_json::from_value(assignments).unwrap(),
         questions: Vec::new(),
         ideas: Vec::new(),
+        limits: Limits::default(),
     }
 }
 
@@ -210,7 +211,7 @@ fn the_board_has_all_tasks_and_other_work_in_its_columns() {
 fn a_page_gets_only_the_parts_that_changed() {
     let mut kept = kept();
     let before = kept.shown();
-    assert_eq!(before.new_since(None).count(), 9);
+    assert_eq!(before.new_since(None).count(), 10);
     assert_eq!(before.new_since(Some(&before)).count(), 0);
     let entry =
         json!({ "id": { "run": 1, "number": 0 }, "what": { "type": "message", "text": "Hello" } });
@@ -245,6 +246,40 @@ fn a_page_gets_only_the_parts_that_changed() {
     assert_eq!(*overview, None);
     assert_eq!(kept.shown().tasks, None);
     assert_eq!(kept.shown().questions, None);
+}
+
+#[test]
+fn new_limits_are_one_message_and_nothing_else_is_sent_again() {
+    let mut kept = kept();
+    let before = kept.shown();
+    let event = json!({ "event": "limits_changed", "limits": {
+        "five_hour": { "used_percent": 70, "resets_at": 2_000, "status": "allowed", "reported_at": 5 },
+        "seven_day": { "used_percent": null, "resets_at": 3_000, "status": "rejected", "reported_at": 5 },
+        "other": { "used_percent": 1, "resets_at": 2_000, "status": "allowed", "reported_at": 5 },
+    }});
+    assert!(kept.apply(serde_json::from_value(event).unwrap()));
+    let now = kept.shown();
+    let new: Vec<_> = now.new_since(Some(&before)).collect();
+    let [ToPage::Limits { windows }] = new[..] else {
+        panic!("{new:?}");
+    };
+    let window = |name: &str, left, words: &str, level, resets_at| LimitWindow {
+        name: name.into(),
+        left,
+        is_reached: left.is_none(),
+        words: words.into(),
+        level,
+        resets_at: Some(resets_at),
+        reported_at: 5,
+    };
+    let expected = [
+        window("5h", Some(30), "30% left", LimitLevel::Warning, 2_000_000),
+        window("7d", None, "limit reached", LimitLevel::Bad, 3_000_000),
+    ];
+    assert_eq!(windows[..], expected);
+
+    kept.project.state = ProjectState::Stopped;
+    assert_eq!(kept.shown().limits, None);
 }
 
 #[test]

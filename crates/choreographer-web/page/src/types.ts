@@ -143,6 +143,28 @@ work: AssignmentId | null, title: string, icon: Icon,
  * What its state is called.
  */
 words: Array<Words>, };
+export type LimitLevel = "good" | "warning" | "bad" | "quiet";
+export type LimitWindow = {
+/**
+ * Such as "5h".
+ */
+name: string,
+/**
+ * In percent. Nothing if the provider has not said it.
+ */
+left: number | null,
+/**
+ * Nothing is left, whatever the number says.
+ */
+is_reached: boolean,
+/**
+ * The same in words, such as "61% left".
+ */
+words: string, level: LimitLevel,
+/**
+ * In milliseconds since the Unix epoch, like the next.
+ */
+resets_at: number | null, reported_at: number, };
 export type Line = { kind: LineKind,
 /**
  * In the new file, or in the old one if it was removed.
@@ -545,7 +567,7 @@ columns: Array<BoardColumn>,
 /**
  * The one to look at first.
  */
-first: Column, } | { "type": "graph_mark", mark: number, } | { "type": "questions", questions: Array<OpenQuestion>, } | { "type": "proposals", proposals: Array<OpenProposal>, } | { "type": "approaches", approaches: Array<OpenApproach>, } | { "type": "reviews", reviews: Array<OpenReview>, } | { "type": "failures", failures: Array<OpenFailure>, } | { "type": "review",
+first: Column, } | { "type": "graph_mark", mark: number, } | { "type": "limits", windows: Array<LimitWindow>, } | { "type": "questions", questions: Array<OpenQuestion>, } | { "type": "proposals", proposals: Array<OpenProposal>, } | { "type": "approaches", approaches: Array<OpenApproach>, } | { "type": "reviews", reviews: Array<OpenReview>, } | { "type": "failures", failures: Array<OpenFailure>, } | { "type": "review",
 /**
  * Any later change of the work gives it another one.
  */

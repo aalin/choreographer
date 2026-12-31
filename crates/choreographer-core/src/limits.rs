@@ -9,8 +9,55 @@ use std::collections::BTreeMap;
 pub const FIVE_HOUR: &str = "five_hour";
 pub const SEVEN_DAY: &str = "seven_day";
 
+/// These two, with the short names that all clients show, in their order.
+const SHOWN: [(&str, &str); 2] = [("5h", FIVE_HOUR), ("7d", SEVEN_DAY)];
+
+/// Reports come during turns. From this age on, in seconds, a report says how old it is.
+const OLD: i64 = 30 * 60;
+
 /// Two reports about the same window can differ by a few seconds in when it resets.
 const SAME_WINDOW: i64 = 60;
+
+/// What a report says about a window.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Left {
+    /// The window has ended since. The next report brings the new number.
+    WasReset,
+    Reached,
+    Percent(u8),
+    /// The provider has not said how much is used.
+    InUse,
+}
+
+/// How serious it is.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Level {
+    Good,
+    Low,
+    /// Nearly or completely used.
+    Critical,
+    Unknown,
+}
+
+impl Left {
+    pub fn words(self) -> String {
+        match self {
+            Self::WasReset => "was reset".into(),
+            Self::Reached => "limit reached".into(),
+            Self::Percent(left) => format!("{left}% left"),
+            Self::InUse => "in use".into(),
+        }
+    }
+
+    pub fn level(self) -> Level {
+        match self {
+            Self::Reached | Self::Percent(0..15) => Level::Critical,
+            Self::Percent(15..40) => Level::Low,
+            Self::WasReset | Self::Percent(_) => Level::Good,
+            Self::InUse => Level::Unknown,
+        }
+    }
+}
 
 /// The newest report about each limit, by the name that the provider gives it.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -36,6 +83,27 @@ impl Window {
         self.resets_at.is_some_and(|resets_at| resets_at <= now)
     }
 
+    /// What is left at this time, in seconds.
+    pub fn left(&self, now: i64) -> Left {
+        match self.has_reset(now) {
+            true => Left::WasReset,
+            false => self.left_until_reset(),
+        }
+    }
+
+    /// The same for a client that looks at the time itself. It counts until the window resets.
+    pub fn left_until_reset(&self) -> Left {
+        match self.used_percent {
+            _ if self.status.as_deref() == Some("rejected") => Left::Reached,
+            Some(used) => Left::Percent(100_u8.saturating_sub(used)),
+            None => Left::InUse,
+        }
+    }
+
+    fn is_known(&self) -> bool {
+        self.used_percent.is_some() || self.resets_at.is_some()
+    }
+
     fn is_same_as(&self, other: &Self) -> bool {
         let times = self.resets_at.zip(other.resets_at);
         times.is_none_or(|(one, other)| (one - other).abs() <= SAME_WINDOW)
@@ -56,10 +124,27 @@ impl Window {
 impl Limits {
     /// Whether there is something to show. Without a subscription there are no limits.
     pub fn are_known(&self) -> bool {
-        [FIVE_HOUR, SEVEN_DAY].iter().any(|name| {
-            let window = self.0.get(*name);
-            window.is_some_and(|w| w.used_percent.is_some() || w.resets_at.is_some())
-        })
+        self.known().next().is_some()
+    }
+
+    /// The windows to show, with their short names.
+    pub fn known(&self) -> impl Iterator<Item = (&'static str, &Window)> {
+        let windows = SHOWN
+            .iter()
+            .filter_map(|(name, key)| Some((*name, self.0.get(*key)?)));
+        windows.filter(|(_, window)| window.is_known())
+    }
+
+    /// How old the oldest report about them is at this time, in seconds, if that is worth a word.
+    pub fn old_age(&self, now: i64) -> Option<String> {
+        let oldest = self.known().map(|(_, window)| window.reported_at).min()?;
+        let age = now - oldest / 1000;
+        match age {
+            ..OLD => None,
+            OLD..7200 => Some(format!("{} min ago", age / 60)),
+            7200..172_800 => Some(format!("{} h ago", age / 3600)),
+            _ => Some(format!("{} days ago", age / 86_400)),
+        }
     }
 
     /// Takes over what is new in a report that arrived at `now`, in milliseconds. Returns whether
@@ -155,6 +240,26 @@ mod tests {
             after(&[(Some(90), ended), (Some(3), None)]),
             (Some(3), None, 1)
         );
+    }
+
+    #[test]
+    fn a_window_says_what_is_left_and_how_serious_that_is() {
+        let level = |used| {
+            let limits = report(Some(used), Some(NOW + 100));
+            limits.0[FIVE_HOUR].left(NOW).level()
+        };
+        assert_eq!([60, 61].map(level), [Level::Good, Level::Low]);
+        assert_eq!([85, 86].map(level), [Level::Low, Level::Critical]);
+
+        let mut window = report(Some(90), Some(NOW + 100)).0[FIVE_HOUR].clone();
+        assert_eq!(window.left(NOW + 99), Left::Percent(10));
+        assert_eq!(window.left(NOW + 100), Left::WasReset);
+        assert_eq!(window.left(NOW + 100).level(), Level::Good);
+        window.status = Some("rejected".into());
+        assert_eq!(window.left(NOW), Left::Reached);
+        assert_eq!(window.left(NOW).level(), Level::Critical);
+        // Also a limit that was reached is over then.
+        assert_eq!(window.left(NOW + 100), Left::WasReset);
     }
 
     #[test]

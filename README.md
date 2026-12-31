@@ -112,13 +112,15 @@ If the directory cannot be opened, the screen says why and shows the commands th
 
 ## On your phone
 
-`choreographer web` serves a page for your phone, through [Tailscale](https://tailscale.com). It shows your projects and their states. Tap one to open it. The button beside its name pauses, resumes or starts it.
+`choreographer web` serves a page for your phone, through [Tailscale](https://tailscale.com). It shows your projects and their states. Tap one to open it. The button below its name pauses, resumes or starts it.
 
 The page of an open project shows, in the same words as the TUI:
 
 - **NEEDS YOU**: what waits for your decision, and problems of the project. Tap a question, a new plan, the approach of a worker, finished work or failed work to decide about it. For now, you decide about ideas in the TUI.
 - **NOW**: the agents that run, each with its step.
 - **The tasks** below their milestones, with their states. Tap "12 finished" to see the finished ones.
+
+With a Claude subscription, the button at the top right, such as `5h 61% · 7d 63%`, shows what is left of its limits for five hours and seven days, also above the planner. Tap it to see when they reset and how old the last report is.
 
 For a question, choose an option and add a comment if you like, or write your own answer. If several questions belong together, answer all of them and send them at once. What you have not sent stays when the browser loads the page again, until you close its tab. You can also dismiss a question of the planner.
 

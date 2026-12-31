@@ -19,6 +19,13 @@ const BOARD = { project: 1, view: "board" };
 const GRAPH = { project: 1, view: "graph" };
 const PLANNER = { project: 1, isPlanner: true, view: "board" };
 
+test("the limits are a sheet above the view or the planner", () => {
+  const usage = go(go(["/"], BOARD), { ...BOARD, usage: true });
+  assert.deepEqual(usage, ["/", "#project=1", "#project=1&board", "#project=1&board&usage"]);
+  assert.deepEqual(go(usage, BOARD), usage.slice(0, 3));
+  assert.deepEqual(entriesOf({ project: 1, isPlanner: true, usage: true }), ["/", "#project=1&planner", "#project=1&planner&usage"]);
+});
+
 test("the places and the views leave no entry behind that does nothing", () => {
   const board = go(go(["/"], LIST), BOARD);
   assert.deepEqual(board, ["/", "#project=1", "#project=1&board"]);

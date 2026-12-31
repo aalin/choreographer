@@ -6,9 +6,9 @@ use crate::graph::mark;
 use crate::map;
 use crate::markdown;
 use crate::messages::{
-    About, Agent, Change, ChangeDetail, ChangeKind, Icon, Item, Need, OpenApproach, OpenFailure,
-    OpenProposal, OpenQuestion, OpenReview, Overview, QuestionOption, QuestionPart, Recommendation,
-    Section, ToPage,
+    About, Agent, Change, ChangeDetail, ChangeKind, Icon, Item, LimitWindow, Need, OpenApproach,
+    OpenFailure, OpenProposal, OpenQuestion, OpenReview, Overview, QuestionOption, QuestionPart,
+    Recommendation, Section, ToPage,
 };
 use crate::review;
 use choreographer_core::approach::Approach;
@@ -20,6 +20,7 @@ use choreographer_core::graph::{
 };
 use choreographer_core::idea::IdeaSummary;
 use choreographer_core::known::{Known, forget_replaced};
+use choreographer_core::limits::{Left, Limits, Window};
 use choreographer_core::needs::{self, Kind, Note};
 use choreographer_core::project::{Project, ProjectState};
 use choreographer_core::protocol::{Event, Opened, Plan, TaskState};
@@ -35,6 +36,7 @@ pub struct Kept {
     /// Those of the planner.
     questions: Vec<Question>,
     ideas: Vec<IdeaSummary>,
+    limits: Limits,
 }
 
 /// What a page shows now. The parts are sent on their own, because the tasks are many and rarely
@@ -44,6 +46,7 @@ pub struct Shown {
     /// The project, the list of all projects, or what is wrong.
     first: ToPage,
     /// Nothing if the project is not open. The same for the others.
+    limits: Option<ToPage>,
     questions: Option<ToPage>,
     proposals: Option<ToPage>,
     approaches: Option<ToPage>,
@@ -63,6 +66,7 @@ impl From<ToPage> for Shown {
     fn from(first: ToPage) -> Self {
         Self {
             first,
+            limits: None,
             questions: None,
             proposals: None,
             approaches: None,
@@ -85,6 +89,7 @@ impl Shown {
             let had = last.and_then(part);
             part(self).filter(|part| had != Some(*part))
         };
+        let limits = changed(|shown| shown.limits.as_ref());
         // The page looks for these as soon as the project says that they are there or over.
         let questions = changed(|shown| shown.questions.as_ref());
         let proposals = changed(|shown| shown.proposals.as_ref());
@@ -98,6 +103,7 @@ impl Shown {
             .into_iter()
             .flatten();
         decisions
+            .chain(limits)
             .chain(first)
             .chain(tasks)
             .chain(board)
@@ -137,6 +143,7 @@ impl Kept {
             assignments: opened.assignments,
             questions: opened.questions,
             ideas: opened.ideas,
+            limits: opened.limits,
         }
     }
 
@@ -157,6 +164,7 @@ impl Kept {
             }
             Event::QuestionsChanged { questions } => self.questions = questions,
             Event::IdeaChanged { idea } => replace(&mut self.ideas, idea, |idea| idea.id),
+            Event::LimitsChanged { limits } => self.limits = limits,
             _ => return false,
         }
         true
@@ -181,6 +189,9 @@ impl Kept {
         let sections = self.sections();
         Shown {
             first: ToPage::Project { project, overview },
+            limits: Some(ToPage::Limits {
+                windows: self.limits.known().map(limit_window).collect(),
+            }),
             questions: Some(ToPage::Questions { questions }),
             proposals: Some(ToPage::Proposals { proposals }),
             approaches: Some(ToPage::Approaches { approaches }),
@@ -420,6 +431,22 @@ impl Kept {
         sections.extend(others.filter(|one| !one.open.is_empty() || !one.finished.is_empty()));
         map::sketch(&self.plan, rest, &mut sections);
         sections
+    }
+}
+
+fn limit_window((name, window): (&'static str, &Window)) -> LimitWindow {
+    let left = window.left_until_reset();
+    LimitWindow {
+        name: name.into(),
+        left: match left {
+            Left::Percent(left) => Some(left),
+            _ => None,
+        },
+        is_reached: left == Left::Reached,
+        words: left.words(),
+        level: left.level().into(),
+        resets_at: window.resets_at.map(|at| at.saturating_mul(1000)),
+        reported_at: window.reported_at,
     }
 }
 

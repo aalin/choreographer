@@ -77,7 +77,7 @@ type Props = {
   icon: Sign;
   name: string;
   /** Texts and buttons that stay at the bottom, in reach of the thumb. */
-  actions: ComponentChildren;
+  actions?: ComponentChildren;
   /** What stays above the content while that scrolls. */
   top?: ComponentChildren;
   /** The content fills the sheet and scrolls inside, such as `Tabs`. */
@@ -179,7 +179,7 @@ export function Sheet({ frame, icon, name, actions, top, isFilled, content: give
         <div ref={content} class={`${styles.content} ${isFilled ? styles.filled : ""}`} tabIndex={-1} autofocus>
           {children}
         </div>
-        <div class={styles.actions}>{actions}</div>
+        {actions && <div class={styles.actions}>{actions}</div>}
       </div>
     </dialog>
   );

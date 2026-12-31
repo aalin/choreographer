@@ -8,6 +8,7 @@ import { keep, known } from "./known";
 import { colors } from "./theme";
 import { waiting } from "./waiting";
 import type {
+  LimitWindow,
   Live,
   OpenApproach,
   OpenFailure,
@@ -48,6 +49,7 @@ export type Heard = {
   sections?: Section[];
   /** Which task is where on the board. For a moment, it can have others than the sections. */
   board?: Board;
+  limits?: LimitWindow[];
   /** Another one says that the graph has to be read again. */
   mark?: number;
 };
@@ -69,6 +71,8 @@ function add(heard: Heard, message: ToPage | "nothing"): Heard {
       return { ...heard, sections: message.sections };
     case "board":
       return { ...heard, board: message };
+    case "limits":
+      return { ...heard, limits: message.windows };
     case "graph_mark":
       return { ...heard, mark: message.mark };
     case "projects":

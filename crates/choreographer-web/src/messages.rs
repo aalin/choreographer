@@ -6,6 +6,7 @@ use choreographer_core::board::Column;
 use choreographer_core::graph::{ProposalId, TaskId};
 use choreographer_core::idea::IdeaId;
 use choreographer_core::image::ImageId;
+use choreographer_core::limits::Level;
 use choreographer_core::needs::Kind;
 use choreographer_core::project::{Project, ProjectId};
 use choreographer_core::question::{Answer, QuestionId};
@@ -278,6 +279,10 @@ pub enum ToPage {
     GraphMark {
         mark: u32,
     },
+    /// What is left of the subscription's limits, for all projects. Empty if nothing is known.
+    Limits {
+        windows: Vec<LimitWindow>,
+    },
     /// All questions of an open project that can be answered on the page. They come before the
     /// project that names them.
     Questions {
@@ -456,6 +461,46 @@ pub struct Asked {
 pub struct AskedOption {
     pub title: Vec<Block>,
     pub is_recommended: bool,
+}
+
+/// The last report about a limit. It counts until the window resets, which the page notices itself.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+pub struct LimitWindow {
+    /// Such as "5h".
+    pub name: String,
+    /// In percent. Nothing if the provider has not said it.
+    pub left: Option<u8>,
+    /// Nothing is left, whatever the number says.
+    pub is_reached: bool,
+    /// The same in words, such as "61% left".
+    pub words: String,
+    pub level: LimitLevel,
+    /// In milliseconds since the Unix epoch, like the next.
+    pub resets_at: Option<i64>,
+    pub reported_at: i64,
+}
+
+/// The same names as `Kind` in `status.ts`, which has the colors.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+#[serde(rename_all = "snake_case")]
+pub enum LimitLevel {
+    Good,
+    Warning,
+    Bad,
+    Quiet,
+}
+
+impl From<Level> for LimitLevel {
+    fn from(level: Level) -> Self {
+        match level {
+            Level::Good => Self::Good,
+            Level::Low => Self::Warning,
+            Level::Critical => Self::Bad,
+            Level::Unknown => Self::Quiet,
+        }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

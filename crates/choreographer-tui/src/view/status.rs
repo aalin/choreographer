@@ -12,7 +12,7 @@ use crate::signs;
 use crate::theme::{self, Color};
 use choreographer_core::assignment::{Assignment, AssignmentState, role_of};
 use choreographer_core::doing::short;
-use choreographer_core::limits::{FIVE_HOUR, Limits, SEVEN_DAY, Window};
+use choreographer_core::limits::{Level, Limits, Window};
 use choreographer_core::needs::{self, Note};
 use choreographer_core::project::ProjectState;
 use jiff::{Timestamp, Zoned};
@@ -29,8 +29,6 @@ const TALL: u16 = 30;
 const LOW: u16 = 24;
 /// The space for each running agent. It does not depend on the text, which changes all the time.
 const AGENT_WIDTH: usize = 60;
-/// Reports about limits come during turns. Later they say how old they are.
-const OLD: i64 = 30 * 60;
 
 struct Item {
     text: String,
@@ -500,39 +498,12 @@ pub fn draw_header(frame: &mut Frame<'_>, app: &App, area: Rect) {
 
 /// What is left of the limits, from the longest text to the shortest. Empty if nothing is known.
 fn limits(limits: &Limits, now: &Zoned) -> Vec<Line<'static>> {
-    let known = [("5h", FIVE_HOUR), ("7d", SEVEN_DAY)];
-    let known = known.iter().filter_map(|(name, key)| {
-        let window = limits.0.get(*key)?;
-        (window.used_percent.is_some() || window.resets_at.is_some()).then_some((*name, window))
-    });
-    let known: Vec<_> = known.collect();
-    let Some(oldest) = known.iter().map(|(_, window)| window.reported_at).min() else {
+    let known: Vec<_> = limits.known().collect();
+    if known.is_empty() {
         return Vec::new();
-    };
+    }
     let seconds = now.timestamp().as_second();
-    let age = seconds - oldest / 1000;
-    let age = match age {
-        ..OLD => String::new(),
-        OLD..7200 => format!("{} min ago", age / 60),
-        7200..172_800 => format!("{} h ago", age / 3600),
-        _ => format!("{} days ago", age / 86_400),
-    };
-    let left = |window: &Window| {
-        if window.has_reset(seconds) {
-            // The next report brings the new number.
-            return ("was reset".into(), theme::DONE);
-        }
-        match window.used_percent {
-            _ if window.status.as_deref() == Some("rejected") => {
-                ("limit reached".into(), theme::FAILED)
-            }
-            Some(used) => {
-                let left = 100_u8.saturating_sub(used);
-                (format!("{left}% left"), color_of_limit(left))
-            }
-            None => ("in use".to_owned(), theme::SECONDARY),
-        }
-    };
+    let age = limits.old_age(seconds).unwrap_or_default();
     let reset = |window: &Window| match window.resets_at {
         Some(at) if window.has_reset(seconds) => format!(" {}", time(at, now)),
         Some(at) => format!(", resets {}", time(at, now)),
@@ -541,9 +512,9 @@ fn limits(limits: &Limits, now: &Zoned) -> Vec<Line<'static>> {
     let line = |has_reset: bool, start: &str| {
         let mut spans = Vec::new();
         for (name, window) in &known {
-            let (left, color) = left(window);
+            let left = window.left(seconds);
             spans.push(format!("{name}: ").fg(theme::SECONDARY));
-            spans.push(left.fg(color).bold());
+            spans.push(left.words().fg(color_of(left.level())).bold());
             if has_reset {
                 spans.push(reset(window).fg(theme::SECONDARY));
             }
@@ -570,12 +541,12 @@ fn limits(limits: &Limits, now: &Zoned) -> Vec<Line<'static>> {
     ]
 }
 
-/// How much is left of a limit, in percent.
-fn color_of_limit(left: u8) -> Color {
-    match left {
-        0..15 => theme::FAILED,
-        15..40 => theme::WARNING,
-        _ => theme::DONE,
+fn color_of(level: Level) -> Color {
+    match level {
+        Level::Good => theme::DONE,
+        Level::Low => theme::WARNING,
+        Level::Critical => theme::FAILED,
+        Level::Unknown => theme::SECONDARY,
     }
 }
 
@@ -603,6 +574,7 @@ mod tests {
         activity, assignment, event, opened, planned_work, press, propose, working,
     };
     use crate::view::tests::{button, cells, click_at, sized, used};
+    use choreographer_core::limits::{FIVE_HOUR, SEVEN_DAY};
     use choreographer_core::protocol::Event;
     use choreographer_core::usage::{Cost, RunKind, RunUsage};
     use jiff::civil::date;

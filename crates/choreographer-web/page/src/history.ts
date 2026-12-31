@@ -10,11 +10,12 @@ export function keyIn(text: string | null): string | undefined {
 }
 
 export function addressOf(route: Route): string {
-  const { project, isPlanner, view, question, proposal, approach, review, failure, task, image, unsent } = route;
+  const { project, isPlanner, view, question, proposal, approach, review, failure, task, usage, image, unsent } = route;
   if (project === undefined) return location.pathname;
   const address = `#project=${project}${isPlanner ? "&planner" : ""}${view ? `&${view}` : ""}`;
   if (image !== undefined) return `${address}&image=${image}`;
   if (unsent !== undefined) return `${address}&unsent=${unsent}`;
+  if (usage) return `${address}&usage`;
   if (proposal !== undefined) return `${address}&proposal=${proposal}`;
   if (review !== undefined) return `${address}&review=${review}`;
   if (failure !== undefined) return `${address}&failure=${failure}`;

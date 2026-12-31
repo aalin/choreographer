@@ -790,7 +790,9 @@ var SIGNS = {
   warning: ["you", draw("M12 5v8M12 18.5h.01")],
   added: ["good", PlusIcon],
   changed: ["working", PencilIcon],
-  removed: ["bad", MinusIcon]
+  removed: ["bad", MinusIcon],
+  // A gauge with its needle.
+  usage: ["rest", draw("M5.6 18a8.5 8.5 0 1 1 12.8 0M12 13l3.5-4")]
 };
 
 // src/states.module.css
@@ -1172,9 +1174,9 @@ function partsOf(item3, [place7, window3, page11, face2]) {
   window3.style.borderRadius = page11.style.borderRadius = `${CORNER / size2}px`;
   const moved = (transform) => (at4) => ({ transform: at4 === 1 ? "none" : transform(1 - at4) });
   return [
-    [place7, moved((left3) => `translate(${x3 * left3}px, ${y3 * left3}px) scale(${1 - (1 - size2) * left3})`)],
-    [window3, moved((left3) => `translateY(${-hidden3 * left3}px)`)],
-    [page11, moved((left3) => `translateY(${hidden3 * left3}px)`)],
+    [place7, moved((left4) => `translate(${x3 * left4}px, ${y3 * left4}px) scale(${1 - (1 - size2) * left4})`)],
+    [window3, moved((left4) => `translateY(${-hidden3 * left4}px)`)],
+    [page11, moved((left4) => `translateY(${hidden3 * left4}px)`)],
     [face2, (at4) => ({ opacity: `${Math.max(0, 1 - at4 / 0.4)}` })]
   ];
 }
@@ -1300,8 +1302,8 @@ var Movement = class {
     const places2 = [from];
     for (let time = FRAME; time < LONGEST; time += FRAME) {
       const at4 = this.limit(path2(time).at);
-      const left3 = (end2 - at4) * Math.sign(end2 - from);
-      if (left3 < SMALLEST2) break;
+      const left4 = (end2 - at4) * Math.sign(end2 - from);
+      if (left4 < SMALLEST2) break;
       places2.push(at4);
     }
     places2.push(end2);
@@ -1335,8 +1337,8 @@ function spring(from, speed, goal) {
   const push2 = speed + PULL * way;
   return (time) => {
     const rest5 = Math.exp(-PULL * time);
-    const left3 = way + push2 * time;
-    return { at: goal + left3 * rest5, speed: (push2 - PULL * left3) * rest5 };
+    const left4 = way + push2 * time;
+    return { at: goal + left4 * rest5, speed: (push2 - PULL * left4) * rest5 };
   };
 }
 
@@ -1373,11 +1375,12 @@ function keyIn(text11) {
   return text11 && /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.test(text11) ? text11 : void 0;
 }
 function addressOf(route) {
-  const { project: project2, isPlanner, view, question, proposal, approach, review, failure, task: task2, image: image4, unsent: unsent2 } = route;
+  const { project: project2, isPlanner, view, question, proposal, approach, review, failure, task: task2, usage, image: image4, unsent: unsent2 } = route;
   if (project2 === void 0) return location.pathname;
   const address = `#project=${project2}${isPlanner ? "&planner" : ""}${view ? `&${view}` : ""}`;
   if (image4 !== void 0) return `${address}&image=${image4}`;
   if (unsent2 !== void 0) return `${address}&unsent=${unsent2}`;
+  if (usage) return `${address}&usage`;
   if (proposal !== void 0) return `${address}&proposal=${proposal}`;
   if (review !== void 0) return `${address}&review=${review}`;
   if (failure !== void 0) return `${address}&failure=${failure}`;
@@ -1424,6 +1427,7 @@ function current() {
   if (image4 !== void 0) return { ...place7, image: image4 };
   const unsent2 = keyIn(parts.get("unsent"));
   if (unsent2 !== void 0) return { ...place7, unsent: unsent2 };
+  if (parts.has("usage")) return { ...place7, usage: true };
   const work = number4("work");
   const proposal = number4("proposal");
   if (proposal !== void 0) return { ...place7, proposal };
@@ -2010,7 +2014,7 @@ function TextField({
   rows = 1,
   isFixed = false,
   look = "",
-  button: button5,
+  button: button6,
   start,
   above,
   onKeyDown
@@ -2040,7 +2044,7 @@ function TextField({
     watcher.observe(frame2.current);
     return () => watcher.disconnect();
   }, []);
-  const kind3 = `${isFixed ? fixed : ""} ${button5 ? withButton : ""} ${start ? withStart : ""}`;
+  const kind3 = `${isFixed ? fixed : ""} ${button6 ? withButton : ""} ${start ? withStart : ""}`;
   return /* @__PURE__ */ a3("div", { ref: frame2, class: `${frame} ${kind3} ${look}`, children: [
     above,
     /* @__PURE__ */ a3("div", { class: scroll, children: /* @__PURE__ */ a3("div", { class: paper, children: [
@@ -2061,7 +2065,7 @@ function TextField({
       )
     ] }) }),
     start,
-    button5
+    button6
   ] });
 }
 function fit(field, copy3) {
@@ -2080,18 +2084,18 @@ function fit(field, copy3) {
 function showCursor(field, copy3) {
   const scroll2 = copy3.parentElement.parentElement;
   if (document.activeElement !== field || scroll2.scrollHeight <= scroll2.clientHeight) return;
-  let left3 = field.selectionEnd;
-  if (left3 === field.value.length) {
+  let left4 = field.selectionEnd;
+  if (left4 === field.value.length) {
     scroll2.scrollTop = scroll2.scrollHeight;
     return;
   }
   const texts = document.createTreeWalker(copy3, NodeFilter.SHOW_TEXT);
   let node = texts.nextNode();
-  for (; node && left3 >= node.length; node = texts.nextNode()) left3 -= node.length;
+  for (; node && left4 >= node.length; node = texts.nextNode()) left4 -= node.length;
   if (!node) return;
   const range = document.createRange();
-  range.setStart(node, left3);
-  range.setEnd(node, left3 + 1);
+  range.setStart(node, left4);
+  range.setEnd(node, left4 + 1);
   const letter = range.getBoundingClientRect();
   const room = scroll2.getBoundingClientRect();
   if (letter.height === 0) return;
@@ -2701,7 +2705,7 @@ function Sheet({ frame: frame2, icon: icon2, name: name6, actions: actions2, top
           /* @__PURE__ */ a3("div", { class: notice2, children: /* @__PURE__ */ a3(Notice, { status: status2 }) }),
           top4 && /* @__PURE__ */ a3("div", { class: top, children: top4 }),
           /* @__PURE__ */ a3("div", { ref: content4, class: `${content} ${isFilled ? filled : ""}`, tabIndex: -1, autofocus: true, children }),
-          /* @__PURE__ */ a3("div", { class: actions, children: actions2 })
+          actions2 && /* @__PURE__ */ a3("div", { class: actions, children: actions2 })
         ] })
       ]
     }
@@ -3000,12 +3004,12 @@ var Gliding = class extends x {
     delete copy3.dataset.card;
     this.play(copy3, [{ opacity: 1 }, { opacity: 0 }], LEAVING, () => copy3.remove());
   }
-  copy(card6, { left: left3, top: top4, width, height }) {
+  copy(card6, { left: left4, top: top4, width, height }) {
     const copy3 = card6.cloneNode(true);
     const stage2 = this.stage.current.getBoundingClientRect();
     Object.assign(copy3.style, {
       position: "absolute",
-      left: `${left3 - stage2.left}px`,
+      left: `${left4 - stage2.left}px`,
       top: `${top4 - stage2.top}px`,
       width: `${width}px`,
       height: `${height}px`
@@ -3027,12 +3031,12 @@ var Gliding = class extends x {
 };
 
 // src/links.tsx
-function PageLink({ to, class: name6, isBeside, isCurrent, children }) {
+function PageLink({ to, class: name6, isBeside, isCurrent, label, children }) {
   const open7 = (event) => {
     event.preventDefault();
     (isBeside ? goBeside : goTo)(to);
   };
-  return /* @__PURE__ */ a3("a", { class: name6, href: addressOf(to), "aria-current": isCurrent ? "page" : void 0, onClick: open7, children });
+  return /* @__PURE__ */ a3("a", { class: name6, href: addressOf(to), "aria-current": isCurrent ? "page" : void 0, "aria-label": label, onClick: open7, children });
 }
 
 // src/shown.ts
@@ -3207,8 +3211,8 @@ function Row({ columns: columns2, inView, onShow }) {
   d2(() => {
     const element = row3.current.querySelector("[aria-current]");
     if (!element) return;
-    const left3 = element.offsetLeft - (row3.current.clientWidth - element.offsetWidth) / 2;
-    row3.current.scrollTo({ left: left3, behavior: isFirst2.current || isCalm() ? "instant" : "smooth" });
+    const left4 = element.offsetLeft - (row3.current.clientWidth - element.offsetWidth) / 2;
+    row3.current.scrollTo({ left: left4, behavior: isFirst2.current || isCalm() ? "instant" : "smooth" });
     isFirst2.current = false;
   }, [inView]);
   return /* @__PURE__ */ a3("nav", { class: row, "aria-label": "Columns", children: /* @__PURE__ */ a3("ul", { ref: row3, children: columns2.map(({ column: column2, name: name6, cards: cards3 }) => /* @__PURE__ */ a3("li", { children: /* @__PURE__ */ a3(
@@ -4161,7 +4165,7 @@ var Camera = class {
     this.request();
   }
   /** Goes on with the speed of the finger. `limit` keeps it where it can be. */
-  push(speed, limit2) {
+  push(speed, limit3) {
     if (isCalm2()) return;
     let { x: x3, y: y3 } = speed;
     let last;
@@ -4169,7 +4173,7 @@ var Camera = class {
       const passed = time - (last ?? time);
       last = time;
       const next2 = { ...this.at, x: this.at.x + x3 * passed, y: this.at.y + y3 * passed };
-      this.at = limit2(next2);
+      this.at = limit3(next2);
       if (this.at.x !== next2.x) x3 = 0;
       if (this.at.y !== next2.y) y3 = 0;
       const rest5 = Math.exp(-FRICTION * passed);
@@ -4245,8 +4249,8 @@ function followAll(element, mover) {
   let last = [];
   let tap;
   const pointOf = (event) => {
-    const { left: left3, top: top4 } = element.getBoundingClientRect();
-    return { x: event.clientX - left3, y: event.clientY - top4 };
+    const { left: left4, top: top4 } = element.getBoundingClientRect();
+    return { x: event.clientX - left4, y: event.clientY - top4 };
   };
   const grip = () => {
     const [one, other2 = one] = [...pointers.values()];
@@ -4522,11 +4526,11 @@ function Graph({ isActive, project: project2, isStopped, heard: newestHeard, isC
     if (!graph2) return;
     isWhole.current = false;
     const view = camera.now();
-    const { left: left3, top: top5, right, bottom: bottom3 } = room.current;
+    const { left: left4, top: top5, right, bottom: bottom3 } = room.current;
     const box5 = graph2.boxes.find(({ task: task2 }) => task2 === selected3);
     const isAround = box5 && isVisible(view, box5, sizeOf(graph2), screen.current);
     const { width, height } = sizeOf(graph2);
-    const at4 = isAround ? placeOf(view, { x: box5.x + width / 2, y: box5.y + height / 2 }) : { x: (left3 + right) / 2, y: (top5 + bottom3) / 2 };
+    const at4 = isAround ? placeOf(view, { x: box5.x + width / 2, y: box5.y + height / 2 }) : { x: (left4 + right) / 2, y: (top5 + bottom3) / 2 };
     const next2 = zoomed(view, at4, factor);
     camera.glide(isAround ? reveal(next2, box5, sizeOf(graph2), room.current) : next2);
   };
@@ -4869,6 +4873,105 @@ function drawWays(canvas, graph, view, selected2, screen) {
   context.globalAlpha = 1;
 }
 
+// src/limits.module.css
+var button = "limits_button";
+var short = "limits_short";
+var limit2 = "limits_limit";
+var left3 = "limits_left";
+var bar2 = "limits_bar";
+var reset = "limits_reset";
+var report = "limits_report";
+
+// src/limits.tsx
+var MINUTE = 6e4;
+function useNow(windows) {
+  const [now2, setNow] = s2(Date.now);
+  y2(() => {
+    const look = () => setNow(Date.now());
+    const resets = windows.flatMap(({ resets_at }) => resets_at !== null && resets_at > now2 ? [resets_at] : []);
+    const wait = Math.min(MINUTE, ...resets.map((at4) => at4 - Date.now()));
+    const timer3 = setTimeout(look, Math.max(0, wait));
+    document.addEventListener("visibilitychange", look);
+    return () => {
+      clearTimeout(timer3);
+      document.removeEventListener("visibilitychange", look);
+    };
+  }, [now2, windows]);
+  return now2;
+}
+var hasReset = ({ resets_at }, now2) => resets_at !== null && resets_at <= now2;
+var kindOf = (window3, now2) => hasReset(window3, now2) ? "good" : window3.level;
+var fullName = (name6) => `${name6.replace(/h$/, "-hour").replace(/d$/, "-day")} limit`;
+function shortWords(window3, now2) {
+  if (hasReset(window3, now2)) return "new";
+  if (window3.is_reached) return "full";
+  return window3.left === null ? "in use" : `${window3.left}%`;
+}
+function spoken(window3, now2) {
+  const name6 = fullName(window3.name);
+  if (hasReset(window3, now2)) return `the ${name6} was reset`;
+  if (window3.is_reached) return `the ${name6} is reached`;
+  return window3.left === null ? `the ${name6} is in use` : `${window3.left}% left of the ${name6}`;
+}
+function LimitsButton({ windows, place: place7, isCurrent }) {
+  return windows ? /* @__PURE__ */ a3(Button, { ...{ windows, place: place7, isCurrent } }) : null;
+}
+function Button({ windows, place: place7, isCurrent }) {
+  const now2 = useNow(windows);
+  const label = windows.length > 0 ? `Usage: ${windows.map((one) => spoken(one, now2)).join(", ")}` : "Usage";
+  return /* @__PURE__ */ a3(PageLink, { class: `${button} ${isCurrent ? "" : old}`, to: { ...place7, usage: true }, label, children: [
+    windows.length === 0 && "Usage",
+    windows.map((one) => /* @__PURE__ */ a3("span", { class: short, children: [
+      one.name,
+      " ",
+      /* @__PURE__ */ a3("span", { class: COLORS[kindOf(one, now2)], children: shortWords(one, now2) })
+    ] }, one.name))
+  ] });
+}
+function UsageSheet({ frame: frame2, windows, isCurrent, isStopped }) {
+  return /* @__PURE__ */ a3(Sheet, { frame: frame2, icon: "usage", name: "Usage", children: windows && !isStopped ? /* @__PURE__ */ a3(Limits, { ...{ windows, isCurrent } }) : /* @__PURE__ */ a3("p", { class: COLORS.quiet, children: isStopped ? "The project is stopped. Start it to see the limits." : "The limits are not here yet." }) });
+}
+function Limits({ windows, isCurrent }) {
+  const now2 = useNow(windows);
+  if (windows.length === 0) {
+    return /* @__PURE__ */ a3("p", { children: "No limits are known: only Claude reports them, with a subscription and while agents work." });
+  }
+  const reported = Math.min(...windows.map(({ reported_at }) => reported_at));
+  return /* @__PURE__ */ a3("section", { class: isCurrent ? "" : old, children: [
+    windows.map((one) => /* @__PURE__ */ a3(Limit, { window: one, now: now2 }, one.name)),
+    /* @__PURE__ */ a3("p", { class: report, children: [
+      "Reported ",
+      ageOf(now2 - reported),
+      ". This is the last report from Claude, which comes while agents work. Your other programs use the same limits, so less can be left by now."
+    ] })
+  ] });
+}
+function Limit({ window: window3, now: now2 }) {
+  const isNew = hasReset(window3, now2);
+  const color = COLORS[kindOf(window3, now2)];
+  const left4 = isNew ? 100 : window3.is_reached ? 0 : window3.left;
+  return /* @__PURE__ */ a3("div", { class: limit2, children: [
+    /* @__PURE__ */ a3("h2", { children: fullName(window3.name) }),
+    /* @__PURE__ */ a3("p", { class: `${left3} ${color}`, children: isNew ? "was reset" : window3.words }),
+    left4 !== null && /* @__PURE__ */ a3("div", { class: `${bar2} ${color}`, "aria-hidden": "true", children: /* @__PURE__ */ a3("div", { style: { width: `${left4}%` } }) }),
+    window3.resets_at !== null && /* @__PURE__ */ a3("p", { class: reset, children: isNew ? `It was reset ${timeOf(window3.resets_at, now2)}. The next report says what is left.` : `Resets ${timeOf(window3.resets_at, now2)}` })
+  ] });
+}
+function timeOf(at4, now2) {
+  const day2 = new Date(at4);
+  const time = day2.toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" });
+  if (day2.toDateString() === new Date(now2).toDateString()) return `at ${time}`;
+  const date = day2.toLocaleDateString("en-GB", { weekday: "short", day: "numeric", month: "long" });
+  return `on ${date.replace(",", "")} at ${time}`;
+}
+function ageOf(age) {
+  const minutes = Math.floor(age / MINUTE);
+  if (minutes < 1) return "just now";
+  if (minutes < 120) return `${minutes} min ago`;
+  const hours = Math.floor(minutes / 60);
+  return hours < 48 ? `${hours} h ago` : `${Math.floor(hours / 24)} days ago`;
+}
+
 // src/conversation.ts
 var MOST = 400;
 var FEWEST = 200;
@@ -5012,6 +5115,8 @@ function add(heard, message2) {
       return { ...heard, sections: message2.sections };
     case "board":
       return { ...heard, board: message2 };
+    case "limits":
+      return { ...heard, limits: message2.windows };
     case "graph_mark":
       return { ...heard, mark: message2.mark };
     case "projects":
@@ -5496,6 +5601,7 @@ var page5 = "project_page";
 var title7 = "project_title";
 var withViews = "project_withViews";
 var views = "project_views";
+var limits = "project_limits";
 var state5 = "project_state";
 var notice3 = "project_notice";
 var list3 = "project_list";
@@ -5730,19 +5836,19 @@ function Detail({ kind: kind3, detail }) {
 // src/arrived.ts
 var areSame = (some, others) => some.length === others.length && some.every(({ name: name6 }, index) => name6 === others[index].name);
 function sortOut(messages, told) {
-  let left3 = told;
+  let left4 = told;
   const arrived = [];
   const isSame3 = (one, other2) => one.text === other2.text && areSame(one.images, other2.images);
   const order = [...told].sort((a4, b) => Number(a4.phase === "unknown") - Number(b.phase === "unknown"));
   for (const { key: key2 } of order) {
-    const one = left3.find((one2) => one2.key === key2);
+    const one = left4.find((one2) => one2.key === key2);
     if (!one || one.phase === "failed" || one.phase === "waiting") continue;
     const found = messages.find(({ id, source, images: images2 }) => id > one.after && source === one.text && areSame(images2, one.images));
     if (!found) continue;
     arrived.push([one, found]);
-    left3 = left3.filter((other2) => other2 !== one).map((other2) => isSame3(other2, one) ? { ...other2, after: Math.max(other2.after, found.id) } : other2);
+    left4 = left4.filter((other2) => other2 !== one).map((other2) => isSame3(other2, one) ? { ...other2, after: Math.max(other2.after, found.id) } : other2);
   }
-  return { left: left3, arrived };
+  return { left: left4, arrived };
 }
 var notIn = (messages, told) => sortOut(messages, told).left;
 
@@ -5773,7 +5879,7 @@ var part4 = "message_part";
 var options = "message_options";
 var star = "message_star";
 var answer = "message_answer";
-var report = "message_report";
+var report2 = "message_report";
 
 // src/picture.module.css
 var images = "picture_images";
@@ -5946,10 +6052,10 @@ function scrollerOf(element) {
   while (one && !/auto|scroll/.test(getComputedStyle(one).overflowY)) one = one.parentElement;
   return one;
 }
-var kindOf = (count5) => `${images} ${count5 === 1 ? single : ""}`;
+var kindOf2 = (count5) => `${images} ${count5 === 1 ? single : ""}`;
 function Pictures({ project: project2, images: images2 }) {
   if (images2.length === 0) return null;
-  return /* @__PURE__ */ a3("ul", { class: kindOf(images2.length), children: images2.map((image4) => /* @__PURE__ */ a3("li", { children: /* @__PURE__ */ a3(Sent, { project: project2, image: image4 }) }, image4.id)) });
+  return /* @__PURE__ */ a3("ul", { class: kindOf2(images2.length), children: images2.map((image4) => /* @__PURE__ */ a3("li", { children: /* @__PURE__ */ a3(Sent, { project: project2, image: image4 }) }, image4.id)) });
 }
 function Sent({ project: project2, image: { id, name: name6 } }) {
   const place7 = _2(null);
@@ -5969,7 +6075,7 @@ function Sent({ project: project2, image: { id, name: name6 } }) {
 }
 function UnsentPictures({ images: images2 }) {
   if (images2.length === 0) return null;
-  return /* @__PURE__ */ a3("ul", { class: kindOf(images2.length), children: images2.map(({ key: key2, name: name6 }) => {
+  return /* @__PURE__ */ a3("ul", { class: kindOf2(images2.length), children: images2.map(({ key: key2, name: name6 }) => {
     const url = urlOf(key2);
     return /* @__PURE__ */ a3("li", { class: place5, children: url ? /* @__PURE__ */ a3("img", { class: image, src: url, alt: name6 }) : /* @__PURE__ */ a3("span", { class: failed3, children: /* @__PURE__ */ a3("span", { class: name4, children: name6 }) }) }, key2);
   }) });
@@ -5977,14 +6083,14 @@ function UnsentPictures({ images: images2 }) {
 
 // src/message.tsx
 var NAMES = { user: "You", planner: "Planner", agent: "Connected agent" };
-var timeOf = (at4) => new Date(at4).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" });
+var timeOf2 = (at4) => new Date(at4).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" });
 function Bubble({ from, at: at4, isFirst: isFirst2, foot: foot2, children }) {
   return /* @__PURE__ */ a3("div", { class: `${message} ${from === "user" ? you5 : ""} ${isFirst2 ? first : ""}`, children: [
     /* @__PURE__ */ a3("div", { class: bubble, children: [
       isFirst2 && /* @__PURE__ */ a3("p", { class: name3, children: [
         NAMES[from],
         " ",
-        at4 !== void 0 && /* @__PURE__ */ a3("time", { children: timeOf(at4) })
+        at4 !== void 0 && /* @__PURE__ */ a3("time", { children: timeOf2(at4) })
       ] }),
       children
     ] }),
@@ -5999,10 +6105,10 @@ function ReportIcon({ icon: icon2 }) {
 function Said({ project: project2, message: message2, isFirst: isFirst2, isOpen, state: state7 }) {
   const { from, at: at4, text: text11, asks, answers, images: images2 } = message2;
   if (from.type === "report") {
-    return /* @__PURE__ */ a3("div", { class: report, children: [
+    return /* @__PURE__ */ a3("div", { class: report2, children: [
       /* @__PURE__ */ a3(ReportIcon, { icon: from.icon }),
       /* @__PURE__ */ a3(Markdown, { blocks: text11 }),
-      /* @__PURE__ */ a3("time", { children: timeOf(at4) })
+      /* @__PURE__ */ a3("time", { children: timeOf2(at4) })
     ] });
   }
   return /* @__PURE__ */ a3(Bubble, { from: from.type, at: at4, isFirst: isFirst2, foot: state7, children: [
@@ -6070,7 +6176,7 @@ var LONGEST5 = 2576;
 var SMALL = 2 * 1024 * 1024;
 var QUALITY = 0.85;
 var LARGEST2 = 10 * 1024 * 1024;
-function kindOf2(bytes) {
+function kindOf3(bytes) {
   const text11 = String.fromCharCode(...bytes.subarray(0, 12));
   if (text11.startsWith("PNG\r\n\n")) return "png";
   if (text11.startsWith("ÿØÿ")) return "jpeg";
@@ -6093,7 +6199,7 @@ async function shrink(file2) {
   } catch {
     throw new Unusable(`${file2.name} cannot be read. Add it again.`);
   }
-  const kind3 = kindOf2(new Uint8Array(bytes));
+  const kind3 = kindOf3(new Uint8Array(bytes));
   const blob = new Blob([bytes], { type: kind3 === "other" ? file2.type : `image/${kind3}` });
   const address = URL.createObjectURL(blob);
   try {
@@ -6224,7 +6330,7 @@ var Outbox = class extends Store {
   }
   /** Forgets those that have arrived. */
   settle(messages) {
-    const { left: left3, arrived } = sortOut(messages, this.told);
+    const { left: left4, arrived } = sortOut(messages, this.told);
     if (arrived.length === 0) return;
     for (const [{ images: images2 }, message2] of arrived) {
       images2.forEach(({ key: key2 }, index) => {
@@ -6233,7 +6339,7 @@ var Outbox = class extends Store {
         dropImage(key2);
       });
     }
-    this.told = left3;
+    this.told = left4;
     this.keep();
   }
   async prepare(image4, file2) {
@@ -6326,7 +6432,7 @@ var does = "planner_does";
 var newest2 = "planner_newest";
 
 // src/run-button.module.css
-var button = "run_button_button";
+var button2 = "run_button_button";
 var problem5 = "run_button_problem";
 
 // src/run-button.tsx
@@ -6384,7 +6490,7 @@ function RunButton({ project: project2, isCurrent }) {
     /* @__PURE__ */ a3(
       "button",
       {
-        class: `${action === START ? go : key} ${button}`,
+        class: `${action === START ? go : key} ${button2}`,
         type: "button",
         onClick: press,
         disabled: !isCurrent || !!isWaiting,
@@ -6456,7 +6562,7 @@ var remove = "attach_remove";
 var isTouch = () => matchMedia("(pointer: coarse)").matches;
 var keepFocus = (event) => event.preventDefault();
 function AttachButton({ onAdd }) {
-  const button5 = _2(null);
+  const button6 = _2(null);
   const menu2 = _2(null);
   const photos = _2(null);
   const camera = _2(null);
@@ -6477,8 +6583,8 @@ function AttachButton({ onAdd }) {
   const open7 = () => {
     const element = menu2.current;
     if (!isTouch() || !element.togglePopover) return choose(photos.current);
-    const { left: left3, top: top4 } = button5.current.getBoundingClientRect();
-    element.style.left = `${left3}px`;
+    const { left: left4, top: top4 } = button6.current.getBoundingClientRect();
+    element.style.left = `${left4}px`;
     element.style.bottom = `${innerHeight - top4 + 8}px`;
     element.togglePopover();
   };
@@ -6492,7 +6598,7 @@ function AttachButton({ onAdd }) {
     /* @__PURE__ */ a3(
       "button",
       {
-        ref: button5,
+        ref: button6,
         class: add2,
         type: "button",
         "aria-label": name6,
@@ -6685,7 +6791,7 @@ function dayName(at4) {
 function isFirst(last, from, at4) {
   return last?.from.type !== from || at4 - last.at >= GROUP || dayOf(last.at) !== dayOf(at4);
 }
-function PlannerPage({ id, project: project2, conversation, questions: questions2, status: status2 }) {
+function PlannerPage({ id, project: project2, conversation, questions: questions2, limits: limits2, status: status2 }) {
   const outbox = outboxOf(id);
   useStore(conversation);
   useStore(outbox);
@@ -6729,6 +6835,7 @@ function PlannerPage({ id, project: project2, conversation, questions: questions
   return /* @__PURE__ */ a3("main", { ref: page11, class: page6, children: [
     /* @__PURE__ */ a3("header", { ref: title11, class: `${title7} ${title9}`, children: [
       /* @__PURE__ */ a3("h1", { children: "Planner" }),
+      /* @__PURE__ */ a3("div", { class: limits, children: /* @__PURE__ */ a3(LimitsButton, { windows: limits2, place: { project: id, isPlanner: true }, isCurrent }) }),
       /* @__PURE__ */ a3("p", { class: `${state5} ${COLORS.quiet}`, children: project2 && status2[0] !== "quiet" ? nameOf2(project2) : status2[1] }),
       project2 && (isStopped || project2.state === "paused") && /* @__PURE__ */ a3(RunButton, { project: project2, isCurrent }),
       /* @__PURE__ */ a3("div", { class: notice3, children: /* @__PURE__ */ a3(Notice, { status: status2 }) })
@@ -6903,7 +7010,7 @@ var total = "changes_total";
 var file = "changes_file";
 var head2 = "changes_head";
 var comment2 = "changes_comment";
-var button2 = "changes_button";
+var button3 = "changes_button";
 var name5 = "changes_name";
 var directory = "changes_directory";
 var count4 = "changes_count";
@@ -7019,16 +7126,16 @@ function File({ file: file2, index, isOpenAtFirst, comments, prefix, marked }) {
   const { name: name6, added: added3, removed: removed3, lines: lines2 } = file2;
   const [isOpen, setOpen] = useKeptState(`file ${prefix}`, () => isOpenAtFirst);
   const place7 = _2(null);
-  const button5 = _2(null);
+  const button6 = _2(null);
   d2(() => {
-    if (isOpen || !place7.current || !button5.current) return;
+    if (isOpen || !place7.current || !button6.current) return;
     const isAbove = place7.current.dataset.wasAbove === "true";
     delete place7.current.dataset.wasAbove;
     if (isAbove) place7.current.scrollIntoView({ block: "start" });
   }, [isOpen]);
   const toggle = () => {
     const element = place7.current;
-    const isAbove = element.getBoundingClientRect().top < button5.current.getBoundingClientRect().top - 1;
+    const isAbove = element.getBoundingClientRect().top < button6.current.getBoundingClientRect().top - 1;
     element.dataset.wasAbove = `${isAbove}`;
     setOpen(!isOpen);
   };
@@ -7042,7 +7149,7 @@ function File({ file: file2, index, isOpenAtFirst, comments, prefix, marked }) {
   const at4 = marked?.startsWith(prefix) ? marked.slice(prefix.length) : void 0;
   return /* @__PURE__ */ a3("section", { ref: place7, class: file, "data-file": index, children: [
     /* @__PURE__ */ a3("div", { class: head2, "data-marked": isOpen && at4 === "null" ? "" : void 0, children: [
-      /* @__PURE__ */ a3("h3", { children: /* @__PURE__ */ a3("button", { ref: button5, class: button2, type: "button", "aria-expanded": isOpen, onClick: toggle, children: [
+      /* @__PURE__ */ a3("h3", { children: /* @__PURE__ */ a3("button", { ref: button6, class: button3, type: "button", "aria-expanded": isOpen, onClick: toggle, children: [
         /* @__PURE__ */ a3("span", { class: name5, children: [
           /* @__PURE__ */ a3("span", { class: directory, children: name6.slice(0, start) }),
           name6.slice(start),
@@ -7234,7 +7341,7 @@ var send3 = "review_send";
 
 // src/since.module.css
 var choice = "since_choice";
-var button3 = "since_button";
+var button4 = "since_button";
 var size = "since_size";
 var text8 = "since_text";
 var failed4 = "since_failed";
@@ -7249,10 +7356,10 @@ function sizeOf2({ state: state7, changes }) {
   return changes.files.length === 0 ? "nothing" : countOf(changes.files.length);
 }
 function Choice({ isNew, files: files2, since, onChoose }) {
-  const button5 = (name6, size2, isButtonNew) => /* @__PURE__ */ a3(
+  const button6 = (name6, size2, isButtonNew) => /* @__PURE__ */ a3(
     "button",
     {
-      class: button3,
+      class: button4,
       type: "button",
       "aria-pressed": isNew === isButtonNew,
       onClick: () => onChoose(isButtonNew),
@@ -7264,8 +7371,8 @@ function Choice({ isNew, files: files2, since, onChoose }) {
     }
   );
   return /* @__PURE__ */ a3("div", { class: choice, role: "group", "aria-label": "Which changes to show", children: [
-    button5(ALL, countOf(files2), false),
-    button5(NEW2, sizeOf2(since), true)
+    button6(ALL, countOf(files2), false),
+    button6(NEW2, sizeOf2(since), true)
   ] });
 }
 function NewPart({ since, onRetry, children }) {
@@ -7310,7 +7417,7 @@ function ReviewSheet(props) {
   const [draft, setDraft] = s2(() => readDraft(route));
   const [chosen, setStep] = s2("look");
   const [writing, setWriting] = s2();
-  const [left3] = useKeptState(`left ${work}`, () => ({}));
+  const [left4] = useKeptState(`left ${work}`, () => ({}));
   const step2 = writing ? "place" : chosen;
   const open7 = reviews?.find((one) => one.work === work);
   const last = _2(void 0);
@@ -7441,12 +7548,12 @@ ${one.text}`),
     write3({ placed: comments2 });
   };
   const add3 = (written) => {
-    delete left3[keyOf2(written)];
+    delete left4[keyOf2(written)];
     close3(put(placed2, written));
   };
   const leave = (written) => {
     const isChanged = written.text !== (find(placed2, written)?.text ?? "");
-    if (isChanged) left3[keyOf2(written)] = written.text;
+    if (isChanged) left4[keyOf2(written)] = written.text;
     close3(placed2);
   };
   onComment.current = (tapped) => {
@@ -7455,7 +7562,7 @@ ${one.text}`),
     if (isOver || isSending || marked === keyOf2(place7)) return;
     if (writing) write3({ placed: comments2 });
     const { commit, isNew: isNew2, file: file2, line: line6, name: name6, number: number4, isRemoved } = place7;
-    const text11 = left3[keyOf2(place7)] ?? find(comments2, place7)?.text ?? "";
+    const text11 = left4[keyOf2(place7)] ?? find(comments2, place7)?.text ?? "";
     setWriting({ commit, isNew: isNew2, file: file2, line: line6, name: name6, number: number4, isRemoved, text: text11 });
   };
   const what2 = { type: "review", id: work };
@@ -7915,6 +8022,7 @@ function ProjectPage({ id, isOpen, isShown, route, onCount, onPlanning, onNotPai
   const { isPlanner, view } = route;
   const [sheet2, frame2] = useSheet(route, { project: id, isPlanner, view }, now2);
   const isPlan = isOpen && !isPlanner;
+  const limits2 = isRunning ? heard.limits : void 0;
   const hasTasks = heard.sections?.some(({ open: open7, finished: finished3 }) => [...open7, ...finished3].some(({ task: task2 }) => task2 !== null));
   const hasSwitch = !!view || isRunning && hasTasks !== false;
   const viewOf = (name6) => ({
@@ -7931,6 +8039,7 @@ function ProjectPage({ id, isOpen, isShown, route, onCount, onPlanning, onNotPai
     /* @__PURE__ */ a3(Place, { isCurrent: isPlan, children: /* @__PURE__ */ a3("main", { ref: page11, class: page5, children: [
       /* @__PURE__ */ a3("header", { ref: title11, class: `${title7} ${withViews}`, children: [
         /* @__PURE__ */ a3("h1", { children: project2 ? nameOf2(project2) : "Project" }),
+        /* @__PURE__ */ a3("div", { class: limits, children: /* @__PURE__ */ a3(LimitsButton, { windows: limits2, place: { project: id, view }, isCurrent }) }),
         project2 && now2[0] !== "quiet" ? /* @__PURE__ */ a3("p", { class: `${state5} ${COLORS[STATES[project2.state][0]]}`, children: stateOf(project2) }) : /* @__PURE__ */ a3("p", { class: `${state5} ${COLORS.quiet}`, children: now2[1] }),
         project2 && /* @__PURE__ */ a3(RunButton, { project: project2, isCurrent }),
         hasSwitch && /* @__PURE__ */ a3("div", { class: views, children: /* @__PURE__ */ a3(ViewSwitch, { project: id, view }) }),
@@ -7964,9 +8073,10 @@ function ProjectPage({ id, isOpen, isShown, route, onCount, onPlanning, onNotPai
       /* @__PURE__ */ a3(GraphPage, { ...viewOf("graph") }),
       /* @__PURE__ */ a3(BoardPage, { ...viewOf("board") })
     ] }) }),
-    /* @__PURE__ */ a3(Place, { isCurrent: isOpen && !!isPlanner, children: /* @__PURE__ */ a3(PlannerPage, { ...{ id, project: project2, conversation }, questions: heard.questions, status: now2 }) }),
+    /* @__PURE__ */ a3(Place, { isCurrent: isOpen && !!isPlanner, children: /* @__PURE__ */ a3(PlannerPage, { ...{ id, project: project2, conversation, limits: limits2 }, questions: heard.questions, status: now2 }) }),
     project2 && sheet2?.image !== void 0 && /* @__PURE__ */ a3(ImageViewer, { ...{ frame: frame2, isCurrent, conversation }, project: id, image: sheet2.image }, sheet2.image),
     sheet2?.unsent !== void 0 && /* @__PURE__ */ a3(UnsentViewer, { frame: frame2, project: id, image: sheet2.unsent }, sheet2.unsent),
+    project2 && sheet2?.usage && /* @__PURE__ */ a3(UsageSheet, { ...{ frame: frame2, isCurrent }, windows: limits2, isStopped: !isRunning }, "usage"),
     project2 && sheet2?.question && /* @__PURE__ */ a3(
       QuestionSheet,
       {
@@ -8046,7 +8156,7 @@ var track2 = "notifications_track";
 var knob = "notifications_knob";
 var text10 = "notifications_text";
 var test = "notifications_test";
-var button4 = "notifications_button";
+var button5 = "notifications_button";
 
 // src/push.ts
 var WANTED = "notifications";
@@ -8258,7 +8368,7 @@ function NotificationSwitch({ isConnected }) {
       /* @__PURE__ */ a3(
         "button",
         {
-          class: `${key} ${button4}`,
+          class: `${key} ${button5}`,
           type: "button",
           disabled: !!doing || isWaiting || !isConnected,
           onClick: () => push.testLater(),

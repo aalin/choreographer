@@ -7,6 +7,7 @@ import { TaskSheet } from "./details";
 import { FailedSheet } from "./failed";
 import { GraphPage } from "./graph";
 import { useKeptScroll } from "./kept";
+import { LimitsButton, UsageSheet } from "./limits";
 import { type Heard, useLive } from "./live";
 import { PlanMap } from "./map";
 import { Notice } from "./notice";
@@ -67,6 +68,7 @@ export function ProjectPage({ id, isOpen, isShown, route, onCount, onPlanning, o
   const { isPlanner, view } = route;
   const [sheet, frame] = useSheet(route, { project: id, isPlanner, view }, now);
   const isPlan = isOpen && !isPlanner;
+  const limits = isRunning ? heard.limits : undefined;
   const hasTasks = heard.sections?.some(({ open, finished }) => [...open, ...finished].some(({ task }) => task !== null));
   // Nobody gets stuck in another view, and nothing jumps while it is not known.
   const hasSwitch = !!view || (isRunning && hasTasks !== false);
@@ -86,6 +88,9 @@ export function ProjectPage({ id, isOpen, isShown, route, onCount, onPlanning, o
         <main ref={page} class={styles.page}>
           <header ref={title} class={`${styles.title} ${styles.withViews}`}>
             <h1>{project ? nameOf(project) : "Project"}</h1>
+            <div class={styles.limits}>
+              <LimitsButton windows={limits} place={{ project: id, view }} isCurrent={isCurrent} />
+            </div>
             {project && now[0] !== "quiet"
               ? <p class={`${styles.state} ${COLORS[STATES[project.state][0]]}`}>{stateOf(project)}</p>
               : <p class={`${styles.state} ${COLORS.quiet}`}>{now[1]}</p>}
@@ -121,7 +126,7 @@ export function ProjectPage({ id, isOpen, isShown, route, onCount, onPlanning, o
         </main>
       </Place>
       <Place isCurrent={isOpen && !!isPlanner}>
-        <PlannerPage {...{ id, project, conversation }} questions={heard.questions} status={now} />
+        <PlannerPage {...{ id, project, conversation, limits }} questions={heard.questions} status={now} />
       </Place>
       {project && sheet?.image !== undefined && (
         <ImageViewer key={sheet.image} {...{ frame, isCurrent, conversation }} project={id} image={sheet.image} />
@@ -129,6 +134,9 @@ export function ProjectPage({ id, isOpen, isShown, route, onCount, onPlanning, o
       {/* It is on this device, so nothing has to be known about the project. */}
       {sheet?.unsent !== undefined && (
         <UnsentViewer key={sheet.unsent} frame={frame} project={id} image={sheet.unsent} />
+      )}
+      {project && sheet?.usage && (
+        <UsageSheet key="usage" {...{ frame, isCurrent }} windows={limits} isStopped={!isRunning} />
       )}
       {project && sheet?.question && (
         <QuestionSheet

@@ -49,8 +49,8 @@ const PencilIcon = draw("M5 19l1-4.5L15.5 5l3.5 3.5L9.5 18z");
 /** How something looks. `Disc` has it as an area, and `colorOf` as a text. */
 export type Look = "good" | "bad" | "working" | "you" | "rest" | "hold";
 
-/** What a disc can show: also what a proposal does with a task. */
-export type Sign = Icon | ChangeKind;
+/** What a disc can show: also what a proposal does with a task, and what only the page has. */
+export type Sign = Icon | ChangeKind | "usage";
 
 export const SIGNS: Record<Sign, [Look, () => JSX.Element]> = {
   // A wrench.
@@ -84,4 +84,6 @@ export const SIGNS: Record<Sign, [Look, () => JSX.Element]> = {
   added: ["good", PlusIcon],
   changed: ["working", PencilIcon],
   removed: ["bad", MinusIcon],
+  // A gauge with its needle.
+  usage: ["rest", draw("M5.6 18a8.5 8.5 0 1 1 12.8 0M12 13l3.5-4")],
 };

@@ -10,16 +10,20 @@ type Props = {
   isBeside?: boolean;
   /** It is shown now. */
   isCurrent?: boolean;
+  /** For screen readers, if its text is too short for them. */
+  label?: string;
   children: ComponentChildren;
 };
 
 /** To something below what is shown now. */
-export function PageLink({ to, class: name, isBeside, isCurrent, children }: Props) {
+export function PageLink({ to, class: name, isBeside, isCurrent, label, children }: Props) {
   const open = (event: Event) => {
     event.preventDefault();
     (isBeside ? goBeside : goTo)(to);
   };
   return (
-    <a class={name} href={addressOf(to)} aria-current={isCurrent ? "page" : undefined} onClick={open}>{children}</a>
+    <a class={name} href={addressOf(to)} aria-current={isCurrent ? "page" : undefined} aria-label={label} onClick={open}>
+      {children}
+    </a>
   );
 }

@@ -8,6 +8,7 @@ import { Dots } from "./dots";
 import { useFollowing } from "./following";
 import { useKeyboard } from "./keyboard";
 import { useKeptState } from "./kept";
+import { LimitsButton } from "./limits";
 import { Growing, OnItsWay, Said } from "./message";
 import { EASE, isCalm } from "./motion";
 import { Notice } from "./notice";
@@ -20,7 +21,7 @@ import * as shimmer from "./shimmer.module.css";
 import * as states from "./states.module.css";
 import { COLORS, nameOf, type Status } from "./status";
 import { useStore } from "./store";
-import type { Message, OpenQuestion, Project, ProjectId } from "./types";
+import type { LimitWindow, Message, OpenQuestion, Project, ProjectId } from "./types";
 import { Write } from "./write";
 
 type Props = {
@@ -28,6 +29,7 @@ type Props = {
   project: Project | undefined;
   conversation: Conversation;
   questions: OpenQuestion[] | undefined;
+  limits: LimitWindow[] | undefined;
   status: Status;
 };
 
@@ -53,7 +55,7 @@ function isFirst(last: Message | undefined, from: string, at: number): boolean {
   return last?.from.type !== from || at - last.at >= GROUP || dayOf(last.at) !== dayOf(at);
 }
 
-export function PlannerPage({ id, project, conversation, questions, status }: Props) {
+export function PlannerPage({ id, project, conversation, questions, limits, status }: Props) {
   const outbox = outboxOf(id);
   useStore(conversation);
   useStore(outbox);
@@ -107,6 +109,9 @@ export function PlannerPage({ id, project, conversation, questions, status }: Pr
     <main ref={page} class={styles.page}>
       <header ref={title} class={`${titles.title} ${styles.title}`}>
         <h1>Planner</h1>
+        <div class={titles.limits}>
+          <LimitsButton windows={limits} place={{ project: id, isPlanner: true }} isCurrent={isCurrent} />
+        </div>
         <p class={`${titles.state} ${COLORS.quiet}`}>
           {project && status[0] !== "quiet" ? nameOf(project) : status[1]}
         </p>
