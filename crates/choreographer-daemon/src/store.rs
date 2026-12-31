@@ -15,6 +15,7 @@ mod planner;
 mod progress;
 mod question;
 mod search;
+pub(crate) mod seen;
 mod steer;
 mod usage;
 
@@ -405,6 +406,7 @@ const MIGRATIONS: &[&str] = &[
         WHERE ended_at IS NULL AND idea_id IS NOT NULL;
 ",
     include_str!("store/steer.sql"),
+    include_str!("store/seen.sql"),
 ];
 
 const ALREADY_ANSWERED: &str = "this question was already answered";

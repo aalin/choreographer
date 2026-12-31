@@ -123,6 +123,8 @@ pub fn run(paths: &Paths) -> Result<()> {
     thread::spawn(move || accepting.accept(&listener));
     let counting = server.clone();
     thread::spawn(move || counting.count_earlier_runs());
+    let limiting = server.clone();
+    thread::spawn(move || limiting.limit_seen_images());
     let ticking = server.clone();
     thread::spawn(move || {
         loop {
@@ -774,6 +776,11 @@ impl State {
             Command::ReadUsage { path } => {
                 let project = self.locate(&path)?.id;
                 Ok(Reply::Usage(Box::new(self.store.spending(project)?)))
+            }
+            Command::ListSeen { path, of } => {
+                let project = self.locate(&path)?.id;
+                let images = self.store.seen_images(project, of)?;
+                Ok(Reply::Seen { images })
             }
             Command::Search { path, text } => {
                 let hits = self.store.search(self.locate(&path)?.id, &text)?;
@@ -1850,7 +1857,8 @@ impl State {
                 Some(active) => active.log.clone(),
                 None => {
                     let events = self.events(run, Reader::new(run.0)).unwrap_or_default();
-                    let mut log: Log = events.into_iter().filter_map(entry).collect();
+                    let entries = events.into_iter().filter_map(entry).collect();
+                    let mut log: Log = self.with_seen_images(run, entries)?.into_iter().collect();
                     log.close();
                     log
                 }

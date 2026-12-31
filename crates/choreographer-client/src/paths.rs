@@ -127,6 +127,11 @@ impl Paths {
         self.home.join("images")
     }
 
+    /// What agents opened, with one directory per project. Old ones are removed.
+    pub fn seen_images(&self) -> PathBuf {
+        self.home.join("seen-images")
+    }
+
     /// Copies of images that are not sent yet, with one directory per client.
     pub fn drafts(&self) -> PathBuf {
         self.home.join("image-drafts")

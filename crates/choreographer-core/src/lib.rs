@@ -24,6 +24,7 @@ pub mod queue;
 pub mod report;
 pub mod scheduler;
 pub mod search;
+pub mod seen;
 pub mod so_far;
 pub mod spent;
 pub mod state;

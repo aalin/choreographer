@@ -19,6 +19,7 @@ use crate::progress::ProgressReport;
 use crate::project::{Project, ProjectId};
 use crate::question::{Answer, Part, Pointer, QuestionId};
 use crate::search::{Around, Hit, Kind, Whole};
+use crate::seen::{SeenImage, SeenIn};
 use crate::so_far::SoFar;
 use crate::theme::ThemeSetting;
 use crate::usage::{ContextOf, SessionContext, Spending};
@@ -26,7 +27,7 @@ use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
 
 /// Increase this whenever a message changes in a way that older programs cannot read.
-pub const PROTOCOL: u32 = 35;
+pub const PROTOCOL: u32 = 36;
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Hello {
@@ -342,6 +343,12 @@ pub enum Command {
         /// From the root of the repository.
         file: String,
     },
+    /// List the images that agents opened. Clients read the files themselves, like those of the
+    /// images that the user attached.
+    ListSeen {
+        path: PathBuf,
+        of: SeenIn,
+    },
     /// Find what was written in a project.
     Search {
         path: PathBuf,
@@ -587,6 +594,9 @@ pub enum Reply {
     Since(Box<Since>),
     Files(Box<FileList>),
     File(Box<FileRead>),
+    Seen {
+        images: Vec<SeenImage>,
+    },
     /// Nothing if no agent has worked on it.
     Context {
         session: Option<Box<SessionContext>>,
@@ -649,6 +659,10 @@ pub enum Event {
     PlannerText {
         from: usize,
         text: String,
+    },
+    /// The planner opened an image that was kept.
+    PlannerSaw {
+        image: SeenImage,
     },
     /// An agent reported how much of the provider's limits is used. All projects share them.
     LimitsChanged {

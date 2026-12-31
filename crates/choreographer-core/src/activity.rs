@@ -90,6 +90,10 @@ pub struct Call {
     pub maybe_others: bool,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub steps: Vec<Step>,
+    /// The files of the images that it opened, as in [`SeenImage`](crate::seen::SeenImage). They
+    /// can have been removed since.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub images: Vec<String>,
 }
 
 /// The lines of a text whose middle can be missing.
@@ -162,6 +166,7 @@ impl Call {
             more_changes: 0,
             maybe_others: false,
             steps: Vec::new(),
+            images: Vec::new(),
         }
     }
 }
@@ -230,7 +235,9 @@ impl Entry {
                     DiffLine::Gap | DiffLine::LeftOut(_) => 0,
                 });
                 let steps = call.steps.iter().map(|step| step.text.len());
-                call.target.len() + call.output.bytes() + lines.chain(steps).sum::<usize>()
+                let images = call.images.iter().map(String::len);
+                let parts = lines.chain(steps).chain(images);
+                call.target.len() + call.output.bytes() + parts.sum::<usize>()
             }
         };
         REST + texts

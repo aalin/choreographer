@@ -22,6 +22,7 @@ pub mod promote;
 pub mod repository;
 mod reuse;
 mod runs;
+mod seen;
 pub mod server;
 mod since;
 mod snapshot;

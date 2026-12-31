@@ -1,6 +1,6 @@
 //! Numbers what an agent does, and brings the results of tools to their calls.
 
-use super::AgentEvent;
+use super::{AgentEvent, Opened};
 use crate::text;
 use choreographer_core::activity::{
     Call, CallState, ChangeKind, DiffLine, Entry, EntryId, FileChange, Subagent, What,
@@ -111,6 +111,30 @@ impl Calls {
             finish(call, &input);
         }
         Some(AgentEvent::Did(entry))
+    }
+
+    /// The images in the content of a result, if it has just arrived. Claude Code reports them like
+    /// the API, and MCP servers in their own way.
+    pub fn opened(
+        &self,
+        entry: EntryId,
+        path: Option<String>,
+        content: &Value,
+    ) -> Option<AgentEvent> {
+        self.now?;
+        let blocks = content.as_array()?.iter();
+        let blocks = blocks.filter(|block| block["type"] == "image");
+        let data = blocks.filter_map(|block| {
+            let data = block["source"]["data"].as_str();
+            data.or_else(|| block["data"].as_str()).map(str::to_owned)
+        });
+        let images: Vec<_> = data.collect();
+        let opened = Opened {
+            entry,
+            path,
+            images,
+        };
+        (!opened.images.is_empty()).then_some(AgentEvent::Opened(opened))
     }
 
     pub fn is_open(&self, id: &str) -> bool {

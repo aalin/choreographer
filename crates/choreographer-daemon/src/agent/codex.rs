@@ -209,8 +209,12 @@ fn completed(item: &Value, calls: &mut Calls, denied: &mut Vec<String>) -> Vec<A
         begin(item, calls)
     };
     let ended = calls.end(id, |call, _| finish(call, item));
+    let opened = match &ended {
+        Some(AgentEvent::Did(entry)) => calls.opened(entry.id, None, &item["result"]["content"]),
+        _ => None,
+    };
     // Nobody has to see that it began.
-    ended.or(began).into_iter().collect()
+    opened.into_iter().chain(ended.or(began)).collect()
 }
 
 /// Adds the result to its call. Codex reports no diffs, and not how long something was.
@@ -668,5 +672,19 @@ mod tests {
                 assert_eq!(read(&line), [], "{line}");
             }
         }
+    }
+
+    #[test]
+    fn an_image_from_a_server_is_reported_only_while_the_agent_works() {
+        let item = r#"{"type":"item.completed","item":{"id":"i","type":"mcp_tool_call","tool":"shot",
+            "arguments":{},"result":{"content":[{"type":"image","data":"R0lG"}]}}}"#;
+        let count = |now| {
+            let events = crate::agent::Reader::new(1).read(item, now);
+            let opened = events.iter().filter(
+                |event| matches!(event, AgentEvent::Opened(opened) if opened.images == ["R0lG"]),
+            );
+            opened.count()
+        };
+        assert_eq!((count(Some(5)), count(None)), (1, 0));
     }
 }

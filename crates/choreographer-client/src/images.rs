@@ -22,6 +22,8 @@ pub enum Problem {
     Unreadable,
     NoImage,
     TooLarge,
+    /// It was an image that an agent opened, and is not kept any more.
+    Gone,
 }
 
 impl Problem {
@@ -32,6 +34,7 @@ impl Problem {
             Self::NoImage => {
                 format!("{name} is no PNG, JPEG, GIF or WebP. Save it as one of them first")
             }
+            Self::Gone => format!("{name} is not kept any more"),
             Self::TooLarge => format!(
                 "{name} is larger than {} MB. Make it smaller first",
                 MAX_BYTES / 1024 / 1024
@@ -43,6 +46,26 @@ impl Problem {
 /// Where the daemon keeps the images of a project.
 pub fn directory(paths: &Paths, project: ProjectId) -> PathBuf {
     paths.images().join(project.0.to_string())
+}
+
+/// Where the daemon keeps the images that agents opened in a project.
+pub fn seen_directory(paths: &Paths, project: ProjectId) -> PathBuf {
+    paths.seen_images().join(project.0.to_string())
+}
+
+/// Reads an image that an agent opened in this project. `file` can come from anywhere, because only
+/// the names that the daemon gives are accepted.
+pub fn read_seen(paths: &Paths, project: ProjectId, file: &str) -> Result<Content, Problem> {
+    let is_name = file.split_once('.').is_some_and(|(hash, ending)| {
+        hash.len() == 64
+            && hash.bytes().all(|byte| byte.is_ascii_hexdigit())
+            && ["png", "jpg", "gif", "webp"].contains(&ending)
+    });
+    let path = seen_directory(paths, project).join(file);
+    if !is_name || !path.exists() {
+        return Err(Problem::Gone);
+    }
+    read(&path)
 }
 
 /// The content of an image, and the ending for its format.

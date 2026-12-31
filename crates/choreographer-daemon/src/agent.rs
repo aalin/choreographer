@@ -448,6 +448,8 @@ pub enum AgentEvent {
     /// The agent did something, or something that it did before has a new state. Then the entry has
     /// the same ID.
     Did(Entry),
+    /// A call has opened images. Only while the agent works, and not when its output is read again.
+    Opened(Opened),
     /// The main agent writes a message, which follows as a whole. Only Claude reports it, for
     /// the roles that converse.
     Writes(Step),
@@ -466,6 +468,16 @@ pub enum AgentEvent {
         /// Actions that were not allowed.
         denied: Vec<String>,
     },
+}
+
+/// The images in the result of a call, as the agent got them.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Opened {
+    pub entry: EntryId,
+    /// The file that was read, if the agent named it.
+    pub path: Option<String>,
+    /// Not checked yet, in base64.
+    pub images: Vec<String>,
 }
 
 /// Whether a line only has a piece of something that follows as a whole. The files of a run do not

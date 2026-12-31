@@ -2822,6 +2822,8 @@ impl App {
             Event::PlannerRead { message } => {
                 self.chat.read = self.chat.read.max(message);
             }
+            // The TUI does not show these images yet.
+            Event::PlannerSaw { .. } => {}
             Event::QuestionsChanged { questions } => self.chat.questions = questions,
             Event::IdeaChanged { idea } => self.ideas.changed(idea),
             Event::IdeaMessage { idea, message } => self.idea_message(idea, message),
@@ -2996,13 +2998,15 @@ impl App {
             Reply::Found(whole) => self.text_read(whole),
             Reply::Messages(around) => self.messages_read(around),
             Reply::Idea(whole) => self.idea_read(*whole, begins_idea),
-            // Only the web page asks for files and for what is new since the last review.
+            // Only the web page asks for files and for what is new since the last review. Nobody asks
+            // for the images that agents opened yet.
             Reply::Done
             | Reply::Projects { .. }
             | Reply::Plan(_)
             | Reply::Since(_)
             | Reply::Files(_)
             | Reply::File(_)
+            | Reply::Seen { .. }
             | Reply::Text { .. } => {}
         }
         Vec::new()

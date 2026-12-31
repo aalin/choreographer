@@ -274,6 +274,7 @@ impl Server {
                 record(launch.session);
             }
             let events = context.reader().read(line, Some(now()));
+            let events = self.keep_opened(owner, context.run, context.project, events);
             for event in events {
                 self.state().happened(context, &event);
                 if steer::is_reaction(agent.provider, &event) && self.state().reacted(owner) {
@@ -315,6 +316,7 @@ impl Server {
                     | AgentEvent::StepTokens { .. }
                     | AgentEvent::SessionTokens(_)
                     | AgentEvent::Did(_)
+                    | AgentEvent::Opened(_)
                     | AgentEvent::Writes(_)
                     | AgentEvent::Background(_)
                     | AgentEvent::Limits(_) => {}
