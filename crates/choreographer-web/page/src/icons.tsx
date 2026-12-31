@@ -20,6 +20,8 @@ const draw = (path: string, isFilled = false) => () => (
   </svg>
 );
 
+// Four tiles.
+export const ProjectsIcon = draw("M4 4h5v5H4zM15 4h5v5h-5zM4 15h5v5H4zM15 15h5v5h-5z");
 export const PauseIcon = draw("M8.5 5.5v13M15.5 5.5v13");
 // A speech bubble.
 export const CommentIcon = draw("M4.5 5h15v10.5H12l-4.5 4v-4h-3z");

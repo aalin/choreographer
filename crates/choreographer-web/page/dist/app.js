@@ -782,6 +782,7 @@ var draw = (path3, isFilled = false) => () => /* @__PURE__ */ a3(
     children: /* @__PURE__ */ a3("path", { d: path3 })
   }
 );
+var ProjectsIcon = draw("M4 4h5v5H4zM15 4h5v5h-5zM4 15h5v5H4zM15 15h5v5h-5z");
 var PauseIcon = draw("M8.5 5.5v13M15.5 5.5v13");
 var CommentIcon = draw("M4.5 5h15v10.5H12l-4.5 4v-4h-3z");
 var AgentIcon = draw("M9 4v5M15 4v5M6.5 9h11v2.5a5.5 5.5 0 0 1-11 0zM12 17v3.5");
@@ -1014,8 +1015,8 @@ var themes = /* @__PURE__ */ new Map();
 function readTheme(key2) {
   const kept = themes.get(key2) ?? read(key2);
   const isLook = (look) => look === null || isLike(look, { is_light: true, colors: {} });
-  const { light, dark: dark2 } = kept;
-  return isLook(light) && isLook(dark2) ? kept : void 0;
+  const { light: light2, dark: dark2 } = kept;
+  return isLook(light2) && isLook(dark2) ? kept : void 0;
 }
 function knownTheme(project2) {
   return (project2 === null ? void 0 : readTheme(themeKeyOf(project2))) ?? readTheme(THEME);
@@ -1431,6 +1432,24 @@ function spring(from, speed, goal) {
   };
 }
 
+// src/pill.ts
+var besides = (at4) => {
+  const part7 = at4 - Math.floor(at4);
+  return part7 * (1 - part7);
+};
+function pulled(from, before2) {
+  const more5 = before2 - besides(from);
+  return (at4) => besides(at4) + more5 * Math.max(0, 1 - 2 * Math.abs(at4 - from));
+}
+function sent(from, goal, before2) {
+  const way = Math.abs(goal - from);
+  const most2 = Math.min(way, Math.sqrt(way));
+  return (at4) => {
+    const part7 = way === 0 ? 1 : Math.min(1, Math.max(0, (at4 - from) / (goal - from)));
+    return (1 - part7) * (before2 + part7 * most2);
+  };
+}
+
 // src/places.module.css
 var page3 = "places_page";
 var places = "places_places";
@@ -1441,8 +1460,9 @@ var stops = "places_stops";
 var stop = "places_stop";
 var link = "places_link";
 var sign = "places_sign";
+var light = "places_light";
 var working2 = "places_working";
-var marker = "places_marker";
+var pill = "places_pill";
 var count = "places_count";
 var old2 = "places_old";
 
@@ -1848,6 +1868,7 @@ var FAR = 1 / 3;
 var EDGE = 32;
 var GIVE = 0.12;
 var LOOSE = 0.35;
+var THINNER = 0.3;
 var give = (over) => GIVE * over / (over + GIVE / LOOSE);
 var ungive = (given) => given * GIVE / LOOSE / (GIVE - given);
 function beyondEnds(at4, last2, change3) {
@@ -1877,21 +1898,31 @@ function isFree(from, all6) {
 }
 function Places({ stops: stops2, current: current3, card: card6, onArrive, children }) {
   const all6 = _2(null);
-  const marker3 = _2(null);
+  const pill3 = _2(null);
+  const stretch = _2(pulled(current3, 0));
   const moving2 = _2(void 0);
   const goal = _2(current3);
   const shownCard = _2(card6);
   const isKeyboardOpen = useIsKeyboardOpen();
   const elements = () => [...all6.current.querySelectorAll(":scope > [data-place]")];
-  const markerPart = () => marker3.current ? [[marker3.current, (at4) => ({ transform: `translateX(${at4 * 100}%)` })]] : [];
+  const pillParts = () => [...pill3.current?.children ?? []].map((element, index) => [
+    element,
+    (at4) => {
+      const half = isCalm() ? 0 : stretch.current(at4);
+      const place8 = at4 + [-half, half, 0][index];
+      const width = index === 2 ? 2 * half : 1;
+      return { transform: `translateX(${place8 * 100}%) scale(${width}, ${1 - THINNER * 2 * half})` };
+    }
+  ]);
   const slideFrom = (at4) => {
     moving2.current?.movement.put(at4);
     moving2.current?.onRest?.();
+    stretch.current = pulled(at4, 0);
     const parts3 = elements().map((element, index) => [
       element,
       (at5) => ({ transform: at5 === index ? "none" : `translateX(${(index - at5) * 100}%)` })
     ]);
-    const movement = new Movement([...parts3, ...markerPart()], at4, Math.max(0, stops2.length - 1), GIVE);
+    const movement = new Movement([...parts3, ...pillParts()], at4, Math.max(0, stops2.length - 1), GIVE);
     moving2.current = { movement, isGrowing: false };
   };
   const growFrom = (at4) => {
@@ -1900,7 +1931,7 @@ function Places({ stops: stops2, current: current3, card: card6, onArrive, child
     if (!list9 || !project2 || !card6) return;
     list9.style.transform = project2.style.transform = "none";
     const { parts: parts3, onRest } = growOutOf(card6, project2);
-    moving2.current = { movement: new Movement([...parts3, ...markerPart()], at4), isGrowing: true, onRest };
+    moving2.current = { movement: new Movement([...parts3, ...pillParts()], at4), isGrowing: true, onRest };
   };
   const arrive = (place8) => {
     slideFrom(place8);
@@ -1912,7 +1943,10 @@ function Places({ stops: stops2, current: current3, card: card6, onArrive, child
   };
   const moveTo = (place8, speed) => {
     goal.current = place8;
-    void moving2.current.movement.to(place8, speed).then((hasArrived) => hasArrived && newest3.current.arrive(place8));
+    const { movement } = moving2.current;
+    const { at: at4 } = movement.now();
+    stretch.current = sent(at4, place8, stretch.current(at4));
+    void movement.to(place8, speed).then((hasArrived) => hasArrived && newest3.current.arrive(place8));
   };
   const goTo2 = (place8, speed, isAgain = false) => {
     const stop5 = stops2[place8];
@@ -1946,7 +1980,11 @@ function Places({ stops: stops2, current: current3, card: card6, onArrive, child
         if (start2.clientX < EDGE || start2.clientX > innerWidth - EDGE) return false;
         return isFree(target, element);
       },
-      onBegin: () => from = beyondEnds(moving2.current.movement.now().at, last2(), ungive),
+      onBegin: () => {
+        const { at: at4 } = moving2.current.movement.now();
+        stretch.current = pulled(at4, stretch.current(at4));
+        from = beyondEnds(at4, last2(), ungive);
+      },
       onMove: (way) => moving2.current.movement.put(beyondEnds(from - way / element.offsetWidth, last2(), give)),
       onEnd: (way, speed) => {
         const place8 = goalOf(moving2.current.movement.now().at, way, speed, last2());
@@ -1964,7 +2002,11 @@ function Places({ stops: stops2, current: current3, card: card6, onArrive, child
     /* @__PURE__ */ a3("div", { ref: all6, class: `${places} ${isKeyboardOpen ? withoutBar : ""}`, children }),
     stops2.length > 1 && /* @__PURE__ */ a3("nav", { class: bar, "aria-label": "Places", hidden: isKeyboardOpen, children: /* @__PURE__ */ a3("ul", { class: stops, children: stops2.map((stop5, index) => /* @__PURE__ */ a3("li", { class: stop, children: [
       /* @__PURE__ */ a3(StopLink, { stop: stop5, isCurrent: index === current3, onOpen: () => goTo2(index, void 0, index === current3) }),
-      index === 0 && /* @__PURE__ */ a3("span", { ref: marker3, class: marker, "aria-hidden": "true" })
+      index === 0 && /* @__PURE__ */ a3("span", { ref: pill3, class: pill, "aria-hidden": "true", children: [
+        /* @__PURE__ */ a3("i", {}),
+        /* @__PURE__ */ a3("i", {}),
+        /* @__PURE__ */ a3("i", {})
+      ] })
     ] }, stop5.name)) }) })
   ] });
 }
@@ -1986,7 +2028,10 @@ function StopLink({ stop: { name: name8, route, again: again2, count: count6, pu
       "aria-label": label2 === name8 ? void 0 : label2,
       onClick: open9,
       children: [
-        Icon && /* @__PURE__ */ a3("span", { class: sign, children: /* @__PURE__ */ a3(Icon, {}) }),
+        /* @__PURE__ */ a3("span", { class: sign, children: [
+          /* @__PURE__ */ a3(Icon, {}),
+          isWorking && /* @__PURE__ */ a3("span", { class: light, children: /* @__PURE__ */ a3(Icon, {}) })
+        ] }),
         /* @__PURE__ */ a3("span", { class: text, children: name8 }),
         shown && /* @__PURE__ */ a3("span", { ref: number5, class: `${count} ${shown.isCurrent ? "" : old2}`, children: shown.number })
       ]
@@ -3180,6 +3225,7 @@ var raised = "bar_raised";
 var rising = "bar_rising";
 var parts = "bar_parts";
 var back = "bar_back";
+var logo2 = "bar_logo";
 var names = "bar_names";
 var buttons = "bar_buttons";
 var row2 = "bar_row";
@@ -3665,11 +3711,12 @@ function RunButton({ run: { action, canPress, press } }) {
 // src/bar.tsx
 var GROUNDS = { scrolls: `${ground} ${rising}`, always: raised, own: "" };
 function Bar(props) {
-  const { bar: bar5, title: title10, canSelect, state: state7, stateColor = COLORS.quiet, status: status2, back: back2, own: own3, runs, limits, children } = props;
+  const { bar: bar5, title: title10, canSelect, state: state7, stateColor = COLORS.quiet, status: status2, hasLogo, back: back2, own: own3, runs, limits, children } = props;
   const run = useRun(runs, status2[0] === "good");
   const line7 = run.running ? /* @__PURE__ */ a3("p", { class: COLORS.quiet, children: run.running }) : status2[0] === "quiet" ? /* @__PURE__ */ a3("p", { class: COLORS.quiet, children: status2[1] }) : /* @__PURE__ */ a3("p", { class: stateColor, children: state7 });
   return /* @__PURE__ */ a3("header", { ref: bar5, class: `${bar2} ${GROUNDS[props.behind ?? "scrolls"]}`, children: [
     /* @__PURE__ */ a3("div", { class: `${parts} ${children ? withRow : ""}`, children: [
+      hasLogo && /* @__PURE__ */ a3("img", { class: logo2, src: "/icon-192.png", alt: "", width: "40", height: "40" }),
       back2 && /* @__PURE__ */ a3("button", { class: back, type: "button", "aria-label": back2.label, onClick: back2.onBack, children: /* @__PURE__ */ a3(BackIcon, {}) }),
       /* @__PURE__ */ a3("div", { class: `${names} ${canSelect ? "can-select" : ""}`, children: [
         /* @__PURE__ */ a3("h1", { children: title10 }),
@@ -5354,7 +5401,7 @@ var all4 = "tabs_all";
 var list3 = "tabs_list";
 var tab = "tabs_tab";
 var panel = "tabs_panel";
-var marker2 = "tabs_marker";
+var marker = "tabs_marker";
 var panels = "tabs_panels";
 
 // src/tabs.tsx
@@ -5374,7 +5421,7 @@ function Tabs({ label: label2, name: name8, tabs, first: first3 }) {
   const all6 = _2(null);
   const list9 = _2(null);
   const panels2 = _2(null);
-  const marker3 = _2(null);
+  const marker2 = _2(null);
   const movement = _2(void 0);
   const goTo2 = (place8, speed) => {
     void movement.current.to(place8, speed);
@@ -5389,7 +5436,7 @@ function Tabs({ label: label2, name: name8, tabs, first: first3 }) {
       panel2,
       (at4) => ({ transform: at4 === index ? "none" : `translateX(${(index - at4) * 100}%)` })
     ]);
-    if (marker3.current) parts3.push([marker3.current, (at4) => ({ transform: `translateX(${at4 * 100}%)` })]);
+    if (marker2.current) parts3.push([marker2.current, (at4) => ({ transform: `translateX(${at4 * 100}%)` })]);
     movement.current = new Movement(parts3, current3, last2, GIVE);
   }, [tabs.map(({ key: key2 }) => key2).join(" ")]);
   d2(() => {
@@ -5466,8 +5513,8 @@ function Tabs({ label: label2, name: name8, tabs, first: first3 }) {
       /* @__PURE__ */ a3(
         "span",
         {
-          ref: marker3,
-          class: marker2,
+          ref: marker2,
+          class: marker,
           style: { width: `${100 / tabs.length}%` },
           "aria-hidden": "true"
         },
@@ -7617,7 +7664,7 @@ var behind = "graph_behind";
 var top3 = "graph_top";
 var zoom2 = "graph_zoom";
 var bottom = "graph_bottom";
-var pill = "graph_pill";
+var pill2 = "graph_pill";
 var round = "graph_round";
 var finished2 = "graph_finished";
 var problem5 = "graph_problem";
@@ -8052,7 +8099,7 @@ function Graph({ isActive, project: project2, isStopped, heard: newestHeard, isC
       !!count6 && graph && /* @__PURE__ */ a3(
         "button",
         {
-          class: `${pill} ${finished2}`,
+          class: `${pill2} ${finished2}`,
           type: "button",
           disabled: !isCurrent || isReading,
           onClick: () => setFinished(!finished3),
@@ -12309,7 +12356,7 @@ function Projects({ isShown, onList, onNotPaired }) {
   const now2 = status(connection, heard);
   const [kind3] = now2;
   return /* @__PURE__ */ a3("main", { ref: page13, class: page11, children: [
-    /* @__PURE__ */ a3(Bar, { bar: title10, title: "Projects", state: projects && countOf2(projects), status: now2 }),
+    /* @__PURE__ */ a3(Bar, { bar: title10, hasLogo: true, title: "Projects", state: projects && countOf2(projects), status: now2 }),
     isEmpty(heard) && /* @__PURE__ */ a3("div", { class: list8, "aria-hidden": "true", children: [
       /* @__PURE__ */ a3(CardShape, {}),
       /* @__PURE__ */ a3(CardShape, {})
@@ -12455,11 +12502,11 @@ function Unreached() {
 
 // src/app.tsx
 var PLACES = [
-  { name: "Projects", routeIn: () => ({}) },
-  { name: "Plan", routeIn: (project2, view) => ({ project: project2, view }) },
-  { name: "Planner", routeIn: (project2, view) => ({ project: project2, isPlanner: true, view }) },
-  { name: "Ideas", routeIn: (project2, view, { idea }) => ({ project: project2, isIdeas: true, idea, view }) },
-  { name: "Files", routeIn: (project2, view, { files: files4 }) => ({ project: project2, isFiles: true, ...files4, view }) }
+  { name: "Projects", Icon: ProjectsIcon, routeIn: () => ({}) },
+  { name: "Plan", Icon: SIGNS.plan[1], routeIn: (project2, view) => ({ project: project2, view }) },
+  { name: "Planner", Icon: CommentIcon, routeIn: (project2, view) => ({ project: project2, isPlanner: true, view }) },
+  { name: "Ideas", Icon: SIGNS.idea[1], routeIn: (project2, view, { idea }) => ({ project: project2, isIdeas: true, idea, view }) },
+  { name: "Files", Icon: FolderIcon, routeIn: (project2, view, { files: files4 }) => ({ project: project2, isFiles: true, ...files4, view }) }
 ];
 var placeOf4 = ({ project: project2, isPlanner, isIdeas, isFiles }) => project2 === void 0 ? 0 : isPlanner ? 2 : isIdeas ? 3 : isFiles ? 4 : 1;
 function App() {
@@ -12511,15 +12558,15 @@ function App() {
     // From a file to the tree.
     4: files4.file === void 0 ? void 0 : { files: { folder: parentOf(files4.file) }, idea }
   };
-  const stops2 = project2 === void 0 ? [] : PLACES.map(({ name: name8, routeIn }, place8) => ({
+  const stops2 = project2 === void 0 ? [] : PLACES.map(({ name: name8, Icon, routeIn }, place8) => ({
     name: name8,
+    Icon,
     route: routeIn(project2, isOpen2 ? route.view : void 0, { files: files4, idea }),
     again: again2[place8] && routeIn(project2, place8 === 1 ? void 0 : route.view, again2[place8]),
     // That of the project itself is at "Plan".
     count: place8 === 0 ? waiting3.besides(project2) : place8 === 1 ? count6 : place8 === 3 ? ideaCount : void 0,
     pulse: place8 === 0 ? waiting3.pulse : 0,
-    isWorking: place8 === 2 && isPlanning,
-    Icon: place8 === 3 ? SIGNS.idea[1] : void 0
+    isWorking: place8 === 2 && isPlanning
   }));
   return /* @__PURE__ */ a3(
     Places,

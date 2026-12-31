@@ -1,4 +1,4 @@
-import { render } from "preact";
+import { type JSX, render } from "preact";
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 // First, so that it comes before the modules in the result.
 import "./base.css";
@@ -7,7 +7,7 @@ import { useKeptState } from "./kept";
 import { forgetAll, keepLastOpened, lastOpened } from "./known";
 import { watchUser } from "./latest";
 import { Pairing } from "./pairing";
-import { SIGNS } from "./icons";
+import { CommentIcon, FolderIcon, ProjectsIcon, SIGNS } from "./icons";
 import { type Count, Place, Places } from "./places";
 import { ProjectPage } from "./project";
 import { cardOf, Projects } from "./projects";
@@ -28,12 +28,12 @@ import { isCopy, startWorker } from "./worker";
 type Opened = { files: FilesPlace; idea: IdeaPlace | undefined };
 type RouteIn = (project: ProjectId, view: ViewName | undefined, opened: Opened) => Route;
 /** All places in their order. Each has a stop in the bar, and a `Place` in the page. */
-const PLACES: { name: string; routeIn: RouteIn }[] = [
-  { name: "Projects", routeIn: () => ({}) },
-  { name: "Plan", routeIn: (project, view) => ({ project, view }) },
-  { name: "Planner", routeIn: (project, view) => ({ project, isPlanner: true, view }) },
-  { name: "Ideas", routeIn: (project, view, { idea }) => ({ project, isIdeas: true, idea, view }) },
-  { name: "Files", routeIn: (project, view, { files }) => ({ project, isFiles: true, ...files, view }) },
+const PLACES: { name: string; Icon: () => JSX.Element; routeIn: RouteIn }[] = [
+  { name: "Projects", Icon: ProjectsIcon, routeIn: () => ({}) },
+  { name: "Plan", Icon: SIGNS.plan[1], routeIn: (project, view) => ({ project, view }) },
+  { name: "Planner", Icon: CommentIcon, routeIn: (project, view) => ({ project, isPlanner: true, view }) },
+  { name: "Ideas", Icon: SIGNS.idea[1], routeIn: (project, view, { idea }) => ({ project, isIdeas: true, idea, view }) },
+  { name: "Files", Icon: FolderIcon, routeIn: (project, view, { files }) => ({ project, isFiles: true, ...files, view }) },
 ];
 const placeOf = ({ project, isPlanner, isIdeas, isFiles }: Route) =>
   project === undefined ? 0 : isPlanner ? 2 : isIdeas ? 3 : isFiles ? 4 : 1;
@@ -96,15 +96,15 @@ function App() {
   };
   const stops = project === undefined
     ? []
-    : PLACES.map(({ name, routeIn }, place) => ({
+    : PLACES.map(({ name, Icon, routeIn }, place) => ({
         name,
+        Icon,
         route: routeIn(project, isOpen ? route.view : undefined, { files, idea }),
         again: again[place] && routeIn(project, place === 1 ? undefined : route.view, again[place]),
         // That of the project itself is at "Plan".
         count: place === 0 ? waiting.besides(project) : place === 1 ? count : place === 3 ? ideaCount : undefined,
         pulse: place === 0 ? waiting.pulse : 0,
         isWorking: place === 2 && isPlanning,
-        Icon: place === 3 ? SIGNS.idea[1] : undefined,
       }));
   return (
     <Places

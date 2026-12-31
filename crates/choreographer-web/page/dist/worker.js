@@ -4,6 +4,7 @@
   var NAME = "page";
   var COPY = "?copy";
   var FILES = ["/app.js", "/app.css"];
+  var LOGO = "/icon-192.png";
   var PATIENCE = 6e3;
   var NOT_REACHED = [502, 504];
   var ANSWER = 1e3;
@@ -15,7 +16,9 @@
     const { origin, pathname, search } = new URL(url);
     if (method !== "GET" || origin !== self.location.origin) return;
     if (mode === "navigate" && pathname === "/" && search === "") {
-      event.respondWith(load(event.request));
+      event.respondWith(load(event.request, "/"));
+    } else if (pathname === LOGO && search === "") {
+      event.respondWith(load(event.request, LOGO));
     } else if (search === COPY && FILES.includes(pathname)) {
       event.respondWith(copyOf(pathname + COPY).then((copy) => copy ?? Response.error()));
     }
@@ -90,9 +93,10 @@
   }
   async function copyFiles() {
     const copies = await Promise.all(
-      ["/", ...FILES].map(async (path) => {
+      ["/", LOGO, ...FILES].map(async (path) => {
         const response = await fetch(path, { cache: "no-store" });
         if (!response.ok) throw new Error(`the server answered ${response.status}`);
+        if (path === LOGO) return [path, response];
         if (path !== "/") return [path + COPY, response];
         const page = FILES.reduce(
           (page2, file) => page2.replace(`"${file}"`, `"${file}${COPY}"`),
@@ -108,10 +112,10 @@
   async function copyOf(path) {
     return (await caches.open(NAME)).match(path);
   }
-  async function load(request) {
+  async function load(request, path) {
     const answer = await ask(request);
     if (answer && !NOT_REACHED.includes(answer.status)) return answer;
-    return await copyOf("/") ?? answer ?? Response.error();
+    return await copyOf(path) ?? answer ?? Response.error();
   }
   async function ask(request) {
     const patience = new AbortController();

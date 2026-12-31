@@ -40,7 +40,7 @@ export function Projects({ isShown, onList, onNotPaired }: Props) {
   const [kind] = now;
   return (
     <main ref={page} class={styles.page}>
-      <Bar bar={title} title="Projects" state={projects && countOf(projects)} status={now} />
+      <Bar bar={title} hasLogo title="Projects" state={projects && countOf(projects)} status={now} />
       {isEmpty(heard) && (
         <div class={styles.list} aria-hidden="true"><CardShape /><CardShape /></div>
       )}

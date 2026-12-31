@@ -7,7 +7,8 @@ import { useLayoutEffect, useRef } from "preact/hooks";
 import { follow } from "./finger";
 import { Growing, growOutOf } from "./growing";
 import { useIsKeyboardOpen } from "./keyboard";
-import { Movement, type Part } from "./motion";
+import { isCalm, Movement, type Part } from "./motion";
+import { pulled, sent } from "./pill";
 import * as styles from "./places.module.css";
 import { usePulse } from "./pulse";
 import { addressOf, goBeside, mayMove, type Route } from "./route";
@@ -30,8 +31,7 @@ export type Stop = {
   /** The count pulses when this changes. */
   pulse: number;
   isWorking?: boolean;
-  /** In the place of the ring. */
-  Icon?: () => JSX.Element;
+  Icon: () => JSX.Element;
 };
 
 /** Pixels in one millisecond. A quicker finger changes the place, however short its way is. */
@@ -46,6 +46,9 @@ export const EDGE = 32;
 export const GIVE = 0.12;
 /** The part of the finger's way that they follow at first. */
 const LOOSE = 0.35;
+
+/** The pill loses this part of its height for each place that it is longer. */
+const THINNER = 0.3;
 
 /** Where a finger that pulls beyond an end has it. */
 export const give = (over: number) => (GIVE * over) / (over + GIVE / LOOSE);
@@ -108,7 +111,8 @@ type Props = {
 
 export function Places({ stops, current, card, onArrive, children }: Props) {
   const all = useRef<HTMLDivElement>(null);
-  const marker = useRef<HTMLSpanElement>(null);
+  const pill = useRef<HTMLSpanElement>(null);
+  const stretch = useRef(pulled(current, 0));
   /** Always there, also while nothing moves. Its places count from 0. */
   const moving = useRef<Moving | undefined>(undefined);
   /** Where it moves to, or is. */
@@ -117,17 +121,27 @@ export function Places({ stops, current, card, onArrive, children }: Props) {
   const isKeyboardOpen = useIsKeyboardOpen();
 
   const elements = () => [...all.current!.querySelectorAll<HTMLElement>(":scope > [data-place]")];
-  const markerPart = (): Part[] =>
-    marker.current ? [[marker.current, (at) => ({ transform: `translateX(${at * 100}%)` })]] : [];
+  // Two pills that part, and an area between their middles. One that is stretched would have other ends.
+  const pillParts = (): Part[] =>
+    [...(pill.current?.children ?? [])].map((element, index) => [
+      element as HTMLElement,
+      (at) => {
+        const half = isCalm() ? 0 : stretch.current(at);
+        const place = at + [-half, half, 0][index]!;
+        const width = index === 2 ? 2 * half : 1;
+        return { transform: `translateX(${place * 100}%) scale(${width}, ${1 - THINNER * 2 * half})` };
+      },
+    ]);
 
   const slideFrom = (at: number) => {
     moving.current?.movement.put(at);
     moving.current?.onRest?.();
+    stretch.current = pulled(at, 0);
     const parts = elements().map((element, index): Part => [
       element,
       (at) => ({ transform: at === index ? "none" : `translateX(${(index - at) * 100}%)` }),
     ]);
-    const movement = new Movement([...parts, ...markerPart()], at, Math.max(0, stops.length - 1), GIVE);
+    const movement = new Movement([...parts, ...pillParts()], at, Math.max(0, stops.length - 1), GIVE);
     moving.current = { movement, isGrowing: false };
   };
   const growFrom = (at: number) => {
@@ -136,7 +150,7 @@ export function Places({ stops, current, card, onArrive, children }: Props) {
     if (!list || !project || !card) return;
     list.style.transform = project.style.transform = "none";
     const { parts, onRest } = growOutOf(card, project);
-    moving.current = { movement: new Movement([...parts, ...markerPart()], at), isGrowing: true, onRest };
+    moving.current = { movement: new Movement([...parts, ...pillParts()], at), isGrowing: true, onRest };
   };
 
   const arrive = (place: number) => {
@@ -152,7 +166,10 @@ export function Places({ stops, current, card, onArrive, children }: Props) {
   };
   const moveTo = (place: number, speed?: number) => {
     goal.current = place;
-    void moving.current!.movement.to(place, speed).then((hasArrived) => hasArrived && newest.current.arrive(place));
+    const { movement } = moving.current!;
+    const { at } = movement.now();
+    stretch.current = sent(at, place, stretch.current(at));
+    void movement.to(place, speed).then((hasArrived) => hasArrived && newest.current.arrive(place));
   };
   const goTo = (place: number, speed?: number, isAgain = false) => {
     const stop = stops[place];
@@ -192,7 +209,11 @@ export function Places({ stops, current, card, onArrive, children }: Props) {
         if (start.clientX < EDGE || start.clientX > innerWidth - EDGE) return false;
         return isFree(target, element);
       },
-      onBegin: () => (from = beyondEnds(moving.current!.movement.now().at, last(), ungive)),
+      onBegin: () => {
+        const { at } = moving.current!.movement.now();
+        stretch.current = pulled(at, stretch.current(at));
+        from = beyondEnds(at, last(), ungive);
+      },
       onMove: (way) =>
         moving.current!.movement.put(beyondEnds(from - way / element.offsetWidth, last(), give)),
       onEnd: (way, speed) => {
@@ -217,7 +238,7 @@ export function Places({ stops, current, card, onArrive, children }: Props) {
             {stops.map((stop, index) => (
               <li key={stop.name} class={styles.stop}>
                 <StopLink stop={stop} isCurrent={index === current} onOpen={() => goTo(index, undefined, index === current)} />
-                {index === 0 && <span ref={marker} class={styles.marker} aria-hidden="true" />}
+                {index === 0 && <span ref={pill} class={styles.pill} aria-hidden="true"><i /><i /><i /></span>}
               </li>
             ))}
           </ul>
@@ -246,7 +267,10 @@ function StopLink({ stop: { name, route, again, count, pulse, isWorking, Icon },
       aria-label={label === name ? undefined : label}
       onClick={open}
     >
-      {Icon && <span class={styles.sign}><Icon /></span>}
+      <span class={styles.sign}>
+        <Icon />
+        {isWorking && <span class={styles.light}><Icon /></span>}
+      </span>
       <span class={shimmer.text}>{name}</span>
       {shown && <span ref={number} class={`${styles.count} ${shown.isCurrent ? "" : styles.old}`}>{shown.number}</span>}
     </a>

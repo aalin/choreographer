@@ -376,16 +376,6 @@ code {
 .places_stop {
   position: relative;
 }
-.places_stop + .places_stop::before {
-  position: absolute;
-  z-index: -1;
-  top: 13px;
-  right: 50%;
-  width: 100%;
-  height: 6px;
-  background: var(--rail);
-  content: "";
-}
 .places_link {
   position: relative;
   display: flex;
@@ -401,68 +391,74 @@ code {
 .places_link[aria-current] {
   color: var(--text);
 }
-.places_link::before {
-  position: absolute;
-  top: 9px;
-  left: calc(50% - 7px);
-  width: 14px;
-  height: 14px;
-  border: 3px solid var(--rail);
-  border-radius: 50%;
-  background: var(--sheet);
-  content: "";
-}
 .places_sign {
   position: absolute;
-  top: 5px;
-  left: calc(50% - 11px);
-  display: grid;
-  place-items: center;
-  width: 22px;
-  height: 22px;
-  border-radius: 50%;
-  background: var(--sheet);
-}
-.places_link:has(> .places_sign)::before {
-  display: none;
-}
-.places_link[aria-current] > .places_sign {
-  z-index: 2;
-  color: var(--sign);
-  background: none;
+  top: 0.375rem;
+  left: calc(50% - 0.625rem);
+  width: 1.25rem;
+  height: 1.25rem;
 }
 .places_sign svg {
-  width: 16px;
-  height: 16px;
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+.places_light {
+  display: none;
 }
 @media (forced-colors: none) {
-  .places_working::before {
-    border-color: transparent;
-    background: linear-gradient(var(--sheet) 0 0) padding-box, var(--shimmer) border-box;
+  .places_working > .places_sign {
+    color: var(--planner-text);
+  }
+  .places_light {
+    position: absolute;
+    inset: 0;
+    display: block;
+    color: var(--planner-light);
+    mask:
+      linear-gradient(
+        90deg,
+        transparent,
+        #000,
+        transparent) calc(var(--shift) - 0.9rem) 0 / 12rem 100%;
   }
 }
-.places_marker {
+.places_pill > * {
   position: absolute;
-  z-index: 1;
-  top: 5px;
+  z-index: -1;
+  top: 0.1875rem;
   left: 0;
   width: 100%;
-  height: 22px;
+  height: 1.625rem;
   pointer-events: none;
+  --color: color-mix(in srgb, var(--accent) 24%, var(--sheet));
 }
-.places_marker::before {
+.places_pill > *::before {
   position: absolute;
-  left: calc(50% - 11px);
-  width: 22px;
-  height: 22px;
-  border: 3px solid var(--edge);
-  border-radius: 50%;
-  background: var(--working);
+  inset: 0 max(10%, 50% - 1.5rem);
+  border-radius: 1rem;
+  background: var(--color);
   content: "";
 }
+.places_pill > :last-child::before {
+  inset: 0;
+  border-radius: 0;
+}
+@media (forced-colors: active) {
+  .places_pill > * {
+    --color: Highlight;
+    forced-color-adjust: none;
+  }
+  .places_link[aria-current] > .places_sign {
+    color: HighlightText;
+    forced-color-adjust: none;
+  }
+}
 .places_count {
+  position: absolute;
+  top: 0.125rem;
+  left: calc(50% + 0.375rem);
   min-width: 1.25rem;
-  margin-left: 0.35rem;
   padding: 0 0.3rem;
   border: 1px solid var(--you);
   border-radius: 0.65rem;
@@ -474,7 +470,7 @@ code {
 .places_old {
   border: 1px dashed var(--quiet);
   color: var(--quiet);
-  background: none;
+  background: var(--sheet);
 }
 
 /* src/shimmer.module.css */
@@ -1081,6 +1077,11 @@ label.question_part_option:first-of-type::before {
 .bar_back svg {
   width: 24px;
   height: 24px;
+}
+.bar_logo {
+  grid-column: 1;
+  margin-right: 0.75rem;
+  pointer-events: none;
 }
 .bar_names {
   display: grid;

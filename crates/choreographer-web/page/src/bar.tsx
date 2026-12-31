@@ -21,6 +21,8 @@ type Props = {
   state: ComponentChildren;
   stateColor?: string;
   status: Status;
+  /** The logo is beside the title. Not together with `back`. */
+  hasLogo?: boolean;
   back?: { label: string; onBack: () => void };
   /** The button that only this place has. */
   own?: { label: string; Icon: () => JSX.Element; onPress: () => void; isDisabled?: boolean } | undefined;
@@ -36,7 +38,7 @@ type Props = {
 const GROUNDS = { scrolls: `${styles.ground} ${styles.rising}`, always: styles.raised, own: "" };
 
 export function Bar(props: Props) {
-  const { bar, title, canSelect, state, stateColor = COLORS.quiet, status, back, own, runs, limits, children } = props;
+  const { bar, title, canSelect, state, stateColor = COLORS.quiet, status, hasLogo, back, own, runs, limits, children } = props;
   const run = useRun(runs, status[0] === "good");
   const line = run.running
     ? <p class={COLORS.quiet}>{run.running}</p>
@@ -44,6 +46,7 @@ export function Bar(props: Props) {
   return (
     <header ref={bar} class={`${styles.bar} ${GROUNDS[props.behind ?? "scrolls"]}`}>
       <div class={`${styles.parts} ${children ? styles.withRow : ""}`}>
+        {hasLogo && <img class={styles.logo} src="/icon-192.png" alt="" width="40" height="40" />}
         {back && (
           <button class={styles.back} type="button" aria-label={back.label} onClick={back.onBack}><BackIcon /></button>
         )}

@@ -54,6 +54,13 @@
   height: 24px;
 }
 
+/* A finger on it only scrolls, and opens no menu for images. */
+.logo {
+  grid-column: 1;
+  margin-right: 0.75rem;
+  pointer-events: none;
+}
+
 .names {
   display: grid;
   grid-column: 2;
