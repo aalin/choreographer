@@ -36,6 +36,7 @@ fn start() -> Server {
         user: USER.into(),
     };
     let themes = OwnThemes::new(paths.themes());
+    let push = Arc::new(Push::new(&paths));
     let site = Arc::new(Site {
         paths,
         guard: Guard::new(port, Some(tailscale)),
@@ -44,6 +45,7 @@ fn start() -> Server {
         open: OpenProjects::default(),
         themes: Mutex::new(themes),
         uploads,
+        push,
         tell: |_| {},
     });
     let server = tiny_http::Server::from_listener(listener, None).unwrap();
@@ -261,6 +263,8 @@ fn the_page_and_every_answer_name_the_same_version() {
     for (path, headers, body, status) in [
         ("/api/send", &user, LIST, 200),
         ("/api/send", &user, "{}", 400),
+        ("/api/notifications", &user, r#"{"type":"read"}"#, 200),
+        ("/api/notifications", &unknown, r#"{"type":"read"}"#, 401),
         ("/api/pair", &user, "{}", 401),
         ("/api/live", &unknown, LIVE, 401),
         ("/api/live", &foreign, LIVE, 403),

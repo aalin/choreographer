@@ -13,6 +13,7 @@ mod markdown;
 mod messages;
 mod open;
 mod overview;
+mod push;
 mod qr;
 mod review;
 mod server;
@@ -25,6 +26,7 @@ use devices::{Memory, Pairing, Remembered};
 use guard::{Guard, Tailscale};
 use images::Uploads;
 use open::OpenProjects;
+use push::Push;
 use server::Site;
 use std::error::Error;
 use std::io::{self, BufRead, ErrorKind, Write};
@@ -61,13 +63,14 @@ pub fn check_caller() -> Result<()> {
     Ok(())
 }
 
-/// Removes all devices, also from a server that runs now.
+/// Removes all devices and their notifications, also from a server that runs now.
 pub fn forget_devices(paths: &Paths) -> Result<()> {
     let memory = Memory::new(paths);
     let mut remembered = memory.read()?;
     let count = remembered.count();
     remembered.forget_devices();
     memory.write(&remembered)?;
+    push::forget_removed(paths)?;
     println!("Removed {count} {}.", plural(count));
     Ok(())
 }
@@ -124,6 +127,7 @@ pub fn run(paths: &Paths, options: Options) -> Result<()> {
         open: OpenProjects::default(),
         themes: Mutex::new(OwnThemes::new(paths.themes())),
         uploads: Uploads::new(paths),
+        push: Arc::new(Push::new(paths)),
         tell: |text| println!("{text}"),
     });
     if remembered.count() == 0 {

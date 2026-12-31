@@ -40,6 +40,7 @@ export type Arrangement = { width: number, height: number,
  * The size of every box.
  */
 box_width: number, box_height: number, boxes: Array<TaskBox>, ways: Array<Way>, };
+export type AskNotifications = { "type": "read", } | { "type": "turn_on", subscription: Subscription, } | { "type": "turn_off", } | { "type": "test", } | { "type": "test_later", };
 export type Asked = { text: Array<Block>, options: Array<AskedOption>, };
 export type AskedOption = { title: Array<Block>, is_recommended: boolean, };
 export type AssignmentId = number;
@@ -226,6 +227,16 @@ files: Array<ChangedFile>,
  */
 conflicts: Array<string>, };
 export type NoDaemon = "not_running" | "incompatible";
+export type NotificationTest = { "type": "none", } | { "type": "waiting", } | { "type": "accepted", } | { "type": "ended", } | { "type": "failed", message: string, };
+export type Notifications = {
+/**
+ * Our public key. A subscription for another one is useless.
+ */
+key: string,
+/**
+ * Where it sends to. Nothing if they are off.
+ */
+endpoint: string | null, test: NotificationTest, };
 export type OpenApproach = { work: AssignmentId, version: number,
 /**
  * The title of the work.
@@ -438,6 +449,15 @@ export type Steps = {
  * The one that it is at now, counted from 1.
  */
 number: number, count: number, };
+export type Subscription = { endpoint: string,
+/**
+ * `p256dh` in the browser.
+ */
+public_key: string,
+/**
+ * `auth` in the browser.
+ */
+secret: string, };
 export type TaskBox = { task: TaskId, column: number, x: number, y: number, };
 export type TaskDetails = { task: TaskId, milestone: string | null,
 /**
@@ -554,7 +574,7 @@ does: string | null, writing: Writing, } | { "type": "theme", theme: Theme, } | 
 /**
  * How the conversation will call it.
  */
-name: string, } | { "type": "done", } | { "type": "no_daemon", reason: NoDaemon, } | { "type": "failed", message: string, };
+name: string, } | { "type": "notifications", state: Notifications, } | { "type": "done", } | { "type": "no_daemon", reason: NoDaemon, } | { "type": "failed", message: string, };
 export type Together = { tasks: Array<TaskId>,
 /**
  * What they have in common. Can be empty.

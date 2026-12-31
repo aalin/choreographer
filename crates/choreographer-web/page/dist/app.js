@@ -422,8 +422,8 @@ function D2(n2, t3) {
 // src/worker.ts
 var WORKER = "/worker.js";
 var isCopy = document.querySelector('script[src$="?copy"]') !== null;
+var isLocal = /^(localhost|.*\.localhost|127\..*|\[::1\])$/.test(location.hostname);
 function startWorker() {
-  const isLocal = /^(localhost|.*\.localhost|127\..*|\[::1\])$/.test(location.hostname);
   if (location.protocol !== "https:" || isLocal || !("serviceWorker" in navigator)) return;
   const { trustedTypes } = window;
   const policy = trustedTypes?.createPolicy("worker", {
@@ -441,10 +441,10 @@ var before = take();
 var left = /* @__PURE__ */ new Map();
 var keepers = /* @__PURE__ */ new Map();
 function take() {
-  const text10 = isCopy ? null : sessionStorage.getItem(KEPT);
-  if (text10 === null) return /* @__PURE__ */ new Map();
+  const text11 = isCopy ? null : sessionStorage.getItem(KEPT);
+  if (text11 === null) return /* @__PURE__ */ new Map();
   sessionStorage.removeItem(KEPT);
-  return new Map(Object.entries(JSON.parse(text10)));
+  return new Map(Object.entries(JSON.parse(text11)));
 }
 function keepAll() {
   try {
@@ -669,12 +669,12 @@ async function send(message2, waiting2 = {}) {
     const init = { body: JSON.stringify(message2), signal: ending.signal };
     const response = await request("/api/send", init);
     const reader = response.body.pipeThrough(new TextDecoderStream()).getReader();
-    let text10 = "";
+    let text11 = "";
     for (; ; ) {
       wait();
       const { done: done2, value } = await reader.read();
-      if (done2) return JSON.parse(text10);
-      text10 += value;
+      if (done2) return JSON.parse(text11);
+      text11 += value;
     }
   } finally {
     clearTimeout(timer3);
@@ -1331,11 +1331,11 @@ var Movement = class {
 };
 function spring(from, speed, goal) {
   const way = from - goal;
-  const push = speed + PULL * way;
+  const push2 = speed + PULL * way;
   return (time) => {
     const rest5 = Math.exp(-PULL * time);
-    const left3 = way + push * time;
-    return { at: goal + left3 * rest5, speed: (push - PULL * left3) * rest5 };
+    const left3 = way + push2 * time;
+    return { at: goal + left3 * rest5, speed: (push2 - PULL * left3) * rest5 };
   };
 }
 
@@ -1394,8 +1394,8 @@ var CHANGED = "route-changed";
 function current() {
   const parts = new URLSearchParams(location.hash.slice(1));
   const number4 = (name6) => {
-    const text10 = parts.get(name6) ?? "";
-    return /^\d{1,15}$/.test(text10) ? Number(text10) : void 0;
+    const text11 = parts.get(name6) ?? "";
+    return /^\d{1,15}$/.test(text11) ? Number(text11) : void 0;
   };
   const project2 = number4("project");
   if (project2 === void 0) return {};
@@ -1673,9 +1673,9 @@ var keyOf2 = (place7) => `${prefixOf(place7)}${place7.line}`;
 var nameOf3 = ({ name: name6, number: number4 }) => number4 === null ? name6 : `${name6}:${number4}`;
 var find = (all4, place7) => all4.find((one) => keyOf2(one) === keyOf2(place7));
 function put(all4, comment3) {
-  const text10 = comment3.text.trim();
+  const text11 = comment3.text.trim();
   const others = all4.filter((one) => keyOf2(one) !== keyOf2(comment3));
-  return text10 ? [...others, { ...comment3, text: text10 }] : others;
+  return text11 ? [...others, { ...comment3, text: text11 }] : others;
 }
 function sorted(all4) {
   return [...all4].sort((a4, b) => Number(!!a4.isNew) - Number(!!b.isNew) || a4.file - b.file || (a4.line ?? -1) - (b.line ?? -1));
@@ -1692,10 +1692,10 @@ function placeIn(view, other2, place7) {
     line6 = lines2.findIndex(({ kind: kind3, number: number4 }) => kind3 !== "removed" && number4 === place7.number);
   } else {
     const others = other2?.files[place7.file]?.lines;
-    const text10 = others?.[place7.line]?.text;
-    if (!others || text10 === void 0) return void 0;
+    const text11 = others?.[place7.line]?.text;
+    if (!others || text11 === void 0) return void 0;
     const gap = gapOf(others, place7.line);
-    line6 = lines2.findIndex((one, index) => one.kind === "removed" && one.text === text10 && gapOf(lines2, index) === gap);
+    line6 = lines2.findIndex((one, index) => one.kind === "removed" && one.text === text11 && gapOf(lines2, index) === gap);
   }
   return line6 < 0 ? void 0 : { ...there, line: line6 };
 }
@@ -1735,12 +1735,12 @@ function requested(all4, commit) {
   const now2 = all4.filter((one) => one.commit === commit);
   const earlier2 = sorted(all4.filter((one) => one.commit !== commit));
   return {
-    placed: now2.map(({ file: file2, line: line6, text: text10, isNew = false }) => ({ file: file2, line: line6, text: text10, is_new: isNew })),
-    earlier: earlier2.map(({ name: name6, number: number4, isRemoved, text: text10 }) => ({
+    placed: now2.map(({ file: file2, line: line6, text: text11, isNew = false }) => ({ file: file2, line: line6, text: text11, is_new: isNew })),
+    earlier: earlier2.map(({ name: name6, number: number4, isRemoved, text: text11 }) => ({
       file: name6,
       number: number4,
       is_removed: isRemoved,
-      text: text10
+      text: text11
     }))
   };
 }
@@ -1755,7 +1755,7 @@ var UNDERLINE = /^ {0,3}(=+|-+) *$/;
 var RULE = /^ {0,3}([-_*])( *\1){2,} *$/;
 var ITEM2 = /^( {0,3}(?:[-+*]|(\d{1,9})[.)]))( +|$)/;
 var INDENTED = /^ {4}/;
-var isBlank = (text10) => /^ *$/.test(text10);
+var isBlank = (text11) => /^ *$/.test(text11);
 function partsOf2(source) {
   const parts = [];
   const containers = [];
@@ -1765,12 +1765,12 @@ function partsOf2(source) {
   let next2 = 0;
   for (const whole3 of source.split("\n")) {
     let start = next2;
-    let text10 = whole3;
+    let text11 = whole3;
     const end2 = start + whole3.length;
     next2 = end2 + 1;
     const skip = (count5) => {
       start += count5;
-      text10 = text10.slice(count5);
+      text11 = text11.slice(count5);
     };
     const begin = (type2, lines2) => {
       open6 = { type: type2, range: [start, end2], lines: lines2, isInside: containers.length > 0, isApart };
@@ -1780,10 +1780,10 @@ function partsOf2(source) {
     let depth = 0;
     for (const container of containers) {
       const { width, isQuote, isEmpty: isEmpty2 } = container;
-      const quote2 = isQuote ? QUOTE.exec(text10) : null;
+      const quote2 = isQuote ? QUOTE.exec(text11) : null;
       if (quote2) skip(quote2[0].length);
-      else if (!isQuote && !isEmpty2 && isBlank(text10)) skip(Math.min(width, text10.length));
-      else if (!isQuote && !isBlank(text10) && /^ */.exec(text10)[0].length >= width) skip(width);
+      else if (!isQuote && !isEmpty2 && isBlank(text11)) skip(Math.min(width, text11.length));
+      else if (!isQuote && !isBlank(text11) && /^ */.exec(text11)[0].length >= width) skip(width);
       else break;
       container.isEmpty = false;
       depth += 1;
@@ -1793,29 +1793,29 @@ function partsOf2(source) {
       if (fence) {
         const { sign: sign3, indent } = fence;
         open6.range[1] = end2;
-        if (/^ {0,3}(`+|~+) *$/.exec(text10)?.[1]?.startsWith(sign3)) {
+        if (/^ {0,3}(`+|~+) *$/.exec(text11)?.[1]?.startsWith(sign3)) {
           open6 = fence = void 0;
         } else {
-          skip(Math.min(indent, /^ */.exec(text10)[0].length));
-          open6.lines.push({ start, text: text10 });
+          skip(Math.min(indent, /^ */.exec(text11)[0].length));
+          open6.lines.push({ start, text: text11 });
         }
         continue;
       }
-      if (INDENTED.test(text10) || isBlank(text10)) {
-        if (!isBlank(text10)) open6.range[1] = end2;
-        skip(Math.min(4, text10.length));
-        open6.lines.push({ start, text: text10 });
+      if (INDENTED.test(text11) || isBlank(text11)) {
+        if (!isBlank(text11)) open6.range[1] = end2;
+        skip(Math.min(4, text11.length));
+        open6.lines.push({ start, text: text11 });
         continue;
       }
     }
     if (open6 && open6.type !== "text") open6 = fence = void 0;
     let isDone = false;
-    while (!isDone && !INDENTED.test(text10)) {
+    while (!isDone && !INDENTED.test(text11)) {
       const isText2 = open6?.type === "text" && goesOn;
-      const quote2 = QUOTE.exec(text10);
-      const fenced = FENCE.exec(text10);
-      const item3 = ITEM2.exec(text10);
-      const isEmpty2 = !!item3 && isBlank(text10.slice(item3[0].length));
+      const quote2 = QUOTE.exec(text11);
+      const fenced = FENCE.exec(text11);
+      const item3 = ITEM2.exec(text11);
+      const isEmpty2 = !!item3 && isBlank(text11.slice(item3[0].length));
       if (quote2) {
         containers.length = depth;
         containers.push({ width: 0, isQuote: true, isEmpty: false });
@@ -1826,16 +1826,16 @@ function partsOf2(source) {
         fence = { sign: fenced[2], indent: fenced[1].length };
         isDone = true;
         break;
-      } else if (HEADING.test(text10) || RULE.test(text10) || isText2 && UNDERLINE.test(text10)) {
+      } else if (HEADING.test(text11) || RULE.test(text11) || isText2 && UNDERLINE.test(text11)) {
         containers.length = depth;
-        begin("text", [{ start, text: text10 }]);
+        begin("text", [{ start, text: text11 }]);
         isDone = true;
       } else if (item3 && !(isText2 && (isEmpty2 || (item3[2] ?? "1") !== "1"))) {
         const [, sign3 = "", , space = ""] = item3;
         const width = sign3.length + (isEmpty2 || space.length > 4 ? 1 : space.length);
         containers.length = depth;
         containers.push({ width, isQuote: false, isEmpty: isEmpty2 });
-        skip(Math.min(width, text10.length));
+        skip(Math.min(width, text11.length));
       } else {
         break;
       }
@@ -1844,26 +1844,26 @@ function partsOf2(source) {
       goesOn = true;
     }
     if (isDone) continue;
-    if (isBlank(text10)) {
+    if (isBlank(text11)) {
       containers.length = depth;
       open6 = void 0;
       isApart = true;
     } else if (open6) {
-      open6.lines.push({ start, text: text10 });
+      open6.lines.push({ start, text: text11 });
       open6.range[1] = end2;
     } else {
       containers.length = depth;
-      const isIndented = INDENTED.test(text10);
+      const isIndented = INDENTED.test(text11);
       if (isIndented) skip(4);
-      begin(isIndented ? "indented" : "text", [{ start, text: text10 }]);
+      begin(isIndented ? "indented" : "text", [{ start, text: text11 }]);
     }
   }
   return parts;
 }
 function spansOf(lines2) {
-  const text10 = lines2.map((line7) => line7.text).join("\n");
+  const text11 = lines2.map((line7) => line7.text).join("\n");
   const runs = /* @__PURE__ */ new Map();
-  for (const { 0: { length }, index } of [...text10.matchAll(/`+/g)].reverse()) {
+  for (const { 0: { length }, index } of [...text11.matchAll(/`+/g)].reverse()) {
     const places2 = runs.get(length);
     if (places2) places2.push(index);
     else runs.set(length, [index]);
@@ -1879,7 +1879,7 @@ function spansOf(lines2) {
   };
   const spans = [];
   const signs = /\\.|`+/gs;
-  for (let sign3 = signs.exec(text10); sign3; sign3 = signs.exec(text10)) {
+  for (let sign3 = signs.exec(text11); sign3; sign3 = signs.exec(text11)) {
     if (sign3[0].startsWith("\\")) continue;
     const { length } = sign3[0];
     const start = sign3.index + length;
@@ -1888,7 +1888,7 @@ function spansOf(lines2) {
     const end2 = places2.at(-1);
     if (end2 === void 0) continue;
     signs.lastIndex = end2 + length;
-    const code5 = text10.slice(start, end2).replaceAll("\n", " ");
+    const code5 = text11.slice(start, end2).replaceAll("\n", " ");
     const isPadded = code5.startsWith(" ") && code5.endsWith(" ") && !isBlank(code5);
     spans.push({
       range: [placeOf3(sign3.index), placeOf3(end2 + length)],
@@ -1898,17 +1898,17 @@ function spansOf(lines2) {
   return spans;
 }
 var UNSAFE = /[^\P{Cc}\n]|[\u202a-\u202e\u2066-\u2069]/gu;
-var cleaned = (text10) => text10.replaceAll("	", "    ").replace(UNSAFE, "");
-function codeIn(text10) {
-  if (!/[`~\t]| {4}/.test(text10)) return [];
-  const lead = text10.length - text10.trimStart().length;
-  const source = cleaned(text10.trim());
+var cleaned = (text11) => text11.replaceAll("	", "    ").replace(UNSAFE, "");
+function codeIn(text11) {
+  if (!/[`~\t]| {4}/.test(text11)) return [];
+  const lead = text11.length - text11.trimStart().length;
+  const source = cleaned(text11.trim());
   const ranges = partsOf2(source).flatMap(({ type: type2, range, lines: lines2 }) => type2 === "text" ? spansOf(lines2).map((span) => span.range) : [range]);
   let at4 = lead;
   let clean = 0;
   const placeOf3 = (goal) => {
     while (clean < goal) {
-      clean += cleaned(text10[at4]).length;
+      clean += cleaned(text11[at4]).length;
       at4 += 1;
     }
     return at4;
@@ -1916,14 +1916,14 @@ function codeIn(text10) {
   return ranges.map(([start, end2]) => [placeOf3(start), placeOf3(end2)]);
 }
 var ESCAPED = /\\([!-/:-@[-`{-~\n])/g;
-function blocksOf(text10) {
-  const source = cleaned(text10.trim());
+function blocksOf(text11) {
+  const source = cleaned(text11.trim());
   const blocks = [];
   let content4 = [];
-  const add3 = (text11) => {
+  const add3 = (text12) => {
     const before2 = content4.at(-1);
-    if (before2?.type === "text") before2.text += text11;
-    else if (text11) content4.push({ type: "text", text: text11 });
+    if (before2?.type === "text") before2.text += text12;
+    else if (text12) content4.push({ type: "text", text: text12 });
   };
   const finish = () => {
     const end2 = content4.at(-1);
@@ -1937,18 +1937,18 @@ function blocksOf(text10) {
   for (const { type: type2, range, lines: lines2, isInside, isApart } of partsOf2(source)) {
     if (type2 !== "text") {
       finish();
-      const text11 = lines2.map((line6) => line6.text).join("\n");
-      blocks.push({ type: "code", text: type2 === "indented" ? text11.replace(/\n[ \n]*$/, "") : text11 });
+      const text12 = lines2.map((line6) => line6.text).join("\n");
+      blocks.push({ type: "code", text: type2 === "indented" ? text12.replace(/\n[ \n]*$/, "") : text12 });
       continue;
     }
     if (isApart) finish();
     if (content4.length > 0) add3("\n");
     let at4 = range[0] === 0 ? 0 : source.lastIndexOf("\n", range[0] - 1) + 1;
     const plain = (end2) => {
-      const text11 = source.slice(at4, end2).replace(ESCAPED, "$1");
-      if (isInside) return add3(text11);
+      const text12 = source.slice(at4, end2).replace(ESCAPED, "$1");
+      if (isInside) return add3(text12);
       const isStart = at4 === 0 || source[at4 - 1] === "\n";
-      const lines3 = text11.split("\n").map((line6, index, { length }) => {
+      const lines3 = text12.split("\n").map((line6, index, { length }) => {
         const rest5 = index > 0 || isStart ? line6.trimStart() : line6;
         return index < length - 1 ? rest5.trimEnd() : rest5;
       });
@@ -1988,20 +1988,20 @@ function TextField({
   rows = 1,
   isFixed = false,
   look = "",
-  button: button4,
+  button: button5,
   start,
   above,
   onKeyDown
 }) {
   const own3 = _2(null);
-  const text10 = field ?? own3;
+  const text11 = field ?? own3;
   const frame2 = _2(null);
   const copy3 = _2(null);
   const height = _2(0);
   const growing = _2(void 0);
   d2(() => {
-    fit(text10.current, copy3.current);
-    showCursor(text10.current, copy3.current);
+    fit(text11.current, copy3.current);
+    showCursor(text11.current, copy3.current);
     const element = frame2.current;
     const before2 = growing.current?.playState === "running" ? element.offsetHeight : height.current;
     growing.current?.cancel();
@@ -2012,13 +2012,13 @@ function TextField({
   }, [value]);
   y2(() => {
     const watcher = new ResizeObserver(() => {
-      fit(text10.current, copy3.current);
+      fit(text11.current, copy3.current);
       if (growing.current?.playState !== "running") height.current = frame2.current.offsetHeight;
     });
     watcher.observe(frame2.current);
     return () => watcher.disconnect();
   }, []);
-  const kind3 = `${isFixed ? fixed : ""} ${button4 ? withButton : ""} ${start ? withStart : ""}`;
+  const kind3 = `${isFixed ? fixed : ""} ${button5 ? withButton : ""} ${start ? withStart : ""}`;
   return /* @__PURE__ */ a3("div", { ref: frame2, class: `${frame} ${kind3} ${look}`, children: [
     above,
     /* @__PURE__ */ a3("div", { class: scroll, children: /* @__PURE__ */ a3("div", { class: paper, children: [
@@ -2026,7 +2026,7 @@ function TextField({
       /* @__PURE__ */ a3(
         "textarea",
         {
-          ref: text10,
+          ref: text11,
           class: text2,
           rows: 1,
           value,
@@ -2039,7 +2039,7 @@ function TextField({
       )
     ] }) }),
     start,
-    button4
+    button5
   ] });
 }
 function fit(field, copy3) {
@@ -2077,19 +2077,19 @@ function showCursor(field, copy3) {
   if (letter.bottom + more3 > room.bottom) scroll2.scrollTop += letter.bottom + more3 - room.bottom;
   else if (letter.top - more3 < room.top) scroll2.scrollTop += letter.top - more3 - room.top;
 }
-function Copy({ text: text10 }) {
+function Copy({ text: text11 }) {
   const parts = A2(() => {
     const parts2 = [];
     let last = 0;
-    for (const [start, end2] of codeIn(text10)) {
-      parts2.push(text10.slice(last, start), /* @__PURE__ */ a3("span", { class: code2, children: text10.slice(start, end2) }));
+    for (const [start, end2] of codeIn(text11)) {
+      parts2.push(text11.slice(last, start), /* @__PURE__ */ a3("span", { class: code2, children: text11.slice(start, end2) }));
       last = end2;
     }
-    return [...parts2, text10.slice(last)];
-  }, [text10]);
+    return [...parts2, text11.slice(last)];
+  }, [text11]);
   return /* @__PURE__ */ a3("div", { children: [
     parts,
-    (!text10 || text10.endsWith("\n")) && "​"
+    (!text11 || text11.endsWith("\n")) && "​"
   ] });
 }
 
@@ -2102,14 +2102,14 @@ function CommentBox({ label, value, isFixed, onChange }) {
     /* @__PURE__ */ a3(TextField, { ...{ field, value, isFixed, onChange }, rows: 2 })
   ] });
 }
-function UnsentComment({ text: text10, count: count5 = 1 }) {
-  if (!text10.trim()) return null;
+function UnsentComment({ text: text11, count: count5 = 1 }) {
+  if (!text11.trim()) return null;
   return /* @__PURE__ */ a3("section", { class: unsent, children: [
     /* @__PURE__ */ a3("h2", { children: [
       count5 === 1 ? "Your comment was" : `Your ${count5} comments were`,
       " not sent"
     ] }),
-    /* @__PURE__ */ a3("p", { class: "can-select", children: text10 })
+    /* @__PURE__ */ a3("p", { class: "can-select", children: text11 })
   ] });
 }
 function OtherComments({ title: title11, about: about5, where = "", comments, marked, onOpen }) {
@@ -2186,8 +2186,8 @@ function useDecision(props, isWaiting, words) {
 var EMPTY = { options: [], hasOwn: false, own: "", comment: "" };
 var keyOf3 = (place7) => `draft ${addressOf(place7)}`;
 function readDraft(place7) {
-  const text10 = sessionStorage.getItem(keyOf3(place7));
-  return text10 === null ? void 0 : JSON.parse(text10);
+  const text11 = sessionStorage.getItem(keyOf3(place7));
+  return text11 === null ? void 0 : JSON.parse(text11);
 }
 var unstored = /* @__PURE__ */ new Map();
 function release(key2) {
@@ -2227,13 +2227,13 @@ var problem2 = "code_block_problem";
 // src/code-block.tsx
 var TICK_TIME = 2e3;
 var PROBLEM_TIME = 4e3;
-function CodeBlock({ text: text10 }) {
+function CodeBlock({ text: text11 }) {
   const [state7, setState] = s2("idle");
   const timer3 = _2(void 0);
   y2(() => () => clearTimeout(timer3.current), []);
   async function copy3() {
     clearTimeout(timer3.current);
-    const copied2 = text10.replace(/\n$/, "");
+    const copied2 = text11.replace(/\n$/, "");
     try {
       if (!navigator.clipboard) throw new Error("No clipboard");
       await navigator.clipboard.writeText(copied2);
@@ -2246,7 +2246,7 @@ function CodeBlock({ text: text10 }) {
   }
   return /* @__PURE__ */ a3("div", { class: block, children: [
     /* @__PURE__ */ a3("div", { class: box2, children: [
-      /* @__PURE__ */ a3("pre", { class: code3, tabIndex: 0, children: /* @__PURE__ */ a3("code", { children: text10 }) }),
+      /* @__PURE__ */ a3("pre", { class: code3, tabIndex: 0, children: /* @__PURE__ */ a3("code", { children: text11 }) }),
       /* @__PURE__ */ a3(
         "button",
         {
@@ -2537,13 +2537,13 @@ var notice = "notice_notice";
 var bad4 = "notice_bad";
 
 // src/notice.tsx
-function Notice({ status: [kind3, text10] }) {
+function Notice({ status: [kind3, text11] }) {
   const isShown = kind3 === "bad" || kind3 === "warning";
   return (
     // Always there, so that screen readers notice a change.
     /* @__PURE__ */ a3("div", { role: "status", children: isShown && /* @__PURE__ */ a3("p", { class: `${notice} ${kind3 === "bad" ? bad4 : ""}`, children: [
       /* @__PURE__ */ a3(Disc, { icon: kind3 === "bad" ? "failed" : "warning" }),
-      /* @__PURE__ */ a3("span", { class: "can-select", children: text10 })
+      /* @__PURE__ */ a3("span", { class: "can-select", children: text11 })
     ] }) })
   );
 }
@@ -2773,7 +2773,7 @@ function ApproachSheet(props) {
         label: "What has to be different? The worker then hands in a new version.",
         value: comment3,
         isFixed: isSending,
-        onChange: (text10) => change3(parts, text10)
+        onChange: (text11) => change3(parts, text11)
       },
       "comment"
     ),
@@ -3021,8 +3021,8 @@ function shownOf({ sections, overview }) {
     for (const item3 of [...section2.open, ...section2.finished]) {
       const { task: task2, work, words } = item3;
       const agent3 = overview?.agents.find((agent4) => work !== null && agent4.work === work);
-      const text10 = textOf(words);
-      const [icon2, state7] = !agent3 || agent3.task === null && task2 !== null ? [item3.icon, text10] : agent3.task === task2 ? [agent3.icon, agent3.does] : [item3.icon, `${text10}, together with ${agent3.task}`];
+      const text11 = textOf(words);
+      const [icon2, state7] = !agent3 || agent3.task === null && task2 !== null ? [item3.icon, text11] : agent3.task === task2 ? [agent3.icon, agent3.does] : [item3.icon, `${text11}, together with ${agent3.task}`];
       shown.set(keyOf4(task2, work), { item: item3, section: section2, icon: icon2, state: state7 });
     }
   }
@@ -3118,7 +3118,7 @@ function Board({ project: project2, isStopped, heard, isCurrent }) {
   const shown = A2(() => shownOf(heard), [heard.sections, heard.overview]);
   const { list: list6, inView, show: show2, onScroll, release: release4 } = useColumns(project2, hasCards ? board?.first : void 0);
   useCovered({ page: page11, list: page11, title: top4 });
-  const text10 = isStopped ? "The project is stopped. Start it to see its tasks." : board ? !hasCards && "There are no tasks yet." : isCurrent ? "Reading the board..." : "The board is here as soon as the page is connected.";
+  const text11 = isStopped ? "The project is stopped. Start it to see its tasks." : board ? !hasCards && "There are no tasks yet." : isCurrent ? "Reading the board..." : "The board is here as soon as the page is connected.";
   return /* @__PURE__ */ a3("div", { ref: page11, class: page4, onKeyDown: release4, children: [
     /* @__PURE__ */ a3("div", { ref: top4, class: top2, children: board && hasCards && /* @__PURE__ */ a3(Row, { columns: board.columns, inView, onShow: show2 }) }),
     /* @__PURE__ */ a3("div", { class: `${content2} ${isCurrent ? "" : old}`, children: board && hasCards && /* @__PURE__ */ a3(Gliding, { changes: [board, heard.sections], children: /* @__PURE__ */ a3(
@@ -3134,7 +3134,7 @@ function Board({ project: project2, isStopped, heard, isCurrent }) {
         children: board.columns.map((column2) => /* @__PURE__ */ a3(ColumnOf, { project: project2, column: column2, shown }, column2.column))
       }
     ) }) }),
-    text10 && /* @__PURE__ */ a3("p", { class: `${empty} ${COLORS.quiet}`, role: "status", children: text10 })
+    text11 && /* @__PURE__ */ a3("p", { class: `${empty} ${COLORS.quiet}`, role: "status", children: text11 })
   ] });
 }
 function useColumns(project2, first2) {
@@ -3906,7 +3906,7 @@ function More({ details: { images: images2, model, group }, children }) {
     group?.text && /* @__PURE__ */ a3("p", { class: `can-select ${COLORS.quiet}`, children: group.text })
   ] });
 }
-function useIsCut(text10) {
+function useIsCut(text11) {
   const title11 = _2(null);
   const [isCut, setCut] = s2(false);
   d2(() => {
@@ -3917,7 +3917,7 @@ function useIsCut(text10) {
     const observer = new ResizeObserver(measure);
     observer.observe(element);
     return () => observer.disconnect();
-  }, [text10]);
+  }, [text11]);
   return [title11, isCut];
 }
 var textsOf = ({ description, specification }) => JSON.stringify([description, specification]);
@@ -4034,8 +4034,8 @@ function smallest(graph, room) {
   const high = (room.bottom - room.top - 2 * MARGIN) / (graph.height * CELL.y);
   return clamp(Math.min(wide2, high), 0.01, NORMAL);
 }
-function largest(box4, room) {
-  return clamp((room.right - room.left - 2 * MARGIN) / (box4.width * CELL.x), NORMAL, LARGEST);
+function largest(box5, room) {
+  return clamp((room.right - room.left - 2 * MARGIN) / (box5.width * CELL.x), NORMAL, LARGEST);
 }
 function whole(graph, room, corner) {
   const scale = smallest(graph, room);
@@ -4076,22 +4076,22 @@ function zoom(view, point, factor, least, most) {
 function placeOf(view, cell) {
   return { x: view.x + cell.x * CELL.x * view.scale, y: view.y + cell.y * CELL.y * view.scale };
 }
-function startAt(cell, box4, graph, room) {
+function startAt(cell, box5, graph, room) {
   if (smallest(graph, room) >= NORMAL) return whole(graph, room);
   const view = {
     scale: NORMAL,
-    x: room.left + (room.right - room.left - box4.width * CELL.x) / 4 - cell.x * CELL.x,
-    y: room.top + (room.bottom - room.top - box4.height * CELL.y) / 3 - cell.y * CELL.y
+    x: room.left + (room.right - room.left - box5.width * CELL.x) / 4 - cell.x * CELL.x,
+    y: room.top + (room.bottom - room.top - box5.height * CELL.y) / 3 - cell.y * CELL.y
   };
   return limit(view, graph, room, true);
 }
-function reveal(view, cell, box4, room) {
+function reveal(view, cell, box5, room) {
   const at4 = placeOf(view, cell);
   const move = (at5, length, start, end2) => Math.max(start + MARGIN - at5, Math.min(0, end2 - MARGIN - length - at5));
   return {
     scale: view.scale,
-    x: view.x + move(at4.x, box4.width * CELL.x * view.scale, room.left, room.right),
-    y: view.y + move(at4.y, box4.height * CELL.y * view.scale, room.top, room.bottom)
+    x: view.x + move(at4.x, box5.width * CELL.x * view.scale, room.left, room.right),
+    y: view.y + move(at4.y, box5.height * CELL.y * view.scale, room.top, room.bottom)
   };
 }
 function between(from, to, part7) {
@@ -4378,7 +4378,7 @@ function GraphPage({ isOpen, hasKeys, isReplaced, project: project2, ...props })
   return /* @__PURE__ */ a3(ViewPart, { ...{ isOpen, hasKeys, isReplaced, project: project2 }, name: "Graph", onKey: (event) => onKey.current?.(event), children: /* @__PURE__ */ a3(Graph, { ...props, project: project2, onKey }) });
 }
 function firstOf(graph, shown) {
-  const boxes = new Map(graph.boxes.map((box4) => [box4.task, box4]));
+  const boxes = new Map(graph.boxes.map((box5) => [box5.task, box5]));
   const there = [...shown.values()].filter(({ item: item3 }) => boxes.has(item3.task));
   const find3 = (is) => there.find(({ item: { icon: icon2 } }) => is(SIGNS[icon2][0], icon2));
   const first2 = find3((look) => look === "you" || look === "bad") ?? find3((look) => look === "working") ?? find3((_3, icon2) => icon2 === "waits_for_turn") ?? find3((look) => look !== "good");
@@ -4457,7 +4457,7 @@ function Graph({ isActive, project: project2, isStopped, heard: newestHeard, isC
     if (!graph2 || !world2.current) return;
     const view = camera.now();
     if (view.scale !== placed2.current.scale) place7();
-    cutStates(world2.current, placed2.current, (box4) => isVisible(view, box4, sizeOf(graph2), screen.current));
+    cutStates(world2.current, placed2.current, (box5) => isVisible(view, box5, sizeOf(graph2), screen.current));
   };
   const draw2 = () => {
     const { graph: graph2, selected: selected3, isCurrent: isCurrent2 } = now2.current;
@@ -4469,9 +4469,9 @@ function Graph({ isActive, project: project2, isStopped, heard: newestHeard, isC
     else moveWorld();
     clearTimeout(settling.current);
     settling.current = setTimeout(settle, REST);
-    for (const [element, box4] of boxes) {
+    for (const [element, box5] of boxes) {
       if (element.dataset.look !== "working") continue;
-      element.toggleAttribute("data-moving", isCurrent2 && isVisible(view, box4, sizeOf(graph2), screen.current));
+      element.toggleAttribute("data-moving", isCurrent2 && isVisible(view, box5, sizeOf(graph2), screen.current));
     }
     drawWays(canvas.current, graph2, view, selected3, screen.current);
   };
@@ -4501,22 +4501,22 @@ function Graph({ isActive, project: project2, isStopped, heard: newestHeard, isC
     isWhole.current = false;
     const view = camera.now();
     const { left: left3, top: top5, right, bottom: bottom3 } = room.current;
-    const box4 = graph2.boxes.find(({ task: task2 }) => task2 === selected3);
-    const isAround = box4 && isVisible(view, box4, sizeOf(graph2), screen.current);
+    const box5 = graph2.boxes.find(({ task: task2 }) => task2 === selected3);
+    const isAround = box5 && isVisible(view, box5, sizeOf(graph2), screen.current);
     const { width, height } = sizeOf(graph2);
-    const at4 = isAround ? placeOf(view, { x: box4.x + width / 2, y: box4.y + height / 2 }) : { x: (left3 + right) / 2, y: (top5 + bottom3) / 2 };
+    const at4 = isAround ? placeOf(view, { x: box5.x + width / 2, y: box5.y + height / 2 }) : { x: (left3 + right) / 2, y: (top5 + bottom3) / 2 };
     const next2 = zoomed(view, at4, factor);
-    camera.glide(isAround ? reveal(next2, box4, sizeOf(graph2), room.current) : next2);
+    camera.glide(isAround ? reveal(next2, box5, sizeOf(graph2), room.current) : next2);
   };
   const showAll = () => {
     if (!graph) return;
     isWhole.current = true;
     camera.glide(whole(graph, room.current, corner.current));
   };
-  const show2 = (box4) => {
+  const show2 = (box5) => {
     const { graph: graph2 } = now2.current;
     const view = camera.now();
-    const next2 = reveal(view, box4, sizeOf(graph2), room.current);
+    const next2 = reveal(view, box5, sizeOf(graph2), room.current);
     if (next2.x === view.x && next2.y === view.y) return;
     isWhole.current = false;
     camera.glide(next2);
@@ -4525,7 +4525,7 @@ function Graph({ isActive, project: project2, isStopped, heard: newestHeard, isC
   newest3.current = { draw: draw2, measure, kept, zoomed };
   d2(() => {
     if (!isActive) return;
-    const boxes = new Map(graph?.boxes.map((box4) => [`${box4.task}`, box4]));
+    const boxes = new Map(graph?.boxes.map((box5) => [`${box5.task}`, box5]));
     const elements = [...world2.current.querySelectorAll("[data-task]")];
     placed2.current = { boxes: elements.map((element) => [element, boxes.get(element.dataset.task)]), scale: 0, cut: /* @__PURE__ */ new Set() };
     measure();
@@ -4551,10 +4551,10 @@ function Graph({ isActive, project: project2, isStopped, heard: newestHeard, isC
     camera.put(zoomed(next2, { x: 0, y: 0 }, 1));
   }, [graph]);
   d2(() => {
-    const box4 = graph?.boxes.find(({ task: task2 }) => task2 === selected2);
-    const wasChosen = box4 && box4.task === back.current.chosen;
-    if (box4) back.current.chosen = void 0;
-    if (box4 && !wasChosen) show2(box4);
+    const box5 = graph?.boxes.find(({ task: task2 }) => task2 === selected2);
+    const wasChosen = box5 && box5.task === back.current.chosen;
+    if (box5) back.current.chosen = void 0;
+    if (box5 && !wasChosen) show2(box5);
   }, [selected2]);
   d2(() => {
     if (!isActive) return;
@@ -4620,7 +4620,7 @@ function Graph({ isActive, project: project2, isStopped, heard: newestHeard, isC
   };
   const count5 = heard.sections?.reduce((sum, one) => sum + one.finished.filter(({ task: task2 }) => task2 !== null).length, 0);
   const isReading = finished3 !== read3.hasFinished;
-  const text10 = isStopped ? "The project is stopped. Start it to see its tasks." : graph ? graph.boxes.length === 0 && (read3.hasFinished || !count5 ? "There are no tasks yet." : "All tasks are finished.") : !isCurrent ? "The graph is here as soon as the page is connected." : !read3.problem && "Reading the graph...";
+  const text11 = isStopped ? "The project is stopped. Start it to see its tasks." : graph ? graph.boxes.length === 0 && (read3.hasFinished || !count5 ? "There are no tasks yet." : "All tasks are finished.") : !isCurrent ? "The graph is here as soon as the page is connected." : !read3.problem && "Reading the graph...";
   const chosenOne = selected2 === void 0 ? void 0 : shown.get(keyOf4(selected2, null));
   return /* @__PURE__ */ a3($, { children: [
     /* @__PURE__ */ a3(
@@ -4630,8 +4630,8 @@ function Graph({ isActive, project: project2, isStopped, heard: newestHeard, isC
         class: `${surface} ${isCurrent ? "" : old}`,
         onClick: ({ target }) => setChosen(boxOf(target)?.task),
         onFocusIn: ({ target }) => {
-          const box4 = target instanceof Element && target.matches(":focus-visible") && boxOf(target);
-          if (box4) show2(box4);
+          const box5 = target instanceof Element && target.matches(":focus-visible") && boxOf(target);
+          if (box5) show2(box5);
         },
         children: [
           /* @__PURE__ */ a3("canvas", { ref: canvas, class: ways, "aria-hidden": "true" }),
@@ -4667,7 +4667,7 @@ function Graph({ isActive, project: project2, isStopped, heard: newestHeard, isC
         /* @__PURE__ */ a3("button", { class: key, type: "button", onClick: readAgain, children: "Try again" })
       ] })
     ] }),
-    text10 && /* @__PURE__ */ a3("p", { class: `${empty2} ${COLORS.quiet}`, role: "status", children: text10 }),
+    text11 && /* @__PURE__ */ a3("p", { class: `${empty2} ${COLORS.quiet}`, role: "status", children: text11 }),
     /* @__PURE__ */ a3("div", { ref: low3, class: low, children: [
       graph && graph.boxes.length > 0 && /* @__PURE__ */ a3("div", { ref: buttons, class: zoom2, children: [
         /* @__PURE__ */ a3(Round, { name: "Zoom in", onClick: () => zoomBy(STEP), children: /* @__PURE__ */ a3(PlusIcon, {}) }),
@@ -4731,13 +4731,13 @@ function Chosen({ project: project2, task: task2, item: item3, icon: icon2, stat
   ] });
 }
 var sizeOf = (graph) => ({ width: graph.box_width, height: graph.box_height });
-function isVisible(view, box4, size2, { width, height }) {
-  const start = placeOf(view, box4);
-  const end2 = placeOf(view, { x: box4.x + size2.width, y: box4.y + size2.height });
+function isVisible(view, box5, size2, { width, height }) {
+  const start = placeOf(view, box5);
+  const end2 = placeOf(view, { x: box5.x + size2.width, y: box5.y + size2.height });
   return end2.x > 0 && end2.y > 0 && start.x < width && start.y < height;
 }
 function follow2(view, last, next2, selected2, room) {
-  const boxes = new Map(next2.boxes.map((box4) => [box4.task, box4]));
+  const boxes = new Map(next2.boxes.map((box5) => [box5.task, box5]));
   const middle2 = { x: (room.left + room.right) / 2, y: (room.top + room.bottom) / 2 };
   let nearest;
   for (const from2 of last.boxes) {
@@ -4789,7 +4789,7 @@ function cutStates(world2, { boxes, cut }, isShown) {
   if (world2.dataset.size !== "large") return;
   const lines2 = Number(world2.style.getPropertyValue("--lines"));
   const line6 = parseFloat(world2.style.getPropertyValue("--line"));
-  const elements = boxes.filter(([element, box4]) => !cut.has(element) && isShown(box4)).map(([element]) => element);
+  const elements = boxes.filter(([element, box5]) => !cut.has(element) && isShown(box5)).map(([element]) => element);
   const titles = elements.map((element) => element.querySelector("[data-title]").offsetHeight);
   elements.forEach((element, index) => {
     cut.add(element);
@@ -5408,8 +5408,8 @@ function contentOf(blocks) {
 }
 function beginningOf(blocks) {
   for (const block2 of blocks) {
-    const text10 = firstText(block2).trim();
-    if (text10) return text10;
+    const text11 = firstText(block2).trim();
+    if (text11) return text11;
   }
   return "";
 }
@@ -5475,9 +5475,9 @@ function PlanSheet(props) {
       !notice4 && /* @__PURE__ */ a3("p", { class: COLORS.quiet, children: "The plan is not here yet." })
     ] });
   }
-  const write3 = (text10) => {
-    setComment(text10);
-    if (text10) keepDraft(place7, text10);
+  const write3 = (text11) => {
+    setComment(text11);
+    if (text11) keepDraft(place7, text11);
     else removeDraft(place7);
   };
   const forget2 = () => removeDraft(place7);
@@ -5597,11 +5597,11 @@ function ChangeCard({ change: { kind: kind3, task: task2, title: title11, detail
 }
 function Detail({ kind: kind3, detail }) {
   if (detail.type === "line") return /* @__PURE__ */ a3("p", { class: `can-select ${line2}`, children: detail.text });
-  const { name: name6, text: text10, old: old3 } = detail;
+  const { name: name6, text: text11, old: old3 } = detail;
   const isNew = kind3 === "changed" && old3.length === 0;
   const title11 = name6 ?? "Description";
   return /* @__PURE__ */ a3("div", { class: text7, children: [
-    name6 === null ? /* @__PURE__ */ a3(Markdown, { blocks: text10 }) : /* @__PURE__ */ a3(Fold, { title: old3.length > 0 ? `${title11}, changed` : isNew ? `${title11}, new` : title11, blocks: text10 }),
+    name6 === null ? /* @__PURE__ */ a3(Markdown, { blocks: text11 }) : /* @__PURE__ */ a3(Fold, { title: old3.length > 0 ? `${title11}, changed` : isNew ? `${title11}, new` : title11, blocks: text11 }),
     old3.length > 0 && /* @__PURE__ */ a3(Fold, { title: `${title11} until now`, blocks: old3 })
   ] });
 }
@@ -5876,11 +5876,11 @@ function ReportIcon({ icon: icon2 }) {
   return /* @__PURE__ */ a3("span", { class: colorOf(icon2), children: /* @__PURE__ */ a3(Drawing, {}) });
 }
 function Said({ project: project2, message: message2, isFirst: isFirst2, isOpen, state: state7 }) {
-  const { from, at: at4, text: text10, asks, answers, images: images2 } = message2;
+  const { from, at: at4, text: text11, asks, answers, images: images2 } = message2;
   if (from.type === "report") {
     return /* @__PURE__ */ a3("div", { class: report, children: [
       /* @__PURE__ */ a3(ReportIcon, { icon: from.icon }),
-      /* @__PURE__ */ a3(Markdown, { blocks: text10 }),
+      /* @__PURE__ */ a3(Markdown, { blocks: text11 }),
       /* @__PURE__ */ a3("time", { children: timeOf(at4) })
     ] });
   }
@@ -5890,7 +5890,7 @@ function Said({ project: project2, message: message2, isFirst: isFirst2, isOpen,
       answers
     ] }),
     /* @__PURE__ */ a3(Pictures, { project: project2, images: images2 }),
-    text10.length > 0 && /* @__PURE__ */ a3(Markdown, { blocks: text10 }),
+    text11.length > 0 && /* @__PURE__ */ a3(Markdown, { blocks: text11 }),
     asks.map((part7, index) => /* @__PURE__ */ a3("div", { class: part4, children: [
       asks.length > 1 && /* @__PURE__ */ a3("h2", { children: [
         "Question ",
@@ -5916,8 +5916,8 @@ function Said({ project: project2, message: message2, isFirst: isFirst2, isOpen,
   ] });
 }
 function OnItsWay({ told, isFirst: isFirst2, onTakeBack }) {
-  const { phase, text: text10, images: images2, at: at4, problem: problem7 } = told;
-  const blocks = A2(() => blocksOf(text10), [text10]);
+  const { phase, text: text11, images: images2, at: at4, problem: problem7 } = told;
+  const blocks = A2(() => blocksOf(text11), [text11]);
   const again2 = /* @__PURE__ */ a3("button", { class: again, type: "button", onClick: onTakeBack, children: "Write again" });
   const foot2 = {
     waiting: "○ Sending",
@@ -5950,11 +5950,11 @@ var SMALL = 2 * 1024 * 1024;
 var QUALITY = 0.85;
 var LARGEST2 = 10 * 1024 * 1024;
 function kindOf2(bytes) {
-  const text10 = String.fromCharCode(...bytes.subarray(0, 12));
-  if (text10.startsWith("PNG\r\n\n")) return "png";
-  if (text10.startsWith("ÿØÿ")) return "jpeg";
-  if (/^GIF8[79]a/.test(text10)) return "gif";
-  return /^RIFF[^]{4}WEBP/.test(text10) ? "webp" : "other";
+  const text11 = String.fromCharCode(...bytes.subarray(0, 12));
+  if (text11.startsWith("PNG\r\n\n")) return "png";
+  if (text11.startsWith("ÿØÿ")) return "jpeg";
+  if (/^GIF8[79]a/.test(text11)) return "gif";
+  return /^RIFF[^]{4}WEBP/.test(text11) ? "webp" : "other";
 }
 function sizeFor(kind3, { width, height }, bytes) {
   if (kind3 === "gif") return void 0;
@@ -6012,9 +6012,9 @@ async function encode(image4, { width, height }) {
 // src/outbox.ts
 var MOST3 = 10;
 var TOO_MANY = `A message has room for ${MOST3} images, so the others were left out.`;
-var requestOf = (project2, text10, images2) => ({ type: "tell_planner", project: project2, text: text10, images: images2 });
-function isTooLong(project2, text10) {
-  return tooLongBy(requestOf(project2, text10.trim(), Array(MOST3).fill("0".repeat(64)))) > 0;
+var requestOf = (project2, text11, images2) => ({ type: "tell_planner", project: project2, text: text11, images: images2 });
+function isTooLong(project2, text11) {
+  return tooLongBy(requestOf(project2, text11.trim(), Array(MOST3).fill("0".repeat(64)))) > 0;
 }
 var Outbox = class extends Store {
   constructor(project2) {
@@ -6048,8 +6048,8 @@ var Outbox = class extends Store {
   get isReady() {
     return this.images.every(({ key: key2 }) => urlOf(key2));
   }
-  write(text10) {
-    this.text = text10;
+  write(text11) {
+    this.text = text11;
     this.keep();
   }
   add(files2) {
@@ -6076,15 +6076,15 @@ var Outbox = class extends Store {
   /** Sends the text and the images. `newest` is the newest message of the conversation. */
   tell(newest3) {
     const { images: images2 } = this;
-    const text10 = this.text.trim();
+    const text11 = this.text.trim();
     const key2 = Math.max(0, ...this.told.map((one) => one.key)) + 1;
-    this.told = [...this.told, { key: key2, text: text10, images: images2, at: Date.now(), after: newest3, phase: "waiting" }];
+    this.told = [...this.told, { key: key2, text: text11, images: images2, at: Date.now(), after: newest3, phase: "waiting" }];
     this.text = this.problem = "";
     this.images = [];
     this.keep();
     const release4 = hold();
     this.queue = this.queue.then(async () => {
-      this.change(key2, await this.deliver(key2, text10, images2));
+      this.change(key2, await this.deliver(key2, text11, images2));
       release4();
     });
   }
@@ -6093,7 +6093,7 @@ var Outbox = class extends Store {
     const one = this.told.find((one2) => one2.key === key2);
     if (!one) return;
     this.told = this.told.filter((other2) => other2 !== one);
-    this.text = [one.text, this.text].filter((text10) => text10.trim()).join("\n\n");
+    this.text = [one.text, this.text].filter((text11) => text11.trim()).join("\n\n");
     const images2 = [...one.images, ...this.images];
     this.images = images2.slice(0, MOST3);
     this.problem = images2.length > MOST3 ? TOO_MANY : "";
@@ -6150,7 +6150,7 @@ var Outbox = class extends Store {
     this.keep();
   }
   /** Uploads the images and then sends the message. Until that, it was certainly not sent. */
-  async deliver(key2, text10, images2) {
+  async deliver(key2, text11, images2) {
     const tokens = [];
     const named = [];
     for (const image4 of images2) {
@@ -6167,11 +6167,11 @@ var Outbox = class extends Store {
       }
     }
     this.change(key2, { phase: "sending", images: named });
-    return post(requestOf(this.project, text10, tokens));
+    return post(requestOf(this.project, text11, tokens));
   }
   keep() {
-    const { text: text10, images: images2, told } = this;
-    if (text10 || images2.length > 0 || told.length > 0) keepDraft(this.place, { text: text10, images: images2, told });
+    const { text: text11, images: images2, told } = this;
+    if (text11 || images2.length > 0 || told.length > 0) keepDraft(this.place, { text: text11, images: images2, told });
     else removeDraft(this.place);
     this.changed();
   }
@@ -6334,7 +6334,7 @@ var remove = "attach_remove";
 var isTouch = () => matchMedia("(pointer: coarse)").matches;
 var keepFocus = (event) => event.preventDefault();
 function AttachButton({ onAdd }) {
-  const button4 = _2(null);
+  const button5 = _2(null);
   const menu2 = _2(null);
   const photos = _2(null);
   const camera = _2(null);
@@ -6355,7 +6355,7 @@ function AttachButton({ onAdd }) {
   const open6 = () => {
     const element = menu2.current;
     if (!isTouch() || !element.togglePopover) return choose(photos.current);
-    const { left: left3, top: top4 } = button4.current.getBoundingClientRect();
+    const { left: left3, top: top4 } = button5.current.getBoundingClientRect();
     element.style.left = `${left3}px`;
     element.style.bottom = `${innerHeight - top4 + 8}px`;
     element.togglePopover();
@@ -6370,7 +6370,7 @@ function AttachButton({ onAdd }) {
     /* @__PURE__ */ a3(
       "button",
       {
-        ref: button4,
+        ref: button5,
         class: add2,
         type: "button",
         "aria-label": name6,
@@ -6469,9 +6469,9 @@ var gone = "write_gone";
 
 // src/write.tsx
 function Write({ project: project2, outbox, field, page: page11, isCurrent, onSend }) {
-  const { text: text10, images: images2, isReady } = outbox;
-  const isEmpty2 = !text10.trim() && images2.length === 0;
-  const isLong = isTooLong(project2.id, text10);
+  const { text: text11, images: images2, isReady } = outbox;
+  const isEmpty2 = !text11.trim() && images2.length === 0;
+  const isLong = isTooLong(project2.id, text11);
   const problem7 = isLong ? "This is too long to send at once. Send it in parts." : outbox.problem;
   const canSend = isCurrent && !isEmpty2 && !isLong && isReady;
   const add3 = (files2) => outbox.add(files2);
@@ -6493,10 +6493,10 @@ function Write({ project: project2, outbox, field, page: page11, isCurrent, onSe
           {
             field,
             look: planner,
-            value: text10,
+            value: text11,
             placeholder: "Write to the planner",
             label: "Write to the planner",
-            onChange: (text11) => outbox.write(text11),
+            onChange: (text12) => outbox.write(text12),
             onKeyDown: (event) => {
               if (event.key !== "Enter" || !(event.ctrlKey || event.metaKey) || event.isComposing) return;
               event.preventDefault();
@@ -6880,16 +6880,16 @@ function File({ file: file2, index, isOpenAtFirst, comments, prefix, marked }) {
   const { name: name6, added: added3, removed: removed3, lines: lines2 } = file2;
   const [isOpen, setOpen] = useKeptState(`file ${prefix}`, () => isOpenAtFirst);
   const place7 = _2(null);
-  const button4 = _2(null);
+  const button5 = _2(null);
   d2(() => {
-    if (isOpen || !place7.current || !button4.current) return;
+    if (isOpen || !place7.current || !button5.current) return;
     const isAbove = place7.current.dataset.wasAbove === "true";
     delete place7.current.dataset.wasAbove;
     if (isAbove) place7.current.scrollIntoView({ block: "start" });
   }, [isOpen]);
   const toggle = () => {
     const element = place7.current;
-    const isAbove = element.getBoundingClientRect().top < button4.current.getBoundingClientRect().top - 1;
+    const isAbove = element.getBoundingClientRect().top < button5.current.getBoundingClientRect().top - 1;
     element.dataset.wasAbove = `${isAbove}`;
     setOpen(!isOpen);
   };
@@ -6903,7 +6903,7 @@ function File({ file: file2, index, isOpenAtFirst, comments, prefix, marked }) {
   const at4 = marked?.startsWith(prefix) ? marked.slice(prefix.length) : void 0;
   return /* @__PURE__ */ a3("section", { ref: place7, class: file, "data-file": index, children: [
     /* @__PURE__ */ a3("div", { class: head2, "data-marked": isOpen && at4 === "null" ? "" : void 0, children: [
-      /* @__PURE__ */ a3("h3", { children: /* @__PURE__ */ a3("button", { ref: button4, class: button2, type: "button", "aria-expanded": isOpen, onClick: toggle, children: [
+      /* @__PURE__ */ a3("h3", { children: /* @__PURE__ */ a3("button", { ref: button5, class: button2, type: "button", "aria-expanded": isOpen, onClick: toggle, children: [
         /* @__PURE__ */ a3("span", { class: name5, children: [
           /* @__PURE__ */ a3("span", { class: directory, children: name6.slice(0, start) }),
           name6.slice(start),
@@ -6993,23 +6993,23 @@ var DEEPEST = 12;
 var GROUPS = [void 0, keyword, literal, remark, type, called];
 var CHANGED2 = 10;
 var classOf = (look) => look < CHANGED2 ? GROUPS[look] : [changed2, GROUPS[look - CHANGED2]].filter(Boolean).join(" ");
-function drawCode(text10, looks) {
+function drawCode(text11, looks) {
   const pieces = [];
   let start = 0;
   for (let index = 0; index < looks.length; index += 2) {
     const end2 = start + looks[index];
-    const piece = text10.slice(start, end2);
+    const piece = text11.slice(start, end2);
     const look = classOf(looks[index + 1]);
     pieces.push(look ? /* @__PURE__ */ a3("span", { class: look, children: piece }) : piece);
     start = end2;
   }
-  pieces.push(text10.slice(start));
+  pieces.push(text11.slice(start));
   return pieces;
 }
-function drawLine({ kind: kind3, number: number4, text: text10, looks }, key2, isFirst2, isMarked) {
-  if (kind3 === "note") return /* @__PURE__ */ a3("p", { class: `can-select ${note3}`, children: text10 }, key2);
+function drawLine({ kind: kind3, number: number4, text: text11, looks }, key2, isFirst2, isMarked) {
+  if (kind3 === "note") return /* @__PURE__ */ a3("p", { class: `can-select ${note3}`, children: text11 }, key2);
   if (kind3 === "hunk") {
-    const [, from, around = ""] = /^@@ -(\d+)\S* \S+ @@ ?(.*)$/.exec(text10) ?? [];
+    const [, from, around = ""] = /^@@ -(\d+)\S* \S+ @@ ?(.*)$/.exec(text11) ?? [];
     if (Number(from) <= 1 && !around) return null;
     return /* @__PURE__ */ a3("p", { class: hunk, children: [
       "⋯ ",
@@ -7017,7 +7017,7 @@ function drawLine({ kind: kind3, number: number4, text: text10, looks }, key2, i
     ] }, key2);
   }
   const [sign3, look] = LOOKS3[kind3];
-  const space = /^[ \t]*/.exec(text10)[0];
+  const space = /^[ \t]*/.exec(text11)[0];
   const indent = Math.min(DEEPEST, space.length + space.split("	").length - 1);
   return /* @__PURE__ */ a3(
     "div",
@@ -7030,7 +7030,7 @@ function drawLine({ kind: kind3, number: number4, text: text10, looks }, key2, i
       children: [
         /* @__PURE__ */ a3("span", { class: at3, children: number4 }),
         /* @__PURE__ */ a3("span", { class: sign2, children: sign3 }),
-        /* @__PURE__ */ a3("span", { class: `can-select ${code4}`, style: indent > 0 ? { "--indent": indent } : void 0, children: looks ? drawCode(text10, looks) : text10 })
+        /* @__PURE__ */ a3("span", { class: `can-select ${code4}`, style: indent > 0 ? { "--indent": indent } : void 0, children: looks ? drawCode(text11, looks) : text11 })
       ]
     },
     key2
@@ -7110,7 +7110,7 @@ function sizeOf2({ state: state7, changes }) {
   return changes.files.length === 0 ? "nothing" : countOf(changes.files.length);
 }
 function Choice({ isNew, files: files2, since, onChoose }) {
-  const button4 = (name6, size2, isButtonNew) => /* @__PURE__ */ a3(
+  const button5 = (name6, size2, isButtonNew) => /* @__PURE__ */ a3(
     "button",
     {
       class: button3,
@@ -7125,8 +7125,8 @@ function Choice({ isNew, files: files2, since, onChoose }) {
     }
   );
   return /* @__PURE__ */ a3("div", { class: choice, role: "group", "aria-label": "Which changes to show", children: [
-    button4(ALL, countOf(files2), false),
-    button4(NEW2, sizeOf2(since), true)
+    button5(ALL, countOf(files2), false),
+    button5(NEW2, sizeOf2(since), true)
   ] });
 }
 function NewPart({ since, onRetry, children }) {
@@ -7316,8 +7316,8 @@ ${one.text}`),
     if (isOver || isSending || marked === keyOf2(place7)) return;
     if (writing) write3({ placed: comments2 });
     const { commit, isNew: isNew2, file: file2, line: line6, name: name6, number: number4, isRemoved } = place7;
-    const text10 = left3[keyOf2(place7)] ?? find(comments2, place7)?.text ?? "";
-    setWriting({ commit, isNew: isNew2, file: file2, line: line6, name: name6, number: number4, isRemoved, text: text10 });
+    const text11 = left3[keyOf2(place7)] ?? find(comments2, place7)?.text ?? "";
+    setWriting({ commit, isNew: isNew2, file: file2, line: line6, name: name6, number: number4, isRemoved, text: text11 });
   };
   const what2 = { type: "review", id: work };
   const forget2 = () => removeDraft(route);
@@ -7412,7 +7412,7 @@ ${one.text}`),
               label: `Your comment on ${place7}${isEarlier ? " in the version before" : ""}`,
               value: written.text,
               isFixed: false,
-              onChange: (text10) => writePlaced({ ...written, text: text10 })
+              onChange: (text11) => writePlaced({ ...written, text: text11 })
             },
             `place ${marked}`
           ),
@@ -7565,7 +7565,7 @@ function Summary({ about: { why: why2, summary: summary2, results, told } }) {
     ] }),
     told.length > 0 && /* @__PURE__ */ a3("section", { class: part6, children: [
       /* @__PURE__ */ a3("h2", { children: "Messages that the worker has read" }),
-      told.map(({ who, text: text10 }, index) => /* @__PURE__ */ a3(Fold, { title: who, blocks: text10 }, index))
+      told.map(({ who, text: text11 }, index) => /* @__PURE__ */ a3(Fold, { title: who, blocks: text11 }, index))
     ] })
   ] });
 }
@@ -7715,7 +7715,7 @@ function ImageViewer({ frame: { isOpen, onLeave, onGone }, project: project2, im
     const { offsetWidth, offsetHeight } = surface3.current;
     camera.glide(kept(zoomed({ x: offsetWidth / 2, y: offsetHeight / 2 }, factor)));
   };
-  const text10 = hasFailed ? `${found?.name ?? "The image"} could not be loaded.` : url ? "" : messages && !found && isCurrent ? "This image is not in the conversation any more." : "Loading the image";
+  const text11 = hasFailed ? `${found?.name ?? "The image"} could not be loaded.` : url ? "" : messages && !found && isCurrent ? "This image is not in the conversation any more." : "Loading the image";
   return /* @__PURE__ */ a3(
     Above,
     {
@@ -7723,8 +7723,8 @@ function ImageViewer({ frame: { isOpen, onLeave, onGone }, project: project2, im
       name: found ? `Image: ${found.name}` : "Image",
       children: /* @__PURE__ */ a3("div", { class: page8, children: [
         /* @__PURE__ */ a3("div", { ref: surface3, class: surface2, children: url && /* @__PURE__ */ a3("img", { ref: element, class: image3, src: url, alt: found?.name ?? "", onLoad: fit2, onError: onBroken }) }),
-        text10 && /* @__PURE__ */ a3("div", { class: text9, role: "status", children: [
-          /* @__PURE__ */ a3("p", { children: text10 }),
+        text11 && /* @__PURE__ */ a3("div", { class: text9, role: "status", children: [
+          /* @__PURE__ */ a3("p", { children: text11 }),
           hasFailed && /* @__PURE__ */ a3("button", { class: key, type: "button", onClick: onRetry, children: "Try again" })
         ] }),
         /* @__PURE__ */ a3("button", { class: close2, type: "button", "aria-label": "Close", title: "Close", onClick: onLeave, children: /* @__PURE__ */ a3(CrossIcon, {}) })
@@ -7877,6 +7877,260 @@ function Content({ project: project2, heard, isCurrent, onShow }) {
   return /* @__PURE__ */ a3(PlanMap, { project: project2.id, ...{ agents, sections, isCurrent, onShow } });
 }
 
+// src/notifications.module.css
+var box4 = "notifications_box";
+var switch3 = "notifications_switch";
+var track2 = "notifications_track";
+var knob = "notifications_knob";
+var text10 = "notifications_text";
+var test = "notifications_test";
+var button4 = "notifications_button";
+
+// src/push.ts
+var WANTED = "notifications";
+var PATIENCE3 = 15e3;
+var SUBSCRIBING = 3e4;
+var STARTING = 1e4;
+var LOOK_AGAIN = 3e3;
+var NO_ANSWER5 = "The server did not answer. Try again.";
+var NOT_REACHED = 'Your browser could not reach its push service. In Brave, turn on "Use Google services for push messaging" under Settings, Privacy and security. Then close Brave completely and open it again.';
+var NO_WORKER = "The page is not ready for this yet. Close it, open it again, and try once more.";
+var DENIED = "Notifications are blocked for this page. Allow them in the site settings of your browser, then turn this on again.";
+var NOT_ALLOWED = "Your browser did not get the permission. Turn it on again and choose Allow.";
+var Problem = class extends Error {
+};
+function impossible() {
+  if (isLocal) return "Not available at localhost. Open the page through Tailscale.";
+  if ("serviceWorker" in navigator && "PushManager" in window && "Notification" in window) return;
+  const isApple = /iPhone|iPad/.test(navigator.userAgent) || /Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1;
+  const isInstalled = matchMedia("(display-mode: standalone)").matches;
+  return isApple && !isInstalled ? "Add this page to your home screen first, and open it from there." : "This browser cannot receive notifications.";
+}
+async function ask2(asked) {
+  let answer2;
+  try {
+    const init = { body: JSON.stringify(asked), signal: AbortSignal.timeout(PATIENCE3) };
+    answer2 = await (await request("/api/notifications", init)).json();
+  } catch {
+    throw new Problem(NO_ANSWER5);
+  }
+  if (answer2.type === "notifications") return answer2.state;
+  throw new Problem(problemIn(answer2)?.[1] ?? NO_ANSWER5);
+}
+function within(time, promise, problem7) {
+  let timer3;
+  const late = new Promise((_3, reject2) => {
+    timer3 = setTimeout(() => reject2(new Problem(problem7)), time);
+  });
+  return Promise.race([promise, late]).finally(() => clearTimeout(timer3));
+}
+var encode2 = (bytes) => btoa(String.fromCharCode(...new Uint8Array(bytes ?? new ArrayBuffer(0)))).replaceAll("+", "-").replaceAll("/", "_").replaceAll("=", "");
+async function manager() {
+  return (await within(STARTING, navigator.serviceWorker.ready, NO_WORKER)).pushManager;
+}
+async function unsubscribe() {
+  const registration = await navigator.serviceWorker.getRegistration();
+  await (await registration?.pushManager.getSubscription())?.unsubscribe();
+}
+async function subscribe(server) {
+  const push2 = await manager();
+  let own3 = await push2.getSubscription();
+  const isOurs = own3 && encode2(own3.options.applicationServerKey) === server.key;
+  if (own3 && isOurs && own3.endpoint === server.endpoint) return server;
+  if (own3 && (!isOurs || server.endpoint === null)) {
+    await own3.unsubscribe();
+    own3 = null;
+  }
+  if (!own3) {
+    const options2 = { userVisibleOnly: true, applicationServerKey: server.key };
+    const subscribing = push2.subscribe(options2).catch((error) => {
+      console.warn("The browser could not subscribe:", error);
+      const isDenied = error instanceof DOMException && error.name === "NotAllowedError";
+      throw new Problem(isDenied ? DENIED : NOT_REACHED);
+    });
+    own3 = await within(SUBSCRIBING, subscribing, NOT_REACHED);
+  }
+  const subscription = {
+    endpoint: own3.endpoint,
+    public_key: encode2(own3.getKey("p256dh")),
+    secret: encode2(own3.getKey("auth"))
+  };
+  return ask2({ type: "turn_on", subscription });
+}
+var Push = class extends Store {
+  impossible = impossible();
+  /** Nothing until the server has answered. */
+  server;
+  problem = "";
+  /** A check must not take it away before the user has read it. */
+  isFromTap = false;
+  /** What happens now because of a tap. */
+  doing;
+  /** One after the other, because each changes the same subscription. */
+  last = Promise.resolve();
+  timer;
+  get isWanted() {
+    return localStorage.getItem(WANTED) !== null;
+  }
+  /** What is true, and not only what the user wants. */
+  get isOn() {
+    return this.isWanted && Notification.permission === "granted" && !!this.server?.endpoint;
+  }
+  /** What the user has to allow first. */
+  get refusal() {
+    if (Notification.permission === "denied") return DENIED;
+    return this.isWanted && Notification.permission === "default" ? NOT_ALLOWED : void 0;
+  }
+  /** Compares everything, and repairs what is different. Never asks the user. */
+  check() {
+    if (this.impossible || !isPaired()) return;
+    void this.next(async () => {
+      let server = await ask2({ type: "read" });
+      this.server = server;
+      if (server.test.type === "ended") localStorage.removeItem(WANTED);
+      if (this.isWanted && Notification.permission === "granted") {
+        server = await subscribe(server);
+      } else {
+        await unsubscribe();
+        if (server.endpoint !== null) server = await ask2({ type: "turn_off" });
+      }
+      this.show(server);
+    });
+  }
+  /** Call it directly in the tap, or the browser does not ask. */
+  turnOn() {
+    if (this.doing) return;
+    const asking = Notification.requestPermission();
+    void this.next(async () => {
+      const permission = await asking;
+      if (permission !== "granted") throw new Problem(permission === "denied" ? DENIED : NOT_ALLOWED);
+      const server = await subscribe(await ask2({ type: "read" }));
+      localStorage.setItem(WANTED, "on");
+      this.show(server);
+      this.show(await ask2({ type: "test" }));
+    }, "on");
+  }
+  turnOff() {
+    if (this.doing) return;
+    localStorage.removeItem(WANTED);
+    void this.next(async () => {
+      await unsubscribe();
+      this.show(await ask2({ type: "turn_off" }));
+    }, "off");
+  }
+  testLater() {
+    if (this.doing) return;
+    void this.next(async () => this.show(await ask2({ type: "test_later" })), "test");
+  }
+  /** The device is not connected any more. */
+  forget() {
+    localStorage.removeItem(WANTED);
+    this.server = void 0;
+    if (!this.impossible) void this.next(unsubscribe);
+  }
+  show(server) {
+    this.server = server;
+    clearTimeout(this.timer);
+    if (server.test.type === "ended") localStorage.removeItem(WANTED);
+    if (server.test.type === "waiting") this.timer = setTimeout(() => this.check(), LOOK_AGAIN);
+    this.changed();
+  }
+  next(step2, doing) {
+    if (doing) this.doing = doing;
+    this.changed();
+    const run = async () => {
+      const release4 = hold();
+      try {
+        await step2();
+        if (doing || !this.isFromTap) this.problem = "";
+      } catch (error) {
+        console.warn("Notifications:", error);
+        this.problem = error instanceof Problem ? error.message : NOT_REACHED;
+        this.isFromTap = doing !== void 0;
+      } finally {
+        if (doing) this.doing = void 0;
+        release4();
+        this.changed();
+      }
+    };
+    return this.last = this.last.then(run);
+  }
+};
+var push = new Push();
+function watchPermission() {
+  if (push.impossible) return;
+  document.addEventListener("visibilitychange", () => {
+    if (document.visibilityState === "visible") push.check();
+  });
+  navigator.permissions?.query({ name: "notifications" }).then((permission) => permission.addEventListener("change", () => push.check())).catch(() => void 0);
+}
+
+// src/notifications.tsx
+function NotificationSwitch({ isConnected }) {
+  useStore(push);
+  y2(() => {
+    if (isConnected) push.check();
+  }, [isConnected]);
+  const { impossible: impossible2, server, doing, problem: problem7 } = push;
+  const isOn = !impossible2 && push.isOn;
+  const isWaiting = server?.test.type === "waiting";
+  const [color, text11] = words();
+  return /* @__PURE__ */ a3("section", { class: box4, "aria-label": "Notifications", children: [
+    /* @__PURE__ */ a3(
+      "button",
+      {
+        class: switch3,
+        type: "button",
+        role: "switch",
+        "aria-checked": isOn,
+        disabled: !!impossible2 || !!doing || !isConnected,
+        onClick: () => isOn ? push.turnOff() : push.turnOn(),
+        children: [
+          /* @__PURE__ */ a3("span", { children: "Notifications" }),
+          /* @__PURE__ */ a3("span", { class: track2, "aria-hidden": "true", children: /* @__PURE__ */ a3("span", { class: knob }) })
+        ]
+      }
+    ),
+    /* @__PURE__ */ a3("p", { class: `can-select ${text10} ${color}`, role: "status", children: text11 }),
+    isOn && doing !== "off" && /* @__PURE__ */ a3("div", { class: test, children: [
+      /* @__PURE__ */ a3(
+        "button",
+        {
+          class: `${key} ${button4}`,
+          type: "button",
+          disabled: !!doing || isWaiting || !isConnected,
+          onClick: () => push.testLater(),
+          children: "Send a test in 10 seconds"
+        }
+      ),
+      /* @__PURE__ */ a3("p", { class: COLORS.quiet, children: "Lock your phone after you tap." })
+    ] })
+  ] });
+  function words() {
+    if (impossible2) return [COLORS.quiet, impossible2];
+    if (doing === "on") return [COLORS.quiet, "Turning on..."];
+    if (doing === "off") return [COLORS.quiet, "Turning off..."];
+    if (problem7) return [COLORS.bad, problem7];
+    if (push.refusal) return [COLORS.bad, push.refusal];
+    if (!server) return [COLORS.quiet, "The page asks the server whether they are on."];
+    switch (server.test.type) {
+      case "ended":
+        return [COLORS.bad, "The subscription has ended. Turn it on again."];
+      case "failed":
+        return [COLORS.bad, server.test.message];
+      case "waiting":
+        return [COLORS.quiet, "The test is sent in a few seconds. Lock your phone now."];
+      case "accepted":
+        return [
+          COLORS.quiet,
+          "The push service accepted the test. If nothing arrives, look at the notification settings of your phone and browser."
+        ];
+      default:
+        return [COLORS.quiet, isOn ? "On for this device." : "Get a notification on this device. For now, only tests."];
+    }
+  }
+}
+
 // src/projects.module.css
 var page9 = "projects_page";
 var title10 = "projects_title";
@@ -7901,12 +8155,12 @@ function Projects({ isShown, onList, onNotPaired }) {
   useCovered({ page: page11, list: page11, title: title11 });
   useKeptScroll(page11, "projects");
   const now2 = status(connection, heard);
-  const [kind3, text10] = now2;
+  const [kind3, text11] = now2;
   return /* @__PURE__ */ a3("main", { ref: page11, class: page9, children: [
     /* @__PURE__ */ a3("header", { ref: title11, class: title10, children: [
       /* @__PURE__ */ a3("div", { class: line5, children: [
         /* @__PURE__ */ a3("h1", { children: "Projects" }),
-        kind3 === "quiet" && /* @__PURE__ */ a3("p", { class: COLORS.quiet, children: text10 })
+        kind3 === "quiet" && /* @__PURE__ */ a3("p", { class: COLORS.quiet, children: text11 })
       ] }),
       /* @__PURE__ */ a3(Notice, { status: now2 })
     ] }),
@@ -7915,7 +8169,8 @@ function Projects({ isShown, onList, onNotPaired }) {
       /* @__PURE__ */ a3(CardShape, {})
     ] }),
     projects?.length === 0 && /* @__PURE__ */ a3("p", { class: empty3, children: "No projects yet. Open one with Choreographer on your computer." }),
-    projects && projects.length > 0 && /* @__PURE__ */ a3("ul", { class: `${list5} ${kind3 === "good" ? "" : old}`, children: projects.map((project2) => /* @__PURE__ */ a3(ProjectItem, { project: project2 }, project2.id)) })
+    projects && projects.length > 0 && /* @__PURE__ */ a3("ul", { class: `${list5} ${kind3 === "good" ? "" : old}`, children: projects.map((project2) => /* @__PURE__ */ a3(ProjectItem, { project: project2 }, project2.id)) }),
+    /* @__PURE__ */ a3(NotificationSwitch, { isConnected: connection === "connected" })
   ] });
 }
 function ProjectItem({ project: project2 }) {
@@ -7970,12 +8225,12 @@ var trying = "unreached_trying";
 
 // src/unreached.tsx
 var WAIT = 5e3;
-var PATIENCE3 = 5e3;
+var PATIENCE4 = 5e3;
 async function isReached() {
   try {
     const response = await fetch("/manifest.webmanifest", {
       cache: "no-store",
-      signal: AbortSignal.timeout(PATIENCE3)
+      signal: AbortSignal.timeout(PATIENCE4)
     });
     return ![502, 504].includes(response.status);
   } catch {
@@ -8031,7 +8286,9 @@ var placeOf2 = ({ project: project2, isPlanner }) => project2 === void 0 ? 0 : i
 function App() {
   const [paired, setPaired] = s2(isPaired);
   y2(() => {
-    if (!paired) forgetAll();
+    if (paired) return push.check();
+    forgetAll();
+    push.forget();
   }, [paired]);
   const route = useRoute();
   const [last, setLast] = s2(() => route.project ?? (paired ? lastOpened() : void 0));
@@ -8096,4 +8353,5 @@ J(isCopy ? /* @__PURE__ */ a3(Unreached, {}) : /* @__PURE__ */ a3(App, {}), docu
 if (!isCopy) {
   watchUser();
   startWorker();
+  watchPermission();
 }

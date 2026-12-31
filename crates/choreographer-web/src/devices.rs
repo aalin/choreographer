@@ -30,7 +30,12 @@ impl Remembered {
     }
 
     pub fn allows(&self, secret: &str) -> bool {
-        self.devices.contains(&hash(secret))
+        self.has(&hash(secret))
+    }
+
+    /// Whether there is a device with this [`hash`].
+    pub fn has(&self, device: &str) -> bool {
+        self.devices.iter().any(|known| known == device)
     }
 
     pub fn forget_devices(&mut self) {
@@ -135,7 +140,8 @@ pub fn random<const N: usize>() -> io::Result<[u8; N]> {
     Ok(bytes)
 }
 
-fn hash(secret: &str) -> String {
+/// The name of a device in our files.
+pub fn hash(secret: &str) -> String {
     hex(&Sha256::digest(secret))
 }
 

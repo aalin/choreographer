@@ -44,7 +44,7 @@
   display: grid;
   gap: 0.75rem;
   margin-top: auto;
-  padding: 0 0.75rem calc(var(--safe-bottom) + 0.75rem);
+  padding: 0 0.75rem 0.75rem;
 }
 
 .project {
@@ -73,5 +73,5 @@
 
 .empty {
   margin-top: auto;
-  padding: 1.25rem 1.25rem calc(var(--safe-bottom) + 2rem);
+  padding: 1.25rem 1.25rem 2rem;
 }

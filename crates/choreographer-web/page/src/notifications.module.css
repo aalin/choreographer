@@ -1,0 +1,76 @@
+.box {
+  margin: 0 0.75rem calc(var(--safe-bottom) + 0.75rem);
+  padding: 0.35rem 1.1rem 1rem;
+  border-radius: 22px;
+  background: var(--sheet);
+  box-shadow: var(--shadow-low);
+}
+
+.switch {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  width: 100%;
+  min-height: 48px;
+  color: var(--text);
+  font: 700 1.125rem/1.1 var(--din);
+  text-align: left;
+}
+
+.switch:disabled {
+  color: var(--quiet);
+}
+
+/* The border keeps it visible, whatever the colors of the theme are. */
+.track {
+  flex: none;
+  width: 52px;
+  height: 30px;
+  padding: 3px;
+  border: 2px solid var(--quiet);
+  border-radius: 15px;
+}
+
+.knob {
+  display: block;
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  background: var(--quiet);
+  transition: transform 160ms var(--ease);
+}
+
+.switch[aria-checked="true"] .track {
+  border-color: var(--go);
+  background: var(--go);
+}
+
+.switch[aria-checked="true"] .knob {
+  background: var(--on-go);
+  transform: translateX(22px);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .knob {
+    transition: none;
+  }
+}
+
+.text,
+.test p {
+  font-size: 0.9375rem;
+}
+
+.test {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem 0.9rem;
+  margin-top: 0.75rem;
+}
+
+.button {
+  min-height: 44px;
+  font-size: 1rem;
+}

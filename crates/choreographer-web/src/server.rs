@@ -2,11 +2,12 @@
 
 use crate::daemon;
 use crate::details;
-use crate::devices::{Attempt, Memory, Pairing, hex};
+use crate::devices::{Attempt, Memory, Pairing, hash, hex};
 use crate::guard::{Guard, Origin};
 use crate::images::{self, Uploads};
-use crate::messages::{FromPage, Live, Pair, Paired, ReadImage, Theme, ToPage};
+use crate::messages::{AskNotifications, FromPage, Live, Pair, Paired, ReadImage, Theme, ToPage};
 use crate::open::{Now, OpenProject, OpenProjects};
+use crate::push::Push;
 use crate::review;
 use crate::theme::{OwnThemes, Settings};
 use choreographer_client::images::Draft;
@@ -141,6 +142,7 @@ pub struct Site {
     /// The color themes that the user has defined.
     pub themes: Mutex<OwnThemes>,
     pub uploads: Uploads,
+    pub push: Arc<Push>,
     /// Tells the user in the terminal what happens because of the page.
     pub tell: fn(&str),
 }
@@ -236,6 +238,10 @@ impl Site {
                 Some(message) => respond_json(request, &self.carry_out(&message)),
                 None => refuse(request, 400),
             },
+            "/api/notifications" => match read::<AskNotifications>(&mut request) {
+                Some(asked) => respond_json(request, &self.notifications(&hash(secret), &asked)),
+                None => refuse(request, 400),
+            },
             "/api/live" => match read::<Live>(&mut request) {
                 Some(Live { project: None }) => self.live_list(request, secret),
                 Some(Live { project: Some(id) }) => match self.open.get(id) {
@@ -265,6 +271,29 @@ impl Site {
     fn image(&self, wanted: &ReadImage) -> Option<(&'static str, Vec<u8>)> {
         let file = self.open.get(wanted.project)?.image(wanted.image)?;
         images::stored(&self.paths, wanted.project, &file).ok()
+    }
+
+    /// Apart from [`Self::carry_out`], because this is about the device and needs no daemon.
+    fn notifications(&self, device: &str, asked: &AskNotifications) -> ToPage {
+        let done = match asked {
+            AskNotifications::Read {} => Ok(()),
+            AskNotifications::TurnOn { subscription } => self.push.turn_on(device, subscription),
+            AskNotifications::TurnOff {} => self.push.turn_off(device),
+            AskNotifications::Test {} => {
+                self.push.test(device);
+                Ok(())
+            }
+            AskNotifications::TestLater {} => {
+                self.push.test_later(device);
+                Ok(())
+            }
+        };
+        match done.and_then(|()| self.push.state(device)) {
+            Ok(state) => ToPage::Notifications { state },
+            Err(error) => ToPage::Failed {
+                message: error.to_string(),
+            },
+        }
     }
 
     fn is_allowed(&self, secret: &str) -> bool {

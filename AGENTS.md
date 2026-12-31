@@ -38,7 +38,7 @@ All are in `crates/`.
 ### Web page (`crates/choreographer-web`)
 
 - **Page:** `page/src/app.tsx`, connection: `live.ts`, updates: `latest.ts`. Touch: `finger.ts`, `motion.ts`. Tests: `page/tests`. Styles: `<component>.module.css`, `base.css`. Theme: `theme.rs`, `theme.ts`. Fields: `text-field.tsx`. Icons: `icons.tsx`. After changes (also Rust types): `bin/build-web`. Never edit `page/dist`, `types.ts`. Offline: `page/worker/`, `unreached.tsx`. App icons: `bin/build-icons`.
-- **Project:** `overview.rs`, `review.rs`. **Task:** `details.rs`, `.tsx`. **Graph:** `graph.rs`, `.tsx`, `view.ts`, `camera.ts`, `pinch.ts`. **Board:** `board.rs`, `.tsx`, `gliding.tsx`. **Both:** `above.tsx`, `views.tsx`, `shown.ts`. **Conversation:** `chat.rs`, `planner.tsx`, `outbox.ts`. **Images:** `images.rs`, `attach.tsx`, `unsent.ts`, `shrink.ts`, `pictures.ts`, `viewer.tsx`. **Requests:** `FromPage` in `messages.rs`, then `server.rs`. **Protection:** `guard.rs`, `devices.rs`. **`--tailscale`:** `tailscale.rs`.
+- **Project:** `overview.rs`, `review.rs`. **Task:** `details.rs`, `.tsx`. **Graph:** `graph.rs`, `.tsx`, `view.ts`, `camera.ts`, `pinch.ts`. **Board:** `board.rs`, `.tsx`, `gliding.tsx`. **Both:** `above.tsx`, `views.tsx`, `shown.ts`. **Conversation:** `chat.rs`, `planner.tsx`, `outbox.ts`. **Images:** `images.rs`, `attach.tsx`, `unsent.ts`, `shrink.ts`, `pictures.ts`, `viewer.tsx`. **Requests:** `FromPage` in `messages.rs`, then `server.rs`. **Protection:** `guard.rs`, `devices.rs`. **Notifications:** `push.rs`, `push.ts`, `notifications.tsx`. **`--tailscale`:** `tailscale.rs`.
 
 ### Between client and daemon
 
@@ -57,7 +57,7 @@ A new kind of change to the plan is an `Edit` in the core's `graph.rs`, which al
 ### Daemon (`crates/choreographer-daemon/src`)
 
 - **What agents are told:** `WORKER`, `PLANNER`, `REVIEWER` and `COMPARER` in `agent.rs`. Messages of single runs: `prompt` and `review_prompt` in `runs.rs`, `prepare_turn` in `planner.rs`.
-- **How agents are started and their output is read:** `agent/claude.rs` and `agent/codex.rs`, with what they share in `agent.rs`. `supervise.rs` watches a run, with limits and stopping. `process.rs` finds and ends its processes, and `peer.rs` refuses commands that they send.
+- **How agents are started and their output is read:** `agent/claude.rs` and `agent/codex.rs`, shared parts in `agent.rs`. `supervise.rs` watches and stops a run. `process.rs` finds and ends its processes, and `peer.rs` refuses commands that they send.
 - **Runs:** `runs.rs` works, checks, reviews and merges. `start_next` and `start_merge` in `server.rs` start them. The core's `assignment.rs` decides what follows (`after_run`, `after_review`, `after_merge`), and its `scheduler.rs` what starts next. `reuse.rs` picks earlier sessions. `since.rs`: what is new since a review.
 - **Groups of tasks** (one worker, one assignment): `Group` and `Graph::together` in the core's `graph.rs`. `assign`, `set_results` and `reopen_undone` in `store/plan.rs`.
 - **Messages to workers:** `steer.rs`.

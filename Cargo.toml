@@ -25,6 +25,8 @@ choreographer-syntax = { path = "crates/choreographer-syntax" }
 choreographer-tui = { path = "crates/choreographer-tui" }
 choreographer-web = { path = "crates/choreographer-web" }
 clap = { version = "4", features = ["derive"] }
+# Addresses and keys of notifications.
+base64 = "0.22"
 # Only decodes and scales the four formats that can be attached.
 image = { version = "0.25", default-features = false, features = ["gif", "jpeg", "png", "webp"] }
 # Compresses the picture of the graph for the terminal. `png` brings it anyway.
@@ -39,7 +41,11 @@ pulldown-cmark = { version = "0.13", default-features = false }
 qrcode = { version = "0.15", default-features = false }
 ratatui = "0.30"
 ratatui-textarea = "0.9.5"
+# Encrypts and signs notifications, and `rustls` uses the same.
+ring = "0.17"
 rusqlite = { version = "0.37", features = ["bundled"] }
+# Only to choose `ring`. Otherwise `ureq` brings `aws-lc-rs`, which is large and compiles much C.
+rustls = { version = "0.23", default-features = false, features = ["ring"] }
 rustix = { version = "1", features = ["fs", "process"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
@@ -72,6 +78,8 @@ ttf-parser = "0.25"
 # Its warnings are only about `serde(transparent)`, which changes nothing for IDs with one field.
 ts-rs = { version = "12", features = ["no-serde-warnings"] }
 unicode-segmentation = "1"
+# Sends notifications. Blocking, with the certificate authorities that come with it.
+ureq = { version = "3", default-features = false, features = ["rustls-no-provider", "rustls-webpki-roots"] }
 uuid = { version = "1", features = ["v4"] }
 
 [workspace.lints.rust]

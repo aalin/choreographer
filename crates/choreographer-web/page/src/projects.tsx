@@ -4,6 +4,7 @@ import { useKeptScroll } from "./kept";
 import { PageLink } from "./links";
 import { useLive } from "./live";
 import { Notice } from "./notice";
+import { NotificationSwitch } from "./notifications";
 import * as styles from "./projects.module.css";
 import { CardShape } from "./shapes";
 import * as states from "./states.module.css";
@@ -53,6 +54,7 @@ export function Projects({ isShown, onList, onNotPaired }: Props) {
           {projects.map((project) => <ProjectItem key={project.id} project={project} />)}
         </ul>
       )}
+      <NotificationSwitch isConnected={connection === "connected"} />
     </main>
   );
 }

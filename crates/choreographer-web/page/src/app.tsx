@@ -9,6 +9,7 @@ import { Pairing } from "./pairing";
 import { type Count, Place, Places } from "./places";
 import { ProjectPage } from "./project";
 import { cardOf, Projects } from "./projects";
+import { push, watchPermission } from "./push";
 import { type Route, useRoute, type ViewName } from "./route";
 import { colors } from "./theme";
 import { reactToTouches } from "./touched";
@@ -27,7 +28,9 @@ const placeOf = ({ project, isPlanner }: Route) => (project === undefined ? 0 : 
 function App() {
   const [paired, setPaired] = useState(isPaired);
   useEffect(() => {
-    if (!paired) forgetAll();
+    if (paired) return push.check();
+    forgetAll();
+    push.forget();
   }, [paired]);
   const route = useRoute();
   // The stops lead to the project that was opened last.
@@ -100,4 +103,5 @@ render(isCopy ? <Unreached /> : <App />, document.body);
 if (!isCopy) {
   watchUser();
   startWorker();
+  watchPermission();
 }

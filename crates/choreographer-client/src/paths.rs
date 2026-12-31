@@ -112,6 +112,11 @@ impl Paths {
         self.home.join("web.json")
     }
 
+    /// Which of these devices want notifications, and our key for sending them.
+    pub fn push(&self) -> PathBuf {
+        self.home.join("push.json")
+    }
+
     /// The color themes that the user has defined, next to the settings.
     pub fn themes(&self) -> PathBuf {
         self.config.with_file_name("themes.toml")

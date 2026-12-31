@@ -212,12 +212,30 @@ To open the page like an app, with its own icon and without the address bar, add
 
 If the app cannot reach your computer, it says what to check, and tries again by itself.
 
+### Notifications
+
+The page can send notifications to your phone, also while it is locked and the page is closed. For now, there is only a test. Turn on **Notifications** below the list of projects, and choose "Allow" when your browser asks. A first test follows at once. "Send a test in 10 seconds" leaves you time to lock the phone. Each device has its own switch.
+
+Your computer has to be awake, and `choreographer web --tailscale` has to run. The push service of your browser passes the notifications on, which is Google's for Chrome and Brave on Android. It cannot read them. It sees the internet address of your computer, when a notification is sent and about how long it is. Your browser probably also tells it the address of the page, with the name of your computer and your tailnet.
+
+If nothing arrives:
+
+- **Brave** needs "Use Google services for push messaging", which you find in its settings under "Privacy and security". The name of the place can differ on Android. Close Brave completely afterwards, and open it again.
+- **On an iPhone**, it only works in the app on the home screen.
+- Look at the settings of your phone: notifications of the browser or the app must be allowed, and "Do not disturb" must be off.
+- Open the page once. It repairs a subscription that your browser has changed.
+- "The push service accepted the test" only means that your computer has done its part.
+
+`choreographer web --forget-devices` also ends all notifications.
+
+### More about the page
+
 - On the same computer, open `http://localhost:7433`. It needs a code as well.
 - **Another port:** if Tailscale already serves something else on port 443, that stays as it is, and you choose another port for your phone, as in `choreographer web --tailscale --tailscale-port 8443`. It is then part of the address, and remembered. `--tailscale-port 443` goes back. `--port` is something else: the port on this computer, 7433 unless you change it.
 - **Another login or name:** `--tailscale-user you@example.com` and `--tailscale-host mac.tail1234.ts.net` win over what Tailscale says. You need the first if your computer has a tag in Tailscale instead of a user. Add a port to the name if it is not 443, as in `mac.tail1234.ts.net:8443`. Login and name are remembered in `~/.local/share/choreographer/web.json`.
 - **With two terminals:** without `--tailscale`, `choreographer web` uses the login and the name that it remembers, and you run `tailscale serve 7433` yourself in a second terminal. Then end both together: while `choreographer web` does not run, another program could take its port and imitate the page.
 - **If `choreographer web` was killed**, for example with `kill -9`, it cannot end `tailscale serve`, which goes on also when you close the terminal. Then another program could imitate the page, too. End it with `pkill -f '[Tt]ailscale serve.* 7433$'`, with your own port if you chose one with `--port`. Tailscale then removes the setting by itself.
-- `choreographer web --forget-devices` removes all devices at once, for example after you lost your phone.
+- `choreographer web --forget-devices` removes all devices and their notifications at once, for example after you lost your phone.
 - Safari may forget a device that has not opened the page for a week. Then enter a new code. This does not apply to the app on the home screen.
 - **A project that you open on the page stays open**, so new work starts, also while your phone is locked or the TUI is closed. It goes on until you pause the project or end `choreographer web`, which says in its terminal what it has opened. The list alone opens nothing.
 - A stopped project stays stopped until you tap "Start", or start it on your computer.

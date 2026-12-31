@@ -1,5 +1,5 @@
 // The connection to `worker/worker.ts`, which shows a copy of the page if the computer cannot be
-// reached.
+// reached, and notifications.
 
 const WORKER = "/worker.js";
 
@@ -14,11 +14,13 @@ type Policies = {
   ): { createScriptURL(address: string): string };
 };
 
-/** For the next time that the page is opened. */
+/** The page is open on the computer itself. */
+export const isLocal = /^(localhost|.*\.localhost|127\..*|\[::1\])$/.test(location.hostname);
+
+/** For the next time that the page is opened, and for notifications. */
 export function startWorker() {
   // Not on the computer itself: a worker stays in the browser, and would answer for other programs
   // that use the same port later.
-  const isLocal = /^(localhost|.*\.localhost|127\..*|\[::1\])$/.test(location.hostname);
   if (location.protocol !== "https:" || isLocal || !("serviceWorker" in navigator)) return;
   const { trustedTypes } = window as { trustedTypes?: Policies };
   const policy = trustedTypes?.createPolicy("worker", {

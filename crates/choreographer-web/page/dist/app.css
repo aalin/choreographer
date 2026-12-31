@@ -3514,6 +3514,73 @@ img.attach_image {
   outline-color: var(--on-dark);
 }
 
+/* src/notifications.module.css */
+.notifications_box {
+  margin: 0 0.75rem calc(var(--safe-bottom) + 0.75rem);
+  padding: 0.35rem 1.1rem 1rem;
+  border-radius: 22px;
+  background: var(--sheet);
+  box-shadow: var(--shadow-low);
+}
+.notifications_switch {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  width: 100%;
+  min-height: 48px;
+  color: var(--text);
+  font: 700 1.125rem/1.1 var(--din);
+  text-align: left;
+}
+.notifications_switch:disabled {
+  color: var(--quiet);
+}
+.notifications_track {
+  flex: none;
+  width: 52px;
+  height: 30px;
+  padding: 3px;
+  border: 2px solid var(--quiet);
+  border-radius: 15px;
+}
+.notifications_knob {
+  display: block;
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  background: var(--quiet);
+  transition: transform 160ms var(--ease);
+}
+.notifications_switch[aria-checked=true] .notifications_track {
+  border-color: var(--go);
+  background: var(--go);
+}
+.notifications_switch[aria-checked=true] .notifications_knob {
+  background: var(--on-go);
+  transform: translateX(22px);
+}
+@media (prefers-reduced-motion: reduce) {
+  .notifications_knob {
+    transition: none;
+  }
+}
+.notifications_text,
+.notifications_test p {
+  font-size: 0.9375rem;
+}
+.notifications_test {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem 0.9rem;
+  margin-top: 0.75rem;
+}
+.notifications_button {
+  min-height: 44px;
+  font-size: 1rem;
+}
+
 /* src/projects.module.css */
 .projects_page {
   display: flex;
@@ -3554,7 +3621,7 @@ img.attach_image {
   display: grid;
   gap: 0.75rem;
   margin-top: auto;
-  padding: 0 0.75rem calc(var(--safe-bottom) + 0.75rem);
+  padding: 0 0.75rem 0.75rem;
 }
 .projects_project {
   display: block;
@@ -3578,7 +3645,7 @@ img.attach_image {
 }
 .projects_empty {
   margin-top: auto;
-  padding: 1.25rem 1.25rem calc(var(--safe-bottom) + 2rem);
+  padding: 1.25rem 1.25rem 2rem;
 }
 
 /* src/unreached.module.css */

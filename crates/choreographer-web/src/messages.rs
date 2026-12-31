@@ -176,6 +176,63 @@ pub struct EarlierComment {
     pub text: String,
 }
 
+/// What the page asks about the notifications of its device. The answer is
+/// [`ToPage::Notifications`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+#[serde(tag = "type", rename_all = "snake_case", deny_unknown_fields)]
+pub enum AskNotifications {
+    Read {},
+    /// Also if the browser has another subscription now.
+    TurnOn {
+        subscription: Subscription,
+    },
+    TurnOff {},
+    /// Send a test, and answer when the push service has.
+    Test {},
+    /// Send a test after a while, and answer at once.
+    TestLater {},
+}
+
+/// Where the push service of a browser takes messages for us, and the keys to encrypt them.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+pub struct Subscription {
+    pub endpoint: String,
+    /// `p256dh` in the browser.
+    pub public_key: String,
+    /// `auth` in the browser.
+    pub secret: String,
+}
+
+/// What the server knows about the notifications of a device.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+pub struct Notifications {
+    /// Our public key. A subscription for another one is useless.
+    pub key: String,
+    /// Where it sends to. Nothing if they are off.
+    pub endpoint: Option<String>,
+    pub test: NotificationTest,
+}
+
+/// How the last test went. Nobody but the user knows whether it has arrived.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+#[serde(tag = "type", rename_all = "snake_case")]
+pub enum NotificationTest {
+    /// There was none for a while.
+    None {},
+    Waiting {},
+    /// By the push service.
+    Accepted {},
+    /// The push service does not know the subscription any more, so it was removed.
+    Ended {},
+    Failed {
+        message: String,
+    },
+}
+
 /// What the live connection is about.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(test, derive(ts_rs::TS))]
@@ -290,6 +347,10 @@ pub enum ToPage {
         token: String,
         /// How the conversation will call it.
         name: String,
+    },
+    /// The answer to [`AskNotifications`].
+    Notifications {
+        state: Notifications,
     },
     /// The daemon did what was asked. What follows from it comes through the live connection.
     Done {},
@@ -1061,6 +1122,7 @@ mod tests {
         let config = Config::new().with_large_int("number");
         let mut found = Declarations(config, BTreeMap::new());
         found.visit::<FromPage>();
+        found.visit::<AskNotifications>();
         found.visit::<Live>();
         found.visit::<ReadImage>();
         found.visit::<ToPage>();
