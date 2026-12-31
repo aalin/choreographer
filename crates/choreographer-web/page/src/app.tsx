@@ -7,11 +7,12 @@ import { useKeptState } from "./kept";
 import { forgetAll, keepLastOpened, lastOpened } from "./known";
 import { watchUser } from "./latest";
 import { Pairing } from "./pairing";
+import { SIGNS } from "./icons";
 import { type Count, Place, Places } from "./places";
 import { ProjectPage } from "./project";
 import { cardOf, Projects } from "./projects";
 import { push, watchPermission } from "./push";
-import { type FilesPlace, filesPlaceOf, type Route, useRoute, type ViewName } from "./route";
+import { type FilesPlace, filesPlaceOf, type IdeaPlace, type Route, useRoute, type ViewName } from "./route";
 import { useStore } from "./store";
 import { followTaps } from "./tap";
 import { colors } from "./theme";
@@ -23,16 +24,19 @@ import type { Project, ProjectId } from "./types";
 import { waiting } from "./waiting";
 import { isCopy, startWorker } from "./worker";
 
-type RouteIn = (project: ProjectId, view: ViewName | undefined, files: FilesPlace) => Route;
+/** What is open in the places that have something below them. */
+type Opened = { files: FilesPlace; idea: IdeaPlace | undefined };
+type RouteIn = (project: ProjectId, view: ViewName | undefined, opened: Opened) => Route;
 /** All places in their order. Each has a stop in the bar, and a `Place` in the page. */
 const PLACES: { name: string; routeIn: RouteIn }[] = [
   { name: "Projects", routeIn: () => ({}) },
   { name: "Plan", routeIn: (project, view) => ({ project, view }) },
   { name: "Planner", routeIn: (project, view) => ({ project, isPlanner: true, view }) },
-  { name: "Files", routeIn: (project, view, files) => ({ project, isFiles: true, ...files, view }) },
+  { name: "Ideas", routeIn: (project, view, { idea }) => ({ project, isIdeas: true, idea, view }) },
+  { name: "Files", routeIn: (project, view, { files }) => ({ project, isFiles: true, ...files, view }) },
 ];
-const placeOf = ({ project, isPlanner, isFiles }: Route) =>
-  project === undefined ? 0 : isPlanner ? 2 : isFiles ? 3 : 1;
+const placeOf = ({ project, isPlanner, isIdeas, isFiles }: Route) =>
+  project === undefined ? 0 : isPlanner ? 2 : isIdeas ? 3 : isFiles ? 4 : 1;
 
 function App() {
   const [paired, setPaired] = useState(isPaired);
@@ -57,10 +61,13 @@ function App() {
   const shown = paired && arrived.place > 0 ? arrived.project : undefined;
   useLayoutEffect(() => colors.arrive(shown ?? null), [shown]);
   const [count, setCount] = useState<Count>();
+  const [ideaCount, setIdeaCount] = useState<Count>();
   const [isPlanning, setPlanning] = useState(false);
   const lastView = useRef(route.view);
   /** What is open in the files of each project, also while the user is elsewhere. */
   const [allFiles] = useKeptState<Record<ProjectId, FilesPlace>>("files", () => ({}));
+  /** The same for the ideas. */
+  const [allIdeas] = useKeptState<Record<ProjectId, IdeaPlace | undefined>>("ideas", () => ({}));
   useStore(waiting);
   if (!paired) return <Pairing onPaired={() => setPaired(true)} />;
 
@@ -75,24 +82,29 @@ function App() {
   if (route.project !== undefined && route.isFiles) {
     allFiles[route.project] = filesPlaceOf(route);
   }
+  if (route.project !== undefined && route.isIdeas) allIdeas[route.project] = route.idea;
+  const idea = project === undefined ? undefined : allIdeas[project];
   const files = (project !== undefined && allFiles[project]) || {};
   /** Where a tap on the stop of the current place leads. */
-  const again: Record<number, FilesPlace | undefined> = {
+  const again: Record<number, Opened | undefined> = {
     // From the board or the graph to the list.
-    1: {},
+    1: { files, idea },
+    // From an idea to the list.
+    3: idea === undefined ? undefined : { files, idea: undefined },
     // From a file to the tree.
-    3: files.file === undefined ? undefined : { folder: parentOf(files.file) },
+    4: files.file === undefined ? undefined : { files: { folder: parentOf(files.file) }, idea },
   };
   const stops = project === undefined
     ? []
     : PLACES.map(({ name, routeIn }, place) => ({
         name,
-        route: routeIn(project, isOpen ? route.view : undefined, files),
+        route: routeIn(project, isOpen ? route.view : undefined, { files, idea }),
         again: again[place] && routeIn(project, place === 1 ? undefined : route.view, again[place]),
         // That of the project itself is at "Plan".
-        count: place === 0 ? waiting.besides(project) : place === 1 ? count : undefined,
+        count: place === 0 ? waiting.besides(project) : place === 1 ? count : place === 3 ? ideaCount : undefined,
         pulse: place === 0 ? waiting.pulse : 0,
         isWorking: place === 2 && isPlanning,
+        Icon: place === 3 ? SIGNS.idea[1] : undefined,
       }));
   return (
     <Places
@@ -113,7 +125,9 @@ function App() {
           // A sheet closes with its project.
           route={isOpen ? route : { project, view }}
           files={files}
+          idea={idea}
           onCount={setCount}
+          onIdeaCount={setIdeaCount}
           onPlanning={setPlanning}
           onNotPaired={onNotPaired}
         />

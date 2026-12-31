@@ -164,9 +164,19 @@ test("a notification leads to the sheet of its decision, and back to its project
     const elsewhere = go(["/"], { ...BOARD, task: 7 });
     assert.deepEqual(go(elsewhere, routeOf(address.slice(1))), ["/", "#project=3", address]);
   }
-  for (const about of [{ type: "idea", id: 6 }, null]) assert.equal(sheetOf(3, { about }), undefined);
+  assert.equal(sheetOf(3, { about: null }), undefined);
   assert.equal(addressOf(routeOf("project=3")), "#project=3");
   // Nothing else can come in.
   assert.deepEqual(routeOf("review=14"), {});
   assert.equal(addressOf(routeOf("project=3&review=-1&x=https://example.com")), "#project=3");
+});
+
+test("a notification opens its idea, and going back leads to the list of ideas", () => {
+  const address = "#project=3&idea=6";
+  assert.equal(addressOf(sheetOf(3, { about: { type: "idea", id: 6 } })), address);
+  assert.deepEqual(go(["/"], routeOf(address.slice(1))), ["/", "#project=3&ideas", address]);
+  assert.equal(addressOf(routeOf("project=3&idea=new")), "#project=3&idea=new");
+  assert.equal(addressOf(routeOf("project=3&idea=-1")), "#project=3&ideas");
+  const image = { ...routeOf(address.slice(1)), image: 4 };
+  assert.deepEqual(entriesOf(image), ["/", "#project=3&ideas", address, addressOf(image)]);
 });

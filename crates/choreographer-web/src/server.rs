@@ -21,6 +21,8 @@ use choreographer_core::activity::Entry;
 use choreographer_core::assignment::{AssignmentId, Since};
 use choreographer_core::files::FileRead;
 use choreographer_core::graph::ProposalId;
+use choreographer_core::idea::IdeaId;
+use choreographer_core::image::NewImage;
 use choreographer_core::project::ProjectId;
 use choreographer_core::protocol::{Command, Reply};
 use choreographer_core::seen::{SeenImage, SeenIn};
@@ -262,12 +264,21 @@ impl Site {
                 None => refuse(request, 400),
             },
             "/api/live" => match read::<Live>(&mut request) {
-                Some(Live { project: None }) => self.live_list(request, secret),
-                Some(Live { project: Some(id) }) => match self.open.get(id) {
-                    Some(project) => self.live_project(request, secret, &project),
-                    None => refuse(request, 404),
+                Some(Live {
+                    project: None,
+                    idea: None,
+                }) => self.live_list(request, secret),
+                Some(Live {
+                    project: Some(id),
+                    idea,
+                }) => match (self.open.get(id), idea) {
+                    (Some(project), None) => self.live_project(request, secret, &project),
+                    (Some(project), Some(idea)) if project.has_idea(idea) => {
+                        self.live_idea(request, secret, &project, idea)
+                    }
+                    _ => refuse(request, 404),
                 },
-                None => refuse(request, 400),
+                _ => refuse(request, 400),
             },
             _ => refuse(request, 404),
         }
@@ -674,18 +685,74 @@ impl Site {
                 images: ref tokens,
             } => {
                 let path = daemon::project(&mut client, project)?.path;
-                let drafts = self.uploads.find(project, tokens)?;
-                let images = drafts.iter().map(Draft::to_send).collect();
                 let text = text.clone();
-                let told = daemon::request(&mut client, Command::Tell { path, text, images });
-                // Without an answer, the daemon may still need the files, so they wait until their
-                // time is over.
-                if !matches!(told, Err(ToPage::NoDaemon { .. })) {
-                    self.uploads.remove(tokens);
+                let tell = |images| Command::Tell { path, text, images };
+                self.send_with_images(&mut client, project, tokens, tell)?;
+                Ok(ToPage::Done {})
+            }
+            FromPage::StartIdea {
+                project,
+                ref text,
+                images: ref tokens,
+            } => {
+                let path = daemon::project(&mut client, project)?.path;
+                let text = text.clone();
+                let start = |images| Command::StartIdea { path, text, images };
+                match self.send_with_images(&mut client, project, tokens, start)? {
+                    Reply::Idea(idea) => Ok(ToPage::IdeaStarted {
+                        idea: idea.summary.id,
+                    }),
+                    _ => Err(daemon::unexpected()),
                 }
-                told.map(|_| ToPage::Done {})
+            }
+            FromPage::TellIdea {
+                project,
+                idea,
+                ref text,
+                images: ref tokens,
+            } => {
+                self.check_idea(project, idea)?;
+                let path = daemon::project(&mut client, project)?.path;
+                let text = text.clone();
+                let tell = |images| Command::TellIdea {
+                    path,
+                    idea,
+                    text,
+                    images,
+                };
+                self.send_with_images(&mut client, project, tokens, tell)?;
+                Ok(ToPage::Done {})
             }
         }
+    }
+
+    /// Sends a message with the images that were uploaded for it.
+    fn send_with_images(
+        &self,
+        client: &mut Client,
+        project: ProjectId,
+        tokens: &[String],
+        command: impl FnOnce(Vec<NewImage>) -> Command,
+    ) -> Result<Reply, ToPage> {
+        let drafts = self.uploads.find(project, tokens)?;
+        let images = drafts.iter().map(Draft::to_send).collect();
+        let told = daemon::request(client, command(images));
+        // Without an answer, the daemon may still need the files, so they wait until their time is
+        // over.
+        if !matches!(told, Err(ToPage::NoDaemon { .. })) {
+            self.uploads.remove(tokens);
+        }
+        told
+    }
+
+    fn check_idea(&self, project: ProjectId, idea: IdeaId) -> Result<(), ToPage> {
+        let open = self.open.get(project);
+        if open.is_some_and(|open| open.has_idea(idea)) {
+            return Ok(());
+        }
+        Err(ToPage::Failed {
+            message: "This idea is not in the open project.".into(),
+        })
     }
 
     /// Where an open project is.
@@ -794,6 +861,37 @@ impl Site {
             page.show_theme(self.theme(&now))?;
             page.show(now)?;
             page.show_waiting(self.open.waiting())?;
+        }
+        page.stream.end()
+    }
+
+    /// Sends the conversation about one idea, and then what is new in it. If it cannot be read, this
+    /// says why and ends.
+    fn live_idea(
+        &self,
+        request: Request,
+        secret: &str,
+        project: &OpenProject,
+        idea: IdeaId,
+    ) -> io::Result<()> {
+        let mut page = Feed::start(request)?;
+        project.talks.try_again(idea);
+        let mut last = None;
+        while self.is_allowed(secret) {
+            let text_from = page.shown.map(|shown| shown + TEXT_PAUSE);
+            let waited = project.talks.wait(idea, last.as_ref(), REFRESH, text_from);
+            match waited {
+                Ok(now) if now.is_some() && now != last => {
+                    let parts = now.iter().flat_map(|now| now.new_since(last.as_ref()));
+                    page.send_all(parts)?;
+                    last = now;
+                }
+                Ok(_) => page.stay()?,
+                Err(problem) => {
+                    page.send_all([problem].into_iter())?;
+                    break;
+                }
+            }
         }
         page.stream.end()
     }
@@ -939,19 +1037,31 @@ impl Feed {
     }
 
     fn show(&mut self, now: Now) -> io::Result<()> {
-        if self.last.as_ref() != Some(&now) {
-            for part in now.new_since(self.last.as_ref()) {
-                let message = serde_json::to_string(&part)?;
-                self.stream.send(&format!("data: {message}\n\n"))?;
-            }
-            self.last = Some(now);
-            self.shown = Some(Instant::now());
-        } else if self.sent.elapsed() >= SIGN_OF_LIFE {
-            self.stream.send(":\n\n")?;
-        } else {
-            return Ok(());
+        if self.last.as_ref() == Some(&now) {
+            return self.stay();
+        }
+        let last = self.last.take();
+        self.send_all(now.new_since(last.as_ref()))?;
+        self.last = Some(now);
+        Ok(())
+    }
+
+    fn send_all(&mut self, parts: impl Iterator<Item = impl Serialize>) -> io::Result<()> {
+        for part in parts {
+            let message = serde_json::to_string(&part)?;
+            self.stream.send(&format!("data: {message}\n\n"))?;
         }
         self.sent = Instant::now();
+        self.shown = Some(self.sent);
+        Ok(())
+    }
+
+    /// There is nothing new, which the page has to hear now and then.
+    fn stay(&mut self) -> io::Result<()> {
+        if self.sent.elapsed() >= SIGN_OF_LIFE {
+            self.stream.send(":\n\n")?;
+            self.sent = Instant::now();
+        }
         Ok(())
     }
 }

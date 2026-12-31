@@ -3,6 +3,7 @@ use crate::guard::Tailscale;
 use choreographer_core::activity::EntryId;
 use choreographer_core::assignment::Review;
 use choreographer_core::files::{FileContent, FileRead};
+use choreographer_core::idea::Idea;
 use choreographer_core::project::{Project, ProjectId, ProjectState};
 use choreographer_core::protocol::{Event, Opened, PROTOCOL, Reply, ServerMessage, Welcome};
 use choreographer_core::theme::ThemeSetting;
@@ -486,6 +487,18 @@ impl Shared {
                     }
                 }
                 "list_seen" => Reply::Seen { images: Vec::new() },
+                "read_idea" => match request["idea"].as_i64().unwrap() {
+                    6 => Reply::Idea(Box::new(whole_idea(6))),
+                    7 => Reply::Error {
+                        message: "it is damaged".into(),
+                    },
+                    other => panic!("{other}"),
+                },
+                "start_idea" => Reply::Idea(Box::new(whole_idea(8))),
+                "tell_idea" => {
+                    assert_eq!(request["idea"], 6);
+                    Reply::Done
+                }
                 "list_settled" => {
                     let decision = |id: i64| {
                         json!({
@@ -612,9 +625,25 @@ fn opened(state: ProjectState) -> Opened {
         "project": project(state), "assignments": [], "history": [],
         "plan": choreographer_core::protocol::Plan::default(), "chat": [], "planner_read": null,
         "questions": [], "planner_activity": null, "planner_now": null, "limits": {},
-        "settings": {
+        "ideas": [idea(6), idea(7)], "settings": {
             "notifications": false, "animations": false, "models": [], "approach_first": "never",
         },
+    }))
+    .unwrap()
+}
+
+fn idea(id: i64) -> Value {
+    json!({
+        "id": id, "title": "Discount", "state": "open", "was_planned": false, "created_at": 1,
+        "changed_at": 5, "open_questions": 0, "is_working": true,
+    })
+}
+
+fn whole_idea(id: i64) -> Idea {
+    serde_json::from_value(json!({
+        "summary": idea(id), "questions": [], "decisions": [], "draft": { "edits": [] },
+        "messages": [{ "id": 1, "speaker": "user", "text": "A discount", "at": 1 }],
+        "agent_text": "I look",
     }))
     .unwrap()
 }
@@ -633,7 +662,10 @@ impl Server {
     }
 
     fn watch(&self) -> Watching {
-        let live = r#"{"project":3}"#;
+        self.watch_with(r#"{"project":3}"#)
+    }
+
+    fn watch_with(&self, live: &str) -> Watching {
         let (status, response) = self.send("POST /api/live", &self.through_tailscale(), live);
         assert_eq!(status, 200);
         Watching(response)
@@ -644,6 +676,16 @@ impl Server {
 struct Watching(BufReader<TcpStream>);
 
 impl Watching {
+    /// Everything until this one, which is the last.
+    fn until(&mut self, is_last: impl Fn(&ToPage) -> bool) -> Vec<ToPage> {
+        let all = std::cell::RefCell::new(Vec::new());
+        self.wait_for(|message| {
+            all.borrow_mut().push(message.clone());
+            is_last(message)
+        });
+        all.into_inner()
+    }
+
     fn wait_for(&mut self, is_right: impl Fn(&ToPage) -> bool) {
         loop {
             let mut line = String::new();
@@ -1003,6 +1045,95 @@ fn a_text_for_the_planner_reaches_only_its_project() {
     assert_eq!(tell(3, " "), refused);
     // The page names no path, and the daemon finds the project by it.
     assert_eq!(daemon.end(), ["tell /code/shop"; 2]);
+}
+
+#[test]
+fn an_idea_reaches_only_the_pages_that_show_it() {
+    let server = start();
+    let daemon = Daemon::start(&server, ProjectState::Active);
+    server.ask("open_project", 3);
+    let mut project = server.watch();
+    project.wait_for(|message| matches!(message, ToPage::Ideas { ideas } if ideas.len() == 2));
+    let mut page = server.watch_with(r#"{"project":3,"idea":6}"#);
+    page.wait_for(|message| matches!(message, ToPage::Conversation { is_all: true, .. }));
+
+    let shared = &daemon.shared;
+    let publish = |event: Value| {
+        let event = serde_json::from_value(event).unwrap();
+        shared.publish(event).unwrap();
+    };
+    let says = |id: i64, more: Value| {
+        let mut message = json!({ "id": id, "speaker": "mcp", "text": "Hm", "at": 9 });
+        let more = more.as_object().unwrap().clone();
+        message.as_object_mut().unwrap().extend(more);
+        message
+    };
+    publish(json!({ "event": "idea_text", "idea": 6, "from": 6, "text": " at it" }));
+    let grows = page.until(|message| matches!(message, ToPage::Conversation { .. }));
+    let [
+        ToPage::Conversation {
+            messages, writing, ..
+        },
+    ] = &grows[..]
+    else {
+        panic!("{grows:?}");
+    };
+    assert!(messages.is_empty());
+    assert_eq!(writing.blocks, crate::markdown::parse("I look at it"));
+
+    // Another idea has messages with the same numbers.
+    let other = says(2, json!({ "text": "Not here", "agent": "" }));
+    publish(json!({ "event": "idea_message", "idea": 7, "message": other }));
+    let message = says(2, json!({ "agent": "Codex", "revision": 2 }));
+    publish(json!({ "event": "idea_message", "idea": 6, "message": message }));
+    let new = page.until(|message| matches!(message, ToPage::Conversation { .. }));
+    let [ToPage::Conversation { messages, .. }] = &new[..] else {
+        panic!("{new:?}");
+    };
+    let [message] = &messages[..] else {
+        panic!("{messages:?}");
+    };
+    let who = "Codex, a connected agent, on draft revision 2";
+    assert_eq!((message.id, message.who.as_deref()), (2, Some(who)));
+
+    // The page of the project only hears that there is something new.
+    server.ask("pause_project", 3);
+    let heard = project.until(
+        |message| matches!(message, ToPage::Project { project, .. } if project.state == ProjectState::Paused),
+    );
+    let heard = serde_json::to_string(&heard).unwrap();
+    assert!(!heard.contains("Hm") && !heard.contains("look at it"));
+    assert!(heard.contains(r#""answered_at":9"#), "{heard}");
+
+    // One that cannot be read says so, and one of another project does not exist here.
+    let mut damaged = server.watch_with(r#"{"project":3,"idea":7}"#);
+    let failed = ToPage::Failed {
+        message: "it is damaged".into(),
+    };
+    damaged.wait_for(|message| *message == failed);
+    for refused in [r#"{"project":3,"idea":9}"#, r#"{"project":4,"idea":6}"#] {
+        let user = server.through_tailscale();
+        assert_eq!(server.send("POST /api/live", &user, refused).0, 404);
+    }
+    let tell = |idea: i64| {
+        server.ask_with(&json!({ "type": "tell_idea", "project": 3, "idea": idea, "text": "a" }))
+    };
+    assert_eq!(tell(6), ToPage::Done {});
+    assert!(matches!(tell(9), ToPage::Failed { .. }));
+    let started = server.ask_with(&json!({ "type": "start_idea", "project": 3, "text": "a" }));
+    assert_eq!(started, ToPage::IdeaStarted { idea: IdeaId(8) });
+    let expected = [
+        "open",
+        "read_idea",
+        "pause",
+        "read_idea",
+        "tell_idea",
+        "start_idea",
+    ];
+    assert_eq!(
+        daemon.end(),
+        expected.map(|name| format!("{name} /code/shop"))
+    );
 }
 
 /// The body of an answer.

@@ -10,10 +10,13 @@ import { FailedSheet } from "./failed";
 import { FilesPage } from "./files";
 import { FreshSheet } from "./fresh";
 import { GraphPage } from "./graph";
+import { waitingIdeas } from "./answers";
+import { IdeasPage, useSeenIdeas } from "./ideas";
 import { useKeptScroll } from "./kept";
 import { LimitsButton, UsageSheet } from "./limits";
-import { type Heard, useLive } from "./live";
+import { type Heard, useIdeaTalk, useLive } from "./live";
 import { PlanMap } from "./map";
+import { outboxAt } from "./outbox";
 import { type Count, Place } from "./places";
 import { Paths } from "./path-link";
 import * as styles from "./project.module.css";
@@ -22,7 +25,7 @@ import { PlannerPage } from "./planner";
 import { QuestionSheet } from "./question";
 import { useFileList } from "./reading-files";
 import { ReviewSheet } from "./review";
-import { addressOf, type FilesPlace, filesPlaceOf, reviewAbove, type Route, type ViewName } from "./route";
+import { addressOf, type FilesPlace, filesPlaceOf, type IdeaPlace, reviewAbove, type Route, type ViewName } from "./route";
 import { AllDecisions, DecisionsSheet, NewDecisions } from "./settled";
 import { TasksShape } from "./shapes";
 import { type Frame, useSheet } from "./sheet";
@@ -45,8 +48,12 @@ type Props = {
   route: Route;
   /** What is open in the files, also while the user is elsewhere. */
   files: FilesPlace;
+  /** The idea that is open, the same way. */
+  idea: IdeaPlace | undefined;
   /** How many decisions wait. Nothing if nobody knows it. */
   onCount: (count: Count | undefined) => void;
+  /** The same for ideas. */
+  onIdeaCount: (count: Count | undefined) => void;
   /** Whether the planner works now, as far as anybody knows. */
   onPlanning: (isPlanning: boolean) => void;
   onNotPaired: () => void;
@@ -56,7 +63,8 @@ type Props = {
  * One project, and the sheet above it if the address names one: both share the live connection. The
  * server opens the project once the user has arrived, and keeps it open when this page is gone.
  */
-export function ProjectPage({ id, isOpen, isShown, route, files, onCount, onPlanning, onNotPaired }: Props) {
+export function ProjectPage(props: Props) {
+  const { id, isOpen, isShown, route, files, idea, onCount, onIdeaCount, onPlanning, onNotPaired } = props;
   const [connection, heard, conversation] = useLive(id, isShown, onNotPaired);
   const { project, overview } = heard;
   const now = status(connection, heard);
@@ -79,9 +87,21 @@ export function ProjectPage({ id, isOpen, isShown, route, files, onCount, onPlan
   useKeptScroll(map, `plan ${id}`);
   const isPlanning = isCurrent && !!project?.planning;
   useEffect(() => onPlanning(isPlanning), [isPlanning]);
-  const { isPlanner, isFiles, view } = route;
+  const { isPlanner, isIdeas, isFiles, view } = route;
+  const { ideas } = heard;
+  const isIdea = isShown && isOpen && !!isIdeas && isCurrent && !!ideas?.some((one) => one.id === idea);
+  const openIdea = typeof idea === "number" ? idea : undefined;
+  const talk = useIdeaTalk(id, openIdea, isIdea);
+  const seenIdeas = useSeenIdeas(id, ideas, isIdea ? openIdea : undefined);
+  const ideaCount = ideas && waitingIdeas(ideas, seenIdeas);
+  useEffect(
+    () => onIdeaCount(ideaCount === undefined ? undefined : { number: ideaCount, isCurrent }),
+    [ideaCount, isCurrent],
+  );
+  /** The one whose images a viewer shows. */
+  const imagesOf = isIdeas ? talk.conversation : conversation;
   /** What is below a sheet. */
-  const place: Route = { project: id, isPlanner, isFiles, ...filesPlaceOf(route), view };
+  const place: Route = { project: id, isPlanner, isIdeas, idea: route.idea, isFiles, ...filesPlaceOf(route), view };
   /** Without the image of an agent, which can be above a sheet. */
   const below = useMemo((): Route => ({ ...route, seen: undefined }), [route]);
   const [sheet, frame] = useSheet(below, place, now);
@@ -93,12 +113,12 @@ export function ProjectPage({ id, isOpen, isShown, route, files, onCount, onPlan
   const reviewFrame: Frame = sheet?.review !== undefined
     ? frame
     : { isOpen: false, onLeave: () => {}, onGone: () => {}, status: now };
-  const readsPaths = isPlanner || isFiles || review.current !== undefined;
+  const readsPaths = isPlanner || route.idea !== undefined || isFiles || review.current !== undefined;
   const [list, listAgain] = useFileList(id, heard.sections, isOpen && isCurrent && isRunning && !!readsPaths);
   const known = list.files?.known;
   const inMessages = useMemo(() => ({ project: id, known }), [id, known]);
   const inReview = useMemo(() => ({ project: id, known, isFromReview: true as const }), [id, known]);
-  const isPlan = isOpen && !isPlanner && !isFiles;
+  const isPlan = isOpen && !isPlanner && !isIdeas && !isFiles;
   const limits = isRunning ? heard.limits : undefined;
   const hasTasks = heard.sections?.some(({ open, finished }) => [...open, ...finished].some(({ task }) => task !== null));
   // Nobody gets stuck in another view, and nothing jumps while it is not known.
@@ -174,6 +194,17 @@ export function ProjectPage({ id, isOpen, isShown, route, files, onCount, onPlan
           />
         </Paths.Provider>
       </Place>
+      <Place isCurrent={isOpen && !!isIdeas}>
+        <Paths.Provider value={inMessages}>
+          <IdeasPage
+            {...{ id, idea, heard, talk, view }}
+            seen={seenIdeas}
+            isActive={isOpen && !!isIdeas}
+            isCovered={!!sheet || !!above}
+            status={now}
+          />
+        </Paths.Provider>
+      </Place>
       <Place isCurrent={isOpen && !!isFiles}>
         <FilesPage
           {...{ id, project, limits, view, list }}
@@ -184,14 +215,14 @@ export function ProjectPage({ id, isOpen, isShown, route, files, onCount, onPlan
         />
       </Place>
       {project && sheet?.image !== undefined && (
-        <ImageViewer key={sheet.image} {...{ frame, isCurrent, conversation }} project={id} image={sheet.image} />
+        <ImageViewer key={sheet.image} {...{ frame, isCurrent }} conversation={imagesOf} project={id} image={sheet.image} />
       )}
       {project && isRunning && sheet?.picture !== undefined && (
         <FileViewer key={sheet.picture} {...{ frame, isCurrent }} project={id} path={sheet.picture} />
       )}
       {/* It is on this device, so nothing has to be known about the project. */}
       {sheet?.unsent !== undefined && (
-        <UnsentViewer key={sheet.unsent} frame={frame} project={id} image={sheet.unsent} />
+        <UnsentViewer key={sheet.unsent} frame={frame} outbox={outboxAt(id, route)} image={sheet.unsent} />
       )}
       {project && sheet?.usage && (
         <UsageSheet key="usage" {...{ frame, isCurrent }} windows={limits} isStopped={!isRunning}>
@@ -267,7 +298,8 @@ export function ProjectPage({ id, isOpen, isShown, route, files, onCount, onPlan
       {project && above?.seen !== undefined && (
         <SeenViewer
           key={`seen ${above.seen}`}
-          {...{ isCurrent, conversation }}
+          isCurrent={isCurrent}
+          conversation={imagesOf}
           frame={imageFrame}
           project={id}
           file={above.seen}

@@ -3,6 +3,7 @@
 
 use crate::board;
 use crate::graph::mark;
+use crate::ideas::Ideas;
 use crate::map;
 use crate::markdown;
 use crate::messages::{
@@ -19,7 +20,7 @@ use choreographer_core::assignment::{
 use choreographer_core::graph::{
     self, Detail, Milestone, Progress, Proposal, ProposalId, Task, TaskId,
 };
-use choreographer_core::idea::IdeaSummary;
+use choreographer_core::idea::IdeaId;
 use choreographer_core::known::{Known, forget_replaced};
 use choreographer_core::limits::{Left, Limits, Window};
 use choreographer_core::needs::{self, Kind, Note};
@@ -36,7 +37,7 @@ pub struct Kept {
     assignments: Vec<Assignment>,
     /// Those of the planner.
     questions: Vec<Question>,
-    ideas: Vec<IdeaSummary>,
+    ideas: Ideas,
     limits: Limits,
     decisions: Decisions,
 }
@@ -50,6 +51,9 @@ pub struct Shown {
     /// Nothing if the project is not open. The same for the others.
     limits: Option<ToPage>,
     decisions: Option<ToPage>,
+    /// Also of a stopped project, as long as the daemon has not ended since.
+    ideas: Option<ToPage>,
+    idea_work: Option<ToPage>,
     questions: Option<ToPage>,
     proposals: Option<ToPage>,
     approaches: Option<ToPage>,
@@ -71,6 +75,8 @@ impl From<ToPage> for Shown {
             first,
             limits: None,
             decisions: None,
+            ideas: None,
+            idea_work: None,
             questions: None,
             proposals: None,
             approaches: None,
@@ -95,6 +101,8 @@ impl Shown {
         };
         let limits = changed(|shown| shown.limits.as_ref());
         let settled = changed(|shown| shown.decisions.as_ref());
+        let ideas = changed(|shown| shown.ideas.as_ref());
+        let idea_work = changed(|shown| shown.idea_work.as_ref());
         // The page looks for these as soon as the project says that they are there or over.
         let questions = changed(|shown| shown.questions.as_ref());
         let proposals = changed(|shown| shown.proposals.as_ref());
@@ -110,6 +118,8 @@ impl Shown {
         // It says why an approach is over.
         settled
             .into_iter()
+            .chain(ideas)
+            .chain(idea_work)
             .chain(decisions)
             .chain(limits)
             .chain(first)
@@ -150,7 +160,7 @@ impl Kept {
             plan: opened.plan,
             assignments: opened.assignments,
             questions: opened.questions,
-            ideas: opened.ideas,
+            ideas: Ideas::new(opened.ideas),
             limits: opened.limits,
             decisions: Decisions::new(opened.unread_settled),
         }
@@ -164,6 +174,10 @@ impl Kept {
     pub fn with_decisions(mut self, has_any: bool) -> Self {
         self.decisions.has_any |= has_any;
         self
+    }
+
+    pub fn has_idea(&self, idea: IdeaId) -> bool {
+        self.ideas.has(idea)
     }
 
     pub fn project(&self) -> &Project {
@@ -182,19 +196,24 @@ impl Kept {
                 replace(&mut self.assignments, assignment, |work| work.id);
             }
             Event::QuestionsChanged { questions } => self.questions = questions,
-            Event::IdeaChanged { idea } => replace(&mut self.ideas, idea, |idea| idea.id),
             Event::LimitsChanged { limits } => self.limits = limits,
             Event::SettledChanged { unread } => self.decisions.change(unread),
-            _ => return false,
+            event => return self.ideas.apply(&event),
         }
         true
     }
 
     pub fn shown(&self) -> Shown {
         let project = Box::new(self.project.clone());
+        let ideas = Some(self.ideas.list());
+        let idea_work = Some(self.ideas.work(&self.project.path));
         if self.project.state == ProjectState::Stopped {
             let overview = None;
-            return ToPage::Project { project, overview }.into();
+            return Shown {
+                ideas,
+                idea_work,
+                ..ToPage::Project { project, overview }.into()
+            };
         }
         let overview = Some(Overview {
             needs: self.needs(),
@@ -213,6 +232,8 @@ impl Kept {
                 windows: self.limits.known().map(limit_window).collect(),
             }),
             decisions: Some(self.settled()),
+            ideas,
+            idea_work,
             questions: Some(ToPage::Questions { questions }),
             proposals: Some(ToPage::Proposals { proposals }),
             approaches: Some(ToPage::Approaches { approaches }),
@@ -253,7 +274,7 @@ impl Kept {
 
     fn needs(&self) -> Vec<Need> {
         let notes = needs::notes(Some(&self.project)).into_iter().map(note);
-        let decisions = needs::decisions(self.known(), &self.questions, &self.ideas);
+        let decisions = needs::decisions(self.known(), &self.questions, self.ideas.all());
         let decisions = decisions.into_iter().map(|need| {
             let work = self.work_of(&need, need.kind);
             Need {

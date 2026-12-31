@@ -59,7 +59,7 @@ fn kept() -> Kept {
         plan: serde_json::from_value(plan).unwrap(),
         assignments: serde_json::from_value(assignments).unwrap(),
         questions: Vec::new(),
-        ideas: Vec::new(),
+        ideas: Ideas::new(Vec::new()),
         limits: Limits::default(),
         decisions: Decisions::new(0),
     }
@@ -212,7 +212,7 @@ fn the_board_has_all_tasks_and_other_work_in_its_columns() {
 fn a_page_gets_only_the_parts_that_changed() {
     let mut kept = kept();
     let before = kept.shown();
-    assert_eq!(before.new_since(None).count(), 11);
+    assert_eq!(before.new_since(None).count(), 13);
     assert_eq!(before.new_since(Some(&before)).count(), 0);
     let entry =
         json!({ "id": { "run": 1, "number": 0 }, "what": { "type": "message", "text": "Hello" } });

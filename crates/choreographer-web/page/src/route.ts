@@ -5,13 +5,16 @@
 import { useEffect, useState } from "preact/hooks";
 import { addressOf, entriesOf, filesPlaceOf, routeOf, wayTo } from "./history";
 import { hold } from "./latest";
-import type { AssignmentId, ImageId, ProjectId, ProposalId, QuestionId, TaskId } from "./types";
+import type { AssignmentId, IdeaId, ImageId, ProjectId, ProposalId, QuestionId, TaskId } from "./types";
 
 /** A question of the planner, or of the worker on `work`. */
 export type QuestionPlace = { work: AssignmentId | null; id: QuestionId };
 
 /** One version of what the worker on `work` wants to do. */
 export type ApproachPlace = { work: AssignmentId; version: number };
+
+/** An idea, or the one that begins with the next message. */
+export type IdeaPlace = IdeaId | "new";
 
 /** Other views of the plan, in the place of the list. */
 export type ViewName = "board" | "graph";
@@ -20,6 +23,9 @@ export type Route = {
   project?: ProjectId;
   /** The place is the conversation with the planner, and not the plan. */
   isPlanner?: true;
+  /** The place is the ideas: their list, or one of them with its conversation. */
+  isIdeas?: true;
+  idea?: IdeaPlace;
   /** The place is the files: one of them, or their tree with a folder that is open. */
   isFiles?: true;
   folder?: string;
@@ -147,9 +153,10 @@ function entriesNow(): string[] {
 const routesAbove = () => (entry()?.above ?? []).map((address) => routeOf(address.split("#")[1] ?? ""));
 
 /** What has led to the open file, if that was no folder. */
-export function cameFrom(): "planner" | "review" | undefined {
+export function cameFrom(): "planner" | "idea" | "review" | undefined {
   const above = routesAbove().at(-1);
-  return above?.review !== undefined ? "review" : above?.isPlanner && "planner";
+  if (above?.review !== undefined) return "review";
+  return above?.idea !== undefined ? "idea" : above?.isPlanner && "planner";
 }
 
 /** The review that going back leads to, also if something else comes first. */
@@ -161,8 +168,8 @@ export let openings = 0;
 
 /** Goes to something below what is shown now. */
 export function goTo(route: Route) {
-  // What is above the planner or the files does not know how the plan is shown.
-  const place = route.isPlanner || route.isFiles ? { ...route, view: current().view } : route;
+  // What is above the planner, the ideas or the files does not know how the plan is shown.
+  const place = route.isPlanner || route.isIdeas || route.isFiles ? { ...route, view: current().view } : route;
   if (route.file !== undefined && !current().isFiles) openings += 1;
   history.pushState({ isFromAbove: true, above: entriesNow() } satisfies Entry, "", addressOf(place));
   dispatchEvent(new Event(CHANGED));

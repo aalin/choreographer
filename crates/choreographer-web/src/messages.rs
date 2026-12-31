@@ -182,6 +182,23 @@ pub enum FromPage {
         project: ProjectId,
         work: AssignmentId,
     },
+    /// Begin an idea with its first message. The text may be empty if there are images. The answer
+    /// is [`ToPage::IdeaStarted`].
+    StartIdea {
+        project: ProjectId,
+        text: String,
+        /// The tokens of [`ToPage::Uploaded`].
+        #[serde(default)]
+        images: Vec<String>,
+    },
+    /// The same for the agent of an idea that is open.
+    TellIdea {
+        project: ProjectId,
+        idea: IdeaId,
+        text: String,
+        #[serde(default)]
+        images: Vec<String>,
+    },
     /// Write to the planner. The text may be empty if there are images.
     TellPlanner {
         project: ProjectId,
@@ -197,7 +214,7 @@ pub enum FromPage {
 #[cfg_attr(test, derive(ts_rs::TS))]
 #[serde(tag = "type", rename_all = "snake_case", deny_unknown_fields)]
 pub enum ReadImage {
-    /// One that the user sent, in the conversation with the planner.
+    /// One that the user sent, in the conversation with the planner or about an idea.
     Sent { project: ProjectId, image: ImageId },
     /// One that an agent opened.
     Seen { project: ProjectId, file: String },
@@ -305,6 +322,9 @@ pub enum NotificationTest {
 pub struct Live {
     /// A project that was opened before, or none for the list of all.
     pub project: Option<ProjectId>,
+    /// Only the conversation about this idea of the project, beside the connection for the project.
+    #[serde(default)]
+    pub idea: Option<IdeaId>,
 }
 
 /// What the page gets, as the answer to a request or through the live connection.
@@ -357,6 +377,23 @@ pub enum ToPage {
         mark: u32,
         /// The approaches whose newest version a connected agent decided about.
         approaches: Vec<DecidedApproach>,
+    },
+    /// All ideas of a project, in their order. Also of one that was stopped while it was open.
+    Ideas {
+        ideas: Vec<ListedIdea>,
+    },
+    /// What the agents of ideas do that work now.
+    IdeaWork {
+        working: Vec<WorkingIdea>,
+    },
+    /// The questions that wait for the user in the idea of this connection. The messages have their
+    /// texts.
+    IdeaQuestions {
+        open: Vec<QuestionId>,
+    },
+    /// The answer to [`FromPage::StartIdea`].
+    IdeaStarted {
+        idea: IdeaId,
     },
     /// All questions of an open project that can be answered on the page. They come before the
     /// project that names them.
@@ -438,6 +475,7 @@ pub enum ToPage {
         version: Option<u32>,
     },
     /// What is new in the conversation with the planner, after everything else of an open project.
+    /// Or in that about an idea, where the planner is the agent of the idea.
     /// It is one message, so that what the planner has written takes the place of the text that
     /// has grown at the same moment.
     Conversation {
@@ -509,6 +547,47 @@ pub struct Look {
     pub colors: BTreeMap<String, String>,
 }
 
+/// An idea in the list.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+pub struct ListedIdea {
+    pub id: IdeaId,
+    pub title: String,
+    pub status: IdeaStatus,
+    /// The user has to do something, apart from reading an answer.
+    pub waits: bool,
+    /// Milliseconds since the Unix epoch, like the next.
+    pub changed_at: i64,
+    /// When an agent wrote last. If that is not known exactly, it is later. The device knows what
+    /// its user has read.
+    pub answered_at: i64,
+    /// Why the agent failed. It then waits until the user writes again.
+    pub problem: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+pub struct WorkingIdea {
+    pub id: IdeaId,
+    /// What its agent does, in a few words such as "writes".
+    pub words: String,
+}
+
+/// `ideas.tsx` has the words.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+#[serde(rename_all = "snake_case")]
+pub enum IdeaStatus {
+    /// [`ToPage::IdeaWork`] says what it does.
+    Works,
+    Failed,
+    Asks,
+    Draft,
+    Open,
+    Planned,
+    Closed,
+}
+
 /// What the planner writes now. The text grows, so its first blocks rarely change.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(test, derive(ts_rs::TS))]
@@ -524,8 +603,9 @@ pub struct Writing {
 pub struct Message {
     pub id: i64,
     pub from: Author,
-    /// Says that a connected agent answered a question with it, and which one.
-    pub answered_by: Option<String>,
+    /// Which connected agent answered a question with it, or wrote it in an idea. It takes the place
+    /// of the name.
+    pub who: Option<String>,
     /// Milliseconds since the Unix epoch.
     pub at: i64,
     /// Empty if the message asks something.
@@ -1188,6 +1268,8 @@ pub struct Decision {
     pub at: i64,
     /// More than one only for a group. None if it is about no work.
     pub tasks: Vec<TaskId>,
+    /// The idea that it is about.
+    pub idea: Option<IdeaId>,
     /// The title of the work, or what else it is about.
     pub about: String,
     /// Only for an approach, such as "Approved the approach, version 2".

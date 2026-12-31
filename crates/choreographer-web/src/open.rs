@@ -5,6 +5,7 @@ use crate::chat::{self, Chat};
 use crate::daemon;
 use crate::details;
 use crate::graph;
+use crate::ideas::Talks;
 use crate::messages::{Arrangement, Need, Spent, TaskDetails, ToPage, Waiting};
 use crate::news::Heard;
 use crate::overview::{Kept, Shown};
@@ -14,6 +15,7 @@ use crate::usage;
 use choreographer_client::{Client, Paths};
 use choreographer_core::assignment::AssignmentId;
 use choreographer_core::graph::{ProposalId, TaskId};
+use choreographer_core::idea::IdeaId;
 use choreographer_core::image::ImageId;
 use choreographer_core::project::{Project, ProjectId, ProjectState};
 use choreographer_core::protocol::{Command, Event, Opened, Reply, ServerMessage};
@@ -48,6 +50,8 @@ pub struct OpenProject {
     /// What `now` was made from, for what a page reads on request. Nothing if the project is not
     /// open.
     kept: Mutex<Option<Kept>>,
+    /// The conversations about ideas, which only go to the pages that show them.
+    pub talks: Talks,
     /// Gets what NEEDS YOU has when that changes, but nothing while the project is not open.
     on_needs: Box<OnNeeds>,
 }
@@ -131,6 +135,7 @@ impl OpenProjects {
                 now: Mutex::new(not_open(project)),
                 changed: Condvar::new(),
                 kept: Mutex::default(),
+                talks: Talks::default(),
                 on_needs: Box::new(on_needs),
             });
             let (kept, paths) = (open.clone(), paths.clone());
@@ -201,6 +206,12 @@ impl OpenProject {
         self.now.lock().unwrap().shown.has_proposal(proposal)
     }
 
+    /// Whether this idea is part of the project, as far as the server knows now.
+    pub fn has_idea(&self, idea: IdeaId) -> bool {
+        let kept = self.kept.lock().unwrap();
+        kept.as_ref().is_some_and(|kept| kept.has_idea(idea))
+    }
+
     /// Nothing if the task is not in the plan, or the project is not open.
     pub fn task(&self, task: TaskId) -> Option<TaskDetails> {
         let kept = self.kept.lock().unwrap();
@@ -228,11 +239,15 @@ impl OpenProject {
         self.now.lock().unwrap().chat.is_some()
     }
 
-    /// The file of an image in the conversation. Nothing if it is not there, or the project is not
+    /// The file of an image in a conversation. Nothing if it is not there, or the project is not
     /// open.
     pub fn image(&self, image: ImageId) -> Option<String> {
-        let now = self.now.lock().unwrap();
-        Some(now.chat.as_ref()?.image(image)?.to_owned())
+        let with_planner = {
+            let now = self.now.lock().unwrap();
+            let chat = now.chat.as_ref();
+            chat.and_then(|chat| chat.image(image).map(String::from))
+        };
+        with_planner.or_else(|| self.talks.image(image))
     }
 
     fn show(&self, now: Now) {
@@ -271,6 +286,7 @@ impl OpenProject {
                 }
             });
             *self.kept.lock().unwrap() = None;
+            self.talks.end();
             self.show(problem.into());
             thread::sleep(LOOK_AGAIN);
         }
@@ -302,6 +318,7 @@ impl OpenProject {
             kept = kept.with_decisions(settled::has_any(paths, path)?);
         }
         on_open(kept.project());
+        let path = kept.project().path.clone();
         let shown = Arc::new(kept.shown());
         *self.kept.lock().unwrap() = Some(kept);
         self.show(Now {
@@ -310,12 +327,18 @@ impl OpenProject {
             theme: Some(theme.clone()),
         });
         // This drops the events from before the reply, which are already part of it.
-        let (_sender, mut events) = client.split();
+        let (sender, mut events) = client.split();
+        self.talks.begin(sender, path);
         loop {
             let message = events.next().map_err(|_| daemon::not_running())?;
-            let ServerMessage::Event(event) = message else {
-                continue;
+            let event = match message {
+                ServerMessage::Event(event) => event,
+                ServerMessage::Response { id, result } => {
+                    self.talks.answered(id, result);
+                    continue;
+                }
             };
+            self.talks.apply(&event);
             let is_chat_new = chat.apply(&event);
             match &*event {
                 Event::ProjectChanged { project } => theme.project.clone_from(&project.theme),
@@ -452,6 +475,7 @@ mod tests {
                 now: Mutex::new(now),
                 changed: Condvar::new(),
                 kept: Mutex::default(),
+                talks: Talks::default(),
                 on_needs: Box::new(|_| {}),
             };
             all.all
@@ -496,6 +520,7 @@ mod tests {
             now: Mutex::new(before.clone()),
             changed: Condvar::new(),
             kept: Mutex::default(),
+            talks: Talks::default(),
             on_needs: Box::new(|_| {}),
         };
         let text = " two".into();

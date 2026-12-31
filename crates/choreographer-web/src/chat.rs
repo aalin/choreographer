@@ -1,5 +1,6 @@
-//! The conversation with the planner, as the page shows it. A page gets all messages once, and then
-//! only what is new. The text that the planner writes grows many times each second.
+//! A conversation with the planner or with the agent of an idea, as the page shows it. A page gets
+//! all messages once, and then only what is new. The text that the agent writes grows many times each
+//! second.
 
 use crate::images::shown_name;
 use crate::markdown::{self, is_unsafe};
@@ -9,6 +10,7 @@ use crate::messages::{
 use crate::settled;
 use choreographer_core::doing::doing;
 use choreographer_core::fresh::{self, FreshStart};
+use choreographer_core::idea::Idea;
 use choreographer_core::image::ImageId;
 use choreographer_core::project::{Project, ProjectState};
 use choreographer_core::protocol::{ChatMessage, Event, Opened, PlannerNow, Speaker};
@@ -16,7 +18,7 @@ use choreographer_core::question::{Part, title};
 use choreographer_core::report;
 use choreographer_core::seen::SeenImage;
 use std::collections::BTreeMap;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 /// As many as the daemon sends at first.
@@ -24,11 +26,12 @@ const MAX_MESSAGES: usize = 200;
 /// What the planner does is one line. Commands can be very long.
 const MAX_DOING: usize = 200;
 
-/// What this keeps of the conversation: first from [`Opened`], and then from the events.
+/// What this keeps of a conversation: first from [`Opened`] or an [`Idea`], and then from the events.
 pub struct Kept {
     path: PathBuf,
     state: ProjectState,
-    is_planning: bool,
+    /// The agent is in a turn.
+    is_working: bool,
     messages: Vec<Arc<Message>>,
     /// The titles of the questions by the ID of their messages, because an answer says what it is
     /// about.
@@ -70,7 +73,7 @@ impl Kept {
         let mut kept = Self {
             path: PathBuf::new(),
             state: opened.project.state,
-            is_planning: false,
+            is_working: false,
             messages: Vec::new(),
             titles: BTreeMap::new(),
             images: Arc::default(),
@@ -90,42 +93,84 @@ impl Kept {
         kept
     }
 
-    /// Returns whether the conversation has changed.
+    /// The conversation with the agent of an idea, which is in a project at this path. The project
+    /// can also be stopped.
+    pub fn of_idea(path: &Path, idea: &mut Idea) -> Self {
+        let mut kept = Self {
+            path: path.to_owned(),
+            state: ProjectState::Active,
+            is_working: idea.summary.is_working,
+            messages: Vec::new(),
+            titles: BTreeMap::new(),
+            images: Arc::default(),
+            seen: Arc::default(),
+            read: 0,
+            now: idea.agent_now.take(),
+            writing: std::mem::take(&mut idea.agent_text),
+            session: None,
+        };
+        for message in &idea.messages {
+            kept.add(message);
+        }
+        kept
+    }
+
+    /// Returns whether the conversation has changed. The events of ideas are in `ideas.rs`.
     pub fn apply(&mut self, event: &Event) -> bool {
         match event {
             Event::ProjectChanged { project } => self.project_changed(project),
-            Event::Chat { message } => {
-                let is_known = self.messages.iter().any(|known| known.id == message.id);
-                if !is_known && message.speaker == Speaker::Planner && message.asks.is_empty() {
-                    // It takes the place of the text that has grown until now.
-                    self.stops();
-                }
-                self.add(message);
-            }
+            Event::Chat { message } => self.hear(message),
             Event::PlannerSaw { image } => return self.add_seen(image),
             Event::PlannerRead { message } => self.read = self.read.max(*message),
-            Event::PlannerNow { now } => self.now = Some(now.clone()),
-            Event::PlannerText { from, text } => {
-                // Without this place, the whole text arrives later anyway.
-                if !self.writing.is_char_boundary(*from) {
-                    return false;
-                }
-                self.writing.truncate(*from);
-                self.writing.push_str(text);
-            }
+            Event::PlannerNow { now } => self.does(now),
+            Event::PlannerText { from, text } => return self.grows(*from, text),
             _ => return false,
         }
         true
     }
 
+    /// A new message, or a new state of one.
+    pub fn hear(&mut self, message: &ChatMessage) {
+        let is_known = self.messages.iter().any(|known| known.id == message.id);
+        if !is_known && message.speaker == Speaker::Planner && message.asks.is_empty() {
+            // It takes the place of the text that has grown until now.
+            self.stops();
+        }
+        self.add(message);
+    }
+
+    pub fn does(&mut self, now: &PlannerNow) {
+        self.now = Some(now.clone());
+    }
+
+    /// The text of the agent goes on from there. Returns whether it has changed.
+    pub fn grows(&mut self, from: usize, text: &str) -> bool {
+        // Without this place, the whole text arrives later anyway.
+        if !self.writing.is_char_boundary(from) {
+            return false;
+        }
+        self.writing.truncate(from);
+        self.writing.push_str(text);
+        true
+    }
+
+    /// Whether the agent is in a turn.
+    pub fn works(&mut self, is_working: bool) {
+        self.is_working = is_working;
+        if !is_working {
+            self.stops();
+        }
+    }
+
     /// Nothing for a stopped project, as with its tasks.
     pub fn shown(&self) -> Option<Chat> {
-        if self.state == ProjectState::Stopped {
-            return None;
-        }
+        (self.state != ProjectState::Stopped).then(|| self.now())
+    }
+
+    pub fn now(&self) -> Chat {
         let writes = !self.writing.is_empty();
-        let now = self.now.as_ref().filter(|_| self.is_planning && !writes);
-        Some(Chat {
+        let now = self.now.as_ref().filter(|_| self.is_working && !writes);
+        Chat {
             messages: self.messages.clone(),
             images: self.images.clone(),
             seen: self.seen.clone(),
@@ -136,20 +181,17 @@ impl Kept {
             }),
             writing: self.writing.clone(),
             session: self.session.clone(),
-        })
+        }
     }
 
     fn project_changed(&mut self, project: &Project) {
         self.path.clone_from(&project.path);
         self.state = project.state;
-        self.is_planning = project.planning;
         self.session = project.planner_session.as_ref().map(shown_session);
-        if !project.planning {
-            self.stops();
-        }
+        self.works(project.planning);
     }
 
-    /// The planner has written its message, or ended its turn.
+    /// The agent has written its message, or ended its turn.
     fn stops(&mut self) {
         self.now = None;
         self.writing.clear();
@@ -227,12 +269,13 @@ impl Kept {
             let words = settled::answered(message.settled_by.as_ref());
             words.unwrap_or("Answered by a connected agent".into())
         });
+        let who = settled::adviser(message).or(answered_by);
         let is_user = message.speaker == Speaker::User;
         let is_own = is_user && message.closes.is_none();
         Message {
             id: message.id,
             from,
-            answered_by,
+            who,
             at: message.at,
             text,
             asks: message.asks.iter().map(asked).collect(),

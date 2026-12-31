@@ -2,7 +2,7 @@
 // slide to another place. A project that is opened with its card grows out of it instead, and
 // shrinks back with the back gesture. One movement does either, so nobody sees both at once.
 
-import type { ComponentChildren } from "preact";
+import type { ComponentChildren, JSX } from "preact";
 import { useLayoutEffect, useRef } from "preact/hooks";
 import { follow } from "./finger";
 import { Growing, growOutOf } from "./growing";
@@ -30,6 +30,8 @@ export type Stop = {
   /** The count pulses when this changes. */
   pulse: number;
   isWorking?: boolean;
+  /** In the place of the ring. */
+  Icon?: () => JSX.Element;
 };
 
 /** Pixels in one millisecond. A quicker finger changes the place, however short its way is. */
@@ -227,7 +229,7 @@ export function Places({ stops, current, card, onArrive, children }: Props) {
 
 type StopProps = { stop: Stop; isCurrent: boolean; onOpen: () => void };
 
-function StopLink({ stop: { name, route, again, count, pulse, isWorking }, isCurrent, onOpen }: StopProps) {
+function StopLink({ stop: { name, route, again, count, pulse, isWorking, Icon }, isCurrent, onOpen }: StopProps) {
   const number = usePulse<HTMLSpanElement>(pulse);
   const open = (event: Event) => {
     event.preventDefault();
@@ -244,6 +246,7 @@ function StopLink({ stop: { name, route, again, count, pulse, isWorking }, isCur
       aria-label={label === name ? undefined : label}
       onClick={open}
     >
+      {Icon && <span class={styles.sign}><Icon /></span>}
       <span class={shimmer.text}>{name}</span>
       {shown && <span ref={number} class={`${styles.count} ${shown.isCurrent ? "" : styles.old}`}>{shown.number}</span>}
     </a>

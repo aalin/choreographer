@@ -150,6 +150,10 @@ at: number,
  */
 tasks: Array<TaskId>,
 /**
+ * The idea that it is about.
+ */
+idea: IdeaId | null,
+/**
  * The title of the work, or what else it is about.
  */
 about: string,
@@ -230,7 +234,11 @@ placed: Array<PlacedComment>,
 /**
  * On earlier versions of the work.
  */
-earlier: Array<EarlierComment>, } | { "type": "reject_work", project: ProjectId, work: AssignmentId, reason: string, } | { "type": "retry_work", project: ProjectId, work: AssignmentId, } | { "type": "cancel_work", project: ProjectId, work: AssignmentId, } | { "type": "tell_planner", project: ProjectId, text: string,
+earlier: Array<EarlierComment>, } | { "type": "reject_work", project: ProjectId, work: AssignmentId, reason: string, } | { "type": "retry_work", project: ProjectId, work: AssignmentId, } | { "type": "cancel_work", project: ProjectId, work: AssignmentId, } | { "type": "start_idea", project: ProjectId, text: string,
+/**
+ * The tokens of [`ToPage::Uploaded`].
+ */
+images: Array<string>, } | { "type": "tell_idea", project: ProjectId, idea: IdeaId, text: string, images: Array<string>, } | { "type": "tell_planner", project: ProjectId, text: string,
 /**
  * The tokens of [`ToPage::Uploaded`].
  */
@@ -258,6 +266,7 @@ planner: boolean,
 ideas: Array<IdeaId>, };
 export type Icon = "working" | "agent_reviews" | "merging" | "on_hold" | "comes_after" | "waits_for_turn" | "needs_instructions" | "done" | "cancelled" | "answer" | "approach" | "review" | "failed" | "plan" | "planner" | "idea" | "draft" | "warning";
 export type IdeaId = number;
+export type IdeaStatus = "works" | "failed" | "asks" | "draft" | "open" | "planned" | "closed";
 export type ImageId = number;
 export type Inline = { "type": "text", text: string, } | { "type": "code", text: string, } | { "type": "emphasis", content: Array<Inline>, } | { "type": "strong", content: Array<Inline>, } | { "type": "strikethrough", content: Array<Inline>, } | { "type": "link", address: string, content: Array<Inline>, } | { "type": "file", path: string, content: Array<Inline>, } | { "type": "place", id: string, content: Array<Inline>, } | { "type": "picture", path: string,
 /**
@@ -329,12 +338,34 @@ shown?: string,
  * Nothing for a normal file.
  */
 kind?: FileKind, };
+export type ListedIdea = { id: IdeaId, title: string, status: IdeaStatus,
+/**
+ * The user has to do something, apart from reading an answer.
+ */
+waits: boolean,
+/**
+ * Milliseconds since the Unix epoch, like the next.
+ */
+changed_at: number,
+/**
+ * When an agent wrote last. If that is not known exactly, it is later. The device knows what
+ * its user has read.
+ */
+answered_at: number,
+/**
+ * Why the agent failed. It then waits until the user writes again.
+ */
+problem: string | null, };
 export type ListedStep = { text: string, state: StepPlace, };
 export type Live = {
 /**
  * A project that was opened before, or none for the list of all.
  */
-project: ProjectId | null, };
+project: ProjectId | null,
+/**
+ * Only the conversation about this idea of the project, beside the connection for the project.
+ */
+idea: IdeaId | null, };
 export type Look = {
 /**
  * For the parts of the browser, such as scroll bars.
@@ -372,9 +403,10 @@ export type MergedWork = { assignment: AssignmentId,
 task: TaskId | null, title: string, };
 export type Message = { id: number, from: Author,
 /**
- * Says that a connected agent answered a question with it, and which one.
+ * Which connected agent answered a question with it, or wrote it in an idea. It takes the place
+ * of the name.
  */
-answered_by: string | null,
+who: string | null,
 /**
  * Milliseconds since the Unix epoch.
  */
@@ -904,7 +936,7 @@ mark: number,
 /**
  * The approaches whose newest version a connected agent decided about.
  */
-approaches: Array<DecidedApproach>, } | { "type": "questions", questions: Array<OpenQuestion>, } | { "type": "proposals", proposals: Array<OpenProposal>, } | { "type": "approaches", approaches: Array<OpenApproach>, } | { "type": "reviews", reviews: Array<OpenReview>, } | { "type": "failures", failures: Array<OpenFailure>, } | { "type": "review",
+approaches: Array<DecidedApproach>, } | { "type": "ideas", ideas: Array<ListedIdea>, } | { "type": "idea_work", working: Array<WorkingIdea>, } | { "type": "idea_questions", open: Array<QuestionId>, } | { "type": "idea_started", idea: IdeaId, } | { "type": "questions", questions: Array<OpenQuestion>, } | { "type": "proposals", proposals: Array<OpenProposal>, } | { "type": "approaches", approaches: Array<OpenApproach>, } | { "type": "reviews", reviews: Array<OpenReview>, } | { "type": "failures", failures: Array<OpenFailure>, } | { "type": "review",
 /**
  * Any later change of the work gives it another one.
  */
@@ -1054,6 +1086,11 @@ start: string,
 left_out: number, end: string, };
 export type WhyToLook = { text: string, weight: Weight, };
 export type Words = { "type": "text", text: string, } | { "type": "tasks", tasks: Array<TaskId>, };
+export type WorkingIdea = { id: IdeaId,
+/**
+ * What its agent does, in a few words such as "writes".
+ */
+words: string, };
 export type Writing = {
 /**
  * How many blocks of what the page has stay. The others are replaced by `blocks`.

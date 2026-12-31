@@ -5,7 +5,7 @@
 import { isPaired } from "./api";
 import { SIGNS } from "./icons";
 import { STATES } from "./status";
-import type { Overview, Project, ProjectId, Section, Theme } from "./types";
+import type { IdeaId, Overview, Project, ProjectId, Section, Theme } from "./types";
 
 const PREFIX = "known ";
 const LIST = `${PREFIX}projects`;
@@ -13,6 +13,7 @@ const LAST = `${PREFIX}last`;
 const keyOf = (project: ProjectId) => `${PREFIX}project ${project}`;
 /** The global one. It has no prefix, so that a device that is not connected any more keeps it. */
 const THEME = "theme";
+const answersKeyOf = (project: ProjectId) => `${PREFIX}answers ${project}`;
 const themeKeyOf = (project: ProjectId) => `${PREFIX}theme ${project}`;
 /** Much can change at once, and writing takes time. */
 const PAUSE = 1_000;
@@ -92,6 +93,22 @@ export function keepLastOpened(project: ProjectId) {
   }
 }
 
+/** Up to when the user has seen each idea on this device. */
+export type SeenIdeas = Record<IdeaId, number>;
+
+export function knownSeen(project: ProjectId): SeenIdeas {
+  const seen = read(answersKeyOf(project));
+  return isLike(Object.values(seen), [0]) ? (seen as SeenIdeas) : {};
+}
+
+export function keepSeen(project: ProjectId, seen: SeenIdeas) {
+  try {
+    localStorage.setItem(answersKeyOf(project), JSON.stringify(seen));
+  } catch {
+    // The storage is full. Then it is only for now.
+  }
+}
+
 /** How this device shows the files. It has no prefix, as with the theme. */
 const FILES_VIEW = "files view";
 export type FilesView = "tree" | "columns";
@@ -165,7 +182,7 @@ export function keep(project: ProjectId | null, { projects, project: one, overvi
   if (project === null) {
     if (!projects) return;
     waiting.set(LIST, { projects });
-    const keys = new Set([LIST, ...projects.flatMap(({ id }) => [keyOf(id), themeKeyOf(id)])]);
+    const keys = new Set([LIST, ...projects.flatMap(({ id }) => [keyOf(id), themeKeyOf(id), answersKeyOf(id)])]);
     if (projects.some(({ id }) => id === lastOpened())) keys.add(LAST);
     forget((key) => !keys.has(key));
   } else {

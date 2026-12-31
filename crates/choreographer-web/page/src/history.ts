@@ -20,8 +20,9 @@ function seenIn(text: string | null): string | undefined {
 const encode = (path: string) => encodeURIComponent(path).replaceAll("%2F", "/");
 
 /** The part of the address that names the place, if it is not the plan. */
-function placeIn({ isPlanner, isFiles, folder, file, line, lastLine, isFromReview }: Route): string {
+function placeIn({ isPlanner, isIdeas, idea, isFiles, folder, file, line, lastLine, isFromReview }: Route): string {
   if (isPlanner) return "&planner";
+  if (isIdeas) return idea === undefined ? "&ideas" : `&idea=${idea}`;
   if (!isFiles) return "";
   if (file) {
     const lines = line === undefined ? "" : `&line=${line}${lastLine === undefined ? "" : `-${lastLine}`}`;
@@ -60,6 +61,10 @@ function addressBelow(route: Route): string {
 
 function placeOf(parts: URLSearchParams): Route {
   if (parts.has("planner")) return { isPlanner: true };
+  const idea = parts.get("idea");
+  if (idea === "new") return { isIdeas: true, idea };
+  if (idea !== null && /^\d{1,15}$/.test(idea)) return { isIdeas: true, idea: Number(idea) };
+  if (idea !== null || parts.has("ideas")) return { isIdeas: true };
   const file = parts.get("file");
   if (file) {
     const [, line, lastLine] = /^([1-9]\d{0,6})(?:-(\d{1,7}))?$/.exec(parts.get("line") ?? "") ?? [];
@@ -125,7 +130,10 @@ function routeBelow(parts: URLSearchParams): Route {
   return { ...place, question: { work: work ?? null, id } };
 }
 
-/** Where the user decides about this. Nothing if the page cannot do that yet. `news.rs` has the same. */
+/**
+ * Where the user decides about this, or for an idea, where they see it. Nothing if it is only a note.
+ * `news.rs` has the same.
+ */
 export function sheetOf(project: ProjectId, { about }: Need): Route | undefined {
   switch (about?.type) {
     case "question":
@@ -138,6 +146,8 @@ export function sheetOf(project: ProjectId, { about }: Need): Route | undefined 
       return { project, review: about.id };
     case "work":
       return { project, failure: about.id };
+    case "idea":
+      return { project, isIdeas: true, idea: about.id };
     default:
       return undefined;
   }
@@ -145,16 +155,19 @@ export function sheetOf(project: ProjectId, { about }: Need): Route | undefined 
 
 /**
  * The addresses from the list of projects down to this route: going back leaves one after the other.
- * The planner and the files take the place of the plan. The board and the graph are below the list of
+ * The planner, the ideas and the files take the place of the plan. An idea is below their list. The board and the graph are below the list of
  * tasks, and a file is below the tree, open at its folder. An image that an agent opened is below its
  * sheet.
  */
 export function entriesOf(route: Route): string[] {
-  const { project, isPlanner, isFiles, folder, file, view } = route;
+  const { project, isPlanner, isIdeas, idea, isFiles, folder, file, view } = route;
   const entries = [addressOf({})];
   if (project === undefined) return entries;
   if (isPlanner) entries.push(addressOf({ project, isPlanner, view }));
-  else if (isFiles) {
+  else if (isIdeas) {
+    entries.push(addressOf({ project, isIdeas, view }));
+    if (idea !== undefined) entries.push(addressOf({ project, isIdeas, idea, view }));
+  } else if (isFiles) {
     entries.push(addressOf({ project, isFiles, folder: file ? parentOf(file) : folder, view }));
     if (file) entries.push(addressOf({ project, isFiles, ...filesPlaceOf(route), view }));
   } else {

@@ -1,7 +1,7 @@
 // The live connection to the server: one long response, in the format of server-sent events.
 // `EventSource` cannot send the secret, so this reads it with `fetch`.
 
-import { useEffect, useLayoutEffect, useReducer, useState } from "preact/hooks";
+import { useEffect, useLayoutEffect, useMemo, useReducer, useState } from "preact/hooks";
 import { NotPaired, request, send } from "./api";
 import { Conversation } from "./conversation";
 import { keep, known } from "./known";
@@ -9,7 +9,9 @@ import { colors } from "./theme";
 import { tidy } from "./tidy";
 import { waiting } from "./waiting";
 import type {
+  IdeaId,
   LimitWindow,
+  ListedIdea,
   Live,
   OpenApproach,
   OpenFailure,
@@ -21,6 +23,7 @@ import type {
   ProjectId,
   Section,
   ToPage,
+  WorkingIdea,
 } from "./types";
 
 export type Connection = "connecting" | "connected" | "lost" | "not_paired";
@@ -53,6 +56,10 @@ export type Heard = {
   /** Which task is where on the board. For a moment, it can have others than the sections. */
   board?: Board;
   limits?: LimitWindow[];
+  /** In their order. */
+  ideas?: ListedIdea[];
+  /** What the agents of ideas do now. */
+  ideaWork?: WorkingIdea[];
   /** What connected agents decided, in short. */
   decisions?: Decisions;
   /** Another one says that the graph has to be read again. */
@@ -78,6 +85,10 @@ function add(heard: Heard, message: ToPage | "nothing"): Heard {
       return { ...heard, board: message };
     case "decisions":
       return { ...heard, decisions: message };
+    case "ideas":
+      return { ...heard, ideas: message.ideas };
+    case "idea_work":
+      return { ...heard, ideaWork: message.working };
     case "limits":
       return { ...heard, limits: message.windows };
     case "graph_mark":
@@ -117,7 +128,7 @@ export function useLive(
       else hear(message);
     };
     waiting.arrive(project);
-    return connect(project, onMessage, (connection) => {
+    return connect({ project, idea: null }, onMessage, (connection) => {
       setConnection(connection);
       if (connection === "lost" || connection === "not_paired") waiting.lose();
       if (connection === "not_paired") onNotPaired();
@@ -130,12 +141,54 @@ export function useLive(
   return [connection, heard, conversation];
 }
 
+/** The conversation about an idea, as far as the page has heard it. */
+export type IdeaTalk = {
+  conversation: Conversation;
+  /** The questions that wait for the user. */
+  open: Set<number>;
+  /** Why the server cannot read it. It tries again. */
+  problem?: string;
+};
+
+const NONE = new Set<number>();
+
+/**
+ * What the server says about one idea, on a connection of its own while `isShown`. The project has to
+ * be connected.
+ */
+export function useIdeaTalk(project: ProjectId, idea: IdeaId | undefined, isShown: boolean): IdeaTalk {
+  const [talk, setTalk] = useState<IdeaTalk & { idea?: IdeaId }>(() => ({ conversation: new Conversation(), open: NONE }));
+  // Nothing of another idea is there, not even for a moment.
+  const now = useMemo(
+    () => (talk.idea === idea ? talk : { idea, conversation: new Conversation(), open: NONE }),
+    [talk, idea],
+  );
+  useEffect(() => {
+    if (idea === undefined || !isShown) return;
+    const { conversation } = now;
+    const change = (change: Partial<IdeaTalk>) =>
+      setTalk((last) => ({ ...(last.idea === idea ? last : { idea, conversation, open: NONE }), ...change }));
+    // It has to stay the same one from now on.
+    change({});
+    return connect({ project, idea }, (message) => {
+      if (message.type === "idea_questions") change({ open: new Set(message.open) });
+      else if (message.type === "failed") change({ problem: message.message });
+      else if (message.type === "conversation") {
+        conversation.hear(message);
+        change({ problem: undefined });
+      }
+    }, () => {});
+  }, [project, idea, isShown]);
+  return now;
+}
+
 /** Stays connected until the device is not paired any more, or until the result is called. */
 function connect(
-  project: ProjectId | null,
+  live: Live,
   onMessage: (message: ToPage) => void,
   onConnection: (connection: Connection) => void,
 ): () => void {
+  const { project, idea } = live;
   let current = new AbortController();
   let isOver = false;
   let heard = 0;
@@ -149,17 +202,17 @@ function connect(
       heard = Date.now();
       try {
         if (await open()) {
-          const body: Live = { project };
           const response = await request("/api/live", {
             signal: current.signal,
-            body: JSON.stringify(body),
+            body: JSON.stringify(live),
           });
           if (isOver) return;
           onConnection("connected");
           wait = 1_000;
           await read(response, (message) => !isOver && onMessage(message), () => {
             heard = Date.now();
-            tidy.hear();
+            // It says nothing about the project.
+            if (idea === null) tidy.hear();
           });
           if (!isOver) onConnection("lost");
         }
@@ -179,7 +232,8 @@ function connect(
 
   /** Every time, because the server forgets its open projects when it ends. */
   const open = async (): Promise<boolean> => {
-    if (project === null) return true;
+    // The connection for the project opens it.
+    if (project === null || idea !== null) return true;
     const answer = await send({ type: "open_project", project });
     if (isOver) return false;
     onConnection("connected");

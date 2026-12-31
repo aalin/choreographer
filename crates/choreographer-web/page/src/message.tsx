@@ -1,4 +1,4 @@
-// One message in the conversation with the planner.
+// One message in a conversation, with the planner or about an idea.
 
 import type { ComponentChildren } from "preact";
 import { useMemo } from "preact/hooks";
@@ -6,12 +6,12 @@ import type { Told } from "./arrived";
 import { blocksOf } from "./code";
 import * as headings from "./headings.module.css";
 import { SIGNS } from "./icons";
-import { PageLink } from "./links";
 import { Markdown } from "./markdown";
 import * as styles from "./message.module.css";
 import { Pictures, UnsentPictures } from "./picture";
 import { colorOf } from "./status";
-import type { Block, Icon, Message, ProjectId } from "./types";
+import type { TalkPlace } from "./talk";
+import type { Block, Icon, Message } from "./types";
 import { timeOf } from "./when";
 
 const NAMES = { user: "You", planner: "Planner", agent: "Connected agent" };
@@ -48,16 +48,18 @@ function ReportIcon({ icon }: { icon: Icon | null }) {
 }
 
 type SaidProps = {
-  project: ProjectId;
+  place: TalkPlace;
+  /** The name of the planner, or of the agent in its place. */
+  agent: string;
   message: Message;
   isFirst: boolean;
-  /** Its question still waits for the user. */
-  isOpen: boolean;
+  /** What is below its question, if that still waits for the user. */
+  answer: ComponentChildren;
   /** Such as "✓ Sent". */
   state?: string;
 };
 
-export function Said({ project, message, isFirst, isOpen, state }: SaidProps) {
+export function Said({ place, agent, message, isFirst, answer, state }: SaidProps) {
   const { from, at, text, asks, answers, images } = message;
   if (from.type === "report") {
     return (
@@ -68,10 +70,11 @@ export function Said({ project, message, isFirst, isOpen, state }: SaidProps) {
       </div>
     );
   }
+  const name = message.who ?? (from.type === "planner" ? agent : undefined);
   return (
-    <Bubble from={from.type} name={message.answered_by} at={at} isFirst={isFirst} foot={state}>
+    <Bubble from={from.type} name={name} at={at} isFirst={isFirst} foot={state}>
       {answers && <p class={styles.about}>To: {answers}</p>}
-      <Pictures project={project} images={images} />
+      <Pictures above={place} images={images} />
       {text.length > 0 && <Markdown blocks={text} />}
       {asks.map((part, index) => (
         <div key={index} class={styles.part}>
@@ -88,22 +91,19 @@ export function Said({ project, message, isFirst, isOpen, state }: SaidProps) {
         </div>
       ))}
       {message.is_unfinished && <p class={styles.unfinished}>○ Not finished</p>}
-      {isOpen && (
-        <PageLink
-          class={styles.answer}
-          to={{ project, isPlanner: true, question: { work: null, id: message.id } }}
-        >
-          Answer
-        </PageLink>
-      )}
+      {answer}
     </Bubble>
   );
 }
 
+const UNKNOWN = "Nobody knows whether it has arrived. If it has, it shows up here as sent.";
+
 /** A message on its way, or one that was not sent. */
-export function OnItsWay({ told, isFirst, onTakeBack }: {
+export function OnItsWay({ told, isFirst, unknown = UNKNOWN, onTakeBack }: {
   told: Told;
   isFirst: boolean;
+  /** What to say if nobody knows whether it has arrived. */
+  unknown?: string;
   onTakeBack: () => void;
 }) {
   const { phase, text, images, at, problem } = told;
@@ -118,7 +118,7 @@ export function OnItsWay({ told, isFirst, onTakeBack }: {
     unknown: (
       <>
         <p class={styles.failed} role="alert">
-          ? No answer. Nobody knows whether it has arrived. If it has, it shows up here as sent.
+          ? No answer. {unknown}
         </p>
         {again}
       </>
@@ -132,7 +132,7 @@ export function OnItsWay({ told, isFirst, onTakeBack }: {
   );
 }
 
-/** What the planner writes now. It looks like the message that takes its place. */
-export function Growing({ blocks, isFirst }: { blocks: Block[]; isFirst: boolean }) {
-  return <Bubble from="planner" isFirst={isFirst}><Markdown blocks={blocks} /></Bubble>;
+/** What the agent writes now. It looks like the message that takes its place. */
+export function Growing({ name, blocks, isFirst }: { name: string; blocks: Block[]; isFirst: boolean }) {
+  return <Bubble from="planner" name={name} isFirst={isFirst}><Markdown blocks={blocks} /></Bubble>;
 }

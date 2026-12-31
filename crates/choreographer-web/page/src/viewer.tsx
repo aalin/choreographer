@@ -8,7 +8,7 @@ import { Camera } from "./camera";
 import type { Conversation } from "./conversation";
 import { CrossIcon, DownloadIcon } from "./icons";
 import * as keys from "./keys.module.css";
-import { outboxOf } from "./outbox";
+import type { Outbox } from "./outbox";
 import { nameIn } from "./file-picture";
 import { GONE } from "./picture";
 import { fileImage, seenImage, sentImage, usePicture } from "./pictures";
@@ -80,14 +80,13 @@ export function SeenViewer({ frame, project, file, conversation, isCurrent }: Se
 
 type UnsentProps = {
   frame: Frame;
-  project: ProjectId;
+  outbox: Outbox;
   /** Its key. */
   image: string;
 };
 
 /** One of the message that is not sent yet. It is on this device, so it needs no connection. */
-export function UnsentViewer({ frame, project, image }: UnsentProps) {
-  const outbox = outboxOf(project);
+export function UnsentViewer({ frame, outbox, image }: UnsentProps) {
   useStore(outbox);
   const [hasFailed, setFailed] = useState(false);
   // After the page was loaded again, it is in the message before its address is there.

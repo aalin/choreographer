@@ -8,6 +8,7 @@ mod devices;
 mod files;
 mod graph;
 mod guard;
+mod ideas;
 mod images;
 mod map;
 mod markdown;

@@ -1,8 +1,8 @@
-// What the user writes to the planner, and what is on its way there. Both survive a reload, because
-// phones drop pages in the background. A message is never sent twice by itself.
+// What the user writes to the planner or about an idea, and what is on its way there. Both survive a
+// reload, because phones drop pages in the background. A message is never sent twice by itself.
 
 import { send, sendImage } from "./api";
-import { sortOut, type Told } from "./arrived";
+import { foundIdeas, sortOut, type Told } from "./arrived";
 import { withCode } from "./code";
 import { keepDraft, readDraft, removeDraft } from "./drafts";
 import { hold } from "./latest";
@@ -12,7 +12,7 @@ import type { Route } from "./route";
 import { shrink, Unusable } from "./shrink";
 import { problemIn } from "./status";
 import { Store } from "./store";
-import type { FromPage, Message, ProjectId } from "./types";
+import type { FromPage, IdeaId, ListedIdea, Message, ProjectId } from "./types";
 import { blobOf, bringBack, dropImage, keepImage, type Unsent, urlOf } from "./unsent";
 
 type Draft = { text: string; images?: Unsent[]; told: (Omit<Told, "images"> & { images?: Unsent[] })[] };
@@ -21,12 +21,16 @@ type Draft = { text: string; images?: Unsent[]; told: (Omit<Told, "images"> & { 
 const MOST = 10;
 const TOO_MANY = `A message has room for ${MOST} images, so the others were left out.`;
 
-const requestOf = (project: ProjectId, text: string, images: string[]): FromPage =>
-  ({ type: "tell_planner", project, text, images });
+/** Who gets the messages: the planner, the agent of an idea, or that of one which begins with them. */
+export type Addressee = "planner" | "new" | IdeaId;
 
-export function isTooLong(project: ProjectId, text: string): boolean {
-  // With as many tokens as there can be.
-  return tooLongBy(requestOf(project, text.trim(), Array(MOST).fill("0".repeat(64)))) > 0;
+const placeOf = (project: ProjectId, to: Addressee): Route =>
+  to === "planner" ? { project, isPlanner: true } : { project, isIdeas: true, idea: to };
+
+function requestOf(project: ProjectId, to: Addressee, text: string, images: string[]): FromPage {
+  if (to === "planner") return { type: "tell_planner", project, text, images };
+  if (to === "new") return { type: "start_idea", project, text, images };
+  return { type: "tell_idea", project, idea: to, text, images };
 }
 
 export class Outbox extends Store {
@@ -38,15 +42,17 @@ export class Outbox extends Store {
   told: Told[] = [];
   /** Something was put into the text elsewhere, so the user goes on writing here. */
   wantsFocus = false;
+  /** The idea that has begun with a message from here, until the page has opened it. */
+  begun: IdeaId | undefined;
   private readonly place: Route;
   /** One after the other, so that they arrive in their order. */
   private queue = Promise.resolve();
   /** The same for making images smaller, because a large photo needs much memory. */
   private preparing = Promise.resolve();
 
-  constructor(private readonly project: ProjectId) {
+  constructor(private readonly project: ProjectId, private readonly to: Addressee) {
     super();
-    this.place = { project, isPlanner: true };
+    this.place = placeOf(project, to);
     const draft = readDraft<Draft>(this.place);
     if (!draft) return;
     this.text = draft.text;
@@ -63,6 +69,16 @@ export class Outbox extends Store {
   /** Whether all images can be sent. */
   get isReady(): boolean {
     return this.images.every(({ key }) => urlOf(key));
+  }
+
+  get isTooLong(): boolean {
+    // With as many tokens as there can be.
+    return tooLongBy(requestOf(this.project, this.to, this.text.trim(), Array(MOST).fill("0".repeat(64)))) > 0;
+  }
+
+  /** Whether there is something that only this device has. */
+  get hasUnsent(): boolean {
+    return !!this.text.trim() || this.images.length > 0 || this.told.some(({ phase }) => phase !== "sent");
   }
 
   write(text: string) {
@@ -99,7 +115,7 @@ export class Outbox extends Store {
     this.keep();
   }
 
-  /** Sends the text and the images. `newest` is the newest message of the conversation. */
+  /** Sends the text and the images. `newest` is the newest message of the conversation, or the newest idea. */
   tell(newest: number) {
     const { images } = this;
     const text = this.text.trim();
@@ -111,9 +127,35 @@ export class Outbox extends Store {
     // From now on, because it can wait for those before it.
     const release = hold();
     this.queue = this.queue.then(async () => {
-      this.change(key, await this.deliver(key, text, images));
+      const { idea, ...change } = await this.deliver(key, text, images);
+      this.change(key, change);
+      if (idea !== undefined) this.handOver(key, idea);
       release();
     });
+  }
+
+  /**
+   * Finds ideas that have begun although the answer was lost. Without this, the user would send the
+   * message once more, and the idea would be there twice.
+   */
+  find(ideas: ListedIdea[]) {
+    for (const [{ key }, idea] of foundIdeas(ideas, this.told)) this.handOver(key, idea);
+  }
+
+  /** The message has begun this idea, so it goes on in the conversation there. */
+  private handOver(key: number, idea: IdeaId) {
+    const one = this.told.find((one) => one.key === key);
+    if (!one) return;
+    this.told = this.told.filter((other) => other !== one);
+    this.begun = idea;
+    outboxOf(this.project, idea).take(one);
+    this.keep();
+  }
+
+  private take(one: Told) {
+    const key = Math.max(0, ...this.told.map(({ key }) => key)) + 1;
+    this.told = [...this.told, { ...one, key, after: 0, phase: "sent" }];
+    this.keep();
   }
 
   /** Puts a message that was not sent back into the field, above what is there. */
@@ -189,7 +231,7 @@ export class Outbox extends Store {
   }
 
   /** Uploads the images and then sends the message. Until that, it was certainly not sent. */
-  private async deliver(key: number, text: string, images: Unsent[]): Promise<Partial<Told>> {
+  private async deliver(key: number, text: string, images: Unsent[]): Promise<Partial<Told> & { idea?: IdeaId }> {
     const tokens: string[] = [];
     const named: Unsent[] = [];
     for (const image of images) {
@@ -208,7 +250,7 @@ export class Outbox extends Store {
     }
     // Stored before it is sent, or a page that is loaded again could say that it was not sent.
     this.change(key, { phase: "sending", images: named });
-    return post(requestOf(this.project, text, tokens));
+    return post(requestOf(this.project, this.to, text, tokens));
   }
 
   private keep() {
@@ -219,10 +261,11 @@ export class Outbox extends Store {
   }
 }
 
-async function post(request: FromPage): Promise<Pick<Told, "phase" | "problem">> {
+async function post(request: FromPage): Promise<Pick<Told, "phase" | "problem"> & { idea?: IdeaId }> {
   try {
     const answer = await send(request);
     if (answer.type === "done") return { phase: "sent" };
+    if (answer.type === "idea_started") return { phase: "sent", idea: answer.idea };
     if (answer.type === "failed") return { phase: "failed", problem: problemIn(answer)?.[1] };
   } catch {
     // Perhaps only the answer was lost.
@@ -231,10 +274,15 @@ async function post(request: FromPage): Promise<Pick<Told, "phase" | "problem">>
 }
 
 /** They live as long as the page, so that an answer still counts when the user has gone elsewhere. */
-const all = new Map<ProjectId, Outbox>();
+const all = new Map<string, Outbox>();
 
-export function outboxOf(project: ProjectId): Outbox {
-  const outbox = all.get(project) ?? new Outbox(project);
-  all.set(project, outbox);
+export function outboxOf(project: ProjectId, to: Addressee = "planner"): Outbox {
+  const key = `${project} ${to}`;
+  const outbox = all.get(key) ?? new Outbox(project, to);
+  all.set(key, outbox);
   return outbox;
 }
+
+/** That of the conversation at this place. */
+export const outboxAt = (project: ProjectId, { isIdeas, idea }: Route): Outbox =>
+  outboxOf(project, isIdeas ? idea : undefined);

@@ -12,13 +12,16 @@ type Props = {
   isCurrent?: boolean;
   /** For screen readers, if its text is too short for them. */
   label?: string;
+  /** Before it opens. */
+  onOpen?: () => void;
   children: ComponentChildren;
 };
 
 /** To something below what is shown now. */
-export function PageLink({ to, class: name, isBeside, isCurrent, label, children }: Props) {
+export function PageLink({ to, class: name, isBeside, isCurrent, label, onOpen, children }: Props) {
   const open = (event: Event) => {
     event.preventDefault();
+    onOpen?.();
     (isBeside ? goBeside : goTo)(to);
   };
   return (

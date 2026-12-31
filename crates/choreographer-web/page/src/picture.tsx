@@ -21,14 +21,14 @@ export function scrollerOf(element: Element): Element | null {
 
 const kindOf = (count: number) => `${styles.images} ${count === 1 ? styles.single : ""}`;
 
-/** Those of a message in the conversation. */
-export function Pictures({ project, images }: { project: ProjectId; images: Picture[] }) {
+/** Those of a message in the conversation at this place. */
+export function Pictures({ above, images }: { above: Route & { project: ProjectId }; images: Picture[] }) {
   if (images.length === 0) return null;
   return (
     <ul class={kindOf(images.length)}>
       {images.map(({ id, name }) => (
         <li key={id}>
-          <Preview source={sentImage(project, id)} name={name} to={{ project, isPlanner: true, image: id }} />
+          <Preview source={sentImage(above.project, id)} name={name} to={{ ...above, image: id }} />
         </li>
       ))}
     </ul>

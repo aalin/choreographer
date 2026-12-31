@@ -166,7 +166,7 @@ fn line(need: &Need) -> String {
 }
 
 /// Where the page shows this: the same as `sheetOf` and `addressOf` in `page/src/history.ts`. What
-/// has no sheet is in NEEDS YOU of its project.
+/// has neither a sheet nor a place is in NEEDS YOU of its project.
 fn address(project: ProjectId, about: Option<&About>) -> String {
     let sheet = match about {
         Some(About::Question { work: None, id }) => format!("&question={}", id.0),
@@ -178,7 +178,8 @@ fn address(project: ProjectId, about: Option<&About>) -> String {
         Some(About::Approach { id, version }) => format!("&work={}&approach={version}", id.0),
         Some(About::Review { id }) => format!("&review={}", id.0),
         Some(About::Work { id }) => format!("&failure={}", id.0),
-        Some(About::Idea { .. }) | None => String::new(),
+        Some(About::Idea { id }) => format!("&idea={}", id.0),
+        None => String::new(),
     };
     format!("/#project={}{sheet}", project.0)
 }
@@ -347,7 +348,7 @@ mod tests {
             ),
             (About::Review { id: work }, "&review=14"),
             (About::Work { id: work }, "&failure=14"),
-            (About::Idea { id: IdeaId(6) }, ""),
+            (About::Idea { id: IdeaId(6) }, "&idea=6"),
         ] {
             let address = address(ProjectId(3), Some(&about));
             assert_eq!(address, format!("/#project=3{expected}"));

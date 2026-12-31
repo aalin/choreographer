@@ -100,6 +100,35 @@
   content: "";
 }
 
+/* In the place of the ring, on the line. */
+.sign {
+  position: absolute;
+  top: 5px;
+  left: calc(50% - 11px);
+  display: grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  background: var(--sheet);
+}
+
+.link:has(> .sign)::before {
+  display: none;
+}
+
+/* On the marker. */
+.link[aria-current] > .sign {
+  z-index: 2;
+  color: var(--sign);
+  background: none;
+}
+
+.sign svg {
+  width: 16px;
+  height: 16px;
+}
+
 @media (forced-colors: none) {
   .working::before {
     border-color: transparent;

@@ -165,6 +165,7 @@ export function DecisionsSheet({ frame, project, place, isStopped, isCurrent, de
           <Entry
             key={one.id}
             decision={one}
+            project={project}
             place={place}
             inPlan={inPlan}
             canMark={canRead && !isMarking}
@@ -180,6 +181,7 @@ export function DecisionsSheet({ frame, project, place, isStopped, isCurrent, de
 }
 
 type EntryProps = {
+  project: ProjectId;
   decision: Decision;
   place: Route;
   /** The tasks that can be opened. */
@@ -188,17 +190,20 @@ type EntryProps = {
   onRead: () => void;
 };
 
-function Entry({ decision, place, inPlan, canMark, onRead }: EntryProps) {
-  const { who, at, tasks, about, decided, comment, question, answer, has_several, reason, is_read } = decision;
+function Entry({ project, decision, place, inPlan, canMark, onRead }: EntryProps) {
+  const { who, at, tasks, idea, about, decided, comment, question, answer, has_several, reason, is_read } = decision;
   const [task] = tasks;
   const isSingle = tasks.length === 1 && task !== undefined && inPlan.has(task);
   const s = has_several ? "s" : "";
   return (
     <li class={styles.entry}>
       <Who words={who} at={at}>{!is_read && <span class={styles.unread}>● New</span>}</Who>
-      {isSingle
+      {isSingle || idea !== null
         ? (
-          <PageLink class={`${styles.about} ${styles.opens}`} to={{ ...place, task }}>
+          <PageLink
+            class={`${styles.about} ${styles.opens}`}
+            to={idea === null ? { ...place, task } : { project, isIdeas: true, idea }}
+          >
             <span><TaskNumbers tasks={tasks} />{about}</span>
           </PageLink>
         )

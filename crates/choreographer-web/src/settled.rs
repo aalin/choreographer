@@ -10,7 +10,7 @@ use crate::messages::{
 use choreographer_client::{Client, Paths};
 use choreographer_core::approach::{Approach, ApproachState};
 use choreographer_core::assignment::Assignment;
-use choreographer_core::protocol::{Command, Reply};
+use choreographer_core::protocol::{ChatMessage, Command, Reply};
 use choreographer_core::recommended::{self, Recommendation};
 use choreographer_core::settled::{Settled, SettledBy, SettledId, SettledPage, Subject};
 use choreographer_core::topic;
@@ -58,6 +58,24 @@ fn subject(name: &str) -> String {
         "" => "A connected agent".into(),
         name => format!("{name}, a connected agent,"),
     }
+}
+
+/// The same without anything after it, for a title.
+fn named(by: &SettledBy) -> Option<String> {
+    match by {
+        SettledBy::Connected { name } if name.is_empty() => Some("A connected agent".into()),
+        by => connected(Some(by)),
+    }
+}
+
+/// Which connected agent wrote this in an idea by itself, and about which draft, such as "Codex, a
+/// connected agent, on draft revision 2".
+pub fn adviser(message: &ChatMessage) -> Option<String> {
+    let who = named(&message.adviser()?)?;
+    Some(match message.revision {
+        Some(revision) => format!("{who}, on draft revision {revision}"),
+        None => who,
+    })
 }
 
 /// Such as "Answered by Codex, a connected agent".
@@ -181,6 +199,10 @@ fn entry(one: &Settled) -> Decision {
         Subject::PlannerQuestion { .. } => (Vec::new(), "Question of the planner".into()),
         Subject::IdeaQuestion { title, .. } => (Vec::new(), format!("Idea: {title}")),
     };
+    let idea = match &one.subject {
+        Subject::IdeaQuestion { idea, .. } => Some(*idea),
+        _ => None,
+    };
     let (decided, comment) = match &one.subject {
         Subject::Approach {
             version,
@@ -196,15 +218,12 @@ fn entry(one: &Settled) -> Decision {
         }
         _ => (None, ""),
     };
-    let who = match &one.by {
-        SettledBy::Connected { name } if name.is_empty() => "A connected agent".into(),
-        by => connected(Some(by)).unwrap_or_default(),
-    };
     Decision {
         id: one.id.0,
-        who,
+        who: named(&one.by).unwrap_or_default(),
         at: one.at,
         tasks,
+        idea,
         about,
         decided,
         comment: markdown::parse(comment),
