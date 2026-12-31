@@ -39,7 +39,7 @@ fn old_store() -> Store {
     )
     .unwrap();
     migrate(&mut db, MIGRATIONS).unwrap();
-    Store { db }
+    Store::with(db)
 }
 
 #[test]

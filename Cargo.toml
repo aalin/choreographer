@@ -43,7 +43,7 @@ ratatui = "0.30"
 ratatui-textarea = "0.9.5"
 # Encrypts and signs notifications, and `rustls` uses the same.
 ring = "0.17"
-rusqlite = { version = "0.37", features = ["bundled"] }
+rusqlite = { version = "0.37", features = ["bundled", "hooks"] }
 # Only to choose `ring`. Otherwise `ureq` brings `aws-lc-rs`, which is large and compiles much C.
 rustls = { version = "0.23", default-features = false, features = ["ring"] }
 rustix = { version = "1", features = ["fs", "process"] }

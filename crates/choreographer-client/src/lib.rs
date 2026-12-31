@@ -185,6 +185,11 @@ impl Client {
         Ok(self.events.back())
     }
 
+    /// Another handle of the connection. Shutting it down ends a request that waits for its reply.
+    pub fn connection(&self) -> io::Result<UnixStream> {
+        self.sender.stream.try_clone()
+    }
+
     /// Separates sending from receiving, for clients that do both at the same time.
     pub fn split(self) -> (Sender, Receiver) {
         (self.sender, self.receiver)

@@ -263,7 +263,7 @@ fn nothing_is_claimed_about_answers_from_before() {
     )
     .unwrap();
     migrate(&mut db, MIGRATIONS).unwrap();
-    let mut store = Store { db };
+    let mut store = Store::with(db);
     let (project, id) = (ProjectId(1), AssignmentId(1));
     assert_eq!(store.answers(id).unwrap()[0].by, None);
     let work = store.assignment(id).unwrap().shown;

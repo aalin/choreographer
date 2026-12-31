@@ -2,6 +2,7 @@
 //! connected can read and change plans, and control projects and their work.
 
 use crate::reading_tools;
+use crate::waits::Waits;
 use choreographer_client::{Client, Paths, RUN_VARIABLE, TOKEN_VARIABLE};
 use choreographer_core::approach::MAX_TEXT;
 use choreographer_core::progress::{MAX_NOTE, MAX_STEP, MAX_STEPS};
@@ -12,8 +13,9 @@ use choreographer_core::question::{self, MAX_EXPLANATION, MAX_OPTIONS, MAX_PARTS
 use clap::ValueEnum;
 use serde_json::{Value, from_value, json};
 use std::error::Error;
-use std::io::{BufRead, Write, stdin, stdout};
+use std::io::{self, BufRead, Write, stdin, stdout};
 use std::path::PathBuf;
+use std::thread;
 
 /// Decides which tools the agent sees. The daemon checks every call again.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]
@@ -51,21 +53,69 @@ pub fn serve(paths: &Paths, role: Role) -> Result<(), Box<dyn Error>> {
     } else {
         std::env::var(TOKEN_VARIABLE).map_err(|_| "this role is only for Choreographer itself")?
     };
+    let waits = Waits::default();
     for line in stdin().lock().lines() {
         let answer = match serde_json::from_str::<Value>(&line?) {
-            Ok(request) => answer(&request, role, |call| send(paths, &token, call)),
+            Ok(request) if is_wait(&request, role) => {
+                begin_wait(paths, &waits, request);
+                None
+            }
+            Ok(request) if request["method"] == "notifications/cancelled" => {
+                // It fails if the connection has just ended by itself, which is as good.
+                let _ = waits.cancel(&request["params"]["requestId"]);
+                None
+            }
+            Ok(request) => answer(&request, role, |call| send(paths, &token, call, |_| Ok(()))),
             Err(error) => Some(failure(&Value::Null, -32700, &error.to_string())),
         };
         if let Some(answer) = answer {
-            let mut stdout = stdout().lock();
-            writeln!(stdout, "{answer}")?;
-            stdout.flush()?;
+            write(&answer)?;
         }
     }
+    // Waits end with this process.
     Ok(())
 }
 
-fn send(paths: &Paths, token: &str, call: Call) -> Result<String, String> {
+fn write(answer: &Value) -> io::Result<()> {
+    let mut stdout = stdout().lock();
+    writeln!(stdout, "{answer}")?;
+    stdout.flush()
+}
+
+/// Whether the answer to this request takes a while.
+fn is_wait(request: &Value, role: Role) -> bool {
+    role == Role::User
+        && request.get("id").is_some()
+        && request["method"] == "tools/call"
+        && request["params"]["name"] == reading_tools::WAIT
+}
+
+/// Answers the request in a thread of its own.
+fn begin_wait(paths: &Paths, waits: &Waits, request: Value) {
+    let (paths, waits) = (paths.clone(), waits.clone());
+    waits.begin(&request["id"]);
+    thread::spawn(move || {
+        let id = &request["id"];
+        let answer = answer(&request, Role::User, |call| {
+            send(&paths, "", call, |client| {
+                let connection = client.connection().map_err(|error| error.to_string())?;
+                waits.connected(id, connection)
+            })
+        });
+        if let Some(answer) = answer.filter(|_| waits.end(id)) {
+            // If the agent is gone, the main thread notices it, too.
+            let _ = write(&answer);
+        }
+    });
+}
+
+/// `connected` gets the connection before anything is sent.
+fn send(
+    paths: &Paths,
+    token: &str,
+    call: Call,
+    connected: impl FnOnce(&Client) -> Result<(), String>,
+) -> Result<String, String> {
     let command = match call {
         Call::Agent(call) => Command::Agent {
             token: token.to_owned(),
@@ -84,6 +134,7 @@ fn send(paths: &Paths, token: &str, call: Call) -> Result<String, String> {
         _ => Client::connect_or_start(paths),
     };
     let mut client = client.map_err(|error| error.to_string())?;
+    connected(&client)?;
     match client.request(command) {
         Ok(Reply::Error { message }) => Err(message),
         Ok(Reply::Text { text }) => Ok(text),
@@ -168,6 +219,7 @@ fn read_call(params: &Value, role: Role) -> Result<Call, String> {
                 "tell_planner" | "read_conversation" | "read_work" => {
                     from_value(call).map(ConnectedCall::Talk)
                 }
+                reading_tools::WAIT => from_value(call).map(ConnectedCall::Wait),
                 name if reading_tools::has(name) => from_value(call).map(ConnectedCall::Read),
                 // The planner's tool of the same name takes a task instead.
                 "pause_project" | "resume_project" | "stop_project" | "cancel_work"
@@ -922,10 +974,11 @@ mod tests {
     use super::*;
     use choreographer_core::assignment::AssignmentId;
     use choreographer_core::assignment::{Outcome, TaskResult};
+    use choreographer_core::events::EventKind;
     use choreographer_core::graph::Edit;
     use choreographer_core::graph::TaskId;
     use choreographer_core::progress::ProgressReport;
-    use choreographer_core::protocol::ControlCall;
+    use choreographer_core::protocol::{ControlCall, WaitCall};
     use choreographer_daemon::agent;
     use std::cell::RefCell;
     use std::collections::BTreeSet;
@@ -1341,6 +1394,34 @@ mod tests {
             received,
             Some(Call::Agent(AgentCall::Plan(PlanCall::CancelWork { .. })))
         ));
+    }
+
+    #[test]
+    fn only_a_connected_agent_can_wait_and_only_that_call_takes_a_while() {
+        let request = |name: &str| json!({ "id": 1, "method": "tools/call", "params": { "name": name, "arguments": {} } });
+        assert!(is_wait(&request("wait_for_events"), Role::User));
+        assert!(!is_wait(&request("read_events"), Role::User));
+        for role in [Role::Worker, Role::Planner, Role::Idea, Role::Reviewer] {
+            assert!(!is_wait(&request("wait_for_events"), role));
+            for name in ["read_events", "wait_for_events"] {
+                let (_, received) = call(role, name, json!({}));
+                assert_eq!(received, None, "{name} for {role:?}");
+                let tools = tools(role);
+                assert!(!tools.as_array().unwrap().iter().any(|t| t["name"] == name));
+            }
+        }
+        let arguments = json!({ "cursor": "1-7", "kinds": ["passed_on"], "seconds": 0 });
+        let (_, received) = call(Role::User, "wait_for_events", arguments);
+        let Some(Call::Connected { call, .. }) = received else {
+            panic!("{received:?}");
+        };
+        let expected = WaitCall {
+            cursor: Some("1-7".parse().unwrap()),
+            kinds: vec![EventKind::PassedOn],
+            task: None,
+            seconds: Some(0),
+        };
+        assert_eq!(call, ConnectedCall::Wait(expected));
     }
 
     #[test]

@@ -715,7 +715,7 @@ mod tests {
         )
         .unwrap();
         migrate(&mut db, MIGRATIONS).unwrap();
-        let store = Store { db };
+        let store = Store::with(db);
         let runs = store.runs_of(AssignmentId(1)).unwrap();
         assert!(runs.iter().all(|run| run.model.is_none()));
         assert_eq!(store.planner_model(ProjectId(1)).unwrap(), None);

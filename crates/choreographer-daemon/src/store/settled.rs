@@ -318,7 +318,7 @@ impl Store {
     }
 
     /// The tasks come from the work itself, because `tasks` only knows the newest attempt.
-    pub(super) fn settled_work(&self, assignment: AssignmentId) -> Result<Work> {
+    pub(crate) fn settled_work(&self, assignment: AssignmentId) -> Result<Work> {
         let sql = "SELECT for_task, members FROM assignments WHERE id = ?1";
         let (task, members) = self.db.query_row(sql, [assignment.0], |row| {
             Ok((row.get::<_, Option<i64>>(0)?, row.get::<_, String>(1)?))

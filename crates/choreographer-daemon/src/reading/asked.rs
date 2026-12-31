@@ -75,14 +75,9 @@ impl State {
     }
 }
 
-fn entry(asked: &Asked) -> String {
-    let (what, who) = match asked.id.origin() {
-        Origin::Worker => ("a question of a worker", "The worker"),
-        Origin::Planner => ("a question of the planner", "The planner"),
-        Origin::Idea => ("a question in an idea", "The agent of the idea"),
-        Origin::Approach => ("an approach of a worker", "The worker"),
-    };
-    let state = match asked.state {
+/// The state in words, with who has it if it is open.
+pub(super) fn state_of(asked: &Asked) -> &'static str {
+    match asked.state {
         AskedState::Open => match asked.waits_for {
             Respondent::Planner => {
                 "open. The planner has it now, and can answer it or pass it on to the user"
@@ -95,10 +90,19 @@ fn entry(asked: &Asked) -> String {
         AskedState::Dismissed => "dismissed by the user without an answer",
         AskedState::Withdrawn => "withdrawn by the one who asked",
         AskedState::Closed => "closed without a decision, because its work or idea ended",
+    }
+}
+
+fn entry(asked: &Asked) -> String {
+    let (what, who) = match asked.id.origin() {
+        Origin::Worker => ("a question of a worker", "The worker"),
+        Origin::Planner => ("a question of the planner", "The planner"),
+        Origin::Idea => ("a question in an idea", "The agent of the idea"),
+        Origin::Approach => ("an approach of a worker", "The worker"),
     };
     let mut lines = vec![
         format!("## {}: {what}", asked.id),
-        format!("State: {state}"),
+        format!("State: {}", state_of(asked)),
         format!("Asked: {}", date(asked.at)),
     ];
     match &asked.about {
@@ -196,7 +200,7 @@ fn labelled(label: &str, text: &str) -> Option<String> {
     (!text.is_empty()).then(|| format!("{label}: {text}"))
 }
 
-fn name_of(work: &Work) -> String {
+pub(super) fn name_of(work: &Work) -> String {
     let id = work.assignment.0;
     let title = short(&work.title, TITLE);
     match &*work.tasks {

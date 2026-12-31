@@ -6,6 +6,7 @@ mod approval;
 mod asking;
 mod conflicts;
 mod fit;
+mod happened;
 mod history;
 mod idea;
 mod images;
@@ -27,6 +28,7 @@ pub use all_asked::{About, Asked, AskedFilter};
 pub use approval::Approval;
 pub use asking::list as list_questions;
 pub use fit::{Compared, may_go_back};
+pub use happened::{EventFilter, Happened};
 pub use history::Wanted;
 pub(crate) use plan::numbered;
 pub use plan::{Change, Decision};
@@ -53,6 +55,7 @@ use choreographer_core::settled::SettledBy;
 use choreographer_core::usage::{RunKind, RunUsage, Usage};
 use rusqlite::{Connection, OptionalExtension, Row, Transaction, params};
 use std::path::{Path, PathBuf};
+use std::sync::{Arc, Condvar};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 /// Each entry upgrades the schema by one version. Never change an entry that was released.
@@ -430,6 +433,7 @@ const MIGRATIONS: &[&str] = &[
     -- the agent of the task.
     ALTER TABLE assignments ADD COLUMN resolver TEXT;
 ",
+    include_str!("store/happened.sql"),
 ];
 
 const ALREADY_ANSWERED: &str = "this question was already answered";
@@ -438,6 +442,8 @@ const ASKS_SOMETHING_ELSE: &str = "this question was already answered, and the w
 
 pub struct Store {
     db: Connection,
+    /// Is notified after each event that connected agents can follow.
+    arrived: Arc<Condvar>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -552,7 +558,13 @@ impl Store {
         db.pragma_update(None, "journal_mode", "WAL")?;
         db.pragma_update(None, "foreign_keys", true)?;
         migrate(&mut db, MIGRATIONS)?;
-        Ok(Self { db })
+        Ok(Self::with(db))
+    }
+
+    /// `db` has the newest schema.
+    fn with(db: Connection) -> Self {
+        let arrived = happened::watch(&db);
+        Self { db, arrived }
     }
 
     /// Finds the project at `path`, or adds it. `path` must be a resolved repository root.
@@ -1450,7 +1462,7 @@ mod tests {
         )
         .unwrap();
         migrate(&mut db, MIGRATIONS).unwrap();
-        let mut store = Store { db };
+        let mut store = Store::with(db);
         let owner = Owner::Assignment(AssignmentId(1));
         assert!(!store.forget_other_session(owner, Provider::Claude).unwrap());
         let sql = "SELECT session FROM assignments";

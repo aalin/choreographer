@@ -1,11 +1,16 @@
 //! The tools with which a connected agent reads a project's work and files. They change nothing.
 
+use choreographer_core::events::{EventKind, MAX_WAIT, WAIT as SECONDS};
 use serde_json::{Value, json};
 
-const NAMES: [&str; 6] = [
+/// The tool whose answer takes a while.
+pub const WAIT: &str = "wait_for_events";
+
+const NAMES: [&str; 7] = [
     "read_changes",
     "read_checks",
     "read_decisions",
+    "read_events",
     "read_files",
     "read_overview",
     "read_questions",
@@ -24,6 +29,18 @@ pub fn tools() -> Vec<Value> {
         "type": "integer",
         "minimum": 0,
         "description": "Only to read on after a long answer was cut: the number that it named, with the same other parameters."
+    });
+    let kinds = EventKind::ALL.map(EventKind::as_str);
+    let kinds = |default: &str| {
+        json!({
+            "type": "array",
+            "items": { "type": "string", "enum": kinds },
+            "description": format!("Only these kinds. question and approach: it waits for a decision. passed_on: the planner left a worker's question to the user. settled: a question or an approach does not wait any more. finished: work is complete. merged, failed: what happened to work. {default}")
+        })
+    };
+    let of_task = json!({
+        "type": "integer",
+        "description": "Only events of work on this task. Questions of the planner and of ideas belong to no task."
     });
     vec![
         json!({
@@ -101,6 +118,36 @@ pub fn tools() -> Vec<Value> {
                 "properties": {
                     "before": { "type": "integer", "description": "Only older decisions than the one with this number, to go further back. The answer names it." },
                     "start": start
+                }
+            }
+        }),
+        json!({
+            "name": "read_events",
+            "description": "Read what has happened since a cursor, the oldest first: questions and approaches that wait or are settled, and work that is finished, merged or has failed. Each event names its question, approach or assignment, and how that stands now. Every answer ends with the cursor to go on from. Without a cursor, it returns the newest events.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "cursor": { "type": "string", "description": "From the last answer of read_events or wait_for_events for this project." },
+                    "kinds": kinds("All if left out."),
+                    "task": of_task
+                }
+            }
+        }),
+        json!({
+            "name": WAIT,
+            "description": "Wait until something happens that needs a look, or until the time is over. It returns at once if that has happened since the cursor. Every answer ends with a cursor: pass it to the next call, so that you miss nothing in between, also after the time was over. Without a cursor, only what happens after the call counts, so read_questions first shows what waits already. Waiting does not keep the project open, and the answer says if new work cannot start.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "cursor": { "type": "string", "description": "From the last answer of wait_for_events or read_events for this project." },
+                    "kinds": kinds("If left out, all but settled and merged end the wait."),
+                    "task": of_task,
+                    "seconds": {
+                        "type": "integer",
+                        "minimum": 0,
+                        "maximum": MAX_WAIT,
+                        "description": format!("How long to wait at most. The default is {SECONDS}, because some programs break off a call after a minute.")
+                    }
                 }
             }
         }),

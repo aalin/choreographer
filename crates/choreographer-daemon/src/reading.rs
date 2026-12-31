@@ -4,6 +4,7 @@
 mod asked;
 mod changes;
 mod checks;
+mod events;
 mod files;
 mod overview;
 #[cfg(test)]
@@ -176,6 +177,14 @@ impl Server {
             }
             ReadCall::ReadDecisions { before, start } => {
                 (self.state().read_decisions(&project, before)?, start)
+            }
+            ReadCall::ReadEvents {
+                cursor,
+                kinds,
+                task,
+            } => {
+                let text = self.state().read_events(&project, cursor, kinds, task)?;
+                return Ok(Reply::Text { text });
             }
             ReadCall::ReadOverview => {
                 let text = self.state().overview(&project)?;

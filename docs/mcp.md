@@ -36,6 +36,8 @@ All tools use the project in the current directory, unless the agent passes anot
 | `read_files` | Reads files, or only the lines from `from_line` to `to_line`, and lists directories. It reads the integration branch, or the files of an assignment |
 | `read_questions` | Shows the questions and approaches that wait for a decision, and on request those that are settled |
 | `read_decisions` | Shows what connected agents have decided, the newest first |
+| `read_events` | Shows what has happened since a cursor, the oldest first |
+| `wait_for_events` | Waits until something happens that needs a look, or until a time limit is over |
 | `pause_project` | Starts nothing new. Current runs finish |
 | `resume_project` | Allows new work after a pause or a stop |
 | `stop_project` | Ends the running processes and keeps their work. The project starts again when you open it or it is resumed |
@@ -72,6 +74,41 @@ Without parameters, it returns only what is open. The parameters can be combined
 The answer also says when nothing new starts after a decision, because the project is not open in the TUI or the web app, or is paused or stopped.
 
 `read_decisions` returns what connected agents have decided, with agent, time, task, question, answer and reason. If there are older ones, it says with which number to go on as `before`. It marks nothing as read. The name of the agent is only what its program calls itself.
+
+### Events, and waiting for them
+
+An agent that follows a project repeats three steps:
+
+1. **Wait:** it calls `wait_for_events`, the first time without a cursor. Before that, `read_questions` shows what waits already.
+2. **Look:** the answer names the question, approach or assignment. The agent reads more with `read_questions`, `read_task`, `read_changes` or `read_files`, and does what you asked for.
+3. **Wait again:** it calls `wait_for_events` with the cursor of the last answer. What has happened during step 2 is returned at once.
+
+An event has a time, a kind, its task and assignment if it has any, and how that stands now. The kinds are:
+
+| Kind | Meaning |
+|---|---|
+| `question` | A worker, the planner or an idea asks something. The planner can have a worker's question first |
+| `approach` | A version of an approach waits for a decision |
+| `passed_on` | The planner left a worker's question to you |
+| `settled` | A question or an approach does not wait any more: it was decided, dismissed or withdrawn, or its work or idea ended |
+| `finished` | Work is complete. This comes again if the work changes afterwards, or could not be merged and waits for you |
+| `merged` | The work is in the integration branch |
+| `failed` | The work has failed |
+
+Both tools take these parameters, which can be combined:
+
+- `cursor`: from the last answer of one of the two tools. It stays valid after a restart of the daemon. A cursor of another project, or one that never existed, is refused.
+- `kinds`: only these kinds. Without them, `read_events` returns all, and `wait_for_events` ends for all but `settled` and `merged`. It says how many others it left out.
+- `task`: only events of work on this task. Questions of the planner and of ideas belong to none.
+
+Every answer ends with a cursor, also when the time is over or nothing fits. Without a cursor, `read_events` begins with the newest 20 events and names the cursor for reading all from the first one, and `wait_for_events` only counts what happens after the call. One answer has at most 50 events and says if more follow. Events from before this version of Choreographer were not recorded.
+
+`wait_for_events` waits for 50 seconds, or for the `seconds` that the agent names, up to 600. Agent programs break off calls that take too long (checked in December 2026):
+
+- **Codex** after 60 seconds. For longer waits, set `tool_timeout_sec` of this server in Codex's `config.toml`.
+- **Claude Code** after about 28 hours, or after 30 minutes without a sign of life from a local server like this one. `MCP_TOOL_TIMEOUT` or `timeout` of the server can set less. After two minutes, it moves a call to the background, and the agent gets the answer later.
+
+The same agent can use other tools during a wait. The wait ends when the agent cancels it or goes away, or the daemon stops. Then the agent goes on from its last cursor. Waiting does not keep the project open. Both answers say when new work cannot start, as `read_questions` does.
 
 ### Changes, checks and files
 

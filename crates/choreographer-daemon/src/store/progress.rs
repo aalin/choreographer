@@ -196,7 +196,7 @@ mod tests {
         )
         .unwrap();
         migrate(&mut db, MIGRATIONS).unwrap();
-        let mut store = Store { db };
+        let mut store = Store::with(db);
         let id = AssignmentId(1);
         let work = store.assignment(id).unwrap().shown;
         assert_eq!(

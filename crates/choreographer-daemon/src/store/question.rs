@@ -63,7 +63,7 @@ mod tests {
         )
         .unwrap();
         migrate(&mut db, MIGRATIONS).unwrap();
-        Store { db }
+        Store::with(db)
     }
 
     #[test]

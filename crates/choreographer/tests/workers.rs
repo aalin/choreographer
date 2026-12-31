@@ -19,7 +19,7 @@ use choreographer_core::so_far::SoFar;
 use choreographer_core::usage::RunKind;
 use rustix::process::{Pid, Signal, test_kill_process};
 use std::fs::{self, Permissions};
-use std::io::Write;
+use std::io::{BufRead, BufReader, Write};
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::process::{Command as Process, Stdio};
@@ -1277,6 +1277,61 @@ fn a_connected_agent_can_talk_to_the_planner() {
 
 fn history(client: &mut Client, workers: &Workers) -> String {
     open(client, &workers.setup.project()).1.join("\n")
+}
+
+#[test]
+fn a_connected_agent_that_waits_can_go_on_with_other_calls() {
+    let workers = Workers::new();
+    let setup = &workers.setup;
+    let mut client = setup.open();
+    let mut mcp = setup.command(&setup.project(), &["mcp"]);
+    let mut mcp = start::spawn(mcp.stdin(Stdio::piped()).stdout(Stdio::piped())).unwrap();
+    let mut requests = mcp.stdin.take().unwrap();
+    let mut answers = BufReader::new(mcp.stdout.take().unwrap()).lines();
+    let call = |id: u32, name: &str, arguments: &str| {
+        format!(
+            r#"{{"id":{id},"method":"tools/call","params":{{"name":"{name}","arguments":{arguments}}}}}"#
+        )
+    };
+    // It begins before the question, so it does not matter which comes first.
+    let long = r#"{"cursor":"1-0","seconds":600}"#;
+    for request in [
+        call(1, "wait_for_events", long),
+        call(2, "wait_for_events", long),
+        r#"{"id":3,"method":"ping"}"#.into(),
+        r#"{"method":"notifications/cancelled","params":{"requestId":1}}"#.into(),
+        call(4, "read_events", "{}"),
+    ] {
+        writeln!(requests, "{request}").unwrap();
+    }
+    let mut next = || answers.next().unwrap().unwrap();
+    assert!(next().contains(r#""id":3"#));
+    let events = next();
+    assert!(events.contains(r#""id":4"#), "{events}");
+    assert!(events.contains("use cursor: 1-0"), "{events}");
+    writeln!(
+        requests,
+        "{}",
+        call(5, "wait_for_events", r#"{"seconds":0}"#)
+    )
+    .unwrap();
+    let over = next();
+    assert!(over.contains(r#""id":5"#), "{over}");
+    assert!(over.contains("use cursor: 1-0"), "{over}");
+
+    add(&mut client, &workers, "Ask", "ask 'Continue?'");
+    let woken = next();
+    assert!(woken.contains(r#""id":2"#), "{woken}");
+    assert!(
+        woken.contains("[question] the question worker-1"),
+        "{woken}"
+    );
+    drop(requests);
+    assert!(
+        answers.next().is_none(),
+        "the cancelled wait gets no answer"
+    );
+    assert!(mcp.wait().unwrap().success());
 }
 
 #[test]

@@ -338,6 +338,14 @@ impl Server {
     }
 
     fn handle(&self, connection: u64, request: Request) {
+        if let Command::Connected {
+            path,
+            call: ConnectedCall::Wait(call),
+        } = request.command
+        {
+            self.begin_wait(connection, request.id, path, call);
+            return;
+        }
         let shutdown = request.command == Command::Shutdown;
         // They change nothing, and some come often: a search with every key that the user types.
         let only_reads = matches!(
@@ -422,6 +430,7 @@ impl Server {
                 .send(ServerMessage::Event(Box::new(Event::ShuttingDown)));
         }
         state.connections.clear();
+        state.store.arrived().notify_all();
         let writers = std::mem::take(&mut state.writers);
         drop(state);
         for writer in writers {
@@ -447,10 +456,12 @@ impl State {
         id
     }
 
-    fn disconnect(&mut self, id: u64) {
+    pub(crate) fn disconnect(&mut self, id: u64) {
         let Some(connection) = self.connections.remove(&id) else {
             return;
         };
+        // It may have waited for events.
+        self.store.arrived().notify_all();
         if let Some(project) = connection.project {
             info!(project = project.0, "client left");
             if let Err(error) = self.announce(project) {
@@ -855,7 +866,9 @@ impl State {
                     }
                     ConnectedCall::Talk(call) => self.talk_call(project, call)?,
                     ConnectedCall::Control(call) => self.control_call(&path, project, call)?,
-                    ConnectedCall::Read(_) => unreachable!("it runs without the lock"),
+                    ConnectedCall::Read(_) | ConnectedCall::Wait(_) => {
+                        unreachable!("it runs without the lock")
+                    }
                 };
                 Ok(Reply::Text { text })
             }
@@ -2011,6 +2024,10 @@ impl State {
                     .send(ServerMessage::Event(Box::new(event.clone())));
             }
         }
+    }
+
+    pub(crate) fn is_connected(&self, connection: u64) -> bool {
+        self.connections.contains_key(&connection)
     }
 
     pub(crate) fn send(&self, connection: u64, message: ServerMessage) {

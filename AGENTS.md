@@ -48,8 +48,8 @@ All are in `crates/`.
 ### Tools for agents
 
 1. The schema: `worker_tools`, `planning_tools` (planner and connected agents), `idea_tools` or `user_tools` (connected agents) in `crates/choreographer/src/mcp.rs`, or `reading_tools.rs`. `tools` chooses by role and has those only for the planner, and `read_call` turns a call into a message.
-2. The message in `protocol.rs`: `WorkerCall`, `PlanCall`, `IdeaCall`, `TalkCall`, `ControlCall`, `ReadCall`.
-3. What it does in the daemon: `State::report`, `State::control_call` in `server.rs`, `State::plan_call`, `State::talk_call` in `planner.rs`, `State::idea_call` in `idea.rs`, `reading.rs` (`ReadCall`).
+2. The message in `protocol.rs`: `WorkerCall`, `PlanCall`, `IdeaCall`, `TalkCall`, `ControlCall`, `ReadCall`, `WaitCall`.
+3. What it does in the daemon: `State::report`, `State::control_call` in `server.rs`, `State::plan_call`, `State::talk_call` in `planner.rs`, `State::idea_call` in `idea.rs`, `reading.rs` (`ReadCall`), `reading/events.rs`, `waits.rs`, `store/happened.sql`.
 4. `Role::tools` in the daemon's `agent.rs` allows it. Tools for connected agents: `docs/mcp.md`.
 
 A new kind of change to the plan is an `Edit` in the core's `graph.rs`, which also decides if it needs approval.
@@ -63,7 +63,7 @@ A new kind of change to the plan is an `Edit` in the core's `graph.rs`, which al
 - **Messages to workers:** `steer.rs`. **Fresh planner session:** `fresh.rs`.
 - **Ideas:** `idea.rs` in the core and the daemon, `store/idea.rs`. **Who decided:** `settled.rs`, `store/settled.rs`, `asked.rs`.
 - **Git:** `worktree.rs` (worktrees, diffs, merging), `commits.rs` (messages), `promote.rs` (integration branch to main), `files.rs` (reads its files; types: core).
-- **Database:** `store.rs` and `store/`. For schema changes, add an entry at the end of `MIGRATIONS`, never change one.
+- **Database:** `store.rs` and `store/`. Schema changes: a new entry at the end of `MIGRATIONS`.
 - **Settings:** `GlobalConfig` and `ProjectConfig` in `config.rs`. What the TUI needs of them goes through `ClientSettings` in `protocol.rs`. All: README. Permissions of connected agents: `permissions.rs`.
 - **Tokens and steps of runs:** `tokens.rs`, `store/usage.rs` (each run), `context.rs` (what fills the context).
 - **Reached limits:** `limited.rs`, core's `reached.rs`.

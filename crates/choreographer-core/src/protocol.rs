@@ -10,6 +10,7 @@ use crate::asked::{Origin, StateFilter};
 use crate::assignment::{
     Assignment, AssignmentId, Member, Outcome, Question, Review, Since, Versions,
 };
+use crate::events::{Cursor, EventKind};
 use crate::files::{FileList, FileRead};
 use crate::graph::{Edit, Graph, Progress, Proposal, ProposalId, Readiness, TaskId};
 use crate::idea::{Decider, Decision, DecisionId, Draft, Idea, IdeaId, IdeaSummary};
@@ -30,7 +31,7 @@ use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
 
 /// Increase this whenever a message changes in a way that older programs cannot read.
-pub const PROTOCOL: u32 = 40;
+pub const PROTOCOL: u32 = 44;
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Hello {
@@ -434,6 +435,8 @@ pub enum ConnectedCall {
     Plan(PlanCall),
     Talk(TalkCall),
     Read(ReadCall),
+    /// Not a [`ReadCall`], because its answer takes a while.
+    Wait(WaitCall),
     Control(ControlCall),
 }
 
@@ -501,6 +504,15 @@ pub enum ReadCall {
         #[serde(default)]
         start: usize,
     },
+    /// What has happened, in its order.
+    ReadEvents {
+        /// Only what came after it. Without one, only the newest.
+        cursor: Option<Cursor>,
+        /// All kinds if it is empty.
+        #[serde(default)]
+        kinds: Vec<EventKind>,
+        task: Option<TaskId>,
+    },
     /// What connected agents decided, newest first.
     ReadDecisions {
         /// Only those that are older than this one.
@@ -508,6 +520,19 @@ pub enum ReadCall {
         #[serde(default)]
         start: usize,
     },
+}
+
+/// Waiting until something happens, or until the time is over.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct WaitCall {
+    /// What came after it counts. Without one, only what comes after the call.
+    pub cursor: Option<Cursor>,
+    /// [`EventKind::RELEVANT`] if it is empty.
+    #[serde(default)]
+    pub kinds: Vec<EventKind>,
+    pub task: Option<TaskId>,
+    /// [`crate::events::WAIT`] if left out.
+    pub seconds: Option<u64>,
 }
 
 /// Reading and changing the graph.
