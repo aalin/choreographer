@@ -5,6 +5,7 @@ import { useCovered } from "./covered";
 import { useDecided } from "./decided";
 import { TaskSheet } from "./details";
 import { FailedSheet } from "./failed";
+import { FilesPage, type FilesPlace } from "./files";
 import { GraphPage } from "./graph";
 import { useKeptScroll } from "./kept";
 import { LimitsButton, UsageSheet } from "./limits";
@@ -38,6 +39,8 @@ type Props = {
   /** Whether the user has arrived. Otherwise it shows what was known last. */
   isShown: boolean;
   route: Route;
+  /** What is open in the files, also while the user is elsewhere. */
+  files: FilesPlace;
   /** How many decisions wait. Nothing if nobody knows it. */
   onCount: (count: Count | undefined) => void;
   /** Whether the planner works now, as far as anybody knows. */
@@ -49,7 +52,7 @@ type Props = {
  * One project, and the sheet above it if the address names one: both share the live connection. The
  * server opens the project once the user has arrived, and keeps it open when this page is gone.
  */
-export function ProjectPage({ id, isOpen, isShown, route, onCount, onPlanning, onNotPaired }: Props) {
+export function ProjectPage({ id, isOpen, isShown, route, files, onCount, onPlanning, onNotPaired }: Props) {
   const [connection, heard, conversation] = useLive(id, isShown, onNotPaired);
   const { project, overview } = heard;
   const now = status(connection, heard);
@@ -72,9 +75,11 @@ export function ProjectPage({ id, isOpen, isShown, route, onCount, onPlanning, o
   useKeptScroll(map, `plan ${id}`);
   const isPlanning = isCurrent && !!project?.planning;
   useEffect(() => onPlanning(isPlanning), [isPlanning]);
-  const { isPlanner, view } = route;
-  const [sheet, frame] = useSheet(route, { project: id, isPlanner, view }, now);
-  const isPlan = isOpen && !isPlanner;
+  const { isPlanner, isFiles, folder, file, view } = route;
+  /** What is below a sheet. */
+  const place: Route = { project: id, isPlanner, isFiles, folder, file, view };
+  const [sheet, frame] = useSheet(route, place, now);
+  const isPlan = isOpen && !isPlanner && !isFiles;
   const limits = isRunning ? heard.limits : undefined;
   const hasTasks = heard.sections?.some(({ open, finished }) => [...open, ...finished].some(({ task }) => task !== null));
   // Nobody gets stuck in another view, and nothing jumps while it is not known.
@@ -135,6 +140,15 @@ export function ProjectPage({ id, isOpen, isShown, route, onCount, onPlanning, o
       <Place isCurrent={isOpen && !!isPlanner}>
         <PlannerPage {...{ id, project, conversation, limits }} questions={heard.questions} status={now} />
       </Place>
+      <Place isCurrent={isOpen && !!isFiles}>
+        <FilesPage
+          {...{ id, project, limits, view }}
+          place={files}
+          isActive={isOpen && !!isFiles}
+          status={now}
+          sections={heard.sections}
+        />
+      </Place>
       {project && sheet?.image !== undefined && (
         <ImageViewer key={sheet.image} {...{ frame, isCurrent, conversation }} project={id} image={sheet.image} />
       )}
@@ -144,7 +158,7 @@ export function ProjectPage({ id, isOpen, isShown, route, onCount, onPlanning, o
       )}
       {project && sheet?.usage && (
         <UsageSheet key="usage" {...{ frame, isCurrent }} windows={limits} isStopped={!isRunning}>
-          <Graphs {...{ project, isCurrent }} place={{ project: id, isPlanner, view }} sections={heard.sections} />
+          <Graphs {...{ project, isCurrent, place }} sections={heard.sections} />
         </UsageSheet>
       )}
       {project && sheet?.question && (

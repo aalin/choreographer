@@ -58,6 +58,22 @@ cat >check <<'END'
 echo "3 tests passed"
 END
 chmod +x check
+# For the tree of files on the web page: folders in folders, long names, a long file and a link. With
+# this many files, the planner would ask for an AGENTS.md if there was none.
+echo "# Shop" >AGENTS.md
+mkdir -p docs/decisions web/components/checkout/summary/totals
+echo "# How customers pay" >docs/decisions/0001-how-customers-pay-for-their-orders.md
+: >docs/notes
+ln -s ../shop.toml docs/settings
+echo "export const total = 1;" >web/components/checkout/summary/totals/total-with-all-discounts-and-shipping.test.js
+echo "export const summary = [];" >web/components/checkout/summary/summary.js
+printf 'P6 1 1 255\n\000\000\000' >web/logo.ppm
+number=0
+while [ "$number" -lt 450 ]; do
+	number=$((number + 1))
+	printf '/// Product %s of the catalog.\npub const PRODUCT_%s: &str = "A product with the number %s and a text that needs more than one line";\n' \
+		"$number" "$number" "$number"
+done >src/catalog.rs
 cat >choreographer.toml <<'END'
 max_workers = 6
 [checks]

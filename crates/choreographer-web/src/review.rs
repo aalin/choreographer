@@ -131,7 +131,7 @@ const CHANGED: usize = 10;
 
 /// The visible text of a line, and how its pieces look, see [`Line::looks`]. Each piece is made
 /// visible on its own, so its length is the one that the page sees.
-fn looks(text: &str, marks: &Marks) -> (String, Option<Vec<usize>>) {
+pub fn looks(text: &str, marks: &Marks) -> (String, Option<Vec<usize>>) {
     let tokens = marks.tokens.iter().map(|token| &token.range);
     let ranges = tokens.chain(&marks.changed);
     let mut ends: Vec<_> = ranges.flat_map(|range| [range.start, range.end]).collect();
@@ -246,7 +246,7 @@ pub fn message(
 
 /// Names the characters that would be invisible or change the order of the others, because code
 /// has to look like what it does.
-fn visible(text: &str) -> String {
+pub fn visible(text: &str) -> String {
     let is_hidden = |character: char| {
         character.is_control() && character != '\t'
             || matches!(

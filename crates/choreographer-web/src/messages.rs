@@ -3,6 +3,7 @@
 use choreographer_core::activity::CallState;
 use choreographer_core::assignment::{AssignmentId, Check, Weight};
 use choreographer_core::board::Column;
+use choreographer_core::files::FileKind;
 use choreographer_core::graph::{ProposalId, TaskId};
 use choreographer_core::idea::IdeaId;
 use choreographer_core::image::ImageId;
@@ -91,6 +92,18 @@ pub enum FromPage {
         project: ProjectId,
         /// The name of the time zone of the device, such as "Europe/Berlin". Days begin there.
         zone: String,
+    },
+    /// List the files on the integration branch.
+    ListFiles {
+        project: ProjectId,
+        /// The commit of the list that the page has.
+        known: Option<String>,
+    },
+    /// Read one of them, in the newest commit.
+    ReadFile {
+        project: ProjectId,
+        /// Exactly as in [`ListedFile::path`].
+        path: String,
     },
     /// Read the newest output of the work on a task.
     ReadOutput {
@@ -369,6 +382,14 @@ pub enum ToPage {
         token: String,
         /// How the conversation will call it.
         name: String,
+    },
+    /// The answer to [`FromPage::ListFiles`].
+    Files {
+        list: FileList,
+    },
+    /// The answer to [`FromPage::ReadFile`].
+    File {
+        file: OpenFile,
     },
     /// The answer to [`AskNotifications`].
     Notifications {
@@ -811,6 +832,85 @@ pub struct ChangedFile {
     pub added: usize,
     pub removed: usize,
     pub lines: Vec<Line>,
+}
+
+/// The files on the integration branch.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+#[serde(tag = "type", rename_all = "snake_case")]
+pub enum FileList {
+    /// No work was merged yet.
+    NoBranch {},
+    /// The list that the page has is still the newest.
+    Unchanged {},
+    Files {
+        commit: String,
+        /// Folders follow from the paths.
+        files: Vec<ListedFile>,
+        /// How many more there are.
+        left_out: usize,
+    },
+}
+
+/// There can be many thousand, so what is usual is left out.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+pub struct ListedFile {
+    /// From the root of the repository. Only to ask for the file, because it can contain anything.
+    pub path: String,
+    /// The path to show, with as many parts, if it is not the same.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(test, ts(optional))]
+    pub shown: Option<String>,
+    /// Nothing for a normal file.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(test, ts(optional))]
+    pub kind: Option<FileKind>,
+}
+
+/// A file of the integration branch that the user reads.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+pub struct OpenFile {
+    /// Its path, to show.
+    pub name: String,
+    pub commit: Option<String>,
+    /// In bytes. Only files and links have one.
+    pub size: Option<u64>,
+    pub content: FileContent,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+#[serde(tag = "type", rename_all = "snake_case")]
+pub enum FileContent {
+    Text {
+        lines: Vec<CodeLine>,
+    },
+    Image {},
+    TooLarge {},
+    /// Neither a text nor an image.
+    Binary {},
+    /// A symbolic link, which is not followed.
+    Link {
+        target: String,
+    },
+    Submodule {
+        commit: String,
+    },
+    /// There is no such file, or not any more.
+    Missing {},
+}
+
+/// Its position says its number.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+pub struct CodeLine {
+    pub text: String,
+    /// The same as [`Line::looks`].
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(test, ts(optional))]
+    pub looks: Option<Vec<usize>>,
 }
 
 /// Its file, its number and whether it was removed say which line this is.

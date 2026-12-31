@@ -3,10 +3,11 @@
 use crate::daemon;
 use crate::details;
 use crate::devices::{Attempt, Memory, Pairing, hash, hex};
+use crate::files;
 use crate::guard::{Guard, Origin};
 use crate::images::{self, Uploads};
 use crate::messages::{AskNotifications, FromPage, Live, Pair, Paired, ReadImage, Theme, ToPage};
-use crate::open::{Now, OpenProject, OpenProjects};
+use crate::open::{Now, OpenProject, OpenProjects, may_open};
 use crate::push::Push;
 use crate::review;
 use crate::theme::{OwnThemes, Settings};
@@ -22,6 +23,7 @@ use serde::Serialize;
 use serde::de::DeserializeOwned;
 use sha2::{Digest, Sha256};
 use std::io::{self, Read, Write};
+use std::path::PathBuf;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, LazyLock, Mutex};
 use std::thread;
@@ -478,6 +480,25 @@ impl Site {
                 let spent = Box::new(spent);
                 Ok(ToPage::Usage { spent })
             }
+            FromPage::ListFiles { project, ref known } => {
+                let path = with_files(&mut client, project)?;
+                let known = known.clone();
+                match daemon::request(&mut client, Command::ListFiles { path, known })? {
+                    Reply::Files(list) => Ok(files::list(*list)),
+                    _ => Err(daemon::unexpected()),
+                }
+            }
+            FromPage::ReadFile {
+                project,
+                path: ref file,
+            } => {
+                let path = with_files(&mut client, project)?;
+                let file = file.clone();
+                match daemon::request(&mut client, Command::ReadFile { path, file })? {
+                    Reply::File(file) => Ok(files::read(*file)),
+                    _ => Err(daemon::unexpected()),
+                }
+            }
             FromPage::ReadOutput {
                 project,
                 work: assignment,
@@ -670,6 +691,17 @@ impl Site {
     fn theme(&self, now: &Now) -> Option<Theme> {
         let settings = now.theme.as_ref()?;
         Some(self.themes.lock().unwrap().theme(settings))
+    }
+}
+
+/// The path of a project whose files the page may read. Those of a stopped one are not shown.
+fn with_files(client: &mut Client, id: ProjectId) -> Result<PathBuf, ToPage> {
+    let project = daemon::project(client, id)?;
+    match may_open(project.state) {
+        true => Ok(project.path),
+        false => Err(ToPage::Failed {
+            message: "This project is stopped. Start it to see its files.".into(),
+        }),
     }
 }
 

@@ -14,9 +14,11 @@ type Parts = {
   title: Element;
   /** What lies above the lower end, up to the bar. It is always there, but can be empty. */
   low?: Element;
+  /** Another one says that something else scrolls now. */
+  scrolls?: string;
 };
 
-export function useCovered({ page, list, title, low }: Parts) {
+export function useCovered({ page, list, title, low, scrolls }: Parts) {
   useLayoutEffect(() => {
     const [all, scrolling] = [page.current!, list.current!];
     const onScroll = () => {
@@ -29,6 +31,7 @@ export function useCovered({ page, list, title, low }: Parts) {
       all.style.setProperty("--covered-below", `calc(${height}px + var(--safe-bottom))`);
     };
     measure();
+    onScroll();
     const observer = new ResizeObserver(measure);
     observer.observe(title.current!);
     if (low) observer.observe(low.current!);
@@ -37,5 +40,5 @@ export function useCovered({ page, list, title, low }: Parts) {
       observer.disconnect();
       scrolling.removeEventListener("scroll", onScroll);
     };
-  }, []);
+  }, [scrolls]);
 }

@@ -2,6 +2,7 @@
 // from one to another. This only calculates, so that Node can test it. `route.ts` carries it out.
 
 import type { Route } from "./route";
+import { parentOf } from "./tree.ts";
 import type { Need, ProjectId } from "./types";
 
 /** The key of an image that is not sent yet, if this text from an address is one. */
@@ -10,10 +11,21 @@ export function keyIn(text: string | null): string | undefined {
   return text && /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.test(text) ? text : undefined;
 }
 
+/** Everything but `/`, which stays readable. */
+const encode = (path: string) => encodeURIComponent(path).replaceAll("%2F", "/");
+
+/** The part of the address that names the place, if it is not the plan. */
+function placeIn({ isPlanner, isFiles, folder, file }: Route): string {
+  if (isPlanner) return "&planner";
+  if (!isFiles) return "";
+  if (file) return `&file=${encode(file)}`;
+  return folder ? `&files=${encode(folder)}` : "&files";
+}
+
 export function addressOf(route: Route): string {
-  const { project, isPlanner, view, question, proposal, approach, review, failure, task, usage, image, unsent } = route;
+  const { project, view, question, proposal, approach, review, failure, task, usage, image, unsent } = route;
   if (project === undefined) return location.pathname;
-  const address = `#project=${project}${isPlanner ? "&planner" : ""}${view ? `&${view}` : ""}`;
+  const address = `#project=${project}${placeIn(route)}${view ? `&${view}` : ""}`;
   if (image !== undefined) return `${address}&image=${image}`;
   if (unsent !== undefined) return `${address}&unsent=${unsent}`;
   if (usage) return `${address}&usage`;
@@ -27,6 +39,15 @@ export function addressOf(route: Route): string {
   return `${address}${work}&question=${question.id}`;
 }
 
+function placeOf(parts: URLSearchParams): Route {
+  if (parts.has("planner")) return { isPlanner: true };
+  const file = parts.get("file");
+  if (file) return { isFiles: true, file };
+  if (!parts.has("files") && file === null) return {};
+  const folder = parts.get("files");
+  return folder ? { isFiles: true, folder } : { isFiles: true };
+}
+
 /** What the part of an address after its `#` names. Everything that it does not know is left out. */
 export function routeOf(hash: string): Route {
   const parts = new URLSearchParams(hash);
@@ -37,7 +58,7 @@ export function routeOf(hash: string): Route {
   const project = number("project");
   if (project === undefined) return {};
   const view = parts.has("board") ? "board" : parts.has("graph") ? "graph" : undefined;
-  const place: Route = parts.has("planner") ? { project, isPlanner: true, view } : { project, view };
+  const place: Route = { project, ...placeOf(parts), view };
   const image = number("image");
   if (image !== undefined) return { ...place, image };
   const unsent = keyIn(parts.get("unsent"));
@@ -81,14 +102,21 @@ export function sheetOf(project: ProjectId, { about }: Need): Route | undefined 
 
 /**
  * The addresses from the list of projects down to this route: going back leaves one after the other.
- * The planner takes the place of the plan. The board and the graph are below the list of tasks.
+ * The planner and the files take the place of the plan. The board and the graph are below the list of
+ * tasks, and a file is below the tree, open at its folder.
  */
 export function entriesOf(route: Route): string[] {
-  const { project, isPlanner, view } = route;
+  const { project, isPlanner, isFiles, folder, file, view } = route;
   const entries = [addressOf({})];
   if (project === undefined) return entries;
-  entries.push(addressOf(isPlanner ? { project, isPlanner, view } : { project }));
-  if (view && !isPlanner) entries.push(addressOf({ project, view }));
+  if (isPlanner) entries.push(addressOf({ project, isPlanner, view }));
+  else if (isFiles) {
+    entries.push(addressOf({ project, isFiles, folder: file ? parentOf(file) : folder, view }));
+    if (file) entries.push(addressOf({ project, isFiles, file, view }));
+  } else {
+    entries.push(addressOf({ project }));
+    if (view) entries.push(addressOf({ project, view }));
+  }
   const own = addressOf(route);
   if (entries.at(-1) !== own) entries.push(own);
   return entries;

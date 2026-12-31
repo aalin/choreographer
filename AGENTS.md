@@ -38,7 +38,7 @@ All are in `crates/`.
 ### Web page (`crates/choreographer-web`)
 
 - **Page:** `page/src/app.tsx`, connection: `live.ts`, updates: `latest.ts`. Touch: `finger.ts`, `motion.ts`. Tests: `page/tests`. Styles: `.module.css`, `base.css`. Theme: `theme.rs`, `theme.ts`. Fields: `text-field.tsx`. Icons: `icons.tsx`. After changes (also Rust types): `bin/build-web`. Never edit `page/dist`, `types.ts`. Offline: `page/worker/`, `unreached.tsx`. App icons: `bin/build-icons`.
-- **Project:** `overview.rs`, `review.rs`, `waiting.ts`. **Task:** `details.rs`, `.tsx`. **Graph:** `graph.rs`, `.tsx`, `view.ts`, `camera.ts`, `pinch.ts`. **Board:** `board.rs`, `.tsx`, `gliding.tsx`. **Both:** `above.tsx`, `views.tsx`, `shown.ts`. **Usage:** `usage.rs`, `.tsx`, `chart.ts`, `limits.tsx`. **Conversation:** `chat.rs`, `planner.tsx`, `outbox.ts`. **Images:** `images.rs`, `attach.tsx`, `unsent.ts`, `shrink.ts`, `pictures.ts`, `viewer.tsx`. **Requests:** `FromPage` in `messages.rs`, `server.rs`. **Protection:** `guard.rs`, `devices.rs`. **Notifications:** `news.rs`, `push.rs`, `tap.ts`, `tidy.ts`. **`--tailscale`:** `tailscale.rs`.
+- **Project:** `overview.rs`, `review.rs`, `waiting.ts`. **Task:** `details.rs`, `.tsx`. **Graph:** `graph.rs`, `.tsx`, `view.ts`, `camera.ts`, `pinch.ts`. **Board:** `board.rs`, `.tsx`, `gliding.tsx`. **Both:** `above.tsx`, `views.tsx`, `shown.ts`. **Files:** `files.rs`, `.tsx`, `file-tree.tsx`, `tree.ts`, `reading-files.ts`. **Usage:** `usage.rs`, `.tsx`, `chart.ts`, `limits.tsx`. **Conversation:** `chat.rs`, `planner.tsx`, `outbox.ts`. **Images:** `images.rs`, `attach.tsx`, `unsent.ts`, `shrink.ts`, `pictures.ts`, `viewer.tsx`. **Requests:** `FromPage` in `messages.rs`, `server.rs`. **Protection:** `guard.rs`, `devices.rs`. **Notifications:** `news.rs`, `push.rs`, `tap.ts`, `tidy.ts`. **`--tailscale`:** `tailscale.rs`.
 
 ### Between client and daemon
 
@@ -99,7 +99,7 @@ cargo fmt --all
 - Integration tests are in `crates/choreographer/tests`: `daemon.rs`, `workers.rs` (from a task to a commit) and `turns.rs`. Scripted agents: `support/`. Claude Code's sandbox allows no sockets, so these and the server tests of `choreographer-web` fail.
 - For tests of the TUI, `app::tests` creates states (`opened`, `working`, `press`), and `view::tests` draws and clicks (`sized`, `click`).
 - `bin/try-tui` shows the TUI with sample data. Only if the result is visible.
-- `bin/try-web FILE` follows steps on the web page in Chrome, with pictures. See `--help`. Use no pipe or heredoc.
+- `bin/try-web FILE` follows steps in Chrome, with pictures. See `--help`. No pipe or heredoc.
 - Never touch the user's daemon or data: run `choreographer` only with a `CHOREOGRAPHER_HOME` of your own.
 - Create no other build directories.
 - Put temporary files into your own `mktemp -d`: sessions share `$TMPDIR`. Delete only there, by the full path that it printed, never through `$TMPDIR`: outside the sandbox, that is the user's directory.

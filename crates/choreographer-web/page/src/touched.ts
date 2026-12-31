@@ -2,7 +2,7 @@
 
 /** All of these react, also those of later pages. */
 const REACTS = "a, button:enabled, summary, label:has(input:enabled), " +
-  '[role="button"]:not([aria-disabled="true"] *)';
+  '[role="treeitem"], [role="button"]:not([aria-disabled="true"] *)';
 /** What somebody may want to copy or write. The same as in `base.css`. */
 const TEXTS = ".can-select, code, input, textarea";
 /** A finger that moves on wants to scroll. */

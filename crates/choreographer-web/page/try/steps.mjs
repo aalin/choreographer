@@ -104,7 +104,7 @@ export const STEPS = {
     read: (words) => {
       const place = words.words.length === 0 ? "/" : (words.words[0].quoted ?? words.words[0].bare);
       words.words.shift();
-      if (place !== "/" && !/^\/?#[\w=&-]*$/.test(place)) {
+      if (place !== "/" && !/^\/?#[\w=&%./-]*$/.test(place)) {
         throw new Error('a place is / or begins with #, such as "#project=1&task=3"');
       }
       return { place: place.replace(/^\//, "") };

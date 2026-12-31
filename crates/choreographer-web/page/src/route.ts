@@ -20,7 +20,11 @@ export type Route = {
   project?: ProjectId;
   /** The place is the conversation with the planner, and not the plan. */
   isPlanner?: true;
-  /** How the plan is shown, if not as a list. For the planner, it is what the plan goes on with. */
+  /** The place is the files: one of them, or their tree with a folder that is open. */
+  isFiles?: true;
+  folder?: string;
+  file?: string;
+  /** How the plan is shown, if not as a list. For the other places, it is what the plan goes on with. */
   view?: ViewName;
   question?: QuestionPlace;
   proposal?: ProposalId;
@@ -105,8 +109,8 @@ function goToNext() {
 
 /** Goes to something below what is shown now. */
 export function goTo(route: Route) {
-  // What is above the planner does not know how the plan is shown.
-  const place = route.isPlanner ? { ...route, view: current().view } : route;
+  // What is above the planner or the files does not know how the plan is shown.
+  const place = route.isPlanner || route.isFiles ? { ...route, view: current().view } : route;
   history.pushState({ isFromAbove: true }, "", addressOf(place));
   dispatchEvent(new Event(CHANGED));
 }

@@ -43,6 +43,36 @@ test("the places and the views leave no entry behind that does nothing", () => {
   assert.deepEqual(go(["#project=1&board"], {}), ["/"]);
 });
 
+test("a folder and a file have an address, whatever their names contain", () => {
+  assert.equal(addressOf({ project: 1, isFiles: true, file: "src/orders.rs" }), "#project=1&file=src/orders.rs");
+  for (const path of ["src", "a b/#1 & 50%/x=y?+.md", "%2F", "é\n*", "&planner", "board"]) {
+    for (const place of [{ folder: path }, { file: path }]) {
+      const route = { project: 1, isFiles: true, ...place, view: "board" };
+      assert.deepEqual(routeOf(addressOf(route).slice(1)), { ...route });
+    }
+  }
+  const tree = { project: 1, isFiles: true, view: undefined };
+  for (const damaged of ["files", "files=", "file=", "file=&files"]) assert.deepEqual(routeOf(`project=1&${damaged}`), tree);
+  assert.equal(routeOf("project=1&file=%E0%A4%A").isFiles, true);
+});
+
+test("back from a file leads to its folder, and then to the projects", () => {
+  const FILE = { project: 1, isFiles: true, file: "src/a.rs", view: "board" };
+  const TREE = { project: 1, isFiles: true, folder: "src", view: "board" };
+  const file = go(["/"], FILE);
+  assert.deepEqual(file, ["/", "#project=1&files=src&board", "#project=1&file=src/a.rs&board"]);
+  assert.deepEqual(go(file, TREE), file.slice(0, 2));
+  // The limits are a sheet above it.
+  assert.deepEqual(go(file, { ...FILE, usage: true }), [...file, `${file[2]}&usage`]);
+  // To the other places and back.
+  const board = go(file, BOARD);
+  assert.deepEqual(board, ["/", "#project=1", "#project=1&board"]);
+  assert.deepEqual(go(board, FILE), file);
+  const planner = go(file, PLANNER);
+  assert.deepEqual(planner, ["/", "#project=1&planner&board"]);
+  assert.deepEqual(go(planner, FILE), file);
+});
+
 test("an image that is not sent yet is closed alone, and only a whole key opens one", () => {
   const key = "0b9f3c1e-5a77-4d21-9c3e-1f2a3b4c5d6e";
   const image = { ...PLANNER, unsent: key };

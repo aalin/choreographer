@@ -12,7 +12,7 @@ const SHORT = 80;
 /** The first files are open until they have this many lines together. */
 const ROOM = 240;
 /** So many lines get their elements at once. */
-const PART = 200;
+export const PART = 200;
 /** How far below the screen the next lines are prepared. */
 const AHEAD = "2500px";
 
@@ -195,11 +195,14 @@ const Card = ({ comment }: { comment: Placed }) => (
   </button>
 );
 
-/** Draws the next part when the user comes near it. */
-function Lines({ lines, comments, marked }: { lines: Line[]; comments: Placed[]; marked: number }) {
+/**
+ * Of so many lines, how many parts to draw: the next one when the user comes near it. As long as
+ * some are missing, the element for `end` has to be below the last part.
+ */
+export function useParts(total: number) {
   const [count, setCount] = useState(1);
   const end = useRef<HTMLDivElement>(null);
-  const isComplete = count * PART >= lines.length;
+  const isComplete = count * PART >= total;
   useEffect(() => {
     if (isComplete) return;
     const watcher = new IntersectionObserver(
@@ -208,13 +211,18 @@ function Lines({ lines, comments, marked }: { lines: Line[]; comments: Placed[];
     );
     watcher.observe(end.current!);
     return () => watcher.disconnect();
-  }, [count]);
+  }, [count, isComplete]);
+  const starts = Array.from({ length: Math.min(count, Math.ceil(total / PART)) }, (_, index) => index * PART);
+  return { starts, end, isComplete };
+}
+
+function Lines({ lines, comments, marked }: { lines: Line[]; comments: Placed[]; marked: number }) {
+  const { starts, end, isComplete } = useParts(lines.length);
   const [digits] = useState(() =>
     `${lines.reduce((most, line) => Math.max(most, line.number ?? 0), 0)}`.length);
   // The tab key stops here until another line had the focus.
   const [first] = useState(() => lines.findIndex((line) => line.number !== null));
-  const parts = Array.from({ length: Math.min(count, Math.ceil(lines.length / PART)) }, (_, index) => {
-    const start = index * PART;
+  const parts = starts.map((start) => {
     const isHere = (line: number | null) => line !== null && line >= start && line < start + PART;
     return (
       <Part
@@ -282,7 +290,7 @@ const classOf = (look: number) =>
   look < CHANGED ? GROUPS[look] : [styles.changed, GROUPS[look - CHANGED]].filter(Boolean).join(" ");
 
 /** The text in its colors. What has none gets no element, because there can be thousands of lines. */
-function drawCode(text: string, looks: number[]) {
+export function drawCode(text: string, looks: number[]) {
   const pieces = [];
   let start = 0;
   for (let index = 0; index < looks.length; index += 2) {
@@ -297,6 +305,13 @@ function drawCode(text: string, looks: number[]) {
   return pieces;
 }
 
+/** A long line goes on below its own beginning. This is the style for that. */
+export function indentOf(text: string) {
+  const space = /^[ \t]*/.exec(text)![0];
+  const indent = Math.min(DEEPEST, space.length + space.split("\t").length - 1);
+  return indent > 0 ? { "--indent": indent } : undefined;
+}
+
 // The lines never move, so their places are good keys.
 function drawLine({ kind, number, text, looks }: Line, key: number, isFirst: boolean, isMarked: boolean) {
   if (kind === "note") return <p key={key} class={`can-select ${styles.note}`}>{text}</p>;
@@ -307,9 +322,6 @@ function drawLine({ kind, number, text, looks }: Line, key: number, isFirst: boo
     return <p key={key} class={styles.hunk}>⋯ {around}</p>;
   }
   const [sign, look] = LOOKS[kind];
-  // A long line goes on below its own beginning.
-  const space = /^[ \t]*/.exec(text)![0];
-  const indent = Math.min(DEEPEST, space.length + space.split("\t").length - 1);
   return (
     <div
       key={key}
@@ -321,7 +333,7 @@ function drawLine({ kind, number, text, looks }: Line, key: number, isFirst: boo
     >
       <span class={styles.at}>{number}</span>
       <span class={styles.sign}>{sign}</span>
-      <span class={`can-select ${styles.code}`} style={indent > 0 ? { "--indent": indent } : undefined}>
+      <span class={`can-select ${styles.code}`} style={indentOf(text)}>
         {looks ? drawCode(text, looks) : text}
       </span>
     </div>

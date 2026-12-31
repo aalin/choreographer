@@ -1,0 +1,251 @@
+// The files of the project on its integration branch, a place of its own beside the plan: their tree,
+// and above it the one that is open.
+
+import type { ComponentChildren, RefObject } from "preact";
+import { Component } from "preact";
+import { useLayoutEffect, useRef, useState } from "preact/hooks";
+import * as code from "./changes.module.css";
+import { drawCode, indentOf, PART, useParts } from "./changes";
+import { useCovered } from "./covered";
+import { FileTree, ShortName } from "./file-tree";
+import * as styles from "./files.module.css";
+import { BackIcon } from "./icons";
+import { useKeptScroll } from "./kept";
+import * as keys from "./keys.module.css";
+import { LimitsButton } from "./limits";
+import { Notice } from "./notice";
+import * as titles from "./project.module.css";
+import { useFile, useFileList } from "./reading-files";
+import { goOver, goTo, goUpTo, mayMove, type Route, type ViewName } from "./route";
+import { RunButton } from "./run-button";
+import { FilesShape } from "./shapes";
+import * as states from "./states.module.css";
+import { COLORS, nameOf, type Status } from "./status";
+import { parentOf } from "./tree.ts";
+import type { CodeLine, FileContent, LimitWindow, OpenFile, Project, ProjectId, Section } from "./types";
+
+/** An open folder in the tree, or an open file. */
+export type FilesPlace = Pick<Route, "folder" | "file">;
+
+type Props = {
+  id: ProjectId;
+  project: Project | undefined;
+  place: FilesPlace;
+  /** The user is here. Otherwise nothing is read. */
+  isActive: boolean;
+  /** How the plan is shown. */
+  view: ViewName | undefined;
+  limits: LimitWindow[] | undefined;
+  status: Status;
+  sections: Section[] | undefined;
+};
+
+export function FilesPage({ id, project, place, isActive, view, limits, status, sections }: Props) {
+  const { folder, file: path } = place;
+  const isCurrent = status[0] === "good";
+  const isStopped = project?.state === "stopped";
+  const canRead = isActive && isCurrent && !isStopped;
+  const [list, listAgain] = useFileList(id, sections, canRead);
+  const { files, hasNoBranch } = list;
+  const [read, readAgain] = useFile(id, path, files?.commit, canRead);
+
+  const page = useRef<HTMLElement>(null);
+  const title = useRef<HTMLElement>(null);
+  const tree = useRef<HTMLDivElement>(null);
+  const content = useRef<HTMLDivElement>(null);
+  const hasFile = path !== undefined && !isStopped;
+  useCovered({ page, title, list: hasFile ? content : tree, scrolls: hasFile ? path : "" });
+  useKeptScroll(tree, `files ${id}`, undefined, true);
+
+  const here = { project: id, isFiles: true, view } as const;
+  const toTree = () => goUpTo({ ...here, folder: parentOf(path ?? "") });
+  const old = isCurrent ? "" : states.old;
+  return (
+    <main ref={page} class={styles.page}>
+      <header ref={title} class={`${titles.title} ${styles.title}`}>
+        <h1>Files</h1>
+        <div class={titles.limits}>
+          <LimitsButton windows={limits} place={{ ...here, ...place }} isCurrent={isCurrent} />
+        </div>
+        <p class={`${titles.state} ${COLORS.quiet}`}>
+          {project && status[0] !== "quiet" ? nameOf(project) : status[1]}
+        </p>
+        {project && (isStopped || project.state === "paused") && (
+          <RunButton project={project} isCurrent={isCurrent} />
+        )}
+        <div class={titles.notice}><Notice status={status} /></div>
+        {hasFile && <FileTitle name={read.file?.name ?? withoutHidden(path)} onBack={toTree} />}
+      </header>
+      <div class={styles.middle}>
+        <div ref={tree} class={`${styles.list} ${old}`} inert={hasFile}>
+          {isStopped && <p class={styles.hint}>This project is stopped. Start it to see its files.</p>}
+          {!isStopped && list.problem && isCurrent && (
+            <Problem text={`The files could not be read. ${list.problem}`} onAgain={listAgain} />
+          )}
+          {!isStopped && hasNoBranch && <p class={styles.hint}>The files appear here after the first merged work.</p>}
+          {!isStopped && files && (
+            <>
+              <FileTree
+                {...{ folder, isActive }}
+                project={id}
+                root={files.root}
+                scroller={tree}
+                file={path}
+                onFolder={(folder) => goOver({ ...here, folder })}
+                onFile={(file) => goTo({ ...here, file })}
+              />
+              {files.leftOut > 0 && (
+                <p class={styles.hint}>
+                  {files.leftOut.toLocaleString("en")} more {files.leftOut === 1 ? "file is" : "files are"} not shown.
+                </p>
+              )}
+            </>
+          )}
+          {!isStopped && !files && !hasNoBranch && !list.problem && <FilesShape />}
+        </div>
+        {hasFile && (
+          <FilePart key={path} name={`file ${id} ${path}`} {...{ content, isActive, old }}>
+            {list.problem && isCurrent && (
+              <Problem text={`The files could not be read. ${list.problem}`} onAgain={listAgain} />
+            )}
+            {!list.problem && read.problem && isCurrent && (
+              <Problem text={`This file could not be read. ${read.problem}`} onAgain={readAgain} />
+            )}
+            {hasNoBranch
+              ? <p class={styles.hint}>The files appear here after the first merged work.</p>
+              : read.file
+                ? <Content file={read.file} onBack={toTree} />
+                : !read.problem && !list.problem && <FilesShape />}
+          </FilePart>
+        )}
+      </div>
+    </main>
+  );
+}
+
+/** Until the server has said how the name is shown. */
+const withoutHidden = (path: string) => path.replace(/\p{C}/gu, "\ufffd");
+
+function FileTitle({ name, onBack }: { name: string; onBack: () => void }) {
+  const folder = parentOf(name);
+  return (
+    <div class={styles.file}>
+      <button class={styles.back} type="button" aria-label="Back to all files" onClick={onBack}><BackIcon /></button>
+      <div class={`can-select ${styles.names}`}>
+        <h2>{name.slice(folder ? folder.length + 1 : 0)}</h2>
+        {folder && <p class={COLORS.quiet}><ShortName name={folder} /></p>}
+      </div>
+    </div>
+  );
+}
+
+function Problem({ text, onAgain }: { text: string; onAgain: () => void }) {
+  return (
+    <div class={styles.problem}>
+      <p class={`can-select ${COLORS.bad}`} role="alert">{text}</p>
+      <button class={keys.key} type="button" onClick={onAgain}>Try again</button>
+    </div>
+  );
+}
+
+type PartProps = {
+  /** Under which its place is kept. */
+  name: string;
+  content: RefObject<HTMLDivElement | null>;
+  isActive: boolean;
+  old: string;
+  children: ComponentChildren;
+};
+
+/** What scrolls while a file is open. */
+function FilePart({ name, content, isActive, old, children }: PartProps) {
+  const [comes] = useState(() => isActive && mayMove());
+  useKeptScroll(content, name);
+  // The keyboard scrolls it at once, and screen readers go on here.
+  useLayoutEffect(() => {
+    if (isActive && !document.activeElement?.closest("nav, dialog")) content.current!.focus({ preventScroll: true });
+  }, []);
+  return (
+    <div ref={content} class={`${styles.list} ${styles.content} ${comes ? styles.coming : ""} ${old}`} tabIndex={-1}>
+      {children}
+    </div>
+  );
+}
+
+const KB = 1_000;
+
+/** Such as "12.3 kB". */
+function sizeOf(bytes: number): string {
+  if (bytes < KB) return `${bytes} ${bytes === 1 ? "byte" : "bytes"}`;
+  const [size, unit] = bytes < KB * KB ? [bytes / KB, "kB"] : [bytes / KB / KB, "MB"];
+  return `${size.toLocaleString("en", { maximumFractionDigits: 1 })} ${unit}`;
+}
+
+function Content({ file: { content, size }, onBack }: { file: OpenFile; onBack: () => void }) {
+  if (content.type === "text" && content.lines.length > 0) return <CodeLines lines={content.lines} />;
+  return (
+    <div class={styles.about}>
+      <p>{sentenceOf(content)}</p>
+      {size !== null && content.type !== "text" && <p class={COLORS.quiet}>{sizeOf(size)}</p>}
+      {content.type === "missing" && (
+        <button class={keys.key} type="button" onClick={onBack}>Show all files</button>
+      )}
+    </div>
+  );
+}
+
+function sentenceOf(content: FileContent): ComponentChildren {
+  switch (content.type) {
+    case "text":
+      return "This file is empty.";
+    case "image":
+      return "Images cannot be shown yet.";
+    case "too_large":
+      return "This file is too large to show.";
+    case "binary":
+      return "This file is neither text nor an image.";
+    case "link":
+      return <>This is a symbolic link to <code>{content.target}</code>.</>;
+    case "submodule":
+      return <>This is a submodule at the commit <code>{content.commit}</code>.</>;
+    case "missing":
+      return "This file is not on the branch choreographer/integration, or not any more.";
+  }
+}
+
+function CodeLines({ lines }: { lines: CodeLine[] }) {
+  const { starts, end, isComplete } = useParts(lines.length);
+  return (
+    <div class={`${code.lines} ${styles.lines}`} style={{ "--digits": Math.max(2, `${lines.length}`.length) }}>
+      {starts.map((start) => <CodePart key={start} lines={lines} start={start} />)}
+      {!isComplete && <div ref={end} class={code.end}>More lines follow...</div>}
+    </div>
+  );
+}
+
+type CodeProps = { lines: CodeLine[]; start: number };
+
+class CodePart extends Component<CodeProps> {
+  shouldComponentUpdate({ lines }: CodeProps): boolean {
+    return lines !== this.props.lines;
+  }
+
+  render({ lines, start }: CodeProps) {
+    return (
+      <div class={code.part}>
+        {lines.slice(start, start + PART).map(({ text, looks }, index) => {
+          const number = start + index + 1;
+          return (
+            <div key={number} class={styles.line} data-line={number}>
+              <span class={code.at}>{number}</span>
+              {/* Without the break, an empty line would be missing in a copy. */}
+              <span class={`can-select ${code.code}`} style={indentOf(text)}>
+                {text === "" ? <br /> : looks ? drawCode(text, looks) : text}
+              </span>
+            </div>
+          );
+        })}
+      </div>
+    );
+  }
+}

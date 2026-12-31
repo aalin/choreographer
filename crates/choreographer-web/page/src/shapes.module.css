@@ -113,3 +113,12 @@
 .row {
   height: 3.2rem;
 }
+
+.files {
+  padding: 0.9rem 1.25rem;
+}
+
+.files .line + .line {
+  width: 45%;
+  margin-top: 1.9rem;
+}

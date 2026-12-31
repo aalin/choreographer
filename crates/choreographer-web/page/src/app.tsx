@@ -3,6 +3,8 @@ import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 // First, so that it comes before the modules in the result.
 import "./base.css";
 import { isPaired } from "./api";
+import type { FilesPlace } from "./files";
+import { useKeptState } from "./kept";
 import { forgetAll, keepLastOpened, lastOpened } from "./known";
 import { watchUser } from "./latest";
 import { Pairing } from "./pairing";
@@ -15,19 +17,23 @@ import { useStore } from "./store";
 import { followTaps } from "./tap";
 import { colors } from "./theme";
 import { tidy } from "./tidy";
+import { parentOf } from "./tree.ts";
 import { reactToTouches } from "./touched";
 import { Unreached } from "./unreached";
 import type { Project, ProjectId } from "./types";
 import { waiting } from "./waiting";
 import { isCopy, startWorker } from "./worker";
 
+type RouteIn = (project: ProjectId, view: ViewName | undefined, files: FilesPlace) => Route;
 /** All places in their order. Each has a stop in the bar, and a `Place` in the page. */
-const PLACES: { name: string; routeIn: (project: ProjectId, view: ViewName | undefined) => Route }[] = [
+const PLACES: { name: string; routeIn: RouteIn }[] = [
   { name: "Projects", routeIn: () => ({}) },
   { name: "Plan", routeIn: (project, view) => ({ project, view }) },
   { name: "Planner", routeIn: (project, view) => ({ project, isPlanner: true, view }) },
+  { name: "Files", routeIn: (project, view, files) => ({ project, isFiles: true, ...files, view }) },
 ];
-const placeOf = ({ project, isPlanner }: Route) => (project === undefined ? 0 : isPlanner ? 2 : 1);
+const placeOf = ({ project, isPlanner, isFiles }: Route) =>
+  project === undefined ? 0 : isPlanner ? 2 : isFiles ? 3 : 1;
 
 function App() {
   const [paired, setPaired] = useState(isPaired);
@@ -54,6 +60,8 @@ function App() {
   const [count, setCount] = useState<Count>();
   const [isPlanning, setPlanning] = useState(false);
   const lastView = useRef(route.view);
+  /** What is open in the files of each project, also while the user is elsewhere. */
+  const [allFiles] = useKeptState<Record<ProjectId, FilesPlace>>("files", () => ({}));
   useStore(waiting);
   if (!paired) return <Pairing onPaired={() => setPaired(true)} />;
 
@@ -65,13 +73,23 @@ function App() {
   // On the way to the list of projects, the board or the graph stays there.
   if (isOpen) lastView.current = route.view;
   const view = isOpen || arrived.place > 0 ? lastView.current : undefined;
+  if (route.project !== undefined && route.isFiles) {
+    allFiles[route.project] = { folder: route.folder, file: route.file };
+  }
+  const files = (project !== undefined && allFiles[project]) || {};
+  /** Where a tap on the stop of the current place leads. */
+  const again: Record<number, FilesPlace | undefined> = {
+    // From the board or the graph to the list.
+    1: {},
+    // From a file to the tree.
+    3: files.file === undefined ? undefined : { folder: parentOf(files.file) },
+  };
   const stops = project === undefined
     ? []
     : PLACES.map(({ name, routeIn }, place) => ({
         name,
-        route: routeIn(project, isOpen ? route.view : undefined),
-        // A tap on "Plan" while the board or the graph is shown leads to the list.
-        again: place === 1 ? routeIn(project, undefined) : undefined,
+        route: routeIn(project, isOpen ? route.view : undefined, files),
+        again: again[place] && routeIn(project, place === 1 ? undefined : route.view, again[place]),
         // That of the project itself is at "Plan".
         count: place === 0 ? waiting.besides(project) : place === 1 ? count : undefined,
         pulse: place === 0 ? waiting.pulse : 0,
@@ -95,6 +113,7 @@ function App() {
           isShown={arrived.place > 0 && arrived.project === project}
           // A sheet closes with its project.
           route={isOpen ? route : { project, view }}
+          files={files}
           onCount={setCount}
           onPlanning={setPlanning}
           onNotPaired={onNotPaired}

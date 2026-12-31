@@ -42,6 +42,14 @@ export const CrossIcon = draw("M6.5 6.5l11 11M17.5 6.5l-11 11");
 // Two sheets, one behind the other.
 export const CopyIcon = draw("M5.5 8.5h10v10h-10zM8.5 8.5V5.5h10v10h-3");
 
+export const FolderIcon = draw("M3.5 5.5h6l2 3h9v10.5h-17z");
+export const FileIcon = draw("M6.5 4.5H13l4.5 4.5v10.5h-11z");
+// An arrow to somewhere else.
+export const LinkIcon = draw("M7 17L17 7M8.5 7H17v8.5");
+// A box in a box.
+export const SubmoduleIcon = draw("M4.5 4.5h15v15h-15zM10 10h4v4h-4z");
+export const BackIcon = draw("M14.5 5.5L8 12l6.5 6.5");
+
 export const MinusIcon = draw("M6 12h12");
 export const PlusIcon = draw("M12 5.5v13M5.5 12h13");
 const PencilIcon = draw("M5 19l1-4.5L15.5 5l3.5 3.5L9.5 18z");

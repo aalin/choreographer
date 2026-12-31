@@ -1,0 +1,89 @@
+.tree {
+  position: relative;
+}
+
+.row {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  position: absolute;
+  right: 0;
+  left: 0;
+  padding: 0 1rem 0 0.75rem;
+  cursor: pointer;
+}
+
+/* It has the whole width, so it does not become smaller. */
+.row[data-touched] {
+  background: var(--raised);
+  transform: none;
+}
+
+.row:focus-visible {
+  outline-offset: -3px;
+}
+
+.row svg {
+  color: var(--quiet);
+}
+
+.folder svg {
+  color: var(--accent);
+}
+
+/* A line for each level above the row, below the sign of its folder. */
+.near,
+.far {
+  --step: 1rem;
+  flex: none;
+  align-self: stretch;
+  width: calc(var(--levels) * var(--step));
+  background: repeating-linear-gradient(
+    to right,
+    transparent 0 calc(var(--step) / 2 - 1px),
+    var(--rail) calc(var(--step) / 2 - 1px) calc(var(--step) / 2 + 1px),
+    transparent calc(var(--step) / 2 + 1px) var(--step)
+  );
+}
+
+.far {
+  --step: 0.375rem;
+}
+
+.row > .near,
+.row > .far {
+  margin-right: -0.5rem;
+}
+
+.sign {
+  flex: none;
+  width: 1rem;
+  color: var(--accent);
+  font-size: 1.375rem;
+  line-height: 1;
+  text-align: center;
+  transition: transform 0.12s;
+}
+
+.row[aria-expanded="true"] > .sign {
+  transform: rotate(90deg);
+}
+
+.name {
+  display: flex;
+  min-width: 0;
+  white-space: pre;
+}
+
+.folder .name {
+  font-weight: 600;
+}
+
+.start {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.end {
+  flex: none;
+}

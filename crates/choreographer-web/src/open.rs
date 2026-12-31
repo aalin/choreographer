@@ -353,7 +353,7 @@ impl OpenProject {
     }
 }
 
-fn may_open(state: ProjectState) -> bool {
+pub fn may_open(state: ProjectState) -> bool {
     state != ProjectState::Stopped
 }
 

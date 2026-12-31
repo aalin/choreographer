@@ -95,6 +95,11 @@ export type Check = { command: string, passed: boolean,
  * The last lines.
  */
 output: string, };
+export type CodeLine = { text: string,
+/**
+ * The same as [`Line::looks`].
+ */
+looks?: Array<number>, };
 export type Column = "on_hold" | "next" | "working" | "needs_you" | "done";
 export type EarlierComment = {
 /**
@@ -110,11 +115,30 @@ export type Entry = {
  * Stays the same when the entry changes.
  */
 id: string, said: Said, };
+export type FileContent = { "type": "text", lines: Array<CodeLine>, } | { "type": "image", } | { "type": "too_large", } | { "type": "binary", } | { "type": "link", target: string, } | { "type": "submodule", commit: string, } | { "type": "missing", };
+export type FileKind = "file" | "link" | "submodule";
+export type FileList = { "type": "no_branch", } | { "type": "unchanged", } | { "type": "files", commit: string,
+/**
+ * Folders follow from the paths.
+ */
+files: Array<ListedFile>,
+/**
+ * How many more there are.
+ */
+left_out: number, };
 export type FromPage = { "type": "list_projects", } | { "type": "open_project", project: ProjectId, } | { "type": "pause_project", project: ProjectId, } | { "type": "resume_project", project: ProjectId, } | { "type": "answer_question", project: ProjectId, work: AssignmentId | null, question: QuestionId, answers: Array<Answer>, } | { "type": "dismiss_question", project: ProjectId, question: QuestionId, } | { "type": "accept_proposal", project: ProjectId, proposal: ProposalId, revision: number, } | { "type": "reject_proposal", project: ProjectId, proposal: ProposalId, comment: string, } | { "type": "approve_approach", project: ProjectId, work: AssignmentId, version: number, answers: Array<Answer>, } | { "type": "comment_approach", project: ProjectId, work: AssignmentId, version: number, comment: string, answers: Array<Answer>, } | { "type": "read_review", project: ProjectId, work: AssignmentId, } | { "type": "read_task", project: ProjectId, task: TaskId, } | { "type": "read_graph", project: ProjectId, finished: boolean, } | { "type": "read_usage", project: ProjectId,
 /**
  * The name of the time zone of the device, such as "Europe/Berlin". Days begin there.
  */
-zone: string, } | { "type": "read_output", project: ProjectId, work: AssignmentId, } | { "type": "read_since", project: ProjectId, work: AssignmentId, commit: string, } | { "type": "approve_work", project: ProjectId, work: AssignmentId, commit: string, } | { "type": "request_changes", project: ProjectId, work: AssignmentId, commit: string,
+zone: string, } | { "type": "list_files", project: ProjectId,
+/**
+ * The commit of the list that the page has.
+ */
+known: string | null, } | { "type": "read_file", project: ProjectId,
+/**
+ * Exactly as in [`ListedFile::path`].
+ */
+path: string, } | { "type": "read_output", project: ProjectId, work: AssignmentId, } | { "type": "read_since", project: ProjectId, work: AssignmentId, commit: string, } | { "type": "approve_work", project: ProjectId, work: AssignmentId, commit: string, } | { "type": "request_changes", project: ProjectId, work: AssignmentId, commit: string,
 /**
  * About the work as a whole. May be empty if there are others.
  */
@@ -187,6 +211,19 @@ export type ListItem = {
  * Nothing in a list without numbers.
  */
 number: number | null, blocks: Array<Block>, };
+export type ListedFile = {
+/**
+ * From the root of the repository. Only to ask for the file, because it can contain anything.
+ */
+path: string,
+/**
+ * The path to show, with as many parts, if it is not the same.
+ */
+shown?: string,
+/**
+ * Nothing for a normal file.
+ */
+kind?: FileKind, };
 export type Live = {
 /**
  * A project that was opened before, or none for the list of all.
@@ -303,6 +340,15 @@ from: string, tasks: Array<TaskId>,
  * Empty if nobody has said it.
  */
 reason: Array<Block>, };
+export type OpenFile = {
+/**
+ * Its path, to show.
+ */
+name: string, commit: string | null,
+/**
+ * In bytes. Only files and links have one.
+ */
+size: number | null, content: FileContent, };
 export type OpenProposal = { id: ProposalId,
 /**
  * Such as "The planner proposes".
@@ -683,7 +729,7 @@ does: string | null, writing: Writing, } | { "type": "theme", theme: Theme, } | 
 /**
  * How the conversation will call it.
  */
-name: string, } | { "type": "notifications", state: Notifications, } | { "type": "done", } | { "type": "no_daemon", reason: NoDaemon, } | { "type": "failed", message: string, };
+name: string, } | { "type": "files", list: FileList, } | { "type": "file", file: OpenFile, } | { "type": "notifications", state: Notifications, } | { "type": "done", } | { "type": "no_daemon", reason: NoDaemon, } | { "type": "failed", message: string, };
 export type Together = { tasks: Array<TaskId>,
 /**
  * What they have in common. Can be empty.
