@@ -82,6 +82,11 @@ impl Paths {
         self.home.join("daemon.log")
     }
 
+    /// The daemon's copy of its own program, which it starts for agents.
+    pub fn program(&self) -> PathBuf {
+        self.home.join("program/choreographer")
+    }
+
     pub fn worktrees(&self) -> PathBuf {
         self.home.join("worktrees")
     }

@@ -18,8 +18,9 @@ use choreographer_core::question::{Answer, Part, Pointer, QuestionId};
 use choreographer_core::so_far::SoFar;
 use choreographer_core::usage::RunKind;
 use rustix::process::{Pid, Signal, test_kill_process};
-use std::fs;
+use std::fs::{self, Permissions};
 use std::io::Write;
+use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::process::{Command as Process, Stdio};
 use support::{Setup, at_once, eventually, happens, happens_after, kill, open};
@@ -825,6 +826,26 @@ fn a_process_that_detached_from_its_worker_is_stopped() {
     add(&mut client, &workers, "Leaves a server", &script);
     wait(&mut client, &workers, AssignmentState::Done);
     wait_until_gone(read_pid(&pid));
+}
+
+#[test]
+fn work_is_handed_in_after_another_version_was_installed() {
+    let workers = Workers::new();
+    let installed = workers.file("installed");
+    fs::copy(env!("CARGO_BIN_EXE_choreographer"), &installed).unwrap();
+    drop(Client::connect_or_start_with(&workers.setup.paths, &installed).unwrap());
+    // The new version cannot talk to the daemon.
+    let other = workers.file("other");
+    fs::write(&other, "#!/bin/sh\nexit 1\n").unwrap();
+    fs::set_permissions(&other, Permissions::from_mode(0o755)).unwrap();
+    fs::rename(&other, &installed).unwrap();
+
+    let mut client = workers.setup.open();
+    let take_turn = workers.setup.paths.home().join("turns/bin/take-turn");
+    let script = format!("{take_turn:?} touch new; submit changed Done");
+    add(&mut client, &workers, "Hands in", &script);
+    let assignment = wait(&mut client, &workers, AssignmentState::InReview);
+    assert_eq!(assignment.summary.as_deref(), Some("Done"));
 }
 
 impl Workers {

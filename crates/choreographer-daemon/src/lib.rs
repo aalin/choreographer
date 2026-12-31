@@ -16,6 +16,7 @@ mod images;
 pub mod init;
 mod instructions;
 mod limited;
+mod own;
 mod pause;
 mod peer;
 mod planner;

@@ -11,6 +11,7 @@ use crate::idea;
 use crate::images::{self, Attached};
 use crate::instructions::Looked;
 use crate::limited::{self, Clock};
+use crate::own;
 use crate::pause::one_line;
 use crate::peer::Peer;
 use crate::planner::HANDS_OVER;
@@ -80,7 +81,8 @@ pub fn run(paths: &Paths) -> Result<()> {
     recover(&mut store, paths)?;
     let global = GlobalConfig::load(paths.config())?;
     let turns = Turns::new(paths);
-    let turns = std::env::current_exe().and_then(|us| turns.prepare(&global, &us));
+    own::keep(paths);
+    let turns = own::program().and_then(|us| turns.prepare(&global, &us));
     if let Err(error) = turns {
         warn!(%error, "heavy commands do not take turns");
     }
@@ -1134,7 +1136,7 @@ impl State {
             || now.heavy_commands != before.heavy_commands
         {
             let turns = Turns::new(paths);
-            let changed = std::env::current_exe().and_then(|us| turns.change(now, &us));
+            let changed = own::program().and_then(|us| turns.change(now, &us));
             if let Err(error) = changed {
                 warn!(%error, "could not change the turns of heavy commands");
             }

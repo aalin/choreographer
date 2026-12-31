@@ -4,6 +4,7 @@ use crate::agent::{Agent, AgentEvent, Launch, Reached, Reader, Role, is_piece, o
 use crate::changed::Watch;
 use crate::config::{ProjectConfig, Provider};
 use crate::images::Attached;
+use crate::own;
 use crate::process::{self, Process, Started};
 use crate::server::{Server, State};
 use crate::steer::{self, Reading};
@@ -244,7 +245,7 @@ impl Server {
             resume: session.is_some(),
             directory,
             files: &files,
-            server: &std::env::current_exe()?,
+            server: &own::program()?,
             token: &context.token,
             home: self.paths.override_variable(),
             variables: &variables,
