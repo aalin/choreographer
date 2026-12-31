@@ -18,6 +18,7 @@ mod planned;
 mod planner;
 mod progress;
 mod question;
+mod reason;
 mod search;
 pub(crate) mod seen;
 mod settled;
@@ -434,6 +435,13 @@ const MIGRATIONS: &[&str] = &[
     ALTER TABLE assignments ADD COLUMN resolver TEXT;
 ",
     include_str!("store/happened.sql"),
+    "
+    -- Why the next run of the worker starts, and why a run started. Empty if it is not known, because
+    -- the work or the run is from before this was recorded, and for runs that are no work.
+    ALTER TABLE assignments ADD COLUMN reason TEXT DEFAULT 'first';
+    UPDATE assignments SET reason = NULL WHERE id IN (SELECT assignment_id FROM runs);
+    ALTER TABLE runs ADD COLUMN reason TEXT;
+",
 ];
 
 const ALREADY_ANSWERED: &str = "this question was already answered";
@@ -729,8 +737,9 @@ impl Store {
             [id.0],
         )?;
         transaction.execute(
-            "INSERT INTO runs (assignment_id, kind, started_at) VALUES (?1, ?2, ?3)",
-            params![id.0, kind.as_str(), now()],
+            "INSERT INTO runs (assignment_id, kind, started_at, reason) VALUES (?1, ?2, ?3,
+                 CASE WHEN ?4 THEN (SELECT reason FROM assignments WHERE id = ?1) END)",
+            params![id.0, kind.as_str(), now(), kind == RunKind::Work],
         )?;
         let run = transaction.last_insert_rowid();
         transaction.commit()?;
@@ -845,6 +854,9 @@ impl Store {
             let message = "this work has changed or was already decided. Look at it again.";
             return Err(Error(message.into()));
         }
+        if goes_back {
+            reason::set(&transaction, id, reason::of_changes(misfit))?;
+        }
         transaction.execute(
             "INSERT INTO reviews (assignment_id, work_commit, reviewer, approved, comment,
                  created_at) VALUES (?1, ?2, 'user', ?3, ?4, ?5)",
@@ -949,6 +961,9 @@ impl Store {
                 ),
             ],
         )?;
+        if next.state == AssignmentState::Queued {
+            reason::after(&transaction, AssignmentId(id), end)?;
+        }
         if let RunEnd::Outdated(_, misfit) = end {
             let is_approved = state == AssignmentState::Approved;
             approval::does_not_fit(&transaction, AssignmentId(id), misfit, is_approved)?;

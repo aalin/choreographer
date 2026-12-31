@@ -11,6 +11,7 @@ use choreographer_core::limits::Level;
 use choreographer_core::needs::Kind;
 use choreographer_core::project::{Project, ProjectId};
 use choreographer_core::question::{Answer, QuestionId};
+use choreographer_core::spent::UsageKind;
 use choreographer_core::state::{self, State};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
@@ -1306,6 +1307,7 @@ pub struct SpentColumn {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(test, derive(ts_rs::TS))]
 pub struct SpentKind {
+    pub kind: UsageKind,
     pub name: String,
     /// Such as "40%".
     pub share: String,

@@ -668,7 +668,7 @@ export type SpentIn = {
  * Such as "12 runs". Nothing if there was none.
  */
 runs: string | null, tokens: Measured, dollars: Measured, };
-export type SpentKind = { name: string,
+export type SpentKind = { kind: UsageKind, name: string,
 /**
  * Such as "40%".
  */
@@ -853,6 +853,7 @@ micro_usd: number,
  * An agent ran without reporting its cost, so the real sum is higher.
  */
 is_minimum: boolean, };
+export type UsageKind = "work" | "conflicts" | "failed_checks" | "requested_changes" | "planning" | "reviews" | "other";
 export type Waiting = { project: ProjectId,
 /**
  * As many as [`Overview::needs`] has.

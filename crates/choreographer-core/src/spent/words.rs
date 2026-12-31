@@ -1,6 +1,6 @@
 //! The words for what was spent, and for what is not known about it.
 
-use super::{Measure, Numbers, Of, Period, Row, Sum, exact, percents};
+use super::{Measure, Numbers, Of, Period, Row, Sum, UsageKind, Used, exact, percents};
 use crate::graph::Graph;
 
 /// New context, output and cached.
@@ -43,8 +43,22 @@ pub fn exact_amounts(sum: Sum, measure: Measure) -> String {
     numbers.collect::<Vec<_>>().join(", ")
 }
 
+/// The kinds that used something, with their sizes and shares.
+pub fn kinds(used: &[&Used], measure: Measure) -> Vec<(UsageKind, u64, String)> {
+    let sums = super::kinds(used);
+    let all = UsageKind::ALL
+        .into_iter()
+        .zip(sums)
+        .zip(shares(sums, measure));
+    let kinds = all.map(|((kind, sum), share)| (kind, sum, share));
+    kinds
+        .filter(|(_, sum, _)| sum.size(measure) > 0 || sum.is_minimum(measure))
+        .map(|(kind, sum, share)| (kind, sum.size(measure), share))
+        .collect()
+}
+
 /// What part of all each of these has, such as "40%".
-pub fn shares<const N: usize>(sums: [Sum; N], measure: Measure) -> [String; N] {
+fn shares<const N: usize>(sums: [Sum; N], measure: Measure) -> [String; N] {
     let sizes = sums.map(|sum| sum.size(measure));
     let percents = percents(sizes);
     std::array::from_fn(|index| match (sizes[index], percents[index]) {

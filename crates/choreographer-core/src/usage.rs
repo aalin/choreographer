@@ -186,6 +186,43 @@ impl From<RunKind> for Purpose {
     }
 }
 
+/// Why a run of a worker started. One that only goes on, such as after a question, has the reason of
+/// the run before it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum WorkReason {
+    /// Nobody had done the work before.
+    First,
+    /// The finished work and the merged work changed the same places.
+    Conflicts,
+    /// Checks failed, right after the work or together with the merged work.
+    FailedChecks,
+    /// The user or an agent reviewed the work and wants changes.
+    RequestedChanges,
+}
+
+impl WorkReason {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::First => "first",
+            Self::Conflicts => "conflicts",
+            Self::FailedChecks => "failed_checks",
+            Self::RequestedChanges => "requested_changes",
+        }
+    }
+
+    pub fn parse(text: &str) -> Option<Self> {
+        [
+            Self::First,
+            Self::Conflicts,
+            Self::FailedChecks,
+            Self::RequestedChanges,
+        ]
+        .into_iter()
+        .find(|reason| reason.as_str() == text)
+    }
+}
+
 /// The tokens that a run used of one model.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ModelTokens {
@@ -215,6 +252,10 @@ pub enum RunTokens {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct TokenRun {
     pub purpose: Purpose,
+    /// Only for work. Missing for runs from before this was recorded, and older daemons do not send
+    /// it.
+    #[serde(default)]
+    pub reason: Option<WorkReason>,
     /// Several if one worker did them together. Nobody knows how much each of them used. Empty for
     /// the planner, for commits that were brought in from the main branch, and for work that
     /// another attempt had replaced before this was recorded.

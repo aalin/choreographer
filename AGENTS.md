@@ -65,7 +65,7 @@ A new kind of change to the plan is an `Edit` in the core's `graph.rs`, which al
 - **Git:** `worktree.rs` (worktrees, diffs, merging), `commits.rs` (messages), `promote.rs` (integration branch to main), `files.rs` (reads its files; types: core).
 - **Database:** `store.rs` and `store/`. Schema changes: a new entry at the end of `MIGRATIONS`.
 - **Settings:** `GlobalConfig` and `ProjectConfig` in `config.rs`. What the TUI needs of them goes through `ClientSettings` in `protocol.rs`. All: README. Permissions of connected agents: `permissions.rs`.
-- **Tokens and steps of runs:** `tokens.rs`, `store/usage.rs` (each run), `context.rs` (what fills the context).
+- **Tokens and steps of runs:** `tokens.rs`, `store/{usage,reason}.rs` (each run), `context.rs` (what fills the context).
 - **Reached limits:** `limited.rs`, core's `reached.rs`.
 - **Turns for heavy commands:** `turns.rs`.
 

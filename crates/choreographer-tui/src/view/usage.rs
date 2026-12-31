@@ -17,13 +17,12 @@ use crate::theme::{self, Color};
 use crate::usage::{Shape, Tile, bar, map};
 use choreographer_core::graph::listed;
 use choreographer_core::spent::words::{
-    self, DOLLARS, amounts, at_least, counted, counted_steps, exact_amounts, shares, steps,
-    task_count,
+    self, DOLLARS, amounts, at_least, counted, counted_steps, exact_amounts, steps, task_count,
 };
 use choreographer_core::spent::{
-    self, By, Column, KINDS, Measure, Of, Period, Row, Sum, Used, short, total,
+    self, By, Column, Measure, Of, Period, Row, Sum, UsageKind, Used, short, total,
 };
-use choreographer_core::usage::Purpose;
+use choreographer_core::usage::{Purpose, TokenRun};
 use jiff::Timestamp;
 use ratatui::Frame;
 use ratatui::crossterm::event::KeyCode;
@@ -34,8 +33,10 @@ use ratatui::text::{Line, Span};
 /// New context, output and cached: the fillings and colors.
 const FILLINGS: [&str; 3] = ["\u{2588}", "\u{2593}", "\u{2591}"];
 const TOKENS: [Color; 3] = [theme::NEW_CONTEXT, theme::OUTPUT, theme::CACHED];
-/// The fillings of the kinds of work.
-const KIND_FILLINGS: [&str; 4] = ["\u{2588}", "\u{2593}", "\u{2592}", "\u{2591}"];
+/// The fillings of the kinds, in the order of [`UsageKind::ALL`].
+const KIND_FILLINGS: [&str; UsageKind::ALL.len()] = [
+    "\u{2588}", "\u{259a}", "\u{258c}", "\u{2584}", "\u{2593}", "\u{2592}", "\u{2591}",
+];
 /// The ends of bars, in eighths of a cell.
 const LYING: [&str; 7] = [
     "\u{258f}", "\u{258e}", "\u{258d}", "\u{258c}", "\u{258b}", "\u{258a}", "\u{2589}",
@@ -298,7 +299,7 @@ fn draw_overview(frame: &mut Frame<'_>, app: &App, used: &[&Used], mut rows: Row
     }
     if height >= 10 {
         rows.next(space);
-        draw_kinds(frame, app, used, grown, rows.next(2));
+        draw_kinds(frame, app, used, grown, &mut rows);
     }
     rows.next(space);
     draw_switches(frame, app, rows.next(1));
@@ -498,27 +499,54 @@ fn lying(sum: Sum, measure: Measure, scale: u64, width: usize, grown: f32) -> Ve
     cells.chain([" ".repeat(free).into()]).collect()
 }
 
-fn draw_kinds(frame: &mut Frame<'_>, app: &App, used: &[&Used], grown: f32, area: Rect) {
+const BY_KIND: &str = "By kind   ";
+
+/// The names of the kinds with their shares, in as many lines as they need.
+fn kind_lines(kinds: &[(UsageKind, u64, String)], width: usize) -> Vec<Line<'static>> {
+    let start = || Line::from(" ".repeat(BY_KIND.len()));
+    let mut lines = vec![start()];
+    for (kind, _, share) in kinds {
+        let index = *kind as usize;
+        let spans = [
+            KIND_FILLINGS[index].fg(theme::KINDS[index]),
+            format!(" {} ", kind.name()).fg(theme::SECONDARY),
+            share.clone().into(),
+            "   ".into(),
+        ];
+        // The space at the end needs no room.
+        let own: usize = spans[..3].iter().map(Span::width).sum();
+        let used = lines.last().map_or(0, Line::width);
+        if used > BY_KIND.len() && used + own > width {
+            lines.push(start());
+        }
+        let line = lines.last_mut().expect("there is always one");
+        line.spans.extend(spans);
+    }
+    lines
+}
+
+fn draw_kinds(frame: &mut Frame<'_>, app: &App, used: &[&Used], grown: f32, rows: &mut Rows) {
+    let kinds = words::kinds(used, app.spent.measure());
+    let lines = kind_lines(&kinds, rows.area.width.into());
+    let area = rows.next(lines.len() as u16 + 1);
     if area.height < 2 {
         return;
     }
-    let measure = app.spent.measure();
-    let sums = spent::kinds(used);
-    let sizes = sums.map(|sum| sum.size(measure));
-    let all = sizes.into_iter().fold(0, u64::saturating_add);
-    let name = "By kind   ";
-    let mut spans = vec![name.fg(theme::HEADING).bold()];
-    let width = usize::from(area.width).saturating_sub(name.len());
+    let sizes = kinds.iter().map(|(_, size, _)| *size);
+    let all = sizes.fold(0, u64::saturating_add);
+    let mut spans = vec![BY_KIND.fg(theme::HEADING).bold()];
+    let width = usize::from(area.width).saturating_sub(BY_KIND.len());
     let visible = (width as f32 * grown).round() as usize;
     let mut before = 0;
     let mut end = 0;
-    for (index, size) in sizes.into_iter().enumerate() {
+    for (kind, size, _) in &kinds {
         end += size;
         let until = match all {
             0 => 0,
             _ => (end as f64 / all as f64 * width as f64).round() as usize,
         };
         let until = until.min(visible).max(before);
+        let index = *kind as usize;
         let part = KIND_FILLINGS[index].repeat(until - before);
         spans.push(part.fg(theme::KINDS[index]));
         before = until;
@@ -526,24 +554,9 @@ fn draw_kinds(frame: &mut Frame<'_>, app: &App, used: &[&Used], grown: f32, area
     if all == 0 {
         spans.push("unknown".fg(theme::WARNING));
     }
-    let line = Rect { height: 1, ..area };
-    frame.render_widget(Line::from(spans), line);
-
-    let mut spans = vec![" ".repeat(name.len()).into()];
-    for (index, share) in shares(sums, measure).into_iter().enumerate() {
-        spans.extend([
-            KIND_FILLINGS[index].fg(theme::KINDS[index]),
-            format!(" {} ", KINDS[index]).fg(theme::SECONDARY),
-            format!("{share}   ").into(),
-        ]);
+    for (line, place) in std::iter::once(spans.into()).chain(lines).zip(area.rows()) {
+        frame.render_widget(line, place);
     }
-    frame.render_widget(
-        Line::from(spans),
-        Rect {
-            y: area.y + 1,
-            ..line
-        },
-    );
 }
 
 fn names(app: &App, of: &Of) -> (String, String) {
@@ -866,6 +879,14 @@ fn purpose(purpose: Purpose) -> &'static str {
     }
 }
 
+/// What a single run was for. Work has the names of the chart.
+fn purpose_of(run: &TokenRun) -> &'static str {
+    match run.purpose {
+        Purpose::Work => UsageKind::of(run).name(),
+        other => purpose(other),
+    }
+}
+
 /// Such as "45s", "12m" or "1h 5m".
 fn time_of(milliseconds: i64) -> String {
     let seconds = milliseconds.max(0) / 1000;
@@ -931,12 +952,14 @@ fn draw_details(frame: &mut Frame<'_>, app: &App, used: &[&Used], of: &Of, area:
         Measure::Tokens | Measure::WithCached => (&["New", "Output", "Cached"], 7),
     };
     // Purpose, start, duration, steps, the numbers and the largest context.
-    let fixed = 9 + 13 + 7 + 6 + names.len() * (wide + 1) + 8;
+    let purposes = runs.iter().map(|one| purpose_of(&one.run).len() + 1);
+    let purposes = purposes.max().unwrap_or(0).max(9);
+    let fixed = purposes + 13 + 7 + 6 + names.len() * (wide + 1) + 8;
     let left = width.saturating_sub(fixed);
     let models = if left >= 9 { left.min(16) } else { 0 };
     let bars = (left - models).min(24);
     let bars = if bars >= 5 { bars } else { 0 };
-    let mut head = format!("{:<9}", "For");
+    let mut head = format!("{:<purposes$}", "For");
     if models > 0 {
         head += &format!("{:<models$}", "Model");
     }
@@ -966,7 +989,7 @@ fn draw_details(frame: &mut Frame<'_>, app: &App, used: &[&Used], of: &Of, area:
     let largest = contexts.max().unwrap_or(0);
     for (one, line) in runs.iter().skip(first).zip(area.rows()) {
         let (run, sum) = (&one.run, one.sum);
-        let mut spans = vec![format!("{:<9}", purpose(run.purpose)).bold()];
+        let mut spans = vec![format!("{:<purposes$}", purpose_of(run)).bold()];
         if models > 0 {
             let name = run.model.as_deref().and_then(model::name);
             let name = cut(&name.unwrap_or_else(|| "?".into()), models - 1);

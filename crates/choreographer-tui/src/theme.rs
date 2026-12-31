@@ -159,6 +159,9 @@ meanings! {
     pub const COST = 0x0019_9e70;
     // See [`KINDS`].
     const KIND_WORK = 0x001f_a3a8;
+    const KIND_CONFLICTS = 0x00e0_503c;
+    const KIND_CHECKS = 0x008a_63d2;
+    const KIND_CHANGES = 0x003f_9e3f;
     const KIND_PLANNING = 0x00d5_5181;
     const KIND_REVIEW = 0x008f_9a1c;
     // See [`TILES`].
@@ -203,9 +206,17 @@ pub const ADDED: Color = DONE;
 pub const CHANGED: Color = WARNING;
 pub const REMOVED: Color = FAILED;
 
-/// The kinds of work in the charts: work, planning, reviews and other. Colors next to each other can
-/// be told apart by people who see fewer colors, and each has a filling of its own, too.
-pub const KINDS: [Color; 4] = [KIND_WORK, KIND_PLANNING, KIND_REVIEW, QUIET];
+/// The kinds of work in the charts, in the order of `UsageKind::ALL` of the core. Colors next to each other
+/// can be told apart by people who see fewer colors, and each has a filling of its own, too.
+pub const KINDS: [Color; 7] = [
+    KIND_WORK,
+    KIND_CONFLICTS,
+    KIND_CHECKS,
+    KIND_CHANGES,
+    KIND_PLANNING,
+    KIND_REVIEW,
+    QUIET,
+];
 /// A rectangle of the map: its edge, and what is behind its text.
 pub const TILES: [(Color, Color); 8] = [
     (TILE_1, BEHIND_1),
@@ -504,9 +515,16 @@ fn basic(text: Color, background: Color) -> (Color, Color) {
         REMOVED_LINE | REMOVED_WORD => return (Color::Red, Color::Reset),
         _ => {}
     }
-    if let Some(index) = KINDS[..3].iter().position(|kind| *kind == text) {
+    if let Some(index) = KINDS[..6].iter().position(|kind| *kind == text) {
         return (
-            [Color::Cyan, Color::Magenta, Color::Yellow][index],
+            [
+                Color::Cyan,
+                Color::Red,
+                Color::Blue,
+                Color::Green,
+                Color::Magenta,
+                Color::Yellow,
+            ][index],
             Color::Reset,
         );
     }

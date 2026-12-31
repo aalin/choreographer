@@ -15,7 +15,7 @@ import { goTo, type Route } from "./route";
 import { GraphsShape } from "./shapes";
 import * as states from "./states.module.css";
 import { COLORS, nameOf, problemIn } from "./status";
-import type { Measured, Project, ProjectId, Section, Spent, SpentColumn, SpentRow, TaskId } from "./types";
+import type { Measured, Project, ProjectId, Section, Spent, SpentColumn, SpentRow, TaskId, UsageKind } from "./types";
 import * as styles from "./usage.module.css";
 import * as views from "./views.module.css";
 
@@ -202,7 +202,15 @@ const TOKENS = [styles.newContext, styles.output];
 const DOLLARS = [styles.cost];
 const colorsOf = (parts: number[]) => (parts.length === 1 ? DOLLARS : TOKENS);
 
-const KINDS = [styles.work, styles.planning, styles.review, styles.other];
+const KINDS: Record<UsageKind, string | undefined> = {
+  work: styles.work,
+  conflicts: styles.conflicts,
+  failed_checks: styles.checks,
+  requested_changes: styles.changes,
+  planning: styles.planning,
+  reviews: styles.review,
+  other: styles.other,
+};
 
 /** Those with a mark are in the graphs. */
 function Sum({ measured: { amounts, columns }, runs }: { measured: Measured; runs: string }) {
@@ -356,13 +364,13 @@ function Kinds({ measured: { kinds } }: { measured: Measured }) {
     <section class={headings.part}>
       <h3 class={headings.section}>By kind</h3>
       <div class={styles.whole} aria-hidden="true">
-        {kinds.map(({ name, size }, at) => (
-          <div key={name} class={`${KINDS[at]} ${size > 0 ? styles.some : ""}`} style={{ width: percent(size, all) }} />
+        {kinds.map(({ kind, name, size }) => (
+          <div key={name} class={`${KINDS[kind]} ${size > 0 ? styles.some : ""}`} style={{ width: percent(size, all) }} />
         ))}
       </div>
       <ul class={styles.kinds}>
-        {kinds.map(({ name, share }, at) => (
-          <li key={name}><i class={`${styles.mark} ${KINDS[at]}`} />{name} <b>{share}</b></li>
+        {kinds.map(({ kind, name, share }) => (
+          <li key={name}><i class={`${styles.mark} ${KINDS[kind]}`} />{name} <b>{share}</b></li>
         ))}
       </ul>
     </section>

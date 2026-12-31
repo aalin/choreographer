@@ -18,6 +18,7 @@ fn run(tasks: &[i64], started_at: i64, [new, output, cached]: [u64; 3]) -> Token
         } else {
             Purpose::Work
         },
+        reason: None,
         tasks: match is_planner {
             true => Vec::new(),
             false => tasks.iter().copied().map(TaskId).collect(),
@@ -212,6 +213,43 @@ fn numbers_and_axes_are_round() {
     );
     assert_eq!(percents([1, 1, 1, 0]), [34, 33, 33, 0]);
     assert_eq!(percents([0; 4]), [0; 4]);
+}
+
+#[test]
+fn the_kinds_are_the_total_and_unused_ones_are_left_out() {
+    let because = |reason, new| TokenRun {
+        reason,
+        ..costing(run(&[1], 0, [new, 0, 0]), new * 1_000)
+    };
+    let runs = vec![
+        because(None, 10),
+        because(Some(WorkReason::First), 20),
+        because(Some(WorkReason::Conflicts), 30),
+        because(Some(WorkReason::RequestedChanges), 0),
+        costing(run(&[0], 0, [40, 0, 0]), 40_000),
+        unknown(TokenRun {
+            purpose: Purpose::Review,
+            ..run(&[1], 0, [0; 3])
+        }),
+    ];
+    let numbers = numbers(runs, &TimeZone::UTC);
+    let used = numbers.within(Period::All, date(1970, 1, 1));
+    let shown = |measure| {
+        let kinds = words::kinds(&used, measure);
+        let all: u64 = kinds.iter().map(|(_, size, _)| size).sum();
+        assert_eq!(all, total(&used).size(measure));
+        let kinds = kinds.iter();
+        let kinds = kinds.map(|(kind, _, share)| format!("{} {share}", kind.name()));
+        kinds.collect::<Vec<_>>()
+    };
+    let expected = [
+        "Work 30%",
+        "Conflicts 30%",
+        "Planning 40%",
+        "Reviews unknown",
+    ];
+    assert_eq!(shown(Measure::Tokens), expected);
+    assert_eq!(shown(Measure::Dollars), expected);
 }
 
 #[test]

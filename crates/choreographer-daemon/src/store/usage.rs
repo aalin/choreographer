@@ -8,7 +8,7 @@ use choreographer_core::graph::TaskId;
 use choreographer_core::project::ProjectId;
 use choreographer_core::usage::{
     ContextOf, Cost, ModelTokens, ProjectUsage, Purpose, RunKind, RunTokens, RunUsage, Spending,
-    TokenRun, Tokens,
+    TokenRun, Tokens, WorkReason,
 };
 use rusqlite::{OptionalExtension, Row, params};
 use std::collections::{HashMap, HashSet};
@@ -224,7 +224,7 @@ impl Store {
         let mut query = self.db.prepare(
             "SELECT r.id, r.kind, r.is_handover, r.planner_of IS NOT NULL, r.session, a.for_task,
                  r.started_at, r.ended_at, r.model, r.largest_context, a.members,
-                 r.steps
+                 r.steps, r.reason
              FROM runs r LEFT JOIN assignments a ON a.id = r.assignment_id
              WHERE a.project_id = ?1 OR r.planner_of = ?1 ORDER BY r.id",
         )?;
@@ -247,8 +247,10 @@ impl Store {
             let context: Option<i64> = row.get(9)?;
             let steps: Option<i64> = row.get(11)?;
             let tasks = tasks(row.get(5)?, row.get(10)?)?;
+            let reason: Option<String> = row.get(12)?;
             runs.push(TokenRun {
                 purpose,
+                reason: reason.as_deref().and_then(WorkReason::parse),
                 tasks,
                 started_at: row.get(6)?,
                 ended_at,
@@ -528,7 +530,8 @@ mod tests {
             },
         };
         let run = TokenRun {
-            purpose: Purpose::Planning,
+            purpose: Purpose::Work,
+            reason: Some(WorkReason::RequestedChanges),
             tasks: vec![TaskId(1000)],
             started_at: 1_800_000_000_000,
             ended_at: Some(1_800_000_000_000),

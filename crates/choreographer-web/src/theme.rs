@@ -308,6 +308,9 @@ fn colors_with(palette: &Palette, orange: u32) -> Colors {
         ("output", part(palette.yellow)),
         ("cost", part(palette.green)),
         ("kind-work", part(palette.teal)),
+        ("kind-conflicts", part(mix(palette.red, sheet, 0.2))),
+        ("kind-checks", part(mix(palette.purple, sheet, 0.5))),
+        ("kind-changes", part(palette.green)),
         ("kind-planning", part(palette.pink)),
         ("kind-review", part(palette.yellow)),
         ("kind-other", part(palette.quiet)),
@@ -459,13 +462,22 @@ mod tests {
     /// The parts of the graphs about usage can be seen, and differ from those beside them.
     fn check_graphs(id: &str, color: &dyn Fn(&str) -> u32) {
         let sheet = color("sheet");
-        let kinds = ["kind-work", "kind-planning", "kind-review", "kind-other"];
+        let kinds = [
+            "kind-work",
+            "kind-conflicts",
+            "kind-checks",
+            "kind-changes",
+            "kind-planning",
+            "kind-review",
+            "kind-other",
+        ];
         for part in ["new-context", "output", "cost"].iter().chain(&kinds) {
             let contrast = contrast(color(part), sheet);
             assert!(contrast >= 3.0, "{id}: {part} has only {contrast:.2}");
         }
         // Any kind can be missing between two others.
-        let kinds = (0..4).flat_map(|one| (0..one).map(move |other| (kinds[one], kinds[other])));
+        let kinds =
+            (0..kinds.len()).flat_map(|one| (0..one).map(move |other| (kinds[one], kinds[other])));
         for (one, other) in kinds.chain([("new-context", "output")]) {
             let distance = distance(color(one), color(other));
             assert!(distance >= 40.0, "{id}: {one} and {other}: {distance:.0}");

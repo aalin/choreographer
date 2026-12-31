@@ -4,10 +4,10 @@
 use crate::messages::{Amount, Measured, Spent, SpentColumn, SpentIn, SpentKind, SpentRow};
 use choreographer_core::graph::{Graph, TaskId};
 use choreographer_core::spent::words::{
-    self, DOLLARS, amounts, at_least, counted, exact_amounts, shares, task_count,
+    self, DOLLARS, amounts, at_least, counted, exact_amounts, task_count,
 };
 use choreographer_core::spent::{
-    By, KINDS, Measure, Numbers, Of, Period, Row, Sum, Used, columns, kinds, total, used_rows,
+    By, Measure, Numbers, Of, Period, Row, Sum, Used, columns, total, used_rows,
 };
 use choreographer_core::usage::Spending;
 use jiff::tz::TimeZone;
@@ -85,12 +85,12 @@ impl Shown<'_> {
             parts: self.parts(column.sum),
             is_unknown: column.sum.size(measure) == 0 && column.sum.is_minimum(measure),
         });
-        let sums = kinds(used);
-        let kinds = KINDS.into_iter().zip(sums).zip(shares(sums, measure));
-        let kinds = kinds.map(|((name, sum), share)| SpentKind {
-            name: name.into(),
+        let kinds = words::kinds(used, measure).into_iter();
+        let kinds = kinds.map(|(kind, size, share)| SpentKind {
+            kind,
+            name: kind.name().into(),
             share,
-            size: sum.size(measure),
+            size,
         });
         Measured {
             amounts: amounts.collect(),

@@ -48,6 +48,9 @@
   --output: #c98500;
   --cost: #199e70;
   --kind-work: #1fa3a8;
+  --kind-conflicts: #e0503c;
+  --kind-checks: #8a63d2;
+  --kind-changes: #3f9e3f;
   --kind-planning: #d55181;
   --kind-review: #8f9a1c;
   --kind-other: #7c86b3;
@@ -4213,6 +4216,15 @@ button.review_reject {
 }
 .usage_work {
   background: var(--kind-work);
+}
+.usage_conflicts {
+  background: var(--kind-conflicts);
+}
+.usage_checks {
+  background: var(--kind-checks);
+}
+.usage_changes {
+  background: var(--kind-changes);
 }
 .usage_planning {
   background: var(--kind-planning);

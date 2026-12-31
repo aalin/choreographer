@@ -3650,8 +3650,8 @@ var Gliding = class extends x {
   /** Copies of cards that leave their list, because a list cuts off what is outside of it. */
   copies = M();
   running = [];
-  getSnapshotBeforeUpdate({ changes }) {
-    if (changes.every((one, index) => one === this.props.changes[index]) || isCalm()) return null;
+  getSnapshotBeforeUpdate({ changes: changes2 }) {
+    if (changes2.every((one, index) => one === this.props.changes[index]) || isCalm()) return null;
     const spots = this.spots();
     for (const copy3 of this.copies.current.querySelectorAll("[data-card]")) {
       const place8 = copy3.getBoundingClientRect();
@@ -8350,20 +8350,20 @@ function PlanSheet(props) {
     ] })
   ] });
 }
-var contentOf2 = ({ reason, problem: problem9, changes }) => JSON.stringify([reason, problem9, changes]);
+var contentOf2 = ({ reason, problem: problem9, changes: changes2 }) => JSON.stringify([reason, problem9, changes2]);
 var KINDS = {
   added: ["Added", added2],
   changed: ["Changed", changed2],
   removed: ["Removed", removed2]
 };
-function Changes({ changes }) {
+function Changes({ changes: changes2 }) {
   const counts2 = Object.keys(KINDS).flatMap((kind3) => {
-    const count6 = changes.filter((change3) => change3.kind === kind3).length;
+    const count6 = changes2.filter((change3) => change3.kind === kind3).length;
     return count6 > 0 ? [`${count6} ${kind3}`] : [];
   });
   return /* @__PURE__ */ a3("section", { class: part, children: [
     /* @__PURE__ */ a3("h2", { class: section, children: counts2.join(", ") || "No changes to show" }),
-    /* @__PURE__ */ a3("ul", { children: changes.map((change3, index) => (
+    /* @__PURE__ */ a3("ul", { children: changes2.map((change3, index) => (
       // With its name, so that an open text closes if something else takes its place.
       /* @__PURE__ */ a3(ChangeCard, { change: change3 }, `${index} ${change3.task} ${change3.title}`)
     )) })
@@ -9066,8 +9066,8 @@ function useSince(project2, work2, version2, isReadable) {
     const read3 = async () => {
       const answer2 = await send({ type: "read_since", project: project2, work: work2, commit }, { patience: PATIENCE3, signal });
       if (answer2.type !== "since") return { state: "failed", problem: problemIn(answer2)?.[1] ?? NO_ANSWER4 };
-      const { changes } = answer2;
-      return changes ? { state: "read", changes, problem: "" } : { state: "none", problem: "" };
+      const { changes: changes2 } = answer2;
+      return changes2 ? { state: "read", changes: changes2, problem: "" } : { state: "none", problem: "" };
     };
     void read3().catch(() => ({ state: "failed", problem: NO_ANSWER4 })).then((since2) => !signal.aborted && setLast({ commit, since: since2 }));
     return () => leaving4.abort();
@@ -9096,10 +9096,10 @@ var failed5 = "since_failed";
 var ALL = "All changes";
 var NEW2 = "New since your review";
 var countOf = (files3) => `${files3} ${files3 === 1 ? "file" : "files"}`;
-function sizeOf3({ state: state6, changes }) {
+function sizeOf3({ state: state6, changes: changes2 }) {
   if (state6 === "failed") return "not read";
-  if (!changes) return "reading...";
-  return changes.files.length === 0 ? "nothing" : countOf(changes.files.length);
+  if (!changes2) return "reading...";
+  return changes2.files.length === 0 ? "nothing" : countOf(changes2.files.length);
 }
 function Choice({ isNew, files: files3, since, onChoose }) {
   const button7 = (name7, size2, isButtonNew) => /* @__PURE__ */ a3(
@@ -9122,7 +9122,7 @@ function Choice({ isNew, files: files3, since, onChoose }) {
   ] });
 }
 function NewPart({ since, onRetry, children }) {
-  const { state: state6, changes, problem: problem9 } = since;
+  const { state: state6, changes: changes2, problem: problem9 } = since;
   if (state6 === "failed") {
     return /* @__PURE__ */ a3("div", { class: failed5, children: [
       /* @__PURE__ */ a3("p", { class: COLORS.bad, role: "status", children: [
@@ -9132,16 +9132,16 @@ function NewPart({ since, onRetry, children }) {
       /* @__PURE__ */ a3("button", { class: key, type: "button", onClick: onRetry, children: "Try again" })
     ] });
   }
-  if (!changes) return /* @__PURE__ */ a3("p", { class: `${text8} ${COLORS.quiet}`, role: "status", children: "Reading the new changes..." });
-  if (changes.files.length === 0) {
+  if (!changes2) return /* @__PURE__ */ a3("p", { class: `${text8} ${COLORS.quiet}`, role: "status", children: "Reading the new changes..." });
+  if (changes2.files.length === 0) {
     return /* @__PURE__ */ a3("p", { class: text8, role: "status", children: "Nothing has changed since your review." });
   }
-  const { conflicts } = changes;
+  const { conflicts: conflicts2 } = changes2;
   return /* @__PURE__ */ a3($, { children: [
-    conflicts.length > 0 && /* @__PURE__ */ a3("p", { class: `can-select ${text8} ${COLORS.warning}`, children: [
-      listed(conflicts),
+    conflicts2.length > 0 && /* @__PURE__ */ a3("p", { class: `can-select ${text8} ${COLORS.warning}`, children: [
+      listed(conflicts2),
       " ",
-      conflicts.length === 1 ? "also shows" : "also show",
+      conflicts2.length === 1 ? "also shows" : "also show",
       " how the work was fitted to merged work, with the conflict markers of Git."
     ] }),
     children
@@ -9184,14 +9184,14 @@ function ReviewSheet(props) {
   y2(() => setShown(version2), [version2]);
   const isNewer = !isOver2 && version2 !== void 0 && newest3 !== version2;
   const about7 = version2?.about ?? last2.current;
-  const changes = version2?.changes;
+  const changes2 = version2?.changes;
   const top4 = _2(null);
   const { comment: comment3 = "", reason = "", placed: placed2 = NONE2 } = draft ?? {};
   const marked = writing && keyOf2(writing);
   useInView(top4, marked);
   const onComment = _2(() => {
   });
-  const [since, readSinceAgain] = useSince(project2.id, work2, changes, isReadable && !!open9);
+  const [since, readSinceAgain] = useSince(project2.id, work2, changes2, isReadable && !!open9);
   const { changes: fresh } = since;
   const [wantsNew, setWantsNew] = useKeptState(`new ${work2}`, () => false);
   const isNew = wantsNew && since.state !== "none";
@@ -9201,12 +9201,12 @@ function ReviewSheet(props) {
     if (isNew2) setSeenNew(true);
   };
   const views = A2(() => {
-    if (!changes) return void 0;
-    const { commit } = changes;
-    const all5 = { commit, isNew: false, files: changes.files };
+    if (!changes2) return void 0;
+    const { commit } = changes2;
+    const all5 = { commit, isNew: false, files: changes2.files };
     const now3 = fresh && { commit, isNew: true, files: fresh.files };
     return { all: all5, now: now3 };
-  }, [changes, fresh]);
+  }, [changes2, fresh]);
   const inAll = A2(() => views && spread(placed2, views.all, views.now), [placed2, views]);
   const inNew = A2(() => views?.now && spread(placed2, views.now, views.all), [placed2, views]);
   const [view, other3] = isNew ? [views?.now, views?.all] : [views?.all, views?.now];
@@ -9214,28 +9214,28 @@ function ReviewSheet(props) {
   const markedHere = shownAt && keyOf2(shownAt);
   const markedInAll = isNew ? void 0 : markedHere;
   const files3 = A2(
-    () => changes && inAll && /* @__PURE__ */ a3(
+    () => changes2 && inAll && /* @__PURE__ */ a3(
       Files,
       {
-        commit: changes.commit,
+        commit: changes2.commit,
         isNew: false,
-        total: changes.total,
-        files: changes.files,
+        total: changes2.total,
+        files: changes2.files,
         comments: inAll.shown,
         marked: markedInAll,
         onComment: (place8) => onComment.current(place8)
       },
-      changes.commit
+      changes2.commit
     ),
-    [changes, inAll, markedInAll]
+    [changes2, inAll, markedInAll]
   );
-  const unseen = (isNew ? inNew?.hidden : inAll?.hidden) ?? placed2.filter((one) => one.commit === changes?.commit);
+  const unseen = (isNew ? inNew?.hidden : inAll?.hidden) ?? placed2.filter((one) => one.commit === changes2?.commit);
   const markedInNew = isNew ? markedHere : void 0;
   const newFiles = A2(
-    () => changes && fresh && inNew && hasSeenNew && /* @__PURE__ */ a3(
+    () => changes2 && fresh && inNew && hasSeenNew && /* @__PURE__ */ a3(
       Files,
       {
-        commit: changes.commit,
+        commit: changes2.commit,
         isNew: true,
         total: fresh.total,
         files: fresh.files,
@@ -9243,9 +9243,9 @@ function ReviewSheet(props) {
         marked: markedInNew,
         onComment: (place8) => onComment.current(place8)
       },
-      changes.commit
+      changes2.commit
     ),
-    [changes, fresh, inNew, markedInNew, hasSeenNew]
+    [changes2, fresh, inNew, markedInNew, hasSeenNew]
   );
   const all4 = writing ? put(placed2, writing) : placed2;
   const texts = [
@@ -9314,13 +9314,13 @@ ${one.text}`),
   const what2 = { type: "review", id: work2 };
   const forget2 = () => removeDraft(route);
   const target = { project: project2.id, work: work2 };
-  const approve = () => changes && send4(what2, "Approved", { type: "approve_work", ...target, commit: changes.commit }, forget2);
-  const request2 = changes && {
+  const approve = () => changes2 && send4(what2, "Approved", { type: "approve_work", ...target, commit: changes2.commit }, forget2);
+  const request2 = changes2 && {
     type: "request_changes",
     ...target,
-    commit: changes.commit,
+    commit: changes2.commit,
     comment: comment3.trim(),
-    ...requested(placed2, changes.commit)
+    ...requested(placed2, changes2.commit)
   };
   const requestChanges = () => request2 && send4(what2, "Sent", request2, forget2);
   const reject2 = () => send4(what2, "Rejected", { type: "reject_work", ...target, reason: reason.trim() }, forget2);
@@ -9329,15 +9329,15 @@ ${one.text}`),
     setStep("look");
     top4.current?.scrollIntoView();
   };
-  const failed6 = changes?.checks.filter((check2) => !check2.passed).length ?? 0;
+  const failed6 = changes2?.checks.filter((check2) => !check2.passed).length ?? 0;
   const failure = failed6 === 1 ? "A check failed." : `${failed6} checks failed.`;
   const hasGeneral = comment3.trim() !== "";
   const comments = placed2.length + Number(hasGeneral);
   const hasComment = comments > 0;
   const tooLong = step2 === "comment" && request2 ? tooLongBy(request2) : 0;
-  const canDecide = canSend && !!changes && !isNewer && reading.state !== "reading";
+  const canDecide = canSend && !!changes2 && !isNewer && reading.state !== "reading";
   const isWriting2 = step2 === "comment" || step2 === "reject" || step2 === "place";
-  const isOlder = hasGeneral && !!draft?.commit && !!changes && draft.commit !== changes.commit;
+  const isOlder = hasGeneral && !!draft?.commit && !!changes2 && draft.commit !== changes2.commit;
   const [kind3, why2] = (() => {
     if (!isCurrent) return ["quiet", "You can decide when the page is connected."];
     if (notice4) return ["quiet", notice4];
@@ -9355,7 +9355,7 @@ ${one.text}`),
       return [isOlder ? "warning" : "quiet", `${older} ${others}`.trim()];
     }
     if (step2 === "place" || step2 === "reject") return ["quiet", ""];
-    if (!changes) {
+    if (!changes2) {
       return reading.state === "failed" ? ["bad", `The changes could not be read. ${reading.problem} Until you have seen them, you can only reject the work.`] : ["quiet", "The changes are still being read. Until then, you can only reject the work."];
     }
     if (hasComment) {
@@ -9375,7 +9375,7 @@ ${one.text}`),
               label: `What has to change? ${placed2.length > 0 ? "This may stay empty." : "The worker then goes on with this work."}`,
               value: comment3,
               isFixed: isSending,
-              onChange: (comment4) => write3({ comment: comment4, commit: changes?.commit })
+              onChange: (comment4) => write3({ comment: comment4, commit: changes2?.commit })
             },
             "comment"
           ),
@@ -9396,7 +9396,7 @@ ${one.text}`),
         const written = writing;
         const isNew2 = !find(placed2, written);
         const place8 = nameOf3(written).slice(written.name.lastIndexOf("/") + 1);
-        const isEarlier = written.commit !== changes?.commit;
+        const isEarlier = written.commit !== changes2?.commit;
         return /* @__PURE__ */ a3($, { children: [
           /* @__PURE__ */ a3(
             CommentBox,
@@ -9456,7 +9456,7 @@ ${one.text}`),
             },
             "reject"
           ),
-          isNewer ? /* @__PURE__ */ a3("button", { class: key, type: "button", onClick: showNewest, children: "Read the new version" }, "newer") : !changes && reading.state === "failed" ? /* @__PURE__ */ a3("button", { class: key, type: "button", onClick: readAgain, children: "Try again" }, "again") : /* @__PURE__ */ a3(
+          isNewer ? /* @__PURE__ */ a3("button", { class: key, type: "button", onClick: showNewest, children: "Read the new version" }, "newer") : !changes2 && reading.state === "failed" ? /* @__PURE__ */ a3("button", { class: key, type: "button", onClick: readAgain, children: "Try again" }, "again") : /* @__PURE__ */ a3(
             "button",
             {
               class: failed6 > 0 || hasComment ? go : key,
@@ -9489,16 +9489,16 @@ ${one.text}`),
   return /* @__PURE__ */ a3(Sheet, { frame: props.frame, icon: "review", name: "Review", actions: actions2, children: [
     /* @__PURE__ */ a3("h1", { ref: top4, class: title, children: /* @__PURE__ */ a3(WorkTitle, { title: about7.from, tasks: about7.tasks }) }),
     /* @__PURE__ */ a3(Summary, { about: about7 }),
-    changes && /* @__PURE__ */ a3(Checks, { checks: changes.checks }),
-    changes && /* @__PURE__ */ a3(Images, { above: route, files: changes.images }),
-    changes && since.state !== "none" && /* @__PURE__ */ a3(Choice, { isNew, files: changes.files.length, since, onChoose: choose }),
+    changes2 && /* @__PURE__ */ a3(Checks, { checks: changes2.checks }),
+    changes2 && /* @__PURE__ */ a3(Images, { above: route, files: changes2.images }),
+    changes2 && since.state !== "none" && /* @__PURE__ */ a3(Choice, { isNew, files: changes2.files.length, since, onChoose: choose }),
     /* @__PURE__ */ a3(
       OtherComments,
       {
         title: "Comments on the version before",
         about: "They are sent with the others.",
         where: " in the version before",
-        comments: changes ? placed2.filter((one) => one.commit !== changes.commit) : NONE2,
+        comments: changes2 ? placed2.filter((one) => one.commit !== changes2.commit) : NONE2,
         marked,
         onOpen: (place8) => onComment.current(place8)
       }
@@ -9515,7 +9515,7 @@ ${one.text}`),
     ),
     /* @__PURE__ */ a3("div", { role: "group", "aria-label": "Changes", "aria-disabled": isOver2, hidden: isNew, children: files3 }),
     hasSeenNew && /* @__PURE__ */ a3("div", { role: "group", "aria-label": NEW2, "aria-disabled": isOver2, hidden: !isNew, children: /* @__PURE__ */ a3(NewPart, { since, onRetry: readSinceAgain, children: newFiles }) }),
-    !changes && !isOver2 && reading.state === "reading" && /* @__PURE__ */ a3("p", { class: `${part} ${COLORS.quiet}`, children: "Reading the changes..." })
+    !changes2 && !isOver2 && reading.state === "reading" && /* @__PURE__ */ a3("p", { class: `${part} ${COLORS.quiet}`, children: "Reading the changes..." })
   ] });
 }
 function useInView(inside, marked) {
@@ -9567,11 +9567,11 @@ function Summary({ about: { why: why2, summary: summary2, results: results2, tol
     ] })
   ] });
 }
-function Checks({ checks: checks2 }) {
-  if (checks2.length === 0) return null;
+function Checks({ checks: checks3 }) {
+  if (checks3.length === 0) return null;
   return /* @__PURE__ */ a3("section", { class: part, children: [
     /* @__PURE__ */ a3("h2", { class: section, children: "Checks" }),
-    checks2.map(({ command, passed, output: output4 }, index) => {
+    checks3.map(({ command, passed, output: output4 }, index) => {
       const color = passed ? COLORS.good : COLORS.bad;
       const name7 = /* @__PURE__ */ a3($, { children: [
         passed ? /* @__PURE__ */ a3(TickIcon, {}) : /* @__PURE__ */ a3(CrossIcon, {}),
@@ -9804,6 +9804,9 @@ var newContext = "usage_newContext";
 var output3 = "usage_output";
 var cost = "usage_cost";
 var work = "usage_work";
+var conflicts = "usage_conflicts";
+var checks = "usage_checks";
+var changes = "usage_changes";
 var planning = "usage_planning";
 var review = "usage_review";
 var other2 = "usage_other";
@@ -9975,7 +9978,15 @@ function Switch({ label: label2, options: options2, chosen: chosen2, onChoose })
 var TOKENS = [newContext, output3];
 var DOLLARS = [cost];
 var colorsOf = (parts2) => parts2.length === 1 ? DOLLARS : TOKENS;
-var KINDS2 = [work, planning, review, other2];
+var KINDS2 = {
+  work,
+  conflicts,
+  failed_checks: checks,
+  requested_changes: changes,
+  planning,
+  reviews: review,
+  other: other2
+};
 function Sum({ measured: { amounts, columns: columns3 }, runs }) {
   const colors2 = colorsOf(columns3[0]?.parts ?? []);
   const [count6, ...what2] = runs.split(" ");
@@ -10098,9 +10109,9 @@ function Kinds({ measured: { kinds: kinds3 } }) {
   const all4 = kinds3.reduce((sum2, { size: size2 }) => sum2 + size2, 0);
   return /* @__PURE__ */ a3("section", { class: part, children: [
     /* @__PURE__ */ a3("h3", { class: section, children: "By kind" }),
-    /* @__PURE__ */ a3("div", { class: whole4, "aria-hidden": "true", children: kinds3.map(({ name: name7, size: size2 }, at4) => /* @__PURE__ */ a3("div", { class: `${KINDS2[at4]} ${size2 > 0 ? some : ""}`, style: { width: percent(size2, all4) } }, name7)) }),
-    /* @__PURE__ */ a3("ul", { class: kinds2, children: kinds3.map(({ name: name7, share }, at4) => /* @__PURE__ */ a3("li", { children: [
-      /* @__PURE__ */ a3("i", { class: `${mark3} ${KINDS2[at4]}` }),
+    /* @__PURE__ */ a3("div", { class: whole4, "aria-hidden": "true", children: kinds3.map(({ kind: kind3, name: name7, size: size2 }) => /* @__PURE__ */ a3("div", { class: `${KINDS2[kind3]} ${size2 > 0 ? some : ""}`, style: { width: percent(size2, all4) } }, name7)) }),
+    /* @__PURE__ */ a3("ul", { class: kinds2, children: kinds3.map(({ kind: kind3, name: name7, share }) => /* @__PURE__ */ a3("li", { children: [
+      /* @__PURE__ */ a3("i", { class: `${mark3} ${KINDS2[kind3]}` }),
       name7,
       " ",
       /* @__PURE__ */ a3("b", { children: share })
@@ -10891,7 +10902,7 @@ function reactToTouches() {
 
 // src/unreached.module.css
 var page11 = "unreached_page";
-var checks = "unreached_checks";
+var checks2 = "unreached_checks";
 var trying = "unreached_trying";
 
 // src/unreached.tsx
@@ -10931,7 +10942,7 @@ function Unreached() {
   }, [isTrying]);
   return /* @__PURE__ */ a3("main", { class: page11, children: [
     /* @__PURE__ */ a3("h1", { children: "Your computer cannot be reached" }),
-    /* @__PURE__ */ a3("div", { class: checks, children: [
+    /* @__PURE__ */ a3("div", { class: checks2, children: [
       /* @__PURE__ */ a3("p", { children: "Check this:" }),
       /* @__PURE__ */ a3("ul", { children: [
         /* @__PURE__ */ a3("li", { children: "Tailscale is connected on this phone." }),

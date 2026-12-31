@@ -17,6 +17,7 @@ pub fn run(tasks: &[i64], started_at: i64, [new, output, cached]: [u64; 3]) -> T
         } else {
             Purpose::Work
         },
+        reason: None,
         tasks: match is_planner {
             true => Vec::new(),
             false => tasks.iter().copied().map(TaskId).collect(),

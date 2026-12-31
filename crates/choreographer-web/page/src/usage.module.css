@@ -88,6 +88,18 @@
   background: var(--kind-work);
 }
 
+.conflicts {
+  background: var(--kind-conflicts);
+}
+
+.checks {
+  background: var(--kind-checks);
+}
+
+.changes {
+  background: var(--kind-changes);
+}
+
 .planning {
   background: var(--kind-planning);
 }

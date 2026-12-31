@@ -6,6 +6,7 @@ use crate::usage::tests::{costing, incomplete, run, unknown};
 use crate::view::tests::{button, click_at, sized};
 use choreographer_core::graph::TaskId;
 use choreographer_core::spent::{By, Of, Period};
+use choreographer_core::usage::{Purpose, TokenRun};
 use std::time::{Duration, Instant};
 
 fn has(shown: &str, texts: &[&str]) {
@@ -50,6 +51,44 @@ fn the_first_screen_answers_how_much_on_what_and_on_which_tasks() {
         !shown.contains("24 steps"),
         "the details have them\n{shown}"
     );
+}
+
+#[test]
+fn all_kinds_fit_and_each_run_has_its_own() {
+    use choreographer_core::usage::WorkReason::{Conflicts, FailedChecks, RequestedChanges};
+    let work = [
+        None,
+        Some(Conflicts),
+        Some(FailedChecks),
+        Some(RequestedChanges),
+    ];
+    let work = work.map(|reason| TokenRun {
+        reason,
+        ..run(&[1], NOW, [2000, 0, 0])
+    });
+    let others = [Purpose::Planning, Purpose::Review, Purpose::Merge];
+    let others = others.map(|purpose| TokenRun {
+        purpose,
+        ..run(&[1], NOW, [2000, 0, 0])
+    });
+    let mut app = showing(work.into_iter().chain(others).collect());
+    let names = [
+        "Work",
+        "Conflicts",
+        "Failed checks",
+        "Requested changes",
+        "Planning",
+        "Reviews",
+        "Other",
+    ];
+    for (width, height) in [(120, 40), (60, 30)] {
+        let shown = sized(&app, width, height);
+        for name in names {
+            assert!(shown.contains(&format!("{name} 1")), "{name}\n{shown}");
+        }
+    }
+    app.spent.details = Some(Of::Tasks(vec![TaskId(1)]));
+    has(&sized(&app, 80, 24), &names[..4]);
 }
 
 #[test]

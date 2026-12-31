@@ -5,9 +5,10 @@
 pub mod words;
 
 use crate::graph::{Graph, MilestoneId, TaskId};
-use crate::usage::{Cost, Purpose, RunTokens, Spending, TokenRun};
+use crate::usage::{Cost, Purpose, RunTokens, Spending, TokenRun, WorkReason};
 use jiff::civil::Date;
 use jiff::{Timestamp, ToSpan, tz::TimeZone};
+use serde::{Deserialize, Serialize};
 use std::collections::{BTreeSet, HashMap};
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -303,19 +304,62 @@ pub fn total(used: &[&Used]) -> Sum {
     sum
 }
 
-/// The kinds of work, in the order of [`kinds`].
-pub const KINDS: [&str; 4] = ["Work", "Planning", "Reviews", "Other"];
+/// What a run was for, as the charts divide it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "typescript", derive(ts_rs::TS))]
+#[serde(rename_all = "snake_case")]
+pub enum UsageKind {
+    /// The first work on a task, and runs of which nobody knows why they started.
+    Work,
+    Conflicts,
+    FailedChecks,
+    RequestedChanges,
+    Planning,
+    Reviews,
+    Other,
+}
 
-pub fn kinds(used: &[&Used]) -> [Sum; 4] {
-    let mut sums = [Sum::default(); 4];
+impl UsageKind {
+    pub const ALL: [Self; 7] = [
+        Self::Work,
+        Self::Conflicts,
+        Self::FailedChecks,
+        Self::RequestedChanges,
+        Self::Planning,
+        Self::Reviews,
+        Self::Other,
+    ];
+
+    pub fn of(run: &TokenRun) -> Self {
+        match (run.purpose, run.reason) {
+            (Purpose::Work, None | Some(WorkReason::First)) => Self::Work,
+            (Purpose::Work, Some(WorkReason::Conflicts)) => Self::Conflicts,
+            (Purpose::Work, Some(WorkReason::FailedChecks)) => Self::FailedChecks,
+            (Purpose::Work, Some(WorkReason::RequestedChanges)) => Self::RequestedChanges,
+            (Purpose::Planning | Purpose::Handover, _) => Self::Planning,
+            (Purpose::Review, _) => Self::Reviews,
+            (Purpose::Check | Purpose::Merge, _) => Self::Other,
+        }
+    }
+
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Work => "Work",
+            Self::Conflicts => "Conflicts",
+            Self::FailedChecks => "Failed checks",
+            Self::RequestedChanges => "Requested changes",
+            Self::Planning => "Planning",
+            Self::Reviews => "Reviews",
+            Self::Other => "Other",
+        }
+    }
+}
+
+/// The sums of all kinds, in the order of [`UsageKind::ALL`].
+pub fn kinds(used: &[&Used]) -> [Sum; UsageKind::ALL.len()] {
+    let mut sums = [Sum::default(); UsageKind::ALL.len()];
     for one in used {
-        let kind = match one.run.purpose {
-            Purpose::Work => 0,
-            Purpose::Planning | Purpose::Handover => 1,
-            Purpose::Review => 2,
-            Purpose::Check | Purpose::Merge => 3,
-        };
-        sums[kind].add(one.sum);
+        sums[UsageKind::of(&one.run) as usize].add(one.sum);
     }
     sums
 }
