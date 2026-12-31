@@ -335,6 +335,12 @@ fn in_conversation(app: &App, keys: &mut Keys) {
     decide(app, keys);
     let has_code = app.newest_code().is_some();
     keys.add_if(has_code, "C", "copy the newest code of the conversation");
+    let can_start = app.can_start_fresh();
+    keys.add_if(
+        can_start,
+        "N",
+        "let the planner start fresh with short notes",
+    );
     keys.add_if(has_links(app), LINKS.0, LINKS.1);
     keys.add("n", "add a task yourself");
     keys.add("i", "discuss an idea before it becomes tasks");

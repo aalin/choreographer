@@ -90,6 +90,7 @@ pub fn run(paths: &Paths) -> Result<()> {
         starts: 0,
         last_starts: HashMap::new(),
         goes_on: Vec::new(),
+        fresh_starts: HashSet::new(),
         announced: HashMap::new(),
         merged: HashMap::new(),
         instructions: HashMap::new(),
@@ -233,6 +234,8 @@ pub(crate) struct State {
     last_starts: HashMap<ProjectId, u64>,
     /// Work that was interrupted for a message, with its worktree. It starts before anything else.
     pub(crate) goes_on: Vec<(AssignmentId, usize)>,
+    /// Projects whose user wants the planner to start fresh, until that has ended.
+    pub(crate) fresh_starts: HashSet<ProjectId>,
     /// What clients were told last, to notice changes.
     announced: HashMap<ProjectId, Project>,
     /// What waits for the main branch, and the branches for which this was found out.
@@ -603,6 +606,10 @@ impl State {
                 let images = self.keep_images(project.id, &images)?;
                 let message = self.store.tell(project.id, text, &images)?;
                 self.publish(project.id, Event::Chat { message });
+                Ok(Reply::Done)
+            }
+            Command::StartFresh { path } => {
+                self.ask_fresh_start(&path)?;
                 Ok(Reply::Done)
             }
             Command::AskForInstructions { path } => {
@@ -1063,6 +1070,7 @@ impl State {
             runs,
             planning,
             planner_model: self.store.planner_model(project.id)?,
+            planner_session: self.planner_session(project.id)?,
             usage: self.store.project_usage(project.id)?,
             max_workers: config.max_workers.min(self.global.config.max_workers),
             all_busy: self.used_slots() >= self.global.config.max_workers,
@@ -2093,6 +2101,7 @@ pub(crate) mod tests {
             starts: 0,
             last_starts: HashMap::new(),
             goes_on: Vec::new(),
+            fresh_starts: HashSet::new(),
             announced: HashMap::new(),
             merged: HashMap::new(),
             instructions: HashMap::new(),

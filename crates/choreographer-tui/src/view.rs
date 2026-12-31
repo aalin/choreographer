@@ -1280,6 +1280,7 @@ fn pane_hints(app: &App, pane: Pane, has_more: bool) -> Vec<Hint> {
             }
             hints
         }
+        Pane::Planner if app.can_start_fresh() => vec![("N", "start fresh")],
         Pane::Tasks | Pane::Planner => Vec::new(),
     });
     if has_more && pane == Pane::Tasks {

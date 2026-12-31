@@ -12,6 +12,7 @@ use crate::form::Purpose;
 use crate::mouse::Target;
 use crate::theme::{self, Color};
 use choreographer_core::assignment::{AssignmentId, AssignmentState, Fit};
+use choreographer_core::fresh::{NOTHING_TO_DO, PlannerSession};
 use choreographer_core::graph::{Edit, ProposalId};
 use choreographer_core::needs;
 use choreographer_core::question::Part;
@@ -192,6 +193,7 @@ fn target(confirm: &Confirm) -> Option<Target> {
         | Confirm::LeaveReview(id) => Some(Target::Decide(*id)),
         Confirm::Stop
         | Confirm::Quit
+        | Confirm::StartFresh
         | Confirm::Open(_)
         | Confirm::CloseIdea(_)
         | Confirm::DismissInIdea(..)
@@ -273,6 +275,13 @@ fn question(app: &App, confirm: &Confirm) -> Place {
             theme::NEEDS_YOU,
             ("Yes, approve", Look::Likely),
             "No",
+        ),
+        Confirm::StartFresh => (
+            app.planner_session()
+                .map_or(NOTHING_TO_DO.into(), PlannerSession::question),
+            theme::NEEDS_YOU,
+            ("Yes, start fresh", Look::Likely),
+            "No, go on",
         ),
         Confirm::Open(address) => (
             format!("Open this address?\n{}", address.as_str()),

@@ -186,6 +186,11 @@ pub enum Command {
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         images: Vec<NewImage>,
     },
+    /// Let the planner write notes and go on with them in a new session, after its current turn if it
+    /// has one. This fails if there is nothing to do, or if the planner cannot work now.
+    StartFresh {
+        path: PathBuf,
+    },
     /// Ask the planner to propose a task that writes instructions for agents. This ends the hint
     /// that there are none.
     AskForInstructions {

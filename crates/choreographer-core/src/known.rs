@@ -106,6 +106,7 @@ pub mod tests {
             all_busy: false,
             planning: false,
             planner_model: None,
+            planner_session: None,
             usage: ProjectUsage::default(),
             problem: None,
             mistakes: Vec::new(),

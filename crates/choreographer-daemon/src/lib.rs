@@ -9,6 +9,7 @@ pub mod config;
 mod context;
 mod decisions;
 mod files;
+mod fresh;
 mod history;
 mod idea;
 mod images;

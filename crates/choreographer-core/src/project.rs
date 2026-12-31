@@ -1,6 +1,7 @@
 //! Project identity and run states.
 
 use crate::assignment::AssignmentId;
+use crate::fresh::PlannerSession;
 use crate::graph::TaskId;
 use crate::theme::ThemeSetting;
 use crate::usage::ProjectUsage;
@@ -109,6 +110,9 @@ pub struct Project {
     /// The model of the planner's newest run, once its agent has named it.
     #[serde(default)]
     pub planner_model: Option<String>,
+    /// Nothing if the planner has no session, so that its next turn starts a new one.
+    #[serde(default)]
+    pub planner_session: Option<PlannerSession>,
     pub usage: ProjectUsage,
     /// Why new work cannot start, such as too little disk space.
     pub problem: Option<String>,

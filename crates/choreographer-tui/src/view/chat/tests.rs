@@ -277,7 +277,8 @@ fn heights_and_lines_agree_at_every_width() {
         let status = ratatui::text::Line::from("Thinking");
         for writing in [writing.lines(), &[]] {
             let entries = entries(&app, width, writing, std::slice::from_ref(&status));
-            assert_eq!(entries.len(), 13);
+            // A line about a fresh start can also be below a text that grows.
+            assert_eq!(entries.len(), 13 + usize::from(!writing.is_empty()));
             for entry in &entries {
                 let all = entry_lines(&app, entry, width, 0..usize::MAX);
                 assert_eq!(all.len(), entry.height(), "{} at {width}", entry.id);

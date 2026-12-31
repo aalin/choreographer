@@ -19,6 +19,7 @@ use crate::panes::Columns;
 use crate::selection::{Region, decoration, left_out};
 use crate::theme::{self, Color};
 use choreographer_core::doing::doing;
+use choreographer_core::fresh::WAITS;
 use choreographer_core::protocol::{ChatMessage, Speaker};
 use choreographer_core::question::{QuestionId, title};
 use choreographer_core::report::{self, Outcome, outcome};
@@ -154,7 +155,7 @@ pub fn draw_talk(frame: &mut Frame<'_>, app: &App, area: Rect) -> Option<&'stati
     let height = area.height as usize;
     let mut writing = app.talk().writing.borrow_mut();
     writing.format(room(width));
-    let status = agent_status(app, width);
+    let status = agent_status(app, width, !writing.lines().is_empty());
     let entries = entries(app, width, writing.lines(), &status);
     let sizes: Vec<_> = entries.iter().map(|one| (one.id, one.height())).collect();
     if let Some(place) = place(app)
@@ -318,7 +319,8 @@ fn entries<'a>(
     if !writing.is_empty() {
         let (body, now) = (Body::Writing(writing), (app.clock)());
         add(WRITING, Speaker::Planner, now, body, writing.len());
-    } else if !status.is_empty() {
+    }
+    if !status.is_empty() {
         entries.push(Entry {
             id: i64::MAX,
             speaker: Speaker::Planner,
@@ -704,8 +706,21 @@ fn place(app: &App) -> Option<&Place> {
     place.filter(|place| place.kind == search::Kind::Conversation)
 }
 
-/// What the agent does while it writes nothing, and for how long, or why it has failed.
-fn agent_status(app: &App, width: usize) -> Vec<Line<'static>> {
+/// What the agent does while it writes nothing, and what it will do after its turn.
+fn agent_status(app: &App, width: usize, writes: bool) -> Vec<Line<'static>> {
+    let mut lines = match writes {
+        true => Vec::new(),
+        false => doing_now(app, width),
+    };
+    if app.fresh_start_waits() && !app.ideas.is_open() {
+        let text = format!("{}\u{25cb} {WAITS}", " ".repeat(MARGIN));
+        lines.push(decoration(cut(&text, width).fg(theme::SECONDARY)).into());
+    }
+    lines
+}
+
+/// What the agent does, and for how long, or why it has failed.
+fn doing_now(app: &App, width: usize) -> Vec<Line<'static>> {
     let is_working = match app.ideas.is_open() {
         true => {
             let idea = app.ideas.chosen().filter(|idea| idea.is_open());

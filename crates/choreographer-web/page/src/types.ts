@@ -126,6 +126,7 @@ files: Array<ListedFile>,
  * How many more there are.
  */
 left_out: number, };
+export type FreshStart = "waits" | "runs";
 export type FromPage = { "type": "list_projects", } | { "type": "open_project", project: ProjectId, } | { "type": "pause_project", project: ProjectId, } | { "type": "resume_project", project: ProjectId, } | { "type": "answer_question", project: ProjectId, work: AssignmentId | null, question: QuestionId, answers: Array<Answer>, } | { "type": "dismiss_question", project: ProjectId, question: QuestionId, } | { "type": "accept_proposal", project: ProjectId, proposal: ProposalId, revision: number, } | { "type": "reject_proposal", project: ProjectId, proposal: ProposalId, comment: string, } | { "type": "approve_approach", project: ProjectId, work: AssignmentId, version: number, answers: Array<Answer>, } | { "type": "comment_approach", project: ProjectId, work: AssignmentId, version: number, comment: string, answers: Array<Answer>, } | { "type": "read_review", project: ProjectId, work: AssignmentId, } | { "type": "read_task", project: ProjectId, task: TaskId, } | { "type": "read_graph", project: ProjectId, finished: boolean, } | { "type": "read_usage", project: ProjectId,
 /**
  * The name of the time zone of the device, such as "Europe/Berlin". Days begin there.
@@ -417,6 +418,11 @@ line: number | null, text: string,
  * The positions are those in [`ToPage::Since`], and not in [`ToPage::Review`].
  */
 is_new: boolean, };
+export type PlannerSession = {
+/**
+ * How many tokens it had after the last completed turn, if the agent reports it.
+ */
+size: number | null, fresh_start: FreshStart | null, };
 export type Project = { id: ProjectId, path: string, state: ProjectState, clients: number, runs: number, max_workers: number,
 /**
  * All projects together use as many workers as the global settings allow, so nothing can
@@ -430,7 +436,11 @@ planning: boolean,
 /**
  * The model of the planner's newest run, once its agent has named it.
  */
-planner_model: string | null, usage: ProjectUsage,
+planner_model: string | null,
+/**
+ * Nothing if the planner has no session, so that its next turn starts a new one.
+ */
+planner_session: PlannerSession | null, usage: ProjectUsage,
 /**
  * Why new work cannot start, such as too little disk space.
  */
