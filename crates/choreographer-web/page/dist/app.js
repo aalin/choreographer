@@ -756,6 +756,8 @@ var BoardIcon = draw("M4.5 5v14M12 5v7M19.5 5v10");
 var AllIcon = draw("M4.5 9V4.5H9M15 4.5h4.5V9M19.5 15v4.5H15M9 19.5H4.5V15");
 var CrossIcon = draw("M6.5 6.5l11 11M17.5 6.5l-11 11");
 var CopyIcon = draw("M5.5 8.5h10v10h-10zM8.5 8.5V5.5h10v10h-3");
+var TreeIcon = draw("M4.5 6H20M9 12h11M9 18h11M4.5 6v12M4.5 12h1M4.5 18h1");
+var ColumnsIcon = draw("M3.5 5h17v14h-17zM9.2 5v14M14.8 5v14");
 var FolderIcon = draw("M3.5 5.5h6l2 3h9v10.5h-17z");
 var FileIcon = draw("M6.5 4.5H13l4.5 4.5v10.5h-11z");
 var LinkIcon = draw("M7 17L17 7M8.5 7H17v8.5");
@@ -926,6 +928,17 @@ function keepLastOpened(project2) {
     localStorage.setItem(LAST, JSON.stringify({ project: project2 }));
   } catch {
     localStorage.removeItem(LAST);
+  }
+}
+var FILES_VIEW = "files view";
+function knownFilesView() {
+  const { view } = read(FILES_VIEW);
+  return view === "tree" || view === "columns" ? view : void 0;
+}
+function keepFilesView(view) {
+  try {
+    localStorage.setItem(FILES_VIEW, JSON.stringify({ view }));
+  } catch {
   }
 }
 var themes = /* @__PURE__ */ new Map();
@@ -1397,12 +1410,12 @@ function folderAt(root, path2, shown) {
   const names2 = shown.split("/");
   let folder2 = root;
   for (const [index, part7] of path2.split("/").entries()) {
-    let next2 = folder2.folders.get(part7);
-    if (!next2) {
-      next2 = newFolder(folder2 === root ? part7 : `${folder2.path}/${part7}`, names2[index] ?? part7);
-      folder2.folders.set(part7, next2);
+    let next3 = folder2.folders.get(part7);
+    if (!next3) {
+      next3 = newFolder(folder2 === root ? part7 : `${folder2.path}/${part7}`, names2[index] ?? part7);
+      folder2.folders.set(part7, next3);
     }
-    folder2 = next2;
+    folder2 = next3;
   }
   return folder2;
 }
@@ -1421,7 +1434,7 @@ function rowOf(folder2) {
   return all4;
 }
 function rowsOf(root, open7) {
-  const rows2 = [];
+  const rows3 = [];
   const add3 = (folder2, level) => {
     sort(folder2);
     const count6 = folder2.folders.size + folder2.files.length;
@@ -1431,7 +1444,7 @@ function rowsOf(root, open7) {
       position += 1;
       const key2 = path2 === before2 ? `${path2}\0${position}` : path2;
       before2 = path2;
-      rows2.push({ key: key2, path: path2, parent: folder2.path, name: name7, level, position, count: count6, kind: kind3, isOpen });
+      rows3.push({ key: key2, path: path2, parent: folder2.path, name: name7, level, position, count: count6, kind: kind3, isOpen });
     };
     for (const one of folder2.folders.values()) {
       const all4 = rowOf(one);
@@ -1443,7 +1456,7 @@ function rowsOf(root, open7) {
     for (const { path: path2, name: name7, kind: kind3 } of folder2.files) row6(path2, name7, kind3, false);
   };
   add3(root, 1);
-  return rows2;
+  return rows3;
 }
 function toggle(open7, { path: path2, parent, isOpen }) {
   const now2 = new Set(open7);
@@ -1458,13 +1471,32 @@ function unfold(root, open7, path2) {
   const now2 = new Set(open7);
   let folder2 = root;
   for (const part7 of path2.split("/")) {
-    const next2 = folder2.folders.get(part7);
-    if (!next2) return void 0;
-    now2.add(next2.path);
-    folder2 = next2;
+    const next3 = folder2.folders.get(part7);
+    if (!next3) return void 0;
+    now2.add(next3.path);
+    folder2 = next3;
   }
   for (const { path: path3 } of rowOf(folder2)) now2.add(path3);
   return now2.size === open7.size ? void 0 : now2;
+}
+var NONE = /* @__PURE__ */ new Set();
+var rowsIn = (folder2) => rowsOf(folder2, NONE);
+function columnsOf(root, folder2, file3) {
+  const goal = file3 === void 0 ? folder2 ?? "" : parentOf(file3);
+  let last2 = { folder: root, name: "", selected: void 0 };
+  const columns3 = [last2];
+  while (last2.folder.path === "" ? goal !== "" : goal.startsWith(`${last2.folder.path}/`)) {
+    const rest5 = last2.folder.path === "" ? goal : goal.slice(last2.folder.path.length + 1);
+    const next3 = last2.folder.folders.get(rest5.split("/", 1)[0]);
+    if (!next3) break;
+    const all4 = rowOf(next3);
+    const end3 = all4.at(-1);
+    last2.selected = end3.path;
+    last2 = { folder: end3, name: all4.map(({ name: name7 }) => name7).join("/"), selected: void 0 };
+    columns3.push(last2);
+  }
+  last2.selected = file3;
+  return columns3;
 }
 
 // src/history.ts
@@ -1650,7 +1682,7 @@ function goBeside(route) {
   }
   const from = current();
   if (addressOf(route) === addressOf(from)) return;
-  const { back: back2, over, below } = wayTo(
+  const { back: back2, over, below: below2 } = wayTo(
     history.state?.isFromAbove ? entriesOf(from) : [addressOf(from)],
     entriesOf(route)
   );
@@ -1662,7 +1694,7 @@ function goBeside(route) {
     return;
   }
   if (over !== void 0) history.replaceState(history.state, "", over);
-  for (const address of below) history.pushState({ isFromAbove: true }, "", address);
+  for (const address of below2) history.pushState({ isFromAbove: true }, "", address);
   dispatchEvent(new Event(CHANGED));
 }
 
@@ -1699,6 +1731,7 @@ function isFree(from, all4) {
   if (field && field === document.activeElement) return false;
   if (getSelection()?.isCollapsed === false) return false;
   for (let one = from; one && one !== all4; one = one.parentElement) {
+    if (one.hasAttribute("data-yields")) continue;
     if (one.scrollWidth > one.clientWidth && /auto|scroll/.test(getComputedStyle(one).overflowX)) return false;
   }
   return true;
@@ -1735,8 +1768,8 @@ function Places({ stops: stops2, current: current3, card: card6, onArrive, child
     onArrive(place7);
     const { activeElement } = document;
     if (activeElement?.closest("nav") || elements()[place7]?.contains(activeElement)) return;
-    const next2 = place7 === 0 ? card6 && document.getElementById(card6)?.querySelector("a") : elements()[place7]?.querySelector("[tabindex]");
-    if (next2) next2.focus({ preventScroll: true });
+    const next3 = place7 === 0 ? card6 && document.getElementById(card6)?.querySelector("a") : elements()[place7]?.querySelector("[tabindex]");
+    if (next3) next3.focus({ preventScroll: true });
   };
   const moveTo = (place7, speed) => {
     goal.current = place7;
@@ -1930,12 +1963,12 @@ function partsOf2(source) {
   let open7;
   let fence;
   let isApart = false;
-  let next2 = 0;
+  let next3 = 0;
   for (const whole5 of source.split("\n")) {
-    let start2 = next2;
+    let start2 = next3;
     let text11 = whole5;
     const end3 = start2 + whole5.length;
-    next2 = end3 + 1;
+    next3 = end3 + 1;
     const skip = (count6) => {
       start2 += count6;
       text11 = text11.slice(count6);
@@ -2153,7 +2186,7 @@ function TextField({
   field,
   label,
   placeholder,
-  rows: rows2 = 1,
+  rows: rows3 = 1,
   isFixed = false,
   look = "",
   button: button6,
@@ -2190,7 +2223,7 @@ function TextField({
   return /* @__PURE__ */ a3("div", { ref: frame2, class: `${frame} ${kind3} ${look}`, children: [
     above,
     /* @__PURE__ */ a3("div", { class: scroll, children: /* @__PURE__ */ a3("div", { class: paper, children: [
-      /* @__PURE__ */ a3("div", { ref: copy3, class: copy, style: { "--rows": rows2 }, "aria-hidden": "true", children: /* @__PURE__ */ a3(Copy, { text: value }) }),
+      /* @__PURE__ */ a3("div", { ref: copy3, class: copy, style: { "--rows": rows3 }, "aria-hidden": "true", children: /* @__PURE__ */ a3(Copy, { text: value }) }),
       /* @__PURE__ */ a3(
         "textarea",
         {
@@ -3308,7 +3341,7 @@ function Board({ project: project2, isStopped, heard, isCurrent }) {
         onTouchStart: release4,
         onWheel: release4,
         onPointerDown: release4,
-        children: board.columns.map((column3) => /* @__PURE__ */ a3(ColumnOf, { project: project2, column: column3, shown }, column3.column))
+        children: board.columns.map((column4) => /* @__PURE__ */ a3(ColumnOf, { project: project2, column: column4, shown }, column4.column))
       }
     ) }) }),
     text11 && /* @__PURE__ */ a3("p", { class: `${empty} ${COLORS.quiet}`, role: "status", children: text11 })
@@ -3320,31 +3353,31 @@ function useColumns(project2, first2) {
   const goal = _2(void 0);
   const current3 = _2(inView);
   current3.current = inView;
-  const elementOf = (column3) => list7.current.querySelector(`[data-column="${column3}"]`);
+  const elementOf = (column4) => list7.current.querySelector(`[data-column="${column4}"]`);
   const wayTo2 = (element) => element.offsetLeft - parseFloat(getComputedStyle(list7.current).paddingLeft);
-  const put3 = (column3, behavior) => {
-    goal.current = column3;
-    list7.current.scrollTo({ left: wayTo2(elementOf(column3)), behavior });
+  const put3 = (column4, behavior) => {
+    goal.current = column4;
+    list7.current.scrollTo({ left: wayTo2(elementOf(column4)), behavior });
   };
-  const show2 = (column3) => {
-    setInView(column3);
-    put3(column3, isCalm() ? "instant" : "smooth");
+  const show2 = (column4) => {
+    setInView(column4);
+    put3(column4, isCalm() ? "instant" : "smooth");
   };
   const onScroll = () => {
     if (goal.current) return;
     const { scrollLeft } = list7.current;
-    const columns2 = [...list7.current.querySelectorAll("[data-column]")];
+    const columns3 = [...list7.current.querySelectorAll("[data-column]")];
     const far2 = (element) => Math.abs(wayTo2(element) - scrollLeft);
-    const nearest2 = columns2.reduce((best, one) => far2(one) < far2(best) ? one : best);
+    const nearest2 = columns3.reduce((best, one) => far2(one) < far2(best) ? one : best);
     setInView(nearest2.dataset.column);
   };
   const release4 = () => goal.current = void 0;
   const isThere = first2 !== void 0;
   d2(() => {
     if (!isThere) return;
-    const column3 = inView ?? first2;
-    setInView(column3);
-    put3(column3, "instant");
+    const column4 = inView ?? first2;
+    setInView(column4);
+    put3(column4, "instant");
     let width = list7.current.clientWidth;
     const observer = new ResizeObserver(() => {
       if (!list7.current || list7.current.clientWidth === width) return;
@@ -3356,7 +3389,7 @@ function useColumns(project2, first2) {
   }, [isThere]);
   return { list: list7, inView, show: show2, onScroll, release: release4 };
 }
-function Row({ columns: columns2, inView, onShow }) {
+function Row({ columns: columns3, inView, onShow }) {
   const row6 = _2(null);
   const isFirst2 = _2(true);
   d2(() => {
@@ -3366,20 +3399,20 @@ function Row({ columns: columns2, inView, onShow }) {
     row6.current.scrollTo({ left: left4, behavior: isFirst2.current || isCalm() ? "instant" : "smooth" });
     isFirst2.current = false;
   }, [inView]);
-  return /* @__PURE__ */ a3("nav", { class: row, "aria-label": "Columns", children: /* @__PURE__ */ a3("ul", { ref: row6, children: columns2.map(({ column: column3, name: name7, cards: cards3 }) => /* @__PURE__ */ a3("li", { children: /* @__PURE__ */ a3(
+  return /* @__PURE__ */ a3("nav", { class: row, "aria-label": "Columns", children: /* @__PURE__ */ a3("ul", { ref: row6, children: columns3.map(({ column: column4, name: name7, cards: cards3 }) => /* @__PURE__ */ a3("li", { children: /* @__PURE__ */ a3(
     "button",
     {
-      class: `${stop3} ${LOOKS[column3]}`,
+      class: `${stop3} ${LOOKS[column4]}`,
       type: "button",
-      "aria-current": column3 === inView ? "true" : void 0,
+      "aria-current": column4 === inView ? "true" : void 0,
       "aria-label": `${name7}, ${cards3.length}`,
-      onClick: () => onShow(column3),
+      onClick: () => onShow(column4),
       children: [
         /* @__PURE__ */ a3("span", { class: count3, children: cards3.length }),
         /* @__PURE__ */ a3("span", { class: name2, children: name7 })
       ]
     }
-  ) }, column3)) }) });
+  ) }, column4)) }) });
 }
 var LOOKS = {
   on_hold: rest,
@@ -3389,23 +3422,23 @@ var LOOKS = {
   done: good
 };
 var NEWEST = 20;
-function ColumnOf({ project: project2, column: { column: column3, name: name7, nothing, cards: cards3 }, shown }) {
-  const [isAll, setAll] = useKeptState(`board ${project2} ${column3} all`, () => false, true);
+function ColumnOf({ project: project2, column: { column: column4, name: name7, nothing, cards: cards3 }, shown }) {
+  const [isAll, setAll] = useKeptState(`board ${project2} ${column4} all`, () => false, true);
   const list7 = _2(null);
-  useKeptScroll(list7, `board ${project2} ${column3}`, () => true, true);
-  const isCut = column3 === "done" && !isAll && cards3.length > NEWEST;
-  return /* @__PURE__ */ a3("section", { class: column, "data-column": column3, "aria-label": name7, children: [
-    /* @__PURE__ */ a3("h2", { class: `${heading2} ${LOOKS[column3]}`, children: [
+  useKeptScroll(list7, `board ${project2} ${column4}`, () => true, true);
+  const isCut = column4 === "done" && !isAll && cards3.length > NEWEST;
+  return /* @__PURE__ */ a3("section", { class: column, "data-column": column4, "aria-label": name7, children: [
+    /* @__PURE__ */ a3("h2", { class: `${heading2} ${LOOKS[column4]}`, children: [
       name7,
       " ",
       /* @__PURE__ */ a3("span", { class: number2, children: cards3.length })
     ] }),
     /* @__PURE__ */ a3("div", { ref: list7, class: scroller, "data-list": true, children: [
       cards3.length === 0 && /* @__PURE__ */ a3("p", { class: COLORS.quiet, children: nothing }),
-      /* @__PURE__ */ a3("ul", { class: `${cards} ${column3 === "done" ? small2 : ""}`, children: (isCut ? cards3.slice(0, NEWEST) : cards3).map((card6) => {
+      /* @__PURE__ */ a3("ul", { class: `${cards} ${column4 === "done" ? small2 : ""}`, children: (isCut ? cards3.slice(0, NEWEST) : cards3).map((card6) => {
         const key2 = keyOf4(card6.task, card6.work);
         const one = shown.get(key2);
-        return one && /* @__PURE__ */ a3("li", { "data-card": key2, children: /* @__PURE__ */ a3(Card, { ...{ project: project2, column: column3, card: card6 }, ...one }) }, key2);
+        return one && /* @__PURE__ */ a3("li", { "data-card": key2, children: /* @__PURE__ */ a3(Card, { ...{ project: project2, column: column4, card: card6 }, ...one }) }, key2);
       }) }),
       isCut && /* @__PURE__ */ a3("button", { class: key, type: "button", onClick: () => setAll(true), children: [
         "Show all ",
@@ -3414,9 +3447,9 @@ function ColumnOf({ project: project2, column: { column: column3, name: name7, n
     ] })
   ] });
 }
-function Card({ project: project2, column: column3, card: card6, item: item3, section: section2, icon: icon2, state: state7 }) {
+function Card({ project: project2, column: column4, card: card6, item: item3, section: section2, icon: icon2, state: state7 }) {
   const { task: task2, place: place7 } = card6;
-  const isDone = column3 === "done";
+  const isDone = column4 === "done";
   const title13 = /* @__PURE__ */ a3("span", { class: title2, children: [
     place7 && /* @__PURE__ */ a3($, { children: [
       /* @__PURE__ */ a3("span", { class: place4, children: place7 }),
@@ -3431,7 +3464,7 @@ function Card({ project: project2, column: column3, card: card6, item: item3, se
     isDone ? title13 : /* @__PURE__ */ a3("span", { class: text4, children: [
       title13,
       about7 && /* @__PURE__ */ a3("span", { class: about, children: about7 }),
-      /* @__PURE__ */ a3("span", { class: `${state} ${column3 === "working" ? line : ""} ${colorOf(icon2)}`, children: state7 })
+      /* @__PURE__ */ a3("span", { class: `${state} ${column4 === "working" ? line : ""} ${colorOf(icon2)}`, children: state7 })
     ] })
   ] });
   if (task2 === null) return /* @__PURE__ */ a3("div", { class: card, children: content5 });
@@ -3615,12 +3648,12 @@ function Tabs({ label, name: name7, tabs, first: first2 }) {
     if (!activeElement) return;
     const isInList = !!list7.current?.contains(activeElement);
     if (!isInList && !all4.current.contains(activeElement) && !activeElement.contains(all4.current)) return;
-    const next2 = (isInList ? list7 : panels2).current.children[current3];
+    const next3 = (isInList ? list7 : panels2).current.children[current3];
     if (!isInList) {
-      next2.setAttribute("data-quiet", "");
-      next2.addEventListener("blur", () => next2.removeAttribute("data-quiet"), { once: true });
+      next3.setAttribute("data-quiet", "");
+      next3.addEventListener("blur", () => next3.removeAttribute("data-quiet"), { once: true });
     }
-    next2.focus({ preventScroll: true });
+    next3.focus({ preventScroll: true });
   }, [tabs[current3].key]);
   d2(() => {
     const element = panels2.current;
@@ -3989,7 +4022,7 @@ function useOutput(project2, work2, isRunning, hasEnded = false) {
     let timer3;
     let stop5 = () => {
     };
-    const next2 = () => {
+    const next3 = () => {
       clearTimeout(timer3);
       stop5();
       if (document.visibilityState !== "visible") return;
@@ -4000,13 +4033,13 @@ function useOutput(project2, work2, isRunning, hasEnded = false) {
           entries: entries ?? (last2.work === work2 ? last2.entries : void 0),
           isLate: !entries
         }));
-        if (isRunning || hasEnded && !entries) timer3 = setTimeout(next2, PAUSE2);
+        if (isRunning || hasEnded && !entries) timer3 = setTimeout(next3, PAUSE2);
       });
     };
-    next2();
-    document.addEventListener("visibilitychange", next2);
+    next3();
+    document.addEventListener("visibilitychange", next3);
     return () => {
-      document.removeEventListener("visibilitychange", next2);
+      document.removeEventListener("visibilitychange", next3);
       clearTimeout(timer3);
       stop5();
     };
@@ -4351,6 +4384,17 @@ function drawLine({ kind: kind3, number: number4, text: text11, looks }, key2, i
   );
 }
 
+// src/columns.module.css
+var columns2 = "columns_columns";
+var column2 = "columns_column";
+var lower = "columns_lower";
+var coming = "columns_coming";
+var gone = "columns_gone";
+var below = "columns_below";
+var rows = "columns_rows";
+var up = "columns_up";
+var wide2 = "columns_wide";
+
 // src/file-tree.module.css
 var tree = "file_tree_tree";
 var row2 = "file_tree_row";
@@ -4358,6 +4402,7 @@ var folder = "file_tree_folder";
 var near = "file_tree_near";
 var far = "file_tree_far";
 var sign2 = "file_tree_sign";
+var next2 = "file_tree_next";
 var name4 = "file_tree_name";
 var start = "file_tree_start";
 var end2 = "file_tree_end";
@@ -4376,14 +4421,8 @@ var STEP = 10;
 var AHEAD2 = 20;
 var NEAR = 6;
 var END = 12;
-function FileTree({ project: project2, root, scroller: scroller2, folder: folder2, file: file3, isActive, onFolder, onFile }) {
-  const [paths, setPaths] = useKeptState(`folders ${project2}`, () => [], true);
-  const open7 = A2(() => new Set(paths), [paths]);
-  const rows2 = A2(() => rowsOf(root, open7), [root, open7]);
-  const all4 = _2(null);
+function useNearRows(scroller2, all4, rows3, stopAt) {
   const [drawn, setDrawn] = s2({ height: LOWEST, first: 0, last: 2 * AHEAD2 });
-  const [stop5, setStop] = s2({ key: "", getsFocus: false });
-  const stopAt = Math.max(0, rows2.findIndex(({ key: key2 }) => key2 === stop5.key));
   d2(() => {
     const element = scroller2.current;
     const look = () => {
@@ -4403,29 +4442,42 @@ function FileTree({ project: project2, root, scroller: scroller2, folder: folder
       element.removeEventListener("scroll", look);
     };
   }, []);
-  const goal = _2(void 0);
-  d2(() => {
-    const next2 = unfold(root, open7, file3 === void 0 ? folder2 ?? "" : parentOf(file3));
-    if (!next2) return;
-    goal.current = file3 ?? folder2;
-    setPaths([...next2]);
-  }, [root, folder2, file3]);
+  const { height, first: first2, last: last2 } = drawn;
+  const near2 = rows3.slice(Math.max(0, first2), Math.max(0, last2)).map((row6, index) => ({ row: row6, at: Math.max(0, first2) + index }));
+  if (rows3[stopAt] && !near2.some(({ at: at4 }) => at4 === stopAt)) near2.push({ row: rows3[stopAt], at: stopAt });
+  return { height, near: near2 };
+}
+function FileTree({ project: project2, root, scroller: scroller2, folder: folder2, file: file3, isInstead, isActive, onFolder, onFile }) {
+  const [paths, setPaths] = useKeptState(`folders ${project2}`, () => [], true);
+  const open7 = A2(() => new Set(paths), [paths]);
+  const rows3 = A2(() => rowsOf(root, open7), [root, open7]);
+  const all4 = _2(null);
+  const [stop5, setStop] = s2({ key: "", getsFocus: false });
+  const stopAt = Math.max(0, rows3.findIndex(({ key: key2 }) => key2 === stop5.key));
+  const { height, near: near2 } = useNearRows(scroller2, all4, rows3, stopAt);
+  const goal = _2(isInstead ? file3 ?? folder2 : void 0);
   d2(() => {
     const path2 = goal.current;
     if (path2 === void 0) return;
     goal.current = void 0;
-    const index = rows2.findIndex((row6) => row6.path === path2 || row6.path.startsWith(`${path2}/`));
+    const index = rows3.findIndex((row6) => row6.path === path2 || row6.path.startsWith(`${path2}/`));
     if (index < 0) return;
-    setStop({ key: rows2[index].key, getsFocus: false });
-    scroller2.current.scrollTop = index * drawn.height - scroller2.current.clientHeight / 4;
-  }, [rows2]);
+    setStop({ key: rows3[index].key, getsFocus: false });
+    scroller2.current.scrollTop = index * height - scroller2.current.clientHeight / 4;
+  }, [rows3]);
+  d2(() => {
+    const next3 = unfold(root, open7, file3 === void 0 ? folder2 ?? "" : parentOf(file3));
+    if (!next3) return;
+    goal.current = file3 ?? folder2;
+    setPaths([...next3]);
+  }, [root, folder2, file3]);
   const lastFile = _2(file3);
   d2(() => {
-    const last3 = lastFile.current;
+    const last2 = lastFile.current;
     lastFile.current = file3;
-    if (last3 === void 0 || file3 !== void 0) return;
+    if (last2 === void 0 || file3 !== void 0) return;
     const isFree4 = !document.activeElement?.closest("nav, dialog");
-    setStop({ key: last3, getsFocus: isActive && isFree4 });
+    setStop({ key: last2, getsFocus: isActive && isFree4 });
   }, [file3]);
   d2(() => {
     if (!stop5.getsFocus) return;
@@ -4439,12 +4491,12 @@ function FileTree({ project: project2, root, scroller: scroller2, folder: folder
     onFolder(row6.isOpen ? row6.parent : row6.path);
   };
   const goTo2 = (index) => {
-    const row6 = rows2[index];
+    const row6 = rows3[index];
     if (row6) setStop({ key: row6.key, getsFocus: true });
   };
   const onKeyDown = (event) => {
     if (event.ctrlKey || event.metaKey || event.altKey) return;
-    const row6 = rows2[stopAt];
+    const row6 = rows3[stopAt];
     if (!row6) return;
     const isFolder = row6.kind === "folder";
     switch (event.key) {
@@ -4458,7 +4510,7 @@ function FileTree({ project: project2, root, scroller: scroller2, folder: folder
         goTo2(0);
         break;
       case "End":
-        goTo2(rows2.length - 1);
+        goTo2(rows3.length - 1);
         break;
       case "ArrowRight":
         if (isFolder && row6.isOpen) goTo2(stopAt + 1);
@@ -4466,7 +4518,7 @@ function FileTree({ project: project2, root, scroller: scroller2, folder: folder
         break;
       case "ArrowLeft":
         if (row6.isOpen) press(row6);
-        else goTo2(rows2.findIndex(({ path: path2 }) => path2 === row6.parent));
+        else goTo2(rows3.findIndex(({ path: path2 }) => path2 === row6.parent));
         break;
       case "Enter":
       case " ":
@@ -4477,9 +4529,6 @@ function FileTree({ project: project2, root, scroller: scroller2, folder: folder
     }
     event.preventDefault();
   };
-  const { height, first: first2, last: last2 } = drawn;
-  const near2 = rows2.slice(Math.max(0, first2), Math.max(0, last2)).map((row6, index) => ({ row: row6, at: Math.max(0, first2) + index }));
-  if (rows2[stopAt] && !near2.some(({ at: at4 }) => at4 === stopAt)) near2.push({ row: rows2[stopAt], at: stopAt });
   return /* @__PURE__ */ a3(
     "div",
     {
@@ -4487,18 +4536,19 @@ function FileTree({ project: project2, root, scroller: scroller2, folder: folder
       class: tree,
       role: "tree",
       "aria-label": "Files",
-      style: { height: `${rows2.length * height}px` },
+      style: { height: `${rows3.length * height}px` },
       onKeyDown,
       onFocusIn: ({ target }) => {
-        const row6 = target instanceof HTMLElement ? rows2[Number(target.dataset.at)] : void 0;
+        const row6 = target instanceof HTMLElement ? rows3[Number(target.dataset.at)] : void 0;
         if (row6 && row6.key !== stop5.key) setStop({ key: row6.key, getsFocus: false });
       },
-      children: near2.map(({ row: row6, at: at4 }) => /* @__PURE__ */ a3(TreeRow, { ...{ row: row6, at: at4, height }, isStop: at4 === stopAt, onPress: () => press(row6) }, row6.key))
+      children: near2.map(({ row: row6, at: at4 }) => /* @__PURE__ */ a3(FileRow, { ...{ row: row6, at: at4, height }, isStop: at4 === stopAt, onPress: () => press(row6) }, row6.key))
     }
   );
 }
-function TreeRow({ row: row6, at: at4, height, isStop, onPress }) {
-  const { name: name7, level, position, count: count6, kind: kind3, isOpen } = row6;
+function FileRow({ row: row6, at: at4, height, isStop, isSelected, onPress }) {
+  const { name: name7, level, position, count: count6, kind: kind3 } = row6;
+  const isInColumn = isSelected !== void 0;
   const isFolder = kind3 === "folder";
   const KindIcon = ICONS[kind3];
   const above = level - 1;
@@ -4512,16 +4562,18 @@ function TreeRow({ row: row6, at: at4, height, isStop, onPress }) {
       "aria-level": level,
       "aria-posinset": position,
       "aria-setsize": count6,
-      "aria-expanded": isFolder ? isOpen : void 0,
+      "aria-expanded": isFolder ? isSelected ?? row6.isOpen : void 0,
+      "aria-selected": isSelected,
       "data-at": at4,
       style: { top: `${at4 * height}px`, height: `${height}px` },
       onClick: onPress,
       children: [
         above > 0 && /* @__PURE__ */ a3("span", { class: near, style: { "--levels": Math.min(above, NEAR) } }),
         above > NEAR && /* @__PURE__ */ a3("span", { class: far, style: { "--levels": above - NEAR } }),
-        /* @__PURE__ */ a3("span", { class: sign2, children: isFolder ? "›" : "" }),
+        !isInColumn && /* @__PURE__ */ a3("span", { class: sign2, children: isFolder ? "›" : "" }),
         /* @__PURE__ */ a3(KindIcon, {}),
-        /* @__PURE__ */ a3(ShortName, { name: name7 })
+        /* @__PURE__ */ a3(ShortName, { name: name7 }),
+        isInColumn && isFolder && /* @__PURE__ */ a3("span", { class: next2, children: "›" })
       ]
     }
   );
@@ -4535,16 +4587,227 @@ function ShortName({ name: name7 }) {
   ] });
 }
 
+// src/media.ts
+function useMedia(query) {
+  const [isTrue, setTrue] = s2(() => matchMedia(query).matches);
+  d2(() => {
+    const media = matchMedia(query);
+    const update = () => setTrue(media.matches);
+    update();
+    media.addEventListener("change", update);
+    return () => media.removeEventListener("change", update);
+  }, [query]);
+  return isTrue;
+}
+
+// src/columns.tsx
+function Columns(props) {
+  const { project: project2, columns: columns3, file: file3, isActive, isWide, isCovered, newest: newest3, onFolder, onFile, before: before2, after } = props;
+  const list7 = _2(null);
+  const [, drawAgain] = s2(0);
+  const goal = _2(void 0);
+  const focus = (next3) => {
+    goal.current = next3;
+    drawAgain((last3) => last3 + 1);
+  };
+  const hasFinger = useMedia("(any-pointer: coarse)");
+  const last2 = columns3.at(-1);
+  const path2 = last2.folder.path;
+  const shown = _2({ columns: columns3, isFirst: true });
+  if (shown.current.columns !== columns3) {
+    const before3 = shown.current.columns.at(-1);
+    const isAbove = before3.folder.path !== path2 && (path2 === "" || before3.folder.path.startsWith(`${path2}/`));
+    const gone4 = isAbove && !isWide && isActive && !isCovered && mayMove() ? before3 : void 0;
+    shown.current = { columns: columns3, isFirst: false, gone: gone4 };
+  }
+  const { gone: gone3, isFirst: isFirst2 } = shown.current;
+  const wasDrawn = _2(false);
+  d2(() => {
+    if (!isWide) return;
+    const element = list7.current;
+    const toEnd = (behavior) => element.scrollTo({ left: element.scrollWidth, behavior });
+    toEnd(wasDrawn.current && !isCalm() ? "smooth" : "instant");
+    wasDrawn.current = true;
+    let width = element.clientWidth;
+    const observer = new ResizeObserver(() => {
+      if (element.clientWidth === width) return;
+      width = element.clientWidth;
+      toEnd("instant");
+    });
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, [path2, isWide]);
+  const lastFile = _2(file3);
+  d2(() => {
+    const before3 = lastFile.current;
+    lastFile.current = file3;
+    if (before3 === void 0 || file3 !== void 0 || !isActive || document.activeElement !== document.body) return;
+    focus({ folder: parentOf(before3), row: before3 });
+  }, [file3]);
+  const open7 = (row6, isKey) => {
+    if (row6.kind !== "folder") return onFile(row6.path);
+    if (isKey || !isWide) focus({ folder: row6.path });
+    onFolder(row6.path);
+  };
+  const leave = (index, isKey) => {
+    const above = columns3[index - 1];
+    if (!above) return;
+    focus({ folder: above.folder.path, row: columns3[index].folder.path });
+    if (!isKey || !isWide) onFolder(above.folder.path);
+  };
+  const all4 = gone3 ? [...columns3, gone3] : columns3;
+  return /* @__PURE__ */ a3("div", { ref: list7, class: `${columns2} ${isWide ? wide2 : ""}`, inert: isCovered, "data-yields": true, children: all4.map((column4, index) => /* @__PURE__ */ a3(
+    ColumnPart,
+    {
+      ...{ project: project2, column: column4, goal },
+      newest: column4 === last2 ? newest3 : void 0,
+      comes: !isFirst2 && !isWide && isActive && mayMove(),
+      isGone: column4 === gone3,
+      isBelow: !isWide && column4 !== last2 && column4 !== gone3,
+      hasWayUp: index > 0 && (!isWide || hasFinger),
+      onOpen: open7,
+      onLeave: (isKey) => leave(index, isKey),
+      onGone: () => {
+        shown.current.gone = void 0;
+        drawAgain((last3) => last3 + 1);
+      },
+      before: column4 === last2 && before2,
+      after: index === 0 && after
+    },
+    `/${column4.folder.path}`
+  )) });
+}
+function ColumnPart(props) {
+  const { project: project2, column: column4, goal, newest: newest3, isGone, isBelow, hasWayUp, onOpen, onLeave, onGone, before: before2, after } = props;
+  const { folder: folder2, name: name7, selected: selected2 } = column4;
+  const [comes] = s2(props.comes);
+  const scroller2 = _2(null);
+  const all4 = _2(null);
+  const rows3 = A2(() => rowsIn(folder2), [folder2]);
+  const selectedAt = selected2 === void 0 ? -1 : rows3.findIndex(({ path: path2 }) => path2 === selected2);
+  const [stop5, setStop] = s2({ getsFocus: false });
+  const found = rows3.findIndex(({ key: key2 }) => key2 === stop5.key);
+  const stopAt = found >= 0 ? found : Math.max(0, selectedAt);
+  const { height, near: near2 } = useNearRows(scroller2, all4, rows3, stopAt);
+  d2(() => {
+    if (newest3) newest3.current = scroller2.current;
+  }, [newest3]);
+  d2(() => {
+    if (selectedAt < 0) return;
+    setStop({ key: rows3[selectedAt].key, getsFocus: false });
+    const element = scroller2.current;
+    const top4 = selectedAt * height;
+    const end3 = top4 + height + all4.current.offsetTop + parseFloat(getComputedStyle(element).paddingBottom);
+    if (top4 >= element.scrollTop && end3 <= element.scrollTop + element.clientHeight) return;
+    element.scrollTop = top4 - element.clientHeight / 4;
+  }, [selected2]);
+  useKeptScroll(scroller2, `column ${project2} ${folder2.path}`);
+  d2(() => {
+    if (isGone || goal.current?.folder !== folder2.path) return;
+    const { row: row6 } = goal.current;
+    goal.current = void 0;
+    setStop({ key: row6 ?? rows3[selectedAt]?.key ?? rows3[0]?.key, getsFocus: true });
+  });
+  d2(() => {
+    if (!stop5.getsFocus) return;
+    const row6 = all4.current.querySelector('[tabindex="0"]');
+    row6?.focus({ preventScroll: true });
+    row6?.scrollIntoView({ block: "nearest", inline: "nearest" });
+  }, [stop5]);
+  const goTo2 = (index) => {
+    const row6 = rows3[index];
+    if (row6) setStop({ key: row6.key, getsFocus: true });
+  };
+  const onKeyDown = (event) => {
+    if (event.ctrlKey || event.metaKey || event.altKey) return;
+    const row6 = rows3[stopAt];
+    if (!row6) return;
+    switch (event.key) {
+      case "ArrowDown":
+        goTo2(stopAt + 1);
+        break;
+      case "ArrowUp":
+        goTo2(stopAt - 1);
+        break;
+      case "Home":
+        goTo2(0);
+        break;
+      case "End":
+        goTo2(rows3.length - 1);
+        break;
+      case "ArrowRight":
+        if (row6.kind === "folder") onOpen(row6, true);
+        break;
+      case "ArrowLeft":
+        onLeave(true);
+        break;
+      case "Enter":
+      case " ":
+        onOpen(row6, true);
+        break;
+      default:
+        return;
+    }
+    event.preventDefault();
+  };
+  const looks = [column2, comes && coming, isGone && gone, isBelow && below, hasWayUp && lower];
+  return /* @__PURE__ */ a3(
+    "div",
+    {
+      ref: scroller2,
+      class: looks.filter(Boolean).join(" "),
+      inert: isBelow || isGone,
+      onAnimationEnd: ({ target, currentTarget }) => isGone && target === currentTarget && onGone(),
+      children: [
+        hasWayUp && /* @__PURE__ */ a3("button", { class: up, type: "button", "aria-label": `Up from ${name7}`, onClick: () => onLeave(false), children: [
+          /* @__PURE__ */ a3(BackIcon, {}),
+          /* @__PURE__ */ a3(ShortName, { name: name7 })
+        ] }),
+        before2,
+        /* @__PURE__ */ a3(
+          "div",
+          {
+            ref: all4,
+            class: rows,
+            role: "tree",
+            "aria-label": name7 || "Files",
+            style: { height: `${rows3.length * height}px` },
+            onKeyDown,
+            onFocusIn: ({ target }) => {
+              const row6 = target instanceof HTMLElement ? rows3[Number(target.dataset.at)] : void 0;
+              if (row6 && row6.key !== stop5.key) setStop({ key: row6.key, getsFocus: false });
+            },
+            children: near2.map(({ row: row6, at: at4 }) => /* @__PURE__ */ a3(
+              FileRow,
+              {
+                ...{ row: row6, at: at4, height },
+                isStop: at4 === stopAt,
+                isSelected: at4 === selectedAt,
+                onPress: () => onOpen(row6, false)
+              },
+              row6.key
+            ))
+          }
+        ),
+        after
+      ]
+    }
+  );
+}
+
 // src/files.module.css
 var page5 = "files_page";
+var wide3 = "files_wide";
 var title4 = "files_title";
 var file2 = "files_file";
 var back = "files_back";
 var names = "files_names";
 var middle = "files_middle";
+var beside = "files_beside";
+var pane = "files_pane";
 var list3 = "files_list";
 var content3 = "files_content";
-var coming = "files_coming";
+var coming2 = "files_coming";
 var hint = "files_hint";
 var problem3 = "files_problem";
 var about2 = "files_about";
@@ -4848,6 +5111,8 @@ function FilesShape() {
 }
 
 // src/files.tsx
+var WIDE = "(min-width: 640px)";
+var LARGE = `${WIDE} and (min-height: 501px)`;
 function FilesPage({ id, project: project2, place: place7, isActive, view, limits: limits2, status: status2, sections }) {
   const { folder: folder2, file: path2 } = place7;
   const isCurrent = status2[0] === "good";
@@ -4861,24 +5126,79 @@ function FilesPage({ id, project: project2, place: place7, isActive, view, limit
   const tree2 = _2(null);
   const content5 = _2(null);
   const hasFile = path2 !== void 0 && !isStopped;
-  useCovered({ page: page12, title: title13, list: hasFile ? content5 : tree2, scrolls: hasFile ? path2 : "" });
+  const [chosen2, setChosen] = s2(knownFilesView);
+  const isLarge = useMedia(LARGE);
+  const isWide = useMedia(WIDE);
+  const filesView = chosen2 ?? (isLarge ? "columns" : "tree");
+  const hasChanged = _2(false);
+  const choose = (next3) => {
+    hasChanged.current = true;
+    keepFilesView(next3);
+    setChosen(next3);
+  };
+  const root = files3?.root;
+  const columns3 = A2(
+    () => root && filesView === "columns" && !isStopped ? columnsOf(root, folder2, path2) : void 0,
+    [root, filesView, isStopped, folder2, path2]
+  );
+  const isBeside = !!columns3 && isWide;
+  const newest3 = _2(null);
+  useCovered({
+    page: page12,
+    title: title13,
+    list: hasFile && !isBeside ? content5 : columns3 ? newest3 : tree2,
+    scrolls: hasFile && !isBeside ? path2 : columns3 ? `columns /${columns3.at(-1).folder.path}` : ""
+  });
   useKeptScroll(tree2, `files ${id}`, void 0, true);
   const here2 = { project: id, isFiles: true, view };
   const toTree = () => goUpTo({ ...here2, folder: parentOf(path2 ?? "") });
   const old3 = isCurrent ? "" : old;
-  return /* @__PURE__ */ a3("main", { ref: page12, class: page5, children: [
+  const listProblem = list7.problem && isCurrent && /* @__PURE__ */ a3(Problem, { text: `The files could not be read. ${list7.problem}`, onAgain: listAgain });
+  const leftOut = !!files3 && files3.leftOut > 0 && /* @__PURE__ */ a3("p", { class: hint, children: [
+    files3.leftOut.toLocaleString("en"),
+    " more ",
+    files3.leftOut === 1 ? "file is" : "files are",
+    " not shown."
+  ] });
+  const fileTitle = hasFile && /* @__PURE__ */ a3(FileTitle, { name: read3.file?.name ?? withoutHidden(path2), onBack: toTree });
+  const filePart = hasFile && /* @__PURE__ */ a3(FilePart, { name: `file ${id} ${path2}`, ...{ content: content5, isActive, isBeside }, old: isBeside ? "" : old3, children: [
+    !isBeside && listProblem,
+    !list7.problem && read3.problem && isCurrent && /* @__PURE__ */ a3(Problem, { text: `This file could not be read. ${read3.problem}`, onAgain: readAgain }),
+    hasNoBranch ? /* @__PURE__ */ a3("p", { class: hint, children: "The files appear here after the first merged work." }) : read3.file ? /* @__PURE__ */ a3(Content, { file: read3.file, onBack: toTree }) : !read3.problem && !list7.problem && /* @__PURE__ */ a3(FilesShape, {})
+  ] }, path2);
+  return /* @__PURE__ */ a3("main", { ref: page12, class: `${page5} ${isBeside ? wide3 : ""}`, children: [
     /* @__PURE__ */ a3("header", { ref: title13, class: `${title5} ${title4}`, children: [
       /* @__PURE__ */ a3("h1", { children: "Files" }),
       /* @__PURE__ */ a3("div", { class: limits, children: /* @__PURE__ */ a3(LimitsButton, { windows: limits2, place: { ...here2, ...place7 }, isCurrent }) }),
       /* @__PURE__ */ a3("p", { class: `${state3} ${COLORS.quiet}`, children: project2 && status2[0] !== "quiet" ? nameOf2(project2) : status2[1] }),
       project2 && (isStopped || project2.state === "paused") && /* @__PURE__ */ a3(RunButton, { project: project2, isCurrent }),
       /* @__PURE__ */ a3("div", { class: notice3, children: /* @__PURE__ */ a3(Notice, { status: status2 }) }),
-      hasFile && /* @__PURE__ */ a3(FileTitle, { name: read3.file?.name ?? withoutHidden(path2), onBack: toTree })
+      !isStopped && /* @__PURE__ */ a3("div", { class: views, children: /* @__PURE__ */ a3(FilesSwitch, { view: filesView, onChoose: choose }) }),
+      !isBeside && fileTitle
     ] }),
     /* @__PURE__ */ a3("div", { class: middle, children: [
-      /* @__PURE__ */ a3("div", { ref: tree2, class: `${list3} ${old3}`, inert: hasFile, children: [
+      columns3 ? /* @__PURE__ */ a3("div", { class: `${isBeside ? beside : ""} ${old3}`, children: [
+        /* @__PURE__ */ a3(
+          Columns,
+          {
+            ...{ columns: columns3, isActive, newest: newest3 },
+            project: id,
+            file: path2,
+            isWide: isBeside,
+            isCovered: hasFile && !isBeside,
+            onFolder: (folder3) => goBeside({ ...here2, folder: folder3 }),
+            onFile: (file3) => goBeside({ ...here2, file: file3 }),
+            before: listProblem,
+            after: leftOut
+          }
+        ),
+        isBeside && hasFile && /* @__PURE__ */ a3("div", { class: pane, children: [
+          fileTitle,
+          filePart
+        ] })
+      ] }) : /* @__PURE__ */ a3("div", { ref: tree2, class: `${list3} ${old3}`, inert: hasFile, children: [
         isStopped && /* @__PURE__ */ a3("p", { class: hint, children: "This project is stopped. Start it to see its files." }),
-        !isStopped && list7.problem && isCurrent && /* @__PURE__ */ a3(Problem, { text: `The files could not be read. ${list7.problem}`, onAgain: listAgain }),
+        !isStopped && listProblem,
         !isStopped && hasNoBranch && /* @__PURE__ */ a3("p", { class: hint, children: "The files appear here after the first merged work." }),
         !isStopped && files3 && /* @__PURE__ */ a3($, { children: [
           /* @__PURE__ */ a3(
@@ -4889,28 +5209,27 @@ function FilesPage({ id, project: project2, place: place7, isActive, view, limit
               root: files3.root,
               scroller: tree2,
               file: path2,
+              isInstead: hasChanged.current,
               onFolder: (folder3) => goOver({ ...here2, folder: folder3 }),
               onFile: (file3) => goTo({ ...here2, file: file3 })
             }
           ),
-          files3.leftOut > 0 && /* @__PURE__ */ a3("p", { class: hint, children: [
-            files3.leftOut.toLocaleString("en"),
-            " more ",
-            files3.leftOut === 1 ? "file is" : "files are",
-            " not shown."
-          ] })
+          leftOut
         ] }),
         !isStopped && !files3 && !hasNoBranch && !list7.problem && /* @__PURE__ */ a3(FilesShape, {})
       ] }),
-      hasFile && /* @__PURE__ */ a3(FilePart, { name: `file ${id} ${path2}`, ...{ content: content5, isActive, old: old3 }, children: [
-        list7.problem && isCurrent && /* @__PURE__ */ a3(Problem, { text: `The files could not be read. ${list7.problem}`, onAgain: listAgain }),
-        !list7.problem && read3.problem && isCurrent && /* @__PURE__ */ a3(Problem, { text: `This file could not be read. ${read3.problem}`, onAgain: readAgain }),
-        hasNoBranch ? /* @__PURE__ */ a3("p", { class: hint, children: "The files appear here after the first merged work." }) : read3.file ? /* @__PURE__ */ a3(Content, { file: read3.file, onBack: toTree }) : !read3.problem && !list7.problem && /* @__PURE__ */ a3(FilesShape, {})
-      ] }, path2)
+      !isBeside && filePart
     ] })
   ] });
 }
 var withoutHidden = (path2) => path2.replace(/\p{C}/gu, "�");
+var VIEWS2 = [["tree", "Tree", TreeIcon], ["columns", "Columns", ColumnsIcon]];
+function FilesSwitch({ view, onChoose }) {
+  return /* @__PURE__ */ a3("div", { class: switch2, role: "group", "aria-label": "Views", children: VIEWS2.map(([one, name7, ViewIcon]) => /* @__PURE__ */ a3("button", { class: link5, type: "button", "aria-pressed": one === view, onClick: () => onChoose(one), children: [
+    /* @__PURE__ */ a3(ViewIcon, {}),
+    name7
+  ] }, one)) });
+}
 function FileTitle({ name: name7, onBack }) {
   const folder2 = parentOf(name7);
   return /* @__PURE__ */ a3("div", { class: file2, children: [
@@ -4927,13 +5246,13 @@ function Problem({ text: text11, onAgain }) {
     /* @__PURE__ */ a3("button", { class: key, type: "button", onClick: onAgain, children: "Try again" })
   ] });
 }
-function FilePart({ name: name7, content: content5, isActive, old: old3, children }) {
+function FilePart({ name: name7, content: content5, isActive, isBeside, old: old3, children }) {
   const [comes] = s2(() => isActive && mayMove());
   useKeptScroll(content5, name7);
   d2(() => {
-    if (isActive && !document.activeElement?.closest("nav, dialog")) content5.current.focus({ preventScroll: true });
+    if (isActive && !isBeside && !document.activeElement?.closest("nav, dialog")) content5.current.focus({ preventScroll: true });
   }, []);
-  return /* @__PURE__ */ a3("div", { ref: content5, class: `${list3} ${content3} ${comes ? coming : ""} ${old3}`, tabIndex: -1, children });
+  return /* @__PURE__ */ a3("div", { ref: content5, class: `${list3} ${content3} ${comes ? coming2 : ""} ${old3}`, tabIndex: isBeside ? 0 : -1, children });
 }
 var KB = 1e3;
 function sizeOf(bytes) {
@@ -5005,9 +5324,9 @@ var MARGIN = 16;
 var SLACK = { room: 0.4, graph: 0.5 };
 var clamp = (value, least, most2) => Math.min(most2, Math.max(least, value));
 function smallest(graph, room) {
-  const wide2 = (room.right - room.left - 2 * MARGIN) / (graph.width * CELL.x);
+  const wide4 = (room.right - room.left - 2 * MARGIN) / (graph.width * CELL.x);
   const high = (room.bottom - room.top - 2 * MARGIN) / (graph.height * CELL.y);
-  return clamp(Math.min(wide2, high), 0.01, NORMAL);
+  return clamp(Math.min(wide4, high), 0.01, NORMAL);
 }
 function largest(box5, room) {
   return clamp((room.right - room.left - 2 * MARGIN) / (box5.width * CELL.x), NORMAL, LARGEST);
@@ -5121,10 +5440,10 @@ var Camera = class {
     this.step = (time) => {
       const passed = time - (last2 ?? time);
       last2 = time;
-      const next2 = { ...this.at, x: this.at.x + x3 * passed, y: this.at.y + y3 * passed };
-      this.at = limit3(next2);
-      if (this.at.x !== next2.x) x3 = 0;
-      if (this.at.y !== next2.y) y3 = 0;
+      const next3 = { ...this.at, x: this.at.x + x3 * passed, y: this.at.y + y3 * passed };
+      this.at = limit3(next3);
+      if (this.at.x !== next3.x) x3 = 0;
+      if (this.at.y !== next3.y) y3 = 0;
       const rest5 = Math.exp(-FRICTION * passed);
       [x3, y3] = [x3 * rest5, y3 * rest5];
       return Math.hypot(x3, y3) > SLOWEST2;
@@ -5483,8 +5802,8 @@ function Graph({ isActive, project: project2, isStopped, heard: newestHeard, isC
     const isAround = box5 && isVisible(view, box5, sizeOf2(graph2), screen.current);
     const { width, height } = sizeOf2(graph2);
     const at4 = isAround ? placeOf2(view, { x: box5.x + width / 2, y: box5.y + height / 2 }) : { x: (left4 + right) / 2, y: (top5 + bottom3) / 2 };
-    const next2 = zoomed(view, at4, factor);
-    camera.glide(isAround ? reveal(next2, box5, sizeOf2(graph2), room.current) : next2);
+    const next3 = zoomed(view, at4, factor);
+    camera.glide(isAround ? reveal(next3, box5, sizeOf2(graph2), room.current) : next3);
   };
   const showAll = () => {
     if (!graph) return;
@@ -5494,10 +5813,10 @@ function Graph({ isActive, project: project2, isStopped, heard: newestHeard, isC
   const show2 = (box5) => {
     const { graph: graph2 } = now2.current;
     const view = camera.now();
-    const next2 = reveal(view, box5, sizeOf2(graph2), room.current);
-    if (next2.x === view.x && next2.y === view.y) return;
+    const next3 = reveal(view, box5, sizeOf2(graph2), room.current);
+    if (next3.x === view.x && next3.y === view.y) return;
     isWhole.current = false;
-    camera.glide(next2);
+    camera.glide(next3);
   };
   const newest3 = _2({ draw: draw2, measure, kept, zoomed });
   newest3.current = { draw: draw2, measure, kept, zoomed };
@@ -5525,8 +5844,8 @@ function Graph({ isActive, project: project2, isStopped, heard: newestHeard, isC
     }
     if (isWhole.current) return camera.put(whole(graph, room.current, corner.current));
     const view = camera.now();
-    const next2 = follow2(view, last2, graph, selected2, room.current);
-    camera.put(zoomed(next2, { x: 0, y: 0 }, 1));
+    const next3 = follow2(view, last2, graph, selected2, room.current);
+    camera.put(zoomed(next3, { x: 0, y: 0 }, 1));
   }, [graph]);
   d2(() => {
     const box5 = graph?.boxes.find(({ task: task2 }) => task2 === selected2);
@@ -5719,8 +6038,8 @@ function isVisible(view, box5, size2, { width, height }) {
   const end3 = placeOf2(view, { x: box5.x + size2.width, y: box5.y + size2.height });
   return end3.x > 0 && end3.y > 0 && start2.x < width && start2.y < height;
 }
-function follow2(view, last2, next2, selected2, room) {
-  const boxes = new Map(next2.boxes.map((box5) => [box5.task, box5]));
+function follow2(view, last2, next3, selected2, room) {
+  const boxes = new Map(next3.boxes.map((box5) => [box5.task, box5]));
   const middle3 = { x: (room.left + room.right) / 2, y: (room.top + room.bottom) / 2 };
   let nearest2;
   for (const from2 of last2.boxes) {
@@ -5795,8 +6114,8 @@ var ROUND = 9;
 function drawWays(canvas, graph, view, selected2, screen) {
   const { width, height } = screen;
   const ratio = devicePixelRatio;
-  const [wide2, high] = [Math.round(width * ratio), Math.round(height * ratio)];
-  if (canvas.width !== wide2) canvas.width = wide2;
+  const [wide4, high] = [Math.round(width * ratio), Math.round(height * ratio)];
+  if (canvas.width !== wide4) canvas.width = wide4;
   if (canvas.height !== high) canvas.height = high;
   const context = canvas.getContext("2d");
   context.setTransform(ratio, 0, 0, ratio, 0, 0);
@@ -5818,8 +6137,8 @@ function drawWays(canvas, graph, view, selected2, screen) {
         return placeOf2(view, { x: x3 + part7, y: y3 + 0.5 });
       });
       const [first2, last2] = [points[0], points.at(-1)];
-      const [low3, up] = [Math.max(first2.y, last2.y), Math.min(first2.y, last2.y)];
-      if (last2.x < -length || first2.x > width + length || low3 < -length || up > height + length) continue;
+      const [low3, up2] = [Math.max(first2.y, last2.y), Math.min(first2.y, last2.y)];
+      if (last2.x < -length || first2.x > width + length || low3 < -length || up2 > height + length) continue;
       if (way.arrives) {
         arrows.moveTo(last2.x, last2.y);
         arrows.lineTo(last2.x - length, last2.y - half);
@@ -6262,8 +6581,8 @@ function show(map, shown) {
   const heading4 = section2.querySelector("[data-heading]");
   const isHeading = first2 === heading4;
   const top4 = isHeading ? topOf(section2) : first2.getBoundingClientRect().top;
-  const { above, below } = coveredOf(map);
-  const free2 = map.clientHeight - above - below;
+  const { above, below: below2 } = coveredOf(map);
+  const free2 = map.clientHeight - above - below2;
   const covered = isHeading ? 0 : heading4.offsetHeight + BELOW_HEADING;
   map.scrollTo({
     top: map.scrollTop + top4 - map.getBoundingClientRect().top - above - Math.max(covered, (free2 - height) / 3),
@@ -7281,10 +7600,10 @@ var Outbox = class extends Store {
     const keys = [...this.images, ...this.told.flatMap(({ images: images2 }) => images2)].map(({ key: key2 }) => key2);
     await this.preparing;
     const missing = await bringBack(keys);
-    const gone2 = this.images.filter(({ key: key2 }) => missing.has(key2));
-    if (gone2.length > 0) {
-      this.images = this.images.filter((one) => !gone2.includes(one));
-      this.report(`${gone2.map(({ name: name7 }) => name7).join(", ")} could not be kept. Add it again.`);
+    const gone3 = this.images.filter(({ key: key2 }) => missing.has(key2));
+    if (gone3.length > 0) {
+      this.images = this.images.filter((one) => !gone3.includes(one));
+      this.report(`${gone3.map(({ name: name7 }) => name7).join(", ")} could not be kept. Add it again.`);
     }
     this.keep();
     release4();
@@ -7503,7 +7822,7 @@ function useGiven(place7, onAdd) {
 // src/write.module.css
 var write2 = "write_write";
 var send2 = "write_send";
-var gone = "write_gone";
+var gone2 = "write_gone";
 
 // src/write.tsx
 function Write({ project: project2, outbox, field, page: page12, isCurrent, onSend }) {
@@ -7552,7 +7871,7 @@ function Write({ project: project2, outbox, field, page: page12, isCurrent, onSe
             button: /* @__PURE__ */ a3(
               "button",
               {
-                class: `${send2} ${isEmpty2 ? gone : ""}`,
+                class: `${send2} ${isEmpty2 ? gone2 : ""}`,
                 "aria-label": "Send",
                 title: "Send (Ctrl+Enter)",
                 "aria-keyshortcuts": "Control+Enter Meta+Enter",
@@ -7931,7 +8250,7 @@ function listed(names2) {
 }
 
 // src/review.tsx
-var NONE = [];
+var NONE2 = [];
 function ReviewSheet(props) {
   const { project: project2, work: work2, reviews, sections, isCurrent } = props;
   const route = { project: project2.id, review: work2 };
@@ -7961,7 +8280,7 @@ function ReviewSheet(props) {
   const about7 = version2?.about ?? last2.current;
   const changes = version2?.changes;
   const top4 = _2(null);
-  const { comment: comment3 = "", reason = "", placed: placed2 = NONE } = draft ?? {};
+  const { comment: comment3 = "", reason = "", placed: placed2 = NONE2 } = draft ?? {};
   const marked = writing && keyOf2(writing);
   useInView(top4, marked);
   const onComment = _2(() => {
@@ -8048,20 +8367,20 @@ ${one.text}`),
       }
     );
   }
-  const keep2 = (next2) => {
-    if (next2.comment || next2.reason || next2.placed?.length) keepDraft(route, next2);
+  const keep2 = (next3) => {
+    if (next3.comment || next3.reason || next3.placed?.length) keepDraft(route, next3);
     else removeDraft(route);
   };
   const write3 = (texts2) => {
-    const next2 = { from: about7.from, tasks: about7.tasks, commit: draft?.commit, comment: comment3, reason, placed: placed2, ...texts2 };
-    setDraft(next2);
-    keep2(next2);
-    return next2;
+    const next3 = { from: about7.from, tasks: about7.tasks, commit: draft?.commit, comment: comment3, reason, placed: placed2, ...texts2 };
+    setDraft(next3);
+    keep2(next3);
+    return next3;
   };
-  const writePlaced = (next2) => {
-    setWriting(next2);
+  const writePlaced = (next3) => {
+    setWriting(next3);
     const { from, tasks: tasks2 } = about7;
-    keep2({ from, tasks: tasks2, commit: draft?.commit, comment: comment3, reason, placed: put(placed2, next2) });
+    keep2({ from, tasks: tasks2, commit: draft?.commit, comment: comment3, reason, placed: put(placed2, next3) });
   };
   const close3 = (comments2) => {
     setWriting(void 0);
@@ -8272,7 +8591,7 @@ ${one.text}`),
         title: "Comments on the version before",
         about: "They are sent with the others.",
         where: " in the version before",
-        comments: changes ? placed2.filter((one) => one.commit !== changes.commit) : NONE,
+        comments: changes ? placed2.filter((one) => one.commit !== changes.commit) : NONE2,
         marked,
         onOpen: (place7) => onComment.current(place7)
       }
@@ -8549,7 +8868,7 @@ var other2 = "usage_other";
 var chart2 = "usage_chart";
 var axis = "usage_axis";
 var plot = "usage_plot";
-var column2 = "usage_column";
+var column3 = "usage_column";
 var some = "usage_some";
 var chosen = "usage_chosen";
 var unknown = "usage_unknown";
@@ -8566,7 +8885,7 @@ var count5 = "usage_count";
 var amount = "usage_amount";
 var go2 = "usage_go";
 var bar3 = "usage_bar";
-var rows = "usage_rows";
+var rows2 = "usage_rows";
 
 // src/usage.tsx
 var known2 = /* @__PURE__ */ new Map();
@@ -8623,7 +8942,7 @@ function Graphs({ project: project2, place: place7, isCurrent, sections }) {
     true
   );
   const choose = (some2) => setChoices((last2) => ({ ...last2, ...some2 }));
-  const { period, inDollars, isMilestones, column: column3 } = choices;
+  const { period, inDollars, isMilestones, column: column4 } = choices;
   const shown = spent?.[period];
   const measured = inDollars ? shown?.dollars : shown?.tokens;
   return /* @__PURE__ */ a3("section", { class: graphs2, children: [
@@ -8668,8 +8987,8 @@ function Graphs({ project: project2, place: place7, isCurrent, sections }) {
           {
             measured,
             isHours: period === "today",
-            chosen: column3,
-            onChoose: (column4) => choose({ column: column4 })
+            chosen: column4,
+            onChoose: (column5) => choose({ column: column5 })
           }
         ),
         measured.notes.map((note5) => /* @__PURE__ */ a3("p", { class: note4, children: note5 }, note5)),
@@ -8715,8 +9034,8 @@ var TOKENS = [newContext, output3];
 var DOLLARS = [cost];
 var colorsOf = (parts) => parts.length === 1 ? DOLLARS : TOKENS;
 var KINDS2 = [work, planning, review, other2];
-function Sum({ measured: { amounts, columns: columns2 }, runs }) {
-  const colors2 = colorsOf(columns2[0]?.parts ?? []);
+function Sum({ measured: { amounts, columns: columns3 }, runs }) {
+  const colors2 = colorsOf(columns3[0]?.parts ?? []);
   const [count6, ...what2] = runs.split(" ");
   return /* @__PURE__ */ a3("ul", { class: sum, children: [
     amounts.map(({ amount: amount2, name: name7 }, index) => /* @__PURE__ */ a3("li", { children: [
@@ -8733,15 +9052,15 @@ function Sum({ measured: { amounts, columns: columns2 }, runs }) {
   ] });
 }
 var percent = (size2, all4) => `${all4 > 0 ? size2 / all4 * 100 : 0}%`;
-function Chart({ measured: { columns: columns2, top: top4, marks: marks2 }, isHours, chosen: chosen2, onChoose }) {
+function Chart({ measured: { columns: columns3, top: top4, marks: marks2 }, isHours, chosen: chosen2, onChoose }) {
   const plot2 = _2(null);
-  const found = columns2.findIndex(({ name: name7 }) => name7 === chosen2);
+  const found = columns3.findIndex(({ name: name7 }) => name7 === chosen2);
   const index = found < 0 ? void 0 : found;
-  const column3 = columns2[found];
-  const choose = (index2) => onChoose(columns2[index2]?.name);
+  const column4 = columns3[found];
+  const choose = (index2) => onChoose(columns3[index2]?.name);
   const columnAt = (x3) => {
     const { left: left4, width } = plot2.current.getBoundingClientRect();
-    return nearest(x3 - left4, width, columns2.length);
+    return nearest(x3 - left4, width, columns3.length);
   };
   const newest3 = _2({ choose, columnAt });
   newest3.current = { choose, columnAt };
@@ -8767,12 +9086,12 @@ function Chart({ measured: { columns: columns2, top: top4, marks: marks2 }, isHo
   }, []);
   const onKeyDown = (event) => {
     if (event.ctrlKey || event.metaKey || event.altKey) return;
-    const next2 = columnAfter(event.key, index, columns2.length);
-    if (next2 === void 0) return;
+    const next3 = columnAfter(event.key, index, columns3.length);
+    if (next3 === void 0) return;
     event.preventDefault();
-    choose(next2);
+    choose(next3);
   };
-  const [first2, last2] = [columns2[0], columns2.at(-1)];
+  const [first2, last2] = [columns3[0], columns3.at(-1)];
   return /* @__PURE__ */ a3($, { children: [
     /* @__PURE__ */ a3("h3", { children: "Over time" }),
     /* @__PURE__ */ a3("div", { class: chart2, children: [
@@ -8784,40 +9103,40 @@ function Chart({ measured: { columns: columns2, top: top4, marks: marks2 }, isHo
           class: plot,
           role: "slider",
           tabIndex: 0,
-          "aria-label": `Over time, ${columns2.length} columns from ${first2?.name} to ${last2?.name}`,
+          "aria-label": `Over time, ${columns3.length} columns from ${first2?.name} to ${last2?.name}`,
           "aria-valuemin": 0,
-          "aria-valuemax": columns2.length,
+          "aria-valuemax": columns3.length,
           "aria-valuenow": found + 1,
-          "aria-valuetext": column3 ? `${column3.name}: ${column3.numbers}` : "No column is chosen",
+          "aria-valuetext": column4 ? `${column4.name}: ${column4.numbers}` : "No column is chosen",
           onKeyDown,
           onClick: ({ clientX }) => {
             if (hasSlid.current) return;
-            const next2 = columnAt(clientX);
-            onChoose(next2 === index ? void 0 : columns2[next2]?.name);
+            const next3 = columnAt(clientX);
+            onChoose(next3 === index ? void 0 : columns3[next3]?.name);
           },
-          children: columns2.map((one, at4) => /* @__PURE__ */ a3(Column, { column: one, top: top4, isChosen: at4 === index }, at4))
+          children: columns3.map((one, at4) => /* @__PURE__ */ a3(Column, { column: one, top: top4, isChosen: at4 === index }, at4))
         }
       ),
-      /* @__PURE__ */ a3(Labels, { columns: columns2, isHours, chosen: index })
+      /* @__PURE__ */ a3(Labels, { columns: columns3, isHours, chosen: index })
     ] }),
-    /* @__PURE__ */ a3("p", { class: exact, children: column3 ? /* @__PURE__ */ a3($, { children: [
-      /* @__PURE__ */ a3("b", { children: column3.name }),
+    /* @__PURE__ */ a3("p", { class: exact, children: column4 ? /* @__PURE__ */ a3($, { children: [
+      /* @__PURE__ */ a3("b", { children: column4.name }),
       /* @__PURE__ */ a3("br", {}),
-      column3.numbers.replaceAll("≥ ", "≥ ")
+      column4.numbers.replaceAll("≥ ", "≥ ")
     ] }) : "Tap a column for its exact numbers." })
   ] });
 }
 function Column({ column: { parts, is_unknown }, top: top4, isChosen }) {
   const colors2 = colorsOf(parts);
-  return /* @__PURE__ */ a3("div", { class: `${column2} ${isChosen ? chosen : ""}`, children: [
+  return /* @__PURE__ */ a3("div", { class: `${column3} ${isChosen ? chosen : ""}`, children: [
     is_unknown && /* @__PURE__ */ a3("span", { class: unknown, children: "?" }),
     parts.map((size2, at4) => /* @__PURE__ */ a3("div", { class: `${colors2[at4]} ${size2 > 0 ? some : ""}`, style: { height: percent(size2, top4) } }, at4))
   ] });
 }
-function Labels({ columns: columns2, isHours, chosen: chosen2 }) {
+function Labels({ columns: columns3, isHours, chosen: chosen2 }) {
   const line7 = _2(null);
   const [labels2, setLabels] = s2([]);
-  const names2 = columns2.map(({ label }) => label);
+  const names2 = columns3.map(({ label }) => label);
   d2(() => {
     const element = line7.current;
     const measure = () => {
@@ -8846,10 +9165,10 @@ function Kinds({ measured: { kinds: kinds3 } }) {
     ] }, name7)) })
   ] });
 }
-function List({ rows: rows2, place: place7, sections }) {
+function List({ rows: rows3, place: place7, sections }) {
   const there = new Set(sections?.flatMap(({ open: open7, finished: finished3 }) => [...open7, ...finished3]).map(({ task: task2 }) => task2));
-  const largest2 = Math.max(...rows2.map(({ parts }) => sizeOf4(parts)));
-  return /* @__PURE__ */ a3("ul", { class: rows, children: rows2.map((row6) => /* @__PURE__ */ a3("li", { children: /* @__PURE__ */ a3(Row2, { ...{ row: row6, place: place7, largest: largest2 }, canShow: (task2) => there.has(task2) }) }, row6.tasks.join() || row6.title)) });
+  const largest2 = Math.max(...rows3.map(({ parts }) => sizeOf4(parts)));
+  return /* @__PURE__ */ a3("ul", { class: rows2, children: rows3.map((row6) => /* @__PURE__ */ a3("li", { children: /* @__PURE__ */ a3(Row2, { ...{ row: row6, place: place7, largest: largest2 }, canShow: (task2) => there.has(task2) }) }, row6.tasks.join() || row6.title)) });
 }
 var sizeOf4 = (parts) => (parts ?? []).reduce((sum2, size2) => sum2 + size2, 0);
 function Row2({ row: { tasks: tasks2, title: title13, count: count6, amount: amount2, parts }, place: place7, largest: largest2, canShow }) {

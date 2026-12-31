@@ -1,28 +1,37 @@
-// The files of the project on its integration branch, a place of its own beside the plan: their tree,
-// and above it the one that is open.
+// The files of the project on its integration branch, a place of its own beside the plan: their tree
+// or their columns, and above or beside them the one that is open.
 
 import type { ComponentChildren, RefObject } from "preact";
 import { Component } from "preact";
-import { useLayoutEffect, useRef, useState } from "preact/hooks";
+import { useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import * as code from "./changes.module.css";
 import { drawCode, indentOf, PART, useParts } from "./changes";
+import { Columns } from "./columns";
 import { useCovered } from "./covered";
 import { FileTree, ShortName } from "./file-tree";
 import * as styles from "./files.module.css";
-import { BackIcon } from "./icons";
+import { BackIcon, ColumnsIcon, TreeIcon } from "./icons";
 import { useKeptScroll } from "./kept";
 import * as keys from "./keys.module.css";
+import { type FilesView, keepFilesView, knownFilesView } from "./known";
 import { LimitsButton } from "./limits";
+import { useMedia } from "./media";
 import { Notice } from "./notice";
 import * as titles from "./project.module.css";
 import { useFile, useFileList } from "./reading-files";
-import { goOver, goTo, goUpTo, mayMove, type Route, type ViewName } from "./route";
+import { goBeside, goOver, goTo, goUpTo, mayMove, type Route, type ViewName } from "./route";
 import { RunButton } from "./run-button";
 import { FilesShape } from "./shapes";
 import * as states from "./states.module.css";
 import { COLORS, nameOf, type Status } from "./status";
-import { parentOf } from "./tree.ts";
+import { columnsOf, parentOf } from "./tree.ts";
 import type { CodeLine, FileContent, LimitWindow, OpenFile, Project, ProjectId, Section } from "./types";
+import * as views from "./views.module.css";
+
+/** There is room for columns side by side. */
+const WIDE = "(min-width: 640px)";
+/** Not a phone that is turned. */
+const LARGE = `${WIDE} and (min-height: 501px)`;
 
 /** An open folder in the tree, or an open file. */
 export type FilesPlace = Pick<Route, "folder" | "file">;
@@ -54,14 +63,61 @@ export function FilesPage({ id, project, place, isActive, view, limits, status, 
   const tree = useRef<HTMLDivElement>(null);
   const content = useRef<HTMLDivElement>(null);
   const hasFile = path !== undefined && !isStopped;
-  useCovered({ page, title, list: hasFile ? content : tree, scrolls: hasFile ? path : "" });
+
+  const [chosen, setChosen] = useState(knownFilesView);
+  const isLarge = useMedia(LARGE);
+  const isWide = useMedia(WIDE);
+  const filesView = chosen ?? (isLarge ? "columns" : "tree");
+  /** The user has just changed it, so the other one shows what is open. */
+  const hasChanged = useRef(false);
+  const choose = (next: FilesView) => {
+    hasChanged.current = true;
+    keepFilesView(next);
+    setChosen(next);
+  };
+  const root = files?.root;
+  const columns = useMemo(
+    () => (root && filesView === "columns" && !isStopped ? columnsOf(root, folder, path) : undefined),
+    [root, filesView, isStopped, folder, path],
+  );
+  /** The columns are side by side, and the file is beside them. */
+  const isBeside = !!columns && isWide;
+  const newest = useRef<HTMLDivElement>(null);
+  useCovered({
+    page,
+    title,
+    list: hasFile && !isBeside ? content : columns ? newest : tree,
+    scrolls: hasFile && !isBeside ? path : columns ? `columns /${columns.at(-1)!.folder.path}` : "",
+  });
   useKeptScroll(tree, `files ${id}`, undefined, true);
 
   const here = { project: id, isFiles: true, view } as const;
   const toTree = () => goUpTo({ ...here, folder: parentOf(path ?? "") });
   const old = isCurrent ? "" : states.old;
+  const listProblem = list.problem && isCurrent && (
+    <Problem text={`The files could not be read. ${list.problem}`} onAgain={listAgain} />
+  );
+  const leftOut = !!files && files.leftOut > 0 && (
+    <p class={styles.hint}>
+      {files.leftOut.toLocaleString("en")} more {files.leftOut === 1 ? "file is" : "files are"} not shown.
+    </p>
+  );
+  const fileTitle = hasFile && <FileTitle name={read.file?.name ?? withoutHidden(path)} onBack={toTree} />;
+  const filePart = hasFile && (
+    <FilePart key={path} name={`file ${id} ${path}`} {...{ content, isActive, isBeside }} old={isBeside ? "" : old}>
+      {!isBeside && listProblem}
+      {!list.problem && read.problem && isCurrent && (
+        <Problem text={`This file could not be read. ${read.problem}`} onAgain={readAgain} />
+      )}
+      {hasNoBranch
+        ? <p class={styles.hint}>The files appear here after the first merged work.</p>
+        : read.file
+          ? <Content file={read.file} onBack={toTree} />
+          : !read.problem && !list.problem && <FilesShape />}
+    </FilePart>
+  );
   return (
-    <main ref={page} class={styles.page}>
+    <main ref={page} class={`${styles.page} ${isBeside ? styles.wide : ""}`}>
       <header ref={title} class={`${titles.title} ${styles.title}`}>
         <h1>Files</h1>
         <div class={titles.limits}>
@@ -74,50 +130,49 @@ export function FilesPage({ id, project, place, isActive, view, limits, status, 
           <RunButton project={project} isCurrent={isCurrent} />
         )}
         <div class={titles.notice}><Notice status={status} /></div>
-        {hasFile && <FileTitle name={read.file?.name ?? withoutHidden(path)} onBack={toTree} />}
+        {!isStopped && <div class={titles.views}><FilesSwitch view={filesView} onChoose={choose} /></div>}
+        {!isBeside && fileTitle}
       </header>
       <div class={styles.middle}>
-        <div ref={tree} class={`${styles.list} ${old}`} inert={hasFile}>
-          {isStopped && <p class={styles.hint}>This project is stopped. Start it to see its files.</p>}
-          {!isStopped && list.problem && isCurrent && (
-            <Problem text={`The files could not be read. ${list.problem}`} onAgain={listAgain} />
-          )}
-          {!isStopped && hasNoBranch && <p class={styles.hint}>The files appear here after the first merged work.</p>}
-          {!isStopped && files && (
-            <>
-              <FileTree
-                {...{ folder, isActive }}
-                project={id}
-                root={files.root}
-                scroller={tree}
-                file={path}
-                onFolder={(folder) => goOver({ ...here, folder })}
-                onFile={(file) => goTo({ ...here, file })}
-              />
-              {files.leftOut > 0 && (
-                <p class={styles.hint}>
-                  {files.leftOut.toLocaleString("en")} more {files.leftOut === 1 ? "file is" : "files are"} not shown.
-                </p>
-              )}
-            </>
-          )}
-          {!isStopped && !files && !hasNoBranch && !list.problem && <FilesShape />}
-        </div>
-        {hasFile && (
-          <FilePart key={path} name={`file ${id} ${path}`} {...{ content, isActive, old }}>
-            {list.problem && isCurrent && (
-              <Problem text={`The files could not be read. ${list.problem}`} onAgain={listAgain} />
+        {columns ? (
+          <div class={`${isBeside ? styles.beside : ""} ${old}`}>
+            <Columns
+              {...{ columns, isActive, newest }}
+              project={id}
+              file={path}
+              isWide={isBeside}
+              isCovered={hasFile && !isBeside}
+              onFolder={(folder) => goBeside({ ...here, folder })}
+              onFile={(file) => goBeside({ ...here, file })}
+              before={listProblem}
+              after={leftOut}
+            />
+            {isBeside && hasFile && <div class={styles.pane}>{fileTitle}{filePart}</div>}
+          </div>
+        ) : (
+          <div ref={tree} class={`${styles.list} ${old}`} inert={hasFile}>
+            {isStopped && <p class={styles.hint}>This project is stopped. Start it to see its files.</p>}
+            {!isStopped && listProblem}
+            {!isStopped && hasNoBranch && <p class={styles.hint}>The files appear here after the first merged work.</p>}
+            {!isStopped && files && (
+              <>
+                <FileTree
+                  {...{ folder, isActive }}
+                  project={id}
+                  root={files.root}
+                  scroller={tree}
+                  file={path}
+                  isInstead={hasChanged.current}
+                  onFolder={(folder) => goOver({ ...here, folder })}
+                  onFile={(file) => goTo({ ...here, file })}
+                />
+                {leftOut}
+              </>
             )}
-            {!list.problem && read.problem && isCurrent && (
-              <Problem text={`This file could not be read. ${read.problem}`} onAgain={readAgain} />
-            )}
-            {hasNoBranch
-              ? <p class={styles.hint}>The files appear here after the first merged work.</p>
-              : read.file
-                ? <Content file={read.file} onBack={toTree} />
-                : !read.problem && !list.problem && <FilesShape />}
-          </FilePart>
+            {!isStopped && !files && !hasNoBranch && !list.problem && <FilesShape />}
+          </div>
         )}
+        {!isBeside && filePart}
       </div>
     </main>
   );
@@ -125,6 +180,21 @@ export function FilesPage({ id, project, place, isActive, view, limits, status, 
 
 /** Until the server has said how the name is shown. */
 const withoutHidden = (path: string) => path.replace(/\p{C}/gu, "\ufffd");
+
+const VIEWS = [["tree", "Tree", TreeIcon], ["columns", "Columns", ColumnsIcon]] as const;
+
+/** It looks like the switch of the plan. */
+function FilesSwitch({ view, onChoose }: { view: FilesView; onChoose: (view: FilesView) => void }) {
+  return (
+    <div class={views.switch} role="group" aria-label="Views">
+      {VIEWS.map(([one, name, ViewIcon]) => (
+        <button key={one} class={views.link} type="button" aria-pressed={one === view} onClick={() => onChoose(one)}>
+          <ViewIcon />{name}
+        </button>
+      ))}
+    </div>
+  );
+}
 
 function FileTitle({ name, onBack }: { name: string; onBack: () => void }) {
   const folder = parentOf(name);
@@ -153,20 +223,22 @@ type PartProps = {
   name: string;
   content: RefObject<HTMLDivElement | null>;
   isActive: boolean;
+  /** It is beside the columns, which keep the keyboard. */
+  isBeside: boolean;
   old: string;
   children: ComponentChildren;
 };
 
 /** What scrolls while a file is open. */
-function FilePart({ name, content, isActive, old, children }: PartProps) {
+function FilePart({ name, content, isActive, isBeside, old, children }: PartProps) {
   const [comes] = useState(() => isActive && mayMove());
   useKeptScroll(content, name);
   // The keyboard scrolls it at once, and screen readers go on here.
   useLayoutEffect(() => {
-    if (isActive && !document.activeElement?.closest("nav, dialog")) content.current!.focus({ preventScroll: true });
+    if (isActive && !isBeside && !document.activeElement?.closest("nav, dialog")) content.current!.focus({ preventScroll: true });
   }, []);
   return (
-    <div ref={content} class={`${styles.list} ${styles.content} ${comes ? styles.coming : ""} ${old}`} tabIndex={-1}>
+    <div ref={content} class={`${styles.list} ${styles.content} ${comes ? styles.coming : ""} ${old}`} tabIndex={isBeside ? 0 : -1}>
       {children}
     </div>
   );

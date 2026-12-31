@@ -9,6 +9,16 @@
   background: var(--ground);
 }
 
+/* The whole window, for columns side by side. The title stays where it is above the tree. */
+.wide {
+  max-width: none;
+}
+
+.wide > .title {
+  padding-inline: calc(max(0px, (100% - var(--column)) / 2) + 1.25rem);
+  box-shadow: var(--shadow-middle);
+}
+
 /* The files scroll behind it. */
 .title {
   background: var(--clear-ground);
@@ -60,6 +70,38 @@
   grid-area: 1 / 1 / 3 / -1;
   position: relative;
   min-height: 0;
+}
+
+/* The columns, and right of them the open file. All of it is below the title. */
+.beside {
+  display: flex;
+  position: absolute;
+  inset: var(--covered-above) 0 0;
+}
+
+.beside > * {
+  --covered-above: 0px;
+}
+
+.pane {
+  display: grid;
+  flex: 1 1 0;
+  grid-template-rows: auto minmax(0, 1fr);
+  grid-template-columns: minmax(0, 1fr);
+  position: relative;
+  min-width: min(60%, 36rem);
+  /* On the line of the last column, which can be scrolled away. */
+  box-shadow: -1px 0 var(--rail);
+}
+
+.pane > .file {
+  grid-area: auto;
+  margin: 0;
+  padding: 0.3rem 1rem 0.3rem 0.35rem;
+}
+
+.pane > .list {
+  position: relative;
 }
 
 /* Never sideways, so that a swipe leads to another place. */

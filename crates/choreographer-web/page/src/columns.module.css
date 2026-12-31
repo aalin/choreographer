@@ -1,0 +1,100 @@
+/* One above the other, on a phone. */
+.columns {
+  position: absolute;
+  isolation: isolate;
+  inset: 0;
+  overflow: clip;
+}
+
+/* Below an open file they keep their places. */
+.columns[inert] {
+  visibility: hidden;
+}
+
+.column {
+  --up: 0px;
+  position: absolute;
+  inset: 0;
+  padding: calc(var(--covered-above) + 0.35rem) 0 calc(var(--covered-below) + 1.25rem);
+  scroll-padding: calc(var(--covered-above) + var(--up)) 0 var(--covered-below);
+  overflow: hidden auto;
+  overscroll-behavior: contain;
+  background: var(--ground);
+}
+
+.lower {
+  --up: 48px;
+  padding-top: var(--covered-above);
+}
+
+.coming {
+  animation: come 0.22s var(--ease);
+}
+
+.gone {
+  animation: go 0.22s var(--ease) forwards;
+}
+
+@keyframes come {
+  from {
+    transform: translateX(100%);
+  }
+}
+
+@keyframes go {
+  to {
+    transform: translateX(100%);
+  }
+}
+
+/* It is visible until the next one covers it. */
+.below {
+  visibility: hidden;
+  transition: visibility 0.22s;
+}
+
+.rows {
+  position: relative;
+}
+
+/* The name of the folder, and the way to the one above. */
+.up {
+  display: flex;
+  position: sticky;
+  z-index: 1;
+  /* Below the padding of the column, and so below the title. */
+  top: 0;
+  align-items: center;
+  gap: 0.35rem;
+  width: 100%;
+  height: var(--up);
+  padding: 0 1rem 0 0.5rem;
+  background: var(--ground);
+  font-weight: 600;
+  text-align: left;
+}
+
+.up svg {
+  flex: none;
+  width: 24px;
+  height: 24px;
+  color: var(--accent);
+}
+
+/* Side by side. A finger that moves sideways changes the place instead. */
+.wide {
+  display: flex;
+  position: relative;
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: auto hidden;
+  overscroll-behavior-x: contain;
+  touch-action: pan-y;
+}
+
+.wide > .column {
+  position: relative;
+  flex: none;
+  width: 16rem;
+  border-right: 1px solid var(--rail);
+}

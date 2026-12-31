@@ -92,6 +92,24 @@ export function keepLastOpened(project: ProjectId) {
   }
 }
 
+/** How this device shows the files. It has no prefix, as with the theme. */
+const FILES_VIEW = "files view";
+export type FilesView = "tree" | "columns";
+
+/** Nothing until the user has chosen. */
+export function knownFilesView(): FilesView | undefined {
+  const { view } = read(FILES_VIEW);
+  return view === "tree" || view === "columns" ? view : undefined;
+}
+
+export function keepFilesView(view: FilesView) {
+  try {
+    localStorage.setItem(FILES_VIEW, JSON.stringify({ view }));
+  } catch {
+    // The storage is full. Then it is only for now.
+  }
+}
+
 /** The same as in the storage, which can be full. */
 const themes = new Map<string, Theme>();
 

@@ -1,5 +1,5 @@
-// The tree of all files, and its rows that are visible. This only calculates, so that Node can test
-// it. `files.tsx` draws it.
+// The tree of all files, its rows that are visible, and the columns down to a folder. This only
+// calculates, so that Node can test it. `file-tree.tsx` and `columns.tsx` draw it.
 
 import type { FileKind, ListedFile } from "./types";
 
@@ -141,4 +141,40 @@ export function unfold(root: Folder, open: ReadonlySet<string>, path: string): S
   }
   for (const { path } of rowOf(folder)) now.add(path);
   return now.size === open.size ? undefined : now;
+}
+
+const NONE: ReadonlySet<string> = new Set();
+
+/** What is directly in this folder. */
+export const rowsIn = (folder: Folder) => rowsOf(folder, NONE);
+
+/** One folder in Miller columns. */
+export type Column = {
+  folder: Folder;
+  /** As in the row that leads to it. Empty for the root. */
+  name: string;
+  /** The path of the row that is open: that of the next column, or of the open file. */
+  selected: string | undefined;
+};
+
+/**
+ * The columns from the root to an open folder, or to the folder of an open file. If it is gone, they
+ * end at what is left of the way to it.
+ */
+export function columnsOf(root: Folder, folder: string | undefined, file: string | undefined): Column[] {
+  const goal = file === undefined ? folder ?? "" : parentOf(file);
+  let last: Column = { folder: root, name: "", selected: undefined };
+  const columns = [last];
+  while (last.folder.path === "" ? goal !== "" : goal.startsWith(`${last.folder.path}/`)) {
+    const rest = last.folder.path === "" ? goal : goal.slice(last.folder.path.length + 1);
+    const next = last.folder.folders.get(rest.split("/", 1)[0]!);
+    if (!next) break;
+    const all = rowOf(next);
+    const end = all.at(-1)!;
+    last.selected = end.path;
+    last = { folder: end, name: all.map(({ name }) => name).join("/"), selected: undefined };
+    columns.push(last);
+  }
+  last.selected = file;
+  return columns;
 }

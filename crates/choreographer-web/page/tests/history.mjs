@@ -73,6 +73,13 @@ test("back from a file leads to its folder, and then to the projects", () => {
   assert.deepEqual(go(planner, FILE), file);
 });
 
+test("folders and files in columns take the place of each other", () => {
+  const files = (place) => ({ project: 1, isFiles: true, ...place });
+  const file = go(go(["/"], files({ folder: "src" })), files({ file: "src/a.rs" }));
+  assert.deepEqual(go(file, files({ file: "docs/b.md" })), ["/", "#project=1&files=docs", "#project=1&file=docs/b.md"]);
+  assert.deepEqual(go(file, files({ folder: "docs/x" })), ["/", "#project=1&files=docs/x"]);
+});
+
 test("an image that is not sent yet is closed alone, and only a whole key opens one", () => {
   const key = "0b9f3c1e-5a77-4d21-9c3e-1f2a3b4c5d6e";
   const image = { ...PLANNER, unsent: key };

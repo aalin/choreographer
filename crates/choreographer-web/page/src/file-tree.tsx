@@ -1,5 +1,5 @@
 // The tree of all files. It can have many thousand rows, so all are equally high, and only those near
-// the screen have elements.
+// the screen have elements. `columns.tsx` draws its rows in the same way.
 
 import type { JSX, RefObject } from "preact";
 import { useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
@@ -36,21 +36,22 @@ type Props = {
   /** The folder in the address, or the file that is open above the tree. */
   folder: string | undefined;
   file: string | undefined;
+  /** It takes the place of the columns, so what is open comes into view. */
+  isInstead: boolean;
   isActive: boolean;
   onFolder: (folder: string) => void;
   onFile: (file: string) => void;
 };
 
-export function FileTree({ project, root, scroller, folder, file, isActive, onFolder, onFile }: Props) {
-  const [paths, setPaths] = useKeptState<string[]>(`folders ${project}`, () => [], true);
-  const open = useMemo(() => new Set(paths), [paths]);
-  const rows = useMemo(() => rowsOf(root, open), [root, open]);
-  const all = useRef<HTMLDivElement>(null);
+/** What of these rows has elements while `scroller` shows only some. `all` is around the rows. */
+export function useNearRows(
+  scroller: RefObject<HTMLElement | null>,
+  all: RefObject<HTMLElement | null>,
+  rows: Row[],
+  /** This one has an element in any case. */
+  stopAt: number,
+): { height: number; near: { row: Row; at: number }[] } {
   const [drawn, setDrawn] = useState({ height: LOWEST, first: 0, last: 2 * AHEAD });
-  /** The one that the tab key stops at. */
-  const [stop, setStop] = useState<{ key: string; getsFocus: boolean }>({ key: "", getsFocus: false });
-  const stopAt = Math.max(0, rows.findIndex(({ key }) => key === stop.key));
-
   useLayoutEffect(() => {
     const element = scroller.current!;
     const look = () => {
@@ -70,16 +71,26 @@ export function FileTree({ project, root, scroller, folder, file, isActive, onFo
       element.removeEventListener("scroll", look);
     };
   }, []);
+  const { height, first, last } = drawn;
+  const near = rows.slice(Math.max(0, first), Math.max(0, last)).map((row, index) => ({ row, at: Math.max(0, first) + index }));
+  // The one with the focus must not disappear while the user scrolls.
+  if (rows[stopAt] && !near.some(({ at }) => at === stopAt)) near.push({ row: rows[stopAt], at: stopAt });
+  return { height, near };
+}
+
+export function FileTree({ project, root, scroller, folder, file, isInstead, isActive, onFolder, onFile }: Props) {
+  const [paths, setPaths] = useKeptState<string[]>(`folders ${project}`, () => [], true);
+  const open = useMemo(() => new Set(paths), [paths]);
+  const rows = useMemo(() => rowsOf(root, open), [root, open]);
+  const all = useRef<HTMLDivElement>(null);
+  /** The one that the tab key stops at. */
+  const [stop, setStop] = useState<{ key: string; getsFocus: boolean }>({ key: "", getsFocus: false });
+  const stopAt = Math.max(0, rows.findIndex(({ key }) => key === stop.key));
+
+  const { height, near } = useNearRows(scroller, all, rows, stopAt);
 
   /** What comes into view as soon as its folder is open. */
-  const goal = useRef<string>(undefined);
-  // An address can name something in folders that are closed. What the user opens is open already.
-  useLayoutEffect(() => {
-    const next = unfold(root, open, file === undefined ? folder ?? "" : parentOf(file));
-    if (!next) return;
-    goal.current = file ?? folder;
-    setPaths([...next]);
-  }, [root, folder, file]);
+  const goal = useRef(isInstead ? file ?? folder : undefined);
   useLayoutEffect(() => {
     const path = goal.current;
     if (path === undefined) return;
@@ -88,8 +99,16 @@ export function FileTree({ project, root, scroller, folder, file, isActive, onFo
     const index = rows.findIndex((row) => row.path === path || row.path.startsWith(`${path}/`));
     if (index < 0) return;
     setStop({ key: rows[index]!.key, getsFocus: false });
-    scroller.current!.scrollTop = index * drawn.height - scroller.current!.clientHeight / 4;
+    scroller.current!.scrollTop = index * height - scroller.current!.clientHeight / 4;
   }, [rows]);
+  // An address can name something in folders that are closed. What the user opens is open already.
+  // This comes last, so that the goal waits for the new rows.
+  useLayoutEffect(() => {
+    const next = unfold(root, open, file === undefined ? folder ?? "" : parentOf(file));
+    if (!next) return;
+    goal.current = file ?? folder;
+    setPaths([...next]);
+  }, [root, folder, file]);
 
   // Back from a file, the keyboard and screen readers go on at its row.
   const lastFile = useRef(file);
@@ -152,10 +171,6 @@ export function FileTree({ project, root, scroller, folder, file, isActive, onFo
     event.preventDefault();
   };
 
-  const { height, first, last } = drawn;
-  const near = rows.slice(Math.max(0, first), Math.max(0, last)).map((row, index) => ({ row, at: Math.max(0, first) + index }));
-  // The one with the focus must not disappear while the user scrolls.
-  if (rows[stopAt] && !near.some(({ at }) => at === stopAt)) near.push({ row: rows[stopAt], at: stopAt });
   return (
     <div
       ref={all}
@@ -170,16 +185,25 @@ export function FileTree({ project, root, scroller, folder, file, isActive, onFo
       }}
     >
       {near.map(({ row, at }) => (
-        <TreeRow key={row.key} {...{ row, at, height }} isStop={at === stopAt} onPress={() => press(row)} />
+        <FileRow key={row.key} {...{ row, at, height }} isStop={at === stopAt} onPress={() => press(row)} />
       ))}
     </div>
   );
 }
 
-type RowProps = { row: Row; at: number; height: number; isStop: boolean; onPress: () => void };
+type RowProps = {
+  row: Row;
+  at: number;
+  height: number;
+  isStop: boolean;
+  /** In a column, whether it is open. */
+  isSelected?: boolean;
+  onPress: () => void;
+};
 
-function TreeRow({ row, at, height, isStop, onPress }: RowProps) {
-  const { name, level, position, count, kind, isOpen } = row;
+export function FileRow({ row, at, height, isStop, isSelected, onPress }: RowProps) {
+  const { name, level, position, count, kind } = row;
+  const isInColumn = isSelected !== undefined;
   const isFolder = kind === "folder";
   const KindIcon = ICONS[kind];
   const above = level - 1;
@@ -192,16 +216,18 @@ function TreeRow({ row, at, height, isStop, onPress }: RowProps) {
       aria-level={level}
       aria-posinset={position}
       aria-setsize={count}
-      aria-expanded={isFolder ? isOpen : undefined}
+      aria-expanded={isFolder ? isSelected ?? row.isOpen : undefined}
+      aria-selected={isSelected}
       data-at={at}
       style={{ top: `${at * height}px`, height: `${height}px` }}
       onClick={onPress}
     >
       {above > 0 && <span class={styles.near} style={{ "--levels": Math.min(above, NEAR) }} />}
       {above > NEAR && <span class={styles.far} style={{ "--levels": above - NEAR }} />}
-      <span class={styles.sign}>{isFolder ? "›" : ""}</span>
+      {!isInColumn && <span class={styles.sign}>{isFolder ? "›" : ""}</span>}
       <KindIcon />
       <ShortName name={name} />
+      {isInColumn && isFolder && <span class={styles.next}>›</span>}
     </div>
   );
 }

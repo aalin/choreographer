@@ -77,6 +77,8 @@ function isFree(from: Element, all: Element): boolean {
   if (field && field === document.activeElement) return false;
   if (getSelection()?.isCollapsed === false) return false;
   for (let one: Element | null = from; one && one !== all; one = one.parentElement) {
+    // The columns of the files: a finger never scrolls them sideways.
+    if (one.hasAttribute("data-yields")) continue;
     if (one.scrollWidth > one.clientWidth && /auto|scroll/.test(getComputedStyle(one).overflowX)) return false;
   }
   return true;

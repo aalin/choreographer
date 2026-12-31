@@ -3,7 +3,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-const { parentOf, rowsOf, toggle, treeOf, unfold } = await import("../src/tree.ts");
+const { columnsOf, parentOf, rowsIn, rowsOf, toggle, treeOf, unfold } = await import("../src/tree.ts");
 
 const treeFrom = (...paths) => treeOf(paths.map((path) => ({ path })));
 const shown = (tree, open = []) =>
@@ -52,4 +52,31 @@ test("names can contain anything", () => {
   // Two that became the same text.
   const keys = rowsOf(treeFrom("\ufffd", "\ufffd"), new Set()).map(({ key }) => key);
   assert.equal(new Set(keys).size, 2);
+});
+
+const columns = (tree, folder, file) =>
+  columnsOf(tree, folder, file).map(({ folder, name, selected }) => [folder.path, name, selected]);
+
+test("there is a column for each folder down to the open one", () => {
+  const tree = treeFrom("a/b/c/x", "a/b/y", "a/z", "top");
+  assert.deepEqual(columns(tree), [["", "", undefined]]);
+  assert.deepEqual(columns(tree, "a/b"), [["", "", "a"], ["a", "a", "a/b"], ["a/b", "b", undefined]]);
+  assert.deepEqual(rowsIn(columnsOf(tree, "a")[1].folder).map(({ name, level }) => `${level} ${name}`), ["1 b", "1 z"]);
+  // An open file is marked in the column of its folder.
+  assert.deepEqual(columns(tree, undefined, "a/z"), [["", "", "a"], ["a", "a", "a/z"]]);
+  assert.deepEqual(columns(tree, undefined, "top"), [["", "", "top"]]);
+  // What is gone leaves the folders around it.
+  assert.deepEqual(columns(tree, "a/none/c"), [["", "", "a"], ["a", "a", undefined]]);
+  assert.deepEqual(columns(tree, "ab"), [["", "", undefined]]);
+});
+
+test("folders in one row share a column, and both views open the same place", () => {
+  const tree = treeFrom("src/main/java/A.java", "top");
+  const all = [["", "", "src/main/java"], ["src/main/java", "src/main/java", undefined]];
+  for (const folder of ["src", "src/main", "src/main/java"]) {
+    assert.deepEqual(columns(tree, folder), all);
+    // The tree opens the folder of the last column.
+    assert.ok(unfold(tree, new Set(), folder).has("src/main/java"));
+  }
+  assert.deepEqual(columns(tree, "src/none"), all);
 });
