@@ -40,17 +40,11 @@
   font: 0.8125rem/1.5 ui-monospace, Menlo, monospace;
 }
 
-/* Less than the other two, which it leaves the room. */
-.reject {
+/* Less than the other two, which it leaves the room. `button.reject` beats `keys.bad` whatever the order of the styles. */
+button.reject {
   max-width: 5rem;
-  min-height: 52px;
-  color: var(--bad-text);
-  font: 700 1rem/1.1 var(--din);
-  text-align: center;
-}
-
-.reject:disabled {
-  color: var(--quiet);
+  padding: 0.25rem 0.6rem;
+  font-size: 1rem;
 }
 
 /* Not below the button that has opened the box, so that a second tap sends nothing. */

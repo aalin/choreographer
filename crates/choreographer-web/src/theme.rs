@@ -211,6 +211,13 @@ fn colors_with(palette: &Palette, orange: u32) -> Colors {
         ),
         false => (good, sign),
     };
+    let (stop, on_stop) = match palette.is_light {
+        true => (
+            move_until(palette.red, BLACK, |stop| contrast(sheet, stop) >= AIM),
+            sheet,
+        ),
+        false => (bad, sign),
+    };
 
     // A background with a color. It keeps about the brightness of the sheet, because all texts have
     // to be readable on it. The TUI does the same.
@@ -272,6 +279,8 @@ fn colors_with(palette: &Palette, orange: u32) -> Colors {
         ("go", go),
         ("on-go", on_go),
         ("bad", bad),
+        ("stop", stop),
+        ("on-stop", on_stop),
         ("rest", rest),
         ("sign", sign),
         ("you-text", on(orange, &everywhere)),
@@ -412,6 +421,7 @@ mod tests {
         readable("on-you", &[color("you"), number("you"), number("good")]);
         readable("on-good", &[color("good")]);
         readable("on-go", &[color("go")]);
+        readable("on-stop", &[color("stop")]);
         readable("label-text", &[color("label")]);
         let plate = color("plate");
         let plates = [plate, mix(plate, color("plate-accent"), CODE)];

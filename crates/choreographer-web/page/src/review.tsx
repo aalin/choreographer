@@ -378,7 +378,7 @@ export function ReviewSheet(props: Props) {
           <>
             <button
               key="reject"
-              class={styles.reject}
+              class={`${keys.bad} ${styles.reject}`}
               type="button"
               disabled={!canSend || isNewer}
               onClick={() => setStep("reject")}

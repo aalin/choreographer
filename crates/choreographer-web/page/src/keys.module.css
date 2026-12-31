@@ -1,4 +1,4 @@
-/* The buttons of all pages: `key`, `go` for the one that goes on, and `bad` for what cannot be undone. */
+/* The buttons of all pages: `key`, `go` for the one that goes on, and `bad` (red) for what cannot be undone. */
 
 .key,
 .go,
@@ -23,7 +23,8 @@
 }
 
 .bad {
-  color: var(--bad-text);
+  color: var(--on-stop);
+  background: var(--stop);
 }
 
 /* Not paler, because its text has to stay readable. */
