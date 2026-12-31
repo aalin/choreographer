@@ -5526,7 +5526,7 @@ function PlanSheet(props) {
     hasChanged && fits ? /* @__PURE__ */ a3("button", { class: key, type: "button", onClick: readAgain, children: "Read it again" }, "again") : /* @__PURE__ */ a3(
       "button",
       {
-        class: key,
+        class: bad2,
         type: "button",
         disabled: !canSend,
         onClick: () => setRejecting(true),
@@ -7456,7 +7456,7 @@ ${one.text}`),
           /* @__PURE__ */ a3(
             "button",
             {
-              class: reject,
+              class: `${bad2} ${reject}`,
               type: "button",
               disabled: !canSend || isNewer,
               onClick: () => setStep("reject"),

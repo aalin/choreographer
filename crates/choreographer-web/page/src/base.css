@@ -48,6 +48,9 @@
   --go: light-dark(#2f7d3b, #86d08a);
   --on-go: light-dark(#ffffff, #0d2b12);
   --bad: #ff8f9f;
+  /* The button that cannot be undone, such as Reject. */
+  --stop: light-dark(#ab1230, #ff8f9f);
+  --on-stop: light-dark(#ffffff, #1b1c3a);
   --rest: #c3cae6;
   --sign: #1b1c3a;
   /* The same states as texts. */

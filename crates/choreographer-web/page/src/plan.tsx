@@ -123,7 +123,7 @@ export function PlanSheet(props: Props) {
       ) : (
         <button
           key="reject"
-          class={keys.key}
+          class={keys.bad}
           type="button"
           disabled={!canSend}
           onClick={() => setRejecting(true)}
