@@ -98,6 +98,16 @@ const FILES: &[(&str, &str, &[u8])] = &[
         include_bytes!("../page/manifest.webmanifest"),
     ),
     (
+        "/favicon-16.png",
+        PNG,
+        include_bytes!("../page/icons/favicon-16.png"),
+    ),
+    (
+        "/favicon-32.png",
+        PNG,
+        include_bytes!("../page/icons/favicon-32.png"),
+    ),
+    (
         "/icon-192.png",
         PNG,
         include_bytes!("../page/icons/icon-192.png"),
