@@ -499,6 +499,17 @@ impl Shared {
                     assert_eq!(request["idea"], 6);
                     Reply::Done
                 }
+                "answer_idea" => {
+                    assert_eq!(
+                        (&request["idea"], &request["question"]),
+                        (&json!(6), &json!(3))
+                    );
+                    Reply::Done
+                }
+                "plan_idea" => {
+                    assert_eq!(request["draft"][0]["title"], "Second");
+                    Reply::Done
+                }
                 "list_settled" => {
                     let decision = |id: i64| {
                         json!({
@@ -1134,6 +1145,58 @@ fn an_idea_reaches_only_the_pages_that_show_it() {
         daemon.end(),
         expected.map(|name| format!("{name} /code/shop"))
     );
+}
+
+#[test]
+fn only_what_was_shown_of_an_idea_is_answered_and_planned() {
+    let server = start();
+    let daemon = Daemon::start(&server, ProjectState::Active);
+    server.ask("open_project", 3);
+    let mut project = server.watch();
+    project.wait_for(|message| matches!(message, ToPage::Ideas { .. }));
+    let mut page = server.watch_with(r#"{"project":3,"idea":6}"#);
+    page.wait_for(|message| matches!(message, ToPage::Conversation { .. }));
+    let publish = |event: Value| {
+        let event = serde_json::from_value(event).unwrap();
+        daemon.shared.publish(event).unwrap();
+    };
+
+    let question = json!({ "id": 3, "parts": [{ "question": "Who?" }] });
+    publish(json!({ "event": "idea_questions_changed", "idea": 6, "questions": [question] }));
+    page.wait_for(
+        |message| matches!(message, ToPage::IdeaQuestions { questions } if questions.len() == 1),
+    );
+    let answer = |idea: i64, question: i64| {
+        server.ask_with(&json!({
+            "type": "answer_idea", "project": 3, "idea": idea, "question": question,
+            "answers": [{ "question": 1, "own": "All" }],
+        }))
+    };
+    assert!(matches!(answer(7, 3), ToPage::Failed { .. }));
+    assert!(matches!(answer(6, 5), ToPage::Failed { .. }));
+    assert_eq!(answer(6, 3), ToPage::Done {});
+
+    let mut drafts = |title: &str| {
+        let task = json!({ "edit": "add_task", "key": "a", "title": title, "description": "" });
+        let draft = json!({ "edits": [task] });
+        publish(json!({ "event": "idea_draft_changed", "idea": 6, "draft": draft }));
+        let is_draft = |message: &ToPage| matches!(message, ToPage::IdeaDraft { .. });
+        match page.until(is_draft).pop() {
+            Some(ToPage::IdeaDraft { draft, .. }) => draft.unwrap().mark,
+            other => panic!("{other:?}"),
+        }
+    };
+    let (first, second) = (drafts("First"), drafts("Second"));
+    let plan = |draft: &str| {
+        server.ask_with(&json!({ "type": "plan_idea", "project": 3, "idea": 6, "draft": draft }))
+    };
+    assert!(matches!(plan(&first), ToPage::Failed { .. }));
+    assert_eq!(plan(&second), ToPage::Done {});
+
+    let commands = daemon.end();
+    let sent = commands.iter().filter(|name| !name.starts_with("read"));
+    let expected = ["open", "answer_idea", "plan_idea"];
+    assert!(sent.eq(&expected.map(|name| format!("{name} /code/shop"))));
 }
 
 /// The body of an answer.

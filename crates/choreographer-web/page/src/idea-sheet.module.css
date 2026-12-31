@@ -1,0 +1,134 @@
+/* The row below the title of an idea: how much there is of each part, one tap away. */
+.parts {
+  display: grid;
+  grid-auto-columns: minmax(0, auto);
+  grid-auto-flow: column;
+  justify-content: start;
+  gap: 0.5rem;
+}
+
+.link {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  min-height: 44px;
+  padding: 0 0.9rem;
+  border-radius: 14px;
+  color: var(--accent);
+  background: var(--raised);
+  font: 700 1.0625rem/1.1 var(--din);
+}
+
+.asks {
+  color: var(--on-you);
+  background: var(--you);
+}
+
+.question + .question {
+  margin-top: 1.25rem;
+}
+
+.answer {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 48px;
+  margin-top: 0.75rem;
+  border-radius: 14px;
+  color: var(--on-you);
+  background: var(--you);
+  font: 700 1.0625rem/1.1 var(--din);
+}
+
+.decision {
+  position: relative;
+  margin-bottom: 0.75rem;
+  padding-left: 1.6rem;
+}
+
+.tick {
+  position: absolute;
+  left: 0;
+  font-weight: 700;
+}
+
+.small {
+  margin-top: 0.15rem;
+  color: var(--quiet);
+  font-size: 0.9375rem;
+}
+
+.misfit {
+  margin-bottom: 1rem;
+  font-weight: 600;
+}
+
+/* The number is beside the whole task, as in the plan of the TUI. */
+.part {
+  position: relative;
+  margin-bottom: 1.25rem;
+}
+
+.task {
+  padding-left: 2rem;
+}
+
+.number {
+  position: absolute;
+  left: 0;
+  min-width: 1.4rem;
+  color: var(--quiet);
+  font: 700 1.125rem/1.35 var(--din);
+}
+
+.part h3 {
+  overflow-wrap: anywhere;
+  font-size: 1.0625rem;
+}
+
+.text {
+  margin-top: 0.4rem;
+}
+
+.mark {
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.changed {
+  color: var(--working-text);
+}
+
+.gone {
+  color: var(--quiet);
+}
+
+/* Room for a finger, also between two lines. */
+.reference {
+  display: inline-block;
+  padding: 0.6rem 0.35rem;
+  margin: -0.35rem -0.35rem;
+  color: var(--accent);
+  font-weight: 700;
+}
+
+.planned {
+  display: flex;
+  gap: 0.6rem;
+  align-items: center;
+  min-height: 48px;
+  margin-bottom: 0.5rem;
+  padding: 0.5rem 0.9rem;
+  border-radius: 14px;
+  background: var(--raised);
+  overflow-wrap: anywhere;
+}
+
+.planned > b {
+  color: var(--accent);
+}
+
+.close {
+  width: 100%;
+  margin-top: 1.5rem;
+}

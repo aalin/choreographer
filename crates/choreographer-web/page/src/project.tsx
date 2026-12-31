@@ -11,6 +11,7 @@ import { FilesPage } from "./files";
 import { FreshSheet } from "./fresh";
 import { GraphPage } from "./graph";
 import { waitingIdeas } from "./answers";
+import { IdeaSheet } from "./idea-sheet";
 import { IdeasPage, useSeenIdeas } from "./ideas";
 import { useKeptScroll } from "./kept";
 import { LimitsButton, UsageSheet } from "./limits";
@@ -26,6 +27,7 @@ import { QuestionSheet } from "./question";
 import { useFileList } from "./reading-files";
 import { ReviewSheet } from "./review";
 import { addressOf, type FilesPlace, filesPlaceOf, type IdeaPlace, reviewAbove, type Route, type ViewName } from "./route";
+import { useSeenDraft } from "./seen-draft";
 import { AllDecisions, DecisionsSheet, NewDecisions } from "./settled";
 import { TasksShape } from "./shapes";
 import { type Frame, useSheet } from "./sheet";
@@ -92,6 +94,7 @@ export function ProjectPage(props: Props) {
   const isIdea = isShown && isOpen && !!isIdeas && isCurrent && !!ideas?.some((one) => one.id === idea);
   const openIdea = typeof idea === "number" ? idea : undefined;
   const talk = useIdeaTalk(id, openIdea, isIdea);
+  const [seenDraft, compareFromNow] = useSeenDraft(id, openIdea, talk.drafted);
   const seenIdeas = useSeenIdeas(id, ideas, isIdea ? openIdea : undefined);
   const ideaCount = ideas && waitingIdeas(ideas, seenIdeas);
   useEffect(
@@ -199,6 +202,7 @@ export function ProjectPage(props: Props) {
           <IdeasPage
             {...{ id, idea, heard, talk, view }}
             seen={seenIdeas}
+            onTell={compareFromNow}
             isActive={isOpen && !!isIdeas}
             isCovered={!!sheet || !!above}
             status={now}
@@ -239,7 +243,29 @@ export function ProjectPage(props: Props) {
         />
       )}
       {project && sheet?.fresh && <FreshSheet key="fresh" {...{ frame, project, isCurrent, decide, conversation }} />}
-      {project && sheet?.question && (
+      {project && typeof sheet?.idea === "number" && sheet.part && (
+        <IdeaSheet
+          key={addressOf(sheet)}
+          {...{ frame, project, isCurrent, decide, talk }}
+          place={{ project: id, isIdeas: true, idea: sheet.idea, view }}
+          part={sheet.part}
+          idea={ideas?.find((one) => one.id === sheet.idea)}
+          seen={seenDraft}
+          onTold={compareFromNow}
+        />
+      )}
+      {project && typeof sheet?.idea === "number" && sheet.question && (
+        <QuestionSheet
+          key={addressOf(sheet)}
+          {...{ frame, project, decide }}
+          isCurrent={isCurrent && !!talk.questions}
+          place={sheet.question}
+          questions={talk.questions}
+          idea={sheet.idea}
+          onAnswer={compareFromNow}
+        />
+      )}
+      {project && sheet?.question && sheet.idea === undefined && (
         <QuestionSheet
           key={addressOf(sheet)}
           {...{ frame, project, isCurrent, decide }}
@@ -268,7 +294,7 @@ export function ProjectPage(props: Props) {
         // The same for all tasks, because one leads to another.
         <TaskSheet
           key="task"
-          {...{ frame, project, view, isCurrent, cards }}
+          {...{ frame, project, place, view, isCurrent, cards }}
           task={sheet.task}
           sections={heard.sections}
           overview={overview}

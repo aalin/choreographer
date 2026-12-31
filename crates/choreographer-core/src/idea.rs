@@ -9,6 +9,8 @@ use serde::{Deserialize, Serialize};
 
 /// Characters of a title that is made from the first message.
 const MAX_TITLE: usize = 80;
+/// What the user says to the agent to end the discussion. Its instructions explain what follows.
+pub const DECIDE_REST: &str = "Decide the rest.";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
 #[cfg_attr(feature = "typescript", derive(ts_rs::TS))]

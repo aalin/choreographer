@@ -10,6 +10,7 @@ use crate::app::draft::{ACCEPT, Change};
 use crate::app::ideas::Idea;
 use crate::mouse::Target;
 use crate::theme::{self, Color};
+use choreographer_core::draft::{milestone_title, number_of};
 use choreographer_core::graph::{Edit, Reference};
 use ratatui::Frame;
 use ratatui::layout::{Constraint, Layout, Rect};
@@ -148,16 +149,7 @@ fn with_change(
 }
 
 fn milestone_name(app: &App, edits: &[Edit], milestone: &Reference) -> String {
-    let title = match milestone {
-        Reference::Id(id) => {
-            let mut all = app.plan.graph.milestones.iter();
-            all.find(|one| one.id.0 == *id).map(|one| &one.title)
-        }
-        Reference::Key(name) => edits.iter().find_map(|edit| match edit {
-            Edit::AddMilestone { key, title, .. } if key == name => Some(title),
-            _ => None,
-        }),
-    };
+    let title = milestone_title(edits, &app.plan.graph, milestone);
     title.map_or("a milestone that does not exist".into(), |title| {
         format!("milestone {title}")
     })
@@ -165,15 +157,10 @@ fn milestone_name(app: &App, edits: &[Edit], milestone: &Reference) -> String {
 
 /// Such as "1, 2 and #12".
 fn task_names(edits: &[Edit], depends_on: &[Reference]) -> String {
-    let keys = edits.iter().filter_map(|edit| match edit {
-        Edit::AddTask { key, .. } => Some(key),
-        _ => None,
-    });
-    let keys: Vec<_> = keys.collect();
     let names = depends_on.iter().map(|on| match on {
         Reference::Id(id) => format!("#{id}"),
-        Reference::Key(name) => match keys.iter().position(|key| *key == name) {
-            Some(index) => (index + 1).to_string(),
+        Reference::Key(name) => match number_of(edits, name) {
+            Some(number) => number.to_string(),
             None => "a task that does not exist".into(),
         },
     });

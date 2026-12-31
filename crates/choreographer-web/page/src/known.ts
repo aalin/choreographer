@@ -5,6 +5,7 @@
 import { isPaired } from "./api";
 import { SIGNS } from "./icons";
 import { STATES } from "./status";
+import type { SeenDraft } from "./drafted";
 import type { IdeaId, Overview, Project, ProjectId, Section, Theme } from "./types";
 
 const PREFIX = "known ";
@@ -14,6 +15,7 @@ const keyOf = (project: ProjectId) => `${PREFIX}project ${project}`;
 /** The global one. It has no prefix, so that a device that is not connected any more keeps it. */
 const THEME = "theme";
 const answersKeyOf = (project: ProjectId) => `${PREFIX}answers ${project}`;
+const draftsKeyOf = (project: ProjectId) => `${PREFIX}drafts ${project}`;
 const themeKeyOf = (project: ProjectId) => `${PREFIX}theme ${project}`;
 /** Much can change at once, and writing takes time. */
 const PAUSE = 1_000;
@@ -109,6 +111,23 @@ export function keepSeen(project: ProjectId, seen: SeenIdeas) {
   }
 }
 
+const SEEN_DRAFT = { parts: [{ key: "", mark: "", title: "" }], planned: 0 };
+
+/** The draft of an idea when the user last wrote or answered on this device. */
+export function knownDraft(project: ProjectId, idea: IdeaId): SeenDraft | undefined {
+  const seen = read(draftsKeyOf(project))[idea];
+  return isLike(seen, SEEN_DRAFT) ? (seen as SeenDraft) : undefined;
+}
+
+export function keepSeenDraft(project: ProjectId, idea: IdeaId, seen: SeenDraft) {
+  const key = draftsKeyOf(project);
+  try {
+    localStorage.setItem(key, JSON.stringify({ ...read(key), [idea]: seen }));
+  } catch {
+    // The storage is full. Then it is only for now.
+  }
+}
+
 /** How this device shows the files. It has no prefix, as with the theme. */
 const FILES_VIEW = "files view";
 export type FilesView = "tree" | "columns";
@@ -182,7 +201,7 @@ export function keep(project: ProjectId | null, { projects, project: one, overvi
   if (project === null) {
     if (!projects) return;
     waiting.set(LIST, { projects });
-    const keys = new Set([LIST, ...projects.flatMap(({ id }) => [keyOf(id), themeKeyOf(id), answersKeyOf(id)])]);
+    const keys = new Set([LIST, ...projects.flatMap(({ id }) => [keyOf(id), themeKeyOf(id), answersKeyOf(id), draftsKeyOf(id)])]);
     if (projects.some(({ id }) => id === lastOpened())) keys.add(LAST);
     forget((key) => !keys.has(key));
   } else {

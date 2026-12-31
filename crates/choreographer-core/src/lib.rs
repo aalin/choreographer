@@ -8,6 +8,7 @@ pub mod board;
 pub mod comments;
 pub mod diff;
 pub mod doing;
+pub mod draft;
 pub mod drawn;
 pub mod events;
 pub mod files;

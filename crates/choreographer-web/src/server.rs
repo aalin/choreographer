@@ -21,10 +21,11 @@ use choreographer_core::activity::Entry;
 use choreographer_core::assignment::{AssignmentId, Since};
 use choreographer_core::files::FileRead;
 use choreographer_core::graph::ProposalId;
-use choreographer_core::idea::IdeaId;
+use choreographer_core::idea::{DECIDE_REST, IdeaId};
 use choreographer_core::image::NewImage;
 use choreographer_core::project::ProjectId;
 use choreographer_core::protocol::{Command, Reply};
+use choreographer_core::question::QuestionId;
 use choreographer_core::seen::{SeenImage, SeenIn};
 use choreographer_core::settled::{SettledId, SettledRead};
 use jiff::Timestamp;
@@ -733,6 +734,78 @@ impl Site {
                 self.send_with_images(&mut client, project, tokens, tell)?;
                 Ok(ToPage::Done {})
             }
+            FromPage::AnswerIdea {
+                project,
+                idea,
+                question,
+                ref answers,
+            } => {
+                self.check_idea_question(project, idea, question)?;
+                let path = daemon::project(&mut client, project)?.path;
+                let command = Command::AnswerIdea {
+                    path,
+                    idea,
+                    question,
+                    answers: answers.clone(),
+                };
+                daemon::request(&mut client, command)?;
+                Ok(ToPage::Done {})
+            }
+            FromPage::DismissIdeaQuestion {
+                project,
+                idea,
+                question,
+            } => {
+                self.check_idea_question(project, idea, question)?;
+                let path = daemon::project(&mut client, project)?.path;
+                let command = Command::DismissIdeaQuestion {
+                    path,
+                    idea,
+                    question,
+                };
+                daemon::request(&mut client, command)?;
+                Ok(ToPage::Done {})
+            }
+            FromPage::DecideRest { project, idea } => {
+                self.check_idea(project, idea)?;
+                let path = daemon::project(&mut client, project)?.path;
+                let command = Command::TellIdea {
+                    path,
+                    idea,
+                    text: DECIDE_REST.into(),
+                    images: Vec::new(),
+                };
+                daemon::request(&mut client, command)?;
+                Ok(ToPage::Done {})
+            }
+            FromPage::PlanIdea {
+                project,
+                idea,
+                draft: ref mark,
+            } => {
+                let open = self.check_idea(project, idea)?;
+                // Only what the user has seen.
+                let draft = open.talks.draft(idea, mark).ok_or_else(|| ToPage::Failed {
+                    message:
+                        "The draft has changed. Read it again before you put it into the plan."
+                            .into(),
+                })?;
+                let path = daemon::project(&mut client, project)?.path;
+                daemon::request(&mut client, Command::PlanIdea { path, idea, draft })?;
+                Ok(ToPage::Done {})
+            }
+            FromPage::CloseIdea { project, idea } => {
+                self.check_idea(project, idea)?;
+                let path = daemon::project(&mut client, project)?.path;
+                daemon::request(&mut client, Command::CloseIdea { path, idea })?;
+                Ok(ToPage::Done {})
+            }
+            FromPage::ReopenIdea { project, idea } => {
+                self.check_idea(project, idea)?;
+                let path = daemon::project(&mut client, project)?.path;
+                daemon::request(&mut client, Command::ReopenIdea { path, idea })?;
+                Ok(ToPage::Done {})
+            }
         }
     }
 
@@ -755,14 +828,28 @@ impl Site {
         told
     }
 
-    fn check_idea(&self, project: ProjectId, idea: IdeaId) -> Result<(), ToPage> {
+    /// Returns the project of the idea.
+    fn check_idea(&self, project: ProjectId, idea: IdeaId) -> Result<Arc<OpenProject>, ToPage> {
         let open = self.open.get(project);
-        if open.is_some_and(|open| open.has_idea(idea)) {
-            return Ok(());
+        open.filter(|open| open.has_idea(idea))
+            .ok_or_else(|| ToPage::Failed {
+                message: "This idea is not in the open project.".into(),
+            })
+    }
+
+    fn check_idea_question(
+        &self,
+        project: ProjectId,
+        idea: IdeaId,
+        question: QuestionId,
+    ) -> Result<(), ToPage> {
+        let open = self.check_idea(project, idea)?;
+        match open.talks.has_question(idea, question) {
+            true => Ok(()),
+            false => Err(ToPage::Failed {
+                message: "This question does not wait for an answer any more.".into(),
+            }),
         }
-        Err(ToPage::Failed {
-            message: "This idea is not in the open project.".into(),
-        })
     }
 
     /// Where an open project is.

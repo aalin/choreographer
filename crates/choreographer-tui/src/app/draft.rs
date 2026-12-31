@@ -3,9 +3,9 @@
 
 use super::ideas::{Idea, Ideas};
 use super::{Action, App, Confirm};
-use choreographer_core::graph::{Author, Edit, Graph, MilestoneId, Numbers, Progress, TaskId};
-use choreographer_core::idea::{IdeaId, IdeaState, check_draft};
-use choreographer_core::image::{Image, ImageId};
+use choreographer_core::draft::{is_same, misfit, name, title};
+use choreographer_core::graph::{Edit, TaskId};
+use choreographer_core::idea::{IdeaId, IdeaState};
 use choreographer_core::protocol::{Command, Plan};
 use ratatui::crossterm::event::KeyCode;
 
@@ -83,93 +83,6 @@ impl Drafted {
         let own = tasks.filter(|task| task.idea == Some(idea));
         self.planned = own.map(|task| task.id).collect();
     }
-}
-
-/// What identifies a milestone or task. Both can have the same key.
-fn name(edit: &Edit) -> Option<(bool, &str)> {
-    match edit {
-        Edit::AddMilestone { key, .. } => Some((true, key)),
-        Edit::AddTask { key, .. } => Some((false, key)),
-        _ => None,
-    }
-}
-
-fn title(edit: &Edit) -> Option<&str> {
-    match edit {
-        Edit::AddMilestone { title, .. } | Edit::AddTask { title, .. } => Some(title),
-        _ => None,
-    }
-}
-
-/// Whether the user would see no difference. The order of the dependencies means nothing.
-fn is_same(old: &Edit, new: &Edit) -> bool {
-    let sorted = |edit: &Edit| {
-        let mut edit = edit.clone();
-        if let Edit::AddTask { depends_on, .. } = &mut edit {
-            depends_on.sort_by_cached_key(|on| format!("{on:?}"));
-        }
-        edit
-    };
-    old == new || sorted(old) == sorted(new)
-}
-
-/// Numbers for a graph that nobody keeps.
-struct Unused(i64);
-
-impl Numbers for Unused {
-    fn task(&mut self) -> TaskId {
-        self.0 += 1;
-        TaskId(self.0)
-    }
-
-    fn milestone(&mut self) -> MilestoneId {
-        self.0 += 1;
-        MilestoneId(self.0)
-    }
-
-    fn image(&mut self, _: ImageId) -> Option<Image> {
-        None
-    }
-}
-
-/// Why the draft does not fit the plan, in words that the user knows from the view.
-fn misfit(edits: &[Edit], plan: &Plan) -> Option<String> {
-    if edits.is_empty() {
-        return None;
-    }
-    let graph = &plan.graph;
-    let progress = |id: TaskId| {
-        let state = plan.states.iter().find(|state| state.task == id);
-        state.map_or(Progress::Open, |state| state.progress)
-    };
-    let problem = check_draft(edits, graph).and_then(|()| {
-        let mut numbers = Unused(highest(graph));
-        let result = graph.apply(edits, Author::Planner, &progress, &mut numbers);
-        result.map(|_| ())
-    });
-    problem.err().map(|problem| readable(problem, edits))
-}
-
-fn highest(graph: &Graph) -> i64 {
-    let tasks = graph.tasks.iter().map(|task| task.id.0);
-    let milestones = graph.milestones.iter().map(|one| one.id.0);
-    tasks.chain(milestones).max().unwrap_or(0)
-}
-
-/// The agent knows the parts of a draft by their keys, and the user by their numbers in the draft.
-fn readable(problem: String, edits: &[Edit]) -> String {
-    let mut text = problem.replace("depends on task ", "depends on #");
-    let tasks = edits.iter().filter_map(|edit| match edit {
-        Edit::AddTask { key, .. } => Some(key),
-        _ => None,
-    });
-    for (number, key) in (1..).zip(tasks) {
-        text = text.replace(
-            &format!("task {key:?}"),
-            &format!("task {number} of the draft"),
-        );
-    }
-    text
 }
 
 impl Idea {

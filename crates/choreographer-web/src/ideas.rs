@@ -4,16 +4,22 @@
 
 use crate::chat::{self, Chat, cut};
 use crate::daemon;
-use crate::messages::{IdeaStatus, ListedIdea, ToPage, WorkingIdea};
+use crate::drafted;
+use crate::markdown;
+use crate::messages::{IdeaDecision, IdeaStatus, ListedIdea, ToPage, WorkingIdea};
+use crate::overview::idea_question;
+use crate::settled;
 use choreographer_client::Sender;
+use choreographer_core::assignment::Question;
 use choreographer_core::doing::short;
-use choreographer_core::idea::{self, Idea, IdeaId, IdeaState, IdeaSummary};
+use choreographer_core::graph::{Author, Edit};
+use choreographer_core::idea::{self, Decision, Idea, IdeaId, IdeaState, IdeaSummary};
 use choreographer_core::image::ImageId;
-use choreographer_core::protocol::{ChatMessage, Command, Event, Reply, Speaker};
+use choreographer_core::protocol::{ChatMessage, Command, Event, Plan, Reply, Speaker};
 use choreographer_core::question::QuestionId;
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
-use std::sync::{Condvar, Mutex};
+use std::sync::{Arc, Condvar, Mutex};
 use std::time::{Duration, Instant};
 
 /// What an agent does is one line in the list. Commands can be very long.
@@ -150,8 +156,9 @@ fn is_from_agent(message: &ChatMessage) -> bool {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct TalkNow {
     chat: Chat,
-    /// The questions that wait for the user.
-    open: Vec<QuestionId>,
+    questions: Arc<ToPage>,
+    decisions: Arc<ToPage>,
+    draft: Arc<ToPage>,
 }
 
 impl TalkNow {
@@ -159,16 +166,26 @@ impl TalkNow {
     pub fn new_since(&self, last: Option<&Self>) -> impl Iterator<Item = ToPage> {
         let had = last.map(|last| &last.chat);
         let chat = (had != Some(&self.chat)).then(|| self.chat.new_since(had));
-        let is_known = last.is_some_and(|last| last.open == self.open);
+        let changed = |part: fn(&Self) -> &Arc<ToPage>| {
+            let is_known = last.is_some_and(|last| part(last) == part(self));
+            (!is_known).then(|| (**part(self)).clone())
+        };
         // Before the messages, so that a question never looks as if it was over.
-        let open = (!is_known).then(|| ToPage::IdeaQuestions {
-            open: self.open.clone(),
-        });
-        open.into_iter().chain(chat)
+        [
+            changed(|now| &now.questions),
+            changed(|now| &now.decisions),
+            changed(|now| &now.draft),
+            chat,
+        ]
+        .into_iter()
+        .flatten()
     }
 
     fn differs_only_in_text(&self, other: &Self) -> bool {
-        self.open == other.open && self.chat.differs_only_in_text(&other.chat)
+        self.questions == other.questions
+            && self.decisions == other.decisions
+            && self.draft == other.draft
+            && self.chat.differs_only_in_text(&other.chat)
     }
 }
 
@@ -180,33 +197,138 @@ enum Talk {
 }
 
 struct Reading {
+    id: IdeaId,
+    is_open: bool,
     kept: chat::Kept,
+    questions: Vec<Question>,
+    decisions: Vec<Decision>,
+    /// The connected agents that have answered questions.
+    answered: BTreeMap<QuestionId, String>,
+    draft: Vec<Edit>,
     now: TalkNow,
 }
 
 impl Reading {
-    fn new(path: &Path, mut idea: Idea) -> Self {
+    fn new(path: &Path, plan: &Plan, mut idea: Idea) -> Self {
         let kept = chat::Kept::of_idea(path, &mut idea);
+        let nothing = Arc::new(ToPage::Done {});
         let now = TalkNow {
             chat: kept.now(),
-            open: idea.questions.iter().map(|one| one.id).collect(),
+            questions: nothing.clone(),
+            decisions: nothing.clone(),
+            draft: nothing,
         };
-        Self { kept, now }
+        let mut reading = Self {
+            id: idea.summary.id,
+            is_open: idea.summary.is_open(),
+            kept,
+            questions: idea.questions,
+            decisions: idea.decisions,
+            answered: BTreeMap::new(),
+            draft: idea.draft.edits,
+            now,
+        };
+        for message in &idea.messages {
+            reading.remember_answer(message);
+        }
+        reading.show_questions();
+        reading.show_decisions();
+        reading.show_draft(plan);
+        reading
+    }
+
+    /// Those that the user can answer.
+    fn open_questions(&self) -> &[Question] {
+        match self.is_open {
+            true => &self.questions,
+            false => &[],
+        }
+    }
+
+    /// What the user can put into the plan. Empty if there is nothing.
+    fn open_draft(&self) -> &[Edit] {
+        match self.is_open {
+            true => &self.draft,
+            false => &[],
+        }
+    }
+
+    fn show_questions(&mut self) {
+        let questions = self.open_questions().iter().map(idea_question).collect();
+        self.now.questions = Arc::new(ToPage::IdeaQuestions { questions });
+    }
+
+    fn show_decisions(&mut self) {
+        let decisions = self.decisions.iter().map(|decision| {
+            // What follows from the answer of a connected agent was not decided by the user.
+            let answer = decision.question.and_then(|id| self.answered.get(&id));
+            IdeaDecision {
+                text: markdown::parse(&decision.text),
+                who: match (answer, decision.by) {
+                    (Some(who), _) => who.clone(),
+                    (None, Author::User) => "you".into(),
+                    (None, Author::Planner | Author::Mcp) => "agent".into(),
+                },
+            }
+        });
+        let decisions = decisions.collect();
+        self.now.decisions = Arc::new(ToPage::IdeaDecisions { decisions });
+    }
+
+    fn show_draft(&mut self, plan: &Plan) {
+        self.now.draft = Arc::new(drafted::shown(self.id, self.open_draft(), plan));
+    }
+
+    /// Returns whether a connected agent has answered a question with it.
+    fn remember_answer(&mut self, message: &ChatMessage) -> bool {
+        let Some(question) = message.closes.filter(|_| message.speaker == Speaker::Mcp) else {
+            return false;
+        };
+        let who = settled::connected(message.settled_by.as_ref());
+        let who = who.unwrap_or("a connected agent".into());
+        self.answered.insert(question, who);
+        true
     }
 
     /// Returns whether a page may have to hear of it.
-    fn apply(&mut self, event: &Event) -> bool {
+    fn apply(&mut self, event: &Event, plan: &Plan) -> bool {
         match event {
-            Event::IdeaMessage { message, .. } => self.kept.hear(message),
+            Event::IdeaMessage { message, .. } => {
+                self.kept.hear(message);
+                if self.remember_answer(message) {
+                    self.show_decisions();
+                }
+            }
             Event::IdeaNow { now, .. } => self.kept.does(now),
             Event::IdeaText { from, text, .. } => {
                 if !self.kept.grows(*from, text) {
                     return false;
                 }
             }
-            Event::IdeaChanged { idea } => self.kept.works(idea.is_working),
+            Event::IdeaChanged { idea } => {
+                self.kept.works(idea.is_working);
+                if self.is_open != idea.is_open() {
+                    self.is_open = idea.is_open();
+                    self.show_questions();
+                    self.show_draft(plan);
+                }
+            }
             Event::IdeaQuestionsChanged { questions, .. } => {
-                self.now.open = questions.iter().map(|one| one.id).collect();
+                self.questions.clone_from(questions);
+                self.show_questions();
+            }
+            Event::IdeaDecisionsChanged { decisions, .. } => {
+                self.decisions.clone_from(decisions);
+                self.show_decisions();
+            }
+            Event::IdeaDraftChanged { draft, .. } => {
+                self.draft.clone_from(&draft.edits);
+                self.show_draft(plan);
+            }
+            Event::PlanChanged { .. } => {
+                let before = self.now.draft.clone();
+                self.show_draft(plan);
+                return self.now.draft != before;
             }
             _ => return false,
         }
@@ -227,6 +349,8 @@ struct State {
     /// To the daemon, on the connection that also brings the events: so the answer is in the right
     /// place between them. Nothing if the project is not open.
     daemon: Option<(Sender, PathBuf)>,
+    /// What the drafts have to fit.
+    plan: Plan,
     /// The numbers of the requests.
     asked: BTreeMap<u64, IdeaId>,
     all: BTreeMap<IdeaId, Talk>,
@@ -248,9 +372,10 @@ impl State {
 
 impl Talks {
     /// The project is open now.
-    pub fn begin(&self, sender: Sender, path: PathBuf) {
+    pub fn begin(&self, sender: Sender, path: PathBuf, plan: Plan) {
         *self.state.lock().unwrap() = State {
             daemon: Some((sender, path)),
+            plan,
             ..State::default()
         };
         self.changed.notify_all();
@@ -264,12 +389,17 @@ impl Talks {
     /// An answer on the connection with the events.
     pub fn answered(&self, request: u64, reply: Reply) {
         let mut state = self.state.lock().unwrap();
-        let State { daemon, asked, all } = &mut *state;
+        let State {
+            daemon,
+            plan,
+            asked,
+            all,
+        } = &mut *state;
         let (Some(id), Some((_, path))) = (asked.remove(&request), daemon) else {
             return;
         };
         let talk = match reply {
-            Reply::Idea(idea) => Talk::Read(Box::new(Reading::new(path, *idea))),
+            Reply::Idea(idea) => Talk::Read(Box::new(Reading::new(path, plan, *idea))),
             Reply::Error { message } => Talk::Failed(ToPage::Failed { message }),
             _ => Talk::Failed(daemon::unexpected()),
         };
@@ -279,16 +409,33 @@ impl Talks {
 
     pub fn apply(&self, event: &Event) {
         let id = match event {
+            Event::PlanChanged { plan } => {
+                let mut state = self.state.lock().unwrap();
+                state.plan.clone_from(plan);
+                let mut is_new = false;
+                for talk in state.all.values_mut() {
+                    if let Talk::Read(reading) = talk {
+                        is_new |= reading.apply(event, plan);
+                    }
+                }
+                if is_new {
+                    self.changed.notify_all();
+                }
+                return;
+            }
             Event::IdeaChanged { idea } => idea.id,
             Event::IdeaMessage { idea, .. }
             | Event::IdeaNow { idea, .. }
             | Event::IdeaText { idea, .. }
-            | Event::IdeaQuestionsChanged { idea, .. } => *idea,
+            | Event::IdeaQuestionsChanged { idea, .. }
+            | Event::IdeaDecisionsChanged { idea, .. }
+            | Event::IdeaDraftChanged { idea, .. } => *idea,
             _ => return,
         };
         let mut state = self.state.lock().unwrap();
-        if let Some(Talk::Read(reading)) = state.all.get_mut(&id)
-            && reading.apply(event)
+        let State { plan, all, .. } = &mut *state;
+        if let Some(Talk::Read(reading)) = all.get_mut(&id)
+            && reading.apply(event, plan)
         {
             self.changed.notify_all();
         }
@@ -337,6 +484,23 @@ impl Talks {
             }
             state = self.changed.wait_timeout(state, left).unwrap().0;
         }
+    }
+
+    /// Whether this question waits for the user in this idea.
+    pub fn has_question(&self, idea: IdeaId, question: QuestionId) -> bool {
+        let state = self.state.lock().unwrap();
+        matches!(state.all.get(&idea), Some(Talk::Read(reading))
+            if reading.open_questions().iter().any(|one| one.id == question))
+    }
+
+    /// The draft that the pages have with this mark. Nothing if it is another one now.
+    pub fn draft(&self, idea: IdeaId, mark: &str) -> Option<Vec<Edit>> {
+        let state = self.state.lock().unwrap();
+        let Some(Talk::Read(reading)) = state.all.get(&idea) else {
+            return None;
+        };
+        let draft = reading.open_draft();
+        (!draft.is_empty() && drafted::mark(draft) == mark).then(|| draft.to_vec())
     }
 
     /// The file of an image in one of the conversations.

@@ -12,7 +12,9 @@ use crate::links::Links;
 use choreographer_client::images::Draft;
 use choreographer_core::assignment::Question;
 use choreographer_core::graph::Edit;
-use choreographer_core::idea::{self, Decision, Idea as Whole, IdeaId, IdeaState, IdeaSummary};
+use choreographer_core::idea::{
+    self, DECIDE_REST, Decision, Idea as Whole, IdeaId, IdeaState, IdeaSummary,
+};
 use choreographer_core::protocol::{ChatMessage, Command, PlannerNow, Speaker};
 use choreographer_core::question::QuestionId;
 use ratatui::crossterm::event::KeyCode;
@@ -22,8 +24,6 @@ use std::cell::Cell;
 const COMMAND: &str = "/plan";
 /// How far `page up` and `page down` go.
 const PAGE: isize = 10;
-/// What the user says to the agent to end the discussion. Its instructions explain what follows.
-const DECIDE_REST: &str = "Decide the rest.";
 
 /// How much the TUI knows of a conversation.
 #[derive(Debug, Default, PartialEq, Eq)]

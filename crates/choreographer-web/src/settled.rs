@@ -44,7 +44,7 @@ impl Decisions {
 }
 
 /// Such as "Codex, a connected agent". Nothing if somebody else decided, or if that is not known.
-fn connected(by: Option<&SettledBy>) -> Option<String> {
+pub fn connected(by: Option<&SettledBy>) -> Option<String> {
     match by {
         Some(SettledBy::Connected { name }) if name.is_empty() => Some("a connected agent".into()),
         Some(SettledBy::Connected { name }) => Some(format!("{name}, a connected agent")),

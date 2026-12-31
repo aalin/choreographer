@@ -71,6 +71,8 @@ type Props = {
   why: string;
   /** In the place of the field, if nobody can write here. */
   closed?: ComponentChildren;
+  /** The user sends a message. */
+  onTell?: () => void;
   /** The newest message or idea that was there before a message is sent. */
   newest?: number;
 };
@@ -192,6 +194,7 @@ export function Talk(props: Props) {
           why={props.why}
           isCurrent={isCurrent && (props.isReady ?? !!messages)}
           onSend={() => {
+            props.onTell?.();
             outbox.tell(props.newest ?? last?.id ?? 0);
             isSending.current = true;
             toEnd();

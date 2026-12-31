@@ -199,6 +199,40 @@ pub enum FromPage {
         #[serde(default)]
         images: Vec<String>,
     },
+    /// Answer all parts of an open question of an idea.
+    AnswerIdea {
+        project: ProjectId,
+        idea: IdeaId,
+        question: QuestionId,
+        answers: Vec<Answer>,
+    },
+    /// Close a question of an idea without an answer.
+    DismissIdeaQuestion {
+        project: ProjectId,
+        idea: IdeaId,
+        question: QuestionId,
+    },
+    /// Let the agent of an idea decide everything that is open.
+    DecideRest {
+        project: ProjectId,
+        idea: IdeaId,
+    },
+    /// Put the draft into the plan that was shown with this mark.
+    PlanIdea {
+        project: ProjectId,
+        idea: IdeaId,
+        /// That of [`IdeaDraft::mark`].
+        draft: String,
+    },
+    CloseIdea {
+        project: ProjectId,
+        idea: IdeaId,
+    },
+    /// Go on with an idea that is planned or closed.
+    ReopenIdea {
+        project: ProjectId,
+        idea: IdeaId,
+    },
     /// Write to the planner. The text may be empty if there are images.
     TellPlanner {
         project: ProjectId,
@@ -386,10 +420,20 @@ pub enum ToPage {
     IdeaWork {
         working: Vec<WorkingIdea>,
     },
-    /// The questions that wait for the user in the idea of this connection. The messages have their
-    /// texts.
+    /// The questions that wait for the user in the idea of this connection.
     IdeaQuestions {
-        open: Vec<QuestionId>,
+        questions: Vec<OpenQuestion>,
+    },
+    /// What was decided in the idea of this connection, the oldest first.
+    IdeaDecisions {
+        decisions: Vec<IdeaDecision>,
+    },
+    /// The draft of the idea of this connection.
+    IdeaDraft {
+        /// Nothing if there is none that could go into the plan.
+        draft: Option<IdeaDraft>,
+        /// The tasks of the plan that came from this idea.
+        planned: Vec<PlannedTask>,
     },
     /// The answer to [`FromPage::StartIdea`].
     IdeaStarted {
@@ -545,6 +589,65 @@ pub struct Look {
     pub is_light: bool,
     /// The values of the variables in `base.css`, by their names without `--`.
     pub colors: BTreeMap<String, String>,
+}
+
+/// Something that was settled in the discussion of an idea.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+pub struct IdeaDecision {
+    pub text: Vec<Block>,
+    /// Such as "you".
+    pub who: String,
+}
+
+/// The milestones and tasks that an idea would add to the plan.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+pub struct IdeaDraft {
+    /// Another one says that the draft is another one.
+    pub mark: String,
+    /// Why it does not fit the plan any more.
+    pub misfit: Option<String>,
+    pub parts: Vec<DraftPart>,
+}
+
+/// A milestone or task of a draft.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+pub struct DraftPart {
+    /// Stays the same when the agent changes it. Nobody sees it.
+    pub key: String,
+    /// Another one says that the user would see a difference.
+    pub mark: String,
+    /// Nothing for a milestone.
+    pub number: Option<usize>,
+    pub title: String,
+    /// Such as "milestone Checkout".
+    pub milestone: Option<String>,
+    pub after: Vec<After>,
+    pub text: Vec<Block>,
+}
+
+/// What a task of a draft comes after.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+#[serde(tag = "type", rename_all = "snake_case")]
+pub enum After {
+    /// A task of the same draft.
+    Draft {
+        number: usize,
+    },
+    Plan {
+        task: TaskId,
+    },
+    Missing {},
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+pub struct PlannedTask {
+    pub task: TaskId,
+    pub title: String,
 }
 
 /// An idea in the list.
@@ -863,6 +966,8 @@ pub enum About {
     },
     Idea {
         id: IdeaId,
+        /// It is about its draft, and not about its questions.
+        has_draft: bool,
     },
     /// One of [`ToPage::Approaches`].
     Approach {

@@ -1,6 +1,10 @@
 // Made from the Rust types by `bin/build-web`.
 
-export type About = { "type": "proposal", id: ProposalId, } | { "type": "question", work: AssignmentId | null, id: QuestionId, } | { "type": "idea", id: IdeaId, } | { "type": "approach", id: AssignmentId, version: number, } | { "type": "review", id: AssignmentId, } | { "type": "work", id: AssignmentId, };
+export type About = { "type": "proposal", id: ProposalId, } | { "type": "question", work: AssignmentId | null, id: QuestionId, } | { "type": "idea", id: IdeaId,
+/**
+ * It is about its draft, and not about its questions.
+ */
+has_draft: boolean, } | { "type": "approach", id: AssignmentId, version: number, } | { "type": "review", id: AssignmentId, } | { "type": "work", id: AssignmentId, };
 export type Advice = {
 /**
  * Such as "Codex, a connected agent, recommends".
@@ -14,6 +18,7 @@ what: Array<Block>,
  * Can be empty.
  */
 reason: Array<Block>, };
+export type After = { "type": "draft", number: number, } | { "type": "plan", task: TaskId, } | { "type": "missing", };
 export type Agent = { icon: Icon,
 /**
  * What it works on, all tasks of a group.
@@ -169,6 +174,23 @@ comment: Array<Block>, question: Array<Block>, answer: Array<Block>,
  * There is more than one question.
  */
 has_several: boolean, reason: Array<Block>, is_read: boolean, };
+export type DraftPart = {
+/**
+ * Stays the same when the agent changes it. Nobody sees it.
+ */
+key: string,
+/**
+ * Another one says that the user would see a difference.
+ */
+mark: string,
+/**
+ * Nothing for a milestone.
+ */
+number: number | null, title: string,
+/**
+ * Such as "milestone Checkout".
+ */
+milestone: string | null, after: Array<After>, text: Array<Block>, };
 export type Drawn = { "type": "markdown", blocks: Array<Block>, } | { "type": "svg", };
 export type EarlierComment = {
 /**
@@ -238,7 +260,11 @@ earlier: Array<EarlierComment>, } | { "type": "reject_work", project: ProjectId,
 /**
  * The tokens of [`ToPage::Uploaded`].
  */
-images: Array<string>, } | { "type": "tell_idea", project: ProjectId, idea: IdeaId, text: string, images: Array<string>, } | { "type": "tell_planner", project: ProjectId, text: string,
+images: Array<string>, } | { "type": "tell_idea", project: ProjectId, idea: IdeaId, text: string, images: Array<string>, } | { "type": "answer_idea", project: ProjectId, idea: IdeaId, question: QuestionId, answers: Array<Answer>, } | { "type": "dismiss_idea_question", project: ProjectId, idea: IdeaId, question: QuestionId, } | { "type": "decide_rest", project: ProjectId, idea: IdeaId, } | { "type": "plan_idea", project: ProjectId, idea: IdeaId,
+/**
+ * That of [`IdeaDraft::mark`].
+ */
+draft: string, } | { "type": "close_idea", project: ProjectId, idea: IdeaId, } | { "type": "reopen_idea", project: ProjectId, idea: IdeaId, } | { "type": "tell_planner", project: ProjectId, text: string,
 /**
  * The tokens of [`ToPage::Uploaded`].
  */
@@ -265,6 +291,20 @@ planner: boolean,
  */
 ideas: Array<IdeaId>, };
 export type Icon = "working" | "agent_reviews" | "merging" | "on_hold" | "comes_after" | "waits_for_turn" | "needs_instructions" | "done" | "cancelled" | "answer" | "approach" | "review" | "failed" | "plan" | "planner" | "idea" | "draft" | "warning";
+export type IdeaDecision = { text: Array<Block>,
+/**
+ * Such as "you".
+ */
+who: string, };
+export type IdeaDraft = {
+/**
+ * Another one says that the draft is another one.
+ */
+mark: string,
+/**
+ * Why it does not fit the plan any more.
+ */
+misfit: string | null, parts: Array<DraftPart>, };
 export type IdeaId = number;
 export type IdeaStatus = "works" | "failed" | "asks" | "draft" | "open" | "planned" | "closed";
 export type ImageId = number;
@@ -581,6 +621,7 @@ line: number | null, text: string,
  * The positions are those in [`ToPage::Since`], and not in [`ToPage::Review`].
  */
 is_new: boolean, };
+export type PlannedTask = { task: TaskId, title: string, };
 export type PlannerSession = {
 /**
  * How many tokens it had after the last completed turn, if the agent reports it.
@@ -936,7 +977,15 @@ mark: number,
 /**
  * The approaches whose newest version a connected agent decided about.
  */
-approaches: Array<DecidedApproach>, } | { "type": "ideas", ideas: Array<ListedIdea>, } | { "type": "idea_work", working: Array<WorkingIdea>, } | { "type": "idea_questions", open: Array<QuestionId>, } | { "type": "idea_started", idea: IdeaId, } | { "type": "questions", questions: Array<OpenQuestion>, } | { "type": "proposals", proposals: Array<OpenProposal>, } | { "type": "approaches", approaches: Array<OpenApproach>, } | { "type": "reviews", reviews: Array<OpenReview>, } | { "type": "failures", failures: Array<OpenFailure>, } | { "type": "review",
+approaches: Array<DecidedApproach>, } | { "type": "ideas", ideas: Array<ListedIdea>, } | { "type": "idea_work", working: Array<WorkingIdea>, } | { "type": "idea_questions", questions: Array<OpenQuestion>, } | { "type": "idea_decisions", decisions: Array<IdeaDecision>, } | { "type": "idea_draft",
+/**
+ * Nothing if there is none that could go into the plan.
+ */
+draft: IdeaDraft | null,
+/**
+ * The tasks of the plan that came from this idea.
+ */
+planned: Array<PlannedTask>, } | { "type": "idea_started", idea: IdeaId, } | { "type": "questions", questions: Array<OpenQuestion>, } | { "type": "proposals", proposals: Array<OpenProposal>, } | { "type": "approaches", approaches: Array<OpenApproach>, } | { "type": "reviews", reviews: Array<OpenReview>, } | { "type": "failures", failures: Array<OpenFailure>, } | { "type": "review",
 /**
  * Any later change of the work gives it another one.
  */

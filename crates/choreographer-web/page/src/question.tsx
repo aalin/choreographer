@@ -8,7 +8,7 @@ import { missingIn, Part } from "./question-part";
 import type { QuestionPlace, Route } from "./route";
 import { Sheet } from "./sheet";
 import { COLORS } from "./status";
-import type { About, FromPage, OpenQuestion } from "./types";
+import type { About, FromPage, IdeaId, OpenQuestion } from "./types";
 
 /** With the question, so that the texts can still be read when it is over. */
 type Draft = { question: OpenQuestion; parts: PartDraft[] };
@@ -22,12 +22,16 @@ type Props = SheetProps & {
   place: QuestionPlace;
   /** All that are open now. Nothing until the server has said it. */
   questions: OpenQuestion[] | undefined;
+  /** The idea whose agent asks. */
+  idea?: IdeaId;
+  /** The user sends an answer. */
+  onAnswer?: () => void;
 };
 
-/** A question of the planner or of a worker, which the user answers here. */
+/** A question of the planner, of a worker or of the agent of an idea, which the user answers here. */
 export function QuestionSheet(props: Props) {
-  const { frame, project, place, questions, isCurrent } = props;
-  const route: Route = { project: project.id, question: place };
+  const { frame, project, place, questions, isCurrent, idea, onAnswer } = props;
+  const route: Route = { project: project.id, ...(idea !== undefined && { isIdeas: true, idea }), question: place };
   const [kept] = useState(() => readDraft<Draft>(route));
   const [drafts, setDrafts] = useState(kept?.parts);
   const [isDismissing, setDismissing] = useState(false);
@@ -56,7 +60,7 @@ export function QuestionSheet(props: Props) {
     setDrafts(changed);
     keepDraft<Draft>(route, { question, parts: changed });
   };
-  const about: About = { type: "question", ...place };
+  const about: About = idea === undefined ? { type: "question", ...place } : { type: "idea", id: idea, has_draft: false };
   const forget = () => removeDraft(route);
 
   const answers = question.parts.map((part, index) => answerOf(parts[index] ?? EMPTY, part, index + 1));
@@ -65,22 +69,28 @@ export function QuestionSheet(props: Props) {
   const why = isCurrent ? notice || missing : "You can send it when the page is connected.";
   const isSeveral = question.parts.length > 1;
 
-  const answer = () =>
-    send(about, "Sent", {
-      type: "answer_question",
-      project: project.id,
-      work: place.work,
-      question: place.id,
-      answers: given,
-    }, forget);
+  const asked = { project: project.id, question: place.id };
+  const answer = () => {
+    onAnswer?.();
+    void send(
+      about,
+      "Sent",
+      idea === undefined
+        ? { type: "answer_question", ...asked, work: place.work, answers: given }
+        : { type: "answer_idea", ...asked, idea, answers: given },
+      forget,
+    );
+  };
   const dismiss = () => {
     setDismissing(false);
-    const request: FromPage = { type: "dismiss_question", project: project.id, question: place.id };
+    const request: FromPage = idea === undefined
+      ? { type: "dismiss_question", ...asked }
+      : { type: "dismiss_idea_question", ...asked, idea };
     void send(about, "Dismissed", request, forget);
   };
   const buttons = isDismissing ? (
     <>
-      <p key="ask" role="alert">Dismiss this question without an answer? The planner is told.</p>
+      <p key="ask" role="alert">Dismiss this question without an answer? {idea === undefined ? "The planner" : "The agent"} is told.</p>
       {/* In the place of the first button, so that a double tap changes nothing. */}
       <button key="no" class={keys.key} type="button" onClick={() => setDismissing(false)}>
         No, keep it

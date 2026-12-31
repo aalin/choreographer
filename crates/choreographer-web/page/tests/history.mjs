@@ -175,6 +175,12 @@ test("a notification opens its idea, and going back leads to the list of ideas",
   const address = "#project=3&idea=6";
   assert.equal(addressOf(sheetOf(3, { about: { type: "idea", id: 6 } })), address);
   assert.deepEqual(go(["/"], routeOf(address.slice(1))), ["/", "#project=3&ideas", address]);
+  const draft = `${address}&draft`;
+  assert.equal(addressOf(sheetOf(3, { about: { type: "idea", id: 6, has_draft: true } })), draft);
+  assert.deepEqual(entriesOf(routeOf(draft.slice(1))), ["/", "#project=3&ideas", address, draft]);
+  // A question of the planner has no idea above it.
+  assert.equal(addressOf(routeOf("project=3&idea=6&question=2")), `${address}&question=2`);
+  assert.equal(addressOf(routeOf("project=3&ideas&question=2")), "#project=3&ideas");
   assert.equal(addressOf(routeOf("project=3&idea=new")), "#project=3&idea=new");
   assert.equal(addressOf(routeOf("project=3&idea=-1")), "#project=3&ideas");
   const image = { ...routeOf(address.slice(1)), image: 4 };

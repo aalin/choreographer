@@ -128,12 +128,6 @@
   margin-left: 0.35rem;
 }
 
-.note {
-  margin-top: 0.5rem;
-  color: var(--quiet);
-  font-size: 0.9375rem;
-}
-
 .failed {
   display: grid;
   gap: 0.25rem;
@@ -143,8 +137,14 @@
 
 /* In the place of the text field. */
 .closed {
-  padding: 0.75rem 1.25rem calc(var(--safe-bottom) + 0.75rem);
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 0.5rem 1rem;
+  padding: 0.75rem 1rem calc(var(--safe-bottom) + 0.75rem) 1.25rem;
   color: var(--quiet);
-  text-align: center;
-  text-wrap: balance;
+}
+
+.closed > [role="alert"] {
+  grid-column: 1 / -1;
 }

@@ -14,7 +14,7 @@ import { Markdown } from "./markdown";
 import { Output } from "./output";
 import { useOutput } from "./reading-output";
 import { TaskLinks, TaskNumber, TaskNumbers } from "./number";
-import { goOver, type ViewName } from "./route";
+import { goOver, type Route, type ViewName } from "./route";
 import { DecidedByAgents } from "./settled";
 import { type Frame, Sheet } from "./sheet";
 import { Steps } from "./steps";
@@ -37,7 +37,8 @@ const NO_ANSWER = "The server did not answer.";
 type Props = {
   frame: Frame;
   project: Project;
-  /** The graph or the board is below it, and stays there. */
+  /** What is below it, and stays there, such as the graph or an idea. */
+  place: Route;
   view: ViewName | undefined;
   isCurrent: boolean;
   task: TaskId;
@@ -48,7 +49,7 @@ type Props = {
 };
 
 /** Shows another task in the same sheet when the address changes, so it does not slide again. */
-export function TaskSheet({ frame, project, view, isCurrent, task, sections, overview, cards }: Props) {
+export function TaskSheet({ frame, project, place, view, isCurrent, task, sections, overview, cards }: Props) {
   const isStopped = project.state === "stopped";
   const items = new Map(sections?.flatMap(({ open, finished }) => [...open, ...finished])
     .map((item) => [item.task, item]));
@@ -74,7 +75,7 @@ export function TaskSheet({ frame, project, view, isCurrent, task, sections, ove
     content.current?.focus({ preventScroll: true });
   }, [task]);
 
-  const show = (other: TaskId) => goOver({ project: project.id, view, task: other });
+  const show = (other: TaskId) => goOver({ ...place, task: other });
   const canShow = (other: TaskId) => other !== task && items.has(other);
   const list = (name: string, tasks: TaskId[]) => <Tasks {...{ name, tasks, items, canShow }} onShow={show} />;
   const need = cards.find(({ need, result }) => !result && need.about && need.tasks.includes(task))?.need;
@@ -159,7 +160,7 @@ export function TaskSheet({ frame, project, view, isCurrent, task, sections, ove
             )}
             <Output
               key={reading.work}
-              above={{ project: project.id, view, task }}
+              above={{ ...place, project: project.id, task }}
               panel={output}
               reading={reading}
               isRunning={details.is_running}

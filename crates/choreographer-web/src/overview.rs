@@ -294,7 +294,10 @@ impl Kept {
         match need.about {
             needs::About::Proposal(id) => About::Proposal { id },
             needs::About::Question(id) => About::Question { work: None, id },
-            needs::About::Idea(id) => About::Idea { id },
+            needs::About::Idea(id) => About::Idea {
+                id,
+                has_draft: need.kind == Kind::IdeaDraft,
+            },
             needs::About::Work(id) => {
                 if let Some((_, question)) = self.asked_by_worker(need) {
                     let (work, id) = (Some(id), question.id);
@@ -607,6 +610,17 @@ fn open_question(
         from: work.map_or("Planner".into(), |work| work.title.clone()),
         tasks,
         parts: question_parts(asks, question),
+    }
+}
+
+/// One of the agent of an idea.
+pub fn idea_question(question: &Question) -> OpenQuestion {
+    OpenQuestion {
+        work: None,
+        id: question.id,
+        from: "Agent".into(),
+        tasks: Vec::new(),
+        parts: question_parts(Adviser::Agent, question),
     }
 }
 

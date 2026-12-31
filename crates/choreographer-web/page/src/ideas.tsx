@@ -5,15 +5,19 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/ho
 import { hasNew, seenWith } from "./answers";
 import { Bar } from "./bar";
 import { useCovered } from "./covered";
+import { PartLinks } from "./idea-sheet";
 import { PlusIcon } from "./icons";
 import * as styles from "./ideas.module.css";
+import * as keys from "./keys.module.css";
 import { useKeptScroll } from "./kept";
 import { keepSeen, knownSeen, type SeenIdeas } from "./known";
 import { LimitsButton } from "./limits";
+import * as message from "./message.module.css";
 import { PageLink } from "./links";
 import type { Heard, IdeaTalk } from "./live";
 import { type Outbox, outboxOf } from "./outbox";
 import { goOver, goUpTo, type IdeaPlace, mayMove, type ViewName } from "./route";
+import { carryOut } from "./sending";
 import * as states from "./states.module.css";
 import { COLORS, nameOf, type Status } from "./status";
 import { useStore } from "./store";
@@ -38,6 +42,8 @@ type Props = {
   /** How the plan is shown. */
   view: ViewName | undefined;
   status: Status;
+  /** The user writes to the agent, so its draft is compared with what is there now. */
+  onTell: () => void;
 };
 
 const AGENT = { name: "Agent", who: "the agent" };
@@ -193,7 +199,7 @@ function Row({ project, idea, isNew, words }: RowProps) {
 }
 
 function IdeaPage(props: Props & { idea: IdeaPlace; isBegunHere: boolean }) {
-  const { id, idea, heard, talk, isActive, isBegunHere, view, status } = props;
+  const { id, idea, heard, talk, isActive, isBegunHere, view, status, onTell } = props;
   const { project, ideas } = heard;
   const [comes] = useState(() => isActive && mayMove());
   const place = { project: id, isIdeas: true, idea, view } as const;
@@ -208,8 +214,10 @@ function IdeaPage(props: Props & { idea: IdeaPlace; isBegunHere: boolean }) {
     : !isNew && !one && !isBegunHere && "This idea is not in the project.";
   const isUnread = !!talk.problem && !messages;
   const closed = one?.status === "closed"
-    ? "This idea is closed. You can open it again in the TUI."
-    : one?.status === "planned" && "The tasks of this idea are in the plan. You can open it again in the TUI.";
+    ? "This idea is closed."
+    : one?.status === "planned" && "Its tasks are in the plan.";
+  const { questions } = talk;
+  const open = useMemo(() => new Set(questions?.map(({ id }) => id)), [questions]);
   const isWorking = one?.status === "works";
   return (
     <div class={`${styles.above} ${comes ? styles.coming : ""}`}>
@@ -218,7 +226,7 @@ function IdeaPage(props: Props & { idea: IdeaPlace; isBegunHere: boolean }) {
         name={`idea ${id} ${idea}`}
         speaker={AGENT}
         conversation={talk.conversation}
-        open={talk.open}
+        open={open}
         outbox={outboxOf(id, idea)}
         bar={(bar) => (
           <Bar
@@ -236,7 +244,9 @@ function IdeaPage(props: Props & { idea: IdeaPlace; isBegunHere: boolean }) {
                 isCurrent={status[0] === "good"}
               />
             }
-          />
+          >
+            {one && !isUnread && <PartLinks place={place} talk={talk} />}
+          </Bar>
         )}
         missing={missing
           ? <p class={talks.hint}>{missing}</p>
@@ -244,7 +254,10 @@ function IdeaPage(props: Props & { idea: IdeaPlace; isBegunHere: boolean }) {
         isNew={isNew || (isBegunHere && !messages)}
         isReady={isNew ? !!ideas : undefined}
         hint="What do you have in mind? Describe it, and an agent looks at the code and asks what is still open. Nothing changes in the plan."
-        answer={() => <p class={styles.note}>Answer this in the TUI, or with a message.</p>}
+        answer={(question) => (
+          <PageLink class={message.answer} to={{ ...place, question: { work: null, id: question } }}>Answer</PageLink>
+        )}
+        onTell={onTell}
         isReadUnknown
         unknown={isNew ? "Nobody knows whether it has arrived. If it has, the idea is in the list." : undefined}
         end={one?.problem && one.status === "failed" && (
@@ -254,9 +267,38 @@ function IdeaPage(props: Props & { idea: IdeaPlace; isBegunHere: boolean }) {
           </div>
         )}
         why={project ? waitingFor(project, { id: one?.id, isWorking }) : ""}
-        closed={closed ? <p class={styles.closed}>{closed}</p> : undefined}
+        closed={closed && one
+          ? <Reopen project={id} idea={one.id} text={closed} isCurrent={status[0] === "good" && !isStopped} />
+          : undefined}
         newest={isNew ? Math.max(0, ...(ideas ?? []).map(({ id }) => id)) : undefined}
       />
+    </div>
+  );
+}
+
+/** In the place of the text field: why nobody can write here, and how to go on with the idea. */
+function Reopen({ project, idea, text, isCurrent }: {
+  project: ProjectId;
+  idea: IdeaId;
+  text: string;
+  isCurrent: boolean;
+}) {
+  const [isSending, setSending] = useState(false);
+  const [problem, setProblem] = useState<string>();
+  const open = async () => {
+    setSending(true);
+    setProblem(undefined);
+    const noAnswer = "The server did not answer. Try again.";
+    setProblem(await carryOut({ type: "reopen_idea", project, idea }, noAnswer));
+    setSending(false);
+  };
+  return (
+    <div class={styles.closed}>
+      <p>{text}</p>
+      <button class={keys.key} type="button" disabled={!isCurrent || isSending} onClick={open}>
+        {isSending ? "Sending..." : "Open again"}
+      </button>
+      {problem && <p class={`can-select ${COLORS.bad}`} role="alert">{problem}</p>}
     </div>
   );
 }

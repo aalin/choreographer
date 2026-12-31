@@ -7,7 +7,7 @@ import { addressOf, entriesOf, filesPlaceOf, routeOf, wayTo } from "./history";
 import { hold } from "./latest";
 import type { AssignmentId, IdeaId, ImageId, ProjectId, ProposalId, QuestionId, TaskId } from "./types";
 
-/** A question of the planner, or of the worker on `work`. */
+/** A question of the planner, or of the worker on `work`. Above an idea, it is one of its agent. */
 export type QuestionPlace = { work: AssignmentId | null; id: QuestionId };
 
 /** One version of what the worker on `work` wants to do. */
@@ -15,6 +15,9 @@ export type ApproachPlace = { work: AssignmentId; version: number };
 
 /** An idea, or the one that begins with the next message. */
 export type IdeaPlace = IdeaId | "new";
+
+/** What an idea has beside its conversation, or its draft at once. */
+export type IdeaPart = "all" | "draft";
 
 /** Other views of the plan, in the place of the list. */
 export type ViewName = "board" | "graph";
@@ -26,6 +29,8 @@ export type Route = {
   /** The place is the ideas: their list, or one of them with its conversation. */
   isIdeas?: true;
   idea?: IdeaPlace;
+  /** Its questions, decisions and draft, above the conversation. */
+  part?: IdeaPart;
   /** The place is the files: one of them, or their tree with a folder that is open. */
   isFiles?: true;
   folder?: string;

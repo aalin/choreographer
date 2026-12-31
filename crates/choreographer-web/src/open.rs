@@ -319,6 +319,7 @@ impl OpenProject {
         }
         on_open(kept.project());
         let path = kept.project().path.clone();
+        let plan = kept.known().plan.clone();
         let shown = Arc::new(kept.shown());
         *self.kept.lock().unwrap() = Some(kept);
         self.show(Now {
@@ -328,7 +329,7 @@ impl OpenProject {
         });
         // This drops the events from before the reply, which are already part of it.
         let (sender, mut events) = client.split();
-        self.talks.begin(sender, path);
+        self.talks.begin(sender, path, plan);
         loop {
             let message = events.next().map_err(|_| daemon::not_running())?;
             let event = match message {

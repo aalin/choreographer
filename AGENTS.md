@@ -4,15 +4,13 @@ A planner keeps a graph of tasks, coding agents do them in parallel in separate 
 
 ## How to find your way
 
-- With the map below, search the symbol. `rg '^//!' crates/<crate>/src` shows each module's purpose.
+- Search the symbol. `rg '^//!' crates/<crate>/src` shows each module's purpose.
 - Never read whole: `workers.rs` (integration tests), `app.rs` and `view.rs` in the TUI, `server.rs`, `store.rs`, `runs.rs` and `worktree.rs` in the daemon, `graph.rs` in the core, `mcp.rs`.
 - Unit tests are in `mod tests` at the end of a file, or in `tests.rs` of the module.
 
-## Crates
+## Crates (in `crates/`)
 
-All are in `crates/`.
-
-- `choreographer-core`: domain types, graph rules, scheduling, protocol. Clients share `known.rs` (data for them), `needs.rs` (what needs the user), `state.rs` (names), `queue.rs` (what starts next), `board.rs` (columns), `layout.rs` (graph), `spent.rs` (usage) and `diff.rs`.
+- `choreographer-core`: domain types, graph rules, scheduling, protocol. Clients share `known.rs` (data for them), `needs.rs` (what needs the user), `state.rs` (names), `queue.rs` (what starts next), `board.rs` (columns), `layout.rs` (graph), `spent.rs` (usage), `draft.rs` (ideas) and `diff.rs`.
 - `choreographer-daemon`: storage, processes, git, worktrees, settings, adapters for Claude Code and Codex.
 - `choreographer-client`: connects to and starts the daemon, file places (`paths.rs`), starts programs (`start.rs`), color themes (`themes.rs`).
 - `choreographer-syntax`: finds keywords, strings, functions in code. `marks.rs`: diffs.
@@ -38,7 +36,7 @@ All are in `crates/`.
 ### Web page (`crates/choreographer-web`)
 
 - **Page:** `page/src/app.tsx`, top bar: `bar.tsx`, headings: `headings.module.css`, connection: `live.ts`, updates: `latest.ts`. Touch: `finger.ts`, `motion.ts`. Tests: `page/tests`. Styles: `.module.css`, `base.css`. Theme: `theme.rs`, `theme.ts`. Fields: `text-field.tsx`. Icons: `icons.tsx`. After changes (also Rust): `bin/build-web`. Never edit `page/dist`, `types.ts`. Offline: `page/worker/`, `unreached.tsx`. App icons: `bin/build-icons`.
-- **Project:** `overview.rs`, `review.rs`, `waiting.ts`. **Task:** `details.rs`, `.tsx`. **Output:** `output.rs`, `.tsx`, `log.ts`. **Graph:** `graph.rs`, `.tsx`, `{view,camera,pinch}.ts`. **Board:** `board.rs`, `.tsx`, `gliding.tsx`. **Both:** `above.tsx`, `views.tsx`, `shown.ts`. **Files:** `files.rs`, `.tsx`, `file-{content,picture,tree}.tsx`, `columns.tsx`, `reading-files.ts`, `{tree,search,paths}.ts`, `path-link.tsx`. **Usage:** `usage.rs`, `.tsx`, `chart.ts`, `limits.tsx`. **Connected agents:** `settled.rs`, `.tsx`, `decisions.ts`, `advice.tsx`. **Conversation:** `chat.rs`, `{talk,planner}.tsx`, `outbox.ts`. **Ideas:** `ideas.rs`, `.tsx`, `answers.ts`. **Images:** `images.rs`, `{attach,viewer}.tsx`, `{unsent,shrink,pictures,saved-name}.ts`. **Requests:** `FromPage` in `messages.rs`, `server.rs`. **Protection:** `guard.rs`, `devices.rs`. **Notifications:** `news.rs`, `push.rs`, `{tap,tidy}.ts`. **`--tailscale`:** `tailscale.rs`.
+- **Project:** `overview.rs`, `review.rs`, `waiting.ts`. **Task:** `details.rs`, `.tsx`. **Output:** `output.rs`, `.tsx`, `log.ts`. **Graph:** `graph.rs`, `.tsx`, `{view,camera,pinch}.ts`. **Board:** `board.rs`, `.tsx`, `gliding.tsx`. **Both:** `above.tsx`, `views.tsx`, `shown.ts`. **Files:** `files.rs`, `.tsx`, `file-{content,picture,tree}.tsx`, `columns.tsx`, `reading-files.ts`, `{tree,search,paths}.ts`, `path-link.tsx`. **Usage:** `usage.rs`, `.tsx`, `chart.ts`, `limits.tsx`. **Connected agents:** `settled.rs`, `.tsx`, `decisions.ts`, `advice.tsx`. **Conversation:** `chat.rs`, `{talk,planner}.tsx`, `outbox.ts`. **Ideas:** `ideas.rs`, `.tsx`, `answers.ts`, `idea-sheet.tsx`. Drafts: `drafted.rs`, `.ts`, `seen-draft.ts`. **Images:** `images.rs`, `{attach,viewer}.tsx`, `{unsent,shrink,pictures,saved-name}.ts`. **Requests:** `FromPage` in `messages.rs`, `server.rs`. **Protection:** `guard.rs`, `devices.rs`. **Notifications:** `news.rs`, `push.rs`, `{tap,tidy}.ts`. **`--tailscale`:** `tailscale.rs`.
 
 ### Between client and daemon
 

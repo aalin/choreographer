@@ -178,7 +178,10 @@ fn address(project: ProjectId, about: Option<&About>) -> String {
         Some(About::Approach { id, version }) => format!("&work={}&approach={version}", id.0),
         Some(About::Review { id }) => format!("&review={}", id.0),
         Some(About::Work { id }) => format!("&failure={}", id.0),
-        Some(About::Idea { id }) => format!("&idea={}", id.0),
+        Some(About::Idea { id, has_draft }) => {
+            let part = if *has_draft { "&draft" } else { "" };
+            format!("&idea={}{part}", id.0)
+        }
         None => String::new(),
     };
     format!("/#project={}{sheet}", project.0)
@@ -328,6 +331,10 @@ mod tests {
     /// `page/tests/history.mjs` has the same addresses.
     #[test]
     fn addresses_are_those_of_the_page() {
+        let idea = |has_draft| About::Idea {
+            id: IdeaId(6),
+            has_draft,
+        };
         let (work, id) = (AssignmentId(14), QuestionId(2));
         for (about, expected) in [
             (About::Question { work: None, id }, "&question=2"),
@@ -348,7 +355,8 @@ mod tests {
             ),
             (About::Review { id: work }, "&review=14"),
             (About::Work { id: work }, "&failure=14"),
-            (About::Idea { id: IdeaId(6) }, "&idea=6"),
+            (idea(false), "&idea=6"),
+            (idea(true), "&idea=6&draft"),
         ] {
             let address = address(ProjectId(3), Some(&about));
             assert_eq!(address, format!("/#project=3{expected}"));

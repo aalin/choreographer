@@ -721,6 +721,10 @@ Q
 cat >"$temp/work/loyal.draft" <<'D'
 {"edits":[{"edit":"add_task","key":"regular","milestone":2,"title":"Find out who is a regular customer","description":"Count the **paid** orders of a customer. A refunded order does not count."},{"edit":"add_task","key":"discount","milestone":1,"title":"Take the discount off the total","description":"Regular customers pay less:\u000a\u000a- 5 percent of the total\u000a- never together with a coupon","depends_on":["regular",2]},{"edit":"add_task","key":"show","milestone":1,"title":"Show the discount before the payment","description":"The customer sees what they save, in a line of its own.","depends_on":["discount"]}]}
 D
+# What an answer changes in it: one task is new, one is different, and one is gone.
+cat >"$temp/work/loyal.next" <<'D'
+{"edits":[{"edit":"add_task","key":"regular","milestone":2,"title":"Find out who is a regular customer","description":"Count the **paid** orders of a customer. A refunded order does not count."},{"edit":"add_task","key":"discount","milestone":1,"title":"Take the discount off the total","description":"Customers with five orders or more pay 5 percent less.","depends_on":["regular",2]},{"edit":"add_task","key":"mail","milestone":1,"title":"Say it in the mail after the fifth order","description":"The customer learns that the next order costs less.","depends_on":["regular"]}]}
+D
 {
 	echo "work='$temp/work'"
 	cat <<'S'
@@ -732,6 +736,10 @@ case $message in
 	call set_draft "$(cat "$work/loyal.draft")" >/dev/null
 	call ask_user "$(cat "$work/loyal.questions")" >/dev/null ;;
 *"Export all orders"*) say "A file for a spreadsheet is the smallest step:\u000a\u000a- one line for each order\u000a- the total **with** the tax\u000a\u000aShall it have the names of the customers, too?" ;;
+*"Five orders"*)
+	call record_decision '{"text":"Five orders or more make a regular customer.","by":"user"}' >/dev/null
+	call set_draft "$(cat "$work/loyal.next")" >/dev/null
+	say "I have changed the draft: the customer also hears of the discount in a mail." ;;
 *"other languages"*) say "Then we leave it for later." ;;
 # Write anything to see how the agent works and an answer grows.
 *)

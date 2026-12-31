@@ -23,7 +23,6 @@ export function Needs({ project, cards, onSwipe }: Props) {
     return <h2 class={`${styles.title} ${styles.free}`}><TickIcon /> NEEDS YOU <span>Nothing right now.</span></h2>;
   }
   const hasFlat = cards.some(({ need }) => !sheetOf(project, need));
-  const hasIdea = cards.some(({ need }) => need.about?.type === "idea");
   return (
     <section>
       <h2 class={styles.title}>NEEDS YOU {cards.length}</h2>
@@ -33,7 +32,6 @@ export function Needs({ project, cards, onSwipe }: Props) {
           <NeedCard key={card.key} card={card} to={sheetOf(project, card.need)} />
         ))}
       </ul>
-      {hasIdea && <p class={styles.hint}>You decide about questions and drafts of ideas in the TUI.</p>}
       {hasFlat && <p class={styles.hint}>You decide about cards without › in the TUI.</p>}
     </section>
   );

@@ -4,11 +4,13 @@
 import { useEffect, useLayoutEffect, useMemo, useReducer, useState } from "preact/hooks";
 import { NotPaired, request, send } from "./api";
 import { Conversation } from "./conversation";
+import type { Drafted } from "./drafted";
 import { keep, known } from "./known";
 import { colors } from "./theme";
 import { tidy } from "./tidy";
 import { waiting } from "./waiting";
 import type {
+  IdeaDecision,
   IdeaId,
   LimitWindow,
   ListedIdea,
@@ -144,34 +146,36 @@ export function useLive(
 /** The conversation about an idea, as far as the page has heard it. */
 export type IdeaTalk = {
   conversation: Conversation;
-  /** The questions that wait for the user. */
-  open: Set<number>;
+  /** The questions that wait for the user. Nothing until the server has said it, like the next two. */
+  questions?: OpenQuestion[];
+  decisions?: IdeaDecision[];
+  drafted?: Drafted;
   /** Why the server cannot read it. It tries again. */
   problem?: string;
 };
-
-const NONE = new Set<number>();
 
 /**
  * What the server says about one idea, on a connection of its own while `isShown`. The project has to
  * be connected.
  */
 export function useIdeaTalk(project: ProjectId, idea: IdeaId | undefined, isShown: boolean): IdeaTalk {
-  const [talk, setTalk] = useState<IdeaTalk & { idea?: IdeaId }>(() => ({ conversation: new Conversation(), open: NONE }));
+  const [talk, setTalk] = useState<IdeaTalk & { idea?: IdeaId }>(() => ({ conversation: new Conversation() }));
   // Nothing of another idea is there, not even for a moment.
   const now = useMemo(
-    () => (talk.idea === idea ? talk : { idea, conversation: new Conversation(), open: NONE }),
+    () => (talk.idea === idea ? talk : { idea, conversation: new Conversation() }),
     [talk, idea],
   );
   useEffect(() => {
     if (idea === undefined || !isShown) return;
     const { conversation } = now;
     const change = (change: Partial<IdeaTalk>) =>
-      setTalk((last) => ({ ...(last.idea === idea ? last : { idea, conversation, open: NONE }), ...change }));
+      setTalk((last) => ({ ...(last.idea === idea ? last : { idea, conversation }), ...change }));
     // It has to stay the same one from now on.
     change({});
     return connect({ project, idea }, (message) => {
-      if (message.type === "idea_questions") change({ open: new Set(message.open) });
+      if (message.type === "idea_questions") change({ questions: message.questions });
+      else if (message.type === "idea_decisions") change({ decisions: message.decisions });
+      else if (message.type === "idea_draft") change({ drafted: message });
       else if (message.type === "failed") change({ problem: message.message });
       else if (message.type === "conversation") {
         conversation.hear(message);
