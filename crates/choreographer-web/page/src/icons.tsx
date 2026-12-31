@@ -59,13 +59,15 @@ export const BackIcon = draw("M14.5 5.5L8 12l6.5 6.5");
 
 export const MinusIcon = draw("M6 12h12");
 export const PlusIcon = draw("M12 5.5v13M5.5 12h13");
+// A young plant with two leaves.
+export const FreshIcon = draw("M12 20v-7.5M12 12.5c0-4.5-2.5-7-7.5-7c0 4.5 2.5 7 7.5 7zM12 15.5c0-3.5 2.5-5.5 7-5.5c0 3.5-2.5 5.5-7 5.5z");
 const PencilIcon = draw("M5 19l1-4.5L15.5 5l3.5 3.5L9.5 18z");
 
 /** How something looks. `Disc` has it as an area, and `colorOf` as a text. */
 export type Look = "good" | "bad" | "working" | "you" | "rest" | "hold";
 
 /** What a disc can show: also what a proposal does with a task, and what only the page has. */
-export type Sign = Icon | ChangeKind | "usage";
+export type Sign = Icon | ChangeKind | "usage" | "fresh";
 
 export const SIGNS: Record<Sign, [Look, () => JSX.Element]> = {
   // A wrench.
@@ -99,6 +101,7 @@ export const SIGNS: Record<Sign, [Look, () => JSX.Element]> = {
   added: ["good", PlusIcon],
   changed: ["working", PencilIcon],
   removed: ["bad", MinusIcon],
+  fresh: ["you", FreshIcon],
   // A gauge with its needle.
   usage: ["rest", draw("M5.6 18a8.5 8.5 0 1 1 12.8 0M12 13l3.5-4")],
 };

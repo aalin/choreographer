@@ -27,6 +27,13 @@ test("the limits are a sheet above the view or the planner", () => {
   assert.deepEqual(entriesOf({ project: 1, isPlanner: true, usage: true }), ["/", "#project=1&planner", "#project=1&planner&usage"]);
 });
 
+test("the question about a fresh start is a sheet above the planner only", () => {
+  const fresh = { ...PLANNER, fresh: true };
+  assert.deepEqual(go(go(["/"], PLANNER), fresh), ["/", "#project=1&planner&board", "#project=1&planner&board&fresh"]);
+  assert.deepEqual(routeOf(addressOf(fresh).slice(1)), fresh);
+  assert.equal(routeOf("project=1&fresh").fresh, undefined);
+});
+
 test("the places and the views leave no entry behind that does nothing", () => {
   const board = go(go(["/"], LIST), BOARD);
   assert.deepEqual(board, ["/", "#project=1", "#project=1&board"]);

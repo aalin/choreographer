@@ -8,6 +8,7 @@ import { useDecided } from "./decided";
 import { TaskSheet } from "./details";
 import { FailedSheet } from "./failed";
 import { FilesPage } from "./files";
+import { FreshSheet } from "./fresh";
 import { GraphPage } from "./graph";
 import { useKeptScroll } from "./kept";
 import { LimitsButton, UsageSheet } from "./limits";
@@ -188,6 +189,7 @@ export function ProjectPage({ id, isOpen, isShown, route, files, onCount, onPlan
           <Graphs {...{ project, isCurrent, place }} sections={heard.sections} />
         </UsageSheet>
       )}
+      {project && sheet?.fresh && <FreshSheet key="fresh" {...{ frame, project, isCurrent, decide, conversation }} />}
       {project && sheet?.question && (
         <QuestionSheet
           key={addressOf(sheet)}

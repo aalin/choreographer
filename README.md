@@ -160,6 +160,8 @@ For failed work, you see why it failed and the last output of its worker. **Try 
 
 **Planner**, the third stop on the line at the bottom, is the conversation with the planner. You see its newest 200 messages, what the planner does now, and its text while it writes. A soft light moves through the name and the ring of the stop while it works, also while you are elsewhere. Reports about tasks are one line each, and "Answer" below a question opens it.
 
+The button with the young plant at the top, **Start fresh**, lets the planner go on in a new session, like `N` in the TUI. First you see how large the session is, and whether this is worth it yet. The planner finishes its turn, writes short notes and goes on with them. The button is not there while a fresh start waits or runs, without a session, and in a paused or stopped project.
+
 Write to the planner in the field at the bottom. Enter makes a new line. The round button with the arrow, which appears when you write, sends, and so does Ctrl+Enter, or Cmd+Enter on a Mac. Code in `backticks` and between lines with three backticks gets a background while you write, in all text fields. Below your message you see how far it has come: "Sending", "Sent", and "Read" when the planner has started a turn with it. If it was not sent, or nobody knows whether it has arrived, the page says so and sends nothing again by itself: "Write again" puts the text back into the field. What you have not sent stays when the browser loads the page again. In a paused project, the planner answers when the project goes on.
 
 You can send images with a message, or without a text:

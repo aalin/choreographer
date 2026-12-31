@@ -3,7 +3,7 @@
 // drawn again each time.
 
 import { Store } from "./store";
-import type { Block, Message, SeenPicture, ToPage } from "./types";
+import type { Block, Message, SeenPicture, SessionState, ToPage } from "./types";
 
 /** The server sends 200 at first. The oldest ones go only now and then, because that moves the others. */
 const MOST = 400;
@@ -20,8 +20,10 @@ export class Conversation extends Store {
   does: string | null = null;
   /** What it writes now. */
   writing: Block[] = [];
+  /** Whether it can start fresh. Nothing if it has no session. */
+  session: SessionState | null = null;
 
-  hear({ messages, seen, is_all, read, does, writing }: Extract<ToPage, { type: "conversation" }>) {
+  hear({ messages, seen, is_all, read, does, writing, session }: Extract<ToPage, { type: "conversation" }>) {
     if (is_all || !this.messages) {
       this.messages = messages;
       this.images = [];
@@ -37,6 +39,7 @@ export class Conversation extends Store {
     if (seen.length > 0) this.images = [...this.images, ...seen];
     this.read = read;
     this.does = does;
+    this.session = session;
     this.writing = [...this.writing.slice(0, writing.keep), ...writing.blocks];
     this.changed();
   }

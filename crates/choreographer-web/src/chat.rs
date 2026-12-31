@@ -4,9 +4,10 @@
 use crate::images::shown_name;
 use crate::markdown::{self, is_unsafe};
 use crate::messages::{
-    Asked, AskedOption, Author, Icon, Message, Picture, SeenPicture, ToPage, Writing,
+    Asked, AskedOption, Author, Icon, Message, Picture, SeenPicture, SessionState, ToPage, Writing,
 };
 use choreographer_core::doing::doing;
+use choreographer_core::fresh::{self, FreshStart};
 use choreographer_core::image::ImageId;
 use choreographer_core::project::{Project, ProjectState};
 use choreographer_core::protocol::{ChatMessage, Event, Opened, PlannerNow, Speaker};
@@ -38,6 +39,7 @@ pub struct Kept {
     now: Option<PlannerNow>,
     /// What the planner has written of a message that is not complete.
     writing: String,
+    session: Option<SessionState>,
 }
 
 /// The conversation at one moment. A copy costs little, because it shares the messages.
@@ -52,6 +54,7 @@ pub struct Chat {
     read: i64,
     does: Option<String>,
     writing: String,
+    session: Option<SessionState>,
 }
 
 /// The ID of the oldest message that the page shows, or 0 if there are no older ones.
@@ -74,6 +77,7 @@ impl Kept {
             read: opened.planner_read.unwrap_or(0),
             now: opened.planner_now.take(),
             writing: std::mem::take(&mut opened.planner_text),
+            session: None,
         };
         for message in std::mem::take(&mut opened.chat) {
             kept.add(&message);
@@ -130,6 +134,7 @@ impl Kept {
                 None => "Thinking".into(),
             }),
             writing: self.writing.clone(),
+            session: self.session.clone(),
         })
     }
 
@@ -137,6 +142,7 @@ impl Kept {
         self.path.clone_from(&project.path);
         self.state = project.state;
         self.is_planning = project.planning;
+        self.session = project.planner_session.as_ref().map(shown_session);
         if !project.planning {
             self.stops();
         }
@@ -290,6 +296,7 @@ impl Chat {
             read: self.read,
             does: self.does.clone(),
             writing,
+            session: self.session.clone().map(Box::new),
         }
     }
 
@@ -299,7 +306,20 @@ impl Chat {
             && self.seen == other.seen
             && self.read == other.read
             && self.does == other.does
+            && self.session == other.session
             && self.writing != other.writing
+    }
+}
+
+fn shown_session(session: &fresh::PlannerSession) -> SessionState {
+    match session.fresh_start {
+        None => SessionState::GoesOn {
+            question: session.question(),
+        },
+        Some(FreshStart::Waits) => SessionState::Waits {
+            words: fresh::WAITS.into(),
+        },
+        Some(FreshStart::Runs) => SessionState::StartsFresh {},
     }
 }
 

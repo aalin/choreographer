@@ -136,3 +136,35 @@ fn a_page_gets_each_image_that_the_planner_opened_once() {
     assert!(apply(&mut kept, event));
     assert_eq!(seen(&kept.shown().unwrap(), None), [200]);
 }
+
+#[test]
+fn the_page_knows_whether_the_planner_can_start_fresh() {
+    let mut kept = kept(&[message(1, "user", "Hello")], "One");
+    let before = kept.shown().unwrap();
+    assert_eq!(before.session, None);
+
+    let mut change = |fresh_start: Value| {
+        let mut project = project("active", true);
+        project["planner_session"] = json!({ "size": 50_000, "fresh_start": fresh_start });
+        let event = json!({ "event": "project_changed", "project": project });
+        assert!(apply(&mut kept, event));
+        kept.shown().unwrap()
+    };
+    let goes_on = change(Value::Null);
+    let Some(SessionState::GoesOn { question }) = &goes_on.session else {
+        panic!("{:?}", goes_on.session);
+    };
+    assert!(question.contains("50k tokens"), "{question}");
+    // It must not wait like the text that grows.
+    assert!(!goes_on.differs_only_in_text(&before));
+
+    let waits = change(json!("waits"));
+    let words = fresh::WAITS.into();
+    let expected = Some(SessionState::Waits { words });
+    match waits.new_since(Some(&goes_on)) {
+        ToPage::Conversation { session, .. } => assert_eq!(session.as_deref(), expected.as_ref()),
+        other => panic!("{other:?}"),
+    }
+    let runs = change(json!("runs"));
+    assert_eq!(runs.session, Some(SessionState::StartsFresh {}));
+}

@@ -42,6 +42,8 @@ export type Route = {
   task?: TaskId;
   /** What is left of the limits, and what was used. */
   usage?: true;
+  /** The question whether the planner starts fresh, above the conversation with it. */
+  fresh?: true;
   /** An image of the conversation, over the whole screen. */
   image?: ImageId;
   /** The same for an image of the repository, by its path. It is above the files. */

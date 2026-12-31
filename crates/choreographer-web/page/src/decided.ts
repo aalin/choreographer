@@ -25,10 +25,10 @@ type Decided = { key: string; need: Need; index: number; result: string; phase: 
 
 /**
  * Sends a decision with `carryOut`, which returns what went wrong. The card in NEEDS YOU turns into
- * `result` after that. Returns what went wrong as well.
+ * `result` after that. Without `about`, there is no card. Returns what went wrong as well.
  */
 export type Decide = (
-  about: About,
+  about: About | undefined,
   result: string,
   carryOut: () => Promise<string | undefined>,
 ) => Promise<string | undefined>;
@@ -49,7 +49,7 @@ const sleep = (time: number) => new Promise((resolve) => setTimeout(resolve, tim
 export function useDecided(needs: Need[]): [Card[], Decide] {
   const [decided, setDecided] = useState<Decided[]>([]);
   const decide: Decide = async (about, result, carryOut) => {
-    const index = needs.findIndex((need) => need.about && isSame(need.about, about));
+    const index = needs.findIndex((need) => about && need.about && isSame(need.about, about));
     const need = needs[index];
     // It can be decided without a card, such as a question of paused work.
     if (!need) return feel(carryOut);

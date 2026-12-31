@@ -23,7 +23,7 @@ type Props = {
   status: Status;
   back?: { label: string; onBack: () => void };
   /** The button that only this place has. */
-  own?: { label: string; Icon: () => JSX.Element; onPress: () => void } | undefined;
+  own?: { label: string; Icon: () => JSX.Element; onPress: () => void; isDisabled?: boolean } | undefined;
   /** The project that the button pauses or starts. Without it, there is no button. */
   runs?: Project | undefined;
   limits?: ComponentChildren;
@@ -58,6 +58,9 @@ export function Bar(props: Props) {
               type="button"
               aria-label={own.label}
               title={own.label}
+              disabled={own.isDisabled}
+              // A text field keeps the focus, and gets it back when a sheet closes.
+              onMouseDown={(event) => event.preventDefault()}
               onClick={own.onPress}
             >
               <own.Icon />

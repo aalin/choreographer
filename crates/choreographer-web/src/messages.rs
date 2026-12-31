@@ -29,6 +29,10 @@ pub enum FromPage {
     PauseProject {
         project: ProjectId,
     },
+    /// Let the planner write notes and go on with them in a new session.
+    StartFresh {
+        project: ProjectId,
+    },
     /// Let a paused or stopped project go on, and open it.
     ResumeProject {
         project: ProjectId,
@@ -389,6 +393,8 @@ pub enum ToPage {
         /// What the planner does, if it works and writes nothing.
         does: Option<String>,
         writing: Writing,
+        /// Nothing if the planner has no session, so that it starts fresh anyway.
+        session: Option<Box<SessionState>>,
     },
     /// The color theme for the pages of a project, or for the list. Without the daemon, the page
     /// gets none and keeps the last one.
@@ -561,6 +567,19 @@ impl From<Level> for LimitLevel {
             Level::Unknown => Self::Quiet,
         }
     }
+}
+
+/// Whether the planner can go on in a new session, with the texts of the core.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+#[serde(tag = "type", rename_all = "snake_case")]
+pub enum SessionState {
+    /// It goes on until the user agrees to this question.
+    GoesOn { question: String },
+    /// The fresh start follows after the current turn, which these words say.
+    Waits { words: String },
+    /// The planner writes its notes.
+    StartsFresh {},
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

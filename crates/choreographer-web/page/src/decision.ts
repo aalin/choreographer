@@ -36,7 +36,7 @@ export type Decision = {
   /** What went wrong when it was sent. */
   problem: string;
   /** Calls `onSent` and closes the sheet if it worked. The card then says `result`. */
-  send: (about: About, result: string, request: FromPage, onSent: () => void) => Promise<void>;
+  send: (about: About | undefined, result: string, request: FromPage, onSent: () => void) => Promise<void>;
 };
 
 export function useDecision(props: SheetProps, isWaiting: boolean, words: Words): Decision {

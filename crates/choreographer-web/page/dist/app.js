@@ -800,6 +800,7 @@ var SubmoduleIcon = draw("M4.5 4.5h15v15h-15zM10 10h4v4h-4z");
 var BackIcon = draw("M14.5 5.5L8 12l6.5 6.5");
 var MinusIcon = draw("M6 12h12");
 var PlusIcon = draw("M12 5.5v13M5.5 12h13");
+var FreshIcon = draw("M12 20v-7.5M12 12.5c0-4.5-2.5-7-7.5-7c0 4.5 2.5 7 7.5 7zM12 15.5c0-3.5 2.5-5.5 7-5.5c0 3.5-2.5 5.5-7 5.5z");
 var PencilIcon = draw("M5 19l1-4.5L15.5 5l3.5 3.5L9.5 18z");
 var SIGNS = {
   // A wrench.
@@ -833,6 +834,7 @@ var SIGNS = {
   added: ["good", PlusIcon],
   changed: ["working", PencilIcon],
   removed: ["bad", MinusIcon],
+  fresh: ["you", FreshIcon],
   // A gauge with its needle.
   usage: ["rest", draw("M5.6 18a8.5 8.5 0 1 1 12.8 0M12 13l3.5-4")]
 };
@@ -1557,13 +1559,14 @@ function addressOf(route) {
   return project2 !== void 0 && seen2 !== void 0 ? `${below2}&seen=${seen2}` : below2;
 }
 function addressBelow(route) {
-  const { project: project2, view, question, proposal, approach, review: review2, failure, task: task2, usage, image: image5, picture: picture2, unsent: unsent2 } = route;
+  const { project: project2, view, question, proposal, approach, review: review2, failure, task: task2, usage, fresh, image: image5, picture: picture2, unsent: unsent2 } = route;
   if (project2 === void 0) return location.pathname;
   const address = `#project=${project2}${placeIn(route)}${view ? `&${view}` : ""}`;
   if (image5 !== void 0) return `${address}&image=${image5}`;
   if (picture2 !== void 0) return `${address}&picture=${encode(picture2)}`;
   if (unsent2 !== void 0) return `${address}&unsent=${unsent2}`;
   if (usage) return `${address}&usage`;
+  if (fresh) return `${address}&fresh`;
   if (proposal !== void 0) return `${address}&proposal=${proposal}`;
   if (review2 !== void 0) return `${address}&review=${review2}`;
   if (failure !== void 0) return `${address}&failure=${failure}`;
@@ -1615,6 +1618,7 @@ function routeBelow(parts2) {
   const unsent2 = keyIn(parts2.get("unsent"));
   if (unsent2 !== void 0) return { ...place8, unsent: unsent2 };
   if (parts2.has("usage")) return { ...place8, usage: true };
+  if (parts2.has("fresh") && place8.isPlanner) return { ...place8, fresh: true };
   const work2 = number4("work");
   const proposal = number4("proposal");
   if (proposal !== void 0) return { ...place8, proposal };
@@ -1920,8 +1924,8 @@ function StopLink({ stop: { name: name7, route, again: again2, count: count6, pu
     onOpen();
   };
   const shown = !isCurrent && count6 && count6.number > 0 ? count6 : void 0;
-  const waits = shown && `, ${shown.number} ${shown.isCurrent ? needYou(shown.number) : "needed you when last seen"}`;
-  const label2 = `${name7}${waits || ""}${isWorking ? ", works now" : ""}`;
+  const waits2 = shown && `, ${shown.number} ${shown.isCurrent ? needYou(shown.number) : "needed you when last seen"}`;
+  const label2 = `${name7}${waits2 || ""}${isWorking ? ", works now" : ""}`;
   return /* @__PURE__ */ a3(
     "a",
     {
@@ -3592,6 +3596,8 @@ function Bar(props) {
             type: "button",
             "aria-label": own3.label,
             title: own3.label,
+            disabled: own3.isDisabled,
+            onMouseDown: (event) => event.preventDefault(),
             onClick: own3.onPress,
             children: /* @__PURE__ */ a3(own3.Icon, {})
           }
@@ -3993,7 +3999,7 @@ var sleep3 = (time) => new Promise((resolve) => setTimeout(resolve, time));
 function useDecided(needs3) {
   const [decided2, setDecided] = s2([]);
   const decide2 = async (about7, result3, carryOut2) => {
-    const index = needs3.findIndex((need2) => need2.about && isSame2(need2.about, about7));
+    const index = needs3.findIndex((need2) => about7 && need2.about && isSame2(need2.about, about7));
     const need = needs3[index];
     if (!need) return feel(carryOut2);
     const key2 = keyOf5(need);
@@ -6598,6 +6604,40 @@ function FilePart({ name: name7, line: line6, content: content5, isActive, isBes
   return /* @__PURE__ */ a3("div", { ref: content5, "data-files": true, class: `${list3} ${content3} ${comes ? coming2 : ""} ${old3}`, tabIndex: isBeside ? 0 : -1, children });
 }
 
+// src/fresh.tsx
+function FreshSheet(props) {
+  const { frame: frame2, project: project2, conversation } = props;
+  useStore(conversation);
+  const { messages, session } = conversation;
+  const isCurrent = props.isCurrent && !!messages;
+  const question = session?.type === "goes_on" ? session.question : void 0;
+  const last2 = _2(void 0);
+  if (question) last2.current = question;
+  const canStart = !!question && project2.state !== "paused";
+  const { isSending, isOver: isOver2, canSend, notice: notice4, problem: problem9, send: send4 } = useDecision({ ...props, isCurrent }, canStart, {
+    stopped: "The project is stopped. Start it to let the planner start fresh.",
+    over: whyNot2(project2, session),
+    noAnswer: "The server did not answer. Look at the conversation, and try again."
+  });
+  const start2 = () => send4(void 0, "", { type: "start_fresh", project: project2.id }, () => {
+  });
+  const actions2 = /* @__PURE__ */ a3($, { children: [
+    /* @__PURE__ */ a3("p", { class: `can-select ${COLORS.bad}`, role: "alert", children: problem9 }, "problem"),
+    /* @__PURE__ */ a3("p", { class: COLORS.quiet, role: "status", children: isCurrent ? notice4 : "You can decide when the page is connected." }, "why"),
+    !isOver2 && /* @__PURE__ */ a3($, { children: [
+      /* @__PURE__ */ a3("button", { class: key, type: "button", disabled: isSending, onClick: frame2.onLeave, children: "No, go on" }, "no"),
+      /* @__PURE__ */ a3("button", { class: go, type: "button", disabled: !canSend, onClick: start2, children: isSending ? "Sending..." : "Yes, start fresh" }, "yes")
+    ] })
+  ] });
+  return /* @__PURE__ */ a3(Sheet, { frame: frame2, icon: "fresh", name: "Start fresh", actions: actions2, children: /* @__PURE__ */ a3("p", { children: last2.current }) });
+}
+function whyNot2({ state: state6 }, session) {
+  if (state6 === "paused") return "The project is paused. Resume it to let the planner start fresh.";
+  if (session?.type === "waits") return `${session.words}.`;
+  if (session?.type === "starts_fresh") return "The planner starts fresh now.";
+  return "The planner cannot start fresh now.";
+}
+
 // src/view.ts
 var CELL = { x: 7.25, y: 23 };
 var NORMAL = 1;
@@ -7440,7 +7480,9 @@ var Conversation = class extends Store {
   does = null;
   /** What it writes now. */
   writing = [];
-  hear({ messages, seen: seen2, is_all, read: read3, does: does2, writing }) {
+  /** Whether it can start fresh. Nothing if it has no session. */
+  session = null;
+  hear({ messages, seen: seen2, is_all, read: read3, does: does2, writing, session }) {
     if (is_all || !this.messages) {
       this.messages = messages;
       this.images = [];
@@ -7456,6 +7498,7 @@ var Conversation = class extends Store {
     if (seen2.length > 0) this.images = [...this.images, ...seen2];
     this.read = read3;
     this.does = does2;
+    this.session = session;
     this.writing = [...this.writing.slice(0, writing.keep), ...writing.blocks];
     this.changed();
   }
@@ -8489,6 +8532,7 @@ var images3 = "planner_images";
 var hint3 = "planner_hint";
 var day = "planner_day";
 var does = "planner_does";
+var waits = "planner_waits";
 var newest2 = "planner_newest";
 
 // src/attach.module.css
@@ -8741,7 +8785,7 @@ function PlannerPage({ id, project: project2, isActive, conversation, questions:
   const outbox = outboxOf(id);
   useStore(conversation);
   useStore(outbox);
-  const { messages, images: images4, read: read3, does: does2, writing } = conversation;
+  const { messages, images: images4, read: read3, does: does2, writing, session } = conversation;
   const isCurrent = status2[0] === "good";
   const told = A2(() => notIn(messages ?? [], outbox.told), [messages, outbox.told]);
   d2(() => outbox.settle(messages ?? []), [messages, outbox.told]);
@@ -8778,6 +8822,7 @@ function PlannerPage({ id, project: project2, isActive, conversation, questions:
     });
   }, [told]);
   const isStopped = project2?.state === "stopped";
+  const canStartFresh = !!project2 && !isStopped && project2.state !== "paused" && session?.type === "goes_on";
   const said2 = A2(
     () => messages && /* @__PURE__ */ a3(Messages, { ...{ project: id, messages, images: images4, questions: questions2, read: read3 }, hasLater: told.length > 0 }),
     [messages, images4, questions2, read3, told.length > 0]
@@ -8791,6 +8836,12 @@ function PlannerPage({ id, project: project2, isActive, conversation, questions:
         title: "Planner",
         state: project2 ? nameOf2(project2) : status2[1],
         status: status2,
+        own: canStartFresh ? {
+          label: "Start fresh",
+          Icon: FreshIcon,
+          onPress: () => goTo({ project: id, isPlanner: true, fresh: true }),
+          isDisabled: !isCurrent
+        } : void 0,
         runs: isStopped || project2?.state === "paused" ? project2 : void 0,
         limits: /* @__PURE__ */ a3(LimitsButton, { windows: limits, place: { project: id, isPlanner: true }, isCurrent })
       }
@@ -8819,6 +8870,10 @@ function PlannerPage({ id, project: project2, isActive, conversation, questions:
         !isStopped && isCurrent && does2 && /* @__PURE__ */ a3("p", { class: `${does} ${working3}`, role: "status", children: [
           /* @__PURE__ */ a3(Dots, {}),
           /* @__PURE__ */ a3("span", { class: text, children: does2 })
+        ] }),
+        !isStopped && isCurrent && session?.type === "waits" && /* @__PURE__ */ a3("p", { class: waits, role: "status", children: [
+          "○ ",
+          session.words
         ] })
       ] }) }),
       hasNew && /* @__PURE__ */ a3("button", { class: newest2, type: "button", onClick: toEnd, children: "↓ New messages" })
@@ -10382,6 +10437,7 @@ function ProjectPage({ id, isOpen, isShown, route, files: files3, onCount, onPla
     project2 && isRunning && sheet2?.picture !== void 0 && /* @__PURE__ */ a3(FileViewer, { ...{ frame: frame2, isCurrent }, project: id, path: sheet2.picture }, sheet2.picture),
     sheet2?.unsent !== void 0 && /* @__PURE__ */ a3(UnsentViewer, { frame: frame2, project: id, image: sheet2.unsent }, sheet2.unsent),
     project2 && sheet2?.usage && /* @__PURE__ */ a3(UsageSheet, { ...{ frame: frame2, isCurrent }, windows: limits, isStopped: !isRunning, children: /* @__PURE__ */ a3(Graphs, { ...{ project: project2, isCurrent, place: place8 }, sections: heard.sections }) }, "usage"),
+    project2 && sheet2?.fresh && /* @__PURE__ */ a3(FreshSheet, { ...{ frame: frame2, project: project2, isCurrent, decide: decide2, conversation } }, "fresh"),
     project2 && sheet2?.question && /* @__PURE__ */ a3(
       QuestionSheet,
       {

@@ -8,6 +8,7 @@ import type { Conversation } from "./conversation";
 import { useCovered } from "./covered";
 import { Dots } from "./dots";
 import { useFollowing } from "./following";
+import { FreshIcon } from "./icons";
 import { useKeyboard } from "./keyboard";
 import { useKeptState } from "./kept";
 import { LimitsButton } from "./limits";
@@ -16,6 +17,7 @@ import { EASE, isCalm } from "./motion";
 import { outboxOf } from "./outbox";
 import { SeenPictures } from "./picture";
 import * as styles from "./planner.module.css";
+import { goTo } from "./route";
 import { TalkShape } from "./shapes";
 import * as shimmer from "./shimmer.module.css";
 import * as states from "./states.module.css";
@@ -62,7 +64,7 @@ export function PlannerPage({ id, project, isActive, conversation, questions, li
   const outbox = outboxOf(id);
   useStore(conversation);
   useStore(outbox);
-  const { messages, images, read, does, writing } = conversation;
+  const { messages, images, read, does, writing, session } = conversation;
   const isCurrent = status[0] === "good";
   // What has just arrived is never there twice, not even for a moment.
   const told = useMemo(() => notIn(messages ?? [], outbox.told), [messages, outbox.told]);
@@ -107,6 +109,7 @@ export function PlannerPage({ id, project, isActive, conversation, questions, li
   }, [told]);
 
   const isStopped = project?.state === "stopped";
+  const canStartFresh = !!project && !isStopped && project.state !== "paused" && session?.type === "goes_on";
   // They stay the same while the planner writes, so its text costs the same after 200 messages.
   const said = useMemo(
     () => messages && <Messages {...{ project: id, messages, images, questions, read }} hasLater={told.length > 0} />,
@@ -121,6 +124,14 @@ export function PlannerPage({ id, project, isActive, conversation, questions, li
         title="Planner"
         state={project ? nameOf(project) : status[1]}
         status={status}
+        own={canStartFresh
+          ? {
+            label: "Start fresh",
+            Icon: FreshIcon,
+            onPress: () => goTo({ project: id, isPlanner: true, fresh: true }),
+            isDisabled: !isCurrent,
+          }
+          : undefined}
         runs={isStopped || project?.state === "paused" ? project : undefined}
         limits={<LimitsButton windows={limits} place={{ project: id, isPlanner: true }} isCurrent={isCurrent} />}
       />
@@ -157,6 +168,9 @@ export function PlannerPage({ id, project, isActive, conversation, questions, li
               <p class={`${styles.does} ${shimmer.working}`} role="status">
                 <Dots /><span class={shimmer.text}>{does}</span>
               </p>
+            )}
+            {!isStopped && isCurrent && session?.type === "waits" && (
+              <p class={styles.waits} role="status">○ {session.words}</p>
             )}
           </div>
         </div>

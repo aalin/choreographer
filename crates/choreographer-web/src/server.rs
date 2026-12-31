@@ -380,6 +380,11 @@ impl Site {
                 daemon::request(&mut client, Command::Pause { path })?;
                 Ok(ToPage::Done {})
             }
+            FromPage::StartFresh { project } => {
+                let path = daemon::project(&mut client, project)?.path;
+                daemon::request(&mut client, Command::StartFresh { path })?;
+                Ok(ToPage::Done {})
+            }
             FromPage::ResumeProject { project } => {
                 let project = daemon::project(&mut client, project)?;
                 let path = project.path.clone();

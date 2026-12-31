@@ -136,7 +136,7 @@ files: Array<ListedFile>,
  */
 left_out: number, roots: Roots, };
 export type FreshStart = "waits" | "runs";
-export type FromPage = { "type": "list_projects", } | { "type": "open_project", project: ProjectId, } | { "type": "pause_project", project: ProjectId, } | { "type": "resume_project", project: ProjectId, } | { "type": "answer_question", project: ProjectId, work: AssignmentId | null, question: QuestionId, answers: Array<Answer>, } | { "type": "dismiss_question", project: ProjectId, question: QuestionId, } | { "type": "accept_proposal", project: ProjectId, proposal: ProposalId, revision: number, } | { "type": "reject_proposal", project: ProjectId, proposal: ProposalId, comment: string, } | { "type": "approve_approach", project: ProjectId, work: AssignmentId, version: number, answers: Array<Answer>, } | { "type": "comment_approach", project: ProjectId, work: AssignmentId, version: number, comment: string, answers: Array<Answer>, } | { "type": "read_review", project: ProjectId, work: AssignmentId, } | { "type": "read_task", project: ProjectId, task: TaskId, } | { "type": "read_graph", project: ProjectId, finished: boolean, } | { "type": "read_usage", project: ProjectId,
+export type FromPage = { "type": "list_projects", } | { "type": "open_project", project: ProjectId, } | { "type": "pause_project", project: ProjectId, } | { "type": "start_fresh", project: ProjectId, } | { "type": "resume_project", project: ProjectId, } | { "type": "answer_question", project: ProjectId, work: AssignmentId | null, question: QuestionId, answers: Array<Answer>, } | { "type": "dismiss_question", project: ProjectId, question: QuestionId, } | { "type": "accept_proposal", project: ProjectId, proposal: ProposalId, revision: number, } | { "type": "reject_proposal", project: ProjectId, proposal: ProposalId, comment: string, } | { "type": "approve_approach", project: ProjectId, work: AssignmentId, version: number, answers: Array<Answer>, } | { "type": "comment_approach", project: ProjectId, work: AssignmentId, version: number, comment: string, answers: Array<Answer>, } | { "type": "read_review", project: ProjectId, work: AssignmentId, } | { "type": "read_task", project: ProjectId, task: TaskId, } | { "type": "read_graph", project: ProjectId, finished: boolean, } | { "type": "read_usage", project: ProjectId,
 /**
  * The name of the time zone of the device, such as "Europe/Berlin". Days begin there.
  */
@@ -601,6 +601,7 @@ id: string, file: string,
  * The ID of the newest message at that time, or 0.
  */
 after: number, };
+export type SessionState = { "type": "goes_on", question: string, } | { "type": "waits", words: string, } | { "type": "starts_fresh", };
 export type Sketch = { proposal: ProposalId,
 /**
  * The number that it would get. Tasks of several proposals can have the same.
@@ -806,7 +807,11 @@ read: number,
 /**
  * What the planner does, if it works and writes nothing.
  */
-does: string | null, writing: Writing, } | { "type": "theme", theme: Theme, } | { "type": "uploaded", token: string,
+does: string | null, writing: Writing,
+/**
+ * Nothing if the planner has no session, so that it starts fresh anyway.
+ */
+session: SessionState | null, } | { "type": "theme", theme: Theme, } | { "type": "uploaded", token: string,
 /**
  * How the conversation will call it.
  */

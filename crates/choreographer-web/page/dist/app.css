@@ -3755,6 +3755,11 @@ details[open] > .map_summary::after {
   white-space: nowrap;
   background-position-x: calc(var(--shift) - 1.7em - 0.6rem);
 }
+.planner_waits {
+  padding: 0.5rem 1rem 0;
+  color: var(--quiet);
+  font-size: 0.9375rem;
+}
 .planner_newest {
   position: absolute;
   bottom: 0.5rem;
