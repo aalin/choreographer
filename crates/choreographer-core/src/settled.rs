@@ -1,6 +1,7 @@
 //! Who settled a question or an approach. This is about single answers. The decisions of an idea,
 //! which can follow from them, are in `idea.rs`.
 
+use crate::asked::AskedId;
 use crate::assignment::AssignmentId;
 use crate::graph::TaskId;
 use crate::idea::IdeaId;
@@ -106,6 +107,21 @@ pub enum Subject {
         title: String,
         question: QuestionId,
     },
+}
+
+impl Subject {
+    /// How connected agents name it.
+    pub fn asked(&self) -> AskedId {
+        match self {
+            Self::WorkerQuestion { question, .. } => AskedId::Worker(*question),
+            Self::PlannerQuestion { question } => AskedId::Planner(*question),
+            Self::IdeaQuestion { question, .. } => AskedId::Idea(*question),
+            Self::Approach { work, version, .. } => AskedId::Approach {
+                assignment: work.assignment,
+                version: *version,
+            },
+        }
+    }
 }
 
 /// The work that a decision was about, also if another attempt has replaced it since.

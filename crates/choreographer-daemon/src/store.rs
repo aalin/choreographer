@@ -1,5 +1,6 @@
 //! The SQLite database. Only the daemon opens it.
 
+mod all_asked;
 mod approach;
 mod approval;
 mod asking;
@@ -21,6 +22,7 @@ mod settled;
 mod steer;
 mod usage;
 
+pub use all_asked::{About, Asked, AskedFilter};
 pub use approval::Approval;
 pub use asking::list as list_questions;
 pub use fit::{Compared, may_go_back};

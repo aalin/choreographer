@@ -34,6 +34,8 @@ All tools use the project in the current directory, unless the agent passes anot
 | `read_changes` | Lists the files that an assignment has changed, or returns the diffs of the `files` that the agent names. This also works while the work is unfinished |
 | `read_checks` | Shows the latest results of the commands in `[checks]` for an assignment, with the output of those that failed |
 | `read_files` | Reads files, or only the lines from `from_line` to `to_line`, and lists directories. It reads the integration branch, or the files of an assignment |
+| `read_questions` | Shows the questions and approaches that wait for a decision, and on request those that are settled |
+| `read_decisions` | Shows what connected agents have decided, the newest first |
 | `pause_project` | Starts nothing new. Current runs finish |
 | `resume_project` | Allows new work after a pause or a stop |
 | `stop_project` | Ends the running processes and keeps their work. The project starts again when you open it or it is resumed |
@@ -50,11 +52,32 @@ If a worker had to show its approach first, `work` in `read_task` has the newest
 - `before`: only revisions before this number, to go further back.
 - `task`: only revisions with an edit about this task, including the one that added it.
 
+### Questions and decisions
+
+`read_questions` returns the questions of workers, of the planner and of ideas, and the approaches of workers, the newest first. Reading needs no permission and settles nothing. Each entry has:
+
+- An identifier that never changes: `worker-12`, `planner-34`, `idea-7`, or `approach-5-2` for version 2 of the approach of assignment 5. The number in `idea-7` is that of the question, not of the idea. Questions that were asked together have one identifier and are answered together. The questions of an approach belong to it.
+- Its task and assignment, or its idea, if it has one.
+- The full text with the options, their numbers and explanations, what the one who asked recommends, and whether several can be chosen.
+- What the planner recommends, if it passed the question on.
+- Its state, and who has it now: the planner or you.
+- If it is settled, the answer, with who gave it and why. Nobody recorded this for decisions of earlier versions of Choreographer, so the answer then says that it is not known.
+
+Without parameters, it returns only what is open. The parameters can be combined:
+
+- `task`: only those of work on this task, also of earlier attempts. Questions of the planner and of ideas belong to no task.
+- `origin`: `worker`, `planner`, `idea` or `approach`.
+- `state`: `open`, `answered`, `approved`, `commented`, `dismissed`, `withdrawn`, `closed` or `all`. An approach is `commented` if another version was requested. You dismiss a question, and the planner withdraws one. It is `closed` if its work or idea ended before a decision.
+
+The answer also says when nothing new starts after a decision, because the project is not open in the TUI or the web app, or is paused or stopped.
+
+`read_decisions` returns what connected agents have decided, with agent, time, task, question, answer and reason. If there are older ones, it says with which number to go on as `before`. It marks nothing as read. The name of the agent is only what its program calls itself.
+
 ### Changes, checks and files
 
 `read_changes`, `read_checks` and `read_files` say which version they are about: a commit, or unfinished work with the commit that it is based on. `read_changes` and `read_checks` also say whether the results of the checks belong to the changes as they are now. Reading never changes a worktree, so it does not disturb a worker.
 
-These answers have at most about 20,000 characters. A longer one ends with the number to go on from: the agent calls the same tool with the same parameters and this number as `start`. `read_overview` always stays below 6,000 characters and says how much it leaves out.
+These answers, and those of `read_questions` and `read_decisions`, have at most about 20,000 characters. A longer one ends with the number to go on from: the agent calls the same tool with the same parameters and this number as `start`. `read_overview` always stays below 6,000 characters and says how much it leaves out.
 
 `read_files` reads the worktree while a worker uses it. While work waits, for example for an answer, it reads what the work has saved. Work that is over has no files of its own any more, and then the integration branch has what was merged. It never reads:
 

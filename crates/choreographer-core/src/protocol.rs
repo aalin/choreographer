@@ -6,6 +6,7 @@
 
 use crate::activity::Entry;
 use crate::approach::ApproachSetting;
+use crate::asked::{Origin, StateFilter};
 use crate::assignment::{
     Assignment, AssignmentId, Member, Outcome, Question, Review, Since, Versions,
 };
@@ -29,7 +30,7 @@ use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
 
 /// Increase this whenever a message changes in a way that older programs cannot read.
-pub const PROTOCOL: u32 = 39;
+pub const PROTOCOL: u32 = 40;
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Hello {
@@ -491,6 +492,22 @@ pub enum ReadCall {
         start: usize,
     },
     ReadOverview,
+    /// What waits for a decision, or did.
+    ReadQuestions {
+        task: Option<TaskId>,
+        origin: Option<Origin>,
+        #[serde(default)]
+        state: StateFilter,
+        #[serde(default)]
+        start: usize,
+    },
+    /// What connected agents decided, newest first.
+    ReadDecisions {
+        /// Only those that are older than this one.
+        before: Option<SettledId>,
+        #[serde(default)]
+        start: usize,
+    },
 }
 
 /// Reading and changing the graph.

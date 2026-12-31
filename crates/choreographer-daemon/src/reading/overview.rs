@@ -151,6 +151,20 @@ impl Section {
     }
 }
 
+/// Why nothing new starts in this state, also after an answer. Nothing if it does.
+pub(super) fn cannot_start(state: ProjectState) -> Option<&'static str> {
+    match state {
+        ProjectState::Active => None,
+        ProjectState::Paused | ProjectState::Stopped => Some(
+            "New work cannot start now, only after the project is resumed and while it is open \
+             in the TUI or the web app.",
+        ),
+        ProjectState::Draining | ProjectState::Idle => Some(
+            "New work cannot start now, only while the project is open in the TUI or the web app.",
+        ),
+    }
+}
+
 fn head(project: &Project) -> String {
     let notes = needs::notes(Some(project));
     let hinders = notes.iter().any(|note| !matches!(note, Note::Mistake(_)));
@@ -162,13 +176,7 @@ fn head(project: &Project) -> String {
             "New work starts when a worker is free."
         }
         ProjectState::Active => "New work can start now.",
-        ProjectState::Paused | ProjectState::Stopped => {
-            "New work cannot start now, only after the project is resumed and while it is open \
-             in the TUI or the web app."
-        }
-        ProjectState::Draining | ProjectState::Idle => {
-            "New work cannot start now, only while the project is open in the TUI or the web app."
-        }
+        state => cannot_start(state).unwrap_or_default(),
     };
     let planning = match project.planning {
         true => " The planner is working.",

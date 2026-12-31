@@ -2,7 +2,14 @@
 
 use serde_json::{Value, json};
 
-const NAMES: [&str; 4] = ["read_changes", "read_checks", "read_files", "read_overview"];
+const NAMES: [&str; 6] = [
+    "read_changes",
+    "read_checks",
+    "read_decisions",
+    "read_files",
+    "read_overview",
+    "read_questions",
+];
 
 pub fn has(name: &str) -> bool {
     NAMES.contains(&name)
@@ -65,6 +72,34 @@ pub fn tools() -> Vec<Value> {
                     },
                     "from_line": { "type": "integer", "minimum": 1, "description": "The first line to read of each file." },
                     "to_line": { "type": "integer", "minimum": 1, "description": "The last line to read of each file." },
+                    "start": start
+                }
+            }
+        }),
+        json!({
+            "name": "read_questions",
+            "description": "Read the questions of workers, of the planner and of ideas, and the approaches of workers, the newest first. Without a state, it returns only the open ones, which wait for a decision. Each has an identifier such as worker-12, planner-34, idea-7 or approach-5-2 (assignment and version), its full text and options, what the planner recommends, and who has it now. Settled ones have the answer, who gave it and why, as far as that is known. Questions with the same identifier are answered together.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "task": { "type": "integer", "description": "Only those of work on this task, also of earlier attempts. Questions of the planner and of ideas belong to no task." },
+                    "origin": { "type": "string", "enum": ["worker", "planner", "idea", "approach"], "description": "Only those from there." },
+                    "state": {
+                        "type": "string",
+                        "enum": ["open", "answered", "approved", "commented", "dismissed", "withdrawn", "closed", "all"],
+                        "description": "Only those in this state. The default is open. approved and commented are for approaches, and commented means that another version was requested. dismissed: the user gave no answer. withdrawn: the planner took it back. closed: its work or idea ended before a decision."
+                    },
+                    "start": start
+                }
+            }
+        }),
+        json!({
+            "name": "read_decisions",
+            "description": "Read what connected agents have decided about questions and approaches in this project, the newest first, with agent, time, task, question, answer and reason. The name of the agent is what its program calls itself, and is not verified. Reading marks nothing as read: that stays with the user.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "before": { "type": "integer", "description": "Only older decisions than the one with this number, to go further back. The answer names it." },
                     "start": start
                 }
             }

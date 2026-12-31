@@ -4,6 +4,7 @@
 use super::settled::{Settling, Source};
 use super::{By, Store, planner};
 use crate::{Error, Result};
+use choreographer_core::asked::AskedState;
 use choreographer_core::assignment::Question;
 use choreographer_core::project::ProjectId;
 use choreographer_core::protocol::{ChatMessage, Speaker};
@@ -12,6 +13,9 @@ use rusqlite::{Connection, params};
 
 /// How many questions can wait for the user at the same time.
 const MAX_OPEN: usize = 3;
+/// How the messages begin that close a question without an answer.
+const DISMISSED: &str = "The user dismissed the question without an answer";
+const WITHDRAWN: &str = "The planner withdrew its question";
 
 impl Store {
     /// The questions that wait for the user, oldest first.
@@ -136,7 +140,7 @@ pub(super) fn check_count(open: &[Question]) -> Result<()> {
 pub(super) fn dismissed(question: &Question) -> String {
     // The user sees only the first line.
     format!(
-        "The user dismissed the question without an answer: {}\n\nIt was your question {}.",
+        "{DISMISSED}: {}\n\nIt was your question {}.",
         question::title(&question.parts),
         question.id.0
     )
@@ -144,7 +148,18 @@ pub(super) fn dismissed(question: &Question) -> String {
 
 pub(super) fn withdrawn(question: &Question) -> String {
     let title = question::title(&question.parts);
-    format!("The planner withdrew its question: {title}")
+    format!("{WITHDRAWN}: {title}")
+}
+
+/// What such a message says about its question.
+pub(super) fn closing(text: &str) -> AskedState {
+    if text.starts_with(DISMISSED) {
+        AskedState::Dismissed
+    } else if text.starts_with(WITHDRAWN) {
+        AskedState::Withdrawn
+    } else {
+        AskedState::Closed
+    }
 }
 
 pub(super) fn not_open(id: QuestionId) -> Error {

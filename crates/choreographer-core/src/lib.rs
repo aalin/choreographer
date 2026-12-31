@@ -2,6 +2,7 @@
 
 pub mod activity;
 pub mod approach;
+pub mod asked;
 pub mod assignment;
 pub mod board;
 pub mod comments;

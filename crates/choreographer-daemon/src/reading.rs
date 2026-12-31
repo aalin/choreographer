@@ -1,6 +1,7 @@
 //! What connected agents can read about a project without changing anything. Git and files are read
 //! without the state's lock.
 
+mod asked;
 mod changes;
 mod checks;
 mod files;
@@ -12,7 +13,7 @@ mod worktree;
 use crate::server::{Server, State};
 use crate::snapshot::{Snapshot, Snapshots};
 use crate::so_far::{Found, PATIENCE, Place, Source};
-use crate::store::{Owner, StoredAssignment, StoredProject};
+use crate::store::{AskedFilter, Owner, StoredAssignment, StoredProject};
 use crate::supervise::Changes;
 use crate::worktree::work_branch;
 use crate::{Error, Result, repository, text};
@@ -159,6 +160,22 @@ impl Server {
             } => {
                 let lines = files::Lines::new(from_line, to_line)?;
                 (self.read_files(&project, assignment, &paths, lines)?, start)
+            }
+            ReadCall::ReadQuestions {
+                task,
+                origin,
+                state,
+                start,
+            } => {
+                let wanted = AskedFilter {
+                    task,
+                    origin,
+                    state,
+                };
+                (self.state().read_questions(&project, wanted)?, start)
+            }
+            ReadCall::ReadDecisions { before, start } => {
+                (self.state().read_decisions(&project, before)?, start)
             }
             ReadCall::ReadOverview => {
                 let text = self.state().overview(&project)?;
