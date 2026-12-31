@@ -36,20 +36,25 @@ fn the_first_line_says_what_waits_and_nothing_if_nothing_does() {
     assert!(app.ready.is_none() && app.notice.is_some());
 
     wait(&mut app, 1, &[]);
-    assert!(first(&app, 120).contains(" P 1 commit ready for main "));
+    assert!(first(&app, 120).contains(" P Promote 1 commit to main "));
     wait(&mut app, 3, &["One", "Two"]);
-    assert!(first(&app, 120).contains(" P 2 tasks ready for main "));
+    assert!(first(&app, 120).contains(" P Promote 2 tasks to main "));
     // It gives way to the state of the project.
-    assert!(first(&app, 45).contains(" P 2 tasks ready "));
+    assert!(first(&app, 45).contains(" P Promote 2 tasks "));
+    // The shortest name stays when the state of the project takes most of the line.
     let narrow = first(&app, 30);
-    assert!(narrow.contains("active") && !narrow.contains("ready"));
+    assert!(
+        narrow.contains("active") && narrow.contains(" P Promote "),
+        "{narrow}"
+    );
+    assert!(!narrow.contains("tasks"), "{narrow}");
 }
 
 #[test]
 fn promoting_needs_a_second_step_and_shows_how_it_ended() {
     let mut app = opened(ProjectState::Active, &[]);
     wait(&mut app, 3, &["One", "Two"]);
-    assert_eq!(click(&mut app, "2 tasks ready"), []);
+    assert_eq!(click(&mut app, "Promote 2 tasks"), []);
     assert_eq!(click(&mut app, "Promote to main"), []);
     let shown = sized(&app, 90, 24);
     assert!(shown.contains("Bring 3 commits into main? Nothing is pushed."));
