@@ -1,5 +1,5 @@
 # The tests start many processes, so more workers would slow each other down.
-max_workers = 1
+max_workers = 3
 theme = "gruvbox-dark"
 
 [workspace]
