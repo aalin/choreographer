@@ -3655,6 +3655,11 @@ details[open] > .map_summary::after {
 .message_report > :nth-child(2) {
   min-width: 0;
 }
+.message_name time,
+.message_report time {
+  flex: none;
+  white-space: nowrap;
+}
 
 /* src/planner.module.css */
 .planner_page {
@@ -3945,6 +3950,18 @@ img.attach_image {
     0.8125rem/1.5 ui-monospace,
     Menlo,
     monospace;
+}
+.review_images {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+.review_more {
+  min-height: 44px;
+  margin: 0 -0.5rem 0.2rem 0;
+  padding: 0 0.5rem;
+  color: var(--accent);
+  font-weight: 700;
 }
 button.review_reject {
   max-width: 5rem;

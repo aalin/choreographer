@@ -137,3 +137,10 @@
 .report > :nth-child(2) {
   min-width: 0;
 }
+
+/* A text can break anywhere, but a time must not. */
+.name time,
+.report time {
+  flex: none;
+  white-space: nowrap;
+}

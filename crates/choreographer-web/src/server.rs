@@ -21,6 +21,7 @@ use choreographer_core::files::FileRead;
 use choreographer_core::graph::ProposalId;
 use choreographer_core::project::ProjectId;
 use choreographer_core::protocol::{Command, Reply};
+use choreographer_core::seen::{SeenImage, SeenIn};
 use jiff::Timestamp;
 use serde::Serialize;
 use serde::de::DeserializeOwned;
@@ -473,10 +474,13 @@ impl Site {
                 work: assignment,
             } => {
                 self.check_work(project, assignment)?;
-                match daemon::request(&mut client, Command::ReadReview { assignment })? {
-                    Reply::Review(changes) => Ok(review::read(*changes)),
-                    _ => Err(daemon::unexpected()),
-                }
+                let read = Command::ReadReview { assignment };
+                let Reply::Review(changes) = daemon::request(&mut client, read)? else {
+                    return Err(daemon::unexpected());
+                };
+                // The user can decide without them.
+                let images = seen_in_work(&mut client, project, assignment).unwrap_or_default();
+                Ok(review::read(*changes, images))
             }
             FromPage::ReadTask { project, task } => {
                 let open = self.open.get(project);
@@ -748,6 +752,20 @@ fn with_files(client: &mut Client, id: ProjectId) -> Result<PathBuf, ToPage> {
 fn read_file(client: &mut Client, path: PathBuf, file: String) -> Result<FileRead, ToPage> {
     match daemon::request(client, Command::ReadFile { path, file })? {
         Reply::File(file) => Ok(*file),
+        _ => Err(daemon::unexpected()),
+    }
+}
+
+/// The images that agents opened for this work, the newest first.
+fn seen_in_work(
+    client: &mut Client,
+    project: ProjectId,
+    assignment: AssignmentId,
+) -> Result<Vec<SeenImage>, ToPage> {
+    let path = daemon::project(client, project)?.path;
+    let of = SeenIn::Work { assignment };
+    match daemon::request(client, Command::ListSeen { path, of })? {
+        Reply::Seen { images } => Ok(images),
         _ => Err(daemon::unexpected()),
     }
 }

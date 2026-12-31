@@ -1,5 +1,5 @@
 import type { RefObject } from "preact";
-import { useEffect, useMemo, useRef, useState } from "preact/hooks";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { Files } from "./changes";
 import { CommentBox, OtherComments, UnsentComment } from "./comment";
 import { type SheetProps, useDecision } from "./decision";
@@ -12,6 +12,7 @@ import { useKeptState } from "./kept";
 import * as keys from "./keys.module.css";
 import { Markdown } from "./markdown";
 import { TaskNumber, WorkTitle, wordsOf } from "./number";
+import { SeenPictures } from "./picture";
 import {
   count,
   find,
@@ -33,7 +34,7 @@ import type { Route } from "./route";
 import { ALL, Choice, NEW, NewPart } from "./since";
 import { Sheet } from "./sheet";
 import { COLORS, type Kind } from "./status";
-import type { About, AssignmentId, Check, FromPage, OpenReview, Section, TaskId, Weight } from "./types";
+import type { About, AssignmentId, Check, FromPage, OpenReview, ProjectId, Section, TaskId, Weight } from "./types";
 
 /** With the name of the work, and the commit that the user saw while writing. Never any code. */
 type Draft = {
@@ -63,7 +64,7 @@ type Props = SheetProps & {
 /** Finished work, which the user approves, sends back or rejects. */
 export function ReviewSheet(props: Props) {
   const { project, work, reviews, sections, isCurrent } = props;
-  const route: Route = { project: project.id, review: work };
+  const route = { project: project.id, review: work };
   const [draft, setDraft] = useState(() => readDraft<Draft>(route));
   const [chosen, setStep] = useState<Step>("look");
   /** The comment on a line or a file in the box. The changes only show it when it is kept. */
@@ -427,6 +428,7 @@ export function ReviewSheet(props: Props) {
       <h1 ref={top}><WorkTitle title={about.from} tasks={about.tasks} /></h1>
       <Summary about={about} />
       {changes && <Checks checks={changes.checks} />}
+      {changes && <Images above={route} files={changes.images} />}
       {changes && since.state !== "none" && (
         <Choice isNew={isNew} files={changes.files.length} since={since} onChoose={choose} />
       )}
@@ -545,6 +547,48 @@ function Checks({ checks }: { checks: Check[] }) {
           </details>
         );
       })}
+    </section>
+  );
+}
+
+/** Those that agents opened for this work. At first one row, so that the changes stay close. */
+function Images({ above, files }: { above: Route & { project: ProjectId; review: AssignmentId }; files: string[] }) {
+  const [showsAll, setShowsAll] = useKeptState(`images ${above.review}`, () => false);
+  /** How many fit side by side. */
+  const [fitting, setFitting] = useState(1);
+  const row = useRef<HTMLDivElement>(null);
+  const isEmpty = files.length === 0;
+  useLayoutEffect(() => {
+    const element = row.current;
+    if (!element) return;
+    const measure = () => {
+      const list = element.querySelector("ul")!;
+      const width = list.querySelector("li")!.offsetWidth;
+      // Nothing has a width while the sheet is closed.
+      if (width === 0) return;
+      const gap = parseFloat(getComputedStyle(list).columnGap);
+      setFitting(Math.max(1, Math.floor((list.clientWidth + gap) / (width + gap))));
+    };
+    measure();
+    const watcher = new ResizeObserver(measure);
+    watcher.observe(element);
+    return () => watcher.disconnect();
+  }, [isEmpty]);
+  if (isEmpty) return null;
+  const shown = showsAll ? files : files.slice(0, fitting);
+  return (
+    <section class={styles.part}>
+      <div class={styles.images}>
+        <h2>Images</h2>
+        {files.length > fitting && (
+          <button class={styles.more} type="button" onClick={() => setShowsAll(!showsAll)}>
+            {showsAll ? "Show fewer" : `Show all ${files.length}`}
+          </button>
+        )}
+      </div>
+      <div ref={row}>
+        <SeenPictures above={above} images={shown.map((file) => ({ key: file, file }))} by="the agents" />
+      </div>
     </section>
   );
 }

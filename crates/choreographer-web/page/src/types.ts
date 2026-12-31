@@ -781,7 +781,12 @@ total: string, files: Array<ChangedFile>,
  * The user has decided about another version before, so [`FromPage::ReadSince`] may have
  * something.
  */
-was_reviewed: boolean, } | { "type": "since", commit: string,
+was_reviewed: boolean,
+/**
+ * The files of the images that agents opened for this work, the newest first. [`ReadImage`]
+ * gets their content.
+ */
+images: Array<string>, } | { "type": "since", commit: string,
 /**
  * Nothing if there is nothing to compare.
  */

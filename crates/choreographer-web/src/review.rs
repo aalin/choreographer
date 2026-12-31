@@ -10,6 +10,7 @@ use choreographer_core::assignment::{self, Assignment, Review, Since, TaskResult
 use choreographer_core::comments::{self, Comment, Place};
 use choreographer_core::diff::{self, Kind, Row};
 use choreographer_core::graph::{Author, Graph, TaskId};
+use choreographer_core::seen::SeenImage;
 use choreographer_syntax::Group;
 use choreographer_syntax::marks::{Code, Marks};
 
@@ -54,8 +55,8 @@ pub fn open(work: &Assignment, tasks: Vec<TaskId>, graph: &Graph) -> OpenReview 
     }
 }
 
-/// The changes, with failed checks first.
-pub fn read(review: Review) -> ToPage {
+/// The changes, with failed checks first. `images` are those of this work, the newest first.
+pub fn read(review: Review, images: Vec<SeenImage>) -> ToPage {
     let mut checks = review.checks;
     checks.sort_by_key(|check| check.passed);
     let rows = diff::parse(&review.diff);
@@ -65,6 +66,7 @@ pub fn read(review: Review) -> ToPage {
         total: diff::total(&rows),
         files: files(&rows),
         was_reviewed: review.was_reviewed,
+        images: images.into_iter().map(|image| image.file).collect(),
     }
 }
 
@@ -289,13 +291,17 @@ mod tests {
             total,
             files,
             was_reviewed: true,
-        } = read(Review {
-            assignment: AssignmentId(1),
-            commit: "abc".into(),
-            checks: vec![check("lint", true), check("test", false)],
-            diff: diff.into(),
-            was_reviewed: true,
-        })
+            ..
+        } = read(
+            Review {
+                assignment: AssignmentId(1),
+                commit: "abc".into(),
+                checks: vec![check("lint", true), check("test", false)],
+                diff: diff.into(),
+                was_reviewed: true,
+            },
+            Vec::new(),
+        )
         else {
             panic!("no review");
         };

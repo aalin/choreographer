@@ -1,5 +1,6 @@
 use super::*;
 use crate::guard::Tailscale;
+use choreographer_core::activity::EntryId;
 use choreographer_core::assignment::Review;
 use choreographer_core::files::{FileContent, FileRead};
 use choreographer_core::project::{Project, ProjectId, ProjectState};
@@ -390,6 +391,8 @@ struct Shared {
     connections: Mutex<Vec<UnixStream>>,
     /// The connections that have the project open.
     open: Mutex<Vec<UnixStream>>,
+    /// Of the work 14. Without them, they cannot be read.
+    seen: Mutex<Option<Vec<SeenImage>>>,
     is_over: AtomicBool,
 }
 
@@ -402,6 +405,7 @@ impl Daemon {
             commands: Mutex::default(),
             connections: Mutex::default(),
             open: Mutex::default(),
+            seen: Mutex::default(),
             is_over: AtomicBool::new(false),
         });
         let accepted = shared.clone();
@@ -471,6 +475,15 @@ impl Shared {
                     self.open.lock().unwrap().push(stream.try_clone()?);
                     self.change(ProjectState::Active)?;
                     Reply::Opened(Box::new(opened(ProjectState::Active)))
+                }
+                "list_seen" if request["of"]["in"] == "work" => {
+                    assert_eq!(request["of"]["assignment"], 14);
+                    match self.seen.lock().unwrap().clone() {
+                        Some(images) => Reply::Seen { images },
+                        None => Reply::Error {
+                            message: "the images cannot be read".into(),
+                        },
+                    }
                 }
                 "list_seen" => Reply::Seen { images: Vec::new() },
                 "pause" => {
@@ -808,7 +821,20 @@ fn decisions_are_only_about_what_is_in_the_project() {
     for refused in [read(3, 15), read(4, 14)] {
         assert!(matches!(refused, ToPage::Failed { .. }));
     }
-    assert!(matches!(read(3, 14), ToPage::Review { commit, .. } if commit == "abc"));
+    let images = || match read(3, 14) {
+        ToPage::Review { commit, images, .. } if commit == "abc" => images,
+        other => panic!("{other:?}"),
+    };
+    // The review opens without them, too.
+    assert!(images().is_empty());
+    let seen = ["new.png", "old.png"].map(|file| SeenImage {
+        file: file.into(),
+        entry: EntryId { run: 1, number: 1 },
+        at: 0,
+        after: None,
+    });
+    *daemon.shared.seen.lock().unwrap() = Some(seen.into());
+    assert_eq!(images(), ["new.png", "old.png"]);
     let output = |project: i64, work: i64| {
         server.ask_with(&json!({ "type": "read_output", "project": project, "work": work }))
     };
@@ -836,6 +862,7 @@ fn decisions_are_only_about_what_is_in_the_project() {
         "read_review work 14",
         "request_changes work 14",
         "reject_work work 14",
+        "read_review work 14",
         "read_review work 14",
         "read_review work 14",
         "read_review work 14",

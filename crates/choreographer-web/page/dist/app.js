@@ -2370,9 +2370,9 @@ function showCursor(field2, copy3) {
   const letter = range.getBoundingClientRect();
   const room = scroll2.getBoundingClientRect();
   if (letter.height === 0) return;
-  const more3 = letter.height / 2;
-  if (letter.bottom + more3 > room.bottom) scroll2.scrollTop += letter.bottom + more3 - room.bottom;
-  else if (letter.top - more3 < room.top) scroll2.scrollTop += letter.top - more3 - room.top;
+  const more4 = letter.height / 2;
+  if (letter.bottom + more4 > room.bottom) scroll2.scrollTop += letter.bottom + more4 - room.bottom;
+  else if (letter.top - more4 < room.top) scroll2.scrollTop += letter.top - more4 - room.top;
 }
 function Copy({ text: text11 }) {
   const parts2 = A2(() => {
@@ -4121,8 +4121,8 @@ async function open5() {
   removeOld(database.transaction(IMAGES, "readwrite").objectStore(IMAGES));
   return database;
 }
-function removeOld(images4) {
-  const request2 = images4.openCursor();
+function removeOld(images5) {
+  const request2 = images5.openCursor();
   request2.onsuccess = () => {
     const cursor = request2.result;
     if (!cursor) return;
@@ -4151,7 +4151,7 @@ function put2(key2, blob) {
 async function keepImage(key2, blob) {
   put2(key2, blob);
   try {
-    await use((images4) => images4.put({ blob, at: Date.now() }, key2));
+    await use((images5) => images5.put({ blob, at: Date.now() }, key2));
   } catch {
     if (here.has(key2)) unstored2.set(key2, hold());
   }
@@ -4162,14 +4162,14 @@ function dropImage(key2) {
   here.delete(key2);
   unstored2.get(key2)?.();
   unstored2.delete(key2);
-  use((images4) => images4.delete(key2)).catch(() => {
+  use((images5) => images5.delete(key2)).catch(() => {
   });
 }
 async function bringBack(keys) {
   const missing = /* @__PURE__ */ new Set();
   for (const key2 of keys) {
     if (here.has(key2)) continue;
-    const found2 = await use((images4) => images4.get(key2)).catch(() => void 0);
+    const found2 = await use((images5) => images5.get(key2)).catch(() => void 0);
     if (found2) put2(key2, found2.blob);
     else missing.add(key2);
   }
@@ -4184,18 +4184,18 @@ function scrollerOf(element) {
   return one;
 }
 var kindOf = (count6) => `${images2} ${count6 === 1 ? single : ""}`;
-function Pictures({ project: project2, images: images4 }) {
-  if (images4.length === 0) return null;
-  return /* @__PURE__ */ a3("ul", { class: kindOf(images4.length), children: images4.map(({ id, name: name7 }) => /* @__PURE__ */ a3("li", { children: /* @__PURE__ */ a3(Preview, { source: sentImage(project2, id), name: name7, to: { project: project2, isPlanner: true, image: id } }) }, id)) });
+function Pictures({ project: project2, images: images5 }) {
+  if (images5.length === 0) return null;
+  return /* @__PURE__ */ a3("ul", { class: kindOf(images5.length), children: images5.map(({ id, name: name7 }) => /* @__PURE__ */ a3("li", { children: /* @__PURE__ */ a3(Preview, { source: sentImage(project2, id), name: name7, to: { project: project2, isPlanner: true, image: id } }) }, id)) });
 }
 var GONE2 = "This image is not kept any more.";
-function SeenPictures({ above, images: images4, by }) {
-  if (images4.length === 0) return null;
-  return /* @__PURE__ */ a3("ul", { class: `${images2} ${seen}`, "aria-label": `Images that ${by} opened`, children: images4.map(({ key: key2, file: file3 }, index) => /* @__PURE__ */ a3("li", { children: /* @__PURE__ */ a3(
+function SeenPictures({ above, images: images5, by }) {
+  if (images5.length === 0) return null;
+  return /* @__PURE__ */ a3("ul", { class: `${images2} ${seen}`, "aria-label": `Images that ${by} opened`, children: images5.map(({ key: key2, file: file3 }, index) => /* @__PURE__ */ a3("li", { children: /* @__PURE__ */ a3(
     Preview,
     {
       source: seenImage(above.project, file3),
-      name: images4.length === 1 ? `Image that ${by} opened` : `Image ${index + 1} that ${by} opened`,
+      name: images5.length === 1 ? `Image that ${by} opened` : `Image ${index + 1} that ${by} opened`,
       to: { ...above, seen: file3 }
     }
   ) }, key2)) });
@@ -4216,9 +4216,9 @@ function Preview({ source, name: name7, to }) {
     "Try again"
   ] }) : /* @__PURE__ */ a3(PageLink, { class: open4, to, label: name7, children: url ? /* @__PURE__ */ a3("img", { class: image2, src: url, alt: name7, onError: onBroken }) : /* @__PURE__ */ a3("span", { class: hidden2, children: name7 }) }) });
 }
-function UnsentPictures({ images: images4 }) {
-  if (images4.length === 0) return null;
-  return /* @__PURE__ */ a3("ul", { class: kindOf(images4.length), children: images4.map(({ key: key2, name: name7 }) => {
+function UnsentPictures({ images: images5 }) {
+  if (images5.length === 0) return null;
+  return /* @__PURE__ */ a3("ul", { class: kindOf(images5.length), children: images5.map(({ key: key2, name: name7 }) => {
     const url = urlOf(key2);
     return /* @__PURE__ */ a3("li", { class: place6, children: url ? /* @__PURE__ */ a3("img", { class: image2, src: url, alt: name7 }) : /* @__PURE__ */ a3("span", { class: failed3, children: /* @__PURE__ */ a3("span", { class: name3, children: name7 }) }) }, key2);
   }) });
@@ -4596,11 +4596,11 @@ function Text({ name: name7, blocks, note: note5 }) {
     /* @__PURE__ */ a3(Markdown, { blocks })
   ] });
 }
-function More({ details: { images: images4, model, group }, children }) {
+function More({ details: { images: images5, model, group }, children }) {
   return /* @__PURE__ */ a3($, { children: [
-    images4.length > 0 && /* @__PURE__ */ a3("section", { class: part3, children: [
-      /* @__PURE__ */ a3("h2", { children: images4.length === 1 ? "Image" : "Images" }),
-      /* @__PURE__ */ a3("ul", { children: images4.map((name7, index) => /* @__PURE__ */ a3("li", { class: "can-select", children: name7 }, index)) })
+    images5.length > 0 && /* @__PURE__ */ a3("section", { class: part3, children: [
+      /* @__PURE__ */ a3("h2", { children: images5.length === 1 ? "Image" : "Images" }),
+      /* @__PURE__ */ a3("ul", { children: images5.map((name7, index) => /* @__PURE__ */ a3("li", { class: "can-select", children: name7 }, index)) })
     ] }),
     model && /* @__PURE__ */ a3("section", { class: part3, children: [
       /* @__PURE__ */ a3("h2", { children: "Model" }),
@@ -5978,7 +5978,7 @@ function sortOut(messages, told) {
   for (const { key: key2 } of order) {
     const one = left4.find((one2) => one2.key === key2);
     if (!one || one.phase === "failed" || one.phase === "waiting") continue;
-    const found2 = messages.find(({ id, source, images: images4 }) => id > one.after && source === one.text && areSame(images4, one.images));
+    const found2 = messages.find(({ id, source, images: images5 }) => id > one.after && source === one.text && areSame(images5, one.images));
     if (!found2) continue;
     arrived.push([one, found2]);
     left4 = left4.filter((other3) => other3 !== one).map((other3) => isSame3(other3, one) ? { ...other3, after: Math.max(other3.after, found2.id) } : other3);
@@ -6071,7 +6071,7 @@ function useStore(store) {
 // src/outbox.ts
 var MOST2 = 10;
 var TOO_MANY = `A message has room for ${MOST2} images, so the others were left out.`;
-var requestOf = (project2, text11, images4) => ({ type: "tell_planner", project: project2, text: text11, images: images4 });
+var requestOf = (project2, text11, images5) => ({ type: "tell_planner", project: project2, text: text11, images: images5 });
 function isTooLong(project2, text11) {
   return tooLongBy(requestOf(project2, text11.trim(), Array(MOST2).fill("0".repeat(64)))) > 0;
 }
@@ -6084,10 +6084,10 @@ var Outbox = class extends Store {
     if (!draft) return;
     this.text = draft.text;
     this.images = draft.images ?? [];
-    this.told = draft.told.map(({ images: images4 = [], ...one }) => {
-      if (one.phase === "sending") return { ...one, images: images4, phase: "unknown" };
-      if (one.phase !== "waiting") return { ...one, images: images4 };
-      return { ...one, images: images4, phase: "failed", problem: "The page was closed before that." };
+    this.told = draft.told.map(({ images: images5 = [], ...one }) => {
+      if (one.phase === "sending") return { ...one, images: images5, phase: "unknown" };
+      if (one.phase !== "waiting") return { ...one, images: images5 };
+      return { ...one, images: images5, phase: "failed", problem: "The page was closed before that." };
     });
     void this.restore();
   }
@@ -6141,16 +6141,16 @@ var Outbox = class extends Store {
   }
   /** Sends the text and the images. `newest` is the newest message of the conversation. */
   tell(newest3) {
-    const { images: images4 } = this;
+    const { images: images5 } = this;
     const text11 = this.text.trim();
     const key2 = Math.max(0, ...this.told.map((one) => one.key)) + 1;
-    this.told = [...this.told, { key: key2, text: text11, images: images4, at: Date.now(), after: newest3, phase: "waiting" }];
+    this.told = [...this.told, { key: key2, text: text11, images: images5, at: Date.now(), after: newest3, phase: "waiting" }];
     this.text = this.problem = "";
     this.images = [];
     this.keep();
     const release4 = hold();
     this.queue = this.queue.then(async () => {
-      this.change(key2, await this.deliver(key2, text11, images4));
+      this.change(key2, await this.deliver(key2, text11, images5));
       release4();
     });
   }
@@ -6160,10 +6160,10 @@ var Outbox = class extends Store {
     if (!one) return;
     this.told = this.told.filter((other3) => other3 !== one);
     this.text = [one.text, this.text].filter((text11) => text11.trim()).join("\n\n");
-    const images4 = [...one.images, ...this.images];
-    this.images = images4.slice(0, MOST2);
-    this.problem = images4.length > MOST2 ? TOO_MANY : "";
-    for (const { key: key3 } of images4.slice(MOST2)) dropImage(key3);
+    const images5 = [...one.images, ...this.images];
+    this.images = images5.slice(0, MOST2);
+    this.problem = images5.length > MOST2 ? TOO_MANY : "";
+    for (const { key: key3 } of images5.slice(MOST2)) dropImage(key3);
     void this.restore();
     this.keep();
   }
@@ -6171,8 +6171,8 @@ var Outbox = class extends Store {
   settle(messages) {
     const { left: left4, arrived } = sortOut(messages, this.told);
     if (arrived.length === 0) return;
-    for (const [{ images: images4 }, message2] of arrived) {
-      images4.forEach(({ key: key2 }, index) => {
+    for (const [{ images: images5 }, message2] of arrived) {
+      images5.forEach(({ key: key2 }, index) => {
         const blob = blobOf(key2);
         if (blob) give2(this.project, message2.images[index].id, blob);
         dropImage(key2);
@@ -6200,7 +6200,7 @@ var Outbox = class extends Store {
   /** Gets the images back that were stored before the page was loaded again. */
   async restore() {
     const release4 = hold();
-    const keys = [...this.images, ...this.told.flatMap(({ images: images4 }) => images4)].map(({ key: key2 }) => key2);
+    const keys = [...this.images, ...this.told.flatMap(({ images: images5 }) => images5)].map(({ key: key2 }) => key2);
     await this.preparing;
     const missing = await bringBack(keys);
     const gone4 = this.images.filter(({ key: key2 }) => missing.has(key2));
@@ -6216,10 +6216,10 @@ var Outbox = class extends Store {
     this.keep();
   }
   /** Uploads the images and then sends the message. Until that, it was certainly not sent. */
-  async deliver(key2, text11, images4) {
+  async deliver(key2, text11, images5) {
     const tokens = [];
     const named2 = [];
-    for (const image5 of images4) {
+    for (const image5 of images5) {
       const failed6 = (problem9) => ({ phase: "failed", problem: problem9 });
       const blob = blobOf(image5.key);
       if (!blob) return failed6(`${image5.name} is not there any more.`);
@@ -6236,8 +6236,8 @@ var Outbox = class extends Store {
     return post(requestOf(this.project, text11, tokens));
   }
   keep() {
-    const { text: text11, images: images4, told } = this;
-    if (text11 || images4.length > 0 || told.length > 0) keepDraft(this.place, { text: text11, images: images4, told });
+    const { text: text11, images: images5, told } = this;
+    if (text11 || images5.length > 0 || told.length > 0) keepDraft(this.place, { text: text11, images: images5, told });
     else removeDraft(this.place);
     this.changed();
   }
@@ -7463,9 +7463,9 @@ var Seen = class {
   }
   /** The user looks at these, which were heard before. Returns where something has arrived. */
   look(now2) {
-    const more3 = [...now2].filter(([project2, count6]) => count6 > (this.counts.get(project2) ?? count6));
+    const more4 = [...now2].filter(([project2, count6]) => count6 > (this.counts.get(project2) ?? count6));
     for (const [project2, count6] of now2) this.counts.set(project2, count6);
-    return more3.map(([project2]) => project2);
+    return more4.map(([project2]) => project2);
   }
 };
 
@@ -8332,9 +8332,9 @@ function Detail({ kind: kind3, detail }) {
 }
 
 // src/between.ts
-function placeImages(messages, images4) {
+function placeImages(messages, images5) {
   const places2 = /* @__PURE__ */ new Map();
-  for (const image5 of images4) {
+  for (const image5 of images5) {
     const last2 = messages.filter(({ id }) => id <= image5.after).at(-1)?.id ?? 0;
     places2.set(last2, [...places2.get(last2) ?? [], image5]);
   }
@@ -8392,7 +8392,7 @@ function ReportIcon({ icon: icon2 }) {
   return /* @__PURE__ */ a3("span", { class: colorOf(icon2), children: /* @__PURE__ */ a3(Drawing, {}) });
 }
 function Said({ project: project2, message: message2, isFirst: isFirst2, isOpen, state: state6 }) {
-  const { from, at: at4, text: text11, asks, answers, images: images4 } = message2;
+  const { from, at: at4, text: text11, asks, answers, images: images5 } = message2;
   if (from.type === "report") {
     return /* @__PURE__ */ a3("div", { class: report2, children: [
       /* @__PURE__ */ a3(ReportIcon, { icon: from.icon }),
@@ -8405,7 +8405,7 @@ function Said({ project: project2, message: message2, isFirst: isFirst2, isOpen,
       "To: ",
       answers
     ] }),
-    /* @__PURE__ */ a3(Pictures, { project: project2, images: images4 }),
+    /* @__PURE__ */ a3(Pictures, { project: project2, images: images5 }),
     text11.length > 0 && /* @__PURE__ */ a3(Markdown, { blocks: text11 }),
     asks.map((part7, index) => /* @__PURE__ */ a3("div", { class: part5, children: [
       asks.length > 1 && /* @__PURE__ */ a3("h2", { children: [
@@ -8432,7 +8432,7 @@ function Said({ project: project2, message: message2, isFirst: isFirst2, isOpen,
   ] });
 }
 function OnItsWay({ told, isFirst: isFirst2, onTakeBack }) {
-  const { phase, text: text11, images: images4, at: at4, problem: problem9 } = told;
+  const { phase, text: text11, images: images5, at: at4, problem: problem9 } = told;
   const blocks = A2(() => blocksOf(text11), [text11]);
   const again2 = /* @__PURE__ */ a3("button", { class: again, type: "button", onClick: onTakeBack, children: "Write again" });
   const foot2 = {
@@ -8452,7 +8452,7 @@ function OnItsWay({ told, isFirst: isFirst2, onTakeBack }) {
     ] })
   };
   return /* @__PURE__ */ a3(Bubble, { from: "user", at: at4, isFirst: isFirst2, foot: foot2[phase], children: [
-    /* @__PURE__ */ a3(UnsentPictures, { images: images4 }),
+    /* @__PURE__ */ a3(UnsentPictures, { images: images5 }),
     blocks.length > 0 && /* @__PURE__ */ a3(Markdown, { blocks })
   ] });
 }
@@ -8546,15 +8546,15 @@ function AttachButton({ onAdd }) {
     /* @__PURE__ */ a3("input", { ref: camera, class: input2, type: "file", accept: "image/*", capture: "environment", onChange: take2 })
   ] });
 }
-function Previews({ images: images4, onOpen, onRemove }) {
+function Previews({ images: images5, onOpen, onRemove }) {
   const row8 = _2(null);
-  const count6 = _2(images4.length);
+  const count6 = _2(images5.length);
   y2(() => {
-    if (images4.length > count6.current) row8.current?.scrollTo({ left: row8.current.scrollWidth });
-    count6.current = images4.length;
-  }, [images4.length]);
-  if (images4.length === 0) return null;
-  return /* @__PURE__ */ a3("ul", { ref: row8, class: row6, "data-sideways": true, "aria-label": "Images of this message", children: images4.map(({ key: key2, name: name7 }) => {
+    if (images5.length > count6.current) row8.current?.scrollTo({ left: row8.current.scrollWidth });
+    count6.current = images5.length;
+  }, [images5.length]);
+  if (images5.length === 0) return null;
+  return /* @__PURE__ */ a3("ul", { ref: row8, class: row6, "data-sideways": true, "aria-label": "Images of this message", children: images5.map(({ key: key2, name: name7 }) => {
     const url = urlOf(key2);
     return /* @__PURE__ */ a3("li", { class: preview, children: [
       /* @__PURE__ */ a3(
@@ -8631,8 +8631,8 @@ var gone3 = "write_gone";
 
 // src/write.tsx
 function Write({ project: project2, outbox, field: field2, page: page12, isCurrent, onSend }) {
-  const { text: text11, images: images4, isReady } = outbox;
-  const isEmpty2 = !text11.trim() && images4.length === 0;
+  const { text: text11, images: images5, isReady } = outbox;
+  const isEmpty2 = !text11.trim() && images5.length === 0;
   const isLong = isTooLong(project2.id, text11);
   const problem9 = isLong ? "This is too long to send at once. Send it in parts." : outbox.problem;
   const canSend = isCurrent && !isEmpty2 && !isLong && isReady;
@@ -8667,7 +8667,7 @@ function Write({ project: project2, outbox, field: field2, page: page12, isCurre
             above: /* @__PURE__ */ a3(
               Previews,
               {
-                images: images4,
+                images: images5,
                 onOpen: (key2) => goTo({ project: project2.id, isPlanner: true, unsent: key2 }),
                 onRemove: (key2) => outbox.remove(key2)
               }
@@ -8722,7 +8722,7 @@ function PlannerPage({ id, project: project2, isActive, conversation, questions:
   const outbox = outboxOf(id);
   useStore(conversation);
   useStore(outbox);
-  const { messages, images: images4, read: read3, does: does2, writing } = conversation;
+  const { messages, images: images5, read: read3, does: does2, writing } = conversation;
   const isCurrent = status2[0] === "good";
   const told = A2(() => notIn(messages ?? [], outbox.told), [messages, outbox.told]);
   d2(() => outbox.settle(messages ?? []), [messages, outbox.told]);
@@ -8760,10 +8760,10 @@ function PlannerPage({ id, project: project2, isActive, conversation, questions:
   }, [told]);
   const isStopped = project2?.state === "stopped";
   const said2 = A2(
-    () => messages && /* @__PURE__ */ a3(Messages, { ...{ project: id, messages, images: images4, questions: questions2, read: read3 }, hasLater: told.length > 0 }),
-    [messages, images4, questions2, read3, told.length > 0]
+    () => messages && /* @__PURE__ */ a3(Messages, { ...{ project: id, messages, images: images5, questions: questions2, read: read3 }, hasLater: told.length > 0 }),
+    [messages, images5, questions2, read3, told.length > 0]
   );
-  const isEmpty2 = messages?.length === 0 && images4.length === 0 && told.length === 0 && writing.length === 0;
+  const isEmpty2 = messages?.length === 0 && images5.length === 0 && told.length === 0 && writing.length === 0;
   return /* @__PURE__ */ a3("main", { ref: page12, class: page7, children: [
     /* @__PURE__ */ a3(
       Bar,
@@ -8818,7 +8818,7 @@ function PlannerPage({ id, project: project2, isActive, conversation, questions:
     )
   ] });
 }
-function Messages({ project: project2, messages, images: images4, questions: questions2, read: read3, hasLater }) {
+function Messages({ project: project2, messages, images: images5, questions: questions2, read: read3, hasLater }) {
   const open9 = new Set(questions2?.filter(({ work: work2 }) => work2 === null).map(({ id }) => id));
   const lastOwn = messages.filter(({ from }) => from.type === "user").at(-1)?.id;
   const stateOf2 = ({ id, from }) => {
@@ -8826,7 +8826,7 @@ function Messages({ project: project2, messages, images: images4, questions: que
     if (id > read3) return "✓ Sent";
     return id === lastOwn && !hasLater ? "✓✓ Read" : void 0;
   };
-  const places2 = placeImages(messages, images4);
+  const places2 = placeImages(messages, images5);
   const after = (id) => {
     const row8 = places2.get(id);
     return row8 && /* @__PURE__ */ a3("div", { class: images3, children: /* @__PURE__ */ a3(
@@ -9008,6 +9008,8 @@ var part6 = "review_part";
 var result2 = "review_result";
 var check = "review_check";
 var output2 = "review_output";
+var images4 = "review_images";
+var more3 = "review_more";
 var reject = "review_reject";
 var send3 = "review_send";
 
@@ -9076,8 +9078,8 @@ function NewPart({ since, onRetry, children }) {
 var NAMES2 = 3;
 function listed(names4) {
   const shown = names4.slice(0, names4.length > NAMES2 ? NAMES2 - 1 : NAMES2);
-  const more3 = names4.length - shown.length;
-  const all4 = more3 > 0 ? [...shown, `${more3} more files`] : shown;
+  const more4 = names4.length - shown.length;
+  const all4 = more4 > 0 ? [...shown, `${more4} more files`] : shown;
   return all4.length === 1 ? all4[0] : `${all4.slice(0, -1).join(", ")} and ${all4.at(-1)}`;
 }
 
@@ -9416,6 +9418,7 @@ ${one.text}`),
     /* @__PURE__ */ a3("h1", { ref: top4, children: /* @__PURE__ */ a3(WorkTitle, { title: about7.from, tasks: about7.tasks }) }),
     /* @__PURE__ */ a3(Summary, { about: about7 }),
     changes && /* @__PURE__ */ a3(Checks, { checks: changes.checks }),
+    changes && /* @__PURE__ */ a3(Images, { above: route, files: changes.images }),
     changes && since.state !== "none" && /* @__PURE__ */ a3(Choice, { isNew, files: changes.files.length, since, onChoose: choose }),
     /* @__PURE__ */ a3(
       OtherComments,
@@ -9513,6 +9516,36 @@ function Checks({ checks: checks2 }) {
         /* @__PURE__ */ a3("div", { class: text6, children: /* @__PURE__ */ a3("div", { class: output2, children: output4 }) })
       ] }, index);
     })
+  ] });
+}
+function Images({ above, files: files3 }) {
+  const [showsAll, setShowsAll] = useKeptState(`images ${above.review}`, () => false);
+  const [fitting, setFitting] = s2(1);
+  const row8 = _2(null);
+  const isEmpty2 = files3.length === 0;
+  d2(() => {
+    const element = row8.current;
+    if (!element) return;
+    const measure = () => {
+      const list7 = element.querySelector("ul");
+      const width = list7.querySelector("li").offsetWidth;
+      if (width === 0) return;
+      const gap = parseFloat(getComputedStyle(list7).columnGap);
+      setFitting(Math.max(1, Math.floor((list7.clientWidth + gap) / (width + gap))));
+    };
+    measure();
+    const watcher = new ResizeObserver(measure);
+    watcher.observe(element);
+    return () => watcher.disconnect();
+  }, [isEmpty2]);
+  if (isEmpty2) return null;
+  const shown = showsAll ? files3 : files3.slice(0, fitting);
+  return /* @__PURE__ */ a3("section", { class: part6, children: [
+    /* @__PURE__ */ a3("div", { class: images4, children: [
+      /* @__PURE__ */ a3("h2", { children: "Images" }),
+      files3.length > fitting && /* @__PURE__ */ a3("button", { class: more3, type: "button", onClick: () => setShowsAll(!showsAll), children: showsAll ? "Show fewer" : `Show all ${files3.length}` })
+    ] }),
+    /* @__PURE__ */ a3("div", { ref: row8, children: /* @__PURE__ */ a3(SeenPictures, { above, images: shown.map((file3) => ({ key: file3, file: file3 })), by: "the agents" }) })
   ] });
 }
 
@@ -10091,7 +10124,7 @@ var close2 = "viewer_close";
 function ImageViewer({ frame: frame2, project: project2, image: image5, conversation, isCurrent }) {
   useStore(conversation);
   const { messages } = conversation;
-  const found2 = messages?.flatMap(({ images: images4 }) => images4).find(({ id }) => id === image5);
+  const found2 = messages?.flatMap(({ images: images5 }) => images5).find(({ id }) => id === image5);
   const [wasThere, setThere] = s2(false);
   y2(() => {
     if (isCurrent && found2) setThere(true);

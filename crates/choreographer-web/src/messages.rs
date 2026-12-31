@@ -349,6 +349,9 @@ pub enum ToPage {
         /// The user has decided about another version before, so [`FromPage::ReadSince`] may have
         /// something.
         was_reviewed: bool,
+        /// The files of the images that agents opened for this work, the newest first. [`ReadImage`]
+        /// gets their content.
+        images: Vec<String>,
     },
     /// The answer to [`FromPage::ReadSince`].
     Since {
