@@ -1,5 +1,7 @@
 import { useEffect, useMemo, useRef } from "preact/hooks";
 import { ApproachSheet } from "./approach";
+import { Bar } from "./bar";
+import * as bars from "./bar.module.css";
 import { BoardPage } from "./board";
 import { useCovered } from "./covered";
 import { useDecided } from "./decided";
@@ -11,7 +13,6 @@ import { useKeptScroll } from "./kept";
 import { LimitsButton, UsageSheet } from "./limits";
 import { type Heard, useLive } from "./live";
 import { PlanMap } from "./map";
-import { Notice } from "./notice";
 import { type Count, Place } from "./places";
 import * as styles from "./project.module.css";
 import { PlanSheet } from "./plan";
@@ -19,7 +20,6 @@ import { PlannerPage } from "./planner";
 import { QuestionSheet } from "./question";
 import { ReviewSheet } from "./review";
 import { addressOf, type Route, type ViewName } from "./route";
-import { RunButton } from "./run-button";
 import { TasksShape } from "./shapes";
 import { useSheet } from "./sheet";
 import * as states from "./states.module.css";
@@ -101,20 +101,20 @@ export function ProjectPage({ id, isOpen, isShown, route, files, onCount, onPlan
     <>
       <Place isCurrent={isPlan}>
         <main ref={page} class={styles.page}>
-          <header ref={title} class={`${styles.title} ${styles.withViews}`}>
-            <h1>{project ? nameOf(project) : "Project"}</h1>
-            <div class={styles.limits}>
-              <LimitsButton windows={limits} place={{ project: id, view }} isCurrent={isCurrent} />
-            </div>
-            {project && now[0] !== "quiet"
-              ? <p class={`${styles.state} ${COLORS[STATES[project.state][0]]}`}>{stateOf(project)}</p>
-              : <p class={`${styles.state} ${COLORS.quiet}`}>{now[1]}</p>}
-            {project && <RunButton project={project} isCurrent={isCurrent} />}
-            {hasSwitch && <div class={styles.views}><ViewSwitch project={id} view={view} /></div>}
-            <div class={styles.notice}><Notice status={now} /></div>
-          </header>
+          <Bar
+            bar={title}
+            title={project ? nameOf(project) : "Project"}
+            state={project ? stateOf(project) : now[1]}
+            stateColor={COLORS[project ? STATES[project.state][0] : "quiet"]}
+            status={now}
+            runs={project}
+            limits={<LimitsButton windows={limits} place={{ project: id, view }} isCurrent={isCurrent} />}
+            behind="own"
+          >
+            {hasSwitch && <ViewSwitch project={id} view={view} />}
+          </Bar>
           <div class={styles.list} inert={!!view} data-view>
-            <div class={styles.behind} />
+            <div class={`${bars.ground} ${styles.behind}`} />
             <div ref={map} class={`${styles.tasks} ${isCurrent ? "" : states.old}`}>
               {project && (
                 <Content

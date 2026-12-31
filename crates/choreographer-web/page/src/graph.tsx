@@ -7,6 +7,7 @@
 import type { ComponentChildren } from "preact";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { ask } from "./api";
+import * as bars from "./bar.module.css";
 import { Camera } from "./camera";
 import { Disc } from "./disc";
 import * as styles from "./graph.module.css";
@@ -386,7 +387,7 @@ function Graph({ isActive, project, isStopped, heard: newestHeard, isCurrent, on
           })}
         </div>
       </div>
-      <div ref={behind} class={styles.behind} />
+      <div ref={behind} class={`${bars.raised} ${styles.behind}`} />
       <div ref={top} class={styles.top}>
         {!!count && graph && (
           <button

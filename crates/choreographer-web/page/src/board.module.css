@@ -13,9 +13,6 @@
   grid-area: 1 / 1;
   min-width: 0;
   padding-top: var(--frame);
-  background: var(--clear-ground);
-  box-shadow: var(--shadow-middle);
-  backdrop-filter: var(--blur);
 }
 
 .row ul {
@@ -230,7 +227,7 @@
   }
 
   /* Nothing scrolls behind the title. */
-  .top {
+  .page > .top {
     background: none;
     box-shadow: none;
     backdrop-filter: none;

@@ -3,25 +3,25 @@
 
 import type { ComponentChildren, RefObject } from "preact";
 import { useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
+import { Bar } from "./bar";
+import * as bars from "./bar.module.css";
 import { Columns } from "./columns";
 import { useCovered } from "./covered";
 import { FileContent } from "./file-content";
+import { nameIn } from "./file-picture";
 import { FileTree, ShortName } from "./file-tree";
 import * as styles from "./files.module.css";
 import { FoundFiles, SearchField } from "./found-files";
-import { BackIcon, ColumnsIcon, TreeIcon } from "./icons";
+import { BackIcon, ColumnsIcon, CommentIcon, TreeIcon } from "./icons";
 import { useKeptScroll, useKeptState } from "./kept";
 import { useKeyboard } from "./keyboard";
 import * as keys from "./keys.module.css";
 import { type FilesView, keepFilesView, knownFilesView } from "./known";
 import { LimitsButton } from "./limits";
 import { useMedia } from "./media";
-import { Notice } from "./notice";
 import { outboxOf } from "./outbox";
-import * as titles from "./project.module.css";
 import { useFile, useFileList } from "./reading-files";
 import { goAside, goBeside, goOver, goTo, goUpTo, mayMove, type Route, type ViewName } from "./route";
-import { RunButton } from "./run-button";
 import { wordsIn } from "./search.ts";
 import { FilesShape } from "./shapes";
 import * as states from "./states.module.css";
@@ -125,13 +125,12 @@ export function FilesPage({ id, project, place, isActive, view, limits, status, 
       {files.leftOut.toLocaleString("en")} more {files.leftOut === 1 ? "file is" : "files are"} not shown.
     </p>
   );
-  const fileTitle = hasFile && (
-    <FileTitle
-      name={read.file?.name ?? withoutHidden(path)}
-      onBack={toTree}
-      onAsk={hasNoBranch || read.file?.content.type === "missing" ? undefined : () => askAbout()}
-    />
-  );
+  /** Until the server has said how the name is shown, without what is hidden. */
+  const fileName = path === undefined ? "" : read.file?.name ?? path.replace(/\p{C}/gu, "\ufffd");
+  const [name, above] = [nameIn(fileName), parentOf(fileName)];
+  const back = { label: "Back to all files", onBack: toTree };
+  /** Nothing if there is no such file. */
+  const onAsk = hasNoBranch || read.file?.content.type === "missing" ? undefined : () => askAbout();
   const filePart = hasFile && (
     <FilePart key={path} name={`file ${id} ${path}`} {...{ content, isActive, isBeside }} old={isBeside ? "" : old}>
       {!isBeside && listProblem}
@@ -167,29 +166,32 @@ export function FilesPage({ id, project, place, isActive, view, limits, status, 
   );
   return (
     <main ref={page} class={`${styles.page} ${isBeside ? styles.wide : ""}`}>
-      <header ref={title} class={`${titles.title} ${styles.title}`}>
-        <h1>Files</h1>
-        <div class={titles.limits}>
-          <LimitsButton windows={limits} place={{ ...here, ...place }} isCurrent={isCurrent} />
-        </div>
-        <p class={`${titles.state} ${COLORS.quiet}`}>
-          {project && status[0] !== "quiet" ? nameOf(project) : status[1]}
-        </p>
-        {project && (isStopped || project.state === "paused") && (
-          <RunButton project={project} isCurrent={isCurrent} />
+      <Bar
+        bar={title}
+        title={isAbove ? name : "Files"}
+        canSelect={isAbove}
+        state={isAbove && above ? <ShortName name={above} /> : project ? nameOf(project) : status[1]}
+        status={status}
+        back={isAbove ? back : undefined}
+        own={isAbove && onAsk ? { label: "Ask the planner", Icon: CommentIcon, onPress: onAsk } : undefined}
+        runs={isStopped || project?.state === "paused" ? project : undefined}
+        limits={<LimitsButton windows={limits} place={{ ...here, ...place }} isCurrent={isCurrent} />}
+        behind={isBeside ? "always" : "scrolls"}
+      >
+        {!isStopped && !isAbove && (
+          <div class={`${styles.tools} ${canSearch ? styles.withField : ""}`}>
+            <FilesSwitch view={filesView} onChoose={choose} />
+            {canSearch && (
+              <SearchField
+                {...{ field, text }}
+                onChange={setText}
+                onDown={() => result()?.focus()}
+                onEnter={() => result()?.click()}
+              />
+            )}
+          </div>
         )}
-        <div class={titles.notice}><Notice status={status} /></div>
-        {!isStopped && <div class={titles.views}><FilesSwitch view={filesView} onChoose={choose} /></div>}
-        {canSearch && !isAbove && (
-          <SearchField
-            {...{ field, text }}
-            onChange={setText}
-            onDown={() => result()?.focus()}
-            onEnter={() => result()?.click()}
-          />
-        )}
-        {!isBeside && fileTitle}
-      </header>
+      </Bar>
       <div class={styles.middle}>
         {inColumns ? (
           <div class={`${isBeside ? styles.beside : ""} ${old}`}>
@@ -208,7 +210,7 @@ export function FilesPage({ id, project, place, isActive, view, limits, status, 
               />
             )}
             {resultsPart}
-            {isBeside && hasFile && <div class={styles.pane}>{fileTitle}{filePart}</div>}
+            {isBeside && hasFile && <div class={styles.pane}><FileTitle {...{ name, above, onAsk, ...back }} />{filePart}</div>}
           </div>
         ) : (
           <div ref={tree} class={`${styles.list} ${old}`} inert={hasFile || isSearching}>
@@ -241,9 +243,6 @@ export function FilesPage({ id, project, place, isActive, view, limits, status, 
   );
 }
 
-/** Until the server has said how the name is shown. */
-const withoutHidden = (path: string) => path.replace(/\p{C}/gu, "\ufffd");
-
 const VIEWS = [["tree", "Tree", TreeIcon], ["columns", "Columns", ColumnsIcon]] as const;
 
 /** It looks like the switch of the plan. */
@@ -251,8 +250,8 @@ function FilesSwitch({ view, onChoose }: { view: FilesView; onChoose: (view: Fil
   return (
     <div class={views.switch} role="group" aria-label="Views">
       {VIEWS.map(([one, name, ViewIcon]) => (
-        <button key={one} class={views.link} type="button" aria-pressed={one === view} onClick={() => onChoose(one)}>
-          <ViewIcon />{name}
+        <button key={one} class={views.link} type="button" aria-pressed={one === view} aria-label={name} title={name} onClick={() => onChoose(one)}>
+          <ViewIcon /><span class={styles.word}>{name}</span>
         </button>
       ))}
     </div>
@@ -261,19 +260,20 @@ function FilesSwitch({ view, onChoose }: { view: FilesView; onChoose: (view: Fil
 
 type TitleProps = {
   name: string;
+  above: string | undefined;
+  label: string;
   onBack: () => void;
-  /** Nothing if there is no such file. */
   onAsk: (() => void) | undefined;
 };
 
-function FileTitle({ name, onBack, onAsk }: TitleProps) {
-  const folder = parentOf(name);
+/** Of the file beside the columns. Everywhere else, it is in the bar. */
+function FileTitle({ name, above, label, onBack, onAsk }: TitleProps) {
   return (
     <div class={styles.file}>
-      <button class={styles.back} type="button" aria-label="Back to all files" onClick={onBack}><BackIcon /></button>
+      <button class={bars.back} type="button" aria-label={label} onClick={onBack}><BackIcon /></button>
       <div class={`can-select ${styles.names}`}>
-        <h2>{name.slice(folder ? folder.length + 1 : 0)}</h2>
-        {folder && <p class={COLORS.quiet}><ShortName name={folder} /></p>}
+        <h2>{name}</h2>
+        {above && <p class={COLORS.quiet}><ShortName name={above} /></p>}
       </div>
       {onAsk && <button class={styles.ask} type="button" onClick={onAsk}>Ask the planner</button>}
     </div>

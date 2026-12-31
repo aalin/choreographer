@@ -31,6 +31,13 @@
   box-shadow: var(--shadow-low);
 }
 
+/* Very large texts: the names need all the room. */
+@container (max-width: 15rem) {
+  a.link svg {
+    display: none;
+  }
+}
+
 /* The board or the graph, above the list and behind the title. It covers the list, also while it
    fades. `--frame` is the height of the title. */
 .part {

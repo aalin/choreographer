@@ -2,6 +2,7 @@
 
 import { useLayoutEffect, useMemo, useRef } from "preact/hooks";
 import { notIn } from "./arrived";
+import { Bar } from "./bar";
 import { placeImages } from "./between";
 import type { Conversation } from "./conversation";
 import { useCovered } from "./covered";
@@ -12,16 +13,13 @@ import { useKeptState } from "./kept";
 import { LimitsButton } from "./limits";
 import { Growing, OnItsWay, Said } from "./message";
 import { EASE, isCalm } from "./motion";
-import { Notice } from "./notice";
 import { outboxOf } from "./outbox";
 import { SeenPictures } from "./picture";
 import * as styles from "./planner.module.css";
-import * as titles from "./project.module.css";
-import { RunButton } from "./run-button";
 import { TalkShape } from "./shapes";
 import * as shimmer from "./shimmer.module.css";
 import * as states from "./states.module.css";
-import { COLORS, nameOf, type Status } from "./status";
+import { nameOf, type Status } from "./status";
 import { useStore } from "./store";
 import { focusEnd } from "./text-field";
 import type { LimitWindow, Message, OpenQuestion, Project, ProjectId, SeenPicture } from "./types";
@@ -118,19 +116,14 @@ export function PlannerPage({ id, project, isActive, conversation, questions, li
 
   return (
     <main ref={page} class={styles.page}>
-      <header ref={title} class={`${titles.title} ${styles.title}`}>
-        <h1>Planner</h1>
-        <div class={titles.limits}>
-          <LimitsButton windows={limits} place={{ project: id, isPlanner: true }} isCurrent={isCurrent} />
-        </div>
-        <p class={`${titles.state} ${COLORS.quiet}`}>
-          {project && status[0] !== "quiet" ? nameOf(project) : status[1]}
-        </p>
-        {project && (isStopped || project.state === "paused") && (
-          <RunButton project={project} isCurrent={isCurrent} />
-        )}
-        <div class={titles.notice}><Notice status={status} /></div>
-      </header>
+      <Bar
+        bar={title}
+        title="Planner"
+        state={project ? nameOf(project) : status[1]}
+        status={status}
+        runs={isStopped || project?.state === "paused" ? project : undefined}
+        limits={<LimitsButton windows={limits} place={{ project: id, isPlanner: true }} isCurrent={isCurrent} />}
+      />
       <div class={styles.middle}>
         <div ref={list} class={`${styles.list} ${isCurrent ? "" : states.old}`}>
           <div ref={content} class={styles.content}>

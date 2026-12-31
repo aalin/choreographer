@@ -37,7 +37,7 @@ All are in `crates/`.
 
 ### Web page (`crates/choreographer-web`)
 
-- **Page:** `page/src/app.tsx`, connection: `live.ts`, updates: `latest.ts`. Touch: `finger.ts`, `motion.ts`. Tests: `page/tests`. Styles: `.module.css`, `base.css`. Theme: `theme.rs`, `theme.ts`. Fields: `text-field.tsx`. Icons: `icons.tsx`. After changes (also Rust types): `bin/build-web`. Never edit `page/dist`, `types.ts`. Offline: `page/worker/`, `unreached.tsx`. App icons: `bin/build-icons`.
+- **Page:** `page/src/app.tsx`, top bar: `bar.tsx`, connection: `live.ts`, updates: `latest.ts`. Touch: `finger.ts`, `motion.ts`. Tests: `page/tests`. Styles: `.module.css`, `base.css`. Theme: `theme.rs`, `theme.ts`. Fields: `text-field.tsx`. Icons: `icons.tsx`. After changes (also Rust types): `bin/build-web`. Never edit `page/dist`, `types.ts`. Offline: `page/worker/`, `unreached.tsx`. App icons: `bin/build-icons`.
 - **Project:** `overview.rs`, `review.rs`, `waiting.ts`. **Task:** `details.rs`, `.tsx`. **Graph:** `graph.rs`, `.tsx`, `view.ts`, `camera.ts`, `pinch.ts`. **Board:** `board.rs`, `.tsx`, `gliding.tsx`. **Both:** `above.tsx`, `views.tsx`, `shown.ts`. **Files:** `files.rs`, `.tsx`, `file-{content,picture,tree}.tsx`, `columns.tsx`, `tree.ts`, `reading-files.ts`, `search.ts`. **Usage:** `usage.rs`, `.tsx`, `chart.ts`, `limits.tsx`. **Conversation:** `chat.rs`, `planner.tsx`, `outbox.ts`. **Images:** `images.rs`, `attach.tsx`, `unsent.ts`, `shrink.ts`, `pictures.ts`, `viewer.tsx`. **Requests:** `FromPage` in `messages.rs`, `server.rs`. **Protection:** `guard.rs`, `devices.rs`. **Notifications:** `news.rs`, `push.rs`, `tap.ts`, `tidy.ts`. **`--tailscale`:** `tailscale.rs`.
 
 ### Between client and daemon
@@ -63,7 +63,7 @@ A new kind of change to the plan is an `Edit` in the core's `graph.rs`, which al
 - **Messages to workers:** `steer.rs`. **Fresh planner session:** `fresh.rs`.
 - **Ideas** discussed before any task exists: `idea.rs` in the core and the daemon, `store/idea.rs`.
 - **Git:** `worktree.rs` (worktrees, diffs, merging), `commits.rs` (messages), `promote.rs` (integration branch to main), `files.rs` (reads its files; types: core).
-- **Database:** `store.rs` and `store/`. For a change of the schema, add an entry at the end of `MIGRATIONS`. Never change an existing one.
+- **Database:** `store.rs` and `store/`. For schema changes, add an entry at the end of `MIGRATIONS`, never change one.
 - **Settings:** `GlobalConfig` and `ProjectConfig` in `config.rs`. What the TUI needs of them goes through `ClientSettings` in `protocol.rs`. README, "Settings", lists all of them.
 - **Tokens and steps of runs:** `tokens.rs`, `store/usage.rs` (each run), `context.rs` (what fills the context).
 - **Reached limits:** `limited.rs`, core's `reached.rs`.

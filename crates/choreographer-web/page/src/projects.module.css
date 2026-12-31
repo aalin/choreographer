@@ -9,42 +9,12 @@
   overscroll-behavior: contain;
 }
 
-.title {
-  position: sticky;
-  z-index: 1;
-  top: 0;
-  padding: calc(var(--safe-top) + 0.4rem) 1.25rem 0.75rem;
-  background: var(--clear-ground);
-  backdrop-filter: var(--blur);
-}
-
-.page[data-scrolled] > .title {
-  box-shadow: var(--shadow-middle);
-}
-
-.line {
-  display: flex;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: 1rem;
-}
-
-.line h1 {
-  flex: none;
-  font-size: 1.875rem;
-}
-
-.line p {
-  font-size: 0.9375rem;
-  text-align: right;
-}
-
 /* A few are close to the thumb, and many begin at the top. */
 .list {
   display: grid;
   gap: 0.75rem;
   margin-top: auto;
-  padding: 0 0.75rem 0.75rem;
+  padding: 0.5rem 0.75rem 0.75rem;
 }
 
 .project {

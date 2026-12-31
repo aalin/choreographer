@@ -1,11 +1,9 @@
-/* As high as one line of the name beside it. */
 .button {
-  position: relative;
   display: flex;
   flex-direction: var(--limits-direction, row);
   align-items: center;
   justify-content: center;
-  min-height: 2.1rem;
+  min-height: 44px;
   padding: 0.2rem 0.7rem;
   border-radius: 12px;
   color: var(--accent);
@@ -13,16 +11,6 @@
   font: 700 1rem/1.15 var(--din);
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
-}
-
-/* The area for the finger is higher than what is visible. */
-.button::after {
-  position: absolute;
-  top: calc(50% - 22px);
-  right: 0;
-  left: 0;
-  height: 44px;
-  content: "";
 }
 
 .short {

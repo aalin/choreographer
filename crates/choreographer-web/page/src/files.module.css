@@ -11,48 +11,44 @@
   background: var(--ground);
 }
 
-/* The whole window, for columns side by side. The title stays where it is above the tree. */
+/* The whole window, for columns side by side. */
 .wide {
   max-width: none;
 }
 
-.wide > .title {
-  padding-inline: calc(max(0px, (100% - var(--column)) / 2) + 1.25rem);
-  box-shadow: var(--shadow-middle);
+/* In one row: the switch and the field. */
+.tools {
+  display: grid;
 }
 
-/* The files scroll behind it. */
-.title {
-  background: var(--clear-ground);
-  backdrop-filter: var(--blur);
+.withField {
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 0.5rem;
 }
 
-.page[data-scrolled] > .title {
-  box-shadow: var(--shadow-middle);
+/* Only the signs, so that the field has room. */
+.withField .word {
+  display: none;
 }
 
-/* The open file, below all other parts of the title. */
+.withField button {
+  min-width: 44px;
+}
+
+@media (min-height: 501px) {
+  @container (min-width: 27rem) {
+    .withField .word {
+      display: inline;
+    }
+  }
+}
+
+/* The name of the open file beside the columns. */
 .file {
   display: flex;
-  grid-row: 6;
-  grid-column: 1 / -1;
   align-items: center;
   gap: 0.35rem;
-  margin: 0.3rem 0 0 -0.75rem;
-}
-
-.back {
-  display: grid;
-  flex: none;
-  place-items: center;
-  width: 44px;
-  height: 44px;
-  color: var(--accent);
-}
-
-.back svg {
-  width: 24px;
-  height: 24px;
+  padding: 0.3rem 1rem;
 }
 
 .names {
@@ -105,12 +101,6 @@
   min-width: min(60%, 36rem);
   /* On the line of the last column, which can be scrolled away. */
   box-shadow: -1px 0 var(--rail);
-}
-
-.pane > .file {
-  grid-area: auto;
-  margin: 0;
-  padding: 0.3rem 1rem 0.3rem 0.35rem;
 }
 
 .pane > .list {

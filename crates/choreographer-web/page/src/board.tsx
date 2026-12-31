@@ -2,6 +2,7 @@
 // the texts are those of the plan. It only shows them.
 
 import { useLayoutEffect, useMemo, useRef } from "preact/hooks";
+import * as bars from "./bar.module.css";
 import * as styles from "./board.module.css";
 import { useCovered } from "./covered";
 import { Disc } from "./disc";
@@ -51,7 +52,7 @@ function Board({ project, isStopped, heard, isCurrent }: BoardProps) {
       : isCurrent ? "Reading the board..." : "The board is here as soon as the page is connected.";
   return (
     <div ref={page} class={styles.page} onKeyDown={release}>
-      <div ref={top} class={styles.top}>
+      <div ref={top} class={`${bars.raised} ${styles.top}`}>
         {board && hasCards && <Row columns={board.columns} inView={inView} onShow={show} />}
       </div>
       <div class={`${styles.content} ${isCurrent ? "" : states.old}`}>

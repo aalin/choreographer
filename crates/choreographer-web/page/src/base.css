@@ -88,6 +88,8 @@
   --ease: cubic-bezier(0.22, 0.9, 0.24, 1);
   --safe-top: env(safe-area-inset-top, 0px);
   --safe-bottom: env(safe-area-inset-bottom, 0px);
+  --safe-left: env(safe-area-inset-left, 0px);
+  --safe-right: env(safe-area-inset-right, 0px);
   /* On a computer, the page is a column. */
   --column: 480px;
 }

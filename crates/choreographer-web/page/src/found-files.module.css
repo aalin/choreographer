@@ -1,9 +1,5 @@
-/* Below all other parts of the title, where the name of an open file is, too. */
 .field {
   position: relative;
-  grid-row: 6;
-  grid-column: 1 / -1;
-  margin: 0.4rem 0 0.25rem;
 }
 
 .field > svg {
@@ -16,9 +12,10 @@
 }
 
 .field > .input {
-  min-height: 48px;
+  height: 100%;
+  min-height: 50px;
   padding: 0.6rem 48px 0.6rem 2.6rem;
-  border-radius: 24px;
+  border-radius: 25px;
 }
 
 .input::placeholder {

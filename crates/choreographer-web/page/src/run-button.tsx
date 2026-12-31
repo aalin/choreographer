@@ -4,7 +4,6 @@ import { GoOnIcon, PauseIcon } from "./icons";
 import * as keys from "./keys.module.css";
 import * as styles from "./run-button.module.css";
 import { carryOut } from "./sending";
-import { COLORS } from "./status";
 import type { FromPage, Project, ProjectState } from "./types";
 
 type Action = {
@@ -47,16 +46,25 @@ const LONGEST = 3_000;
 
 const sleep = (time: number) => new Promise((resolve) => setTimeout(resolve, time));
 
-/** Pauses the project, or lets it go on. For the title of the project. */
-export function RunButton({ project, isCurrent }: { project: Project; isCurrent: boolean }) {
+export type Run = {
+  action: Action;
+  /** What happens now, such as "Pausing...". The button has no room for it. */
+  running: string;
+  problem: string;
+  canPress: boolean;
+  press: () => void;
+};
+
+/** Pauses the project, or lets it go on. */
+export function useRun(project: Project | undefined, isCurrent: boolean): Run {
   const [pressed, setPressed] = useState<{ action: Action; from: ProjectState; isDone: boolean }>();
   const [problem, setProblem] = useState("");
   // The new state comes through the live connection, sometimes after the answer.
-  const isWaiting = pressed && !(pressed.isDone && pressed.from !== project.state);
-  const action = isWaiting ? pressed.action : ACTIONS[project.state];
+  const isWaiting = pressed && !(pressed.isDone && pressed.from !== project?.state);
+  const action = isWaiting ? pressed.action : ACTIONS[project?.state ?? "idle"];
 
   const press = async () => {
-    if (isWaiting) return;
+    if (isWaiting || !project) return;
     const from = project.state;
     setProblem("");
     setPressed({ action, from, isDone: false });
@@ -72,19 +80,22 @@ export function RunButton({ project, isCurrent }: { project: Project; isCurrent:
     setPressed((now) => (now === done ? undefined : now));
   };
 
+  const running = isWaiting ? action.running : "";
+  return { action, running, problem, canPress: isCurrent && !isWaiting, press };
+}
+
+/** For the bar at the top. */
+export function RunButton({ run: { action, canPress, press } }: { run: Run }) {
   return (
-    <>
-      <p class={`can-select ${styles.problem} ${COLORS.bad}`} role="alert">{problem}</p>
-      <button
-        class={`${action === START ? keys.go : keys.key} ${styles.button}`}
-        type="button"
-        onClick={press}
-        disabled={!isCurrent || !!isWaiting}
-      >
-        {/* The longer word takes its place, so that the name beside it does not move. */}
-        {!isWaiting && <action.Icon />}
-        {isWaiting ? action.running : action.name}
-      </button>
-    </>
+    <button
+      class={`${action === START ? keys.go : keys.key} ${styles.button}`}
+      type="button"
+      aria-label={action.name}
+      title={action.name}
+      onClick={press}
+      disabled={!canPress}
+    >
+      <action.Icon />
+    </button>
   );
 }

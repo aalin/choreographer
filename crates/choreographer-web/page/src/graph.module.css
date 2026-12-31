@@ -262,9 +262,6 @@
   right: 0;
   left: 0;
   height: var(--frame);
-  background: var(--clear-ground);
-  box-shadow: var(--shadow-middle);
-  backdrop-filter: var(--blur);
   pointer-events: none;
 }
 

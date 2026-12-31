@@ -1,9 +1,9 @@
 import { useEffect, useRef } from "preact/hooks";
+import { Bar } from "./bar";
 import { useCovered } from "./covered";
 import { useKeptScroll } from "./kept";
 import { PageLink } from "./links";
 import { useLive } from "./live";
-import { Notice } from "./notice";
 import { NotificationSwitch } from "./notifications";
 import * as styles from "./projects.module.css";
 import { usePulse } from "./pulse";
@@ -37,16 +37,10 @@ export function Projects({ isShown, onList, onNotPaired }: Props) {
   useCovered({ page, list: page, title });
   useKeptScroll(page, "projects");
   const now = status(connection, heard);
-  const [kind, text] = now;
+  const [kind] = now;
   return (
     <main ref={page} class={styles.page}>
-      <header ref={title} class={styles.title}>
-        <div class={styles.line}>
-          <h1>Projects</h1>
-          {kind === "quiet" && <p class={COLORS.quiet}>{text}</p>}
-        </div>
-        <Notice status={now} />
-      </header>
+      <Bar bar={title} title="Projects" state={projects && countOf(projects)} status={now} />
       {isEmpty(heard) && (
         <div class={styles.list} aria-hidden="true"><CardShape /><CardShape /></div>
       )}
@@ -62,6 +56,8 @@ export function Projects({ isShown, onList, onNotPaired }: Props) {
     </main>
   );
 }
+
+const countOf = ({ length }: Project[]) => `${length} ${length === 1 ? "project" : "projects"}`;
 
 function ProjectItem({ project }: { project: Project }) {
   const count = waiting.in(project.id);

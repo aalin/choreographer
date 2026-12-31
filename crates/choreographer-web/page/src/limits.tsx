@@ -1,5 +1,5 @@
-// What is left of the subscription's limits: the button in the titles of a project and of its
-// planner, and the sheet that it opens. The graphs in the sheet are in `usage.tsx`.
+// What is left of the subscription's limits: the button in the bar at the top of a project,
+// and the sheet that it opens. The graphs in the sheet are in `usage.tsx`.
 
 import type { ComponentChildren } from "preact";
 import { useEffect, useState } from "preact/hooks";
@@ -60,7 +60,7 @@ type ButtonProps = {
   isCurrent: boolean;
 };
 
-/** Opens the sheet. For the first row of a title. */
+/** Opens the sheet. For the bar at the top. */
 export function LimitsButton({ windows, place, isCurrent }: ButtonProps) {
   return windows ? <Button {...{ windows, place, isCurrent }} /> : null;
 }
