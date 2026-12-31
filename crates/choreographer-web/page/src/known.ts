@@ -5,12 +5,15 @@
 import { isPaired } from "./api";
 import { SIGNS } from "./icons";
 import { STATES } from "./status";
-import type { Overview, Project, ProjectId, Section } from "./types";
+import type { Overview, Project, ProjectId, Section, Theme } from "./types";
 
 const PREFIX = "known ";
 const LIST = `${PREFIX}projects`;
 const LAST = `${PREFIX}last`;
 const keyOf = (project: ProjectId) => `${PREFIX}project ${project}`;
+/** The global one. It has no prefix, so that a device that is not connected any more keeps it. */
+const THEME = "theme";
+const themeKeyOf = (project: ProjectId) => `${PREFIX}theme ${project}`;
 /** Much can change at once, and writing takes time. */
 const PAUSE = 1_000;
 
@@ -89,6 +92,36 @@ export function keepLastOpened(project: ProjectId) {
   }
 }
 
+/** The same as in the storage, which can be full. */
+const themes = new Map<string, Theme>();
+
+function readTheme(key: string): Theme | undefined {
+  const kept = themes.get(key) ?? read(key);
+  const isLook = (look: unknown) => look === null || isLike(look, { is_light: true, colors: {} });
+  const { light, dark } = kept as Partial<Theme>;
+  return isLook(light) && isLook(dark) ? (kept as Theme) : undefined;
+}
+
+/** The color theme of a project, or of the list. A project that names none has the global one. */
+export function knownTheme(project: ProjectId | null): Theme | undefined {
+  return (project === null ? undefined : readTheme(themeKeyOf(project))) ?? readTheme(THEME);
+}
+
+/** Written at once, because it is small and rarely changes. */
+export function keepTheme(project: ProjectId | null, theme: Theme) {
+  const key = project !== null && theme.is_of_project ? themeKeyOf(project) : THEME;
+  if (project !== null && key === THEME) {
+    themes.delete(themeKeyOf(project));
+    localStorage.removeItem(themeKeyOf(project));
+  }
+  themes.set(key, theme);
+  try {
+    localStorage.setItem(key, JSON.stringify(theme));
+  } catch {
+    localStorage.removeItem(key);
+  }
+}
+
 const waiting = new Map<string, Known>();
 let timer: number | undefined;
 
@@ -114,7 +147,7 @@ export function keep(project: ProjectId | null, { projects, project: one, overvi
   if (project === null) {
     if (!projects) return;
     waiting.set(LIST, { projects });
-    const keys = new Set([LIST, ...projects.map(({ id }) => keyOf(id))]);
+    const keys = new Set([LIST, ...projects.flatMap(({ id }) => [keyOf(id), themeKeyOf(id)])]);
     if (projects.some(({ id }) => id === lastOpened())) keys.add(LAST);
     forget((key) => !keys.has(key));
   } else {
@@ -124,9 +157,10 @@ export function keep(project: ProjectId | null, { projects, project: one, overvi
 }
 
 function forget(isGone: (key: string) => boolean) {
-  for (const key of [...waiting.keys(), ...Object.keys(localStorage)]) {
+  for (const key of [...waiting.keys(), ...themes.keys(), ...Object.keys(localStorage)]) {
     if (!key.startsWith(PREFIX) || !isGone(key)) continue;
     waiting.delete(key);
+    themes.delete(key);
     localStorage.removeItem(key);
   }
 }

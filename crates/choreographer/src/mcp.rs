@@ -86,7 +86,7 @@ fn send(paths: &Paths, token: &str, call: Call) -> Result<String, String> {
     match client.request(command) {
         Ok(Reply::Error { message }) => Err(message),
         Ok(Reply::Text { text }) => Ok(text),
-        Ok(Reply::Projects { projects }) => Ok(json!({ "projects": projects }).to_string()),
+        Ok(Reply::Projects { projects, .. }) => Ok(json!({ "projects": projects }).to_string()),
         Ok(_) => Ok("Received. End your turn now.".into()),
         Err(error) => Err(error.to_string()),
     }

@@ -67,7 +67,7 @@
 
 .open {
   position: relative;
-  --label: rgb(53 23 10 / 0.16);
+  --label: color-mix(in srgb, var(--on-you) 16%, transparent);
   --label-text: var(--on-you);
   color: var(--on-you);
   background: var(--you);

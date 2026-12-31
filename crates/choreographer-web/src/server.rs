@@ -4,9 +4,10 @@ use crate::daemon;
 use crate::details;
 use crate::devices::{Attempt, Memory, Pairing, hex};
 use crate::guard::{Guard, Origin};
-use crate::messages::{FromPage, Live, Pair, Paired, ToPage};
+use crate::messages::{FromPage, Live, Pair, Paired, Theme, ToPage};
 use crate::open::{Now, OpenProject, OpenProjects};
 use crate::review;
+use crate::theme::{OwnThemes, Settings};
 use choreographer_client::{Client, Paths};
 use choreographer_core::assignment::{AssignmentId, Since};
 use choreographer_core::graph::ProposalId;
@@ -134,6 +135,8 @@ pub struct Site {
     pub memory: Memory,
     pub pairing: Mutex<Pairing>,
     pub open: OpenProjects,
+    /// The color themes that the user has defined.
+    pub themes: Mutex<OwnThemes>,
     /// Tells the user in the terminal what happens because of the page.
     pub tell: fn(&str),
 }
@@ -498,11 +501,15 @@ impl Site {
                 .take()
                 .map_or_else(|| daemon::connect(&self.paths), Ok);
             let now = connected.and_then(|mut connected| {
-                let projects = daemon::projects(&mut connected)?;
+                let (projects, global) = daemon::status(&mut connected)?;
                 client = Some(connected);
-                Ok(ToPage::Projects { projects })
+                let project = None;
+                let now = Now::from(ToPage::Projects { projects });
+                Ok(now.with_theme(Settings { project, global }))
             });
-            page.show(now.unwrap_or_else(|problem| problem).into())?;
+            let now = now.unwrap_or_else(|problem| problem.into());
+            page.show_theme(self.theme(&now))?;
+            page.show(now)?;
             // This notices at once when the daemon ends.
             let waited = client.as_mut().map(|client| client.wait(REFRESH));
             match waited {
@@ -525,9 +532,15 @@ impl Site {
         while self.is_allowed(secret) {
             let text_from = page.shown.map(|shown| shown + TEXT_PAUSE);
             let now = project.wait(page.last.as_ref(), REFRESH, text_from);
+            page.show_theme(self.theme(&now))?;
             page.show(now)?;
         }
         page.stream.end()
+    }
+
+    fn theme(&self, now: &Now) -> Option<Theme> {
+        let settings = now.theme.as_ref()?;
+        Some(self.themes.lock().unwrap().theme(settings))
     }
 }
 
@@ -587,6 +600,7 @@ fn respond(
 struct Feed {
     stream: Stream,
     last: Option<Now>,
+    theme: Option<Theme>,
     /// When the page last got something that is not only a sign of life.
     shown: Option<Instant>,
     sent: Instant,
@@ -597,9 +611,25 @@ impl Feed {
         Ok(Self {
             stream: Stream::start(request)?,
             last: None,
+            theme: None,
             shown: None,
             sent: Instant::now(),
         })
+    }
+
+    /// Nothing if nobody knows it now. Then the page keeps the one that it has.
+    fn show_theme(&mut self, theme: Option<Theme>) -> io::Result<()> {
+        let Some(theme) = theme.filter(|theme| self.theme.as_ref() != Some(theme)) else {
+            return Ok(());
+        };
+        let message = ToPage::Theme {
+            theme: theme.clone(),
+        };
+        let message = serde_json::to_string(&message)?;
+        self.stream.send(&format!("data: {message}\n\n"))?;
+        self.theme = Some(theme);
+        self.sent = Instant::now();
+        Ok(())
     }
 
     fn show(&mut self, now: Now) -> io::Result<()> {

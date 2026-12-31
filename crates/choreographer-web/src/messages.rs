@@ -10,6 +10,7 @@ use choreographer_core::project::{Project, ProjectId};
 use choreographer_core::question::{Answer, QuestionId};
 use choreographer_core::state::{self, State};
 use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
 
 /// Everything that the page may ask for. A list of its own instead of the commands of the daemon,
 /// because those are also for agents and take any path. Refer to projects by their ID here.
@@ -252,6 +253,11 @@ pub enum ToPage {
         does: Option<String>,
         writing: Writing,
     },
+    /// The color theme for the pages of a project, or for the list. Without the daemon, the page
+    /// gets none and keeps the last one.
+    Theme {
+        theme: Theme,
+    },
     /// The daemon did what was asked. What follows from it comes through the live connection.
     Done {},
     NoDaemon {
@@ -261,6 +267,27 @@ pub enum ToPage {
     Failed {
         message: String,
     },
+}
+
+/// Which colors the page has while the phone is in light and in dark mode. Nothing is the look of
+/// `base.css`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+pub struct Theme {
+    /// The project names it. Otherwise it is also that of the list, and of all others that name
+    /// none.
+    pub is_of_project: bool,
+    pub light: Option<Look>,
+    pub dark: Option<Look>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+pub struct Look {
+    /// For the parts of the browser, such as scroll bars.
+    pub is_light: bool,
+    /// The values of the variables in `base.css`, by their names without `--`.
+    pub colors: BTreeMap<String, String>,
 }
 
 /// What the planner writes now. The text grows, so its first blocks rarely change.
@@ -958,7 +985,6 @@ pub struct Paired {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::collections::BTreeMap;
     use std::path::Path;
     use ts_rs::{Config, TS, TypeVisitor};
 

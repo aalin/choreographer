@@ -840,6 +840,8 @@ var PREFIX = "known ";
 var LIST = `${PREFIX}projects`;
 var LAST = `${PREFIX}last`;
 var keyOf = (project2) => `${PREFIX}project ${project2}`;
+var THEME = "theme";
+var themeKeyOf = (project2) => `${PREFIX}theme ${project2}`;
 var PAUSE = 1e3;
 var ANY = void 0;
 var isIcon = (value) => typeof value === "string" && Object.hasOwn(SIGNS, value);
@@ -894,6 +896,29 @@ function keepLastOpened(project2) {
     localStorage.removeItem(LAST);
   }
 }
+var themes = /* @__PURE__ */ new Map();
+function readTheme(key2) {
+  const kept = themes.get(key2) ?? read(key2);
+  const isLook = (look) => look === null || isLike(look, { is_light: true, colors: {} });
+  const { light, dark: dark2 } = kept;
+  return isLook(light) && isLook(dark2) ? kept : void 0;
+}
+function knownTheme(project2) {
+  return (project2 === null ? void 0 : readTheme(themeKeyOf(project2))) ?? readTheme(THEME);
+}
+function keepTheme(project2, theme) {
+  const key2 = project2 !== null && theme.is_of_project ? themeKeyOf(project2) : THEME;
+  if (project2 !== null && key2 === THEME) {
+    themes.delete(themeKeyOf(project2));
+    localStorage.removeItem(themeKeyOf(project2));
+  }
+  themes.set(key2, theme);
+  try {
+    localStorage.setItem(key2, JSON.stringify(theme));
+  } catch {
+    localStorage.removeItem(key2);
+  }
+}
 var waiting = /* @__PURE__ */ new Map();
 var timer2;
 function write() {
@@ -914,7 +939,7 @@ function keep(project2, { projects, project: one, overview, sections }) {
   if (project2 === null) {
     if (!projects) return;
     waiting.set(LIST, { projects });
-    const keys = /* @__PURE__ */ new Set([LIST, ...projects.map(({ id }) => keyOf(id))]);
+    const keys = /* @__PURE__ */ new Set([LIST, ...projects.flatMap(({ id }) => [keyOf(id), themeKeyOf(id)])]);
     if (projects.some(({ id }) => id === lastOpened())) keys.add(LAST);
     forget((key2) => !keys.has(key2));
   } else {
@@ -923,9 +948,10 @@ function keep(project2, { projects, project: one, overview, sections }) {
   timer2 ??= setTimeout(write, PAUSE);
 }
 function forget(isGone) {
-  for (const key2 of [...waiting.keys(), ...Object.keys(localStorage)]) {
+  for (const key2 of [...waiting.keys(), ...themes.keys(), ...Object.keys(localStorage)]) {
     if (!key2.startsWith(PREFIX) || !isGone(key2)) continue;
     waiting.delete(key2);
+    themes.delete(key2);
     localStorage.removeItem(key2);
   }
 }
@@ -4112,6 +4138,61 @@ function followAll(element, mover) {
   };
 }
 
+// src/store.ts
+var Store = class {
+  listeners = /* @__PURE__ */ new Set();
+  listen(listener) {
+    this.listeners.add(listener);
+    return () => void this.listeners.delete(listener);
+  }
+  changed() {
+    for (const listener of this.listeners) listener();
+  }
+};
+function useStore(store) {
+  const [, draw2] = p2((count5, _3) => count5 + 1, 0);
+  d2(() => store.listen(() => draw2()), [store]);
+}
+
+// src/theme.ts
+var dark = matchMedia("(prefers-color-scheme: dark)");
+var edges = [...document.querySelectorAll('meta[name="theme-color"]')].map((element) => ({
+  element,
+  part: element.media.includes("dark") ? "dark" : "light",
+  normal: element.content
+}));
+var Colors = class extends Store {
+  place = null;
+  set = [];
+  constructor() {
+    super();
+    dark.addEventListener("change", () => this.show());
+  }
+  /** The user is in a project now, or in the list. Before that, nothing changes. */
+  arrive(place6) {
+    this.place = place6;
+    this.show();
+  }
+  /** The server says which theme a project has, or the list. */
+  hear(place6, theme) {
+    keepTheme(place6, theme);
+    if (place6 === this.place) this.show();
+  }
+  show() {
+    const theme = knownTheme(this.place);
+    const look = dark.matches ? theme?.dark : theme?.light;
+    const { style } = document.documentElement;
+    const names = Object.keys(look?.colors ?? {}).map((name5) => `--${name5}`);
+    for (const name5 of this.set) if (!names.includes(name5)) style.removeProperty(name5);
+    for (const [name5, value] of Object.entries(look?.colors ?? {})) style.setProperty(`--${name5}`, value);
+    this.set = names;
+    style.colorScheme = look ? look.is_light ? "light" : "dark" : "";
+    for (const { element, part: part6, normal } of edges) element.content = theme?.[part6]?.colors.ground ?? normal;
+    this.changed();
+  }
+};
+var colors = new Colors();
+
 // src/graph.tsx
 function GraphPage(props) {
   const [isThere, onGone] = useStaying(props.isOpen);
@@ -4301,8 +4382,7 @@ function Graph({ isOpen, isReplaced, project: project2, heard, isCurrent, status
     };
     const observer = new ResizeObserver(update);
     observer.observe(surface2.current);
-    const dark = matchMedia("(prefers-color-scheme: dark)");
-    dark.addEventListener("change", update);
+    const forget2 = colors.listen(update);
     const stop5 = followAll(surface2.current, {
       onBegin: () => {
         camera.end();
@@ -4323,7 +4403,7 @@ function Graph({ isOpen, isReplaced, project: project2, heard, isCurrent, status
     });
     return () => {
       observer.disconnect();
-      dark.removeEventListener("change", update);
+      forget2();
       stop5();
       camera.end();
       clearTimeout(settling.current);
@@ -4580,22 +4660,6 @@ function drawWays(canvas, graph, view, selected2, screen) {
   context.globalAlpha = 1;
 }
 
-// src/store.ts
-var Store = class {
-  listeners = /* @__PURE__ */ new Set();
-  listen(listener) {
-    this.listeners.add(listener);
-    return () => void this.listeners.delete(listener);
-  }
-  changed() {
-    for (const listener of this.listeners) listener();
-  }
-};
-function useStore(store) {
-  const [, draw2] = p2((count5, _3) => count5 + 1, 0);
-  d2(() => store.listen(() => draw2()), [store]);
-}
-
 // src/conversation.ts
 var MOST = 400;
 var FEWEST = 200;
@@ -4663,7 +4727,11 @@ function useLive(project2, isShown, onNotPaired) {
   }, [project2, isShown]);
   y2(() => {
     if (!isShown) return;
-    const onMessage = (message2) => message2.type === "conversation" ? conversation.hear(message2) : hear(message2);
+    const onMessage = (message2) => {
+      if (message2.type === "conversation") conversation.hear(message2);
+      else if (message2.type === "theme") colors.hear(project2, message2.theme);
+      else hear(message2);
+    };
     return connect(project2, onMessage, (connection2) => {
       setConnection(connection2);
       if (connection2 === "not_paired") onNotPaired();
@@ -7142,6 +7210,8 @@ function App() {
   const current2 = placeOf2(route);
   const project2 = route.project ?? last;
   const [arrived, setArrived] = s2({ place: current2, project: project2 });
+  const shown = paired && arrived.place > 0 ? arrived.project : void 0;
+  d2(() => colors.arrive(shown ?? null), [shown]);
   const [count5, setCount] = s2();
   const [isPlanning, setPlanning] = s2(false);
   if (!paired) return /* @__PURE__ */ a3(Pairing, { onPaired: () => setPaired(true) });
@@ -7183,6 +7253,7 @@ function App() {
   );
 }
 reactToTouches();
+colors.arrive(null);
 J(isCopy ? /* @__PURE__ */ a3(Unreached, {}) : /* @__PURE__ */ a3(App, {}), document.body);
 if (!isCopy) {
   watchUser();

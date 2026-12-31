@@ -8,6 +8,9 @@
   --text: light-dark(#1b2250, #d5dcff);
   --quiet: light-dark(#515a86, #a5aedb);
   --plate: light-dark(#28398f, #3d4c9e);
+  --on-plate: #ffffff;
+  --plate-accent: #cdd6ff;
+  --plate-quiet: #d5dcff;
   --edge: light-dark(#1b2250, #16182a);
   --rail: light-dark(#a9b4d9, #485081);
   --accent: light-dark(#2b46b8, #9db4ff);
@@ -28,6 +31,8 @@
   --working: #5cc9f5;
   --good: #86d08a;
   --on-good: #0d2b12;
+  --go: light-dark(#2f7d3b, #86d08a);
+  --on-go: light-dark(#ffffff, #0d2b12);
   --bad: #ff8f9f;
   --rest: #c3cae6;
   --sign: #1b1c3a;
@@ -226,8 +231,8 @@ code {
   text-align: center;
 }
 .keys_go {
-  color: light-dark(#ffffff, var(--on-good));
-  background: light-dark(#2f7d3b, var(--good));
+  color: var(--on-go);
+  background: var(--go);
 }
 .keys_bad {
   color: var(--bad-text);
@@ -1538,7 +1543,7 @@ label.question_part_option:first-of-type::before {
   min-height: 44px;
   padding: 0 1.1rem;
   border-radius: 22px;
-  color: #ffffff;
+  color: var(--on-plate);
   background: var(--plate);
   box-shadow: var(--shadow-middle);
   font: 700 1rem/1.1 var(--din);
@@ -1610,7 +1615,7 @@ label.question_part_option:first-of-type::before {
 }
 .needs_open {
   position: relative;
-  --label: rgb(53 23 10 / 0.16);
+  --label: color-mix(in srgb, var(--on-you) 16%, transparent);
   --label-text: var(--on-you);
   color: var(--on-you);
   background: var(--you);
@@ -2077,7 +2082,7 @@ label.question_part_option:first-of-type::before {
   gap: 0.75rem;
   padding: 0.7rem 1rem;
   border-radius: 10px;
-  color: #ffffff;
+  color: var(--on-plate);
   background: var(--plate);
   font-size: 1.25rem;
 }
@@ -2535,12 +2540,12 @@ details[open] > .map_summary::after {
   background: var(--sheet);
 }
 .message_you > .message_bubble {
-  --accent: #cdd6ff;
-  --quiet: #d5dcff;
+  --accent: var(--plate-accent);
+  --quiet: var(--plate-quiet);
   --raised: rgb(0 0 0 / 0.25);
   --rail: rgb(255 255 255 / 0.4);
   border-radius: 18px 18px 4px 18px;
-  color: #ffffff;
+  color: var(--on-plate);
   background: var(--plate);
 }
 .message_name {
@@ -2716,7 +2721,7 @@ details[open] > .map_summary::after {
   min-height: 44px;
   padding: 0 1.1rem;
   border-radius: 22px;
-  color: #ffffff;
+  color: var(--on-plate);
   background: var(--plate);
   box-shadow: var(--shadow-middle);
   font: 700 1rem/1.1 var(--din);

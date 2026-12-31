@@ -23,6 +23,7 @@ import { goUpTo } from "./route";
 import { keyOf, type Shown, shownOf } from "./shown";
 import * as states from "./states.module.css";
 import { COLORS, colorOf, problemIn, type Status } from "./status";
+import { colors } from "./theme";
 import type { Arrangement, Project, ProjectId, TaskBox, TaskId } from "./types";
 import {
   CELL,
@@ -287,8 +288,8 @@ function Graph({ isOpen, isReplaced, project, heard, isCurrent, status, onGone }
     };
     const observer = new ResizeObserver(update);
     observer.observe(surface.current!);
-    const dark = matchMedia("(prefers-color-scheme: dark)");
-    dark.addEventListener("change", update);
+    // The canvas does not follow the styles by itself.
+    const forget = colors.listen(update);
     const stop = followAll(surface.current!, {
       onBegin: () => {
         camera.end();
@@ -309,7 +310,7 @@ function Graph({ isOpen, isReplaced, project, heard, isCurrent, status, onGone }
     });
     return () => {
       observer.disconnect();
-      dark.removeEventListener("change", update);
+      forget();
       stop();
       camera.end();
       clearTimeout(settling.current);

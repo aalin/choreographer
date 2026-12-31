@@ -434,7 +434,8 @@ impl State {
                 };
                 let projects = projects.iter().map(|project| self.view(project));
                 let projects = projects.collect::<Result<_>>()?;
-                Ok(Reply::Projects { projects })
+                let theme = self.global.config.theme.clone();
+                Ok(Reply::Projects { projects, theme })
             }
             Command::Pause { path } => self.change_intent(&path, Intent::Pause, "Paused"),
             Command::Resume { path } => self.change_intent(&path, Intent::Run, "Resumed"),

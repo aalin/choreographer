@@ -10,6 +10,7 @@ import { type Count, Place, Places } from "./places";
 import { ProjectPage } from "./project";
 import { cardOf, Projects } from "./projects";
 import { type Route, useRoute } from "./route";
+import { colors } from "./theme";
 import { reactToTouches } from "./touched";
 import { Unreached } from "./unreached";
 import type { Project, ProjectId } from "./types";
@@ -40,6 +41,8 @@ function App() {
   const project = route.project ?? last;
   // Only where the user has arrived is the page connected, because opening a project can start work.
   const [arrived, setArrived] = useState({ place: current, project });
+  const shown = paired && arrived.place > 0 ? arrived.project : undefined;
+  useLayoutEffect(() => colors.arrive(shown ?? null), [shown]);
   const [count, setCount] = useState<Count>();
   const [isPlanning, setPlanning] = useState(false);
   if (!paired) return <Pairing onPaired={() => setPaired(true)} />;
@@ -85,6 +88,8 @@ function App() {
 }
 
 reactToTouches();
+// Before anything is drawn. The copy only knows the global theme.
+colors.arrive(null);
 render(isCopy ? <Unreached /> : <App />, document.body);
 if (!isCopy) {
   watchUser();

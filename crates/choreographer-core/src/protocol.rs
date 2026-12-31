@@ -553,6 +553,9 @@ pub enum Reply {
     Done,
     Projects {
         projects: Vec<Project>,
+        /// The global color theme, for clients that have no project open.
+        #[serde(default)]
+        theme: Option<ThemeSetting>,
     },
     Opened(Box<Opened>),
     /// The entries of a [`Log`](crate::activity::Log).

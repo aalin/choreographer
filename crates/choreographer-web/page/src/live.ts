@@ -5,6 +5,7 @@ import { useEffect, useLayoutEffect, useReducer, useState } from "preact/hooks";
 import { NotPaired, request, send } from "./api";
 import { Conversation } from "./conversation";
 import { keep, known } from "./known";
+import { colors } from "./theme";
 import type {
   Live,
   OpenApproach,
@@ -93,8 +94,11 @@ export function useLive(
   }, [project, isShown]);
   useEffect(() => {
     if (!isShown) return;
-    const onMessage = (message: ToPage) =>
-      message.type === "conversation" ? conversation.hear(message) : hear(message);
+    const onMessage = (message: ToPage) => {
+      if (message.type === "conversation") conversation.hear(message);
+      else if (message.type === "theme") colors.hear(project, message.theme);
+      else hear(message);
+    };
     return connect(project, onMessage, (connection) => {
       setConnection(connection);
       if (connection === "not_paired") onNotPaired();

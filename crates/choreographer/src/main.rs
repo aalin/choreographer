@@ -259,7 +259,7 @@ fn trust(paths: &Paths, path: PathBuf) -> Result<()> {
         path: Some(path.clone()),
     };
     let commands = match connect(paths)?.request(status)? {
-        Reply::Projects { mut projects } => projects.remove(0).untrusted,
+        Reply::Projects { mut projects, .. } => projects.remove(0).untrusted,
         Reply::Error { message } => return Err(message.into()),
         other => return Err(format!("unexpected reply: {other:?}").into()),
     };
@@ -307,8 +307,8 @@ fn status(paths: &Paths) -> Result<()> {
         other => other?,
     };
     match client.request(Command::Status { path: None })? {
-        Reply::Projects { projects } if projects.is_empty() => println!("No projects yet."),
-        Reply::Projects { projects } => projects.iter().for_each(print_project),
+        Reply::Projects { projects, .. } if projects.is_empty() => println!("No projects yet."),
+        Reply::Projects { projects, .. } => projects.iter().for_each(print_project),
         Reply::Error { message } => return Err(message.into()),
         other => return Err(format!("unexpected reply: {other:?}").into()),
     }

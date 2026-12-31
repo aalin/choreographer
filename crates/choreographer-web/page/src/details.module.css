@@ -210,7 +210,7 @@
   min-height: 44px;
   padding: 0 1.1rem;
   border-radius: 22px;
-  color: #ffffff;
+  color: var(--on-plate);
   background: var(--plate);
   box-shadow: var(--shadow-middle);
   font: 700 1rem/1.1 var(--din);

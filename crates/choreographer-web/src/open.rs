@@ -7,6 +7,7 @@ use crate::details;
 use crate::graph;
 use crate::messages::{Arrangement, TaskDetails, ToPage};
 use crate::overview::{Kept, Shown};
+use crate::theme::Settings;
 use choreographer_client::{Client, Paths};
 use choreographer_core::assignment::AssignmentId;
 use choreographer_core::graph::{ProposalId, TaskId};
@@ -43,6 +44,8 @@ pub struct Now {
     shown: Arc<Shown>,
     /// Nothing if the project is not open.
     chat: Option<Chat>,
+    /// Which color theme the settings name. Nothing if nobody knows it now.
+    pub theme: Option<Settings>,
 }
 
 impl From<ToPage> for Now {
@@ -50,11 +53,19 @@ impl From<ToPage> for Now {
         Self {
             shown: Arc::new(first.into()),
             chat: None,
+            theme: None,
         }
     }
 }
 
 impl Now {
+    pub fn with_theme(self, theme: Settings) -> Self {
+        Self {
+            theme: Some(theme),
+            ..self
+        }
+    }
+
     /// The parts that a page does not have yet, if this is the last that it got.
     pub fn new_since<'a>(
         &'a self,
@@ -69,7 +80,9 @@ impl Now {
 
     /// Whether nothing else is new than the text that the planner writes.
     fn is_only_text(&self, last: Option<&Self>) -> bool {
-        let Some(last) = last.filter(|last| last.shown == self.shown) else {
+        let Some(last) =
+            last.filter(|last| (&last.shown, &last.theme) == (&self.shown, &self.theme))
+        else {
             return false;
         };
         let (Some(now), Some(last)) = (&self.chat, &last.chat) else {
@@ -155,6 +168,11 @@ impl OpenProject {
         self.changed.notify_all();
     }
 
+    fn show_theme(&self, theme: Settings) {
+        self.now.lock().unwrap().theme = Some(theme);
+        self.changed.notify_all();
+    }
+
     fn keep(&self, id: ProjectId, paths: &Paths, tell: fn(&str)) {
         let mut is_told = false;
         loop {
@@ -188,6 +206,10 @@ impl OpenProject {
         };
         let mut opened = *opened;
         let mut chat = chat::Kept::new(&mut opened);
+        let mut theme = Settings {
+            project: opened.project.theme.clone(),
+            global: opened.settings.theme.take(),
+        };
         let kept = Kept::new(opened);
         on_open(kept.project());
         let shown = Arc::new(kept.shown());
@@ -195,6 +217,7 @@ impl OpenProject {
         self.show(Now {
             shown,
             chat: chat.shown(),
+            theme: Some(theme.clone()),
         });
         // This drops the events from before the reply, which are already part of it.
         let (_sender, mut events) = client.split();
@@ -204,10 +227,19 @@ impl OpenProject {
                 continue;
             };
             let is_chat_new = chat.apply(&event);
+            match &*event {
+                Event::ProjectChanged { project } => theme.project.clone_from(&project.theme),
+                Event::SettingsChanged { settings } if settings.theme != theme.global => {
+                    theme.global.clone_from(&settings.theme);
+                    self.show_theme(theme.clone());
+                }
+                _ => {}
+            }
             if let Some(new) = self.apply(*event) {
                 self.show(Now {
                     shown: Arc::new(new),
                     chat: chat.shown(),
+                    theme: Some(theme.clone()),
                 });
             } else if is_chat_new {
                 self.show_chat(chat.shown());
@@ -226,11 +258,16 @@ impl OpenProject {
     /// state first, and waits while it is stopped.
     fn wait_for_start(&self, client: &mut Client, id: ProjectId) -> Result<Project, ToPage> {
         loop {
-            let project = daemon::project(client, id)?;
+            let (projects, global) = daemon::status(client)?;
+            let project = daemon::find(projects, id)?;
             if may_open(project.state) {
                 return Ok(project);
             }
-            self.show(not_open(project));
+            let theme = Settings {
+                project: project.theme.clone(),
+                global,
+            };
+            self.show(not_open(project).with_theme(theme));
             // This notices at once when the daemon ends.
             let waited = client.wait(LOOK_AGAIN);
             waited.map_err(|_| daemon::not_running())?;
@@ -288,6 +325,7 @@ mod tests {
         let before = Now {
             shown: Arc::new(Kept::new(opened).shown()),
             chat: chat.shown(),
+            theme: None,
         };
         let project = OpenProject {
             now: Mutex::new(before.clone()),

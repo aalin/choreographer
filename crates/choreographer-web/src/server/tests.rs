@@ -3,6 +3,7 @@ use crate::guard::Tailscale;
 use choreographer_core::assignment::Review;
 use choreographer_core::project::{Project, ProjectId, ProjectState};
 use choreographer_core::protocol::{Event, Opened, PROTOCOL, Reply, ServerMessage, Welcome};
+use choreographer_core::theme::ThemeSetting;
 use serde_json::{Value, json};
 use std::io::{BufRead, BufReader};
 use std::net::{TcpListener, TcpStream};
@@ -34,12 +35,14 @@ fn start() -> Server {
         host: NAME.into(),
         user: USER.into(),
     };
+    let themes = OwnThemes::new(paths.themes());
     let site = Arc::new(Site {
         paths,
         guard: Guard::new(port, Some(tailscale)),
         memory,
         pairing: Mutex::default(),
         open: OpenProjects::default(),
+        themes: Mutex::new(themes),
         tell: |_| {},
     });
     let server = tiny_http::Server::from_listener(listener, None).unwrap();
@@ -332,6 +335,7 @@ fn play_daemon(listener: &UnixListener) {
     assert_eq!(request["command"], "status");
     let result = Reply::Projects {
         projects: Vec::new(),
+        theme: Some(ThemeSetting::One("nord".into())),
     };
     let id = request["id"].as_u64().unwrap();
     let response = ServerMessage::Response { id, result };
@@ -356,6 +360,8 @@ fn messages_go_to_the_daemon_and_back() {
     let (_, response) = server.send("POST /api/live", &headers, LIVE);
     let mut events = response.lines().map(Result::unwrap);
     let mut event = || events.find_map(|line| line.strip_prefix("data: ").map(String::from));
+    // First, so that nothing is drawn in the wrong colors.
+    assert!(event().unwrap().starts_with(r#"{"type":"theme""#));
     assert_eq!(event().unwrap(), projects);
     daemon.join().unwrap();
     let ended = r#"{"type":"no_daemon","reason":"not_running"}"#;
@@ -451,6 +457,7 @@ impl Shared {
             let result = match name {
                 "status" => Reply::Projects {
                     projects: vec![project(*self.state.lock().unwrap())],
+                    theme: None,
                 },
                 "open" => {
                     self.open.lock().unwrap().push(stream.try_clone()?);
@@ -682,6 +689,14 @@ fn a_page_gets_all_parts_and_what_changes() {
     page.wait_for(has_tasks(1));
     // Another page gets it, too.
     server.watch().wait_for(has_tasks(1));
+
+    let has_theme = |expected: bool| move |message: &ToPage| matches!(message, ToPage::Theme { theme } if theme.dark.is_some() == expected);
+    server.watch().wait_for(has_theme(false));
+    let mut settings = opened(ProjectState::Active).settings;
+    settings.theme = Some(ThemeSetting::One("nord".into()));
+    let changed = Event::SettingsChanged { settings };
+    daemon.shared.publish(changed).unwrap();
+    page.wait_for(has_theme(true));
     daemon.end();
 }
 

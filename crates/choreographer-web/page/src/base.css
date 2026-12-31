@@ -1,6 +1,8 @@
 /* What is the same everywhere: colors, type and basic elements. The reference for the look is
    `docs/design/phone/line.html`. The styles of one part are in the module next to its component. */
 
+/* The colors here are the default theme. `theme.rs` has the values for all others, so a new color
+   needs one there, too. What is mixed from others with `var()` follows by itself. */
 :root {
   color-scheme: light dark;
   /* The text size that the user has set. A browser that zooms the page for it says 1 here. */
@@ -11,6 +13,10 @@
   --text: light-dark(#1b2250, #d5dcff);
   --quiet: light-dark(#515a86, #a5aedb);
   --plate: light-dark(#28398f, #3d4c9e);
+  /* On the plate, which is dark in every theme: texts, links and what is quieter. */
+  --on-plate: #ffffff;
+  --plate-accent: #cdd6ff;
+  --plate-quiet: #d5dcff;
   --edge: light-dark(#1b2250, #16182a);
   --rail: light-dark(#a9b4d9, #485081);
   --accent: light-dark(#2b46b8, #9db4ff);
@@ -38,6 +44,9 @@
   --working: #5cc9f5;
   --good: #86d08a;
   --on-good: #0d2b12;
+  /* The button that goes on. */
+  --go: light-dark(#2f7d3b, #86d08a);
+  --on-go: light-dark(#ffffff, #0d2b12);
   --bad: #ff8f9f;
   --rest: #c3cae6;
   --sign: #1b1c3a;

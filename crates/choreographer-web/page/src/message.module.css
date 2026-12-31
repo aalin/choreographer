@@ -23,14 +23,14 @@
   background: var(--sheet);
 }
 
-/* The plate is dark in both themes, and so is everything on it. */
+/* The plate is dark in all themes, and so is everything on it. */
 .you > .bubble {
-  --accent: #cdd6ff;
-  --quiet: #d5dcff;
+  --accent: var(--plate-accent);
+  --quiet: var(--plate-quiet);
   --raised: rgb(0 0 0 / 0.25);
   --rail: rgb(255 255 255 / 0.4);
   border-radius: 18px 18px 4px 18px;
-  color: #ffffff;
+  color: var(--on-plate);
   background: var(--plate);
 }
 

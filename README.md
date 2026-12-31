@@ -210,6 +210,7 @@ If the app cannot reach your computer, it says what to check, and tries again by
 - Safari may forget a device that has not opened the page for a week. Then enter a new code. This does not apply to the app on the home screen.
 - **A project that you open on the page stays open**, so new work starts, also while your phone is locked or the TUI is closed. It goes on until you pause the project or end `choreographer web`, which says in its terminal what it has opened. The list alone opens nothing.
 - A stopped project stays stopped until you tap "Start", or start it on your computer.
+- The page has the [color theme](#settings) from the settings, also one of your own, and follows a change while it is open. A theme that you only try with `T` in the TUI does not change it.
 - If the daemon was stopped, the page says so and connects again when it runs. After an update of Choreographer, end `choreographer web` and start it again.
 
 Only your Tailscale user gets in, and only from a device that has entered a code. Others in your tailnet, devices with a tag and visitors through Funnel are refused. Agents run as your user, though, and are [not isolated](#start) from your computer. See [docs/architecture.md](docs/architecture.md#the-web-page) for what this protects against, and what not.

@@ -17,6 +17,7 @@ mod review;
 mod server;
 pub mod style;
 mod tailscale;
+mod theme;
 
 use choreographer_client::{Paths, RUN_VARIABLE};
 use devices::{Memory, Pairing, Remembered};
@@ -32,6 +33,7 @@ use std::thread;
 use std::time::Instant;
 use style::Style;
 use tailscale::{Found, News, Serving};
+use theme::OwnThemes;
 
 type Result<T> = std::result::Result<T, Box<dyn Error>>;
 
@@ -118,6 +120,7 @@ pub fn run(paths: &Paths, options: Options) -> Result<()> {
         memory,
         pairing: Mutex::new(Pairing::default()),
         open: OpenProjects::default(),
+        themes: Mutex::new(OwnThemes::new(paths.themes())),
         tell: |text| println!("{text}"),
     });
     if remembered.count() == 0 {

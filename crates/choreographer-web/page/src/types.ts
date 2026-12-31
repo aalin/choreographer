@@ -159,6 +159,15 @@ export type Live = {
  * A project that was opened before, or none for the list of all.
  */
 project: ProjectId | null, };
+export type Look = {
+/**
+ * For the parts of the browser, such as scroll bars.
+ */
+is_light: boolean,
+/**
+ * The values of the variables in `base.css`, by their names without `--`.
+ */
+colors: { [key in string]: string }, };
 export type MergedWork = { assignment: AssignmentId,
 /**
  * Work outside of the plan has none.
@@ -477,6 +486,12 @@ words: string,
  * Can be empty.
  */
 reason: string, };
+export type Theme = {
+/**
+ * The project names it. Otherwise it is also that of the list, and of all others that name
+ * none.
+ */
+is_of_project: boolean, light: Look | null, dark: Look | null, };
 export type ThemeSetting = string | { light: string, dark: string, };
 export type ToPage = { "type": "projects", projects: Array<Project>, } | { "type": "project", project: Project,
 /**
@@ -523,7 +538,7 @@ read: number,
 /**
  * What the planner does, if it works and writes nothing.
  */
-does: string | null, writing: Writing, } | { "type": "done", } | { "type": "no_daemon", reason: NoDaemon, } | { "type": "failed", message: string, };
+does: string | null, writing: Writing, } | { "type": "theme", theme: Theme, } | { "type": "done", } | { "type": "no_daemon", reason: NoDaemon, } | { "type": "failed", message: string, };
 export type Together = { tasks: Array<TaskId>,
 /**
  * What they have in common. Can be empty.

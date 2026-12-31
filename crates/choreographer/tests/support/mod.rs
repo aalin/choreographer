@@ -87,7 +87,7 @@ impl Setup {
     pub fn status(&self, client: &mut Client) -> Project {
         let path = Some(self.project());
         match client.request(Command::Status { path }).unwrap() {
-            Reply::Projects { mut projects } => projects.remove(0),
+            Reply::Projects { mut projects, .. } => projects.remove(0),
             other => panic!("{other:?}"),
         }
     }

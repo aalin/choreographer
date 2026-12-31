@@ -18,8 +18,8 @@
 }
 
 .go {
-  color: light-dark(#ffffff, var(--on-good));
-  background: light-dark(#2f7d3b, var(--good));
+  color: var(--on-go);
+  background: var(--go);
 }
 
 .bad {
