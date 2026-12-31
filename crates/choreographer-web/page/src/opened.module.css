@@ -1,0 +1,37 @@
+/* Below the words of its line. */
+.whole {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 0.6rem;
+  padding: 0.1rem 0 0.9rem 1rem;
+}
+
+.text {
+  white-space: pre-wrap;
+}
+
+/* As wide as the sheet, because code needs the room. The files have the margins for its padding. */
+.files {
+  margin-left: -1rem;
+}
+
+.box {
+  padding: 0.6rem 0.75rem;
+  border-radius: 10px;
+  overflow: auto hidden;
+  overscroll-behavior-x: contain;
+  overflow-wrap: normal;
+  background: var(--raised);
+  font: 0.8125rem/1.5 ui-monospace, Menlo, monospace;
+  tab-size: 4;
+  white-space: pre;
+}
+
+.wrapped {
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+
+.box:focus-visible {
+  outline-offset: -3px;
+}

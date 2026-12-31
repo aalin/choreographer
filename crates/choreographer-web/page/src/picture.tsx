@@ -12,7 +12,8 @@ import { type Unsent, urlOf } from "./unsent";
 /** Images are loaded so far from the visible part, in parts of its height. */
 const NEAR = "75% 0px";
 
-function scrollerOf(element: Element): Element | null {
+/** What scrolls around it. */
+export function scrollerOf(element: Element): Element | null {
   let one = element.parentElement;
   while (one && !/auto|scroll/.test(getComputedStyle(one).overflowY)) one = one.parentElement;
   return one;

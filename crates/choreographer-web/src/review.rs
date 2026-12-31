@@ -82,7 +82,7 @@ pub fn read_since(since: Since) -> ToPage {
     }
 }
 
-fn files(rows: &[Row]) -> Vec<ChangedFile> {
+pub fn files(rows: &[Row]) -> Vec<ChangedFile> {
     let code = Code::new(rows);
     code.prepare(rows);
     let mut files: Vec<ChangedFile> = Vec::new();

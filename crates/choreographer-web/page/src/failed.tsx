@@ -1,8 +1,9 @@
 import { useRef, useState } from "preact/hooks";
 import { type SheetProps, useDecision } from "./decision";
-import { LastOutput, Text } from "./details";
+import { Text } from "./details";
 import * as headings from "./headings.module.css";
 import * as keys from "./keys.module.css";
+import { LastOutput } from "./output";
 import { WorkTitle, wordsOf } from "./number";
 import type { ViewName } from "./route";
 import { Sheet } from "./sheet";
@@ -88,7 +89,12 @@ export function FailedSheet(props: Props) {
             <p class={COLORS.quiet}>The reason is not known.</p>
           </section>
         )}
-      <LastOutput above={{ project: project.id, view, failure: work }} work={work} canRead={isCurrent && project.state !== "stopped" && !!open} />
+      <LastOutput
+        key={work}
+        above={{ project: project.id, view, failure: work }}
+        work={work}
+        canRead={isCurrent && project.state !== "stopped" && !!open}
+      />
     </Sheet>
   );
 }

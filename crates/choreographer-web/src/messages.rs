@@ -110,10 +110,26 @@ pub enum FromPage {
         /// Exactly as in [`ListedFile::path`].
         path: String,
     },
-    /// Read the newest output of the work on a task.
+    /// Read the newest output of the work on a task, in short.
     ReadOutput {
         project: ProjectId,
         work: AssignmentId,
+        /// The entries that were running in the last answer. They are in the next one, too,
+        /// also if they are not among the newest any more.
+        #[serde(default)]
+        running: Vec<String>,
+    },
+    /// Read some of the entries before this one, in short.
+    ReadOlderOutput {
+        project: ProjectId,
+        work: AssignmentId,
+        before: String,
+    },
+    /// Read everything about one entry.
+    ReadEntry {
+        project: ProjectId,
+        work: AssignmentId,
+        entry: String,
     },
     /// Read what is new in this commit since the user last decided about another version.
     ReadSince {
@@ -376,9 +392,21 @@ pub enum ToPage {
     Usage {
         spent: Box<Spent>,
     },
-    /// The answer to [`FromPage::ReadOutput`], the newest entry last.
+    /// The answer to [`FromPage::ReadOutput`] and [`FromPage::ReadOlderOutput`].
     Output {
+        /// Without a gap, the newest one last.
         entries: Vec<Entry>,
+        /// Older ones that were running, as they are now.
+        changed: Vec<Entry>,
+        /// The oldest one that the page can ask for.
+        first: Option<String>,
+    },
+    /// The answer to [`FromPage::ReadEntry`].
+    Entry {
+        /// Nothing if the daemon does not have the entry any more.
+        whole: Option<Box<Whole>>,
+        /// That of the entry, see [`Entry::version`].
+        version: Option<u32>,
     },
     /// What is new in the conversation with the planner, after everything else of an open project.
     /// It is one message, so that what the planner has written takes the place of the text that
@@ -1408,9 +1436,14 @@ pub struct Together {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(test, derive(ts_rs::TS))]
 pub struct Entry {
-    /// Stays the same when the entry changes.
+    /// Stays the same when the entry changes: the numbers of the run and of the entry in it.
     pub id: String,
     pub said: Said,
+    /// Only there if [`FromPage::ReadEntry`] has more to show. Another number says that this has
+    /// changed.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(test, ts(optional))]
+    pub version: Option<u32>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -1429,6 +1462,66 @@ pub enum Said {
         /// The files of the images that it opened.
         images: Vec<String>,
     },
+}
+
+/// Everything about an entry that its line does not say. The daemon has shortened long texts.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+#[serde(tag = "type", rename_all = "snake_case")]
+pub enum Whole {
+    /// An agent wrote it.
+    Text {
+        text: Vec<Block>,
+    },
+    /// A note.
+    Plain {
+        text: String,
+    },
+    /// The turn of the agent ended.
+    Ended {
+        error: Option<String>,
+        /// Actions that were not allowed.
+        denied: Vec<String>,
+    },
+    Call(Box<WholeCall>),
+}
+
+/// A tool or a command. Everything can be empty.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+pub struct WholeCall {
+    /// What it was used on, unless the line says all of it.
+    pub target: Option<String>,
+    /// The result in a few words, unless it is so short that the line has room for all of it.
+    pub summary: Option<String>,
+    pub steps: Vec<ListedStep>,
+    /// Another command may have changed the files.
+    pub maybe_others: bool,
+    /// Where lines are left out, a note says how many.
+    pub files: Vec<ChangedFile>,
+    /// How many more files changed.
+    pub more_files: usize,
+    /// Several lines each. The middle of a long output is missing.
+    pub start: String,
+    /// How many lines are missing between the start and the end.
+    pub left_out: usize,
+    pub end: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+pub struct ListedStep {
+    pub text: String,
+    pub state: StepPlace,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+#[serde(rename_all = "snake_case")]
+pub enum StepPlace {
+    Done,
+    Now,
+    Open,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]

@@ -73,6 +73,8 @@ function isFree(from: Element, sheet: Element): boolean {
   const { activeElement } = document;
   if (activeElement?.matches(FIELDS) && sheet.contains(activeElement)) return false;
   if (getSelection()?.isCollapsed === false) return false;
+  // More of a list comes above its beginning in a moment.
+  if (sheet.querySelector("[data-reading]")) return false;
   for (let one: Element | null = from; one && one !== sheet; one = one.parentElement) {
     if (one.scrollTop > 0) return false;
   }

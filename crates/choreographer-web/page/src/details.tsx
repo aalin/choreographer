@@ -1,4 +1,4 @@
-// The details of one task: what it is about, how its work goes, and what its worker did last.
+// The details of one task: what it is about, and how its work goes.
 
 import type { ComponentChildren, RefObject } from "preact";
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
@@ -6,23 +6,21 @@ import { ask } from "./api";
 import type { Card } from "./decided";
 import * as styles from "./details.module.css";
 import { Disc } from "./disc";
-import { useFollowing } from "./following";
 import * as headings from "./headings.module.css";
 import { sheetOf } from "./history";
 import { SIGNS } from "./icons";
 import * as keys from "./keys.module.css";
 import { Markdown } from "./markdown";
-import { SeenPictures } from "./picture";
+import { Output } from "./output";
+import { useOutput } from "./reading-output";
 import { TaskLinks, TaskNumber, TaskNumbers } from "./number";
-import { goOver, type Route, type ViewName } from "./route";
+import { goOver, type ViewName } from "./route";
 import { type Frame, Sheet } from "./sheet";
+import { Steps } from "./steps";
 import { COLORS, colorOf, problemIn } from "./status";
 import { type Tab, Tabs } from "./tabs";
 import type {
-  AssignmentId,
   Block,
-  CallState,
-  Entry,
   Item,
   Need,
   Overview,
@@ -33,8 +31,6 @@ import type {
   TaskId,
 } from "./types";
 
-/** The time between an answer with the newest output and the next request. */
-const PAUSE = 3_000;
 const NO_ANSWER = "The server did not answer.";
 
 type Props = {
@@ -63,7 +59,7 @@ export function TaskSheet({ frame, project, view, isCurrent, task, sections, ove
   const isGone = isCurrent && !isStopped && !!sections && !now;
   const canRead = isCurrent && !isStopped && !!now;
   const [{ details, problem, isNewer }, readAgain] = useDetails(project.id, task, canRead, [now, overview]);
-  const { entries, isLate } = useOutput(project.id, details?.work ?? null, canRead && !!details?.is_running);
+  const reading = useOutput(project.id, details?.work ?? null, !!details?.is_running, canRead);
 
   const content = useRef<HTMLDivElement>(null);
   const output = useRef<HTMLDivElement>(null);
@@ -144,16 +140,28 @@ export function TaskSheet({ frame, project, view, isCurrent, task, sections, ove
         </>
       ),
     }];
-    const hasOutput = details.is_running || !!entries?.length;
-    if (hasOutput || details.steps.length > 0) {
+    if (reading) {
       tabs.push({
         key: "work",
         name: "Work",
         panel: output,
         content: (
           <>
-            {details.steps.length > 0 && <Steps names={details.steps} done={details.steps_done} />}
-            {hasOutput && <Output above={{ project: project.id, view, task }} panel={output} entries={entries} isLate={isLate} isRunning={details.is_running} />}
+            {details.steps.length > 0 && (
+              <section class={headings.part}>
+                <h2 class={headings.section}>Steps</h2>
+                <Steps
+                  steps={details.steps.map((text, index) => ({ text, state: stateOf(index, details.steps_done) }))}
+                />
+              </section>
+            )}
+            <Output
+              key={reading.work}
+              above={{ project: project.id, view, task }}
+              panel={output}
+              reading={reading}
+              isRunning={details.is_running}
+            />
           </>
         ),
       });
@@ -183,6 +191,8 @@ export function TaskSheet({ frame, project, view, isCurrent, task, sections, ove
     </Sheet>
   );
 }
+
+const stateOf = (index: number, done: number) => (index < done ? "done" : index === done ? "now" : "open");
 
 const DECIDE: Partial<Record<NonNullable<Need["about"]>["type"], string>> = {
   question: "Answer",
@@ -236,120 +246,6 @@ function Tasks({ name, tasks, items, canShow, onShow }: TasksProps) {
         })}
       </ul>
     </section>
-  );
-}
-
-function Steps({ names, done }: { names: string[]; done: number }) {
-  return (
-    <section class={headings.part}>
-      <h2 class={headings.section}>Steps</h2>
-      <ol>
-        {names.map((name, index) => {
-          const [look, words] = index < done
-            ? [styles.done, "done"]
-            : index === done ? [styles.at, "now"] : ["", "open"];
-          return (
-            <li key={index} class={`${styles.step} ${look}`} aria-current={index === done ? "step" : undefined}>
-              <span class="can-select">{name}</span> <span class={styles.word}>{words}</span>
-            </li>
-          );
-        })}
-      </ol>
-    </section>
-  );
-}
-
-/** The sheet with the output, for the viewer above it. */
-type Above = Route & { project: ProjectId };
-
-type OutputProps = {
-  above: Above;
-  /** What scrolls. */
-  panel: RefObject<HTMLDivElement | null>;
-  /** Nothing until it is read. */
-  entries: Entry[] | undefined;
-  /** It could not be read the last time. */
-  isLate: boolean;
-  isRunning: boolean;
-};
-
-/** Follows the newest entry if the user is at the end. */
-function Output({ above, panel, entries, isLate, isRunning }: OutputProps) {
-  const content = useRef<HTMLUListElement>(null);
-  const [isAtEnd, toEnd] = useFollowing(panel, content, `output ${location.hash}`);
-  return (
-    <section class={headings.part}>
-      <h2 class={headings.section}>{isRunning ? "Newest output" : "Last output"}</h2>
-      <Lines
-        above={above}
-        list={content}
-        entries={entries}
-        nothing="There is no output yet. It appears here as soon as the agent does something."
-      />
-      {isLate && isRunning && <p class={COLORS.quiet}>The output could not be read. Trying again...</p>}
-      {!isAtEnd && isRunning && (
-        <div class={styles.toNewest}>
-          <button class={styles.newest} type="button" onClick={toEnd}>↓ Newest</button>
-        </div>
-      )}
-    </section>
-  );
-}
-
-type LinesProps = {
-  above: Above;
-  list?: RefObject<HTMLUListElement | null>;
-  /** Nothing until they are read. */
-  entries: Entry[] | undefined;
-  /** What to say if there are none. */
-  nothing: string;
-};
-
-function Lines({ above, list, entries, nothing }: LinesProps) {
-  return (
-    <ul ref={list} class={styles.output}>
-      {entries?.map((entry) => <Line key={entry.id} above={above} entry={entry} />)}
-      {!entries?.length && <li class={COLORS.quiet}>{entries ? nothing : "Reading the output..."}</li>}
-    </ul>
-  );
-}
-
-/** The last output of work that has ended, below something else. It is read while `canRead`. */
-export function LastOutput({ above, work, canRead }: { above: Above; work: AssignmentId; canRead: boolean }) {
-  const { entries, isLate } = useOutput(above.project, work, false, canRead);
-  if (!entries && !canRead) return null;
-  return (
-    <section class={headings.part}>
-      <h2 class={headings.section}>Last output</h2>
-      <Lines above={above} entries={entries} nothing="There is no output." />
-      {isLate && canRead && <p class={COLORS.quiet}>The output could not be read. Trying again...</p>}
-    </section>
-  );
-}
-
-const CALLS: Record<CallState, [look: string, words: string | undefined]> = {
-  running: [styles.running, undefined],
-  worked: [styles.worked, undefined],
-  failed: [styles.failed, "failed"],
-  unfinished: [styles.unfinished, "not finished"],
-};
-
-function Line({ above, entry: { said } }: { above: Above; entry: Entry }) {
-  if (said.type === "text") return <li class={styles.said}><Markdown blocks={said.text} /></li>;
-  const [look, words] = said.state ? CALLS[said.state] : ["", undefined];
-  const result = [words, said.result].filter(Boolean).join(": ");
-  return (
-    <li>
-      <div class={`can-select ${styles.call} ${look}`}>
-        <span class={styles.what}>{said.words}</span>
-        {result && <span class={styles.result}>{result}</span>}
-      </div>
-      {said.images.length > 0 && (
-        <div class={styles.images}>
-          <SeenPictures above={above} images={said.images.map((file) => ({ key: file, file }))} by="the agent" />
-        </div>
-      )}
-    </li>
   );
 }
 
@@ -439,48 +335,4 @@ function useDetails(project: ProjectId, task: TaskId, canRead: boolean, changing
       }));
   }, [project, task, canRead, JSON.stringify(changing), attempt]);
   return [read.task === task ? read : {}, () => setAttempt((last) => last + 1)];
-}
-
-/**
- * The newest output of this work. It is read again and again while `isRunning` and the page is
- * visible, and once more when the work has ended. With `hasEnded`, it is read until that has worked
- * once. What was read stays.
- */
-function useOutput(
-  project: ProjectId,
-  work: AssignmentId | null,
-  isRunning: boolean,
-  hasEnded = false,
-): { entries?: Entry[]; isLate: boolean } {
-  const [read, setRead] = useState<{ work: AssignmentId | null; entries?: Entry[]; isLate: boolean }>({ work, isLate: false });
-  const wasRunning = useRef<AssignmentId | null>(null);
-  useEffect(() => {
-    if (work === null || (!isRunning && !hasEnded && wasRunning.current !== work)) return;
-    wasRunning.current = isRunning ? work : null;
-    let timer: number | undefined;
-    let stop = () => {};
-    const next = () => {
-      clearTimeout(timer);
-      stop();
-      // Also when the phone is locked.
-      if (document.visibilityState !== "visible") return;
-      stop = ask({ type: "read_output", project, work }, (answer) => {
-        const entries = answer?.type === "output" ? answer.entries : undefined;
-        setRead((last) => ({
-          work,
-          entries: entries ?? (last.work === work ? last.entries : undefined),
-          isLate: !entries,
-        }));
-        if (isRunning || (hasEnded && !entries)) timer = setTimeout(next, PAUSE);
-      });
-    };
-    next();
-    document.addEventListener("visibilitychange", next);
-    return () => {
-      document.removeEventListener("visibilitychange", next);
-      clearTimeout(timer);
-      stop();
-    };
-  }, [project, work, isRunning, hasEnded]);
-  return read.work === work ? read : { isLate: false };
 }

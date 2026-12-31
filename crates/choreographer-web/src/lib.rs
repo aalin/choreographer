@@ -14,6 +14,7 @@ mod markdown;
 mod messages;
 mod news;
 mod open;
+mod output;
 mod overview;
 mod push;
 mod qr;

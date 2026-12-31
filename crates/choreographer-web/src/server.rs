@@ -1,7 +1,6 @@
 //! Answers the requests of the page. Every one of them passes the [`Guard`] first.
 
 use crate::daemon;
-use crate::details;
 use crate::devices::{Attempt, Memory, Pairing, hash, hex};
 use crate::files;
 use crate::guard::{Guard, Origin};
@@ -10,12 +9,14 @@ use crate::messages::{
     AskNotifications, FromPage, Live, Pair, Paired, ReadFileImage, ReadImage, Theme, ToPage,
 };
 use crate::open::{Now, OpenProject, OpenProjects, may_open};
+use crate::output;
 use crate::push::Push;
 use crate::review;
 use crate::theme::{OwnThemes, Settings};
 use crate::usage;
 use choreographer_client::images::{Draft, Problem};
 use choreographer_client::{Client, Paths};
+use choreographer_core::activity::Entry;
 use choreographer_core::assignment::{AssignmentId, Since};
 use choreographer_core::files::FileRead;
 use choreographer_core::graph::ProposalId;
@@ -550,14 +551,27 @@ impl Site {
             }
             FromPage::ReadOutput {
                 project,
-                work: assignment,
+                work,
+                ref running,
             } => {
-                self.check_work(project, assignment)?;
-                let path = daemon::project(&mut client, project)?.path;
-                match daemon::request(&mut client, Command::Activity { assignment })? {
-                    Reply::Activity { entries, .. } => Ok(details::output(&entries, &path)),
-                    _ => Err(daemon::unexpected()),
-                }
+                let (entries, path) = self.read_output(&mut client, project, work)?;
+                Ok(output::newest(&entries, running, &path))
+            }
+            FromPage::ReadOlderOutput {
+                project,
+                work,
+                ref before,
+            } => {
+                let (entries, path) = self.read_output(&mut client, project, work)?;
+                Ok(output::older(&entries, before, &path))
+            }
+            FromPage::ReadEntry {
+                project,
+                work,
+                ref entry,
+            } => {
+                let (entries, path) = self.read_output(&mut client, project, work)?;
+                Ok(output::whole(&entries, entry, &path))
             }
             FromPage::ReadSince {
                 project,
@@ -650,6 +664,21 @@ impl Site {
                 }
                 told.map(|_| ToPage::Done {})
             }
+        }
+    }
+
+    /// Everything that the daemon has of the output, and where the project is.
+    fn read_output(
+        &self,
+        client: &mut Client,
+        project: ProjectId,
+        assignment: AssignmentId,
+    ) -> Result<(Vec<Entry>, PathBuf), ToPage> {
+        self.check_work(project, assignment)?;
+        let path = daemon::project(client, project)?.path;
+        match daemon::request(client, Command::Activity { assignment })? {
+            Reply::Activity { entries, .. } => Ok((entries, path)),
+            _ => Err(daemon::unexpected()),
         }
     }
 

@@ -117,9 +117,14 @@ file: string,
 number: number | null, is_removed: boolean, text: string, };
 export type Entry = {
 /**
- * Stays the same when the entry changes.
+ * Stays the same when the entry changes: the numbers of the run and of the entry in it.
  */
-id: string, said: Said, };
+id: string, said: Said,
+/**
+ * Only there if [`FromPage::ReadEntry`] has more to show. Another number says that this has
+ * changed.
+ */
+version?: number, };
 export type FileContent = { "type": "text", lines: Array<CodeLine>,
 /**
  * How else it can be shown.
@@ -148,7 +153,12 @@ known: string | null, } | { "type": "read_file", project: ProjectId,
 /**
  * Exactly as in [`ListedFile::path`].
  */
-path: string, } | { "type": "read_output", project: ProjectId, work: AssignmentId, } | { "type": "read_since", project: ProjectId, work: AssignmentId, commit: string, } | { "type": "approve_work", project: ProjectId, work: AssignmentId, commit: string, } | { "type": "request_changes", project: ProjectId, work: AssignmentId, commit: string,
+path: string, } | { "type": "read_output", project: ProjectId, work: AssignmentId,
+/**
+ * The entries that were running in the last answer. They are in the next one, too,
+ * also if they are not among the newest any more.
+ */
+running: Array<string>, } | { "type": "read_older_output", project: ProjectId, work: AssignmentId, before: string, } | { "type": "read_entry", project: ProjectId, work: AssignmentId, entry: string, } | { "type": "read_since", project: ProjectId, work: AssignmentId, commit: string, } | { "type": "approve_work", project: ProjectId, work: AssignmentId, commit: string, } | { "type": "request_changes", project: ProjectId, work: AssignmentId, commit: string,
 /**
  * About the work as a whole. May be empty if there are others.
  */
@@ -259,6 +269,7 @@ shown?: string,
  * Nothing for a normal file.
  */
 kind?: FileKind, };
+export type ListedStep = { text: string, state: StepPlace, };
 export type Live = {
 /**
  * A project that was opened before, or none for the list of all.
@@ -686,6 +697,7 @@ count: string, amount: string,
  * The sizes, like those of a column. Nothing for the row that stands for all others.
  */
 parts: Array<number> | null, };
+export type StepPlace = "done" | "now" | "open";
 export type Steps = {
 /**
  * The one that it is at now, counted from 1.
@@ -813,7 +825,27 @@ images: Array<string>, } | { "type": "since", commit: string,
 /**
  * Nothing if there is nothing to compare.
  */
-changes: NewChanges | null, } | { "type": "task", details: TaskDetails, } | { "type": "graph", graph: Arrangement, } | { "type": "usage", spent: Spent, } | { "type": "output", entries: Array<Entry>, } | { "type": "conversation",
+changes: NewChanges | null, } | { "type": "task", details: TaskDetails, } | { "type": "graph", graph: Arrangement, } | { "type": "usage", spent: Spent, } | { "type": "output",
+/**
+ * Without a gap, the newest one last.
+ */
+entries: Array<Entry>,
+/**
+ * Older ones that were running, as they are now.
+ */
+changed: Array<Entry>,
+/**
+ * The oldest one that the page can ask for.
+ */
+first: string | null, } | { "type": "entry",
+/**
+ * Nothing if the daemon does not have the entry any more.
+ */
+whole: Whole | null,
+/**
+ * That of the entry, see [`Entry::version`].
+ */
+version: number | null, } | { "type": "conversation",
 /**
  * All messages, or only those that are new or have changed.
  */
@@ -873,6 +905,40 @@ points: Array<[number, number]>,
  */
 arrives: boolean, };
 export type Weight = "note" | "warning" | "problem";
+export type Whole = { "type": "text", text: Array<Block>, } | { "type": "plain", text: string, } | { "type": "ended", error: string | null,
+/**
+ * Actions that were not allowed.
+ */
+denied: Array<string>, } | { "type": "call" } & WholeCall;
+export type WholeCall = {
+/**
+ * What it was used on, unless the line says all of it.
+ */
+target: string | null,
+/**
+ * The result in a few words, unless it is so short that the line has room for all of it.
+ */
+summary: string | null, steps: Array<ListedStep>,
+/**
+ * Another command may have changed the files.
+ */
+maybe_others: boolean,
+/**
+ * Where lines are left out, a note says how many.
+ */
+files: Array<ChangedFile>,
+/**
+ * How many more files changed.
+ */
+more_files: number,
+/**
+ * Several lines each. The middle of a long output is missing.
+ */
+start: string,
+/**
+ * How many lines are missing between the start and the end.
+ */
+left_out: number, end: string, };
 export type WhyToLook = { text: string, weight: Weight, };
 export type Words = { "type": "text", text: string, } | { "type": "tasks", tasks: Array<TaskId>, };
 export type Writing = {

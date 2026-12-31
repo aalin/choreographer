@@ -1,0 +1,51 @@
+/* A line with a dot for each step, like that of a stop in the plan. */
+.step {
+  position: relative;
+  padding: 0 0 0.55rem 1.6rem;
+}
+
+.step::before {
+  position: absolute;
+  z-index: 1;
+  top: 0.3rem;
+  left: 0;
+  width: 14px;
+  height: 14px;
+  border: 3px solid var(--working-text);
+  border-radius: 50%;
+  background: var(--sheet);
+  content: "";
+}
+
+.step:not(:last-child)::after {
+  position: absolute;
+  top: 0.5rem;
+  bottom: -0.5rem;
+  left: 5.5px;
+  width: 3px;
+  background: var(--working-text);
+  content: "";
+}
+
+.done::before {
+  background: var(--working-text);
+}
+
+.at {
+  font-weight: 600;
+}
+
+.at::before {
+  background: var(--working);
+}
+
+.word {
+  color: var(--quiet);
+  font-size: 0.875rem;
+  font-weight: 400;
+}
+
+.at .word {
+  color: var(--working-text);
+  font-weight: 700;
+}

@@ -1,0 +1,188 @@
+/* The padding of what scrolls, above its content: a sheet, or a tab in it. */
+.output {
+  --above: 0.35rem;
+  font-size: 0.9375rem;
+  /* `anchored.ts` does this in all browsers. */
+  overflow-anchor: none;
+}
+
+.inTab .output {
+  --above: 1rem;
+}
+
+.said:not(:first-child),
+.said + li {
+  margin-top: 0.6rem;
+}
+
+/* What was done gives way to its result. */
+.call {
+  display: flex;
+  gap: 0.6rem;
+  justify-content: space-between;
+  padding: 0.1rem 0 0.1rem 1rem;
+  position: relative;
+}
+
+.call::before {
+  position: absolute;
+  top: 0.55rem;
+  left: 0;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--mark, transparent);
+  content: "";
+}
+
+/* It has more to show. All others say everything in their line. As wide as the sheet, because it
+   covers the changed files, which are, too. */
+.opens {
+  align-items: center;
+  width: calc(100% + 2.5rem);
+  min-height: 44px;
+  margin-inline: -1.25rem;
+  padding: 0.3rem 1.25rem 0.3rem 2.25rem;
+}
+
+.opens::before {
+  top: calc(50% - 4px);
+  left: 1.25rem;
+}
+
+.opens::after {
+  flex: none;
+  color: var(--accent);
+  font-size: 1.375rem;
+  line-height: 1;
+  transition: transform 0.12s;
+  content: "›";
+}
+
+.opens:focus-visible {
+  outline-offset: -3px;
+}
+
+/* It has the whole width, so it does not become smaller. */
+.opens[data-touched] {
+  background: var(--raised);
+  transform: none;
+}
+
+/* All of the result is below it when it is open. */
+.opens > .result,
+.opens[aria-expanded="false"] > .what {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* It stays while what belongs to it scrolls. */
+.opens[aria-expanded="true"] {
+  position: sticky;
+  z-index: 1;
+  top: calc(var(--above) * -1);
+  background: var(--sheet);
+}
+
+.opens[aria-expanded="true"][data-touched] {
+  background: var(--raised);
+}
+
+.opens[aria-expanded="true"]::after {
+  transform: rotate(90deg);
+}
+
+.what {
+  flex: 1 1 8rem;
+  min-width: 0;
+}
+
+.what::first-letter {
+  text-transform: uppercase;
+}
+
+.result {
+  flex: 0 1 auto;
+  max-width: 50%;
+  color: var(--quiet);
+}
+
+.running {
+  --mark: var(--working-text);
+  color: var(--working-text);
+}
+
+.worked {
+  --mark: var(--good-text);
+}
+
+.failed {
+  --mark: var(--bad-text);
+}
+
+.failed .result {
+  color: var(--bad-text);
+  font-weight: 600;
+}
+
+.unfinished {
+  --mark: var(--you-text);
+}
+
+/* Below the words of its call. */
+.images {
+  padding: 0.25rem 0 0.35rem 1rem;
+}
+
+.notice {
+  padding: 0 0 0.6rem 1rem;
+}
+
+.said .notice {
+  padding-left: 0;
+}
+
+/* Opens and closes a long text, or reads what is missing. */
+.more {
+  min-height: 44px;
+  padding: 0 0.9rem;
+  border-radius: 12px;
+  color: var(--accent);
+  background: var(--raised);
+  font-weight: 600;
+}
+
+.said .more {
+  margin-top: 0.6rem;
+}
+
+.gap {
+  display: grid;
+  align-content: center;
+  justify-items: start;
+  min-height: 52px;
+}
+
+/* Above the end of what is in view, without a place of its own in the text. */
+.toNewest {
+  position: sticky;
+  z-index: 2;
+  bottom: 0;
+  height: 0;
+}
+
+.newest {
+  position: absolute;
+  bottom: 0;
+  left: 50%;
+  min-height: 44px;
+  padding: 0 1.1rem;
+  border-radius: 22px;
+  color: var(--on-plate);
+  background: var(--plate);
+  box-shadow: var(--shadow-middle);
+  font: 700 1rem/1.1 var(--din);
+  white-space: nowrap;
+  translate: -50% 0;
+}

@@ -838,8 +838,22 @@ fn decisions_are_only_about_what_is_in_the_project() {
     let output = |project: i64, work: i64| {
         server.ask_with(&json!({ "type": "read_output", "project": project, "work": work }))
     };
-    for refused in [output(3, 15), output(4, 14)] {
-        assert!(matches!(refused, ToPage::Failed { .. }));
+    let older = |project: i64, work: i64| {
+        server.ask_with(&json!({ "type": "read_older_output", "project": project, "work": work, "before": "1 5" }))
+    };
+    let entry = |project: i64, work: i64| {
+        server.ask_with(
+            &json!({ "type": "read_entry", "project": project, "work": work, "entry": "1 5" }),
+        )
+    };
+    for (project, work) in [(3, 15), (4, 14)] {
+        for refused in [
+            output(project, work),
+            older(project, work),
+            entry(project, work),
+        ] {
+            assert!(matches!(refused, ToPage::Failed { .. }));
+        }
     }
     assert!(matches!(output(3, 14), ToPage::Output { .. }));
     let task = |project: i64, task: i64| {

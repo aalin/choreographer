@@ -180,10 +180,7 @@ function File({ file, index, isOpenAtFirst, comments, prefix, marked }: FileProp
               <span class={styles.count}>{about[0]}{about.length > 1 && <>, {about[1]}</>}</span>
             )}
           </span>
-          <span class={styles.counts}>
-            {added > 0 && <span class={styles.plus}>+{added}</span>}
-            {removed > 0 && <span class={styles.minus}>−{removed}</span>}
-          </span>
+          <Counts added={added} removed={removed} />
         </button></h3>
         <OpenFileButton path={name} />
         {isOpen && (
@@ -195,6 +192,33 @@ function File({ file, index, isOpenAtFirst, comments, prefix, marked }: FileProp
       {isOpen && own && <Card comment={own} />}
       {isOpen && <Lines lines={lines} comments={comments} marked={at === undefined ? NaN : Number(at)} />}
     </section>
+  );
+}
+
+const Counts = ({ added, removed }: { added: number; removed: number }) => (
+  <span class={styles.counts}>
+    {added > 0 && <span class={styles.plus}>+{added}</span>}
+    {removed > 0 && <span class={styles.minus}>−{removed}</span>}
+  </span>
+);
+
+/** Files that are always open, and that nobody comments on. Give it another key for others. */
+export function FilesToRead({ files }: { files: ChangedFile[] }) {
+  return (
+    <div class={styles.files}>
+      {files.map(({ name, added, removed, lines }, index) => {
+        const start = name.lastIndexOf("/") + 1;
+        return (
+          <section key={index} class={styles.file}>
+            <h3 class={`can-select ${styles.fixed}`}>
+              <span class={styles.name}><span class={styles.directory}>{name.slice(0, start)}</span>{name.slice(start)}</span>
+              <Counts added={added} removed={removed} />
+            </h3>
+            <Lines lines={lines} comments={[]} marked={NaN} isToRead />
+          </section>
+        );
+      })}
+    </div>
   );
 }
 
@@ -226,7 +250,15 @@ export function useParts(total: number, least = 1) {
   return { starts, end, isComplete };
 }
 
-function Lines({ lines, comments, marked }: { lines: Line[]; comments: Placed[]; marked: number }) {
+type LinesProps = {
+  lines: Line[];
+  comments: Placed[];
+  marked: number;
+  /** A tap does nothing. */
+  isToRead?: boolean;
+};
+
+function Lines({ lines, comments, marked, isToRead }: LinesProps) {
   const { starts, end, isComplete } = useParts(lines.length);
   const [digits] = useState(() =>
     `${lines.reduce((most, line) => Math.max(most, line.number ?? 0), 0)}`.length);
@@ -242,6 +274,7 @@ function Lines({ lines, comments, marked }: { lines: Line[]; comments: Placed[];
         first={first}
         comments={comments.filter(({ line }) => isHere(line))}
         marked={isHere(marked) ? marked : undefined}
+        isToRead={isToRead}
       />
     );
   });
@@ -260,6 +293,7 @@ type PartProps = {
   /** Only those on lines of this part. */
   comments: Placed[];
   marked: number | undefined;
+  isToRead: boolean | undefined;
 };
 
 /** Its lines never change, so Preact only has to compare them when a comment does. */
@@ -268,12 +302,12 @@ class Part extends Component<PartProps> {
     return marked !== this.props.marked || !isSame(comments, this.props.comments);
   }
 
-  render({ lines, start, first, comments, marked }: PartProps) {
+  render({ lines, start, first, comments, marked, isToRead }: PartProps) {
     return (
       <div class={styles.part}>
         {lines.slice(start, start + PART).flatMap((line, index) => {
           const at = start + index;
-          const drawn = drawLine(line, at, at === first, at === marked);
+          const drawn = drawLine(line, at, isToRead ? undefined : { isFirst: at === first, isMarked: at === marked });
           const comment = comments.find((one) => one.line === at);
           return comment ? [drawn, <Card key={`comment ${at}`} comment={comment} />] : [drawn];
         })}
@@ -322,8 +356,12 @@ export function indentOf(text: string) {
   return indent > 0 ? { "--indent": indent } : undefined;
 }
 
-// The lines never move, so their places are good keys.
-function drawLine({ kind, number, text, looks }: Line, key: number, isFirst: boolean, isMarked: boolean) {
+// The lines never move, so their places are good keys. Without `button`, a tap does nothing.
+function drawLine(
+  { kind, number, text, looks }: Line,
+  key: number,
+  button: { isFirst: boolean; isMarked: boolean } | undefined,
+) {
   if (kind === "note") return <p key={key} class={`can-select ${styles.note}`}>{text}</p>;
   if (kind === "hunk") {
     // Such as `@@ -10,3 +10,4 @@ fn main() {`. The lines have their numbers.
@@ -332,6 +370,17 @@ function drawLine({ kind, number, text, looks }: Line, key: number, isFirst: boo
     return <p key={key} class={styles.hunk}>⋯ {around}</p>;
   }
   const [sign, look] = LOOKS[kind];
+  const content = (
+    <>
+      <span class={styles.at}>{number}</span>
+      <span class={styles.sign}>{sign}</span>
+      <span class={`can-select ${styles.code}`} style={indentOf(text)}>
+        {looks ? drawCode(text, looks) : text}
+      </span>
+    </>
+  );
+  if (!button) return <div key={key} class={`${look} ${styles.toRead}`}>{content}</div>;
+  const { isFirst, isMarked } = button;
   return (
     <div
       key={key}
@@ -341,11 +390,7 @@ function drawLine({ kind, number, text, looks }: Line, key: number, isFirst: boo
       data-at={key}
       data-marked={isMarked ? "" : undefined}
     >
-      <span class={styles.at}>{number}</span>
-      <span class={styles.sign}>{sign}</span>
-      <span class={`can-select ${styles.code}`} style={indentOf(text)}>
-        {looks ? drawCode(text, looks) : text}
-      </span>
+      {content}
     </div>
   );
 }
