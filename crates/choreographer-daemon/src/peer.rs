@@ -2,7 +2,9 @@
 //!
 //! An agent that has left its sandbox can connect like the TUI does. What belongs to a run may
 //! only use the tools of that run. This does not stop an agent that hides where it comes from, see
-//! "Commands of agents" in `docs/architecture.md`.
+//! "Commands of agents" in `docs/architecture.md`. `connected.rs` is about the user's own agents.
+
+mod connected;
 
 use crate::process::{self, MARK, Process, Row};
 use crate::server::Server;
@@ -19,6 +21,8 @@ pub(crate) struct Peer {
     pid: Option<i32>,
     /// What was found out about it, so that this happens only once.
     origin: Option<Origin>,
+    /// No agent program is above it, so it is not asked about connected agents again.
+    is_users: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -48,7 +52,11 @@ impl Peer {
                 None
             }
         };
-        Self { pid, origin: None }
+        Self {
+            pid,
+            origin: None,
+            is_users: false,
+        }
     }
 }
 
@@ -82,7 +90,7 @@ impl Server {
         // stop agents.
         let origin = peer.origin.unwrap_or(Origin::Other);
         if is_allowed(origin, &running, command) {
-            return Ok(());
+            return self.check_connected(peer, command);
         }
         let (run, message) = match origin {
             Origin::Run(run) => (Some(run.0), "agents can only use the tools of their role"),

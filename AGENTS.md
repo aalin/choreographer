@@ -57,7 +57,7 @@ A new kind of change to the plan is an `Edit` in the core's `graph.rs`, which al
 ### Daemon (`crates/choreographer-daemon/src`)
 
 - **What agents are told:** `WORKER`, `PLANNER`, `REVIEWER` and `COMPARER` in `agent.rs`. Messages of single runs: `prompt` and `review_prompt` in `runs.rs`, `prepare_turn` in `planner.rs`.
-- **How agents are started and their output is read:** `agent/claude.rs` and `agent/codex.rs`, shared parts in `agent.rs`. `supervise.rs` watches and stops a run. `process.rs` finds and ends its processes, and `peer.rs` refuses commands that they send.
+- **How agents are started and their output is read:** `agent/claude.rs` and `agent/codex.rs`, shared parts in `agent.rs`. `supervise.rs` watches and stops a run. `process.rs` finds and ends its processes, and `peer.rs`, `peer/` refuse commands of agents.
 - **Runs:** `runs.rs` works, checks, reviews and merges. `start_next` and `start_merge` in `server.rs` start them. The core's `assignment.rs` decides what follows (`after_run`, `after_review`, `after_merge`), and its `scheduler.rs` what starts next. `reuse.rs` picks earlier sessions. `since.rs`: what is new since a review.
 - **Groups of tasks** (one worker, one assignment): `Group` and `Graph::together` in the core's `graph.rs`. `assign`, `set_results` and `reopen_undone` in `store/plan.rs`.
 - **Messages to workers:** `steer.rs`. **Fresh planner session:** `fresh.rs`.

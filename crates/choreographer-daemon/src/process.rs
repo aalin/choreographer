@@ -7,7 +7,7 @@ use crate::Result;
 use choreographer_client::start;
 use rustix::io::Errno;
 use rustix::process::{Pid, Signal, kill_process, kill_process_group, test_kill_process};
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::io;
 use std::process::{Child, Command, ExitStatus};
 use std::thread::sleep;
@@ -49,10 +49,15 @@ fn only(pids: impl IntoIterator<Item = i32>) -> Result<Vec<Row>> {
 }
 
 fn list(which: &[&str]) -> Result<Vec<Row>> {
+    Ok(rows(which, "")?.into_iter().map(|(row, _)| row).collect())
+}
+
+/// The processes, each with the text of one more `column`.
+fn rows(which: &[&str], column: &str) -> Result<Vec<(Row, String)>> {
     let output = start::output(
         Command::new("ps")
             .args(which)
-            .args(["-o", "pid=,ppid=,stat=,lstart="])
+            .args(["-o", &format!("pid=,ppid=,stat=,lstart={column}")])
             .env("LC_ALL", "C"),
     )?;
     Ok(String::from_utf8_lossy(&output.stdout)
@@ -61,7 +66,58 @@ fn list(which: &[&str]) -> Result<Vec<Row>> {
         .collect())
 }
 
-fn parse(line: &str) -> Option<Row> {
+/// A process with what it runs.
+pub(crate) struct Program {
+    pub(crate) row: Row,
+    /// The file, often with its directory. It can contain spaces.
+    pub(crate) name: String,
+    /// The name as it was started, and the arguments. Empty if the process has just ended.
+    pub(crate) line: String,
+}
+
+impl Program {
+    pub(crate) fn pid(&self) -> i32 {
+        self.row.process.pid
+    }
+
+    /// Whether the file has this name, in any directory.
+    pub(crate) fn is(&self, name: &str) -> bool {
+        // On Linux, a program can change its name there, as Node.js does.
+        let started_as = self.line.split_whitespace().next();
+        is_named(&self.name, name) || started_as.is_some_and(|path| is_named(path, name))
+    }
+
+    pub(crate) fn arguments(&self) -> impl Iterator<Item = &str> {
+        let after_name = self.line.strip_prefix(&self.name);
+        let after_name = after_name.filter(|rest| rest.is_empty() || rest.starts_with(' '));
+        let after_word = || self.line.split_once(' ').map_or("", |(_, rest)| rest);
+        after_name.unwrap_or_else(after_word).split_whitespace()
+    }
+}
+
+/// Whether a path ends with this file name.
+pub(crate) fn is_named(path: &str, name: &str) -> bool {
+    path.rsplit('/').next() == Some(name)
+}
+
+/// What all processes run. `ps` can only separate the name from the arguments in two calls, and a
+/// process counts only with what belongs to the same start.
+pub(crate) fn programs() -> Result<Vec<Program>> {
+    let which = ["-axww"];
+    let names = rows(&which, ",comm=")?;
+    let lines = rows(&which, ",args=")?;
+    let mut lines: HashMap<Process, String> = (lines.into_iter())
+        .map(|(row, line)| (row.process, line))
+        .collect();
+    let programs = names.into_iter().map(|(row, name)| {
+        let line = lines.remove(&row.process).unwrap_or_default();
+        Program { row, name, line }
+    });
+    Ok(programs.collect())
+}
+
+/// A process, and what follows its start.
+fn parse(line: &str) -> Option<(Row, String)> {
     let mut fields = line.split_whitespace();
     let pid = fields.next()?.parse().ok()?;
     let parent = fields.next()?.parse().ok()?;
@@ -69,11 +125,11 @@ fn parse(line: &str) -> Option<Row> {
     if fields.next()?.starts_with('Z') {
         return None;
     }
-    let started = fields.collect::<Vec<_>>().join(" ");
-    Some(Row {
-        process: Process { pid, started },
-        parent,
-    })
+    // For example `Thu Dec 31 09:05:00 2026`.
+    let started = fields.by_ref().take(5).collect::<Vec<_>>().join(" ");
+    let rest = fields.collect::<Vec<_>>().join(" ");
+    let process = Process { pid, started };
+    Some((Row { process, parent }, rest))
 }
 
 /// Identifies a process that is running now.
@@ -355,6 +411,18 @@ mod tests {
         kill_group(&group.0);
         wait_until_gone(&family, Duration::from_secs(60)).unwrap();
         assert_eq!(alive(&family).unwrap(), []);
+    }
+
+    #[test]
+    fn programs_are_listed_with_their_names_and_arguments() {
+        let (_group, process) = shell("sleep 300; true");
+        let programs = programs().unwrap();
+        let found = programs.iter().find(|one| one.row.process == process);
+        let found = found.unwrap();
+        assert!(found.is("sh"), "{} {}", found.name, found.line);
+        let arguments: Vec<_> = found.arguments().collect();
+        assert_eq!(arguments, ["-c", "sleep", "300;", "true"]);
+        assert_eq!(found.row.parent, std::process::id() as i32);
     }
 
     #[test]

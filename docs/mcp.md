@@ -93,4 +93,8 @@ These answers, and those of `read_questions` and `read_decisions`, have at most 
 - An agent can only cancel or retry work of the project that it names. Work that is done or cancelled cannot be cancelled, and only failed work can be retried.
 - A connected agent does not count as a client. Work only starts while the project is open in the TUI, also after `resume_project` and `retry_work`.
 - `[mcp]` in `choreographer.toml` can ask for five permissions for connected agents, and you confirm or revoke each with `E` in the TUI. No tool uses them yet. There is no tool and no command to confirm them. See [Settings](../README.md#settings).
+- The shell of a connected agent is no way around this. The daemon refuses commands for what you decide, such as `choreographer trust`, `choreographer add` or `choreographer import`, tells the agent which tool to use instead, if there is one, and notes it in the project's log. Commands that read, pause or stop still work, such as `choreographer status`.
+  - This also applies to what you type inside the agent, such as `! choreographer trust` in Claude Code. Use a terminal that no agent has started.
+  - It only works for Claude Code and Codex, and not for a Codex whose app server was started by an app or an editor.
+  - It does not stop an agent that hides. Connected agents run as you, so one can hide where a command comes from, change Choreographer's data, or move your main branch with git or `choreographer promote`. If you do not trust an agent that far, do not give it a shell without a sandbox. See [architecture](architecture.md#decisions-from-the-shell-of-a-connected-agent).
 - Agents that Choreographer runs cannot use these tools, even if they are in your global settings.

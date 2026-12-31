@@ -247,6 +247,12 @@ impl Store {
         row.optional()?.map(ProjectId).ok_or_else(decided)
     }
 
+    pub fn project_of_proposal(&self, id: ProposalId) -> Result<ProjectId> {
+        let sql = "SELECT project_id FROM proposals WHERE id = ?1";
+        let row = self.db.query_row(sql, [id.0], |row| row.get(0));
+        Ok(ProjectId(row?))
+    }
+
     /// Adds a task that the user wrote and gives it to a worker.
     pub fn add_task(
         &mut self,

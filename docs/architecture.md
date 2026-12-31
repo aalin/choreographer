@@ -294,6 +294,24 @@ An agent that has left its sandbox can connect to the socket of the daemon like 
 
 This stops an agent that takes the direct way, not one that hides. Agents run as the same user as you. So one can still detach and clear its environment, let another program connect for it, or change `web.json` and the database. macOS also hides the environment of its own programs, so the mark does not find those that have detached. Only real separation, such as containers, prevents all this.
 
+### Decisions from the shell of a connected agent
+
+A session of Claude Code or Codex that you connected with `choreographer mcp` usually has a shell. So it could send your decisions to the daemon, such as approving work or confirming its own permissions. `peer/connected.rs` refuses them.
+
+- **It must never refuse you**, so everything that is not clear is allowed. That is the opposite of the rule for the agents that the daemon runs, which is checked first and is as strict as before.
+- **A connected agent is recognized by the process table**: the sender is below a program named `claude` or `codex`, and that program is the nearest one above a running `choreographer mcp`. Wrappers between them, such as `npx` or `sh -c`, do not matter. A server that you start by hand has no such program above it, and neither has a terminal of an editor.
+- **Nothing is remembered about agents.** The table is read when a decision arrives, so an agent that has ended or a number that is used again causes no mistakes. An agent is recognized before its first tool call, too.
+- **The environment does not count.** A tmux server that an agent has started would pass it on to your terminals.
+- **An app server of Codex does not count by itself**, because an app or an editor may run your terminals in it. If Codex in a terminal has started it, that one is above it and counts.
+- **`choreographer web` is always allowed to send decisions**, also if an agent has started it for you. Otherwise your phone would be refused.
+- **`decision` has every command**, without a catch-all, so the compiler demands a choice for each new one. Reading, pausing, stopping, continuing and revoking permissions stay possible, and so do the MCP tools.
+- **You see each refusal in the log of the project.** The contents of the command are not in it.
+- **`ps` is only asked for decisions**, and not again for a connection without an agent program above it, such as the one of your TUI.
+
+What you type inside the agent is refused too, such as `! choreographer trust` in Claude Code, and so is a terminal window that stays below the agent. They look the same as the agent's own commands.
+
+This does not stop an agent that hides. It runs as you, so it can detach its command, end its MCP server first, rename a program, let tmux or another terminal send the command, use the web page, or change the database. `choreographer promote` does not ask the daemon at all: it moves the branch with git, which an agent can do itself.
+
 ## Permissions of connected agents
 
 `[mcp]` in `choreographer.toml` asks for what connected agents may do, and the user confirms each permission in the TUI (`permissions.rs` in the daemon).
