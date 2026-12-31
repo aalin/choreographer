@@ -542,7 +542,7 @@ fn user_tools() -> Value {
         },
         {
             "name": "answer_question",
-            "description": "Answer an open question of a worker, the planner or an idea in place of the user. This needs a permission of the user for each of the three: answer_worker_questions, answer_planner_questions or answer_idea_questions. Read the question with read_questions first. All of its parts are answered together, or nothing is saved. A worker's question can only be answered after the planner has passed it on to the user. The first answer counts, whether it is from the user or from you. The one who asked is told your name and that the answer is not from the user. Not for approaches, which have decide_approach.",
+            "description": "Answer an open question of a worker, the planner or an idea in place of the user. This needs a permission of the user for each of the three: answer_worker_questions, answer_planner_questions or answer_idea_questions. If you do not know whether you have it, try: without it, nothing is done and you are told so. Then use recommend. Read the question with read_questions first. All of its parts are answered together, or nothing is saved. A worker's question can only be answered after the planner has passed it on to the user. The first answer counts, whether it is from the user or from you. The one who asked is told your name and that the answer is not from the user. Not for approaches, which have decide_approach.",
             "inputSchema": {
                 "type": "object",
                 "properties": {
@@ -555,7 +555,7 @@ fn user_tools() -> Value {
         },
         {
             "name": "decide_approach",
-            "description": "Approve the approach of a worker, or request changes, in place of the user. This needs the permission approve_approaches of the user. Read the approach with read_questions first. After an approval, the worker does the work. After a request, it hands in a new version. Only the newest version can be decided, and the first decision counts. All of it is saved together, or nothing. The worker is told your name and that this is not from the user.",
+            "description": "Approve the approach of a worker, or request changes, in place of the user. This needs the permission approve_approaches of the user. If you do not know whether you have it, try: without it, nothing is done and you are told so. Then use recommend. Read the approach with read_questions first. After an approval, the worker does the work. After a request, it hands in a new version. Only the newest version can be decided, and the first decision counts. All of it is saved together, or nothing. The worker is told your name and that this is not from the user.",
             "inputSchema": {
                 "type": "object",
                 "properties": {

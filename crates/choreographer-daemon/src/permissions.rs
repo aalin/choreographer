@@ -86,11 +86,15 @@ impl State {
             return Ok(());
         }
         let name = permission.key();
+        let instead = match permission {
+            Permission::MessageWorkers | Permission::MessageIdeas => "",
+            _ => ". Until then, use recommend to tell the user what you would decide",
+        };
         Err(Error(format!(
             "nothing was done, because this needs the permission {name}, which connected agents do \
              not have in this project. Only the user can give it: with `{name} = true` under [mcp] \
              in choreographer.toml, and then by confirming it with E in the TUI. While that file \
-             has a mistake, no permission counts"
+             has a mistake, no permission counts{instead}"
         )))
     }
 

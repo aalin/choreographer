@@ -1237,9 +1237,15 @@ fn connected(workers: &Workers, tool: &str, arguments: &str) -> String {
     let mut mcp = workers.setup.command(&workers.setup.project(), &["mcp"]);
     mcp.stdin(Stdio::piped()).stdout(Stdio::piped());
     let mut mcp = start::spawn(&mut mcp).unwrap();
-    writeln!(mcp.stdin.take().unwrap(), "{request}").unwrap();
-    let output = mcp.wait_with_output().unwrap();
-    String::from_utf8(output.stdout).unwrap()
+    let mut requests = mcp.stdin.take().unwrap();
+    writeln!(requests, "{request}").unwrap();
+    // The end of the requests would also end a wait, so the answer comes first.
+    let mut answer = String::new();
+    let mut answers = BufReader::new(mcp.stdout.take().unwrap());
+    answers.read_line(&mut answer).unwrap();
+    drop(requests);
+    mcp.wait().unwrap();
+    answer
 }
 
 #[test]
@@ -1786,12 +1792,76 @@ fn the_user_and_a_connected_agent_answer_and_only_the_first_counts() {
         refused.contains("answer_worker_questions = true"),
         "{refused}"
     );
+    assert!(refused.contains("use recommend"), "{refused}");
 
     permit(&mut client, &workers, Permission::AnswerWorkerQuestions);
     let told = connected(&workers, "answer_question", arguments);
     assert!(told.contains("worker-1 is answered"), "{told}");
     let late = client.request(answer(&asking, "no")).unwrap();
     assert!(matches!(late, Reply::Error { .. }), "{late:?}");
+    let by = "a connected agent (not the user)";
+    assert_told(&mut client, &workers, by, "yes");
+}
+
+/// The word after `label` in the answer of a tool, such as the number after "assignment".
+fn named<'a>(answer: &'a str, label: &str) -> &'a str {
+    let (_, rest) = answer.split_once(label).unwrap_or_else(|| {
+        panic!("{label:?} is missing in {answer}");
+    });
+    let is_part = |c: char| c.is_alphanumeric() || c == '-';
+    rest.split(|c| !is_part(c)).next().unwrap()
+}
+
+/// Every step only uses what the answers before it have named.
+#[test]
+fn a_connected_agent_follows_a_question_until_the_work_is_finished() {
+    let workers = Workers::new();
+    let mut client = workers.setup.open();
+    permit(&mut client, &workers, Permission::AnswerWorkerQuestions);
+    let call = |tool: &str, arguments: String| {
+        let answer = connected(&workers, tool, &arguments);
+        assert!(answer.contains(r#""isError":false"#), "{tool}: {answer}");
+        answer
+    };
+    let begin = call("wait_for_events", r#"{"seconds":0}"#.into());
+    let cursor = named(&begin, "use cursor: ");
+
+    let script = "if [ $turn = 1 ]; then echo draft > new; ask 'Continue?'
+        else echo \"$message\" > new; submit changed Done; fi";
+    add(&mut client, &workers, "Needs a decision", script);
+    let wait = |cursor: &str| format!(r#"{{"cursor":"{cursor}","seconds":60}}"#);
+    let woken = call("wait_for_events", wait(cursor));
+    assert!(woken.contains("[question]"), "{woken}");
+    let question = named(&woken, "the question ");
+    let task = named(&woken, "Task ");
+    let assignment = named(&woken, "assignment ");
+    let cursor = named(&woken, "use cursor: ");
+
+    let asked = call("read_questions", format!(r#"{{"task":{task}}}"#));
+    assert!(asked.contains(&format!("## {question}:")), "{asked}");
+    assert!(asked.contains("Continue?"), "{asked}");
+    let read = call("read_task", format!(r#"{{"task":{task}}}"#));
+    assert!(read.contains("echo draft > new"), "{read}");
+    let changes = format!(r#"{{"assignment":{assignment},"files":["new"]}}"#);
+    let changes = call("read_changes", changes);
+    assert!(changes.contains("+draft"), "{changes}");
+    let files = format!(r#"{{"assignment":{assignment},"paths":["new"]}}"#);
+    let files = call("read_files", files);
+    assert!(files.contains("draft"), "{files}");
+
+    let answers = r#""answers":[{"question":1,"options":[1]}],"reason":"The draft is good""#;
+    call(
+        "recommend",
+        format!(r#"{{"asked":"{question}",{answers}}}"#),
+    );
+    let asked = call("read_questions", "{}".into());
+    assert!(asked.contains("This is no decision"), "{asked}");
+    let answer = format!(r#"{{"question":"{question}",{answers}}}"#);
+    call("answer_question", answer);
+
+    let woken = call("wait_for_events", wait(cursor));
+    assert!(woken.contains("[finished]"), "{woken}");
+    assert_eq!(named(&woken, "assignment "), assignment);
     let by = "a connected agent (not the user)";
     assert_told(&mut client, &workers, by, "yes");
 }
