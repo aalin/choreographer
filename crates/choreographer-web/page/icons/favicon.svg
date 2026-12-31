@@ -1,9 +1,28 @@
-<!-- One agent, with a full pixel between the hat and glasses at 16px. -->
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16">
+<!-- Stagger the three heads so each hat gets nearly half the width of a tab icon. -->
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" viewBox="0 0 16 16">
   <rect width="16" height="16" rx="3.5" fill="#e6efff"/>
-  <path fill="#206df5" d="M3.5 7C4.4 1.1 5 1.7 7 2.3Q8 2.7 9 2.3C11 1.7 11.6 1.1 12.5 7
-    Q15 7.4 15 8C15 9.4 1 9.4 1 8Q1 7.4 3.5 7"/>
-  <path fill="#1648a3" d="M3.8 5.4Q8 6.6 12.2 5.4L12.5 7Q8 8.3 3.5 7Z"/>
-  <path fill="#132d65" d="M3 10H13V11C12 11 13 14 10.5 14S9 11.5 8 11.5
-    S8 14 5.5 14S4 11 3 11Z"/>
+  <defs>
+    <path id="hat" d="M-104-31
+      C-82-136 -74-148 -31-131 C-4-119 4-119 31-131
+      C74-148 82-136 104-31
+      C146-24 173-13 173 0 C173 21 95 39 0 39
+      S-173 21 -173 0 C-173-13 -146-24 -104-31Z"/>
+    <path id="glasses" d="M-107 75 V65 Q-107 58 -99 58 H-34
+      C-18 58 -17 59 -11 66 H11 C17 59 18 58 34 58 H99
+      Q107 58 107 65 V75 C89 81 106 119 72 119 H39
+      C10 119 21 79 0 79 S-10 119 -39 119 H-72
+      C-106 119 -89 81 -107 75Z"/>
+  </defs>
+  <g transform="translate(8 4) scale(.026)">
+    <use xlink:href="#hat" fill="#206df5"/>
+    <use xlink:href="#glasses" y="19" fill="#1648a3"/>
+  </g>
+  <g transform="translate(4.1 11.3) rotate(-21.5) scale(.0245)">
+    <use xlink:href="#hat" fill="#ff492f"/>
+    <use xlink:href="#glasses" y="19" fill="#bc2e20"/>
+  </g>
+  <g transform="translate(11.9 11.3) rotate(21.5) scale(.0245)">
+    <use xlink:href="#hat" fill="#00b880"/>
+    <use xlink:href="#glasses" y="19" fill="#007c6c"/>
+  </g>
 </svg>

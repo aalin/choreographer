@@ -1,17 +1,24 @@
-<!-- One agent of icon.svg, for notifications and themed icons: Android only takes its shape, and
-     chooses the color. The glasses are lower than in the logo, so that the gap below the hat can
-     still be seen at 24 pixels. Everything is within 204 of the middle. -->
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
-  <g transform="translate(256 260) scale(1.15)">
-    <path d="M-104-31
+<!-- The favicon's three heads inside Android's safe circle. The system supplies the color. -->
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" viewBox="0 0 512 512">
+  <defs>
+    <path id="hat" d="M-104-31
       C-82-136 -74-148 -31-131 C-4-119 4-119 31-131
       C74-148 82-136 104-31
       C146-24 173-13 173 0 C173 21 95 39 0 39
       S-173 21 -173 0 C-173-13 -146-24 -104-31Z"/>
-    <path transform="translate(0 16)" d="M-107 75 V65 Q-107 58 -99 58 H-34
+    <path id="glasses" d="M-107 75 V65 Q-107 58 -99 58 H-34
       C-18 58 -17 59 -11 66 H11 C17 59 18 58 34 58 H99
       Q107 58 107 65 V75 C89 81 106 119 72 119 H39
       C10 119 21 79 0 79 S-10 119 -39 119 H-72
       C-106 119 -89 81 -107 75Z"/>
+    <g id="head">
+      <use xlink:href="#hat"/>
+      <use xlink:href="#glasses" y="19"/>
+    </g>
+  </defs>
+  <g transform="translate(256 256) scale(23.3)">
+    <use xlink:href="#head" transform="translate(0 -4.35) scale(.026)"/>
+    <use xlink:href="#head" transform="translate(-3.95 2.35) rotate(-21.5) scale(.0235)"/>
+    <use xlink:href="#head" transform="translate(3.95 2.35) rotate(21.5) scale(.0235)"/>
   </g>
 </svg>
