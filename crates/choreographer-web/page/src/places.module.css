@@ -1,8 +1,11 @@
+/* Follows the edges of the window. `100dvh` can be higher than what is visible, such as when an
+   installed app starts, and then the bar is below the edge. */
 .page {
   --bar: 3.25rem;
   display: grid;
   grid-template-rows: minmax(0, 1fr);
-  height: 100dvh;
+  position: fixed;
+  inset: 0;
   max-width: var(--column);
   margin: 0 auto;
 }

@@ -246,7 +246,8 @@ code {
 
 /* src/pairing.module.css */
 .pairing_page {
-  height: 100dvh;
+  position: fixed;
+  inset: 0;
   max-width: var(--column);
   margin: 0 auto;
   padding: calc(var(--safe-top) + 0.4rem) 1.25rem calc(var(--safe-bottom) + 1rem);
@@ -304,7 +305,8 @@ code {
   --bar: 3.25rem;
   display: grid;
   grid-template-rows: minmax(0, 1fr);
-  height: 100dvh;
+  position: fixed;
+  inset: 0;
   max-width: var(--column);
   margin: 0 auto;
 }
@@ -3229,7 +3231,8 @@ details[open] > .map_summary::after {
   display: flex;
   flex-direction: column;
   gap: 0.9rem;
-  height: 100dvh;
+  position: fixed;
+  inset: 0;
   max-width: var(--column);
   margin: 0 auto;
   padding: calc(var(--safe-top) + 0.4rem) 1.25rem calc(var(--safe-bottom) + 1rem);
