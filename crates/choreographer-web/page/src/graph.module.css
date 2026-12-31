@@ -1,53 +1,3 @@
-/* In the plan: above the end of the tasks, which can be scrolled clear of it. */
-.open {
-  z-index: 1;
-  display: flex;
-  grid-area: 1 / 1 / -1 / -1;
-  align-items: center;
-  align-self: end;
-  justify-self: end;
-  gap: 0.45rem;
-  min-height: 46px;
-  margin: 0 1rem calc(var(--covered-below) + 0.75rem);
-  padding: 0.25rem 1.1rem 0.25rem 0.9rem;
-  border-radius: 23px;
-  color: var(--accent);
-  background: var(--sheet);
-  box-shadow: 0 0 0 1px var(--raised), var(--shadow-middle);
-  font: 700 1.0625rem/1.1 var(--din);
-}
-
-/* It covers the page, also while it fades out and is no open dialog any more. */
-.place {
-  position: fixed;
-  z-index: 10;
-  inset: 0;
-  display: block;
-  width: 100%;
-  max-width: none;
-  height: 100%;
-  max-height: none;
-  padding: 0;
-  border: 0;
-  overflow: clip;
-  color: inherit;
-  background: none;
-}
-
-.place::backdrop {
-  display: none;
-}
-
-.leaving {
-  pointer-events: none;
-}
-
-.page {
-  position: absolute;
-  inset: 0;
-  background: var(--ground);
-}
-
 /* `clip`, because the browser would scroll to a box that gets the focus. */
 .surface {
   position: absolute;
@@ -294,7 +244,6 @@
   pointer-events: auto;
 }
 
-.pill,
 .round {
   border-radius: 23px;
   color: var(--accent);
@@ -302,14 +251,8 @@
   box-shadow: 0 0 0 1px var(--raised), var(--shadow-middle);
 }
 
-.pill {
-  min-height: 46px;
-  padding: 0.25rem 1.1rem;
-  font: 700 1.0625rem/1.1 var(--din);
-}
-
-.pill:disabled {
-  color: var(--quiet);
+.finished {
+  margin-left: auto;
 }
 
 .notice {

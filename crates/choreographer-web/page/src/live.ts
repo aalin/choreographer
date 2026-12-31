@@ -24,6 +24,8 @@ export type Connection = "connecting" | "connected" | "lost" | "not_paired";
 const SILENCE = 25_000;
 const LONGEST_WAIT = 5_000;
 
+export type Board = Extract<ToPage, { type: "board" }>;
+
 /** The newest of each part, because several messages can arrive before the page is drawn again. */
 export type Heard = {
   /**
@@ -40,6 +42,8 @@ export type Heard = {
   approaches?: OpenApproach[];
   reviews?: OpenReview[];
   sections?: Section[];
+  /** Which task is where on the board. For a moment, it can have others than the sections. */
+  board?: Board;
   /** Another one says that the graph has to be read again. */
   mark?: number;
 };
@@ -57,6 +61,8 @@ function add(heard: Heard, message: ToPage | "nothing"): Heard {
       return { ...heard, reviews: message.reviews };
     case "tasks":
       return { ...heard, sections: message.sections };
+    case "board":
+      return { ...heard, board: message };
     case "graph_mark":
       return { ...heard, mark: message.mark };
     case "projects":

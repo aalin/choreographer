@@ -46,7 +46,7 @@ pub fn draw_glides(
     let glides = glides.iter().filter_map(|glide| {
         let spot = find(&spots, glide.selection)?;
         let mut cards = cards.column(spot.column).iter();
-        let card = cards.find(|card| card.selection == glide.selection)?;
+        let card = cards.find(|card| card.subject == glide.selection)?;
         Some((glide, spot, card))
     });
     let (moving, still): (Vec<_>, Vec<_>) = glides.partition(|(glide, ..)| glide.is_moving(now));
@@ -127,7 +127,7 @@ fn spots(app: &App, cards: &Cards, columns: &[(Place, Rect)], board: Rect) -> Ve
             }
         };
         spots.extend(cards.column(column).iter().map(|card| Spot {
-            selection: card.selection,
+            selection: card.subject,
             column,
             inner,
             line: None,
@@ -144,7 +144,7 @@ fn draw_card(app: &App, glide: &Glide, spot: &Spot, card: &Card) -> Buffer {
     let lines = lines(app, spot.column, card, width.into());
     let area = Rect::new(0, 0, width, lines.len() as u16);
     let mut buffer = Buffer::empty(area);
-    let is_selected = app.selection == Some(card.selection);
+    let is_selected = app.selection == Some(card.subject);
     let background = if is_selected {
         theme::SELECTED
     } else {

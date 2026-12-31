@@ -238,11 +238,11 @@ impl App {
                 found: Found::default(),
             })
         };
-        let cards = Cards::of(self);
+        let cards = Cards::of(self.known());
         let cards = Column::BY_URGENCY.map(|column| cards.column(column).to_vec());
         let cards = cards.into_iter().flatten();
         let mut rows: Vec<_> = cards
-            .filter_map(|card| row(card.selection, card.state))
+            .filter_map(|card| row(card.subject, card.state))
             .collect();
         // The board does not show what was cancelled.
         let queue = Queue::new(self.known());
@@ -487,7 +487,7 @@ impl App {
         self.spent.close();
         self.close_ideas();
         if self.board.is_open() {
-            let cards = Cards::of(self);
+            let cards = Cards::of(self.known());
             if cards.find(Some(selection)).is_some() {
                 self.uncover();
                 self.select(selection);

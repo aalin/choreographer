@@ -29,6 +29,8 @@ export const SendIcon = draw("M12 19V5.5M6 11.5l6-6 6 6");
 export const TickIcon = draw("M5 12.5l4.5 4.5L19 7.5");
 // Three stops with lines between them.
 export const GraphIcon = draw("M4 9.5h5v5H4zM15 4h5v5h-5zM15 15h5v5h-5zM9 12h2.5M15 6.5h-1.5q-2 0-2 2v7q0 2 2 2H15");
+// Three columns with cards.
+export const BoardIcon = draw("M4.5 5v14M12 5v7M19.5 5v10");
 // The corners of a frame.
 export const AllIcon = draw("M4.5 9V4.5H9M15 4.5h4.5V9M19.5 15v4.5H15M9 19.5H4.5V15");
 export const CrossIcon = draw("M6.5 6.5l11 11M17.5 6.5l-11 11");

@@ -6,23 +6,24 @@
 
 import type { ComponentChildren } from "preact";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
+import { Above, useStaying } from "./above";
 import { ask } from "./api";
 import { Camera } from "./camera";
 import { Disc } from "./disc";
 import * as styles from "./graph.module.css";
-import { AllIcon, GraphIcon, type Look, MinusIcon, PlusIcon, type Sign, SIGNS } from "./icons";
+import { AllIcon, type Look, MinusIcon, PlusIcon, type Sign, SIGNS } from "./icons";
 import { useKeptState } from "./kept";
 import * as keys from "./keys.module.css";
 import { PageLink } from "./links";
 import type { Heard } from "./live";
-import { Movement } from "./motion";
 import { Notice } from "./notice";
-import { TaskNumber, TaskNumbers, textOf } from "./number";
+import { TaskNumber, TaskNumbers } from "./number";
 import { followAll } from "./pinch";
-import { goUpTo, mayMove } from "./route";
+import { goUpTo } from "./route";
+import { keyOf, type Shown, shownOf } from "./shown";
 import * as states from "./states.module.css";
 import { COLORS, colorOf, problemIn, type Status } from "./status";
-import type { Arrangement, Item, Project, ProjectId, Section, TaskBox, TaskId } from "./types";
+import type { Arrangement, Project, ProjectId, TaskBox, TaskId } from "./types";
 import {
   CELL,
   largest,
@@ -38,53 +39,25 @@ import {
   whole,
   zoom,
 } from "./view";
-
-/** For the plan. Without tasks, there is nothing to show. */
-export function GraphButton({ project, sections }: { project: ProjectId; sections: Section[] | undefined }) {
-  const hasTasks = sections?.some(({ open, finished }) => [...open, ...finished].some(({ task }) => task !== null));
-  if (!hasTasks) return null;
-  return <PageLink class={styles.open} to={{ project, isGraph: true }}><GraphIcon />Graph</PageLink>;
-}
+import { ViewBar } from "./views";
+import * as pills from "./views.module.css";
 
 type Props = {
   isOpen: boolean;
+  isReplaced: boolean;
   project: Project;
   heard: Heard;
   isCurrent: boolean;
   status: Status;
 };
 
-/** Stays until it has faded out. */
 export function GraphPage(props: Props) {
-  const { isOpen } = props;
-  const [isThere, setThere] = useState(isOpen);
-  useLayoutEffect(() => {
-    if (isOpen) setThere(true);
-  }, [isOpen]);
-  return isOpen || isThere ? <Graph {...props} onGone={() => setThere(false)} /> : null;
-}
-
-/** What a box says about its task: the same as the stop in the plan. */
-type Shown = { item: Item; icon: Sign; state: string };
-
-function shownOf({ sections, overview }: Heard): Map<TaskId, Shown> {
-  const shown = new Map<TaskId, Shown>();
-  for (const { open, finished } of sections ?? []) {
-    for (const item of [...open, ...finished]) {
-      if (item.task === null) continue;
-      const agent = overview?.agents.find(({ work, task }) => work !== null && work === item.work && task !== null);
-      const words = textOf(item.words);
-      const [icon, state] = !agent
-        ? [item.icon, words]
-        : agent.task === item.task ? [agent.icon, agent.does] : [item.icon, `${words}, together with ${agent.task}`];
-      shown.set(item.task, { item, icon, state });
-    }
-  }
-  return shown;
+  const [isThere, onGone] = useStaying(props.isOpen);
+  return isThere ? <Graph {...props} onGone={onGone} /> : null;
 }
 
 /** What the first view shows: what needs the user, otherwise what works, otherwise what is next. */
-function firstOf(graph: Arrangement, shown: Map<TaskId, Shown>): TaskBox | undefined {
+function firstOf(graph: Arrangement, shown: Map<string, Shown>): TaskBox | undefined {
   const boxes = new Map(graph.boxes.map((box) => [box.task, box]));
   const there = [...shown.values()].filter(({ item }) => boxes.has(item.task!));
   const find = (is: (look: Look, icon: Sign) => boolean) =>
@@ -143,9 +116,7 @@ const ARROWS: Record<string, Point> = {
   ArrowDown: { x: 0, y: -WAY },
 };
 
-function Graph({ isOpen, project, heard, isCurrent, status, onGone }: Props & { onGone: () => void }) {
-  const dialog = useRef<HTMLDialogElement>(null);
-  const page = useRef<HTMLDivElement>(null);
+function Graph({ isOpen, isReplaced, project, heard, isCurrent, status, onGone }: Props & { onGone: () => void }) {
   const surface = useRef<HTMLDivElement>(null);
   const canvas = useRef<HTMLCanvasElement>(null);
   const world = useRef<HTMLDivElement>(null);
@@ -266,20 +237,7 @@ function Graph({ isOpen, project, heard, isCurrent, status, onGone }: Props & { 
   const newest = useRef({ draw, measure, kept, zoomed });
   newest.current = { draw, measure, kept, zoomed };
 
-  const movement = useRef<Movement | undefined>(undefined);
   const leave = () => isOpen && goUpTo({ project: project.id });
-  useLayoutEffect(() => {
-    const element = dialog.current!;
-    // It covers everything, so nobody can use what is behind, and a finger cannot change the place.
-    if (isOpen && !element.open) element.showModal();
-    if (!isOpen) element.close();
-    movement.current ??= new Movement(
-      [[page.current!, (at) => ({ opacity: `${1 - at}`, transform: at === 0 ? "none" : `scale(${1 - at * 0.04})` })]],
-      isOpen && mayMove() ? 1 : 0,
-    );
-    if (!isOpen && !mayMove()) return onGone();
-    void movement.current.to(isOpen ? 0 : 1).then((hasArrived) => hasArrived && !isOpen && onGone());
-  }, [isOpen]);
 
   // The boxes that were rendered now are not in their places yet.
   useLayoutEffect(() => {
@@ -387,78 +345,64 @@ function Graph({ isOpen, project, heard, isCurrent, status, onGone }: Props & { 
       : !isCurrent
         ? "The graph is here as soon as the page is connected."
         : !read.problem && "Reading the graph...";
-  const chosenOne = selected === undefined ? undefined : shown.get(selected);
+  const chosenOne = selected === undefined ? undefined : shown.get(keyOf(selected, null));
   return (
-    <dialog
-      ref={dialog}
-      class={`${styles.place} ${isOpen ? "" : styles.leaving}`}
-      aria-label="Graph"
-      inert={!isOpen}
-      onKeyDown={onKey}
-      // The back gesture where it closes dialogs, and Esc if nothing is selected.
-      onCancel={(event) => {
-        event.preventDefault();
-        leave();
-      }}
-      onClose={(event) => !event.currentTarget.open && leave()}
-    >
-      <div ref={page} class={styles.page}>
-        <div
-          ref={surface}
-          class={`${styles.surface} ${isCurrent ? "" : states.old}`}
-          tabIndex={-1}
-          autofocus
-          onClick={({ target }) => setChosen(boxOf(target)?.task)}
-          onFocusIn={({ target }) => {
-            const box = target instanceof Element && target.matches(":focus-visible") && boxOf(target);
-            if (box) show(box);
-          }}
-        >
-          <canvas ref={canvas} class={styles.ways} aria-hidden="true" />
-          <div ref={world} class={`${styles.world} ${selected === undefined ? "" : styles.selecting}`}>
-            {graph?.boxes.map(({ task }) => {
-              const one = shown.get(task);
-              return one && (
-                <Box key={task} {...one} task={task} isSelected={task === selected} isRelated={related.has(task)} />
-              );
-            })}
-          </div>
-        </div>
-        <header ref={top} class={styles.top}>
-          <button class={styles.pill} type="button" onClick={leave}><span aria-hidden="true">‹</span> Plan</button>
-          {!!count && graph && (
-            <button
-              class={styles.pill}
-              type="button"
-              disabled={!isCurrent || isReading}
-              onClick={() => setFinished(!finished)}
-            >
-              {read.hasFinished ? "Hide" : "Show"} {count} finished
-            </button>
-          )}
-          <div class={styles.notice}><Notice status={status} /></div>
-          {read.problem && isCurrent && !isStopped && (
-            <div class={styles.problem}>
-              <p class={COLORS.bad} role="alert">The graph could not be read. {read.problem}</p>
-              <button class={keys.key} type="button" onClick={readAgain}>Try again</button>
-            </div>
-          )}
-        </header>
-        {text && <p class={`${styles.empty} ${COLORS.quiet}`} role="status">{text}</p>}
-        <div class={styles.low}>
-          {graph && graph.boxes.length > 0 && (
-            <div ref={buttons} class={styles.zoom}>
-              <Round name="Zoom in" onClick={() => zoomBy(STEP)}><PlusIcon /></Round>
-              <Round name="Zoom out" onClick={() => zoomBy(1 / STEP)}><MinusIcon /></Round>
-              <Round name="Show all" onClick={showAll}><AllIcon /></Round>
-            </div>
-          )}
-          <div ref={bottom} class={styles.bottom} aria-live="polite">
-            {chosenOne && <Chosen project={project.id} task={selected!} {...chosenOne} />}
-          </div>
+    <Above {...{ isOpen, isReplaced, onGone }} name="Graph" onLeave={leave} onKey={onKey}>
+      <div
+        ref={surface}
+        class={`${styles.surface} ${isCurrent ? "" : states.old}`}
+        tabIndex={-1}
+        autofocus
+        onClick={({ target }) => setChosen(boxOf(target)?.task)}
+        onFocusIn={({ target }) => {
+          const box = target instanceof Element && target.matches(":focus-visible") && boxOf(target);
+          if (box) show(box);
+        }}
+      >
+        <canvas ref={canvas} class={styles.ways} aria-hidden="true" />
+        <div ref={world} class={`${styles.world} ${selected === undefined ? "" : styles.selecting}`}>
+          {graph?.boxes.map(({ task }) => {
+            const one = shown.get(keyOf(task, null));
+            return one && (
+              <Box key={task} {...one} task={task} isSelected={task === selected} isRelated={related.has(task)} />
+            );
+          })}
         </div>
       </div>
-    </dialog>
+      <header ref={top} class={styles.top}>
+        <ViewBar project={project.id} other="board" onLeave={leave} />
+        {!!count && graph && (
+          <button
+            class={`${pills.pill} ${styles.finished}`}
+            type="button"
+            disabled={!isCurrent || isReading}
+            onClick={() => setFinished(!finished)}
+          >
+            {read.hasFinished ? "Hide" : "Show"} {count} finished
+          </button>
+        )}
+        <div class={styles.notice}><Notice status={status} /></div>
+        {read.problem && isCurrent && !isStopped && (
+          <div class={styles.problem}>
+            <p class={COLORS.bad} role="alert">The graph could not be read. {read.problem}</p>
+            <button class={keys.key} type="button" onClick={readAgain}>Try again</button>
+          </div>
+        )}
+      </header>
+      {text && <p class={`${styles.empty} ${COLORS.quiet}`} role="status">{text}</p>}
+      <div class={styles.low}>
+        {graph && graph.boxes.length > 0 && (
+          <div ref={buttons} class={styles.zoom}>
+            <Round name="Zoom in" onClick={() => zoomBy(STEP)}><PlusIcon /></Round>
+            <Round name="Zoom out" onClick={() => zoomBy(1 / STEP)}><MinusIcon /></Round>
+            <Round name="Show all" onClick={showAll}><AllIcon /></Round>
+          </div>
+        )}
+        <div ref={bottom} class={styles.bottom} aria-live="polite">
+          {chosenOne && <Chosen project={project.id} task={selected!} {...chosenOne} />}
+        </div>
+      </div>
+    </Above>
   );
 }
 
@@ -506,7 +450,7 @@ function Box({ item: { icon: sign, title }, icon, state, task, isSelected, isRel
 /** The selected task, with the way to its details. */
 function Chosen({ project, task, item, icon, state }: Shown & { project: ProjectId; task: TaskId }) {
   return (
-    <PageLink class={styles.card} to={{ project, isGraph: true, task }}>
+    <PageLink class={styles.card} to={{ project, view: "graph", task }}>
       <Disc icon={item.icon} />
       <span class={styles.about}>
         <b><TaskNumbers tasks={[task]} />{item.title}</b>

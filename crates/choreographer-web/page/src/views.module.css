@@ -1,0 +1,51 @@
+/* In the plan: above the end of the tasks, which can be scrolled clear of it. */
+.links {
+  z-index: 1;
+  display: flex;
+  grid-area: 1 / 1 / -1 / -1;
+  align-self: end;
+  justify-self: end;
+  max-width: calc(100% - 2rem);
+  margin: 0 1rem calc(var(--covered-below) + 0.75rem);
+}
+
+.links,
+.pill {
+  border-radius: 23px;
+  color: var(--accent);
+  background: var(--sheet);
+  box-shadow: 0 0 0 1px var(--raised), var(--shadow-middle);
+  font: 700 1.0625rem/1.1 var(--din);
+}
+
+.link,
+.pill {
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+  min-width: 46px;
+  min-height: 46px;
+  padding: 0.25rem 1rem;
+}
+
+.link {
+  border-radius: 23px;
+}
+
+.link + .link {
+  position: relative;
+}
+
+.link + .link::before {
+  position: absolute;
+  top: 12px;
+  bottom: 12px;
+  left: 0;
+  width: 2px;
+  background: var(--raised);
+  content: "";
+}
+
+.pill:disabled {
+  color: var(--quiet);
+}

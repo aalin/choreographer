@@ -1,0 +1,15 @@
+.stage {
+  position: absolute;
+  inset: 0;
+  overflow: clip;
+}
+
+/* They are outside of their list. */
+.copies {
+  list-style: none;
+}
+
+.copies,
+.copies * {
+  pointer-events: none;
+}

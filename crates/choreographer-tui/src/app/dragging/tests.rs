@@ -12,8 +12,8 @@ const SIZE: (u16, u16) = (200, 60);
 const LEFT: MouseButton = MouseButton::Left;
 
 fn order(app: &App, column: Column) -> Vec<i64> {
-    let cards = Cards::of(app);
-    let ids = cards.column(column).iter().map(|card| card.selection);
+    let cards = Cards::of(app.known());
+    let ids = cards.column(column).iter().map(|card| card.subject);
     ids.map(|one| match one {
         Selection::Task(task) => task.0,
         Selection::Work(work) => -work.0,

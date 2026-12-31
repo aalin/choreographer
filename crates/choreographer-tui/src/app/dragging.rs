@@ -226,7 +226,7 @@ fn reach(app: &App, cards: &Cards, column: Column, task: TaskId) -> Reach {
         order.retain(|one| !follows(app, task, *one));
         order
     };
-    let now = cards.column(column).iter().map(|c| c.selection).collect();
+    let now = cards.column(column).iter().map(|c| c.subject).collect();
     let mut graph = app.plan.graph.clone();
     let mut moves = Vec::new();
     if graph.task(task).is_some() {
@@ -238,7 +238,7 @@ fn reach(app: &App, cards: &Cards, column: Column, task: TaskId) -> Reach {
             // What a worker has already plays no role in the order of the others.
             if before.is_none_or(is_open) {
                 graph.place(task, before);
-                let order = cards.order(app, &queue, column, &graph);
+                let order = cards.order(app.known(), &queue, column, &graph);
                 moves.push((before, alone(order)));
             }
         }
@@ -256,7 +256,7 @@ impl App {
         let selection = Selection::Task(task);
         let index = |order: &[Selection]| order.iter().position(|one| *one == selection);
         let column_cards = cards.column(column);
-        let now = column_cards.iter().map(|card| card.selection);
+        let now = column_cards.iter().map(|card| card.subject);
         let now = now.filter(|one| !follows(self, task, *one));
         let mut known = self.dragging.reach.borrow_mut();
         let known = match &mut *known {
@@ -318,7 +318,7 @@ impl App {
             let above = above.iter().map(|(one, _)| *one);
             let is_other = |one: &Selection| *one != selection && !follows(self, held.task, *one);
             let wanted = above.filter(is_other).count();
-            Some(self.landing(&Cards::of(self), held.column, held.task, wanted))
+            Some(self.landing(&Cards::of(self.known()), held.column, held.task, wanted))
         });
         if let Some(held) = &mut *self.dragging.held.borrow_mut() {
             held.landing = landing;
@@ -427,7 +427,9 @@ impl App {
             return;
         }
         let selection = Selection::Task(held.task);
-        let column = Cards::of(self).find(Some(selection)).map(|found| found.0);
+        let column = Cards::of(self.known())
+            .find(Some(selection))
+            .map(|found| found.0);
         if column == Some(held.column) && is_open(self, selection).is_some() {
             return;
         }
@@ -478,7 +480,7 @@ impl App {
         let is_current = self.board.current(cards, self.selection) == column;
         let task = is_open(self, self.selection?)?;
         let count = |cards: &[Card]| {
-            let cards = cards.iter().map(|card| card.selection);
+            let cards = cards.iter().map(|card| card.subject);
             let is_other =
                 |one: &Selection| Some(*one) != self.selection && !follows(self, task, *one);
             cards.filter(is_other).count()
@@ -515,7 +517,7 @@ impl App {
         if key.modifiers != KeyModifiers::SHIFT {
             return None;
         }
-        let cards = Cards::of(self);
+        let cards = Cards::of(self.known());
         let Some((task, column, index, others)) = self.movable(&cards) else {
             self.notice = Some("Select a task that has not started, to move it".into());
             return Some(Vec::new());
@@ -616,7 +618,7 @@ fn why(app: &App, cards: &[Card], order: &[Selection], index: usize, wanted: usi
     } else {
         order.get(index + 1).copied().unwrap_or(moved)
     };
-    let card = cards.iter().find(|card| card.selection == late);
+    let card = cards.iter().find(|card| card.subject == late);
     let late = name(late);
     match card.map(|card| &card.state) {
         Some(State::Blocked(needs) | State::BehindHold(needs)) => {

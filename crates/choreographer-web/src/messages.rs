@@ -2,6 +2,7 @@
 
 use choreographer_core::activity::CallState;
 use choreographer_core::assignment::{AssignmentId, Check, Weight};
+use choreographer_core::board::Column;
 use choreographer_core::graph::{ProposalId, TaskId};
 use choreographer_core::idea::IdeaId;
 use choreographer_core::needs::Kind;
@@ -177,6 +178,13 @@ pub enum ToPage {
     /// The large part of an open project, which changes rarely.
     Tasks {
         sections: Vec<Section>,
+    },
+    /// Which task and other work of the sections is where on the board. It comes after them.
+    Board {
+        /// From left to right.
+        columns: Vec<BoardColumn>,
+        /// The one to look at first.
+        first: Column,
     },
     /// Another number says that [`FromPage::ReadGraph`] has another answer now.
     GraphMark {
@@ -795,6 +803,30 @@ pub struct Item {
     pub icon: Icon,
     /// What its state is called.
     pub words: Vec<Words>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+pub struct BoardColumn {
+    pub column: Column,
+    pub name: String,
+    /// What to say without cards.
+    pub nothing: String,
+    /// In their order.
+    pub cards: Vec<BoardCard>,
+}
+
+/// Its texts are those of the [`Item`] with the same task, or with the same work if it has no task.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+pub struct BoardCard {
+    pub task: Option<TaskId>,
+    /// Only for work outside of the plan.
+    pub work: Option<AssignmentId>,
+    /// Its place among the coming tasks, such as "1st".
+    pub place: Option<String>,
+    /// The other tasks of its group.
+    pub with: Vec<TaskId>,
 }
 
 /// Where the graph has everything, in cells as those of a terminal.

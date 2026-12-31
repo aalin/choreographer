@@ -1,0 +1,288 @@
+/* On a phone, one column fills the page, and goes on behind the bar. */
+.page {
+  --above: var(--covered-above);
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr);
+  grid-template-columns: minmax(0, 1fr);
+  height: 100%;
+  outline: 0;
+}
+
+.top {
+  z-index: 1;
+  grid-area: 1 / 1;
+  min-width: 0;
+  padding: calc(var(--safe-top) + 0.6rem) 0 0;
+  background: var(--clear-ground);
+  box-shadow: var(--shadow-middle);
+  backdrop-filter: var(--blur);
+}
+
+.ways {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.6rem;
+  justify-content: space-between;
+  padding: 0 0.75rem 0.5rem;
+}
+
+.notice {
+  max-width: var(--column);
+  padding: 0 0.75rem;
+}
+
+.row ul {
+  position: relative;
+  display: flex;
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+  padding: 0 0.25rem;
+  scrollbar-width: none;
+}
+
+.row li {
+  flex: 1 0 auto;
+}
+
+/* Wide enough for three digits, so that nothing moves when a number changes. */
+.stop {
+  position: relative;
+  display: grid;
+  justify-items: center;
+  width: 100%;
+  min-width: 3.4rem;
+  min-height: 52px;
+  padding: 0.3rem 0.4rem 0.6rem;
+}
+
+.stop:focus-visible {
+  outline-offset: -3px;
+  border-radius: 10px;
+}
+
+.count {
+  font: 700 1.25rem/1.15 var(--din);
+  font-variant-numeric: tabular-nums;
+}
+
+.name {
+  color: var(--quiet);
+  font-size: 0.8125rem;
+  font-weight: 600;
+  line-height: 1.25;
+  white-space: nowrap;
+}
+
+.stop[aria-current] .name {
+  color: var(--text);
+}
+
+/* The one in view. */
+.stop::after {
+  position: absolute;
+  right: 0.4rem;
+  bottom: 0;
+  left: 0.4rem;
+  height: 5px;
+  border-radius: 3px 3px 0 0;
+  background: var(--accent);
+  opacity: 0;
+  transition: opacity 0.15s;
+  content: "";
+}
+
+.stop[aria-current]::after {
+  opacity: 1;
+}
+
+.content {
+  position: relative;
+  grid-area: 1 / 1 / -1 / -1;
+}
+
+.columns {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  overflow-x: auto;
+  overflow-y: hidden;
+  overscroll-behavior-x: contain;
+  scroll-snap-type: x mandatory;
+  scrollbar-width: none;
+}
+
+.column {
+  display: flex;
+  flex: 0 0 100%;
+  flex-direction: column;
+  min-width: 0;
+  scroll-snap-align: start;
+  scroll-snap-stop: always;
+}
+
+/* The row at the top says it. */
+.heading {
+  display: none;
+}
+
+.scroller {
+  flex: 1;
+  min-height: 0;
+  padding: calc(var(--above) + 0.75rem) 0.75rem calc(var(--safe-bottom) + 1rem);
+  overflow-y: auto;
+  overscroll-behavior-y: contain;
+  scroll-padding: calc(var(--above) + 0.75rem) 0 1rem;
+}
+
+.scroller > button {
+  width: 100%;
+  margin-top: 0.75rem;
+}
+
+.cards {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 0.6rem;
+}
+
+.card {
+  display: flex;
+  gap: 0.75rem;
+  padding: 0.75rem 0.9rem 0.8rem 0.75rem;
+  border-radius: 16px;
+  background: var(--sheet);
+}
+
+.link {
+  box-shadow: var(--shadow-low);
+}
+
+.link[data-touched] {
+  background: var(--raised);
+}
+
+.text {
+  display: grid;
+  flex: 1;
+  gap: 0.15rem;
+  min-width: 0;
+  font-size: 0.9375rem;
+}
+
+.title {
+  display: -webkit-box;
+  overflow: hidden;
+  font-size: 1.0625rem;
+  font-weight: 600;
+  line-height: 1.32;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+}
+
+.place {
+  color: var(--quiet);
+  font: 700 0.9375rem/1 var(--din);
+}
+
+.about {
+  overflow: hidden;
+  color: var(--quiet);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.state {
+  display: -webkit-box;
+  overflow: hidden;
+  font-weight: 600;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+
+/* What an agent does changes all the time, and must not move the cards below. */
+.line {
+  display: block;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.small {
+  gap: 0.3rem;
+}
+
+.small .card {
+  align-items: center;
+  min-height: 46px;
+  padding-block: 0.3rem;
+  border-radius: 12px;
+}
+
+.small .title {
+  display: block;
+  flex: 1;
+  min-width: 0;
+  font-size: 1rem;
+  font-weight: 400;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.empty {
+  position: absolute;
+  top: 40%;
+  right: 1.25rem;
+  left: 1.25rem;
+  text-align: center;
+  pointer-events: none;
+}
+
+/* All columns side by side. If they do not fit, they scroll sideways. */
+@media (min-width: 640px) {
+  .page {
+    --above: 0px;
+  }
+
+  .row {
+    display: none;
+  }
+
+  .content {
+    grid-area: 2 / 1;
+  }
+
+  .columns {
+    gap: 0.75rem;
+    padding: 1rem 1rem calc(var(--safe-bottom) + 1rem);
+    scroll-padding-inline: 1rem;
+    scroll-snap-type: x proximity;
+    scrollbar-width: auto;
+  }
+
+  .column {
+    flex: 1 0 14.5rem;
+    border-radius: 18px;
+    overflow: clip;
+    background: color-mix(in srgb, var(--raised) 60%, transparent);
+    scroll-snap-stop: normal;
+  }
+
+  .heading {
+    display: block;
+    padding: 0.8rem 1rem 0.2rem;
+    font-size: 1.125rem;
+  }
+
+  .number {
+    margin-left: 0.3rem;
+    color: var(--quiet);
+    font-variant-numeric: tabular-nums;
+  }
+
+  .scroller {
+    padding: 0.6rem 0.6rem 0.75rem;
+  }
+
+  .card {
+    padding: 0.65rem 0.75rem 0.7rem 0.6rem;
+  }
+}

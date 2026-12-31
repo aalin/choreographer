@@ -39,7 +39,7 @@
   grid-area: 1 / 1 / -1 / -1;
   /* What is above what in it is no matter of the title and the tray. */
   isolation: isolate;
-  /* The last task can be scrolled clear of the tray, and of the button for the graph above it. */
+  /* The last task can be scrolled clear of the tray, and of the links to the other views above it. */
   padding: 0 0 calc(var(--covered-below) + 4.75rem);
   scroll-padding: var(--covered-above) 0 var(--covered-below);
   overflow-y: auto;

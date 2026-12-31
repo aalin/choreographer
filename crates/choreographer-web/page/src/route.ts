@@ -12,12 +12,15 @@ export type QuestionPlace = { work: AssignmentId | null; id: QuestionId };
 /** One version of what the worker on `work` wants to do. */
 export type ApproachPlace = { work: AssignmentId; version: number };
 
+/** Other views of the plan, which fill the page. */
+export type ViewName = "board" | "graph";
+
 export type Route = {
   project?: ProjectId;
   /** The place is the conversation with the planner, and not the plan. */
   isPlanner?: true;
-  /** The graph is open above the plan. Sheets can be above it. */
-  isGraph?: true;
+  /** What is open above the plan. Sheets can be above it. */
+  view?: ViewName;
   question?: QuestionPlace;
   proposal?: ProposalId;
   approach?: ApproachPlace;
@@ -37,9 +40,8 @@ function current(): Route {
   };
   const project = number("project");
   if (project === undefined) return {};
-  const place: Route = parts.has("planner")
-    ? { project, isPlanner: true }
-    : parts.has("graph") ? { project, isGraph: true } : { project };
+  const view = parts.has("board") ? "board" : parts.has("graph") ? "graph" : undefined;
+  const place: Route = parts.has("planner") ? { project, isPlanner: true } : { project, view };
   const work = number("work");
   const proposal = number("proposal");
   if (proposal !== undefined) return { ...place, proposal };
@@ -75,14 +77,14 @@ export function mayMove(): boolean {
  */
 function addAbove() {
   const route = current();
-  const { project, isPlanner, isGraph } = route;
+  const { project, isPlanner, view } = route;
   const place: Route = { project, isPlanner };
   if (project === undefined || history.state) return;
   history.replaceState(null, "", addressOf({}));
   history.pushState({ isFromAbove: true }, "", addressOf(place));
-  const graph: Route = { project, isGraph };
-  if (isGraph) history.pushState({ isFromAbove: true }, "", addressOf(graph));
-  if (addressOf(route) !== addressOf(isGraph ? graph : place)) {
+  const above: Route = { project, view };
+  if (view) history.pushState({ isFromAbove: true }, "", addressOf(above));
+  if (addressOf(route) !== addressOf(view ? above : place)) {
     history.pushState({ isFromAbove: true }, "", addressOf(route));
   }
 }
@@ -112,9 +114,9 @@ export function useRoute(): Route {
 }
 
 export function addressOf(route: Route): string {
-  const { project, isPlanner, isGraph, question, proposal, approach, review, task } = route;
+  const { project, isPlanner, view, question, proposal, approach, review, task } = route;
   if (project === undefined) return location.pathname;
-  const address = `#project=${project}${isPlanner ? "&planner" : isGraph ? "&graph" : ""}`;
+  const address = `#project=${project}${isPlanner ? "&planner" : view ? `&${view}` : ""}`;
   if (proposal !== undefined) return `${address}&proposal=${proposal}`;
   if (review !== undefined) return `${address}&review=${review}`;
   if (task !== undefined) return `${address}&task=${task}`;

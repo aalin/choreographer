@@ -1,6 +1,7 @@
 //! What the page of a project shows: what needs the user, who works, and the tasks. The rules and
 //! the words are those of the core, so that every client says the same.
 
+use crate::board;
 use crate::graph::mark;
 use crate::map;
 use crate::markdown;
@@ -48,6 +49,7 @@ pub struct Shown {
     approaches: Option<ToPage>,
     reviews: Option<ToPage>,
     tasks: Option<ToPage>,
+    board: Option<ToPage>,
     /// Only a few bytes, because the pages that show the graph read it on their own.
     graph: Option<ToPage>,
     /// All work of the open project, which no page gets.
@@ -65,6 +67,7 @@ impl From<ToPage> for Shown {
             approaches: None,
             reviews: None,
             tasks: None,
+            board: None,
             graph: None,
             works: Vec::new(),
             proposal_ids: Vec::new(),
@@ -86,11 +89,16 @@ impl Shown {
         let approaches = changed(|shown| shown.approaches.as_ref());
         let reviews = changed(|shown| shown.reviews.as_ref());
         let tasks = changed(|shown| shown.tasks.as_ref());
+        let board = changed(|shown| shown.board.as_ref());
         let graph = changed(|shown| shown.graph.as_ref());
         let decisions = [questions, proposals, approaches, reviews]
             .into_iter()
             .flatten();
-        decisions.chain(first).chain(tasks).chain(graph)
+        decisions
+            .chain(first)
+            .chain(tasks)
+            .chain(board)
+            .chain(graph)
     }
 
     /// Whether this work is part of the project, as far as the server knows now.
@@ -160,6 +168,7 @@ impl Kept {
             approaches: Some(ToPage::Approaches { approaches }),
             reviews: Some(ToPage::Reviews { reviews }),
             tasks: Some(ToPage::Tasks { sections }),
+            board: Some(board::arrange(self.known())),
             graph: Some(ToPage::GraphMark {
                 mark: mark(&self.plan),
             }),

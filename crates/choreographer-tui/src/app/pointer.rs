@@ -146,7 +146,7 @@ impl App {
             Target::Pane(pane) => self.covers_panes() || self.form.is_some() || !has_focus(pane),
             Target::View(view) => self.view() != view || !has_focus(Pane::Details),
             Target::Column(column) => {
-                self.board.current(&Cards::of(self), self.selection) != column
+                self.board.current(&Cards::of(self.known()), self.selection) != column
             }
             Target::Idea(id) => {
                 self.ideas.chosen_id() != id || !self.ideas.shows_talk() || self.form.is_some()

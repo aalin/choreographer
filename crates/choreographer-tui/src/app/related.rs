@@ -116,15 +116,7 @@ impl App {
 
     /// The other tasks that the worker of this one has or gets together with it.
     pub fn fellows(&self, task: TaskId) -> Vec<TaskId> {
-        let work = self.work_on(task).filter(|work| !work.group.is_empty());
-        let tasks: Vec<_> = match work {
-            Some(work) => work.group.iter().map(|member| member.task).collect(),
-            None => {
-                let tasks = self.shown_graph().together(task).into_iter();
-                tasks.map(|task| task.id).collect()
-            }
-        };
-        tasks.into_iter().filter(|id| *id != task).collect()
+        self.known().fellows(self.shown_graph(), task)
     }
 
     /// All lists of a task that are not empty.

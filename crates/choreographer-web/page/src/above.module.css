@@ -1,0 +1,30 @@
+/* It covers the page, also while it fades out and is no open dialog any more. */
+.place {
+  position: fixed;
+  z-index: 10;
+  inset: 0;
+  display: block;
+  width: 100%;
+  max-width: none;
+  height: 100%;
+  max-height: none;
+  padding: 0;
+  border: 0;
+  overflow: clip;
+  color: inherit;
+  background: none;
+}
+
+.place::backdrop {
+  display: none;
+}
+
+.leaving {
+  pointer-events: none;
+}
+
+.page {
+  position: absolute;
+  inset: 0;
+  background: var(--ground);
+}

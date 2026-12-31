@@ -1,5 +1,6 @@
 use super::*;
 use crate::messages::Words;
+use choreographer_core::board::Column;
 use choreographer_core::graph::{Author, Graph, Readiness};
 use serde_json::{Value, json};
 
@@ -163,10 +164,53 @@ fn a_task_on_hold_and_those_that_come_after_others_have_their_icons_and_tasks() 
 }
 
 #[test]
+fn the_board_has_all_tasks_and_other_work_in_its_columns() {
+    let mut kept = kept();
+    let mut coming = kept.plan.graph.tasks[2].clone();
+    (coming.id, coming.on_hold) = (TaskId(6), Some("until Monday".into()));
+    coming.depends_on.clear();
+    kept.plan.graph.tasks.push(coming);
+    kept.plan.states.push(TaskState {
+        task: TaskId(6),
+        progress: Progress::Open,
+        readiness: Readiness::OnHold,
+        held_back_by: None,
+        assignment: None,
+    });
+    let Some(ToPage::Board { columns, first }) = kept.shown().board else {
+        panic!("no board");
+    };
+    let columns = columns.into_iter().map(|column| {
+        let cards = column.cards.into_iter().map(|card| {
+            let mut text = card.place.map_or(String::new(), |place| place + " ");
+            text += &match card.task {
+                Some(task) => task.0.to_string(),
+                None => format!("work {}", card.work.unwrap().0),
+            };
+            if !card.with.is_empty() {
+                text += &format!(" with {:?}", numbers(&card.with));
+            }
+            text
+        });
+        let cards: Vec<_> = cards.collect();
+        format!("{}: {}", column.name, cards.join(", "))
+    });
+    let expected = [
+        "On hold: 6",
+        "Next: 1st 3",
+        "Working: work 9, 2",
+        "Needs you: 4 with [5], 5 with [4]",
+        "Done: 1",
+    ];
+    assert_eq!(columns.collect::<Vec<_>>(), expected);
+    assert_eq!(first, Column::NeedsYou);
+}
+
+#[test]
 fn a_page_gets_only_the_parts_that_changed() {
     let mut kept = kept();
     let before = kept.shown();
-    assert_eq!(before.new_since(None).count(), 7);
+    assert_eq!(before.new_since(None).count(), 8);
     assert_eq!(before.new_since(Some(&before)).count(), 0);
     let entry =
         json!({ "id": { "run": 1, "number": 0 }, "what": { "type": "message", "text": "Hello" } });
@@ -192,7 +236,7 @@ fn a_page_gets_only_the_parts_that_changed() {
     assert!(change(&mut kept, work(12, "in_review", 2, &[])));
     let later = kept.shown();
     // A slow page has missed what was between.
-    assert_eq!(later.new_since(Some(&before)).count(), 3);
+    assert_eq!(later.new_since(Some(&before)).count(), 4);
 
     kept.project.state = ProjectState::Stopped;
     let ToPage::Project { overview, .. } = &kept.shown().first else {

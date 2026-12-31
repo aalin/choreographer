@@ -12,7 +12,7 @@ import * as keys from "./keys.module.css";
 import { Markdown } from "./markdown";
 import { sheetOf } from "./needs";
 import { TaskLinks, TaskNumber, TaskNumbers } from "./number";
-import { goOver } from "./route";
+import { goOver, type ViewName } from "./route";
 import { type Frame, Sheet } from "./sheet";
 import { COLORS, colorOf, problemIn } from "./status";
 import { type Tab, Tabs } from "./tabs";
@@ -38,8 +38,8 @@ const NO_ANSWER = "The server did not answer.";
 type Props = {
   frame: Frame;
   project: Project;
-  /** The graph is below it, and stays there. */
-  isGraph: true | undefined;
+  /** The graph or the board is below it, and stays there. */
+  view: ViewName | undefined;
   isCurrent: boolean;
   task: TaskId;
   sections: Section[] | undefined;
@@ -49,7 +49,7 @@ type Props = {
 };
 
 /** Shows another task in the same sheet when the address changes, so it does not slide again. */
-export function TaskSheet({ frame, project, isGraph, isCurrent, task, sections, overview, cards }: Props) {
+export function TaskSheet({ frame, project, view, isCurrent, task, sections, overview, cards }: Props) {
   const isStopped = project.state === "stopped";
   const items = new Map(sections?.flatMap(({ open, finished }) => [...open, ...finished])
     .map((item) => [item.task, item]));
@@ -75,7 +75,7 @@ export function TaskSheet({ frame, project, isGraph, isCurrent, task, sections, 
     content.current?.focus({ preventScroll: true });
   }, [task]);
 
-  const show = (other: TaskId) => goOver({ project: project.id, isGraph, task: other });
+  const show = (other: TaskId) => goOver({ project: project.id, view, task: other });
   const canShow = (other: TaskId) => other !== task && items.has(other);
   const list = (name: string, tasks: TaskId[]) => <Tasks {...{ name, tasks, items, canShow }} onShow={show} />;
   const need = cards.find(({ need, result }) => !result && need.about && need.tasks.includes(task))?.need;
@@ -91,7 +91,7 @@ export function TaskSheet({ frame, project, isGraph, isCurrent, task, sections, 
       <p key="problem" class={COLORS.bad} role="alert">{problem && `The details could not be read. ${problem}`}</p>
       <p key="notice" class={COLORS.quiet} role="status">{notice}</p>
       {problem && canRead && <button key="again" class={keys.key} type="button" onClick={readAgain}>Try again</button>}
-      {!isGone && need && <Decide project={project.id} isGraph={isGraph} need={need} />}
+      {!isGone && need && <Decide project={project.id} view={view} need={need} />}
     </>
   );
   if (!item) {
@@ -189,13 +189,13 @@ const DECIDE: Partial<Record<NonNullable<Need["about"]>["type"], string>> = {
 };
 
 /** Where the user decides about it, one tap away. */
-function Decide({ project, isGraph, need }: { project: ProjectId; isGraph: true | undefined; need: Need }) {
+function Decide({ project, view, need }: { project: ProjectId; view: ViewName | undefined; need: Need }) {
   const to = sheetOf(project, need);
   const name = need.about && DECIDE[need.about.type];
   if (!to || !name) return <p class={COLORS.warning}>You decide about this in the TUI.</p>;
   const [, KindIcon] = SIGNS[need.icon];
   return (
-    <button class={`${keys.key} ${styles.decide}`} type="button" onClick={() => goOver({ ...to, isGraph })}>
+    <button class={`${keys.key} ${styles.decide}`} type="button" onClick={() => goOver({ ...to, view })}>
       <KindIcon />{name}
     </button>
   );

@@ -242,12 +242,7 @@ pub enum Confirm {
 }
 
 /// What the user looks at. The work on a task follows from the task.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Selection {
-    Task(TaskId),
-    /// Work that is not in the plan.
-    Work(AssignmentId),
-}
+pub use choreographer_core::board::Subject as Selection;
 
 /// What the middle pane shows.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -626,7 +621,7 @@ impl App {
         self.details_follow
             .hold_while(dragged == Some(Region::Details) || held == Some(Scrolled::Output));
         if self.board.is_open() {
-            self.board.follow(&Cards::of(self), self.selection);
+            self.board.follow(&Cards::of(self.known()), self.selection);
         }
         let work = self.work().map(|work| work.id);
         let mut commands = Vec::new();
@@ -997,7 +992,7 @@ impl App {
     fn open_board(&mut self) {
         self.spent.close();
         self.close_ideas();
-        self.board.open(&Cards::of(self), self.selection);
+        self.board.open(&Cards::of(self.known()), self.selection);
     }
 
     /// Handles the keys that mean something else on the board, or nothing. The ones that decide
@@ -1034,16 +1029,16 @@ impl App {
     }
 
     fn select_card(&mut self, step: Step) {
-        let cards = Cards::of(self);
+        let cards = Cards::of(self.known());
         if let Some(card) = self.board.step(&cards, self.selection, step) {
             self.uncover();
-            self.select(card.selection);
+            self.select(card.subject);
         }
     }
 
     /// Shows the selected card in the panes. The user has to see it before deciding about it.
     fn open_card(&mut self) {
-        let cards = Cards::of(self);
+        let cards = Cards::of(self.known());
         let current = self.board.current(&cards, self.selection);
         match cards.find(self.selection) {
             Some((column, _)) if column == current => {
@@ -1343,7 +1338,7 @@ impl App {
     fn scroll_beside(&mut self, step: isize) {
         let is_message = self.form.as_ref().map(|form| &form.purpose) == Some(&Purpose::Message);
         let area = if self.board.is_open() {
-            Area::Column(self.board.current(&Cards::of(self), self.selection))
+            Area::Column(self.board.current(&Cards::of(self.known()), self.selection))
         } else if self.spent.is_open() {
             Area::Usage
         } else if self.ideas.is_open() && self.choosing().is_none() {

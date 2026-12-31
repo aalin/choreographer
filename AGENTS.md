@@ -12,7 +12,7 @@ A planner keeps a graph of tasks, coding agents do them in parallel in separate 
 
 All are in `crates/`.
 
-- `choreographer-core`: domain types, graph rules, scheduling and the protocol. Clients share `known.rs` (data for these rules), `needs.rs` (what needs the user), `state.rs` (names of states), `queue.rs` (what starts next), `layout.rs` (places in the graph) and `diff.rs`. No I/O.
+- `choreographer-core`: domain types, graph rules, scheduling and the protocol. Clients share `known.rs` (data for these rules), `needs.rs` (what needs the user), `state.rs` (names of states), `queue.rs` (what starts next), `board.rs` (columns and their order), `layout.rs` (places in the graph) and `diff.rs`. No I/O.
 - `choreographer-daemon`: storage, processes, git, worktrees, settings, and the adapters for Claude Code and Codex.
 - `choreographer-client`: connects to and starts the daemon, file places (`paths.rs`), starts programs (`start.rs`), color themes (`themes.rs`).
 - `choreographer-syntax`: finds keywords, strings, functions in code. `marks.rs`: diffs.
@@ -38,7 +38,7 @@ All are in `crates/`.
 ### Web page (`crates/choreographer-web`)
 
 - **Page:** `page/src/app.tsx`, connection: `live.ts`, updates: `latest.ts`. Touch: `finger.ts`, `motion.ts`. Tests: `page/tests`. Styles: `<component>.module.css`, `base.css`. Fields: `text-field.tsx`. Icons: `icons.tsx`. After changes (also Rust types): `bin/build-web`. Never edit `page/dist`, `types.ts`. Offline: `page/worker/`, `unreached.tsx`. App icons: `bin/build-icons`.
-- **Project:** `src/overview.rs`, `review.rs`. **Task:** `src/details.rs`, `details.tsx`. **Graph:** `src/graph.rs`, `graph.tsx`, `view.ts`, `camera.ts`, `pinch.ts`. **Conversation:** `src/chat.rs`, `planner.tsx`. **Requests:** `FromPage` in `messages.rs`, then `server.rs`. **Protection:** `guard.rs`, `devices.rs`. **`--tailscale`:** `tailscale.rs`.
+- **Project:** `src/overview.rs`, `review.rs`. **Task:** `src/details.rs`, `details.tsx`. **Graph:** `src/graph.rs`, `graph.tsx`, `view.ts`, `camera.ts`, `pinch.ts`. **Board:** `src/board.rs`, `board.tsx`, `gliding.tsx`. **Both:** `above.tsx`, `views.tsx`, `shown.ts`. **Conversation:** `src/chat.rs`, `planner.tsx`. **Requests:** `FromPage` in `messages.rs`, then `server.rs`. **Protection:** `guard.rs`, `devices.rs`. **`--tailscale`:** `tailscale.rs`.
 
 ### Between client and daemon
 
@@ -81,7 +81,7 @@ A new kind of change to the plan is an `Edit` in the core's `graph.rs`, which al
 
 ## Tests
 
-Write few and focused tests, and run only those of your change, once. Do not run `bin/check`: Choreographer does when you hand in the work.
+Write few, focused tests, and run only yours, once. Choreographer runs `bin/check` when you hand in.
 
 `-q` and `tail` keep the output short. Always add `-p choreographer`, so that Cargo reuses builds:
 
@@ -103,9 +103,7 @@ cargo fmt --all
 - Create no other build directories.
 - Put temporary files into your own `mktemp -d`: sessions share the directory.
 
-## Documents
-
-Search them, do not read them whole.
+## Documents (search them)
 
 - `docs/architecture.md`: terms, and why things are as they are.
 - `docs/quirks.md`: surprises with agents, processes, git, terminals and tests. Before you work on one of these.

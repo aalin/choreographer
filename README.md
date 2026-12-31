@@ -146,12 +146,22 @@ It works like an app: swipe sideways to move between your projects and the plan 
 
 The plan is a line that runs from top to bottom. Each milestone is a plate, and each task a stop with its state. The line is solid where work is finished, dashed where it waits, and moves where an agent works. "NOW" says which step a worker is at, with one dot for each step. For tasks that one worker does together, this is at the first of them. Finished tasks are folded into one stop: tap it to see them. What belongs to no task, such as the planner, is above the first milestone while it runs. Tap a task, also a finished one, to open its details. They have tabs, and you change them with a tap or a swipe to the side: Overview has its summary or why it failed, its description and what it waits for, Work has the steps and the newest output of its worker, and Instructions has the complete text. A task that an agent works on opens with Work. If it waits for your decision, the button at the bottom leads there in every tab. The output stays current while you look at it.
 
-**Graph**, the button above NEEDS YOU, shows which task waits for which, on the whole screen or in the whole window of your browser. Work flows from left to right, as in the graph of the TUI. It starts at a task that needs you, or else at one that is being worked on, and has the open tasks only: "Show 12 finished" adds the others.
+**Board** and **Graph**, the buttons above NEEDS YOU, show the same tasks in other ways, on the whole screen or in the whole window of your browser. Each has a button that leads to the other. "Plan", or the back gesture of your phone, leads back.
+
+**Board** has all tasks as cards in the columns On hold, Next, Working, Needs you and Done, as in the TUI. It only shows them: you decide in the details of a task, and change the order in the TUI.
+
+- **On a phone**, one column fills the screen. Swipe sideways for the next one, or tap its name in the row at the top, which also has the number of cards in each. It opens with Needs you if something waits there, or else with Working or the next column that has cards.
+- **On a wide screen**, all columns are side by side. If they do not fit, they scroll sideways.
+- A card has the milestone of its task, the tasks that one worker does together with it, and what its agent does, why it waits or what you have to do. Those in Next have their place in the order. Tap a card for the details. Work that is not in the plan, such as bringing in new commits, has none.
+- Done has the 20 newest tasks, and "Show all 212" adds the others.
+- When the column of a task changes, its card glides there, or fades if you see only one of the two places.
+
+**Graph** shows which task waits for which. Work flows from left to right, as in the graph of the TUI. It starts at a task that needs you, or else at one that is being worked on, and has the open tasks only: "Show 12 finished" adds the others.
 
 - **With a finger**, move the graph. Two fingers zoom, and a double tap zooms in.
 - **With a mouse**, drag it. The wheel zooms at the pointer, and moves it sideways with shift.
 - **With the keyboard**, the arrow keys move it, `+` and `-` zoom, and `0` shows everything. The tab key goes from task to task, `enter` selects one, and `esc` ends the selection and then leads back to the plan.
-- The three round buttons zoom in, zoom out and show everything. "Plan", or the back gesture of your phone, leads back.
+- The three round buttons zoom in, zoom out and show everything.
 
 Zooming in shows more of the title and then the state, not larger letters. Small boxes have the number and the beginning of the title, and the smallest only the color of their state, with the number if there is room. Tap a task to highlight it with the tasks that it directly waits for and those that wait for it. Its whole title and its state are then at the bottom: tap them for its details. A tap beside the boxes ends that. The graph follows the plan while you look at it, and the selected task stays in its place.
 

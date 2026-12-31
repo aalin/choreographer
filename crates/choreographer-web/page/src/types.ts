@@ -49,6 +49,28 @@ export type Block = { "type": "paragraph", content: Array<Inline>, } | { "type":
  * From 1 to 6.
  */
 level: number, content: Array<Inline>, } | { "type": "code", text: string, } | { "type": "quote", blocks: Array<Block>, } | { "type": "list", items: Array<ListItem>, } | { "type": "table", head: Array<Array<Inline>>, rows: Array<Array<Array<Inline>>>, } | { "type": "rule", };
+export type BoardCard = { task: TaskId | null,
+/**
+ * Only for work outside of the plan.
+ */
+work: AssignmentId | null,
+/**
+ * Its place among the coming tasks, such as "1st".
+ */
+place: string | null,
+/**
+ * The other tasks of its group.
+ */
+with: Array<TaskId>, };
+export type BoardColumn = { column: Column, name: string,
+/**
+ * What to say without cards.
+ */
+nothing: string,
+/**
+ * In their order.
+ */
+cards: Array<BoardCard>, };
 export type CallState = "running" | "worked" | "failed" | "unfinished";
 export type Change = { kind: ChangeKind,
 /**
@@ -71,6 +93,7 @@ export type Check = { command: string, passed: boolean,
  * The last lines.
  */
 output: string, };
+export type Column = "on_hold" | "next" | "working" | "needs_you" | "done";
 export type EarlierComment = {
 /**
  * The name of the file.
@@ -459,7 +482,15 @@ export type ToPage = { "type": "projects", projects: Array<Project>, } | { "type
 /**
  * Nothing for a stopped project, and until the server has opened it.
  */
-overview: Overview | null, } | { "type": "tasks", sections: Array<Section>, } | { "type": "graph_mark", mark: number, } | { "type": "questions", questions: Array<OpenQuestion>, } | { "type": "proposals", proposals: Array<OpenProposal>, } | { "type": "approaches", approaches: Array<OpenApproach>, } | { "type": "reviews", reviews: Array<OpenReview>, } | { "type": "review",
+overview: Overview | null, } | { "type": "tasks", sections: Array<Section>, } | { "type": "board",
+/**
+ * From left to right.
+ */
+columns: Array<BoardColumn>,
+/**
+ * The one to look at first.
+ */
+first: Column, } | { "type": "graph_mark", mark: number, } | { "type": "questions", questions: Array<OpenQuestion>, } | { "type": "proposals", proposals: Array<OpenProposal>, } | { "type": "approaches", approaches: Array<OpenApproach>, } | { "type": "reviews", reviews: Array<OpenReview>, } | { "type": "review",
 /**
  * Any later change of the work gives it another one.
  */

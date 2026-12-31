@@ -1,9 +1,10 @@
 import { useEffect, useRef } from "preact/hooks";
 import { ApproachSheet } from "./approach";
+import { BoardPage } from "./board";
 import { useCovered } from "./covered";
 import { useDecided } from "./decided";
 import { TaskSheet } from "./details";
-import { GraphButton, GraphPage } from "./graph";
+import { GraphPage } from "./graph";
 import { useKeptScroll } from "./kept";
 import { type Heard, useLive } from "./live";
 import { PlanMap } from "./map";
@@ -14,7 +15,7 @@ import { PlanSheet } from "./plan";
 import { PlannerPage } from "./planner";
 import { QuestionSheet } from "./question";
 import { ReviewSheet } from "./review";
-import { addressOf, type Route } from "./route";
+import { addressOf, type Route, type ViewName } from "./route";
 import { RunButton } from "./run-button";
 import { TasksShape } from "./shapes";
 import { useSheet } from "./sheet";
@@ -23,6 +24,7 @@ import { COLORS, isEmpty, nameOf, STATES, stateOf, status } from "./status";
 import { showStop, showTask, useStuck } from "./stops";
 import { Tray } from "./tray";
 import type { Project, ProjectId, TaskId } from "./types";
+import { ViewLinks } from "./views";
 
 type Props = {
   id: ProjectId;
@@ -61,8 +63,12 @@ export function ProjectPage({ id, isOpen, isShown, route, onCount, onPlanning, o
   useKeptScroll(map, `plan ${id}`);
   const isPlanning = isCurrent && !!project?.planning;
   useEffect(() => onPlanning(isPlanning), [isPlanning]);
-  const { isPlanner, isGraph } = route;
-  const [sheet, frame] = useSheet(route, { project: id, isPlanner, isGraph }, now);
+  const { isPlanner, view } = route;
+  const [sheet, frame] = useSheet(route, { project: id, isPlanner, view }, now);
+  const viewOf = (name: ViewName) => {
+    const isOpen = view === name;
+    return { isOpen, isReplaced: !!view && !isOpen, project: project!, heard, isCurrent, status: now };
+  };
   return (
     <>
       <Place isCurrent={isOpen && !isPlanner}>
@@ -86,7 +92,7 @@ export function ProjectPage({ id, isOpen, isShown, route, onCount, onPlanning, o
             )}
             {isRunning && isEmpty(heard) && <TasksShape />}
           </div>
-          {isRunning && <GraphButton project={id} sections={heard.sections} />}
+          {isRunning && <ViewLinks project={id} sections={heard.sections} />}
           <div ref={low} class={styles.low}>
             <Tray
               project={id}
@@ -101,7 +107,8 @@ export function ProjectPage({ id, isOpen, isShown, route, onCount, onPlanning, o
       <Place isCurrent={isOpen && !!isPlanner}>
         <PlannerPage {...{ id, project, conversation }} questions={heard.questions} status={now} />
       </Place>
-      {project && <GraphPage isOpen={!!isGraph} {...{ project, heard, isCurrent }} status={now} />}
+      {project && <GraphPage {...viewOf("graph")} />}
+      {project && <BoardPage {...viewOf("board")} />}
       {project && sheet?.question && (
         <QuestionSheet
           key={addressOf(sheet)}
@@ -130,7 +137,7 @@ export function ProjectPage({ id, isOpen, isShown, route, onCount, onPlanning, o
         // The same for all tasks, because one leads to another.
         <TaskSheet
           key="task"
-          {...{ frame, project, isGraph, isCurrent, cards }}
+          {...{ frame, project, view, isCurrent, cards }}
           task={sheet.task}
           sections={heard.sections}
           overview={overview}

@@ -1,7 +1,7 @@
 //! What clients know of a project. The rules about it only borrow this, wherever a client keeps it.
 
 use crate::assignment::{Assignment, AssignmentId};
-use crate::graph::TaskId;
+use crate::graph::{Graph, TaskId};
 use crate::project::Project;
 use crate::protocol::Plan;
 
@@ -35,6 +35,19 @@ impl<'a> Known<'a> {
         assignments.filter(move |assignment| self.task_of(assignment.id).is_none())
     }
 
+    /// The other tasks of its group. `graph` can also be one that a proposal shows.
+    pub fn fellows(&self, graph: &Graph, task: TaskId) -> Vec<TaskId> {
+        let work = self.work_on(task).filter(|work| !work.group.is_empty());
+        let tasks: Vec<_> = match work {
+            Some(work) => work.group.iter().map(|member| member.task).collect(),
+            None => {
+                let tasks = graph.together(task).into_iter();
+                tasks.map(|task| task.id).collect()
+            }
+        };
+        tasks.into_iter().filter(|id| *id != task).collect()
+    }
+
     /// Whether this work is paused.
     pub fn is_put_aside(&self, id: AssignmentId) -> bool {
         let mut works = self.assignments.iter();
@@ -60,7 +73,7 @@ pub fn forget_replaced(assignments: &mut Vec<Assignment>, before: &Plan, now: &P
 pub mod tests {
     use super::*;
     use crate::assignment::AssignmentState;
-    use crate::graph::{Graph, Progress, Readiness, Task};
+    use crate::graph::{Progress, Readiness, Task};
     use crate::project::{ProjectId, ProjectState};
     use crate::protocol::TaskState;
     use crate::usage::{ProjectUsage, Usage};

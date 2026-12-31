@@ -64,7 +64,7 @@ fn work_is_paused_and_resumed_by_key_and_by_click() {
         assert!(!signs::works(&app, &app.assignments[0]));
         let shown = sized(&app, SIZE.0, SIZE.1);
         assert!(shown.contains("paused by you: too early"), "{shown}");
-        let cards = Cards::of(&app);
+        let cards = Cards::of(app.known());
         assert_eq!(cards.column(Column::OnHold).len(), 1);
         assert!(!app.can_move_card(&cards));
 

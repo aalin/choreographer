@@ -29,7 +29,7 @@ const TITLE_LINES: usize = 3;
 pub const EDGE: &str = "\u{258e}";
 
 pub fn draw_board(frame: &mut Frame<'_>, app: &App, area: Rect) {
-    let cards = Cards::of(app);
+    let cards = Cards::of(app.known());
     app.dragging.start_frame(frame.area().as_size());
     // The last line has the keys of the board.
     let keys = if area.height >= 6 { 1 } else { 0 };
@@ -189,16 +189,7 @@ fn draw_column(frame: &mut Frame<'_>, app: &App, cards: &Cards, place: &Place, a
     };
     match place.shape {
         Shape::Cards => draw_cards(frame, app, column, cards, [area, inner]),
-        Shape::Empty => quiet(
-            frame,
-            match column {
-                Column::OnHold => "Nothing is on hold.",
-                Column::Next => "Nothing is planned.",
-                Column::Working => "Nobody works.",
-                Column::NeedsYou => "Nothing right now.",
-                Column::Done => "Nothing yet.",
-            },
-        ),
+        Shape::Empty => quiet(frame, column.nothing()),
         Shape::Closed => {
             app.hits.borrow_mut().add(area, Target::Column(column));
             quiet(frame, "Click to open");
@@ -221,8 +212,8 @@ fn draw_cards(
         if column != Column::Done && !rows.is_empty() {
             rows.push((Line::default(), None));
         }
-        places.push((card.selection, rows.len()..rows.len() + lines.len()));
-        rows.extend(lines.into_iter().map(|line| (line, Some(card.selection))));
+        places.push((card.subject, rows.len()..rows.len() + lines.len()));
+        rows.extend(lines.into_iter().map(|line| (line, Some(card.subject))));
     }
 
     let (count, visible) = (rows.len(), usize::from(area.height));
@@ -305,7 +296,7 @@ fn draw_lifted(frame: &mut Frame<'_>, app: &App, cards: &Cards, board: Rect) {
     let card = cards.column(held.column).iter();
     let card = card
         .clone()
-        .find(|card| card.selection == Selection::Task(held.task));
+        .find(|card| card.subject == Selection::Task(held.task));
     let (Some(card), Some(inner)) = (card, app.dragging.inner(held.column)) else {
         return;
     };
@@ -360,9 +351,9 @@ fn title(app: &App, selection: Selection) -> String {
 
 /// What is left of a card when its work is over.
 fn small_card(app: &App, card: &Card, width: usize) -> Vec<Line<'static>> {
-    let is_selected = is(app)(card.selection);
+    let is_selected = is(app)(card.subject);
     let (edge, mark) = edge(card, is_selected);
-    let title = cut(&title(app, card.selection), width.saturating_sub(5));
+    let title = cut(&title(app, card.subject), width.saturating_sub(5));
     let style = if is_selected {
         Style::new().bold()
     } else {
@@ -374,7 +365,7 @@ fn small_card(app: &App, card: &Card, width: usize) -> Vec<Line<'static>> {
         card.state.symbol().fg(card.state.color()),
         " ".into(),
     ];
-    spans.extend(style::numbered(&title, card.selection, style));
+    spans.extend(style::numbered(&title, card.subject, style));
     vec![spans.into()]
 }
 
@@ -388,7 +379,7 @@ fn edge(card: &Card, is_selected: bool) -> (Span<'static>, Span<'static>) {
 }
 
 fn card_lines(app: &App, card: &Card, width: usize) -> Vec<Line<'static>> {
-    let is_selected = is(app)(card.selection);
+    let is_selected = is(app)(card.subject);
     let (edge, mark) = edge(card, is_selected);
     // The edge, the mark and a free column on the right.
     let width = width.saturating_sub(3);
@@ -397,7 +388,7 @@ fn card_lines(app: &App, card: &Card, width: usize) -> Vec<Line<'static>> {
     let badge = card.place.map(style::place);
     let badge = badge.filter(|badge| badge.width() + 1 < width / 2);
     let filler = badge.as_ref().map_or(0, |badge| badge.width() + 1);
-    let title = format!("{}{}", "x".repeat(filler), title(app, card.selection));
+    let title = format!("{}{}", "x".repeat(filler), title(app, card.subject));
     for (index, line) in wrap_at_most(&title, width, TITLE_LINES)
         .into_iter()
         .enumerate()
@@ -415,10 +406,10 @@ fn card_lines(app: &App, card: &Card, width: usize) -> Vec<Line<'static>> {
         if let Some(badge) = &badge {
             spans.extend([badge.clone(), " ".into()]);
         }
-        spans.extend(style::numbered(&line[filler..], card.selection, style));
+        spans.extend(style::numbered(&line[filler..], card.subject, style));
         texts.push(spans.into());
     }
-    if let Some(about) = about(app, card.selection) {
+    if let Some(about) = about(app, card.subject) {
         texts.push(cut(&about, width).fg(theme::SECONDARY).into());
     }
     let symbol = card.state.symbol();
@@ -433,13 +424,13 @@ fn card_lines(app: &App, card: &Card, width: usize) -> Vec<Line<'static>> {
     for (index, line) in wrap_at_most(&state, width, most).into_iter().enumerate() {
         texts.push(match line.strip_prefix(symbol) {
             Some(rest) if index == 0 => {
-                let sign = state::sign(app, card.selection, &card.state);
+                let sign = state::sign(app, card.subject, &card.state);
                 vec![sign, rest.to_owned().fg(color)].into()
             }
             _ => line.fg(color).into(),
         });
     }
-    if is_unsent(app, card.selection) {
+    if is_unsent(app, card.subject) {
         let text = cut(&format!("{UNSENT} unsent text"), width);
         texts.push(text.fg(theme::NEEDS_YOU).into());
     }
@@ -468,7 +459,7 @@ fn about(app: &App, selection: Selection) -> Option<String> {
 
 /// What a card waits for, what its agent does, or what the user has to do.
 fn says(app: &App, card: &Card) -> String {
-    let work = app.work_of(card.selection);
+    let work = app.work_of(card.subject);
     let latest = work.and_then(|work| progress::short(app, work).or_else(|| latest(app, work)));
     match (&card.state, latest) {
         (State::Working, Some(latest)) => latest,
@@ -496,7 +487,7 @@ pub fn hints(app: &App) -> Vec<Hint> {
     if app.form.is_some() || app.confirming.is_some() {
         return Vec::new();
     }
-    let cards = Cards::of(app);
+    let cards = Cards::of(app.known());
     let mut hints = Vec::new();
     if cards.find(app.selection).is_some() {
         hints.push(("enter", "open"));
@@ -809,7 +800,7 @@ mod tests {
         *app.assignments[0].fit = Fit::Misfit(conflicts);
         event(&mut app, activity(11, "> Bash: ls"));
         press(&mut app, 'b');
-        assert_eq!(Cards::of(&app).column(Column::Working).len(), 2);
+        assert_eq!(Cards::of(app.known()).column(Column::Working).len(), 2);
         let shown = sized(&app, 200, 60);
         assert!(shown.contains("resolving conflicts: "), "{shown}");
         // The narrowest cards have no room for both.
