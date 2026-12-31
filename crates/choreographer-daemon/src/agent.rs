@@ -4,6 +4,9 @@
 pub(crate) mod calls;
 pub mod claude;
 pub(crate) mod codex;
+mod left_out;
+
+pub use left_out::LeftOut;
 
 use crate::config::Provider;
 use crate::images::Attached;
@@ -380,6 +383,14 @@ pub struct Launch<'a> {
     pub variables: &'a [(&'a str, &'a str)],
     pub cost_usd: Option<f64>,
     pub images: &'a Attached,
+    /// Found with [`LeftOut::find`] just before the start.
+    pub left_out: &'a LeftOut,
+}
+
+impl Launch<'_> {
+    fn instructions(&self) -> String {
+        [self.role.instructions(), self.left_out.instructions()].concat()
+    }
 }
 
 impl Agent {
@@ -401,7 +412,8 @@ impl Agent {
         command.current_dir(launch.directory);
         // The daemon may have been started from a Claude session.
         for (name, _) in std::env::vars_os() {
-            if name.to_string_lossy().starts_with("CLAUDE") {
+            let is_ours = command.get_envs().any(|(ours, _)| ours == name);
+            if name.to_string_lossy().starts_with("CLAUDE") && !is_ours {
                 command.env_remove(name);
             }
         }
@@ -630,6 +642,13 @@ pub(crate) mod tests {
         all_in: None,
     };
 
+    static NOTHING: LeftOut = LeftOut {
+        project: None,
+        local: None,
+        codex: None,
+        checkouts: Vec::new(),
+    };
+
     /// A launch without a session. The tests change what they are about.
     pub(super) fn launch(role: Role, files: &Path) -> Launch<'_> {
         Launch {
@@ -644,6 +663,7 @@ pub(crate) mod tests {
             variables: &[("MARK", "run 1")],
             cost_usd: None,
             images: &NO_IMAGES,
+            left_out: &NOTHING,
         }
     }
 

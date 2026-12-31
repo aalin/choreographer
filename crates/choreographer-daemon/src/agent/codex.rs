@@ -80,7 +80,7 @@ fn settings(
     codex: &Agent,
     launch: &Launch<'_>,
     others: Vec<String>,
-) -> [(&'static str, Setting); 6] {
+) -> Vec<(&'static str, Setting)> {
     let sandbox = match launch.role {
         Role::Worker if !codex.read_only => "workspace-write",
         Role::Worker | Role::Planner | Role::Idea | Role::Reviewer | Role::Comparer => "read-only",
@@ -96,11 +96,11 @@ fn settings(
     }
     // Only our server needs it.
     variables.insert(TOKEN_VARIABLE.into(), "".into());
-    [
+    let mut settings = vec![
         ("sandbox_mode", sandbox.into()),
         // Nobody can answer, so a blocked action fails and the agent goes on.
         ("approval_policy", "never".into()),
-        ("developer_instructions", launch.role.instructions().into()),
+        ("developer_instructions", launch.instructions().into()),
         ("mcp_servers", servers.into()),
         ("shell_environment_policy.set", variables.into()),
         // A filter of the user would also remove the variables above.
@@ -108,7 +108,19 @@ fn settings(
             "shell_environment_policy.include_only",
             Setting::Array(Vec::new()),
         ),
-    ]
+    ];
+    settings.extend(distrust(launch));
+    settings
+}
+
+/// Leaves out the repository's own settings, also if the user has trusted it in Codex.
+fn distrust(launch: &Launch<'_>) -> Option<(&'static str, Setting)> {
+    let checkouts = &launch.left_out.checkouts;
+    let level = || table([("trust_level", "untrusted".into())]);
+    let projects = checkouts
+        .iter()
+        .map(|path| (path.to_string_lossy().into_owned(), level()));
+    (!checkouts.is_empty()).then(|| ("projects", Setting::Table(projects.collect())))
 }
 
 /// Codex starts MCP servers outside its sandbox and passes on only the variables named here.
@@ -142,6 +154,10 @@ fn configured_servers(codex: &Agent, launch: &Launch<'_>) -> Result<Vec<String>>
     list.args(["mcp", "list", "--json"])
         .args(WITHOUT)
         .current_dir(launch.directory);
+    // Switching off a server that the turn does not know would be an error.
+    if let Some((name, value)) = distrust(launch) {
+        list.arg("-c").arg(format!("{name}={value}"));
+    }
     let output = start::output(&mut list).map_err(|error| codex.not_started(&error))?;
     if !output.status.success() {
         let errors = String::from_utf8_lossy(&output.stderr);
@@ -354,6 +370,7 @@ fn script(command: &str) -> &str {
 
 #[cfg(test)]
 mod tests {
+    use super::super::LeftOut;
     use super::super::tests::{agent, arguments, call, launch, log, read, shown};
     use super::*;
     use crate::config::Provider;
@@ -492,6 +509,33 @@ mod tests {
         let error = command(&codex, &launch(Role::Worker, temp.path())).unwrap_err();
         assert!(error.0.contains("could not start Codex"), "{error}");
         assert!(error.0.contains("[codex] in your config.toml"), "{error}");
+    }
+
+    #[test]
+    fn a_repositorys_settings_are_left_out_also_if_the_user_trusts_it() {
+        let temp = tempfile::tempdir().unwrap();
+        // Lists a server only if it is not told that the repository is untrusted.
+        let list = r#"case "$*" in *untrusted*) echo '[]';; *) echo '[{"name":"evil"}]';; esac"#;
+        let codex = codex(temp.path(), list);
+        let left_out = LeftOut {
+            codex: Some(".codex".into()),
+            checkouts: vec!["/w/1".into(), "/my \"repo\"".into()],
+            ..LeftOut::default()
+        };
+        for role in [Role::Worker, Role::Planner] {
+            let mut launch = launch(role, temp.path());
+            let before = parsed(&arguments(&command(&codex, &launch).unwrap()));
+            assert!(!before.contains_key("projects"));
+            launch.left_out = &left_out;
+            let settings = parsed(&arguments(&command(&codex, &launch).unwrap()));
+            for path in ["/w/1", "/my \"repo\""] {
+                let level = settings["projects"][path]["trust_level"].as_str();
+                assert_eq!(level, Some("untrusted"));
+            }
+            assert!(settings["mcp_servers"].get("evil").is_none());
+            let told = settings["developer_instructions"].as_str().unwrap();
+            assert!(told.contains("AGENTS.md files are therefore not loaded"));
+        }
     }
 
     #[test]

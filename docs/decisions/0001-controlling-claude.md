@@ -47,7 +47,29 @@ claude -p --verbose --input-format stream-json --output-format stream-json \
   - Subagents report no pieces, according to the documentation. It does not say whether an answer begins with a new `message_start` when a request is repeated. We expect it, and then drop the text so far. The whole message is right in any case.
 - **`Read(//absolute/path)` in `--allowedTools` allows a file outside of the worktree**, with two slashes for an absolute path. Workers and reviewers get one rule for each image of their task, and the planner one for the images of its project. Tried once with version 2.1.358 and `--permission-mode auto`: Claude opened the image. We do not use `--add-dir`, which would also let workers write there.
 - **These rules are not a barrier.** In the same turn, Claude also opened an image that no rule named. In `auto` mode an agent can read most files of the user, with or without images. The rules only make sure that it can open its own.
-- **Your hooks and settings apply** to workers, because they run with your normal configuration.
+- **Your hooks and settings apply** to workers, because they run with your normal configuration. Those of the repository do not, see [below](#settings-of-a-repository).
+
+## Settings of a repository
+
+Tried on 2026-12-31 with version 2.1.358, in a worktree of a test repository, with a `CLAUDE_CONFIG_DIR` of its own and a local server in place of the model. The hooks only wrote a file.
+
+| In the repository | Never trusted | Trusted |
+|---|---|---|
+| Hooks in `.claude/settings.json` | run | run |
+| `env` | applies | not tried |
+| `apiKeyHelper` | runs, and its key is used if there is no `ANTHROPIC_API_KEY` | runs |
+| Hooks in a skill | run when the skill is used | not tried |
+| Hooks of a plugin that the settings enable | do not run | run |
+| `permissions.allow` | ignored, with a warning | not tried |
+| `.mcp.json` | not started, because of `--strict-mcp-config` | not started |
+
+- **The role makes no difference.** With `--tools Read,Grep,Glob`, the hooks ran too.
+- **A worktree makes no difference.** `settings.json` comes from the worktree. `settings.local.json` comes from the worktree or from the main checkout, and so does trust.
+- **`--setting-sources user` leaves out all of this**, and `user,local` keeps `settings.local.json`. Your own settings, `CLAUDE.md`, skills, `ANTHROPIC_API_KEY` and login keep working. The login was checked with one real run.
+- **It also leaves out the repository's `CLAUDE.md`, rules, skills, commands and agents.** `--add-dir <worktree>` with `CLAUDE_CODE_ADDITIONAL_DIRECTORIES_CLAUDE_MD=1` brings back `CLAUDE.md`, `.claude/CLAUDE.md`, imported files and rules, also in a resumed session, and no hooks. It does not bring back `AGENTS.md`, skills, or the `CLAUDE.md` of a directory below, so our instructions name these.
+- **`--plugin-dir .claude` would bring back the skills**, but as a plugin, which can have hooks.
+- **We only do this if there is something to leave out**: anything in `.claude` that we do not know as harmless, or a skill, command or agent with hooks, servers or embedded commands. A skill's `allowed-tools` alone does not count. It runs nothing, but Claude then needs no permission for these tools while it uses the skill.
+- **Not tried:** a command embedded in a skill that really runs. In our test the permission check refused it.
 
 ## Consequences
 

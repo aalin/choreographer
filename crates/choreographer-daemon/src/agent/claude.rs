@@ -27,6 +27,9 @@ pub const PIECE: &str = "stream_event";
 /// The limits that count for one model only. Others with an unknown name stop everything.
 const MODEL_LIMITS: [&str; 2] = ["seven_day_opus", "seven_day_sonnet"];
 
+/// Makes Claude load `CLAUDE.md` and the rules from the directories of `--add-dir`.
+const INSTRUCTIONS_OF_ADDED: &str = "CLAUDE_CODE_ADDITIONAL_DIRECTORIES_CLAUDE_MD";
+
 pub const LOST_SESSION: &str = "No conversation found";
 
 /// Part of the error if the model does not exist, or not for this user.
@@ -60,11 +63,27 @@ pub fn command(claude: &Agent, launch: &Launch<'_>) -> Result<Command> {
     command
         .args(["-p", "--verbose", "--output-format", "stream-json"])
         .args(["--permission-mode", "auto", "--permission-prompts", "none"])
-        .args(["--append-system-prompt", launch.role.instructions()])
+        .args(["--append-system-prompt", &launch.instructions()])
         .args(["--strict-mcp-config", "--mcp-config"])
         .arg(mcp_config)
         .arg("--allowedTools")
         .arg(tools.join(","));
+    let left_out = launch.left_out;
+    if left_out.project.is_some() || left_out.local.is_some() {
+        let own = [("project", &left_out.project), ("local", &left_out.local)];
+        let kept = own.iter().filter(|(_, reason)| reason.is_none());
+        let sources: Vec<_> = ["user"]
+            .into_iter()
+            .chain(kept.map(|(name, _)| *name))
+            .collect();
+        command.args(["--setting-sources", &sources.join(",")]);
+    }
+    if left_out.project.is_some() {
+        // Without this source, Claude would also not load `CLAUDE.md` and the rules. The agent
+        // works in this directory anyway, so it may not do more.
+        command.arg("--add-dir").arg(launch.directory);
+        command.env(INSTRUCTIONS_OF_ADDED, "1");
+    }
     if let Some(session) = launch.session {
         let option = if launch.resume {
             "--resume"
@@ -357,6 +376,7 @@ fn finished(event: &Value) -> AgentEvent {
 
 #[cfg(test)]
 mod tests {
+    use super::super::LeftOut;
     use super::super::tests::{agent, arguments, launch, log, read, shown};
     use super::*;
     use crate::config::{GlobalConfig, Provider};
@@ -442,6 +462,40 @@ mod tests {
             "{explained}"
         );
         assert_eq!(explain(&claude, "other".into()), "other");
+    }
+
+    #[test]
+    fn a_repositorys_settings_are_left_out_but_not_its_instructions() {
+        let temp = tempfile::tempdir().unwrap();
+        let reason = || Some(".claude/x".to_owned());
+        for (project, local, sources) in [
+            (None, None, None),
+            (reason(), None, Some("user,local")),
+            (None, reason(), Some("user,project")),
+            (reason(), reason(), Some("user")),
+        ] {
+            let is_left_out = project.is_some();
+            let left_out = LeftOut {
+                project,
+                local,
+                ..LeftOut::default()
+            };
+            let mut launch = launch(Role::Reviewer, temp.path());
+            launch.left_out = &left_out;
+            let command = agent(Provider::Claude).command(&launch).unwrap();
+            let line = arguments(&command);
+            let after = |name| line.iter().skip_while(|a| *a != name).nth(1);
+            assert_eq!(after("--setting-sources").map(String::as_str), sources);
+            let added = after("--add-dir").map(Path::new);
+            assert_eq!(added, is_left_out.then_some(temp.path()));
+            let mut env = command.get_envs();
+            assert_eq!(
+                env.any(|(name, _)| name == INSTRUCTIONS_OF_ADDED),
+                is_left_out
+            );
+            let told = after("--append-system-prompt").unwrap();
+            assert_eq!(told.contains("AGENTS.md of the repository"), is_left_out);
+        }
     }
 
     #[test]

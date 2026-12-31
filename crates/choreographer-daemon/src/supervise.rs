@@ -1,6 +1,6 @@
 //! Running an agent for one turn, whoever it works for.
 
-use crate::agent::{Agent, AgentEvent, Launch, Reached, Reader, Role, is_piece, own_line};
+use crate::agent::{Agent, AgentEvent, Launch, LeftOut, Reached, Reader, Role, is_piece, own_line};
 use crate::changed::Watch;
 use crate::config::{ProjectConfig, Provider};
 use crate::images::Attached;
@@ -239,6 +239,10 @@ impl Server {
         if let Some(path) = path.as_ref().filter(|_| agent.provider == Provider::Codex) {
             variables.push(("PATH", path));
         }
+        let left_out = LeftOut::find(agent.provider, directory, &context.path);
+        if let Some(text) = left_out.note() {
+            self.note(context, What::Note { text });
+        }
         let launch = Launch {
             role: context.role,
             session: session.or(new_session.as_deref()),
@@ -251,6 +255,7 @@ impl Server {
             variables: &variables,
             cost_usd: context.config.limits.cost_usd,
             images: &context.images,
+            left_out: &left_out,
         };
         // Saved before the agent starts, so that a crash cannot lose the session. If the agent
         // never got to create it, the next attempt notices that below.

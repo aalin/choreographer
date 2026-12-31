@@ -179,6 +179,8 @@ If arrows cross tasks in the picture of D2, `d2 --pad 20 --layout elk - plan.svg
 
 **Workers are not isolated from your computer.** They run with Claude Code's `auto` permission mode, which is a check and not a container, or in Codex's `workspace-write` sandbox, which still lets them read your files. Use Choreographer only on projects that you trust.
 
+**A repository's own agent settings do not apply**, also if you trust it in Claude Code or Codex, because they could run code without asking you. This is about `.claude/settings.json`, `.codex`, and skills with hooks or embedded commands. The output of a run says what was left out. If you want such a hook, put it into your own settings in `~/.claude` or `~/.codex`, which always apply, or use a [check](#settings). Instructions such as `CLAUDE.md` and `AGENTS.md` still count. If something was left out, agents read some of them and the skills as ordinary files.
+
 ## On your phone
 
 `choreographer web` serves a page for your phone, through [Tailscale](https://tailscale.com). It shows your projects and their states. Tap one to open it. The button below its name pauses, resumes or starts it.

@@ -60,6 +60,14 @@ Tools and environment:
 - **With `required=true` a turn does not start without our tools.** It fails with a clear message instead.
 - **`shell_environment_policy` can remove variables from commands**, and with them the protection against pushing. `set` restores them, unless `include_only` is used, so we empty that list. By default commands get everything, so we also blank the token there.
 
+<a id="settings-of-a-repository"></a>Settings of a repository, tried on 2026-12-31 with a `CODEX_HOME` of its own and a local server in place of the model:
+
+- **Without trust, nothing in `.codex` applies**: no settings, hooks or MCP servers. `AGENTS.md` and `.agents/skills` do. `codex exec` does not ask, and only warns.
+- **With trust, settings and MCP servers apply.** Trust in the main checkout also counts for its worktrees. Hooks need a second trust, for their exact content, and were skipped without it. In a worktree, `hooks.json` was read from the main checkout.
+- **`-c projects={"<path>"={trust_level="untrusted"}}` takes the trust away for one turn**, also when resuming. It even stopped hooks with `--dangerously-bypass-hook-trust`, and your own hooks still ran. We pass it for the worktree and the main checkout, but only if the repository has a `.codex`.
+- **Codex then also ignores `AGENTS.md`**, unlike without a decision about trust. Our instructions tell the agent to read it. Skills stay.
+- `codex mcp list` gets the same setting. Otherwise we would switch off a server that the turn does not know.
+
 Images:
 
 - **`--image=<file>` attaches an image** to `codex exec` and `codex exec resume`, once for each file. The form with `=` matters: with a space, the option also takes the arguments after it, such as the session. We found this in the help text, and tests with a scripted agent check the command. No real turn was tried.
