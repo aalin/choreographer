@@ -133,6 +133,15 @@ If the directory cannot be opened, the screen says why and shows the commands th
 - `choreographer promote` does the same in a shell, with everything that is merged. Nothing else touches your branches, and nothing is ever pushed.
 - If the merged files have no `AGENTS.md`, a line at the top says so, because agents then have to explore the code for each task. `A`, or **ask the planner**, sends the planner a message that asks for a task to write a short one. You decide about its proposal as usual. `D`, or **never show**, only removes the line. Both end it for good in this project. For Claude, a `CLAUDE.md` or `.claude/CLAUDE.md` is enough. Codex does not read these. The line is not there if the project has fewer than 10 files, if the window is small, or while something below NEEDS YOU has to be read first.
 
+`choreographer graph` prints the open tasks of the plan as the text of a graph, with their states and an arrow from each task to those that wait for it. Each milestone is a box around its tasks. The text is for [D2](https://d2lang.com), or for [Graphviz](https://graphviz.org) with `--format dot`. `--flat` leaves out the boxes, and `--all` adds the finished tasks. It only reads, so no work starts. To make a picture, install one of the two programs:
+
+```sh
+choreographer graph | d2 - plan.svg
+choreographer graph --format dot | dot -Tsvg -o plan.svg
+```
+
+If arrows cross tasks in the picture of D2, `d2 --layout elk - plan.svg` draws them around the tasks, but the picture gets wider.
+
 `choreographer --help` lists the other commands. To plan from another Claude Code or Codex session, see [docs/mcp.md](docs/mcp.md).
 
 **Workers are not isolated from your computer.** They run with Claude Code's `auto` permission mode, which is a check and not a container, or in Codex's `workspace-write` sandbox, which still lets them read your files. Use Choreographer only on projects that you trust.

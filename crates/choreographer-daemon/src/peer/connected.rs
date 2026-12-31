@@ -272,6 +272,7 @@ fn decision(command: &Command) -> Option<Decision<'_>> {
         | Command::TryNow { .. }
         | Command::ReadIdea { .. }
         | Command::ReadPlan { .. }
+        | Command::ReadStanding { .. }
         | Command::ReadUsage { .. }
         | Command::ReadContext { .. }
         | Command::ListFiles { .. }

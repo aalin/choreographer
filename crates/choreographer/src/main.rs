@@ -3,13 +3,14 @@ mod reading_tools;
 mod waits;
 
 use choreographer_client::{Client, ConnectError, Paths, terminate_daemon};
+use choreographer_core::drawn::{Drawing, Options};
 use choreographer_core::graph::Progress;
 use choreographer_core::project::Project;
 use choreographer_core::protocol::{Command, Reply};
 use choreographer_daemon::config::GlobalConfig;
-use clap::{Parser, Subcommand};
+use clap::{Parser, Subcommand, ValueEnum};
 use std::error::Error;
-use std::io::{IsTerminal, Write, stdin, stdout};
+use std::io::{IsTerminal, Write, stderr, stdin, stdout};
 use std::path::PathBuf;
 use std::process::ExitCode;
 
@@ -53,6 +54,17 @@ enum Action {
     Promote,
     /// Show the plan of this project as Markdown
     Plan,
+    /// Print the open tasks of this project as the text of a graph, for D2 or Graphviz
+    Graph {
+        #[arg(long, value_enum, default_value_t = GraphFormat::D2)]
+        format: GraphFormat,
+        /// Without boxes for the milestones
+        #[arg(long)]
+        flat: bool,
+        /// Also show the finished tasks
+        #[arg(long)]
+        all: bool,
+    },
     /// Ask the planner to turn a document into a plan
     Import { file: PathBuf },
     /// Let an agent read and change plans over standard input and output (MCP)
@@ -96,6 +108,14 @@ enum Action {
         #[command(subcommand)]
         action: DaemonAction,
     },
+}
+
+#[derive(Clone, Copy, ValueEnum)]
+enum GraphFormat {
+    /// For `d2`
+    D2,
+    /// For `dot` of Graphviz
+    Dot,
 }
 
 #[derive(Subcommand)]
@@ -174,6 +194,13 @@ fn run(cli: Cli) -> Result<()> {
             Ok(())
         }
         Some(Action::Plan) => plan(&paths, path()?),
+        Some(Action::Graph { format, flat, all }) => {
+            let options = Options {
+                is_flat: flat,
+                has_finished: all,
+            };
+            graph(&paths, path()?, format, options)
+        }
         Some(Action::Import { file }) => {
             let document = std::fs::read_to_string(&file)
                 .map_err(|error| format!("could not read {}: {error}", file.display()))?;
@@ -255,6 +282,21 @@ fn plan(paths: &Paths, path: PathBuf) -> Result<()> {
     Ok(())
 }
 
+fn graph(paths: &Paths, path: PathBuf, format: GraphFormat, options: Options) -> Result<()> {
+    let standing = match connect(paths)?.request(Command::ReadStanding { path })? {
+        Reply::Standing(standing) => standing,
+        Reply::Error { message } => return Err(message.into()),
+        other => return Err(format!("unexpected reply: {other:?}").into()),
+    };
+    let drawing = Drawing::new(standing.known(), options);
+    let text = match format {
+        GraphFormat::D2 => drawing.d2(),
+        GraphFormat::Dot => drawing.dot(),
+    };
+    print!("{text}");
+    Ok(())
+}
+
 /// Shows the commands in `choreographer.toml` and asks before allowing them.
 fn trust(paths: &Paths, path: PathBuf) -> Result<()> {
     let status = Command::Status {
@@ -276,12 +318,13 @@ fn trust(paths: &Paths, path: PathBuf) -> Result<()> {
     command(paths, Command::Trust { path, commands })
 }
 
-/// Connects to the daemon. If it does not match this program, offers to restart it.
+/// Connects to the daemon. If it does not match this program, offers to restart it. Asks on the
+/// standard error, because the output of some commands goes into a file or another program.
 fn connect(paths: &Paths) -> Result<Client> {
     match Client::connect_or_start(paths) {
         Err(ConnectError::Incompatible(daemon)) => {
-            println!("The running daemon is version {}.", daemon.version);
-            println!("It does not match this program. A restart interrupts current work.");
+            eprintln!("The running daemon is version {}.", daemon.version);
+            eprintln!("It does not match this program. A restart interrupts current work.");
             if !stdin().is_terminal() || !confirm("Restart it?")? {
                 return Err(ConnectError::Incompatible(daemon).into());
             }
@@ -293,8 +336,8 @@ fn connect(paths: &Paths) -> Result<Client> {
 }
 
 fn confirm(question: &str) -> Result<bool> {
-    print!("{question} [y/N] ");
-    stdout().flush()?;
+    eprint!("{question} [y/N] ");
+    stderr().flush()?;
     let mut answer = String::new();
     stdin().read_line(&mut answer)?;
     Ok(matches!(answer.trim(), "y" | "Y" | "yes"))

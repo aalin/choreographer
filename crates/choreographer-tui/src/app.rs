@@ -3069,6 +3069,7 @@ impl App {
             Reply::Done
             | Reply::Projects { .. }
             | Reply::Plan(_)
+            | Reply::Standing(_)
             | Reply::Since(_)
             | Reply::Files(_)
             | Reply::File(_)

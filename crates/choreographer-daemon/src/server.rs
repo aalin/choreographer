@@ -42,7 +42,7 @@ use choreographer_core::project::{
 };
 use choreographer_core::protocol::{
     AgentCall, ClientSettings, Command, ConnectedCall, ControlCall, Event, Hello, Opened, PROTOCOL,
-    Reply, Request, ServerMessage, Welcome, WorkerCall,
+    Reply, Request, ServerMessage, Standing, Welcome, WorkerCall,
 };
 use choreographer_core::question;
 use choreographer_core::scheduler::{self, Candidate, Slots, Work};
@@ -829,6 +829,14 @@ impl State {
             Command::ReadPlan { path } => {
                 let project = self.locate(&path)?;
                 Ok(Reply::Plan(Box::new(self.plan(project.id)?)))
+            }
+            Command::ReadStanding { path } => {
+                let project = self.locate(&path)?;
+                Ok(Reply::Standing(Box::new(Standing {
+                    project: self.view(&project)?,
+                    plan: self.plan(project.id)?,
+                    assignments: self.shown_assignments(project.id)?,
+                })))
             }
             Command::ReadUsage { path } => {
                 let project = self.locate(&path)?.id;
@@ -2300,6 +2308,35 @@ pub(crate) mod tests {
         assert_eq!(spending.runs[0].tasks, [task]);
         assert_eq!(spending.titles, [(task, "Task".to_owned())]);
         assert_eq!(spending.left_out, 0);
+    }
+
+    #[test]
+    fn reading_where_a_project_stands_does_not_count_as_a_client() {
+        let temp = tempfile::tempdir().unwrap();
+        let (_, mut state) = state(temp.path());
+        let project = state.store.project_at(temp.path()).unwrap().id;
+        let work = state
+            .store
+            .add_task(project, "Task", "x", Default::default())
+            .unwrap();
+        state.store.set_intent(project, Intent::Stop).unwrap();
+        let received = connect(&mut state, project);
+        state.connections.get_mut(&1).unwrap().project = None;
+
+        let path = temp.path().to_owned();
+        let reply = state.execute(1, Command::ReadStanding { path }).unwrap();
+        let Reply::Standing(standing) = reply else {
+            panic!("unexpected reply: {reply:?}");
+        };
+        assert_eq!(standing.project.state, ProjectState::Stopped);
+        assert_eq!(standing.project.clients, 0);
+        assert_eq!(standing.plan.states[0].assignment, Some(work));
+        assert_eq!(standing.assignments[0].id, work);
+
+        assert_eq!(state.connections[&1].project, None);
+        let project = state.store.project(project).unwrap();
+        assert_eq!(project.intent, Intent::Stop);
+        assert_eq!(received.try_iter().count(), 0);
     }
 
     #[test]

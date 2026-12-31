@@ -15,6 +15,7 @@ use crate::files::{FileList, FileRead};
 use crate::graph::{Edit, Graph, Progress, Proposal, ProposalId, Readiness, TaskId};
 use crate::idea::{Decider, Decision, DecisionId, Draft, Idea, IdeaId, IdeaState, IdeaSummary};
 use crate::image::{Image, ImageId, NewImage};
+use crate::known::Known;
 use crate::limits::Limits;
 use crate::model::Offered;
 use crate::permission::Permission;
@@ -31,7 +32,7 @@ use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
 
 /// Increase this whenever a message changes in a way that older programs cannot read.
-pub const PROTOCOL: u32 = 48;
+pub const PROTOCOL: u32 = 49;
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Hello {
@@ -341,6 +342,10 @@ pub enum Command {
     },
     /// Read the newest plan.
     ReadPlan {
+        path: PathBuf,
+    },
+    /// Read what the states of tasks depend on. Unlike [`Self::Open`], this lets no work start.
+    ReadStanding {
         path: PathBuf,
     },
     /// Bring the merged work into the main branch, up to the commit that the user saw. Only for
@@ -721,6 +726,7 @@ pub enum Reply {
         since: Option<i64>,
     },
     Plan(Box<Plan>),
+    Standing(Box<Standing>),
     Review(Box<Review>),
     Usage(Box<Spending>),
     Idea(Box<Idea>),
@@ -896,6 +902,24 @@ pub struct Opened {
     pub planner_text: String,
     pub limits: Limits,
     pub settings: ClientSettings,
+}
+
+/// What [`Known`] borrows, as it is now. No events follow.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Standing {
+    pub project: Project,
+    pub plan: Plan,
+    pub assignments: Vec<Assignment>,
+}
+
+impl Standing {
+    pub fn known(&self) -> Known<'_> {
+        Known {
+            project: Some(&self.project),
+            plan: &self.plan,
+            assignments: &self.assignments,
+        }
+    }
 }
 
 /// The global settings for clients. They come from the daemon, so that a mistake in the file has

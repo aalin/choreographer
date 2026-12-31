@@ -167,7 +167,9 @@ fn an_incompatible_daemon_is_not_restarted_without_consent() {
     });
     let output = setup.run(&["pause"]);
     assert!(!output.status.success());
-    assert!(String::from_utf8_lossy(&output.stdout).contains("version 9.9"));
+    // Only on the standard error: the standard output may go into a file or another program.
+    assert!(String::from_utf8_lossy(&output.stderr).contains("daemon is version 9.9"));
+    assert!(output.stdout.is_empty());
     fs::remove_file(setup.paths.socket()).unwrap();
 }
 
