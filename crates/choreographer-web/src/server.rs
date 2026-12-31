@@ -6,7 +6,9 @@ use crate::devices::{Attempt, Memory, Pairing, hash, hex};
 use crate::files;
 use crate::guard::{Guard, Origin};
 use crate::images::{self, Uploads};
-use crate::messages::{AskNotifications, FromPage, Live, Pair, Paired, ReadImage, Theme, ToPage};
+use crate::messages::{
+    AskNotifications, FromPage, Live, Pair, Paired, ReadFileImage, ReadImage, Theme, ToPage,
+};
 use crate::open::{Now, OpenProject, OpenProjects, may_open};
 use crate::push::Push;
 use crate::review;
@@ -15,6 +17,7 @@ use crate::usage;
 use choreographer_client::images::Draft;
 use choreographer_client::{Client, Paths};
 use choreographer_core::assignment::{AssignmentId, Since};
+use choreographer_core::files::FileRead;
 use choreographer_core::graph::ProposalId;
 use choreographer_core::project::ProjectId;
 use choreographer_core::protocol::{Command, Reply};
@@ -22,6 +25,7 @@ use jiff::Timestamp;
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 use sha2::{Digest, Sha256};
+use std::collections::HashSet;
 use std::io::{self, Read, Write};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -238,6 +242,13 @@ impl Site {
                 },
                 None => refuse(request, 400),
             },
+            "/api/files/image" => match read::<ReadFileImage>(&mut request) {
+                Some(wanted) => match self.file_image(&wanted) {
+                    Some((kind, content)) => respond(request, 200, kind, content),
+                    None => refuse(request, 404),
+                },
+                None => refuse(request, 400),
+            },
             "/api/send" => match read::<FromPage>(&mut request) {
                 Some(message) => respond_json(request, &self.carry_out(&message)),
                 None => refuse(request, 400),
@@ -275,6 +286,14 @@ impl Site {
     fn image(&self, wanted: &ReadImage) -> Option<(&'static str, Vec<u8>)> {
         let file = self.open.get(wanted.project)?.image(wanted.image)?;
         images::stored(&self.paths, wanted.project, &file).ok()
+    }
+
+    /// The type and the content of an image on the integration branch.
+    fn file_image(&self, wanted: &ReadFileImage) -> Option<(&'static str, Vec<u8>)> {
+        let mut client = daemon::connect(&self.paths).ok()?;
+        let path = with_files(&mut client, wanted.project).ok()?;
+        let file = read_file(&mut client, path, wanted.path.clone()).ok()?;
+        files::image(file)
     }
 
     /// Apart from [`Self::carry_out`], because this is about the device and needs no daemon.
@@ -493,11 +512,17 @@ impl Site {
                 path: ref file,
             } => {
                 let path = with_files(&mut client, project)?;
-                let file = file.clone();
-                match daemon::request(&mut client, Command::ReadFile { path, file })? {
-                    Reply::File(file) => Ok(files::read(*file)),
-                    _ => Err(daemon::unexpected()),
+                let file = read_file(&mut client, path.clone(), file.clone())?;
+                let mut paths = HashSet::new();
+                if files::has_links(&file) {
+                    let known = None;
+                    let list = Command::ListFiles { path, known };
+                    let Reply::Files(list) = daemon::request(&mut client, list)? else {
+                        return Err(daemon::unexpected());
+                    };
+                    paths = files::paths(*list);
                 }
+                Ok(files::read(file, &paths))
             }
             FromPage::ReadOutput {
                 project,
@@ -702,6 +727,13 @@ fn with_files(client: &mut Client, id: ProjectId) -> Result<PathBuf, ToPage> {
         false => Err(ToPage::Failed {
             message: "This project is stopped. Start it to see its files.".into(),
         }),
+    }
+}
+
+fn read_file(client: &mut Client, path: PathBuf, file: String) -> Result<FileRead, ToPage> {
+    match daemon::request(client, Command::ReadFile { path, file })? {
+        Reply::File(file) => Ok(*file),
+        _ => Err(daemon::unexpected()),
     }
 }
 

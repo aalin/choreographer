@@ -23,10 +23,11 @@ function placeIn({ isPlanner, isFiles, folder, file }: Route): string {
 }
 
 export function addressOf(route: Route): string {
-  const { project, view, question, proposal, approach, review, failure, task, usage, image, unsent } = route;
+  const { project, view, question, proposal, approach, review, failure, task, usage, image, picture, unsent } = route;
   if (project === undefined) return location.pathname;
   const address = `#project=${project}${placeIn(route)}${view ? `&${view}` : ""}`;
   if (image !== undefined) return `${address}&image=${image}`;
+  if (picture !== undefined) return `${address}&picture=${encode(picture)}`;
   if (unsent !== undefined) return `${address}&unsent=${unsent}`;
   if (usage) return `${address}&usage`;
   if (proposal !== undefined) return `${address}&proposal=${proposal}`;
@@ -61,6 +62,8 @@ export function routeOf(hash: string): Route {
   const place: Route = { project, ...placeOf(parts), view };
   const image = number("image");
   if (image !== undefined) return { ...place, image };
+  const picture = parts.get("picture");
+  if (picture && place.isFiles) return { ...place, picture };
   const unsent = keyIn(parts.get("unsent"));
   if (unsent !== undefined) return { ...place, unsent };
   if (parts.has("usage")) return { ...place, usage: true };

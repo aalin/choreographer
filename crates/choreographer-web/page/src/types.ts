@@ -50,7 +50,11 @@ export type Block = { "type": "paragraph", content: Array<Inline>, } | { "type":
 /**
  * From 1 to 6.
  */
-level: number, content: Array<Inline>, } | { "type": "code", text: string, } | { "type": "quote", blocks: Array<Block>, } | { "type": "list", items: Array<ListItem>, } | { "type": "table", head: Array<Array<Inline>>, rows: Array<Array<Array<Inline>>>, } | { "type": "rule", };
+level: number, content: Array<Inline>,
+/**
+ * What an [`Inline::Place`] calls it. Only in a file.
+ */
+id?: string, } | { "type": "code", text: string, } | { "type": "quote", blocks: Array<Block>, } | { "type": "list", items: Array<ListItem>, } | { "type": "table", head: Array<Array<Inline>>, rows: Array<Array<Array<Inline>>>, } | { "type": "rule", };
 export type BoardCard = { task: TaskId | null,
 /**
  * Only for work outside of the plan.
@@ -101,6 +105,7 @@ export type CodeLine = { text: string,
  */
 looks?: Array<number>, };
 export type Column = "on_hold" | "next" | "working" | "needs_you" | "done";
+export type Drawn = { "type": "markdown", blocks: Array<Block>, } | { "type": "svg", };
 export type EarlierComment = {
 /**
  * The name of the file.
@@ -115,7 +120,11 @@ export type Entry = {
  * Stays the same when the entry changes.
  */
 id: string, said: Said, };
-export type FileContent = { "type": "text", lines: Array<CodeLine>, } | { "type": "image", } | { "type": "too_large", } | { "type": "binary", } | { "type": "link", target: string, } | { "type": "submodule", commit: string, } | { "type": "missing", };
+export type FileContent = { "type": "text", lines: Array<CodeLine>,
+/**
+ * How else it can be shown.
+ */
+drawn?: Drawn, } | { "type": "image", } | { "type": "too_large", } | { "type": "binary", } | { "type": "link", target: string, } | { "type": "submodule", commit: string, } | { "type": "missing", };
 export type FileKind = "file" | "link" | "submodule";
 export type FileList = { "type": "no_branch", } | { "type": "unchanged", } | { "type": "files", commit: string,
 /**
@@ -159,7 +168,11 @@ images: Array<string>, };
 export type Icon = "working" | "agent_reviews" | "merging" | "on_hold" | "comes_after" | "waits_for_turn" | "needs_instructions" | "done" | "cancelled" | "answer" | "approach" | "review" | "failed" | "plan" | "planner" | "idea" | "draft" | "warning";
 export type IdeaId = number;
 export type ImageId = number;
-export type Inline = { "type": "text", text: string, } | { "type": "code", text: string, } | { "type": "emphasis", content: Array<Inline>, } | { "type": "strong", content: Array<Inline>, } | { "type": "strikethrough", content: Array<Inline>, } | { "type": "link", address: string, content: Array<Inline>, };
+export type Inline = { "type": "text", text: string, } | { "type": "code", text: string, } | { "type": "emphasis", content: Array<Inline>, } | { "type": "strong", content: Array<Inline>, } | { "type": "strikethrough", content: Array<Inline>, } | { "type": "link", address: string, content: Array<Inline>, } | { "type": "file", path: string, content: Array<Inline>, } | { "type": "place", id: string, content: Array<Inline>, } | { "type": "picture", path: string,
+/**
+ * What it shows, or else how the text names it.
+ */
+name: string, };
 export type Item = {
 /**
  * Its number. Work outside of the plan has none.
@@ -490,6 +503,11 @@ options: Array<QuestionOption>,
  * Several options can be chosen together.
  */
 multiple: boolean, };
+export type ReadFileImage = { project: ProjectId,
+/**
+ * From the root of the repository.
+ */
+path: string, };
 export type ReadImage = { project: ProjectId, image: ImageId, };
 export type ReadyForMain = {
 /**

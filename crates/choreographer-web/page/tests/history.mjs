@@ -64,6 +64,11 @@ test("back from a file leads to its folder, and then to the projects", () => {
   assert.deepEqual(go(file, TREE), file.slice(0, 2));
   // The limits are a sheet above it.
   assert.deepEqual(go(file, { ...FILE, usage: true }), [...file, `${file[2]}&usage`]);
+  // So is an image, whatever its path contains.
+  const picture = { ...FILE, picture: "web/a b&c#1.svg" };
+  assert.deepEqual(go(file, picture), [...file, addressOf(picture)]);
+  assert.deepEqual(routeOf(addressOf(picture).slice(1)), picture);
+  assert.equal(routeOf("project=1&picture=a.svg").picture, undefined);
   // To the other places and back.
   const board = go(file, BOARD);
   assert.deepEqual(board, ["/", "#project=1", "#project=1&board"]);

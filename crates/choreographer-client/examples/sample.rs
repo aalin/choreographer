@@ -102,9 +102,9 @@ fn main() -> Result<()> {
     })?;
 
     // Work that is not in the plan.
-    std::fs::write(path.join("README.md"), "# Shop\n")?;
-    git(&path, &["add", "README.md"])?;
-    let commit = "commit --quiet --no-verify --message README";
+    std::fs::write(path.join("NEWS.md"), "# News\n")?;
+    git(&path, &["add", "NEWS.md"])?;
+    let commit = "commit --quiet --no-verify --message News";
     let commit: Vec<_> = commit.split(' ').collect();
     git(
         &path,

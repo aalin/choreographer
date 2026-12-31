@@ -29,7 +29,7 @@ import { tidy } from "./tidy";
 import { Tray } from "./tray";
 import type { Project, ProjectId, TaskId } from "./types";
 import { Graphs } from "./usage";
-import { ImageViewer, UnsentViewer } from "./viewer";
+import { FileViewer, ImageViewer, UnsentViewer } from "./viewer";
 import { ViewSwitch } from "./views";
 
 type Props = {
@@ -151,6 +151,9 @@ export function ProjectPage({ id, isOpen, isShown, route, files, onCount, onPlan
       </Place>
       {project && sheet?.image !== undefined && (
         <ImageViewer key={sheet.image} {...{ frame, isCurrent, conversation }} project={id} image={sheet.image} />
+      )}
+      {project && isRunning && sheet?.picture !== undefined && (
+        <FileViewer key={sheet.picture} {...{ frame, isCurrent }} project={id} path={sheet.picture} />
       )}
       {/* It is on this device, so nothing has to be known about the project. */}
       {sheet?.unsent !== undefined && (

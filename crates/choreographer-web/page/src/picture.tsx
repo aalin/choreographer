@@ -4,7 +4,7 @@
 import { useEffect, useRef, useState } from "preact/hooks";
 import { PageLink } from "./links";
 import * as styles from "./picture.module.css";
-import { usePicture } from "./pictures";
+import { sentImage, usePicture } from "./pictures";
 import type { Picture, ProjectId } from "./types";
 import { type Unsent, urlOf } from "./unsent";
 
@@ -39,7 +39,7 @@ function Sent({ project, image: { id, name } }: { project: ProjectId; image: Pic
     observer.observe(element);
     return () => observer.disconnect();
   }, []);
-  const { url, hasFailed, onRetry, onBroken } = usePicture(project, id, isNear);
+  const { url, hasFailed, onRetry, onBroken } = usePicture(sentImage(project, id), isNear);
   return (
     <div ref={place} class={styles.place}>
       {hasFailed ? (

@@ -169,6 +169,17 @@ pub struct ReadImage {
     pub image: ImageId,
 }
 
+/// Which image of the repository to read, as it is on the integration branch. The answer is its
+/// content.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+#[serde(deny_unknown_fields)]
+pub struct ReadFileImage {
+    pub project: ProjectId,
+    /// From the root of the repository.
+    pub path: String,
+}
+
 /// A comment on a [`ChangedFile`] or one of its lines, named by their positions from 0.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(test, derive(ts_rs::TS))]
@@ -886,7 +897,12 @@ pub struct OpenFile {
 pub enum FileContent {
     Text {
         lines: Vec<CodeLine>,
+        /// How else it can be shown.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[cfg_attr(test, ts(optional))]
+        drawn: Option<Drawn>,
     },
+    /// The page asks for its content with [`ReadFileImage`].
     Image {},
     TooLarge {},
     /// Neither a text nor an image.
@@ -900,6 +916,18 @@ pub enum FileContent {
     },
     /// There is no such file, or not any more.
     Missing {},
+}
+
+/// What a text describes.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+#[serde(tag = "type", rename_all = "snake_case")]
+pub enum Drawn {
+    Markdown {
+        blocks: Vec<Block>,
+    },
+    /// The page asks for its content with [`ReadFileImage`], and only draws it in an `<img>`.
+    Svg {},
 }
 
 /// Its position says its number.
@@ -996,6 +1024,10 @@ pub enum Block {
         /// From 1 to 6.
         level: u8,
         content: Vec<Inline>,
+        /// What an [`Inline::Place`] calls it. Only in a file.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[cfg_attr(test, ts(optional))]
+        id: Option<String>,
     },
     Code {
         text: String,
@@ -1045,6 +1077,22 @@ pub enum Inline {
     Link {
         address: String,
         content: Vec<Inline>,
+    },
+    /// To a file on the integration branch. This and what follows is only in a file.
+    File {
+        path: String,
+        content: Vec<Inline>,
+    },
+    /// To a heading of the same file.
+    Place {
+        id: String,
+        content: Vec<Inline>,
+    },
+    /// An image on the integration branch.
+    Picture {
+        path: String,
+        /// What it shows, or else how the text names it.
+        name: String,
     },
 }
 
@@ -1383,6 +1431,7 @@ mod tests {
         found.visit::<AskNotifications>();
         found.visit::<Live>();
         found.visit::<ReadImage>();
+        found.visit::<ReadFileImage>();
         found.visit::<ToPage>();
         found.visit::<Pair>();
         found.visit::<Paired>();

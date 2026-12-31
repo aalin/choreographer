@@ -1,5 +1,5 @@
-// An image over the whole screen: one of the conversation, or of the message that is not sent yet. Its
-// address says which one, so the back gesture closes it like a sheet.
+// An image over the whole screen: one of the conversation, of the message that is not sent yet, or of
+// the repository. Its address says which one, so the back gesture closes it like a sheet.
 
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { Above } from "./above";
@@ -8,7 +8,8 @@ import type { Conversation } from "./conversation";
 import { CrossIcon } from "./icons";
 import * as keys from "./keys.module.css";
 import { outboxOf } from "./outbox";
-import { usePicture } from "./pictures";
+import { nameIn } from "./file-picture";
+import { fileImage, sentImage, usePicture } from "./pictures";
 import { followAll } from "./pinch";
 import type { Frame } from "./sheet";
 import { useStore } from "./store";
@@ -35,9 +36,22 @@ export function ImageViewer({ frame, project, image, conversation, isCurrent }: 
   useEffect(() => {
     if (isCurrent && found) setThere(true);
   }, [isCurrent, !!found]);
-  const { url, hasFailed, onRetry, onBroken } = usePicture(project, image, wasThere);
+  const { url, hasFailed, onRetry, onBroken } = usePicture(sentImage(project, image), wasThere);
   const missing = messages && !found && isCurrent ? "This image is not in the conversation any more." : undefined;
   return <Viewer {...{ frame, url, hasFailed, missing, onRetry, onBroken }} name={found?.name} />;
+}
+
+type FileProps = { frame: Frame; project: ProjectId; path: string; isCurrent: boolean };
+
+/** One of the repository. */
+export function FileViewer({ frame, project, path, isCurrent }: FileProps) {
+  // After the page was loaded again, there is no connection at first.
+  const [wasThere, setThere] = useState(false);
+  useEffect(() => {
+    if (isCurrent) setThere(true);
+  }, [isCurrent]);
+  const shown = usePicture(fileImage(project, path), wasThere);
+  return <Viewer {...{ frame, ...shown }} url={shown.url} missing={undefined} name={nameIn(path)} />;
 }
 
 type UnsentProps = {

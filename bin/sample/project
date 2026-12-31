@@ -68,6 +68,54 @@ ln -s ../shop.toml docs/settings
 echo "export const total = 1;" >web/components/checkout/summary/totals/total-with-all-discounts-and-shipping.test.js
 echo "export const summary = [];" >web/components/checkout/summary/summary.js
 printf 'P6 1 1 255\n\000\000\000' >web/logo.ppm
+# How the page shows Markdown and images.
+cat >README.md <<'END'
+<!-- The page shows HTML as text. -->
+# Shop
+
+A small shop with **orders** and a [catalog](src/catalog.rs), which keeps
+everything in memory. Read [how customers pay](docs/decisions/0001-how-customers-pay-for-their-orders.md)
+or go to the [settings](#all-settings). There is no [manual](docs/manual.md) yet.
+
+![Status of the build](https://example.com/badge.svg)
+
+![The flag of the shop](web/flag.png)
+
+## Start
+
+1. Install Rust.
+2. Run the checks:
+
+   ```sh
+   ./check
+   ```
+
+- [x] Orders
+- [ ] Refunds
+
+![The logo of the shop](web/logo.svg)
+
+## All settings
+
+| Name | Standard | What it does |
+|---|---|---|
+| `storage` | `memory` | Where the orders are |
+| `max_orders` | `100` | How many are kept |
+
+Back to the [start](#start).
+END
+# If its script ran, nobody would see it.
+cat >web/logo.svg <<'END'
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 240 120" width="240" height="120">
+  <script>document.documentElement.setAttribute("opacity", "0")</script>
+  <image href="https://example.com/never-loaded.png" width="10" height="10" />
+  <rect width="240" height="120" rx="20" fill="#1f77b4" />
+  <text x="120" y="75" font-size="44" text-anchor="middle" fill="#fff">Shop</text>
+</svg>
+END
+base64 -d >web/flag.png <<'END'
+iVBORw0KGgoAAAANSUhEUgAAAUAAAACgCAMAAABKfUWuAAAADFBMVEUAAAAfd7SMvuH/vjx3yMbbAAACEklEQVR42u3dWY7CMBAE0DF1/zvP/wyIQEzauF8doFN6UhZl8884mNvBdJv3AxAgQIAAAQIECBAgQIAAAQIECBAgQIAAAQIECBAgQIAAAQL8PsD8D8Cj8/I4AJ/Ny/MAfDwvxwLw7ry8EoCn+O4QNgfMOwF4iu8PYWfAZIJgX8CcS3vAZI5gV8BkkmBPwMxJW8BknmAZYOFtpcxL3W2vQsDMTEPAzE07wKRGcBfApEhwE8CkShAgwE/5HRPcAjCpE9wBMCkUBAgwqRT8fsCkVBBgd8CkVhBgc8CkWBBgb8CkWhAgQIDvF0zKBQF2BkzqBQECBAiwCDBZQBAgQIAAawCTFQQBAgQIECBAgAABApwCeN3b7ZcCXvayPECAAAECBAgQIECAANcGHCv4AQQIEGAV4FjADyBAgADLAEe9H8DegKPcDyBAgKeep1b7AewOOIr9ALYHHLV+AAGOUr8tfoNc6QcQ4CcFb00AR53fLr+CL/MDCPBjgrdWgKPIb6PlMGr8dlpPZO53IWWAVRse1hM5X3Dm/tsScEw8/vUEnEL40X7LA45Zp9+2gGPS5UtfwFOEl/RbHnDMuHpuDfgm4YX9lgd8g/DifssDvkhY0G95wOOGZf2WBzxEWNpvecAniEv0Wx7wAeJS/ZYH/Jp5AAECBAgQIECAAAECBAgQIECAAAECBAgQIECAAAECBAhw73m/bnFjSAJW9egAAAAASUVORK5CYII=
+END
 number=0
 while [ "$number" -lt 450 ]; do
 	number=$((number + 1))

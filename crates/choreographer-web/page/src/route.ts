@@ -39,6 +39,8 @@ export type Route = {
   usage?: true;
   /** An image of the conversation, over the whole screen. */
   image?: ImageId;
+  /** The same for an image of the repository, by its path. It is above the files. */
+  picture?: string;
   /** The same for an image of the message that is not sent yet, by its key. */
   unsent?: string;
 };

@@ -1,10 +1,16 @@
 //! The files of the integration branch, as the page shows them.
 
-use crate::messages::{CodeLine, FileContent, FileList, ListedFile, OpenFile, ToPage};
+use crate::images;
+use crate::markdown;
+use crate::messages::{CodeLine, Drawn, FileContent, FileList, ListedFile, OpenFile, ToPage};
 use crate::review::{looks, visible};
+use base64::Engine;
+use base64::prelude::BASE64_STANDARD;
 use choreographer_core::files::{self, FileKind, FileRead, NotShown};
 use choreographer_syntax::marks::Marks;
 use choreographer_syntax::{Language, highlight};
+use std::collections::HashSet;
+use std::path::Path;
 
 pub fn list(list: files::FileList) -> ToPage {
     let list = match list {
@@ -32,10 +38,54 @@ fn listed(file: files::ListedFile) -> ListedFile {
     }
 }
 
-pub fn read(file: FileRead) -> ToPage {
+fn has_ending(path: &str, endings: &[&str]) -> bool {
+    let ending = Path::new(path)
+        .extension()
+        .and_then(|ending| ending.to_str());
+    ending.is_some_and(|ending| endings.iter().any(|one| ending.eq_ignore_ascii_case(one)))
+}
+
+/// Whether [`read`] needs to know which files there are.
+pub fn has_links(file: &FileRead) -> bool {
+    matches!(file.content, files::FileContent::Text { .. })
+        && has_ending(&file.path, &["md", "markdown"])
+}
+
+/// The paths of all files.
+pub fn paths(list: files::FileList) -> HashSet<String> {
+    match list {
+        files::FileList::Files { files, .. } => files.into_iter().map(|file| file.path).collect(),
+        files::FileList::NoBranch | files::FileList::Unchanged => HashSet::new(),
+    }
+}
+
+/// The type and the content of an image, or nothing if the file is none. An SVG could have scripts.
+/// The page puts it into an `<img>`, where none runs.
+pub fn image(file: FileRead) -> Option<(&'static str, Vec<u8>)> {
+    match file.content {
+        files::FileContent::Image { format, data } => {
+            let kind = images::kind_of(&format)?;
+            Some((kind, BASE64_STANDARD.decode(data).ok()?))
+        }
+        files::FileContent::Text { text } if has_ending(&file.path, &["svg"]) => {
+            Some(("image/svg+xml", text.into_bytes()))
+        }
+        _ => None,
+    }
+}
+
+/// `paths` are those of all files if it [`has_links`].
+pub fn read(file: FileRead, paths: &HashSet<String>) -> ToPage {
+    let has_links = has_links(&file);
     let content = match file.content {
         files::FileContent::Text { text } => FileContent::Text {
             lines: lines(&file.path, &text),
+            drawn: if has_links {
+                let blocks = markdown::parse_file(&text, &file.path, paths);
+                (!blocks.is_empty()).then_some(Drawn::Markdown { blocks })
+            } else {
+                has_ending(&file.path, &["svg"]).then_some(Drawn::Svg {})
+            },
         },
         files::FileContent::Image { .. } => FileContent::Image {},
         files::FileContent::NotShown { reason } => match reason {
@@ -100,6 +150,29 @@ mod tests {
             [plain(""), plain("\n"), plain("a"), plain("a\n\n")],
             [0, 1, 1, 2]
         );
+    }
+
+    #[test]
+    fn an_svg_is_only_a_text_or_the_content_of_an_image() {
+        let source = "<svg xmlns=\"http://www.w3.org/2000/svg\"><script>alert(1)</script></svg>";
+        let file = |path: &str| FileRead {
+            path: path.into(),
+            commit: None,
+            size: None,
+            content: files::FileContent::Text {
+                text: source.into(),
+            },
+        };
+        let ToPage::File { file: shown } = read(file("web/a.SVG"), &HashSet::new()) else {
+            panic!("no file");
+        };
+        let FileContent::Text { lines, drawn } = shown.content else {
+            panic!("no text");
+        };
+        assert_eq!((&*lines[0].text, drawn), (source, Some(Drawn::Svg {})));
+        let content = source.as_bytes().to_vec();
+        assert_eq!(image(file("web/a.SVG")), Some(("image/svg+xml", content)));
+        assert_eq!(image(file("web/a.html")), None);
     }
 
     #[test]

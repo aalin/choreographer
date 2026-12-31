@@ -2,7 +2,7 @@
 // a cookie would also reach every other program with a port on the same host.
 
 import { compareVersion, hold } from "./latest";
-import type { FromPage, ImageId, Pair, Paired, ProjectId, ReadImage, ToPage } from "./types";
+import type { FromPage, ImageId, Pair, Paired, ProjectId, ReadFileImage, ReadImage, ToPage } from "./types";
 
 const SECRET = "secret";
 
@@ -83,10 +83,20 @@ export async function sendImage(project: ProjectId, name: string, image: Blob): 
 }
 
 /** Reads an image of the conversation. */
-export async function readImage(project: ProjectId, image: ImageId): Promise<Blob> {
+export function readImage(project: ProjectId, image: ImageId): Promise<Blob> {
   const wanted: ReadImage = { project, image };
+  return readBytes("/api/images/read", wanted);
+}
+
+/** Reads an image of the repository, as it is on the integration branch now. */
+export function readFileImage(project: ProjectId, path: string): Promise<Blob> {
+  const wanted: ReadFileImage = { project, path };
+  return readBytes("/api/files/image", wanted);
+}
+
+async function readBytes(address: string, wanted: ReadImage | ReadFileImage): Promise<Blob> {
   const signal = AbortSignal.timeout(2 * IMAGE_PATIENCE);
-  const response = await request("/api/images/read", { body: JSON.stringify(wanted), signal });
+  const response = await request(address, { body: JSON.stringify(wanted), signal });
   return response.blob();
 }
 

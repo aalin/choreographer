@@ -49,5 +49,5 @@ function firstText(block: Block): string {
 }
 
 function textOf(content: Inline[]): string {
-  return content.map((one) => ("content" in one ? textOf(one.content) : one.text)).join("");
+  return content.map((one) => ("content" in one ? textOf(one.content) : "name" in one ? one.name : one.text)).join("");
 }

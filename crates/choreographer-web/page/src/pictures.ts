@@ -1,8 +1,8 @@
-// Loads the images of the conversation. An address cannot carry the secret of this device, so the
-// bytes are read with `fetch` and shown as a `blob:`.
+// Loads the images of the conversation and of the repository. An address cannot carry the secret of
+// this device, so the bytes are read with `fetch` and shown as a `blob:`.
 
 import { useEffect, useReducer } from "preact/hooks";
-import { readImage } from "./api";
+import { readFileImage, readImage } from "./api";
 import type { ImageId, ProjectId } from "./types";
 
 /** How many are loaded at the same time. */
@@ -10,9 +10,27 @@ const AT_ONCE = 2;
 /** How many stay in memory that nobody looks at. */
 const MOST = 20;
 
+export type Source = {
+  /** The only one like it. */
+  key: string;
+  read: () => Promise<Blob>;
+  /** Another one can have another content. Without it, any is good enough. */
+  version?: string;
+};
+
+/** An image of the conversation. It never changes. */
+export const sentImage = (project: ProjectId, image: ImageId): Source =>
+  ({ key: `${project} ${image}`, read: () => readImage(project, image) });
+
+/** An image of the repository, as it is in this commit or a newer one. */
+export const fileImage = (project: ProjectId, path: string, commit?: string | null): Source =>
+  ({ key: `${project} file ${path}`, read: () => readFileImage(project, path), version: commit ?? undefined });
+
 type Picture = {
-  project: ProjectId;
-  image: ImageId;
+  source: Source;
+  version?: string;
+  /** There is a newer version. This one is shown until that is there. */
+  isOld?: boolean;
   url?: string;
   isLoading?: boolean;
   hasFailed?: boolean;
@@ -24,9 +42,9 @@ type Picture = {
 const all = new Map<string, Picture>();
 let loading = 0;
 
-function pictureOf(project: ProjectId, image: ImageId): Picture {
-  const key = `${project} ${image}`;
-  const picture = all.get(key) ?? { project, image, shown: new Set() };
+function pictureOf(source: Source): Picture {
+  const { key } = source;
+  const picture = all.get(key) ?? { source, version: source.version, shown: new Set() };
   all.delete(key);
   all.set(key, picture);
   return picture;
@@ -40,17 +58,25 @@ function change(picture: Picture, change: Partial<Picture>) {
 function loadNext() {
   for (const picture of all.values()) {
     if (loading >= AT_ONCE) return;
-    const { url, isLoading, hasFailed, shown } = picture;
-    if (!url && !isLoading && !hasFailed && shown.size > 0) void load(picture);
+    const { url, isOld, isLoading, hasFailed, shown } = picture;
+    if ((!url || isOld) && !isLoading && !hasFailed && shown.size > 0) void load(picture);
   }
 }
 
 async function load(picture: Picture) {
   loading += 1;
   picture.isLoading = true;
-  const blob = await readImage(picture.project, picture.image).catch(() => undefined);
+  const isNewer = picture.isOld;
+  picture.isOld = false;
+  const blob = await picture.source.read().catch(() => undefined);
   loading -= 1;
   picture.isLoading = false;
+  // Then the next that shows it tries again.
+  if (isNewer && !blob) picture.version = undefined;
+  if (isNewer && blob && picture.url) {
+    URL.revokeObjectURL(picture.url);
+    picture.url = undefined;
+  }
   // It can be there already, see `give`.
   if (!picture.url) change(picture, blob ? { url: URL.createObjectURL(blob) } : { hasFailed: true });
   tidy();
@@ -67,7 +93,7 @@ function tidy() {
 
 /** An image that this page has sent itself. */
 export function give(project: ProjectId, image: ImageId, blob: Blob) {
-  const picture = pictureOf(project, image);
+  const picture = pictureOf(sentImage(project, image));
   if (!picture.url) change(picture, { url: URL.createObjectURL(blob), hasFailed: false });
   tidy();
 }
@@ -81,11 +107,17 @@ type Shown = {
 };
 
 /** The image, as long as it `isWanted`. Then it also stays in memory. */
-export function usePicture(project: ProjectId, image: ImageId, isWanted: boolean): Shown {
+export function usePicture(source: Source, isWanted: boolean): Shown {
+  const { key, version } = source;
   const [, draw] = useReducer((count: number, _: void) => count + 1, 0);
   useEffect(() => {
     if (!isWanted) return;
-    const picture = pictureOf(project, image);
+    const picture = pictureOf(source);
+    if (version && picture.version !== version) {
+      picture.version = version;
+      picture.isOld = !!picture.url || picture.isLoading;
+      picture.hasFailed = false;
+    }
     const drawThis = () => draw();
     // Perhaps there was no connection the last time.
     if (picture.shown.size === 0) picture.hasFailed = false;
@@ -96,17 +128,17 @@ export function usePicture(project: ProjectId, image: ImageId, isWanted: boolean
       picture.shown.delete(drawThis);
       tidy();
     };
-  }, [project, image, isWanted]);
-  const picture = isWanted ? all.get(`${project} ${image}`) : undefined;
+  }, [key, version, isWanted]);
+  const picture = isWanted ? all.get(key) : undefined;
   return {
     url: picture?.url,
     hasFailed: !!picture?.hasFailed,
     onRetry: () => {
-      change(pictureOf(project, image), { hasFailed: false });
+      change(pictureOf(source), { hasFailed: false });
       loadNext();
     },
     onBroken: () => {
-      const picture = pictureOf(project, image);
+      const picture = pictureOf(source);
       if (picture.url) URL.revokeObjectURL(picture.url);
       change(picture, { url: undefined, hasFailed: true });
     },

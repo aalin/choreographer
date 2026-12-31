@@ -1,6 +1,7 @@
 use super::*;
 use crate::guard::Tailscale;
 use choreographer_core::assignment::Review;
+use choreographer_core::files::{FileContent, FileRead};
 use choreographer_core::project::{Project, ProjectId, ProjectState};
 use choreographer_core::protocol::{Event, Opened, PROTOCOL, Reply, ServerMessage, Welcome};
 use choreographer_core::theme::ThemeSetting;
@@ -518,6 +519,21 @@ impl Shared {
                     assert_eq!(request["commit"], "abc");
                     Reply::Done
                 }
+                "read_file" => {
+                    let path = request["file"].as_str().unwrap().to_owned();
+                    let content = match &*path {
+                        "web/a.svg" => FileContent::Text {
+                            text: "<svg/>".into(),
+                        },
+                        _ => FileContent::Missing,
+                    };
+                    Reply::File(Box::new(FileRead {
+                        path,
+                        commit: Some("abc".into()),
+                        size: None,
+                        content,
+                    }))
+                }
                 "reject" | "reject_work" | "retry" | "cancel" => Reply::Done,
                 other => panic!("{other}"),
             };
@@ -954,4 +970,31 @@ fn images_go_only_to_and_from_the_conversation_of_their_project() {
     assert_eq!(read(&user, 4, 7).0, 404);
     assert_eq!(read(&unknown, 3, 7).0, 401);
     assert_eq!(daemon.end(), ["tell /code/shop", "open /code/shop"]);
+}
+
+#[test]
+fn an_image_of_the_repository_needs_the_device_and_a_running_project() {
+    let server = start();
+    let daemon = Daemon::start(&server, ProjectState::Active);
+    let user = server.through_tailscale();
+    let read = |headers: &[String], path: &str| {
+        let body = json!({ "project": 3, "path": path }).to_string();
+        server.send("POST /api/files/image", headers, &body)
+    };
+    let (status, mut response) = read(&user, "web/a.svg");
+    let mut answer = String::new();
+    response.read_to_string(&mut answer).unwrap();
+    assert_eq!(status, 200);
+    assert!(answer.contains("image/svg+xml") && answer.ends_with("<svg/>"));
+    assert_eq!(read(&user, "missing.svg").0, 404);
+    assert_eq!(
+        read(&with(&user, "Authorization", None), "web/a.svg").0,
+        401
+    );
+    assert_eq!(read(&with(&user, "Origin", None), "web/a.svg").0, 403);
+    // A browser that opens the address gets nothing.
+    assert_eq!(server.send("GET /api/files/image", &user, "").0, 404);
+    daemon.shared.change(ProjectState::Stopped).unwrap();
+    assert_eq!(read(&user, "web/a.svg").0, 404);
+    daemon.end();
 }

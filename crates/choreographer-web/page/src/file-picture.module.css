@@ -1,0 +1,29 @@
+.place {
+  display: inline-block;
+  max-width: 100%;
+  vertical-align: middle;
+}
+
+.open {
+  display: block;
+}
+
+.image {
+  display: block;
+  max-width: 100%;
+  height: auto;
+}
+
+.waiting,
+.failed {
+  display: block;
+  padding: 0.65rem 0.9rem;
+  border-radius: 12px;
+  color: var(--quiet);
+  background: var(--raised);
+  text-align: left;
+}
+
+.failed {
+  min-height: 44px;
+}

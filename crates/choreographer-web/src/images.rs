@@ -139,14 +139,19 @@ pub fn stored(
     file: &str,
 ) -> Result<(&'static str, Vec<u8>), Problem> {
     let (bytes, ending) = images::read(&images::directory(paths, project).join(file))?;
-    let kind = match ending {
-        "png" => "image/png",
-        "jpg" => "image/jpeg",
-        "gif" => "image/gif",
-        "webp" => "image/webp",
-        _ => return Err(Problem::NoImage),
-    };
+    let kind = kind_of(ending).ok_or(Problem::NoImage)?;
     Ok((kind, bytes))
+}
+
+/// The type of an image, by what `format` in the core calls it.
+pub fn kind_of(format: &str) -> Option<&'static str> {
+    match format {
+        "png" => Some("image/png"),
+        "jpg" => Some("image/jpeg"),
+        "gif" => Some("image/gif"),
+        "webp" => Some("image/webp"),
+        _ => None,
+    }
 }
 
 #[cfg(test)]

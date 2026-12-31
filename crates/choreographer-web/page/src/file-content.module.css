@@ -1,0 +1,15 @@
+/* The switch between the source of a file and what it describes. */
+.choice {
+  margin: 0.35rem 1.25rem 0.85rem;
+}
+
+.document {
+  padding: 0 1.25rem;
+}
+
+.picture {
+  display: grid;
+  justify-items: center;
+  gap: 0.65rem;
+  padding: 0.5rem 1.25rem;
+}
