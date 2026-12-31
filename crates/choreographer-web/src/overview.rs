@@ -104,6 +104,14 @@ impl Shown {
             .chain(graph)
     }
 
+    /// What NEEDS YOU has. Nothing if the project is not open.
+    pub fn needs(&self) -> Option<&[Need]> {
+        match &self.first {
+            ToPage::Project { overview, .. } => Some(&overview.as_ref()?.needs),
+            _ => None,
+        }
+    }
+
     /// Whether this work is part of the project, as far as the server knows now.
     pub fn has_work(&self, work: AssignmentId) -> bool {
         self.works.contains(&work)

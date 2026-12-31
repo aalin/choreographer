@@ -618,6 +618,7 @@ impl Site {
             let now = now.unwrap_or_else(|problem| problem.into());
             page.show_theme(self.theme(&now))?;
             page.show(now)?;
+            page.show_waiting(self.open.waiting())?;
             // This notices at once when the daemon ends.
             let waited = client.as_mut().map(|client| client.wait(REFRESH));
             match waited {
@@ -642,6 +643,7 @@ impl Site {
             let now = project.wait(page.last.as_ref(), REFRESH, text_from);
             page.show_theme(self.theme(&now))?;
             page.show(now)?;
+            page.show_waiting(self.open.waiting())?;
         }
         page.stream.end()
     }
@@ -709,6 +711,8 @@ struct Feed {
     stream: Stream,
     last: Option<Now>,
     theme: Option<Theme>,
+    /// How many decisions wait in the open projects.
+    waiting: Option<ToPage>,
     /// When the page last got something that is not only a sign of life.
     shown: Option<Instant>,
     sent: Instant,
@@ -720,6 +724,7 @@ impl Feed {
             stream: Stream::start(request)?,
             last: None,
             theme: None,
+            waiting: None,
             shown: None,
             sent: Instant::now(),
         })
@@ -736,6 +741,17 @@ impl Feed {
         let message = serde_json::to_string(&message)?;
         self.stream.send(&format!("data: {message}\n\n"))?;
         self.theme = Some(theme);
+        self.sent = Instant::now();
+        Ok(())
+    }
+
+    fn show_waiting(&mut self, waiting: ToPage) -> io::Result<()> {
+        if self.waiting.as_ref() == Some(&waiting) {
+            return Ok(());
+        }
+        let message = serde_json::to_string(&waiting)?;
+        self.stream.send(&format!("data: {message}\n\n"))?;
+        self.waiting = Some(waiting);
         self.sent = Instant::now();
         Ok(())
     }

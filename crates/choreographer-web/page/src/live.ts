@@ -6,6 +6,7 @@ import { NotPaired, request, send } from "./api";
 import { Conversation } from "./conversation";
 import { keep, known } from "./known";
 import { colors } from "./theme";
+import { waiting } from "./waiting";
 import type {
   Live,
   OpenApproach,
@@ -101,10 +102,13 @@ export function useLive(
     const onMessage = (message: ToPage) => {
       if (message.type === "conversation") conversation.hear(message);
       else if (message.type === "theme") colors.hear(project, message.theme);
+      else if (message.type === "waiting") waiting.hear(message);
       else hear(message);
     };
+    waiting.arrive(project);
     return connect(project, onMessage, (connection) => {
       setConnection(connection);
+      if (connection === "lost" || connection === "not_paired") waiting.lose();
       if (connection === "not_paired") onNotPaired();
     });
   }, [project, isShown]);

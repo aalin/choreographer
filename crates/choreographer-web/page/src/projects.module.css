@@ -48,6 +48,7 @@
 }
 
 .project {
+  position: relative;
   display: block;
   padding: 1.1rem 1.1rem 1.15rem;
   border-radius: 22px;
@@ -56,6 +57,8 @@
 }
 
 .project h2 {
+  /* The room of `.needs` is always free, so that nothing moves when it comes. */
+  padding-right: 6.5rem;
   font-size: 1.75rem;
 }
 
@@ -63,6 +66,14 @@
   margin-top: 0.15rem;
   font-size: 0.9375rem;
   font-weight: 600;
+}
+
+.needs {
+  position: absolute;
+  top: 1.55rem;
+  right: 1.1rem;
+  font-size: 0.9375rem;
+  font-weight: 700;
 }
 
 .path,

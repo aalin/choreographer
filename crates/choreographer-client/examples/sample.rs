@@ -141,6 +141,9 @@ fn main() -> Result<()> {
     sample.wait("the planner and its question", |opened| {
         opened.planner_activity.is_some() && !opened.questions.is_empty()
     })?;
+    // From now on, the list of projects has a second one.
+    sample.path.set_file_name("blog");
+    sample.open()?;
     Ok(())
 }
 

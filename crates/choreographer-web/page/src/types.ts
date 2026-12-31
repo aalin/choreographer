@@ -525,7 +525,15 @@ export type Theme = {
  */
 is_of_project: boolean, light: Look | null, dark: Look | null, };
 export type ThemeSetting = string | { light: string, dark: string, };
-export type ToPage = { "type": "projects", projects: Array<Project>, } | { "type": "project", project: Project,
+export type ToPage = { "type": "projects", projects: Array<Project>, } | { "type": "waiting",
+/**
+ * Only those where something waits.
+ */
+projects: Array<Waiting>,
+/**
+ * All whose number is known now, so that the page can tell "nothing" from "unknown".
+ */
+open: Array<ProjectId>, } | { "type": "project", project: Project,
 /**
  * Nothing for a stopped project, and until the server has opened it.
  */
@@ -590,6 +598,11 @@ micro_usd: number,
  * An agent ran without reporting its cost, so the real sum is higher.
  */
 is_minimum: boolean, };
+export type Waiting = { project: ProjectId,
+/**
+ * As many as [`Overview::needs`] has.
+ */
+count: number, };
 export type Way = { from: TaskId,
 /**
  * All tasks that this part leads to.

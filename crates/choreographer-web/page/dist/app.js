@@ -654,8 +654,8 @@ async function pair(code5) {
   }
 }
 var PATIENCE = 1e4;
-async function send(message2, waiting2 = {}) {
-  const { patience = PATIENCE, signal } = waiting2;
+async function send(message2, waiting3 = {}) {
+  const { patience = PATIENCE, signal } = waiting3;
   const ending = new AbortController();
   const end2 = () => ending.abort();
   signal?.addEventListener("abort", end2);
@@ -832,6 +832,7 @@ function stateOf({ state: state7, runs, max_workers }) {
 function nameOf2(project2) {
   return project2.path.split("/").pop() || project2.path;
 }
+var needYou = (count5) => count5 === 1 ? "needs you" : "need you";
 function status(connection, { last, project: project2, projects }) {
   const isKnown = project2 || projects;
   const isOld = isKnown ? " What you see may be old." : "";
@@ -1353,6 +1354,20 @@ var marker = "places_marker";
 var count = "places_count";
 var old2 = "places_old";
 
+// src/pulse.ts
+var LOOK = [{ opacity: 1 }, { opacity: 0.3 }, { opacity: 1 }];
+var TIMING = { duration: 800, iterations: 3, easing: "ease-in-out" };
+function usePulse(pulse) {
+  const element = _2(null);
+  const last = _2(pulse);
+  d2(() => {
+    if (last.current === pulse) return;
+    last.current = pulse;
+    if (!isCalm()) element.current?.animate(LOOK, TIMING);
+  }, [pulse]);
+  return element;
+}
+
 // src/history.ts
 function keyIn(text11) {
   return text11 && /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.test(text11) ? text11 : void 0;
@@ -1635,13 +1650,14 @@ function Places({ stops: stops2, current: current2, card: card6, onArrive, child
     ] }, stop5.name)) }) })
   ] });
 }
-function StopLink({ stop: { name: name6, route, again: again2, count: count5, isWorking }, isCurrent, onOpen }) {
+function StopLink({ stop: { name: name6, route, again: again2, count: count5, pulse, isWorking }, isCurrent, onOpen }) {
+  const number4 = usePulse(pulse);
   const open7 = (event) => {
     event.preventDefault();
     onOpen();
   };
   const shown = !isCurrent && count5 && count5.number > 0 ? count5 : void 0;
-  const waits = shown && `, ${shown.number} ${shown.isCurrent ? "need you" : "needed you when last seen"}`;
+  const waits = shown && `, ${shown.number} ${shown.isCurrent ? needYou(shown.number) : "needed you when last seen"}`;
   const label = `${name6}${waits || ""}${isWorking ? ", works now" : ""}`;
   return /* @__PURE__ */ a3(
     "a",
@@ -1653,7 +1669,7 @@ function StopLink({ stop: { name: name6, route, again: again2, count: count5, is
       onClick: open7,
       children: [
         /* @__PURE__ */ a3("span", { class: text, children: name6 }),
-        shown && /* @__PURE__ */ a3("span", { class: `${count} ${shown.isCurrent ? "" : old2}`, children: shown.number })
+        shown && /* @__PURE__ */ a3("span", { ref: number4, class: `${count} ${shown.isCurrent ? "" : old2}`, children: shown.number })
       ]
     }
   );
@@ -3284,11 +3300,11 @@ async function feel(carryOut2) {
   return failed5;
 }
 var sleep2 = (time) => new Promise((resolve) => setTimeout(resolve, time));
-function useDecided(needs2) {
+function useDecided(needs3) {
   const [decided2, setDecided] = s2([]);
   const decide2 = async (about5, result3, carryOut2) => {
-    const index = needs2.findIndex((need2) => need2.about && isSame2(need2.about, about5));
-    const need = needs2[index];
+    const index = needs3.findIndex((need2) => need2.about && isSame2(need2.about, about5));
+    const need = needs3[index];
     if (!need) return feel(carryOut2);
     const key2 = keyOf5(need);
     const others = (all4) => all4.filter((one) => one.key !== key2);
@@ -3310,10 +3326,10 @@ function useDecided(needs2) {
     })();
     return void 0;
   };
-  return [cardsOf(needs2, decided2), decide2];
+  return [cardsOf(needs3, decided2), decide2];
 }
-function cardsOf(needs2, decided2) {
-  const cards3 = needs2.map((need) => ({ key: keyOf5(need), need })).filter(({ key: key2 }) => !decided2.some((one) => one.key === key2));
+function cardsOf(needs3, decided2) {
+  const cards3 = needs3.map((need) => ({ key: keyOf5(need), need })).filter(({ key: key2 }) => !decided2.some((one) => one.key === key2));
   for (const { key: key2, need, index, result: result3, phase } of [...decided2].sort((a4, b) => a4.index - b.index)) {
     if (phase === "gone") continue;
     const card6 = phase === "sending" ? { key: key2, need } : { key: key2, need, result: result3, isLeaving: phase === "leaving" };
@@ -4880,6 +4896,102 @@ var Conversation = class extends Store {
   }
 };
 
+// src/arrivals.ts
+var Seen = class {
+  counts = /* @__PURE__ */ new Map();
+  /**
+   * The server has said this. A number that was not known before is nothing new. After one that went
+   * down, the next decision is new again. A project that is missing keeps what was seen, because it
+   * comes back when the daemon does.
+   */
+  hear(now2) {
+    for (const [project2, count5] of now2) {
+      this.counts.set(project2, Math.min(this.counts.get(project2) ?? count5, count5));
+    }
+  }
+  /** The user looks at these, which were heard before. Returns where something has arrived. */
+  look(now2) {
+    const more3 = [...now2].filter(([project2, count5]) => count5 > (this.counts.get(project2) ?? count5));
+    for (const [project2, count5] of now2) this.counts.set(project2, count5);
+    return more3.map(([project2]) => project2);
+  }
+};
+
+// src/waiting.ts
+var PATIENCE2 = 1e3;
+var Waiting = class extends Store {
+  counts = /* @__PURE__ */ new Map();
+  isCurrent = false;
+  /** The project that the page is connected to, or the list. */
+  place = null;
+  inBar = new Seen();
+  inList = new Seen();
+  pulses = /* @__PURE__ */ new Map();
+  timer;
+  /** Changes when the number in the bar has to pulse. */
+  pulse = 0;
+  constructor() {
+    super();
+    document.addEventListener("visibilitychange", () => this.look());
+  }
+  /** The page connects to a project now, or to the list. */
+  arrive(place7) {
+    this.place = place7;
+    clearTimeout(this.timer);
+    this.timer = setTimeout(() => this.lose(), PATIENCE2);
+    this.look();
+  }
+  hear({ projects, open: open7 }) {
+    clearTimeout(this.timer);
+    const counts3 = new Map(open7.map((project2) => [project2, 0]));
+    for (const { project: project2, count: count5 } of projects) counts3.set(project2, count5);
+    this.counts = counts3;
+    this.inBar.hear(counts3);
+    this.inList.hear(counts3);
+    if (!this.isCurrent) this.inBar.look(counts3);
+    this.isCurrent = true;
+    this.look();
+  }
+  /** The connection is gone. */
+  lose() {
+    clearTimeout(this.timer);
+    this.isCurrent = false;
+    this.changed();
+  }
+  /** The device is not paired any more. */
+  forget() {
+    this.counts = /* @__PURE__ */ new Map();
+    this.inBar = new Seen();
+    this.inList = new Seen();
+    this.lose();
+  }
+  in(project2) {
+    return this.counts.get(project2) ?? 0;
+  }
+  /** In all other projects. Nothing if nobody knows it. */
+  besides(project2) {
+    const others = [...this.counts].filter(([one]) => one !== project2);
+    if (others.length === 0) return void 0;
+    return { number: others.reduce((sum, [, count5]) => sum + count5, 0), isCurrent: this.isCurrent };
+  }
+  /** Changes when the number of this project in the list has to pulse. */
+  pulseOf(project2) {
+    return this.pulses.get(project2) ?? 0;
+  }
+  look() {
+    if (this.isCurrent && document.visibilityState === "visible") {
+      const isInList = this.place === null;
+      const arrived = this.inBar.look(this.counts).filter((project2) => project2 !== this.place);
+      if (!isInList && arrived.length > 0) this.pulse += 1;
+      if (isInList) {
+        for (const project2 of this.inList.look(this.counts)) this.pulses.set(project2, this.pulseOf(project2) + 1);
+      }
+    }
+    this.changed();
+  }
+};
+var waiting2 = new Waiting();
+
 // src/live.ts
 var SILENCE = 25e3;
 var LONGEST_WAIT = 5e3;
@@ -4925,10 +5037,13 @@ function useLive(project2, isShown, onNotPaired) {
     const onMessage = (message2) => {
       if (message2.type === "conversation") conversation.hear(message2);
       else if (message2.type === "theme") colors.hear(project2, message2.theme);
+      else if (message2.type === "waiting") waiting2.hear(message2);
       else hear(message2);
     };
+    waiting2.arrive(project2);
     return connect(project2, onMessage, (connection2) => {
       setConnection(connection2);
+      if (connection2 === "lost" || connection2 === "not_paired") waiting2.lose();
       if (connection2 === "not_paired") onNotPaired();
     });
   }, [project2, isShown]);
@@ -7062,7 +7177,7 @@ function drawLine({ kind: kind3, number: number4, text: text11, looks }, key2, i
 }
 
 // src/reading.ts
-var PATIENCE2 = 3e4;
+var PATIENCE3 = 3e4;
 var NO_ANSWER4 = "The server did not answer.";
 function useReading(project2, work, open7) {
   const [reading, setReading] = s2({ state: "reading", problem: "" });
@@ -7073,7 +7188,7 @@ function useReading(project2, work, open7) {
     const leaving4 = new AbortController();
     const { signal } = leaving4;
     const read3 = async () => {
-      const answer2 = await send({ type: "read_review", project: project2, work }, { patience: PATIENCE2, signal });
+      const answer2 = await send({ type: "read_review", project: project2, work }, { patience: PATIENCE3, signal });
       if (answer2.type === "review") {
         return { state: "read", newest: { about: open7, changes: answer2 }, problem: "" };
       }
@@ -7096,7 +7211,7 @@ function useSince(project2, work, version2, isReadable) {
     const leaving4 = new AbortController();
     const { signal } = leaving4;
     const read3 = async () => {
-      const answer2 = await send({ type: "read_since", project: project2, work, commit }, { patience: PATIENCE2, signal });
+      const answer2 = await send({ type: "read_since", project: project2, work, commit }, { patience: PATIENCE3, signal });
       if (answer2.type !== "since") return { state: "failed", problem: problemIn(answer2)?.[1] ?? NO_ANSWER4 };
       const { changes } = answer2;
       return changes ? { state: "read", changes, problem: "" } : { state: "none", problem: "" };
@@ -7935,7 +8050,7 @@ var button4 = "notifications_button";
 
 // src/push.ts
 var WANTED = "notifications";
-var PATIENCE3 = 15e3;
+var PATIENCE4 = 15e3;
 var SUBSCRIBING = 3e4;
 var STARTING = 1e4;
 var LOOK_AGAIN = 3e3;
@@ -7956,7 +8071,7 @@ function impossible() {
 async function ask2(asked) {
   let answer2;
   try {
-    const init = { body: JSON.stringify(asked), signal: AbortSignal.timeout(PATIENCE3) };
+    const init = { body: JSON.stringify(asked), signal: AbortSignal.timeout(PATIENCE4) };
     answer2 = await (await request("/api/notifications", init)).json();
   } catch {
     throw new Problem(NO_ANSWER5);
@@ -8185,6 +8300,7 @@ var line5 = "projects_line";
 var list5 = "projects_list";
 var project = "projects_project";
 var state6 = "projects_state";
+var needs2 = "projects_needs";
 var path = "projects_path";
 var problem6 = "projects_problem";
 var empty3 = "projects_empty";
@@ -8194,6 +8310,7 @@ var cardOf = (project2) => `project-${project2}`;
 function Projects({ isShown, onList, onNotPaired }) {
   const [connection, heard] = useLive(null, isShown, onNotPaired);
   const { projects, last } = heard;
+  useStore(waiting2);
   y2(() => {
     if (last?.type === "projects") onList(last.projects);
   }, [last]);
@@ -8221,9 +8338,16 @@ function Projects({ isShown, onList, onNotPaired }) {
   ] });
 }
 function ProjectItem({ project: project2 }) {
+  const count5 = waiting2.in(project2.id);
+  const needs3 = usePulse(waiting2.pulseOf(project2.id));
   return /* @__PURE__ */ a3("li", { id: cardOf(project2.id), children: /* @__PURE__ */ a3(PageLink, { class: project, to: { project: project2.id }, children: [
     /* @__PURE__ */ a3("h2", { children: nameOf2(project2) }),
     /* @__PURE__ */ a3("p", { class: `${state6} ${COLORS[STATES[project2.state][0]]}`, children: stateOf(project2) }),
+    count5 > 0 && /* @__PURE__ */ a3("p", { ref: needs3, class: `${needs2} ${COLORS.warning}`, children: [
+      count5,
+      " ",
+      needYou(count5)
+    ] }),
     /* @__PURE__ */ a3("p", { class: `${path} ${COLORS.quiet}`, children: project2.path }),
     project2.problem && /* @__PURE__ */ a3("p", { class: `${problem6} ${COLORS.bad}`, children: project2.problem })
   ] }) });
@@ -8272,12 +8396,12 @@ var trying = "unreached_trying";
 
 // src/unreached.tsx
 var WAIT = 5e3;
-var PATIENCE4 = 5e3;
+var PATIENCE5 = 5e3;
 async function isReached() {
   try {
     const response = await fetch("/manifest.webmanifest", {
       cache: "no-store",
-      signal: AbortSignal.timeout(PATIENCE4)
+      signal: AbortSignal.timeout(PATIENCE5)
     });
     return ![502, 504].includes(response.status);
   } catch {
@@ -8336,6 +8460,7 @@ function App() {
     if (paired) return push.check();
     forgetAll();
     push.forget();
+    waiting2.forget();
   }, [paired]);
   const route = useRoute();
   const [last, setLast] = s2(() => route.project ?? (paired ? lastOpened() : void 0));
@@ -8352,6 +8477,7 @@ function App() {
   const [count5, setCount] = s2();
   const [isPlanning, setPlanning] = s2(false);
   const lastView = _2(route.view);
+  useStore(waiting2);
   if (!paired) return /* @__PURE__ */ a3(Pairing, { onPaired: () => setPaired(true) });
   const onNotPaired = () => setPaired(false);
   const isOpen = current2 > 0;
@@ -8365,7 +8491,9 @@ function App() {
     route: routeIn(project2, isOpen ? route.view : void 0),
     // A tap on "Plan" while the board or the graph is shown leads to the list.
     again: place7 === 1 ? routeIn(project2, void 0) : void 0,
-    count: place7 === 1 ? count5 : void 0,
+    // That of the project itself is at "Plan".
+    count: place7 === 0 ? waiting2.besides(project2) : place7 === 1 ? count5 : void 0,
+    pulse: place7 === 0 ? waiting2.pulse : 0,
     isWorking: place7 === 2 && isPlanning
   }));
   return /* @__PURE__ */ a3(

@@ -100,7 +100,7 @@ class Words {
 export const STEPS = {
   open: {
     form: "open [PLACE]",
-    about: 'Load the page, or a place in it, such as "#project=1&graph". The sample is project 1.',
+    about: 'Load the page, or a place in it, such as "#project=1&graph". The sample is project 1, and project 2 is almost empty.',
     read: (words) => {
       const place = words.words.length === 0 ? "/" : (words.words[0].quoted ?? words.words[0].bare);
       words.words.shift();

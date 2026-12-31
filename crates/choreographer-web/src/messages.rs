@@ -250,6 +250,13 @@ pub enum ToPage {
     Projects {
         projects: Vec<Project>,
     },
+    /// How many decisions wait in all projects that the server has open, whatever the page shows.
+    Waiting {
+        /// Only those where something waits.
+        projects: Vec<Waiting>,
+        /// All whose number is known now, so that the page can tell "nothing" from "unknown".
+        open: Vec<ProjectId>,
+    },
     /// A project with the small part that changes often.
     Project {
         project: Box<Project>,
@@ -449,6 +456,14 @@ pub struct Asked {
 pub struct AskedOption {
     pub title: Vec<Block>,
     pub is_recommended: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+pub struct Waiting {
+    pub project: ProjectId,
+    /// As many as [`Overview::needs`] has.
+    pub count: usize,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

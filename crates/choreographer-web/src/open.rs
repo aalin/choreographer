@@ -5,7 +5,7 @@ use crate::chat::{self, Chat};
 use crate::daemon;
 use crate::details;
 use crate::graph;
-use crate::messages::{Arrangement, TaskDetails, ToPage};
+use crate::messages::{Arrangement, TaskDetails, ToPage, Waiting};
 use crate::overview::{Kept, Shown};
 use crate::theme::Settings;
 use choreographer_client::{Client, Paths};
@@ -113,6 +113,23 @@ impl OpenProjects {
     pub fn get(&self, id: ProjectId) -> Option<Arc<OpenProject>> {
         self.0.lock().unwrap().get(&id).cloned()
     }
+
+    /// How many decisions wait in each project, as [`ToPage::Waiting`].
+    pub fn waiting(&self) -> ToPage {
+        // A copy, so that only one lock is held at a time.
+        let all = self.0.lock().unwrap().clone();
+        let known = all
+            .into_iter()
+            .filter_map(|(project, open)| Some((project, open.waiting()?)));
+        let known: Vec<_> = known.collect();
+        let some = known.iter().filter(|(_, count)| *count > 0);
+        ToPage::Waiting {
+            projects: some
+                .map(|&(project, count)| Waiting { project, count })
+                .collect(),
+            open: known.iter().map(|&(project, _)| project).collect(),
+        }
+    }
 }
 
 impl OpenProject {
@@ -136,6 +153,11 @@ impl OpenProject {
             now = self.changed.wait_timeout(now, left).unwrap().0;
         }
         now.clone()
+    }
+
+    /// How many decisions wait. Nothing if the project is not open.
+    fn waiting(&self) -> Option<usize> {
+        Some(self.now.lock().unwrap().shown.needs()?.len())
     }
 
     pub fn has_work(&self, work: AssignmentId) -> bool {
@@ -314,6 +336,56 @@ mod tests {
             assert!(may_open(state), "{state}");
         }
     }
+
+    #[test]
+    fn only_opened_projects_with_decisions_have_a_number() {
+        let project = |id: i64, state: &str| -> Project {
+            let nothing = serde_json::json!({ "micro_usd": 0, "is_minimum": false });
+            let project = serde_json::json!({
+                "id": id, "path": "/code/shop", "state": state, "clients": 1, "runs": 0,
+                "max_workers": 4, "planning": false, "problem": null, "mistakes": ["A typo"],
+                "untrusted": [], "usage": { "total": nothing, "planner": nothing },
+            });
+            serde_json::from_value(project).unwrap()
+        };
+        let shown = |project: Project, needs: usize| {
+            let need = crate::messages::Need {
+                icon: crate::messages::Icon::Review,
+                words: "Review".into(),
+                about: None,
+                tasks: Vec::new(),
+                title: "Pay".into(),
+            };
+            let overview = Some(crate::messages::Overview {
+                needs: vec![need; needs],
+                agents: Vec::new(),
+            });
+            let project = Box::new(project);
+            Now::from(ToPage::Project { project, overview })
+        };
+        let all = OpenProjects::default();
+        for (id, now) in [
+            (1, shown(project(1, "active"), 2)),
+            (2, shown(project(2, "idle"), 0)),
+            // It has a mistake in its settings, but the page shows nothing of a stopped project.
+            (3, not_open(project(3, "stopped"))),
+            (4, daemon::not_running().into()),
+        ] {
+            let open = OpenProject {
+                now: Mutex::new(now),
+                changed: Condvar::new(),
+                kept: Mutex::default(),
+            };
+            all.0.lock().unwrap().insert(ProjectId(id), Arc::new(open));
+        }
+        let (project, count) = (ProjectId(1), 2);
+        let expected = ToPage::Waiting {
+            projects: vec![Waiting { project, count }],
+            open: vec![ProjectId(1), ProjectId(2)],
+        };
+        assert_eq!(all.waiting(), expected);
+    }
+
     #[test]
     fn a_growing_text_sends_nothing_else_and_not_too_often() {
         let opened = serde_json::json!({

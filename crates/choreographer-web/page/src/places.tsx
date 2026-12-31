@@ -9,8 +9,10 @@ import { Growing, growOutOf } from "./growing";
 import { useIsKeyboardOpen } from "./keyboard";
 import { Movement, type Part } from "./motion";
 import * as styles from "./places.module.css";
+import { usePulse } from "./pulse";
 import { addressOf, goBeside, mayMove, type Route } from "./route";
 import * as shimmer from "./shimmer.module.css";
+import { needYou } from "./status";
 
 /** How many decisions wait there. */
 export type Count = {
@@ -25,6 +27,8 @@ export type Stop = {
   /** Where a tap leads if the user is there already. */
   again?: Route;
   count?: Count;
+  /** The count pulses when this changes. */
+  pulse: number;
   isWorking?: boolean;
 };
 
@@ -221,13 +225,14 @@ export function Places({ stops, current, card, onArrive, children }: Props) {
 
 type StopProps = { stop: Stop; isCurrent: boolean; onOpen: () => void };
 
-function StopLink({ stop: { name, route, again, count, isWorking }, isCurrent, onOpen }: StopProps) {
+function StopLink({ stop: { name, route, again, count, pulse, isWorking }, isCurrent, onOpen }: StopProps) {
+  const number = usePulse<HTMLSpanElement>(pulse);
   const open = (event: Event) => {
     event.preventDefault();
     onOpen();
   };
   const shown = !isCurrent && count && count.number > 0 ? count : undefined;
-  const waits = shown && `, ${shown.number} ${shown.isCurrent ? "need you" : "needed you when last seen"}`;
+  const waits = shown && `, ${shown.number} ${shown.isCurrent ? needYou(shown.number) : "needed you when last seen"}`;
   const label = `${name}${waits || ""}${isWorking ? ", works now" : ""}`;
   return (
     <a
@@ -238,7 +243,7 @@ function StopLink({ stop: { name, route, again, count, isWorking }, isCurrent, o
       onClick={open}
     >
       <span class={shimmer.text}>{name}</span>
-      {shown && <span class={`${styles.count} ${shown.isCurrent ? "" : styles.old}`}>{shown.number}</span>}
+      {shown && <span ref={number} class={`${styles.count} ${shown.isCurrent ? "" : styles.old}`}>{shown.number}</span>}
     </a>
   );
 }

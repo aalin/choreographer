@@ -3629,6 +3629,7 @@ button.review_reject {
   padding: 0 0.75rem 0.75rem;
 }
 .projects_project {
+  position: relative;
   display: block;
   padding: 1.1rem 1.1rem 1.15rem;
   border-radius: 22px;
@@ -3636,12 +3637,20 @@ button.review_reject {
   box-shadow: var(--shadow-low);
 }
 .projects_project h2 {
+  padding-right: 6.5rem;
   font-size: 1.75rem;
 }
 .projects_state {
   margin-top: 0.15rem;
   font-size: 0.9375rem;
   font-weight: 600;
+}
+.projects_needs {
+  position: absolute;
+  top: 1.55rem;
+  right: 1.1rem;
+  font-size: 0.9375rem;
+  font-weight: 700;
 }
 .projects_path,
 .projects_problem {

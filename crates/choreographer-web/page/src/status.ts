@@ -48,6 +48,9 @@ export function nameOf(project: Project): string {
   return project.path.split("/").pop() || project.path;
 }
 
+/** What follows the number of decisions that wait. */
+export const needYou = (count: number) => (count === 1 ? "needs you" : "need you");
+
 /** What to say about the connection. What the page shows is only up to date if this is good. */
 export type Status = [Kind, string];
 

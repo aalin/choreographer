@@ -66,6 +66,13 @@ END
 git add .
 git -c commit.gpgsign=false commit --quiet --no-verify --message "Start"
 
+# A second project, where only its command waits for the user.
+git init --quiet "$temp/blog"
+cp choreographer.toml "$temp/blog"
+git -C "$temp/blog" add .
+git -C "$temp/blog" -c user.name="Sample" -c user.email="sample@example.invalid" -c commit.gpgsign=false \
+	commit --quiet --no-verify --message "Start"
+
 # What the workers do. Each task names one of these files.
 mkdir "$temp/work"
 cat >"$temp/work/database" <<'END'

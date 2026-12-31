@@ -11,10 +11,12 @@ import { ProjectPage } from "./project";
 import { cardOf, Projects } from "./projects";
 import { push, watchPermission } from "./push";
 import { type Route, useRoute, type ViewName } from "./route";
+import { useStore } from "./store";
 import { colors } from "./theme";
 import { reactToTouches } from "./touched";
 import { Unreached } from "./unreached";
 import type { Project, ProjectId } from "./types";
+import { waiting } from "./waiting";
 import { isCopy, startWorker } from "./worker";
 
 /** All places in their order. Each has a stop in the bar, and a `Place` in the page. */
@@ -31,6 +33,7 @@ function App() {
     if (paired) return push.check();
     forgetAll();
     push.forget();
+    waiting.forget();
   }, [paired]);
   const route = useRoute();
   // The stops lead to the project that was opened last.
@@ -49,6 +52,7 @@ function App() {
   const [count, setCount] = useState<Count>();
   const [isPlanning, setPlanning] = useState(false);
   const lastView = useRef(route.view);
+  useStore(waiting);
   if (!paired) return <Pairing onPaired={() => setPaired(true)} />;
 
   const onNotPaired = () => setPaired(false);
@@ -66,7 +70,9 @@ function App() {
         route: routeIn(project, isOpen ? route.view : undefined),
         // A tap on "Plan" while the board or the graph is shown leads to the list.
         again: place === 1 ? routeIn(project, undefined) : undefined,
-        count: place === 1 ? count : undefined,
+        // That of the project itself is at "Plan".
+        count: place === 0 ? waiting.besides(project) : place === 1 ? count : undefined,
+        pulse: place === 0 ? waiting.pulse : 0,
         isWorking: place === 2 && isPlanning,
       }));
   return (
