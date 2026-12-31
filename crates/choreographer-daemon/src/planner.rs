@@ -55,20 +55,23 @@ This session has become long, so a new one starts after this turn. Write the han
 The new session gets your instructions, this text and the newest messages, and nothing \
 else of what you know. The user does not see the text.
 
-Write at most 1,500 words, and leave out a part that has nothing:
+Write at most 1,500 words, also if the handover before this one was longer, and leave out a part \
+that has nothing:
 
 1. What the user wants: the wishes and decisions that still hold. Use the user's own words where the \
 wording matters.
 2. How you work in this project, for example rules for tests, for specifications and for paths that \
 overlap.
-3. What is open: questions, offers of yours that the user has not answered, what you promised to do, \
-and notes for tasks that have no specification yet, with their numbers.
+3. What is open: questions and offers of yours that the user has not answered, only those that still \
+matter, what you promised to do, and notes for tasks that have no specification yet, with their numbers.
 4. What you know about the code and would otherwise have to read again: which file or symbol does \
 what, and rules that are not obvious, one short line each. Only what tasks that are still open will \
 need, and nothing that the project's instructions for agents already say.
 
-If this session began with a handover, carry over everything in it that still holds, because the \
-new text replaces it. Leave out what the graph or search tell anyway, such as the state \
+If this session began with a handover, the new text replaces it, so carry over what still matters, \
+and shorten it as you do. Drop small questions and offers that were already in the old handover and \
+that the user has still not answered, and what is only good to know. Never drop a wish, a decision \
+or a promise that still holds. Leave out what the graph or search tell anyway, such as the state \
 of tasks and what finished work changed. Do not write down wishes that are settled or that the user \
 took back.
 
