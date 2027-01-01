@@ -92,6 +92,7 @@ mod tests {
             outcome,
             summary,
             commit_text: None,
+            decision: None,
             tasks: Vec::new(),
         };
         store

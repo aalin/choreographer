@@ -1351,6 +1351,7 @@ mod tests {
             outcome: Outcome::Research,
             summary: "Report".into(),
             commit_text: None,
+            decision: None,
             tasks: vec![
                 result(3, TaskResult::NotDone, "No\naccess"),
                 result(1, TaskResult::Done, ""),

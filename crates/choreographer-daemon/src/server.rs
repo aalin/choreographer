@@ -31,7 +31,7 @@ use choreographer_core::activity::{Entry, Log, What};
 use choreographer_core::approach;
 use choreographer_core::assignment::{
     Adapted, Assignment, AssignmentId, AssignmentState, Fit, Misfit, Outcome, Review, RunEnd,
-    TaskResult, check_results,
+    TaskResult, check_decision, check_results,
 };
 use choreographer_core::finding::FindingReport;
 use choreographer_core::graph::{Author, TaskId, listed};
@@ -1348,12 +1348,18 @@ impl State {
         if undone.is_empty() && matches!(end, RunEnd::Merged | RunEnd::Submitted) {
             summary = planner::report(&summary);
         }
-        let what = match (end, assignment.shown.state, assignment.shown.outcome) {
-            (RunEnd::Merged, ..) => format!("is merged. The worker reports: {summary}"),
-            (RunEnd::Submitted, _, Some(Outcome::NoChange)) => {
-                format!("needed no change. The worker reports: {summary}")
+        let outcome = assignment.shown.outcome;
+        let decision = planner::decision(assignment.shown.decision.as_deref(), outcome);
+        let what = match (end, assignment.shown.state, outcome) {
+            (RunEnd::Merged, ..) => {
+                format!("is merged.{decision}The worker reports: {summary}")
             }
-            (RunEnd::Submitted, ..) => format!("is finished. The result: {summary}"),
+            (RunEnd::Submitted, _, Some(Outcome::NoChange)) => {
+                format!("needed no change.{decision}The worker reports: {summary}")
+            }
+            (RunEnd::Submitted, ..) => {
+                format!("is finished.{decision}The result: {summary}")
+            }
             (RunEnd::Cancelled, ..) if tasks.len() > 1 => {
                 "was cancelled and is dissolved. Its tasks are open again and have no \
                  specifications"
@@ -1913,7 +1919,16 @@ impl State {
             WorkerCall::SubmitWork { summary, .. } if summary.trim().is_empty() => {
                 return Err(Error("the text is empty".into()));
             }
-            WorkerCall::SubmitWork { tasks, .. } => {
+            WorkerCall::SubmitWork {
+                tasks, decision, ..
+            } => {
+                *decision = decision
+                    .take()
+                    .map(|text| text::clean(&text).trim().to_owned())
+                    .filter(|text| !text.is_empty());
+                if let Some(text) = decision {
+                    check_decision(text).map_err(Error)?;
+                }
                 if let Owner::Assignment(id) = owner {
                     let work = self.store.assignment(id)?.shown;
                     if work.is_before_approval() {

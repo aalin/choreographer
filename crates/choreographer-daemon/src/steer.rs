@@ -442,6 +442,7 @@ mod tests {
             outcome: Outcome::Changed,
             summary: "Did it".into(),
             commit_text: None,
+            decision: None,
             tasks: Vec::new(),
         }
     }

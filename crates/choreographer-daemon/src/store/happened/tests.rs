@@ -77,6 +77,7 @@ fn what_happens_is_recorded_once_and_stays_after_the_store_is_opened_again() {
         outcome: Outcome::Changed,
         summary: "Done".into(),
         commit_text: None,
+        decision: None,
         tasks: Vec::new(),
     };
     let ready = RunEnd::ForReview { by_agent: false };

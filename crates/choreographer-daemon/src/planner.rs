@@ -15,7 +15,7 @@ use crate::worktree::{OutputLimit, Slot};
 use crate::{Error, Result};
 use choreographer_client::Paths;
 use choreographer_core::activity::{CallState, Log};
-use choreographer_core::assignment::{AssignmentId, Pause, RunEnd};
+use choreographer_core::assignment::{AssignmentId, Outcome, Pause, RunEnd};
 use choreographer_core::graph::{Author, Edit, Graph, Progress, Readiness, TaskId};
 use choreographer_core::image::Image;
 use choreographer_core::model::Offered;
@@ -1189,6 +1189,22 @@ pub(crate) fn report(summary: &str) -> String {
     format!("{start}\n\n[The report goes on. read_task has the rest.]")
 }
 
+/// What stands between how the work ended and its report: the whole decision of the worker, quoted so
+/// that it does not run into the report, or that research has none.
+pub(crate) fn decision(decision: Option<&str>, outcome: Option<Outcome>) -> String {
+    match decision {
+        Some(text) => {
+            let lines: Vec<_> = text.lines().map(|line| format!("> {line}")).collect();
+            format!(
+                "\n\nThe decision of the worker, which is not a decision of the user:\n\n{}\n\n",
+                lines.join("\n")
+            )
+        }
+        None if outcome == Some(Outcome::Research) => " The worker gave no decision. ".into(),
+        None => " ".into(),
+    }
+}
+
 /// Leaves out fields that are null or an empty list. An empty text stays, because it is the reason
 /// of a task that is on hold without one.
 fn without_empty(mut object: Value) -> Value {
@@ -1233,7 +1249,7 @@ fn only_planner(author: Author, refusal: &str) -> Result<()> {
 mod tests {
     use super::*;
     use crate::server::tests::{connect, state};
-    use choreographer_core::assignment::Outcome;
+    use choreographer_core::assignment::MAX_DECISION;
     use choreographer_core::finding::{FindingKind, FindingReport};
     use choreographer_core::fresh::{FAILED, FreshStart, NOTHING_TO_DO, STARTED};
     use choreographer_core::protocol::{AgentCall, Reply, WorkerCall};
@@ -1406,6 +1422,7 @@ mod tests {
                 outcome: Outcome::NoChange,
                 summary: long.clone(),
                 commit_text: None,
+                decision: None,
                 tasks: Vec::new(),
             };
             let report = (*end == RunEnd::Submitted).then_some(&report);
@@ -1425,6 +1442,67 @@ mod tests {
         let end = "é\n\n[The report goes on. read_task has the rest.]";
         assert!(text.ends_with(end) && !text.contains("xx"), "{text}");
         assert!(told(&RunEnd::Failed(long.clone())).ends_with(&long));
+    }
+
+    #[test]
+    fn the_planner_gets_the_whole_decision_of_the_newest_research() {
+        let temp = tempfile::tempdir().unwrap();
+        let mut planner = Planner::new(temp.path());
+        planner.say(Speaker::User, "Hello");
+        let (project, work) = (planner.project, planner.task());
+        let mut submit = |decision: Option<&str>, end: &RunEnd| {
+            let state = &mut planner.state;
+            let run = state.store.start_run(work, RunKind::Work).unwrap();
+            let active = Active::new(run, project, None, "worker".into());
+            let owner = Owner::Assignment(work);
+            state.runs.insert(owner, active);
+            let call = WorkerCall::SubmitWork {
+                outcome: Outcome::Research,
+                summary: "x".repeat(REPORT + 1),
+                commit_text: None,
+                decision: decision.map(Into::into),
+                tasks: Vec::new(),
+            };
+            state.agent_call("worker", AgentCall::Worker(call))?;
+            let mut report = state.runs.get_mut(&owner).unwrap().report.take().unwrap();
+            // Research that changed files is reviewed as changed work.
+            if let WorkerCall::SubmitWork { outcome, .. } = &mut report
+                && *end != RunEnd::Submitted
+            {
+                *outcome = Outcome::Changed;
+            }
+            state.end_run(work, end, Some(&report), None).unwrap();
+            let read = PlanCall::ReadTask {
+                task: TaskId(1),
+                decisions: false,
+            };
+            let read = state.plan_call(project, Author::Planner, None, read);
+            let read: Value = serde_json::from_str(&read.unwrap()).unwrap();
+            let told = state.store.chat(project, 1).unwrap().remove(0).text;
+            Ok::<_, Error>((read["work"]["decision"].clone(), told))
+        };
+
+        let long = "é".repeat(MAX_DECISION - 3);
+        let (stored, _) = submit(Some("Old"), &RunEnd::ForReview { by_agent: false }).unwrap();
+        assert_eq!(stored, "Old");
+        let written = format!(" \u{1b}[31mA\n\n{long}\n");
+        let (stored, told) = submit(Some(&written), &RunEnd::Submitted).unwrap();
+        assert_eq!(stored, format!("A\n\n{long}"));
+        let expected = format!(
+            "Task 1 (A) is finished.\n\nThe decision of the worker, which is not a decision of the \
+             user:\n\n> A\n> \n> {long}\n\nThe result: xx"
+        );
+        assert!(told.starts_with(&expected), "{told}");
+        assert!(told.ends_with("read_task has the rest.]"), "{told}");
+
+        for none in [None, Some(" \n")] {
+            let (stored, told) = submit(none, &RunEnd::Submitted).unwrap();
+            assert_eq!(stored, Value::Null);
+            let expected = "is finished. The worker gave no decision. The result: xx";
+            assert!(told.contains(expected), "{told}");
+        }
+        let error = submit(Some(&format!("{long}1234")), &RunEnd::Submitted).unwrap_err();
+        assert!(error.0.starts_with("decision has 1001"), "{}", error.0);
     }
 
     #[test]
@@ -1692,6 +1770,7 @@ mod tests {
             outcome: Outcome::NoChange,
             summary: "Done".into(),
             commit_text: None,
+            decision: None,
             tasks: Vec::new(),
         };
         let end = RunEnd::Submitted;

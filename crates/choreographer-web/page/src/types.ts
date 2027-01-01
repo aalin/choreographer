@@ -578,7 +578,11 @@ from: string,
 /**
  * A rejection puts them on hold.
  */
-tasks: Array<TaskId>, why: WhyToLook | null, summary: Array<Block>,
+tasks: Array<TaskId>, why: WhyToLook | null,
+/**
+ * Of the worker, because of its research. Often empty.
+ */
+decision: Array<Block>, summary: Array<Block>,
 /**
  * Only for a group: what became of each task.
  */
@@ -931,6 +935,10 @@ steps_done: number, has_failed: boolean,
  * What became of this task of a group, such as "not necessary: it was there already".
  */
 result: string | null,
+/**
+ * Of the worker, because of its research. Often empty.
+ */
+decision: Array<Block>,
 /**
  * Of finished work, or why it has failed.
  */

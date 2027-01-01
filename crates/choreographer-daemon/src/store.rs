@@ -454,6 +454,10 @@ const MIGRATIONS: &[&str] = &[
     include_str!("store/idea_feedback.sql"),
     include_str!("store/reviewed.sql"),
     include_str!("store/findings.sql"),
+    "
+    -- What should be done because of the research, as its worker sees it. It belongs to the summary.
+    ALTER TABLE assignments ADD COLUMN decision TEXT;
+",
 ];
 
 const ALREADY_ANSWERED: &str = "this question was already answered";
@@ -967,6 +971,7 @@ impl Store {
             "UPDATE assignments SET state = ?2, prompt = coalesce(?3, prompt), reminded = ?5,
                  crashes = ?6, outdated = outdated OR ?8, misfits = misfits + ?8,
                  summary = CASE WHEN ?7 THEN ?4 ELSE summary END,
+                 decision = CASE WHEN ?7 THEN NULL ELSE decision END,
                  problem = CASE WHEN ?7 AND NOT ?9 THEN NULL ELSE ?4 END,
                  compared = CASE WHEN ?10 THEN NULL ELSE compared END,
                  is_new_to_session = is_new_to_session AND ?11
@@ -1019,6 +1024,7 @@ impl Store {
                 Some(WorkerCall::SubmitWork {
                     outcome,
                     summary,
+                    decision,
                     tasks,
                     ..
                 }),
@@ -1026,10 +1032,10 @@ impl Store {
                 let summary = plan::set_results(&transaction, AssignmentId(id), tasks, summary)?;
                 // Handing in the work finishes the last step, so the worker need not report it.
                 transaction.execute(
-                    "UPDATE assignments SET outcome = ?2, summary = ?3, steps_done = steps_done
-                         + (json_array_length(steps) = steps_done + 1)
+                    "UPDATE assignments SET outcome = ?2, summary = ?3, decision = ?4,
+                         steps_done = steps_done + (json_array_length(steps) = steps_done + 1)
                      WHERE id = ?1",
-                    params![id, outcome.as_str(), summary],
+                    params![id, outcome.as_str(), summary, decision],
                 )?;
             }
             (RunEnd::Asked, Some(WorkerCall::AskQuestion { parts })) => {
@@ -1329,6 +1335,7 @@ fn read_assignment(row: &Row<'_>) -> rusqlite::Result<StoredAssignment> {
             state: AssignmentState::parse(&state).expect("the schema only allows known states"),
             outcome: outcome.as_deref().and_then(Outcome::parse),
             summary: row.get("summary")?,
+            decision: row.get("decision")?,
             problem,
             question: question::read(row)?,
             // These come from other rows.

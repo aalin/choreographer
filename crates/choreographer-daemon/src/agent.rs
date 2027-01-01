@@ -40,7 +40,9 @@ wait, and do not start it a second time. Put a time limit directly in front of t
 `timeout 110 cargo test`, because then the limit only begins after the wait. Put `take-turn` in \
 front of other commands that need much computing power, such as `take-turn bin/build-all`.
 - When the work is complete, call submit_work and end your turn. Begin the summary with the result \
-and with what later tasks have to know, such as names and numbers. Details of the checks come last.
+and with what later tasks have to know, such as names and numbers. Details of the checks come last. \
+Research ends with a report and a decision, but a choice that belongs to the user is still asked \
+with ask_question.
 - If you cannot continue without a decision, or if an action that you need is denied, call \
 ask_question and end your turn. The answer arrives as the next message.
 - Ask so that somebody who has not seen your work can decide quickly. Give each option a short \

@@ -122,6 +122,7 @@ export function TaskSheet({ frame, project, place, view, isCurrent, task, sectio
       name: "Overview",
       content: (
         <>
+          <Text name="Decision of the worker" blocks={details.decision} />
           <Text
             name={details.has_failed ? "Why it failed" : "Summary"}
             blocks={details.summary}

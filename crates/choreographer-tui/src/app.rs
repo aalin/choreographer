@@ -3314,6 +3314,7 @@ pub mod tests {
             state,
             outcome: None,
             summary: None,
+            decision: None,
             problem: None,
             question: (state == AssignmentState::NeedsInput).then(|| question(id, "Why?", &[])),
             usage: Usage::default(),

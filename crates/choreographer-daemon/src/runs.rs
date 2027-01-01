@@ -157,6 +157,7 @@ impl Server {
                     summary,
                     commit_text,
                     tasks,
+                    ..
                 }),
             ) => self
                 .freeze(
@@ -1286,6 +1287,11 @@ fn review_prompt(job: &Job, review: &Review, requests: &[String], connected: &[S
     parts.extend(approach::agreed(shown));
     parts.extend(steer::for_reviewer(&shown.messages));
     let summary = shown.summary.as_deref().unwrap_or_default();
+    if let Some(decision) = &shown.decision {
+        parts.push(format!(
+            "What the worker decided because of its research (not a decision of the user):\n\n{decision}"
+        ));
+    }
     parts.push(format!("The worker reports:\n\n{summary}"));
     for request in requests {
         parts.push(format!("An earlier review requested:\n\n{request}"));

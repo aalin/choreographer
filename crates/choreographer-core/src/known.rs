@@ -128,6 +128,7 @@ pub mod tests {
             state,
             outcome: None,
             summary: None,
+            decision: None,
             problem: None,
             question: None,
             usage: Usage::default(),

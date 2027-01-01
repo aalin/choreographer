@@ -234,6 +234,7 @@ pub(crate) mod tests {
             outcome: Outcome::Changed,
             summary: "Did it".into(),
             commit_text: None,
+            decision: None,
             tasks: Vec::new(),
         };
         work.end(&RunEnd::ForReview { by_agent: false }, Some(&report));
@@ -299,6 +300,7 @@ pub(crate) mod tests {
                 outcome: Outcome::Changed,
                 summary: "Did it".into(),
                 commit_text: None,
+                decision: None,
                 tasks: Vec::new(),
             };
             work.end(&RunEnd::ForReview { by_agent: false }, Some(&report));

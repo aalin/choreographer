@@ -1074,6 +1074,8 @@ pub struct OpenReview {
     /// A rejection puts them on hold.
     pub tasks: Vec<TaskId>,
     pub why: Option<WhyToLook>,
+    /// Of the worker, because of its research. Often empty.
+    pub decision: Vec<Block>,
     pub summary: Vec<Block>,
     /// Only for a group: what became of each task.
     pub results: Vec<TaskOutcome>,
@@ -1748,6 +1750,8 @@ pub struct TaskDetails {
     pub has_failed: bool,
     /// What became of this task of a group, such as "not necessary: it was there already".
     pub result: Option<String>,
+    /// Of the worker, because of its research. Often empty.
+    pub decision: Vec<Block>,
     /// Of finished work, or why it has failed.
     pub summary: Vec<Block>,
     /// The newest version of the approach, if a connected agent decided about it.

@@ -3,6 +3,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/ho
 import { Files } from "./changes";
 import { CommentBox, OtherComments, UnsentComment } from "./comment";
 import { type SheetProps, useDecision } from "./decision";
+import { Text } from "./details";
 import { Disc } from "./disc";
 import { keepDraft, readDraft, removeDraft } from "./drafts";
 import { Fold } from "./fold";
@@ -520,11 +521,13 @@ function onHold(tasks: number): string {
 const WEIGHTS: Record<Weight, Kind> = { note: "quiet", warning: "warning", problem: "bad" };
 
 /** Everything but the checks and the changes. */
-function Summary({ about: { why, summary, results, told } }: { about: OpenReview }) {
+function Summary({ about: { why, decision, summary, results, told } }: { about: OpenReview }) {
   return (
     <>
       {why && <p class={`can-select ${styles.why} ${COLORS[WEIGHTS[why.weight]]}`}>{why.text}</p>}
-      <Markdown blocks={summary} />
+      <Text name="Decision of the worker" blocks={decision} />
+      {/* Without its heading, it would look like a part of the decision. */}
+      {decision.length > 0 ? <Text name="Summary" blocks={summary} /> : <Markdown blocks={summary} />}
       {results.length > 0 && (
         <section class={headings.part}>
           <h2 class={headings.section}>Tasks</h2>

@@ -45,6 +45,7 @@ pub fn open(work: &Assignment, tasks: Vec<TaskId>, graph: &Graph) -> OpenReview 
         from: work.title.clone(),
         tasks,
         why: why.map(|(text, weight)| WhyToLook { text, weight }),
+        decision: markdown::parse(work.decision.as_deref().unwrap_or_default()),
         summary: markdown::parse(work.summary.as_deref().unwrap_or_default()),
         results: results.collect(),
         told: told.collect(),

@@ -226,9 +226,14 @@ fn for_other_changes(work: &StoredAssignment, requests: &[String]) -> Option<Str
 
 fn summary(work: &StoredAssignment) -> Option<String> {
     let summary = work.shown.summary.as_ref()?;
-    Some(format!(
-        "The summary of the finished work:\n\n{summary}\n\nEnd of the summary."
-    ))
+    let mut text = format!("The summary of the finished work:\n\n{summary}\n\nEnd of the summary.");
+    if let Some(decision) = &work.shown.decision {
+        text += &format!(
+            "\n\nThe decision that was handed in with it:\n\n{decision}\n\nEnd of the decision. Hand it \
+             in again as long as it is right, because it is lost otherwise."
+        );
+    }
+    Some(text)
 }
 
 fn earlier_request(request: &str) -> String {
@@ -287,6 +292,7 @@ mod tests {
                 outcome: Outcome::Changed,
                 summary: "It sorts by name".into(),
                 commit_text: None,
+                decision: None,
                 tasks: Vec::new(),
             };
             store.end_run(run, end, Some(&call), None).unwrap();
@@ -397,6 +403,7 @@ mod tests {
             outcome: Outcome::Changed,
             summary: "It sorts by name and date".into(),
             commit_text: None,
+            decision: None,
             tasks: Vec::new(),
         };
         state.end_run(id, &end, Some(&call), None).unwrap();

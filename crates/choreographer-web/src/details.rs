@@ -60,6 +60,7 @@ pub fn task(known: Known<'_>, id: TaskId) -> Option<TaskDetails> {
         steps_done: progress.map_or(0, |progress| progress.done),
         has_failed: work.is_some_and(|work| work.state == AssignmentState::Failed),
         result: result.filter(|_| summary.is_some()),
+        decision: parse(summary.and_then(|work| work.decision.as_deref())),
         summary: parse(summary.and_then(|work| work.summary.as_deref())),
         approach: work.and_then(settled::approach),
         answered: work.map(settled::answers).unwrap_or_default(),

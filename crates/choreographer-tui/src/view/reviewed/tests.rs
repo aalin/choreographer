@@ -75,6 +75,28 @@ fn the_review_shows_what_is_recommended_now_and_why_the_work_came_back() {
 }
 
 #[test]
+fn the_decision_of_the_worker_is_above_the_summary() {
+    let mut app = reviewing();
+    assert!(!sized(&app, SIZE.0, SIZE.1).contains("Decision of the worker"));
+    for state in [AssignmentState::InReview, AssignmentState::Done] {
+        let mut assignment = app.assignments[0].clone();
+        assignment.state = state;
+        assignment.summary = Some("The report".into());
+        assignment.decision = Some("Use **SQLite**.".into());
+        event(&mut app, Event::AssignmentChanged { assignment });
+        let id = app.assignments[0].id;
+        if let Some(before) = app.reviews.get(&id) {
+            let reviewing = Reviewing::new(before.review.clone(), "The report", &[]);
+            app.reviews.insert(id, reviewing);
+        }
+        let shown = sized(&app, SIZE.0, SIZE.1);
+        let places = ["Decision of the worker", "Use SQLite.", "The report"];
+        let places = places.map(|text| shown.find(text));
+        assert!(places[0].is_some() && places.is_sorted(), "{shown}");
+    }
+}
+
+#[test]
 fn what_arrives_during_the_review_keeps_the_cursor_and_the_comment() {
     let mut app = reviewing();
     let id = app.assignments[0].id;

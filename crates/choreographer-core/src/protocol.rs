@@ -782,6 +782,9 @@ pub enum WorkerCall {
         /// A few sentences for the message of the commit. The settings decide whether it is used.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         commit_text: Option<String>,
+        /// What should be done because of the research, and the main reason.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        decision: Option<String>,
         /// The result of each task, if the worker has several.
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         tasks: Vec<Member>,

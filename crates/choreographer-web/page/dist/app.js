@@ -5636,6 +5636,7 @@ function TaskSheet({ frame: frame2, project: project2, place: place8, view, isCu
       key: "overview",
       name: "Overview",
       content: /* @__PURE__ */ a3($, { children: [
+        /* @__PURE__ */ a3(Text, { name: "Decision of the worker", blocks: details2.decision }),
         /* @__PURE__ */ a3(
           Text,
           {
@@ -11051,10 +11052,11 @@ function onHold(tasks2) {
   return tasks2 === 1 ? "Its task is put on hold until you release it in the TUI. " : "Its tasks are put on hold until you release them in the TUI. ";
 }
 var WEIGHTS = { note: "quiet", warning: "warning", problem: "bad" };
-function Summary({ about: { why: why2, summary: summary2, results: results2, told } }) {
+function Summary({ about: { why: why2, decision: decision2, summary: summary2, results: results2, told } }) {
   return /* @__PURE__ */ a3($, { children: [
     why2 && /* @__PURE__ */ a3("p", { class: `can-select ${why} ${COLORS[WEIGHTS[why2.weight]]}`, children: why2.text }),
-    /* @__PURE__ */ a3(Markdown, { blocks: summary2 }),
+    /* @__PURE__ */ a3(Text, { name: "Decision of the worker", blocks: decision2 }),
+    decision2.length > 0 ? /* @__PURE__ */ a3(Text, { name: "Summary", blocks: summary2 }) : /* @__PURE__ */ a3(Markdown, { blocks: summary2 }),
     results2.length > 0 && /* @__PURE__ */ a3("section", { class: part, children: [
       /* @__PURE__ */ a3("h2", { class: section, children: "Tasks" }),
       /* @__PURE__ */ a3("ul", { children: results2.map(({ task: task3, title: title10, icon: icon2, words, reason }) => /* @__PURE__ */ a3("li", { class: result2, children: [

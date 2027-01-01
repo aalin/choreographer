@@ -344,6 +344,19 @@ fn log_lines(entry: &LogEntry, width: usize) -> Vec<Line<'static>> {
     text.collect()
 }
 
+/// What the worker decided because of its research, for the place above the summary. Empty if there is
+/// nothing.
+pub fn decision_lines(app: &App, assignment: &Assignment, width: usize) -> Vec<Line<'static>> {
+    let Some(decision) = &assignment.decision else {
+        return Vec::new();
+    };
+    let mut lines = vec![style::section(cut("Decision of the worker", width))];
+    let text = app.markdown.format(decision, width.saturating_sub(2));
+    lines.extend(with_bar(text.to_vec(), theme::HEADING));
+    lines.push(Line::default());
+    lines
+}
+
 /// What the worker did, and below it what came of it. Work without instructions has its whole title
 /// here, if there is no room for it above.
 fn draw_output(
@@ -382,6 +395,7 @@ fn draw_output(
         result.extend(with_bar(lines.to_vec(), theme::HEADING));
         result.push(Line::default());
     }
+    result.extend(decision_lines(app, assignment, width));
     if let Some(summary) = &assignment.summary {
         let color = state::of_work(app.known(), assignment).color();
         let lines = app.markdown.format(summary, width.saturating_sub(2));

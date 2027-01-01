@@ -32,6 +32,7 @@ fn plan() -> Plan {
 fn work(id: i64, state: &str) -> Assignment {
     serde_json::from_value(json!({
         "id": id, "title": "Work", "state": state, "outcome": null, "summary": "It is there",
+        "decision": "Use it",
         "problem": null, "question": null, "usage": { "micro_usd": 0, "is_minimum": false },
         "runs": [], "group": [],
         "progress": { "steps": ["Read", "Write"], "done": 1, "notes": [] },
@@ -75,10 +76,12 @@ fn a_task_says_what_it_is_about_and_how_its_work_goes() {
     assert_eq!(ids(&working.needed_by), [3]);
     assert_eq!((working.steps.len(), working.steps_done), (2, 1));
     assert_eq!(working.specification, text("Do it"));
-    assert!(working.summary.is_empty(), "it is from before");
+    let is_empty = working.summary.is_empty() && working.decision.is_empty();
+    assert!(is_empty, "it is from before");
 
     let done = details(1, "running").unwrap();
     assert_eq!(done.summary, text("It is there"));
+    assert_eq!(done.decision, text("Use it"));
     assert!(done.steps.is_empty() && done.needed_by.is_empty());
     assert!(!done.is_running && !done.has_failed);
     let failed = details(2, "failed").unwrap();

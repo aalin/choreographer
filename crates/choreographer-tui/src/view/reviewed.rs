@@ -1,9 +1,9 @@
 //! What connected agents say about finished work, for its review: what they recommend now, and why
-//! they sent an earlier version back. It is above the summary and scrolls away with it, so that the
+//! they sent an earlier version back. Then what the worker decided. It is above the summary and scrolls away with it, so that the
 //! changes have their room.
 
 use super::choice::labelled;
-use super::{advice, who, with_bar, wrap_lines};
+use super::{advice, details, who, with_bar, wrap_lines};
 use crate::app::{App, View};
 use crate::review::Reviewing;
 use crate::theme;
@@ -47,6 +47,7 @@ pub fn lines(app: &App, reviewing: &Reviewing, width: usize) -> Vec<Line<'static
         lines.extend(earlier);
         lines.push(Line::default());
     }
+    lines.extend(details::decision_lines(app, work, width));
     lines
 }
 

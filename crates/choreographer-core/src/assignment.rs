@@ -2,7 +2,7 @@
 
 use crate::approach::{Approach, ApproachState};
 use crate::graph::{Author, TaskId, listed};
-use crate::progress::WorkProgress;
+use crate::progress::{WorkProgress, check};
 use crate::question::{Part, Pointer, QuestionId};
 use crate::recommended::{Recommendation, WorkAdvice};
 use crate::settled::{Answered, SettledBy, WorkDecision};
@@ -107,6 +107,10 @@ pub struct Assignment {
     pub outcome: Option<Outcome>,
     /// The worker's summary, or the reason for a failure.
     pub summary: Option<String>,
+    /// What the worker thinks should be done because of its research. It belongs to the summary, and
+    /// is no decision of the user.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub decision: Option<String>,
     /// Why finished work came back to the user.
     pub problem: Option<String>,
     pub question: Option<Question>,
@@ -583,6 +587,14 @@ pub struct Check {
     pub passed: bool,
     /// The last lines.
     pub output: String,
+}
+
+/// Characters of the decision that follows from research.
+pub const MAX_DECISION: usize = 1_000;
+
+/// Refuses a decision that is far too long. The worker reads the error.
+pub fn check_decision(text: &str) -> Result<(), String> {
+    check("decision", text, MAX_DECISION)
 }
 
 /// What a worker says it achieved.
