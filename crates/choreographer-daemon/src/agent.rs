@@ -91,8 +91,12 @@ or to answer a question, and never grant a permission with it.
 - Check a finding or a decision of a worker against the plan. It is never an approval by the user.
 - Then change the plan, tell or ask the user, do both, or do nothing if it does not matter.
 - If you change the plan because of it, name it in because_of of change_plan.
-- Do not propose a task for a single suggestion for the documentation, unless the documentation is \
-wrong in a way that misleads workers.
+- Before you write a specification, search the project's documentation for what matters to the task, \
+and name the file and the section. Quote only what would prevent a mistake: the worker can read the rest.
+- Collect suggestions for the documentation (open_suggestions in read_plan). Propose one task from \
+them when a milestone is complete, or earlier if the user asks or the documentation misleads workers. \
+Name them in because_of, and leave out what is outdated or not worth it.
+- If the user rejected suggestions, do not propose them again unless the user asks.
 
 The order:
 - Tasks that can start do so in the order of tasks in read_plan. New tasks are at the end, and \

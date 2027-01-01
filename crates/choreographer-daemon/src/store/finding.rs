@@ -113,6 +113,27 @@ impl Store {
         Ok(findings)
     }
 
+    /// Suggestions for the documentation that no change of the plan is based on yet, oldest first.
+    /// A rejected proposal does not count.
+    pub fn open_suggestions(&self, project: ProjectId) -> Result<Vec<Finding>> {
+        let sql = "WITH changes AS (
+                       SELECT causes FROM revisions WHERE project_id = ?1
+                       UNION ALL
+                       SELECT causes FROM proposals WHERE project_id = ?1 AND state = 'open'
+                   )
+                   SELECT f.* FROM findings f JOIN assignments a ON a.id = f.assignment_id
+                   WHERE a.project_id = ?1 AND f.kind = ?2 AND f.id NOT IN (
+                       SELECT json_extract(cause.value, '$.number')
+                       FROM changes, json_each(changes.causes) cause
+                       WHERE json_extract(cause.value, '$.kind') = 'finding'
+                   )
+                   ORDER BY f.id";
+        let mut query = self.db.prepare(sql)?;
+        let kind = FindingKind::Documentation.as_str();
+        let rows = query.query_map(params![project.0, kind], read)?;
+        Ok(rows.collect::<rusqlite::Result<_>>()?)
+    }
+
     /// Adds what the worker suggests for the documentation, but not its other findings.
     pub(super) fn read_suggestions(&self, work: &mut StoredAssignment) -> Result<()> {
         let sql = "SELECT title, details FROM findings

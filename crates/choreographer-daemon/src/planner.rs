@@ -44,6 +44,9 @@ const REMEMBERED_WITH_HANDOVER: usize = 6;
 /// How many characters of the report of finished work the planner is told.
 const REPORT: usize = 2_000;
 
+/// How many open suggestions for the documentation are listed with the plan.
+const SUGGESTIONS: usize = 20;
+
 /// How much an agent reads of what a worker did: the newest lines, and characters of each.
 const ACTIVITY_LINES: usize = 500;
 const ACTIVITY_LINE: usize = 2_000;
@@ -702,6 +705,55 @@ impl State {
         assignment.ok_or_else(|| Error(format!("nobody works on task {}", task.0)))
     }
 
+    /// Adds the open suggestions for the documentation to the plan, if there are any.
+    fn add_suggestions(&self, project: ProjectId, answer: &mut Value) -> Result<()> {
+        let open = self.store.open_suggestions(project)?;
+        if open.is_empty() {
+            return Ok(());
+        }
+        let shown = open.iter().take(SUGGESTIONS).map(|finding| {
+            let tasks = self.store.tasks_for(finding.assignment)?;
+            Ok(json!({ "finding": finding.id, "title": finding.title, "tasks": tasks }))
+        });
+        answer["open_suggestions"] = shown.collect::<Result<_>>()?;
+        if open.len() > SUGGESTIONS {
+            answer["more_open_suggestions"] = (open.len() - SUGGESTIONS).into();
+        }
+        Ok(())
+    }
+
+    /// What the planner is told if the end of work on these tasks completed milestones.
+    pub(crate) fn completed_milestones(
+        &self,
+        project: ProjectId,
+        tasks: &[TaskId],
+    ) -> Result<Option<String>> {
+        let (_, graph) = self.store.graph(project)?;
+        let progress = self.store.progress(project)?;
+        let is_complete = |milestone| {
+            let mut all = graph
+                .tasks
+                .iter()
+                .filter(|t| t.milestone == Some(milestone));
+            all.all(|task| progress.get(&task.id) == Some(&Progress::Satisfied))
+        };
+        let of_work = tasks.iter().filter_map(|id| graph.task(*id)?.milestone);
+        let of_work: BTreeSet<_> = of_work.collect();
+        let milestones = graph.milestones.iter();
+        let complete = milestones.filter(|m| of_work.contains(&m.id) && is_complete(m.id));
+        let complete: Vec<_> = complete
+            .map(|m| format!("Milestone {} ({}) is complete.", m.id.0, m.title))
+            .collect();
+        if complete.is_empty() {
+            return Ok(None);
+        }
+        let mut text = complete.join(" ");
+        if !self.store.open_suggestions(project)?.is_empty() {
+            text += " Propose one documentation task from the open_suggestions in read_plan.";
+        }
+        Ok(Some(text))
+    }
+
     /// Answers a call to one of the planning tools.
     pub(crate) fn plan_call(
         &mut self,
@@ -722,7 +774,9 @@ impl State {
             } if is_planner => {
                 let plan = self.plan(project)?;
                 let pauses = self.store.pauses(project)?;
-                Ok(compact(&plan, &pauses).to_string())
+                let mut answer = compact(&plan, &pauses);
+                self.add_suggestions(project, &mut answer)?;
+                Ok(answer.to_string())
             }
             PlanCall::ReadPlan {
                 revision: None,
@@ -730,7 +784,9 @@ impl State {
             } => {
                 let plan = self.plan(project)?;
                 let pauses = self.store.pauses(project)?;
-                Ok(readable_plan(&plan, &pauses, all).to_string())
+                let mut answer = readable_plan(&plan, &pauses, all);
+                self.add_suggestions(project, &mut answer)?;
+                Ok(answer.to_string())
             }
             PlanCall::ReadPlan {
                 revision: Some(revision),
@@ -1274,7 +1330,8 @@ mod tests {
     use super::*;
     use crate::server::tests::{connect, state};
     use choreographer_core::assignment::MAX_DECISION;
-    use choreographer_core::finding::FindingReport;
+    use choreographer_core::cause::BecauseOf;
+    use choreographer_core::finding::{FindingId, FindingReport};
     use choreographer_core::fresh::{FAILED, FreshStart, NOTHING_TO_DO, STARTED};
     use choreographer_core::protocol::{AgentCall, Reply, WorkerCall};
     use choreographer_core::question::{Answer, QuestionId};
@@ -1974,6 +2031,123 @@ mod tests {
         };
         let text = state.plan_call(project, Author::Planner, None, call);
         assert!(text.unwrap().contains(r#""on_hold":"""#));
+    }
+
+    impl Planner {
+        fn edit(&mut self, author: Author, because_of: Vec<BecauseOf>, edits: Value) {
+            let call = PlanCall::ChangePlan {
+                revision: self.state.store.graph(self.project).unwrap().0,
+                reason: "Test".into(),
+                because_of,
+                edits: serde_json::from_value(edits).unwrap(),
+            };
+            let done = self.state.plan_call(self.project, author, None, call);
+            done.unwrap();
+        }
+
+        /// Gives a task to a worker, ends the work and returns what the planner is told.
+        fn work_on(&mut self, task: i64, end: &RunEnd) -> String {
+            let specify = json!([{
+                "edit": "set_specification", "task": task, "specification": "x", "paths": ["a"],
+            }]);
+            self.edit(Author::User, Vec::new(), specify);
+            let store = &mut self.state.store;
+            let work = store.assign(self.project, TaskId(task), Default::default(), None);
+            let work = work.unwrap();
+            let run = store.start_run(work, RunKind::Work).unwrap();
+            let report = WorkerCall::SubmitWork {
+                outcome: Outcome::NoChange,
+                summary: "Done".into(),
+                commit_text: None,
+                decision: None,
+                tasks: Vec::new(),
+            };
+            let report = (*end == RunEnd::Submitted).then_some(&report);
+            store.end_run(run, end, report, None).unwrap();
+            self.state.work_ended(work, end).unwrap();
+            let store = &self.state.store;
+            store.chat(self.project, 1).unwrap().remove(0).text
+        }
+
+        fn open_suggestions(&mut self, author: Author) -> Option<Value> {
+            let call = PlanCall::ReadPlan {
+                revision: None,
+                all: false,
+            };
+            let plan = self.state.plan_call(self.project, author, None, call);
+            let plan: Value = serde_json::from_str(&plan.unwrap()).unwrap();
+            plan.get("open_suggestions").cloned()
+        }
+    }
+
+    #[test]
+    fn a_suggestion_is_open_until_a_change_of_the_plan_names_it() {
+        let temp = tempfile::tempdir().unwrap();
+        let mut planner = Planner::new(temp.path());
+        planner.say(Speaker::User, "Hello");
+        planner.turn(Some(1));
+        let work = planner.task();
+        planner.find(work, "A bug", false);
+        planner.turn(Some(1));
+        assert_eq!(planner.open_suggestions(Author::Planner), None);
+        let work = planner.task();
+        planner.find_kind(FindingKind::Documentation, work, "Name the port", false);
+        let open = Some(json!([{ "finding": 2, "title": "Name the port", "tasks": [2] }]));
+        assert_eq!(planner.open_suggestions(Author::Planner), open);
+        assert_eq!(planner.open_suggestions(Author::Mcp), open);
+
+        for is_accepted in [false, true] {
+            let add = json!([{ "edit": "add_task", "key": "a", "title": "Docs" }]);
+            let cause = BecauseOf::Finding(FindingId(2));
+            planner.edit(Author::Planner, vec![cause], add);
+            assert_eq!(planner.open_suggestions(Author::Planner), None);
+            let store = &mut planner.state.store;
+            let proposal = store.proposals(planner.project).unwrap().remove(0);
+            if is_accepted {
+                store.accept(proposal.id, proposal.revision).unwrap();
+                assert_eq!(planner.open_suggestions(Author::Planner), None);
+            } else {
+                store.reject(proposal.id, "No").unwrap();
+                assert_eq!(planner.open_suggestions(Author::Planner), open);
+            }
+        }
+    }
+
+    #[test]
+    fn the_last_finished_task_of_a_milestone_completes_it() {
+        let temp = tempfile::tempdir().unwrap();
+        let mut planner = Planner::new(temp.path());
+        planner.say(Speaker::User, "Hello");
+        planner.turn(Some(1));
+        let add = |key: &str, milestone: Value| json!({ "edit": "add_task", "key": key, "title": key, "milestone": milestone });
+        let edits = json!([
+            { "edit": "add_milestone", "key": "m", "title": "Login" },
+            add("a", json!("m")), add("b", json!("m")),
+        ]);
+        planner.edit(Author::User, Vec::new(), edits);
+
+        let told = planner.work_on(1, &RunEnd::Submitted);
+        assert!(!told.contains("Milestone"), "{told}");
+        let told = planner.work_on(2, &RunEnd::Cancelled);
+        assert!(!told.contains("Milestone"), "{told}");
+        let told = planner.work_on(2, &RunEnd::Submitted);
+        assert!(
+            told.ends_with("\n\nMilestone 1 (Login) is complete."),
+            "{told}"
+        );
+
+        // Work outside of the milestone does not complete it again.
+        let other = planner.task();
+        planner.turn(Some(1));
+        planner.find_kind(FindingKind::Documentation, other, "Name the port", false);
+        let told = planner.work_on(3, &RunEnd::Submitted);
+        assert!(!told.contains("Milestone"), "{told}");
+
+        planner.edit(Author::User, Vec::new(), json!([add("c", json!(1))]));
+        let told = planner.work_on(4, &RunEnd::Submitted);
+        let expected = "Milestone 1 (Login) is complete. Propose one documentation task from the \
+                        open_suggestions in read_plan.";
+        assert!(told.ends_with(expected), "{told}");
     }
 
     #[test]

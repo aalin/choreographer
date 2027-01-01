@@ -1382,6 +1382,9 @@ impl State {
                 listed(&undone)
             );
         }
+        if has_ended && let Some(more) = self.completed_milestones(assignment.project, &tasks)? {
+            text += &format!("\n\n{more}");
+        }
         self.tell_planner(assignment.project, &text)
     }
 
