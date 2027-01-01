@@ -264,6 +264,7 @@ fn group(shown: &Shown) -> Group {
         | Shown::FixesChecksAfterMerge
         | Shown::FixesCheck
         | Shown::AgentReviews
+        | Shown::ArchitectDecides
         | Shown::Merging
         | Shown::WorkPausing => Group::WorkedOn,
         Shown::NeedsAnswer | Shown::NeedsApproval | Shown::NeedsReview => Group::User,

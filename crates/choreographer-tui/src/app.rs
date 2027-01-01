@@ -13,6 +13,7 @@ pub mod finished;
 pub mod focus_mode;
 mod fresh;
 pub mod graph;
+pub mod handed_over;
 pub mod help;
 pub mod ideas;
 pub mod images;
@@ -47,6 +48,7 @@ use self::finding::{Find, opens_find};
 use self::finished::Finished;
 use self::focus_mode::FocusMode;
 use self::graph::GraphView;
+use self::handed_over::Handed;
 use self::help::Help;
 use self::ideas::Ideas;
 use self::linked::Linked;
@@ -235,6 +237,8 @@ pub enum Confirm {
     /// Stop the architect in the conversation about this idea, or else in the one with the planner.
     /// The number is the time of the question, because a later one can follow.
     StopArchitect(Option<IdeaId>, i64),
+    /// Take this back from the architect, which ends everything that it has in the same conversation.
+    TakeBack(Handed),
     /// Open a link whose text does not say where it leads.
     Open(Address),
     /// Close an idea without tasks.
@@ -1212,6 +1216,7 @@ impl App {
             }
             Confirm::StartFresh => self.start_fresh(),
             Confirm::StopArchitect(idea, since) => self.stop_architect(idea, since),
+            Confirm::TakeBack(what) => self.take_back(what),
             Confirm::Open(address) => vec![Action::Open(address)],
             Confirm::CloseIdea(idea) => self.send(|path| Command::CloseIdea { path, idea }),
             Confirm::DismissInIdea(idea, question) => {
@@ -1231,6 +1236,9 @@ impl App {
 
     /// Handles the keys that act on what the middle pane shows.
     fn decide(&mut self, key: KeyCode) -> Option<Vec<Action>> {
+        if key == handed_over::KEY {
+            return self.hand_over();
+        }
         if let Some(proposal) = self.shown_proposal() {
             let (id, revision, fits) = (proposal.id, proposal.revision, proposal.result.is_ok());
             match key {

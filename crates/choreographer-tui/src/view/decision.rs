@@ -3,9 +3,10 @@
 //! nothing in this pane have a box in the middle of the screen.
 
 use super::style::{self, CURRENT, Look};
-use super::{cut, key, ready, wrap};
+use super::{cut, handed_over, key, ready, wrap};
 use crate::app::choosing::{Asked, Kept};
 use crate::app::decision::{After, Decided};
+use crate::app::handed_over::Handed;
 use crate::app::ideas::Idea;
 use crate::app::{App, Confirm, Decision, Kind, View, title_of};
 use crate::form::Purpose;
@@ -13,7 +14,7 @@ use crate::mouse::Target;
 use crate::theme::{self, Color};
 use choreographer_core::assignment::{AssignmentId, AssignmentState, Fit};
 use choreographer_core::fresh::{NOTHING_TO_DO, PlannerSession};
-use choreographer_core::graph::{Edit, ProposalId};
+use choreographer_core::graph::{Edit, HandedOverState, ProposalId};
 use choreographer_core::needs;
 use choreographer_core::question::Part;
 use ratatui::Frame;
@@ -70,6 +71,9 @@ pub struct Place {
     background: Color,
     /// What the user has to do, and the same in a few words for a low pane.
     task: [String; 2],
+    /// Says that the architect decides. Its time grows, so it is not a part of what the place is
+    /// about.
+    status: Option<(String, Style)>,
     /// What the user must not miss, such as a question, or why an answer is not possible.
     notes: Vec<(String, Color)>,
     answers: Vec<Answer>,
@@ -86,9 +90,11 @@ impl Place {
             background: match color {
                 theme::FAILED => theme::FAILED_ROW,
                 theme::DONE => theme::DONE_ROW,
+                theme::ARCHITECT => theme::ARCHITECT_MESSAGE,
                 _ => theme::NEEDS_YOU_ROW,
             },
             task: Default::default(),
+            status: None,
             notes: Vec::new(),
             answers: Vec::new(),
             is_question: false,
@@ -196,6 +202,7 @@ fn target(confirm: &Confirm) -> Option<Target> {
         | Confirm::Quit
         | Confirm::StartFresh
         | Confirm::StopArchitect(..)
+        | Confirm::TakeBack(_)
         | Confirm::Open(_)
         | Confirm::CloseIdea(_)
         | Confirm::DismissInIdea(..)
@@ -297,6 +304,13 @@ fn question(app: &App, confirm: &Confirm) -> Place {
                 "No, wait for it",
             )
         }
+        Confirm::TakeBack(_) => drops(
+            "Take this back? The architect also has something else to decide or to answer here, \
+             and that stops, too."
+                .into(),
+            "Yes, stop all of it",
+            "No, wait for it",
+        ),
         Confirm::Open(address) => (
             format!("Open this address?\n{}", address.as_str()),
             theme::NEEDS_YOU,
@@ -530,16 +544,65 @@ fn waiting(app: &App, decision: &Decision) -> Place {
         }
         _ => {}
     }
+    if app.view() != View::Graph || matches!(decision.target, Target::Proposal(_)) {
+        about_architect(app, decision, &mut place);
+    }
     if app.is_put_aside(decision.target) && app.view() != View::Graph {
         let text = "This work is paused. The worker goes on only after you resume it with H.";
         place.notes.push((text.into(), theme::WARNING));
     }
     if !app.can_decide() {
         let text = "There is no connection to the daemon, so you cannot decide now.";
+        place.status = None;
         place.notes = vec![(text.into(), theme::WARNING)];
         place.answers.clear();
     }
     place
+}
+
+/// What the architect does with it, what came of that, and the button for it.
+fn about_architect(app: &App, decision: &Decision, place: &mut Place) {
+    let what = match (decision.target, decision.kind) {
+        (Target::Proposal(id), _) => Handed::Proposal(id),
+        (Target::Question(id), _) => Handed::Question(Asked::Planner(id)),
+        (Target::Decide(id), Kind::Question) => {
+            let mut works = app.assignments.iter();
+            let question = works.find(|work| work.id == id);
+            let Some(question) = question.and_then(|work| work.question.as_ref()) else {
+                return;
+            };
+            Handed::Question(Asked::Worker(id, question.id))
+        }
+        _ => return,
+    };
+    let state = app.handed_over(what);
+    place.status = handed_over::status(app, state);
+    match state {
+        Some(HandedOverState::Deciding { .. }) => {
+            let colors = Place::new(theme::ARCHITECT);
+            (place.color, place.title_color) = (colors.color, colors.title_color);
+            place.background = colors.background;
+            place.task(
+                "You can wait for it, take it back, or decide yourself.",
+                "You can still decide yourself.",
+            );
+            for answer in &mut place.answers {
+                if answer.look == Look::Likely {
+                    answer.look = Look::Plain;
+                }
+            }
+        }
+        Some(HandedOverState::LeftToUser { advice }) => {
+            let advice: Vec<_> = advice.split_whitespace().collect();
+            let text = format!("{}: {}", handed_over::ADVICE, advice.join(" "));
+            place.notes.push((text, theme::TEXT));
+        }
+        Some(HandedOverState::Failed { why }) => place.notes.push((why.clone(), theme::WARNING)),
+        None => {}
+    }
+    if let Some(text) = app.architect_button(what) {
+        place.answers.push(answer("J", text, Look::Plain));
+    }
 }
 
 /// The name of work at the start of a sentence.
@@ -718,7 +781,7 @@ pub struct Arranged {
     title: Vec<String>,
     /// Not all of the title fits.
     pub is_cut: bool,
-    text: Vec<(String, Color, bool)>,
+    text: Vec<(String, Style, bool)>,
     /// The rows with their buttons: what a click does, and the button.
     buttons: Vec<Vec<(Option<Target>, Vec<Span<'static>>)>>,
     /// Large buttons have an edge above and below.
@@ -763,7 +826,11 @@ pub fn arrange(place: &Place, width: u16, most: u16, room: u16) -> Arranged {
     let mut small = rows(0);
     let title = place.title.as_ref();
     let title = title.map_or_else(Vec::new, |title| wrap(title, width));
-    let is_tight = small.len() + title.len().min(1) + place.notes.len() > usize::from(room);
+    let notes = place.notes.iter();
+    let notes = notes.map(|(note, color)| (note, Style::new().fg(*color)));
+    let status = place.status.iter().map(|(text, style)| (text, *style));
+    let notes: Vec<_> = status.chain(notes).collect();
+    let is_tight = small.len() + title.len().min(1) + notes.len() > usize::from(room);
     if is_tight && small.len() > 1 {
         let share = (width + 1) / place.answers.len();
         let buttons = place.answers.iter().map(|one| {
@@ -774,22 +841,24 @@ pub fn arrange(place: &Place, width: u16, most: u16, room: u16) -> Arranged {
     }
     let mut left = most.saturating_sub(small.len() + title.len().min(1));
     let mut text = Vec::new();
-    for (index, (note, color)) in place.notes.iter().enumerate() {
+    for (index, (note, style)) in notes.iter().enumerate() {
         let mut lines = wrap(note, width);
         // A question is never cut, and every other note has a line, also if there is no room.
-        let later = place.notes.len() - index - 1;
+        let later = notes.len() - index - 1;
         let room = left.saturating_sub(later).max(1);
         if !place.is_question {
             shorten(&mut lines, room, width);
         }
         left = left.saturating_sub(lines.len());
-        text.extend(lines.into_iter().map(|line| (line, *color, true)));
+        text.extend(lines.into_iter().map(|line| (line, *style, true)));
     }
     let tasks = place.task.iter().map(|task| wrap(task, width));
     let task = tasks.into_iter().find(|lines| lines.len() <= left);
     let task = task.unwrap_or_default();
     left -= task.len();
-    let task = task.into_iter().map(|line| (line, theme::TEXT, false));
+    let task = task
+        .into_iter()
+        .map(|line| (line, Style::new().fg(theme::TEXT), false));
     // What to do comes first, except after a decision, which is said first.
     if place.color == theme::DONE {
         text.extend(task);
@@ -807,7 +876,12 @@ pub fn arrange(place: &Place, width: u16, most: u16, room: u16) -> Arranged {
         color: place.color,
         background: place.background,
         is_cut: shown.len() < title.len(),
-        about: format!("{:?} {:?}", place.title, place.notes),
+        about: format!(
+            "{:?} {:?} {}",
+            place.title,
+            place.notes,
+            place.status.is_some()
+        ),
         title: shown,
         text,
         buttons: if is_large { large } else { small },
@@ -838,9 +912,9 @@ pub fn draw(frame: &mut Frame<'_>, app: &App, place: &Arranged, area: Rect) {
         frame.render_widget(Line::styled(format!(" {title}"), style), row);
     }
     let bar = || "\u{258c}".fg(place.color);
-    for (text, color, is_bold) in &place.text {
+    for (text, style, is_bold) in &place.text {
         let Some(row) = rows.next() else { return };
-        let mut text = text.clone().fg(*color);
+        let mut text = Span::styled(text.clone(), *style);
         if *is_bold {
             text = text.bold();
         }

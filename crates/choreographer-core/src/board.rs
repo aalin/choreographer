@@ -95,6 +95,7 @@ impl Column {
             | State::WaitsForReviewer
             | State::ReviewLimitReached(_)
             | State::AsksPlanner
+            | State::ArchitectDecides
             | State::WaitsForMerge
             | State::Merging => Self::Working,
             State::NeedsAnswer | State::NeedsApproval | State::NeedsReview | State::Failed => {
@@ -334,6 +335,7 @@ mod tests {
             (State::AgentReviews, Some(Working)),
             (State::WaitsForReviewer, Some(Working)),
             (State::AsksPlanner, Some(Working)),
+            (State::ArchitectDecides, Some(Working)),
             (State::WaitsForMerge, Some(Working)),
             (State::Merging, Some(Working)),
             (State::NeedsAnswer, Some(NeedsYou)),

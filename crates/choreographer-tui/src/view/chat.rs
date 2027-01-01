@@ -973,9 +973,10 @@ fn outcome_color(outcome: &Outcome) -> Color {
 }
 
 /// What is shown of an event. The work itself shows the whole report, unless the user looks for
-/// something in this one.
+/// something in this one. What the architect decided, and why, is nowhere else.
 fn shown_event(app: &App, message: &ChatMessage) -> String {
-    if place(app).is_some_and(|place| place.id == message.id) {
+    let is_sought = place(app).is_some_and(|place| place.id == message.id);
+    if is_sought || message.text.starts_with("The architect ") {
         let text = message.text.replace("\r\n", "\n").replace('\t', "    ");
         return text.replace(|c| c != '\n' && is_unsafe(c), "");
     }

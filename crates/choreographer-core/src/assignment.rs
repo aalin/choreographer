@@ -523,6 +523,11 @@ impl Question {
             handed_over: None,
         }
     }
+
+    /// Since when the architect has it, if the user left it to the architect and it still decides.
+    pub fn with_architect_since(&self) -> Option<i64> {
+        self.handed_over.as_ref()?.deciding_since()
+    }
 }
 
 /// Who should answer a question. The user can always do it.
@@ -904,6 +909,13 @@ pub fn changes(comment: &str, by: Option<&SettledBy>) -> String {
 pub fn is_with_planner(assignment: &Assignment) -> bool {
     let question = assignment.question.as_ref();
     question.is_some_and(|question| question.waits_for == Respondent::Planner)
+}
+
+/// Whether the user left the question of this work to the architect, which still decides. The user
+/// can answer it, too.
+pub fn is_with_architect(assignment: &Assignment) -> bool {
+    let question = assignment.question.as_ref();
+    question.is_some_and(|question| question.with_architect_since().is_some())
 }
 
 /// Whether an agent or a merge works on this now.

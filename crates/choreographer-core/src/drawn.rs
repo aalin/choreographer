@@ -82,6 +82,7 @@ impl Look {
             | State::FixesCheck
             | State::AgentReviews
             | State::AsksPlanner
+            | State::ArchitectDecides
             | State::Merging => Self::Working,
             State::NeedsAnswer | State::NeedsApproval | State::NeedsReview => Self::NeedsYou,
             State::Blocked(_)

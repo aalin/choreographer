@@ -1,8 +1,9 @@
 //! Why agents do not work: nothing runs, or some workers are free. All rules about this are here.
 
 use crate::app::{App, Kind, is_running, is_with_planner};
-use choreographer_core::assignment::{Assignment, AssignmentState};
+use choreographer_core::assignment::{Assignment, AssignmentState, is_with_architect};
 use choreographer_core::graph::{Progress, Readiness, TaskId};
+use choreographer_core::idea::IdeaSummary;
 use choreographer_core::project::{Project, ProjectState};
 use choreographer_core::protocol::TaskState;
 use choreographer_core::queue::Queue;
@@ -147,7 +148,7 @@ fn waits_for_user(app: &App, task: TaskId) -> bool {
     use AssignmentState::{Failed, InReview, NeedsInput};
     app.work_on(task).is_some_and(|work| match work.state {
         _ if work.pause.is_some() => false,
-        NeedsInput => !is_with_planner(work),
+        NeedsInput => !is_with_planner(work) && !is_with_architect(work),
         state => matches!(state, InReview | Failed),
     })
 }
@@ -178,7 +179,10 @@ pub fn nothing_runs(app: &App) -> String {
     let text = why_nothing_runs(app);
     // The list NOW does not have the agents of ideas.
     let mut ideas = app.ideas.summaries();
-    match ideas.any(|idea| idea.is_working || idea.architect_since.is_some()) {
+    let works = |idea: &IdeaSummary| {
+        idea.is_working || idea.architect_since.is_some() || idea.questions_with_architect > 0
+    };
+    match ideas.any(works) {
         true => text.replacen("Nothing runs", "No task runs", 1),
         false => text,
     }

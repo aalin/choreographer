@@ -2,13 +2,15 @@
 //! about who asks.
 
 use super::style::{self, CURRENT, Look};
-use super::{UNSENT, advice, cut, draw_rows, draw_scrollbar, wrap};
+use super::{UNSENT, advice, cut, draw_rows, draw_scrollbar, handed_over, wrap};
+use crate::app::handed_over::KEY;
 use crate::app::scrollbars::Scrolled;
 use crate::choice::{Choice, Spot, Writing};
 use crate::markdown::Markdown;
 use crate::mouse::{Area, Hits, Target};
 use crate::selection::{Region, Selecting, decoration};
 use crate::theme;
+use choreographer_core::graph::HandedOverState;
 use choreographer_core::topic::{Adviser, Item, Mark, Topic};
 use ratatui::Frame;
 use ratatui::crossterm::event::KeyCode;
@@ -44,6 +46,12 @@ pub struct Setting<'a> {
     pub writing: Option<Writing>,
     /// The answers approve something with them.
     pub approves: bool,
+    /// What came of it, if the user left the question to the architect.
+    pub handed_over: Option<&'a HandedOverState>,
+    /// Says that the architect decides.
+    pub status: Option<(String, Style)>,
+    /// The text of the button that leaves the question to the architect, or takes it back.
+    pub architect: Option<&'static str>,
 }
 
 /// A button with its key.
@@ -182,6 +190,9 @@ pub fn arrange(setting: &Setting<'_>, choice: &Choice, width: u16) -> Arranged {
             notes.push(cut(&format!("Your comment: {comment}"), width).into());
         }
     }
+    if let Some((text, style)) = &setting.status {
+        notes.push(Line::styled(cut(text, width), *style));
+    }
     if let Some(over) = setting.over {
         let lines = wrap(over, width).into_iter();
         notes.extend(lines.map(|line| Line::from(line.fg(theme::FAILED).bold())));
@@ -247,6 +258,8 @@ fn question(setting: &Setting<'_>, topic: &Topic, width: usize) -> Vec<Line<'sta
     for one in &topic.advice {
         lines.extend(advice::lines(setting.markdown, one, width));
     }
+    let outcome = handed_over::outcome(setting.markdown, setting.handed_over, width);
+    lines.extend(outcome);
     lines
 }
 
@@ -547,6 +560,9 @@ fn buttons(setting: &Setting<'_>, choice: &Choice, width: usize) -> Vec<Button> 
         }
         if choice.position() != Some(0) {
             add(KeyCode::Left, "\u{2190}", "Back", Look::Plain);
+        }
+        if let Some(text) = setting.architect {
+            add(KEY, "J", text, Look::Plain);
         }
         add(KeyCode::Esc, "esc", "Leave", Look::Plain);
     }

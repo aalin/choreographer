@@ -78,7 +78,7 @@ pub fn pairs() -> Vec<(Color, Color)> {
     add(&[USER_MESSAGE], &[TEXT, USER]);
     add(&[PLANNER_MESSAGE], &[TEXT, PLANNER, WARNING]);
     add(&[AGENT_MESSAGE], &[TEXT, AGENT]);
-    add(&[ARCHITECT_MESSAGE], &[TEXT, ARCHITECT]);
+    add(&[ARCHITECT_MESSAGE], &[TEXT, ARCHITECT, WARNING]);
     add(&[ADDED_LINE], &[TEXT, SECONDARY, ADDED]);
     add(&[REMOVED_LINE], &[TEXT, SECONDARY, REMOVED]);
     let code = [
@@ -94,9 +94,7 @@ pub fn pairs() -> Vec<(Color, Color)> {
     add(&[RAISED, CURSOR, CURSOR_WORD, SELECTED], &code);
     add(&[RAISED, SELECTED], &[HEADING, LINK, CODE, DONE, KEY]);
     // Who recommends an option.
-    add(&[RAISED, SELECTED], &[PLANNER, WORKING, AGENT]);
-    // The state of an idea in the list.
-    add(&[SELECTED], &[ARCHITECT]);
+    add(&[RAISED, SELECTED], &[PLANNER, WORKING, AGENT, ARCHITECT]);
     add(&[ADDED_LINE, REMOVED_LINE], &code);
     add(&[ADDED_WORD, REMOVED_WORD], &code);
     add(&[BUTTON, TAB], &[TEXT, KEY]);

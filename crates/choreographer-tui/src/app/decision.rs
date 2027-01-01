@@ -122,7 +122,7 @@ impl App {
         let Some(after) = self.after.take() else {
             return false;
         };
-        let decides = matches!(key, KeyCode::Char('a' | 'x' | 'r' | 'c'));
+        let decides = matches!(key, KeyCode::Char('a' | 'x' | 'r' | 'c' | 'J'));
         decides
             && self
                 .deciding()

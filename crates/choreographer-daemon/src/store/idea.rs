@@ -23,6 +23,10 @@ use serde_json::Value;
 const SUMMARIES: &str = "SELECT *, (SELECT count(*) FROM idea_messages q
         WHERE q.idea_id = ideas.id AND q.asks IS NOT NULL
             AND NOT EXISTS (SELECT 1 FROM idea_messages WHERE closes = q.id)) AS open_questions,
+        (SELECT count(*) FROM handed_over h JOIN idea_messages q ON q.id = h.idea_question
+        WHERE q.idea_id = ideas.id AND h.state = 'open'
+            AND NOT EXISTS (SELECT 1 FROM idea_messages WHERE closes = q.id))
+            AS questions_with_architect,
         (SELECT min(q.created_at) FROM idea_messages q
         WHERE q.idea_id = ideas.id AND q.asks IS NOT NULL
             AND NOT EXISTS (SELECT 1 FROM idea_messages WHERE closes = q.id)) AS asked_since,
@@ -672,6 +676,7 @@ fn read_summary(row: &Row<'_>) -> rusqlite::Result<IdeaSummary> {
         created_at: row.get("created_at")?,
         changed_at: row.get("changed_at")?,
         open_questions: row.get::<_, i64>("open_questions")? as usize,
+        questions_with_architect: row.get::<_, i64>("questions_with_architect")? as usize,
         has_draft: row.get("has_draft")?,
         is_working: row.get("is_working")?,
         problem: row.get("problem")?,
@@ -771,6 +776,32 @@ mod tests {
         dismiss(&mut store, second);
         store.set_idea_draft(project, id, &[]).unwrap();
         assert_eq!(times(&store), (None, None));
+    }
+
+    #[test]
+    fn an_idea_counts_the_open_questions_that_the_architect_has() {
+        let (_temp, mut store, project) = setup();
+        let id = store.start_idea(project, "x", &[]).unwrap();
+        let other = store.start_idea(project, "y", &[]).unwrap();
+        let which = [Part::new("Which one?", &["left", "right"])];
+        let mut ask = || QuestionId(store.ask_in_idea(project, id, &which).unwrap().id);
+        let questions = [ask(), ask()];
+        store.ask_in_idea(project, other, &which).unwrap();
+        let counts = |store: &Store| {
+            let ideas = store.ideas(project).unwrap().into_iter();
+            let counts = ideas.map(|idea| (idea.open_questions, idea.questions_with_architect));
+            counts.collect::<Vec<_>>()
+        };
+        for question in questions {
+            let asked = AskedId::Idea(question);
+            store.hand_over_question(project, asked, Some(id)).unwrap();
+        }
+        assert_eq!(counts(&store), [(2, 2), (1, 0)]);
+        let handed = store.open_hand_overs(project).unwrap();
+        store.leave_to_user(handed[0].id, "Ask").unwrap();
+        assert_eq!(counts(&store), [(2, 1), (1, 0)]);
+        store.dismiss_in_idea(project, id, questions[1]).unwrap();
+        assert_eq!(counts(&store), [(1, 0), (1, 0)]);
     }
 
     #[test]

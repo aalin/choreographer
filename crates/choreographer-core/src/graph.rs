@@ -345,6 +345,16 @@ pub enum HandedOverState {
     Failed { why: String },
 }
 
+impl HandedOverState {
+    /// Since when the architect has it, if it still decides.
+    pub fn deciding_since(&self) -> Option<i64> {
+        match self {
+            Self::Deciding { since } => Some(*since),
+            Self::LeftToUser { .. } | Self::Failed { .. } => None,
+        }
+    }
+}
+
 /// What is known about the work on a task.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]

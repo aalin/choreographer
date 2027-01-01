@@ -1,6 +1,8 @@
 //! What the states of tasks and of other work are called. Everything that shows a state uses this.
 
-use crate::assignment::{self, Assignment, AssignmentState, Fit, Misfit, Pause, is_with_planner};
+use crate::assignment::{
+    self, Assignment, AssignmentState, Fit, Misfit, Pause, is_with_architect, is_with_planner,
+};
 use crate::graph::{Author, Progress, Readiness, Task, TaskId, on_hold};
 use crate::known::Known;
 use crate::project::{Project, ProjectState};
@@ -47,6 +49,8 @@ pub enum State {
     ReviewLimitReached(String),
     AgentReviews,
     AsksPlanner,
+    /// The user left its question to the architect.
+    ArchitectDecides,
     NeedsAnswer,
     NeedsApproval,
     NeedsReview,
@@ -79,6 +83,7 @@ impl State {
             | Self::FixesCheck
             | Self::AgentReviews
             | Self::AsksPlanner
+            | Self::ArchitectDecides
             | Self::Merging => "\u{25cf}",
             Self::OnHold(_) | Self::WorkPaused(_) | Self::WorkPausing => "\u{25a0}",
             Self::Blocked(_)
@@ -139,6 +144,7 @@ impl State {
             Self::WaitsForReviewer => "waits for a free reviewer",
             Self::AgentReviews => "an agent reviews it",
             Self::AsksPlanner => "asks the planner",
+            Self::ArchitectDecides => "the architect decides",
             Self::NeedsAnswer => "needs your answer",
             Self::NeedsApproval => "shows you its approach",
             Self::NeedsReview => "needs your review",
@@ -272,6 +278,7 @@ pub fn of_work(known: Known<'_>, work: &Assignment) -> State {
         },
         AssignmentState::NeedsInput if is_with_planner(work) => State::AsksPlanner,
         AssignmentState::NeedsInput if work.waiting_approach().is_some() => State::NeedsApproval,
+        AssignmentState::NeedsInput if is_with_architect(work) => State::ArchitectDecides,
         AssignmentState::NeedsInput => State::NeedsAnswer,
         AssignmentState::Reviewing if is_running(work, RunKind::Review) => State::AgentReviews,
         AssignmentState::Reviewing => match limit.filter(|_| !is_paused(known)) {
@@ -317,6 +324,7 @@ fn is_running(work: &Assignment, kind: RunKind) -> bool {
 mod tests {
     use super::*;
     use crate::assignment::{AssignmentId, Question, Respondent};
+    use crate::graph::HandedOverState;
     use crate::known::tests::{Kept, assignment, planned, project};
     use crate::question::{Part, QuestionId};
     use crate::usage::RunUsage;
@@ -348,6 +356,9 @@ mod tests {
             Approved, Cancelled, Done, Failed, InReview, Queued, Reviewing, Running,
         };
         let work = |state| assignment(11, state);
+        let mut with_architect = asking(Respondent::User);
+        with_architect.question.as_mut().unwrap().handed_over =
+            Some(HandedOverState::Deciding { since: 5 });
         let adapting = |misfit| {
             let mut work = work(Running);
             *work.fit = Fit::Misfit(misfit);
@@ -372,6 +383,7 @@ mod tests {
             (work(Reviewing), "\u{25cb} waits for a free reviewer"),
             (asking(Respondent::Planner), "\u{25cf} asks the planner"),
             (asking(Respondent::User), "? needs your answer"),
+            (with_architect, "\u{25cf} the architect decides"),
             (work(InReview), "\u{25c6} needs your review"),
             (
                 running(work(Approved), RunKind::Merge),

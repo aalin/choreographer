@@ -24,7 +24,9 @@ pub fn since(work: &Assignment) -> Option<i64> {
         return pause.since;
     }
     match (work.state, &work.question) {
-        (AssignmentState::NeedsInput, Some(question)) => question.since,
+        (AssignmentState::NeedsInput, Some(question)) => {
+            question.with_architect_since().or(question.since)
+        }
         (AssignmentState::Reviewing, _) => since_run(work, RunKind::Review),
         (AssignmentState::Approved, _) => since_run(work, RunKind::Merge),
         // A check of work that waits for the user does not change what is shown.
@@ -188,7 +190,7 @@ pub fn without(mut work: Assignment) -> Assignment {
 mod tests {
     use super::*;
     use crate::assignment::{Pause, Question, Respondent};
-    use crate::graph::Author;
+    use crate::graph::{Author, HandedOverState};
     use crate::known::tests::assignment;
     use crate::question::{Part, QuestionId};
 
@@ -272,6 +274,19 @@ mod tests {
             let bare = serde_json::to_string(&without(work)).unwrap();
             assert!(!bare.contains("since") && !bare.contains("_at"), "{bare}");
         }
+    }
+
+    #[test]
+    fn a_question_is_with_the_architect_since_the_user_left_it_there() {
+        let mut work = work(AssignmentState::NeedsInput, &[]);
+        let mut question = Question::new(QuestionId(1), vec![Part::new("Which?", &[])]);
+        question.since = Some(130);
+        question.handed_over = Some(HandedOverState::Deciding { since: 160 });
+        work.question = Some(question);
+        assert_eq!(since(&work), Some(160));
+        let why = "It is over".into();
+        work.question.as_mut().unwrap().handed_over = Some(HandedOverState::Failed { why });
+        assert_eq!(since(&work), Some(130));
     }
 
     #[test]

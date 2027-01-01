@@ -201,6 +201,10 @@ fn states() -> Vec<(State, &'static str)> {
             State::AsksPlanner,
             "the planner looks at a question first, but you can answer too",
         ),
+        (
+            State::ArchitectDecides,
+            "you left a question to the architect. J takes it back, and you can answer, too",
+        ),
         (State::AgentReviews, "another agent reads the changes"),
         (
             State::Merging,
@@ -454,6 +458,11 @@ const KEYS: [(&str, &[(&str, &str)]); 14] = [
                 "a, tab, X",
                 "answer its open question with the same list as for the planner, go to the next \
                  question, or dismiss one without an answer",
+            ),
+            (
+                "J",
+                "let the architect decide the open question, or take it back. It works as for a \
+                 proposal",
             ),
             (
                 "d",
@@ -763,6 +772,12 @@ const KEYS: [(&str, &[(&str, &str)]); 14] = [
         "Proposal to change the plan",
         &[
             ("a, x", "accept or reject it"),
+            (
+                "J",
+                "let the architect decide, if there is one. It works at once, and also for a question. \
+                 J again takes it back. If the architect leaves it to you, its advice is above the \
+                 answers",
+            ),
             ("esc", "put it aside. o shows it again"),
         ],
     ),

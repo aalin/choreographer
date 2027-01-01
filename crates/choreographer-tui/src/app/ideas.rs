@@ -6,7 +6,7 @@ use super::conversation::Conversation;
 use super::draft::{self, Drafted};
 use super::help::Help;
 use super::images::Place;
-use super::{Action, App, Confirm, architect};
+use super::{Action, App, Confirm, architect, handed_over};
 use crate::form::{Form, Purpose};
 use crate::links::Links;
 use choreographer_client::images::Draft;
@@ -99,6 +99,15 @@ impl Idea {
         chosen.or(self.questions().first()).map(|one| one.id)
     }
 
+    /// The current question, or another one if the architect decides that.
+    fn question_for_user(&self) -> Option<QuestionId> {
+        let current = self.current_question();
+        let waits = |one: &&Question| one.with_architect_since().is_none();
+        let mut waiting = self.questions().iter().filter(waits);
+        let same = waiting.clone().find(|one| Some(one.id) == current);
+        same.or(waiting.next()).map(|one| one.id).or(current)
+    }
+
     /// Whether there is something to show beside the conversation.
     fn has_settled(&self) -> bool {
         !self.questions().is_empty()
@@ -116,7 +125,7 @@ impl Idea {
         let summary = &self.summary;
         // As long as the architect is asked, its answer follows by itself.
         let has_answer = self.is_new && summary.architect_since.is_none();
-        let needs_user = has_answer || summary.problem.is_some() || summary.open_questions > 0;
+        let needs_user = has_answer || summary.problem.is_some() || summary.needs_answer();
         self.is_open() && (needs_user || summary.draft_waits())
     }
 }
@@ -477,7 +486,7 @@ impl App {
         self.ideas.hides_talk = false;
     }
 
-    /// Shows an idea with the list to answer this question, or else the current one.
+    /// Shows an idea with the list to answer this question, or else one that waits for the user.
     pub(super) fn ask_about_idea(&mut self, id: IdeaId, question: Option<QuestionId>) {
         if !self.ideas.is_open {
             self.open_ideas();
@@ -489,7 +498,7 @@ impl App {
         if idea.reading != Reading::Done {
             // Its questions are not known, or are those from before the connection was lost.
             self.ideas.asks_for = Some((id, Wanted::Question));
-        } else if let Some(question) = question.or(idea.current_question()) {
+        } else if let Some(question) = question.or(idea.question_for_user()) {
             self.answer(Asked::Idea(id, question));
         }
     }
@@ -658,8 +667,9 @@ impl App {
                         .ideas
                         .chosen()
                         .is_some_and(|idea| idea.is_open() && idea.summary.open_questions > 0);
-                    if waits || self.idea_question().is_some() {
-                        self.ask_about_idea(id, None);
+                    let question = self.idea_question().map(|(_, question)| question);
+                    if waits || question.is_some() {
+                        self.ask_about_idea(id, question);
                     } else {
                         self.notice = Some("This idea has no open question".into());
                     }
@@ -670,6 +680,7 @@ impl App {
                     self.confirming = Some(Confirm::DismissInIdea(idea, question));
                 }
             }
+            handed_over::KEY => return Some(self.hand_over().unwrap_or_default()),
             draft::ACCEPT => self.ask_to_plan(),
             architect::STOP => self.ask_to_stop_architect(),
             KeyCode::Char('d') => {

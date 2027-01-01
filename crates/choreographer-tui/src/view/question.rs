@@ -1,9 +1,10 @@
 //! A question: at the end of the output of the worker that asks, for itself if the planner asks, and as the list in which the user answers.
 
 use super::choice::{Setting, arrange, draw, has_box_below, option_lines, recommendation};
-use super::{advice, decision, draw_form, form_height, style, with_bar, wrap_lines};
+use super::{advice, decision, draw_form, form_height, handed_over, style, with_bar, wrap_lines};
 use crate::app::App;
 use crate::app::choosing::{Asked, Kept, topics};
+use crate::app::handed_over::Handed;
 use crate::form::{Form, Purpose};
 use crate::theme;
 use choreographer_core::assignment::{Question, Respondent};
@@ -23,7 +24,11 @@ pub fn question_lines(
     width: usize,
 ) -> Vec<Line<'static>> {
     let mut lines = text_lines(app, asked, question, width.saturating_sub(2));
+    let state = question.handed_over.as_ref();
+    let outcome = handed_over::outcome(&app.markdown, state, width.saturating_sub(2));
+    lines.extend(outcome);
     let color = match question.waits_for {
+        Respondent::User if question.with_architect_since().is_some() => theme::ARCHITECT,
         Respondent::User => theme::NEEDS_YOU,
         Respondent::Planner => {
             let text = "The planner looks at this first, but you can answer too.";
@@ -65,6 +70,8 @@ pub fn text_lines(
 }
 
 fn setting<'a>(app: &'a App, kept: &Kept) -> Setting<'a> {
+    let what = Handed::Question(kept.asked);
+    let state = app.handed_over(what);
     Setting {
         markdown: &app.markdown,
         hits: &app.hits,
@@ -77,6 +84,9 @@ fn setting<'a>(app: &'a App, kept: &Kept) -> Setting<'a> {
             _ => None,
         }),
         approves: matches!(kept.asked, Asked::Approach(..)),
+        handed_over: state,
+        status: handed_over::status(app, state),
+        architect: app.architect_button(what),
     }
 }
 

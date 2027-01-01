@@ -17,6 +17,7 @@ mod files;
 pub mod find;
 mod glide;
 mod graph;
+mod handed_over;
 mod help;
 mod ideas;
 mod idle;

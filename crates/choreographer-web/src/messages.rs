@@ -917,7 +917,8 @@ impl From<&State> for Icon {
             | State::ResolvesConflicts
             | State::FixesChecksAfterMerge
             | State::FixesCheck
-            | State::AsksPlanner => Self::Working,
+            | State::AsksPlanner
+            | State::ArchitectDecides => Self::Working,
             State::AgentReviews => Self::AgentReviews,
             State::NeedsAnswer => Self::Answer,
             State::NeedsApproval => Self::Approach,

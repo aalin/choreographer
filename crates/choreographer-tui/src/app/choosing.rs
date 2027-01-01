@@ -1,7 +1,7 @@
 //! Answering the question of a worker, of the planner or of the agent of an idea with the list of [`crate::choice`].
 
 use super::decision::Decided;
-use super::{Action, App, View, page, scroll};
+use super::{Action, App, View, handed_over, page, scroll};
 use crate::choice::{Choice, Outcome, Spot, Writing};
 use crate::form::Purpose;
 use crate::mouse::{Area, Target};
@@ -109,6 +109,15 @@ impl App {
 
     /// The question, if the user can answer it now.
     fn waiting_question(&self, asked: Asked) -> Option<Cow<'_, Question>> {
+        if let Asked::Approach(work, version) = asked {
+            let approach = self.waiting_approach(work, version)?;
+            return Some(Cow::Owned(approach.question()));
+        }
+        self.asked_question(asked).map(Cow::Borrowed)
+    }
+
+    /// The same without those of approaches.
+    pub(super) fn asked_question(&self, asked: Asked) -> Option<&Question> {
         let (question, id) = match asked {
             Asked::Worker(work, id) => {
                 let mut works = self.assignments.iter();
@@ -118,12 +127,9 @@ impl App {
             }
             Asked::Planner(id) => (self.chat.questions.iter().find(|one| one.id == id)?, id),
             Asked::Idea(idea, id) => (self.ideas.question(idea, id)?, id),
-            Asked::Approach(work, version) => {
-                let approach = self.waiting_approach(work, version)?;
-                return Some(Cow::Owned(approach.question()));
-            }
+            Asked::Approach(..) => return None,
         };
-        (question.id == id).then_some(Cow::Borrowed(question))
+        (question.id == id).then_some(question)
     }
 
     pub(super) fn answer_worker(&mut self, assignment: AssignmentId) {
@@ -223,6 +229,7 @@ impl App {
                 self.leave_choice();
                 None
             }
+            handed_over::KEY => Some(self.hand_over().unwrap_or_default()),
             // The button for it stays visible beside the list.
             KeyCode::Char('i') if self.ideas.is_open() => {
                 self.leave_choice();

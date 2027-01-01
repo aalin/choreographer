@@ -236,9 +236,19 @@ fn decide(app: &App, keys: &mut Keys) {
             ("a", Kind::Review) => "approve and merge the work, after a question",
             ("r", Kind::Review) => "request changes, with all your comments",
             ("x", Kind::Review) => "reject the work. You can say why",
+            ("J", _) => match app.architect_hint() {
+                Some(text) => text,
+                None => continue,
+            },
             _ => continue,
         };
         keys.add(key, text);
+    }
+}
+
+fn hand_over(app: &App, keys: &mut Keys) {
+    if let Some(text) = app.architect_hint() {
+        keys.add("J", text);
     }
 }
 
@@ -395,6 +405,7 @@ fn answers(app: &App, kept: &Kept, keys: &mut Keys) {
     );
     let has_topic = choice.position().is_some();
     keys.add_if(has_topic, "c", "add a comment to your answer");
+    hand_over(app, keys);
     let hits = app.hits.borrow();
     let bars = [Scrolled::Question, Scrolled::Options, Scrolled::Settled];
     let scrolls = hits.scrollbars.has_details() || bars.iter().any(|bar| hits.scrollbars.has(*bar));
@@ -453,6 +464,7 @@ fn in_ideas(app: &App, keys: &mut Keys) {
     }
     let asks = idea.is_some_and(|idea| is_open && idea.summary.open_questions > 0);
     keys.add_if(asks, "a", "answer the open question");
+    hand_over(app, keys);
     let can_be_planned = idea.is_some_and(|idea| is_open && idea.can_be_planned());
     keys.add_if(
         can_be_planned,

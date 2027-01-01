@@ -44,6 +44,9 @@ pub struct IdeaSummary {
     pub changed_at: i64,
     /// How many groups of questions wait for the user.
     pub open_questions: usize,
+    /// How many of them the user left to the architect, which still decides.
+    #[serde(default)]
+    pub questions_with_architect: usize,
     /// Its draft is not in the plan yet.
     #[serde(default)]
     pub has_draft: bool,
@@ -76,6 +79,11 @@ impl IdeaSummary {
 
     pub fn is_open(&self) -> bool {
         self.state == IdeaState::Open
+    }
+
+    /// Whether a question needs the user now. The architect does not have to have all of them.
+    pub fn needs_answer(&self) -> bool {
+        self.open_questions > self.questions_with_architect
     }
 
     /// Whether the agent has finished a draft, and the user has to decide about it. The draft

@@ -196,11 +196,13 @@ fn now(app: &App, width: usize, lines: usize, note: usize) -> Labelled {
             });
         }
         let asked = app.project.as_ref().and_then(|one| one.architect_since);
-        if asked.is_some() {
+        if asked.is_some() || app.architect_decides() {
             let thinks = app.architect_thinks();
-            let text = match thinks {
-                true => "\u{25cf} Architect: thinks",
-                false => "\u{25cb} Architect: has not answered yet",
+            let text = match (thinks, asked.is_some()) {
+                (true, true) => "\u{25cf} Architect: thinks",
+                (true, false) => "\u{25cf} Architect: decides",
+                (false, true) => "\u{25cb} Architect: has not answered yet",
+                (false, false) => "\u{25cb} Architect: has not decided yet",
             };
             items.push(Item {
                 text: text.into(),

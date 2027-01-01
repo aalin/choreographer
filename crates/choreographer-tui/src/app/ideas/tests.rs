@@ -21,6 +21,7 @@ pub fn summary(id: i64, title: &str) -> IdeaSummary {
         created_at: 0,
         changed_at: 0,
         open_questions: 0,
+        questions_with_architect: 0,
         has_draft: false,
         is_working: false,
         problem: None,

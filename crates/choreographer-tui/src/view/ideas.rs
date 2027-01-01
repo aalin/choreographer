@@ -5,11 +5,12 @@
 
 use super::{
     Hint, SELECTED, UNSENT, advice, chat, cut, draft, draw_background, draw_keys, draw_message,
-    draw_scrollbar, draw_text, find::age, form_height, message_form, paused, question, style, who,
-    with_lead,
+    draw_scrollbar, draw_text, find::age, form_height, handed_over, message_form, paused, question,
+    style, who, with_lead,
 };
 use crate::app::App;
 use crate::app::choosing::{Asked, Kept};
+use crate::app::handed_over::Handed;
 use crate::app::ideas::{Idea, Reading};
 use crate::app::scrollbars::Scrolled;
 use crate::form::Purpose;
@@ -39,6 +40,8 @@ const THREE: u16 = 110;
 const SETTLED: Range<u16> = 36..60;
 /// In a narrower column, the options of a question cannot be read well.
 const READABLE: u16 = 40;
+/// The most lines for what the architect says about a question.
+const ADVICE: usize = 4;
 
 pub fn draw_ideas(frame: &mut Frame<'_>, app: &App, area: Rect) {
     app.ideas.is_narrow.set(area.width < WIDE);
@@ -173,10 +176,18 @@ fn settled(app: &App, idea: &Idea, width: u16, is_titled: bool) -> Settled {
         let rows = start..all.lines.len();
         all.targets.extend(rows.map(|row| (row, 0..width, target)));
         if is_current {
-            let mut line = Line::from(decoration(" ".repeat(indent.into())));
-            let mut x = indent;
-            for (key, name, text) in [('a', "a", "Answer"), ('X', "X", "Dismiss")] {
+            let asked = Asked::Idea(idea.summary.id, question.id);
+            let architect = app.architect_button(Handed::Question(asked));
+            let architect = architect.map(|text| ('J', "J", text));
+            let buttons = [('a', "a", "Answer"), ('X', "X", "Dismiss")];
+            let empty = || Line::from(decoration(" ".repeat(indent.into())));
+            let (mut line, mut x) = (empty(), indent);
+            for (key, name, text) in buttons.into_iter().chain(architect) {
                 let button = style::action(name, text);
+                if x > indent && x + style::width(&button) > width {
+                    all.lines.push(std::mem::replace(&mut line, empty()));
+                    x = indent;
+                }
                 let end = x + style::width(&button);
                 let target = Target::Key(KeyCode::Char(key).into());
                 all.targets.push((all.lines.len(), x..end, target));
@@ -216,6 +227,21 @@ fn question_lines(app: &App, idea: &Idea, question: &Question, width: usize) -> 
         }
     }
     lines.extend(advice::in_short(question, width));
+    let state = question.handed_over.as_ref();
+    if let Some((text, style)) = handed_over::status(app, state) {
+        lines.push(Line::styled(cut(&text, width), style));
+    }
+    // The list to answer the question has all of it.
+    let mut outcome = handed_over::outcome(&app.markdown, state, width);
+    if outcome.len() > ADVICE {
+        outcome.truncate(ADVICE);
+        outcome.push(
+            "\u{2026} Answer shows all of it"
+                .fg(theme::SECONDARY)
+                .into(),
+        );
+    }
+    lines.extend(outcome);
     let asked = Asked::Idea(idea.summary.id, question.id);
     let mut drafts = app.drafts.iter();
     let has_text = drafts.any(
@@ -439,8 +465,11 @@ fn state(app: &App, idea: &Idea) -> (String, Color) {
     if summary.problem.is_some() {
         return ("\u{2717} failed".into(), theme::FAILED);
     }
-    if summary.open_questions > 0 {
+    if summary.needs_answer() {
         return ("? asks you".into(), theme::NEEDS_YOU);
+    }
+    if summary.questions_with_architect > 0 {
+        return ("\u{25cf} architect decides".into(), theme::ARCHITECT);
     }
     if idea.is_new {
         return ("\u{25cf} new answer".into(), theme::ACCENT);
