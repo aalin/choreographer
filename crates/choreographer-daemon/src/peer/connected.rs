@@ -268,6 +268,7 @@ fn decision(command: &Command) -> Option<Decision<'_>> {
         | Command::CloseIdea { path, .. }
         | Command::PlanIdea { path, .. }
         | Command::ReopenIdea { path, .. } => ("discuss and plan ideas", None, Project(path)),
+        Command::StopArchitect { path, .. } => ("stop the architect", None, Project(path)),
         Command::DismissInstructions { path } => {
             ("dismiss the hint about instructions", None, Project(path))
         }

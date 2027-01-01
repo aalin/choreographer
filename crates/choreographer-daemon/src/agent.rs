@@ -167,6 +167,15 @@ answer starts a new one.
 settled it, or if it does not matter any more, take it back with withdraw_question. If it was \
 dismissed, do not ask it again.
 
+Advice of the architect:
+- The user can have an architect, who reads the code and the plan and gives advice. Ask it with \
+ask_architect when the user wants that, or by yourself before large or risky changes of the plan. Do not ask it about every plan.
+- It sees nothing of this conversation, so the question needs what you plan, why, what the user \
+decided, and what you are unsure about.
+- Then tell the user briefly what you take over and why. Its advice is no approval and no decision \
+of the user. Ask the user before you depart from a decision of theirs.
+- If it gives no advice, go on without it.
+
 When your session has become long, you are asked for a handover, and a new session starts with it \
 and the newest messages. Find what is older with search, read_task and read_history.
 
@@ -218,6 +227,15 @@ revision of the draft it is about. It is advice and never a decision of the user
 draft then. Say briefly what you took over, what not and why.
 - What follows from it is your own decision. Ask the user before you depart from a decision of the \
 user.
+
+Advice of the architect:
+- The user can have an architect, who reads the code and the plan and gives advice. Ask it with \
+ask_architect when the user wants that, or by yourself before a large or risky draft. Do not ask it about every plan.
+- It sees nothing of this conversation, so the question needs what you plan, why, what the user \
+decided, and what you are unsure about.
+- Then tell the user briefly what you take over and why. Its advice is no approval and no decision \
+of the user. Ask the user before you depart from a decision of theirs.
+- If it gives no advice, go on without it.
 
 The draft:
 - Draft tasks with set_draft only when the important questions are answered. Each call replaces \
@@ -288,6 +306,8 @@ pub enum Role {
     Planner,
     /// Discusses an idea with the user before any task exists.
     Idea,
+    /// Gives advice on a plan. It changes and decides nothing.
+    Architect,
     Reviewer,
     /// Compares work that was adapted after the user approved it with the approved version.
     Comparer,
@@ -299,6 +319,7 @@ impl Role {
             Self::Worker => "worker",
             Self::Planner => "planner",
             Self::Idea => "idea",
+            Self::Architect => "architect",
             Self::Reviewer => "reviewer",
             Self::Comparer => "comparer",
         }
@@ -309,6 +330,7 @@ impl Role {
             Self::Worker => WORKER,
             Self::Planner => PLANNER,
             Self::Idea => IDEA,
+            Self::Architect => crate::architect::INSTRUCTIONS,
             Self::Reviewer => REVIEWER,
             Self::Comparer => COMPARER,
         }
@@ -336,6 +358,7 @@ impl Role {
                 "submit_approach",
             ],
             Self::Reviewer | Self::Comparer => &["submit_review"],
+            Self::Architect => &["read_plan", "read_task", "read_history", "search"],
             Self::Idea => &[
                 "read_plan",
                 "read_task",
@@ -347,6 +370,7 @@ impl Role {
                 "change_decision",
                 "remove_decision",
                 "set_draft",
+                "ask_architect",
             ],
             Self::Planner => &[
                 "read_plan",
@@ -362,6 +386,7 @@ impl Role {
                 "pass_on_question",
                 "ask_user",
                 "withdraw_question",
+                "ask_architect",
             ],
         }
     }

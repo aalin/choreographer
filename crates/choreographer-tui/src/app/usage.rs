@@ -70,7 +70,7 @@ impl App {
         match self.spent.details.as_ref()? {
             Of::Planner => Some(ContextOf::Planner),
             Of::Tasks(tasks) => Some(ContextOf::Tasks(tasks.clone())),
-            Of::Other | Of::Several | Of::Milestone(_) => None,
+            Of::Architect | Of::Other | Of::Several | Of::Milestone(_) => None,
         }
     }
 

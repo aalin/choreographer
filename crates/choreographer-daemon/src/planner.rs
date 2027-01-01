@@ -8,7 +8,8 @@ use crate::history;
 use crate::images::{self, Attached};
 use crate::server::{Server, State};
 use crate::store::{
-    By, Change, Decision, Finding, Owner, StoredAssignment, StoredProject, Wanted, list_questions,
+    By, Change, Decision, Finding, Owner, StoredAssignment, StoredProject, Talk, Wanted,
+    list_questions,
 };
 use crate::supervise::{Active, Context, mark, now};
 use crate::worktree::{OutputLimit, Slot};
@@ -302,6 +303,7 @@ impl State {
                 list_questions(&open)
             ));
         }
+        parts.extend(self.about_architect(Talk::Planner(id))?);
         // Not in the instructions, because a change there makes the cache of the session useless.
         let offered = self.global.config.offered_models();
         if !offered.is_empty() && (session.is_none() || !wanted.is_empty()) {
@@ -762,11 +764,11 @@ impl State {
         run: Option<crate::store::RunId>,
         call: PlanCall,
     ) -> Result<String> {
-        // The agents of ideas also read as the planner, but get the whole answers.
-        let is_of_idea = |(owner, active): (&Owner, &Active)| {
-            matches!(owner, Owner::Idea(_)) && Some(active.run) == run
+        // The agents of ideas and the architect also read as the planner, but get the whole answers.
+        let is_other = |(owner, active): (&Owner, &Active)| {
+            matches!(owner, Owner::Idea(_) | Owner::Architect(_)) && Some(active.run) == run
         };
-        let is_planner = author == Author::Planner && !self.runs.iter().any(is_of_idea);
+        let is_planner = author == Author::Planner && !self.runs.iter().any(is_other);
         match call {
             PlanCall::ReadPlan {
                 revision: None,
@@ -1062,6 +1064,10 @@ pub(crate) fn earlier(
             let text = whole(paths, project, message, shown);
             let who = match (message.speaker, message.closes) {
                 (Speaker::Mcp, Some(_)) => "connected agent (not the user)".into(),
+                (Speaker::Architect, _) => "architect (only advice, not the user)".into(),
+                (Speaker::Planner, _) if message.for_architect => {
+                    "planner, to the architect".into()
+                }
                 (speaker, _) => match message.adviser() {
                     Some(by) => format!("{by}{}, only advice", about_draft(message)),
                     None => speaker.as_str().into(),
@@ -1116,6 +1122,10 @@ pub(crate) fn news(
             ),
             None => "An agent that the user connected writes".into(),
         },
+        (Speaker::Architect, _) => "The architect answers your question. This is only advice: it is not \
+             from the user, and approves and decides nothing. Say in this conversation what you take \
+             over and why. Ask the user before you depart from a decision of the user"
+            .into(),
         (Speaker::Event | Speaker::Planner, _) => "Event".into(),
     };
     format!("{from}:\n\n{}", whole(paths, project, message, shown))

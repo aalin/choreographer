@@ -23,7 +23,9 @@ use serde_json::Value;
 const SUMMARIES: &str = "SELECT *, (SELECT count(*) FROM idea_messages q
         WHERE q.idea_id = ideas.id AND q.asks IS NOT NULL
             AND NOT EXISTS (SELECT 1 FROM idea_messages WHERE closes = q.id)) AS open_questions,
-        EXISTS (SELECT 1 FROM runs WHERE idea_id = ideas.id AND ended_at IS NULL) AS is_working,
+        EXISTS (SELECT 1 FROM runs WHERE idea_id = ideas.id AND NOT is_architect
+            AND ended_at IS NULL) AS is_working,
+        (SELECT asked_at FROM architects WHERE idea_id = ideas.id) AS architect_since,
         draft != '[]' AS has_draft
     FROM ideas";
 
@@ -40,6 +42,7 @@ pub(super) struct New<'a> {
     /// The connected agent that writes by itself.
     pub(super) agent: Option<&'a str>,
     pub(super) revision: Option<i64>,
+    pub(super) for_architect: bool,
 }
 
 impl<'a> New<'a> {
@@ -54,6 +57,7 @@ impl<'a> New<'a> {
             is_unfinished: false,
             agent: None,
             revision: None,
+            for_architect: false,
         }
     }
 }
@@ -100,6 +104,12 @@ impl Store {
             .query_row(&sql, [project.0, id.0], read_summary)
             .optional()?;
         found.ok_or_else(|| Error(format!("there is no idea {} in this project", id.0)))
+    }
+
+    pub fn project_of_idea(&self, id: IdeaId) -> Result<ProjectId> {
+        let sql = "SELECT project_id FROM ideas WHERE id = ?1";
+        let read = |row: &Row<'_>| row.get(0).map(ProjectId);
+        Ok(self.db.query_row(sql, [id.0], read)?)
     }
 
     /// Everything about an idea, and whether its draft still fits the newest graph.
@@ -562,8 +572,8 @@ pub(super) fn add(db: &Connection, id: IdeaId, message: &New<'_>) -> Result<Chat
     let images = serde_json::to_string(message.images).expect("images are valid JSON");
     let sql = "INSERT INTO idea_messages
                    (idea_id, speaker, text, delivered, asks, closes, images, unfinished, created_at,
-                       agent, revision)
-               VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11) RETURNING *";
+                       agent, revision, for_architect)
+               VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12) RETURNING *";
     let values = params![
         id.0,
         message.speaker.as_str(),
@@ -575,7 +585,8 @@ pub(super) fn add(db: &Connection, id: IdeaId, message: &New<'_>) -> Result<Chat
         message.is_unfinished,
         now(),
         message.agent,
-        message.revision
+        message.revision,
+        message.for_architect
     ];
     if message.speaker == Speaker::User {
         let sql = "UPDATE ideas SET problem = NULL, crashes = 0 WHERE id = ?1";
@@ -593,7 +604,7 @@ fn read_message(row: &Row<'_>) -> rusqlite::Result<ChatMessage> {
     })
 }
 
-fn touch(db: &Connection, id: IdeaId) -> Result<()> {
+pub(super) fn touch(db: &Connection, id: IdeaId) -> Result<()> {
     let sql = "UPDATE ideas SET changed_at = ?2 WHERE id = ?1";
     db.execute(sql, params![id.0, now()])?;
     Ok(())
@@ -623,6 +634,7 @@ fn read_summary(row: &Row<'_>) -> rusqlite::Result<IdeaSummary> {
         has_draft: row.get("has_draft")?,
         is_working: row.get("is_working")?,
         problem: row.get("problem")?,
+        architect_since: row.get("architect_since")?,
     })
 }
 

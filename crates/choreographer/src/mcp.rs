@@ -28,6 +28,8 @@ pub enum Role {
     Planner,
     /// Discusses an idea with the user, and drafts tasks for it. It only reads the plan.
     Idea,
+    /// Gives advice on a plan. It only reads.
+    Architect,
     Reviewer,
     /// Compares adapted work with what the user approved.
     Comparer,
@@ -218,6 +220,13 @@ fn read_call(params: &Value, role: Role, agent: &str) -> Result<Call, String> {
         let parts = question::read(&call)?;
         return Ok(Call::Agent(AgentCall::Idea(IdeaCall::AskUser { parts })));
     }
+    if matches!(role, Role::Planner | Role::Idea) && params["name"] == "ask_architect" {
+        let question = call["question"]
+            .as_str()
+            .ok_or("`question` must be a text")?;
+        let question = question.to_owned();
+        return Ok(Call::Agent(AgentCall::AskArchitect { question }));
+    }
     call["tool"] = params["name"].clone();
     let call = match role {
         Role::Worker if params["name"] == "report_progress" => {
@@ -230,7 +239,8 @@ fn read_call(params: &Value, role: Role, agent: &str) -> Result<Call, String> {
         Role::Idea if is_of_idea(params["name"].as_str().unwrap_or_default()) => {
             from_value(call).map(|call| Call::Agent(AgentCall::Idea(call)))
         }
-        Role::Planner | Role::Idea => {
+        Role::Architect if !reads_plan(&params["name"]) => return Err("unknown tool".into()),
+        Role::Planner | Role::Idea | Role::Architect => {
             from_value(call).map(|call| Call::Agent(AgentCall::Plan(call)))
         }
         Role::Reviewer | Role::Comparer if params["name"] == "submit_review" => {
@@ -268,6 +278,29 @@ fn read_call(params: &Value, role: Role, agent: &str) -> Result<Call, String> {
         }
     };
     call.map_err(|error| error.to_string())
+}
+
+/// Whether a tool for the plan changes nothing in it.
+fn reads_plan(tool: &Value) -> bool {
+    tool != "change_plan"
+        && planning_tools()
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|one| one["name"] == *tool)
+}
+
+/// For the planner and the agents of ideas.
+fn architect_tool() -> Value {
+    json!({
+        "name": "ask_architect",
+        "description": "Ask the architect for advice on a plan, when the user wants it or before large or risky work. It reads the code, the documentation and the plan, and in an idea also the decisions and the draft, but not this conversation. It changes nothing. The call returns at once, and the answer starts a new turn. Only one question at a time, and at most 3 in a row until the user writes. The user reads the question and the answer.",
+        "inputSchema": {
+            "type": "object",
+            "properties": { "question": { "type": "string", "description": "What you want to know, and what the architect needs for it: the plan, its reasons, what the user decided, and where you are unsure. Markdown is formatted." } },
+            "required": ["question"]
+        }
+    })
 }
 
 /// Whether a tool works in the idea of the agent, and not on the plan.
@@ -397,6 +430,7 @@ fn tools(role: Role) -> Value {
             ]);
             list.extend(more.as_array().into_iter().flatten().cloned());
             list.extend(asking_tools().as_array().into_iter().flatten().cloned());
+            list.push(architect_tool());
             tools
         }
         Role::Idea => {
@@ -406,6 +440,13 @@ fn tools(role: Role) -> Value {
             for more in [asking_tools(), idea_tools()] {
                 list.extend(more.as_array().into_iter().flatten().cloned());
             }
+            list.push(architect_tool());
+            tools
+        }
+        Role::Architect => {
+            let mut tools = planning_tools();
+            let list = tools.as_array_mut().expect("the tools are a list");
+            list.retain(|tool| reads_plan(&tool["name"]));
             tools
         }
         Role::Reviewer => json!([{
@@ -1386,6 +1427,7 @@ mod tests {
         // The daemon allows tools by their names.
         for (role, allowed) in [
             (Role::Idea, agent::Role::Idea),
+            (Role::Architect, agent::Role::Architect),
             (Role::Planner, agent::Role::Planner),
         ] {
             let listed: BTreeSet<_> = names(role).into_iter().collect();

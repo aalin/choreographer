@@ -54,12 +54,12 @@ A new kind of change to the plan is an `Edit` in the core's `graph.rs`, which al
 
 ### Daemon (`crates/choreographer-daemon/src`)
 
-- **What agents are told:** `WORKER`, `PLANNER`, `REVIEWER` and `COMPARER` in `agent.rs`. Messages of single runs: `prompt` and `review_prompt` in `runs.rs`, `prepare_turn` in `planner.rs`.
+- **What agents are told:** `WORKER`, `PLANNER`, `REVIEWER`, `COMPARER` in `agent.rs`, `INSTRUCTIONS` in `architect.rs`. Messages of single runs: `prompt` and `review_prompt` in `runs.rs`, `prepare_turn` in `planner.rs`.
 - **Starting agents and reading output:** `agent/claude.rs` and `agent/codex.rs`, shared: `agent.rs`, repositories' settings: `agent/left_out.rs`. `supervise.rs` watches and stops a run. `process.rs` finds and ends its processes, and `peer.rs`, `peer/` refuse commands of agents.
 - **Runs:** `runs.rs` works, checks, reviews and merges. `start_next` and `start_merge` in `server.rs` start them. The core's `assignment.rs` decides what follows (`after_run`, `after_review`, `after_merge`), and its `scheduler.rs` what starts next. `reuse.rs` picks earlier sessions. `since.rs`: what is new since a review.
 - **Groups of tasks** (one worker, one assignment): `Group` and `Graph::together` in the core's `graph.rs`. `assign`, `set_results` and `reopen_undone` in `store/plan.rs`.
 - **Messages to workers:** `steer.rs`. **Connected decisions:** `deciding.rs`, `reviewing.rs`. **Fresh planner session:** `fresh.rs`.
-- **Ideas:** `idea.rs` in core and daemon, `store/idea.rs`, `store/drafts.rs`. **Who decided:** `settled.rs`, `store/settled.rs`, `asked.rs`. **Advice:** `recommended.rs`.
+- **Ideas:** `idea.rs` in core and daemon, `store/idea.rs`, `store/drafts.rs`. **Who decided:** `settled.rs`, `store/settled.rs`, `asked.rs`. **Advice:** `recommended.rs`, and `architect.rs`, `store/architect.rs` (`ask_architect`).
 - **Git:** `worktree.rs` (worktrees, diffs, merging), `commits.rs` (messages), `promote.rs` (integration branch to main), `files.rs` (reads its files; types: core).
 - **Database:** `store.rs` and `store/`. Schema changes: a new entry at the end of `MIGRATIONS`.
 - **Settings:** `GlobalConfig` and `ProjectConfig` in `config.rs`. What the TUI needs of them goes through `ClientSettings` in `protocol.rs`. All: README. Permissions of connected agents: `require_permission` in `permissions.rs`.
@@ -85,11 +85,11 @@ Write few, focused tests, and run only yours, once. `bin/check` runs when you ha
 `-q` and `tail` keep the output short. Always add `-p choreographer`, so Cargo reuses builds:
 
 ```sh
-# one unit test, by a part of its name
+# one unit test, by part of its name
 timeout 600 cargo test -q -p choreographer -p choreographer-tui --lib exactly_what_looks_like 2>&1 | tail -n 40
-# one integration test: starts a real daemon with a scripted agent, so only if you need it
+# one integration test: starts a real daemon, so only if needed
 timeout 600 cargo test -q -p choreographer --test daemon files_are_only_accessible 2>&1 | tail -n 40
-# the lints of one crate, and the format
+# lints of one crate, and format
 timeout 600 cargo clippy -q -p choreographer -p choreographer-tui --all-targets -- -D warnings 2>&1 | tail -n 40
 cargo fmt --all
 ```

@@ -231,6 +231,7 @@ fn message(id: i64, text: &str) -> ChatMessage {
         revision: None,
         images: Vec::new(),
         is_unfinished: false,
+        for_architect: false,
     }
 }
 

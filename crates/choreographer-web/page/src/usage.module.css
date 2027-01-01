@@ -104,6 +104,10 @@
   background: var(--kind-planning);
 }
 
+.architect {
+  background: var(--kind-architect);
+}
+
 .review {
   background: var(--kind-review);
 }
@@ -117,6 +121,7 @@
 .cost,
 .work,
 .planning,
+.architect,
 .review,
 .other {
   forced-color-adjust: none;

@@ -5,6 +5,7 @@
 
 use crate::adapted;
 use crate::agent::{AgentEvent, Reader, Role};
+use crate::architect;
 use crate::config::{GlobalConfig, LastValid, ProjectConfig, ProjectConfigs, Provider};
 use crate::conflicts::Choice;
 use crate::decisions;
@@ -21,7 +22,7 @@ use crate::repository;
 use crate::reuse;
 use crate::runs::Job;
 use crate::so_far::Look;
-use crate::store::{By, Owner, RunId, Store, StoredAssignment, StoredProject, numbered};
+use crate::store::{By, Owner, RunId, Store, StoredAssignment, StoredProject, Talk, numbered};
 use crate::supervise::{Active, Changes, Context, OUTPUT, Stop, mark};
 use crate::turns::Turns;
 use crate::worktree::{self, OutputLimit, Slot};
@@ -186,6 +187,7 @@ fn recover(store: &mut Store, paths: &Paths) -> Result<()> {
             Owner::Idea(idea) => {
                 store.end_idea_run(run, idea, &RunEnd::Crashed, None, None)?;
             }
+            Owner::Architect(talk) => architect::recover(store, run, talk)?,
         }
         warn!(run = run.0, ?owner, "recovered an interrupted run");
     }
@@ -656,6 +658,10 @@ impl State {
             Command::StartFresh { path } => {
                 self.ask_fresh_start(&path)?;
                 Ok(Reply::Done)
+            }
+            Command::StopArchitect { path, idea } => {
+                let project = self.locate(&path)?.id;
+                self.stop_architect(project, idea)
             }
             Command::TryNow { path } => {
                 let project = self.locate(&path)?.id;
@@ -1148,6 +1154,10 @@ impl State {
             clients,
             runs,
             planning,
+            architect_since: self
+                .store
+                .waits_for_architect(Talk::Planner(project.id))?
+                .map(|waiting| waiting.since),
             planner_model: self.store.planner_model(project.id)?,
             planner_session: self.planner_session(project.id)?,
             usage: self.store.project_usage(project.id)?,
@@ -1893,15 +1903,25 @@ impl State {
                 active.verdict.get_or_insert(verdict);
                 Ok(Reply::Done)
             }
-            (Owner::Planner(_), AgentCall::Plan(_)) if active.handover.is_some() => Err(Error(
+            (Owner::Planner(_), AgentCall::Plan(_) | AgentCall::AskArchitect { .. })
+                if active.handover.is_some() =>
+            {
+                Err(Error(
                 "this turn is only for the handover. Call no tools, and write it as your message"
                     .into(),
-            )),
+            ))
+            }
             (Owner::Planner(project), AgentCall::Plan(call)) => {
                 let text = self.plan_call(project, Author::Planner, Some(run), call)?;
                 Ok(Reply::Text { text })
             }
-            (Owner::Idea(_), AgentCall::Plan(call)) if idea::may_call(&call) => {
+            (Owner::Planner(_) | Owner::Idea(_), AgentCall::AskArchitect { question }) => {
+                let text = self.ask_architect(owner, &question)?;
+                Ok(Reply::Text { text })
+            }
+            (Owner::Idea(_) | Owner::Architect(_), AgentCall::Plan(call))
+                if idea::may_call(&call) =>
+            {
                 let project = active.project;
                 let text = self.plan_call(project, Author::Planner, Some(run), call)?;
                 Ok(Reply::Text { text })

@@ -2874,7 +2874,8 @@ impl App {
             }
             Event::PlanChanged { plan } => self.set_plan(plan),
             Event::Chat { message } => {
-                if message.speaker == Speaker::Planner && !self.chat.knows(message.id) {
+                let is_said = message.speaker == Speaker::Planner && !message.for_architect;
+                if is_said && !self.chat.knows(message.id) {
                     self.planner_activity = Some(message.text.clone());
                 }
                 let renamed = self.chat.arrived(message);
@@ -3169,6 +3170,7 @@ pub mod tests {
             max_workers: 3,
             all_busy: false,
             planning: false,
+            architect_since: None,
             planner_model: None,
             planner_session: None,
             usage: ProjectUsage::default(),
@@ -3971,6 +3973,7 @@ pub mod tests {
             revision: None,
             images: Vec::new(),
             is_unfinished: false,
+            for_architect: false,
         };
         event(app, Event::Chat { message });
     }

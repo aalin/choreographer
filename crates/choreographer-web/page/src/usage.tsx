@@ -208,6 +208,7 @@ const KINDS: Record<UsageKind, string | undefined> = {
   failed_checks: styles.checks,
   requested_changes: styles.changes,
   planning: styles.planning,
+  architect: styles.architect,
   reviews: styles.review,
   other: styles.other,
 };

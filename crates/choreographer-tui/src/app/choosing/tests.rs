@@ -750,6 +750,7 @@ fn planner_asks() -> App {
         revision: None,
         images: Vec::new(),
         is_unfinished: false,
+        for_architect: false,
     };
     event(&mut app, Event::Chat { message });
     let questions = vec![Question::new(QuestionId(5), vec![part])];
@@ -770,6 +771,7 @@ fn closed(app: &mut App, id: i64, speaker: Speaker, text: &str) {
         revision: None,
         images: Vec::new(),
         is_unfinished: false,
+        for_architect: false,
     };
     event(app, Event::Chat { message });
     let questions = Vec::new();

@@ -715,7 +715,8 @@ pub struct Message {
     pub text: Vec<Block>,
     /// What the planner asks with this message. The question has the ID of the message.
     pub asks: Vec<Asked>,
-    /// The question that this message answers, if that is not the message before it.
+    /// The question that this message answers, if that is not the message before it, or the
+    /// architect if it asks that.
     pub answers: Option<String>,
     pub images: Vec<Picture>,
     /// The planner was interrupted while it wrote this.
@@ -751,6 +752,7 @@ pub enum Author {
     Planner {},
     /// An agent that the user connected.
     Agent {},
+    Architect {},
     /// The daemon reports something. The icon says how it went, if that is known.
     Report {
         icon: Option<Icon>,

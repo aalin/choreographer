@@ -35,7 +35,7 @@ const FILLINGS: [&str; 3] = ["\u{2588}", "\u{2593}", "\u{2591}"];
 const TOKENS: [Color; 3] = [theme::NEW_CONTEXT, theme::OUTPUT, theme::CACHED];
 /// The fillings of the kinds, in the order of [`UsageKind::ALL`].
 const KIND_FILLINGS: [&str; UsageKind::ALL.len()] = [
-    "\u{2588}", "\u{259a}", "\u{258c}", "\u{2584}", "\u{2593}", "\u{2592}", "\u{2591}",
+    "\u{2588}", "\u{259a}", "\u{258c}", "\u{2584}", "\u{2593}", "\u{259e}", "\u{2592}", "\u{2591}",
 ];
 /// The ends of bars, in eighths of a cell.
 const LYING: [&str; 7] = [
@@ -650,6 +650,7 @@ fn draw_list(frame: &mut Frame<'_>, app: &App, rows: &[Row], grown: f32, area: R
 fn tile_colors(app: &App, of: &Of, within: Option<&Of>) -> (Color, Color) {
     let index = match within.unwrap_or(of) {
         Of::Planner => return (theme::PLANNER, theme::PLANNER_MESSAGE),
+        Of::Architect => return (theme::AGENT, theme::AGENT_MESSAGE),
         Of::Other | Of::Several | Of::Milestone(None) => return (theme::QUIET, theme::RAISED),
         Of::Milestone(id) => {
             let mut milestones = app.plan.graph.milestones.iter();
@@ -876,6 +877,7 @@ fn purpose(purpose: Purpose) -> &'static str {
         Purpose::Merge => "Merge",
         Purpose::Planning => "Planning",
         Purpose::Handover => "Handover",
+        Purpose::Architect => "Architect",
     }
 }
 

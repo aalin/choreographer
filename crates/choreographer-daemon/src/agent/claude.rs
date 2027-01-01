@@ -425,6 +425,7 @@ mod tests {
             Role::Worker,
             Role::Planner,
             Role::Idea,
+            Role::Architect,
             Role::Reviewer,
             Role::Comparer,
         ] {

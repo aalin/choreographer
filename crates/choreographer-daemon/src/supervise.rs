@@ -83,6 +83,8 @@ pub struct Active {
     pub context_size: Option<u64>,
     /// What the planner has written of its handover, if this run is only for that.
     pub handover: Option<String>,
+    /// The last message of the architect, which is its answer.
+    pub advice: Option<String>,
     /// What the planner writes and does now.
     pub writing: Writing,
     /// What happened in this run.
@@ -112,6 +114,7 @@ impl Active {
             read: None,
             context_size: None,
             handover: None,
+            advice: None,
             writing: Writing::default(),
             log: Log::default(),
             changed: now(),
@@ -725,9 +728,21 @@ impl State {
                     warn!(%error, run = context.run.0, "could not store the model of a run");
                 }
             }
-            (owner @ (Owner::Planner(_) | Owner::Idea(_)), AgentEvent::ContextSize(size)) => {
+            (
+                owner @ (Owner::Planner(_) | Owner::Idea(_) | Owner::Architect(_)),
+                AgentEvent::ContextSize(size),
+            ) => {
                 if let Some(active) = self.runs.get_mut(&owner) {
                     active.context_size = Some(*size);
+                }
+            }
+            // Nobody sees it before it is complete.
+            (owner @ Owner::Architect(_), AgentEvent::Did(entry)) => {
+                if let What::Message { text } = &entry.what
+                    && entry.subagent.is_none()
+                    && let Some(active) = self.runs.get_mut(&owner)
+                {
+                    active.advice = Some(text.clone());
                 }
             }
             (Owner::Planner(_), AgentEvent::Did(_) | AgentEvent::Writes(_))
@@ -797,6 +812,7 @@ impl State {
     fn say_for(&mut self, owner: Owner, text: &str, is_unfinished: bool) -> Result<i64> {
         match owner {
             Owner::Assignment(_) => Err(Error("workers have no conversation".into())),
+            Owner::Architect(_) => Err(Error("the architect only answers".into())),
             Owner::Planner(project) => {
                 let mut message = self.store.say(project, Speaker::Planner, text)?;
                 if is_unfinished {
@@ -865,7 +881,7 @@ impl State {
         {
             let project = active.project;
             match owner {
-                Owner::Assignment(_) => {}
+                Owner::Assignment(_) | Owner::Architect(_) => {}
                 Owner::Planner(_) => self.publish(project, Event::PlannerNow { now }),
                 Owner::Idea(idea) => self.publish(project, Event::IdeaNow { idea, now }),
             }
@@ -880,7 +896,7 @@ impl State {
         match active.writing.update(Instant::now())? {
             Ok((from, text)) => {
                 match owner {
-                    Owner::Assignment(_) => {}
+                    Owner::Assignment(_) | Owner::Architect(_) => {}
                     Owner::Planner(_) => self.publish(project, Event::PlannerText { from, text }),
                     Owner::Idea(idea) => {
                         self.publish(project, Event::IdeaText { idea, from, text });
@@ -919,7 +935,7 @@ impl State {
             }
             Owner::Planner(project) => self.announce(project),
             // Clients do not show it.
-            Owner::Idea(_) => Ok(()),
+            Owner::Idea(_) | Owner::Architect(_) => Ok(()),
         }
     }
 

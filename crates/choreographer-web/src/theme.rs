@@ -313,6 +313,8 @@ fn colors_with(palette: &Palette, orange: u32) -> Colors {
         ("kind-checks", part(mix(palette.purple, sheet, 0.5))),
         ("kind-changes", part(palette.green)),
         ("kind-planning", part(palette.pink)),
+        // The blue itself is too close to the teal in some themes.
+        ("kind-architect", part(mix(blue, strong, 0.8))),
         ("kind-review", part(palette.yellow)),
         ("kind-other", part(palette.quiet)),
         ("added", added),
@@ -475,6 +477,7 @@ mod tests {
             "kind-checks",
             "kind-changes",
             "kind-planning",
+            "kind-architect",
             "kind-review",
             "kind-other",
         ];

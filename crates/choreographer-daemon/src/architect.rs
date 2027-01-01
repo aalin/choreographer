@@ -1,0 +1,404 @@
+//! The architect gives advice on plans. The planner and the agents of ideas ask it.
+//!
+//! A question and its answer are messages of the conversation. The call returns at once, and the
+//! answer starts the next turn of the agent that asked. If there is none, a sentence says why and
+//! does the same, so planning never waits for the architect for good.
+
+use crate::agent::{Reader, Role};
+use crate::idea::settled;
+use crate::images::{self, Attached};
+use crate::planner::MAX_CONTEXT;
+use crate::server::{Server, State};
+use crate::store::{Advice, Owner, RunId, Store, StoredProject, Talk};
+use crate::supervise::{Active, Context, Stop, mark};
+use crate::{Error, Result, text};
+use choreographer_client::Paths;
+use choreographer_core::assignment::RunEnd;
+use choreographer_core::idea::IdeaId;
+use choreographer_core::project::ProjectId;
+use choreographer_core::protocol::{ChatMessage, Event, Reply};
+use jiff::tz::TimeZone;
+use std::sync::Mutex;
+use tracing::{info, warn};
+
+pub(crate) const INSTRUCTIONS: &str = "You are the architect in Choreographer, which runs several \
+coding agents in parallel. A planner, or an agent that discusses an idea with the user, plans the \
+work and asks you for advice before it starts. The agent that asks and the user read your answer.
+
+- Read what the question is about before you judge it: the code, the documentation and the plan. \
+The current directory shows the integrated work. With read_plan, read_task, read_history and search \
+you find what is planned, what was done and why.
+- Give advice on the plan: name risks, simpler ways to reach the same goal, and what is missing. \
+If the plan is good, say so, and do not look for something to add.
+- Point to the places in the code that your advice is about, with file and symbol.
+- Say what you are unsure about, and what you have not checked.
+- You change nothing and decide nothing. What the user decided holds. If you see a good reason \
+against such a decision, name it as something to ask the user.
+- Your answer goes to the agent that asked. Do not address the workers, and write no specifications.
+- Lead with your recommendation, and keep it short: what matters most comes first, and what makes no \
+difference is left out.
+- Only your last message is kept. Put the whole answer into it, and ask nothing back. If something is \
+unclear, say what you assumed.";
+
+/// How often an agent can ask until the user writes or answers in the conversation.
+const IN_A_ROW: usize = 3;
+
+/// How much of the earlier questions and answers a new session is told: how many, and characters.
+const REMEMBERED: usize = 10;
+const REMEMBERED_TEXT: usize = 30_000;
+
+const NOT_SET_UP: &str = "there is no architect, because the user has not set one up. Tell the user \
+    that they can add this to their config.toml, for example, and that it counts for the next \
+    question:\n\n[roles.architect]\nprovider = \"codex\"\neffort = \
+    \"high\"\n\nGo on without the advice";
+
+pub(crate) struct ArchitectJob {
+    context: Context,
+    talk: Talk,
+    /// The message with the question.
+    question: i64,
+    session: Option<String>,
+    prompt: String,
+}
+
+impl Server {
+    /// Lets the architect answer one question.
+    pub(crate) fn run_architect(&self, job: ArchitectJob) {
+        let mut next = Some(job);
+        while let Some(job) = next {
+            let (project, run) = (job.context.project.0, job.context.run.0);
+            info!(project, run, "question to the architect started");
+            let mut cost = None;
+            let session = job.session.as_deref();
+            let end = self.converse_on_integration(&job.context, session, &job.prompt, &mut cost);
+            info!(project, run, ?end, "question to the architect ended");
+            let ended = self.state().end_architect(&job, &end, cost);
+            next = ended.unwrap_or_else(|error| {
+                warn!(%error, project, "could not record what the architect said");
+                None
+            });
+        }
+        self.reconcile();
+    }
+}
+
+impl State {
+    /// Keeps a question of the planner or of an idea's agent, and returns what the agent reads about
+    /// that. The caller has to reconcile, which starts the architect.
+    pub(crate) fn ask_architect(&mut self, owner: Owner, question: &str) -> Result<String> {
+        let talk = match owner {
+            Owner::Planner(id) => Talk::Planner(id),
+            Owner::Idea(id) => Talk::Idea(id),
+            Owner::Assignment(_) | Owner::Architect(_) => {
+                return Err(Error("this tool is not for you".into()));
+            }
+        };
+        let active = self.runs.get(&owner);
+        let active = active.ok_or_else(|| Error("this run has ended".into()))?;
+        if active.stop.is_some() {
+            return Err(Error("this turn was stopped, so it ends".into()));
+        }
+        let project = active.project;
+        if self.global.config.architect_agent().is_none() {
+            return Err(Error(NOT_SET_UP.into()));
+        }
+        if self.store.waits_for_architect(talk)?.is_some() {
+            return Err(Error(
+                "the architect has not answered your last question yet. The answer starts a new turn"
+                    .into(),
+            ));
+        }
+        if self.store.asked_in_a_row(talk)? >= IN_A_ROW {
+            return Err(Error(format!(
+                "you can ask the architect at most {IN_A_ROW} times in a row. More is possible after \
+                 the user has written or answered in this conversation. Go on with what you know, or \
+                 ask the user"
+            )));
+        }
+        let message = self.store.ask_architect(project, talk, question)?;
+        self.architect_changed(project, talk, Some(message))?;
+        Ok(
+            "The architect has the question. Go on with what does not depend on the answer, and end \
+             your turn. The answer starts a new one. The user sees both."
+                .into(),
+        )
+    }
+
+    /// Stops the architect for the user. The agent that asked goes on.
+    pub(crate) fn stop_architect(
+        &mut self,
+        project: ProjectId,
+        idea: Option<IdeaId>,
+    ) -> Result<Reply> {
+        if let Some(id) = idea {
+            self.store.idea_summary(project, id)?;
+        }
+        let talk = idea.map_or(Talk::Planner(project), Talk::Idea);
+        let Some(waiting) = self.store.waits_for_architect(talk)? else {
+            return Err(Error("no question waits for the architect".into()));
+        };
+        match self.runs.get_mut(&Owner::Architect(talk)) {
+            // The next reconciliation ends the process, and then the conversation says so.
+            Some(active) => active.stop = Some(Stop::Cancel),
+            None => self.end_question(project, talk, waiting.question, STOPPED)?,
+        }
+        Ok(Reply::Done)
+    }
+
+    /// Forgets the question of an idea that is not discussed any more.
+    pub(crate) fn drop_architect(&mut self, idea: IdeaId) -> Result<()> {
+        let talk = Talk::Idea(idea);
+        self.store.drop_question(talk)?;
+        if let Some(active) = self.runs.get_mut(&Owner::Architect(talk)) {
+            active.stop = Some(Stop::Cancel);
+        }
+        Ok(())
+    }
+
+    /// What the agent of a conversation has to know in a turn that starts before the answer.
+    pub(crate) fn about_architect(&self, talk: Talk) -> Result<Option<String>> {
+        let waiting = self.store.waits_for_architect(talk)?;
+        Ok(waiting.map(|_| {
+            "The architect has not answered your question yet. Do not ask it again: the answer \
+             starts a new turn."
+                .into()
+        }))
+    }
+
+    /// Prepares the answer to the next question, if one waits. A question that the architect cannot
+    /// answer now ends here.
+    pub(crate) fn start_architect(&mut self, paths: &Paths) -> Result<Option<ArchitectJob>> {
+        if self.closing {
+            return Ok(None);
+        }
+        for id in self.open_projects() {
+            for talk in self.store.all_waiting_for_architect(id)? {
+                if self.runs.contains_key(&Owner::Architect(talk)) {
+                    continue;
+                }
+                let project = self.store.project(id)?;
+                let view = self.view(&project)?;
+                if !view.state.may_start_runs() || view.problem.is_some() {
+                    break;
+                }
+                let job = self.prepare_architect(paths, project, talk)?;
+                if job.is_some() {
+                    return Ok(job);
+                }
+            }
+        }
+        Ok(None)
+    }
+
+    fn prepare_architect(
+        &mut self,
+        paths: &Paths,
+        project: StoredProject,
+        talk: Talk,
+    ) -> Result<Option<ArchitectJob>> {
+        let id = project.id;
+        let Some(waiting) = self.store.waits_for_architect(talk)? else {
+            return Ok(None);
+        };
+        let owner = Owner::Architect(talk);
+        let Some(agent) = self.global.config.architect_agent() else {
+            let why = "[roles.architect] is not in your config.toml any more";
+            self.end_question(id, talk, waiting.question, why)?;
+            return Ok(None);
+        };
+        if let Some(wait) = self.limit_on(&agent)? {
+            let why = wait.text(agent.provider, (self.clock)(), &TimeZone::system());
+            self.end_question(id, talk, waiting.question, &why)?;
+            return Ok(None);
+        }
+        let config = self.config_for_reading(&project)?;
+        self.store.forget_other_session(owner, agent.provider)?;
+        let (session, size) = self.store.architect_session(talk)?;
+        let session = session.filter(|_| size.is_none_or(|size| size <= MAX_CONTEXT));
+
+        let mut parts = Vec::new();
+        if session.is_none() {
+            parts.extend(remembered(self.store.earlier_advice(talk, REMEMBERED)?));
+        }
+        let who = match talk {
+            Talk::Planner(_) => "The planner asks".into(),
+            Talk::Idea(idea) => {
+                let found = self.store.idea(id, idea)?;
+                parts.extend(settled(&found, false));
+                format!(
+                    "The agent that discusses the idea {:?} with the user asks",
+                    found.summary.name()
+                )
+            }
+        };
+        let question = self.store.text_in(talk, waiting.question)?;
+        parts.push(format!("{who}:\n\n{question}"));
+
+        let run = (self.store).start_architect_run(id, talk, session.is_some())?;
+        let token = uuid::Uuid::new_v4().to_string();
+        let mut active = Active::new(run, id, None, token.clone());
+        active.role = Role::Architect;
+        self.runs.insert(owner, active);
+        self.architect_changed(id, talk, None)?;
+        Ok(Some(ArchitectJob {
+            context: Context {
+                reader: Mutex::new(Reader::new(run.0).with_whole_messages()),
+                owner,
+                role: Role::Architect,
+                run,
+                project: id,
+                path: project.path,
+                config,
+                agent,
+                mark: mark(paths, run),
+                token,
+                images: Attached {
+                    all_in: Some(images::directory(paths, id)),
+                    ..Attached::new(paths, id, &[])
+                },
+            },
+            talk,
+            question: waiting.question,
+            session,
+            prompt: parts.join("\n\n"),
+        }))
+    }
+
+    /// Keeps what came of a question. Returns a second attempt if the session was lost.
+    fn end_architect(
+        &mut self,
+        job: &ArchitectJob,
+        end: &RunEnd,
+        cost: Option<f64>,
+    ) -> Result<Option<ArchitectJob>> {
+        let (project, talk) = (job.context.project, job.talk);
+        let active = self.runs.remove(&job.context.owner);
+        let (size, answer) =
+            active.map_or((None, None), |active| (active.context_size, active.advice));
+        let (session, _) = self.store.architect_session(talk)?;
+        let is_lost = *end == RunEnd::Crashed && job.session.is_some() && session.is_none();
+        self.store
+            .end_architect_run(job.context.run, talk, end, size, cost)?;
+        if is_lost && !self.closing {
+            let stored = self.store.project(project)?;
+            let paths = self.paths.clone();
+            // It now starts with the earlier questions and answers.
+            return self.prepare_architect(&paths, stored, talk);
+        }
+        let answer = answer.filter(|text| !text::clean(text).trim().is_empty());
+        let why = match (end, answer) {
+            (RunEnd::Incomplete, Some(answer)) => {
+                let advice = Advice::Given(answer);
+                let message = (self.store).end_question(project, talk, job.question, &advice)?;
+                self.architect_changed(project, talk, message)?;
+                return Ok(None);
+            }
+            // The project or the daemon was stopped. The question is asked again later.
+            (RunEnd::Interrupted, _) => {
+                self.architect_changed(project, talk, None)?;
+                return Ok(None);
+            }
+            (RunEnd::Incomplete, None) => "it ended without an answer".into(),
+            (RunEnd::Cancelled, _) => STOPPED.into(),
+            (RunEnd::LimitReached, _) => {
+                let wait = self.limit_on(&job.context.agent)?;
+                let text = wait.map(|wait| {
+                    let provider = job.context.agent.provider;
+                    wait.text(provider, (self.clock)(), &TimeZone::system())
+                });
+                text.unwrap_or("the usage limit is reached".into())
+            }
+            (RunEnd::Failed(reason), _) => text::target(reason),
+            _ => CRASHED.into(),
+        };
+        self.end_question(project, talk, job.question, &why)?;
+        Ok(None)
+    }
+
+    /// Says in the conversation why there is no advice, and lets the agent go on.
+    fn end_question(
+        &mut self,
+        project: ProjectId,
+        talk: Talk,
+        question: i64,
+        why: &str,
+    ) -> Result<()> {
+        let advice = no_advice(talk, why);
+        let message = self.store.end_question(project, talk, question, &advice)?;
+        self.architect_changed(project, talk, message)
+    }
+
+    /// Tells the clients whether the architect has a question, after a new message.
+    fn architect_changed(
+        &mut self,
+        project: ProjectId,
+        talk: Talk,
+        message: Option<ChatMessage>,
+    ) -> Result<()> {
+        match (talk, message) {
+            (Talk::Planner(_), Some(message)) => self.publish(project, Event::Chat { message }),
+            (Talk::Idea(idea), Some(message)) => {
+                self.publish(project, Event::IdeaMessage { idea, message });
+            }
+            (_, None) => {}
+        }
+        if let Talk::Idea(idea) = talk {
+            self.idea_changed(project, idea)?;
+        }
+        self.announce(project)
+    }
+}
+
+const STOPPED: &str = "it was stopped";
+const CRASHED: &str = "it crashed";
+
+/// Ends a run of a daemon that was killed. It is not tried again, because it can cost much.
+pub(crate) fn recover(store: &mut Store, run: RunId, talk: Talk) -> Result<()> {
+    store.end_architect_run(run, talk, &RunEnd::Crashed, None, None)?;
+    let project = match talk {
+        Talk::Planner(project) => project,
+        Talk::Idea(idea) => store.project_of_idea(idea)?,
+    };
+    if let Some(waiting) = store.waits_for_architect(talk)? {
+        let advice = no_advice(talk, "Choreographer ended unexpectedly");
+        store.end_question(project, talk, waiting.question, &advice)?;
+    }
+    Ok(())
+}
+
+fn no_advice(talk: Talk, why: &str) -> Advice {
+    let who = match talk {
+        Talk::Planner(_) => "planner",
+        Talk::Idea(_) => "agent",
+    };
+    let why = why.trim().trim_end_matches('.');
+    Advice::None(format!(
+        "The architect gave no advice: {why}. The {who} goes on without it."
+    ))
+}
+
+/// What a new session is told of the earlier questions and answers, which come with the newest
+/// first.
+fn remembered(earlier: Vec<(String, String)>) -> Option<String> {
+    let mut left = REMEMBERED_TEXT;
+    let mut parts = Vec::new();
+    for (question, answer) in earlier {
+        let part = format!("You were asked:\n\n{question}\n\nYou answered:\n\n{answer}");
+        let Some(rest) = left.checked_sub(part.chars().count()) else {
+            break;
+        };
+        left = rest;
+        parts.push(part);
+    }
+    parts.reverse();
+    (!parts.is_empty()).then(|| {
+        format!(
+            "Earlier questions in this conversation, and your answers:\n\n{}\n\nEnd of the earlier \
+             questions.",
+            parts.join("\n\n")
+        )
+    })
+}
+
+#[cfg(test)]
+mod tests;

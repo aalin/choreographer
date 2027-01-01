@@ -80,7 +80,8 @@ impl Conversation {
             return Vec::new();
         }
         let mut renamed: Vec<_> = self.confirm_sent(&message).into_iter().collect();
-        if message.speaker == Speaker::Planner && message.asks.is_empty() {
+        let is_asked = !message.asks.is_empty() || message.for_architect;
+        if message.speaker == Speaker::Planner && !is_asked {
             // It takes the place of the text that has grown until now.
             renamed.push(self.rename(WRITING, message.id));
             self.stops();

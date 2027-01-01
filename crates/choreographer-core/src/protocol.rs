@@ -35,7 +35,7 @@ use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
 
 /// Increase this whenever a message changes in a way that older programs cannot read.
-pub const PROTOCOL: u32 = 57;
+pub const PROTOCOL: u32 = 58;
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Hello {
@@ -214,6 +214,13 @@ pub enum Command {
     /// has one. This fails if there is nothing to do, or if the planner cannot work now.
     StartFresh {
         path: PathBuf,
+    },
+    /// Stop the architect, or take the question back that waits for it. The agent that asked goes on
+    /// without the advice. This fails if nothing waits for the architect.
+    StopArchitect {
+        path: PathBuf,
+        /// The conversation about this idea, or else the one with the planner.
+        idea: Option<IdeaId>,
     },
     /// Start what waits for the limit of a provider now, in all projects, because the limit can be
     /// lifted earlier. If it is still reached, the work waits again.
@@ -436,6 +443,10 @@ pub enum AgentCall {
     Finding(FindingReport),
     Plan(PlanCall),
     Idea(IdeaCall),
+    /// The planner or the agent of an idea wants advice. The answer starts a new turn.
+    AskArchitect {
+        question: String,
+    },
     Review(Verdict),
 }
 
@@ -1086,6 +1097,8 @@ pub enum Speaker {
     Event,
     /// An agent that the user connected.
     Mcp,
+    /// Gives advice on the plan. It decides nothing.
+    Architect,
 }
 
 impl Speaker {
@@ -1095,13 +1108,20 @@ impl Speaker {
             Self::Planner => "planner",
             Self::Event => "event",
             Self::Mcp => "mcp",
+            Self::Architect => "architect",
         }
     }
 
     pub fn parse(text: &str) -> Option<Self> {
-        [Self::User, Self::Planner, Self::Event, Self::Mcp]
-            .into_iter()
-            .find(|speaker| speaker.as_str() == text)
+        [
+            Self::User,
+            Self::Planner,
+            Self::Event,
+            Self::Mcp,
+            Self::Architect,
+        ]
+        .into_iter()
+        .find(|speaker| speaker.as_str() == text)
     }
 }
 
@@ -1135,6 +1155,9 @@ pub struct ChatMessage {
     /// The planner was interrupted while it wrote this.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub is_unfinished: bool,
+    /// It is a question to the architect, and not for the user.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub for_architect: bool,
 }
 
 impl ChatMessage {

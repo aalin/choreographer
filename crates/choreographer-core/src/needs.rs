@@ -218,6 +218,7 @@ mod tests {
             has_draft: true,
             is_working: false,
             problem: None,
+            architect_since: None,
         };
         let ideas = [
             idea(1, 0, IdeaState::Open),

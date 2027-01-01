@@ -4983,3 +4983,33 @@ fn a_group_becomes_one_commit_with_a_result_for_each_task() {
     assert_eq!(states, [taken, taken, open, Readiness::Blocked]);
     assert_eq!(assignments(&mut client, &workers).len(), 1);
 }
+
+#[test]
+fn the_planner_gets_the_advice_of_an_architect_with_another_provider() {
+    let workers = Workers::new();
+    let config = workers.setup.paths.config();
+    let settings = fs::read_to_string(config).unwrap();
+    let settings = format!("{settings}\n[roles.architect]\nprovider = \"codex\"\n");
+    fs::write(config, settings).unwrap();
+    workers.planner(
+        r#"case $message in
+        *"Stations first"*) say 'I take it over.' ;;
+        *) call ask_architect '{"question":"Rails first?"}' > /dev/null ;;
+        esac"#,
+    );
+    let advice = "call read_plan '{}' > /dev/null; say 'Stations first'";
+    fs::write(workers.file("architect"), advice).unwrap();
+    let mut client = workers.setup.open();
+    tell(&mut client, &workers, "Plan trains");
+    wait_for_planner(&mut client, &workers, 2);
+    let advice = chat(&mut client, &workers, Speaker::Architect);
+    assert_eq!(advice, ["Stations first"]);
+    let said = chat(&mut client, &workers, Speaker::Planner);
+    assert_eq!(said, ["Rails first?", "I take it over."]);
+    let arguments = fs::read_to_string(workers.file("arguments")).unwrap();
+    let codex: Vec<_> = (arguments.lines())
+        .filter(|line| line.contains("exec"))
+        .collect();
+    assert!(!codex.is_empty());
+    assert!((codex.iter()).all(|line| line.contains("sandbox_mode=\"read-only\"")));
+}

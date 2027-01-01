@@ -72,7 +72,7 @@ export type AskNotifications = { "type": "read", } | { "type": "turn_on", subscr
 export type Asked = { text: Array<Block>, options: Array<AskedOption>, };
 export type AskedOption = { title: Array<Block>, is_recommended: boolean, };
 export type AssignmentId = number;
-export type Author = { "type": "user", } | { "type": "planner", } | { "type": "agent", } | { "type": "report", icon: Icon | null, };
+export type Author = { "type": "user", } | { "type": "planner", } | { "type": "agent", } | { "type": "architect", } | { "type": "report", icon: Icon | null, };
 export type Block = { "type": "paragraph", content: Array<Inline>, } | { "type": "heading",
 /**
  * From 1 to 6.
@@ -465,7 +465,8 @@ text: Array<Block>,
  */
 asks: Array<Asked>,
 /**
- * The question that this message answers, if that is not the message before it.
+ * The question that this message answers, if that is not the message before it, or the
+ * architect if it asks that.
  */
 answers: string | null, images: Array<Picture>,
 /**
@@ -669,7 +670,14 @@ planner_model: string | null,
 /**
  * Nothing if the planner has no session, so that its next turn starts a new one.
  */
-planner_session: PlannerSession | null, usage: ProjectUsage,
+planner_session: PlannerSession | null,
+/**
+ * When the planner asked the question that the architect has not answered yet, in milliseconds
+ * since the Unix epoch. Ideas have their own in [`IdeaSummary`].
+ *
+ * [`IdeaSummary`]: crate::idea::IdeaSummary
+ */
+architect_since: number | null, usage: ProjectUsage,
 /**
  * Why new work cannot start, such as too little disk space.
  */
@@ -711,7 +719,15 @@ export type ProjectUsage = {
 /**
  * All runs, including those of the planner and of cancelled work.
  */
-total: Usage, planner: Usage, };
+total: Usage,
+/**
+ * With the agents of ideas.
+ */
+planner: Usage,
+/**
+ * In the conversation with the planner and in ideas.
+ */
+architect: Usage, };
 export type ProposalId = number;
 export type QuestionId = number;
 export type QuestionOption = { title: Array<Block>, explanation: Array<Block>, recommendations: Array<Recommendation>, advice: Array<Advice>, };
@@ -1139,7 +1155,7 @@ micro_usd: number,
  * An agent ran without reporting its cost, so the real sum is higher.
  */
 is_minimum: boolean, };
-export type UsageKind = "work" | "conflicts" | "failed_checks" | "requested_changes" | "planning" | "reviews" | "other";
+export type UsageKind = "work" | "conflicts" | "failed_checks" | "requested_changes" | "planning" | "architect" | "reviews" | "other";
 export type Waiting = { project: ProjectId,
 /**
  * As many as [`Overview::needs`] has.

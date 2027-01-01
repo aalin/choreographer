@@ -183,7 +183,7 @@ A newer recommendation of an agent with the same name for the same question repl
 - The decisions with who made them. A decision that follows from the answer of a connected agent names this agent, and not you. `decided_by` in `read_task` does the same.
 - All questions, open and settled, with the same identifiers and texts as in `read_questions`. The number in `idea-7` is that of the question, not of the idea.
 - The tasks in the plan that came from the idea, with their state.
-- The conversation, only if `conversation` is true.
+- The conversation, only if `conversation` is true. Messages of the [architect](../README.md#settings) are marked as only advice, and questions to it as such.
 
 Each idea counts its drafts from 1. Every change gives a new revision, also when the draft is removed, and all of them are kept. Drafts from before Choreographer kept revisions cannot be restored if they were replaced, removed or accepted. `read_idea` says so for ideas that are old enough. A draft that existed at the update is revision 1, and its time is not known.
 

@@ -138,6 +138,7 @@ pub fn notes(
 pub fn names(of: &Of, graph: &Graph, numbers: Option<&Numbers>) -> (String, String) {
     let title = match of {
         Of::Planner => "Planner".into(),
+        Of::Architect => "Architect".into(),
         Of::Other => "Other work, such as commits of the main branch".into(),
         Of::Several => "Groups with tasks of several milestones".into(),
         Of::Milestone(None) => "No milestone".into(),

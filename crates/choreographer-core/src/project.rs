@@ -115,6 +115,12 @@ pub struct Project {
     /// Nothing if the planner has no session, so that its next turn starts a new one.
     #[serde(default)]
     pub planner_session: Option<PlannerSession>,
+    /// When the planner asked the question that the architect has not answered yet, in milliseconds
+    /// since the Unix epoch. Ideas have their own in [`IdeaSummary`].
+    ///
+    /// [`IdeaSummary`]: crate::idea::IdeaSummary
+    #[serde(default)]
+    pub architect_since: Option<i64>,
     pub usage: ProjectUsage,
     /// Why new work cannot start, such as too little disk space.
     pub problem: Option<String>,

@@ -149,7 +149,7 @@ impl Ideas {
 }
 
 fn is_from_agent(message: &ChatMessage) -> bool {
-    matches!(message.speaker, Speaker::Planner | Speaker::Mcp)
+    !matches!(message.speaker, Speaker::User | Speaker::Event)
 }
 
 /// The conversation about one idea at one moment. A copy costs little.

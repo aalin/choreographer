@@ -108,6 +108,7 @@ pub mod tests {
             planning: false,
             planner_model: None,
             planner_session: None,
+            architect_since: None,
             usage: ProjectUsage::default(),
             problem: None,
             held_by_limits: Vec::new(),

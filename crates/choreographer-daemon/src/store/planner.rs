@@ -1,7 +1,7 @@
 //! The planner of a project: its session, and the messages from and to it.
 
 use super::settled::Source;
-use super::{ALREADY_ANSWERED, Owner, RunId, Store, asking, end_hint, now, plan};
+use super::{ALREADY_ANSWERED, Owner, RunId, Store, Talk, asking, end_hint, now, plan};
 use crate::config::Provider;
 use crate::{Error, Result};
 use choreographer_core::assignment::{AssignmentId, RunEnd};
@@ -337,7 +337,7 @@ impl Store {
             Owner::Assignment(_) => {
                 ", is_new_to_session = is_new_to_session AND coalesce(session = ?2, 0)"
             }
-            Owner::Planner(_) | Owner::Idea(_) => "",
+            Owner::Planner(_) | Owner::Idea(_) | Owner::Architect(_) => "",
         };
         let sql = format!(
             "UPDATE {table} SET session = ?2, session_provider = ?3{news} WHERE {key} = ?1"
@@ -354,7 +354,7 @@ impl Store {
         let (table, key, id) = place(owner);
         let news = match owner {
             Owner::Assignment(_) => ", is_new_to_session = 0",
-            Owner::Planner(_) | Owner::Idea(_) => "",
+            Owner::Planner(_) | Owner::Idea(_) | Owner::Architect(_) => "",
         };
         let sql = format!(
             "UPDATE {table} SET session = NULL{news}
@@ -377,11 +377,15 @@ pub(super) fn after_turn(crashes: u32, end: &RunEnd) -> (u32, bool) {
 }
 
 /// The table with the session of an owner, the name of its key, and the key.
-fn place(owner: Owner) -> (&'static str, &'static str, i64) {
+pub(super) fn place(owner: Owner) -> (&'static str, &'static str, i64) {
     match owner {
         Owner::Assignment(id) => ("assignments", "id", id.0),
         Owner::Planner(id) => ("planners", "project_id", id.0),
         Owner::Idea(id) => ("ideas", "id", id.0),
+        Owner::Architect(Talk::Planner(id)) => {
+            ("architects", "idea_id IS NULL AND project_id", id.0)
+        }
+        Owner::Architect(Talk::Idea(id)) => ("architects", "idea_id", id.0),
     }
 }
 
@@ -406,7 +410,8 @@ pub(super) fn wake(db: &Connection, project: ProjectId) -> Result<()> {
     Ok(())
 }
 
-fn add_message(
+/// Adds a message and wakes nobody.
+pub(super) fn add_message(
     db: &Connection,
     project: ProjectId,
     speaker: Speaker,
@@ -436,6 +441,7 @@ fn add_message(
         revision: None,
         images: Vec::new(),
         is_unfinished: false,
+        for_architect: false,
     })
 }
 
@@ -493,6 +499,7 @@ pub(super) fn read_message(row: &Row<'_>) -> rusqlite::Result<ChatMessage> {
         revision: None,
         images: serde_json::from_str(&images).unwrap_or_default(),
         is_unfinished: row.get("unfinished")?,
+        for_architect: row.get("for_architect")?,
     })
 }
 

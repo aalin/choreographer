@@ -385,6 +385,7 @@ fn message(message: &ChatMessage) -> String {
         (_, Some(by)) => by.capitalized(),
         (Speaker::User, None) => "The user".into(),
         (Speaker::Planner, None) => "The agent of the idea".into(),
+        (Speaker::Architect, None) => "The architect, only advice".into(),
         (Speaker::Event, None) => "Event".into(),
         (Speaker::Mcp, None) => message.adviser().map_or_else(
             || "A connected agent (not the user)".into(),
@@ -392,6 +393,9 @@ fn message(message: &ChatMessage) -> String {
         ),
     };
     let mut head = format!("## {}, {who}", date(message.at));
+    if message.for_architect {
+        head += ", to the architect";
+    }
     if !message.asks.is_empty() {
         head += &format!(", asks {}", AskedId::Idea(QuestionId(message.id)));
     }

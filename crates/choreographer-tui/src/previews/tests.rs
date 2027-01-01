@@ -56,6 +56,7 @@ fn message(id: i64, text: &str, images: Vec<Image>) -> ChatMessage {
         text: text.into(),
         at: 0,
         is_unfinished: false,
+        for_architect: false,
         asks: Vec::new(),
         closes: None,
         settled_by: None,

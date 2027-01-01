@@ -116,6 +116,7 @@ fn the_images_of_the_planner_are_between_the_messages() {
         text: text.into(),
         at: 0,
         is_unfinished: false,
+        for_architect: false,
         asks: Vec::new(),
         closes: None,
         settled_by: None,

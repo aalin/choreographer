@@ -24,6 +24,7 @@ pub fn summary(id: i64, title: &str) -> IdeaSummary {
         has_draft: false,
         is_working: false,
         problem: None,
+        architect_since: None,
     }
 }
 
@@ -34,6 +35,7 @@ fn message(id: i64, speaker: Speaker, text: &str) -> ChatMessage {
         text: text.into(),
         at: 0,
         is_unfinished: false,
+        for_architect: false,
         asks: Vec::new(),
         closes: None,
         settled_by: None,

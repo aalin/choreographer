@@ -132,7 +132,8 @@ impl Kept {
     /// A new message, or a new state of one.
     pub fn hear(&mut self, message: &ChatMessage) {
         let is_known = self.messages.iter().any(|known| known.id == message.id);
-        if !is_known && message.speaker == Speaker::Planner && message.asks.is_empty() {
+        let is_asked = !message.asks.is_empty() || message.for_architect;
+        if !is_known && message.speaker == Speaker::Planner && !is_asked {
             // It takes the place of the text that has grown until now.
             self.stops();
         }
@@ -246,6 +247,7 @@ impl Kept {
             Speaker::User => Author::User {},
             Speaker::Planner => Author::Planner {},
             Speaker::Mcp => Author::Agent {},
+            Speaker::Architect => Author::Architect {},
             Speaker::Event => {
                 let outcome = report::outcome(message.text.lines().next().unwrap_or_default());
                 let icon = outcome.and_then(|outcome| match outcome.symbol {
@@ -282,7 +284,8 @@ impl Kept {
             answers: message
                 .closes
                 .filter(|_| !is_report)
-                .and_then(|question| self.title_for_answer(question.0, place)),
+                .and_then(|question| self.title_for_answer(question.0, place))
+                .or_else(|| message.for_architect.then(|| "Architect".into())),
             images: message
                 .images
                 .iter()

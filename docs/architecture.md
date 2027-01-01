@@ -15,6 +15,7 @@ You describe what you want to a planner, which maintains a graph of tasks. Worke
 - **Planner**: an agent that maintains the graph and writes specifications. It cannot change files: Claude gets no tools for it, and Codex runs in a `read-only` sandbox. A project gets one when you first write to it.
 - **Worker**: an agent that does coding or research.
 - **Reviewer**: an agent that reviews a worker's changes. It is as restricted as the planner.
+- **Architect**: an agent that gives the planner or the agent of an idea advice on a plan. It is optional, only reads, and decides nothing.
 - **Comparer**: an agent that compares work that was adapted after your approval with what you approved. It has the restrictions of a reviewer.
 - **Milestone**: a group of tasks with a goal.
 - **Task**: a node in the graph. It can belong to a milestone and depend on other tasks.
@@ -222,6 +223,15 @@ Good places to start reading:
   - *A task knows its idea* (`Task::idea`), and so do its parts after a split. No edit sets it. The decisions are not copied: `read_task` (for the planner only with `decisions`), a new session of a worker and a reviewing agent read them as they are at that time, with who made them. A session that goes on does not hear about later changes.
   - *The agent of an idea that is opened again* reads in every turn which tasks already come from it, so that it does not draft them again.
   - *Runs of ideas have both `idea_id` and `planner_of`*, which is their project. So their tokens count for the project, as planning. Whoever looks for runs of the planner has to leave out those with an `idea_id`.
+- **The planner and the agents of ideas can ask an architect** (`architect.rs`, `store/architect.rs`), if the settings have `[roles.architect]`. A plan gets better when another model reads it, but only the user approves it, so the answer is advice and never a decision.
+  - *`ask_architect` returns at once.* The question is a message of the asking agent with `for_architect`. The answer is an unread message of `Speaker::Architect`, so it starts the next turn in the same way as a message of yours. A turn that waited would keep its context open for minutes.
+  - *It is a run of its own beside the asking agent* (`Owner::Architect`), without a slot of a worker. So it can read while the planner goes on, and a limit of its provider stops only it. It starts under the same conditions as the planner.
+  - *Each conversation has an architect with a memory of its own*, in the table `architects`. Its session goes on with the next question. If that is lost, belongs to another provider or is above `MAX_CONTEXT`, a new one begins with the newest questions and answers of this conversation, up to 10 and 30,000 characters. It does not see the rest of the conversation, which would anchor it and cost tokens. In an idea, it gets the decisions and the draft with each question.
+  - *It can only read*, with either provider, in the directory of the planner. Of the calls to the daemon, it has the same four as the agents of ideas for the plan.
+  - *At most three questions in a row* (`IN_A_ROW`), because two agents could otherwise go on without you. The number is counted from the stored messages, so a restart changes nothing. Your message or answer starts again at zero.
+  - *Nobody waits for an answer that never comes.* A failure, a stop, a reached limit and a removed setting end the question with one sentence, which also wakes the asking agent. This includes a crash of the daemon (`architect::recover`). Only a run that was interrupted in an orderly way, as when the project is stopped, is asked again later. Closing an idea drops its question without a sentence.
+  - *Clients* see since when it works in `Project::architect_since` and `IdeaSummary::architect_since`, and stop it with `Command::StopArchitect`. Its text is not sent while it is written.
+  - *Its runs have `is_architect` and `planner_of`*, and in ideas also `idea_id`. They count for the project, as a kind of their own. Whoever looks for runs of the planner or of an idea has to leave them out.
 - **The daemon makes the commits.** They are consistent and do not depend on how an agent is configured.
 - **We call the `git` binary**, not a library, so your configuration and merge drivers work. It needs version 2.38 or newer for `git merge-tree --write-tree`.
 - **Each run has its own provider, model and effort.** Only `GlobalConfig::agent` decides them: from the chosen model for work on a task, otherwise from the role, otherwise from the general provider. The result, `Agent`, belongs to the run, and everything that needs the provider of a run asks it.

@@ -115,6 +115,7 @@ pub fn colors(palette: &Palette) -> Vec<Color> {
         KIND_CHECKS: mix(purple, pane, 0.5),
         KIND_CHANGES: green,
         KIND_PLANNING: pink,
+        KIND_ARCHITECT: mix(blue, strong, 0.8),
         KIND_REVIEW: yellow,
         TILE_1: blue,
         TILE_2: orange,

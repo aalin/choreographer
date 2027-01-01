@@ -441,7 +441,8 @@ impl Store {
         let sql = "SELECT reason, edits FROM revisions
                    WHERE project_id = ?1 AND author = 'user' AND created_at >= coalesce(
                        (SELECT started_at FROM runs
-                        WHERE planner_of = ?1 AND idea_id IS NULL AND ending = ?2
+                        WHERE planner_of = ?1 AND idea_id IS NULL AND NOT is_architect
+                            AND ending = ?2
                         ORDER BY id DESC LIMIT 1), 0)
                    ORDER BY number";
         let mut query = self.db.prepare(sql)?;

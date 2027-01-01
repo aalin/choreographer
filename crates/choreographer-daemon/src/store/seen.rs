@@ -45,7 +45,7 @@ impl Store {
             ),
             SeenIn::Conversation { from } => (
                 "SELECT s.* FROM seen_images s JOIN runs r ON r.id = s.run_id
-                 WHERE s.project_id = ?1 AND r.planner_of IS NOT NULL
+                 WHERE s.project_id = ?1 AND r.planner_of IS NOT NULL AND NOT r.is_architect
                      AND coalesce(s.message_id, 0) >= ?2
                  ORDER BY s.id",
                 from,

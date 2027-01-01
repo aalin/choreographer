@@ -53,6 +53,7 @@
   --kind-checks: #8a63d2;
   --kind-changes: #3f9e3f;
   --kind-planning: #d55181;
+  --kind-architect: #3987e5;
   --kind-review: #8f9a1c;
   --kind-other: #7c86b3;
   --added: light-dark(#dcf3de, #1f4040);
@@ -4755,6 +4756,9 @@ button.review_reject {
 .usage_planning {
   background: var(--kind-planning);
 }
+.usage_architect {
+  background: var(--kind-architect);
+}
 .usage_review {
   background: var(--kind-review);
 }
@@ -4766,6 +4770,7 @@ button.review_reject {
 .usage_cost,
 .usage_work,
 .usage_planning,
+.usage_architect,
 .usage_review,
 .usage_other {
   forced-color-adjust: none;

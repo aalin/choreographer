@@ -87,10 +87,16 @@ impl SessionSoFar {
     }
 }
 
-/// What a run was for. Its row begins with the ID, the kind, and whether it is a handover and one of
+/// Takes the place of the kind for runs of the architect, which have none.
+const ARCHITECT: &str = "architect";
+
+/// What a run was for. Its row begins with the ID, the kind or [`ARCHITECT`], and whether it is a handover and one of
 /// the planner.
 fn purpose(row: &Row<'_>) -> Result<Purpose> {
     let kind: Option<String> = row.get(1)?;
+    if kind.as_deref() == Some(ARCHITECT) {
+        return Ok(Purpose::Architect);
+    }
     let kind = kind.as_deref().and_then(RunKind::parse);
     Ok(match (row.get(2)?, row.get(3)?) {
         (true, _) => Purpose::Handover,
@@ -140,7 +146,8 @@ impl Store {
 
     /// The model of the planner's newest run, if it is known.
     pub fn planner_model(&self, project: ProjectId) -> Result<Option<String>> {
-        let sql = "SELECT model FROM runs WHERE planner_of = ?1 AND idea_id IS NULL
+        let sql =
+            "SELECT model FROM runs WHERE planner_of = ?1 AND idea_id IS NULL AND NOT is_architect
                    ORDER BY id DESC LIMIT 1";
         let model = self.db.query_row(sql, [project.0], |row| row.get(0));
         Ok(model.optional()?.flatten())
@@ -222,7 +229,8 @@ impl Store {
         let costs = self.project_runs(project)?.into_iter();
         let costs: HashMap<_, _> = costs.map(|(id, _, run)| (id, run.cost)).collect();
         let mut query = self.db.prepare(
-            "SELECT r.id, r.kind, r.is_handover, r.planner_of IS NOT NULL, r.session, a.for_task,
+            "SELECT r.id, iif(r.is_architect, 'architect', r.kind), r.is_handover,
+                 r.planner_of IS NOT NULL, r.session, a.for_task,
                  r.started_at, r.ended_at, r.model, r.largest_context, a.members,
                  r.steps, r.reason
              FROM runs r LEFT JOIN assignments a ON a.id = r.assignment_id
@@ -264,8 +272,8 @@ impl Store {
         Ok(runs)
     }
 
-    /// The sessions of the planner, or those for exactly these tasks, but not those of ideas. The
-    /// oldest comes first. A
+    /// The sessions of the planner, or those for exactly these tasks, but not those of ideas and of
+    /// the architect. The oldest comes first. A
     /// session that went on from other work has the runs of that, too, because they are part of its
     /// context, but not those of later work.
     pub fn sessions(&self, project: ProjectId, of: &ContextOf) -> Result<Vec<Session>> {
@@ -274,7 +282,7 @@ impl Store {
                  r.ended_at IS NULL, r.model, a.for_task, a.members
              FROM runs r LEFT JOIN assignments a ON a.id = r.assignment_id
              WHERE (a.project_id = ?1 OR r.planner_of = ?1) AND r.session IS NOT NULL
-                 AND r.idea_id IS NULL
+                 AND r.idea_id IS NULL AND NOT r.is_architect
              ORDER BY r.id",
         )?;
         let mut rows = query.query([project.0])?;
@@ -367,9 +375,15 @@ impl Store {
     /// The sum of everything that ever ran in a project.
     pub fn project_usage(&self, project: ProjectId) -> Result<ProjectUsage> {
         let mut usage = ProjectUsage::default();
-        for (_, assignment, run) in self.project_runs(project)? {
+        let sql = "SELECT id FROM runs WHERE planner_of = ?1 AND is_architect";
+        let mut query = self.db.prepare(sql)?;
+        let rows = query.query_map([project.0], |row| Ok(RunId(row.get(0)?)))?;
+        let of_architect = rows.collect::<rusqlite::Result<HashSet<_>>>()?;
+        for (id, assignment, run) in self.project_runs(project)? {
             usage.total.add(run.cost);
-            if assignment.is_none() {
+            if of_architect.contains(&id) {
+                usage.architect.add(run.cost);
+            } else if assignment.is_none() {
                 usage.planner.add(run.cost);
             }
         }

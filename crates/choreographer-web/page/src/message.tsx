@@ -14,7 +14,7 @@ import type { TalkPlace } from "./talk";
 import type { Block, Icon, Message } from "./types";
 import { timeOf } from "./when";
 
-const NAMES = { user: "You", planner: "Planner", agent: "Connected agent" };
+const NAMES = { user: "You", planner: "Planner", agent: "Connected agent", architect: "Architect" };
 
 type BubbleProps = {
   from: keyof typeof NAMES;

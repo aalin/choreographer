@@ -117,7 +117,7 @@ export function Talk(props: Props) {
   useLayoutEffect(() => {
     if (isAtEnd) seen.current = last?.id ?? 0;
   }, [isAtEnd, last]);
-  const isNew = ({ id, from }: Message) => id > seen.current && (from.type === "planner" || from.type === "agent");
+  const isNew = ({ id, from }: Message) => id > seen.current && from.type !== "user" && from.type !== "report";
   const hasNew = !isAtEnd && (writing.length > 0 || !!messages?.some(isNew));
 
   const talk = useRef<HTMLDivElement>(null);

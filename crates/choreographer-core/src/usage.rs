@@ -51,7 +51,11 @@ impl fmt::Display for Usage {
 pub struct ProjectUsage {
     /// All runs, including those of the planner and of cancelled work.
     pub total: Usage,
+    /// With the agents of ideas.
     pub planner: Usage,
+    /// In the conversation with the planner and in ideas.
+    #[serde(default)]
+    pub architect: Usage,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -173,6 +177,8 @@ pub enum Purpose {
     Planning,
     /// The planner wrote down what its next session needs to know.
     Handover,
+    /// The architect answered a question about the plan.
+    Architect,
 }
 
 impl From<RunKind> for Purpose {

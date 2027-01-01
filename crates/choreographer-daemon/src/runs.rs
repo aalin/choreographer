@@ -960,6 +960,20 @@ impl Server {
             }
             Err(error) => warn!(%error, "could not check which runs have to stop"),
         }
+        // First, because a question that cannot be answered now lets the agent go on.
+        loop {
+            match state.start_architect(&self.paths) {
+                Ok(Some(job)) => {
+                    let server = self.clone();
+                    thread::spawn(move || server.run_architect(job));
+                }
+                Ok(None) => break,
+                Err(error) => {
+                    warn!(%error, "could not start the architect");
+                    break;
+                }
+            }
+        }
         loop {
             match state.start_planner(&self.paths) {
                 Ok(Some(job)) => {

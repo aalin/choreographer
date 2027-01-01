@@ -163,6 +163,7 @@ meanings! {
     const KIND_CHECKS = 0x008a_63d2;
     const KIND_CHANGES = 0x003f_9e3f;
     const KIND_PLANNING = 0x00d5_5181;
+    const KIND_ARCHITECT = 0x0039_87e5;
     const KIND_REVIEW = 0x008f_9a1c;
     // See [`TILES`].
     const TILE_1 = 0x0039_87e5;
@@ -208,12 +209,13 @@ pub const REMOVED: Color = FAILED;
 
 /// The kinds of work in the charts, in the order of `UsageKind::ALL` of the core. Colors next to each other
 /// can be told apart by people who see fewer colors, and each has a filling of its own, too.
-pub const KINDS: [Color; 7] = [
+pub const KINDS: [Color; 8] = [
     KIND_WORK,
     KIND_CONFLICTS,
     KIND_CHECKS,
     KIND_CHANGES,
     KIND_PLANNING,
+    KIND_ARCHITECT,
     KIND_REVIEW,
     QUIET,
 ];

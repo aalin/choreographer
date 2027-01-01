@@ -204,6 +204,7 @@ impl Sum {
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum Of {
     Planner,
+    Architect,
     /// Several if one worker did them together.
     Tasks(Vec<TaskId>),
     /// Commits of the main branch, and attempts of which nobody knows the task any more.
@@ -218,6 +219,9 @@ impl Of {
     fn run(run: &TokenRun) -> Self {
         if matches!(run.purpose, Purpose::Planning | Purpose::Handover) {
             return Self::Planner;
+        }
+        if run.purpose == Purpose::Architect {
+            return Self::Architect;
         }
         let tasks: BTreeSet<_> = run.tasks.iter().copied().collect();
         match tasks.is_empty() {
@@ -315,17 +319,19 @@ pub enum UsageKind {
     FailedChecks,
     RequestedChanges,
     Planning,
+    Architect,
     Reviews,
     Other,
 }
 
 impl UsageKind {
-    pub const ALL: [Self; 7] = [
+    pub const ALL: [Self; 8] = [
         Self::Work,
         Self::Conflicts,
         Self::FailedChecks,
         Self::RequestedChanges,
         Self::Planning,
+        Self::Architect,
         Self::Reviews,
         Self::Other,
     ];
@@ -337,6 +343,7 @@ impl UsageKind {
             (Purpose::Work, Some(WorkReason::FailedChecks)) => Self::FailedChecks,
             (Purpose::Work, Some(WorkReason::RequestedChanges)) => Self::RequestedChanges,
             (Purpose::Planning | Purpose::Handover, _) => Self::Planning,
+            (Purpose::Architect, _) => Self::Architect,
             (Purpose::Review, _) => Self::Reviews,
             (Purpose::Check | Purpose::Merge, _) => Self::Other,
         }
@@ -349,6 +356,7 @@ impl UsageKind {
             Self::FailedChecks => "Failed checks",
             Self::RequestedChanges => "Requested changes",
             Self::Planning => "Planning",
+            Self::Architect => "Architect",
             Self::Reviews => "Reviews",
             Self::Other => "Other",
         }

@@ -152,6 +152,8 @@ pub struct Roles {
     pub reviewer: ForRole,
     /// Resolves the conflicts of finished work. The agent of the task does it if this is not set.
     pub conflicts: Option<ForRole>,
+    /// Gives advice on plans. There is none if this is not set.
+    pub architect: Option<ForRole>,
 }
 
 /// The settings for one role. Without a value, that of the provider counts.
@@ -400,6 +402,7 @@ impl GlobalConfig {
             Role::Planner | Role::Idea => &self.roles.planner,
             Role::Worker => &self.roles.worker,
             Role::Reviewer | Role::Comparer => &self.roles.reviewer,
+            Role::Architect => &self.roles.architect.clone().unwrap_or_default(),
         };
         match chosen {
             Some(chosen) => self.agent_with(chosen.provider, Some(&chosen.model), chosen.effort),
@@ -410,6 +413,12 @@ impl GlobalConfig {
     /// The agent that resolves conflicts, if the user chose one for that.
     pub fn conflicts_agent(&self) -> Option<Agent> {
         let settings = self.roles.conflicts.as_ref()?;
+        Some(self.agent_for_role(settings))
+    }
+
+    /// The architect, if the user wants one.
+    pub fn architect_agent(&self) -> Option<Agent> {
+        let settings = self.roles.architect.as_ref()?;
         Some(self.agent_for_role(settings))
     }
 
@@ -512,13 +521,22 @@ impl GlobalConfig {
                     .into(),
             );
         }
+        let architect = self.roles.architect.as_ref();
+        if architect.is_some_and(|settings| *settings == ForRole::default()) {
+            return Err(
+                "[roles.architect] is empty. Give it a provider, a model or an effort, or remove it \
+                 so that there is no architect"
+                    .into(),
+            );
+        }
         let roles = [
             ("planner", &self.roles.planner),
             ("worker", &self.roles.worker),
             ("reviewer", &self.roles.reviewer),
         ];
         let conflicts = conflicts.map(|settings| ("conflicts", settings));
-        for (role, settings) in roles.into_iter().chain(conflicts) {
+        let architect = architect.map(|settings| ("architect", settings));
+        for (role, settings) in roles.into_iter().chain(conflicts).chain(architect) {
             if settings.model.as_ref().is_some_and(|m| m.trim().is_empty()) {
                 return Err(format!("the model in [roles.{role}] is empty"));
             }
@@ -890,6 +908,7 @@ mod tests {
             ("[roles.worker]\nmodel = ''".into(), "[roles.worker]"),
             ("[roles.tester]\nmodel = 'x'".into(), "tester"),
             ("[roles.conflicts]".into(), "[roles.conflicts] is empty"),
+            ("[roles.architect]".into(), "[roles.architect] is empty"),
             ("[roles.conflicts]\nmodel = ' '".into(), "[roles.conflicts]"),
             (format!("{small}{small}"), "twice"),
             (small.replace("small", "default"), "cannot be a name"),

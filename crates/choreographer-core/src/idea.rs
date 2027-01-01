@@ -53,6 +53,10 @@ pub struct IdeaSummary {
     /// Why the agent failed. It then waits until the user writes again.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub problem: Option<String>,
+    /// When the question was asked that the architect has not answered yet, in milliseconds since
+    /// the Unix epoch.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub architect_since: Option<i64>,
 }
 
 impl IdeaSummary {
@@ -69,9 +73,10 @@ impl IdeaSummary {
     }
 
     /// Whether the agent has finished a draft, and the user has to decide about it. The draft
-    /// itself may not have been read.
+    /// itself may not have been read. Advice of the architect can still change it.
     pub fn draft_waits(&self) -> bool {
-        self.is_open() && self.has_draft && self.open_questions == 0 && !self.is_working
+        let is_busy = self.is_working || self.architect_since.is_some();
+        self.is_open() && self.has_draft && self.open_questions == 0 && !is_busy
     }
 }
 

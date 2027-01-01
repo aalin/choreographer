@@ -529,6 +529,7 @@ pub(super) fn look(speaker: Speaker) -> (&'static str, Color, Color) {
         Speaker::User => ("You", theme::USER, theme::USER_MESSAGE),
         Speaker::Planner => ("Planner", theme::PLANNER, theme::PLANNER_MESSAGE),
         Speaker::Mcp => ("Connected agent", theme::AGENT, theme::AGENT_MESSAGE),
+        Speaker::Architect => ("Architect", theme::AGENT, theme::AGENT_MESSAGE),
         Speaker::Event => ("", theme::QUIET, theme::SECTION),
     }
 }
@@ -850,6 +851,11 @@ fn question_text(app: &App, index: usize, width: usize) -> Option<Vec<Line<'stat
         let about = asked.map_or("an earlier question".into(), |asked| title(&asked.asks));
         let about = cut(&format!("To: {about}"), width);
         lines.push(about.fg(theme::SECONDARY).into());
+        lines.extend(app.markdown.format(&message.text, width).iter().cloned());
+        return Some(lines);
+    }
+    if message.for_architect {
+        lines.push("To: Architect".fg(theme::SECONDARY).into());
         lines.extend(app.markdown.format(&message.text, width).iter().cloned());
         return Some(lines);
     }

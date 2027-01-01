@@ -48,8 +48,8 @@ impl Server {
                 event => others.push(event),
             }
         }
-        // Clients show nothing of what the agent of an idea opens.
-        if matches!(owner, Owner::Idea(_)) {
+        // Clients show nothing of what the agent of an idea or the architect opens.
+        if matches!(owner, Owner::Idea(_) | Owner::Architect(_)) {
             return others;
         }
         for opened in all_opened {

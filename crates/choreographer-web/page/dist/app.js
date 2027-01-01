@@ -8733,7 +8733,7 @@ function Dots() {
 }
 
 // src/message.tsx
-var NAMES = { user: "You", planner: "Planner", agent: "Connected agent" };
+var NAMES = { user: "You", planner: "Planner", agent: "Connected agent", architect: "Architect" };
 function Bubble({ from, name: name8, at: at4, isFirst: isFirst2, foot: foot2, children }) {
   return /* @__PURE__ */ a3("div", { class: `${message} ${from === "user" ? you4 : ""} ${isFirst2 ? first2 : ""}`, children: [
     /* @__PURE__ */ a3("div", { class: bubble2, children: [
@@ -9095,7 +9095,7 @@ function Talk(props) {
   d2(() => {
     if (isAtEnd) seen2.current = last2?.id ?? 0;
   }, [isAtEnd, last2]);
-  const isNew = ({ id, from }) => id > seen2.current && (from.type === "planner" || from.type === "agent");
+  const isNew = ({ id, from }) => id > seen2.current && from.type !== "user" && from.type !== "report";
   const hasNew2 = !isAtEnd && (writing.length > 0 || !!messages?.some(isNew));
   const talk3 = _2(null);
   const isSending = _2(false);
@@ -11352,6 +11352,7 @@ var conflicts = "usage_conflicts";
 var checks = "usage_checks";
 var changes = "usage_changes";
 var planning = "usage_planning";
+var architect = "usage_architect";
 var review = "usage_review";
 var other2 = "usage_other";
 var chart2 = "usage_chart";
@@ -11528,6 +11529,7 @@ var KINDS2 = {
   failed_checks: checks,
   requested_changes: changes,
   planning,
+  architect,
   reviews: review,
   other: other2
 };

@@ -140,7 +140,7 @@ impl Conversation {
         let seen = self.seen.get();
         let start = self.messages.partition_point(|message| message.id <= seen);
         let messages = self.messages[start..].iter();
-        messages.filter(|message| matches!(message.speaker, Speaker::Planner | Speaker::Mcp))
+        messages.filter(|message| !matches!(message.speaker, Speaker::User | Speaker::Event))
     }
 
     /// Goes to the first new message, or to the end if there is at most one.

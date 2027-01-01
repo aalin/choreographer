@@ -3,6 +3,7 @@
 mod all_asked;
 mod approach;
 mod approval;
+mod architect;
 mod asking;
 mod cause;
 mod conflicts;
@@ -32,6 +33,7 @@ mod usage;
 
 pub use all_asked::{About, Asked, AskedFilter};
 pub use approval::Approval;
+pub use architect::{Advice, Waiting};
 pub use asking::list as list_questions;
 pub use drafts::DraftRevision;
 pub use finding::Finding;
@@ -465,6 +467,7 @@ const MIGRATIONS: &[&str] = &[
     ALTER TABLE proposals ADD COLUMN causes TEXT;
 ",
     include_str!("store/suggestions.sql"),
+    include_str!("store/architect.sql"),
 ];
 
 const ALREADY_ANSWERED: &str = "this question was already answered";
@@ -495,6 +498,15 @@ pub struct RunId(pub i64);
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Owner {
     Assignment(AssignmentId),
+    Planner(ProjectId),
+    Idea(IdeaId),
+    /// The architect, who answers in this conversation. The agent there can run at the same time.
+    Architect(Talk),
+}
+
+/// A conversation of the user with an agent that plans.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum Talk {
     Planner(ProjectId),
     Idea(IdeaId),
 }
@@ -1141,7 +1153,8 @@ impl Store {
 
     /// Runs that were active when the daemon ended without cleaning up.
     pub fn unfinished_runs(&self) -> Result<Vec<(RunId, Owner, Option<Process>)>> {
-        let sql = "SELECT id, pid, pid_started, assignment_id, planner_of, idea_id FROM runs
+        let sql = "SELECT id, pid, pid_started, assignment_id, planner_of, idea_id, is_architect
+                   FROM runs
                    WHERE ended_at IS NULL";
         let mut query = self.db.prepare(sql)?;
         let rows = query.query_map([], |row| {
@@ -1152,10 +1165,12 @@ impl Store {
                 .map(|(pid, started)| Process { pid, started });
             let assignment: Option<i64> = row.get(3)?;
             let idea: Option<i64> = row.get(5)?;
-            let owner = match (assignment, idea) {
-                (Some(id), _) => Owner::Assignment(AssignmentId(id)),
-                (None, Some(id)) => Owner::Idea(IdeaId(id)),
-                (None, None) => Owner::Planner(ProjectId(row.get(4)?)),
+            let owner = match (assignment, idea, row.get(6)?) {
+                (Some(id), ..) => Owner::Assignment(AssignmentId(id)),
+                (None, Some(id), true) => Owner::Architect(Talk::Idea(IdeaId(id))),
+                (None, Some(id), false) => Owner::Idea(IdeaId(id)),
+                (None, None, true) => Owner::Architect(Talk::Planner(ProjectId(row.get(4)?))),
+                (None, None, false) => Owner::Planner(ProjectId(row.get(4)?)),
             };
             Ok((RunId(row.get(0)?), owner, process))
         })?;

@@ -239,6 +239,7 @@ impl App {
                 revision: None,
                 images: Vec::new(),
                 is_unfinished: false,
+                for_architect: false,
             });
             self.chat.gap = Some(next);
         }

@@ -8,7 +8,7 @@ use crate::images::{self, Attached};
 use crate::planner::{MAX_CONTEXT, WITHDRAWN, asked, earlier, news, not_withdrawn};
 use crate::reading::cannot_start;
 use crate::server::{Server, State};
-use crate::store::{By, Owner, StoredProject, list_questions};
+use crate::store::{By, Owner, StoredProject, Talk, list_questions};
 use crate::supervise::{Active, Context, Stop, mark};
 use crate::{Error, Result, text};
 use choreographer_client::Paths;
@@ -33,7 +33,7 @@ pub(crate) struct IdeaJob {
     last: Option<i64>,
 }
 
-/// Whether the agent of an idea may make this call. It only reads the plan.
+/// Whether the agent of an idea, or the architect, may make this call. They only read the plan.
 pub(crate) fn may_call(call: &PlanCall) -> bool {
     matches!(
         call,
@@ -275,6 +275,9 @@ impl State {
 
     /// Ends the turn of an idea's agent before the idea is closed.
     fn stop_idea(&mut self, id: IdeaId) {
+        if let Err(error) = self.drop_architect(id) {
+            warn!(%error, idea = id.0, "could not take back a question to the architect");
+        }
         let owner = Owner::Idea(id);
         // The idea takes no message after it is closed.
         if let Err(error) = self.keep_unfinished(owner) {
@@ -468,7 +471,7 @@ impl State {
         if session.is_none() {
             let messages = &idea.messages;
             parts.extend(earlier(paths, project.id, messages, &unread, &mut shown));
-            parts.extend(settled(&idea));
+            parts.extend(settled(&idea, true));
         }
         for message in &unread {
             let mut messages = idea.messages.iter();
@@ -502,6 +505,8 @@ impl State {
                 list_questions(&idea.questions)
             ));
         }
+
+        parts.extend(self.about_architect(Talk::Idea(id))?);
 
         let run = (self.store).start_idea_run(project.id, id, session.is_some())?;
         let token = uuid::Uuid::new_v4().to_string();
@@ -553,15 +558,19 @@ impl State {
     }
 
     /// Tells the clients the short form of an idea. Every change of an idea ends with this.
-    fn idea_changed(&mut self, project: ProjectId, id: IdeaId) -> Result<()> {
+    pub(crate) fn idea_changed(&mut self, project: ProjectId, id: IdeaId) -> Result<()> {
         let idea = self.store.idea_summary(project, id)?;
         self.publish(project, Event::IdeaChanged { idea });
         Ok(())
     }
 }
 
-/// The decisions and the draft of an idea, for a new session.
-fn settled(idea: &Idea) -> Option<String> {
+/// The decisions and the draft of an idea, for a new session of its agent or for the architect.
+pub(crate) fn settled(idea: &Idea, is_for_agent: bool) -> Option<String> {
+    let (agent, newest) = match is_for_agent {
+        true => ("you", "Your newest draft"),
+        false => ("the agent of the idea", "The newest draft"),
+    };
     let mut parts = Vec::new();
     if !idea.decisions.is_empty() {
         let decisions = idea.decisions.iter().map(|decision| {
@@ -575,7 +584,7 @@ fn settled(idea: &Idea) -> Option<String> {
             ) {
                 (Some(by @ SettledBy::Connected { .. }), _) => by.to_string(),
                 (_, Author::User) => "the user".into(),
-                (_, Author::Planner | Author::Mcp) => "you".into(),
+                (_, Author::Planner | Author::Mcp) => agent.into(),
             };
             let from = decision.question;
             let from = from.map(|question| format!(", from question {}", question.0));
@@ -591,9 +600,7 @@ fn settled(idea: &Idea) -> Option<String> {
     }
     if !idea.draft.edits.is_empty() {
         let edits = serde_json::to_string(&idea.draft.edits).expect("edits are valid JSON");
-        parts.push(format!(
-            "Your newest draft, as edits of the plan:\n\n{edits}"
-        ));
+        parts.push(format!("{newest}, as edits of the plan:\n\n{edits}"));
         parts.extend(misfit(idea));
     }
     (!parts.is_empty()).then(|| parts.join("\n\n"))
