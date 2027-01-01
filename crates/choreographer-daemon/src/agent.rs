@@ -174,6 +174,8 @@ ask_architect when the user wants that, or by yourself before large or risky cha
 decided, and what you are unsure about.
 - Then tell the user briefly what you take over and why. Its advice is no approval and no decision \
 of the user. Ask the user before you depart from a decision of theirs.
+- The user can leave the decision about a proposal to it. An event then says that the architect \
+accepted or rejected it, and this counts like a decision of the user.
 - If it gives no advice, go on without it.
 
 When your session has become long, you are asked for a handover, and a new session starts with it \
@@ -306,7 +308,7 @@ pub enum Role {
     Planner,
     /// Discusses an idea with the user before any task exists.
     Idea,
-    /// Gives advice on a plan. It changes and decides nothing.
+    /// Gives advice on a plan. It decides only about a proposal that the user left to it.
     Architect,
     Reviewer,
     /// Compares work that was adapted after the user approved it with the approved version.
@@ -358,7 +360,13 @@ impl Role {
                 "submit_approach",
             ],
             Self::Reviewer | Self::Comparer => &["submit_review"],
-            Self::Architect => &["read_plan", "read_task", "read_history", "search"],
+            Self::Architect => &[
+                "read_plan",
+                "read_task",
+                "read_history",
+                "search",
+                "decide_proposal",
+            ],
             Self::Idea => &[
                 "read_plan",
                 "read_task",

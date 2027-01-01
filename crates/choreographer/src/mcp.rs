@@ -28,7 +28,7 @@ pub enum Role {
     Planner,
     /// Discusses an idea with the user, and drafts tasks for it. It only reads the plan.
     Idea,
-    /// Gives advice on a plan. It only reads.
+    /// Gives advice on a plan. It only reads, and decides about what the user left to it.
     Architect,
     Reviewer,
     /// Compares adapted work with what the user approved.
@@ -239,6 +239,9 @@ fn read_call(params: &Value, role: Role, agent: &str) -> Result<Call, String> {
         Role::Idea if is_of_idea(params["name"].as_str().unwrap_or_default()) => {
             from_value(call).map(|call| Call::Agent(AgentCall::Idea(call)))
         }
+        Role::Architect if params["name"] == "decide_proposal" => {
+            from_value(call).map(|call| Call::Agent(AgentCall::DecideProposal(call)))
+        }
         Role::Architect if !reads_plan(&params["name"]) => return Err("unknown tool".into()),
         Role::Planner | Role::Idea | Role::Architect => {
             from_value(call).map(|call| Call::Agent(AgentCall::Plan(call)))
@@ -288,6 +291,25 @@ fn reads_plan(tool: &Value) -> bool {
             .unwrap()
             .iter()
             .any(|one| one["name"] == *tool)
+}
+
+/// For the architect, when the user has left a decision to it.
+fn deciding_tool() -> Value {
+    json!({
+        "name": "decide_proposal",
+        "description": "Decide about a proposal to change the plan. This works only after a message that says that the user leaves the decision about it to you, and only for this proposal. Otherwise nothing is decided. End your turn after this call.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "proposal": { "type": "integer", "description": "The number of the proposal." },
+                "revision": { "type": "integer", "description": "The revision of the plan that you looked at. If the plan has changed since, nothing is decided, and you have to read it again." },
+                "decision": { "type": "string", "enum": ["accept", "reject", "leave_to_user"], "description": "accept: the change is applied as it is. reject: nothing is applied, and the planner gets your comment. leave_to_user: the user decides with your advice." },
+                "reason": { "type": "string", "description": "Why. The user reads it. For leave_to_user, it is your advice. Markdown is formatted." },
+                "comment": { "type": "string", "description": "Required for reject, and only for that: what the planner should do differently." }
+            },
+            "required": ["proposal", "revision", "decision", "reason"]
+        }
+    })
 }
 
 /// For the planner and the agents of ideas.
@@ -447,6 +469,7 @@ fn tools(role: Role) -> Value {
             let mut tools = planning_tools();
             let list = tools.as_array_mut().expect("the tools are a list");
             list.retain(|tool| reads_plan(&tool["name"]));
+            list.push(deciding_tool());
             tools
         }
         Role::Reviewer => json!([{

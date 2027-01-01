@@ -59,7 +59,7 @@ A new kind of change to the plan is an `Edit` in the core's `graph.rs`, which al
 - **Runs:** `runs.rs` works, checks, reviews and merges. `start_next` and `start_merge` in `server.rs` start them. The core's `assignment.rs` decides what follows (`after_run`, `after_review`, `after_merge`), and its `scheduler.rs` what starts next. `reuse.rs` picks earlier sessions. `since.rs`: what is new since a review.
 - **Groups of tasks** (one worker, one assignment): `Group` and `Graph::together` in the core's `graph.rs`. `assign`, `set_results` and `reopen_undone` in `store/plan.rs`.
 - **Messages to workers:** `steer.rs`. **Connected decisions:** `deciding.rs`, `reviewing.rs`. **Fresh planner session:** `fresh.rs`.
-- **Ideas:** `idea.rs` in core and daemon, `store/idea.rs`, `store/drafts.rs`. **Who decided:** `settled.rs`, `store/settled.rs`, `asked.rs`. **Advice:** `recommended.rs`, and `architect.rs`, `store/architect.rs` (`ask_architect`).
+- **Ideas:** `idea.rs` in core and daemon, `store/idea.rs`, `store/drafts.rs`. **Who decided:** `settled.rs`, `store/settled.rs`, `asked.rs`. **Advice:** `recommended.rs`, and `architect.rs`, `store/architect.rs`, `handed_over.rs`.
 - **Git:** `worktree.rs` (worktrees, diffs, merging), `commits.rs` (messages), `promote.rs` (integration branch to main), `files.rs` (reads its files; types: core).
 - **Database:** `store.rs` and `store/`. Schema changes: a new entry at the end of `MIGRATIONS`.
 - **Settings:** `GlobalConfig` and `ProjectConfig` in `config.rs`. What the TUI needs of them goes through `ClientSettings` in `protocol.rs`. All: README. Permissions of connected agents: `require_permission` in `permissions.rs`.

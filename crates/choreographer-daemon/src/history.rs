@@ -96,6 +96,10 @@ fn shortened(revision: &Revision) -> Value {
         "reason": cut(&revision.reason, REASON),
         "edits": edits.collect::<Vec<_>>(),
     });
+    if let Some(why) = &revision.accepted_by_architect {
+        short["accepted_by"] = json!("architect, because the user left the decision to it");
+        short["why_accepted"] = json!(cut(why, REASON));
+    }
     if !revision.causes.is_empty() {
         let causes = revision.causes.iter().map(|cause| {
             json!({

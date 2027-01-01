@@ -12,7 +12,7 @@ use crate::own;
 use crate::process::{self, Process, Started};
 use crate::server::{Server, State};
 use crate::steer::{self, Reading};
-use crate::store::{Owner, RunId};
+use crate::store::{HandOver, Owner, RunId};
 use crate::tokens::Counted;
 use crate::turns::{self, Access, Lock, Taken, Turns};
 use crate::writing::{Step, Writing};
@@ -85,6 +85,8 @@ pub struct Active {
     pub handover: Option<String>,
     /// The last message of the architect, which is its answer.
     pub advice: Option<String>,
+    /// The proposal that this run of the architect decides about. Otherwise it answers a question.
+    pub hand_over: Option<HandOver>,
     /// What the planner writes and does now.
     pub writing: Writing,
     /// What happened in this run.
@@ -115,6 +117,7 @@ impl Active {
             context_size: None,
             handover: None,
             advice: None,
+            hand_over: None,
             writing: Writing::default(),
             log: Log::default(),
             changed: now(),

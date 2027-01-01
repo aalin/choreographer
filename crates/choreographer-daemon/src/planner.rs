@@ -641,6 +641,7 @@ impl State {
             graph,
             states,
             proposals: self.store.proposals(project)?,
+            handed_over: self.store.handed_over(project)?,
         })
     }
 
@@ -1384,6 +1385,7 @@ fn only_planner(author: Author, refusal: &str) -> Result<()> {
 mod tests {
     use super::*;
     use crate::server::tests::{connect, state};
+    use crate::store::DecidedBy;
     use choreographer_core::assignment::MAX_DECISION;
     use choreographer_core::cause::BecauseOf;
     use choreographer_core::finding::{FindingId, FindingReport};
@@ -1904,7 +1906,9 @@ mod tests {
         let proposal = state.store.proposals(project).unwrap().remove(0);
         let words = "Because of a finding from #1: A bug";
         assert_eq!(proposal.causes[0].words(), words);
-        let accepted = state.store.accept(proposal.id, proposal.revision);
+        let accepted = state
+            .store
+            .accept(proposal.id, proposal.revision, DecidedBy::User);
         accepted.unwrap();
 
         let hold = json!({ "edit": "hold_task", "task": 3, "reason": "" });
@@ -2159,10 +2163,12 @@ mod tests {
             let store = &mut planner.state.store;
             let proposal = store.proposals(planner.project).unwrap().remove(0);
             if is_accepted {
-                store.accept(proposal.id, proposal.revision).unwrap();
+                store
+                    .accept(proposal.id, proposal.revision, DecidedBy::User)
+                    .unwrap();
                 assert_eq!(planner.open_suggestions(Author::Planner), None);
             } else {
-                store.reject(proposal.id, "No").unwrap();
+                store.reject(proposal.id, "No", DecidedBy::User).unwrap();
                 assert_eq!(planner.open_suggestions(Author::Planner), open);
             }
         }
@@ -2241,6 +2247,7 @@ mod tests {
             states: states.collect(),
             graph: graph.clone(),
             proposals: Vec::new(),
+            handed_over: Vec::new(),
         };
         let expected = json!({
             "revision": 4,

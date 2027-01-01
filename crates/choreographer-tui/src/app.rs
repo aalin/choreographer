@@ -3430,6 +3430,7 @@ pub mod tests {
             states: graph.tasks.iter().map(task_state).collect(),
             graph,
             proposals: Vec::new(),
+            handed_over: Vec::new(),
         };
         event(&mut app, Event::PlanChanged { plan });
         app
@@ -3995,6 +3996,7 @@ pub mod tests {
                 revision: 4,
                 result: Ok(graph(&["Base", "Extra"])),
             }],
+            handed_over: Vec::new(),
         }
     }
 

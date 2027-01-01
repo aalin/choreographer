@@ -242,6 +242,10 @@ fn decision(command: &Command) -> Option<Decision<'_>> {
         Command::Reject { proposal, .. } => {
             ("reject changes of the plan", None, Proposal(*proposal))
         }
+        Command::HandOver { proposal, .. } => {
+            let what = "leave decisions to the architect";
+            (what, None, Proposal(*proposal))
+        }
         Command::AddTask { path, .. } => {
             let what = "add tasks without a proposal";
             (what, Some("change_plan"), Project(path))

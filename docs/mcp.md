@@ -130,7 +130,7 @@ All tools use the project in the current directory, unless the agent passes anot
 
 If a worker had to show its approach first, `work` in `read_task` has the newest version as `approach`, with its questions, the answers, the comment and its state: `waiting`, `approved` or `commented`. You decide about it, or a connected agent with `decide_approach`.
 
-`read_history` returns the newest 20 revisions, the newest first, and at most about 20,000 characters. If older ones are left out, `more` in the answer says with which number to go on. Long texts such as specifications are replaced by their length, and `read_task` has them. If findings or decisions of workers were behind a change, `because_of` has them as they were then. The parameters can be combined:
+`read_history` returns the newest 20 revisions, the newest first, and at most about 20,000 characters. If you left the decision about a change to the architect, `accepted_by` and `why_accepted` say so. If older ones are left out, `more` in the answer says with which number to go on. Long texts such as specifications are replaced by their length, and `read_task` has them. If findings or decisions of workers were behind a change, `because_of` has them as they were then. The parameters can be combined:
 
 - `since`: only revisions after this number, to see what has changed.
 - `before`: only revisions before this number, to go further back.

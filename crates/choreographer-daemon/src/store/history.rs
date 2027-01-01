@@ -1,6 +1,7 @@
 //! Parts of the history of a graph, for agents that need only some of its revisions.
 
 use super::Store;
+use super::handed_over::ACCEPTED_BY_ARCHITECT;
 use super::plan::{author, causes, from_json};
 use crate::Result;
 use choreographer_core::graph::{Edit, Reference, Revision, TaskId};
@@ -28,15 +29,18 @@ impl Store {
         limit: usize,
     ) -> Result<Vec<Revision>> {
         // An edit that adds tasks only has their keys, so these revisions need a closer look.
-        let sql = "SELECT number, author, reason, causes, edits, created_at FROM revisions
+        let sql = format!(
+            "SELECT number, author, reason, causes, edits, created_at, {ACCEPTED_BY_ARCHITECT}
+                   FROM revisions
                    WHERE project_id = ?1 AND number > ?2 AND number < ?3
                        AND (?4 IS NULL OR EXISTS (
                            SELECT 1 FROM json_each(edits) edit
                            WHERE json_extract(edit.value, '$.task') = ?4
                                OR json_extract(edit.value, '$.edit') IN ('add_task', 'split_task')
                                OR EXISTS (SELECT 1 FROM json_each(edit.value, '$.tasks') WHERE value = ?4)))
-                   ORDER BY number DESC";
-        let mut query = self.db.prepare(sql)?;
+                   ORDER BY number DESC"
+        );
+        let mut query = self.db.prepare(&sql)?;
         let mut rows = query.query(params![
             project.0,
             wanted.since.unwrap_or(0),
@@ -52,6 +56,7 @@ impl Store {
                 reason: row.get("reason")?,
                 causes: causes(row)?,
                 edits: from_json(&row.get::<_, String>("edits")?)?,
+                accepted_by_architect: row.get("accepted_by_architect")?,
                 at: row.get("created_at")?,
             };
             let Some(task) = wanted.task else {

@@ -1,5 +1,6 @@
 //! The graph of a project, its history, and changes that wait for the user.
 
+use super::handed_over::{self, ACCEPTED_BY_ARCHITECT, DecidedBy};
 use super::{RunId, Store, images, now, usage};
 use crate::reuse::{self, Earlier};
 use crate::{Error, Result};
@@ -54,9 +55,11 @@ impl Store {
 
     /// The history of the graph, oldest first.
     pub fn revisions(&self, project: ProjectId) -> Result<Vec<Revision>> {
-        let sql = "SELECT number, author, reason, causes, edits, created_at FROM revisions
-                   WHERE project_id = ?1 ORDER BY number";
-        let mut query = self.db.prepare(sql)?;
+        let sql = format!(
+            "SELECT number, author, reason, causes, edits, created_at, {ACCEPTED_BY_ARCHITECT}
+             FROM revisions WHERE project_id = ?1 ORDER BY number"
+        );
+        let mut query = self.db.prepare(&sql)?;
         let mut rows = query.query([project.0])?;
         let mut revisions = Vec::new();
         while let Some(row) = rows.next()? {
@@ -66,6 +69,7 @@ impl Store {
                 reason: row.get("reason")?,
                 causes: causes(row)?,
                 edits: from_json(&row.get::<_, String>("edits")?)?,
+                accepted_by_architect: row.get("accepted_by_architect")?,
                 at: row.get("created_at")?,
             });
         }
@@ -208,7 +212,12 @@ impl Store {
     }
 
     /// Applies a proposal that the user saw on top of `revision`.
-    pub fn accept(&mut self, id: ProposalId, revision: i64) -> Result<(ProjectId, i64)> {
+    pub fn accept(
+        &mut self,
+        id: ProposalId,
+        revision: i64,
+        by: DecidedBy<'_>,
+    ) -> Result<(ProjectId, i64)> {
         let transaction = self.db.transaction()?;
         let sql = "SELECT * FROM proposals WHERE id = ?1 AND state = 'open'";
         let found = transaction.query_row(sql, [id.0], |row| {
@@ -245,17 +254,25 @@ impl Store {
         let number = add_revision(&transaction, &change, &next)?;
         let sql = "UPDATE proposals SET state = 'accepted', revision = ?2 WHERE id = ?1";
         transaction.execute(sql, [id.0, number])?;
+        handed_over::decided(&transaction, id, "accepted", by)?;
         transaction.commit()?;
         Ok((project, number))
     }
 
-    pub fn reject(&mut self, id: ProposalId, comment: &str) -> Result<ProjectId> {
+    pub fn reject(
+        &mut self,
+        id: ProposalId,
+        comment: &str,
+        by: DecidedBy<'_>,
+    ) -> Result<ProjectId> {
+        let transaction = self.db.transaction()?;
         let sql = "UPDATE proposals SET state = 'rejected', comment = ?2
                    WHERE id = ?1 AND state = 'open' RETURNING project_id";
-        let row = self
-            .db
-            .query_row(sql, params![id.0, comment], |row| row.get(0));
-        row.optional()?.map(ProjectId).ok_or_else(decided)
+        let row = transaction.query_row(sql, params![id.0, comment], |row| row.get(0));
+        let project = row.optional()?.map(ProjectId).ok_or_else(decided)?;
+        handed_over::decided(&transaction, id, "rejected", by)?;
+        transaction.commit()?;
+        Ok(project)
     }
 
     pub fn project_of_proposal(&self, id: ProposalId) -> Result<ProjectId> {
@@ -931,7 +948,7 @@ fn known_author(name: &str) -> Result<Author> {
     Author::parse(name).ok_or_else(|| Error(format!("unknown author {name}")))
 }
 
-fn decided() -> Error {
+pub(super) fn decided() -> Error {
     Error("this proposal was already decided".into())
 }
 
@@ -1025,9 +1042,9 @@ mod tests {
         let proposals = plan.store.proposals(plan.project).unwrap();
         assert_eq!(proposals[0].result.as_ref().unwrap().tasks.len(), 2);
 
-        plan.store.accept(id, 0).unwrap();
+        plan.store.accept(id, 0, DecidedBy::User).unwrap();
         assert_eq!(plan.titles(), ["a", "b"]);
-        assert!(plan.store.accept(id, 1).is_err());
+        assert!(plan.store.accept(id, 1, DecidedBy::User).is_err());
         assert!(plan.store.proposals(plan.project).unwrap().is_empty());
         // The author stays known, although the user accepted it.
         assert_eq!(
@@ -1056,10 +1073,10 @@ mod tests {
         };
         plan.change(Author::User, 1, &[add("d")]).unwrap();
         assert!(
-            plan.store.accept(id, 1).is_err(),
+            plan.store.accept(id, 1, DecidedBy::User).is_err(),
             "the user saw another graph"
         );
-        plan.store.accept(id, 2).unwrap();
+        plan.store.accept(id, 2, DecidedBy::User).unwrap();
         assert_eq!(plan.titles(), ["a", "d", "c"]);
     }
 
@@ -1078,7 +1095,9 @@ mod tests {
             proposals[0].result,
             Err("edit 1: there is no task 1".into())
         );
-        plan.store.reject(proposals[0].id, "outdated").unwrap();
+        plan.store
+            .reject(proposals[0].id, "outdated", DecidedBy::User)
+            .unwrap();
         assert!(plan.store.proposals(plan.project).unwrap().is_empty());
     }
 

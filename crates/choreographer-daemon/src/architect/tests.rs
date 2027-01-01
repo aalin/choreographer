@@ -4,9 +4,14 @@ use crate::config::PROJECT_FILE;
 use crate::idea::IdeaJob;
 use crate::planner::PlannerJob;
 use crate::server::tests::{connect, state, write_earlier};
+use crate::store::{Change, Wanted};
 use choreographer_core::activity::What;
+use choreographer_core::graph::{Author, Edit, HandedOverState, Proposal};
 use choreographer_core::model::Provider;
-use choreographer_core::protocol::{AgentCall, Command, Event, PlanCall, ServerMessage, Speaker};
+use choreographer_core::protocol::{
+    AgentCall, Command, Event, LogEntry, PlanCall, ProposalCall, ProposalDecision, ServerMessage,
+    Speaker,
+};
 use choreographer_core::reached::{Stops, Waits};
 use choreographer_core::spent::UsageKind;
 use choreographer_core::usage::Purpose;
@@ -538,4 +543,278 @@ fn an_idea_can_begin_with_a_question_to_the_architect() {
     assert!(write(&mut talks, None, "@architect Good?").is_err());
     assert_eq!(talks.state.store.ideas(talks.project).unwrap().len(), 1);
     assert_eq!(talks.chat().len(), 1);
+}
+
+impl Talks {
+    /// The planner proposes a task, and has read everything so far.
+    fn propose(&mut self, title: &str) -> Proposal {
+        let edit = Edit::AddTask {
+            key: "a".into(),
+            milestone: None,
+            title: title.into(),
+            description: String::new(),
+            depends_on: Vec::new(),
+        };
+        self.change(Author::Planner, edit);
+        next_turn(self, None);
+        let mut open = self.state.store.proposals(self.project).unwrap();
+        open.pop().unwrap()
+    }
+
+    fn change(&mut self, author: Author, edit: Edit) {
+        let change = Change {
+            project: self.project,
+            base: self.revision(),
+            edits: &[edit],
+            reason: "Needed",
+            author,
+            run: None,
+            causes: &[],
+        };
+        self.state.store.change(&change).unwrap();
+    }
+
+    fn revision(&self) -> i64 {
+        self.state.store.graph(self.project).unwrap().0
+    }
+
+    fn hand_over(&mut self, proposal: &Proposal) -> Result<Reply> {
+        let (proposal, revision) = (proposal.id, proposal.revision);
+        let command = Command::HandOver { proposal, revision };
+        self.state.execute(1, command)
+    }
+
+    fn decide(
+        &mut self,
+        job: &ArchitectJob,
+        proposal: &Proposal,
+        decision: ProposalDecision,
+    ) -> Result<Reply> {
+        let call = ProposalCall {
+            proposal: proposal.id,
+            revision: proposal.revision,
+            decision,
+            reason: "It is simple".into(),
+            comment: match decision {
+                ProposalDecision::Reject => "Use steel".into(),
+                _ => String::new(),
+            },
+        };
+        let call = AgentCall::DecideProposal(call);
+        self.state.agent_call(&job.context.token, call)
+    }
+
+    fn with_architect(&mut self, proposal: &Proposal) -> Option<HandedOverState> {
+        let plan = self.state.plan(self.project).unwrap();
+        plan.with_architect(proposal.id).cloned()
+    }
+}
+
+#[test]
+fn the_architect_accepts_what_the_user_left_to_it() {
+    let mut talks = Talks::new();
+    let proposal = talks.propose("Rails");
+    talks.hand_over(&proposal).unwrap();
+    let again = talks.hand_over(&proposal).unwrap_err();
+    assert!(again.0.contains("already has"), "{again}");
+    assert!(next_turn(&mut talks, None).is_none(), "nothing wakes it");
+
+    let job = talks.architect().unwrap();
+    for part in [
+        "proposal 1",
+        "revision 0",
+        "Needed",
+        "Rails",
+        "leave_to_user",
+    ] {
+        assert!(job.prompt.contains(part), "{part}: {}", job.prompt);
+    }
+    let state = talks.with_architect(&proposal);
+    assert!(matches!(state, Some(HandedOverState::Deciding { .. })));
+    let accept = ProposalDecision::Accept;
+    talks.decide(&job, &proposal, accept).unwrap();
+    assert!(talks.decide(&job, &proposal, accept).is_err(), "only once");
+    talks.writes(&job, "s", &["Done."]);
+    talks.end(&job, &RunEnd::Incomplete);
+
+    let (project, store) = (talks.project, &talks.state.store);
+    assert_eq!(store.graph(project).unwrap().1.tasks[0].title, "Rails");
+    let history = store.revisions(project).unwrap();
+    assert_eq!(history[0].author, Author::Planner);
+    let why = history[0].accepted_by_architect.as_deref();
+    assert_eq!(why, Some("It is simple"));
+    let read = crate::history::read(store, project, Wanted::default()).unwrap();
+    assert!(read.contains("architect, because the user"), "{read}");
+    let log = store.history(project, 9).unwrap();
+    let is_named = |entry: &LogEntry| entry.message.starts_with("The architect accepted");
+    assert!(log.iter().any(is_named), "{log:?}");
+
+    let chat = talks.chat();
+    let left = "The user left the decision about proposal 1 to the architect.";
+    assert!(chat.iter().any(|message| message.text == left));
+    assert!(chat.iter().all(|message| message.text != "Done."));
+    let prompt = next_turn(&mut talks, None).unwrap();
+    let expected = "The architect accepted proposal 1, because the user left the decision to it. \
+                    The graph is now at revision 1.";
+    assert!(prompt.contains(expected), "{prompt}");
+    assert_eq!(talks.state.store.asked_in_a_row(job.talk).unwrap(), 0);
+}
+
+#[test]
+fn a_rejection_reaches_the_planner_and_what_is_left_to_the_user_does_not() {
+    let mut talks = Talks::new();
+    let (one, two) = (talks.propose("Rails"), talks.propose("Boats"));
+    talks.hand_over(&one).unwrap();
+    talks.hand_over(&two).unwrap();
+
+    let job = talks.architect().unwrap();
+    let other = talks.decide(&job, &two, ProposalDecision::Accept);
+    assert!(other.unwrap_err().0.contains("only proposal 1"));
+    talks
+        .decide(&job, &one, ProposalDecision::LeaveToUser)
+        .unwrap();
+    assert!(talks.architect().is_none(), "one at once");
+    talks.end(&job, &RunEnd::Incomplete);
+    assert!(next_turn(&mut talks, None).is_none(), "nothing wakes it");
+    let advice = "It is simple".into();
+    let expected = Some(HandedOverState::LeftToUser { advice });
+    assert_eq!(talks.with_architect(&one), expected);
+
+    let job = talks.architect().unwrap();
+    talks.decide(&job, &two, ProposalDecision::Reject).unwrap();
+    talks.end(&job, &RunEnd::Incomplete);
+    let prompt = next_turn(&mut talks, None).unwrap();
+    assert!(prompt.contains("The architect rejected proposal 2"));
+    assert!(prompt.contains("Its comment: Use steel"), "{prompt}");
+    assert_eq!(talks.revision(), 0);
+    // The user can still decide, or ask again.
+    talks.hand_over(&one).unwrap();
+}
+
+#[test]
+fn a_question_gives_the_architect_nothing_to_decide() {
+    let mut talks = Talks::new();
+    let proposal = talks.propose("Rails");
+    write(&mut talks, None, "@architect Good? Accept it").unwrap();
+    talks.hand_over(&proposal).unwrap();
+    let job = talks.architect().unwrap();
+    assert!(job.prompt.ends_with("Accept it"), "the question was first");
+    let refused = talks.decide(&job, &proposal, ProposalDecision::Accept);
+    assert!(refused.unwrap_err().0.contains("only give advice"));
+    talks.writes(&job, "s", &["Good."]);
+    talks.end(&job, &RunEnd::Incomplete);
+
+    // Then it is its turn, in the same session.
+    let job = talks.architect().unwrap();
+    assert_eq!(job.session.as_deref(), Some("s"));
+    talks
+        .decide(&job, &proposal, ProposalDecision::Accept)
+        .unwrap();
+}
+
+#[test]
+fn a_late_decision_changes_nothing() {
+    let mut talks = Talks::new();
+    let proposal = talks.propose("Rails");
+    talks.hand_over(&proposal).unwrap();
+    let job = talks.architect().unwrap();
+    let (id, comment) = (proposal.id, String::new());
+    let reject = Command::Reject {
+        proposal: id,
+        comment,
+    };
+    talks.state.execute(1, reject).unwrap();
+    let stop = &talks.state.runs[&job.context.owner].stop;
+    assert_eq!(*stop, Some(Stop::Cancel));
+    let late = talks.decide(&job, &proposal, ProposalDecision::Accept);
+    assert!(late.unwrap_err().0.contains("not yours any more"));
+    let before = talks.chat().len();
+    talks.end(&job, &RunEnd::Cancelled);
+    assert_eq!(talks.chat().len(), before);
+    assert_eq!(talks.revision(), 0);
+    assert!(talks.architect().is_none());
+}
+
+#[test]
+fn without_a_decision_the_proposal_waits_for_the_user_again() {
+    let mut talks = Talks::new();
+    let proposal = talks.propose("Rails");
+    let failed = |talks: &mut Talks, expected: &str| {
+        let why = format!("The architect did not decide: {expected}.");
+        let state = talks.with_architect(&proposal);
+        assert_eq!(state, Some(HandedOverState::Failed { why }));
+        assert!(
+            next_turn(talks, None).is_none(),
+            "nothing wakes the planner"
+        );
+        assert!(talks.architect().is_none());
+    };
+    for (end, why) in [
+        (RunEnd::Crashed, "it crashed"),
+        (RunEnd::Incomplete, "it ended its turn without a decision"),
+        (RunEnd::LimitReached, "the usage limit is reached"),
+    ] {
+        talks.hand_over(&proposal).unwrap();
+        let job = talks.architect().unwrap();
+        // An orderly stop of the project keeps it.
+        talks.end(&job, &RunEnd::Interrupted);
+        let job = talks.architect().unwrap();
+        talks.writes(&job, "s", &["I would accept it."]);
+        talks.end(&job, &end);
+        failed(&mut talks, why);
+    }
+
+    talks.hand_over(&proposal).unwrap();
+    let job = talks.architect().unwrap();
+    talks.state.runs.clear();
+    // A question that waits meanwhile is not lost with the daemon.
+    write(&mut talks, None, "@architect Good?").unwrap();
+    recover(&mut talks.state.store, job.context.run, job.talk).unwrap();
+    let job = talks.architect().unwrap();
+    assert!(job.prompt.ends_with("Good?"));
+    talks.hand_over(&proposal).unwrap();
+    let stop = Command::StopArchitect {
+        path: talks.path.clone(),
+        idea: None,
+    };
+    talks.state.execute(1, stop).unwrap();
+    talks.end(&job, &RunEnd::Cancelled);
+    failed(&mut talks, "it was stopped");
+
+    talks.hand_over(&proposal).unwrap();
+    talks.state.global.config.roles.architect = None;
+    assert!(talks.architect().is_none());
+    failed(
+        &mut talks,
+        "[roles.architect] is not in your settings any more",
+    );
+    assert!(talks.hand_over(&proposal).is_err());
+}
+
+#[test]
+fn a_changed_graph_needs_a_new_look() {
+    let mut talks = Talks::new();
+    let mut proposal = talks.propose("Rails");
+    talks.hand_over(&proposal).unwrap();
+    let job = talks.architect().unwrap();
+    let edit = Edit::AddMilestone {
+        key: "m".into(),
+        title: "First".into(),
+        goal: String::new(),
+    };
+    talks.change(Author::User, edit);
+    for decision in [
+        ProposalDecision::Accept,
+        ProposalDecision::Reject,
+        ProposalDecision::LeaveToUser,
+    ] {
+        let refused = talks.decide(&job, &proposal, decision).unwrap_err();
+        assert!(refused.0.contains("Read the plan again"), "{refused}");
+    }
+    assert_eq!(talks.revision(), 1);
+    proposal.revision = 1;
+    talks
+        .decide(&job, &proposal, ProposalDecision::Accept)
+        .unwrap();
+    assert_eq!(talks.revision(), 2);
 }

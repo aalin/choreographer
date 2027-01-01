@@ -10,6 +10,7 @@ mod conflicts;
 mod drafts;
 mod finding;
 mod fit;
+mod handed_over;
 mod happened;
 mod history;
 mod idea;
@@ -40,6 +41,7 @@ pub use asking::list as list_questions;
 pub use drafts::DraftRevision;
 pub use finding::Finding;
 pub use fit::{Compared, may_go_back};
+pub use handed_over::{DecidedBy, HandOver};
 pub use happened::{DraftChange, EventFilter, Happened};
 pub use history::Wanted;
 pub(crate) use plan::numbered;
@@ -472,6 +474,7 @@ const MIGRATIONS: &[&str] = &[
     include_str!("store/architect.sql"),
     include_str!("store/to_architect.sql"),
     include_str!("store/times.sql"),
+    include_str!("store/handed_over.sql"),
 ];
 
 const ALREADY_ANSWERED: &str = "this question was already answered";

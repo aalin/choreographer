@@ -297,6 +297,9 @@ pub struct Revision {
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub causes: Vec<Cause>,
     pub edits: Vec<Edit>,
+    /// Why the architect accepted it, if the user left the decision to it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub accepted_by_architect: Option<String>,
     /// Milliseconds since 1970.
     pub at: i64,
 }
@@ -319,6 +322,27 @@ pub struct Proposal {
     /// The graph after this change, or why it does not fit any more. New tasks get their final
     /// number when the change is accepted.
     pub result: Result<Graph, String>,
+}
+
+/// A proposal whose decision the user left to the architect.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct HandedOver {
+    pub proposal: ProposalId,
+    pub state: HandedOverState,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum HandedOverState {
+    /// The architect has it, or it waits for its turn.
+    Deciding {
+        /// Milliseconds since the Unix epoch.
+        since: i64,
+    },
+    /// The architect leaves it to the user, with this advice.
+    LeftToUser { advice: String },
+    /// There is no decision, so the user decides. This sentence says why.
+    Failed { why: String },
 }
 
 /// What is known about the work on a task.

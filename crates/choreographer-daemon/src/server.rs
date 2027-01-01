@@ -22,7 +22,9 @@ use crate::repository;
 use crate::reuse;
 use crate::runs::Job;
 use crate::so_far::Look;
-use crate::store::{By, Owner, RunId, Store, StoredAssignment, StoredProject, Talk, numbered};
+use crate::store::{
+    By, DecidedBy, Owner, RunId, Store, StoredAssignment, StoredProject, Talk, numbered,
+};
 use crate::supervise::{Active, Changes, Context, OUTPUT, Stop, mark};
 use crate::turns::Turns;
 use crate::worktree::{self, OutputLimit, Slot};
@@ -745,24 +747,15 @@ impl State {
                 self.read_idea(project, idea)
             }
             Command::Accept { proposal, revision } => {
-                let (project, revision) = self.store.accept(proposal, revision)?;
-                let what = format!("accepted proposal {}", proposal.0);
-                self.log(project, &format!("You {what}"))?;
-                let text = format!("The user {what}. The graph is now at revision {revision}.");
-                self.tell_planner(project, &text)?;
-                self.plan_changed(project)?;
+                self.accept_proposal(proposal, revision, DecidedBy::User)?;
                 Ok(Reply::Done)
             }
             Command::Reject { proposal, comment } => {
-                let project = self.store.reject(proposal, comment.trim())?;
-                let what = format!("rejected proposal {}", proposal.0);
-                self.log(project, &format!("You {what}"))?;
-                let comment = match comment.trim() {
-                    "" => "They gave no reason.".into(),
-                    comment => format!("Their comment: {comment}"),
-                };
-                self.tell_planner(project, &format!("The user {what}. {comment}"))?;
-                self.plan_changed(project)?;
+                self.reject_proposal(proposal, comment.trim(), DecidedBy::User)?;
+                Ok(Reply::Done)
+            }
+            Command::HandOver { proposal, revision } => {
+                self.hand_to_architect(proposal, revision)?;
                 Ok(Reply::Done)
             }
             Command::MoveTask { path, task, before } => {
@@ -1967,6 +1960,10 @@ impl State {
             {
                 let project = active.project;
                 let text = self.plan_call(project, Author::Planner, Some(run), call)?;
+                Ok(Reply::Text { text })
+            }
+            (Owner::Architect(_), AgentCall::DecideProposal(call)) => {
+                let text = self.decide_proposal(owner, &call)?;
                 Ok(Reply::Text { text })
             }
             (Owner::Idea(id), AgentCall::Idea(call)) => {

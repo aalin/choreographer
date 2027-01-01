@@ -187,6 +187,7 @@ pub mod tests {
                     ..Graph::default()
                 },
                 proposals: Vec::new(),
+                handed_over: Vec::new(),
             },
             assignments: Vec::new(),
         }

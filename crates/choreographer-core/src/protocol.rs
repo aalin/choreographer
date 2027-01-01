@@ -14,7 +14,9 @@ use crate::cause::BecauseOf;
 use crate::events::{Cursor, EventKind};
 use crate::files::{FileList, FileRead};
 use crate::finding::FindingReport;
-use crate::graph::{Edit, Graph, Progress, Proposal, ProposalId, Readiness, TaskId};
+use crate::graph::{
+    Edit, Graph, HandedOver, HandedOverState, Progress, Proposal, ProposalId, Readiness, TaskId,
+};
 use crate::idea::{Decider, Decision, DecisionId, Draft, Idea, IdeaId, IdeaState, IdeaSummary};
 use crate::image::{Image, ImageId, NewImage};
 use crate::known::Known;
@@ -35,7 +37,7 @@ use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
 
 /// Increase this whenever a message changes in a way that older programs cannot read.
-pub const PROTOCOL: u32 = 58;
+pub const PROTOCOL: u32 = 59;
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Hello {
@@ -215,8 +217,9 @@ pub enum Command {
     StartFresh {
         path: PathBuf,
     },
-    /// Stop the architect, or take the question back that waits for it. The agent that asked goes on
-    /// without the advice. This fails if nothing waits for the architect.
+    /// Stop the architect, and take back everything in this conversation that waits for it. The agent
+    /// that asked goes on without the advice, and proposals wait for the user again. This fails if
+    /// nothing waits for the architect.
     StopArchitect {
         path: PathBuf,
         /// The conversation about this idea, or else the one with the planner.
@@ -304,6 +307,12 @@ pub enum Command {
     Reject {
         proposal: ProposalId,
         comment: String,
+    },
+    /// Leave the decision about a proposal, which was shown on top of `revision`, to the architect.
+    /// The user can still decide at any time. [`Plan::handed_over`] says what comes of it.
+    HandOver {
+        proposal: ProposalId,
+        revision: i64,
     },
     /// Let a task of the plan start before the task `before`, or after all others. This applies
     /// to the newest plan, whatever changed since the user saw it.
@@ -447,6 +456,8 @@ pub enum AgentCall {
     AskArchitect {
         question: String,
     },
+    /// The architect decides about a proposal that the user left to it.
+    DecideProposal(ProposalCall),
     Review(Verdict),
 }
 
@@ -779,6 +790,29 @@ pub enum IdeaCall {
     },
 }
 
+/// What the architect decided about a proposal, and why.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ProposalCall {
+    pub proposal: ProposalId,
+    /// The revision of the graph that the architect looked at.
+    pub revision: i64,
+    pub decision: ProposalDecision,
+    /// The user reads it.
+    pub reason: String,
+    /// What the planner should do differently. Required for a rejection.
+    #[serde(default)]
+    pub comment: String,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ProposalDecision {
+    Accept,
+    Reject,
+    /// The reason is then advice.
+    LeaveToUser,
+}
+
 /// What a reviewing agent decided. This ends its turn.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Verdict {
@@ -1078,6 +1112,18 @@ pub struct Plan {
     /// One entry for each task, in the same order.
     pub states: Vec<TaskState>,
     pub proposals: Vec<Proposal>,
+    /// Those of the proposals that the user left to the architect, with what came of it last.
+    #[serde(default)]
+    pub handed_over: Vec<HandedOver>,
+}
+
+impl Plan {
+    /// What the architect does or did with an open proposal. Nothing if it never had it.
+    pub fn with_architect(&self, proposal: ProposalId) -> Option<&HandedOverState> {
+        let mut all = self.handed_over.iter();
+        let found = all.find(|handed| handed.proposal == proposal);
+        found.map(|handed| &handed.state)
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -1101,7 +1147,7 @@ pub enum Speaker {
     Event,
     /// An agent that the user connected.
     Mcp,
-    /// Gives advice on the plan. It decides nothing.
+    /// Gives advice on the plan. Its messages decide nothing.
     Architect,
 }
 
