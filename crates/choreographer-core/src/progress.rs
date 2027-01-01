@@ -42,7 +42,7 @@ impl ProgressReport {
     }
 }
 
-fn check(what: &str, text: &str, max: usize) -> Result<(), String> {
+pub(crate) fn check(what: &str, text: &str, max: usize) -> Result<(), String> {
     match text.chars().count() {
         0 => Err(format!("{what} is empty")),
         length if length > max => Err(format!(
@@ -54,7 +54,7 @@ fn check(what: &str, text: &str, max: usize) -> Result<(), String> {
 
 /// Makes a text safe for one line of a terminal: without control characters, and without those
 /// that change the direction of the text around them.
-fn clean(text: &str) -> String {
+pub(crate) fn clean(text: &str) -> String {
     let is_unsafe = |c: char| {
         (c.is_control() && !c.is_whitespace())
             || matches!(

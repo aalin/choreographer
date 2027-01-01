@@ -23,6 +23,9 @@ pub fn call(name: &str, input: &Value) -> Call {
             call.target.clear();
             call.output = text::output(input["note"].as_str().unwrap_or_default());
         }
+        "report_finding" => {
+            call.output = text::output(input["details"].as_str().unwrap_or_default());
+        }
         "TodoWrite" => call.steps = todos(input),
         _ => {}
     }
@@ -414,6 +417,11 @@ mod tests {
             ["Half."],
             "the answer is for the agent"
         );
+        let input = json!({ "kind": "problem", "title": "A bug", "details": "In a.rs" });
+        let name = "mcp__choreographer__report_finding";
+        let finding = done(name, input, "Noted. Go on.".into(), Value::Null);
+        assert_eq!(finding.target, "A bug");
+        assert_eq!(finding.output.start, ["In a.rs"]);
         let input = json!({ "todos": [
             { "content": "a", "status": "completed" },
             { "content": "b", "status": "in_progress" },

@@ -12,6 +12,7 @@ use crate::assignment::{
 };
 use crate::events::{Cursor, EventKind};
 use crate::files::{FileList, FileRead};
+use crate::finding::FindingReport;
 use crate::graph::{Edit, Graph, Progress, Proposal, ProposalId, Readiness, TaskId};
 use crate::idea::{Decider, Decision, DecisionId, Draft, Idea, IdeaId, IdeaState, IdeaSummary};
 use crate::image::{Image, ImageId, NewImage};
@@ -33,7 +34,7 @@ use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
 
 /// Increase this whenever a message changes in a way that older programs cannot read.
-pub const PROTOCOL: u32 = 55;
+pub const PROTOCOL: u32 = 56;
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Hello {
@@ -430,6 +431,8 @@ pub enum AgentCall {
     Worker(WorkerCall),
     /// A worker says where it is in its task. Not a [`WorkerCall`], because its turn goes on.
     Progress(ProgressReport),
+    /// A worker noticed something outside of its task. Its turn goes on, too.
+    Finding(FindingReport),
     Plan(PlanCall),
     Idea(IdeaCall),
     Review(Verdict),

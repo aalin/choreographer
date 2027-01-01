@@ -12,6 +12,7 @@ pub mod draft;
 pub mod drawn;
 pub mod events;
 pub mod files;
+pub mod finding;
 pub mod fresh;
 pub mod graph;
 pub mod idea;
