@@ -13,6 +13,18 @@ What a contributor can trip over. The linked records and code comments have the 
 - **`.claude/settings.local.json` counts as yours**, unless git tracks it or it is in the worktree, for example through `[workspace] copy`.
 - **A resumed Codex session forgets its sandbox**, so every turn passes all settings again.
 - **A lost session is recognised by the agent's error text**, `No conversation found` for Claude and `no rollout found` for Codex. The next run then starts a new session with everything that is known about the task.
+- **An unusable program is recognised by what it reports**, and work then waits as at a limit. `agent/claude.rs` and `agent/codex.rs` have the rules. Seen on 2026-12-31 with empty settings and made-up keys, with Claude Code 2.1.358 and codex-cli 0.180.0:
+
+  | Case | Claude | Codex |
+  |---|---|---|
+  | Logged out | exit 1, `result` with `"api_error":"no_credential"` and “Not logged in · Please run /login” | exit 1, no event, stderr ``Error: Not logged in. Run `codex login` or set CODEX_API_KEY.`` |
+  | Rejected key | exit 1, `result` with `"api_error_status":401`, `"api_error_type":"authentication_error"` and “Invalid API key · Fix external API key” | exit 1, `turn.failed` with “unexpected status 401 Unauthorized: Incorrect API key provided: …”, after 5 to 10 attempts |
+  | Rejected login | the same fields, “Failed to authenticate. API Error: 401 OAuth access token is invalid.” | not seen |
+  | Unknown option | exit 1, no event, stderr `error: unknown option '--x'` | exit 2, no event, stderr `error: unexpected argument '--x' found` and the usage |
+  | Unknown value | exit 1, stderr `error: option '--permission-mode <mode>' argument 'x' is invalid. …` | a feature: exit 1, stderr `Error: Unknown feature flag: x` |
+
+- **`codex exec` ignores `OPENAI_API_KEY`.** With only this variable it is logged out. It reads `CODEX_API_KEY`.
+- **Claude ignores an unknown `--effort`** with a warning on stderr, and uses the default.
 - **Not every message of Claude shows that the model has answered.** Claude Code writes some itself, for example about an error, with the model `<synthetic>`. So only `AgentEvent::Step` proves that a worker has read its prompt.
 - **`output.jsonl` has lines of ours**, with the type `choreographer`: setup commands, checks and notes, and calls again together with the files that they changed. The rest is what the agent wrote, unchanged.
 - **`output.jsonl` lacks the pieces of messages** that Claude reports for the planner (`stream_event`). They only go to the clients.

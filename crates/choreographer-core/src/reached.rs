@@ -1,4 +1,5 @@
-//! What waits because a provider reported that a usage limit is reached, and until when.
+//! What waits because a provider reported that a usage limit is reached, or because its program
+//! cannot be used, and until when.
 //!
 //! `limits.rs` has the numbers that clients show. This decides what may not start.
 
@@ -45,6 +46,9 @@ pub struct Wait {
     pub until: i64,
     /// The limit resets then. Otherwise nobody knows when it does, and it is only tried again.
     pub is_reset: bool,
+    /// The program cannot be used, and the user reads this instead of a limit.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub problem: Option<String>,
 }
 
 /// The reached limits of one provider.
@@ -60,9 +64,11 @@ impl Waits {
             stops,
             until: known.map_or(now + RETRY, |at| at.max(now + LEAST)),
             is_reset: known.is_some(),
+            problem: None,
         };
         self.0.retain(|wait| wait.until > now);
-        let Some(old) = self.0.iter_mut().find(|wait| wait.stops == new.stops) else {
+        let mut limits = self.0.iter_mut().filter(|wait| wait.problem.is_none());
+        let Some(old) = limits.find(|wait| wait.stops == new.stops) else {
             self.0.push(new);
             return true;
         };
@@ -72,6 +78,23 @@ impl Waits {
             *old = new;
         }
         is_better
+    }
+
+    /// Takes over that the program cannot be used. Nobody knows when the user solves it, so it is
+    /// only tried again. Returns whether it changes anything.
+    pub fn add_problem(&mut self, problem: String, now: i64) -> bool {
+        self.0.retain(|wait| wait.until > now);
+        if (self.0.iter()).any(|wait| wait.problem.as_ref() == Some(&problem)) {
+            return false;
+        }
+        self.0.retain(|wait| wait.problem.is_none());
+        self.0.push(Wait {
+            stops: Stops::Everything,
+            until: now + RETRY,
+            is_reset: false,
+            problem: Some(problem),
+        });
+        true
     }
 
     /// What an agent with this model has to wait for.
@@ -85,6 +108,9 @@ impl Waits {
 impl Wait {
     /// The sentence that all clients show, without the full stop.
     pub fn text(&self, provider: Provider, now: i64, zone: &TimeZone) -> String {
+        if let Some(problem) = &self.problem {
+            return problem.clone();
+        }
         let what = match &self.stops {
             Stops::Everything => format!("{} limit reached", provider.name()),
             Stops::Model(Some(model)) => format!("{} limit for {model} reached", provider.name()),
@@ -113,7 +139,8 @@ impl Wait {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "typescript", derive(ts_rs::TS))]
 pub struct Held {
-    /// Such as "Claude limit reached, continues at 00:20", in local time.
+    /// Such as "Claude limit reached, continues at 00:20", in local time, or "Claude is not logged
+    /// in, run `claude auth login`".
     pub text: String,
     /// Work that is queued or waits for an agent's review.
     pub work: Vec<AssignmentId>,
@@ -211,12 +238,33 @@ mod tests {
     }
 
     #[test]
+    fn a_problem_and_a_limit_do_not_replace_each_other() {
+        // Kept before there were problems.
+        let stored = r#"[{"stops":"everything","until":1798760000,"is_reset":true}]"#;
+        let mut waits: Waits = serde_json::from_str(stored).unwrap();
+        assert!(waits.add_problem("Logged out".into(), NOW));
+        assert!(!waits.add_problem("Logged out".into(), NOW + 1));
+        assert!(!waits.add(Stops::Everything, None, NOW));
+        assert_eq!(waits.0.len(), 2);
+        // The user reads about the newest problem only.
+        assert!(waits.add_problem("Too old".into(), NOW));
+        let problems: Vec<_> = waits
+            .0
+            .iter()
+            .filter_map(|w| w.problem.as_deref())
+            .collect();
+        assert_eq!(problems, ["Too old"]);
+        assert_eq!(waits.of(None, NOW + RETRY).unwrap().problem, None);
+    }
+
+    #[test]
     fn the_sentence_has_the_local_time_and_later_the_day() {
         let text = |stops, seconds, is_reset| {
             let wait = Wait {
                 stops,
                 until: NOW + seconds,
                 is_reset,
+                problem: None,
             };
             wait.text(Provider::Claude, NOW, &TimeZone::fixed(jiff::tz::offset(1)))
         };

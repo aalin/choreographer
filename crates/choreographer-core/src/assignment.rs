@@ -631,7 +631,8 @@ pub enum RunEnd {
     Incomplete,
     /// We stopped the run, for example because the project was stopped.
     Interrupted,
-    /// The provider reported that a usage limit is reached. The work goes on after the reset.
+    /// The provider reported that a usage limit is reached, or its program cannot be used. The work
+    /// goes on after the reset, or when the user has solved the problem.
     LimitReached,
     /// The agent or the daemon died.
     Crashed,

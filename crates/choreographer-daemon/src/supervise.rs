@@ -1,6 +1,9 @@
 //! Running an agent for one turn, whoever it works for.
 
-use crate::agent::{Agent, AgentEvent, Launch, LeftOut, Reached, Reader, Role, is_piece, own_line};
+use crate::agent::{
+    Agent, AgentEvent, Launch, LeftOut, NotReady, Reached, Reader, Role, Unusable, is_piece,
+    own_line,
+};
 use crate::changed::Watch;
 use crate::config::{ProjectConfig, Provider};
 use crate::images::Attached;
@@ -157,6 +160,8 @@ struct Turn {
     error: Option<String>,
     /// It failed because a usage limit is reached.
     at_limit: bool,
+    /// It failed because the program cannot be used.
+    unusable: Option<Unusable>,
 }
 
 impl Server {
@@ -268,7 +273,20 @@ impl Server {
             }
         };
         let mut has_agent = false;
-        let mut command = agent.command(&launch)?;
+        // The session is kept only if the model has answered in it. A program that could not be used
+        // may not have created it.
+        let give_up = |why: &Unusable, has_answered: bool| {
+            if !launch.resume && !has_answered {
+                remember(None)?;
+            }
+            self.state().cannot_use(context.project, agent, why)?;
+            Ok(RunEnd::LimitReached)
+        };
+        let mut command = match agent.command(&launch) {
+            Ok(command) => command,
+            Err(NotReady::Unusable(why)) => return give_up(&why, false),
+            Err(NotReady::Failed(error)) => return Err(error),
+        };
         // The daemon may have been started by a command that had a turn.
         command.env_remove(turns::HELD);
         if let Some(access) = &access {
@@ -277,7 +295,8 @@ impl Server {
         }
         let mut counted = Counted::default();
         let mut reached = None;
-        let status = self.supervise(context, command, prompt, OUTPUT, |line| {
+        let mut has_answered = false;
+        let status = self.start_and_supervise(context, command, prompt, OUTPUT, |line| {
             if !has_agent {
                 has_agent = true;
                 record(launch.session);
@@ -286,8 +305,11 @@ impl Server {
             let events = self.keep_opened(owner, context.run, context.project, events);
             for event in events {
                 self.state().happened(context, &event);
-                if steer::is_reaction(agent.provider, &event) && self.state().reacted(owner) {
-                    self.reconcile();
+                if steer::is_reaction(agent.provider, &event) {
+                    has_answered = true;
+                    if self.state().reacted(owner) {
+                        self.reconcile();
+                    }
                 }
                 counted.add(&event);
                 if let Some(watch) = watch {
@@ -317,6 +339,7 @@ impl Server {
                     AgentEvent::Finished {
                         error,
                         is_refused,
+                        unusable,
                         cost_usd,
                         ..
                     } => {
@@ -324,6 +347,7 @@ impl Server {
                             finished: true,
                             error,
                             at_limit: is_refused && self.is_at_limit(agent, reached),
+                            unusable,
                         };
                         // A total that only grows. A smaller one means that the agent does not
                         // know it.
@@ -352,7 +376,11 @@ impl Server {
         if let Err(error) = self.state().store.set_tokens(context.run, &counted) {
             warn!(%error, run = context.run.0, "could not store the tokens of a run");
         }
-        let status = status?;
+        let status = match status {
+            Ok(status) => status,
+            Err(NotReady::Unusable(why)) => return give_up(&why, false),
+            Err(NotReady::Failed(error)) => return Err(error),
+        };
         // Without a status the run was stopped before the agent started.
         let Some(status) = status else {
             return Ok(RunEnd::Interrupted);
@@ -362,6 +390,16 @@ impl Server {
             remember(None)?;
             self.state().store.set_run_session(context.run, None)?;
             return Ok(RunEnd::Crashed);
+        }
+        let unusable = match has_agent {
+            true => turn.unusable.take().filter(|_| !turn.at_limit),
+            // The end of the text can be too short to have the reason.
+            false => fs::read_to_string(files.join(ERRORS))
+                .ok()
+                .and_then(|errors| agent.unusable(&text::clean(&errors))),
+        };
+        if let Some(why) = unusable {
+            return give_up(&why, has_answered);
         }
         Ok(match &turn.error {
             Some(_) if turn.at_limit => RunEnd::LimitReached,
@@ -469,11 +507,27 @@ impl Server {
     pub(crate) fn supervise(
         &self,
         context: &Context,
-        mut command: Command,
+        command: Command,
         input: &str,
         output: &str,
         on_line: impl FnMut(&str) -> bool,
     ) -> Result<Option<ExitStatus>> {
+        let status = self.start_and_supervise(context, command, input, output, on_line);
+        status.map_err(|error| match error {
+            NotReady::Unusable(why) => Error(context.agent.advice(&why).long),
+            NotReady::Failed(error) => error,
+        })
+    }
+
+    /// The same, but it tells apart whether the program of the agent cannot be used.
+    fn start_and_supervise(
+        &self,
+        context: &Context,
+        mut command: Command,
+        input: &str,
+        output: &str,
+        on_line: impl FnMut(&str) -> bool,
+    ) -> std::result::Result<Option<ExitStatus>, NotReady> {
         let directory = self.run_directory(context.run)?;
         let append = |name| {
             let mut options = OpenOptions::new();
@@ -504,11 +558,13 @@ impl Server {
             return Ok(None);
         }
         let program = command.get_program().to_string_lossy().into_owned();
+        let place = command.get_current_dir().unwrap_or(Path::new("."));
+        let place = place.to_owned();
         let child = start::spawn(&mut command).map_err(|error| {
             // Checks and setup commands come here too.
             match program == context.agent.program {
-                true => context.agent.not_started(&error),
-                false => Error(format!("could not start `{program}`: {error}")),
+                true => context.agent.not_started(&error, &place),
+                false => Error(format!("could not start `{program}`: {error}")).into(),
             }
         })?;
         // Nothing may return between the start and this.
@@ -517,7 +573,7 @@ impl Server {
         if status.is_err() {
             started.clean_up(&context.mark);
         }
-        status.map(Some)
+        Ok(Some(status?))
     }
 
     /// The part of [`Self::supervise`] after the start. If it fails, the caller has to clean up.

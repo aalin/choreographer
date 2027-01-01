@@ -275,7 +275,8 @@ draft: string, } | { "type": "close_idea", project: ProjectId, idea: IdeaId, } |
 images: Array<string>, };
 export type Held = {
 /**
- * Such as "Claude limit reached, continues at 00:20", in local time.
+ * Such as "Claude limit reached, continues at 00:20", in local time, or "Claude is not logged
+ * in, run `claude auth login`".
  */
 text: string,
 /**

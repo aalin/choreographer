@@ -5,7 +5,7 @@ mod results;
 pub use results::call;
 
 use super::calls::{Calls, Origin};
-use super::{Agent, AgentEvent, Launch, Reached, Role, describe};
+use super::{Agent, AgentEvent, Launch, Reached, Role, Unusable, describe};
 use crate::tokens::PerModel;
 use crate::writing::Step;
 use crate::{Result, text};
@@ -44,6 +44,40 @@ pub fn explain(claude: &Agent, error: String) -> String {
         ),
         _ => error,
     }
+}
+
+/// The commands to log in, the variable with a key, the command to update, and a version that is
+/// known to work.
+pub const SOLUTIONS: (&str, &str, &str, &str) =
+    ("auth login", "ANTHROPIC_API_KEY", "update", "2.1.358");
+
+/// How a line begins that rejects one of our options, or the value of one. Values of the user are
+/// not among them.
+const UNKNOWN_OPTIONS: [&str; 3] = [
+    "error: unknown option '",
+    "error: option '--permission-mode ",
+    "error: option '--permission-prompts ",
+];
+
+pub fn unusable(line: &str) -> Option<Unusable> {
+    let is_unknown = UNKNOWN_OPTIONS.iter().any(|start| line.starts_with(start));
+    is_unknown.then(|| Unusable::TooOld(line.trim_end_matches('.').into()))
+}
+
+/// Whether the provider did not accept the user, from the `result` event of a failed turn.
+fn rejected(event: &Value) -> Option<Unusable> {
+    if event["api_error"] == "no_credential" {
+        return Some(Unusable::LoggedOut);
+    }
+    if event["api_error_status"] != 401 || event["api_error_type"] != "authentication_error" {
+        return None;
+    }
+    // Only the text says which one it was.
+    let text = event["result"].as_str().unwrap_or_default();
+    Some(match text.starts_with("Invalid API key") {
+        true => Unusable::RejectedKey,
+        false => Unusable::RejectedLogin,
+    })
 }
 
 pub fn command(claude: &Agent, launch: &Launch<'_>) -> Result<Command> {
@@ -364,6 +398,7 @@ fn finished(event: &Value) -> AgentEvent {
     };
     AgentEvent::Finished {
         is_refused: failed && is_refused,
+        unusable: rejected(event).filter(|_| failed),
         error,
         cost_usd: event["total_cost_usd"].as_f64(),
         denied: denials
@@ -462,6 +497,54 @@ mod tests {
             "{explained}"
         );
         assert_eq!(explain(&claude, "other".into()), "other");
+    }
+
+    /// Reported by Claude Code 2.1.358.
+    #[test]
+    fn an_unusable_program_is_recognised_but_no_other_error() {
+        let unusable = |result: Value| {
+            let mut event = json!({ "type": "result", "subtype": "success", "is_error": true });
+            let fields = result.as_object().unwrap().clone();
+            event.as_object_mut().unwrap().extend(fields);
+            match read(&event.to_string()).swap_remove(0) {
+                AgentEvent::Finished { unusable, .. } => unusable,
+                other => panic!("{other:?}"),
+            }
+        };
+        let rejected = |result: &str| {
+            unusable(json!({
+                "api_error_status": 401, "api_error_type": "authentication_error",
+                "result": result,
+            }))
+        };
+        let text = "Not logged in · Please run /login";
+        let logged_out = json!({ "api_error": "no_credential", "result": text });
+        assert_eq!(unusable(logged_out), Some(Unusable::LoggedOut));
+        let key = rejected("Invalid API key · Fix external API key");
+        assert_eq!(key, Some(Unusable::RejectedKey));
+        let login = "Failed to authenticate. API Error: 401 OAuth access token is invalid.";
+        assert_eq!(rejected(login), Some(Unusable::RejectedLogin));
+        // The same words from the agent.
+        assert_eq!(unusable(json!({ "result": text })), None);
+        assert_eq!(unusable(json!({ "is_error": false, "result": text })), None);
+
+        let claude = agent(Provider::Claude);
+        let line = "error: unknown option '--permission-prompts'";
+        let too_old = claude.unusable(&format!("Warning: x\n{line}\n")).unwrap();
+        assert_eq!(too_old, Unusable::TooOld(line.into()));
+        let long = claude.advice(&too_old).long;
+        assert!(
+            long.contains(line) && long.contains("`claude update`"),
+            "{long}"
+        );
+        let value = "error: option '--permission-mode <mode>' argument 'auto' is invalid.";
+        assert!(claude.unusable(value).is_some());
+        for other in [
+            "error: option '--max-budget-usd <n>' argument '-1' is invalid.",
+            "Not logged in",
+        ] {
+            assert_eq!(claude.unusable(other), None);
+        }
     }
 
     #[test]
@@ -624,6 +707,7 @@ mod tests {
         let finished = AgentEvent::Finished {
             error,
             is_refused: false,
+            unusable: None,
             cost_usd,
             denied,
         };
@@ -769,6 +853,7 @@ mod tests {
         let finished = AgentEvent::Finished {
             error: None,
             is_refused: false,
+            unusable: None,
             cost_usd: Some(0.5),
             denied: Vec::new(),
         };

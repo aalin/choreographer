@@ -1,7 +1,8 @@
 //! Waiting for the limit of a provider. A report stops new runs with that provider until the limit
-//! resets, and `reconcile` starts them again, because it runs every few seconds.
+//! resets, and `reconcile` starts them again, because it runs every few seconds. A program that
+//! cannot be used stops them in the same way, and is tried again from time to time.
 
-use crate::agent::{Agent, Reached, Role};
+use crate::agent::{Agent, Reached, Role, Unusable};
 use crate::server::State;
 use crate::store::{Owner, StoredAssignment};
 use crate::{Result, supervise};
@@ -44,15 +45,29 @@ impl State {
         Ok(())
     }
 
+    /// Keeps that the program of this agent cannot be used, and tells the user once how to solve it.
+    pub(crate) fn cannot_use(
+        &mut self,
+        project: ProjectId,
+        agent: &Agent,
+        why: &Unusable,
+    ) -> Result<()> {
+        let advice = agent.advice(why);
+        let mut waits = self.store.limit_waits(agent.provider)?;
+        if waits.add_problem(advice.short, (self.clock)()) {
+            self.store.set_limit_waits(agent.provider, &waits)?;
+            self.log(project, &advice.long)?;
+            self.announce_changes();
+        }
+        Ok(())
+    }
+
     /// Forgets all reached limits. The caller has to reconcile, which starts the work.
     pub(crate) fn try_now(&mut self, project: ProjectId) -> Result<()> {
         for provider in [Provider::Claude, Provider::Codex] {
             self.store.set_limit_waits(provider, &Default::default())?;
         }
-        self.log(
-            project,
-            "You let the work try again before the limit resets",
-        )?;
+        self.log(project, "You let the waiting work try again")?;
         self.announce_changes();
         Ok(())
     }
@@ -211,6 +226,59 @@ mod tests {
         set_time(&mut work.state, now + 60);
         assert_eq!(work.start(), None);
         work.state.try_now(work.project).unwrap();
+        assert!(work.start().is_some());
+    }
+
+    #[test]
+    fn nothing_starts_with_an_unusable_program_until_it_is_tried_again() {
+        let mut work = Work::new();
+        let (project, paths) = (work.project, work.state.paths.clone());
+        let store = &mut work.state.store;
+        store.tell(project, "Hello", &[]).unwrap();
+        let idea = store.start_idea(project, "Idea", &[]).unwrap();
+        set_time(&mut work.state, NOW);
+        let agent = work.state.global.config.agent(Role::Planner, None);
+        // Several runs find the same problem.
+        for _ in 0..2 {
+            (work.state)
+                .cannot_use(project, &agent, &Unusable::LoggedOut)
+                .unwrap();
+        }
+        let history = work.history();
+        let told = |line: &&String| line.contains("is not logged in. Run `claude auth login`.");
+        assert_eq!(history.iter().filter(told).count(), 1, "{history:?}");
+
+        assert_eq!(work.start(), None);
+        assert!(work.state.start_planner(&paths).unwrap().is_none());
+        assert!(work.state.start_idea_turn(&paths).unwrap().is_none());
+        let stored = work.state.store.project(project).unwrap();
+        let view = work.state.view(&stored).unwrap();
+        let [held] = &view.held_by_limits[..] else {
+            panic!("one problem: {view:?}");
+        };
+        let expected = "Claude is not logged in, run `claude auth login`";
+        assert_eq!(held.text, expected);
+        assert_eq!(
+            (&held.work[..], &held.ideas[..]),
+            (&[work.id][..], &[idea][..])
+        );
+        assert!(held.planner);
+
+        // By itself after a while, and then at once for a review.
+        set_time(&mut work.state, NOW + choreographer_core::reached::RETRY);
+        assert!(work.start().is_some());
+        assert!(work.state.start_planner(&paths).unwrap().is_some());
+        assert!(work.state.start_idea_turn(&paths).unwrap().is_some());
+        work.end(&RunEnd::ForReview { by_agent: true }, None);
+        work.start().unwrap();
+        let agent = work.state.global.config.agent(Role::Reviewer, None);
+        (work.state)
+            .cannot_use(project, &agent, &Unusable::LoggedOut)
+            .unwrap();
+        work.end(&RunEnd::LimitReached, None);
+        assert_eq!(work.now(), (AssignmentState::Reviewing, false));
+        assert_eq!(work.start(), None);
+        work.state.try_now(project).unwrap();
         assert!(work.start().is_some());
     }
 

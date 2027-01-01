@@ -1,9 +1,9 @@
 //! Running Codex. See `docs/decisions/0002-controlling-codex.md`.
 
 use super::calls::{Calls, Origin, add_changes, change};
-use super::{Agent, AgentEvent, Launch, Role};
+use super::{Agent, AgentEvent, Launch, NotReady, Role, Unusable};
 use crate::tokens::PerModel;
-use crate::{Error, Result, text};
+use crate::{Error, text};
 use choreographer_client::{RUN_VARIABLE, TOKEN_VARIABLE, start};
 use choreographer_core::activity::{Call, CallState, ChangeKind, Step, StepState};
 use choreographer_core::usage::Tokens;
@@ -38,7 +38,34 @@ pub fn explain(codex: &Agent, error: String) -> String {
     format!("Codex cannot use {what}: {error} Correct this in your config.toml, then try again.")
 }
 
-pub fn command(codex: &Agent, launch: &Launch<'_>) -> Result<Command> {
+/// The commands to log in, the variable with a key, the command to update, and a version that is
+/// known to work. `codex exec` ignores `OPENAI_API_KEY`.
+pub const SOLUTIONS: (&str, &str, &str, &str) = ("login", "CODEX_API_KEY", "update", "0.180.0");
+
+/// How a line begins that rejects one of our options or a name of a feature.
+const UNKNOWN_OPTIONS: [&str; 2] = [
+    "error: unexpected argument '",
+    "Error: Unknown feature flag: ",
+];
+
+pub fn unusable(line: &str) -> Option<Unusable> {
+    if line.starts_with("Error: Not logged in.") {
+        return Some(Unusable::LoggedOut);
+    }
+    let is_unknown = UNKNOWN_OPTIONS.iter().any(|start| line.starts_with(start));
+    is_unknown.then(|| Unusable::TooOld(line.into()))
+}
+
+/// Whether the provider did not accept the user, from the error of a failed turn.
+fn rejected(error: &str) -> Option<Unusable> {
+    let reason = error.strip_prefix("unexpected status 401 Unauthorized: ")?;
+    Some(match reason.starts_with("Incorrect API key") {
+        true => Unusable::RejectedKey,
+        false => Unusable::RejectedLogin,
+    })
+}
+
+pub fn command(codex: &Agent, launch: &Launch<'_>) -> Result<Command, NotReady> {
     let others = configured_servers(codex, launch)?;
     let mut command = Command::new(&codex.program);
     command.arg("exec");
@@ -147,7 +174,7 @@ fn table<'a>(entries: impl IntoIterator<Item = (&'a str, Setting)>) -> Setting {
 
 /// The MCP servers from the settings of the user and the project. They have to be switched off:
 /// they run outside the sandbox, and `choreographer mcp` could not see that it is inside a run.
-fn configured_servers(codex: &Agent, launch: &Launch<'_>) -> Result<Vec<String>> {
+fn configured_servers(codex: &Agent, launch: &Launch<'_>) -> Result<Vec<String>, NotReady> {
     let failed =
         |reason: String| Error(format!("could not list the MCP servers of Codex: {reason}"));
     let mut list = Command::new(&codex.program);
@@ -158,10 +185,14 @@ fn configured_servers(codex: &Agent, launch: &Launch<'_>) -> Result<Vec<String>>
     if let Some((name, value)) = distrust(launch) {
         list.arg("-c").arg(format!("{name}={value}"));
     }
-    let output = start::output(&mut list).map_err(|error| codex.not_started(&error))?;
+    let output =
+        start::output(&mut list).map_err(|error| codex.not_started(&error, launch.directory))?;
     if !output.status.success() {
         let errors = String::from_utf8_lossy(&output.stderr);
-        return Err(failed(errors.trim().into()));
+        return Err(match codex.unusable(&errors) {
+            Some(why) => NotReady::Unusable(why),
+            None => failed(errors.trim().into()).into(),
+        });
     }
     let list: Value =
         serde_json::from_slice(&output.stdout).map_err(|error| failed(error.to_string()))?;
@@ -169,7 +200,7 @@ fn configured_servers(codex: &Agent, launch: &Launch<'_>) -> Result<Vec<String>>
     let servers = servers.ok_or_else(|| failed("the answer is not a list".into()))?;
     let names = servers.iter().map(|server| server["name"].as_str());
     let names: Option<Vec<_>> = names.map(|name| name.map(str::to_owned)).collect();
-    names.ok_or_else(|| failed("a server has no name".into()))
+    Ok(names.ok_or_else(|| failed("a server has no name".into()))?)
 }
 
 /// Reads one event of the output, and collects blocked actions until the turn ends.
@@ -190,7 +221,11 @@ pub fn events(event: &Value, calls: &mut Calls, denied: &mut Vec<String>) -> Vec
         Some("turn.failed") => {
             let error = event["error"]["message"].as_str();
             let error = reason(error.unwrap_or("unknown error"));
-            Some(finished(Some(text::target(&error)), denied))
+            let mut finished = finished(Some(text::target(&error)), denied);
+            if let AgentEvent::Finished { unusable, .. } = &mut finished {
+                *unusable = rejected(&error);
+            }
+            Some(finished)
         }
         // `error` events are about problems that Codex may still get over.
         _ => None,
@@ -290,6 +325,7 @@ fn finished(error: Option<String>, denied: &mut Vec<String>) -> AgentEvent {
     AgentEvent::Finished {
         error,
         is_refused: false,
+        unusable: None,
         // Codex reports only tokens.
         cost_usd: None,
         denied: std::mem::take(denied),
@@ -506,9 +542,74 @@ mod tests {
         assert!(explained.starts_with(expected), "{explained}");
         assert_eq!(explain(&codex, "other".into()), "other");
         codex.program = "/nowhere/codex".into();
-        let error = command(&codex, &launch(Role::Worker, temp.path())).unwrap_err();
-        assert!(error.0.contains("could not start Codex"), "{error}");
-        assert!(error.0.contains("[codex] in your config.toml"), "{error}");
+        let long = codex.advice(&unusable(&codex, temp.path())).long;
+        assert!(long.contains("could not start Codex"), "{long}");
+        assert!(long.contains("[codex] in your config.toml"), "{long}");
+        // Without the directory, nobody knows whether the program is there.
+        let error = command(&codex, &launch(Role::Worker, Path::new("/nowhere"))).unwrap_err();
+        assert!(matches!(error, NotReady::Failed(_)), "{error:?}");
+    }
+
+    fn unusable(codex: &Agent, directory: &Path) -> Unusable {
+        match command(codex, &launch(Role::Worker, directory)).unwrap_err() {
+            NotReady::Unusable(why) => why,
+            NotReady::Failed(error) => panic!("{error}"),
+        }
+    }
+
+    /// Reported by codex-cli 0.180.0.
+    #[test]
+    fn an_unusable_program_is_recognised_but_no_other_error() {
+        let temp = tempfile::tempdir().unwrap();
+        let line = "Error: Unknown feature flag: apps";
+        let old = codex(temp.path(), &format!("echo '{line}' >&2; exit 1"));
+        assert_eq!(unusable(&old, temp.path()), Unusable::TooOld(line.into()));
+
+        let codex = agent(Provider::Codex);
+        let line = "Error: Not logged in. Run `codex login` or set CODEX_API_KEY.";
+        assert_eq!(codex.unusable(line), Some(Unusable::LoggedOut));
+        let line = "error: unexpected argument '--effort' found";
+        let errors = format!("WARNING: x\n{line}\n\n  tip: x\n\nUsage: x\n       x\n\nFor more");
+        assert_eq!(codex.unusable(&errors), Some(Unusable::TooOld(line.into())));
+        let value = "error: invalid value 'ultra' for '--effort <LEVEL>'";
+        assert_eq!(codex.unusable(value), None);
+
+        let failed = |message: &str| {
+            let event =
+                serde_json::json!({ "type": "turn.failed", "error": { "message": message } });
+            match read(&event.to_string()).swap_remove(0) {
+                AgentEvent::Finished { unusable, .. } => unusable,
+                other => panic!("{other:?}"),
+            }
+        };
+        let status = "unexpected status 401 Unauthorized: ";
+        let key = failed(&format!(
+            "{status}Incorrect API key provided: sk-x., url: y"
+        ));
+        assert_eq!(key, Some(Unusable::RejectedKey));
+        let login = failed(&format!("{status}Expired, url: y"));
+        assert_eq!(login, Some(Unusable::RejectedLogin));
+        assert_eq!(failed("The test says: 401 Unauthorized"), None);
+    }
+
+    #[test]
+    fn what_to_do_has_room_while_work_waits() {
+        for provider in [Provider::Claude, Provider::Codex] {
+            let agent = agent(provider);
+            for why in [
+                Unusable::Missing("x".into()),
+                Unusable::LoggedOut,
+                Unusable::RejectedKey,
+                Unusable::RejectedLogin,
+                Unusable::TooOld("x".into()),
+            ] {
+                let short = agent.advice(&why).short;
+                assert!(
+                    short.len() <= 60 && short.starts_with(provider.name()),
+                    "{short}"
+                );
+            }
+        }
     }
 
     #[test]
@@ -582,6 +683,9 @@ mod tests {
         ] {
             let codex = codex(temp.path(), answer);
             let error = command(&codex, &launch(Role::Worker, temp.path())).unwrap_err();
+            let NotReady::Failed(error) = error else {
+                panic!("{error:?}");
+            };
             assert!(error.0.contains(reason), "{error}");
         }
     }

@@ -225,7 +225,8 @@ Good places to start reading:
   - *Each provider keeps its own protection for each role.* Nothing is adapted for mixed setups.
   - *Limits are stored for each provider*, and clients get those of the general one.
   - *A reached limit stops new runs of its provider*, and `limited.rs` keeps until when. `State::view` finds out what waits, and everything that starts agents looks there, so clients show exactly what does not start. Because `reconcile` runs every few seconds and compares the time of the computer, no timer has to survive sleep or a restart.
-  - *Only structured data counts.* The turn must have failed with `rate_limit_error`, and Claude must have reported a rejected limit. Without such a report it was only too much at once, and the run fails as before. The run then ends as `LimitReached`, which is treated like an interruption and not like a crash.
+  - *An unusable program waits in the same place*, for all its projects, and is tried again every 15 minutes. Nothing checks it before a start: that could block an agent that works, and would not find a rejected key. The run reports it without using tokens.
+  - *Only structured data counts for limits.* The turn must have failed with `rate_limit_error`, and Claude must have reported a rejected limit. Without such a report it was only too much at once, and the run fails as before. The run then ends as `LimitReached`, which is treated like an interruption and not like a crash.
   - *A limit of one model stops only the same model setting*, and only once a run failed because of it, because it can also be the limit of a subagent. The settings can name a model in many ways, so another name finds out itself.
   - *Nothing starts in a quick loop.* A wait has at least a minute. Without a time, or with one that is over or more than eight days away, it has 15 minutes.
   - *The settings refuse an effort that the provider does not know*, because Codex accepts any text and only the model complains.

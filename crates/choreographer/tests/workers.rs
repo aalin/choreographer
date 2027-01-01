@@ -4416,6 +4416,57 @@ fn work_that_reaches_a_limit_waits_and_goes_on_in_its_session() {
 }
 
 #[test]
+fn work_waits_for_an_unusable_program_until_the_user_has_solved_it() {
+    let logged_out = Workers::new();
+    let solved = logged_out.file("solved");
+    let script = format!(
+        r#"if [ -e {} ]; then submit no_change Done; else
+        echo '{{"type":"result","subtype":"success","is_error":true,"api_error":"no_credential","result":"Not logged in"}}'
+        exit 1; fi"#,
+        solved.display()
+    );
+    let missing = Workers::with_codex();
+    let program = missing.file("fake-codex");
+    let moved = missing.file("moved");
+    fs::rename(&program, &moved).unwrap();
+
+    let login = || fs::write(&solved, "").unwrap();
+    let install = || fs::rename(&moved, &program).unwrap();
+    let cases: [(_, _, _, &dyn Fn()); 2] = [
+        (
+            &logged_out,
+            &*script,
+            "Claude is not logged in, run `",
+            &login,
+        ),
+        (
+            &missing,
+            "submit no_change Done",
+            "Codex not found, install it",
+            &install,
+        ),
+    ];
+    for (workers, script, expected, solve) in cases {
+        let mut client = workers.setup.open();
+        add(&mut client, workers, "Cannot start", script);
+        let what = "the work waits again";
+        happens_after(&mut client, what, is_assignment, |client| {
+            let work = &assignments(client, workers)[0];
+            work.state == AssignmentState::Queued && work.runs.len() == 1
+        });
+        let status = workers.setup.run(&["status"]);
+        let status = String::from_utf8(status.stdout).unwrap();
+        assert!(status.contains(expected), "{status}");
+
+        solve();
+        let path = workers.setup.project();
+        done(&mut client, Command::TryNow { path });
+        let work = wait(&mut client, workers, AssignmentState::Done);
+        assert_eq!(work.runs.len(), 2);
+    }
+}
+
+#[test]
 fn two_projects_take_turns_under_the_global_limit() {
     let workers = Workers::new();
     workers.limit_all_projects(1);

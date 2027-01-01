@@ -12,7 +12,7 @@ use crate::config::Provider;
 use crate::images::Attached;
 use crate::tokens::PerModel;
 use crate::writing::Step;
-use crate::{Error, Result, text};
+use crate::{Error, text};
 use calls::{Calls, Origin};
 use choreographer_core::activity::{Entry, EntryId, What};
 use choreographer_core::limits::Limits;
@@ -364,6 +364,46 @@ pub struct Agent {
     pub read_only: bool,
 }
 
+/// Why the program of an agent cannot be used until the user has done something.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Unusable {
+    /// It was not found, with the error of the system.
+    Missing(String),
+    LoggedOut,
+    RejectedKey,
+    /// The provider rejected the login. With Codex, it can also be a key.
+    RejectedLogin,
+    /// It does not know an option or a value that we pass, with its own words.
+    TooOld(String),
+}
+
+/// What the user reads about an unusable program.
+pub struct Advice {
+    /// While work waits for it. At most 60 characters, because NOW has no more room.
+    pub short: String,
+    /// In the history.
+    pub long: String,
+}
+
+/// Why an agent did not start.
+#[derive(Debug)]
+pub enum NotReady {
+    Unusable(Unusable),
+    Failed(Error),
+}
+
+impl From<Error> for NotReady {
+    fn from(error: Error) -> Self {
+        Self::Failed(error)
+    }
+}
+
+impl From<std::io::Error> for NotReady {
+    fn from(error: std::io::Error) -> Self {
+        Self::Failed(error.into())
+    }
+}
+
 pub struct Launch<'a> {
     pub role: Role,
     /// Missing if the agent chooses the ID of a new session itself.
@@ -404,7 +444,7 @@ impl Agent {
     }
 
     /// Prepares a turn. The prompt goes to standard input.
-    pub fn command(&self, launch: &Launch<'_>) -> Result<Command> {
+    pub fn command(&self, launch: &Launch<'_>) -> Result<Command, NotReady> {
         let mut command = match self.provider {
             Provider::Claude => claude::command(self, launch)?,
             Provider::Codex => codex::command(self, launch)?,
@@ -428,14 +468,79 @@ impl Agent {
         }
     }
 
+    /// Why the program did not start in this directory.
+    pub fn not_started(&self, error: &std::io::Error, directory: &Path) -> NotReady {
+        // A missing directory gives the same error.
+        match error.kind() == std::io::ErrorKind::NotFound && directory.is_dir() {
+            true => NotReady::Unusable(Unusable::Missing(error.to_string())),
+            false => NotReady::Failed(Error(self.start_problem(&error.to_string()))),
+        }
+    }
+
     /// Says what the user can do if the program did not start.
-    pub fn not_started(&self, error: &std::io::Error) -> Error {
+    fn start_problem(&self, error: &str) -> String {
         let (name, section) = (self.provider.name(), self.provider.as_str());
-        Error(format!(
+        format!(
             "could not start {name} with `{}`: {error}. Install it, or correct the program under \
              [{section}] in your config.toml, then try again.",
             self.program
-        ))
+        )
+    }
+
+    /// Whether the program could not be used, from what it wrote to standard error in a run without
+    /// any output. Otherwise this text can be about anything.
+    pub fn unusable(&self, errors: &str) -> Option<Unusable> {
+        errors.lines().find_map(|line| match self.provider {
+            Provider::Claude => claude::unusable(line),
+            Provider::Codex => codex::unusable(line),
+        })
+    }
+
+    /// What the user can do about an unusable program.
+    pub fn advice(&self, why: &Unusable) -> Advice {
+        let (name, program) = (self.provider.name(), &self.program);
+        let (login, key, update, known) = match self.provider {
+            Provider::Claude => claude::SOLUTIONS,
+            Provider::Codex => codex::SOLUTIONS,
+        };
+        let goes_on = "The work then goes on by itself, or at once with R.";
+        let restart = "where you start the daemon, and restart it (`choreographer daemon stop`, then \
+                       `choreographer`)";
+        let (short, long) = match why {
+            Unusable::Missing(error) => (
+                format!("{name} not found, install it or correct config.toml"),
+                self.start_problem(error),
+            ),
+            Unusable::LoggedOut => (
+                format!("{name} is not logged in, run `{program} {login}`"),
+                format!(
+                    "{name} is not logged in. Run `{program} {login}`. To use an API key instead, \
+                     set {key} {restart}. {goes_on}"
+                ),
+            ),
+            Unusable::RejectedKey => (
+                format!("{name} rejected the API key, correct {key}"),
+                format!(
+                    "{name} rejected the API key. Correct {key} {restart}. Or remove it there, \
+                     restart it, too, and run `{program} {login}`. {goes_on}"
+                ),
+            ),
+            Unusable::RejectedLogin => (
+                format!("{name} rejected the login, run `{program} {login}`"),
+                format!(
+                    "{name} rejected the login. Run `{program} {login}`. If you use an API key, \
+                     correct {key} {restart}. {goes_on}"
+                ),
+            ),
+            Unusable::TooOld(line) => (
+                format!("{name} is too old, run `{program} {update}`"),
+                format!(
+                    "This version of {name} does not fit Choreographer, and is probably too old: \
+                     {line}. Run `{program} {update}`. Version {known} is known to work. {goes_on}"
+                ),
+            ),
+        };
+        Advice { short, long }
     }
 
     /// Whether the agent could not continue a session because it does not know it.
@@ -494,6 +599,8 @@ pub enum AgentEvent {
         /// The provider refused the last request because there were too many, or because a limit is
         /// reached. [`AgentEvent::LimitReached`] tells these apart.
         is_refused: bool,
+        /// The turn failed because the provider did not accept the user.
+        unusable: Option<Unusable>,
         cost_usd: Option<f64>,
         /// Actions that were not allowed.
         denied: Vec<String>,
