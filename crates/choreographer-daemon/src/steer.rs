@@ -727,6 +727,7 @@ mod tests {
             let base = store.graph(project).unwrap().0;
             let change = Change {
                 run: None,
+                causes: &[],
                 project,
                 base,
                 edits: &edits,

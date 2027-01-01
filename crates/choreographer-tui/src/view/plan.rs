@@ -418,6 +418,13 @@ pub fn draw_proposal(
     let width = area.width as usize;
     let mut lines: Vec<Line<'static>> = Vec::new();
     lines.extend(app.markdown.format(&proposal.reason, width).iter().cloned());
+    for cause in &proposal.causes {
+        lines.extend(wrap_lines(
+            &cause.words(),
+            width,
+            Style::new().fg(theme::QUIET),
+        ));
+    }
     lines.push(Line::default());
     match &proposal.result {
         Err(problem) => {

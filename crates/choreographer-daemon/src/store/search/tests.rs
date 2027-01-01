@@ -115,6 +115,7 @@ fn new_changed_and_removed_text_is_found_rightly() {
             reason: "x",
             author: Author::User,
             run: None,
+            causes: &[],
         };
         store.change(&change).unwrap();
         ["dolphins", "seals"].map(|text| found(&store, project, text).len())

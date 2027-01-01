@@ -4383,6 +4383,10 @@ details[open] > .map_summary::after {
 }
 
 /* src/plan.module.css */
+.plan_cause {
+  margin-top: 0.5rem;
+  overflow-wrap: anywhere;
+}
 .plan_problem {
   margin-top: 1.25rem;
   font-weight: 600;

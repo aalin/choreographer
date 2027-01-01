@@ -5,6 +5,7 @@ pub mod approach;
 pub mod asked;
 pub mod assignment;
 pub mod board;
+pub mod cause;
 pub mod comments;
 pub mod diff;
 pub mod doing;

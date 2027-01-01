@@ -546,6 +546,10 @@ export type OpenProposal = { id: ProposalId,
  */
 who: string, reason: Array<Block>,
 /**
+ * The findings and decisions behind it, a line for each.
+ */
+causes: Array<string>,
+/**
  * The revision of the plan on which `changes` build.
  */
 revision: number,

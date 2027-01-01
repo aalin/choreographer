@@ -5,6 +5,7 @@ use crate::reuse::{self, Earlier};
 use crate::{Error, Result};
 use choreographer_core::approach::ApproachSetting;
 use choreographer_core::assignment::{AssignmentId, AssignmentState, Member, RunEnd, TaskResult};
+use choreographer_core::cause::Cause;
 use choreographer_core::graph::{
     Author, Edit, Graph, MilestoneId, Numbers, Progress, Proposal, ProposalId, Reference, Revision,
     Task, TaskId, listed, on_hold,
@@ -24,6 +25,8 @@ pub struct Change<'a> {
     pub reason: &'a str,
     pub author: Author,
     pub run: Option<RunId>,
+    /// The findings and decisions behind it. They have no effect on whether it needs approval.
+    pub causes: &'a [Cause],
 }
 
 /// What became of a change.
@@ -51,7 +54,7 @@ impl Store {
 
     /// The history of the graph, oldest first.
     pub fn revisions(&self, project: ProjectId) -> Result<Vec<Revision>> {
-        let sql = "SELECT number, author, reason, edits, created_at FROM revisions
+        let sql = "SELECT number, author, reason, causes, edits, created_at FROM revisions
                    WHERE project_id = ?1 ORDER BY number";
         let mut query = self.db.prepare(sql)?;
         let mut rows = query.query([project.0])?;
@@ -61,6 +64,7 @@ impl Store {
                 number: row.get("number")?,
                 author: author(row)?,
                 reason: row.get("reason")?,
+                causes: causes(row)?,
                 edits: from_json(&row.get::<_, String>("edits")?)?,
                 at: row.get("created_at")?,
             });
@@ -134,15 +138,16 @@ impl Store {
         // It would work, but the user decides. Undo it, which also frees the new numbers.
         transaction.rollback()?;
         self.db.execute(
-            "INSERT INTO proposals (project_id, author, run_id, reason, edits, created_at)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+            "INSERT INTO proposals (project_id, author, run_id, reason, edits, created_at, causes)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
             params![
                 change.project.0,
                 change.author.as_str(),
                 change.run.map(|run| run.0),
                 change.reason,
                 to_json(change.edits),
-                now()
+                now(),
+                causes_json(change.causes)
             ],
         )?;
         let id = ProposalId(self.db.last_insert_rowid());
@@ -166,6 +171,7 @@ impl Store {
                     id: ProposalId(row.get("id")?),
                     author: author(row)?,
                     reason: row.get("reason")?,
+                    causes: causes(row)?,
                     revision,
                     result: Err(String::new()),
                     edits,
@@ -211,9 +217,12 @@ impl Store {
                 row.get::<_, Option<i64>>("run_id")?,
                 row.get::<_, String>("reason")?,
                 row.get::<_, String>("edits")?,
+                row.get::<_, Option<String>>("causes")?,
             ))
         });
-        let (project, author, run, reason, edits) = found.optional()?.ok_or_else(decided)?;
+        let (project, author, run, reason, edits, causes) =
+            found.optional()?.ok_or_else(decided)?;
+        let causes = read_causes(causes)?;
         let edits: Vec<Edit> = from_json(&edits)?;
         let (current, graph) = newest(&transaction, project)?;
         if current != revision {
@@ -230,6 +239,7 @@ impl Store {
             reason: &reason,
             author,
             run: run.map(RunId),
+            causes: &causes,
         };
         let number = add_revision(&transaction, &change, &next)?;
         let sql = "UPDATE proposals SET state = 'accepted', revision = ?2 WHERE id = ?1";
@@ -279,6 +289,7 @@ impl Store {
             reason: "Written by hand",
             author: Author::User,
             run: None,
+            causes: &[],
         };
         add_revision(&transaction, &change, &next)?;
         let id = assign(&transaction, project, &next, task, approaches)?;
@@ -414,6 +425,7 @@ impl Store {
             reason: &reason,
             author: Author::User,
             run: None,
+            causes: &[],
         };
         add_revision(&transaction, &change, &next)?;
         transaction.commit()?;
@@ -657,6 +669,7 @@ fn open_again(
         reason,
         author: Author::User,
         run: None,
+        causes: &[],
     };
     add_revision(transaction, &change, &graph)?;
     Ok(())
@@ -854,8 +867,9 @@ pub(super) fn add_revision(
     }
     let number = change.base + 1;
     transaction.execute(
-        "INSERT INTO revisions (project_id, number, author, run_id, reason, edits, graph, created_at)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
+        "INSERT INTO revisions (project_id, number, author, run_id, reason, edits, graph, created_at,
+             causes)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
         params![
             change.project.0,
             number,
@@ -864,7 +878,8 @@ pub(super) fn add_revision(
             change.reason,
             to_json(change.edits),
             to_json(graph),
-            now()
+            now(),
+            causes_json(change.causes)
         ],
     )?;
     let mut update = transaction.prepare(
@@ -895,6 +910,19 @@ fn name_moved(graph: &Graph, id: TaskId) -> String {
 
 pub(super) fn author(row: &Row<'_>) -> Result<Author> {
     known_author(&row.get::<_, String>("author")?)
+}
+
+/// The causes of a revision or a proposal. Those from before have none.
+pub(super) fn causes(row: &Row<'_>) -> Result<Vec<Cause>> {
+    read_causes(row.get("causes")?)
+}
+
+fn read_causes(text: Option<String>) -> Result<Vec<Cause>> {
+    text.map_or_else(|| Ok(Vec::new()), |text| from_json(&text))
+}
+
+fn causes_json(causes: &[Cause]) -> Option<String> {
+    (!causes.is_empty()).then(|| to_json(causes))
 }
 
 fn known_author(name: &str) -> Result<Author> {
@@ -951,6 +979,7 @@ mod tests {
                 reason,
                 author,
                 run: None,
+                causes: &[],
             })
         }
 

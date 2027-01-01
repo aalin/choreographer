@@ -386,6 +386,7 @@ mod tests {
             id: ProposalId(1),
             author: Author::Planner,
             reason: "Two milestones\nMore about them".into(),
+            causes: Vec::new(),
             edits: Vec::new(),
             revision: 0,
             result: Ok(Graph::default()),

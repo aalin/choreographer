@@ -307,6 +307,7 @@ mod tests {
             reason: "Test",
             author: Author::User,
             run: None,
+            causes: &[],
         };
         store.change(&change).unwrap();
         let task = store.graph(project).unwrap().1.tasks.last().unwrap().id;

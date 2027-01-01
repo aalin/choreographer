@@ -1508,6 +1508,7 @@ pub(crate) mod tests {
     use crate::layout::{PaneLayout, Share};
     use choreographer_core::assignment::AssignmentId;
     use choreographer_core::assignment::{Question, Respondent};
+    use choreographer_core::cause::{Cause, CauseKind};
     use choreographer_core::graph::TaskId;
     use choreographer_core::project::ProjectState;
     use choreographer_core::protocol::{Command, Event, ServerMessage, Speaker, TaskState};
@@ -1719,11 +1720,18 @@ pub(crate) mod tests {
         assert!(!shown.contains("+ 2 Extra"), "{shown}");
 
         let mut app = proposing();
+        app.plan.proposals[0].causes = vec![Cause {
+            kind: CauseKind::Finding,
+            number: 3,
+            tasks: vec![TaskId(1)],
+            text: "A bug".into(),
+        }];
         let shown = screen(&app);
         assert!(shown.contains(OPEN), "it is shown:\n{shown}");
         for text in [
             "Read it, then accept or reject it.",
             "It is needed",
+            "Because of a finding from #1: A bug",
             "+ 2 Extra",
             "About Extra",
             "a Accept",

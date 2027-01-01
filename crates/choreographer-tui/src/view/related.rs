@@ -377,6 +377,7 @@ mod tests {
             author: Author::Planner,
             reason: "More".into(),
             revision: plan.revision,
+            causes: Vec::new(),
             edits: Vec::new(),
             result: Ok(graph),
         }];

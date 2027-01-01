@@ -17,6 +17,7 @@ use choreographer_core::approach::Approach;
 use choreographer_core::assignment::{
     Assignment, AssignmentId, AssignmentState, Question, is_running, role_of, short_step_of,
 };
+use choreographer_core::cause::Cause;
 use choreographer_core::graph::{
     self, Detail, Milestone, Progress, Proposal, ProposalId, Task, TaskId,
 };
@@ -406,6 +407,7 @@ impl Kept {
             id: proposal.id,
             who: proposal.author.proposes().into(),
             reason: markdown::parse(&proposal.reason),
+            causes: proposal.causes.iter().map(Cause::words).collect(),
             revision: proposal.revision,
             problem,
             changes,

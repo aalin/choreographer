@@ -3930,6 +3930,7 @@ pub mod tests {
                 id: ProposalId(proposal),
                 author: Author::Planner,
                 reason: "It is needed".into(),
+                causes: Vec::new(),
                 edits: Vec::new(),
                 revision: 4,
                 result: Ok(graph(&["Base", "Extra"])),

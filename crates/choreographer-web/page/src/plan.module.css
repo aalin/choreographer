@@ -1,3 +1,8 @@
+.cause {
+  margin-top: 0.5rem;
+  overflow-wrap: anywhere;
+}
+
 .problem {
   margin-top: 1.25rem;
   font-weight: 600;

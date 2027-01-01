@@ -10,6 +10,7 @@ use crate::asked::{AskedId, Origin, StateFilter};
 use crate::assignment::{
     Assignment, AssignmentId, Member, Outcome, Question, Review, Since, Versions,
 };
+use crate::cause::BecauseOf;
 use crate::events::{Cursor, EventKind};
 use crate::files::{FileList, FileRead};
 use crate::finding::FindingReport;
@@ -698,6 +699,9 @@ pub enum PlanCall {
         /// The revision that the author looked at.
         revision: i64,
         reason: String,
+        /// The findings and decisions behind the change. They explain it, and never approve it.
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        because_of: Vec<BecauseOf>,
         edits: Vec<Edit>,
     },
     /// Stop the work on a task, so that the task can be changed. Only for the planner.

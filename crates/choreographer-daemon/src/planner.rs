@@ -16,6 +16,7 @@ use crate::{Error, Result};
 use choreographer_client::Paths;
 use choreographer_core::activity::{CallState, Log};
 use choreographer_core::assignment::{AssignmentId, Outcome, Pause, RunEnd};
+use choreographer_core::cause::Cause;
 use choreographer_core::graph::{Author, Edit, Graph, Progress, Readiness, TaskId};
 use choreographer_core::image::Image;
 use choreographer_core::model::Offered;
@@ -872,6 +873,7 @@ impl State {
             PlanCall::ChangePlan {
                 revision,
                 reason,
+                because_of,
                 edits,
             } => {
                 let reason = reason.trim();
@@ -886,6 +888,7 @@ impl State {
                         self.global.config.offered_model(named.name.trim())?;
                     }
                 }
+                let causes = self.store.causes(project, &because_of)?;
                 let decision = self.store.change(&Change {
                     project,
                     base: revision,
@@ -893,19 +896,21 @@ impl State {
                     reason,
                     author,
                     run,
+                    causes: &causes,
                 })?;
                 let who = match author {
                     Author::User => "You",
                     Author::Planner => "The planner",
                     Author::Mcp => "A connected agent",
                 };
+                let why = with_causes(reason, &causes);
                 let answer = match decision {
                     Decision::Applied(revision) => {
-                        self.log(project, &format!("{who} changed the plan: {reason}"))?;
+                        self.log(project, &format!("{who} changed the plan: {why}"))?;
                         format!("Applied. The graph is now at revision {revision}.")
                     }
                     Decision::NeedsApproval(id) => {
-                        self.log(project, &format!("{who} proposed a change: {reason}"))?;
+                        self.log(project, &format!("{who} proposed a change: {why}"))?;
                         let next = match author {
                             Author::Planner => "You will be told about the decision.",
                             _ => "The user decides about it in the Choreographer TUI.",
@@ -922,6 +927,17 @@ impl State {
             }
         }
     }
+}
+
+/// The reason of a change as a part of a line in the log, and then what is behind it.
+fn with_causes(reason: &str, causes: &[Cause]) -> String {
+    let mut text = reason.to_owned();
+    for cause in causes {
+        let is_sentence = text.ends_with(['.', '!', '?', '\u{2026}']);
+        text += if is_sentence { " " } else { ". " };
+        text += &cause.words();
+    }
+    text
 }
 
 /// Tells an agent that the user got its question.
@@ -1667,6 +1683,97 @@ mod tests {
     }
 
     #[test]
+    fn a_change_keeps_the_finding_or_decision_behind_it() {
+        let temp = tempfile::tempdir().unwrap();
+        let mut planner = Planner::new(temp.path());
+        planner.say(Speaker::User, "Hello");
+        planner.turn(Some(1));
+        let (project, work) = (planner.project, planner.task());
+        planner.find(work, "A bug", false);
+        let researched = planner.task();
+        let state = &mut planner.state;
+        let research = |state: &mut State, decision: &str| {
+            let run = state.store.start_run(researched, RunKind::Work).unwrap();
+            let report = WorkerCall::SubmitWork {
+                outcome: Outcome::Research,
+                summary: "x".into(),
+                commit_text: None,
+                decision: Some(decision.into()),
+                tasks: Vec::new(),
+            };
+            let end = RunEnd::Submitted;
+            let ended = state.store.end_run(run, &end, Some(&report), None);
+            ended.unwrap();
+        };
+        research(state, "Use\n\nSQLite");
+        let other = state.store.project_at(Path::new("/other")).unwrap().id;
+        let change = |state: &mut State, project, edit: Value, because_of: Value| {
+            let (revision, _) = state.store.graph(project).unwrap();
+            let call = PlanCall::ChangePlan {
+                revision,
+                reason: "Needed".into(),
+                because_of: serde_json::from_value(because_of).unwrap(),
+                edits: vec![serde_json::from_value(edit).unwrap()],
+            };
+            state.plan_call(project, Author::Planner, None, call)
+        };
+        let add = json!({ "edit": "add_task", "key": "a", "title": "New", "description": "x" });
+
+        for (project, cause, expected) in [
+            (project, json!({ "finding": 2 }), "there is no finding 2 in"),
+            (other, json!({ "finding": 1 }), "there is no finding 1 in"),
+            (
+                project,
+                json!({ "decision_of": 1 }),
+                "the work on task 1 is not finished",
+            ),
+            (
+                project,
+                json!({ "decision_of": 9 }),
+                "nobody has worked on a task 9",
+            ),
+            (
+                other,
+                json!({ "decision_of": 2 }),
+                "nobody has worked on a task 2",
+            ),
+        ] {
+            let error = change(state, project, add.clone(), json!([cause])).unwrap_err();
+            assert!(error.0.starts_with(expected), "{error}");
+        }
+        assert!(state.store.proposals(project).unwrap().is_empty());
+
+        // A cause does not replace the approval.
+        let answer = change(state, project, add, json!([{ "finding": 1 }])).unwrap();
+        assert!(answer.contains("needs the user's approval"), "{answer}");
+        let proposal = state.store.proposals(project).unwrap().remove(0);
+        let words = "Because of a finding from #1: A bug";
+        assert_eq!(proposal.causes[0].words(), words);
+        let accepted = state.store.accept(proposal.id, proposal.revision);
+        accepted.unwrap();
+
+        let hold = json!({ "edit": "hold_task", "task": 3, "reason": "" });
+        let answer = change(state, project, hold, json!([{ "decision_of": 2 }])).unwrap();
+        assert!(answer.starts_with("Applied"), "{answer}");
+        research(state, "Use files");
+
+        let read = PlanCall::ReadHistory {
+            since: None,
+            before: None,
+            task: None,
+        };
+        let read = state.plan_call(project, Author::Planner, None, read);
+        let read: Value = serde_json::from_str(&read.unwrap()).unwrap();
+        let causes = |index: usize| read["revisions"][index]["because_of"].clone();
+        let decision =
+            json!([{ "kind": "decision", "number": 2, "tasks": [2], "text": "Use\n\nSQLite" }]);
+        assert_eq!(causes(0), decision);
+        let finding = json!([{ "kind": "finding", "number": 1, "tasks": [1], "text": "A bug" }]);
+        assert_eq!(causes(1), finding);
+        assert_eq!(causes(2), Value::Null);
+    }
+
+    #[test]
     fn an_urgent_finding_starts_a_turn() {
         let temp = tempfile::tempdir().unwrap();
         let mut planner = Planner::new(temp.path());
@@ -1720,6 +1827,7 @@ mod tests {
             let call = PlanCall::ChangePlan {
                 revision,
                 reason: "Test".into(),
+                because_of: Vec::new(),
                 edits: vec![serde_json::from_value(edit).unwrap()],
             };
             state.plan_call(project, author, None, call)
@@ -1780,6 +1888,7 @@ mod tests {
         let call = PlanCall::ChangePlan {
             revision: 1,
             reason: "Test".into(),
+            because_of: Vec::new(),
             edits: vec![serde_json::from_value(edit).unwrap()],
         };
         state.plan_call(project, Author::User, None, call).unwrap();

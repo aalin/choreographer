@@ -102,7 +102,7 @@ All tools use the project in the current directory, unless the agent passes anot
 | `read_plan`, `read_task`, `read_history` | Read the graph, one task with its work, and the changes to the graph. Of finished tasks, `read_plan` only gives the numbers, unless `all` is true. It leaves out fields without a value. `read_history` is described below |
 | `read_overview` | Says in one short answer where the project stands: whether work can start, the milestones, what is worked on, what waits for whom, what is blocked or has failed, and what happened last |
 | `search` | Finds what was written in the project: the conversation, instructions, questions, reviews, summaries and the log. It returns the best passages with their kind, task and date |
-| `change_plan` | Changes the graph, also the order in which tasks start, which are on hold, and which one worker does together as a group (`group_tasks`, `ungroup_tasks`). `read_plan` lists them in this order |
+| `change_plan` | Changes the graph, also the order in which tasks start, which are on hold, and which one worker does together as a group (`group_tasks`, `ungroup_tasks`). `read_plan` lists them in this order. `because_of` names the findings or decisions of workers that are behind the change |
 | `tell_planner`, `read_conversation` | Write to the planner, and read its answers |
 | `read_work` | Shows the state of an assignment with the steps and notes of its worker, and what the worker did: its messages and calls in short, without their results |
 | `read_changes` | Lists the files that an assignment has changed, or returns the diffs of the `files` that the agent names. This also works while the work is unfinished |
@@ -130,7 +130,7 @@ All tools use the project in the current directory, unless the agent passes anot
 
 If a worker had to show its approach first, `work` in `read_task` has the newest version as `approach`, with its questions, the answers, the comment and its state: `waiting`, `approved` or `commented`. You decide about it, or a connected agent with `decide_approach`.
 
-`read_history` returns the newest 20 revisions, the newest first, and at most about 20,000 characters. If older ones are left out, `more` in the answer says with which number to go on. Long texts such as specifications are replaced by their length, and `read_task` has them. The parameters can be combined:
+`read_history` returns the newest 20 revisions, the newest first, and at most about 20,000 characters. If older ones are left out, `more` in the answer says with which number to go on. Long texts such as specifications are replaced by their length, and `read_task` has them. If findings or decisions of workers were behind a change, `because_of` has them as they were then. The parameters can be combined:
 
 - `since`: only revisions after this number, to see what has changed.
 - `before`: only revisions before this number, to go further back.

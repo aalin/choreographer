@@ -194,6 +194,7 @@ mod tests {
         let call = PlanCall::ChangePlan {
             revision: state.store.graph(project).unwrap().0,
             reason: "Test".into(),
+            because_of: Vec::new(),
             edits,
         };
         state.plan_call(project, Author::User, None, call)

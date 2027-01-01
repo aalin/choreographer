@@ -1554,6 +1554,7 @@ mod tests {
             reason: "x",
             author: Author::User,
             run: None,
+            causes: &[],
         };
         store.change(&change).unwrap();
         let part = store.graph(project).unwrap().1.tasks.last().unwrap().id;
@@ -1638,6 +1639,7 @@ mod tests {
             reason: "",
             author: choreographer_core::graph::Author::User,
             run: None,
+            causes: &[],
         };
         store.change(&change).unwrap();
         let next = choreographer_core::graph::TaskId(task.0 + 1);

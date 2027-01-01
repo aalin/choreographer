@@ -7,6 +7,7 @@ use crate::waits::Waits;
 use choreographer_client::{Client, Paths, RUN_VARIABLE, TOKEN_VARIABLE};
 use choreographer_core::approach::MAX_TEXT;
 use choreographer_core::assignment::MAX_DECISION;
+use choreographer_core::cause::MAX_CAUSES;
 use choreographer_core::finding::{MAX_DETAILS, MAX_FINDING_TITLE};
 use choreographer_core::progress::{MAX_NOTE, MAX_STEP, MAX_STEPS};
 use choreographer_core::protocol::{
@@ -938,6 +939,25 @@ fn planning_tools() -> Value {
                 "properties": {
                     "revision": { "type": "integer", "description": "The revision that you read." },
                     "reason": { "type": "string", "description": "Why, in one sentence for the user." },
+                    "because_of": {
+                        "type": "array",
+                        "maxItems": MAX_CAUSES,
+                        "description": "Use it if the change follows from a finding that a worker reported, or from the decision that finished research handed in: name each of them. The user sees it below the reason, and read_history keeps it. It approves nothing. Leave it out for other changes.",
+                        "items": { "oneOf": [
+                            {
+                                "type": "object",
+                                "properties": { "finding": { "type": "integer", "description": "The number of the finding." } },
+                                "required": ["finding"],
+                                "additionalProperties": false
+                            },
+                            {
+                                "type": "object",
+                                "properties": { "decision_of": { "type": "integer", "description": "The number of the task whose finished work has the decision." } },
+                                "required": ["decision_of"],
+                                "additionalProperties": false
+                            }
+                        ] }
+                    },
                     "edits": { "type": "array", "items": { "oneOf": edits } }
                 },
                 "required": ["revision", "reason", "edits"]
@@ -1424,7 +1444,7 @@ mod tests {
                     None => example(name),
                 };
             }
-            let arguments = json!({"revision": 1, "reason": "x", "edits": [value]});
+            let arguments = json!({"revision": 1, "reason": "x", "because_of": [{"finding": 3}, {"decision_of": 12}], "edits": [value]});
             let (result, call) = call(Role::Planner, "change_plan", arguments);
             assert_eq!(result["isError"], false, "{result}");
             assert!(matches!(

@@ -992,6 +992,8 @@ pub struct OpenProposal {
     /// Such as "The planner proposes".
     pub who: String,
     pub reason: Vec<Block>,
+    /// The findings and decisions behind it, a line for each.
+    pub causes: Vec<String>,
     /// The revision of the plan on which `changes` build.
     pub revision: i64,
     /// Why it does not fit the plan any more. Then it can only be rejected.

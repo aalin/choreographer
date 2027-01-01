@@ -183,6 +183,7 @@ mod tests {
             id: ProposalId(1),
             author: Author::Planner,
             reason: "It is needed\nfor more".into(),
+            causes: Vec::new(),
             edits: Vec::new(),
             revision: 1,
             result: Ok(Graph::default()),

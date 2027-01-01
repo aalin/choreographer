@@ -769,6 +769,7 @@ mod tests {
                 reason: "",
                 author: Author::User,
                 run: None,
+                causes: &[],
             };
             store.change(&change).unwrap();
         }

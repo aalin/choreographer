@@ -1333,6 +1333,7 @@ mod tests {
             let call = PlanCall::ChangePlan {
                 revision: ideas.state.store.graph(project).unwrap().0,
                 reason: "Test".into(),
+                because_of: Vec::new(),
                 edits: vec![edit],
             };
             let changed = ideas.state.plan_call(project, Author::User, None, call);
@@ -1392,6 +1393,7 @@ mod tests {
         let add = PlanCall::ChangePlan {
             revision: 0,
             reason: "Test".into(),
+            because_of: Vec::new(),
             edits: vec![Edit::AddTask {
                 key: "a".into(),
                 milestone: None,

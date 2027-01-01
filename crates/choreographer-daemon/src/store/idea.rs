@@ -675,6 +675,7 @@ mod tests {
             reason: "x",
             author: Author::User,
             run: None,
+            causes: &[],
         };
         store.change(&change).unwrap();
     }

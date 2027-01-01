@@ -2476,6 +2476,7 @@ pub(crate) mod tests {
             reason: "Test",
             author: Author::User,
             run: None,
+            causes: &[],
         };
         state.store.change(&change).unwrap();
         let name = Some("blender".to_owned());
@@ -2526,6 +2527,7 @@ pub(crate) mod tests {
             reason: "Test",
             author: Author::User,
             run: None,
+            causes: &[],
         };
         state.store.change(&change).unwrap();
         let task = TaskId(1);
@@ -2580,6 +2582,7 @@ pub(crate) mod tests {
             reason: "Test",
             author: Author::User,
             run: None,
+            causes: &[],
         };
         state.store.change(&change).unwrap();
         for (task, expected) in [(1, "opus"), (2, "haiku")] {

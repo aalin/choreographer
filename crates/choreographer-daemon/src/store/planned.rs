@@ -67,6 +67,7 @@ impl Store {
             reason: &format!("From the idea \"{title}\""),
             author,
             run: None,
+            causes: &[],
         };
         let revision = add_revision(&transaction, &change, &next)?;
 
@@ -138,6 +139,7 @@ mod tests {
             reason: "x",
             author: Author::User,
             run: None,
+            causes: &[],
         };
         store.change(&change).unwrap();
     }

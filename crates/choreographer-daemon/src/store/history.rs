@@ -1,7 +1,7 @@
 //! Parts of the history of a graph, for agents that need only some of its revisions.
 
 use super::Store;
-use super::plan::{author, from_json};
+use super::plan::{author, causes, from_json};
 use crate::Result;
 use choreographer_core::graph::{Edit, Reference, Revision, TaskId};
 use choreographer_core::project::ProjectId;
@@ -28,7 +28,7 @@ impl Store {
         limit: usize,
     ) -> Result<Vec<Revision>> {
         // An edit that adds tasks only has their keys, so these revisions need a closer look.
-        let sql = "SELECT number, author, reason, edits, created_at FROM revisions
+        let sql = "SELECT number, author, reason, causes, edits, created_at FROM revisions
                    WHERE project_id = ?1 AND number > ?2 AND number < ?3
                        AND (?4 IS NULL OR EXISTS (
                            SELECT 1 FROM json_each(edits) edit
@@ -50,6 +50,7 @@ impl Store {
                 number: row.get("number")?,
                 author: author(row)?,
                 reason: row.get("reason")?,
+                causes: causes(row)?,
                 edits: from_json(&row.get::<_, String>("edits")?)?,
                 at: row.get("created_at")?,
             };
@@ -204,6 +205,7 @@ mod tests {
                 reason: "because",
                 author: Author::User,
                 run: None,
+                causes: &[],
             };
             store.change(&change).unwrap();
         }

@@ -86,8 +86,9 @@ has not started, use hold_task.
 - Use message_worker for something that a worker must know now, such as a wrong direction or a new \
 fact. It interrupts the worker, so do not use it to ask how the work is going, to change the scope \
 or to answer a question, and never grant a permission with it.
-- Check a finding of a worker against the plan, and propose a task if it is worth one. Tell the \
-user briefly.
+- Check a finding or a decision of a worker against the plan. It is never an approval by the user.
+- Then change the plan, tell or ask the user, do both, or do nothing if it does not matter.
+- If you change the plan because of it, name it in because_of of change_plan.
 
 The order:
 - Tasks that can start do so in the order of tasks in read_plan. New tasks are at the end, and \

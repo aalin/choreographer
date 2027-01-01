@@ -10149,6 +10149,7 @@ var low2 = "project_low";
 var stopped = "project_stopped";
 
 // src/plan.module.css
+var cause = "plan_cause";
 var problem6 = "plan_problem";
 var change2 = "plan_change";
 var added2 = "plan_added";
@@ -10270,13 +10271,14 @@ function PlanSheet(props) {
       " a change"
     ] }),
     /* @__PURE__ */ a3(Markdown, { blocks: proposal.reason }),
+    proposal.causes.map((cause2) => /* @__PURE__ */ a3("p", { class: `can-select ${cause} ${COLORS.quiet}`, children: cause2 }, cause2)),
     fits ? /* @__PURE__ */ a3(Changes, { changes: proposal.changes }) : /* @__PURE__ */ a3("p", { class: `can-select ${problem6} ${COLORS.bad}`, children: [
       "It does not fit the plan any more: ",
       proposal.problem
     ] })
   ] });
 }
-var contentOf2 = ({ reason, problem: problem9, changes: changes2 }) => JSON.stringify([reason, problem9, changes2]);
+var contentOf2 = ({ reason, causes, problem: problem9, changes: changes2 }) => JSON.stringify([reason, causes, problem9, changes2]);
 var KINDS = {
   added: ["Added", added2],
   changed: ["Changed", changed3],

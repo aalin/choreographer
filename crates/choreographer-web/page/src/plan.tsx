@@ -154,6 +154,7 @@ export function PlanSheet(props: Props) {
     <Sheet frame={props.frame} icon="plan" name="New plan" actions={actions}>
       <h1 ref={top} class={headings.title}>{proposal.who} a change</h1>
       <Markdown blocks={proposal.reason} />
+      {proposal.causes.map((cause) => <p key={cause} class={`can-select ${styles.cause} ${COLORS.quiet}`}>{cause}</p>)}
       {fits ? (
         <Changes changes={proposal.changes} />
       ) : (
@@ -166,8 +167,8 @@ export function PlanSheet(props: Props) {
 }
 
 /** Everything that the user reads before the decision. */
-const contentOf = ({ reason, problem, changes }: OpenProposal) =>
-  JSON.stringify([reason, problem, changes]);
+const contentOf = ({ reason, causes, problem, changes }: OpenProposal) =>
+  JSON.stringify([reason, causes, problem, changes]);
 
 const KINDS: Record<ChangeKind, [string, string]> = {
   added: ["Added", styles.added],

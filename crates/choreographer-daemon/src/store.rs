@@ -4,6 +4,7 @@ mod all_asked;
 mod approach;
 mod approval;
 mod asking;
+mod cause;
 mod conflicts;
 mod drafts;
 mod finding;
@@ -457,6 +458,11 @@ const MIGRATIONS: &[&str] = &[
     "
     -- What should be done because of the research, as its worker sees it. It belongs to the summary.
     ALTER TABLE assignments ADD COLUMN decision TEXT;
+",
+    "
+    -- The findings and decisions behind a change, as JSON with their texts. Empty if there are none.
+    ALTER TABLE revisions ADD COLUMN causes TEXT;
+    ALTER TABLE proposals ADD COLUMN causes TEXT;
 ",
 ];
 

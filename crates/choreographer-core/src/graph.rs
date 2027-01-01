@@ -5,6 +5,7 @@
 
 use crate::approach::{ApproachMark, ApproachSetting};
 use crate::assignment::AssignmentState;
+use crate::cause::Cause;
 use crate::idea::IdeaId;
 use crate::image::{Image, ImageId};
 use crate::model::{Choice, Named};
@@ -292,6 +293,9 @@ pub struct Revision {
     pub number: i64,
     pub author: Author,
     pub reason: String,
+    /// The findings and decisions behind it, if its author named any.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub causes: Vec<Cause>,
     pub edits: Vec<Edit>,
     /// Milliseconds since 1970.
     pub at: i64,
@@ -303,6 +307,9 @@ pub struct Proposal {
     pub id: ProposalId,
     pub author: Author,
     pub reason: String,
+    /// As in [`Revision`].
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub causes: Vec<Cause>,
     pub edits: Vec<Edit>,
     /// The revision that `result` builds on.
     pub revision: i64,

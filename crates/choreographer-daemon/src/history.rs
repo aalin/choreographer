@@ -89,13 +89,25 @@ fn shortened(revision: &Revision) -> Value {
         shorten(&mut edit);
         edit
     });
-    json!({
+    let mut short = json!({
         "revision": revision.number,
         "at": date(revision.at),
         "author": revision.author,
         "reason": cut(&revision.reason, REASON),
         "edits": edits.collect::<Vec<_>>(),
-    })
+    });
+    if !revision.causes.is_empty() {
+        let causes = revision.causes.iter().map(|cause| {
+            json!({
+                "kind": cause.kind,
+                "number": cause.number,
+                "tasks": cause.tasks,
+                "text": cut(&cause.text, TEXT),
+            })
+        });
+        short["because_of"] = causes.collect();
+    }
+    short
 }
 
 /// Replaces long texts in an edit by their length, and leaves out what it does not set.
@@ -180,6 +192,7 @@ mod tests {
                 reason,
                 author: Author::User,
                 run: None,
+                causes: &[],
             };
             self.store.change(&change).unwrap();
             self.base += 1;
