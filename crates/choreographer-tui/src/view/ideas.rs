@@ -432,6 +432,9 @@ fn state(app: &App, idea: &Idea) -> (String, Color) {
         let does = does.unwrap_or_else(|| "works".into());
         return (format!("\u{25cf} {does}"), theme::PLANNER);
     }
+    if summary.architect_since.is_some() {
+        return ("\u{25cf} asks architect".into(), theme::ARCHITECT);
+    }
     if summary.problem.is_some() {
         return ("\u{2717} failed".into(), theme::FAILED);
     }

@@ -30,7 +30,7 @@ pub fn pairs() -> Vec<(Color, Color)> {
     add(
         &panes,
         &[
-            TEXT, SECONDARY, QUIET, HEADING, KEY, USER, PLANNER, AGENT, LOCATION,
+            TEXT, SECONDARY, QUIET, HEADING, KEY, USER, PLANNER, AGENT, ARCHITECT, LOCATION,
         ],
     );
     add(&[SELECTED, CARD, CURSOR], &states);
@@ -67,11 +67,18 @@ pub fn pairs() -> Vec<(Color, Color)> {
     );
     add(&[NEEDS_YOU_BUTTON, FAILED_BUTTON], &[TEXT]);
     let formatted = [SECONDARY, HEADING, LINK, CODE];
+    let bubbles = [
+        USER_MESSAGE,
+        PLANNER_MESSAGE,
+        AGENT_MESSAGE,
+        ARCHITECT_MESSAGE,
+    ];
     add(&panes, &formatted);
-    add(&[USER_MESSAGE, PLANNER_MESSAGE, AGENT_MESSAGE], &formatted);
+    add(&bubbles, &formatted);
     add(&[USER_MESSAGE], &[TEXT, USER]);
     add(&[PLANNER_MESSAGE], &[TEXT, PLANNER, WARNING]);
     add(&[AGENT_MESSAGE], &[TEXT, AGENT]);
+    add(&[ARCHITECT_MESSAGE], &[TEXT, ARCHITECT]);
     add(&[ADDED_LINE], &[TEXT, SECONDARY, ADDED]);
     add(&[REMOVED_LINE], &[TEXT, SECONDARY, REMOVED]);
     let code = [
@@ -83,11 +90,13 @@ pub fn pairs() -> Vec<(Color, Color)> {
         SYNTAX_NAME,
     ];
     add(&panes, &code);
-    add(&[USER_MESSAGE, PLANNER_MESSAGE, AGENT_MESSAGE], &code);
+    add(&bubbles, &code);
     add(&[RAISED, CURSOR, CURSOR_WORD, SELECTED], &code);
     add(&[RAISED, SELECTED], &[HEADING, LINK, CODE, DONE, KEY]);
     // Who recommends an option.
     add(&[RAISED, SELECTED], &[PLANNER, WORKING, AGENT]);
+    // The state of an idea in the list.
+    add(&[SELECTED], &[ARCHITECT]);
     add(&[ADDED_LINE, REMOVED_LINE], &code);
     add(&[ADDED_WORD, REMOVED_WORD], &code);
     add(&[BUTTON, TAB], &[TEXT, KEY]);

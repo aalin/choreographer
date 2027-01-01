@@ -471,6 +471,10 @@ const KEYS: [(&str, &[(&str, &str)]); 14] = [
                  different since you wrote last",
             ),
             (
+                "K",
+                "stop the architect while the agent of the idea asks it, after a question",
+            ),
+            (
                 "L, enter",
                 "select one of the tasks that came from the idea, and open it",
             ),
@@ -643,8 +647,8 @@ const KEYS: [(&str, &[(&str, &str)]); 14] = [
             ("enter", "write to the planner, like m"),
             (
                 "\u{258e}",
-                "a message. Yours are on the right. The planner and connected agents are on the \
-                 left. The name and the time are above the first of several in a row",
+                "a message. Yours are on the right. The planner, the architect and connected \
+                 agents are on the left. The name and the time are above the first of several in a row",
             ),
             ("\u{25cb} Sending", "your message is on its way"),
             (
@@ -665,6 +669,11 @@ const KEYS: [(&str, &[(&str, &str)]); 14] = [
                 "G",
                 "go to the first new message, or to the end. The button below the messages does \
                  the same, and is there while you read further up",
+            ),
+            (
+                "K",
+                "while the architect is asked: stop it, after a question. Its answer is lost, and \
+                 the planner goes on without the advice. In an idea, it does the same",
             ),
             (
                 "N",

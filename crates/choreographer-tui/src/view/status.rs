@@ -177,6 +177,22 @@ fn now(app: &App, width: usize, lines: usize, note: usize) -> Labelled {
                 works: true,
             });
         }
+        let asked = app.project.as_ref().and_then(|one| one.architect_since);
+        if asked.is_some() {
+            let thinks = app.architect_thinks();
+            let text = match thinks {
+                true => "\u{25cf} Architect: thinks",
+                false => "\u{25cb} Architect: has not answered yet",
+            };
+            items.push(Item {
+                text: text.into(),
+                model: None,
+                color: theme::ARCHITECT,
+                target: Some(Target::Pane(Pane::Planner)),
+                is_open: false,
+                works: thinks,
+            });
+        }
         let limits = app.project.iter().filter(|_| app.waits_for_limit());
         let limits = limits.flat_map(|project| &project.held_by_limits);
         items.extend(limits.map(|held| Item {

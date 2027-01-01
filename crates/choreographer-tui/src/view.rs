@@ -3709,8 +3709,14 @@ pub(crate) mod tests {
             }
             apps.push(app);
         }
-        for speaker in [Speaker::User, Speaker::Planner, Speaker::Mcp] {
+        for speaker in [
+            Speaker::User,
+            Speaker::Planner,
+            Speaker::Mcp,
+            Speaker::Architect,
+        ] {
             let mut app = opened(ProjectState::Active, &[]);
+            app.project.as_mut().unwrap().architect_since = Some(0);
             says(&mut app, 1, speaker, MARKDOWN);
             press(&mut app, '3');
             apps.push(app);
@@ -3848,6 +3854,7 @@ pub(crate) mod tests {
             (Speaker::User, "You", theme::USER_MESSAGE),
             (Speaker::Planner, "Planner", theme::PLANNER_MESSAGE),
             (Speaker::Mcp, "Connected agent", theme::AGENT_MESSAGE),
+            (Speaker::Architect, "Architect", theme::ARCHITECT_MESSAGE),
         ];
         for (width, height) in [(200, 60), (120, 40), (80, 24), (50, 24)] {
             let mut bars = std::collections::BTreeSet::new();
@@ -3886,7 +3893,7 @@ pub(crate) mod tests {
                     assert_eq!(first == pane, !is_right, "{name} at {width}");
                 }
             }
-            assert_eq!(bars.len(), 3, "every speaker has a bar of its own");
+            assert_eq!(bars.len(), 4, "every speaker has a bar of its own");
 
             let mut app = opened(ProjectState::Active, &[]);
             says(&mut app, 1, Speaker::Event, "Task 44 is merged");

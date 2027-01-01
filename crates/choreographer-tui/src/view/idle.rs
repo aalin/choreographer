@@ -175,6 +175,16 @@ fn verb(tasks: &[TaskId], one: &str, several: &str) -> String {
 
 /// Why nothing runs. What helps most comes first.
 pub fn nothing_runs(app: &App) -> String {
+    let text = why_nothing_runs(app);
+    // The list NOW does not have the agents of ideas.
+    let mut ideas = app.ideas.summaries();
+    match ideas.any(|idea| idea.is_working || idea.architect_since.is_some()) {
+        true => text.replacen("Nothing runs", "No task runs", 1),
+        false => text,
+    }
+}
+
+fn why_nothing_runs(app: &App) -> String {
     let Some(project) = &app.project else {
         return String::new();
     };

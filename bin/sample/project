@@ -11,6 +11,8 @@ min_free_disk_gb = 0
 provider = "claude"
 [claude]
 program = "$temp/fake-claude"
+[roles.architect]
+effort = "high"
 END
 
 # The models that the agents report. Some workers switch to another one.
@@ -638,6 +640,11 @@ for task in $asked; do
 	plan "$(revision)" "Task $task can start" "{\"edit\":\"set_specification\",\"task\":$task,$paths\"specification\":\"$text\"}" >/dev/null
 done
 case $message in
+*"Keep one place for the total"*)
+	say "I follow the architect: refunds and coupons both use **one function for the total** in \`src/orders.rs\`. I do not take over the table for refunds, because you wanted to keep it simple. Nothing in the plan has to change yet." ;;
+# Write this again to see that the architect is asked. It then takes a minute.
+*"sk the architect"*)
+	call ask_architect "$(cat "$work/architect.question")" >/dev/null ;;
 *"Build a small shop"*)
 	plan 0 "Two milestones: checkout first, then accounts" '
 		{"edit":"add_milestone","key":"checkout","title":"Checkout","goal":"Customers can buy something."},
@@ -714,6 +721,23 @@ case $message in
 esac
 END
 
+# What the planner asks the architect, and what that answers.
+cat >"$temp/work/architect.question" <<'Q'
+{"question":"Is the plan for **refunds and coupons** sound?\u000a\u000aA refund (task 4) comes after the stored orders and the receipt. Coupons would be a task of their own. I am unsure about two things:\u000a\u000a1. Both change the total of an order. Is that a risk?\u000a2. Does a refund need a table of its own?"}
+Q
+as_json >"$temp/work/advice" <<'END'
+**Keep one place for the total.** The order of the tasks is good, but both would calculate the total in `src/orders.rs`, and the results can differ.
+
+1. Add a function for the total with the task for coupons, and let refunds use it.
+2. A table for refunds makes it easy to pay back a part of an order. If you only refund whole orders, a column is enough.
+
+I have not checked how the payment provider handles refunds.
+END
+cat >"$temp/architect" <<END
+[ "\$turn" = 1 ] || pause 60
+say "\$(cat "$temp/work/advice")"
+END
+
 # What the agents of ideas do.
 cat >"$temp/work/loyal.questions" <<'Q'
 {"questions":[{"question":"Who is a **regular customer**?","options":[{"title":"Five orders or more","explanation":"The orders are stored already, so nothing else is needed.","recommendation":"It is easy to explain to a customer."},{"title":"An account that is older than a year","explanation":"Somebody who never bought anything gets the discount, too."}]}]}
@@ -741,6 +765,9 @@ case $message in
 	call set_draft "$(cat "$work/loyal.next")" >/dev/null
 	say "I have changed the draft: the customer also hears of the discount in a mail." ;;
 *"other languages"*) say "Then we leave it for later." ;;
+*"Keep one place for the total"*) say "I follow the architect, and the draft stays as it is." ;;
+*"sk the architect"*)
+	call ask_architect "$(cat "$work/architect.question")" >/dev/null ;;
 # Write anything to see how the agent works and an answer grows.
 *)
 	use_tool Read file_path "$PWD/src/orders.rs"

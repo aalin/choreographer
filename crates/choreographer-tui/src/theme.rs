@@ -103,6 +103,7 @@ meanings! {
     pub const USER_MESSAGE = 0x0012_4341;
     pub const PLANNER_MESSAGE = 0x0033_2850;
     pub const AGENT_MESSAGE = 0x0045_2540;
+    pub const ARCHITECT_MESSAGE = 0x003a_3c1a;
     pub const ADDED_LINE = 0x001d_3b2a;
     pub const REMOVED_LINE = 0x0045_202d;
     /// Words that changed, in a line that stayed similar.
@@ -128,6 +129,8 @@ meanings! {
     pub const PLANNER = 0x00bb_9af7;
     /// An agent of the user that is connected from outside.
     pub const AGENT = 0x00ff_8ad8;
+    /// Gives advice to the planner and to the agents of ideas.
+    pub const ARCHITECT = 0x00d3_cf62;
 
     pub const WORKING = 0x0056_ccff;
     pub const NEEDS_YOU = 0x00ff_9e64;

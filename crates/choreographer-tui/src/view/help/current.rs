@@ -248,6 +248,8 @@ fn has_links(app: &App) -> bool {
 
 const LINKS: Hint = ("L", "go to the next link that is visible here");
 
+const STOP: Hint = ("K", "stop the architect, after a question");
+
 fn in_tasks(app: &App, keys: &mut Keys) {
     let line = app.focused_line();
     if let Some((_, is_open)) = line {
@@ -345,6 +347,7 @@ fn in_conversation(app: &App, keys: &mut Keys) {
         keys.add("G", "go to the first new message, or to the end");
     }
     decide(app, keys);
+    keys.add_if(app.architect_asked().is_some(), STOP.0, STOP.1);
     let has_code = app.newest_code().is_some();
     keys.add_if(has_code, "C", "copy the newest code of the conversation");
     let can_start = app.can_start_fresh();
@@ -456,6 +459,8 @@ fn in_ideas(app: &App, keys: &mut Keys) {
         "A",
         "put the draft into the plan, after a question",
     );
+    let asks_architect = ideas.shows_talk() && app.architect_asked().is_some();
+    keys.add_if(asks_architect, STOP.0, STOP.1);
     keys.add_if(
         is_open,
         "d",

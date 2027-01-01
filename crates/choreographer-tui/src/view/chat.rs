@@ -14,7 +14,7 @@ use super::{
 use crate::app::place::Place;
 use crate::app::scrollbars::Scrolled;
 use crate::app::sent::Sent;
-use crate::app::{App, WRITING};
+use crate::app::{App, WRITING, architect};
 use crate::mouse::Target;
 use crate::panes::Columns;
 use crate::previews::LARGEST_SEEN;
@@ -72,7 +72,14 @@ enum Body<'a> {
     /// What the agent writes now.
     Writing(&'a [Line<'static>]),
     /// What the agent does while it writes nothing, or why it does nothing.
-    Status(&'a [Line<'static>]),
+    Status(&'a Status),
+}
+
+#[derive(Default)]
+struct Status {
+    lines: Vec<Line<'static>>,
+    /// The button that stops the architect: its line, and its columns.
+    stop: Option<(usize, Range<usize>)>,
 }
 
 impl Entry<'_> {
@@ -297,14 +304,18 @@ fn entries<'a>(
     app: &'a App,
     width: usize,
     writing: &'a [Line<'static>],
-    status: &'a [Line<'static>],
+    status: &'a Status,
 ) -> Vec<Entry<'a>> {
     let room = room(width);
     let mut entries: Vec<Entry<'a>> = Vec::new();
     let mut last_day = None;
-    // What a connected agent answers, or writes in an idea, has a title of its own.
+    // What a connected agent answers, or writes in an idea, has a title of its own, and so has a
+    // question to the architect.
     let is_titled = |body: Body<'_>| match body {
-        Body::Message(index) => title_of_agent(&app.talk().messages[index]).is_some(),
+        Body::Message(index) => {
+            let message = &app.talk().messages[index];
+            message.for_architect || title_of_agent(message).is_some()
+        }
         _ => false,
     };
     let mut add = |id, speaker, at, body, text, seen| {
@@ -348,7 +359,7 @@ fn entries<'a>(
         let (body, now) = (Body::Writing(writing), (app.clock)());
         add(WRITING, Speaker::Planner, now, body, writing.len(), None);
     }
-    if !status.is_empty() {
+    if !status.lines.is_empty() {
         entries.push(Entry {
             id: i64::MAX,
             speaker: Speaker::Planner,
@@ -356,7 +367,7 @@ fn entries<'a>(
             body: Body::Status(status),
             starts_day: false,
             starts_group: false,
-            text: status.len(),
+            text: status.lines.len(),
             seen: None,
         });
     }
@@ -386,7 +397,7 @@ fn text_of<'a>(app: &App, entry: &Entry<'a>, width: usize) -> Text<'a> {
         Body::Message(index) => index,
         Body::Sent(sent) => return said(app, &sent.text, sent_lines(sent, room), room),
         Body::Writing(lines) => return Text::Borrowed(lines),
-        Body::Status(lines) => return Text::Borrowed(lines),
+        Body::Status(status) => return Text::Borrowed(&status.lines),
     };
     let message = &app.talk().messages[index];
     if message.speaker == Speaker::Event {
@@ -529,7 +540,7 @@ pub(super) fn look(speaker: Speaker) -> (&'static str, Color, Color) {
         Speaker::User => ("You", theme::USER, theme::USER_MESSAGE),
         Speaker::Planner => ("Planner", theme::PLANNER, theme::PLANNER_MESSAGE),
         Speaker::Mcp => ("Connected agent", theme::AGENT, theme::AGENT_MESSAGE),
-        Speaker::Architect => ("Architect", theme::AGENT, theme::AGENT_MESSAGE),
+        Speaker::Architect => ("Architect", theme::ARCHITECT, theme::ARCHITECT_MESSAGE),
         Speaker::Event => ("", theme::QUIET, theme::SECTION),
     }
 }
@@ -577,10 +588,13 @@ fn name_line(app: &App, entry: &Entry<'_>, width: usize) -> Line<'static> {
     if entry.speaker == Speaker::Planner && app.ideas.is_open() {
         name = "Agent".into();
     }
-    if let Body::Message(index) = entry.body
-        && let Some(text) = title_of_agent(&app.talk().messages[index])
-    {
-        name = text;
+    if let Body::Message(index) = entry.body {
+        let message = &app.talk().messages[index];
+        if message.for_architect {
+            name += " asks the architect";
+        } else if let Some(text) = title_of_agent(message) {
+            name = text;
+        }
     }
     let time = format!("  {}", time(app, entry.at));
     let name = cut(&name, width.saturating_sub(time.len()));
@@ -693,8 +707,8 @@ fn entry_lines(
     lines
 }
 
-/// Makes what can be clicked in an entry a button: a question that waits, or a message that was not
-/// sent. `lines` are its lines in the conversation.
+/// Makes what can be clicked in an entry a button: a question that waits, a message that was not
+/// sent, or what stops the architect. `lines` are its lines in the conversation.
 fn add_target(
     app: &App,
     entry: &Entry<'_>,
@@ -721,6 +735,14 @@ fn add_target(
             let left = (MARGIN + width).saturating_sub(columns);
             let target = Target::Key(KeyCode::Char('m').into());
             (lines.end - 1..lines.end, left, columns, target)
+        }
+        Body::Status(Status {
+            stop: Some((line, columns)),
+            ..
+        }) => {
+            let line = lines.start + entry.head() + line;
+            let target = Target::Key(architect::STOP.into());
+            (line..line + 1, columns.start, columns.len(), target)
         }
         _ => return,
     };
@@ -772,12 +794,14 @@ fn place(app: &App) -> Option<&Place> {
     place.filter(|place| place.kind == search::Kind::Conversation)
 }
 
-/// What the agent does while it writes nothing, and what it will do after its turn.
-fn agent_status(app: &App, width: usize, writes: bool) -> Vec<Line<'static>> {
+/// What the agent does while it writes nothing, what the architect does, and what the agent will do
+/// after its turn.
+fn agent_status(app: &App, width: usize, writes: bool) -> Status {
     let mut lines = match writes {
         true => Vec::new(),
         false => doing_now(app, width),
     };
+    let stop = add_architect(app, width, &mut lines);
     if let Some(limit) = app.limit_of_talk() {
         let text = format!("{}\u{25cb} {limit}", " ".repeat(MARGIN));
         lines.push(decoration(cut(&text, width).fg(theme::WAITING)).into());
@@ -786,7 +810,49 @@ fn agent_status(app: &App, width: usize, writes: bool) -> Vec<Line<'static>> {
         let text = format!("{}\u{25cb} {WAITS}", " ".repeat(MARGIN));
         lines.push(decoration(cut(&text, width).fg(theme::SECONDARY)).into());
     }
-    lines
+    Status { lines, stop }
+}
+
+/// Says that the architect is asked, and since when, with the button to stop it. Returns the line of
+/// the button and its columns.
+fn add_architect(
+    app: &App,
+    width: usize,
+    lines: &mut Vec<Line<'static>>,
+) -> Option<(usize, Range<usize>)> {
+    /// The button stays where it is until the time is longer than this.
+    const LONGEST_TIME: &str = ", 59m 59s";
+    let since = app.architect_asked()?;
+    let thinks = app.architect_thinks();
+    let text = match thinks {
+        true => "The architect is thinking",
+        false => "Waiting for the architect",
+    };
+    let mut line = status_line(app, text, Some(since), theme::ARCHITECT, width);
+    if !thinks {
+        line.spans[0].content = "\u{25cb}".into();
+    }
+    line.spans.insert(0, " ".repeat(MARGIN).into());
+    let mut button = style::action("K", "Stop");
+    if app.form.is_some() {
+        // The text box gets the keys.
+        button[0].content = " ".into();
+    }
+    let columns = usize::from(style::width(&button));
+    let usual = MARGIN + 2 + text.len() + LONGEST_TIME.len() + 1;
+    let beside = usual.max(line.width() + 1);
+    let left = if beside + columns <= MARGIN + width {
+        line.spans.push(" ".repeat(beside - line.width()).into());
+        beside
+    } else {
+        lines.push(std::mem::take(&mut line));
+        line.spans.push(" ".repeat(MARGIN + 2).into());
+        MARGIN + 2
+    };
+    line.spans.extend(button);
+    line.spans = line.spans.into_iter().map(decoration).collect();
+    lines.push(line);
+    Some((lines.len() - 1, left..left + columns))
 }
 
 /// What the agent does, and for how long, or why it has failed.
@@ -851,11 +917,6 @@ fn question_text(app: &App, index: usize, width: usize) -> Option<Vec<Line<'stat
         let about = asked.map_or("an earlier question".into(), |asked| title(&asked.asks));
         let about = cut(&format!("To: {about}"), width);
         lines.push(about.fg(theme::SECONDARY).into());
-        lines.extend(app.markdown.format(&message.text, width).iter().cloned());
-        return Some(lines);
-    }
-    if message.for_architect {
-        lines.push("To: Architect".fg(theme::SECONDARY).into());
         lines.extend(app.markdown.format(&message.text, width).iter().cloned());
         return Some(lines);
     }

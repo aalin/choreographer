@@ -650,7 +650,7 @@ fn draw_list(frame: &mut Frame<'_>, app: &App, rows: &[Row], grown: f32, area: R
 fn tile_colors(app: &App, of: &Of, within: Option<&Of>) -> (Color, Color) {
     let index = match within.unwrap_or(of) {
         Of::Planner => return (theme::PLANNER, theme::PLANNER_MESSAGE),
-        Of::Architect => return (theme::AGENT, theme::AGENT_MESSAGE),
+        Of::Architect => return (theme::ARCHITECT, theme::ARCHITECT_MESSAGE),
         Of::Other | Of::Several | Of::Milestone(None) => return (theme::QUIET, theme::RAISED),
         Of::Milestone(id) => {
             let mut milestones = app.plan.graph.milestones.iter();

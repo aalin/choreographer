@@ -1,4 +1,4 @@
-use super::{Body, day_name, entries, entry_lines, room};
+use super::{Body, Status, day_name, entries, entry_lines, room};
 use crate::app::tests::{NOW, STILL, event, opened, planned_work, press, project, respond, says};
 use crate::app::{Action, App, Message};
 use crate::view::tests::{at, cells, sized, texts};
@@ -275,9 +275,12 @@ fn heights_and_lines_agree_at_every_width() {
     for width in [1, 9, 20, 34, 49, 50, 70, 150] {
         let mut writing = app.chat.writing.borrow_mut();
         writing.format(room(width));
-        let status = ratatui::text::Line::from("Thinking");
+        let status = Status {
+            lines: vec!["Thinking".into()],
+            stop: None,
+        };
         for writing in [writing.lines(), &[]] {
-            let entries = entries(&app, width, writing, std::slice::from_ref(&status));
+            let entries = entries(&app, width, writing, &status);
             // A line about a fresh start can also be below a text that grows.
             assert_eq!(entries.len(), 13 + usize::from(!writing.is_empty()));
             for entry in &entries {

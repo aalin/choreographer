@@ -194,6 +194,7 @@ fn target(confirm: &Confirm) -> Option<Target> {
         Confirm::Stop
         | Confirm::Quit
         | Confirm::StartFresh
+        | Confirm::StopArchitect(..)
         | Confirm::Open(_)
         | Confirm::CloseIdea(_)
         | Confirm::DismissInIdea(..)
@@ -283,6 +284,17 @@ fn question(app: &App, confirm: &Confirm) -> Place {
             ("Yes, start fresh", Look::Likely),
             "No, go on",
         ),
+        Confirm::StopArchitect(idea, _) => {
+            let who = if idea.is_some() { "agent" } else { "planner" };
+            drops(
+                format!(
+                    "Stop the architect? Its answer is lost, and the {who} goes on without the \
+                     advice."
+                ),
+                "Yes, stop it",
+                "No, wait for it",
+            )
+        }
         Confirm::Open(address) => (
             format!("Open this address?\n{}", address.as_str()),
             theme::NEEDS_YOU,

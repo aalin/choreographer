@@ -1,6 +1,7 @@
 //! What the TUI knows and how it reacts. Nothing here touches the terminal or the network.
 
 pub mod approach;
+pub mod architect;
 pub mod choosing;
 pub mod conversation;
 pub mod decision;
@@ -230,6 +231,9 @@ pub enum Confirm {
     LeaveReview(AssignmentId),
     /// Let the planner go on in a new session.
     StartFresh,
+    /// Stop the architect in the conversation about this idea, or else in the one with the planner.
+    /// The number is the time of the question, because a later one can follow.
+    StopArchitect(Option<IdeaId>, i64),
     /// Open a link whose text does not say where it leads.
     Open(Address),
     /// Close an idea without tasks.
@@ -990,6 +994,7 @@ impl App {
             KeyCode::Char('m') => self.open_form(Purpose::Message),
             KeyCode::Char('n') => self.open_form(Purpose::Title),
             KeyCode::Char('N') => self.ask_fresh_start(),
+            architect::STOP => self.ask_to_stop_architect(),
             KeyCode::Char('R') => return self.try_now(),
             KeyCode::Enter | KeyCode::Char(' ') if self.focused_line().is_some() => {
                 self.toggle_line();
@@ -1028,7 +1033,12 @@ impl App {
     pub fn shows_running(&self) -> bool {
         let shows_planner = self.chat.now.is_some() && self.panes.is_visible(Pane::Planner);
         let shows_agent = self.ideas.is_open() && self.talk().now.is_some();
-        shows_planner || shows_agent || self.shows_output() && self.work().is_some_and(is_running)
+        let shows_architect = self.architect_asked().is_some()
+            && (self.ideas.is_open() || self.panes.is_visible(Pane::Planner));
+        shows_planner
+            || shows_agent
+            || shows_architect
+            || self.shows_output() && self.work().is_some_and(is_running)
     }
 
     fn open_board(&mut self) {
@@ -1184,6 +1194,7 @@ impl App {
                 Vec::new()
             }
             Confirm::StartFresh => self.start_fresh(),
+            Confirm::StopArchitect(idea, since) => self.stop_architect(idea, since),
             Confirm::Open(address) => vec![Action::Open(address)],
             Confirm::CloseIdea(idea) => self.send(|path| Command::CloseIdea { path, idea }),
             Confirm::DismissInIdea(idea, question) => {

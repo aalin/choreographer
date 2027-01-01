@@ -4,7 +4,7 @@
 
 use choreographer_client::{Client, Paths, start};
 use choreographer_core::assignment::{Assignment, AssignmentState, Respondent};
-use choreographer_core::protocol::{Command, Opened, Reply};
+use choreographer_core::protocol::{Command, Opened, Reply, Speaker};
 use std::error::Error;
 use std::path::PathBuf;
 use std::process::Command as Process;
@@ -123,6 +123,13 @@ fn main() -> Result<()> {
     sample.wait("the answer about refunds", |opened| {
         let mut chat = opened.chat.iter();
         !opened.project.planning && chat.any(|message| message.text.contains("a small task."))
+    })?;
+    sample.tell("Ask the architect about the plan for refunds and coupons.")?;
+    sample.wait("the advice of the architect", |opened| {
+        let mut chat = opened.chat.iter();
+        let advice = chat.find(|message| message.speaker == Speaker::Architect);
+        let mut later = chat.filter(|message| message.speaker == Speaker::Planner);
+        !opened.project.planning && advice.is_some() && later.next().is_some()
     })?;
     sample.discuss_ideas()?;
     // The planner takes a while for this, so all kinds of activity are visible at first.

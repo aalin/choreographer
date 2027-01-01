@@ -6,7 +6,7 @@ use super::conversation::Conversation;
 use super::draft::{self, Drafted};
 use super::help::Help;
 use super::images::Place;
-use super::{Action, App, Confirm};
+use super::{Action, App, Confirm, architect};
 use crate::form::{Form, Purpose};
 use crate::links::Links;
 use choreographer_client::images::Draft;
@@ -114,7 +114,9 @@ impl Idea {
     /// Whether the user should look at it.
     fn waits(&self) -> bool {
         let summary = &self.summary;
-        let needs_user = self.is_new || summary.problem.is_some() || summary.open_questions > 0;
+        // As long as the architect is asked, the agent goes on by itself.
+        let has_answer = self.is_new && summary.architect_since.is_none();
+        let needs_user = has_answer || summary.problem.is_some() || summary.open_questions > 0;
         self.is_open() && (needs_user || summary.draft_waits())
     }
 }
@@ -235,7 +237,7 @@ impl Ideas {
         idea::ordered(&self.all, |idea| &idea.summary)
     }
 
-    pub(super) fn summaries(&self) -> impl Iterator<Item = &IdeaSummary> {
+    pub fn summaries(&self) -> impl Iterator<Item = &IdeaSummary> {
         self.all.iter().map(|idea| &idea.summary)
     }
 
@@ -669,6 +671,7 @@ impl App {
                 }
             }
             draft::ACCEPT => self.ask_to_plan(),
+            architect::STOP => self.ask_to_stop_architect(),
             KeyCode::Char('d') => {
                 if let Some((id, true)) = chosen {
                     self.confirming = Some(Confirm::DecideRest(id));
