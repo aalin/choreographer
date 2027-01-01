@@ -344,3 +344,157 @@ fn without_the_setting_the_agent_learns_how_to_get_an_architect() {
     assert!(refused.0.contains("[roles.architect]"), "{refused}");
     assert_eq!(talks.chat().len(), 1);
 }
+
+fn write(talks: &mut Talks, idea: Option<IdeaId>, text: &str) -> Result<Reply> {
+    let (path, text, images) = (talks.path.clone(), text.into(), Vec::new());
+    let command = match idea {
+        Some(idea) => Command::TellIdea {
+            path,
+            idea,
+            text,
+            images,
+        },
+        None => Command::Tell { path, text, images },
+    };
+    talks.state.execute(1, command)
+}
+
+/// The prompt of the next turn of the planner or of an idea's agent, which then completes.
+fn next_turn(talks: &mut Talks, idea: Option<IdeaId>) -> Option<String> {
+    let Some(id) = idea else {
+        let turn = talks.planner_turn()?;
+        talks.state.runs.remove(&turn.context.owner);
+        let (run, project, store) = (turn.context.run, talks.project, &mut talks.state.store);
+        store
+            .end_planner_run(run, project, &RunEnd::Incomplete, turn.last, None)
+            .unwrap();
+        return Some(turn.prompt);
+    };
+    let turn = talks.idea_turn()?;
+    talks.state.runs.remove(&turn.context.owner);
+    let (run, project, store) = (turn.context.run, talks.project, &mut talks.state.store);
+    store
+        .set_idea_delivered(project, id, turn.last.unwrap())
+        .unwrap();
+    store
+        .end_idea_run(run, id, &RunEnd::Incomplete, None, None)
+        .unwrap();
+    Some(turn.prompt)
+}
+
+#[test]
+fn what_the_user_discusses_with_the_architect_reaches_the_agent_with_the_next_message() {
+    for is_idea in [false, true] {
+        let mut talks = Talks::new();
+        let project = talks.project;
+        let idea = is_idea.then(|| {
+            let store = &mut talks.state.store;
+            store.start_idea(project, "Boats", &[]).unwrap()
+        });
+        next_turn(&mut talks, idea).unwrap();
+
+        write(&mut talks, idea, "@Architect Rails first?").unwrap();
+        let busy = write(&mut talks, idea, "@architect And now?").unwrap_err();
+        assert_eq!(busy.0, to_architect::STILL_ASKED);
+        let job = talks.architect().unwrap();
+        assert!(job.prompt.contains("The user asks you directly"));
+        assert!(job.prompt.ends_with(":\n\nRails first?"), "{}", job.prompt);
+        talks.writes(&job, "s", &["Stations first."]);
+        talks.end(&job, &RunEnd::Incomplete);
+        write(&mut talks, idea, "@architect Sure?").unwrap();
+        let job = talks.architect().unwrap();
+        assert_eq!(job.session.as_deref(), Some("s"), "the same memory");
+        talks.end(&job, &RunEnd::Crashed);
+        assert!(next_turn(&mut talks, idea).is_none(), "nothing wakes it");
+
+        // Something else does, also in a new session.
+        let store = &mut talks.state.store;
+        match idea {
+            Some(id) => drop(store.advise_idea(project, id, "Codex", None, "@architect News")),
+            None => drop(store.say(project, Speaker::Mcp, "@architect News")),
+        }
+        assert!(talks.architect().is_none(), "only the user can write so");
+        let prompt = next_turn(&mut talks, idea).unwrap();
+        assert!(prompt.contains("@architect News"), "{prompt}");
+        assert!(!prompt.contains("Rails") && !prompt.contains("Stations"));
+        assert!(next_turn(&mut talks, idea).is_none());
+
+        write(&mut talks, idea, "Do it").unwrap();
+        let prompt = next_turn(&mut talks, idea).unwrap();
+        let mut rest = prompt.as_str();
+        for part in [
+            "It was not for you",
+            "The user wrote to the architect:\n\nRails first?",
+            "The architect answered the user:\n\nStations first.",
+            "The user wrote to the architect:\n\nSure?",
+            "The user got no answer:\n\nThe architect gave no answer: it crashed.",
+            "The user writes:\n\nDo it",
+        ] {
+            let place = rest.find(part);
+            rest = &rest[place.unwrap_or_else(|| panic!("no {part:?} in {prompt}"))..];
+        }
+        assert_eq!(prompt.matches("Stations first.").count(), 1);
+        write(&mut talks, idea, "And then?").unwrap();
+        let prompt = next_turn(&mut talks, idea).unwrap();
+        // This session is new, so it knows the exchange as a part of the earlier conversation.
+        assert!(prompt.contains("user, to the architect: Rails first?"));
+        assert!(!prompt.contains("It was not for you"), "{prompt}");
+    }
+}
+
+#[test]
+fn a_turn_that_began_without_the_exchange_does_not_count_as_having_read_it() {
+    let mut talks = Talks::new();
+    next_turn(&mut talks, None).unwrap();
+    write(&mut talks, None, "@architect Rails first?").unwrap();
+    let project = talks.project;
+    talks
+        .state
+        .store
+        .say(project, Speaker::Event, "Merged")
+        .unwrap();
+    let turn = talks.planner_turn().unwrap();
+    let refused = talks.ask(&turn.context, "Good?").unwrap_err();
+    assert!(refused.0.contains("a question of the user"), "{refused}");
+    write(&mut talks, None, "Go on").unwrap();
+    talks.state.runs.remove(&turn.context.owner);
+    let (run, store) = (turn.context.run, &mut talks.state.store);
+    store
+        .end_planner_run(run, project, &RunEnd::Incomplete, turn.last, None)
+        .unwrap();
+    let prompt = next_turn(&mut talks, None).unwrap();
+    assert!(prompt.contains("Rails first?") && prompt.contains("Go on"));
+}
+
+#[test]
+fn an_idea_can_begin_with_a_question_to_the_architect() {
+    let mut talks = Talks::new();
+    let start = |text: &str| Command::StartIdea {
+        path: talks.path.clone(),
+        text: text.into(),
+        images: Vec::new(),
+    };
+    let (question, empty) = (start("@architect Boats or trains?"), start("@architect"));
+    let Reply::Idea(idea) = talks.state.execute(1, question.clone()).unwrap() else {
+        panic!("unexpected reply");
+    };
+    assert_eq!(idea.summary.title, "Boats or trains?");
+    let id = Some(idea.summary.id);
+    assert!(next_turn(&mut talks, id).is_none());
+    let job = talks.architect().unwrap();
+    talks.writes(&job, "s", &["Boats."]);
+    talks.end(&job, &RunEnd::Incomplete);
+    assert!(next_turn(&mut talks, id).is_none());
+    write(&mut talks, id, "Fine").unwrap();
+    assert!(next_turn(&mut talks, id).unwrap().contains("Boats."));
+
+    // Nothing is stored if it cannot be asked.
+    let refused = talks.state.execute(1, empty).unwrap_err();
+    assert_eq!(refused.0, to_architect::NO_QUESTION);
+    talks.state.global.config.roles.architect = None;
+    let refused = talks.state.execute(1, question).unwrap_err();
+    assert_eq!(refused.0, to_architect::NOT_SET_UP);
+    assert!(write(&mut talks, None, "@architect Good?").is_err());
+    assert_eq!(talks.state.store.ideas(talks.project).unwrap().len(), 1);
+    assert_eq!(talks.chat().len(), 1);
+}

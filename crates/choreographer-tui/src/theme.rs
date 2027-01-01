@@ -306,8 +306,9 @@ fn current() -> Arc<Theme> {
 
 /// The backgrounds of everything that looks like a button, of the open one of several tabs, and
 /// of strong titles. The other tabs have [`TAB`].
-pub const BUTTONS: [Color; 8] = [
+pub const BUTTONS: [Color; 9] = [
     ACCENT,
+    ARCHITECT,
     NEEDS_YOU,
     FAILED,
     DONE,

@@ -10,7 +10,7 @@ A planner keeps a graph of tasks, coding agents do them in parallel in separate 
 
 ## Crates (in `crates/`)
 
-- `choreographer-core`: domain types, graph rules, scheduling, protocol. Clients share `known.rs` (data for them), `needs.rs` (what needs the user), `state.rs` (names), `queue.rs` (what starts next), `board.rs` (columns), `layout.rs` (graph), `spent.rs` (usage), `draft.rs` (ideas) and `diff.rs`.
+- `choreographer-core`: domain types, graph rules, scheduling, protocol. Clients share `known.rs` (data for them), `needs.rs` (what needs the user), `state.rs` (names), `queue.rs` (what starts next), `board.rs` (columns), `layout.rs` (graph), `spent.rs` (usage), `draft.rs` (ideas), `to_architect.rs` (`@architect`) and `diff.rs`.
 - `choreographer-daemon`: storage, processes, git, worktrees, settings, adapters for Claude Code and Codex.
 - `choreographer-client`: connects to and starts the daemon, file places (`paths.rs`), starts programs (`start.rs`), color themes (`themes.rs`).
 - `choreographer-syntax`: finds keywords, strings, functions in code. `marks.rs`: diffs.

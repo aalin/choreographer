@@ -98,7 +98,7 @@ pub struct PlannerJob {
     session: Option<String>,
     pub(crate) prompt: String,
     /// The newest message that the prompt contains.
-    last: Option<i64>,
+    pub(crate) last: Option<i64>,
     /// The turn is only for the handover to a new session.
     is_handover: bool,
 }
@@ -246,6 +246,7 @@ impl State {
     ) -> Result<Option<PlannerJob>> {
         let id = project.id;
         let unread = self.store.unread(id)?;
+        let exchange = self.store.unread_with_architect(Talk::Planner(id))?;
         let mut parts = Vec::new();
         let mut shown = Vec::new();
         if session.is_none() {
@@ -257,7 +258,10 @@ impl State {
                      End of the handover."
                 ));
             }
-            let mut chat = self.store.chat(id, REMEMBERED + unread.len())?;
+            let newer = unread.len() + exchange.len();
+            let mut chat = self.store.chat(id, REMEMBERED + newer)?;
+            // It comes with a message of the user, maybe in a later turn.
+            chat.retain(|message| !exchange.contains(&message.id));
             if has_handover {
                 // A session that was lost later knew more than its handover.
                 let since = self.store.handed_over_at(id)?;
@@ -271,7 +275,12 @@ impl State {
             }
             parts.extend(earlier(paths, id, &chat, &unread, &mut shown));
         }
+        parts.extend(about_exchange(&unread, &exchange));
         for message in &unread {
+            if exchange.contains(&message.id) {
+                parts.push(exchanged(paths, id, message, &mut shown));
+                continue;
+            }
             let asked = message.closes.map(|question| self.store.asked(question));
             let asked = asked.transpose()?.unwrap_or_default();
             let by = message
@@ -1068,6 +1077,7 @@ pub(crate) fn earlier(
                 (Speaker::Planner, _) if message.for_architect => {
                     "planner, to the architect".into()
                 }
+                (Speaker::User, _) if message.for_architect => "user, to the architect".into(),
                 (speaker, _) => match message.adviser() {
                     Some(by) => format!("{by}{}, only advice", about_draft(message)),
                     None => speaker.as_str().into(),
@@ -1127,6 +1137,34 @@ pub(crate) fn news(
              over and why. Ask the user before you depart from a decision of the user"
             .into(),
         (Speaker::Event | Speaker::Planner, _) => "Event".into(),
+    };
+    format!("{from}:\n\n{}", whole(paths, project, message, shown))
+}
+
+/// Explains the messages between the user and the architect, if some are unread. `exchange` has the
+/// numbers of all that the agent has not got.
+pub(crate) fn about_exchange(unread: &[ChatMessage], exchange: &[i64]) -> Option<String> {
+    let has_some = unread.iter().any(|message| exchange.contains(&message.id));
+    has_some.then(|| {
+        "The user and the architect have talked in this conversation. You get what they said so that \
+         you know it. It was not for you, so do not answer it. What the architect says is only \
+         advice: it approves and decides nothing. Ask the user before you depart from a decision of \
+         the user."
+            .into()
+    })
+}
+
+/// One of these messages, as the agent gets it.
+pub(crate) fn exchanged(
+    paths: &Paths,
+    project: ProjectId,
+    message: &ChatMessage,
+    shown: &mut Vec<Image>,
+) -> String {
+    let from = match message.speaker {
+        Speaker::User => "The user wrote to the architect",
+        Speaker::Architect => "The architect answered the user",
+        Speaker::Event | Speaker::Planner | Speaker::Mcp => "The user got no answer",
     };
     format!("{from}:\n\n{}", whole(paths, project, message, shown))
 }

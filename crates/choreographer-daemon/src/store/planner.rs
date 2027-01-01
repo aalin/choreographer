@@ -1,7 +1,7 @@
 //! The planner of a project: its session, and the messages from and to it.
 
 use super::settled::Source;
-use super::{ALREADY_ANSWERED, Owner, RunId, Store, Talk, asking, end_hint, now, plan};
+use super::{ALREADY_ANSWERED, Owner, RunId, Store, Talk, architect, asking, end_hint, now, plan};
 use crate::config::Provider;
 use crate::{Error, Result};
 use choreographer_core::assignment::{AssignmentId, RunEnd};
@@ -111,10 +111,15 @@ impl Store {
         Ok(messages)
     }
 
-    /// What the planner has not read yet, oldest first.
+    /// What the planner has not read yet, oldest first. What the user discusses with the architect is
+    /// only there together with a later message of the user.
     pub fn unread(&self, project: ProjectId) -> Result<Vec<ChatMessage>> {
-        let sql = "SELECT * FROM messages WHERE project_id = ?1 AND delivered = 0 ORDER BY id";
-        let mut query = self.db.prepare(sql)?;
+        let kept_back = architect::kept_back(Talk::Planner(project), "");
+        let sql = format!(
+            "SELECT * FROM messages
+             WHERE project_id = ?1 AND delivered = 0 AND NOT {kept_back} ORDER BY id"
+        );
+        let mut query = self.db.prepare(&sql)?;
         let rows = query.query_map([project.0], read_message)?;
         let mut messages: Vec<_> = rows.collect::<rusqlite::Result<_>>()?;
         self.name_answers(&mut messages, Source::Planner)?;
@@ -179,8 +184,7 @@ impl Store {
             params![project.0, crashes, stuck],
         )?;
         if *end == RunEnd::Incomplete {
-            let sql = "UPDATE messages SET delivered = 1 WHERE project_id = ?1 AND id <= ?2";
-            transaction.execute(sql, params![project.0, last])?;
+            architect::deliver(&transaction, Talk::Planner(project), last)?;
         }
         if *end == RunEnd::LimitReached {
             // Without a message, nothing else would wake the planner for these tasks again.

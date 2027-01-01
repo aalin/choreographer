@@ -1,12 +1,15 @@
 //! What the screen says while the whole project is paused or stopped: a line below the header with
-//! a button to go on, and at the text boxes that messages are answered later.
+//! a button to go on, and at the text boxes that messages are answered later. There it also says why
+//! the architect would not get a message.
 
 use super::{message_form, style, wrap};
+use crate::app::architect::{capitalized, is_for_architect};
 use crate::app::{App, Connection, is_running};
 use crate::form::Purpose;
 use crate::mouse::Target;
 use crate::theme;
 use choreographer_core::project::ProjectState;
+use choreographer_core::to_architect::NO_QUESTION;
 use ratatui::Frame;
 use ratatui::crossterm::event::KeyCode;
 use ratatui::layout::Rect;
@@ -41,8 +44,16 @@ fn meanings(app: &App, state: ProjectState) -> Vec<String> {
         };
         return vec![long.into(), "The work is kept.".into()];
     }
+    let is_asked = app
+        .project
+        .as_ref()
+        .is_some_and(|project| project.architect_since.is_some());
     let long = match is_planning {
         true => "Nothing new starts, and the planner answers no new messages.",
+        // It can still finish an answer.
+        false if app.has_architect && !is_asked => {
+            "Nothing new starts, and the planner and the architect do not answer."
+        }
         false => "Nothing new starts, and the planner does not answer.",
     };
     let finish = match running {
@@ -103,11 +114,10 @@ pub fn draw(frame: &mut Frame<'_>, app: &App, area: Rect) {
 /// Nothing if the box is for another text. The web page says the same in `write.tsx`.
 fn later(app: &App) -> Option<[String; 3]> {
     let state = state(app)?;
-    let purpose = match message_form(app) {
-        Some((form, _)) => form.purpose.clone(),
-        None => app.message_purpose(),
-    };
+    let form = message_form(app).map(|(form, _)| form);
+    let purpose = form.map_or_else(|| app.message_purpose(), |form| form.purpose.clone());
     let (who, is_working) = match purpose {
+        _ if form.is_some_and(is_for_architect) => ("architect", false),
         Purpose::Message => {
             let project = app.project.as_ref()?;
             ("planner", project.planning)
@@ -134,9 +144,15 @@ fn later(app: &App) -> Option<[String; 3]> {
 
 /// The lines above the box for messages.
 fn above(app: &App, width: u16) -> Vec<String> {
-    let texts = later(app);
+    let refusal = message_form(app).and_then(|(form, _)| app.architect_refuses(form));
+    // While only the prefix is there, the user still writes the question.
+    let refusal = refusal.filter(|why| *why != NO_QUESTION);
+    let text = match refusal {
+        Some(why) => Some(format!("{}.", capitalized(why))),
+        None => later(app).map(|[long, ..]| long),
+    };
     let room = usize::from(width.saturating_sub(2)).max(1);
-    texts.map_or_else(Vec::new, |[long, ..]| wrap(&long, room))
+    text.map_or_else(Vec::new, |text| wrap(&text, room))
 }
 
 /// How many lines there are above the box for messages.

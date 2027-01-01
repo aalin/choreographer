@@ -28,7 +28,7 @@ pub fn summary(id: i64, title: &str) -> IdeaSummary {
     }
 }
 
-fn message(id: i64, speaker: Speaker, text: &str) -> ChatMessage {
+pub fn message(id: i64, speaker: Speaker, text: &str) -> ChatMessage {
     ChatMessage {
         id,
         speaker,

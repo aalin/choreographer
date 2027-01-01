@@ -286,11 +286,12 @@ fn question(app: &App, confirm: &Confirm) -> Place {
         ),
         Confirm::StopArchitect(idea, _) => {
             let who = if idea.is_some() { "agent" } else { "planner" };
+            let after = match app.user_asked_architect() {
+                true => String::new(),
+                false => format!(", and the {who} goes on without the advice"),
+            };
             drops(
-                format!(
-                    "Stop the architect? Its answer is lost, and the {who} goes on without the \
-                     advice."
-                ),
+                format!("Stop the architect? Its answer is lost{after}."),
                 "Yes, stop it",
                 "No, wait for it",
             )

@@ -1,10 +1,12 @@
-//! The architect, which the planner or the agent of an idea has asked: since when, and how the user
-//! stops it.
+//! The architect, which the user, the planner or the agent of an idea has asked: since when, and how
+//! the user stops it. And whether a message that the user writes is for it.
 
-use super::{Action, App, Confirm, Connection};
+use super::{Action, App, Confirm, Connection, ideas};
+use crate::form::{Form, Purpose};
 use crate::panes::Pane;
 use choreographer_core::idea::IdeaId;
-use choreographer_core::protocol::Command;
+use choreographer_core::protocol::{Command, Speaker};
+use choreographer_core::to_architect;
 use ratatui::crossterm::event::KeyCode;
 
 /// Stops it, after a question.
@@ -30,6 +32,26 @@ impl App {
             true => self.architect_since(Some(self.ideas.chosen_id()?)),
             false => self.architect_since(None),
         }
+    }
+
+    /// Whether the user asked what waits for an answer in the conversation on the screen. Its agent
+    /// then does nothing when the architect ends.
+    pub fn user_asked_architect(&self) -> bool {
+        let mut messages = self.talk().messages.iter().rev();
+        let question = messages.find(|message| message.for_architect);
+        question.is_some_and(|message| message.speaker == Speaker::User)
+    }
+
+    /// Why the architect would not get this text now. Nothing if it would, or if the text is for
+    /// somebody else.
+    pub fn architect_refuses(&self, form: &Form) -> Option<&'static str> {
+        let (idea, question) = to_whom(form)?;
+        let is_asked = match idea {
+            Some(None) => false,
+            Some(idea) => self.architect_since(idea).is_some(),
+            None => self.architect_since(None).is_some(),
+        };
+        to_architect::refusal(&question, self.has_architect, is_asked)
     }
 
     /// Whether a question is certainly being answered. Otherwise it can also wait until the project
@@ -61,6 +83,33 @@ impl App {
         }
         self.send(|path| Command::StopArchitect { path, idea })
     }
+}
+
+/// A reason as a sentence of its own.
+pub fn capitalized(text: &str) -> String {
+    let mut rest = text.chars();
+    let first = rest.next().map(|first| first.to_uppercase().to_string());
+    first.unwrap_or_default() + rest.as_str()
+}
+
+/// Whether this text goes to the architect when the user sends it.
+pub fn is_for_architect(form: &Form) -> bool {
+    to_whom(form).is_some()
+}
+
+/// The question, if the text is one to the architect, and the idea to whose conversation it goes.
+/// That is nothing with the planner, and the inner one is nothing for a new idea.
+fn to_whom(form: &Form) -> Option<(Option<Option<IdeaId>>, String)> {
+    let text = form.text();
+    let (idea, text) = match form.purpose {
+        Purpose::Idea(idea) => (Some(idea), text.as_str()),
+        Purpose::Message => match ideas::planned(&text) {
+            Some(idea) => (Some(None), idea),
+            None => (None, text.as_str()),
+        },
+        _ => return None,
+    };
+    Some((idea, to_architect::question(text)?.to_owned()))
 }
 
 #[cfg(test)]

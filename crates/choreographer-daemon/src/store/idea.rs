@@ -4,7 +4,7 @@
 //! The texts of the agent are cleaned here, so that no way to a client can leave it out.
 
 use super::settled::{Settling, Source};
-use super::{By, RunId, Store, asking, drafts, now, plan, planner};
+use super::{By, RunId, Store, Talk, architect, asking, drafts, now, plan, planner};
 use crate::{Error, Result, text};
 use choreographer_core::asked::AskedId;
 use choreographer_core::assignment::{Question, RunEnd};
@@ -43,6 +43,8 @@ pub(super) struct New<'a> {
     pub(super) agent: Option<&'a str>,
     pub(super) revision: Option<i64>,
     pub(super) for_architect: bool,
+    /// It belongs to what the user discusses with the architect.
+    pub(super) with_architect: bool,
 }
 
 impl<'a> New<'a> {
@@ -58,6 +60,7 @@ impl<'a> New<'a> {
             agent: None,
             revision: None,
             for_architect: false,
+            with_architect: false,
         }
     }
 }
@@ -70,16 +73,8 @@ impl Store {
         text: &str,
         images: &[Image],
     ) -> Result<IdeaId> {
-        let mut title = idea::title(text);
-        if title.is_empty() {
-            title = images.first().map_or("", |image| &image.name).into();
-        }
         let transaction = self.db.transaction()?;
-        transaction.execute(
-            "INSERT INTO ideas (project_id, title, created_at, changed_at) VALUES (?1, ?2, ?3, ?3)",
-            params![project.0, title, now()],
-        )?;
-        let id = IdeaId(transaction.last_insert_rowid());
+        let id = begin(&transaction, project, text, images)?;
         let message = New {
             images,
             ..New::by(Speaker::User, text)
@@ -213,9 +208,11 @@ impl Store {
 
     /// The open ideas whose agent has something to read and did not fail, oldest first.
     pub fn waiting_ideas(&self, project: ProjectId) -> Result<Vec<IdeaId>> {
+        // `unread_of_idea` says what of an exchange with the architect counts. That never comes
+        // alone, so the other messages are enough here.
         let sql = "SELECT id FROM ideas WHERE project_id = ?1 AND is_open AND problem IS NULL
                        AND EXISTS (SELECT 1 FROM idea_messages
-                           WHERE idea_id = ideas.id AND NOT delivered)
+                           WHERE idea_id = ideas.id AND NOT delivered AND NOT with_architect)
                    ORDER BY id";
         let mut query = self.db.prepare(sql)?;
         let rows = query.query_map([project.0], |row| Ok(IdeaId(row.get(0)?)))?;
@@ -292,9 +289,7 @@ impl Store {
     /// Notes that a completed turn of the agent has included all messages up to `last`.
     pub fn set_idea_delivered(&mut self, project: ProjectId, id: IdeaId, last: i64) -> Result<()> {
         self.idea_summary(project, id)?;
-        let sql = "UPDATE idea_messages SET delivered = 1 WHERE idea_id = ?1 AND id <= ?2";
-        self.db.execute(sql, params![id.0, last])?;
-        Ok(())
+        architect::deliver(&self.db, Talk::Idea(id), Some(last))
     }
 
     /// The questions of an idea that wait for the user, oldest first.
@@ -513,7 +508,7 @@ impl Store {
         self.would_apply(project, edits, Author::Planner)
     }
 
-    pub(super) fn check_open(&self, project: ProjectId, id: IdeaId) -> Result<()> {
+    pub fn check_open(&self, project: ProjectId, id: IdeaId) -> Result<()> {
         let state = match self.idea_summary(project, id)?.state {
             IdeaState::Open => return Ok(()),
             IdeaState::Planned => "planned",
@@ -537,9 +532,12 @@ impl Store {
     }
 
     fn idea_messages(&self, id: IdeaId, only_unread: bool) -> Result<Vec<ChatMessage>> {
-        let sql = "SELECT * FROM idea_messages
-                   WHERE idea_id = ?1 AND NOT (?2 AND delivered) ORDER BY id";
-        let mut query = self.db.prepare(sql)?;
+        let kept_back = architect::kept_back(Talk::Idea(id), "");
+        let sql = format!(
+            "SELECT * FROM idea_messages
+             WHERE idea_id = ?1 AND NOT (?2 AND (delivered OR {kept_back})) ORDER BY id"
+        );
+        let mut query = self.db.prepare(&sql)?;
         let rows = query.query_map(params![id.0, only_unread], read_message)?;
         let mut messages: Vec<_> = rows.collect::<rusqlite::Result<_>>()?;
         self.name_answers(&mut messages, Source::Idea)?;
@@ -561,7 +559,25 @@ impl Store {
     }
 }
 
-/// Adds a message. One from the user wakes the agent after a failure.
+/// Creates an idea without messages, which has its name from the first one.
+pub(super) fn begin(
+    db: &Connection,
+    project: ProjectId,
+    text: &str,
+    images: &[Image],
+) -> Result<IdeaId> {
+    let mut title = idea::title(text);
+    if title.is_empty() {
+        title = images.first().map_or("", |image| &image.name).into();
+    }
+    db.execute(
+        "INSERT INTO ideas (project_id, title, created_at, changed_at) VALUES (?1, ?2, ?3, ?3)",
+        params![project.0, title, now()],
+    )?;
+    Ok(IdeaId(db.last_insert_rowid()))
+}
+
+/// Adds a message. One from the user to the agent wakes that after a failure.
 pub(super) fn add(db: &Connection, id: IdeaId, message: &New<'_>) -> Result<ChatMessage> {
     let text = message.text.trim();
     if text.is_empty() && message.images.is_empty() {
@@ -572,8 +588,8 @@ pub(super) fn add(db: &Connection, id: IdeaId, message: &New<'_>) -> Result<Chat
     let images = serde_json::to_string(message.images).expect("images are valid JSON");
     let sql = "INSERT INTO idea_messages
                    (idea_id, speaker, text, delivered, asks, closes, images, unfinished, created_at,
-                       agent, revision, for_architect)
-               VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12) RETURNING *";
+                       agent, revision, for_architect, with_architect)
+               VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13) RETURNING *";
     let values = params![
         id.0,
         message.speaker.as_str(),
@@ -586,9 +602,10 @@ pub(super) fn add(db: &Connection, id: IdeaId, message: &New<'_>) -> Result<Chat
         now(),
         message.agent,
         message.revision,
-        message.for_architect
+        message.for_architect,
+        message.with_architect
     ];
-    if message.speaker == Speaker::User {
+    if message.speaker == Speaker::User && !message.for_architect {
         let sql = "UPDATE ideas SET problem = NULL, crashes = 0 WHERE id = ?1";
         db.execute(sql, [id.0])?;
     }

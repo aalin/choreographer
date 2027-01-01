@@ -1055,6 +1055,9 @@ pub struct ClientSettings {
     /// The panes without the focus are dimmed from the start.
     #[serde(default)]
     pub focus_mode: bool,
+    /// The settings have an architect, so the user can write to it. See [`crate::to_architect`].
+    #[serde(default)]
+    pub has_architect: bool,
 }
 
 /// What the planner, or the agent of an idea, does while it writes nothing.
@@ -1155,7 +1158,7 @@ pub struct ChatMessage {
     /// The planner was interrupted while it wrote this.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub is_unfinished: bool,
-    /// It is a question to the architect, and not for the user.
+    /// It is a question to the architect, of the agent or of the user.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub for_architect: bool,
 }

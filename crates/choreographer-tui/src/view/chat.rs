@@ -316,6 +316,7 @@ fn entries<'a>(
             let message = &app.talk().messages[index];
             message.for_architect || title_of_agent(message).is_some()
         }
+        Body::Sent(sent) => sent.is_for_architect(),
         _ => false,
     };
     let mut add = |id, speaker, at, body, text, seen| {
@@ -351,7 +352,7 @@ fn entries<'a>(
         add(message.id, message.speaker, message.at, body, text, seen);
     }
     for sent in &app.talk().sent {
-        let text = said(app, &sent.text, sent_lines(sent, room), room).len();
+        let text = said(app, sent.said(), sent_lines(sent, room), room).len();
         let body = Body::Sent(sent);
         add(sent.id, Speaker::User, sent.at, body, text, None);
     }
@@ -395,7 +396,7 @@ fn text_of<'a>(app: &App, entry: &Entry<'a>, width: usize) -> Text<'a> {
     let room = room(width);
     let index = match entry.body {
         Body::Message(index) => index,
-        Body::Sent(sent) => return said(app, &sent.text, sent_lines(sent, room), room),
+        Body::Sent(sent) => return said(app, sent.said(), sent_lines(sent, room), room),
         Body::Writing(lines) => return Text::Borrowed(lines),
         Body::Status(status) => return Text::Borrowed(&status.lines),
     };
@@ -582,6 +583,9 @@ fn title_of_agent(message: &ChatMessage) -> Option<String> {
     is_answer.then(|| who().unwrap_or("Answered by a connected agent".into()))
 }
 
+/// The title of a question of the user.
+const TO_ARCHITECT: &str = "You ask the architect";
+
 fn name_line(app: &App, entry: &Entry<'_>, width: usize) -> Line<'static> {
     let (name, color, _) = look(entry.speaker);
     let mut name = name.to_owned();
@@ -590,11 +594,17 @@ fn name_line(app: &App, entry: &Entry<'_>, width: usize) -> Line<'static> {
     }
     if let Body::Message(index) = entry.body {
         let message = &app.talk().messages[index];
-        if message.for_architect {
+        if message.for_architect && message.speaker == Speaker::User {
+            name = TO_ARCHITECT.into();
+        } else if message.for_architect {
             name += " asks the architect";
         } else if let Some(text) = title_of_agent(message) {
             name = text;
         }
+    } else if let Body::Sent(sent) = entry.body
+        && sent.is_for_architect()
+    {
+        name = TO_ARCHITECT.into();
     }
     let time = format!("  {}", time(app, entry.at));
     let name = cut(&name, width.saturating_sub(time.len()));
@@ -645,6 +655,10 @@ fn shows_state(app: &App, index: usize) -> bool {
     let is_user = |message: &ChatMessage| message.speaker == Speaker::User;
     let message = &app.talk().messages[index];
     let later = &app.talk().messages[index + 1..];
+    if message.for_architect {
+        // The state is that of the agent, which gets it later. The line below says what happens.
+        return false;
+    }
     if app.ideas.is_open() {
         // Only the planner says what it has read. An answer says it as well.
         return is_user(message) && later.is_empty();

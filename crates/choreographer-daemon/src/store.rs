@@ -468,6 +468,7 @@ const MIGRATIONS: &[&str] = &[
 ",
     include_str!("store/suggestions.sql"),
     include_str!("store/architect.sql"),
+    include_str!("store/to_architect.sql"),
 ];
 
 const ALREADY_ANSWERED: &str = "this question was already answered";

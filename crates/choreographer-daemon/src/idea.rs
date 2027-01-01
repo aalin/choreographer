@@ -5,7 +5,9 @@
 
 use crate::agent::{Reader, Role};
 use crate::images::{self, Attached};
-use crate::planner::{MAX_CONTEXT, WITHDRAWN, asked, earlier, news, not_withdrawn};
+use crate::planner::{
+    MAX_CONTEXT, WITHDRAWN, about_exchange, asked, earlier, exchanged, news, not_withdrawn,
+};
 use crate::reading::cannot_start;
 use crate::server::{Server, State};
 use crate::store::{By, Owner, StoredProject, Talk, list_questions};
@@ -21,6 +23,7 @@ use choreographer_core::project::ProjectId;
 use choreographer_core::protocol::{ChatMessage, Event, IdeaCall, PlanCall, Reply};
 use choreographer_core::question::{Answer, QuestionId};
 use choreographer_core::settled::SettledBy;
+use choreographer_core::to_architect;
 use std::sync::Mutex;
 use tracing::{info, warn};
 
@@ -28,9 +31,9 @@ pub(crate) struct IdeaJob {
     pub(crate) context: Context,
     idea: IdeaId,
     session: Option<String>,
-    prompt: String,
+    pub(crate) prompt: String,
     /// The newest message that the prompt contains.
-    last: Option<i64>,
+    pub(crate) last: Option<i64>,
 }
 
 /// Whether the agent of an idea, or the architect, may make this call. They only read the plan.
@@ -67,6 +70,9 @@ impl State {
         text: &str,
         images: &[NewImage],
     ) -> Result<Reply> {
+        if let Some(question) = to_architect::question(text) {
+            return self.start_idea_with_architect(project, question, images);
+        }
         let images = self.keep_images(project, images)?;
         let id = self.store.start_idea(project, text, &images)?;
         self.idea_changed(project, id)?;
@@ -89,6 +95,9 @@ impl State {
         text: &str,
         images: &[NewImage],
     ) -> Result<Reply> {
+        if let Some(question) = to_architect::question(text) {
+            return self.user_asks_architect(project, Talk::Idea(id), question, images);
+        }
         let images = self.keep_images(project, images)?;
         // If the idea refuses the message, nothing needs the images that were just stored.
         self.has_old_images |= !images.is_empty();
@@ -466,14 +475,21 @@ impl State {
 
         let idea = self.store.idea(project.id, id)?;
         let unread = self.store.unread_of_idea(project.id, id)?;
+        let exchange = self.store.unread_with_architect(Talk::Idea(id))?;
         let mut parts = Vec::new();
         let mut shown = Vec::new();
         if session.is_none() {
-            let messages = &idea.messages;
-            parts.extend(earlier(paths, project.id, messages, &unread, &mut shown));
+            let mut messages = idea.messages.clone();
+            messages.retain(|message| !exchange.contains(&message.id));
+            parts.extend(earlier(paths, project.id, &messages, &unread, &mut shown));
             parts.extend(settled(&idea, true));
         }
+        parts.extend(about_exchange(&unread, &exchange));
         for message in &unread {
+            if exchange.contains(&message.id) {
+                parts.push(exchanged(paths, project.id, message, &mut shown));
+                continue;
+            }
             let mut messages = idea.messages.iter();
             let asked = messages.find(|one| message.closes == Some(QuestionId(one.id)));
             let asked = asked.map_or(&[][..], |one| &one.asks);
