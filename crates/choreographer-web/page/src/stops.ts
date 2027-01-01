@@ -1,9 +1,9 @@
-// Finds stops on the map, to show where something is and what has changed. `map.tsx` draws them,
-// with these attributes:
+// Finds stops in the list of the plan, to show where something is and what has changed. A stop is a
+// row or the head of a milestone. `map.tsx` draws them, with these attributes:
 // - `data-stop`: its key
 // - `data-work`, `data-proposal`: what it is about
 // - `data-disc`: the part that moves
-// - `data-heading`: the heading of its section, which sticks to the top
+// - `data-heading`: the head of its section, which sticks to the top
 
 import type { RefObject } from "preact";
 import { useLayoutEffect, useRef } from "preact/hooks";

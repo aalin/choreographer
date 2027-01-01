@@ -1,10 +1,9 @@
-// The plan as a line with stops: milestones are plates, and tasks are stops with their state.
+// The plan as a list: a card for each milestone, with its progress and a row for each task.
 
-import type { ComponentChildren } from "preact";
 import { useEffect, useRef, useState } from "preact/hooks";
 import { Disc } from "./disc";
 import { ElapsedTime } from "./elapsed";
-import { type Look, SIGNS } from "./icons";
+import { type Sign, SIGNS } from "./icons";
 import { PageLink } from "./links";
 import * as styles from "./map.module.css";
 import { TaskLinks, TaskNumbers } from "./number";
@@ -35,12 +34,12 @@ export function PlanMap({ project, agents: known, sections, isCurrent, onShow }:
   const link = (proposal: ProposalId) => ({ project, proposal });
   return (
     <div ref={map}>
-      {known?.length === 0 && <p class={`${styles.agent} ${COLORS.quiet}`}>Nothing runs.</p>}
+      {known?.length === 0 && <p class={`${styles.above} ${styles.nothing}`}>Nothing runs.</p>}
       {others.length > 0 && (
-        <ul>
+        <ul class={styles.above}>
           {others.map((agent) => (
             <li key={agent.work ?? agent.name} class={styles.agent}>
-              <Disc icon={agent.icon} isSmall />
+              <Disc icon={agent.icon} />
               <p>
                 <TaskNumbers tasks={agent.tasks} /><b>{agent.name}</b>{" "}
                 <span class={colorOf(agent.icon)}>{agent.does}<ElapsedTime time={agent.time} after={afterOf(agent)} /></span>
@@ -49,52 +48,56 @@ export function PlanMap({ project, agents: known, sections, isCurrent, onShow }:
           ))}
         </ul>
       )}
-      {sections?.length === 0 && <p class={`${styles.none} ${COLORS.quiet}`}>There are no tasks yet.</p>}
+      {sections?.length === 0 && <p class={`${styles.above} ${styles.nothing}`}>There are no tasks yet.</p>}
       {sections?.map((section) => {
         const { key, title, open, finished, sketches, proposal } = section;
         const count = finished.length + open.length;
         const sketched = (place: TaskId | null) =>
           sketches.filter(({ after }) => after === place).map((sketch) => (
-            <SketchStop key={`${sketch.proposal} ${sketch.task}`} sketch={sketch} to={link(sketch.proposal)} />
+            <SketchRow key={`${sketch.proposal} ${sketch.task}`} sketch={sketch} to={link(sketch.proposal)} />
           ));
         return (
-          <section key={key} class={styles.section}>
+          <section key={key} class={`${styles.section} ${proposal === null ? "" : styles.sketched}`}>
             {proposal === null
               ? (
                 <div class={styles.heading} data-heading>
-                  <div class={styles.plate}>
+                  <div class={styles.head}>
                     <h2 class={styles.milestone}>{title}</h2>
                     {(count > 0 || sketches.length === 0) && (
-                      <span class={styles.note}>{finished.length} of {count} done</span>
+                      <Progress done={finished.length} count={count} />
                     )}
                   </div>
                 </div>
               )
               : (
                 <h2 class={styles.heading} data-heading data-proposal={proposal}>
-                  <PageLink class={`${styles.plate} ${styles.sketchedPlate}`} to={link(proposal)}>
+                  <PageLink class={styles.head} to={link(proposal)}>
                     <span class={styles.milestone}>{title}</span> <span class={styles.note}>{NEW}</span>
                   </PageLink>
                 </h2>
               )}
-            {finished.length > 0 && (
-              <Finished project={project} section={section} onClose={() => holdPlace(map.current!)} />
+            {count + sketches.length > 0 && (
+              <div class={styles.rows}>
+                {finished.length > 0 && (
+                  <Finished project={project} section={section} onClose={() => holdPlace(map.current!)} />
+                )}
+                <ul>
+                  {sketched(null)}
+                  {open.map((item) => [
+                    <Row
+                      key={keyOf(item)}
+                      project={project}
+                      item={item}
+                      agent={agents.find(({ work, task }) => work !== null && work === item.work && task !== null)}
+                      isCurrent={isCurrent}
+                      canShow={(task) => stops.has(task)}
+                      onShow={onShow}
+                    />,
+                    ...sketched(item.task),
+                  ])}
+                </ul>
+              </div>
             )}
-            <ul>
-              {sketched(null)}
-              {open.map((item) => [
-                <Stop
-                  key={keyOf(item)}
-                  project={project}
-                  item={item}
-                  agent={agents.find(({ work, task }) => work !== null && work === item.work && task !== null)}
-                  isCurrent={isCurrent}
-                  canShow={(task) => stops.has(task)}
-                  onShow={onShow}
-                />,
-                ...sketched(item.task),
-              ])}
-            </ul>
           </section>
         );
       })}
@@ -102,33 +105,31 @@ export function PlanMap({ project, agents: known, sections, isCurrent, onShow }:
   );
 }
 
-const TRACKS: Record<Look, string> = {
-  good: styles.good,
-  bad: styles.bad,
-  working: styles.working,
-  you: styles.you,
-  rest: styles.rest,
-  hold: styles.rest,
-};
-
-/** The part of the line behind a stop. */
-function Track({ look, isMoving }: { look: Look; isMoving?: boolean }) {
-  return <span class={`${styles.track} ${TRACKS[look]} ${isMoving ? styles.moving : ""}`} aria-hidden="true" />;
+function Progress({ done, count }: { done: number; count: number }) {
+  return (
+    <div class={`${styles.note} ${styles.progress}`}>
+      {done} of {count} done
+      <div class={styles.bar} aria-hidden="true">
+        <div style={{ width: `${count > 0 ? (done / count) * 100 : 0}%` }} />
+      </div>
+    </div>
+  );
 }
 
-function StopDisc({ children }: { children: ComponentChildren }) {
-  return <span class={styles.disc} data-disc>{children}</span>;
+/** The sign of a state, which `stops.ts` marks and moves. */
+function RowDisc({ icon, isSmall }: { icon: Sign; isSmall?: boolean }) {
+  return <span class={styles.disc} data-disc><Disc icon={icon} isSmall={isSmall} /></span>;
 }
 
 type TitleProps = {
   task: TaskId | null;
   title: string;
-  /** Its details open with a tap anywhere on the stop. */
+  /** Its details open with a tap anywhere on the row. */
   project?: ProjectId;
 };
 
 function Title({ task, title, project }: TitleProps) {
-  const content = <>{task !== null && <TaskNumbers tasks={[task]} />}{title}</>;
+  const content = <span class={styles.lines}>{task !== null && <TaskNumbers tasks={[task]} />}{title}</span>;
   return (
     <p class={styles.title}>
       {project !== undefined && task !== null
@@ -138,7 +139,7 @@ function Title({ task, title, project }: TitleProps) {
   );
 }
 
-type StopProps = {
+type RowProps = {
   project: ProjectId;
   item: Item;
   /** Who works on it now. For a group, this is shown at the first of its tasks. */
@@ -148,24 +149,26 @@ type StopProps = {
   onShow: (task: TaskId) => void;
 };
 
-function Stop({ project, item, agent, isCurrent, canShow, onShow }: StopProps) {
+function Row({ project, item, agent, isCurrent, canShow, onShow }: RowProps) {
   const { icon, work, task, title, words, time } = item;
-  const stop = useRef<HTMLLIElement>(null);
+  const row = useRef<HTMLLIElement>(null);
   const [look] = SIGNS[icon];
   const isWorking = isCurrent && look === "working";
-  const isMoving = useIsVisible(stop, isWorking) && isWorking;
+  const isMoving = useIsVisible(row, isWorking) && isWorking;
   const isFirst = agent?.task === task;
+  // The same states as in the column "Needs you" of the board.
+  const needsUser = look === "you" || icon === "failed";
+  const looks = [look === "hold" && styles.hold, needsUser && styles.you, isMoving && styles.moving];
   const links = (tasks: TaskId[]) => <TaskLinks {...{ tasks, canShow, onShow }} />;
   return (
     <li
-      ref={stop}
-      class={`${styles.stop} ${look === "hold" ? styles.hold : ""}`}
+      ref={row}
+      class={[styles.row, ...looks].filter(Boolean).join(" ")}
       data-stop={keyOf(item)}
       data-work={work ?? undefined}
     >
-      <Track look={look} isMoving={isMoving} />
       <div class={styles.body}>
-        <StopDisc><Disc icon={icon} /></StopDisc>
+        <RowDisc icon={icon} />
         <Title task={task} title={title} project={project} />
         {agent && isFirst
           ? (
@@ -173,7 +176,7 @@ function Stop({ project, item, agent, isCurrent, canShow, onShow }: StopProps) {
               <p class={`${styles.state} ${colorOf(agent.icon)}`}>
                 <span class={styles.now}>NOW</span> {agent.does}<ElapsedTime time={agent.time} after={afterOf(agent)} />
               </p>
-              {agent.steps && <StepBar steps={agent.steps} isMoving={isMoving} />}
+              {agent.steps && <StepBar steps={agent.steps} />}
             </>
           )
           : (
@@ -189,10 +192,10 @@ function Stop({ project, item, agent, isCurrent, canShow, onShow }: StopProps) {
 }
 
 /** The text next to it says the same. */
-function StepBar({ steps: { number, count }, isMoving }: { steps: Steps; isMoving: boolean }) {
+function StepBar({ steps: { number, count } }: { steps: Steps }) {
   const lookOf = (step: number) => {
     if (step < number) return styles.full;
-    return step === number ? `${styles.at} ${isMoving ? styles.moving : ""}` : "";
+    return step === number ? styles.at : "";
   };
   return (
     <div class={styles.steps} aria-hidden="true">
@@ -214,8 +217,7 @@ function Finished({ project, section, onClose }: FinishedProps) {
   const summary = useRef<HTMLElement>(null);
   const details = useRef<HTMLDetailsElement>(null);
   return (
-    <div class={styles.stop}>
-      <Track look="good" />
+    <div class={styles.row}>
       {/* With the keyboard, it can be closed while only its tasks are in view. */}
       <details ref={details} onToggle={() => uncover(summary.current!)}>
         <summary
@@ -224,13 +226,13 @@ function Finished({ project, section, onClose }: FinishedProps) {
           data-stop={keyOfFinished(section)}
           onClick={() => details.current!.open && onClose()}
         >
-          <StopDisc><Disc icon="done" /></StopDisc>
+          <RowDisc icon="done" />
           {finished.length} finished
         </summary>
         <ul>
           {finished.map((item) => (
-            <li key={keyOf(item)} class={`${styles.body} ${styles.small}`} data-work={item.work ?? undefined}>
-              <StopDisc><Disc icon={item.icon} isSmall /></StopDisc>
+            <li key={keyOf(item)} class={`${styles.row} ${styles.body} ${styles.small}`} data-work={item.work ?? undefined}>
+              <RowDisc icon={item.icon} isSmall />
               <Title task={item.task} title={item.title} project={project} />
               <ElapsedTime time={item.time} />
             </li>
@@ -242,12 +244,11 @@ function Finished({ project, section, onClose }: FinishedProps) {
 }
 
 /** A task that does not exist yet. */
-function SketchStop({ sketch, to }: { sketch: Sketch; to: { project: ProjectId; proposal: ProposalId } }) {
+function SketchRow({ sketch, to }: { sketch: Sketch; to: { project: ProjectId; proposal: ProposalId } }) {
   return (
-    <li class={`${styles.stop} ${styles.sketch}`} data-proposal={sketch.proposal}>
-      <span class={styles.track} aria-hidden="true" />
+    <li class={`${styles.row} ${styles.sketch}`} data-proposal={sketch.proposal}>
       <PageLink class={styles.body} to={to}>
-        <StopDisc><Disc icon="added" /></StopDisc>
+        <RowDisc icon="added" />
         <Title task={sketch.task} title={sketch.title} />
         <p class={`${styles.state} ${COLORS.warning}`}>{NEW}</p>
       </PageLink>

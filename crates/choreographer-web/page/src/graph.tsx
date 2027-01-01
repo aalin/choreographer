@@ -521,7 +521,7 @@ function follow(view: View, last: Arrangement, next: Arrangement, selected: Task
 /** The size of a title in the plan, and of its lines, see `map.module.css`. */
 const TITLE = 0.9375;
 const LINE = 1.32;
-/** From this scale on, a box is like a stop in the plan. */
+/** From this scale on, a box is like a row in the plan. */
 const READABLE = 0.62;
 /** Nobody can read less, in pixels. */
 const LEAST = 8;

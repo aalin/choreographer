@@ -14,9 +14,11 @@ export function CardShape() {
 export function TasksShape() {
   return (
     <div aria-hidden="true">
-      <div class={`${styles.line} ${styles.agent}`} />
-      <div class={styles.plate} />
-      <div class={styles.items}>{[1, 2, 3, 4].map((key) => <ItemShape key={key} />)}</div>
+      <div class={styles.above} />
+      <div class={styles.items}>
+        <div class={styles.head} />
+        {[1, 2, 3, 4].map((key) => <ItemShape key={key} />)}
+      </div>
     </div>
   );
 }
