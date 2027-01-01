@@ -9,7 +9,7 @@ import { PageLink } from "./links";
 import * as message from "./message.module.css";
 import { outboxOf } from "./outbox";
 import { goTo } from "./route";
-import { nameOf, type Status } from "./status";
+import { nameOf, startsRuns, type Status } from "./status";
 import { useStore } from "./store";
 import { Talk } from "./talk";
 import * as styles from "./talk.module.css";
@@ -45,6 +45,7 @@ export function PlannerPage({ id, project, isActive, conversation, questions, li
       {...{ place, isActive, status, conversation, open }}
       name={`${id}`}
       speaker={PLANNER}
+      thinks={!!project && startsRuns(project)}
       outbox={outboxOf(id)}
       bar={(bar) => (
         <Bar

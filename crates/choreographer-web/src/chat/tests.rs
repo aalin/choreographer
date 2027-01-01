@@ -48,7 +48,7 @@ fn sent(now: &Chat, last: Option<&Chat>) -> (Vec<i64>, bool, Writing) {
             ..
         } => {
             let messages = messages.iter().map(|message| message.id).collect();
-            (messages, is_all, writing)
+            (messages, is_all, *writing)
         }
         other => panic!("{other:?}"),
     }
@@ -167,4 +167,55 @@ fn the_page_knows_whether_the_planner_can_start_fresh() {
     }
     let runs = change(json!("runs"));
     assert_eq!(runs.session, Some(SessionState::StartsFresh {}));
+}
+
+#[test]
+fn a_question_to_the_architect_waits_until_its_answer() {
+    let mut kept = kept(&[message(1, "user", "Ask it")], "I ask");
+    let before = kept.shown().unwrap();
+    let mut question = message(2, "planner", "Rails first?");
+    question["for_architect"] = json!(true);
+    let asked = |kept: &mut Kept, since: Value| {
+        let mut project = project("active", true);
+        project["architect_since"] = since;
+        let event = json!({ "event": "project_changed", "project": project });
+        assert!(apply(kept, event));
+    };
+    let new = |now: &Chat, last: &Chat| match now.new_since(Some(last)) {
+        ToPage::Conversation {
+            messages,
+            architect_since,
+            ..
+        } => (messages, architect_since),
+        other => panic!("{other:?}"),
+    };
+    asked(&mut kept, json!(70));
+    let waits = kept.shown().unwrap();
+    // It must not wait like the text that grows.
+    assert!(!waits.differs_only_in_text(&before));
+    assert!(apply(
+        &mut kept,
+        json!({ "event": "chat", "message": question })
+    ));
+    let now = kept.shown().unwrap();
+    let (messages, since) = new(&now, &before);
+    assert_eq!(since, Some(70));
+    assert!(messages[0].for_architect && messages[0].answers.is_none());
+    assert_eq!(messages[0].text, markdown::parse("Rails first?"));
+    // The planner goes on to write.
+    assert_eq!(now.writing, "I ask");
+
+    asked(&mut kept, Value::Null);
+    let answer = message(3, "architect", "Stations **first**.\n\nThen rails.");
+    assert!(apply(
+        &mut kept,
+        json!({ "event": "chat", "message": answer })
+    ));
+    let (messages, since) = new(&kept.shown().unwrap(), &now);
+    assert_eq!((messages.len(), since), (1, None));
+    assert_eq!(messages[0].from, Author::Architect {});
+    assert_eq!(
+        messages[0].text,
+        markdown::parse("Stations **first**.\n\nThen rails.")
+    );
 }

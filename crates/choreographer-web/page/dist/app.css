@@ -17,6 +17,8 @@
   --planner-text: light-dark(#6a35c2, #c9b0ff);
   --planner-light: light-dark(#ad2a9c, #ffe3fa);
   --agent-text: light-dark(#a01c66, #ffa3d6);
+  --architect: light-dark(#f3f5d6, #2d2f19);
+  --architect-text: light-dark(#575c00, #d3cf62);
   --shade: light-dark(rgb(27 34 80 / 0.28), rgb(0 0 0 / 0.6));
   --clear-ground: color-mix(in srgb, var(--ground) 86%, transparent);
   --clear-sheet: color-mix(in srgb, var(--sheet) 86%, transparent);
@@ -477,13 +479,19 @@ code {
 /* src/shimmer.module.css */
 @property --shift { syntax: "<length>"; inherits: true; initial-value: 0px; }
 .shimmer_working {
+  --dim: var(--planner-text);
+  --light: var(--planner-light);
   --shimmer:
     linear-gradient(
       90deg,
-      var(--planner-text),
-      var(--planner-light),
-      var(--planner-text)) var(--shift) 0 / 12rem 100%;
+      var(--dim),
+      var(--light),
+      var(--dim)) var(--shift) 0 / 12rem 100%;
   animation: shimmer_pass 3s linear infinite;
+}
+.shimmer_architect {
+  --dim: var(--architect-text);
+  --light: color-mix(in srgb, var(--architect-text) 50%, var(--text));
 }
 @keyframes shimmer_pass {
   to {
@@ -3613,6 +3621,9 @@ label.question_part_option:first-of-type::before {
   text-overflow: ellipsis;
   font-weight: 600;
 }
+.ideas_architect {
+  color: var(--architect-text);
+}
 .ideas_works {
   color: var(--planner-text);
 }
@@ -3671,6 +3682,9 @@ label.question_part_option:first-of-type::before {
   border-radius: 18px 18px 18px 4px;
   background: var(--sheet);
 }
+.message_architect > .message_bubble {
+  background: var(--architect);
+}
 .message_you > .message_bubble {
   --accent: var(--plate-accent);
   --quiet: var(--plate-quiet);
@@ -3684,6 +3698,9 @@ label.question_part_option:first-of-type::before {
   margin-bottom: 0.2rem;
   color: var(--planner-text);
   font: 700 0.9375rem/1.3 var(--din);
+}
+.message_architect .message_name {
+  color: var(--architect-text);
 }
 .message_you .message_name {
   color: inherit;
@@ -3765,6 +3782,61 @@ label.question_part_option:first-of-type::before {
 .message_report time {
   flex: none;
   white-space: nowrap;
+}
+
+/* src/architect.module.css */
+.architect_line {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  min-height: 44px;
+  padding: 0.5rem 0.75rem 0 1rem;
+  color: var(--architect-text);
+  font-size: 0.9375rem;
+  font-weight: 600;
+}
+.architect_line > p {
+  flex: 1;
+  min-width: 0;
+}
+.architect_line > p > :first-child {
+  background-position-x: calc(var(--shift) - 1.7em - 0.6rem);
+}
+.architect_time {
+  margin-left: 0.5rem;
+  color: var(--quiet);
+  font-weight: 400;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.architect_stop {
+  flex: none;
+  min-width: 72px;
+  min-height: 44px;
+  padding: 0 1rem;
+  border-radius: 14px;
+  color: var(--accent);
+  background: var(--raised);
+  font: 700 1rem/1.1 var(--din);
+}
+.architect_stop:disabled {
+  color: var(--quiet);
+}
+.architect_question {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 0.6rem;
+  padding: 0.6rem 0.75rem 0;
+  scroll-margin-bottom: 0.75rem;
+}
+.architect_question > p {
+  grid-column: 1 / -1;
+  padding: 0 0.25rem;
+}
+.architect_ended {
+  padding: 0.6rem 1rem 0;
+  color: var(--quiet);
+  font-size: 0.9375rem;
 }
 
 /* src/dots.module.css */

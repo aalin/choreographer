@@ -2,7 +2,7 @@
 
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { hasNew, seenWith } from "../src/answers.ts";
+import { hasNew, seenWith, waitingIdeas } from "../src/answers.ts";
 import { foundIdeas, titleOf } from "../src/arrived.ts";
 
 const told = (key, text, change) => ({ key, text, images: [], at: 0, after: 4, phase: "unknown", ...change });
@@ -31,4 +31,11 @@ test("only an answer that comes later is new, until the user sees it", () => {
   assert.ok(hasNew(answered, seen));
   assert.ok(!hasNew({ ...answered, status: "closed" }, seen));
   assert.ok(!hasNew(answered, seenWith([answered], seen, 6)));
+});
+
+test("an idea whose architect is asked only waits for the user if it has a question", () => {
+  const idea = { id: 6, status: "asks_architect", changed_at: 20, answered_at: 20, waits: false };
+  assert.equal(waitingIdeas([idea], { 6: 10 }), 0);
+  assert.equal(waitingIdeas([{ ...idea, status: "open" }], { 6: 10 }), 1);
+  assert.equal(waitingIdeas([{ ...idea, waits: true }], { 6: 10 }), 1);
 });

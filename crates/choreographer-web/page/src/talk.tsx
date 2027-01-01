@@ -3,6 +3,7 @@
 
 import type { ComponentChildren, RefObject } from "preact";
 import { useLayoutEffect, useMemo, useRef } from "preact/hooks";
+import { ArchitectLine } from "./architect";
 import { notIn } from "./arrived";
 import { placeImages } from "./between";
 import type { Conversation } from "./conversation";
@@ -43,6 +44,8 @@ type Props = {
   /** The only one like it, for what is kept when the page loads itself again. */
   name: string;
   speaker: Speaker;
+  /** Whether a question to the architect is certainly being answered. Otherwise, it can wait for the project. */
+  thinks: boolean;
   /** The user is here. */
   isActive: boolean;
   status: Status;
@@ -80,9 +83,9 @@ type Props = {
 /** Messages of one side belong together if there is less time between them. */
 const GROUP = 5 * 60 * 1000;
 
-/** Whether this message begins a group, after the last one. */
+/** Whether this message begins a group, after the last one. A question to the architect has a title of its own. */
 function isFirst(last: Message | undefined, from: string, at: number, who: string | null = null): boolean {
-  return last?.from.type !== from || last.who !== who || at - last.at >= GROUP || dayOf(last.at) !== dayOf(at);
+  return last?.from.type !== from || last.for_architect || last.who !== who || at - last.at >= GROUP || dayOf(last.at) !== dayOf(at);
 }
 
 export function Talk(props: Props) {
@@ -90,7 +93,7 @@ export function Talk(props: Props) {
   const { isReadUnknown, unknown, closed } = props;
   useStore(conversation);
   useStore(outbox);
-  const { messages, images, read, does, writing } = conversation;
+  const { messages, images, read, does, writing, architectSince } = conversation;
   const isCurrent = status[0] === "good";
   // What has just arrived is never there twice, not even for a moment.
   const told = useMemo(() => notIn(messages ?? [], outbox.told), [messages, outbox.told]);
@@ -182,6 +185,9 @@ export function Talk(props: Props) {
                 <Dots /><span class={shimmer.text}>{does}</span>
               </p>
             )}
+            {isShown && isCurrent && (
+              <ArchitectLine {...{ place, architectSince }} who={speaker.who} thinks={props.thinks} />
+            )}
             {isShown && isCurrent && props.end}
           </div>
         </div>
@@ -244,7 +250,7 @@ function Messages({ place, speaker, messages, images, open, answer, read, isRead
             place={place}
             agent={speaker.name}
             message={message}
-            isFirst={isFirst(last, message.from.type, message.at, message.who)}
+            isFirst={message.for_architect || isFirst(last, message.from.type, message.at, message.who)}
             answer={message.asks.length > 0 && open.has(message.id) && answer(message.id)}
             state={stateOf(message)}
           />

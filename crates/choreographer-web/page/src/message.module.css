@@ -23,6 +23,10 @@
   background: var(--sheet);
 }
 
+.architect > .bubble {
+  background: var(--architect);
+}
+
 /* The plate is dark in all themes, and so is everything on it. */
 .you > .bubble {
   --accent: var(--plate-accent);
@@ -38,6 +42,10 @@
   margin-bottom: 0.2rem;
   color: var(--planner-text);
   font: 700 0.9375rem/1.3 var(--din);
+}
+
+.architect .name {
+  color: var(--architect-text);
 }
 
 .you .name {

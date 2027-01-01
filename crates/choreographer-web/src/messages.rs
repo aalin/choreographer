@@ -233,6 +233,13 @@ pub enum FromPage {
         project: ProjectId,
         idea: IdeaId,
     },
+    /// Stop the architect in the conversation about this idea, or else in the one with the planner.
+    StopArchitect {
+        project: ProjectId,
+        idea: Option<IdeaId>,
+        /// When the question was asked that the user saw. Another one is not stopped.
+        since: i64,
+    },
     /// Write to the planner. The text may be empty if there are images.
     TellPlanner {
         project: ProjectId,
@@ -532,9 +539,12 @@ pub enum ToPage {
         read: i64,
         /// What the planner does, if it works and writes nothing.
         does: Option<String>,
-        writing: Writing,
+        writing: Box<Writing>,
         /// Nothing if the planner has no session, so that it starts fresh anyway.
         session: Option<Box<SessionState>>,
+        /// When the question was asked that the architect has not answered yet, in milliseconds
+        /// since the Unix epoch.
+        architect_since: Option<i64>,
     },
     /// The color theme for the pages of a project, or for the list. Without the daemon, the page
     /// gets none and keeps the last one.
@@ -683,6 +693,8 @@ pub struct WorkingIdea {
 pub enum IdeaStatus {
     /// [`ToPage::IdeaWork`] says what it does.
     Works,
+    /// The agent goes on when the architect has answered.
+    AsksArchitect,
     Failed,
     Asks,
     Draft,
@@ -715,9 +727,10 @@ pub struct Message {
     pub text: Vec<Block>,
     /// What the planner asks with this message. The question has the ID of the message.
     pub asks: Vec<Asked>,
-    /// The question that this message answers, if that is not the message before it, or the
-    /// architect if it asks that.
+    /// The question that this message answers, if that is not the message before it.
     pub answers: Option<String>,
+    /// It is a question to the architect.
+    pub for_architect: bool,
     pub images: Vec<Picture>,
     /// The planner was interrupted while it wrote this.
     pub is_unfinished: bool,
@@ -1538,7 +1551,7 @@ pub struct Agent {
     pub name: String,
     /// Its step, or else the words of its state.
     pub does: String,
-    /// The planner has none.
+    /// The planner and its architect have none.
     pub work: Option<AssignmentId>,
     /// The task at which it is shown, for a group the first. Nothing if it is about no task.
     pub task: Option<TaskId>,

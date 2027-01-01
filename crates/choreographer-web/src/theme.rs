@@ -252,6 +252,14 @@ fn colors_with(palette: &Palette, orange: u32) -> Colors {
     };
     let part = |color| move_until(color, strong, |part| contrast(part, sheet) >= VISIBLE);
     let text = on(palette.text, &[&for_texts[..], &lines].concat());
+    let quiet = on(palette.quiet, &for_texts);
+    // The messages of the architect. Everything that is readable on the sheet has to be so here.
+    let olive = mix(palette.yellow, palette.green, 0.5);
+    let architect = move_until(tint(olive, 0.3), sheet, |message| {
+        let message = [message, mix(message, accent, CODE)];
+        let texts = [text, quiet, accent];
+        texts.iter().all(|text| is_readable(*text, &message, AIM))
+    });
     let planner_light = match palette.is_light {
         true => palette.pink,
         false => mix(palette.pink, WHITE, 0.6),
@@ -261,7 +269,7 @@ fn colors_with(palette: &Palette, orange: u32) -> Colors {
         ("sheet", sheet),
         ("raised", raised),
         ("text", text),
-        ("quiet", on(palette.quiet, &for_texts)),
+        ("quiet", quiet),
         ("plate", plate),
         ("on-plate", on_plate),
         ("plate-accent", plate_accent),
@@ -274,6 +282,11 @@ fn colors_with(palette: &Palette, orange: u32) -> Colors {
         ("planner-text", on(palette.purple, &everywhere)),
         ("planner-light", on(planner_light, &everywhere)),
         ("agent-text", on(palette.pink, &everywhere)),
+        ("architect", architect),
+        (
+            "architect-text",
+            on(olive, &[&everywhere[..], &[architect]].concat()),
+        ),
         ("shade", if palette.is_light { text } else { BLACK }),
         ("you", you),
         ("on-you", sign),
@@ -413,9 +426,11 @@ mod tests {
             "planner-text",
             "planner-light",
             "agent-text",
+            "architect-text",
         ] {
             readable(name, &everywhere);
         }
+        check_architect(id, &color);
         for name in ["you-text", "working-text", "good-text", "bad-text"] {
             readable(name, &everywhere);
         }
@@ -468,6 +483,23 @@ mod tests {
         }
     }
 
+    /// What is in a message of the architect can be read.
+    fn check_architect(id: &str, color: &dyn Fn(&str) -> u32) {
+        let message = color("architect");
+        let code = mix(message, color("accent"), CODE);
+        for (name, backgrounds) in [
+            ("architect-text", &[message][..]),
+            ("text", &[message, code]),
+            ("quiet", &[message, code]),
+            ("accent", &[message, code]),
+        ] {
+            for background in backgrounds {
+                let contrast = contrast(color(name), *background);
+                assert!(contrast >= 4.5, "{id}: {name} has only {contrast:.2}");
+            }
+        }
+    }
+
     /// The parts of the graphs about usage can be seen, and differ from those beside them.
     fn check_graphs(id: &str, color: &dyn Fn(&str) -> u32) {
         let sheet = color("sheet");
@@ -495,15 +527,17 @@ mod tests {
     }
 
     #[test]
-    fn the_graphs_are_visible_in_the_default_theme() {
+    fn graphs_and_the_architect_are_visible_in_the_default_theme() {
         for scheme in 0..2 {
-            check_graphs("default", &|name| {
+            let color = |name: &str| {
                 let (_, rest) = STYLES.split_once(&format!("\n  --{name}: ")).unwrap();
                 let (value, _) = rest.split_once(';').unwrap();
                 let colors: Vec<_> = value.split('#').skip(1).collect();
                 let color = colors.get(scheme).unwrap_or(&colors[0]);
                 u32::from_str_radix(&color[..6], 16).unwrap()
-            });
+            };
+            check_graphs("default", &color);
+            check_architect("default", &color);
         }
     }
 

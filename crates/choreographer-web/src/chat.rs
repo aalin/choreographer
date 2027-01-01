@@ -44,6 +44,8 @@ pub struct Kept {
     /// What the planner has written of a message that is not complete.
     writing: String,
     session: Option<SessionState>,
+    /// When the architect was asked what it has not answered yet.
+    architect_since: Option<i64>,
 }
 
 /// The conversation at one moment. A copy costs little, because it shares the messages.
@@ -59,6 +61,7 @@ pub struct Chat {
     does: Option<String>,
     writing: String,
     session: Option<SessionState>,
+    architect_since: Option<i64>,
 }
 
 /// The ID of the oldest message that the page shows, or 0 if there are no older ones.
@@ -82,6 +85,7 @@ impl Kept {
             now: opened.planner_now.take(),
             writing: std::mem::take(&mut opened.planner_text),
             session: None,
+            architect_since: None,
         };
         for message in std::mem::take(&mut opened.chat) {
             kept.add(&message);
@@ -108,6 +112,7 @@ impl Kept {
             now: idea.agent_now.take(),
             writing: std::mem::take(&mut idea.agent_text),
             session: None,
+            architect_since: idea.summary.architect_since,
         };
         for message in &idea.messages {
             kept.add(message);
@@ -163,6 +168,11 @@ impl Kept {
         }
     }
 
+    /// Since when the agent waits for the architect, or that it does not.
+    pub fn asks_architect(&mut self, since: Option<i64>) {
+        self.architect_since = since;
+    }
+
     /// Nothing for a stopped project, as with its tasks.
     pub fn shown(&self) -> Option<Chat> {
         (self.state != ProjectState::Stopped).then(|| self.now())
@@ -182,6 +192,7 @@ impl Kept {
             }),
             writing: self.writing.clone(),
             session: self.session.clone(),
+            architect_since: self.architect_since,
         }
     }
 
@@ -189,6 +200,7 @@ impl Kept {
         self.path.clone_from(&project.path);
         self.state = project.state;
         self.session = project.planner_session.as_ref().map(shown_session);
+        self.asks_architect(project.architect_since);
         self.works(project.planning);
     }
 
@@ -284,8 +296,8 @@ impl Kept {
             answers: message
                 .closes
                 .filter(|_| !is_report)
-                .and_then(|question| self.title_for_answer(question.0, place))
-                .or_else(|| message.for_architect.then(|| "Architect".into())),
+                .and_then(|question| self.title_for_answer(question.0, place)),
+            for_architect: message.for_architect,
             images: message
                 .images
                 .iter()
@@ -348,8 +360,9 @@ impl Chat {
             is_all: goes_on.is_none(),
             read: self.read,
             does: self.does.clone(),
-            writing,
+            writing: Box::new(writing),
             session: self.session.clone().map(Box::new),
+            architect_since: self.architect_since,
         }
     }
 
@@ -360,6 +373,7 @@ impl Chat {
             && self.read == other.read
             && self.does == other.does
             && self.session == other.session
+            && self.architect_since == other.architect_since
             && self.writing != other.writing
     }
 }

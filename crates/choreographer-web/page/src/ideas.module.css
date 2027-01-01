@@ -105,6 +105,10 @@
   font-weight: 600;
 }
 
+.architect {
+  color: var(--architect-text);
+}
+
 .works {
   color: var(--planner-text);
 }

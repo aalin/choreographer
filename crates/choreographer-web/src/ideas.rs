@@ -57,7 +57,11 @@ impl Ideas {
     }
 
     pub fn has(&self, id: IdeaId) -> bool {
-        self.all.iter().any(|one| one.id == id)
+        self.find(id).is_some()
+    }
+
+    pub fn find(&self, id: IdeaId) -> Option<&IdeaSummary> {
+        self.all.iter().find(|one| one.id == id)
     }
 
     /// Returns whether the list looks different now.
@@ -128,6 +132,7 @@ impl Ideas {
             IdeaState::Planned => IdeaStatus::Planned,
             IdeaState::Closed => IdeaStatus::Closed,
             IdeaState::Open if one.is_working => IdeaStatus::Works,
+            IdeaState::Open if one.architect_since.is_some() => IdeaStatus::AsksArchitect,
             IdeaState::Open if one.problem.is_some() => IdeaStatus::Failed,
             IdeaState::Open if one.open_questions > 0 => IdeaStatus::Asks,
             IdeaState::Open if one.has_draft => IdeaStatus::Draft,
@@ -307,6 +312,7 @@ impl Reading {
             }
             Event::IdeaChanged { idea } => {
                 self.kept.works(idea.is_working);
+                self.kept.asks_architect(idea.architect_since);
                 if self.is_open != idea.is_open() {
                     self.is_open = idea.is_open();
                     self.show_questions();

@@ -181,6 +181,14 @@ impl Kept {
         self.ideas.has(idea)
     }
 
+    /// When the architect was asked what it has not answered yet, about this idea or by the planner.
+    pub fn architect_since(&self, idea: Option<IdeaId>) -> Option<i64> {
+        match idea {
+            Some(id) => self.ideas.find(id)?.architect_since,
+            None => self.project.architect_since,
+        }
+    }
+
     pub fn project(&self) -> &Project {
         &self.project
     }
@@ -425,16 +433,28 @@ impl Kept {
     fn agents(&self) -> Vec<Agent> {
         let running = self.assignments.iter().filter(|work| is_running(work));
         let mut agents: Vec<_> = running.map(|work| self.agent(work)).collect();
+        let of_planner = |name: &str, icon, does| Agent {
+            icon,
+            tasks: Vec::new(),
+            name: name.into(),
+            does,
+            work: None,
+            task: None,
+            steps: None,
+        };
+        let works = || ((&State::Working).into(), State::Working.words());
         if self.project.planning {
-            agents.push(Agent {
-                icon: (&State::Working).into(),
-                tasks: Vec::new(),
-                name: "Planner".into(),
-                does: State::Working.words(),
-                work: None,
-                task: None,
-                steps: None,
-            });
+            let (icon, does) = works();
+            agents.push(of_planner("Planner", icon, does));
+        }
+        if self.project.architect_since.is_some() {
+            // Otherwise nobody knows whether it has started.
+            let thinks = self.project.state.may_start_runs() && self.project.problem.is_none();
+            let (icon, does) = match thinks {
+                true => works(),
+                false => (Icon::WaitsForTurn, "has not answered yet".into()),
+            };
+            agents.push(of_planner("Architect", icon, does));
         }
         agents
     }

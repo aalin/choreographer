@@ -25,6 +25,9 @@
   --planner-light: light-dark(#ad2a9c, #ffe3fa);
   /* What connected agents recommend and decide. */
   --agent-text: light-dark(#a01c66, #ffa3d6);
+  /* The messages of the architect, and its name. */
+  --architect: light-dark(#f3f5d6, #2d2f19);
+  --architect-text: light-dark(#575c00, #d3cf62);
   --shade: light-dark(rgb(27 34 80 / 0.28), rgb(0 0 0 / 0.6));
   /* What content scrolls behind: nearly solid, so that `--quiet` and the texts about states stay
      readable even in front of a plate. */

@@ -212,6 +212,12 @@ impl OpenProject {
         kept.as_ref().is_some_and(|kept| kept.has_idea(idea))
     }
 
+    /// See [`Kept::architect_since`]. Nothing if the project is not open.
+    pub fn architect_since(&self, idea: Option<IdeaId>) -> Option<i64> {
+        let kept = self.kept.lock().unwrap();
+        kept.as_ref()?.architect_since(idea)
+    }
+
     /// Nothing if the task is not in the plan, or the project is not open.
     pub fn task(&self, task: TaskId) -> Option<TaskDetails> {
         let kept = self.kept.lock().unwrap();

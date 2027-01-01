@@ -1,0 +1,62 @@
+.line {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  min-height: 44px;
+  padding: 0.5rem 0.75rem 0 1rem;
+  color: var(--architect-text);
+  font-size: 0.9375rem;
+  font-weight: 600;
+}
+
+.line > p {
+  flex: 1;
+  min-width: 0;
+}
+
+/* The light goes on after the dots and the gap. */
+.line > p > :first-child {
+  background-position-x: calc(var(--shift) - 1.7em - 0.6rem);
+}
+
+.time {
+  margin-left: 0.5rem;
+  color: var(--quiet);
+  font-weight: 400;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.stop {
+  flex: none;
+  min-width: 72px;
+  min-height: 44px;
+  padding: 0 1rem;
+  border-radius: 14px;
+  color: var(--accent);
+  background: var(--raised);
+  font: 700 1rem/1.1 var(--din);
+}
+
+.stop:disabled {
+  color: var(--quiet);
+}
+
+.question {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 0.6rem;
+  padding: 0.6rem 0.75rem 0;
+  scroll-margin-bottom: 0.75rem;
+}
+
+.question > p {
+  grid-column: 1 / -1;
+  padding: 0 0.25rem;
+}
+
+.ended {
+  padding: 0.6rem 1rem 0;
+  color: var(--quiet);
+  font-size: 0.9375rem;
+}

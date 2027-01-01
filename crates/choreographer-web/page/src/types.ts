@@ -33,7 +33,7 @@ name: string,
  */
 does: string,
 /**
- * The planner has none.
+ * The planner and its architect have none.
  */
 work: AssignmentId | null,
 /**
@@ -268,7 +268,11 @@ images: Array<string>, } | { "type": "tell_idea", project: ProjectId, idea: Idea
 /**
  * That of [`IdeaDraft::mark`].
  */
-draft: string, } | { "type": "close_idea", project: ProjectId, idea: IdeaId, } | { "type": "reopen_idea", project: ProjectId, idea: IdeaId, } | { "type": "tell_planner", project: ProjectId, text: string,
+draft: string, } | { "type": "close_idea", project: ProjectId, idea: IdeaId, } | { "type": "reopen_idea", project: ProjectId, idea: IdeaId, } | { "type": "stop_architect", project: ProjectId, idea: IdeaId | null,
+/**
+ * When the question was asked that the user saw. Another one is not stopped.
+ */
+since: number, } | { "type": "tell_planner", project: ProjectId, text: string,
 /**
  * The tokens of [`ToPage::Uploaded`].
  */
@@ -311,7 +315,7 @@ mark: string,
  */
 misfit: string | null, parts: Array<DraftPart>, };
 export type IdeaId = number;
-export type IdeaStatus = "works" | "failed" | "asks" | "draft" | "open" | "planned" | "closed";
+export type IdeaStatus = "works" | "asks_architect" | "failed" | "asks" | "draft" | "open" | "planned" | "closed";
 export type ImageId = number;
 export type Inline = { "type": "text", text: string, } | { "type": "code", text: string, } | { "type": "emphasis", content: Array<Inline>, } | { "type": "strong", content: Array<Inline>, } | { "type": "strikethrough", content: Array<Inline>, } | { "type": "link", address: string, content: Array<Inline>, } | { "type": "file", path: string, content: Array<Inline>, } | { "type": "place", id: string, content: Array<Inline>, } | { "type": "picture", path: string,
 /**
@@ -465,10 +469,13 @@ text: Array<Block>,
  */
 asks: Array<Asked>,
 /**
- * The question that this message answers, if that is not the message before it, or the
- * architect if it asks that.
+ * The question that this message answers, if that is not the message before it.
  */
-answers: string | null, images: Array<Picture>,
+answers: string | null,
+/**
+ * It is a question to the architect.
+ */
+for_architect: boolean, images: Array<Picture>,
 /**
  * The planner was interrupted while it wrote this.
  */
@@ -1135,7 +1142,12 @@ does: string | null, writing: Writing,
 /**
  * Nothing if the planner has no session, so that it starts fresh anyway.
  */
-session: SessionState | null, } | { "type": "theme", theme: Theme, } | { "type": "uploaded", token: string,
+session: SessionState | null,
+/**
+ * When the question was asked that the architect has not answered yet, in milliseconds
+ * since the Unix epoch.
+ */
+architect_since: number | null, } | { "type": "theme", theme: Theme, } | { "type": "uploaded", token: string,
 /**
  * How the conversation will call it.
  */

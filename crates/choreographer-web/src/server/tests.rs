@@ -506,6 +506,10 @@ impl Shared {
                     );
                     Reply::Done
                 }
+                "stop_architect" => {
+                    assert!(matches!(request["idea"].as_i64(), None | Some(6)));
+                    Reply::Done
+                }
                 "plan_idea" => {
                     assert_eq!(request["draft"][0]["title"], "Second");
                     Reply::Done
@@ -1340,4 +1344,51 @@ fn images_that_agents_opened_are_only_read_from_their_open_project() {
     std::fs::remove_file(path).unwrap();
     assert_eq!(read(&user, 3, &own).0, 410);
     assert_eq!(daemon.end(), ["open /code/shop"]);
+}
+
+#[test]
+fn only_the_question_that_the_user_saw_is_stopped() {
+    let server = start();
+    let daemon = Daemon::start(&server, ProjectState::Active);
+    server.ask("open_project", 3);
+    let mut page = server.watch();
+    page.wait_for(|message| matches!(message, ToPage::Ideas { .. }));
+    let stop = |project: i64, idea: Option<i64>, since: i64| {
+        server.ask_with(&json!({
+            "type": "stop_architect", "project": project, "idea": idea, "since": since,
+        }))
+    };
+    let ended = ToPage::Failed {
+        message: "The architect has ended already, so nothing was stopped".into(),
+    };
+    // Nobody has asked it.
+    assert_eq!(stop(3, None, 70), ended);
+
+    let mut idea = idea(6);
+    idea["architect_since"] = json!(80);
+    let idea = serde_json::from_value(idea).unwrap();
+    let mut project = project(ProjectState::Active);
+    project.architect_since = Some(70);
+    let publish = |event| daemon.shared.publish(event).unwrap();
+    publish(Event::IdeaChanged { idea });
+    publish(Event::ProjectChanged { project });
+    page.wait_for(|message| {
+        matches!(message, ToPage::Conversation { architect_since, .. } if *architect_since == Some(70))
+    });
+    // A newer question, an idea whose agent asks nothing, and one that is not in the project.
+    assert_eq!(stop(3, None, 60), ended);
+    assert_eq!(stop(3, Some(6), 70), ended);
+    assert_eq!(stop(3, Some(7), 80), ended);
+    let foreign = ToPage::Failed {
+        message: "This idea is not in the open project.".into(),
+    };
+    assert_eq!(stop(3, Some(9), 80), foreign);
+    assert_eq!(stop(4, Some(6), 80), foreign);
+    assert_eq!(stop(3, None, 70), ToPage::Done {});
+    assert_eq!(stop(3, Some(6), 80), ToPage::Done {});
+    let expected = ["open", "stop_architect", "stop_architect"];
+    assert_eq!(
+        daemon.end(),
+        expected.map(|name| format!("{name} /code/shop"))
+    );
 }

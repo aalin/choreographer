@@ -701,6 +701,16 @@ impl Site {
                 self.send_with_images(&mut client, project, tokens, tell)?;
                 Ok(ToPage::Done {})
             }
+            FromPage::StopArchitect {
+                project,
+                idea,
+                since,
+            } => {
+                self.check_architect(project, idea, since)?;
+                let path = daemon::project(&mut client, project)?.path;
+                daemon::request(&mut client, Command::StopArchitect { path, idea })?;
+                Ok(ToPage::Done {})
+            }
             FromPage::StartIdea {
                 project,
                 ref text,
@@ -835,6 +845,26 @@ impl Site {
             .ok_or_else(|| ToPage::Failed {
                 message: "This idea is not in the open project.".into(),
             })
+    }
+
+    /// Whether the architect still works on the question that was asked at this time. Otherwise, a
+    /// newer one would be stopped.
+    fn check_architect(
+        &self,
+        project: ProjectId,
+        idea: Option<IdeaId>,
+        since: i64,
+    ) -> Result<(), ToPage> {
+        if let Some(idea) = idea {
+            self.check_idea(project, idea)?;
+        }
+        let open = self.open.get(project);
+        match open.and_then(|open| open.architect_since(idea)) {
+            Some(now) if now == since => Ok(()),
+            _ => Err(ToPage::Failed {
+                message: "The architect has ended already, so nothing was stopped".into(),
+            }),
+        }
     }
 
     fn check_idea_question(

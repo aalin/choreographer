@@ -7,11 +7,21 @@
   initial-value: 0px;
 }
 
+/* `.architect` is the same for the architect. */
+
 /* It begins and ends with the same color, so nobody sees where it repeats. */
 .working {
-  --shimmer: linear-gradient(90deg, var(--planner-text), var(--planner-light), var(--planner-text))
+  --dim: var(--planner-text);
+  --light: var(--planner-light);
+  --shimmer: linear-gradient(90deg, var(--dim), var(--light), var(--dim))
     var(--shift) 0 / 12rem 100%;
   animation: pass 3s linear infinite;
+}
+
+/* Between two colors that can be read, so it can be read as well. */
+.architect {
+  --dim: var(--architect-text);
+  --light: color-mix(in srgb, var(--architect-text) 50%, var(--text));
 }
 
 @keyframes pass {

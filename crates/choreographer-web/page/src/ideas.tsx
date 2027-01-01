@@ -19,7 +19,7 @@ import { type Outbox, outboxOf } from "./outbox";
 import { goOver, goUpTo, type IdeaPlace, mayMove, type ViewName } from "./route";
 import { carryOut } from "./sending";
 import * as states from "./states.module.css";
-import { COLORS, nameOf, type Status } from "./status";
+import { COLORS, nameOf, startsRuns, type Status } from "./status";
 import { useStore } from "./store";
 import { Talk } from "./talk";
 import * as talks from "./talk.module.css";
@@ -166,6 +166,8 @@ function stateOf({ status }: ListedIdea, isNew: boolean, words = "works"): [stri
   switch (status) {
     case "works":
       return [`● ${words}`, styles.works];
+    case "asks_architect":
+      return ["● asks architect", styles.architect];
     case "failed":
       return ["✗ failed", COLORS.bad];
     case "asks":
@@ -225,6 +227,7 @@ function IdeaPage(props: Props & { idea: IdeaPlace; isBegunHere: boolean }) {
         {...{ place, isActive, status }}
         name={`idea ${id} ${idea}`}
         speaker={AGENT}
+        thinks={!!project && startsRuns(project)}
         conversation={talk.conversation}
         open={open}
         outbox={outboxOf(id, idea)}

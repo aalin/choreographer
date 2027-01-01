@@ -22,8 +22,10 @@ export class Conversation extends Store {
   writing: Block[] = [];
   /** Whether it can start fresh. Nothing if it has no session. */
   session: SessionState | null = null;
+  /** When the question was asked that the architect has not answered yet. */
+  architectSince: number | null = null;
 
-  hear({ messages, seen, is_all, read, does, writing, session }: Extract<ToPage, { type: "conversation" }>) {
+  hear({ messages, seen, is_all, read, does, writing, session, architect_since }: Extract<ToPage, { type: "conversation" }>) {
     if (is_all || !this.messages) {
       this.messages = messages;
       this.images = [];
@@ -40,6 +42,7 @@ export class Conversation extends Store {
     this.read = read;
     this.does = does;
     this.session = session;
+    this.architectSince = architect_since;
     this.writing = [...this.writing.slice(0, writing.keep), ...writing.blocks];
     this.changed();
   }

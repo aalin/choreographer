@@ -682,3 +682,20 @@ fn what_proposals_would_add_is_sketched_at_its_place() {
     kept.assignments.clear();
     assert_eq!(sketched(&kept), ["rest: [1: 1 after 0]"]);
 }
+
+#[test]
+fn the_architect_is_listed_like_the_planner() {
+    let mut kept = kept();
+    kept.assignments.clear();
+    kept.project.planning = false;
+    kept.project.architect_since = Some(70);
+    for (problem, icon) in [
+        (None, Icon::Working),
+        (Some("The disk is full"), Icon::WaitsForTurn),
+    ] {
+        kept.project.problem = problem.map(Into::into);
+        let agents = kept.agents();
+        assert_eq!(agents.len(), 1);
+        assert_eq!((&*agents[0].name, agents[0].icon), ("Architect", icon));
+    }
+}

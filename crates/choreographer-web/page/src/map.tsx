@@ -37,7 +37,7 @@ export function PlanMap({ project, agents: known, sections, isCurrent, onShow }:
       {others.length > 0 && (
         <ul>
           {others.map(({ work, icon, tasks, name, does }) => (
-            <li key={work ?? "planner"} class={styles.agent}>
+            <li key={work ?? name} class={styles.agent}>
               <Disc icon={icon} isSmall />
               <p><TaskNumbers tasks={tasks} /><b>{name}</b> <span class={colorOf(icon)}>{does}</span></p>
             </li>

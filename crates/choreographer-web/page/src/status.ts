@@ -44,6 +44,9 @@ export function stateOf({ state, runs, max_workers }: Project): string {
   return `${STATES[state][1]}, ${runs} of ${max_workers} workers`;
 }
 
+/** Whether what waits is certainly started. Otherwise nobody tells the page whether it was. */
+export const startsRuns = ({ state, problem }: Project) => state === "active" && !problem;
+
 export function nameOf(project: Project): string {
   return project.path.split("/").pop() || project.path;
 }

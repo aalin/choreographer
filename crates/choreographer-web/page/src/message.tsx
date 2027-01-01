@@ -16,6 +16,9 @@ import { timeOf } from "./when";
 
 const NAMES = { user: "You", planner: "Planner", agent: "Connected agent", architect: "Architect" };
 
+/** The others look like the planner. */
+const LOOKS: Partial<Record<keyof typeof NAMES, string>> = { user: styles.you, architect: styles.architect };
+
 type BubbleProps = {
   from: keyof typeof NAMES;
   /** In the place of the name. */
@@ -30,7 +33,7 @@ type BubbleProps = {
 
 function Bubble({ from, name, at, isFirst, foot, children }: BubbleProps) {
   return (
-    <div class={`${styles.message} ${from === "user" ? styles.you : ""} ${isFirst ? styles.first : ""}`}>
+    <div class={`${styles.message} ${LOOKS[from] ?? ""} ${isFirst ? styles.first : ""}`}>
       <div class={styles.bubble}>
         {isFirst && <p class={styles.name}>{name ?? NAMES[from]} {at !== undefined && <time>{timeOf(at)}</time>}</p>}
         {children}
@@ -70,7 +73,9 @@ export function Said({ place, agent, message, isFirst, answer, state }: SaidProp
       </div>
     );
   }
-  const name = message.who ?? (from.type === "planner" ? agent : undefined);
+  const name = message.for_architect
+    ? `${agent} asks the architect`
+    : message.who ?? (from.type === "planner" ? agent : undefined);
   return (
     <Bubble from={from.type} name={name} at={at} isFirst={isFirst} foot={state}>
       {answers && <p class={styles.about}>To: {answers}</p>}

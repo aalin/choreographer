@@ -26,4 +26,5 @@ export function seenWith(ideas: Answered[], seen: SeenIdeas, shown?: IdeaId): Se
 
 /** How many ideas wait for the user. */
 export const waitingIdeas = (ideas: ListedIdea[], seen: SeenIdeas): number =>
-  ideas.filter((idea) => idea.waits || hasNew(idea, seen)).length;
+  // As long as the architect is asked, the agent goes on by itself.
+  ideas.filter((idea) => idea.waits || (idea.status !== "asks_architect" && hasNew(idea, seen))).length;
