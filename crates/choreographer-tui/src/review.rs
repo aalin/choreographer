@@ -57,6 +57,9 @@ pub struct Reviewing {
     pub above: Cell<usize>,
     /// Drawing has to keep that many lines above the cursor, because the rows are new.
     pub holds: Cell<bool>,
+    /// The width and the number of the lines above the first row that say what connected agents
+    /// think. Drawing finds them out.
+    pub reviewed: Cell<Option<(usize, usize)>>,
     /// How many lines of the row of the cursor are above the screen, if it is too high for it.
     /// Drawing limits it.
     pub inside: Cell<usize>,
@@ -187,6 +190,7 @@ impl Reviewing {
             top: Cell::new(0),
             above: Cell::new(0),
             holds: Cell::new(false),
+            reviewed: Cell::new(None),
             inside: Cell::new(0),
             high: RefCell::default(),
             cut: Cell::new(None),

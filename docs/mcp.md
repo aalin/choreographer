@@ -299,6 +299,7 @@ More about these decisions:
 - **If you loosen `[review]`, or remove or change a command in `[checks]`**, you have to confirm `approve_work` again. Stricter rules and more checks keep it. Choreographer only compares the commands, not the scripts that they start. If a check is a script of the project, such as `bin/check`, put its path in `human_paths`, so that you see its changes.
 - **If approved work has to be adapted** to other merged work, it is reviewed again, because you have not approved it yourself.
 - **Recommendations belong to a version.** A newer version makes them outdated. They wake nobody and start nothing.
+- **You see all of this in the TUI.** The review shows the recommendations about its version at the top, marked with `☆`, and below them what an agent asked for when it sent the work back. The output of the task and the list under `E` show each decision with its reason, such as “Approved by Codex, a connected agent”, also after the work is merged.
 
 The agents that Choreographer runs never get these tools. Bringing the work into your main branch stays with you.
 

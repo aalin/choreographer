@@ -802,6 +802,11 @@ const KEYS: [(&str, &[(&str, &str)]); 14] = [
                 "what the workers and reviewers of this work opened, such as screenshots, the \
                  newest first. e shows all of them, or only the first row again, and I opens one",
             ),
+            (
+                "\u{2606}",
+                "what a connected agent recommends, at the top of the review. It is no decision: \
+                 you decide",
+            ),
             ("c", "comment on the line"),
             (
                 "r",

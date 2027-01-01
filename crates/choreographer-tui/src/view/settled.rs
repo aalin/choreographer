@@ -111,8 +111,8 @@ pub fn draw_list(frame: &mut Frame<'_>, app: &App, list: &PermissionList) {
             ),
             None if !decisions.is_known => ("Reading the decisions...".into(), theme::SECONDARY),
             None => (
-                "Connected agents have decided nothing yet. If you allow them to answer questions \
-                 or to approve approaches, you see here what they decided and why."
+                "Connected agents have decided nothing yet. If you allow them to answer questions, \
+                 to approve approaches or to review finished work, you see here what they decided and why."
                     .into(),
                 theme::SECONDARY,
             ),
@@ -403,25 +403,36 @@ fn entry_lines(app: &App, entry: &Settled, width: usize) -> Vec<Line<'static>> {
     lines
 }
 
-/// The questions of a worker that connected agents answered, for its output.
-pub fn answered_lines(app: &App, work: &Assignment, width: usize) -> Vec<Line<'static>> {
+/// What connected agents decided about this work, for its output: the questions of its worker that
+/// they answered, and then their reviews.
+pub fn decided_lines(app: &App, work: &Assignment, width: usize) -> Vec<Line<'static>> {
     let mut lines = Vec::new();
-    for answered in &work.answered {
-        let who = who::answered(Some(&answered.by)).unwrap_or_default();
-        let head = format!("{who}  {}", day_and_time(app, answered.at, false));
+    let mut add = |who: Option<String>, at: i64, texts: &[(&'static str, &str)]| {
+        let head = format!(
+            "{}  {}",
+            who.unwrap_or_default(),
+            day_and_time(app, at, false)
+        );
         let width = width.saturating_sub(2);
         let mut block = wrap_lines(&head, width, Style::new().fg(theme::AGENT_MESSAGE).bold());
-        let texts = [
-            ("Question", &answered.question),
-            ("Answer", &answered.answer),
-            ("Reason", &answered.reason),
-        ];
-        for (name, text) in texts {
+        for (name, text) in texts.iter().filter(|(_, text)| !text.is_empty()) {
             block.push(name.fg(theme::SECONDARY).into());
             block.extend(app.markdown.format(text, width).to_vec());
         }
         lines.extend(super::with_bar(block, theme::AGENT_MESSAGE));
         lines.push(Line::default());
+    };
+    for answered in &work.answered {
+        let texts = [
+            ("Question", &*answered.question),
+            ("Answer", &answered.answer),
+            ("Reason", &answered.reason),
+        ];
+        add(who::answered(Some(&answered.by)), answered.at, &texts);
+    }
+    for one in &work.work_decisions {
+        let texts = [("Changes", &*one.changes), ("Reason", &one.reason)];
+        add(who::reviewed(&one.by, one.is_approved), one.at, &texts);
     }
     lines
 }

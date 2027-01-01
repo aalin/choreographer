@@ -22,6 +22,12 @@ pub fn connected_first(by: Option<&SettledBy>) -> Option<String> {
     }
 }
 
+/// Such as "Approved by Codex, a connected agent", for finished work.
+pub fn reviewed(by: &SettledBy, is_approved: bool) -> Option<String> {
+    let what = if is_approved { "Approved" } else { "Sent back" };
+    connected(Some(by)).map(|who| format!("{what} by {who}"))
+}
+
 /// Such as "Answered by Codex, a connected agent".
 pub fn answered(by: Option<&SettledBy>) -> Option<String> {
     connected(by).map(|who| format!("Answered by {who}"))

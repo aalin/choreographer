@@ -369,7 +369,7 @@ fn draw_output(
             width,
         ));
     }
-    result.extend(settled::answered_lines(app, assignment, width));
+    result.extend(settled::decided_lines(app, assignment, width));
     let found = app.place.as_ref();
     if let Some((place, (at, text))) = found.and_then(|one| Some((one, one.text.as_ref()?))) {
         let what = match place.kind {

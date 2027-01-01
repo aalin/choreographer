@@ -72,7 +72,7 @@ pub fn draw_approach(
     }
     if waits && !approach.from_connected.is_empty() {
         let all = &approach.from_connected;
-        lines.extend(advice::about_approach(&app.markdown, all, width));
+        lines.extend(advice::about_whole(&app.markdown, all, width));
         lines.push(Line::default());
     }
     lines.extend(app.markdown.format(&approach.text, width).to_vec());

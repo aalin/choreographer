@@ -15,7 +15,7 @@ use ratatui::text::Line;
 
 /// Marks what a connected agent recommends. The full star is for the worker and
 /// the planner.
-const SIGN: &str = "\u{2606}";
+pub const SIGN: &str = "\u{2606}";
 
 /// Such as "Codex, a connected agent,".
 fn name(agent: &str) -> String {
@@ -62,15 +62,12 @@ fn why(markdown: &Markdown, reason: Option<&str>, width: usize) -> Vec<Line<'sta
     })
 }
 
-/// What agents recommend for a whole approach. Empty without any.
-pub fn about_approach(
+/// What agents recommend for a whole approach or finished work. Empty without any.
+pub fn about_whole<'a>(
     markdown: &Markdown,
-    all: &[Recommendation],
+    all: impl IntoIterator<Item = &'a Recommendation>,
     width: usize,
 ) -> Vec<Line<'static>> {
-    if all.is_empty() {
-        return Vec::new();
-    }
     let width = width.saturating_sub(2);
     let mut lines = Vec::new();
     for one in all {
@@ -89,6 +86,9 @@ pub fn about_approach(
                 labelled(markdown, &label, theme::AGENT, Some(&advice.reason), width)
             }
         }));
+    }
+    if lines.is_empty() {
+        return lines;
     }
     let style = Style::new().fg(theme::SECONDARY);
     lines.extend(wrap_lines(

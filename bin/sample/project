@@ -752,8 +752,8 @@ esac
 S
 } >"$temp/idea"
 
-# What connected agents decided, as if the tools for it existed: about a worker, an approach, the planner
-# and an idea. The question and the answer of the worker are long.
+# What connected agents decided, as if the tools for it existed: about a worker, an approach, finished
+# work, the planner and an idea. The question and the answer of the worker are long.
 cat >"$temp/settled.sql" <<'END'
 BEGIN;
 CREATE TEMP TABLE work AS SELECT assignment_id AS id, title, project_id AS project FROM tasks;
@@ -782,6 +782,13 @@ SELECT project, 9001, 'connected', 'Codex',
 	json_array(json_object('question', 1, 'options', json_array(1), 'comment',
 	'Keep everything that reads or writes orders in `src/orders.rs`, so that another database only changes this file. Turn on the write-ahead log, because the backup reads while customers buy, and test that an order survives a restart in the middle of a payment.')),
 	unixepoch() * 1000 - 7000000, 0 FROM work WHERE title = 'Store orders in the database';
+INSERT INTO reviews (id, assignment_id, work_commit, reviewer, approved, comment, created_at)
+SELECT 9001, id, '1111111111111111111111111111111111111111', 'connected', 0,
+	'An order that does not exist ends the program. Let `load` return nothing for it, and **test** this.',
+	unixepoch() * 1000 - 3600000 FROM work WHERE title = 'Store orders in the database';
+INSERT INTO settled (project_id, review, decided_by, agent, reason, chosen, settled_at)
+SELECT project, 9001, 'connected', 'Codex', 'A link to a deleted order would stop the whole shop.', '[]',
+	unixepoch() * 1000 - 3600000 FROM work WHERE title = 'Store orders in the database';
 INSERT INTO idea_messages (id, idea_id, speaker, text, delivered, asks, created_at)
 SELECT 9001, id, 'planner', 'Which columns does the file need?', 1,
 	'[{"question":"Which columns does the file need?","options":[]}]', unixepoch() * 1000 - 600000
@@ -807,7 +814,7 @@ VALUES (1, 9001, 'connected', 'Codex', 'Customers can buy without an account.',
 COMMIT;
 END
 
-# What connected agents recommend about a question of a worker and about an approach.
+# What connected agents recommend about a question of a worker, an approach and finished work.
 cat >"$temp/recommended.sql" <<'END'
 BEGIN;
 INSERT INTO recommendations (asked, agent, changes, answers, reason, recommended_at)
@@ -822,6 +829,12 @@ SELECT 'approach-' || p.assignment_id || '-' || p.version, 'Claude Code', 'reque
 	'Without a reminder, somebody has to look for unpaid invoices by hand.', unixepoch() * 1000 - 60000
 FROM approaches p JOIN tasks t ON t.assignment_id = p.assignment_id
 WHERE p.state = 'waiting' AND t.title = 'Pay with an invoice';
+INSERT INTO recommendations (asked, agent, decision, changes, answers, reason, recommended_at)
+SELECT 'work-' || a.id || '-' || a.work_commit, 'Claude Code', 'request_changes',
+	'Stop `scripts/backup` with an error if the folder `backup` is missing.', '[]',
+	'The backup runs at night, and **nobody would notice** that it failed.', unixepoch() * 1000 - 60000
+FROM assignments a JOIN tasks t ON t.assignment_id = a.id
+WHERE a.state = 'in_review' AND t.title = 'Store orders in the database';
 COMMIT;
 END
 

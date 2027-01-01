@@ -3,7 +3,7 @@
 use super::code::mark;
 use super::seen::Section;
 use super::{
-    UNSENT, cut, draw_recorded, draw_scrollbar, from_edge, steer, style, wrap, wrap_lines,
+    UNSENT, cut, draw_recorded, draw_scrollbar, from_edge, reviewed, steer, style, wrap, wrap_lines,
 };
 use crate::app::scrollbars::Scrolled;
 use crate::app::{App, View};
@@ -43,9 +43,10 @@ pub fn draw_review(frame: &mut Frame<'_>, app: &App, reviewing: &Reviewing, area
     ])
     .areas(area);
     frame.render_widget(Paragraph::new(about_fit), fit);
-    // Always a line, so that the text does not jump at the first file.
-    draw_place(frame, app, reviewing, "Summary and checks", top);
     draw_changes(frame, app, reviewing, &drafts(app, reviewing), inner);
+    // Always a line, so that the text does not jump at the first file. It depends on what is
+    // visible of the changes.
+    draw_place(frame, app, reviewing, "Summary and checks", top);
 }
 
 /// The unsent comments by row.
@@ -96,7 +97,9 @@ fn hidden_lines(
     let length = reviewing.rows[index].text.len() + comments.sum::<usize>();
     let is_formatted = matches!(reviewing.rows[index].kind, Kind::Summary | Kind::Told);
     let has_images = reviewing.below_images == Some(index);
-    if height == 0 || length + 4 < height && !is_formatted && !has_images {
+    let is_below_others = index == 0 && !reviewed::lines(app, reviewing, width).is_empty();
+    let is_simple = !is_formatted && !has_images && !is_below_others;
+    if height == 0 || length + 4 < height && is_simple {
         return None;
     }
     let lines = row_with_comment(app, reviewing, drafts, index, width);
@@ -122,10 +125,16 @@ pub fn draw_place(
     let wide = app.wide_hint().filter(|_| app.view() == View::Review);
     let wide = wide.map(|text| Line::from(style::action("z", text)));
     let wide = wide.filter(|wide| area.width >= NAMES + wide.width() as u16 + 1 + size);
-    let [names, wide_place, _, place] = Layout::horizontal([
+    let gap = u16::from(wide.is_some() && size > 0);
+    let buttons = wide.as_ref().map_or(0, |wide| wide.width() as u16) + gap + size;
+    let room = area.width.saturating_sub(NAMES + buttons + 2);
+    let note = reviewed::note(app, reviewing, room.into());
+    let note_width = note.as_ref().map_or(0, |note| note.width() as u16 + 2);
+    let [names, note_place, wide_place, _, place] = Layout::horizontal([
         Constraint::Fill(1),
+        Constraint::Length(note_width),
         Constraint::Length(wide.as_ref().map_or(0, |wide| wide.width() as u16)),
-        Constraint::Length(u16::from(wide.is_some() && size > 0)),
+        Constraint::Length(gap),
         Constraint::Length(size),
     ])
     .areas(area);
@@ -137,6 +146,9 @@ pub fn draw_place(
         line.push(cut(&format!("  {function}"), left).fg(theme::TEXT));
     }
     frame.render_widget(Line::from(line), names);
+    if let Some(note) = note {
+        frame.render_widget(note.centered(), note_place);
+    }
     if let Some(wide) = wide {
         frame.render_widget(wide, wide_place);
         let key = KeyCode::Char('z').into();
@@ -161,6 +173,7 @@ pub fn draw_changes(
     // The images need to know it.
     reviewing.width.set(width);
     reviewing.height.set(height);
+    reviewed::keep_place(app, reviewing, width);
     // Only what can be visible is wrapped, because a diff can be very long.
     let cursor = reviewing.cursor;
     let row_with_comment = |index| row_with_comment(app, reviewing, drafts, index, width);
@@ -254,7 +267,15 @@ pub fn draw_changes(
     let lines: Vec<_> = lines.collect();
     draw_recorded(frame, app, Region::Details, &lines, first, wide);
     app.seen.can_fold.set(false);
-    let is_start = |(key, _): &(_, _)| Some(*key) == reviewing.below_images.map(|i| (i as i64, 0));
+    let start = reviewing.below_images.map(|index| {
+        let others = if index == 0 {
+            reviewed::lines(app, reviewing, width).len()
+        } else {
+            0
+        };
+        (index as i64, others)
+    });
+    let is_start = |(key, _): &(_, _)| Some(*key) == start;
     if let Some(start) = lines.iter().position(is_start)
         && let Some(images) = Section::new(app, reviewing, width)
     {
@@ -349,6 +370,9 @@ fn row_with_comment(
         && let Some(images) = Section::new(app, reviewing, width)
     {
         lines.splice(0..0, images.lines(app));
+    }
+    if index == 0 {
+        lines.splice(0..0, reviewed::lines(app, reviewing, width));
     }
     lines
 }
