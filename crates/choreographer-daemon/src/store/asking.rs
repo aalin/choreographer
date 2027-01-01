@@ -53,7 +53,7 @@ impl Store {
     }
 
     /// Answers an open question. Like every message of the user, an answer of the user wakes a stuck
-    /// planner.
+    /// planner, and so does one that the user left to the architect.
     pub fn answer_planner(
         &mut self,
         project: ProjectId,
@@ -65,6 +65,9 @@ impl Store {
         let settling = Settling::new(by, answers)?;
         let answer = question::write(&question.parts, &settling.answers).map_err(Error)?;
         let transaction = self.db.transaction()?;
+        if matches!(by, By::Architect { .. }) {
+            planner::wake(&transaction, project)?;
+        }
         let speaker = settling.speaker();
         let mut message = close(&transaction, project, id, speaker, &answer, false)?;
         message.settled_by = Some(settling.by.clone());

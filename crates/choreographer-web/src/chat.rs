@@ -278,7 +278,8 @@ impl Kept {
             _ if message.asks.is_empty() => markdown::parse(&message.text),
             _ => Vec::new(),
         };
-        let by_agent = message.speaker == Speaker::Mcp && message.closes.is_some();
+        let by_agent = matches!(message.speaker, Speaker::Mcp | Speaker::Architect)
+            && message.closes.is_some();
         let answered_by = by_agent.then(|| {
             let words = settled::answered(message.settled_by.as_ref());
             words.unwrap_or("Answered by a connected agent".into())

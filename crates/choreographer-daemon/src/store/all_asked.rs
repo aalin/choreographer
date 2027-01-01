@@ -96,6 +96,17 @@ impl Store {
         Ok(found)
     }
 
+    /// What this identifier names in the project.
+    pub fn asked_as(&self, project: ProjectId, id: AskedId) -> Result<Option<Asked>> {
+        let wanted = AskedFilter {
+            origin: Some(id.origin()),
+            state: StateFilter::All,
+            task: None,
+        };
+        let mut found = self.asked_in(project, wanted)?.into_iter();
+        Ok(found.find(|asked| asked.id == id))
+    }
+
     fn asked_by_workers(&self, project: ProjectId, only_open: bool) -> Result<Vec<Asked>> {
         let sql = "SELECT q.*, q.asked_at AS at, s.decided_by, s.agent, s.reason, s.settled_at
                    FROM questions q JOIN assignments a ON a.id = q.assignment_id

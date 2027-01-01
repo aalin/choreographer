@@ -14,7 +14,7 @@ use serde_json::{Value, json};
 pub(crate) struct Decided {
     idea: IdeaId,
     title: String,
-    /// With the connected agent that decided, if it was one.
+    /// With the connected agent or the architect that decided, if it was one of them.
     decisions: Vec<(Decision, Option<SettledBy>)>,
 }
 
@@ -25,8 +25,8 @@ pub(crate) fn of(store: &Store, project: ProjectId, tasks: &[&Task]) -> Result<V
         if found.iter().all(|known| known.idea != idea) {
             let decisions = store.idea_decisions(project, idea)?.into_iter();
             let decisions = decisions.map(|decision| {
-                let connected = store.connected_decider(&decision)?;
-                Ok((decision, connected))
+                let other = store.other_decider(&decision)?;
+                Ok((decision, other))
             });
             found.push(Decided {
                 idea,
@@ -40,13 +40,17 @@ pub(crate) fn of(store: &Store, project: ProjectId, tasks: &[&Task]) -> Result<V
 
 impl Decided {
     pub(crate) fn to_json(&self) -> Value {
-        let decisions = self.decisions.iter().map(|(decision, connected)| {
-            let by = match (connected, Who::of(decision, connected.as_ref())) {
+        let decisions = self.decisions.iter().map(|(decision, other)| {
+            let by = match (other, Who::of(decision, other.as_ref())) {
                 (Some(by), _) => by.to_string(),
                 (None, Who::User) => "user".into(),
                 (None, _) => "agent".into(),
             };
-            json!({ "text": decision.text, "decided_by": by })
+            let mut shown = json!({ "text": decision.text, "decided_by": by });
+            if let Some(SettledBy::Architect { reason }) = other {
+                shown["reason"] = json!(reason);
+            }
+            shown
         });
         let decisions: Vec<_> = decisions.collect();
         json!({ "id": self.idea, "title": self.title, "decisions": decisions })
@@ -64,9 +68,11 @@ impl Decided {
 
 /// What a worker or a reviewing agent reads. Nothing if nothing was decided.
 pub(crate) fn told(ideas: &[Decided], role: Role) -> Option<String> {
-    let (of_user, of_connected, of_agent) = match role {
+    let (of_user, of_architect, of_connected, of_agent) = match role {
         Role::Reviewer => (
             "The user decided this. Request changes if the work goes against it:",
+            "The architect decided this, because the user left it to the architect. It counts like a \
+             decision of the user: request changes if the work goes against it:",
             "Agents that the user connected decided this, and not the user. Work that differs \
              needs a good reason in the report:",
             "An agent decided this, because the user left it to the agent. Work that differs \
@@ -74,6 +80,8 @@ pub(crate) fn told(ideas: &[Decided], role: Role) -> Option<String> {
         ),
         _ => (
             "The user decided this. Do not change it. If you cannot follow it, ask:",
+            "The architect decided this, because the user left it to the architect. It counts like a \
+             decision of the user. Do not change it. If you cannot follow it, ask:",
             "Agents that the user connected decided this, and not the user. Follow it, too. If \
              you have a good reason to differ, say so in your report:",
             "An agent decided this, because the user left it to the agent. Follow it, too. If you \
@@ -90,6 +98,7 @@ pub(crate) fn told(ideas: &[Decided], role: Role) -> Option<String> {
         ];
         for (heading, wanted) in [
             (of_user, Who::User),
+            (of_architect, Who::Architect),
             (of_connected, Who::Connected),
             (of_agent, Who::Agent),
         ] {
@@ -111,13 +120,15 @@ pub(crate) fn told(ideas: &[Decided], role: Role) -> Option<String> {
 #[derive(PartialEq)]
 enum Who {
     User,
+    Architect,
     Connected,
     Agent,
 }
 
 impl Who {
-    fn of(decision: &Decision, connected: Option<&SettledBy>) -> Self {
-        match (connected, decision.by) {
+    fn of(decision: &Decision, other: Option<&SettledBy>) -> Self {
+        match (other, decision.by) {
+            (Some(SettledBy::Architect { .. }), _) => Self::Architect,
             (Some(_), _) => Self::Connected,
             (None, Author::User) => Self::User,
             (None, Author::Planner | Author::Mcp) => Self::Agent,

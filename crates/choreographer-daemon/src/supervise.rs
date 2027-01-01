@@ -85,7 +85,7 @@ pub struct Active {
     pub handover: Option<String>,
     /// The last message of the architect, which is its answer.
     pub advice: Option<String>,
-    /// The proposal that this run of the architect decides about. Otherwise it answers a question.
+    /// What this run of the architect decides about. Otherwise it gives advice.
     pub hand_over: Option<HandOver>,
     /// What the planner writes and does now.
     pub writing: Writing,

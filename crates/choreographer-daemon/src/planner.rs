@@ -612,6 +612,7 @@ impl State {
         project: ProjectId,
         message: ChatMessage,
     ) -> Result<()> {
+        self.stop_taken_back()?;
         self.publish(project, Event::Chat { message });
         let questions = self.store.open_questions(project)?;
         self.publish(project, Event::QuestionsChanged { questions });
@@ -1081,7 +1082,8 @@ pub(crate) fn earlier(
             let text = whole(paths, project, message, shown);
             let who = match (message.speaker, message.closes) {
                 (Speaker::Mcp, Some(_)) => "connected agent (not the user)".into(),
-                (Speaker::Architect, _) => "architect (only advice, not the user)".into(),
+                (Speaker::Architect, Some(_)) => "architect, in place of the user".into(),
+                (Speaker::Architect, None) => "architect (only advice, not the user)".into(),
                 (Speaker::Planner, _) if message.for_architect => {
                     "planner, to the architect".into()
                 }
@@ -1119,7 +1121,7 @@ pub(crate) fn news(
     shown: &mut Vec<Image>,
 ) -> String {
     let from = match (message.speaker, message.closes) {
-        (Speaker::User | Speaker::Mcp, Some(question)) => {
+        (Speaker::User | Speaker::Mcp | Speaker::Architect, Some(question)) => {
             let title = question::title(asked);
             match by {
                 Some(by) => {
@@ -1140,13 +1142,17 @@ pub(crate) fn news(
             ),
             None => "An agent that the user connected writes".into(),
         },
-        (Speaker::Architect, _) => "The architect answers your question. This is only advice: it is not \
+        (Speaker::Architect, None) => "The architect answers your question. This is only advice: it is not \
              from the user, and approves and decides nothing. Say in this conversation what you take \
              over and why. Ask the user before you depart from a decision of the user"
             .into(),
         (Speaker::Event | Speaker::Planner, _) => "Event".into(),
     };
-    format!("{from}:\n\n{}", whole(paths, project, message, shown))
+    let text = format!("{from}:\n\n{}", whole(paths, project, message, shown));
+    match by.and_then(SettledBy::explanation) {
+        Some(explanation) => format!("{text}\n\n{explanation}"),
+        None => text,
+    }
 }
 
 /// Explains the messages between the user and the architect, if some are unread. `exchange` has the

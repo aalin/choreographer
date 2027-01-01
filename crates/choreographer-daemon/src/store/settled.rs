@@ -1,7 +1,7 @@
 //! Who settled each question, each approach and each review of finished work, when and why. The functions that settle something
 //! write this in their own transaction. The user reads the decisions of connected agents in a list.
 
-use super::{Store, StoredAssignment, asking, idea, now, question};
+use super::{Store, StoredAssignment, asking, handed_over, idea, now, question};
 use crate::{Error, Result, text};
 use choreographer_core::asked::AskedId;
 use choreographer_core::assignment::{AssignmentId, Member, group_title};
@@ -23,6 +23,10 @@ const PORTION: usize = 50;
 pub enum By<'a> {
     User,
     Planner,
+    /// The user left it to the architect, which gave this reason. It must not be empty.
+    Architect {
+        reason: &'a str,
+    },
     /// An agent that the user connected, with the name that its program gives, and why it decides
     /// like this. The reason must not be empty.
     Connected {
@@ -42,7 +46,7 @@ pub(super) enum Source {
 }
 
 impl Source {
-    fn column(self) -> (&'static str, i64) {
+    pub(super) fn column(self) -> (&'static str, i64) {
         match self {
             Self::Worker(id) => ("worker_question", id),
             Self::Approach(id) => ("approach", id),
@@ -53,7 +57,7 @@ impl Source {
     }
 }
 
-/// A decision that can be recorded. What a connected agent wrote is clean.
+/// A decision that can be recorded. What a connected agent or the architect wrote is clean.
 pub(super) struct Settling {
     pub(super) by: SettledBy,
     pub(super) answers: Vec<Answer>,
@@ -63,7 +67,7 @@ pub(super) struct Settling {
 impl Settling {
     pub(super) fn new(by: By<'_>, answers: &[Answer]) -> Result<Self> {
         let answers = answers.to_vec();
-        let (name, reason) = match by {
+        let reason = match by {
             By::User | By::Planner => {
                 let by = match by {
                     By::Planner => SettledBy::Planner,
@@ -75,23 +79,32 @@ impl Settling {
                     reason: String::new(),
                 });
             }
-            By::Connected { name, reason } => (text::label(name), text::clean(reason)),
+            By::Architect { reason } | By::Connected { reason, .. } => text::clean(reason),
         };
         let reason = reason.trim();
         if reason.is_empty() {
             return Err(Error("the reason is empty. Nothing was sent".into()));
         }
         Ok(Self {
-            by: SettledBy::Connected { name },
+            by: match by {
+                By::Connected { name, .. } => SettledBy::Connected {
+                    name: text::label(name),
+                },
+                _ => SettledBy::Architect {
+                    reason: reason.into(),
+                },
+            },
             answers: idea::cleaned(&answers),
             reason: reason.into(),
         })
     }
 
-    /// A text that belongs to the decision, cleaned if a connected agent wrote it.
+    /// A text that belongs to the decision, cleaned if the user or the planner did not write it.
     pub(super) fn clean(&self, written: &str) -> String {
         match self.by {
-            SettledBy::Connected { .. } => text::clean(written).trim().into(),
+            SettledBy::Connected { .. } | SettledBy::Architect { .. } => {
+                text::clean(written).trim().into()
+            }
             SettledBy::User | SettledBy::Planner => written.trim().into(),
         }
     }
@@ -101,11 +114,13 @@ impl Settling {
         match self.by {
             SettledBy::User => Speaker::User,
             SettledBy::Planner => Speaker::Planner,
+            SettledBy::Architect { .. } => Speaker::Architect,
             SettledBy::Connected { .. } => Speaker::Mcp,
         }
     }
 
-    /// Call it in the transaction of the decision. Fails if this was settled before.
+    /// Call it in the transaction of the decision. Fails if this was settled before. If the architect
+    /// had it, that ends.
     pub(super) fn record(
         &self,
         transaction: &Connection,
@@ -116,6 +131,7 @@ impl Settling {
         let (by, agent) = match &self.by {
             SettledBy::User => ("user", None),
             SettledBy::Planner => ("planner", None),
+            SettledBy::Architect { .. } => ("architect", None),
             SettledBy::Connected { name } => ("connected", Some(name)),
         };
         let chosen = serde_json::to_string(&self.answers).expect("answers are valid JSON");
@@ -125,17 +141,21 @@ impl Settling {
         );
         let values = params![project.0, id, by, agent, self.reason, chosen, now()];
         transaction.execute(&sql, values)?;
-        Ok(())
+        handed_over::settled(transaction, source, &self.by)
     }
 }
 
-/// Reads who decided from a row that was joined with `settled`. Nothing if that is not known.
+/// Reads who decided from a row that was joined with `settled`. Nothing if that is not known. The
+/// row needs the reason if the architect can have decided it, which it can only for questions.
 pub(super) fn read_by(row: &Row<'_>) -> rusqlite::Result<Option<SettledBy>> {
     let by: Option<String> = row.get("decided_by")?;
     Ok(match by.as_deref() {
         None => None,
         Some("user") => Some(SettledBy::User),
         Some("planner") => Some(SettledBy::Planner),
+        Some("architect") => Some(SettledBy::Architect {
+            reason: row.get("reason")?,
+        }),
         Some(_) => Some(SettledBy::Connected {
             name: row.get("agent")?,
         }),
@@ -173,7 +193,8 @@ impl Store {
             }
         };
         let (column, id) = source.column();
-        let sql = format!("SELECT decided_by, agent, chosen FROM settled WHERE {column} = ?1");
+        let sql =
+            format!("SELECT decided_by, agent, reason, chosen FROM settled WHERE {column} = ?1");
         let found = self.db.query_row(&sql, [id], |row| {
             let chosen: String = row.get("chosen")?;
             let answers = serde_json::from_str(&chosen).unwrap_or_default();
@@ -182,19 +203,24 @@ impl Store {
         Ok(found.optional()?.flatten())
     }
 
-    /// The connected agent whose answer a decision of an idea follows from. Then neither the user
-    /// nor the agent of the idea has decided.
-    pub fn connected_decider(&self, decision: &Decision) -> Result<Option<SettledBy>> {
+    /// The connected agent or the architect whose answer a decision of an idea follows from. Then
+    /// neither the user nor the agent of the idea has decided.
+    pub fn other_decider(&self, decision: &Decision) -> Result<Option<SettledBy>> {
         let Some(question) = decision.question else {
             return Ok(None);
         };
         let by = self.who_answered_idea(question)?;
-        Ok(by.filter(|by| matches!(by, SettledBy::Connected { .. })))
+        Ok(by.filter(|by| {
+            matches!(
+                by,
+                SettledBy::Connected { .. } | SettledBy::Architect { .. }
+            )
+        }))
     }
 
     fn who_settled(&self, source: Source) -> Result<Option<SettledBy>> {
         let (column, id) = source.column();
-        let sql = format!("SELECT decided_by, agent FROM settled WHERE {column} = ?1");
+        let sql = format!("SELECT decided_by, agent, reason FROM settled WHERE {column} = ?1");
         let found = self.db.query_row(&sql, [id], read_by).optional()?;
         Ok(found.flatten())
     }
@@ -214,12 +240,13 @@ impl Store {
         Ok(())
     }
 
-    /// Adds the questions that connected agents answered.
+    /// Adds the questions that connected agents or the architect answered.
     pub(super) fn read_answered(&self, work: &mut StoredAssignment) -> Result<()> {
         let sql = "SELECT q.parts, q.question, q.options, q.answer,
                        s.decided_by, s.agent, s.reason, s.settled_at
                    FROM questions q JOIN settled s ON s.worker_question = q.id
-                   WHERE q.assignment_id = ?1 AND s.decided_by = 'connected' ORDER BY s.id";
+                   WHERE q.assignment_id = ?1 AND s.decided_by IN ('connected', 'architect')
+                   ORDER BY s.id";
         let mut query = self.db.prepare_cached(sql)?;
         let rows = query.query_map([work.shown.id.0], |row| {
             Ok(Answered {

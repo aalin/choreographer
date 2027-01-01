@@ -16,6 +16,10 @@ use std::fmt;
 pub enum SettledBy {
     User,
     Planner,
+    /// The architect, because the user left the decision to it.
+    Architect {
+        reason: String,
+    },
     /// An agent that the user connected.
     Connected {
         /// What its program calls itself, in one line. It is only a label that nobody has verified,
@@ -29,6 +33,9 @@ impl fmt::Display for SettledBy {
         match self {
             Self::User => f.write_str("the user"),
             Self::Planner => f.write_str("the planner"),
+            Self::Architect { .. } => {
+                f.write_str("the architect (the user left the decision to it)")
+            }
             Self::Connected { name } if name.is_empty() => {
                 f.write_str("a connected agent (not the user)")
             }
@@ -45,6 +52,17 @@ impl SettledBy {
         let text = self.to_string();
         let (first, rest) = text.split_at(1);
         first.to_uppercase() + rest
+    }
+
+    /// What the agent that asked has to know besides the answer. Nothing if the name says it all.
+    pub fn explanation(&self) -> Option<String> {
+        let Self::Architect { reason } = self else {
+            return None;
+        };
+        Some(format!(
+            "The user left this decision to the architect, so it counts like one of the user, but \
+             it grants no permission. The architect's reason: {reason}"
+        ))
     }
 }
 
@@ -65,7 +83,7 @@ pub struct Settled {
     pub parts: Vec<Part>,
     /// Some can be missing if changes of an approach were requested. Finished work has none.
     pub answers: Vec<Answer>,
-    /// Why it was decided like this. Only connected agents have to say it.
+    /// Why it was decided like this. Only connected agents and the architect have to say it.
     pub reason: String,
     pub is_read: bool,
 }
@@ -145,7 +163,7 @@ pub struct Work {
     pub title: String,
 }
 
-/// A question of a worker that a connected agent answered, as the work shows it.
+/// A question of a worker that a connected agent or the architect answered, as the work shows it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Answered {
     pub by: SettledBy,

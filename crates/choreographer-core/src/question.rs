@@ -436,10 +436,14 @@ pub fn write_some(parts: &[Part], answers: &[Answer]) -> Result<String, String> 
 /// around it says so.
 pub fn reply(parts: &[Part], answer: &str, by: Option<&SettledBy>) -> String {
     let from = by.map_or_else(String::new, |by| format!(", from {by}"));
-    match parts.len() {
+    let text = match parts.len() {
         1 if answer.starts_with("- ") => format!("The answer to your question{from}:\n{answer}"),
         1 => format!("The answer to your question{from}: {answer}"),
         _ => format!("The answers to your questions{from}:\n\n{answer}"),
+    };
+    match by.and_then(SettledBy::explanation) {
+        Some(explanation) => format!("{text}\n\n{explanation}"),
+        None => text,
     }
 }
 

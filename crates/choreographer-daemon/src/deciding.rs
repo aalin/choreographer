@@ -3,9 +3,9 @@
 
 use crate::reading::cannot_start;
 use crate::server::State;
-use crate::store::{About, Asked, AskedFilter, By};
+use crate::store::{About, Asked, By};
 use crate::{Error, Result, text};
-use choreographer_core::asked::{AskedId, AskedState, Origin, StateFilter};
+use choreographer_core::asked::{AskedId, AskedState, Origin};
 use choreographer_core::assignment::{AssignmentId, AssignmentState, Respondent};
 use choreographer_core::permission::Permission;
 use choreographer_core::project::ProjectId;
@@ -72,26 +72,12 @@ impl State {
                  happens",
             ));
         }
-        let hint = match (id, &asked.about) {
-            (AskedId::Worker(question), About::Work(work)) => {
-                let work = work.assignment;
-                let store = &mut self.store;
-                (store.answer(work, question, answers, by.into())).map_err(not_saved)?;
-                self.assignment_changed(work, &format!("{} answered", start(by.name)))?;
-                self.why_work_waits(project, work)?
-            }
-            (AskedId::Planner(question), _) => {
-                let store = &mut self.store;
-                let message = store.answer_planner(project, question, answers, by.into());
-                self.questions_changed(project, message.map_err(not_saved)?)?;
-                self.why_nothing_starts(project)?
-            }
-            (AskedId::Idea(question), About::Idea { id: idea, .. }) => {
-                let answered = self.answer_idea(project, *idea, question, answers, by.into());
-                answered.map_err(not_saved)?;
-                self.why_nothing_starts(project)?
-            }
-            _ => unreachable!("the store names what each question is about"),
+        let did = format!("{} answered", start(by.name));
+        self.settle_question(project, &asked, answers, by.into(), &did)
+            .map_err(not_saved)?;
+        let hint = match &asked.about {
+            About::Work(work) => self.why_work_waits(project, work.assignment)?,
+            About::Nothing | About::Idea { .. } => self.why_nothing_starts(project)?,
         };
         self.settled_changed(project)?;
         let who = match id.origin() {
@@ -103,6 +89,35 @@ impl State {
             "{id} is answered. {who} is told that the answer is from you, and not from the user."
         );
         Ok(with_hint(told, hint))
+    }
+
+    /// Answers a question in the place of the user, and tells the clients. `did` is for the log of
+    /// the work.
+    pub(crate) fn settle_question(
+        &mut self,
+        project: ProjectId,
+        asked: &Asked,
+        answers: &[Answer],
+        by: By<'_>,
+        did: &str,
+    ) -> Result<()> {
+        match (asked.id, &asked.about) {
+            (AskedId::Worker(question), About::Work(work)) => {
+                let work = work.assignment;
+                self.store.answer(work, question, answers, by)?;
+                self.assignment_changed(work, did)
+            }
+            (AskedId::Planner(question), _) => {
+                let store = &mut self.store;
+                let message = store.answer_planner(project, question, answers, by)?;
+                self.questions_changed(project, message)
+            }
+            (AskedId::Idea(question), About::Idea { id: idea, .. }) => {
+                self.answer_idea(project, *idea, question, answers, by)?;
+                Ok(())
+            }
+            _ => unreachable!("the store names what each question is about"),
+        }
     }
 
     /// Approves an approach or requests changes in the name of a connected agent.
@@ -203,13 +218,7 @@ impl State {
 
     /// What this identifier names in the project.
     fn asked_with(&self, project: ProjectId, id: AskedId) -> Result<Asked> {
-        let wanted = AskedFilter {
-            origin: Some(id.origin()),
-            state: StateFilter::All,
-            task: None,
-        };
-        let mut found = self.store.asked_in(project, wanted)?.into_iter();
-        found.find(|asked| asked.id == id).ok_or_else(|| {
+        self.store.asked_as(project, id)?.ok_or_else(|| {
             refused(&format!(
                 "this project has no {id}. read_questions shows what waits for a decision"
             ))

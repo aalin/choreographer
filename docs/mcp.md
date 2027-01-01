@@ -180,7 +180,7 @@ A newer recommendation of an agent with the same name for the same question repl
 
 - What you proposed at first, and the images of the whole conversation with name and path.
 - The whole draft with its revision and time, and whether it still fits the plan. If it became tasks, it says so.
-- The decisions with who made them. A decision that follows from the answer of a connected agent names this agent, and not you. `decided_by` in `read_task` does the same.
+- The decisions with who made them. A decision that follows from the answer of a connected agent names this agent, and not you. If you left the question to the architect, it names the architect. `decided_by` in `read_task` does the same.
 - All questions, open and settled, with the same identifiers and texts as in `read_questions`. The number in `idea-7` is that of the question, not of the idea.
 - The tasks in the plan that came from the idea, with their state.
 - The conversation, only if `conversation` is true. Messages of the [architect](../README.md#settings) are marked as only advice, and questions to it as such.

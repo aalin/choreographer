@@ -50,11 +50,13 @@ impl Decisions {
     }
 }
 
-/// Such as "Codex, a connected agent". Nothing if somebody else decided, or if that is not known.
+/// Such as "Codex, a connected agent". Also the architect, if the user left it to the architect.
+/// Nothing if somebody else decided, or if that is not known.
 pub fn connected(by: Option<&SettledBy>) -> Option<String> {
     match by {
         Some(SettledBy::Connected { name }) if name.is_empty() => Some("a connected agent".into()),
         Some(SettledBy::Connected { name }) => Some(format!("{name}, a connected agent")),
+        Some(SettledBy::Architect { .. }) => Some("the architect".into()),
         Some(SettledBy::User | SettledBy::Planner) | None => None,
     }
 }
@@ -201,7 +203,7 @@ pub fn approach(work: &Assignment) -> Option<SettledApproach> {
     })
 }
 
-/// The questions of the worker that connected agents answered, oldest first.
+/// The questions of the worker that connected agents or the architect answered, oldest first.
 pub fn answers(work: &Assignment) -> Vec<AnsweredBy> {
     let all = work.answered.iter().filter_map(|one| {
         Some(AnsweredBy {

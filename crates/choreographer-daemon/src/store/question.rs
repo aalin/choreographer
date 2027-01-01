@@ -18,7 +18,9 @@ pub(super) fn read(row: &Row<'_>) -> rusqlite::Result<Option<Question>> {
         since: row.get("waits_since")?,
         recommendation: row.get("recommendation")?,
         recommended: serde_json::from_str(&recommended).unwrap_or_default(),
+        // They come from other tables.
         from_connected: Vec::new(),
+        handed_over: None,
     }))
 }
 

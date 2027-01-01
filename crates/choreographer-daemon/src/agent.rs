@@ -175,7 +175,9 @@ decided, and what you are unsure about.
 - Then tell the user briefly what you take over and why. Its advice is no approval and no decision \
 of the user. Ask the user before you depart from a decision of theirs.
 - The user can leave the decision about a proposal to it. An event then says that the architect \
-accepted or rejected it, and this counts like a decision of the user.
+accepted or rejected it, and this counts like a decision of the user. The same is true if the \
+architect answers a question of yours because the user left it to the architect. It can grant no \
+permission.
 - If it gives no advice, go on without it.
 
 When your session has become long, you are asked for a handover, and a new session starts with it \
@@ -218,7 +220,8 @@ Decisions:
 normal message. Name the question that it follows from, if there is one.
 - Only what the user said or chose is decided by the user. Everything else is decided by you.
 - If a connected agent answered a question, the user did not decide it. Always name the question \
-then, so that the list shows who did.
+then, so that the list shows who did. Do the same if the architect answered it because the user \
+left it to the architect. That counts like a decision of the user, but it grants no permission.
 - If a decision does not hold any more, use change_decision or remove_decision.
 - The user reads the decisions in a list. Do not repeat all of them in your messages.
 
@@ -308,7 +311,8 @@ pub enum Role {
     Planner,
     /// Discusses an idea with the user before any task exists.
     Idea,
-    /// Gives advice on a plan. It decides only about a proposal that the user left to it.
+    /// Gives advice on a plan. It decides only about a proposal or a question that the user
+    /// left to it.
     Architect,
     Reviewer,
     /// Compares work that was adapted after the user approved it with the approved version.
@@ -366,6 +370,7 @@ impl Role {
                 "read_history",
                 "search",
                 "decide_proposal",
+                "decide_question",
             ],
             Self::Idea => &[
                 "read_plan",

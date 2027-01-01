@@ -1,7 +1,7 @@
 use super::*;
 use crate::reading::entry;
 use crate::server::tests::{connect, state};
-use crate::store::By;
+use crate::store::{AskedFilter, By};
 use choreographer_core::approach::ApproachSetting;
 use choreographer_core::assignment::{AssignmentId, AssignmentState, RunEnd};
 use choreographer_core::protocol::{Command, ConnectedCall, SignedCall, Speaker, WorkerCall};

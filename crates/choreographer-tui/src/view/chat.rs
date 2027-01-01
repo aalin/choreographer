@@ -570,7 +570,8 @@ fn day_line(app: &App, at: i64, width: usize) -> Line<'static> {
     ])
 }
 
-/// Says which connected agent answered a question or wrote in an idea, if one did.
+/// Says which connected agent answered a question or wrote in an idea, or that the architect
+/// answered, if one did.
 fn title_of_agent(message: &ChatMessage) -> Option<String> {
     if let Some(who) = who::connected_first(message.adviser().as_ref()) {
         return Some(match message.revision {
@@ -578,7 +579,8 @@ fn title_of_agent(message: &ChatMessage) -> Option<String> {
             None => who,
         });
     }
-    let is_answer = message.speaker == Speaker::Mcp && message.closes.is_some();
+    let is_answer =
+        matches!(message.speaker, Speaker::Mcp | Speaker::Architect) && message.closes.is_some();
     let who = || who::answered(message.settled_by.as_ref());
     is_answer.then(|| who().unwrap_or("Answered by a connected agent".into()))
 }

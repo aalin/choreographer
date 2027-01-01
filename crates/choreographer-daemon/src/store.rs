@@ -41,7 +41,7 @@ pub use asking::list as list_questions;
 pub use drafts::DraftRevision;
 pub use finding::Finding;
 pub use fit::{Compared, may_go_back};
-pub use handed_over::{DecidedBy, HandOver};
+pub use handed_over::{DecidedBy, HandOver, Handed};
 pub use happened::{DraftChange, EventFilter, Happened};
 pub use history::Wanted;
 pub(crate) use plan::numbered;
@@ -475,6 +475,7 @@ const MIGRATIONS: &[&str] = &[
     include_str!("store/to_architect.sql"),
     include_str!("store/times.sql"),
     include_str!("store/handed_over.sql"),
+    include_str!("store/handed_over_questions.sql"),
 ];
 
 const ALREADY_ANSWERED: &str = "this question was already answered";
@@ -878,7 +879,7 @@ impl Store {
         let changes = changes.as_deref();
         let (reviewer, agent) = match &settling.by {
             SettledBy::Connected { .. } => ("connected", Some(&settling.by)),
-            SettledBy::User | SettledBy::Planner => ("user", None),
+            SettledBy::User | SettledBy::Planner | SettledBy::Architect { .. } => ("user", None),
         };
         let work = self.assignment(id)?;
         let (project, compared) = (work.project, work.compared);
@@ -1194,7 +1195,7 @@ impl Store {
 
     /// The answered questions of an assignment, oldest first.
     pub fn answers(&self, id: AssignmentId) -> Result<Vec<Answered>> {
-        let sql = "SELECT q.question, q.answer, s.decided_by, s.agent FROM questions q
+        let sql = "SELECT q.question, q.answer, s.decided_by, s.agent, s.reason FROM questions q
                    LEFT JOIN settled s ON s.worker_question = q.id
                    WHERE q.assignment_id = ?1 AND q.answer IS NOT NULL ORDER BY q.id";
         let mut query = self.db.prepare(sql)?;

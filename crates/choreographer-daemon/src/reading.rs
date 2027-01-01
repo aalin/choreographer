@@ -13,7 +13,6 @@ mod overview;
 mod tests;
 mod worktree;
 
-#[cfg(test)]
 pub(crate) use asked::entry;
 pub(crate) use asked::state_of;
 pub(crate) use overview::cannot_start;

@@ -6,15 +6,20 @@ use crate::planner::PlannerJob;
 use crate::server::tests::{connect, state, write_earlier};
 use crate::store::{Change, Wanted};
 use choreographer_core::activity::What;
+use choreographer_core::approach::ApproachSetting;
+use choreographer_core::asked::{AskedId, Origin};
+use choreographer_core::assignment::{AssignmentId, AssignmentState, Question, Respondent};
 use choreographer_core::graph::{Author, Edit, HandedOverState, Proposal};
 use choreographer_core::model::Provider;
 use choreographer_core::protocol::{
-    AgentCall, Command, Event, LogEntry, PlanCall, ProposalCall, ProposalDecision, ServerMessage,
-    Speaker,
+    AgentCall, Command, Event, LogEntry, PlanCall, ProposalCall, ProposalDecision, QuestionCall,
+    QuestionDecision, ServerMessage, Speaker, WorkerCall,
 };
+use choreographer_core::question::{Answer, Part, QuestionId};
 use choreographer_core::reached::{Stops, Waits};
+use choreographer_core::settled::SettledBy;
 use choreographer_core::spent::UsageKind;
-use choreographer_core::usage::Purpose;
+use choreographer_core::usage::{Purpose, RunKind};
 use std::path::PathBuf;
 
 const SETTINGS: &str =
@@ -817,4 +822,314 @@ fn a_changed_graph_needs_a_new_look() {
         .decide(&job, &proposal, ProposalDecision::Accept)
         .unwrap();
     assert_eq!(talks.revision(), 2);
+}
+
+impl Talks {
+    /// One question that waits for the user, of each kind. Nobody has anything unread afterwards.
+    fn asked(&mut self, origin: Origin) -> AskedId {
+        let parts = [Part::new("Which one?", &["left", "right"])];
+        let (project, store) = (self.project, &mut self.state.store);
+        let (id, idea) = match origin {
+            Origin::Worker => {
+                let work = store
+                    .add_task(project, "Task", "x", ApproachSetting::Never)
+                    .unwrap();
+                let run = store.start_run(work, RunKind::Work).unwrap();
+                let parts = parts.to_vec();
+                let call = WorkerCall::AskQuestion { parts };
+                store
+                    .end_run(run, &RunEnd::Asked, Some(&call), None)
+                    .unwrap();
+                let question = store.assignment(work).unwrap().shown.question.unwrap();
+                (AskedId::Worker(question.id), None)
+            }
+            Origin::Planner => {
+                let message = store.ask_user(project, &parts).unwrap();
+                (AskedId::Planner(QuestionId(message.id)), None)
+            }
+            _ => {
+                let idea = store.start_idea(project, "Boats", &[]).unwrap();
+                let message = store.ask_in_idea(project, idea, &parts).unwrap();
+                (AskedId::Idea(QuestionId(message.id)), Some(idea))
+            }
+        };
+        if origin == Origin::Worker {
+            let refused = self.hand_over_question(id).unwrap_err();
+            assert!(refused.0.contains("the planner has this"), "{refused}");
+        }
+        // The planner passes a question of a worker on when it ends its turn without an answer.
+        next_turn(self, None);
+        if idea.is_some() {
+            next_turn(self, idea);
+        }
+        id
+    }
+
+    fn about(&self, id: AskedId) -> crate::store::About {
+        let asked = self.state.store.asked_as(self.project, id).unwrap();
+        asked.unwrap().about
+    }
+
+    fn work(&self, id: AskedId) -> Option<AssignmentId> {
+        match self.about(id) {
+            crate::store::About::Work(work) => Some(work.assignment),
+            _ => None,
+        }
+    }
+
+    fn idea(&self, id: AskedId) -> Option<IdeaId> {
+        match self.about(id) {
+            crate::store::About::Idea { id, .. } => Some(id),
+            _ => None,
+        }
+    }
+
+    /// The question as the clients get it, if it is still open.
+    fn open(&self, id: AskedId) -> Option<Question> {
+        let store = &self.state.store;
+        let open = match (self.work(id), self.idea(id)) {
+            (Some(work), _) => store.assignment(work).unwrap().shown.question,
+            (_, Some(idea)) => store.open_idea_questions(self.project, idea).unwrap().pop(),
+            _ => store.open_questions(self.project).unwrap().pop(),
+        };
+        open.filter(|question| question.waits_for == Respondent::User)
+    }
+
+    fn hand_over_question(&mut self, question: AskedId) -> Result<Reply> {
+        let path = self.path.clone();
+        let command = Command::HandOverQuestion { path, question };
+        self.state.execute(1, command)
+    }
+
+    fn settle(
+        &mut self,
+        job: &ArchitectJob,
+        question: AskedId,
+        answers: &[Answer],
+    ) -> Result<Reply> {
+        let call = AgentCall::DecideQuestion(QuestionCall {
+            question,
+            decision: match answers {
+                [] => QuestionDecision::LeaveToUser,
+                _ => QuestionDecision::Answer,
+            },
+            answers: answers.to_vec(),
+            reason: "It is simple".into(),
+        });
+        self.state.agent_call(&job.context.token, call)
+    }
+
+    /// The conversation that shows what came of it.
+    fn said_about(&mut self, id: AskedId) -> String {
+        let messages = match self.idea(id) {
+            Some(idea) => self.state.store.idea(self.project, idea).unwrap().messages,
+            None => self.chat(),
+        };
+        let texts: Vec<_> = messages.into_iter().map(|one| one.text).collect();
+        texts.join("\n")
+    }
+
+    /// The user answers it.
+    fn user_answers(&mut self, id: AskedId) {
+        let (path, answers) = (self.path.clone(), vec![Answer::option(1)]);
+        let command = match (id, self.work(id), self.idea(id)) {
+            (AskedId::Worker(question), Some(assignment), _) => Command::Answer {
+                assignment,
+                question,
+                answers,
+            },
+            (AskedId::Idea(question), _, Some(idea)) => Command::AnswerIdea {
+                path,
+                idea,
+                question,
+                answers,
+            },
+            (AskedId::Planner(question), ..) => Command::AnswerPlanner {
+                path,
+                question,
+                answers,
+            },
+            other => panic!("{other:?}"),
+        };
+        self.state.execute(1, command).unwrap();
+    }
+}
+
+const ORIGINS: [Origin; 3] = [Origin::Worker, Origin::Planner, Origin::Idea];
+
+#[test]
+fn the_architect_answers_a_question_of_each_kind() {
+    for origin in ORIGINS {
+        let mut talks = Talks::new();
+        let id = talks.asked(origin);
+        let idea = talks.idea(id);
+        talks.hand_over_question(id).unwrap();
+        let again = talks.hand_over_question(id).unwrap_err();
+        assert!(again.0.contains("already has"), "{again}");
+        assert!(next_turn(&mut talks, None).is_none(), "nothing wakes it");
+        assert!(idea.is_none() || next_turn(&mut talks, idea).is_none());
+
+        let job = talks.architect().unwrap();
+        assert_eq!(
+            job.talk,
+            idea.map_or(Talk::Planner(talks.project), Talk::Idea)
+        );
+        let name = id.to_string();
+        for part in [&*name, "Which one?", "2. right", "grant no permission"] {
+            assert!(job.prompt.contains(part), "{part}: {}", job.prompt);
+        }
+        let state = talks.open(id).unwrap().handed_over;
+        assert!(matches!(state, Some(HandedOverState::Deciding { .. })));
+        let wrong = talks.settle(&job, id, &[Answer::option(3)]).unwrap_err();
+        assert!(wrong.0.contains("no option 3"), "{wrong}");
+        talks.settle(&job, id, &[Answer::option(2)]).unwrap();
+        assert!(talks.settle(&job, id, &[Answer::option(2)]).is_err());
+        assert_eq!(talks.state.runs[&job.context.owner].stop, None);
+        talks.end(&job, &RunEnd::Incomplete);
+
+        assert_eq!(talks.open(id), None);
+        let (by, _) = talks.state.store.settled_with(id).unwrap().unwrap();
+        let reason = "It is simple".into();
+        assert_eq!(by, SettledBy::Architect { reason });
+        assert_eq!(talks.state.store.unread_settled(talks.project).unwrap(), 0);
+        let said = talks.said_about(id);
+        assert!(said.contains("Its reason: It is simple"), "{said}");
+
+        // Whoever asked goes on, and the agent of the conversation has no second turn.
+        let told = match talks.work(id) {
+            Some(work) => {
+                let work = talks.state.store.assignment(work).unwrap();
+                assert_eq!(work.shown.state, AssignmentState::Queued);
+                assert_eq!(work.shown.answered[0].reason, "It is simple");
+                work.prompt
+            }
+            None => next_turn(&mut talks, idea).unwrap(),
+        };
+        for part in ["architect", "right", "It is simple", "grants no permission"] {
+            assert!(told.contains(part), "{part}: {told}");
+        }
+        assert!(next_turn(&mut talks, None).is_none());
+
+        if let (Some(idea), AskedId::Idea(question)) = (idea, id) {
+            let (project, store) = (talks.project, &mut talks.state.store);
+            let by = Author::User;
+            store
+                .add_decision(project, idea, "Go right", by, Some(question))
+                .unwrap();
+            let known = settled(&store.idea(project, idea).unwrap(), true).unwrap();
+            assert!(known.contains("decided by the architect"), "{known}");
+        }
+    }
+}
+
+#[test]
+fn the_architect_answers_only_the_question_that_was_left_to_it() {
+    let mut talks = Talks::new();
+    let (id, other) = (talks.asked(Origin::Planner), talks.asked(Origin::Idea));
+    let answer = [Answer::option(1)];
+    write(&mut talks, None, "@architect Good?").unwrap();
+    talks.hand_over_question(id).unwrap();
+    let job = talks.architect().unwrap();
+    let refused = talks.settle(&job, id, &answer).unwrap_err();
+    assert!(refused.0.contains("only give advice"), "{refused}");
+    talks.end(&job, &RunEnd::Incomplete);
+
+    let job = talks.architect().unwrap();
+    let refused = talks.settle(&job, other, &answer).unwrap_err();
+    assert!(refused.0.contains("only question planner-"), "{refused}");
+    talks.settle(&job, id, &answer).unwrap();
+    talks.end(&job, &RunEnd::Incomplete);
+
+    let proposal = talks.propose("Rails");
+    talks.hand_over(&proposal).unwrap();
+    let job = talks.architect().unwrap();
+    let refused = talks.settle(&job, other, &answer).unwrap_err();
+    assert!(refused.0.contains("only proposal"), "{refused}");
+    assert!(talks.open(other).is_some());
+
+    let closed = talks.hand_over_question(id).unwrap_err();
+    assert!(closed.0.contains("not open any more"), "{closed}");
+    let approach = AskedId::Approach {
+        assignment: AssignmentId(1),
+        version: 1,
+    };
+    let refused = talks.hand_over_question(approach).unwrap_err();
+    assert!(refused.0.contains("an approach"), "{refused}");
+    talks.state.global.config.roles.architect = None;
+    assert!(talks.hand_over_question(other).is_err());
+}
+
+#[test]
+fn a_question_that_is_answered_or_gone_ends_its_hand_over() {
+    let answers: fn(&mut Talks, AskedId) = |talks, id| talks.user_answers(id);
+    let disappears: fn(&mut Talks, AskedId) = |talks, id| {
+        let path = talks.path.clone();
+        let command = match (id, talks.work(id), talks.idea(id)) {
+            (_, Some(assignment), _) => Command::Cancel { assignment },
+            (_, _, Some(idea)) => Command::CloseIdea { path, idea },
+            (AskedId::Planner(question), ..) => Command::DismissQuestion { path, question },
+            other => panic!("{other:?}"),
+        };
+        talks.state.execute(1, command).unwrap();
+    };
+    for origin in ORIGINS {
+        for ends in [answers, disappears] {
+            let mut talks = Talks::new();
+            let id = talks.asked(origin);
+            talks.hand_over_question(id).unwrap();
+            let job = talks.architect().unwrap();
+            ends(&mut talks, id);
+            let stop = &talks.state.runs[&job.context.owner].stop;
+            assert_eq!(*stop, Some(Stop::Cancel), "{id}");
+            let before = (talks.said_about(id), talks.state.store.settled_with(id));
+            for late in [&[Answer::option(2)][..], &[]] {
+                let late = talks.settle(&job, id, late).unwrap_err();
+                assert!(late.0.contains("not yours any more"), "{late}");
+            }
+            talks.end(&job, &RunEnd::Cancelled);
+            let after = (talks.said_about(id), talks.state.store.settled_with(id));
+            assert_eq!(after.0, before.0);
+            assert_eq!(after.1.unwrap(), before.1.unwrap());
+            assert!(talks.architect().is_none());
+            if let Some(idea) = talks.idea(id).filter(|_| talks.open(id).is_some()) {
+                // The question waits again with the idea, and nobody has it.
+                let project = talks.project;
+                talks.state.reopen_idea(project, idea).unwrap();
+                assert_eq!(talks.open(id).unwrap().handed_over, None);
+            }
+        }
+    }
+}
+
+#[test]
+fn without_an_answer_the_question_waits_for_the_user_again() {
+    for origin in ORIGINS {
+        let mut talks = Talks::new();
+        let id = talks.asked(origin);
+        let idea = talks.idea(id);
+        talks.hand_over_question(id).unwrap();
+        let job = talks.architect().unwrap();
+        talks.settle(&job, id, &[]).unwrap();
+        talks.end(&job, &RunEnd::Incomplete);
+        let advice = "It is simple".into();
+        let expected = Some(HandedOverState::LeftToUser { advice });
+        assert_eq!(talks.open(id).unwrap().handed_over, expected);
+        assert!(talks.said_about(id).contains("Its advice: It is simple"));
+
+        talks.hand_over_question(id).unwrap();
+        let job = talks.architect().unwrap();
+        // An orderly stop of the project keeps it.
+        talks.end(&job, &RunEnd::Interrupted);
+        let job = talks.architect().unwrap();
+        talks.state.runs.clear();
+        recover(&mut talks.state.store, job.context.run, job.talk).unwrap();
+        let state = talks.open(id).unwrap().handed_over;
+        assert!(matches!(state, Some(HandedOverState::Failed { .. })));
+        let said = talks.said_about(id);
+        assert!(said.contains("waits for the user again"), "{said}");
+        assert!(next_turn(&mut talks, None).is_none(), "nothing wakes it");
+        assert!(idea.is_none() || next_turn(&mut talks, idea).is_none());
+        talks.user_answers(id);
+        assert_eq!(talks.open(id), None);
+    }
 }

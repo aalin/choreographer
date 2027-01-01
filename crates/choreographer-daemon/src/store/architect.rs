@@ -159,11 +159,13 @@ impl Store {
     /// Earlier questions to the architect with their answers, the newest first.
     pub fn earlier_advice(&self, talk: Talk, most: usize) -> Result<Vec<(String, String)>> {
         let (table, key, id) = messages(talk);
-        // A question without an answer is followed by another one or by nothing.
+        // A question without an answer is followed by another one or by nothing. What closes a
+        // question of the agent is no advice.
         let sql = format!(
             "SELECT q.text, a.text FROM {table} a JOIN {table} q ON q.id = (
                  SELECT max(id) FROM {table} WHERE {key} = ?1 AND for_architect AND id < a.id)
-             WHERE a.{key} = ?1 AND a.speaker = 'architect' ORDER BY a.id DESC LIMIT ?2"
+             WHERE a.{key} = ?1 AND a.speaker = 'architect' AND a.closes IS NULL
+             ORDER BY a.id DESC LIMIT ?2"
         );
         let mut query = self.db.prepare(&sql)?;
         let rows = query.query_map(params![id, most as i64], |row| {

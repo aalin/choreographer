@@ -335,7 +335,8 @@ impl Store {
         self.add_to_idea(project, id, &message)
     }
 
-    /// Answers all parts of an open question. Only an answer of the user wakes an agent that failed.
+    /// Answers all parts of an open question. Only an answer of the user, or one that
+    /// the user left to the architect, wakes an agent that failed.
     pub fn answer_idea(
         &mut self,
         project: ProjectId,
@@ -388,6 +389,20 @@ impl Store {
             closes: Some(question),
             is_known: true,
             ..New::by(Speaker::Event, &text)
+        };
+        self.add_to_idea(project, id, &message)
+    }
+
+    /// Adds a message about an event for the user. The agent is not woken for it.
+    pub fn note_in_idea(
+        &mut self,
+        project: ProjectId,
+        id: IdeaId,
+        text: &str,
+    ) -> Result<ChatMessage> {
+        let message = New {
+            is_known: true,
+            ..New::by(Speaker::Event, text)
         };
         self.add_to_idea(project, id, &message)
     }
@@ -613,7 +628,8 @@ pub(super) fn add(db: &Connection, id: IdeaId, message: &New<'_>) -> Result<Chat
         message.for_architect,
         message.with_architect
     ];
-    if message.speaker == Speaker::User && !message.for_architect {
+    let is_for_user = message.speaker == Speaker::Architect && message.closes.is_some();
+    if (message.speaker == Speaker::User && !message.for_architect) || is_for_user {
         let sql = "UPDATE ideas SET problem = NULL, crashes = 0 WHERE id = ?1";
         db.execute(sql, [id.0])?;
     }

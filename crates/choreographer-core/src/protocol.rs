@@ -37,7 +37,7 @@ use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
 
 /// Increase this whenever a message changes in a way that older programs cannot read.
-pub const PROTOCOL: u32 = 59;
+pub const PROTOCOL: u32 = 60;
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Hello {
@@ -314,6 +314,14 @@ pub enum Command {
         proposal: ProposalId,
         revision: i64,
     },
+    /// The same for a question that waits for the user: of a worker, the planner or an idea. It is
+    /// not for approaches. [`Question::handed_over`] says what comes of it.
+    ///
+    /// [`Question::handed_over`]: crate::assignment::Question::handed_over
+    HandOverQuestion {
+        path: PathBuf,
+        question: AskedId,
+    },
     /// Let a task of the plan start before the task `before`, or after all others. This applies
     /// to the newest plan, whatever changed since the user saw it.
     MoveTask {
@@ -458,6 +466,8 @@ pub enum AgentCall {
     },
     /// The architect decides about a proposal that the user left to it.
     DecideProposal(ProposalCall),
+    /// The same for a question.
+    DecideQuestion(QuestionCall),
     Review(Verdict),
 }
 
@@ -813,6 +823,26 @@ pub enum ProposalDecision {
     LeaveToUser,
 }
 
+/// What the architect decided about a question, and why.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct QuestionCall {
+    pub question: AskedId,
+    pub decision: QuestionDecision,
+    /// One for each part if it answers, and otherwise none.
+    #[serde(default)]
+    pub answers: Vec<Answer>,
+    /// The user and the one who asked read it.
+    pub reason: String,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum QuestionDecision {
+    Answer,
+    /// The reason is then advice.
+    LeaveToUser,
+}
+
 /// What a reviewing agent decided. This ends its turn.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Verdict {
@@ -1147,7 +1177,8 @@ pub enum Speaker {
     Event,
     /// An agent that the user connected.
     Mcp,
-    /// Gives advice on the plan. Its messages decide nothing.
+    /// Gives advice on the plan. Its messages decide nothing, except answers to questions that the
+    /// user left to it, which have `closes`.
     Architect,
 }
 
@@ -1185,8 +1216,8 @@ pub struct ChatMessage {
     /// What the planner asks with this message. The question has the ID of the message.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub asks: Vec<Part>,
-    /// The question that this message has closed: with an answer if it is from the user or a
-    /// connected agent, or else because it was dismissed or withdrawn.
+    /// The question that this message has closed: with an answer if it is from the user, a
+    /// connected agent or the architect, or else because it was dismissed or withdrawn.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub closes: Option<QuestionId>,
     /// Who answered that question. Nothing if it was closed without an answer, or if that is not

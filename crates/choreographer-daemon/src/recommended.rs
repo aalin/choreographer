@@ -3,11 +3,9 @@
 
 use crate::reading::state_of;
 use crate::server::State;
-use crate::store::{About, AskedFilter};
 use crate::{Error, Result, text};
-use choreographer_core::asked::{AskedId, AskedState, Origin, StateFilter};
+use choreographer_core::asked::{AskedId, AskedState, Origin};
 use choreographer_core::project::ProjectId;
-use choreographer_core::protocol::Event;
 use choreographer_core::recommended::Advice;
 
 impl State {
@@ -20,13 +18,7 @@ impl State {
         mut advice: Advice,
     ) -> Result<String> {
         let refused = |why: String| Error(format!("nothing was recommended: {why}"));
-        let wanted = AskedFilter {
-            origin: Some(id.origin()),
-            state: StateFilter::All,
-            ..AskedFilter::default()
-        };
-        let mut all = self.store.asked_in(project, wanted)?.into_iter();
-        let asked = all.find(|asked| asked.id == id).ok_or_else(|| {
+        let asked = self.store.asked_as(project, id)?.ok_or_else(|| {
             refused(format!(
                 "this project has no {id}. read_questions shows what is open"
             ))
@@ -51,18 +43,7 @@ impl State {
             ))
         })?;
         self.store.recommend(id, agent, &advice)?;
-        match &asked.about {
-            About::Work(work) => self.assignment_updated(work.assignment)?,
-            About::Idea { id: idea, .. } => {
-                let questions = self.store.open_idea_questions(project, *idea)?;
-                let idea = *idea;
-                self.publish(project, Event::IdeaQuestionsChanged { idea, questions });
-            }
-            About::Nothing => {
-                let questions = self.store.open_questions(project)?;
-                self.publish(project, Event::QuestionsChanged { questions });
-            }
-        }
+        self.question_updated(project, &asked.about)?;
         Ok(format!(
             "The user sees your recommendation for {id} with your name. It settles nothing: {id} \
              is still {}. If you recommend something else for it, that replaces this one.",

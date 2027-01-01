@@ -2,7 +2,7 @@
 
 use crate::approach::{Approach, ApproachState};
 use crate::finding::Suggestion;
-use crate::graph::{Author, TaskId, listed};
+use crate::graph::{Author, HandedOverState, TaskId, listed};
 use crate::progress::{WorkProgress, check};
 use crate::question::{Part, Pointer, QuestionId};
 use crate::recommended::{Recommendation, WorkAdvice};
@@ -503,6 +503,10 @@ pub struct Question {
     /// What connected agents recommend, which is for the user.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub from_connected: Vec<Recommendation>,
+    /// What came of it last if the user left it to the architect. Nothing if the architect never
+    /// had it. It is the same for questions of workers, of the planner and of ideas.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub handed_over: Option<HandedOverState>,
 }
 
 impl Question {
@@ -516,6 +520,7 @@ impl Question {
             recommendation: None,
             recommended: Vec::new(),
             from_connected: Vec::new(),
+            handed_over: None,
         }
     }
 }

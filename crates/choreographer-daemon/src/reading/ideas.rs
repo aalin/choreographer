@@ -252,7 +252,7 @@ impl State {
                 by,
                 question,
             } = decision;
-            let by = match (self.store.connected_decider(decision)?, by) {
+            let by = match (self.store.other_decider(decision)?, by) {
                 (Some(by), _) => by.to_string(),
                 (None, Author::User) => "the user".into(),
                 (None, Author::Planner | Author::Mcp) => {

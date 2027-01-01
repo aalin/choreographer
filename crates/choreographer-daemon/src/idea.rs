@@ -237,6 +237,7 @@ impl State {
         self.store.idea_summary(project, id)?;
         self.stop_idea(id);
         self.store.close_idea(project, id)?;
+        self.stop_taken_back()?;
         self.idea_changed(project, id)?;
         Ok(Reply::Done)
     }
@@ -252,6 +253,7 @@ impl State {
         self.store.check_idea_plan(project, id, draft)?;
         self.stop_idea(id);
         let planned = self.store.plan_idea(project, id, draft)?;
+        self.stop_taken_back()?;
         if !planned.closed.is_empty() {
             for message in planned.closed {
                 self.publish(project, Event::IdeaMessage { idea: id, message });
@@ -311,6 +313,7 @@ impl State {
         id: IdeaId,
         message: ChatMessage,
     ) -> Result<Reply> {
+        self.stop_taken_back()?;
         self.publish(project, Event::IdeaMessage { idea: id, message });
         let questions = self.store.open_idea_questions(project, id)?;
         let event = Event::IdeaQuestionsChanged {
@@ -353,7 +356,7 @@ impl State {
             IdeaCall::RecordDecision { text, by, question } => {
                 let store = &mut self.store;
                 let decision = store.add_decision(project, id, &text, by.into(), question)?;
-                let connected = match question {
+                let other = match question {
                     Some(question) => store.who_answered_idea(question)?,
                     None => None,
                 };
@@ -362,7 +365,9 @@ impl State {
                     "This is decision {}. The user sees it in the list of decisions.",
                     decision.0
                 );
-                if let Some(by @ SettledBy::Connected { .. }) = connected {
+                if let Some(by @ (SettledBy::Connected { .. } | SettledBy::Architect { .. })) =
+                    other
+                {
                     told += &format!(
                         " It counts as decided by {by}, who answered the question. If the user \
                          decides about it later, remove it, and record it again without the \
@@ -598,7 +603,9 @@ pub(crate) fn settled(idea: &Idea, is_for_agent: bool) -> Option<String> {
                 answer.and_then(|answer| answer.settled_by.as_ref()),
                 decision.by,
             ) {
-                (Some(by @ SettledBy::Connected { .. }), _) => by.to_string(),
+                (Some(by @ (SettledBy::Connected { .. } | SettledBy::Architect { .. })), _) => {
+                    by.to_string()
+                }
                 (_, Author::User) => "the user".into(),
                 (_, Author::Planner | Author::Mcp) => agent.into(),
             };

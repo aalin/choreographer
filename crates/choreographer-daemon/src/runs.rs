@@ -24,6 +24,7 @@ use choreographer_core::assignment::{
 };
 use choreographer_core::project::{ProjectId, ReadyForMain};
 use choreographer_core::protocol::{Reply, WorkerCall};
+use choreographer_core::settled::SettledBy;
 use std::collections::{BTreeSet, VecDeque};
 use std::fs;
 use std::io::ErrorKind;
@@ -1369,9 +1370,11 @@ fn prompt(
         let from = one.by.as_ref();
         let from = from.map_or_else(String::new, |by| format!(" from {by}"));
         let (question, answer) = (&one.question, &one.answer);
-        parts.push(format!(
-            "Earlier question: {question}\nAnswer{from}: {answer}"
-        ));
+        let mut text = format!("Earlier question: {question}\nAnswer{from}: {answer}");
+        if let Some(explanation) = one.by.as_ref().and_then(SettledBy::explanation) {
+            text += &format!("\n{explanation}");
+        }
+        parts.push(text);
     }
     parts.extend(approach::known(&assignment.shown));
     let progress = &assignment.shown.progress;

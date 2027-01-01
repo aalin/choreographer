@@ -7,6 +7,7 @@ use choreographer_core::assignment::Question;
 use choreographer_core::question::QuestionId;
 use choreographer_core::recommended::{Advice, Decision, Recommendation};
 use rusqlite::{Row, params};
+use std::slice;
 
 const APPROVE: &str = "approve";
 const REQUEST_CHANGES: &str = "request_changes";
@@ -54,22 +55,24 @@ impl Store {
         Ok(rows.collect::<rusqlite::Result<_>>()?)
     }
 
-    /// Adds them to questions of one origin.
+    /// Adds them to questions of one origin, with what came of it if the architect had them.
     pub(super) fn read_recommended(
         &self,
         questions: &mut [Question],
         origin: fn(QuestionId) -> AskedId,
     ) -> Result<()> {
         for question in questions {
-            question.from_connected = self.recommendations(origin(question.id))?;
+            let asked = origin(question.id);
+            question.from_connected = self.recommendations(asked)?;
+            question.handed_over = self.question_with_architect(asked)?;
         }
         Ok(())
     }
 
-    /// Adds them to what this work waits for.
+    /// The same for what this work waits for.
     pub(super) fn read_recommended_for(&self, work: &mut StoredAssignment) -> Result<()> {
         if let Some(question) = &mut work.shown.question {
-            question.from_connected = self.recommendations(AskedId::Worker(question.id))?;
+            self.read_recommended(slice::from_mut(question), AskedId::Worker)?;
         }
         if let Some(approach) = &mut work.shown.approach {
             approach.from_connected = self.recommendations(AskedId::Approach {

@@ -1,13 +1,15 @@
-//! The words for who decided, where that was a connected agent.
+//! The words for who decided, where that was a connected agent or the architect.
 
 use choreographer_core::settled::SettledBy;
 
-/// Such as "Codex, a connected agent". The name is not verified, so it never stands alone. Nothing
-/// if somebody else decided, or if that is not known.
+/// Such as "Codex, a connected agent". The name is not verified, so it never stands alone. Also the
+/// architect, if the user left it to the architect. Nothing if somebody else decided, or if that is
+/// not known.
 pub fn connected(by: Option<&SettledBy>) -> Option<String> {
     match by {
         Some(SettledBy::Connected { name }) if name.is_empty() => Some("a connected agent".into()),
         Some(SettledBy::Connected { name }) => Some(format!("{name}, a connected agent")),
+        Some(SettledBy::Architect { .. }) => Some("the architect".into()),
         Some(SettledBy::User | SettledBy::Planner) | None => None,
     }
 }
@@ -16,10 +18,11 @@ pub fn connected(by: Option<&SettledBy>) -> Option<String> {
 pub fn connected_first(by: Option<&SettledBy>) -> Option<String> {
     let who = connected(by)?;
     // A name stays as it is.
-    match who.strip_prefix("a ") {
-        Some(rest) if rest == "connected agent" => Some(format!("A {rest}")),
-        _ => Some(who),
-    }
+    Some(match &*who {
+        "a connected agent" => "A connected agent".into(),
+        "the architect" => "The architect".into(),
+        _ => who,
+    })
 }
 
 /// Such as "Approved by Codex, a connected agent", for finished work.

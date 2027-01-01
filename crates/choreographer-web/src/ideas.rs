@@ -265,7 +265,8 @@ impl Reading {
 
     fn show_decisions(&mut self) {
         let decisions = self.decisions.iter().map(|decision| {
-            // What follows from the answer of a connected agent was not decided by the user.
+            // What follows from the answer of a connected agent or the architect was not decided by
+            // the user.
             let answer = decision.question.and_then(|id| self.answered.get(&id));
             IdeaDecision {
                 text: markdown::parse(&decision.text),
@@ -284,9 +285,10 @@ impl Reading {
         self.now.draft = Arc::new(drafted::shown(self.id, self.open_draft(), plan));
     }
 
-    /// Returns whether a connected agent has answered a question with it.
+    /// Returns whether a connected agent or the architect has answered a question with it.
     fn remember_answer(&mut self, message: &ChatMessage) -> bool {
-        let Some(question) = message.closes.filter(|_| message.speaker == Speaker::Mcp) else {
+        let is_for_user = matches!(message.speaker, Speaker::Mcp | Speaker::Architect);
+        let Some(question) = message.closes.filter(|_| is_for_user) else {
             return false;
         };
         let who = settled::connected(message.settled_by.as_ref());

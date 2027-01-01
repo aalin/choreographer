@@ -229,12 +229,13 @@ fn question_lines(app: &App, idea: &Idea, question: &Question, width: usize) -> 
 }
 
 fn decision_lines(app: &App, idea: &Idea, decision: &Decision, width: usize) -> Vec<Line<'static>> {
-    // What follows from the answer of a connected agent was not decided by the user.
+    // What follows from the answer of a connected agent or the architect was not decided by the user.
     let mut messages = idea.talk.messages.iter();
     let answer = decision
         .question
         .and_then(|asked| messages.find(|message| message.closes == Some(asked)));
-    let answer = answer.filter(|answer| answer.speaker == Speaker::Mcp);
+    let answer =
+        answer.filter(|answer| matches!(answer.speaker, Speaker::Mcp | Speaker::Architect));
     let who = match (answer, decision.by) {
         (Some(answer), _) => {
             let who = who::connected(answer.settled_by.as_ref());

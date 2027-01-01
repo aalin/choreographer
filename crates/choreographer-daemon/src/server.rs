@@ -758,6 +758,11 @@ impl State {
                 self.hand_to_architect(proposal, revision)?;
                 Ok(Reply::Done)
             }
+            Command::HandOverQuestion { path, question } => {
+                let project = self.locate(&path)?.id;
+                self.hand_question_to_architect(project, question)?;
+                Ok(Reply::Done)
+            }
             Command::MoveTask { path, task, before } => {
                 let project = self.locate(&path)?.id;
                 // The planner reads about it in its next turn, but is not woken: every turn
@@ -1324,6 +1329,7 @@ impl State {
 
     /// Tells the clients about an assignment without an entry in the history.
     pub(crate) fn assignment_updated(&mut self, id: AssignmentId) -> Result<()> {
+        self.stop_taken_back()?;
         let assignment = self.store.assignment(id)?;
         self.forget_reviewed(&assignment)?;
         self.publish(
@@ -1964,6 +1970,10 @@ impl State {
             }
             (Owner::Architect(_), AgentCall::DecideProposal(call)) => {
                 let text = self.decide_proposal(owner, &call)?;
+                Ok(Reply::Text { text })
+            }
+            (Owner::Architect(_), AgentCall::DecideQuestion(call)) => {
+                let text = self.decide_question(owner, &call)?;
                 Ok(Reply::Text { text })
             }
             (Owner::Idea(id), AgentCall::Idea(call)) => {

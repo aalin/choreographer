@@ -403,8 +403,8 @@ fn entry_lines(app: &App, entry: &Settled, width: usize) -> Vec<Line<'static>> {
     lines
 }
 
-/// What connected agents decided about this work, for its output: the questions of its worker that
-/// they answered, and then their reviews.
+/// What connected agents and the architect decided about this work, for its output: the questions of
+/// its worker that they answered, and then the reviews.
 pub fn decided_lines(app: &App, work: &Assignment, width: usize) -> Vec<Line<'static>> {
     let mut lines = Vec::new();
     let mut add = |who: Option<String>, at: i64, texts: &[(&'static str, &str)]| {

@@ -246,6 +246,9 @@ fn decision(command: &Command) -> Option<Decision<'_>> {
             let what = "leave decisions to the architect";
             (what, None, Proposal(*proposal))
         }
+        Command::HandOverQuestion { path, .. } => {
+            ("leave decisions to the architect", None, Project(path))
+        }
         Command::AddTask { path, .. } => {
             let what = "add tasks without a proposal";
             (what, Some("change_plan"), Project(path))
