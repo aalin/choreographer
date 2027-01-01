@@ -21,4 +21,5 @@ recommend_work_decisions = true
 message = "full"
 
 [review]
-human_paths = ["bin/"]
+human_paths = ["bin/", "choreographer.toml"]
+
