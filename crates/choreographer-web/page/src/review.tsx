@@ -31,6 +31,7 @@ import {
 } from "./placed";
 import { useReading, useSince, type Version } from "./reading";
 import * as styles from "./review.module.css";
+import { AdviceNote, Reviewed } from "./reviewed";
 import type { Route } from "./route";
 import { ALL, Choice, NEW, NewPart } from "./since";
 import { Sheet } from "./sheet";
@@ -96,6 +97,11 @@ export function ReviewSheet(props: Props) {
   const isNewer = !isOver && version !== undefined && newest !== version;
   const about = version?.about ?? last.current;
   const changes = version?.changes;
+  // They arrive later than the version. Without its changes, all is about the newest one.
+  const advice = (last.current?.advice ?? [])
+    .filter(({ commit }) => !changes || commit === changes.commit)
+    .map(({ advice }) => advice);
+  const [seesAdvice, setSeesAdvice] = useState(true);
   const top = useRef<HTMLHeadingElement>(null);
   const { comment = "", reason = "", placed = NONE } = draft ?? {};
   const marked = writing && keyOf(writing);
@@ -244,6 +250,11 @@ export function ReviewSheet(props: Props) {
     setShown(newest);
     setStep("look");
     top.current?.scrollIntoView();
+  };
+  const showTop = () => {
+    top.current?.scrollIntoView();
+    // What was tapped goes away.
+    top.current?.parentElement?.focus({ preventScroll: true });
   };
 
   const failed = changes?.checks.filter((check) => !check.passed).length ?? 0;
@@ -420,6 +431,9 @@ export function ReviewSheet(props: Props) {
   const actions = (
     <>
       <p key="problem" class={`can-select ${COLORS.bad}`} role="alert">{problem}</p>
+      {advice.length > 0 && !seesAdvice && !isOver && !isWriting && (
+        <AdviceNote key="advice" count={advice.length} onShow={showTop} />
+      )}
       <p key="why" class={COLORS[kind]} role="status">{why}</p>
       {isOver ? unsent : buttons()}
     </>
@@ -427,6 +441,13 @@ export function ReviewSheet(props: Props) {
   return (
     <Sheet frame={props.frame} icon="review" name="Review" actions={actions}>
       <h1 ref={top} class={headings.title}><WorkTitle title={about.from} tasks={about.tasks} /></h1>
+      <Reviewed
+        advice={advice}
+        sentBack={about.sent_back}
+        commit={changes?.commit}
+        isOver={isOver}
+        onSeen={setSeesAdvice}
+      />
       <Summary about={about} />
       {changes && <Checks checks={changes.checks} />}
       {changes && <Images above={route} files={changes.images} />}

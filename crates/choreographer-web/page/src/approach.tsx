@@ -1,5 +1,5 @@
 import { useRef, useState } from "preact/hooks";
-import { AboutApproach } from "./advice";
+import { AboutWhole } from "./advice";
 import * as styles from "./approach.module.css";
 import { CommentBox, UnsentComment } from "./comment";
 import { type SheetProps, useDecision } from "./decision";
@@ -181,7 +181,7 @@ export function ApproachSheet(props: Props) {
       <p class={`${styles.version} ${COLORS.quiet}`}>
         Version {version}{isOver ? "" : ". Nothing has changed yet."}
       </p>
-      <AboutApproach all={approach.advice} isOver={isOver} />
+      <AboutWhole all={approach.advice} isOver={isOver} />
       <Markdown blocks={approach.text} />
       {approach.parts.length > 0 && (
         <div class={styles.questions}>

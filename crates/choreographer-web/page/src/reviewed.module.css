@@ -1,0 +1,14 @@
+/* The margins of what is in it belong to it, so that its height says how far it moves the rest. */
+.reviewed {
+  display: flow-root;
+}
+
+/* A line above the buttons. It is as quiet as the texts there, but easy to tap. */
+.note {
+  width: 100%;
+  min-height: 44px;
+  margin: -0.5rem 0;
+  color: var(--agent-text);
+  font-size: 0.9375rem;
+  text-align: left;
+}

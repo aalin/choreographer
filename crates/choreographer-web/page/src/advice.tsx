@@ -23,8 +23,8 @@ export function Advices({ all = [] }: Props) {
   });
 }
 
-/** The same for an approach as a whole. */
-export function AboutApproach({ all, isOver }: Props & { isOver: boolean }) {
+/** The same for an approach or finished work as a whole. */
+export function AboutWhole({ all, isOver }: Props & { isOver: boolean }) {
   if (!all?.length) return null;
   return (
     <div class={styles.all}>

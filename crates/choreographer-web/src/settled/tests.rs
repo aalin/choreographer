@@ -44,3 +44,42 @@ fn a_connected_agent_is_only_named_where_it_decided() {
     assert_eq!(answers[0].words, "Answered by a connected agent");
     assert_eq!(answers[0].answer, markdown::parse("Fast"));
 }
+
+#[test]
+fn a_review_has_what_is_recommended_about_its_version_and_why_it_was_sent_back() {
+    let advice = |commit: &str, is_current: bool| {
+        json!({
+            "commit": commit, "is_current": is_current, "agent": "Codex", "at": 1,
+            "decision": "request_changes", "changes": "Add a test", "reason": "It broke before",
+        })
+    };
+    let decision = |is_approved: bool, changes: &str| {
+        json!({
+            "by": { "who": "connected", "name": "Codex" }, "at": 5, "commit": "a",
+            "is_approved": is_approved, "changes": changes, "reason": "Why",
+        })
+    };
+    let long = "long ".repeat(100);
+    let work = work(&json!({
+        "work_advice": [advice("a", false), advice("b", true)],
+        "work_decisions": [
+            decision(false, "1"), decision(false, "2"), decision(false, &long),
+            decision(true, ""), decision(false, "4"),
+        ],
+    }));
+    let [current] = &about_work(&work)[..] else {
+        panic!("only one is current");
+    };
+    assert_eq!(current.commit, "b");
+    let who = "Codex, a connected agent, recommends to request changes";
+    assert_eq!(current.advice.who, who);
+    assert_eq!(current.advice.what, markdown::parse("Add a test"));
+
+    let before = sent_back(&work);
+    let words = "Codex, a connected agent, sent this work back before";
+    assert!(before.iter().all(|one| one.words == words));
+    let changes: Vec<_> = before.iter().map(|one| one.changes.clone()).collect();
+    assert_eq!(changes, ["4", &long, "2"].map(markdown::parse));
+    let is_long: Vec<_> = before.iter().map(|one| one.is_long).collect();
+    assert_eq!(is_long, [false, true, false]);
+}

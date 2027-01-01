@@ -127,7 +127,7 @@ export function TaskSheet({ frame, project, place, view, isCurrent, task, sectio
             blocks={details.summary}
             note={details.result}
           />
-          <DecidedByAgents approach={details.approach} answered={details.answered} />
+          <DecidedByAgents details={details} />
           {isCut && (
             <section class={headings.part}>
               <h2 class={headings.section}>Title</h2>

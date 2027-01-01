@@ -5,7 +5,8 @@
 use crate::daemon;
 use crate::markdown;
 use crate::messages::{
-    Advice, AnsweredBy, Block, DecidedApproach, Decision, SettledApproach, ToPage,
+    Advice, AnsweredBy, Block, DecidedApproach, Decision, ReviewedBy, SentBack, SettledApproach,
+    ToPage, WorkAdvice,
 };
 use choreographer_client::{Client, Paths};
 use choreographer_core::approach::{Approach, ApproachState};
@@ -15,6 +16,12 @@ use choreographer_core::recommended::{self, Recommendation};
 use choreographer_core::settled::{Settled, SettledBy, SettledId, SettledPage, Subject};
 use choreographer_core::topic;
 use std::path::PathBuf;
+
+/// How many of the earlier decisions a review shows.
+const EARLIER: usize = 3;
+/// What is longer is closed at first. This is about five lines on a phone.
+const SHORT: usize = 200;
+const SHORT_LINES: usize = 5;
 
 /// What a live connection says about the decisions of a project. The list itself is only read on
 /// request.
@@ -97,8 +104,8 @@ pub fn advice(advice: &topic::Advice) -> Advice {
     }
 }
 
-/// What an agent recommends for a whole approach.
-pub fn about_approach(one: &Recommendation) -> Advice {
+/// What an agent recommends for a whole approach or finished work.
+pub fn about_whole(one: &Recommendation) -> Advice {
     let who = subject(&one.agent);
     let (what, changes) = match one.advice.decision {
         Some(recommended::Decision::RequestChanges) => {
@@ -111,6 +118,49 @@ pub fn about_approach(one: &Recommendation) -> Advice {
         what: parse(changes),
         reason: markdown::parse(&one.advice.reason),
     }
+}
+
+/// What agents recommend about the newest version of finished work. Nothing about older ones.
+pub fn about_work(work: &Assignment) -> Vec<WorkAdvice> {
+    let current = work.work_advice.iter().filter(|one| one.is_current);
+    let advice = current.map(|one| WorkAdvice {
+        commit: one.commit.clone(),
+        advice: about_whole(&one.recommendation),
+    });
+    advice.collect()
+}
+
+/// What agents asked for when they last sent this work back.
+pub fn sent_back(work: &Assignment) -> Vec<SentBack> {
+    let decisions = work.work_decisions.iter().rev();
+    let all = decisions.filter_map(|one| match &one.by {
+        SettledBy::Connected { name } if !one.is_approved => Some(SentBack {
+            words: format!("{} sent this work back before", subject(name)),
+            changes: markdown::parse(&one.changes),
+            is_long: one.changes.chars().count() > SHORT
+                || one.changes.lines().count() > SHORT_LINES,
+        }),
+        _ => None,
+    });
+    all.take(EARLIER).collect()
+}
+
+/// What agents decided about this finished work.
+pub fn reviewed(work: &Assignment) -> Vec<ReviewedBy> {
+    let all = work.work_decisions.iter().filter_map(|one| {
+        let what = if one.is_approved {
+            "Approved"
+        } else {
+            "Sent back"
+        };
+        Some(ReviewedBy {
+            words: format!("{what} by {}", connected(Some(&one.by))?),
+            at: one.at,
+            changes: markdown::parse(&one.changes),
+            reason: markdown::parse(&one.reason),
+        })
+    });
+    all.collect()
 }
 
 /// What a connected agent decided about an approach, such as "Codex, a connected agent, approved
@@ -203,7 +253,7 @@ fn entry(one: &Settled) -> Decision {
         Subject::IdeaQuestion { idea, .. } => Some(*idea),
         _ => None,
     };
-    let (decided, comment) = match &one.subject {
+    let (decided, comment, changes) = match &one.subject {
         Subject::Approach {
             version,
             is_approved,
@@ -214,7 +264,7 @@ fn entry(one: &Settled) -> Decision {
                 true => "Approved the approach",
                 false => "Asked for changes of the approach",
             };
-            (Some(format!("{what}, version {version}")), &**comment)
+            (Some(format!("{what}, version {version}")), &**comment, "")
         }
         Subject::FinishedWork {
             is_approved,
@@ -225,9 +275,9 @@ fn entry(one: &Settled) -> Decision {
                 true => "Approved the finished work",
                 false => "Asked for changes of the finished work",
             };
-            (Some(what.into()), &**changes)
+            (Some(what.into()), "", &**changes)
         }
-        _ => (None, ""),
+        _ => (None, "", ""),
     };
     Decision {
         id: one.id.0,
@@ -238,6 +288,7 @@ fn entry(one: &Settled) -> Decision {
         about,
         decided,
         comment: markdown::parse(comment),
+        changes: markdown::parse(changes),
         question: markdown::parse(&one.question()),
         answer: markdown::parse(&one.answer()),
         has_several: one.parts.len() > 1,

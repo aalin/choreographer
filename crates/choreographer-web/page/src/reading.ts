@@ -33,6 +33,14 @@ export function useReading(
 ): [Reading, () => void] {
   const [reading, setReading] = useState<Reading>({ state: "reading", problem: "" });
   const [attempt, setAttempt] = useState(0);
+  // Recommendations change nothing in the work, so the user can go on. But one about another
+  // version says that there is one.
+  const { advice, ...rest } = open ?? {};
+  const known = reading.newest?.changes.commit;
+  const isBehind = !!known && !!advice?.some(({ commit }) => commit !== known);
+  useEffect(() => {
+    if (isBehind) setAttempt((last) => last + 1);
+  }, [isBehind]);
   useEffect(() => {
     setReading((last) => ({ ...last, state: "reading", problem: "" }));
     if (!open) return;
@@ -50,7 +58,7 @@ export function useReading(
       .then((now) => !signal.aborted && setReading((last) => ({ ...last, ...now })));
     return () => leaving.abort();
     // The server sends all reviews again when one of them changes.
-  }, [JSON.stringify(open), attempt]);
+  }, [!!open, JSON.stringify(rest), attempt]);
   return [reading, () => setAttempt((last) => last + 1)];
 }
 

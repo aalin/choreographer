@@ -1079,6 +1079,30 @@ pub struct OpenReview {
     pub results: Vec<TaskOutcome>,
     /// What the worker has read during the work, the oldest first.
     pub told: Vec<Told>,
+    /// What connected agents recommend about its newest version, the oldest first.
+    pub advice: Vec<WorkAdvice>,
+    /// The last times that connected agents sent it back, the newest first.
+    pub sent_back: Vec<SentBack>,
+}
+
+/// What a connected agent recommends about finished work.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+pub struct WorkAdvice {
+    /// The version that it is about. The page can still show an older one.
+    pub commit: String,
+    pub advice: Advice,
+}
+
+/// A connected agent requested changes of an earlier version of finished work.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+pub struct SentBack {
+    /// Such as "Codex, a connected agent, sent this work back before".
+    pub words: String,
+    pub changes: Vec<Block>,
+    /// Too long to be shown at once.
+    pub is_long: bool,
 }
 
 /// Work that has failed. The user lets it try again or cancels it.
@@ -1361,6 +1385,19 @@ pub struct AnsweredBy {
     pub reason: Vec<Block>,
 }
 
+/// Finished work that a connected agent approved or sent back.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+pub struct ReviewedBy {
+    /// Such as "Approved by Codex, a connected agent".
+    pub words: String,
+    /// Milliseconds since the Unix epoch.
+    pub at: i64,
+    /// Empty if it was approved.
+    pub changes: Vec<Block>,
+    pub reason: Vec<Block>,
+}
+
 /// What a connected agent decided. Texts that it does not have are empty.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(test, derive(ts_rs::TS))]
@@ -1377,10 +1414,12 @@ pub struct Decision {
     pub idea: Option<IdeaId>,
     /// The title of the work, or what else it is about.
     pub about: String,
-    /// Only for an approach, such as "Approved the approach, version 2".
+    /// Only for an approach, such as "Approved the approach, version 2", and for finished work.
     pub decided: Option<String>,
     /// What has to be different in the approach.
     pub comment: Vec<Block>,
+    /// What has to be different in the finished work.
+    pub changes: Vec<Block>,
     pub question: Vec<Block>,
     pub answer: Vec<Block>,
     /// There is more than one question.
@@ -1715,6 +1754,8 @@ pub struct TaskDetails {
     pub approach: Option<SettledApproach>,
     /// The questions of the worker that connected agents answered, the oldest first.
     pub answered: Vec<AnsweredBy>,
+    /// What connected agents decided about the finished work, the oldest first.
+    pub reviewed: Vec<ReviewedBy>,
     pub description: Vec<Block>,
     /// Empty until the planner has written it.
     pub specification: Vec<Block>,

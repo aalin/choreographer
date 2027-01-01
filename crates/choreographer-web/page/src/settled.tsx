@@ -17,10 +17,12 @@ import { goTo, type Route } from "./route";
 import * as styles from "./settled.module.css";
 import { type Frame, Sheet } from "./sheet";
 import { COLORS, problemIn } from "./status";
-import type { Block, Decision, FromPage, ProjectId, Section, TaskDetails, TaskId } from "./types";
+import type { Block, Decision, FromPage, ProjectId, Section, SentBack, TaskDetails, TaskId } from "./types";
 import { dayName, timeOf } from "./when";
 
 const NO_ANSWER = "The server did not answer.";
+const NOTHING = "Connected agents have decided nothing yet. If you allow them to answer questions, to approve " +
+  "approaches or to review finished work, you see here what they decided and why.";
 
 /** In all views of the plan, while there is something new. */
 export function NewDecisions({ place, unread }: { place: Route; unread: number }) {
@@ -159,7 +161,7 @@ export function DecisionsSheet({ frame, project, place, isStopped, isCurrent, de
     <Sheet frame={frame} icon="decisions" name="Decisions" actions={actions} content={content} isPlaceKept>
       <h1 class={headings.title}>Decisions of connected agents</h1>
       {!list && canRead && !problem && <p class={COLORS.quiet}>Reading the decisions...</p>}
-      {list && !first && <p class={COLORS.quiet}>Connected agents have decided nothing yet.</p>}
+      {list && !first && <p class={COLORS.quiet}>{NOTHING}</p>}
       <ul class={styles.list}>
         {entries.map((one) => (
           <Entry
@@ -191,7 +193,7 @@ type EntryProps = {
 };
 
 function Entry({ project, decision, place, inPlan, canMark, onRead }: EntryProps) {
-  const { who, at, tasks, idea, about, decided, comment, question, answer, has_several, reason, is_read } = decision;
+  const { who, at, tasks, idea, about, decided, comment, changes, question, answer, has_several, reason, is_read } = decision;
   const [task] = tasks;
   const isSingle = tasks.length === 1 && task !== undefined && inPlan.has(task);
   const s = has_several ? "s" : "";
@@ -215,7 +217,13 @@ function Entry({ project, decision, place, inPlan, canMark, onRead }: EntryProps
         )}
       {decided && <p class={`can-select ${styles.decided}`}>{decided}</p>}
       <Texts
-        texts={[["Comment", comment], [`Question${s}`, question], [`Answer${s}`, answer], ["Reason", reason]]}
+        texts={[
+          ["Comment", comment],
+          ["Changes", changes],
+          [`Question${s}`, question],
+          [`Answer${s}`, answer],
+          ["Reason", reason],
+        ]}
       />
       {!is_read && (
         <button class={styles.read} type="button" disabled={!canMark} onClick={onRead}>Mark as read</button>
@@ -283,8 +291,8 @@ function Older({ project, canRead, before, onRead }: OlderProps) {
 }
 
 /** What connected agents decided about the work on a task. */
-export function DecidedByAgents({ approach, answered }: Pick<TaskDetails, "approach" | "answered">) {
-  if (!approach && answered.length === 0) return null;
+export function DecidedByAgents({ details: { approach, answered, reviewed } }: { details: TaskDetails }) {
+  if (!approach && answered.length === 0 && reviewed.length === 0) return null;
   return (
     <section class={headings.part}>
       <h2 class={headings.section}>Decisions of connected agents</h2>
@@ -302,7 +310,30 @@ export function DecidedByAgents({ approach, answered }: Pick<TaskDetails, "appro
             <Texts texts={[["Question", question], ["Answer", answer], ["Reason", reason]]} />
           </li>
         ))}
+        {reviewed.map(({ words, at, changes, reason }, index) => (
+          <li key={`review ${index}`} class={styles.entry}>
+            <Who words={words} at={at} />
+            <Texts texts={[["Changes", changes], ["Reason", reason]]} />
+          </li>
+        ))}
       </ul>
     </section>
+  );
+}
+
+/** In a review: what connected agents asked for when they sent the work back. */
+export function SentBackBefore({ all }: { all: SentBack[] }) {
+  if (all.length === 0) return null;
+  return (
+    <div class={styles.before}>
+      {all.map(({ words, changes, is_long }, index) =>
+        is_long ? <Fold key={index} title={words} blocks={changes} /> : (
+          <div key={index} class={styles.short}>
+            <p class={`can-select ${styles.who}`}>{words}:</p>
+            <Markdown blocks={changes} />
+          </div>
+        )
+      )}
+    </div>
   );
 }

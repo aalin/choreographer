@@ -163,13 +163,17 @@ idea: IdeaId | null,
  */
 about: string,
 /**
- * Only for an approach, such as "Approved the approach, version 2".
+ * Only for an approach, such as "Approved the approach, version 2", and for finished work.
  */
 decided: string | null,
 /**
  * What has to be different in the approach.
  */
-comment: Array<Block>, question: Array<Block>, answer: Array<Block>,
+comment: Array<Block>,
+/**
+ * What has to be different in the finished work.
+ */
+changes: Array<Block>, question: Array<Block>, answer: Array<Block>,
 /**
  * There is more than one question.
  */
@@ -581,7 +585,15 @@ results: Array<TaskOutcome>,
 /**
  * What the worker has read during the work, the oldest first.
  */
-told: Array<Told>, };
+told: Array<Told>,
+/**
+ * What connected agents recommend about its newest version, the oldest first.
+ */
+advice: Array<WorkAdvice>,
+/**
+ * The last times that connected agents sent it back, the newest first.
+ */
+sent_back: Array<SentBack>, };
 export type Overview = {
 /**
  * The most important first.
@@ -735,6 +747,19 @@ who: string,
  * Can be empty.
  */
 reason: Array<Block>, };
+export type ReviewedBy = {
+/**
+ * Such as "Approved by Codex, a connected agent".
+ */
+words: string,
+/**
+ * Milliseconds since the Unix epoch.
+ */
+at: number,
+/**
+ * Empty if it was approved.
+ */
+changes: Array<Block>, reason: Array<Block>, };
 export type Roots = { projects: Array<string>,
 /**
  * What contains the worktrees of the project, each in a directory of its own.
@@ -779,6 +804,15 @@ id: string, file: string,
  * The ID of the newest message at that time, or 0.
  */
 after: number, };
+export type SentBack = {
+/**
+ * Such as "Codex, a connected agent, sent this work back before".
+ */
+words: string, changes: Array<Block>,
+/**
+ * Too long to be shown at once.
+ */
+is_long: boolean, };
 export type SessionState = { "type": "goes_on", question: string, } | { "type": "waits", words: string, } | { "type": "starts_fresh", };
 export type SettledApproach = { version: number, words: string, text: Array<Block>,
 /**
@@ -907,7 +941,11 @@ approach: SettledApproach | null,
 /**
  * The questions of the worker that connected agents answered, the oldest first.
  */
-answered: Array<AnsweredBy>, description: Array<Block>,
+answered: Array<AnsweredBy>,
+/**
+ * What connected agents decided about the finished work, the oldest first.
+ */
+reviewed: Array<ReviewedBy>, description: Array<Block>,
 /**
  * Empty until the planner has written it.
  */
@@ -1135,6 +1173,11 @@ start: string,
 left_out: number, end: string, };
 export type WhyToLook = { text: string, weight: Weight, };
 export type Words = { "type": "text", text: string, } | { "type": "tasks", tasks: Array<TaskId>, };
+export type WorkAdvice = {
+/**
+ * The version that it is about. The page can still show an older one.
+ */
+commit: string, advice: Advice, };
 export type WorkingIdea = { id: IdeaId,
 /**
  * What its agent does, in a few words such as "writes".

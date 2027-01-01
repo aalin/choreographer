@@ -6,6 +6,7 @@ use crate::messages::{
     ChangedFile, EarlierComment, Icon, Line, LineKind, NewChanges, OpenReview, PlacedComment,
     TaskOutcome, ToPage, Told, WhyToLook,
 };
+use crate::settled;
 use choreographer_core::assignment::{self, Assignment, Review, Since, TaskResult};
 use choreographer_core::comments::{self, Comment, Place};
 use choreographer_core::diff::{self, Kind, Row};
@@ -47,6 +48,8 @@ pub fn open(work: &Assignment, tasks: Vec<TaskId>, graph: &Graph) -> OpenReview 
         summary: markdown::parse(work.summary.as_deref().unwrap_or_default()),
         results: results.collect(),
         told: told.collect(),
+        advice: settled::about_work(work),
+        sent_back: settled::sent_back(work),
     }
 }
 

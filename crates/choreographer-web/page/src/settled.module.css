@@ -113,3 +113,13 @@
   justify-items: start;
   min-height: 60px;
 }
+
+/* Above the summary of finished work. */
+.before {
+  margin: 0.75rem 0 1rem;
+}
+
+.short {
+  margin-top: 0.65rem;
+  font-size: 0.9375rem;
+}

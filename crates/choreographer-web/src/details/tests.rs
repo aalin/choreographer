@@ -85,3 +85,34 @@ fn a_task_says_what_it_is_about_and_how_its_work_goes() {
     assert!(failed.has_failed && failed.summary == text("It is there"));
     assert_eq!(details(4, "running"), None);
 }
+
+#[test]
+fn merged_work_names_the_agent_that_approved_it() {
+    let mut merged = work(11, "done");
+    merged.work_decisions = serde_json::from_value(json!([
+        { "by": { "who": "connected", "name": "Codex" }, "at": 5, "commit": "a",
+            "is_approved": false, "changes": "Test it", "reason": "It can break" },
+        { "by": { "who": "connected", "name": "" }, "at": 6, "commit": "b",
+            "is_approved": true, "changes": "", "reason": "It works" },
+    ]))
+    .unwrap();
+    let plan = plan();
+    let known = Known {
+        project: None,
+        plan: &plan,
+        assignments: &[merged],
+    };
+    let reviewed = task(known, TaskId(1)).unwrap().reviewed;
+    let words: Vec<_> = reviewed.iter().map(|one| &*one.words).collect();
+    let expected = [
+        "Sent back by Codex, a connected agent",
+        "Approved by a connected agent",
+    ];
+    assert_eq!(words, expected);
+    assert_eq!(reviewed[0].changes, text("Test it"));
+    assert!(reviewed[1].changes.is_empty());
+    assert_eq!(
+        (reviewed[1].at, &reviewed[1].reason),
+        (6, &text("It works"))
+    );
+}

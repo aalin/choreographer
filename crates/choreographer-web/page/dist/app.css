@@ -2395,6 +2395,13 @@ label.question_part_option:first-of-type::before {
   justify-items: start;
   min-height: 60px;
 }
+.settled_before {
+  margin: 0.75rem 0 1rem;
+}
+.settled_short {
+  margin-top: 0.65rem;
+  font-size: 0.9375rem;
+}
 
 /* src/tabs.module.css */
 .tabs_all {
@@ -4465,6 +4472,19 @@ button.review_reject {
 }
 .review_send {
   max-width: 36%;
+}
+
+/* src/reviewed.module.css */
+.reviewed_reviewed {
+  display: flow-root;
+}
+.reviewed_note {
+  width: 100%;
+  min-height: 44px;
+  margin: -0.5rem 0;
+  color: var(--agent-text);
+  font-size: 0.9375rem;
+  text-align: left;
 }
 
 /* src/since.module.css */

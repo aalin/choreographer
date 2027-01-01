@@ -360,7 +360,7 @@ impl Kept {
                 advice: approach
                     .from_connected
                     .iter()
-                    .map(settled::about_approach)
+                    .map(settled::about_whole)
                     .collect(),
                 parts: question_parts(Adviser::Worker, &approach.question()),
             })
